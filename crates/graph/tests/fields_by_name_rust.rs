@@ -90,3 +90,36 @@ fn the_evaluator_and_rust_agree() {
     }
     assert!(K::new("q".into()).is_err());
 }
+
+/// A struct whose names are numbers (book: "a struct whose names are numbers (`{ i: n for
+/// [i, n] in pairs }`) is read by them the same way"): shown, walked, read by `s[k]` and by
+/// `get`, in the evaluator and in Rust alike.
+const NUMBERED: &str = r#"
+    words: { i: w for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]] };
+    say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
+"#;
+
+mod numbered {
+    graph::graph! {
+        words: { i: w for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]] };
+        say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
+        export say;
+    }
+}
+
+#[test]
+fn a_struct_whose_names_are_numbers_is_read_by_them() {
+    shows(NUMBERED, "words", "{ 0: \"zero\", 1: \"one\", 2: \"two\" }");
+    shows(&format!("{NUMBERED} v: words[1];"), "v", "\"one\"");
+    shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 2 }}).value;"), "v", "\"two\"");
+    shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 7 }}).value;"), "v", "Missing");
+    shows(&format!("{NUMBERED} v: [k for k: _ in words];"), "v", "[0, 1, 2]");
+    use numbered::*;
+    for k in 0..3 {
+        let s = Say::new(SayInputs { k: K::new(k).unwrap() });
+        let want = value(&format!("{NUMBERED} v: words[{k}];"), "v");
+        assert_eq!(format!("{:?}", s.word()), want, "{k}");
+        assert_eq!(s.got(), &SayGot::Value(want.trim_matches('"').to_string()));
+        assert_eq!([s.all()._0, s.all()._1, s.all()._2], ["zero", "one", "two"]);
+    }
+}

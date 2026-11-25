@@ -220,8 +220,9 @@ impl Ev {
         self.lenient = saved_lenient;
         match attempt {
             Ok(out) if self.busy_seen == before => self.walked(out, span),
-            // a name that is nowhere is wrong however the members are read
-            Err(e) if e.code == "E-NAME" => Err(e),
+            // a name that is nowhere, or a pattern that can never match, is wrong however
+            // the members are read
+            Err(e) if e.code == "E-NAME" || e.code == "E-PATTERN-NEVER" => Err(e),
             Ok(_) | Err(_) => Ok(self.lazy_for(f, env, src)),
         }
     }

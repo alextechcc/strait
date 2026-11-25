@@ -89,6 +89,15 @@ impl Ev {
             P::Any => Ok(Fit::Yes),
             P::Test(e) => {
                 let s = self.eval_pattern_set(e, env)?;
+                // a set written empty fits nothing anywhere: a mistake (section 4)
+                if s.is_never() && self.same_everywhere(e, env) {
+                    return Err(super::Error::new(
+                        "E-PATTERN-NEVER",
+                        p.span,
+                        format!("this pattern can never match: {} has nothing in it", super::eval::quoted(e)),
+                    )
+                    .with_help("remove the arm, or change what it asks for"));
+                }
                 self.fits(v, &s, e.span)
             }
             P::Within { pattern, set } => {
@@ -96,6 +105,7 @@ impl Ev {
                 // (so `k: Int32: > 5` asks `> 5` only of numbers)
                 let mut s = self.eval(set, env)?;
                 let mut pattern = pattern;
+                let mut sets: Vec<&ast::Expr> = vec![set];
                 while let P::Within {
                     pattern: inner,
                     set: s2,
@@ -103,9 +113,11 @@ impl Ev {
                 {
                     let a = self.eval(s2, env)?;
                     s = self.meet(a, s, s2.span)?;
+                    sets.push(s2);
                     pattern = inner;
                 }
                 let pattern: &ast::Pattern = pattern;
+                self.never_matches(pattern, &s, &sets, p, env, arm)?;
                 let f = self.fits(v, &s, set.span)?;
                 if f == Fit::No {
                     self.walk(&V::Never, pattern, env, out, arm)?;
@@ -219,6 +231,168 @@ impl Ev {
                     acc = self.fit_and(acc, fi);
                 }
                 Ok(acc)
+            }
+        }
+    }
+
+    /// An error when the pattern `pattern: sets` (`s`, the sets met) can never match,
+    /// whatever value it is given (section 4, "Taking apart"): what is before `:` is read
+    /// (a name something in scope says something about, or a value written), and what it
+    /// reads is not in the set. Asked only of what is the same in every place the pattern
+    /// is worked out: the names of a file, of the library and of the language, and values
+    /// written; a field of a struct around, or a name an arm made, may differ from place to
+    /// place, and an arm that does not fit there is only not taken there.
+    fn never_matches(
+        &mut self,
+        pattern: &ast::Pattern,
+        s: &V,
+        sets: &[&ast::Expr],
+        whole: &ast::Pattern,
+        env: &Env,
+        arm: bool,
+    ) -> R<()> {
+        use ast::PatternKind as P;
+        // (asked once for each pattern written: what it reads is where it is written)
+        let key = whole as *const ast::Pattern as usize;
+        if !self.never_checked.insert(key) {
+            return Ok(());
+        }
+        if s.is_never() || !sets.iter().all(|e| self.same_everywhere(e, env)) {
+            return Ok(());
+        }
+        // what is before `:`, and how the message says what it is
+        let (read, what) = match &pattern.kind {
+            P::Name(n) if arm && self.pattern_reads(&n.name, env)? => {
+                if !self.name_same_everywhere(n, env) {
+                    return Ok(());
+                }
+                let v = self.lookup(n, env)?;
+                let from = self.name_home(n, env);
+                let kind = self.what_it_is(&v);
+                (v, format!("`{0}` here is read: it is {from} `{0}` ({kind})", n.name))
+            }
+            P::Test(e) if self.same_everywhere(e, env) => {
+                let v = self.eval_pattern_set(e, env)?;
+                let kind = self.what_it_is(&v);
+                (v, format!("{} is {kind}", super::eval::quoted(e)))
+            }
+            _ => return Ok(()),
+        };
+        if read.is_never() || matches!(read, V::Lazy(_)) {
+            return Ok(());
+        }
+        // (a meet the compiler cannot write down says nothing here)
+        self.lenient += 1;
+        let m = self.meet(read, s.clone(), whole.span);
+        self.lenient -= 1;
+        let Ok(m) = m else {
+            return Ok(());
+        };
+        if !m.is_never() {
+            return Ok(());
+        }
+        let set = match sets {
+            [one] => super::eval::quoted(one),
+            _ => {
+                let t = self.set_text(s, 0);
+                if t.len() <= 60 {
+                    format!("`{t}`")
+                } else {
+                    "the set after `:`".to_string()
+                }
+            }
+        };
+        let mut e = super::Error::new(
+            "E-PATTERN-NEVER",
+            whole.span,
+            format!("this pattern can never match: {what}, which is not in {set}"),
+        )
+        .with_because("a name something in scope says something about is read in a pattern, not made (section 4)");
+        if let P::Name(n) = &pattern.kind {
+            e = e.with_help(format!(
+                "to name the part, choose a name nothing else has (`{0}_`, say): `{0}_: …`",
+                n.name
+            ));
+        } else {
+            e = e.with_help("remove the arm, or change what it asks for");
+        }
+        Err(e)
+    }
+
+    /// Whether `e` means the same in every place it is worked out: every name it reads is a
+    /// name of a file, of the library or of the language.
+    fn same_everywhere(&self, e: &ast::Expr, env: &Env) -> bool {
+        super::strict::free_names(e).iter().all(|n| {
+            let name = ast::Name {
+                name: n.clone(),
+                span: e.span,
+            };
+            self.name_same_everywhere(&name, env)
+        })
+    }
+
+    fn name_same_everywhere(&self, n: &ast::Name, env: &Env) -> bool {
+        matches!(
+            self.meaning(n, env, 0),
+            super::eval::Meaning::Def { .. } | super::eval::Meaning::Outside
+        )
+    }
+
+    /// Where the name read is defined, said for a message: "the library's", "this file's",
+    /// "`html.graph`'s", "the language's".
+    fn name_home(&self, n: &ast::Name, env: &Env) -> String {
+        match self.meaning(n, env, 0) {
+            super::eval::Meaning::Def { i, .. } => {
+                let d = &self.defs[i];
+                if d.lib {
+                    "the library's".to_string()
+                } else if d.scope == self.scope_here(env).unwrap_or(0) {
+                    "this file's".to_string()
+                } else {
+                    match &self.scope_modules[d.scope] {
+                        Some(m) => format!("`{m}.graph`'s"),
+                        None => "an included file's".to_string(),
+                    }
+                }
+            }
+            _ => "the language's".to_string(),
+        }
+    }
+
+    /// The scope a place is in: the program's file (0), an included one, or `None` for the
+    /// library's.
+    fn scope_here(&self, env: &Env) -> Option<usize> {
+        let mut cur = Some(env.clone());
+        while let Some(e) = cur {
+            match &e.frame {
+                Frame::File => return Some(0),
+                Frame::Scope(k) => return Some(*k),
+                Frame::Library => return None,
+                _ => {}
+            }
+            cur = e.parent.clone();
+        }
+        None
+    }
+
+    /// What a value read in a pattern is, for a message: `5`, a struct, `Int32 | Str`.
+    fn what_it_is(&mut self, v: &V) -> String {
+        if let Some(t) = self.short_value(v) {
+            if t.len() <= 40 && !matches!(v, V::Struct(_)) {
+                return format!("`{t}`");
+            }
+        }
+        match v {
+            V::Val(Value::Tag(..)) => "a tag".to_string(),
+            V::Struct(_) => "a struct".to_string(),
+            V::List(_) | V::Gen(..) => "a list".to_string(),
+            _ => {
+                let t = self.set_text(v, 0);
+                if t.len() <= 40 {
+                    format!("the set `{t}`")
+                } else {
+                    "a set".to_string()
+                }
             }
         }
     }
@@ -874,9 +1048,19 @@ impl Ev {
         Some(rest[..rest.find('`')?].to_string())
     }
 
-    /// Lint: a name of a pattern that is read only because an included file says something
-    /// about it (`item` from `html.graph`): the program may well have meant a new name. (The
-    /// library's names are the language's words, and are meant.)
+    /// Lint: a name of a pattern that is read where the program may well have meant a new
+    /// name (section 4, "Choosing a name"):
+    ///
+    /// - one an included file says something about (`item` from `html.graph`);
+    /// - one of the file's own names whose value is one ordinary value (a number, a text, a
+    ///   list, a struct with nothing left to give, a value not known yet, or a name still
+    ///   being worked out): `xs: [name for name in [1, 2]]; name: xs.len;`. A set or a tag
+    ///   (`None`, `Int32`, `Small: Int: < 10`, `Point: { x: Int32 }`) is what a pattern is
+    ///   for testing against, and is meant.
+    ///
+    /// Told by where the name is defined and what its value is, never by how it is spelt.
+    /// (The library's names are the language's words, and are meant.) To test against one
+    /// value on purpose, write `== name`.
     fn lint_read_from_elsewhere(&mut self, n: &ast::Name, env: &Env) {
         let st = n.span.start();
         if !self.slips_checked.insert((st.line, st.column, format!("^{}", n.name))) {
@@ -884,51 +1068,96 @@ impl Ev {
         }
         // the scope the pattern is written in: the program's file, an included one, or the
         // library's
-        let mut here: Option<usize> = None;
-        let mut cur = Some(env.clone());
-        while let Some(e) = cur {
-            match &e.frame {
-                Frame::File => {
-                    here = Some(0);
-                    break;
-                }
-                Frame::Scope(k) => {
-                    here = Some(*k);
-                    break;
-                }
-                Frame::Library => return,
-                _ => {}
-            }
-            cur = e.parent.clone();
+        let Some(here) = self.scope_here(env) else {
+            return;
+        };
+        let super::eval::Meaning::Def { i, .. } = self.meaning(n, env, 0) else {
+            return;
+        };
+        let (lib, scope) = (self.defs[i].lib, self.defs[i].scope);
+        if lib {
+            return;
         }
-        let from = match self.meaning(n, env, 0) {
-            super::eval::Meaning::Def { i, .. } => {
-                let d = &self.defs[i];
-                if d.lib || Some(d.scope) == here {
-                    return;
-                }
-                if d.scope != 0 {
-                    match &self.scope_modules[d.scope] {
-                        Some(m) => format!("`{m}.graph`"),
-                        None => "an included file".to_string(),
-                    }
-                } else {
-                    return;
-                }
+        let what = if scope != here {
+            match &self.scope_modules[scope] {
+                Some(m) => format!("`{0}` from `{m}.graph`", n.name),
+                None => format!("`{0}` from an included file", n.name),
             }
-            _ => return,
+        } else {
+            if matches!(&*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
+                format!("`{0}` of this file, the name being worked out", n.name)
+            } else if self.is_one_value(i) {
+                format!("`{0}` of this file, which is one value, not a set or a tag", n.name)
+            } else {
+                return;
+            }
         };
         self.warn(
             super::Error::new(
                 "W-PATTERN-READS",
                 n.span,
-                format!("`{0}` here tests against `{0}` from {from}", n.name),
+                format!("`{}` here tests against {what}", n.name),
             )
             .with_help(format!(
-                "a name something says something about is read in a pattern; to name the part, choose a name nothing else has (`{}_`, say)",
+                "a name something says something about is read in a pattern; to name the part, choose a name nothing else has (`{0}_`, say); to test against the value on purpose, write `== {0}`",
                 n.name
             )),
         );
+    }
+
+    /// Whether the name of the file `defs[i]` is one ordinary value rather than a set or a
+    /// tag: a number, a text, a Bool, a list of values, a struct with no field left to give,
+    /// a value not known yet, or a name still being worked out (read inside its own
+    /// definition).
+    fn is_one_value(&mut self, i: usize) -> bool {
+        if matches!(&*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
+            return true;
+        }
+        self.lenient += 1;
+        let v = self.name_value(i);
+        let r = match v {
+            Ok(v) => self.value_not_set(&v),
+            Err(_) => false,
+        };
+        self.lenient -= 1;
+        r
+    }
+
+    fn value_not_set(&mut self, v: &V) -> bool {
+        match v {
+            V::Val(Value::Tag(..)) => false,
+            V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Lazy(_) => true,
+            V::List(_) => v.is_value(),
+            V::Struct(_) => self.known_struct(v, 0),
+            _ => false,
+        }
+    }
+
+    /// Whether a struct is one value: every field it is given holds a value known when
+    /// compiling (a struct with an input left to give, `Point: { x: Int32 }`, is a set).
+    fn known_struct(&mut self, v: &V, depth: u32) -> bool {
+        match v {
+            V::Val(_) => true,
+            V::List(l) => {
+                depth < 8
+                    && l.tail.is_none()
+                    && l.items.clone().iter().all(|x| self.known_struct(x, depth + 1))
+            }
+            V::Struct(sv) if depth < 8 => {
+                let sv = sv.clone();
+                for f in sv.fields() {
+                    if !self.field_is_given(&sv, &f) {
+                        continue;
+                    }
+                    match self.field(&sv, &f, Span::call_site()) {
+                        Ok(x) if self.known_struct(&x, depth + 1) => {}
+                        _ => return false,
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Whether the compiler can see that some arm always fits.
@@ -1450,3 +1679,4 @@ impl Ev {
         }
     }
 }
+

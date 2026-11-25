@@ -160,9 +160,76 @@ fn an_included_file_changes_what_a_pattern_reads_and_says_so() {
         w.iter().any(|w| w.code == "W-PATTERN-READS" && w.message.contains("`item`")),
         "{w:?}"
     );
-    // a name of the program's own file is meant: no warning
+}
+
+#[test]
+fn a_name_of_the_file_that_is_one_value_read_in_a_pattern_says_so() {
+    // a name of the program's own file that is one value: most likely meant as a new name
     let p = program("item: 5;\nx: match 3 { item => 1, _ => 0 };");
-    assert!(!p.warnings().iter().any(|w| w.code == "W-PATTERN-READS"));
+    let w = p.warnings();
+    let found = w.iter().find(|w| w.code == "W-PATTERN-READS").expect("warned");
+    assert!(found.message.contains("`item` of this file"), "{}", found.message);
+    assert!(found.help.as_deref().unwrap_or("").contains("`== item`"), "{:?}", found.help);
+    // the incident: a later top-level name turns the walk's new name into a test
+    let p = program("xs: [name for name in [1, 2]];\nname: xs.len;");
+    assert!(p.warnings().iter().any(|w| w.code == "W-PATTERN-READS" && w.message.contains("`name`")));
+    // a name read inside its own definition
+    let p = program("point: { x: 3, y: 4 };\nv: [v for \"x\": v in point];");
+    let w = p.warnings();
+    assert!(
+        w.iter().any(|w| w.code == "W-PATTERN-READS" && w.message.contains("being worked out")),
+        "{w:?}"
+    );
+    // a set or a tag of the file is what a pattern tests against: no warning
+    for src in [
+        "tag Off;\nx: match 3 { Off => 1, _ => 0 };",
+        "Small: Int: < 10;\nx: match 3 { Small => 1, _ => 0 };",
+        "Point: { x: Int32 };\nx: match 3 { Point => 1, _ => 0 };",
+        "Words: [Str; _];\nx: match 3 { Words => 1, _ => 0 };",
+    ] {
+        let p = program(src);
+        assert!(!p.warnings().iter().any(|w| w.code == "W-PATTERN-READS"), "{src}: {:?}", p.warnings());
+    }
+    // testing against one value on purpose says so: no warning
+    let p = program("item: 5;\nx: match 3 { == item => 1, _ => 0 };");
+    assert!(!p.warnings().iter().any(|w| w.code == "W-PATTERN-READS"), "{:?}", p.warnings());
+}
+
+#[test]
+fn walking_a_struct_by_a_written_name_takes_that_field() {
+    // book, Walking with for, Structs: `[v for "x": v in point]` is `[3]`
+    shows("point: { x: 3, y: 4 };\nu: [v for \"x\": v in point];", "u", "[3]");
+    shows("point: { x: 3, y: 4 };\nu: [v * 2 for \"y\": v in point];", "u", "[8]");
+}
+
+#[test]
+fn a_pattern_that_can_never_match_does_not_build() {
+    // the incident: `number` read (a struct of the library), never a `Numeric`
+    let e = source("number: { text: Str };\nx: match 3 { number: Numeric => number, _ => 0 };")
+        .evaluate()
+        .err()
+        .expect("refused");
+    assert_eq!(e.code, "E-PATTERN-NEVER", "{e}");
+    assert!(e.message.contains("`number`") && e.message.contains("`Numeric`"), "{e}");
+    assert!(e.help.as_deref().unwrap_or("").contains("`number_`"), "{:?}", e.help);
+    // the same for a name of the library, whatever its spelling
+    let e = source("x: match 3 { numeral: Numeric => numeral, _ => 0 };").evaluate().err().expect("refused");
+    assert_eq!(e.code, "E-PATTERN-NEVER", "{e}");
+    // a `for` pattern and a destructuring alike
+    let e = source("mode: \"fast\";\nxs: [0 for mode: Int in [1, 2]];").evaluate().err().expect("refused");
+    assert_eq!(e.code, "E-PATTERN-NEVER", "{e}");
+    let e = source("p: [1, 2];\nx: match p { [\"a\": Int, b] => b, _ => 0 };").evaluate().err().expect("refused");
+    assert_eq!(e.code, "E-PATTERN-NEVER", "{e}");
+    // a set written empty, after `is`
+    let e = source("v: 5 is (Int8: > 200);").evaluate().err().expect("refused");
+    assert_eq!(e.code, "E-PATTERN-NEVER", "{e}");
+    // what can match somewhere builds: a field of the struct around may differ by place
+    builds("s: { lim: Int32, w: match 3 { lim: > 0 => 1, _ => 0 } };");
+    // the `_ => false` that `is` stands for never trips it
+    shows("v: 5 is Int32;", "v", "true");
+    shows("v: \"a\" is Str;", "v", "true");
+    // the new name is the fix
+    shows("x: match 3 { number_: Numeric => number_, _ => 0 };", "x", "3");
 }
 
 #[test]

@@ -51,7 +51,24 @@ differ, `limit` is `never`.
 same, since `b` is a field of the braces around).
 
 **Choosing a name.** Since what is in scope decides, a name that is meant to be new must be
-one nothing else has. The compiler says so when it may not be:
+one nothing else has. A pattern that can never match, whatever it is given, does not build.
+That is decided from the pattern alone, where what it reads is the same in every place it is
+worked out (a name of a file, of the library or of the language, or a value written):
+
+```text
+x: match one { number: Numeric => number, _ => 0 };      // with `number: { text: Str }` in the file
+error[E-PATTERN-NEVER]: this pattern can never match: `number` here is read: it is this file's `number` (a struct), which is not in `Numeric`
+  = because: a name something in scope says something about is read in a pattern, not made (section 4)
+  = help: to name the part, choose a name nothing else has (`number_`, say): `number_: …`
+```
+
+The same holds between `for` and `in`, after `is`, and nested in a list or a struct:
+`[0 for mode: Int in xs]` beside `mode: "fast"` does not build, and nor does
+`5 is (Int8: > 200)`, a set written empty. An arm that reads a field of the struct around
+or a name an outer arm made may fit in one place and not another, and is only not taken
+where it does not fit.
+
+The compiler also warns where a name is read that may well have been meant as a new one:
 
 - an arm that is only a new name, which the arm never reads, one slip from a tag or a set in scope, is most likely that name misspelt:
 
@@ -65,8 +82,24 @@ one nothing else has. The compiler says so when it may not be:
 
   ```text
   warning[W-PATTERN-READS]: `item` here tests against `item` from `html.graph`
-    = help: a name something says something about is read in a pattern; to name the part, choose a name nothing else has (`item_`, say)
+    = help: a name something says something about is read in a pattern; to name the part, choose a name nothing else has (`item_`, say); to test against the value on purpose, write `== item`
   ```
+
+- a name of the file itself whose value is one value: a number, a text, a list, a struct with
+  nothing left to give, or the name being defined. A pattern reads a set or a tag (`None`,
+  `Int32`, `Small: Int: < 10`, `Point: { x: Int32 }`) to test against it, so those are meant;
+  one value is most often a name that was added later, or the name being written:
+
+  ```text
+  xs: [name for name in [1, 2]];
+  name: xs.len;
+  warning[W-PATTERN-READS]: `name` here tests against `name` of this file, which is one value, not a set or a tag
+    = help: …; to name the part, choose a name nothing else has (`name_`, say); to test against the value on purpose, write `== name`
+  ```
+
+  `v: [v for "x": v in point];` reads `v`, the name being worked out, and so is not the `[3]`
+  that `[w for "x": w in point]` is. Whether a name is meant is told by where it is defined
+  and what its value is, never by how it is spelt.
 
 A value that does not fit the pattern leaves the names in it empty: `[one]: pair;` makes
 `one` `never`, because `pair` has two members. Where a value may or may not fit, use

@@ -2919,8 +2919,16 @@ name one scope out.
    place the `match` was worked out another arm fit every value it was given. Only the
    arms of the program's own file are judged (a library's `match` serves other uses).
 3. `W-PATTERN-READS`: a name read only because an included file says something about it
-   ("`item` here tests against `item` from `html.graph`"). The library's names are the
-   language's words, and are meant.
+   ("`item` here tests against `item` from `html.graph`"), or a name of the file itself
+   whose value is one value, not a set or a tag (`xs: [name for name in [1, 2]]; name:
+   xs.len;`, or the name being defined). The library's names are the language's words, and
+   are meant; a set or a tag of the file is what a pattern tests against, and is meant;
+   `== name` tests against one value on purpose. Added 2026-11-25 with:
+4. `E-PATTERN-NEVER` (an error, not a lint): a pattern that can never match whatever it is
+   given, seen from the pattern alone where what it reads is the same in every place
+   (`match one { number: Numeric => number, … }` with `number` a struct). Between `for` and
+   `in`, after `is` and nested alike. A frozen list of the names every program sees
+   (`library_tests.rs`) makes adding a prelude name a deliberate step.
 
 The notebook draws a name of a pattern as new (dotted underline) or read (the colour of a
 set), from the names of the cells; it does not know the library's names, fields or outer
@@ -3715,12 +3723,13 @@ outside a clause as one `get` in place of `contains_key` and `get().expect()`. T
 `fields_by_name.rs` (hand-written), conformance tests `s04_fields_by_name.rs`, the Rust
 agreement test `crates/graph/tests/fields_by_name_rust.rs`.
 
-**Left open.**
-- Fields named by numbers (`{ i: n for [i, n] in pairs }`) are half built today, before this
-  question: such a struct is not shown, and `get` from it is "not built". `s[1]` on one reads
-  the field `"1"` as `.name` would, and fails where `.name` fails.
-- Whether a walk with a text pattern (`[v for "x": v in point]`) gives `[3]` as the book says:
-  it gives `[]` today (found while testing; not touched here).
+**Settled since (2026-11-25).**
+- Fields named by numbers (`{ i: n for [i, n] in pairs }`) are shown, walked, read by
+  `s[k]` (a number known or not when compiling) and by `get`, and have a Rust form: a field
+  `0` of a known struct is `_0` in Rust (`crates/graph/tests/fields_by_name_rust.rs`).
+- `[v for "x": v in point]` is `[3]`. It was `[]` where the program itself was called `v`
+  (`v: [v for "x": v in point]`): the pattern read the name being defined, as patterns
+  read every name in scope; that now warns (`W-PATTERN-READS`).
 ## 88. A condition across a list's members: `Unique`, "no member twice"
 
 **What it is.** A set of lists whose members are all different (ids, say) cannot be written
