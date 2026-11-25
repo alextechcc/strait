@@ -37,6 +37,22 @@ pub struct Error {
     pub because: Vec<String>,
     /// What to write instead, when there is something obvious (`help: …`).
     pub help: Option<String>,
+    /// The same as an edit a tool can make in one step (the REPL offers it as a button).
+    pub fix: Option<Fix>,
+}
+
+/// An edit of the program's text that does what an error's help says.
+#[derive(Debug, Clone)]
+pub struct Fix {
+    /// The place the edit is at: the text written there is replaced by `text`. An empty
+    /// place (`insert`) puts `text` before the place's start; an empty `text` with
+    /// `remove_comma` also removes the `,` that follows the place (a field of a struct).
+    pub at: Span,
+    pub text: String,
+    /// Whether `text` goes before `at` rather than in its place.
+    pub insert: bool,
+    /// Whether the `,` after the place goes too.
+    pub remove_comma: bool,
 }
 
 impl Error {
@@ -47,7 +63,14 @@ impl Error {
             at,
             because: Vec::new(),
             help: None,
+            fix: None,
         }
+    }
+
+    /// The same error, with the edit that does what its help says.
+    pub fn with_fix(mut self, fix: Fix) -> Error {
+        self.fix = Some(fix);
+        self
     }
 
     /// The same error, with what to write instead.

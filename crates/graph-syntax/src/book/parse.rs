@@ -226,6 +226,7 @@ fn parse_items(ts: TokenStream) -> R<Program> {
             _ => {}
         }
         items.push(item);
+        items.append(&mut p.pending);
     }
     let lines = p.file_docs.borrow();
     let doc = (!lines.is_empty()).then(|| lines.join("\n"));
@@ -269,6 +270,8 @@ struct Parser {
     end: Span,
     /// While reading the value a `match` looks at: a `{` there opens the arms.
     no_brace: bool,
+    /// Items read with the one just read (`export App: …;` is a statement and an export).
+    pending: Vec<Item>,
 }
 
 impl Parser {
@@ -280,6 +283,7 @@ impl Parser {
             file_docs: Default::default(),
             end,
             no_brace: false,
+            pending: Vec::new(),
         };
         p.take_tokens(ts);
         p
@@ -329,6 +333,7 @@ impl Parser {
             file_docs: self.file_docs.clone(),
             end,
             no_brace: false,
+            pending: Vec::new(),
         };
         p.take_tokens(ts);
         p
@@ -541,7 +546,21 @@ impl Parser {
             }));
         }
         if self.eat_word("export") {
+            // `export App: { … };`: the statement, then `export App;` (the same as writing
+            // the two)
+            let at = self.pos;
             let name = self.name("the name after `export`")?;
+            if self.colon() {
+                self.pos = at;
+                let s = self.statement()?;
+                let end = self.end_item("the statement")?;
+                self.pending.push(Item::Export(Export {
+                    name,
+                    path: None,
+                    span: join(start, end),
+                }));
+                return Ok(Item::Statement(s));
+            }
             let path = self.rust_path()?;
             let span = join(start, self.end_item("the `export`")?);
             return Ok(Item::Export(Export { name, path, span }));

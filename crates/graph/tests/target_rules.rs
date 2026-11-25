@@ -254,7 +254,7 @@ mod defaults {
     graph::graph! {
         Point: { x: Int32, y: Int32 };
         Label: { at: Point, text: Str };
-        d: { p: Point, l: Label, xs: [Int32; _], n: Float64, total: xs.len + p.x };
+        d: { p: Point, l: Label, xs: [Int32; _], n: Float64, total: xs.len + p.x + l.at.y, half: n / 2.0 };
         export d;
         export Point;
         export Label;

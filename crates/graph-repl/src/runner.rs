@@ -231,7 +231,7 @@ pub fn default_cell_with(runs: &[Runs], extras: &[Extra], decls: &str) -> String
 mod tests {
     use super::*;
 
-    const PROGRAM: &str = "tag Red; tag Green;\nn: Int32: > 0;\nname: Str;\ncolor: Red | Green;\ntags: [Str; <= 3];\np: { n, name, color, tags, twice: n * 2, greeting: f\"hi {name}\", count: tags.len };\nq: { n, shade: color, warm: shade is Red };\nItem: { name: Str };\n";
+    const PROGRAM: &str = "tag Red; tag Green;\nn: Int32: > 0;\nname: Str;\ncolor: Red | Green;\ntags: [Str; <= 3];\np: { n, name, color, tags, twice: n * 2, greeting: f\"hi {name}\", count: tags.len, red: color is Red };\nq: { n, shade: color, warm: shade is Red, big: n > 10 };\nItem: { name: Str };\n";
 
     #[test]
     fn a_program_with_no_export_exports_the_structs_rust_runs() {

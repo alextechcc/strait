@@ -60,7 +60,7 @@ fn known_outputs_of_price_are_constants() {
     assert_eq!((s.t_rate(), s.t_label(), s.double_rate(), s.shown(), s.fixed()), (20, "20%", 40, "20%", 10));
     // `…Outputs` holds what each value works out, not the constants
     let out = s.to_outputs();
-    assert_eq!(out, PriceOutputs { t_tax: Ratio::new(7, 5), gross: Ratio::new(42, 5) });
+    assert_eq!(out, PriceOutputs { t: Tax { tax: Ratio::new(7, 5) }, gross: Ratio::new(42, 5) });
 }
 
 // ---------------------------------------------------------------- two levels deep
@@ -256,7 +256,7 @@ fn every_known_struct_of_pace_is_the_evaluators() {
     // read like the other outputs, through the settled view
     let mut g = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
     let s = g.settle();
-    assert_eq!(format!("{}.float", s.speed_amount()), evaluated(&src, "run.speed.amount"));
+    assert_eq!(format!("{}.float", s.speed().amount), evaluated(&src, "run.speed.amount"));
     assert_eq!(
         (s.speed_unit(), s.speed_dims(), s.distance_unit(), s.distance_dims(), s.taken_unit(), s.taken_dims()),
         (Pace::SPEED_UNIT, Pace::SPEED_DIMS, Pace::DISTANCE_UNIT, Pace::DISTANCE_DIMS, Pace::TAKEN_UNIT, Pace::TAKEN_DIMS)

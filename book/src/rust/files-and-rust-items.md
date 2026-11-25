@@ -15,7 +15,11 @@
 - `extern Name = rust::Path;` names a Rust type that the program does not define. Its
   values can be carried and given to Rust, but not looked inside.
 - `export name;` and `export Name = rust::Path;` make a name of the program visible to Rust
-  ([Rust](README.md)).
+  ([Rust](README.md)). A definition can be exported where it is written:
+  `export App: { db, page: render: { db } };` is exactly `App: { db, page: render: { db } };`
+  followed by `export App;`, so its errors point into the definition and its doc comment is
+  the definition's. `export Name = rust::Path;`, which chooses the Rust type that keeps a
+  set's values, is another item.
 - A name's doc comment ([Doc comments](../getting-started/doc-comments.md)) is the doc of the Rust item it becomes (its struct, enum
   or constant), so Rust's tools show it. An example in it is marked as written in this
   language, so Rust does not take it for Rust to test.

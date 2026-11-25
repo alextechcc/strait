@@ -67,7 +67,7 @@ pub const WINDOW_LEN: usize = 8;
 /// The most events an `Events` holds.
 pub const EVENTS_LEN: usize = 2;
 
-pub use monitor::{Calibration, Dims, Monitor, MonitorInputs, MonitorOutputs, MonitorSettled, Unit};
+pub use monitor::{Calibration, Channel, Dims, Monitor, MonitorInputs, MonitorOutputs, MonitorSettled, Pressure, Unit, Volts};
 
 mod monitor {
     use super::{Event, Events, PoolVec, WINDOW_LEN, Window};
@@ -136,8 +136,30 @@ mod monitor {
         pub samples: Window,
     }
 
+    /// The fields of a `Volts` worked out as the program runs: its `unit` and `dims` are
+    /// known, constants of `Monitor`.
+    #[derive(Clone, Copy, Debug, PartialEq, ::graph_ui::Interface)]
+    pub struct Volts {
+        pub amount: f64,
+    }
+
+    /// The fields of a `Pressure` worked out as the program runs.
+    #[derive(Clone, Copy, Debug, PartialEq, ::graph_ui::Interface)]
+    pub struct Pressure {
+        pub amount: f64,
+    }
+
+    /// The fields of a `channel` worked out as the program runs: its `cal` is known.
+    #[derive(Clone, Copy, Debug, PartialEq, ::graph_ui::Interface)]
+    pub struct Channel {
+        pub count: f64,
+        pub volts: Volts,
+        pub pressure: Pressure,
+    }
+
     #[derive(Clone, Debug, PartialEq, ::graph_ui::Interface)]
     pub struct MonitorOutputs {
+        pub sensor: Channel,
         pub alarm: bool,
         pub avg: f64,
         pub last: f64,
@@ -145,9 +167,6 @@ mod monitor {
         pub high: bool,
         pub p: f64,
         pub rate: f64,
-        pub sensor_count: f64,
-        pub sensor_pressure_amount: f64,
-        pub sensor_volts_amount: f64,
         pub smooth: f64,
     }
 
@@ -406,32 +425,23 @@ mod monitor {
         pub const fn sensor_cal(self) -> Calibration {
             Monitor::SENSOR_CAL
         }
-        pub const fn sensor_count(self) -> f64 {
-            self.g.out.count
+        pub const fn sensor(self) -> Channel {
+            let o = &self.g.out;
+            Channel {
+                count: o.count,
+                volts: Volts { amount: o.volts },
+                pressure: Pressure { amount: o.p },
+            }
         }
-        /// Whether `sensor_count` changed in the last settle.
-        pub const fn sensor_count_changed(self) -> bool {
-            self.g.changed.count
-        }
-        pub const fn sensor_pressure_amount(self) -> f64 {
-            self.g.out.p
-        }
-        /// Whether `sensor_pressure_amount` changed in the last settle.
-        pub const fn sensor_pressure_amount_changed(self) -> bool {
-            self.g.changed.p
+        /// Whether `sensor` changed in the last settle.
+        pub const fn sensor_changed(self) -> bool {
+            self.g.changed.count || self.g.changed.volts || self.g.changed.p
         }
         pub const fn sensor_pressure_dims(self) -> Dims {
             Monitor::SENSOR_PRESSURE_DIMS
         }
         pub const fn sensor_pressure_unit(self) -> Unit {
             Monitor::SENSOR_PRESSURE_UNIT
-        }
-        pub const fn sensor_volts_amount(self) -> f64 {
-            self.g.out.volts
-        }
-        /// Whether `sensor_volts_amount` changed in the last settle.
-        pub const fn sensor_volts_amount_changed(self) -> bool {
-            self.g.changed.volts
         }
         pub const fn sensor_volts_dims(self) -> Dims {
             Monitor::SENSOR_VOLTS_DIMS
@@ -451,6 +461,7 @@ mod monitor {
         pub fn to_outputs(self) -> MonitorOutputs {
             let o = &self.g.out;
             MonitorOutputs {
+                sensor: self.sensor(),
                 alarm: o.high,
                 avg: o.smooth,
                 last: o.p,
@@ -458,9 +469,6 @@ mod monitor {
                 high: o.high,
                 p: o.p,
                 rate: o.rate,
-                sensor_count: o.count,
-                sensor_pressure_amount: o.p,
-                sensor_volts_amount: o.volts,
                 smooth: o.smooth,
             }
         }

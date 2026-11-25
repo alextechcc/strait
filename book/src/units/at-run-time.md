@@ -15,7 +15,8 @@ export pace;
 ```
 
 Exported to Rust ([Rust](../rust/README.md)), `pace` takes two `f64`s, `distance.amount` and
-`taken.amount`, since `speed` needs them, and the amount of `speed` is one division. No
-quantity type crosses: only the numbers inside vary. The unit of
-`speed`, km/h, and its dimensions are known to the compiler: nothing about them is
-stored, and nothing about them is checked as the program runs.
+`taken.amount`, the fields it lists that nothing decides, and gives `speed`, the field it
+works out, as a `Quantity` that holds only its amount: the amount is one division. The unit of
+`speed`, km/h, and its dimensions are known to the compiler: they are constants
+(`Pace::SPEED_UNIT`), nothing about them is stored in a `Quantity`, and nothing about them
+is checked as the program runs.

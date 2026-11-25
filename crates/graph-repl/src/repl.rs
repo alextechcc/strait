@@ -1170,8 +1170,12 @@ impl Repl {
                 let s = expr_start(before_amp, before_amp.len());
                 let base = before_amp[s..].trim();
                 // `X: {` narrows `X` unless `X` starts a statement or a field (`x: {` writes
-                // the braces of `x`)
+                // the braces of `x`), also one exported where it is written (`export X: {`)
                 let prev = before_amp[..s].trim_end();
+                let prev = match prev.strip_suffix("export") {
+                    Some(p) if !p.ends_with(is_word_char) => p.trim_end(),
+                    _ => prev,
+                };
                 let starts = prev.is_empty() || prev.ends_with([';', ',', '{']);
                 if !base.is_empty() && !starts {
                     let written = written_names(inside);

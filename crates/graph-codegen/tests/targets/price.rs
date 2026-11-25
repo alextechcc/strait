@@ -20,7 +20,7 @@
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-pub use price::{Price, PriceInputs, PriceOutputs, PriceSettled};
+pub use price::{Price, PriceInputs, PriceOutputs, PriceSettled, Tax};
 
 mod price {
     use core::convert::Infallible;
@@ -31,9 +31,16 @@ mod price {
         pub n: i32,
     }
 
+    /// The fields of a `Tax` worked out as the program runs: its `rate` and `label` are
+    /// known, constants of `Price`, and its `net` is what Rust gave.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Tax {
+        pub tax: Ratio<i64>,
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct PriceOutputs {
-        pub t_tax: Ratio<i64>,
+        pub t: Tax,
         pub gross: Ratio<i64>,
     }
 
@@ -125,11 +132,11 @@ mod price {
         pub const fn t_label(self) -> &'static str {
             Price::T_LABEL
         }
-        pub const fn t_tax(self) -> Ratio<i64> {
-            self.g.t_tax
+        pub const fn t(self) -> Tax {
+            Tax { tax: self.g.t_tax }
         }
-        /// Whether `t_tax` changed in the last settle.
-        pub const fn t_tax_changed(self) -> bool {
+        /// Whether `t` changed in the last settle.
+        pub const fn t_changed(self) -> bool {
             self.g.t_tax_changed
         }
         pub const fn gross(self) -> Ratio<i64> {
@@ -151,7 +158,7 @@ mod price {
         /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> PriceOutputs {
-            PriceOutputs { t_tax: self.g.t_tax, gross: self.g.gross }
+            PriceOutputs { t: self.t(), gross: self.g.gross }
         }
     }
 
@@ -171,7 +178,7 @@ fn known_outputs_are_constants_read_like_the_others() {
 
     let mut p = Price::new(PriceInputs { n: 50 });
     let s = p.settle();
-    assert_eq!(s.t_tax(), Ratio::from_integer(10));
+    assert_eq!(s.t(), Tax { tax: Ratio::from_integer(10) });
     assert_eq!(s.gross(), Ratio::from_integer(60));
     assert_eq!((s.t_rate(), s.t_label(), s.double_rate(), s.shown(), s.fixed()), (20, "20%", 40, "20%", 10));
 
@@ -190,6 +197,6 @@ fn outputs_hold_what_each_value_works_out() {
     let out = Price::eval(PriceInputs { n: 100 }).unwrap();
     assert_eq!(
         out,
-        PriceOutputs { t_tax: Ratio::from_integer(20), gross: Ratio::from_integer(120) }
+        PriceOutputs { t: Tax { tax: Ratio::from_integer(20) }, gross: Ratio::from_integer(120) }
     );
 }

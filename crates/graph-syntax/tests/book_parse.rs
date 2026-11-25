@@ -826,3 +826,34 @@ fn tests_with_their_subject_left_out() {
     // `.x` alone is a field name
     assert_eq!(ex(".x"), ".x");
 }
+
+#[test]
+fn an_export_may_be_written_with_its_definition() {
+    // `export App: { … };` is `App: { … };` then `export App;`
+    let p = prog("/// The app.\nexport App: { db, page: db.len };\nexport App;\nexport Window = graph_std::PoolVec<u16, 8>;");
+    assert_eq!(p.items.len(), 4);
+    match &p.items[0] {
+        Item::Statement(s) => {
+            assert_eq!(s.to_string(), stmt("App: { db, page: db.len };").to_string());
+            assert_eq!(s.doc.as_deref(), Some("The app."));
+        }
+        other => panic!("not the statement: {other}"),
+    }
+    for k in [1, 2] {
+        match &p.items[k] {
+            Item::Export(e) => {
+                assert_eq!(e.name.name, "App");
+                assert!(e.path.is_none());
+            }
+            other => panic!("not the export: {other}"),
+        }
+    }
+    // choosing a Rust store is another item, unchanged
+    match &p.items[3] {
+        Item::Export(e) => assert!(e.name.name == "Window" && e.path.is_some()),
+        other => panic!("not the store's export: {other}"),
+    }
+    // the definition is a statement like any other: its errors are its own
+    assert!(parse_error("export App: { a: };").contains("expected"));
+    assert!(parse_error("export App: { a: 1 }").contains("`;`"));
+}

@@ -243,7 +243,7 @@ pub(crate) fn defined_names(ts: TokenStream, out: &mut BTreeSet<String>) {
             );
             if kw {
                 if let Some(TokenTree::Ident(n)) = v.get(i + 1) {
-                    if n != "_" {
+                    if n != "_" && n != "fn" {
                         out.insert(n.to_string());
                     }
                 }
@@ -305,6 +305,157 @@ pub(crate) fn struct_module(ts: &TokenStream) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// A step two structs Rust runs both make, written once: a free `fn` with the same body in
+/// two structs' modules (`fn p_s(n: i32) -> String`, for `Pair.s` read by `A` and `B`),
+/// that names nothing else of its module, is taken out of them and given back as an item of
+/// its own, which both use (named as the first names it; the others' calls are pointed at
+/// it). The items, and the steps taken out.
+pub(crate) fn share_steps(items: Vec<TokenStream>) -> (Vec<TokenStream>, Vec<TokenStream>) {
+    use proc_macro2::{Delimiter, Group, TokenTree};
+    // each struct's module: its tokens before the braces, and its items
+    let mut mods: Vec<Option<(Vec<TokenTree>, Group, syn::File)>> = Vec::new();
+    for it in &items {
+        let parsed = struct_module(it).and_then(|_| {
+            let v: Vec<TokenTree> = it.clone().into_iter().collect();
+            let TokenTree::Group(g) = v.last()?.clone() else { return None };
+            let f = syn::parse2::<syn::File>(g.stream());
+            let mut f = f.ok()?;
+            // (a step too small for a `fn` of its own is written where it is used first)
+            crate::tidy::inline_small_fns(&mut f.items);
+            Some((v[..v.len() - 1].to_vec(), g, f))
+        });
+        mods.push(parsed);
+    }
+    let mut top: BTreeSet<String> = BTreeSet::new();
+    for (it, m) in items.iter().zip(&mods) {
+        if m.is_none() {
+            defined_names(it.clone(), &mut top);
+        }
+    }
+    // the free `fn`s of each module that name nothing else of it, by their body
+    let mut by_body: BTreeMap<String, Vec<(usize, String, syn::ItemFn)>> = BTreeMap::new();
+    for (k, m) in mods.iter().enumerate() {
+        let Some((_, _, f)) = m else { continue };
+        let mut own = BTreeSet::new();
+        for it in &f.items {
+            defined_names(quote::ToTokens::to_token_stream(it), &mut own);
+        }
+        own.remove("fn");
+        // the names the module's other items use
+        let mut used = BTreeSet::new();
+        for it in &f.items {
+            if !matches!(it, syn::Item::Fn(_)) {
+                token_idents(quote::ToTokens::to_token_stream(it), &mut used);
+            }
+        }
+        for it in &f.items {
+            let syn::Item::Fn(func) = it else { continue };
+            let name = func.sig.ident.to_string();
+            if !used.contains(&name) {
+                continue;
+            }
+            let ts = quote::ToTokens::to_token_stream(func);
+            let mut named = BTreeSet::new();
+            token_idents(ts, &mut named);
+            if named.contains("super") || named.iter().any(|n| *n != name && own.contains(n)) {
+                continue;
+            }
+            let mut anon = func.clone();
+            anon.sig.ident = Ident::new("__self", anon.sig.ident.span());
+            let key = quote::ToTokens::to_token_stream(&anon).to_string();
+            by_body.entry(key).or_default().push((k, name, func.clone()));
+        }
+    }
+    // the modules that already read an item of the expansion outside them (a type two
+    // structs share): only those take a step from outside too, so that an expansion whose
+    // modules read nothing outside them still goes where `use super::…` cannot be written
+    // (in a function body)
+    let reads_outside: Vec<bool> = mods
+        .iter()
+        .map(|m| {
+            m.as_ref().is_some_and(|(_, g, _)| {
+                let mut named = BTreeSet::new();
+                token_idents(g.stream(), &mut named);
+                named.iter().any(|n| top.contains(n))
+            })
+        })
+        .collect();
+    let mut shared = Vec::new();
+    // per module: the `fn`s taken out, and the calls to point elsewhere
+    let mut taken: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+    let mut renames: BTreeMap<usize, BTreeMap<String, String>> = BTreeMap::new();
+    for (_, fs) in by_body {
+        let modules: BTreeSet<usize> = fs.iter().map(|f| f.0).collect();
+        if modules.len() < 2 || modules.iter().any(|k| !reads_outside[*k]) {
+            continue;
+        }
+        let name = fs[0].1.clone();
+        if top.contains(&name) {
+            continue;
+        }
+        top.insert(name.clone());
+        for (k, n, _) in &fs {
+            taken.entry(*k).or_default().insert(n.clone());
+            if *n != name {
+                renames.entry(*k).or_default().insert(n.clone(), name.clone());
+            }
+        }
+        shared.push(quote::ToTokens::to_token_stream(&fs[0].2));
+    }
+    if shared.is_empty() {
+        return (items, shared);
+    }
+    // a call `old(…)` (not a method, not a definition) pointed at the shared `fn`
+    fn rename_calls(ts: TokenStream, map: &BTreeMap<String, String>) -> TokenStream {
+        let v: Vec<TokenTree> = ts.into_iter().collect();
+        let mut out = Vec::with_capacity(v.len());
+        for (i, t) in v.iter().enumerate() {
+            match t {
+                TokenTree::Ident(id) => {
+                    let call = matches!(v.get(i + 1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis);
+                    let after_dot = matches!(i.checked_sub(1).and_then(|j| v.get(j)), Some(TokenTree::Punct(p)) if p.as_char() == '.');
+                    let after_fn = matches!(i.checked_sub(1).and_then(|j| v.get(j)), Some(TokenTree::Ident(k)) if k == "fn");
+                    match map.get(&id.to_string()) {
+                        Some(n) if call && !after_dot && !after_fn => out.push(TokenTree::Ident(Ident::new(n, id.span()))),
+                        _ => out.push(t.clone()),
+                    }
+                }
+                TokenTree::Group(g) => {
+                    let mut n = Group::new(g.delimiter(), rename_calls(g.stream(), map));
+                    n.set_span(g.span());
+                    out.push(TokenTree::Group(n));
+                }
+                _ => out.push(t.clone()),
+            }
+        }
+        out.into_iter().collect()
+    }
+    let items = items
+        .into_iter()
+        .zip(mods)
+        .enumerate()
+        .map(|(k, (it, m))| {
+            let (Some(gone), Some((head, g, f))) = (taken.get(&k), m) else { return it };
+            let kept: Vec<TokenStream> = f
+                .items
+                .iter()
+                .filter(|x| !matches!(x, syn::Item::Fn(func) if gone.contains(&func.sig.ident.to_string())))
+                .map(quote::ToTokens::to_token_stream)
+                .collect();
+            let mut inner: TokenStream = kept.into_iter().collect();
+            if let Some(map) = renames.get(&k) {
+                inner = rename_calls(inner, map);
+            }
+            let mut ng = Group::new(Delimiter::Brace, inner);
+            ng.set_span(g.span());
+            let mut v = head;
+            v.push(TokenTree::Group(ng));
+            v.into_iter().collect()
+        })
+        .collect();
+    (items, shared)
 }
 
 /// The expansion's items (each a whole item, in order; empty where one moved), with each

@@ -7,7 +7,7 @@ use proc_macro2::{LexError, Span, TokenStream};
 
 pub mod book;
 mod error;
-pub use error::Error;
+pub use error::{Error, Fix};
 pub mod fmtspec;
 
 /// The tokens of a program's text. Inside `graph!` the text is read by Rust's own tokenizer,

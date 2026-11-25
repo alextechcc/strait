@@ -35,6 +35,20 @@ associated `const` per known struct of the plain types `Unit`, `Dims` and `Calib
 getters. Generated against target: `pace` 170 against 161, `monitor` 398 against 358 (a doc
 of several lines, `/** … */` as `prettyplease` writes it, is not counted).
 
+Exports list their outputs and inputs (the designer, 2026-11-24; OPEN_QUESTIONS 78): what Rust
+reads is exactly the fields a struct lists that the program works out, and a field that holds
+a struct is one output of a struct type, not one output per leaf. `pace` gives `speed`, a
+`Quantity { amount }` (161 → 165 lines); `price` gives `t`, a `Tax { tax }` (111 → 115);
+`monitor` gives `sensor`, a `Channel { count, volts: Volts, pressure: Pressure }` (357 → 360).
+Generated against target after it: `pace` 169 against 165, `price` 124 against 115, `monitor`
+398 against 360. Three targets were written for it first (generated, then target):
+
+| target | program | generated | target |
+| --- | --- | ---: | ---: |
+| `listed_struct.rs` | `Out: { n: Int32, f: Foo: { n }, a: f.a }`: `f` one output, a `Foo { a, junk }` | 98 | 91 |
+| `file_inputs.rs` | `Out: { n, m, a: foo.a, b: baz.r }` over names of the file: `OutInputs { n, m }`, `OutOutputs { a, b }`, nothing for `foo.junk` or `baz.other` | 86 | 95 |
+| `overlap.rs` | `A: { n, p: Pair: { x: n }, twice: p.d }`, `B: { n, q: Pair: { x: n } }`: two structs, each its own `n`; one `Pair` type and one `fn` for the text, outside both modules | 188 | 174 |
+
 ## Runner cells
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),

@@ -343,6 +343,8 @@ pub(crate) fn compile_program(
         cur_field: String::new(),
         cur_list_set: None,
         cur_struct: None,
+        struct_tys: vec![],
+        first_field_span: None,
     };
     let r = lw.run();
     // the lowering is part of the compile's request (`eval::Budget`)
@@ -450,6 +452,11 @@ struct Lower<'a> {
     /// The struct whose outputs are being made: its term, and its given fields (an `Html`
     /// output that waits for a field of a part that is not one of these is not an output).
     cur_struct: Option<(TermId, Vec<String>)>,
+    /// The struct values among the outputs of the struct being lowered: (path, the name of
+    /// their definition, if they are of one).
+    struct_tys: Vec<(Vec<String>, Option<String>, Vec<String>)>,
+    /// The first field of the exported struct being lowered, where a field is added.
+    first_field_span: Option<Span>,
 }
 
 /// The store lines of the library (`export List = graph_std::VecList<_>;`).
@@ -629,7 +636,11 @@ impl Lower<'_> {
                 // step 4; the others are still made
                 // (what is met looking at it is its own: `needs_itself_in`)
                 let before = self.ev.needs_itself.len();
+                if self.exported.contains(&name) {
+                    self.ev.export_reads = Some(super::eval::ExportReads { name: name.clone(), ..Default::default() });
+                }
                 let a = self.analyse(sv, span);
+                self.ev.export_reads = None;
                 for x in &mut self.ev.needs_itself[before..] {
                     x.2.get_or_insert(i);
                 }
@@ -1023,6 +1034,10 @@ impl Lower<'_> {
         let fresh = sv.fresh(&self.ev.made);
         let inst = self.ev.fresh_sym(crate::types::any());
         fresh.inst.set(Some(inst));
+        if let Some(er) = &mut self.ev.export_reads {
+            er.inst = inst;
+            er.fields = fresh.fields().into_iter().collect();
+        }
         let mut a = Analysis {
             inst,
             this: fresh.clone(),
@@ -1049,6 +1064,9 @@ impl Lower<'_> {
         }
         order.extend(later);
         for f in order {
+            if let Some(er) = &mut self.ev.export_reads {
+                er.through = f.clone();
+            }
             let v = self.ev.field(&fresh, &f, span)?;
             // a map Rust gives under a rule (`rules.rs`): a `HashMap` of the Rust types; a
             // rule that says more than the types say would be checked at the door, which
@@ -1120,8 +1138,15 @@ impl Lower<'_> {
         self.runner = name.clone();
         self.empty_tests.clear();
         let outer_known = std::mem::take(&mut self.known_struct_outs);
+        let outer_tys = std::mem::take(&mut self.struct_tys);
+        let outer_reads = self.ev.export_reads.take();
+        if self.exported.contains(&name) {
+            self.ev.export_reads = Some(super::eval::ExportReads { name: name.clone(), ..Default::default() });
+        }
         let r = self.struct_item_inner(i, sv, span, &name);
+        self.ev.export_reads = outer_reads;
         self.known_struct_outs = outer_known;
+        self.struct_tys = outer_tys;
         r
     }
 
@@ -1233,6 +1258,9 @@ impl Lower<'_> {
             let is_struct = matches!(v, V::Struct(_));
             let before = outs.len();
             let fspan = field_span(&a.this, &f).unwrap_or(span);
+            if let Some(er) = &mut self.ev.export_reads {
+                er.through = f.clone();
+            }
             if let Err(d) = self.flatten(vec![f.clone()], v, &mut outs, fspan, 0) {
                 if !is_struct {
                     // named with its set as written (`a: Inc | Str`)
@@ -1265,6 +1293,9 @@ impl Lower<'_> {
                 left_out.push(Error::new(d.code, d.at, format!("the field `{f}`: {}", d.message)));
                 self.note_error(&format!("{name}.{f}"), why);
             }
+        }
+        if let Some(er) = self.ev.export_reads.clone() {
+            self.unlisted_inputs(&name, &a, &er)?;
         }
         // a field that needs itself inside a choice made as the program runs (`fact: { n: n
         // - 1 }` in an arm of `match n`: inside the braces `n` is the new struct's own field,
@@ -1395,6 +1426,10 @@ impl Lower<'_> {
         for k in &known_structs {
             self.struct_out_vals.push((format!("{name}.{}", k.name), span, k.value.clone()));
         }
+        // what Rust reads: the fields the struct lists, a struct one output of its own
+        let mut listed = self.listed(&name, &ospan_paths);
+        // in the order the struct writes them
+        listed.sort_by_key(|l| field_span(&a.this, &l.name).map(|s| (s.start().line, s.start().column)));
         // the struct's conditions (`n * 2 < 100: true`): each is tested when Rust gives the
         // inputs it reads, as the evaluator tests it (`fits` of the condition's value)
         let mut cond_terms = Vec::new();
@@ -1457,6 +1492,12 @@ impl Lower<'_> {
                     format!("{what} depends on the kept field `{k}`: after the first settle `{k}` is what `next.{k}` was, worked out by the program rather than given by Rust, so nothing would test it then (give `next.{k}` a value the struct always accepts, with `wrap`, `saturate` or a `match` whose arms all give one)"),
                 ));
             }
+        }
+        // what an exported struct reads, it lists (the designer, 2026-11-24): a name of the
+        // file read as a value is its field of that name, and each field Rust gives is read
+        if let Some(er) = self.ev.export_reads.clone() {
+            self.unused_inputs(&name, &a, &sub, &kept, span)?;
+            let _ = er;
         }
         let mut ports = Vec::new();
         for (path, g) in &sub.ports {
@@ -1528,7 +1569,7 @@ impl Lower<'_> {
                 let is_kept = path.len() == 1 && kept.contains(&path[0]);
                 inputs.push((path.clone(), kind, is_kept));
             }
-            let outputs = ospan_paths.clone();
+            let outputs = listed.iter().map(|l| vec![l.name.clone()]).collect();
             self.runners.push(RunnerInfo {
                 name: name.clone(),
                 rust_name: rust_name.clone(),
@@ -1545,6 +1586,7 @@ impl Lower<'_> {
             checks: vec![],
             check_fields: vec![],
             known_structs,
+            listed,
             span,
         };
         for (t, csp, field) in cond_terms {
@@ -1586,6 +1628,123 @@ impl Lower<'_> {
         }
         self.exports.push(Export::Graph(ge));
         Ok(())
+    }
+
+    /// The inputs an exported struct needs against those it lists: a name of the file it
+    /// reads as a value (`m`, through `b: baz.r`) that is not a field of it, and a field it
+    /// lists for Rust to give that nothing reads, are each an error, with the edit that
+    /// mends it.
+    fn unlisted_inputs(&mut self, name: &str, a: &Analysis, er: &super::eval::ExportReads) -> Result<(), Error> {
+        // where a field is added: before the first field written
+        let first = a
+            .this
+            .fields()
+            .into_iter()
+            .filter_map(|f| field_span(&a.this, &f))
+            .min_by_key(|s| (s.start().line, s.start().column));
+        self.first_field_span = first;
+        if let Some((n, through, at)) = er.unlisted.first() {
+            let mut e = Error::new(
+                "E-UNLISTED",
+                *at,
+                format!("`{name}` reads `{n}` (through `{through}`), which it does not list: add `{n}`"),
+            )
+            .with_because(format!("an exported struct lists every input it needs; `{n}` is a name of the file that nothing decides, so Rust gives it"))
+            .with_help(format!("write `{n}` among the fields of `{name}` (short for `{n}: ^{n}`)"));
+            if let Some(f) = first {
+                e = e.with_fix(graph_syntax::Fix { at: f, text: format!("{n}, "), insert: true, remove_comma: false });
+            }
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// A field an exported struct lists for Rust to give that nothing it gives reads.
+    fn unused_inputs(&mut self, name: &str, a: &Analysis, sub: &Subst, kept: &[String], span: Span) -> Result<(), Error> {
+        // a field it lists of which nothing is read (a struct Rust gives, part of which is
+        // read, is read: Rust gives that part)
+        let mut unused: Vec<&Vec<String>> = sub
+            .given
+            .keys()
+            .filter(|p| {
+                a.given.iter().any(|(g, _)| *g == p[0])
+                    && !kept.contains(&p[0])
+                    && !sub.port_of.keys().any(|q| q[0] == p[0])
+            })
+            .collect();
+        unused.sort();
+        if let Some(p) = unused.first() {
+            let p = &vec![p[0].clone()];
+            let at = path_span(&a.this, p).unwrap_or(span);
+            let whole = p.join(".");
+            let mut e = Error::new(
+                "E-UNUSED-INPUT",
+                at,
+                format!("`{name}` lists the input `{whole}`, which nothing it gives reads: remove it"),
+            )
+            .with_because("an input of an exported struct is something Rust gives it, and one that nothing reads would be given for nothing");
+            // a field of its own (not one inside a struct it holds) is removed whole
+            if p.len() == 1 {
+                if let Some(f) = statement_span(&a.this, &p[0]) {
+                    e = e.with_fix(graph_syntax::Fix { at: f, text: String::new(), insert: false, remove_comma: true });
+                }
+            }
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// The fields a struct lists that Rust reads, from the paths of its outputs: a path of
+    /// one field is that output; a longer one is a field of the struct its first field
+    /// holds, which is one output of a Rust struct type (`f: Foo` for `f.a`, `f.junk`).
+    fn listed(&self, name: &str, paths: &[Vec<String>]) -> Vec<crate::Listed> {
+        use crate::{Listed, Shape};
+        fn insert(fields: &mut Vec<(String, Shape)>, path: &[String], at: &[String], j: usize, ty: &dyn Fn(&[String]) -> String) {
+            let f = &path[0];
+            if path.len() == 1 {
+                fields.push((f.clone(), Shape::Out(j)));
+                return;
+            }
+            let mut here: Vec<String> = at.to_vec();
+            here.push(f.clone());
+            let k = match fields.iter().position(|(g, s)| g == f && matches!(s, Shape::Struct { .. })) {
+                Some(k) => k,
+                None => {
+                    fields.push((f.clone(), Shape::Struct { ty: ty(&here), fields: vec![] }));
+                    fields.len() - 1
+                }
+            };
+            if let Shape::Struct { fields: inner, .. } = &mut fields[k].1 {
+                insert(inner, &path[1..], &here, j, ty);
+            }
+        }
+        // a struct of a definition is of that definition's type; another is named by where
+        // it is (`OutF`)
+        let ty = |p: &[String]| -> String {
+            match self.struct_tys.iter().find(|(q, _, _)| q.as_slice() == p) {
+                Some((_, Some(d), _)) => upper_camel(d),
+                _ => upper_camel(&format!("{name}_{}", p.join("_"))),
+            }
+        };
+        let mut fields: Vec<(String, Shape)> = Vec::new();
+        for (j, p) in paths.iter().enumerate() {
+            insert(&mut fields, p, &[], j, &ty);
+        }
+        // the fields of each struct in the order its definition writes them
+        fn order(fields: &mut [(String, Shape)], at: &[String], tys: &[(Vec<String>, Option<String>, Vec<String>)]) {
+            for (f, s) in fields.iter_mut() {
+                if let Shape::Struct { fields: inner, .. } = s {
+                    let mut here = at.to_vec();
+                    here.push(f.clone());
+                    if let Some((_, _, o)) = tys.iter().find(|(q, _, _)| *q == here) {
+                        inner.sort_by_key(|(g, _)| o.iter().position(|x| x == g).unwrap_or(usize::MAX));
+                    }
+                    order(inner, &here, tys);
+                }
+            }
+        }
+        order(&mut fields, &[], &self.struct_tys);
+        fields.into_iter().map(|(name, shape)| Listed { name, shape }).collect()
     }
 
     /// A field that needs itself inside a choice made as the program runs, met while the
@@ -2556,19 +2715,9 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// A known struct as a value of a plain type: the type of the definition it narrows
-    /// (`no_dims` is a `Dims`), or else one named after it (`metre`, a `Metre`; a struct in
-    /// a field, after the field: `MetreDims`).
-    fn plain_value(
-        &mut self,
-        sv: &Rc<StructV>,
-        own: &str,
-        span: Span,
-        depth: u32,
-    ) -> Result<PlainVal, String> {
-        if depth > 16 || self.walking_into(sv) {
-            return Err("it holds a struct of its own definition".into());
-        }
+    /// The struct definition of the program a struct value is of: the one it narrows with
+    /// the most fields written (`Volts`, not `Quantity`), or else the one only it fits.
+    fn def_of(&mut self, sv: &Rc<StructV>, span: Span) -> (Option<String>, Option<Rc<StructV>>) {
         let keys = sv.lit_keys();
         // the sets of the program that are structs (not known values)
         let mut sets: Vec<(String, Rc<StructV>)> = Vec::new();
@@ -2607,12 +2756,30 @@ impl Lower<'_> {
             found
         };
         let def_name = narrows.or_else(fits);
-        // the fields in the order the definition writes them (`m, kg, s, A, …`), then the
-        // value's own
-        let mut order: Vec<String> = Vec::new();
         let def_sv = def_name
             .as_ref()
             .and_then(|n| sets.iter().find(|(x, _)| x == n).map(|x| x.1.clone()));
+        (def_name, def_sv)
+    }
+
+    /// A known struct as a value of a plain type: the type of the definition it narrows
+    /// (`no_dims` is a `Dims`), or else one named after it (`metre`, a `Metre`; a struct in
+    /// a field, after the field: `MetreDims`).
+    fn plain_value(
+        &mut self,
+        sv: &Rc<StructV>,
+        own: &str,
+        span: Span,
+        depth: u32,
+    ) -> Result<PlainVal, String> {
+        if depth > 16 || self.walking_into(sv) {
+            return Err("it holds a struct of its own definition".into());
+        }
+        let keys = sv.lit_keys();
+        let (def_name, def_sv) = self.def_of(sv, span);
+        // the fields in the order the definition writes them (`m, kg, s, A, …`), then the
+        // value's own
+        let mut order: Vec<String> = Vec::new();
         for src in def_sv.iter().chain(std::iter::once(sv)) {
             for p in &src.pieces {
                 if let Piece::Lit { lit, .. } = p {
@@ -3043,6 +3210,25 @@ impl Lower<'_> {
             } => Ok(()),
             V::Struct(sv) if !self.walking_into(sv) => {
                 let sv = sv.clone();
+                let (def, def_sv) = self.def_of(&sv, span);
+                // its fields in the order its definition writes them, then its own
+                let mut order: Vec<String> = Vec::new();
+                for src in def_sv.iter().chain(std::iter::once(&sv)) {
+                    for p in &src.pieces {
+                        if let Piece::Lit { lit, .. } = p {
+                            for st in &lit.stmts {
+                                if let ast::Left::Pattern(pt) = &st.left {
+                                    for n in pt.names() {
+                                        if !order.contains(&n.name) {
+                                            order.push(n.name.clone());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                self.struct_tys.push((path.clone(), def, order));
                 self.walking.push(sv.lit_keys());
                 let r = (|| {
                     for f in sv.fields() {
@@ -3530,6 +3716,30 @@ impl Lower<'_> {
                         "symbol {t} left; runner inst {}; known paths {:?}",
                         sub.inst, self.sym_paths
                     );
+                }
+                // a struct of the file an exported struct reads, with a field nothing
+                // decides: an input it does not list
+                if let Some(er) = &self.ev.export_reads {
+                    let through = er
+                        .structs
+                        .iter()
+                        .find(|(_, t)| self.cur_field == *t || self.cur_field.starts_with(&format!("{t}_")))
+                        .or(er.structs.first())
+                        .cloned();
+                    if let Some((n, t)) = through {
+                        let e = Error::new(
+                            "E-UNLISTED",
+                            span,
+                            format!("`{}` reads `{n}` (through `{t}`), a struct of the file with a field that nothing decides, which it does not list: add `{n}`", self.runner),
+                        )
+                        .with_because(format!("an exported struct lists every input it needs; a field of `{n}` that nothing decides is one, which Rust gives"))
+                        .with_help(format!("write `{n}` among the fields of `{}` (short for `{n}: ^{n}`): then Rust gives the fields of it that nothing decides, and reads the others", self.runner));
+                        let e = match self.first_field_span.take() {
+                            Some(f) => e.with_fix(graph_syntax::Fix { at: f, text: format!("{n}, "), insert: true, remove_comma: false }),
+                            None => e,
+                        };
+                        return Err(e);
+                    }
                 }
                 return Err(Error::new(
                     "E-UNSUPPORTED",
@@ -5378,6 +5588,25 @@ fn field_span(sv: &StructV, f: &str) -> Option<Span> {
                         if n.name == f {
                             return Some(n.span);
                         }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The whole statement that gives a field of a struct (`n: Int32`), its last if several.
+fn statement_span(sv: &StructV, f: &str) -> Option<Span> {
+    for p in sv.pieces.iter().rev() {
+        if let Piece::Lit { lit, skip, .. } = p {
+            if skip.contains(f) {
+                continue;
+            }
+            for st in lit.stmts.iter().rev() {
+                if let ast::Left::Pattern(pt) = &st.left {
+                    if pt.names().iter().any(|n| n.name == f) {
+                        return Some(st.span);
                     }
                 }
             }
