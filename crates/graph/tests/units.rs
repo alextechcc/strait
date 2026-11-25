@@ -155,7 +155,7 @@ mod written {
 #[test]
 fn a_quantity_written_with_a_suffix_is_the_same_in_rust_and_the_evaluator() {
     let mut g = written::Leg::new(written::LegInputs { taken_amount: 0.25 });
-    let rust = g.settle().speed_amount();
+    let rust = g.settle().speed().amount;
     assert_eq!(rust, 50.0);
     // the evaluator gives the same, from the same program
     let units = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/units/units.graph");
