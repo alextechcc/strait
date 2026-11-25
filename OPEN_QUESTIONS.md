@@ -862,9 +862,11 @@ export Counter;
   0` is the count before, or 0 at the first pass. The first value is in the program and may
   read the first inputs.
 - **The host feeds back the last pass.** The generator runs an export that is a `Stateful`
-  again and again and gives each pass back as `last`. **Only the fields read through
-  `last` are kept**: the counter keeps one number, as an `Option` of a Rust struct with only
-  those fields (pay for what you use); giving them back is one `update` (question 80).
+  again and again and gives each pass back as `last`. **A struct narrows `last` to what
+  it keeps** (decided 2026-11-25): `Counter: Stateful: { last: { count: Count } | None, … }`.
+  The host keeps exactly the fields that set names: the counter keeps one number, as an
+  `Option` of a Rust struct with only those fields (pay for what you use); that set is also
+  the save format, checked on restore; giving them back is one `update` (question 80).
 - `last.count` is checked against `Counter`'s own fields, so a misspelt field does not
   build. `last.last.count` is the count two passes back, and keeps one more pass.
 - A whole run is tested in the language with the prelude's `run`, the pass as the state:
