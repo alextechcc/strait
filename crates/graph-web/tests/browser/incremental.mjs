@@ -41,7 +41,12 @@ try {
       assert.equal(runs.at(-1).flow, undefined);
       assert.equal(runs.at(-1).cell, built, "the same compiled graph is reused");
       assert.equal(runs.at(-1).run.ok, true);
-      assert.deepEqual(Object.values(runs.at(-1).run.ran).flat(), ["result"]);
+      // Every step of PortParser reads `port_text`, its only input: the test `text == ""`
+      // (a step the compiler names `s…`), the parse `input_.int`, and `result`. So each is
+      // forgotten and worked out again when it is read (book: rust/structs-rust-runs.md). The
+      // empty text is answered by the first test alone: its parse is never read.
+      const ran = Object.values(runs.at(-1).run.ran).flat().map(n => /^s\d+$/.test(n) ? "is-empty" : n);
+      assert.deepEqual(ran, value === "" ? ["is-empty", "result"] : ["is-empty", "int", "result"]);
       console.log(`${width}px ${JSON.stringify(value)} => ${await output.textContent()} (update + verification ${Math.round(performance.now()-time)} ms)`);
     }
     // Re-offering the same value sends no work, and a late answer cannot replace a newer edit.
@@ -62,6 +67,8 @@ try {
     assert.deepEqual(errors, []);
     // Source edits rebuild the graph, then independent inputs invalidate independent outputs.
     await page.click("#reset"); await idle();
+    // (on a phone the Application tab is in front of the notebook: back to its cells)
+    if (width < 600) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); }
     const source = 'a: Int32; b: Int32; export Pair: { a, b, first: f"a={a}", second: f"b={b}" };';
     await page.locator(".cell textarea").first().fill(source);
     await page.waitForFunction(() => document.querySelector('#apexports .ap-out[data-x="Pair"]'));

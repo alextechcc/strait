@@ -5048,14 +5048,19 @@ impl Lower<'_> {
         let mut ls = Vec::new();
         leaves(v, &mut ls);
         let mixed = ls.iter().any(|leaf| !matches!(leaf, V::Struct(_)));
+        // what a choice of structs and other values is when it has no Rust form: one of its
+        // other values is not a value Rust holds (a given input's set, `a: Inc | Str`)
+        let not_built = || Error::new(
+            "E-UNSUPPORTED",
+            span,
+            "not built yet: a run-time choice of structs and other values",
+        );
         // the store of each alternative: a struct definition it is made from
         let mut alt_stores = Vec::new();
         let mut alternatives = Vec::new();
         for l in &ls {
             let V::Struct(l) = l else {
-                let term = self.ev.term_of(l).ok_or_else(|| Error::new(
-                    "E-UNSUPPORTED", span, "this alternative has no Rust representation",
-                ))?;
+                let term = self.ev.term_of(l).ok_or_else(not_built)?;
                 alternatives.push(self.ev.cx.term_desc[term as usize].clone());
                 continue;
             };
@@ -5074,9 +5079,7 @@ impl Lower<'_> {
         }
         if mixed {
             let desc = crate::value::union_of(alternatives);
-            let store = self.choice_store(&desc, "result", span).ok_or_else(|| Error::new(
-                "E-UNSUPPORTED", span, "this choice of values has no Rust representation",
-            ))?;
+            let store = self.choice_store(&desc, "result", span).ok_or_else(not_built)?;
             return self.make_choice_term(v, &self.store_desc(store), span);
         }
         alt_stores.sort_unstable();
