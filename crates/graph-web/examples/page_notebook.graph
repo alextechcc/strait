@@ -4,18 +4,26 @@
 //! looked at go in; the page's HTML comes out. The page is made of small parts, each a
 //! struct with a `view`, and one of them, a user's name, needs the database of users,
 //! which is given once near the top and never passed down by hand. Turn **Runtime** on and
-//! give the inputs (`users` and `comments` as rows, `selected` as a text): the page is
-//! worked out again. The book's own version, which Rust runs, is
+//! give the inputs (`users` as ids with their names, `comments` as rows, `selected` as an
+//! id): the page is worked out again. The book's own version, which Rust runs, is
 //! `crates/graph/examples/reactive_page`.
 //!
 //! ## The inputs
+//!
+//! Each says what it is, no more and no less. A user's id is a `UserId`; the users are a
+//! struct whose fields are the ids, each holding that user's name, and a struct has each
+//! field once, so no id can be there twice.
 
-/// Each user: an id and a name.
-users: [[Str, Str]; _];
-/// Each comment: the author's id and the words.
-comments: [[Str, Str]; _];
+/// A user's id: `u` and digits.
+UserId: Str: r"u[0-9]+";
+/// A user's name: not empty.
+UserName: Str: != "";
+/// Every user: a name by id (a field per id, so each id once).
+users: { id: name for [id, name] in [[UserId, UserName]; _] }: {};
+/// Each comment: its author's id and the words.
+comments: [{ author: UserId, words: Str }; _];
 /// The id of the user being looked at.
-selected: Str;
+selected: UserId;
 
 //! ## HTML values
 //!
@@ -60,8 +68,8 @@ comment: Component: { show_user: UserProfile, author: Str, words: Str,
 //! list of components as long as a list not known yet is not built: book/src/limits):
 
 /// Every comment, in a list.
-comment_list: Component: { show_user: UserProfile, items: [[Str, Str]; _],
-    each: [(comment: { show_user, author: who, words: said }).html for [who, said] in items],
+comment_list: Component: { show_user: UserProfile, items: [{ author: UserId, words: Str }; _],
+    each: [(comment: { show_user, author: one.author, words: one.words }).html for one in items],
     written: (join: { parts: each, by: "" }).text,
     view: ul: { class: "comments", body: { content_type: "text/html", html: written } } };  // quiet
 
@@ -69,16 +77,10 @@ comment_list: Component: { show_user: UserProfile, items: [[Str, Str]; _],
 //!
 //! Made from the inputs. The database is given once, to `profile`, which then waits only
 //! for a `user_id`; each part is written out as an `Html`, and the whole page holds them.
-//! An id given twice makes the database empty: nobody is known.
 
 page: {
-    users, comments, selected,          // given: the inputs
-
     // the database, given once: `profile` now waits only for a `user_id`
-    profile: UserProfile: { db: match ({ id: name for [id, name] in users }) {
-        NotUnique => {},                         // an id given twice: nobody is known
-        found     => found,
-    } },
+    profile: UserProfile: { db: users },
 
     // the parts, each given the component as it is
     top:  banner: { show_user: profile, current: selected },
@@ -90,7 +92,7 @@ page: {
     view: main: { body: [top, div: { class: "body", body: [side, talk] }] },
 };  // quiet: `shown` below is the page
 
-export page;
+export Page: { html: page.view };
 
 //! ## What it shows
 //!

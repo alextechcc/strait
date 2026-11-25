@@ -208,11 +208,13 @@ the fields it lists and the inputs it reads), one section each, named as in the 
 - **Inputs:** exactly the export's inputs: its own fields nothing decides and the inputs of
   the program its fields read (as lowering says them, the struct's inputs; for an export
   with no Rust form yet, `exports[].inputs`: the inputs of the program its steps read), in
-  the program's order. Each row is one line: the name (a button that goes to
-  the input's control at its cell), its set, small and muted, and the same editor the cell
-  has: a view of the one store, so the two stay in step. A kept input (Steps, Messages) is
-  marked "↺ kept", explained in its tooltip; after the first step it is read-only and says
-  what it is now.
+  the program's order. The inputs and the outputs are one form: a column of names, as wide
+  as the longest name, and right beside each name its control or its value (a narrow pane:
+  under it). An input's name is a button that goes to its control at its cell, with its
+  set small and muted under it; beside it is the same editor the cell has: a view of the
+  one store, so the two stay in step. A kept input (Steps, Messages) is marked "↺ kept"
+  after its control, explained in its tooltip; after the first step it is read-only and
+  says what it is now, there too. A cell's controls are laid out the same way.
 - **Outputs:** the fields the export lists that are worked out (a kept field given back is
   its input's row). Each is shown as a cell shows a value, with the same code (`drawResult`,
   `outputViews`, `graphOutputs.renderers`) and its tab bar (Pretty/Compact, Page/Source/
@@ -366,8 +368,18 @@ list, a struct or a choice:
   (tags, `Red | Green`): a list to pick from, a text shown quoted;
 - `option` (`T | None`, `Option<T>`): None or Some, then the editor; `enum` (`Int32 |
   "auto"`, a choice of structs, a Rust enum): the variant, then its body;
-- `list` (`[T; <= n]`, `Vec<T>`, `[T; N]`), `map`, `set`: rows of the member's editor, no
-  more than the type allows; `struct`, `tuple`: its fields;
+- `list` (`[T; <= n]`, `Vec<T>`, `[T; N]`), `map`, `set`: a row a member (its index, the
+  member's editor, ×), and after the last an empty row to type into: what is typed there
+  is a new member (a pick or a tick there too). Enter goes to the next row (from the last,
+  to the empty one); Backspace in an empty row takes it out; a row moves by its handle
+  ⠿ (dragged, by mouse or touch; or tapped, then the handle of the place it goes) or with
+  Alt+↑/↓. The limit is shown quietly ("3 / 8") and the empty row is shut at it. Lines
+  pasted into a list of texts or numbers are a member each. A list of structs whose fields
+  are each one box or pick is a table (a column a field; lines pasted with tabs fill the
+  columns), of larger members cards. A list or set of a few choices (tags, a small range,
+  a pick) is chips: a set's toggle; a list's members are chips (× takes one out, Alt+←/→
+  moves one) followed by a chip per choice that adds it. A map's name given twice, or a
+  set's member, is marked as it is typed, and not taken. `struct`, `tuple`: its fields;
 - `ref`: a type inside itself (`struct Tree { kids: Vec<Tree> }`), made as deep as asked;
 - `expr`, anything else: a value written in the language.
 

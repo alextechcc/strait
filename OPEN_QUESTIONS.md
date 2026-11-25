@@ -3722,3 +3722,52 @@ agreement test `crates/graph/tests/fields_by_name_rust.rs`.
   the field `"1"` as `.name` would, and fails where `.name` fails.
 - Whether a walk with a text pattern (`[v for "x": v in point]`) gives `[3]` as the book says:
   it gives `[]` today (found while testing; not touched here).
+## 88. A condition across a list's members: `Unique`, "no member twice"
+
+**What it is.** A set of lists whose members are all different (ids, say) cannot be written
+today. The natural spelling is a prelude set that a list is narrowed by, `ids: [UserId; _]:
+Unique;`, written the way a struct type checks itself, with a `type` field:
+
+```
+Unique: xs: { type: match ({ x.repr: x for x in xs }) { NotUnique => false, _ => true } };
+```
+
+It does not work, for two reasons found when trying it (2026-11-24):
+
+- `xs` in `xs: { … }` names the struct being written, not the value it narrows: inside the
+  braces `xs` has the one field `type`, so `for x in xs` is `E-WALK` ("a struct is walked
+  as its fields"), and `xs.len` is `E-NO-FIELD`.
+- A list is not given the default rule's `type`: `(["a", "b"]) is xs: [_; _]: { type: … }`
+  is `false` for every list, since a struct pattern asks that its fields be there and a list
+  has no `type`. So `[Str; _]: Unique: ["a", "b"]` is refused like `["a", "a"]`.
+
+Spellings with `match` and `never` (`Unique: xs: [_; _]: match … { NotUnique => never, _ =>
+_ }`) are refused too: a value's name is read only inside the braces that follow it.
+
+(`repr` does tell members apart for numbers, texts and lists, `("a").repr` is `"\"a\""`; a
+struct of yours has no `repr` unless it writes one, so `x.repr` would refuse a list of
+plain structs. Keying by the member itself is not possible either: a field name is a text.)
+
+**What other languages do.** Most say it with a type that cannot hold a repeat (a set, a
+map keyed by the id) rather than a list with a check; refinement types (Liquid Haskell, F*)
+and JSON Schema's `uniqueItems` state it as a predicate on the whole list. In Rust it is a
+`HashSet`, or a check at the door (`set.len() == vec.len()`).
+
+**Options.** (A) Let a name written before a chain (`xs: [_; _]: { … }`) mean the whole
+value being narrowed, so its `type` sees the list, and give lists the default rule (a list
+then has a `type` field when it is narrowed by a struct with one). (B) A condition written
+as a section over the whole value (`.is_unique`, a prelude field of every list worked out
+with the comprehension above), used as `[UserId; _]: .is_unique == true`. (C) Say
+uniqueness only by shape: a struct whose field names are the ids (`{ k: Name for k in UserId }`
+or a map made from pairs), as the reactive page now does for its users.
+
+**Consequences.** (A) changes what a value's name means in every chain and needs lists to
+carry the default rule (a cost for every list). (B) needs a prelude field of lists and
+sections over a whole value; Rust's door check is a `HashSet` length compare. (C) works for
+a key with a value; it cannot say "a list of ids with no repeat" when there is nothing to
+key, and `in` over the names of such a struct (to pick one of the ids) is not built
+(`E-UNSUPPORTED: in on something that is not a list of known members`).
+
+**Recommendation.** (B): it adds one field written in the prelude, no new meaning for names,
+and the editor can refuse a repeat as it is typed (the list editor already marks a set's
+member given twice).

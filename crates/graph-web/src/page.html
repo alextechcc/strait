@@ -105,8 +105,22 @@
   /* the preview: what each name of the cell was worked out to, set off from the code */
   /* the Inputs box (Runtime): on top of a cell that defines inputs of the program */
   .pv { margin:0; padding:6px 10px 8px 12px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--accent) 6%, var(--card)); border-radius:0 7px 0 0; font-size:12.5px; color:var(--fg); }
-  .pv .row.inp { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; padding:3px 0; }
-  .pv .row.inp > .k-def { min-width:5em; }
+  /* the inputs a cell declares: a name column (each name's set under it), the control beside it */
+  .pv .pvins { display:grid; grid-template-columns:minmax(6.5em, max-content) minmax(0, 1fr); column-gap:12px; row-gap:2px; }
+  .pv .row.inp { grid-column:1 / -1; display:grid; grid-template-columns:subgrid; align-items:start; padding:2px 0; min-width:0; }
+  .pv .inlab { display:flex; flex-direction:column; min-width:0; padding-top:3px; }
+  .pv .inlab .k-def { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:16em; }
+  .pv .inlab .inset { width:0; min-width:100%; color:var(--muted); font-size:11px; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .pv .row.inp .inslot { display:flex; min-width:0; }
+  .pv .row.inp .inbox { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; min-width:0; max-width:100%; }
+  .pv .row.inp .inbox > .vlist, .pv .row.inp .inbox > .vstruct, .pv .row.inp .inbox > .vchoice, .pv .row.inp .inbox > .vchips { flex:1 1 100%; margin:0; max-width:34em; }
+  .pv .row.inp .inbox > .vwrap > .vty { display:none; }
+  .pv .row.inp .inbox .inmeta { margin:0; }
+  @media (max-width: 420px) {
+    .pv .pvins { grid-template-columns:minmax(0, 1fr); }
+    .pv .inlab { flex-direction:row; flex-wrap:wrap; align-items:baseline; gap:0 8px; }
+    .pv .inlab .inset { width:auto; min-width:0; }
+  }
   .pv .inhead { font:600 10px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
   .pv::before { content:none; display:block; font:600 10px/1.6 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); opacity:.8; }
   .pv .pvto { color:var(--muted); margin:0 .45em; }
@@ -218,13 +232,22 @@
   .rp-every input { width:5em; padding:1px 4px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); }
   .rp-composer { display:inline-flex; flex-wrap:wrap; gap:6px; min-width:0; }
   .rp-composer select.v, .rp-composer input.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); }
-  .ap-rows { display:grid; min-width:0; }
-  .ap-rows + .ap-rows { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
-  .ap-in { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; padding:3px 4px; margin:0 -4px; border-radius:6px; font-size:13px; min-width:0; }
-  .ap-in .inslot { margin-left:auto; min-width:0; max-width:100%; display:flex; justify-content:flex-end; }
-  .ap-in .inbox { display:inline-flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:2px 6px; max-width:100%; }
+  /* An export's inputs and outputs are one form: a column of names (as wide as the longest
+     name, each input's set small under it) and, right beside it, the control or the value */
+  .ap-form, .ap-rows { display:grid; grid-template-columns:minmax(6.5em, max-content) minmax(0, 1fr); column-gap:12px; min-width:0; }
+  .ap-form > .ap-rows { grid-column:1 / -1; grid-template-columns:subgrid; }
+  .ap-form > .ap-rows + .ap-rows { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
+  .ap-in, .ap-out { grid-column:1 / -1; display:grid; grid-template-columns:subgrid; align-items:start; padding:3px 4px; margin:0 -4px; border-radius:6px; font-size:13px; min-width:0; }
+  .ap-lab { display:flex; flex-direction:column; align-items:flex-start; min-width:0; padding-top:3px; }
+  .ap-lab .ap-n { max-width:16em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* (the set does not widen the column: it wraps under the name) */
+  .ap-lab .ap-set { width:0; min-width:100%; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .ap-in .inslot { min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; }
+  .ap-in .inslot > .inbox, .pv .row.inp .inslot > .inbox { flex:1 1 auto; }
+  .ap-in .inbox { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; min-width:0; max-width:100%; }
+  .ap-in .inbox > .vlist, .ap-in .inbox > .vstruct, .ap-in .inbox > .vchoice, .ap-in .inbox > .vchips { flex:1 1 100%; margin:0; }
   .ap-in .inmeta:empty { display:none; }
-  .ap-in .inmeta { flex-basis:100%; text-align:right; font-size:12px; }
+  .ap-in .inmeta { font-size:12px; margin:0; }
   .ap-in input.v, .ap-in select.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
   .ap-in input.vtext { width:14em; max-width:55vw; }
   .ap-in input.vnum { width:8em; max-width:40vw; }
@@ -235,8 +258,9 @@
   .ap-out .viewtabs button { font-size:11px; padding:0 7px; min-height:20px; }
   .ap-set { color:var(--muted); font-size:11.5px; overflow-wrap:anywhere; min-width:0; }
   .ap-kept { font-size:11.5px; color:var(--viz-test); cursor:help; white-space:nowrap; }
-  .ap-out { display:grid; grid-template-columns:minmax(6em, max-content) minmax(0, 1fr); align-items:baseline; column-gap:12px; padding:3px 4px; margin:0 -4px; border-radius:6px; font-size:13px; min-width:0; }
-  .ap-out.wide { grid-template-columns:minmax(0, 1fr); row-gap:4px; }
+  .ap-out > .ap-n { padding-top:1px; justify-self:start; max-width:16em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ap-out.wide { row-gap:4px; }
+  .ap-out.wide > .ap-val { grid-column:1 / -1; }
   .ap-out .out { min-width:0; margin:0; padding:0; background:none; border-radius:0; }
   .ap-out .out:has(.ap-wait) { display:block; }
   .ap-out .out .res { padding:0; }
@@ -272,8 +296,11 @@
   .rp-rust .ap-rows { margin:6px 0; }
   .rn-out:empty { display:none; }
   /* a narrow pane or a phone: an output's value goes under its name */
-  @container (max-width: 280px) {
-    .ap-out { grid-template-columns:minmax(0, 1fr); row-gap:2px; }
+  @container (max-width: 330px) {
+    .ap-form, .ap-rows { grid-template-columns:minmax(0, 1fr); }
+    .ap-in, .ap-out { row-gap:2px; }
+    .ap-lab { flex-direction:row; flex-wrap:wrap; align-items:baseline; gap:0 8px; }
+    .ap-lab .ap-set { width:auto; min-width:0; }
   }
   .vdecided { display:inline-flex; gap:5px; align-items:baseline; padding:1px 6px; border:1px dashed var(--line); border-radius:5px; color:var(--muted); }
   .vdecided .vdv { color:var(--fg); }
@@ -330,16 +357,71 @@
   .vfield { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; }
   .vfield > label { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; min-width:4em; }
   .vchoice { display:grid; gap:4px; justify-items:start; }
-  .vlist { display:grid; gap:4px; }
-  .vrows { display:grid; gap:4px; }
-  .vrow { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:flex-start; padding:3px 0; border-bottom:1px dashed var(--line); }
-  .vrow > .vnum-k { color:var(--muted); font-size:11px; min-width:1.4em; padding-top:5px; font-family:ui-monospace, monospace; }
-  .vrow > .vstruct { flex:1 1 12em; }
-  .pv .vrow > input.v, .pv .vrow > select.v, .pv .vrow > .veither { flex:1 1 7em; min-width:5em; width:auto; }
-  .vtools { display:inline-flex; gap:2px; margin-left:auto; }
-  .vtools button.tiny { padding:0 7px; font-size:12px; min-width:28px; min-height:26px; }
-  .vfoot { display:flex; gap:8px; align-items:center; }
-  .vadd { padding:2px 10px; font-size:12.5px; }
+  /* a list's editor: rows (index, the member's editor, ×), an empty row to type into last */
+  .vlist { display:grid; gap:2px; min-width:0; max-width:100%; }
+  .vlist.vleaf, .vlist.vmap { max-width:26em; }
+  .vrows { display:grid; gap:2px; min-width:0; }
+  .vrow { display:flex; align-items:center; gap:4px; min-width:0; padding:1px 2px; border-radius:6px; }
+  .vrow:focus-within { background:color-mix(in srgb, var(--accent) 7%, transparent); }
+  .vrow > .vnum-k { color:var(--muted); font:11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-width:1.3em; text-align:right; flex:none; }
+  .vrow > .vwrap, .vrow > .veither, .vrow > input.v, .vrow > select.v { flex:1 1 auto; min-width:0; }
+  .vrow > .vwrap > input.v { flex:1 1 auto; width:100%; }
+  .vrow .vwrap > .vty { display:none; }
+  .vrow > .vstruct, .vrow > .vchoice, .vrow > .vlist { flex:1 1 12em; min-width:0; }
+  .vgrip { flex:none; width:18px; min-width:18px; min-height:24px; padding:0; border:0; background:none; color:var(--muted); cursor:grab; touch-action:none; font-size:13px; line-height:1; opacity:.55; border-radius:4px; }
+  .vgrip:hover, .vgrip:focus-visible, .vrow:focus-within > .vgrip { opacity:1; background:none; }
+  .vgrip[hidden] { display:none; }
+  .vdel { flex:none; width:26px; min-width:26px; min-height:24px; padding:0; border:0; background:none; color:var(--muted); font-size:15px; line-height:1; border-radius:4px; opacity:.6; }
+  .vdel:hover:not(:disabled), .vdel:focus-visible, .vrow:focus-within > .vdel { opacity:1; color:var(--warn); background:none; }
+  .vdel:disabled { opacity:.2; cursor:default; }
+  .vdel[hidden] { display:none; }
+  .vrow.vnew > .vgrip, .vrow.vnew > .vdel { visibility:hidden; }
+  .vrow.vnew > .vnum-k { opacity:.5; }
+  .vrow.vnew input.v { border-style:dashed !important; }
+  .vrow.vnew input.v:not(:focus)::placeholder { color:var(--muted); }
+  .vrow.vnew.vfull { opacity:.55; }
+  .vrow.vdragging { background:var(--sel); box-shadow:0 2px 8px rgba(0,0,0,.18); position:relative; z-index:2; }
+  .vrow.vdragging > .vgrip { cursor:grabbing; }
+  .vrow.vpicked { background:var(--sel); outline:1px dashed var(--accent); }
+  .vrow.vtwice input.v:first-of-type, .vrow.vtwice > .vwrap input.v { border-color:var(--warn) !important; }
+  .vfoot { display:flex; justify-content:flex-end; padding:0 30px 0 0; }
+  .vfoot[hidden] { display:none; }
+  .vcount { color:var(--muted); font:11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:nowrap; }
+  /* a list of structs of boxes: a table, a column a field */
+  .vtable { overflow-x:auto; max-width:36em; }
+  .vtable .vrow, .vtable .vthead { display:grid; grid-template-columns:18px 1.3em repeat(var(--vcols), minmax(5.5em, 1fr)) 26px; column-gap:4px; align-items:center; }
+  .vtable .vthead { padding:0 2px; font:11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .vtable .vthead > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vtable .vrow > .vstruct { display:contents; }
+  .vtable .vrow > .vstruct > .vname, .vtable .vrow > .vstruct > .note { display:none; }
+  .vtable .vfield { display:flex; flex-direction:column; min-width:0; gap:0; }
+  .vtable .vfield > label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .vtable .vfield .vwrap, .vtable .vfield > select.v, .vtable .vfield input.v { width:100%; min-width:0; }
+  .vtable .vfield .vwrap > .vty { display:none; }
+  /* a list of larger members: a card each */
+  .vcards .vrows { gap:6px; }
+  .vcards .vrow { align-items:flex-start; border:1px solid var(--line); background:var(--card); padding:4px 4px 4px 2px; }
+  .vcards .vrow.vnew { border-style:dashed; background:transparent; }
+  .vcards .vrow > .vgrip, .vcards .vrow > .vnum-k, .vcards .vrow > .vdel { margin-top:3px; }
+  .vcards .vrow > .vstruct { border-left:0; padding-left:2px; }
+  .vmap .vrow > .vto { flex:none; color:var(--muted); }
+  .vmap .vrow > .vwrap { flex:1 1 6em; }
+  /* a few choices: chips */
+  .vchips { display:grid; gap:4px; min-width:0; }
+  .vchiprow { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+  .vchiprow[hidden] { display:none; }
+  .vchip { display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:0 9px; border-radius:13px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .vchip.vmember { background:var(--sel); border-color:color-mix(in srgb, var(--accent) 45%, var(--line)); padding-right:2px; }
+  .vchip.vmember:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .vchipk { color:var(--muted); font-size:10.5px; }
+  .vchipx { border:0; background:none; padding:0 5px; min-height:22px; color:var(--muted); font-size:14px; border-radius:11px; }
+  .vchipx:hover:not(:disabled) { color:var(--warn); background:none; }
+  .vchip.vadd1 { border-style:dashed; color:var(--muted); }
+  .vchip.vadd1:hover:not(:disabled) { color:var(--fg); border-color:var(--accent); }
+  .vchip.vtoggle[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .vchip:disabled { opacity:.45; cursor:default; }
+  .vchips .vcount { margin-left:4px; }
+  .vchips .vnone { margin-left:0; }
   .note { color:var(--muted); font-size:12px; font-family:system-ui, sans-serif; margin-left:6px; }
   .bad { color:var(--warn); }
   /* visualizer: the toolbar, the graph (Cytoscape.js) taking what room is left, a key, the note */
@@ -2817,7 +2899,12 @@ function paintView(v) {
   const now = keptNow(p);
   const ro = now !== undefined;
   v.box.classList.toggle("keptnow", ro);
-  v.box.querySelectorAll("input, select, textarea, button").forEach(x => { x.disabled = ro; });
+  // (read-only: every control shut; after, only those it shut open again, so an editor's
+  // own shut controls stay shut: a list's empty row at its limit, × at its least length)
+  v.box.querySelectorAll("input, select, textarea, button").forEach(x => {
+    if (ro && !x.disabled) { x.disabled = true; x.dataset.ro = "1"; }
+    else if (!ro && x.dataset.ro) { x.disabled = false; delete x.dataset.ro; }
+  });
   if (ro) text = `now ${roundText(shortJson(now, 40))}` + (text ? " · " + text : "");
   v.meta.title = ro ? KEPT_WHY[runner.last?.kind] || "" : "";
   if (runner.door?.input === p) text = (text ? text + " · " : "") + `the door refuses it: ${runner.door.why}`;
@@ -3114,7 +3201,9 @@ function appSection(x, first) {
   if (first) { const k = h("span", "ap-kindslot"); k.id = "apkind"; head.append(k); }
   sec.append(head);
   if (first) { const bar = h("div", "ap-bar"); bar.id = "apbar"; bar.hidden = true; sec.append(bar); }
-  if (x.ins.length) { const ins = h("div", "ap-rows ap-ins"); ins.setAttribute("aria-label", "its inputs"); for (const i of x.ins) ins.append(appInput(x, i)); sec.append(ins); }
+  // the inputs and the outputs, one form: the names in a column, each control or value beside its name
+  const form = h("div", "ap-form");
+  if (x.ins.length) { const ins = h("div", "ap-rows ap-ins"); ins.setAttribute("aria-label", "its inputs"); for (const i of x.ins) ins.append(appInput(x, i)); form.append(ins); }
   const outs = h("div", "ap-rows ap-outs"); outs.setAttribute("aria-label", "its outputs");
   for (const o of x.outs) {
     const row = h("div", "ap-out"); row.dataset.x = x.name; row.dataset.o = o;
@@ -3123,21 +3212,25 @@ function appSection(x, first) {
     row.append(n, val); outs.append(row);
   }
   if (!x.outs.length) outs.append(h("div", "note", "it lists no output"));
-  sec.append(outs);
+  form.append(outs); sec.append(form);
   if (first) { const more = h("details", "ap-more"); more.id = "apmore"; more.hidden = true; more.open = store.get("graph.app.more", false) === true; more.ontoggle = () => store.set("graph.app.more", more.open); sec.append(more); }
   return sec;
 }
 // an input: its name (to its cell), its set, kept or not, its editor
 function appInput(x, i) {
   const inp = flow.inputs[i.p], row = h("div", "row inp ap-in"); row.dataset.p = i.p;
+  // the name, its set small under it
+  const lab = h("div", "ap-lab");
   const n = h("button", "ap-n k-def", esc(i.field)); n.type = "button";
-  n.title = inp.rust ? (x ? "go to it in its cell" : "a parameter of your Rust") : "go to its control at its cell";
+  n.title = (inp.rust ? (x ? "go to it in its cell" : "a parameter of your Rust") : "go to its control at its cell") + (i.field.length > 18 ? ": " + i.field : "");
   n.onclick = () => inp.rust ? (x && goToName(x.name, i.field)) : goToCell(inp.cell, i.p);
-  row.append(n);
-  if (inp.set) row.append(h("code", "ap-set", inp.rust && !inp.lang ? esc(inp.set) : hl(inp.set)));
+  lab.append(n);
+  if (inp.set) { const s = h("code", "ap-set", inp.rust && !inp.lang ? esc(inp.set) : hl(inp.set)); s.title = inp.set; lab.append(s); }
+  row.append(lab);
+  // the control, and beside it whether it is kept (and, after the first step, what it is now)
+  const slot = h("div", "inslot"); slot.dataset.in = i.p; slot.append(makeView(i.p, "tab").box);
   const kind = runner.last?.kind;
-  if (i.kept && KEPT_WHY[kind]) { const k = h("span", "ap-kept", "↺ kept"); k.title = KEPT_WHY[kind]; row.append(k); }
-  const slot = h("span", "inslot"); slot.dataset.in = i.p; slot.append(makeView(i.p, "tab").box);
+  if (i.kept && KEPT_WHY[kind]) { const k = h("span", "ap-kept", "↺ kept"); k.title = KEPT_WHY[kind]; slot.append(k); }
   row.append(slot);
   return row;
 }
@@ -3368,17 +3461,23 @@ function cellControls(d, c) {
     if (i.cell === c.id) own.push(i.path);
     else if (readsName(c.code, i.path)) reads.push(i.path);
   }
-  const key = own.join(",") + "|" + reads.join(",");
+  const key = own.map(p => p + "=" + (flow.inputs[p]?.set ?? "")).join(",") + "|" + reads.join(",");
   if (pv.dataset.inputs !== key || (own.length && !pv.querySelector(".inbox"))) {
     pv.dataset.inputs = key; dropViews(owner);
     pv.replaceChildren();
     if (own.length) pv.append(h("div", "inhead", own.length === 1 ? "input" : "inputs"));
+    // a name column (each name's set under it), the control beside it
+    const grid = h("div", "pvins");
     for (const p of own) {
       const row = h("div", "row inp"); row.dataset.p = p;
-      const slot = h("span", "inslot"); slot.dataset.in = p; slot.append(makeView(p, owner).box);
-      row.append(h("span", "k-def", esc(p)), slot);
-      pv.append(row);
+      const lab = h("div", "inlab"), set = flow.inputs[p]?.set;
+      lab.append(h("span", "k-def", esc(p)));
+      if (set) { const s = h("code", "inset", hl(set)); s.title = set; lab.append(s); }
+      const slot = h("div", "inslot"); slot.dataset.in = p; slot.append(makeView(p, owner).box);
+      row.append(lab, slot);
+      grid.append(row);
     }
+    if (own.length) pv.append(grid);
     if (reads.length) {
       const line = h("div", "inchips"); line.append(h("span", "inhead", "reads"));
       for (const p of reads) { const b = h("button", "inchip"); b.type = "button"; b.dataset.p = p; b.title = `${p} is given at the cell that declares it: go there`; b.onclick = () => focusInput(p); line.append(b); }
@@ -3735,54 +3834,8 @@ function makeOf(ui, changed) {
         set:v => { if (v && typeof v === "object") fs.forEach(([f, e], k) => { const x = ui.kind === "struct" ? v[f] : v[k]; if (x !== undefined) e.set(x); }); },
         check:() => fs.map(([f, e]) => e.check?.() && `${f}: ${e.check()}`).find(x => x) || null };
     }
-    case "list": case "set": case "map": {
-      const isMap = ui.kind === "map", what = isMap ? "pair" : "member";
-      const wrap = h("div", "vlist"), body = h("div", "vrows"), add = h("button", "vadd", "+ " + what), count = h("span", "note");
-      const min = ui.kind === "list" ? ui.min ?? 0 : 0, max = ui.kind === "list" ? ui.max : null, fixedLen = max != null && min === max;
-      const defs = uiDefs;
-      const row = () => { const saved = uiDefs; uiDefs = defs; const r = isMap ? { k:make(ui.key, changed), v:make(ui.value, changed) } : { v:make(ui.item, changed) }; uiDefs = saved; return r; };
-      let rows = Array.from({ length:Math.min(min, 64) }, row);
-      const redraw = () => {
-        body.replaceChildren(...rows.map((r, k) => {
-          const line = h("div", "vrow"), n = h("span", "vnum-k", String(k)); line.dataset.k = k;
-          line.append(n);
-          if (isMap) line.append(r.k.el, h("span", "k-op", "→"), r.v.el); else line.append(r.v.el);
-          const b = (t, label, f, dis) => { const x = h("button", "tiny", t); x.type = "button"; x.disabled = dis; x.setAttribute("aria-label", label); x.title = label;
-            x.onclick = () => { f(); redraw(); changed(); }; return x; };
-          const tools = h("span", "vtools");
-          if (ui.kind !== "set") tools.append(b("↑", `move ${what} ${k} up`, () => rows.splice(k - 1, 0, ...rows.splice(k, 1)), k === 0),
-                       b("↓", `move ${what} ${k} down`, () => rows.splice(k + 1, 0, ...rows.splice(k, 1)), k === rows.length - 1));
-          if (!fixedLen) tools.append(b("✕", `remove ${what} ${k}`, () => rows.splice(k, 1), rows.length <= min));
-          line.append(tools);
-          return line;
-        }));
-        if (!rows.length) body.append(h("span", "note", ui.kind === "list" ? "no members: []" : "none yet"));
-        add.disabled = max != null && rows.length >= max;
-        add.title = max != null ? `at most ${max}` : "";
-        count.textContent = fixedLen ? `${max} members` : max != null ? `${rows.length} of at most ${max}` : min ? `at least ${min}` : "";
-      };
-      add.type = "button";
-      add.onclick = () => { rows.push(row()); redraw(); changed();
-        // the new row is written in at once: what it starts at (a number's `0`) is selected,
-        // so that what is typed takes its place (typed after it, `12` read `012` and `-5` nothing)
-        const last = rows[rows.length - 1], first = (last.k || last.v).input; first?.focus(); first?.select?.(); };
-      const foot = h("div", "vfoot"); if (!fixedLen) foot.append(add); foot.append(count);
-      wrap.append(body, foot);
-      redraw();
-      const get = () => rows.map(r => isMap ? [r.k.get(), r.v.get()] : r.v.get());
-      return { el:wrap, input:fixedLen ? rows[0]?.v.input : add, get,
-        set:v => {
-          if (!Array.isArray(v)) return;
-          rows = v.map(x => { const r = row(); if (isMap) { r.k.set(x?.[0]); r.v.set(x?.[1]); } else r.v.set(x); return r; });
-          redraw();
-        },
-        check:() => {
-          const keys = get().map(x => JSON.stringify(isMap ? x[0] : x));
-          if (ui.kind !== "list" && new Set(keys).size !== keys.length) return isMap ? "a name is there twice" : "a member is there twice: a set holds each once";
-          if (rows.length < min) return `at least ${min} members`;
-          return rows.map((r, k) => { const w = r.k?.check?.() || r.v.check?.(); return w && `${what} ${k + 1}: ${w}`; }).find(x => x) || null;
-        } };
-    }
+    case "list": case "set": case "map":
+      return makeList(ui, changed);
     default: {
       // written in the language
       const inp = plainBox("v vtext vexpr"); inp.type = "text"; inp.placeholder = ui.set || "a value"; typed(inp, changed);
@@ -3790,6 +3843,297 @@ function makeOf(ui, changed) {
       return { el:wrap, input:inp, get:() => inp.value.trim(), set:v => { inp.value = String(v ?? ""); }, check:() => inp.value.trim() ? null : "write a value" };
     }
   }
+}
+// ---- lists, sets and maps
+// A list is edited as rows: each row its index, the member's editor and ×; after the last, an
+// empty row is always there to type into, and what is typed in it is a new member (at the
+// limit it is shut, and the count says so quietly: "3 / 8"). Enter goes to the next row (from
+// the last, to the empty one); Backspace in an empty row takes it out; a row is moved by its
+// handle (dragged, or tapped and then the handle of the place it goes), or with Alt+↑/↓.
+// Several lines pasted into a list of texts or numbers are several members. A list of structs
+// whose fields are each one box or one pick is a table (a column a field); of other structs,
+// cards. A list or set of a few choices (tags, a pick) is chips. Nothing outside the set is
+// taken: each member's editor says what it holds is no value, and the list is not used then.
+const unitEnum = u => !!u && u.kind === "enum" && u.variants.length > 0 && u.variants.every(([, x]) => x.kind === "unit");
+const leafKinds = new Set(["unit", "bool", "int", "float", "ratio", "char", "str", "oneof", "expr"]);
+// one box or one pick: what a table's cell holds
+const simpleUi = u => !!u && (u.decided_by != null || leafKinds.has(u.kind) || unitEnum(u));
+// the choices of a few, each its value and how it is shown (none: not a choice of a few)
+function choicesOf(u) {
+  if (!u || u.decided_by != null || u.checked != null) return null;
+  if (u.kind === "oneof" && u.values.length && u.values.length <= 12) return u.values.map(v => ({ v, label:shown(u.of, v) }));
+  if (unitEnum(u) && u.variants.length <= 12) return u.variants.map(([n]) => ({ v:n, label:n }));
+  if (u.kind === "int") {
+    try {
+      const lo = BigInt(u.min), hi = BigInt(u.max);
+      if (hi >= lo && hi - lo < 12n) { const out = []; for (let x = lo; x <= hi; x++) out.push({ v:wholeJson(String(x)), label:String(x) }); return out; }
+    } catch (e) {}
+  }
+  return null;
+}
+const resolved = u => u && u.kind === "ref" ? uiDefs[u.name] || u : u;
+// the boxes of an editor that take typing (not a pick or a tick)
+const textBoxes = el => [...el.querySelectorAll("input")].filter(i => i.type !== "checkbox" && i.type !== "radio");
+const focusables = el => [...el.querySelectorAll("input, select, textarea")].filter(i => !i.disabled);
+function makeList(ui, changed) {
+  const isMap = ui.kind === "map", isSet = ui.kind === "set", what = isMap ? "pair" : "member";
+  const min = ui.kind === "list" ? ui.min ?? 0 : 0, max = ui.kind === "list" ? ui.max ?? null : null, fixedLen = max != null && min === max;
+  const item = isMap ? null : resolved(ui.item);
+  const choices = isMap ? null : choicesOf(item);
+  if (choices && !fixedLen) return makeChips(ui, choices, changed);
+  const defs = uiDefs, ordered = !isSet && !isMap;
+  const table = !isMap && item?.kind === "struct" && item.fields.length > 0 && item.fields.length <= 5 && item.fields.every(([, u]) => simpleUi(resolved(u)));
+  const cards = !isMap && !table && !!item && blockKinds.has(item.kind);
+  const wrap = h("div", "vlist" + (table ? " vtable" : cards ? " vcards" : isMap ? " vmap" : " vleaf"));
+  const body = h("div", "vrows"), foot = h("div", "vfoot"), count = h("span", "vcount");
+  if (table) {
+    wrap.style.setProperty("--vcols", item.fields.length);
+    const head = h("div", "vthead"); head.setAttribute("aria-hidden", "true");
+    head.append(h("span", ""), h("span", ""), ...item.fields.map(([f]) => h("span", "k-fld", esc(f))), h("span", ""));
+    wrap.append(head);
+  }
+  let rows = [], phantom = null, picked = null;
+  const mkRow = isNew => {
+    const saved = uiDefs; uiDefs = defs;
+    const r = { phantom:!!isNew };
+    const ch = () => rowChanged(r);
+    if (isMap) { r.k = make(ui.key, ch); r.v = make(ui.value, ch); } else r.v = make(ui.item, ch);
+    uiDefs = saved;
+    const line = h("div", "vrow"); r.line = line;
+    const grip = h("button", "vgrip", "⠿"); grip.type = "button"; grip.tabIndex = -1; r.grip = grip;
+    const n = h("span", "vnum-k"); r.n = n;
+    const del = h("button", "vdel", "×"); del.type = "button"; r.del = del;
+    del.onclick = () => removeRow(r, false);
+    line.append(grip, n);
+    if (isMap) line.append(r.k.el, h("span", "k-op vto", "→"), r.v.el); else line.append(r.v.el);
+    line.append(del);
+    if (!ordered) grip.hidden = true;
+    grip.onpointerdown = e => dragStart(r, e);
+    grip.onclick = () => tapMove(r);
+    grip.onkeydown = e => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); moveRow(r, e.key === "ArrowUp" ? -1 : 1); } };
+    line.addEventListener("keydown", e => rowKey(r, e));
+    line.addEventListener("paste", e => rowPaste(r, e));
+    if (isNew) {
+      line.classList.add("vnew");
+      // the empty row starts empty: what is typed is the member (a number's `0` is not
+      // typed after); a box that starts with something has it chosen, so typing replaces it
+      const first = textBoxes(line)[0]; if (first) first.value = "";
+      line.addEventListener("input", () => { if (r.phantom) promote(r); });
+      line.addEventListener("focusin", e => { if (r.phantom) e.target.select?.(); });
+    }
+    return r;
+  };
+  const label = r => (r.phantom ? `new ${what}` : `${what} ${rows.indexOf(r)}`);
+  // the lines in the order of the rows, a line moved only when it is not where it goes (so
+  // the box being written in keeps the focus)
+  const redraw = () => {
+    const full = max != null && rows.length >= max;
+    const want = [...rows.map(r => r.line), ...(phantom && !fixedLen ? [phantom.line] : [])];
+    want.forEach((l, k) => { if (body.children[k] !== l) body.insertBefore(l, body.children[k] || null); });
+    while (body.children.length > want.length) body.lastChild.remove();
+    rows.forEach((r, k) => {
+      r.n.textContent = String(k);
+      r.del.hidden = fixedLen; r.del.disabled = rows.length <= min;
+      r.del.setAttribute("aria-label", `remove ${what} ${k}`); r.del.title = `remove ${what} ${k} (or Backspace in it when it is empty)`;
+      r.grip.setAttribute("aria-label", `move ${what} ${k}: drag it, or Alt+↑/↓ in the row`); r.grip.title = "drag to move; or tap here, then on the handle of where it goes; or Alt+↑/↓";
+      r.line.dataset.k = k; r.line.classList.toggle("vpicked", picked === r);
+    });
+    if (phantom) {
+      phantom.n.textContent = String(rows.length);
+      phantom.line.classList.toggle("vfull", full);
+      phantom.line.querySelectorAll("input, select, button").forEach(x => { x.disabled = full; });
+      const first = textBoxes(phantom.line)[0];
+      if (first) first.placeholder = full ? `at most ${max}` : isMap ? "add a name" : table ? "add a row" : "add a member";
+      phantom.line.title = full ? `at most ${max} ${what}s` : `type to add a ${what}`;
+      delete phantom.line.dataset.k;
+    }
+    count.textContent = max != null && !fixedLen ? `${rows.length} / ${max}` : min ? `${rows.length} · at least ${min}` : "";
+    count.title = max != null ? `at most ${max} ${what}s` : "";
+    foot.hidden = !count.textContent;
+    markTwice();
+  };
+  // a set's member or a map's name given twice is marked where it is, as it is typed
+  const markTwice = () => {
+    if (ordered) return;
+    const seen = new Map();
+    rows.forEach(r => {
+      let key; try { key = JSON.stringify(isMap ? r.k.get() : r.v.get()); } catch (e) { key = null; }
+      const twice = key != null && seen.has(key);
+      r.line.classList.toggle("vtwice", twice);
+      r.line.title = twice ? `${isMap ? "this name" : "this member"} is there already (${what} ${seen.get(key)})` : "";
+      if (!twice && key != null) seen.set(key, rows.indexOf(r));
+    });
+  };
+  const rowChanged = r => { if (r.phantom) promote(r); markTwice(); changed(); };
+  const promote = r => {
+    if (!r.phantom || (max != null && rows.length >= max)) return;
+    r.phantom = false; r.line.classList.remove("vnew"); r.line.removeAttribute("title");
+    rows.push(r); phantom = mkRow(true); redraw();
+  };
+  const focusRow = (r, at = 0) => { const f = focusables(r.line).filter(x => !x.classList.contains("vgrip")); const x = f[Math.min(at, f.length - 1)]; x?.focus(); x?.select?.(); };
+  const removeRow = (r, fromKey) => {
+    const k = rows.indexOf(r); if (k < 0 || rows.length <= min) return;
+    rows.splice(k, 1); if (picked === r) picked = null; redraw(); changed();
+    const to = fromKey ? rows[k - 1] || rows[k] || phantom : rows[k] || phantom;
+    if (to) focusRow(to, fromKey ? 99 : 0); else wrap.querySelector("input, select")?.focus();
+  };
+  const moveRow = (r, d) => {
+    const k = rows.indexOf(r), to = k + d;
+    if (!ordered || k < 0 || to < 0 || to >= rows.length) return;
+    const had = document.activeElement && r.line.contains(document.activeElement) ? document.activeElement : null;
+    rows.splice(k, 1); rows.splice(to, 0, r); redraw(); changed();
+    (had || r.grip).focus?.();
+  };
+  // tap a handle, then the handle of the place it goes (a phone's way, and a mouse's)
+  const tapMove = r => {
+    if (r.dragged) { r.dragged = false; return; }
+    if (!ordered) return;
+    if (!picked) picked = r;
+    else if (picked === r) picked = null;
+    else { const p = picked, to = rows.indexOf(r); picked = null; rows.splice(rows.indexOf(p), 1); rows.splice(to, 0, p); changed(); }
+    redraw();
+  };
+  const dragStart = (r, e) => {
+    if (!ordered || e.button > 0 || r.phantom) return;
+    const sy = e.clientY; let moved = false;
+    r.grip.setPointerCapture?.(e.pointerId);
+    const move = ev => {
+      if (!moved && Math.abs(ev.clientY - sy) < 6) return;
+      moved = true; r.line.classList.add("vdragging");
+      const others = rows.filter(o => o !== r);
+      const to = others.filter(o => { const b = o.line.getBoundingClientRect(); return b.top + b.height / 2 < ev.clientY; }).length;
+      if (to !== rows.indexOf(r)) { rows.splice(rows.indexOf(r), 1); rows.splice(to, 0, r); redraw(); }
+    };
+    const up = () => {
+      r.grip.removeEventListener("pointermove", move); r.grip.removeEventListener("pointerup", up); r.grip.removeEventListener("pointercancel", up);
+      r.line.classList.remove("vdragging");
+      if (moved) { r.dragged = true; picked = null; redraw(); changed(); setTimeout(() => { r.dragged = false; }, 0); }
+    };
+    r.grip.addEventListener("pointermove", move); r.grip.addEventListener("pointerup", up); r.grip.addEventListener("pointercancel", up);
+  };
+  const rowKey = (r, e) => {
+    const t = e.target;
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); e.stopPropagation(); if (!r.phantom) moveRow(r, e.key === "ArrowUp" ? -1 : 1); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    // (the key belongs to the innermost list the box is in)
+    if (t.closest(".vrow") !== r.line) return;
+    const at = focusables(r.line).filter(x => !x.classList.contains("vgrip")).indexOf(t);
+    if (e.key === "Enter" && t.tagName === "INPUT" && t.type !== "checkbox") {
+      if (r.phantom) return;
+      e.preventDefault();
+      t.dispatchEvent(new Event("change", { bubbles:true }));
+      const next = rows[rows.indexOf(r) + 1] || (phantom && !(max != null && rows.length >= max) ? phantom : null);
+      if (next) focusRow(next, table ? at : 0);
+      return;
+    }
+    if (e.key === "Backspace" && t.tagName === "INPUT" && t.value === "" && !t.validity?.badInput) {
+      if (r.phantom) { const prev = rows[rows.length - 1]; if (prev) { e.preventDefault(); focusRow(prev, 99); } return; }
+      if (textBoxes(r.line).every(b => b.value === "") && !fixedLen && rows.length > min) { e.preventDefault(); removeRow(r, true); }
+    }
+  };
+  // several lines pasted: a member each (a table's: its fields split at tabs)
+  const rowPaste = (r, e) => {
+    const t = e.target; if (t.tagName !== "INPUT" || t.closest(".vrow") !== r.line || isMap) return;
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    const lines = text.split(/\r?\n/).map(l => l.replace(/\s+$/, "")).filter(l => l.trim() !== "");
+    if (lines.length < 2 && !(table && /\t/.test(text))) return;
+    if (!table && !leafKinds.has(item?.kind)) return;
+    e.preventDefault();
+    const fill = (x, l) => {
+      if (!table) { x.v.set(item.kind === "str" ? l : l.trim()); return; }
+      const parts = l.split("\t"), v = {};
+      item.fields.forEach(([f, u], j) => {
+        if (j >= parts.length) return; const s = parts[j].trim(), uu = resolved(u);
+        v[f] = uu.kind === "bool" ? /^(true|yes|1)$/i.test(s) : uu.kind === "oneof" ? (uu.values.find(y => shown(uu.of, y) === s || String(y) === s) ?? s) : uu.kind === "str" ? parts[j] : s;
+      });
+      x.v.set(v);
+    };
+    let k = r.phantom ? rows.length : rows.indexOf(r);
+    if (r.phantom) promote(r);
+    fill(r, lines[0]);
+    for (const l of lines.slice(1)) {
+      if (max != null && rows.length >= max) break;
+      const x = mkRow(false); fill(x, l); rows.splice(++k, 0, x);
+    }
+    redraw(); changed();
+    focusRow(rows[Math.min(k, rows.length - 1)], 99);
+  };
+  rows = Array.from({ length:Math.min(min, 64) }, () => mkRow(false));
+  if (!fixedLen) phantom = mkRow(true);
+  foot.append(count);
+  wrap.append(body, foot);
+  redraw();
+  const get = () => rows.map(r => isMap ? [r.k.get(), r.v.get()] : r.v.get());
+  return { el:wrap, get, get input() { return (rows[0] || phantom) && focusables((rows[0] || phantom).line).find(x => !x.classList.contains("vgrip")); },
+    set:v => {
+      if (!Array.isArray(v)) return;
+      rows = v.map(x => { const r = mkRow(false); if (isMap) { r.k.set(x?.[0]); r.v.set(x?.[1]); } else r.v.set(x); return r; });
+      picked = null; redraw();
+    },
+    check:() => {
+      const keys = get().map(x => JSON.stringify(isMap ? x[0] : x));
+      if (!ordered) { const k = keys.findIndex((x, j) => keys.indexOf(x) !== j); if (k >= 0) return isMap ? `the name ${shortJson(get()[k][0])} is there twice (pairs ${keys.indexOf(keys[k])} and ${k})` : `${shortJson(get()[k])} is there twice: a set holds each once`; }
+      if (rows.length < min) return `at least ${min} ${what}s`;
+      return rows.map((r, k) => { const w = r.k?.check?.() || r.v.check?.(); return w && `${what} ${k}: ${w}`; }).find(x => x) || null;
+    } };
+}
+// A list or set of a few choices, as chips. A set: each choice a chip that is in or out. A
+// list (in order, a choice may come twice): its members as chips (× takes one out, Alt+←/→
+// moves it), then a chip for each choice that adds it at the end, shut at the limit.
+function makeChips(ui, choices, changed) {
+  const isSet = ui.kind === "set", min = ui.kind === "list" ? ui.min ?? 0 : 0, max = ui.kind === "list" ? ui.max ?? null : null;
+  const wrap = h("div", "vchips" + (isSet ? " vtoggles" : "")), mine = h("div", "vchiprow"), pal = h("div", "vchiprow vpalette"), count = h("span", "vcount");
+  const key = v => JSON.stringify(v);
+  const labelOf = v => (choices.find(c => key(c.v) === key(v)) || { label:shortJson(v) }).label;
+  let members = [];
+  const draw = () => {
+    if (isSet) {
+      const inSet = new Set(members.map(key));
+      pal.replaceChildren(...choices.map(c => {
+        const b = h("button", "vchip vtoggle", esc(c.label)); b.type = "button";
+        b.setAttribute("aria-pressed", String(inSet.has(key(c.v))));
+        b.onclick = () => { members = inSet.has(key(c.v)) ? members.filter(m => key(m) !== key(c.v)) : [...members, c.v]; members = choices.map(x => x.v).filter(x => members.some(m => key(m) === key(x))); draw(); changed(); };
+        return b;
+      }));
+      mine.hidden = true;
+    } else {
+      mine.replaceChildren(...members.map((m, k) => {
+        const c = h("span", "vchip vmember"); c.tabIndex = 0; c.dataset.k = k;
+        c.setAttribute("aria-label", `member ${k}: ${labelOf(m)} (Alt+←/→ moves it, Backspace takes it out)`);
+        const x = h("button", "vchipx", "×"); x.type = "button"; x.setAttribute("aria-label", `remove member ${k}`); x.disabled = members.length <= min;
+        x.onclick = () => { members.splice(k, 1); draw(); changed(); (mine.children[Math.min(k, members.length - 1)] || pal.querySelector("button:not(:disabled)"))?.focus(); };
+        c.append(h("span", "vchipk", String(k)), document.createTextNode(labelOf(m)), x);
+        c.onkeydown = e => {
+          const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+          if (e.altKey && d && k + d >= 0 && k + d < members.length) { e.preventDefault(); members.splice(k + d, 0, ...members.splice(k, 1)); draw(); changed(); mine.children[k + d]?.focus(); }
+          else if ((e.key === "Backspace" || e.key === "Delete") && members.length > min) { e.preventDefault(); x.click(); }
+        };
+        return c;
+      }));
+      if (!members.length) mine.append(h("span", "note vnone", "none yet: tap a choice to add it"));
+      const full = max != null && members.length >= max;
+      pal.replaceChildren(...choices.map(c => {
+        const b = h("button", "vchip vadd1", "+ " + esc(c.label)); b.type = "button"; b.disabled = full;
+        b.setAttribute("aria-label", `add ${c.label}`); b.title = full ? `at most ${max}` : `add ${c.label} at the end`;
+        b.onclick = () => { members.push(c.v); draw(); changed(); };
+        return b;
+      }));
+      mine.hidden = false;
+    }
+    count.textContent = max != null ? `${members.length} / ${max}` : "";
+    if (max != null) pal.append(count);
+  };
+  wrap.append(mine, pal);
+  draw();
+  return { el:wrap, get input() { return wrap.querySelector("button:not(:disabled), [tabindex='0']"); }, get:() => members.slice(),
+    set:v => { if (Array.isArray(v)) { members = v.slice(); draw(); } },
+    check:() => {
+      const bad = members.find(m => !choices.some(c => key(c.v) === key(m)));
+      if (bad !== undefined) return `${shortJson(bad)} is none of the choices`;
+      if (members.length < min) return `at least ${min} members`;
+      if (max != null && members.length > max) return `at most ${max} members`;
+      return null;
+    } };
 }
 // The editors, by path: each kept while its schema stays, so what is typed in it (rows of a
 // list, say) stays when the program is worked out again.

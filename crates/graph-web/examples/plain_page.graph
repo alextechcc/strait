@@ -8,7 +8,7 @@
 //! ## The inputs
 //!
 //! `name` and `count` are sets and nothing more, and the page reads them, so they are its
-//! inputs. A text in a hole of an `Html` is escaped, so the name a visitor typed is shown as
+//! inputs, without being listed anywhere. A text in a hole of an `Html` is escaped, so the name a visitor typed is shown as
 //! the words it is.
 
 /// The visitor's name, as they typed it.
@@ -23,9 +23,9 @@ count: Int32: >= 0;
 //! whose `name` is `name` or `count` edits that input.
 
 page: {
-    name, count,                        // given: the names above
     shown_name: match name { "" => "World", _ => name },
     twice:      count * 2,
+    title:      match name { "" => "Hello, World!", _ => f"Hello, {name}!" },
 
     heading:   Html: t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
     name_box:  Html: t"<label>Name <input name=\"name\" value=\"{name}\" placeholder=\"World\"></label>",
@@ -44,7 +44,8 @@ view: page.html;
 
 //! ## The application
 //!
-//! Exported with the inputs it needs, the page is an application: the **Application** tab
-//! has the two inputs and the page.
+//! Exported, the page is an application: what a host of it wants is the page and its title.
+//! Its inputs are the two names they read, so the **Application** tab has the two inputs,
+//! the page and its title.
 
-export Greeting: { name, count, html: page.html };
+export Greeting: { html: page.html, title: page.title };

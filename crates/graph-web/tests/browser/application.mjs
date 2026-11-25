@@ -150,14 +150,14 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   // ---- a choice said with another input
   await program("users: [Str; _];\ncomments: [{ author: in users, words: Str }; _];\nexport Feed: { users, comments, count: comments.len };\nFeed.count");
   check(await until(async () => await cellRow("users").count() === 1 && await cellRow("comments").count() === 1), `${label}: users and comments have their controls`);
-  await cellRow("users").locator(".vadd").click(); await cellRow("users").locator("input.vtext").nth(0).fill("ann");
-  await cellRow("users").locator(".vadd").click(); await cellRow("users").locator("input.vtext").nth(1).fill("bo");
+  await cellRow("users").locator(".vrow.vnew input.vtext").fill("ann");
+  await cellRow("users").locator(".vrow.vnew input.vtext").fill("bo");
   await page.waitForTimeout(1500);
-  await cellRow("comments").locator(".vadd").click();
-  const authors = () => cellRow("comments").locator(".vfield[data-f=author] select option").allInnerTexts();
+  const authors = () => cellRow("comments").locator(".vrow.vnew .vfield[data-f=author] select option").allInnerTexts();
   check(await until(async () => (await authors()).join() === '"ann","bo"'), `${label}: a comment's author is a pick of the users given now (${await authors()})`);
-  await cellRow("comments").locator(".vfield[data-f=author] select").selectOption({ label: '"bo"' });
-  await cellRow("comments").locator(".vfield[data-f=words] input").fill("hi");
+  // (a pick in the empty row makes the member, as typing does)
+  await cellRow("comments").locator(".vrow.vnew .vfield[data-f=author] select").selectOption({ label: '"bo"' });
+  await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f=words] input').fill("hi");
   check(await until(async () => /^1$/.test(await out())), `${label}: the comment is taken (${await out()})`);
   await cellRow("users").locator(".vrow").nth(1).locator('button[aria-label^="remove"]').click();
   check(await until(async () => await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad').count() === 1), `${label}: a comment whose author is no user any more is refused at comments[0].author`);
@@ -167,7 +167,6 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await cellRow("author").count() === 1 && await cellRow("comments").count() === 1), `${label}: "every comment by the same user": author and comments`);
   await cellRow("author").locator("input.vnum").fill("7"); await cellRow("author").locator("input.vnum").press("Enter");
   await page.waitForTimeout(1000);
-  await cellRow("comments").locator(".vadd").click();
   check(await until(async () => /7/.test(await cellRow("comments").locator(".vdecided").first().innerText()) && await cellRow("comments").locator(".vfield[data-f=user] input").count() === 0), `${label}: each comment's user is shown, decided by author, not edited`);
 
   // ---- an export's inputs: those it lists, and the inputs of the program its fields read
@@ -183,8 +182,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await tabRow("avg").locator(".ap-kept").count() === 1 && await tabRow("samples").locator(".ap-kept").count() === 0), `${label}: a kept input is marked "↺ kept"`);
   check(/next/.test(await tabRow("avg").locator(".ap-kept").getAttribute("title")), `${label}: explained in a tooltip`);
   check(await page.locator("#apexports .ap-out").evaluateAll(rs => rs.map(r => r.dataset.o).join()) === "pressure,smooth,rate,high,events", `${label}: its outputs, no library plumbing (${await page.locator("#apexports .ap-out").evaluateAll(rs => rs.map(r => r.dataset.o).join())})`);
-  await tabRow("samples").locator(".vadd").click();
-  await tabRow("samples").locator("input.vnum").first().fill("1200"); await tabRow("samples").locator("input.vnum").first().press("Enter");
+  await tabRow("samples").locator(".vrow.vnew input.vnum").fill("1200"); await tabRow("samples").locator('.vrow[data-k="0"] input.vnum').press("Enter");
   check(await until(async () => !(await page.locator("#rpstep").isDisabled()), 240000), `${label}: Step can be taken once the Rust is built`);
   await page.click("#rpstep");
   check(await until(async () => /step 1\b/.test(await page.textContent("#apexports .ap-sub"))), `${label}: Step takes a step, said in the header`);
@@ -269,9 +267,8 @@ if (shots) for (const [label, viewport] of [["desktop", { width: 1600, height: 1
       await until(async () => /65\.3/.test(await page.locator('#apexports .ap-out[data-o="fahrenheit"]').innerText()), 60000);
     }
     if (ex === "sensor") {
-      await page.locator('#apexports .row.inp[data-p="samples"] .vadd').click();
-      await page.locator('#apexports .row.inp[data-p="samples"] input.vnum').first().fill("1200");
-      await page.locator('#apexports .row.inp[data-p="samples"] input.vnum').first().press("Enter");
+      await page.locator('#apexports .row.inp[data-p="samples"] .vrow.vnew input.vnum').fill("1200");
+      await page.locator('#apexports .row.inp[data-p="samples"] .vrow[data-k="0"] input.vnum').press("Enter");
       await until(async () => !(await page.locator("#rpstep").isDisabled()), 240000);
       await page.click("#rpstep10");
       await until(async () => /step 10/.test(await page.textContent("#apexports .ap-sub")), 60000);

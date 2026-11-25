@@ -907,6 +907,13 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                 ExprKind::ListFor(fo) | ExprKind::StructFor(fo) => {
                     for c in &fo.clauses {
                         mark_pattern(&c.pattern, m, &mut Vec::new());
+                        // a walk over a set of lists (`for [id, name] in [[UserId, Str]; _]`,
+                        // a count that is a pattern): what its members are made of are sets
+                        if let ExprKind::Repeat { count, .. } = &c.list.kind {
+                            if !matches!(count.kind, ExprKind::Number(_)) {
+                                m.insert(&c.list as *const _, Use::Set);
+                            }
+                        }
                     }
                 }
                 ExprKind::Struct { entries } => {
@@ -922,6 +929,10 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                                     ExprKind::Outer { .. } => Use::Field,
                                     ExprKind::Name(_) if own.contains(&(e as *const _)) => Use::Given,
                                     ExprKind::Name(_) => Use::Field,
+                                    // a field of a struct a computation is given is a value
+                                    // given it (the holes of `f"…"`, `with: [code, …]` of
+                                    // `(format: { text, with }).value`, are read)
+                                    _ if !own.contains(&(e as *const _)) => Use::Value,
                                     _ => Use::Set,
                                 };
                                 m.insert(&st.right as *const _, u);
