@@ -49,8 +49,7 @@ pub fn run() -> String {
     // `now` comes back as one, and `step` has nothing left to test
     let mut model = Count::new(0).expect("a count");
     for message in [StepMessage::Inc, StepMessage::Inc, StepMessage::Reset, StepMessage::Inc] {
-        let mut s = Step::new(StepInputs { was: model, message });
-        model = s.settle().now();
+        model = Step::new(StepInputs { was: model, message }).now();
     }
     let model = model.get();
     writeln!(out, "== the same run through `step`, as Rust `graph!` generated: {model}").unwrap();

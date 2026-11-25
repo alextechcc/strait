@@ -38,9 +38,9 @@ fn pace_runs_with_the_amounts_from_rust() {
         distance_amount: 12.5,
         taken_amount: 0.25,
     });
-    assert_eq!(g.settle().speed().amount, 50.0);
+    assert_eq!(g.speed().amount, 50.0);
     g.set_taken_amount(0.5);
-    assert_eq!(g.settle().speed().amount, 25.0);
+    assert_eq!(g.speed().amount, 25.0);
 }
 
 #[test]
@@ -49,11 +49,11 @@ fn pace_is_one_division() {
     let start = code.find("pub struct Pace ").expect(&code);
     let pace = &code[start..];
     let pace = &pace[..pace.find("# [cfg (rust_analyzer)]").unwrap_or(pace.len())];
-    // one division where the speed is worked out: in `new` and in `settle` (one operation is
+    // one division, where the speed is worked out on its first read (one operation is
     // written where it is used, not in a `fn` of its own)
-    assert_eq!(pace.matches(" / ").count(), 2, "{pace}");
+    assert_eq!(pace.matches(" / ").count(), 1, "{pace}");
     assert_eq!(
-        pace.matches("distance_amount / taken_amount").count(),
+        pace.matches("distance_amount / self . inputs . taken_amount").count(),
         1,
         "{pace}"
     );
@@ -83,7 +83,7 @@ fn a_static_conversion_is_one_multiplication() {
     let start = out.find("pub struct F ").expect(&out);
     let f = &out[start..];
     let f = &f[..f.find("mod __graph_navigation").unwrap_or(f.len())];
-    // one multiplication where the value is worked out (`new` and the setter), nothing else
+    // one multiplication where the value is worked out (on its first read), nothing else
     assert!(f.contains("* 1000.0"), "{f}");
     assert_eq!(
         f.matches(" * ").count(),
@@ -95,12 +95,12 @@ fn a_static_conversion_is_one_multiplication() {
         "{f}"
     );
     assert!(
-        f.contains("fn value (self) -> f64"),
+        f.contains("fn value (& self) -> f64"),
         "the output is a plain number: {f}"
     );
-    // its `Graph` impl says neither giving it inputs nor settling can fail
+    // its `Graph` impl says giving it inputs cannot fail, and nothing it works out traps
     assert!(
-        f.contains("Infallible , ok , Infallible , ok"),
+        f.contains("Infallible , ok)"),
         "a decided conversion cannot trap: {f}"
     );
 }

@@ -17,7 +17,7 @@ graph::graph! {
 pub fn run() -> String {
     use std::fmt::Write;
     let mut out = String::new();
-    // the window of raw samples Rust reads from the converter at each settle
+    // the window of raw samples Rust reads from the converter at each step
     let window = |xs: &[u16]| PoolVec::<u16, 8>::from_members(xs.iter().copied());
     let readings: [&[u16]; 12] = [
         &[2110, 2114, 2109], // about 50 kPa
@@ -40,18 +40,21 @@ pub fn run() -> String {
         alarm: false,
     });
     for (i, r) in readings.iter().enumerate() {
+        if i > 0 {
+            // the kept fields become what `next` says of the instant before
+            g.step();
+        }
         g.set_samples(window(r));
-        let s = g.settle();
         writeln!(
             out,
-            "settle {i:>2}: {:>3} samples  p = {:6.2} kPa  smooth = {:6.2} kPa  rate = {:+7.2} kPa",
+            "step {i:>4}: {:>3} samples  p = {:6.2} kPa  smooth = {:6.2} kPa  rate = {:+7.2} kPa",
             r.len(),
-            s.p(),
-            s.smooth(),
-            s.rate()
+            g.p(),
+            g.smooth(),
+            g.rate()
         )
         .unwrap();
-        for e in s.events().view().iter() {
+        for e in g.events().view().iter() {
             writeln!(out, "          event [{}] {}", e.level, e.message).unwrap();
         }
     }

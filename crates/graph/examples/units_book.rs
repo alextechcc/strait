@@ -19,12 +19,12 @@ pub fn run() -> String {
     use std::fmt::Write;
     let mut out = String::new();
     let mut pace = Pace::new(PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
-    writeln!(out, "12.5 km in 0.25 h: {} km/h", pace.settle().speed().amount).unwrap();
+    writeln!(out, "12.5 km in 0.25 h: {} km/h", pace.speed().amount).unwrap();
     pace.set_taken_amount(0.5);
-    writeln!(out, "12.5 km in 0.5 h: {} km/h", pace.settle().speed().amount).unwrap();
+    writeln!(out, "12.5 km in 0.5 h: {} km/h", pace.speed().amount).unwrap();
     pace.set_distance_amount(42.195);
     pace.set_taken_amount(2.0);
-    writeln!(out, "a marathon in 2 h: {} km/h", pace.settle().speed().amount).unwrap();
+    writeln!(out, "a marathon in 2 h: {} km/h", pace.speed().amount).unwrap();
     out
 }
 

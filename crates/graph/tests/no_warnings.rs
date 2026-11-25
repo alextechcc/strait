@@ -39,12 +39,12 @@ pub mod sensor {
 #[test]
 fn generated_code_has_no_warnings() {
     // (compiling this file is the test; the items are read so that nothing is unused)
-    let mut p = price::Price::new(price::PriceInputs { n: 1 });
-    assert_eq!(p.settle().fixed(), 10);
-    let mut t = two::Top::new(two::TopInputs { z: 1 });
-    assert_eq!(t.settle().kn(), 40);
-    let mut q = two::P::new(two::PInputs { v: 1 });
-    assert_eq!(q.settle().out(), 2);
+    let p = price::Price::new(price::PriceInputs { n: 1 });
+    assert_eq!(p.fixed(), 10);
+    let t = two::Top::new(two::TopInputs { z: 1 });
+    assert_eq!(t.kn(), 40);
+    let q = two::P::new(two::PInputs { v: 1 });
+    assert_eq!(q.out(), 2);
     assert_eq!(units::Pace::SPEED_UNIT.short_name, "km/h");
     assert_eq!(sensor::Monitor::SENSOR_CAL.offset, 12);
 }

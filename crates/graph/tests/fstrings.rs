@@ -175,13 +175,12 @@ mod label {
 #[test]
 fn an_f_text_runs_as_its_format() {
     use label::*;
-    let mut g = Label::new(LabelInputs {
+    let g = Label::new(LabelInputs {
         n: 42,
         name: "answer".into(),
     });
-    let s = g.settle();
-    assert_eq!(s.short(), "answer:   42|+0042|2a");
-    assert_eq!(s.short(), s.long());
+    assert_eq!(g.short(), "answer:   42|+0042|2a");
+    assert_eq!(g.short(), g.long());
 }
 
 fn expand(src: &str) -> String {

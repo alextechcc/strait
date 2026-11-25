@@ -24,13 +24,12 @@ fn by_hand(mean: f64) -> f64 {
 
 #[test]
 fn the_pressure_follows_the_counts() {
-    let mut g = Monitor::new(MonitorInputs {
+    let s = Monitor::new(MonitorInputs {
         samples: window(&[2730, 2734, 2729]),
         avg: 50.0,
         last: 50.0,
         alarm: false,
     });
-    let s = g.settle();
     let mean = (2730.0 + 2734.0 + 2729.0) / 3.0;
     assert!(
         (s.p() - by_hand(mean)).abs() < 1e-9,
@@ -53,7 +52,7 @@ fn events_are_emitted_once_per_crossing() {
         alarm: false,
     });
     let mut log = Vec::new();
-    for r in [
+    for (i, r) in [
         &[2730u16][..],
         &[4095, 4095],
         &[4095],
@@ -65,10 +64,15 @@ fn events_are_emitted_once_per_crossing() {
         &[1000],
         &[1000],
         &[1000],
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i > 0 {
+            g.step();
+        }
         g.set_samples(window(r));
-        let s = g.settle();
-        for e in s.events().view().iter() {
+        for e in g.events().view().iter() {
             log.push((e.level.to_string(), e.message.to_string()));
         }
     }
@@ -95,12 +99,13 @@ fn the_kept_fields_carry_over() {
         last: 0.0,
         alarm: false,
     });
-    let p0 = g.settle().p();
+    let p0 = g.p();
+    g.step();
     g.set_samples(window(&[3000]));
-    let s = g.settle();
-    // the second settle sees the first one's pressure as `last`: no change
-    assert!(s.rate().abs() < 1e-9);
-    assert!(s.p() == p0);
+    // the next instant sees the first one's pressure as `last`: no change
+    assert!(g.rate().abs() < 1e-9);
+    assert!(g.p() == p0);
+    assert!(g.inputs().last == p0);
 }
 
 // ---------------------------------------------------------------- does not build

@@ -161,6 +161,7 @@ impl<'c> Gen<'c> {
         let mut inits = vec![quote!(inputs)];
         let mut methods: Vec<TokenStream> = Vec::new();
         let mut step_body = Vec::new();
+        let mut celled: BTreeSet<TermId> = BTreeSet::new();
         for t in p.order.clone() {
             let slot = self.names.slot_names[&t].clone();
             let tr = self.repr(t)?;
@@ -180,9 +181,21 @@ impl<'c> Gen<'c> {
                 inline_exprs.insert(slot.to_string(), quote!({ #(#lets)* #e }));
                 continue;
             }
+            let vis = if public.contains_key(&t) { quote!(pub) } else { quote!() };
+            // a few operations on numbers: worked out at each read, no cell (a cell costs as
+            // much as what it would save)
+            if self.is_copy(&tr) && self.is_cheap(t, &p) && !reads_a_list(self, t, &p, &ge.ports) {
+                methods.push(quote! {
+                    #vis fn #slot(&self) -> #ty {
+                        #(#lets)*
+                        #e
+                    }
+                });
+                continue;
+            }
+            celled.insert(t);
             fields.push(quote!(#slot: ::core::cell::OnceCell<#ty>));
             inits.push(quote!(#slot: ::core::cell::OnceCell::new()));
-            let vis = if public.contains_key(&t) { quote!(pub) } else { quote!() };
             let doc = if public.contains_key(&t) {
                 quote!(#[doc = " Worked out on first read, and kept until an input it reads changes."])
             } else {
@@ -337,7 +350,7 @@ impl<'c> Gen<'c> {
                 .order
                 .iter()
                 .filter(|t| reaches[i].contains(t))
-                .filter(|t| !inline.contains(t))
+                .filter(|t| celled.contains(t))
                 .map(|t| {
                     let s = &g.names.slot_names[t];
                     quote!(self.#s.take();)
@@ -636,4 +649,30 @@ fn view_reads_to_getters(ts: TokenStream, names: &BTreeMap<TermId, Ident>, inlin
         }
     }
     out.into_iter().collect()
+}
+
+/// Whether a step reads an input that is a list or a text (not `Copy`) itself, or through a
+/// step with no cell: walking it is not "a few operations".
+fn reads_a_list(g: &mut Gen, t: TermId, p: &Plan, ports: &[Port]) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![t];
+    while let Some(x) = stack.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        if let Term::Port(i) = g.cx.terms[x as usize] {
+            if let Some(q) = ports.get(i) {
+                if let Ok(r) = g.cx.repr_of(&q.ty, q.span) {
+                    if !g.is_copy(&r) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if x != t && p.slots.contains(&x) {
+            continue;
+        }
+        stack.extend(g.cx.terms[x as usize].children());
+    }
+    false
 }

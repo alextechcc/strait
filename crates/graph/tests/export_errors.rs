@@ -154,8 +154,8 @@ mod left_out {
 #[test]
 fn what_is_not_exported_builds_in_rust() {
     assert_eq!(left_out::k, 3);
-    let mut g = left_out::Run::new(left_out::RunInputs { p_b: 4 });
-    assert_eq!(g.settle().q(), 5);
+    let g = left_out::Run::new(left_out::RunInputs { p_b: 4 });
+    assert_eq!(g.q(), 5);
 }
 
 #[test]
@@ -226,13 +226,20 @@ fn an_export_whose_only_output_fails_names_the_field() {
     }
 }
 
+mod known_output {
+    graph::graph! {
+        Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };
+        export Thread;
+    }
+}
+
 #[test]
-fn a_struct_whose_only_output_is_known_has_no_input_to_give() {
-    // `c` is a set of structs (not an output) and `ok` is known: nothing reads `ids`, which
-    // the struct lists for Rust to give, so it is an input given for nothing (OPEN_QUESTIONS
-    // 78); without it the struct is known whole, a constant
-    let r = refusal("Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };\nexport Thread;");
-    let (code, message) = r.expect("refused");
-    assert_eq!(code, "E-UNUSED-INPUT", "{message}");
-    assert!(message.contains("lists the input `ids`"), "{message}");
+fn a_struct_whose_only_output_is_known_still_takes_its_inputs() {
+    // `c` is a set of structs (not an output) and `ok` is known: nothing reads `ids`, a field
+    // nothing decides, which is an input all the same (inputs are implied, OPEN_QUESTIONS
+    // 78; once `E-UNUSED-INPUT`)
+    let src = "Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };\nexport Thread;";
+    assert_eq!(refusal(src), None);
+    let g = known_output::Thread::new(known_output::ThreadInputs { ids: vec![1, 2] });
+    assert_eq!(g.inputs().ids, [1, 2]);
 }

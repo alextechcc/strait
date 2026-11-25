@@ -1,8 +1,9 @@
 //! What an exported struct takes and gives (OPEN_QUESTIONS 78 and 79, the designer,
 //! 2026-11-24): Rust reads exactly the fields it lists that the program works out, a field
-//! that holds a struct as one value of a struct type; it lists every input it needs, names
-//! of the file included; `export App: { … };` is `App: { … }; export App;`. Each answer
-//! Rust gives is the evaluator's.
+//! that holds a struct as one value of a struct type; its inputs are implied (its fields
+//! nothing decides and the names of the file nothing decides that it reads), and may be
+//! listed; `export App: { … };` is `App: { … }; export App;`. Each answer Rust gives is the
+//! evaluator's.
 
 #[path = "../../graph-compiler/tests/sections/support.rs"]
 mod support;
@@ -24,13 +25,12 @@ mod nested {
 fn a_listed_struct_is_one_output_and_agrees_with_the_evaluator() {
     use nested::*;
     for n in [0, 5, -7, i32::MAX, i32::MIN] {
-        let mut g = Out::new(OutInputs { n });
-        let s = g.settle();
+        let g = Out::new(OutInputs { n });
         let src = format!("{NESTED}\nr: Out: {{ n: {n} }};");
-        assert_eq!(s.f().a.to_string(), support::value(&src, "r.f.a"));
-        assert_eq!(s.f().junk.to_string(), support::value(&src, "r.f.junk"));
-        assert_eq!(s.a().to_string(), support::value(&src, "r.a"));
-        assert_eq!(s.to_outputs(), OutOutputs { f: Foo { a: s.a(), junk: n as i64 + 100 }, a: s.a() });
+        assert_eq!(g.f().a.to_string(), support::value(&src, "r.f.a"));
+        assert_eq!(g.f().junk.to_string(), support::value(&src, "r.f.junk"));
+        assert_eq!(g.a().to_string(), support::value(&src, "r.a"));
+        assert_eq!(g.to_outputs(), OutOutputs { f: Foo { a: g.a(), junk: n as i64 + 100 }, a: g.a() });
     }
 }
 
@@ -55,11 +55,10 @@ mod file_inputs {
 fn the_names_of_the_file_it_reads_are_its_inputs_and_agree_with_the_evaluator() {
     use file_inputs::*;
     for (n, m) in [(0, 0), (3, 10), (-4, i32::MIN), (i32::MAX, 1)] {
-        let mut g = Out::new(OutInputs { n, m });
-        let s = g.settle();
+        let g = Out::new(OutInputs { n, m });
         let src = format!("{FILE}\nn: {n};\nm: {m};");
-        assert_eq!(s.a().to_string(), support::value(&src, "Out.a"), "{n} {m}");
-        assert_eq!(s.b().to_string(), support::value(&src, "Out.b"), "{n} {m}");
+        assert_eq!(g.a().to_string(), support::value(&src, "Out.a"), "{n} {m}");
+        assert_eq!(g.b().to_string(), support::value(&src, "Out.b"), "{n} {m}");
     }
     // `foo.junk` and `baz.other` are read by nothing listed: nothing works them out
     let code = expand(&format!("{FILE}\nexport Out;"));
@@ -79,10 +78,9 @@ mod struct_of_the_file {
 fn an_input_in_a_struct_of_the_file_is_named_by_its_path() {
     use struct_of_the_file::*;
     let mut g = Out::new(OutInputs { foo_n: 4 });
-    let s = g.settle();
-    assert_eq!((s.a(), s.foo()), (8, &Foo { a: 8, junk: 104 }));
+    assert_eq!((g.a(), g.foo()), (8, &Foo { a: 8, junk: 104 }));
     g.set_foo_n(5);
-    assert_eq!(g.settle().a(), 10);
+    assert_eq!(g.a(), 10);
 }
 
 // ---------------------------------------------------------------- `export App: { … };`
@@ -100,8 +98,8 @@ mod shorthand {
 #[test]
 fn an_export_written_with_its_definition_is_the_two_statements() {
     use shorthand::*;
-    let mut g = Out::new(OutInputs { n: 2, m: 3 });
-    assert_eq!(g.settle().to_outputs(), OutOutputs { a: 4, b: 2 });
+    let g = Out::new(OutInputs { n: 2, m: 3 });
+    assert_eq!(g.to_outputs(), OutOutputs { a: 4, b: 2 });
     let written = expand("n: Int32;\nexport Out: { n, a: n + 1 };");
     let apart = expand("n: Int32;\nOut: { n, a: n + 1 };\nexport Out;");
     assert_eq!(written, apart);
@@ -129,17 +127,17 @@ mod overlap {
 fn two_exports_keep_their_own_inputs_and_share_what_they_make() {
     use overlap::*;
     let mut a = A::new(AInputs { n: 1 });
-    let mut b = B::new(BInputs { n: 1 });
+    let b = B::new(BInputs { n: 1 });
     a.set_n(4);
-    let (sa, sb) = (a.settle().to_outputs(), b.settle().to_outputs());
+    let (sa, sb) = (a.to_outputs(), b.to_outputs());
     // setting `A`'s `n` left `B`'s as it was; one `Pair` type for both
     let q: Pair = sb.q;
     assert_eq!(q, Pair { d: 2, s: "x is 1".into() });
     assert_eq!(sa.p, Pair { d: 8, s: "x is 4".into() });
     for n in [0, 4, -9] {
         let src = format!("{PAIRS}\nn: {n};");
-        let mut a = A::new(AInputs { n });
-        let p = a.settle().p();
+        let a = A::new(AInputs { n });
+        let p = a.p();
         assert_eq!(format!("{:?}", p.s), support::value(&src, "A.p.s"));
         assert_eq!(p.d.to_string(), support::value(&src, "B.q.d"));
     }
@@ -170,35 +168,79 @@ fn refused(src: &str) -> (graph_compiler::Error, Option<(usize, usize)>) {
     (e, at)
 }
 
-#[test]
-fn an_input_it_does_not_list_is_an_error_with_its_fix() {
-    let (e, at) = refused(
-        "n: Int32;  m: Int32;\nfoo: { a: n * 2 };\nbaz: { r: m - 1 };\nOut: { n, a: foo.a, b: baz.r };\nexport Out;",
-    );
-    assert_eq!(e.code, "E-UNLISTED", "{}", e.text());
-    assert!(e.message.contains("`Out` reads `m` (through `b`), which it does not list: add `m`"), "{}", e.message);
-    let fix = e.fix.clone().unwrap();
-    assert!(fix.insert && fix.text == "m, ");
-    // before the first field of `Out`
-    assert_eq!(at, Some((4, 7)));
+// The inputs are implied: a name of the file the struct reads and does not list, and a
+// listed one or a field nothing decides that nothing reads, are inputs (once `E-UNLISTED`
+// and `E-UNUSED-INPUT`).
 
-    let (e, _) = refused("foo: { n: Int32, a: n * 2 };\nOut: { b: 1, a: foo.a };\nexport Out;");
-    assert_eq!(e.code, "E-UNLISTED", "{}", e.text());
-    assert!(e.message.contains("`Out` reads `foo` (through `a`)"), "{}", e.message);
-    assert_eq!(e.fix.unwrap().text, "foo, ");
+const UNLISTED: &str = "n: Int32;  m: Int32;
+foo: { a: n * 2 };
+baz: { r: m - 1 };
+Out: { n, a: foo.a, b: baz.r };";
+
+mod unlisted {
+    graph::graph! {
+        n: Int32;  m: Int32;
+        foo: { a: n * 2 };
+        baz: { r: m - 1 };
+        Out: { n, a: foo.a, b: baz.r };
+        export Out;
+    }
+}
+
+mod unlisted_struct {
+    graph::graph! {
+        foo: { n: Int32, a: n * 2 };
+        Out: { b: 1, a: foo.a };
+        export Out;
+    }
 }
 
 #[test]
-fn an_input_nothing_reads_is_an_error_with_its_fix() {
-    let (e, at) = refused("n: Int32;  m: Int32;\nfoo: { a: n * 2 };\nOut: { n, m, a: foo.a };\nexport Out;");
-    assert_eq!(e.code, "E-UNUSED-INPUT", "{}", e.text());
-    assert!(e.message.contains("`Out` lists the input `m`, which nothing it gives reads: remove it"), "{}", e.message);
-    let fix = e.fix.clone().unwrap();
-    assert!(!fix.insert && fix.text.is_empty() && fix.remove_comma);
-    assert_eq!(at, Some((3, 10)));
+fn an_input_it_does_not_list_is_an_input_all_the_same() {
+    // `m` is read through `b`, and not listed: it is an input
+    for (n, m) in [(0, 0), (3, 10), (-4, i32::MIN)] {
+        let g = unlisted::Out::new(unlisted::OutInputs { n, m });
+        let src = format!("{UNLISTED}\nn: {n};\nm: {m};");
+        assert_eq!(g.a().to_string(), support::value(&src, "Out.a"), "{n} {m}");
+        assert_eq!(g.b().to_string(), support::value(&src, "Out.b"), "{n} {m}");
+    }
+    // `foo`, a struct of the file with a field nothing decides, gives its `n` by its path
+    let mut g = unlisted_struct::Out::new(unlisted_struct::OutInputs { foo_n: 4 });
+    assert_eq!((g.a(), unlisted_struct::Out::B), (8, 1));
+    g.set_foo_n(-3);
+    assert_eq!(g.a(), -6);
+}
+
+mod unused {
+    graph::graph! {
+        n: Int32;  m: Int32;
+        foo: { a: n * 2 };
+        Out: { n, m, a: foo.a };
+        export Out;
+    }
+}
+
+mod unused_own {
+    graph::graph! {
+        Out: { n: Int32, k: Int32, a: n * 2 };
+        export Out;
+    }
+}
+
+#[test]
+fn an_input_nothing_reads_is_an_input_all_the_same() {
+    // `m` is listed and nothing reads it: Rust gives it, and it changes nothing
+    let mut g = unused::Out::new(unused::OutInputs { n: 3, m: 7 });
+    assert_eq!(g.a(), 6);
+    g.set_m(100);
+    assert_eq!(g.a(), 6);
+    assert_eq!(*g.inputs(), unused::OutInputs { n: 3, m: 100 });
     // a field nothing decides is an input too
-    let (e, _) = refused("Out: { n: Int32, k: Int32, a: n * 2 };\nexport Out;");
-    assert!(e.message.contains("the input `k`"), "{}", e.message);
+    let mut g = unused_own::Out::new(unused_own::OutInputs { n: 5, k: 1 });
+    assert_eq!(g.a(), 10);
+    g.set_k(2);
+    assert_eq!(g.a(), 10);
+    assert_eq!(g.inputs().k, 2);
 }
 
 /// A field of its own named as a name of the file the struct also reads (through another
