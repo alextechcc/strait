@@ -167,6 +167,32 @@ fn s3_a_struct_with_an_empty_field_is_empty() {
     fails(&format!("{src}x: (S: {{ n: 300 }}).n;"), "x");
 }
 
+/// Structs, "Saying a struct has no other fields": each block, with what its comments say.
+#[test]
+fn s3_saying_a_struct_has_no_other_fields() {
+    let first = "Point: (Only: { of: { x: Int32, y: Int32 } }).value;\n\
+                 Room:  (Only: { of: { width: Int32, h: Int32, area: width * h } }).value;\n\n\
+                 p:       Point: { x: 1, y: 2 };       // fine\n\
+                 kitchen: Room: { width: 3, h: 4 };    // fine: its area is 12\n";
+    shows(first, "p", "{ x: 1, y: 2 }");
+    shows(first, "kitchen.area", "12");
+    does_not_build(&format!("{first}q: Point: {{ x: 1, yy: 2 }};"));
+    does_not_build(&format!("{first}ps: [Point; _];\nps: [{{ x: 3, z: 4 }}];"));
+    let wider = "Shape: { x: Int32, y: Int32 };\nPoint: (Only: { of: Shape }).value;\n\
+                 Named: (Only: { of: { ..Shape, name: Str } }).value;\n\
+                 n:     Named: { x: 1, y: 2, name: \"start\" };\n";
+    shows(wider, "n.name", "\"start\"");
+    does_not_build(&format!("{wider}m: Point: {{ name: \"a\" }};"));
+    let shapes = "Circle: (Only: { of: { r: Int32 } }).value;\n\
+                  Square: (Only: { of: { side: Int32 } }).value;\n\
+                  area:   { shape: Circle | Square, value: match shape {\n\
+                      c: Circle => c.r * c.r * 3,\n\
+                      s: Square => s.side * s.side,\n\
+                  } };\n";
+    shows(&format!("{shapes}a: (area: {{ shape: {{ r: 2 }} }}).value;"), "a", "12");
+    shows(&format!("{shapes}a: (area: {{ shape: {{ side: 3 }} }}).value;"), "a", "9");
+}
+
 // ---------------------------------------------------------------- 4. Data structures
 
 const DATA: &str = "\
@@ -671,6 +697,21 @@ fn s9_vec2() {
                p: Vec2: { x: 1, y: 2 };\nq: p + p;                                // { x: 2, y: 4 }\n";
     shows(src, "q.x", "2");
     shows(src, "q.y", "4");
+}
+
+#[test]
+fn s9_literals() {
+    // book/src/operators/literals.md
+    let src = "a: 1_609.344;\nb: (numeral: { text: \"1_609.344\" }).value;    // the same exact number\nsame: a == b;";
+    shows(src, "same", "true");
+    let src = "percent: { ..Literal, suffix: \"pct\", value: number / 100 };\nrate: 12pct;";
+    shows(&format!("{src}\nok: rate == 3 / 25;"), "ok", "true");
+    let src = format!(
+        "{UNITS}\ntrip: 5km + 300m;                            // 5.3 km\ntime: 2h;\nspeed: trip / time;                          // 2.65 km/h\n"
+    );
+    shows(&src, "trip.amount", "5.3");
+    shows(&src, "speed.amount", "2.65");
+    shows(&src, "speed.unit.short_name", "\"km/h\"");
 }
 
 #[test]

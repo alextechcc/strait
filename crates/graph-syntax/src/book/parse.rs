@@ -23,8 +23,6 @@
 
 use super::ast::*;
 use crate::Error;
-use num_bigint::BigInt;
-use num_rational::BigRational;
 use proc_macro2::{Delimiter, Spacing, Span, TokenStream, TokenTree};
 
 mod holes;
@@ -992,7 +990,7 @@ impl Parser {
     }
 
     /// The end of `a..=b`, which is short for `a..b + 1` (section 4): the end written, and
-    /// one more. An end written as a number is added to here, so `1..=10` is `1..11`.
+    /// one more: `1..=10` is `1..10 + 1` (the parser works nothing out; book, "Literals").
     fn inclusive_end(&mut self) -> R<Expr> {
         let eq = self.span();
         self.pos += 1;
@@ -1003,13 +1001,11 @@ impl Parser {
             );
         }
         let b = self.add()?;
-        let span = b.span;
-        if let ExprKind::Number(n) = &b.kind {
-            let one = BigRational::from_integer(BigInt::from(1));
-            return Ok(mk(ExprKind::Number(n + one), span));
-        }
         let one = mk(
-            ExprKind::Number(BigRational::from_integer(BigInt::from(1))),
+            ExprKind::Number(NumberLit {
+                text: "1".into(),
+                suffix: None,
+            }),
             eq,
         );
         Ok(Self::binary(BinOp::Add, eq, b, one))
@@ -1088,9 +1084,10 @@ impl Parser {
         if let Some(TokenTree::Literal(l)) = self.tok(1) {
             if minus.end() == l.span().start() {
                 let (s, ls) = (l.to_string(), l.span());
-                if let Some(n) = number_literal(&s, ls)? {
+                if let Some(mut n) = number_literal(&s, ls)? {
                     self.pos += 2;
-                    let e = mk(ExprKind::Number(-n), join(minus, ls));
+                    n.text.insert(0, '-');
+                    let e = mk(ExprKind::Number(n), join(minus, ls));
                     return self.postfix_after(e);
                 }
             }
@@ -1225,6 +1222,17 @@ impl Parser {
                 if let Some(r) = regex_literal(&s) {
                     self.pos += 1;
                     return Ok(mk(ExprKind::Regex(r), span));
+                }
+                if s.starts_with('"') && !s.ends_with('"') {
+                    let at = s.rfind('"').map_or(0, |i| i + 1);
+                    return err(
+                        span,
+                        format!(
+                            "a text takes no suffix: `{}` after the closing quote (a suffix is \
+                             written after a number, as `5km`; book, \"Literals\")",
+                            &s[at..]
+                        ),
+                    );
                 }
                 if let Some(t) = text_literal(&s, span)? {
                     self.pos += 1;
@@ -1866,32 +1874,61 @@ fn left_of(e: Expr) -> Left {
 
 // ---- literals ----
 
-/// A number written out, as an exact rational: digits, with an optional `.` and digits.
-/// `None` when the literal is not a number.
-fn number_literal(s: &str, span: Span) -> R<Option<BigRational>> {
-    let (neg, body) = match s.strip_prefix('-') {
-        Some(b) => (true, b),
-        None => (false, s),
-    };
-    if !body.starts_with(|c: char| c.is_ascii_digit()) {
+/// A number written out (book, "Literals"): decimal digits, `_` between them, an optional
+/// `.` and more digits, then an optional suffix, a word written straight after. `None` when
+/// the literal is not a number. Only the shape is read here; the value is made by the
+/// literal maker the evaluator finds for the suffix.
+fn number_literal(s: &str, span: Span) -> R<Option<NumberLit>> {
+    if !s.starts_with(|c: char| c.is_ascii_digit()) {
         return Ok(None);
     }
-    let clean: String = body.chars().filter(|c| *c != '_').collect();
-    let (int, frac) = match clean.split_once('.') {
-        Some((i, f)) => (i.to_string(), f.to_string()),
-        None => (clean.clone(), String::new()),
-    };
-    if int.is_empty()
-        || !int.bytes().all(|b| b.is_ascii_digit())
-        || !frac.bytes().all(|b| b.is_ascii_digit())
-        || (clean.contains('.') && frac.is_empty())
-    {
-        return err(span, format!("`{s}` is not a number the language knows: write digits, with a decimal point if needed"));
+    let knows = "write decimal digits, with a decimal point if needed";
+    if s.len() > 2 && s.starts_with('0') && matches!(&s[1..2], "x" | "o" | "b") {
+        let base = match &s[1..2] {
+            "x" => "hexadecimal",
+            "o" => "octal",
+            _ => "binary",
+        };
+        return err(
+            span,
+            format!("`{s}` is not a number the language knows: a {base} number is not written here; {knows}"),
+        );
     }
-    let mant = BigInt::parse_bytes(format!("{int}{frac}").as_bytes(), 10).expect("digits");
-    let den = num_traits::pow(BigInt::from(10), frac.len());
-    let r = BigRational::new(mant, den);
-    Ok(Some(if neg { -r } else { r }))
+    let digits = |from: usize| {
+        from + s[from..]
+            .bytes()
+            .take_while(|b| b.is_ascii_digit() || *b == b'_')
+            .count()
+    };
+    let mut end = digits(0);
+    if s[end..].starts_with('.') {
+        let after = digits(end + 1);
+        if after == end + 1 {
+            return err(span, format!("`{s}` is not a number the language knows: {knows}"));
+        }
+        end = after;
+    }
+    let rest = &s[end..];
+    if let Some(e) = rest.strip_prefix(['e', 'E']) {
+        if e.starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '-') {
+            return err(
+                span,
+                format!("`{s}` is not a number the language knows: an exponent is not written here; {knows}, as `100_000`, and a suffix does not start with `e` and a digit"),
+            );
+        }
+    }
+    let suffix = match rest {
+        "" => None,
+        r if r.starts_with(|c: char| c.is_alphabetic() || c == '_') => Some(Name {
+            name: r.to_string(),
+            span,
+        }),
+        _ => return err(span, format!("`{s}` is not a number the language knows: {knows}")),
+    };
+    Ok(Some(NumberLit {
+        text: s[..end].to_string(),
+        suffix,
+    }))
 }
 
 /// The text of a doc comment as Rust's tokenizer writes it, `[doc = "…"]`: the line

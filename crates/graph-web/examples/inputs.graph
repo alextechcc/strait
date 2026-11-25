@@ -40,13 +40,15 @@ items:  [Item; <= 4];           // up to four lines
 //! ## The order, given the inputs
 //!
 //! `{ id }` is `id: ^id`, the `id` above: the order takes every input as it is, and works
-//! out two fields from them.
+//! out two fields from them. It is exported, so the **Application** tab shows it: the
+//! inputs it lists, and the two fields.
 
 order: {
     id, code, note, size, shape, prices, rush, items,
     count: items.len,
     label: f"{code} x{count}",
 };
+// `order` is not exported: its `prices`, a map of numbers, has no Rust form yet (book/src/limits).
 
 //! The label waits for `code` and `items`; give them and it is known.
 

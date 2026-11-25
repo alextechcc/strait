@@ -4,45 +4,10 @@
 use super::ast::*;
 use std::fmt::{self, Display, Formatter, Write};
 
-fn num(r: &num_rational::BigRational) -> String {
-    use num_traits::{One, Zero};
-    if r.denom().is_one() {
-        return r.numer().to_string();
-    }
-    // a decimal when the denominator is made of 2s and 5s, else a fraction
-    let mut d = r.denom().clone();
-    let (two, five) = (num_bigint::BigInt::from(2), num_bigint::BigInt::from(5));
-    let mut places = 0usize;
-    let mut twos = 0usize;
-    let mut fives = 0usize;
-    while (&d % &two).is_zero() {
-        d /= &two;
-        twos += 1;
-    }
-    while (&d % &five).is_zero() {
-        d /= &five;
-        fives += 1;
-    }
-    if !d.is_one() {
-        return format!("({} / {})", r.numer(), r.denom());
-    }
-    places += twos.max(fives);
-    let scaled = r * num_rational::BigRational::from_integer(num_traits::pow(
-        num_bigint::BigInt::from(10),
-        places,
-    ));
-    let n = scaled.to_integer();
-    let neg = n < num_bigint::BigInt::zero();
-    let digits = if neg { (-n).to_string() } else { n.to_string() };
-    let digits = format!("{:0>width$}", digits, width = places + 1);
-    let (i, f) = digits.split_at(digits.len() - places);
-    format!("{}{}.{}", if neg { "-" } else { "" }, i, f)
-}
-
 impl Display for Expr {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match &self.kind {
-            ExprKind::Number(r) => f.write_str(&num(r)),
+            ExprKind::Number(n) => f.write_str(&n.written()),
             ExprKind::Text(s) => write!(f, "{s:?}"),
             ExprKind::Bool(b) => write!(f, "{b}"),
             ExprKind::Name(n) => f.write_str(&n.name),

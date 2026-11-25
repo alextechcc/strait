@@ -754,3 +754,40 @@ error[E-REGEX]: this regex does not read: unclosed group
   |           ^^^^
 
 
+## suffix no maker has
+
+a: 1;
+b: 5km;
+
+error[E-SUFFIX]: `5km`: no literal maker with the suffix `km` is here
+ --> program.graph:2:4
+  |
+2 | b: 5km;
+  |    ^^^
+  = help: a maker is a definition that writes `suffix: "km"` in its braces, in this file or in a file it includes: `km: { ..Literal, suffix: "km", value: … }`
+
+
+## number with an exponent
+
+a: 1e5;
+
+error[E-SYNTAX]: `1e5` is not a number the language knows: an exponent is not written here; write decimal digits, with a decimal point if needed, as `100_000`, and a suffix does not start with `e` and a digit
+ --> program.graph:1:4
+  |
+1 | a: 1e5;
+  |    ^^^
+
+
+## error inside a literal maker
+
+half: { ..Literal, suffix: "h", value: number / 0 };
+x: 3h;
+
+error[E-NEVER]: this struct has no value: its field `value` is empty
+ --> program.graph:2:4
+  |
+2 | x: 3h;
+  |    ^^
+  = because: `3h` is made by `half`, whose `suffix` is "h"
+
+

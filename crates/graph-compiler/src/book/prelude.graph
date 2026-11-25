@@ -128,6 +128,78 @@ Numeric: Rational | Float32 | Float64;
 /// ```
 Bool: true | false;
 
+// ------------------------------------------------------------------ literals (book, "Literals")
+
+// A number written out is short for `numeral` given the text written: `1.5` is
+// `(numeral: { text: "1.5" }).value`, and `-2` is `(numeral: { text: "-2" }).value`. Every
+// number written out is, the library's own included, so no number is written out below:
+// each would be made by `numeral` itself. The numbers needed are lengths of texts: a digit's
+// value is how many digits come before it, and ten is how many digits there are.
+/// The exact number a text of decimal digits spells: digits with `_` between them, an
+/// optional `.` and more digits, and a minus sign before. A number written out is short for
+/// it: `1_609.344` is `(numeral: { text: "1_609.344" }).value`.
+///
+/// ```
+/// (numeral: { text: "1_609.344" }).value
+/// (numeral: { text: "-12" }).value
+/// ```
+numeral: { text: Str, value: Rational: match text.chars {
+    ["-", ..digits]       => -(numeral_whole: { digits, so_far: "".len }).value,
+    [d: r"[0-9]", ..rest] => (numeral_whole: { digits: rest,
+        so_far: (numeral_digit: { d }).value }).value,
+    _                     => never,
+} };
+
+// The number `digits` spell, after digits that spell `so_far`; a `.` starts the fraction.
+numeral_whole: { digits: [Str; _], so_far: Rational, value: Rational: match digits {
+    []                    => so_far,
+    ["_", ..rest]         => (numeral_whole: { digits: rest, so_far }).value,
+    [".", ..rest]         => so_far + (numeral_fraction: { digits: rest }).value,
+    [d: r"[0-9]", ..rest] => (numeral_whole: { digits: rest,
+        so_far: ^so_far * "0123456789".len + (numeral_digit: { d }).value }).value,
+    _                     => never,
+} };
+
+// The fraction the digits after a `.` spell: `"25"` is 0.25.
+numeral_fraction: { digits: [Str; _], value: Rational: match digits {
+    []                    => "".len,
+    ["_", ..rest]         => (numeral_fraction: { digits: rest }).value,
+    [d: r"[0-9]", ..rest] => ((numeral_digit: { d }).value
+                              + (numeral_fraction: { digits: rest }).value)
+                             / "0123456789".len,
+    _                     => never,
+} };
+
+// The value of one digit: how many digits come before it.
+numeral_digit: { d: Str, value: Rational: match d {
+    "0" => "".len,
+    "1" => "0".len,
+    "2" => "01".len,
+    "3" => "012".len,
+    "4" => "0123".len,
+    "5" => "01234".len,
+    "6" => "012345".len,
+    "7" => "0123456".len,
+    "8" => "01234567".len,
+    "9" => "012345678".len,
+    _   => never,
+} };
+
+// A number written with a suffix, `5km`, is short for the maker whose `suffix` is `"km"`
+// given the digits: `(km: { text: "5" }).value`. A maker is any definition at the top of a
+// file whose braces write `suffix: "…"`; `Literal` is the shape to copy, and reads the digits
+// `number` for it.
+/// What a literal maker is: a `suffix`, and a `value` worked out from `text`, the digits
+/// written before the suffix (`number` is the exact number they spell). With
+/// `km: { ..Literal, suffix: "km", value: Kilometres: { amount: number } };`, `5km` is
+/// `(km: { text: "5" }).value`.
+///
+/// ```
+/// percent: { ..Literal, suffix: "pct", value: number / 100 };
+/// 12pct
+/// ```
+Literal: { suffix: Str, text: Str, number: (numeral: { text }).value, value: _ };
+
 // The Rust form of each sized set: what a value of it is kept as when it crosses to Rust
 // (section 12, "Choosing the Rust form"). The Rust boundary (`lower.rs`) reads these lines;
 // the evaluator does not.
@@ -779,12 +851,13 @@ esc: { of: Str,
 // The names that back the language's notation (sections 9 and 10): the operators and
 // comparisons, and the holes of `format`. A field of one of these names is behaviour; every
 // other field is data.
-/// The names of fields that are behaviour, not data: the operators, `repr` and `display`.
+/// The names of fields that are behaviour, not data: the operators, `repr`, `display` and
+/// the `suffix` of a literal maker.
 ///
 /// ```
 /// "add" is notation
 /// ```
-notation: in ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display"];
+notation: in ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display", "suffix"];
 
 // The data of a struct: its members whose names are not `notation`.
 /// The data of a struct: its `[name, value]` members that are not `notation` (`names`
@@ -817,6 +890,28 @@ by_fields: {
         [a: {}, b: {}] => (order: { a: (data: { of: ^a }).value, b: (data: { of: ^b }).value }).value,
         _                => never,
     } },
+};
+
+// A struct says what is known about its fields, and nothing about any others (book,
+// "Structs say what is known"). One that says all of its fields is narrowed by a rule over
+// every name: a field whose name is not one of its own is `never`, so it cannot be given.
+// The names are read from the struct given as `of`, so they are written once. `of` is a
+// field of its own, apart from `value`: `:` does not care about order, so a rule inside
+// `value` that walked `value` would see every field given to it later as one of its own.
+// Nothing here is provided: a walk, a rule over names and a `match`.
+/// A struct that has the fields of `of` and no others, as `value`: `of` narrowed by a rule
+/// that a member whose name is not in `names` (the names `of` writes, computed ones too) is
+/// `never`. A field given that `of` does not write is refused where it is given, with the
+/// nearest of `names`; reading one is an error, as for any field that is not there.
+///
+/// ```
+/// Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+/// p: Point: { x: 1, y: 2 };
+/// p.y
+/// ({ x: 1, y: 2, z: 3 }) is Point
+/// ```
+Only: { of: {}, names: [n for n: _ in of],
+    value: of: { k: match k { in names => _, _ => never } for k in Str },
 };
 
 // ------------------------------------------------------------------ more than one value

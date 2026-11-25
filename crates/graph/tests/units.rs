@@ -141,3 +141,32 @@ fn a_set_of_mixed_dimensions_requires_the_failure_to_be_handled() {
     let out = expand(&unhandled);
     assert!(out.contains("E-NO-FIELD"), "{out}");
 }
+
+// Quantities written as they are said (book, "Literals"): `12.5km` is the units library's
+// maker whose `suffix` is "km", worked out when compiling, so Rust gets the constant.
+mod written {
+    graph::graph! {
+        include "examples/units/units.graph";
+        leg: { taken: Hours: { amount: Float64 }, speed: 12.5km / taken };
+        export leg;
+    }
+}
+
+#[test]
+fn a_quantity_written_with_a_suffix_is_the_same_in_rust_and_the_evaluator() {
+    let mut g = written::Leg::new(written::LegInputs { taken_amount: 0.25 });
+    let rust = g.settle().speed().amount;
+    assert_eq!(rust, 50.0);
+    // the evaluator gives the same, from the same program
+    let units = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/units/units.graph");
+    let leg = "leg: { taken: Hours: { amount: Float64 }, speed: 12.5km / taken };";
+    let src = format!(
+        "include {units:?};\n{leg}\nr: (leg: {{ taken: Hours: {{ amount: 0.25.float }} }}).speed;\n\
+         ok: r.amount == 50.float and r.unit.short_name == \"km/h\";"
+    );
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.show("ok").unwrap(), "true");
+    // the kilometres are a constant in the Rust, and no maker is
+    let code = expand(&format!("include {units:?};\n{leg}\nexport leg;"));
+    assert!(!code.contains("in_kilometres") && !code.contains("Literal"), "{code}");
+}

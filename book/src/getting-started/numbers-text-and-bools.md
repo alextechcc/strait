@@ -3,6 +3,10 @@
 The values a [statement](basic-syntax.md) can name, and the sets that come with the language.
 
 - A minus sign written straight before a number is part of it: `-128` is one number.
+- A number written out is short for the prelude's `numeral` given the text written:
+  `1.5` is `(numeral: { text: "1.5" }).value`. A word written straight after the digits is
+  a suffix, which names a maker of values of another kind: with the units library, `5km`
+  is a length ([Literals](../operators/literals.md)).
 - A number written plainly is **exact**, decimals included: `1 / 3 * 3` is `1`, and
   `1609.344` is the exact fraction it looks like. Arithmetic on exact numbers never
   overflows or rounds.

@@ -147,24 +147,70 @@ fn what_a_widget_cannot_show_is_checked_live() {
     assert_eq!(items["refusal"]["path"], "items[1].qty", "{items}");
 }
 
-/// The sensor's monitor: its kept inputs say so, and each output says which inputs it reads.
+/// The sensor (an export, `Sensor`): its kept inputs say so, and each output says which
+/// inputs it reads.
 #[test]
-fn the_monitors_kept_inputs_and_what_each_output_reads() {
+fn the_sensors_kept_inputs_and_what_each_output_reads() {
     let app = app();
     let program = include_str!("../examples/sensor_notebook.graph").replace("include \"../../graph/examples/units/units.graph\";", "include \"units.graph\";");
     let mut sid = notebook(&app, &program);
     let f = flow(&app, &mut sid, json!([]));
     for kept in ["avg", "last", "alarm"] {
-        assert_eq!(input(&f, kept)["kept_by"], json!(["monitor"]), "{kept}");
+        assert_eq!(input(&f, kept)["kept_by"], json!(["Sensor"]), "{kept}");
     }
     assert_eq!(input(&f, "samples")["kept"], false);
     assert_eq!(input(&f, "samples")["ui"]["max"], 8);
-    let m = f["structs"].as_array().unwrap().iter().find(|s| s["name"] == "monitor").expect("monitor");
+    let m = f["structs"].as_array().unwrap().iter().find(|s| s["name"] == "Sensor").expect("Sensor");
     let reads = &m["reads"];
     let smooth: Vec<&str> = reads["smooth"].as_array().unwrap_or_else(|| panic!("{m}")).iter().filter_map(Value::as_str).collect();
     assert!(smooth.contains(&"samples") && smooth.contains(&"avg"), "{reads}");
     let rate: Vec<&str> = reads["rate"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert!(rate.contains(&"last") && !rate.contains(&"alarm"), "{reads}");
+    // its outputs are the fields it lists that it works out: no library plumbing
+    let outs: Vec<&str> = m["outputs"].as_array().unwrap().iter().filter_map(|o| o["path"].as_str()).collect();
+    for o in ["pressure", "smooth", "rate", "high", "events"] {
+        assert!(outs.contains(&o), "{o}: {outs:?}");
+    }
+    assert!(!outs.iter().any(|o| o.contains('.')), "{outs:?}");
+}
+
+/// What the program exports (the Application tab): each export by its own `export` line, in
+/// the program's order, with the fields it lists and the inputs it reads; a struct the runner exports for itself,
+/// or one a library exports, is none of them.
+#[test]
+fn the_flow_names_what_the_program_exports() {
+    let app = app();
+    let mut sid = notebook(&app, "n: Int32;\nm: Int32;\nk: Int32;\nfoo: { a: n * 2 };\nexport Out: { m, a: foo.a, b: m - 1 };\nq: { k, twice: k * 2 };\n");
+    let f = flow(&app, &mut sid, json!([]));
+    // its inputs: those it lists (`m`), and those its fields read (`n`, through `foo.a`)
+    assert_eq!(f["exports"], json!([{ "name": "Out", "fields": ["a", "b", "m"], "inputs": ["n", "m"] }]), "{}", f["exports"]);
+    // a program with no `export` line exports nothing
+    let mut sid = notebook(&app, "n: Int32;\nq: { n, twice: n * 2 };\n");
+    let f = flow(&app, &mut sid, json!([]));
+    assert_eq!(f["exports"], json!([]), "{}", f["exports"]);
+}
+
+/// The Application tab's questions (`asks`, each output of an export) are answered with the
+/// notebook and with `/api/tree`, as results of their own, and are no cells of the notebook.
+#[test]
+fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
+    let app = app();
+    let mut sid = None;
+    let cells = json!([{ "id": "a", "code": "n: Int32;\nexport Out: { n, twice: n * 2, hi: \"hi\" };\n" }]).to_string();
+    let asks = json!([["app:Out.twice", "Out.twice"], ["app:Out.hi", "Out.hi"], ["cell", "Out.twice"], ["app:bad", "Out.twice + 1"]]).to_string();
+    let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}&asks={}", enc(&cells), enc(&asks)));
+    assert_eq!(r["cells"].as_array().unwrap().len(), 1, "{r}");
+    let ids: Vec<&str> = r["results"].as_array().unwrap().iter().filter_map(|x| x["id"].as_str()).collect();
+    assert_eq!(ids, ["a", "app:Out.twice", "app:Out.hi"], "only questions with an `app:` id, each a path of names");
+    let hi = r["results"].as_array().unwrap().iter().find(|x| x["id"] == "app:Out.hi").unwrap();
+    assert_eq!(hi["output"], "\"hi\"", "{hi}");
+    let given = json!([["n", "21", "value"]]).to_string();
+    let t = req(&app, &mut sid, "GET", "/api/tree", "");
+    assert!(t["results"].as_array().is_none_or(|a| a.iter().all(|x| !x["id"].as_str().unwrap_or("").starts_with("app:"))), "asked nothing, nothing answered");
+    let r = app.handle(&Request { method: "GET".into(), path: "/api/tree".into(), query: format!("given={}&asks={}", enc(&given), enc(&asks)), body: String::new(), session: sid.clone(), client: None });
+    let t: Value = serde_json::from_str(&r.body).unwrap();
+    let twice = t["results"].as_array().unwrap().iter().find(|x| x["id"] == "app:Out.twice").unwrap_or_else(|| panic!("{t}"));
+    assert_eq!(twice["output"], "42", "{twice}");
 }
 
 const COUNTER: &str = "Count: 0..=999;\ntag Inc;\ntag Reset;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";

@@ -572,6 +572,36 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
         values.extend(these);
     }
     let input_names: Vec<String> = inputs.iter().map(|(n, ..)| n.clone()).collect();
+    // what the program exports, in its order, each with the fields it lists (the Application
+    // tab is these, whether or not Rust can run them yet)
+    let mut exports: Vec<Value> = Vec::new();
+    if let Ok(prog) = ast::parse_program_str(src) {
+        for i in &prog.items {
+            let ast::Item::Export(e) = i else { continue };
+            let n = &e.name.name;
+            if exports.iter().any(|x| x["name"] == json!(n)) {
+                continue;
+            }
+            let fields: Vec<String> = p0.tree(n, 1, 200).map(|t| t.children.into_iter().map(|(l, _)| l).collect()).unwrap_or_default();
+            // its inputs: the inputs of the program it reads, through the names it reads, in
+            // the program's order (a field it lists, `{ n }`, or a name one of its fields
+            // reads, `a: foo.a` with `foo: { a: n * 2 }`)
+            let mut read: Vec<String> = statement_of(src, n).map(|e| names_in(&e)).unwrap_or_default();
+            let mut k = 0;
+            while k < read.len() && read.len() < 400 {
+                if !input_names.contains(&read[k]) {
+                    for m in statement_of(src, &read[k]).map(|e| names_in(&e)).unwrap_or_default() {
+                        if !read.contains(&m) {
+                            read.push(m);
+                        }
+                    }
+                }
+                k += 1;
+            }
+            let inputs: Vec<&String> = input_names.iter().filter(|x| read.contains(x) || fields.contains(x)).collect();
+            exports.push(json!({ "name": n, "fields": fields, "inputs": inputs }));
+        }
+    }
     let p = compile(&with(src, &pairs(&taken))).map_err(|e| why_of(&e))?;
 
     // the probes answered before, of this program (`known`), by their base and text
@@ -925,6 +955,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
     Ok(json!({
         "inputs": out_inputs,
         "structs": structs,
+        "exports": exports,
         "extras": extras,
         "refusals": refusals.values().map(|(p, w)| json!([p, w])).collect::<Vec<_>>(),
         "known": {

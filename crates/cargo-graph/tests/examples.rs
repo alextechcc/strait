@@ -37,6 +37,9 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("examples/refused/empty_value.graph", "E-NEVER", 18),
     ("examples/refused/missing_field.graph", "E-NO-FIELD", 18),
     ("examples/refused/two_ways.graph", "E-PATTERN", 18),
+    // not built yet: a page that keeps state (a `Reducer`) has no Rust form; this flips
+    // when it does (book/src/limits)
+    ("crates/graph-web/examples/todomvc.graph", "E-UNSUPPORTED", 310),
     ("examples/refused/unknown_name.graph", "E-NAME", 15),
 ];
 

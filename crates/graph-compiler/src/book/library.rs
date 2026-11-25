@@ -14,7 +14,7 @@
 //! | --- | --- |
 //! | a text's `trim` `upper` `lower` | case and white space are tables of characters; and a text is not a struct, so a written field could not name the text it belongs to |
 //! | a text's `chars` | it is how a text is seen as a list at all |
-//! | a text's `int` `float` | reading a number from digits needs the value of a digit, which nothing in the language gives |
+//! | a text's `int` `float` | not moved yet: the prelude's `numeral` now reads digits in the language (it makes every number written out, book "Literals"), but `int` must also give `NotANumber` for any other text and `float` must round, so writing them with it is left for later |
 //! | `repr`, `display` of numbers, texts, Bools; `repr` of tags | writing a number or a tag as text needs text made from it, which only `format!` does |
 //! | `format` | Rust's `format!`: text built from values |
 //! | `fields` of a struct | the language has no way to list the fields of a value |
@@ -58,12 +58,12 @@ pub const RESERVED_FIELDS: &[&str] = &[
     "sorted", "reversed", "trim", "upper", "lower", "chars", "int",
 ];
 
-/// The names that back the language's notation: the operators and comparisons, and the
-/// holes of `format`. The same list as the library's `notation` (`prelude.graph`; a test
+/// The names that back the language's notation: the operators and comparisons, the
+/// holes of `format`, and the `suffix` of a literal maker (book, "Literals"). The same list as the library's `notation` (`prelude.graph`; a test
 /// checks they agree). A field of one of these names is behaviour; every other field is data
 /// (section 10).
 pub const NOTATION: &[&str] = &[
-    "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display",
+    "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display", "suffix",
 ];
 
 /// The fields every value of a kind has (section 10), by kind: what completion offers after
