@@ -250,7 +250,7 @@ Sound: { k: true for k in r"type" };
 /// [] is Empty
 /// [].len
 /// ```
-Empty: { len: 0, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [] };
+Empty: { len: 0, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [], is_unique: true };
 /// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
 /// known not to be empty, which `first`, `sum`, `min` and `max` need.
 ///
@@ -322,6 +322,17 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// ```
         pairs: match len {
             _ => [[match i { 0 => first, k => rest[k - 1] }, rest[i]] for i in 0..len - 1],
+        },
+        // no member of the rest is `==` to the first, and none of the rest is there twice
+        /// `true` when no two members are equal (`==`, so structs compare field by field).
+        ///
+        /// ```
+        /// [3, 1, 2].is_unique
+        /// ["a", "b", "a"].is_unique
+        /// ```
+        is_unique: match [m for m: == first in rest] {
+            [] => rest.is_unique,
+            _  => false,
         },
         /// The list written as the language writes it.
         repr: match len {

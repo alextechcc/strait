@@ -3730,7 +3730,43 @@ agreement test `crates/graph/tests/fields_by_name_rust.rs`.
 - `[v for "x": v in point]` is `[3]`. It was `[]` where the program itself was called `v`
   (`v: [v for "x": v in point]`): the pattern read the name being defined, as patterns
   read every name in scope; that now warns (`W-PATTERN-READS`).
-## 88. A condition across a list's members: `Unique`, "no member twice"
+## 88. A condition across a list's members: `Unique`, "no member twice" (decided 2026-11-25: option B, built)
+
+**Built (2026-11-25).** `is_unique` is a field of every list, written in the prelude (`Cons`):
+`match [m for m: == first in rest] { [] => rest.is_unique, _ => false }`, and `true` for
+`Empty`. Equality is the language's `==`, so a list of structs needs their `eq` (`..by_fields`
+compares field by field); a struct with no `eq` has no `is_unique`. A list with no repeat is
+said as a condition of the struct that holds it, the way any condition across fields is:
+
+```
+Users: { ids: [UserId; _], ids.is_unique: true };   // or `type: ids.is_unique`
+```
+
+`Users: { ids: [3, 1, 3] }` is refused, naming `ids.is_unique`. No short form on the list's
+own set (`ids: [UserId; _]: Unique`) was added: it needs option A below (inside `xs: { … }`
+the name `xs` is the struct being written, and lists do not carry `type`).
+
+- Cost when compiling: each member is compared with those after it. 1000 whole numbers take
+  1.5 M steps (0.3 s in a debug build); 300 structs with `..by_fields` take 17 M steps (of
+  the 20 M budget), almost all of it `by_fields`' own `eq` (about 400 steps a comparison).
+  The first spelling tried, `match rest { [.._, == first, .._] => false, … }`, was ten times
+  slower: a pattern with two `..` tries every split and makes a list for each.
+- Rust: a list Rust gives is asked as the program runs (`ListOp::IsUnique`): a `HashSet` that
+  stops at the first repeat for members that are `Hash` (whole numbers, texts, Bools, tags,
+  lists of them), a sort by `total_cmp` and a scan with `==` for floats (members `==` to each
+  other are then side by side: `-0.0` and `0.0`; `NaN` is `==` to nothing), and each pair
+  compared otherwise. As a condition it is tested in `new` and `update`, reading the list
+  borrowed (`crates/graph-codegen/tests/targets/unique.rs`; `crates/graph/tests/unique_rust.rs`
+  checks Rust and the evaluator agree). A list of known length whose members arrive
+  (`[a, b, c].is_unique`) is asked the same way.
+- Not built: `is_unique` of a list of structs that arrives while the program runs (Rust's
+  derived `==` is not known to be the members' own `eq`).
+- The Runner panel's list editor marks a member given twice only for sets and maps. For a
+  list it would need to know, from `/api/flow`, that the program asks for no repeat; what
+  reaches it now is the list's own set (`[Int32; _]`) and the refusal of the value given,
+  at the whole list. Marking the member would need either flow to look for `is_unique` by
+  name in the program (a special case, not built) or a set of lists that says "no repeat"
+  itself (option A), which `InputShape` could then carry as it carries a set's members.
 
 **What it is.** A set of lists whose members are all different (ids, say) cannot be written
 today. The natural spelling is a prelude set that a list is narrowed by, `ids: [UserId; _]:

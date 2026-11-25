@@ -83,7 +83,7 @@ with no end has no answer, so it does not build.
 | `[f for x in xs]`, `[a, b, ..xs]` | works, with no end | member `i` is worked out from `xs[i]` |
 | `match xs { [h, ..t] => … }` | works | an arm `[]` is never taken |
 | `[.._, last]`, `[a, b]` as patterns | do not fit | they ask for an end |
-| `xs.len`, `sum`, `min`, `max`, `sorted`, `reversed`, `enumerated` | refused | they read to the end |
+| `xs.len`, `sum`, `min`, `max`, `sorted`, `reversed`, `enumerated`, `is_unique` | refused | they read to the end |
 | `xs == ys`, `xs < ys` | refused | "equal" is never reached |
 | `xs is [T; _]`, `xs is List`, any set of lists | refused | every set of lists holds lists that end |
 | `[x for x: < 5 in xs]`, a pattern that may not fit | refused | the next member kept may never come |

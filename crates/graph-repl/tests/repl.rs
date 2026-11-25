@@ -301,6 +301,7 @@ fn completes_the_fields_of_a_list() {
         "sorted",
         "enumerated",
         "pairs",
+        "is_unique",
     ] {
         assert!(cs.contains(&f.to_string()), "{f} in {cs:?}");
     }

@@ -82,6 +82,7 @@ pub const ENTRIES: &[Entry] = &[
     e("lists", "sorted, reversed", "a list", "sorted, reversed", "In the order the members' cmp gives; last to first.", "[3, 1, 2].sorted"),
     e("lists", "enumerated", "a list", "enumerated", "Each member with its position: [[0, a], [1, b], …].", "[\"cy\", \"ann\"].enumerated"),
     e("lists", "pairs", "a list", "pairs", "Each member with the one after it.", "[b - a for [a, b] in [1, 4, 9].pairs]"),
+    e("lists", "is_unique", "a list", "is_unique", "true when no two members are == (a list with no repeat: `ids.is_unique: true`).", "[[3, 1, 2].is_unique, [3, 1, 3].is_unique]"),
     e("lists", "[… for … in …]", "a list", "a list", "Change or choose members (there is no map or filter).", "[x * x for x in 1..6]"),
     e("lists", "[a, ..r]", "a first member, a list", "a list", "A list made from a first member and the rest.", "[0, ..[1, 2]]"),
     e("lists", "zip", "left, right", "value", "The members side by side, as long as the shorter.", "(zip: { left: [1, 2, 3], right: [\"a\", \"b\"] }).value"),
