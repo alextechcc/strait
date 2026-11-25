@@ -2798,11 +2798,14 @@ function compiledEdits() {
   const parameters = new Set((r.describe?.inputs || []).map(([p]) => paramInput(p) ?? p));
   if (Object.keys(flow.inputs).some(p => !parameters.has(p)) || treeGiven.length) return false;
   const xs = appExports();
-  if (!xs.length || xs.some(x => !x.s || x.outs.some(o => !runOutUi(x.name, o) || interpretedView(results[appId(x.name, o)])))) return false;
-  return !Object.entries(results).some(([id, result]) => !id.startsWith("app:") && result.follows && !compiledQuestion(id));
+  if (!xs.length || xs.some(x => !x.s || x.outs.some(o => !runOutUi(x.name, o) || interpretedView(results[appId(x.name, o)], runOutUi(x.name, o))))) return false;
+  return !Object.entries(results).some(([id, result]) => !id.startsWith("app:") && result.follows
+    && (!compiledQuestion(id) || interpretedView(result, runOutUi(...compiledQuestion(id)))));
 }
 const programNow = () => cellsJson(mainCells) + tabsJson();
-const interpretedView = r => r && (r.html != null || r.template != null || r.live || richKind(r) || r.views?.length);
+// (a text's only other view is its `display`, the text itself: the compiled value gives it)
+const interpretedView = (r, ui) => r && (r.html != null || r.template != null || r.live || richKind(r)
+  || (r.views?.length && !(ui?.kind === "str" && r.views.every(([label]) => label === "Display"))));
 // A notebook question that reads an exported output shares the answer already produced
 // by that graph. Other questions keep the evaluator path.
 function compiledQuestion(id) {
@@ -3259,7 +3262,8 @@ function compiledResult(x, o) {
   const v = outValue(runOut(x), o), ui = runOutUi(x, o);
   if (v === undefined || !ui) return null;
   uiDefs = collectDefs(runner.last.describe.output);
-  return { output:compiledText(ui, v), fromRun:true };
+  // a text's `display` is the text itself, shown beside it as the interpreter shows it
+  return { output:compiledText(ui, v), fromRun:true, ...(ui.kind === "str" ? { views:[["Display", String(v)]] } : {}) };
 }
 // an output's answer: the compiled graph's, or the interpreter's when it cannot run
 function appResult(x, o) {
@@ -3267,7 +3271,7 @@ function appResult(x, o) {
     const v = outValue(runOut(x), o);
     if (v !== undefined) { const ui = runOutUi(x, o); return { output:ui ? valueText(ui, v) : JSON.stringify(v), fromRun:true }; }
   }
-  if (runner.last?.default && runner.last.kind == null && runner.program === programNow() && !interpretedView(results[appId(x, o)])) {
+  if (runner.last?.default && runner.last.kind == null && runner.program === programNow() && !interpretedView(results[appId(x, o)], runOutUi(x, o))) {
     const r = compiledResult(x, o); if (r) return r;
   }
   return results[appId(x, o)];

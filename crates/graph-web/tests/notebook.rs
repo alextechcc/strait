@@ -205,6 +205,14 @@ fn every_example_types_into_cells_that_build() {
             // a cell's last statement is written without its `;`, to be shown: typed, it
             // takes its `;` again
             for (_, st) in graph_web::examples::statements(c) {
+                // a REPL command (`:type …`, `:assert-type …` in a `.repl` example) answers
+                // when typed: its answer is not an error, and it is not a statement kept
+                if st.trim_start().starts_with(':') {
+                    let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
+                    let out = o["output"].as_str().unwrap_or("");
+                    assert!(!out.is_empty() && !out.starts_with("error"), "example {id}: typing `{st}`: {out}");
+                    continue;
+                }
                 let st = if st.trim_end().ends_with(';') { st } else { format!("{st};") };
                 let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
                 assert_eq!(o["output"], "", "example {id}: typing `{st}`");
