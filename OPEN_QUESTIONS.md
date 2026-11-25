@@ -1041,47 +1041,127 @@ implementation log's commits of this date. In the order I would settle them: 49 
 what programs build, so earlier is cheaper; 50, 51, 52 and 54 are mostly sentences the book
 lacks; 55 and 56 are one model seen from two sides; 57 can wait for the first outside library.
 
-## 49. Does a struct say all of its fields, or only some? (what catches a misspelt field)
+## 49. Does a struct say all of its fields, or only some? (decided 2026-11-24: open by default, closedness by `Only`, option R)
 
-**What this is about.** Section 3 says: "A struct says what is known about its fields, and nothing about any others. So `{ x: 3, y: 4 }` is every struct whose `x` is 3 and whose `y` is 4, whatever else it has." A struct written this way is called *open*: more fields may always be there. The other choice is *closed*: `{ x: 3, y: 4 }` is the structs with exactly these two fields.
+**Decided (the designer): option R of the study** (`analysis/open-vs-closed.md`): "a trick
+using map comprehensions to define a `:` Only users can use". Structs stay open, as the book
+says ("A struct says what is known about its fields, and nothing about any others").
+Closedness is not part of the core: it is a prelude definition, `Only`, written with a rule
+over names, that a struct is narrowed by to say "these fields and no others".
 
-**The program that shows the problem.**
+**The final form.**
 
+```graph
+// prelude.graph
+Only: { of: {}, names: [n for n: _ in of],
+    value: of: { k: match k { in names => _, _ => never } for k in Str },
+};
+
+// a program
+Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+p: Point: { x: 1, yy: 2 };
 ```
-Room:    { w: Int32, h: Int32, area: w * h };
-kitchen: Room & { widht: 3, h: 4 };      // `widht` is a slip for `w`
-size:    kitchen.area;
+
+```text
+error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
+ --> 2:19
+  = because: `Only` (prelude) says there is no member named `yy`
+  = because: its fields are `x`, `y`
+  = help: did you mean `y`?
 ```
 
-This builds today. `Room & { widht: 3, h: 4 }` is "the rooms that also have a field `widht`", a perfectly good open set. `w` is still any `Int32`, so `size` is not 12 but "some whole number": nothing reports the slip, here or at any later line. The REPL answers `kitchen.area` with `kitchen.area`. This is the one mistake the review could not give a better error for, because by the book it is not a mistake.
+The names are written once (read from `of` by a walk); the error is at the field where it
+is given, in a list member (`ps[1]`), a component or a struct inside a struct alike. Book:
+[Saying a struct has no other fields](book/src/structs/saying-a-struct-has-no-other-fields.md).
 
-The same openness is why section 5 has to say "to make a choice that can never be both, give each alternative a field that differs": `Circle` and `Square` do not rule each other out, so a `match` between them is refused for a value that could be both.
+**Why not `Point: Only: { x: Int32, y: Int32 }`.** The shorter form would have `Only` walk
+the value it narrows (`Only: s: { k: never for k in … [n for n: _ in s] }`). That is not a
+fixpoint the evaluator fails to find: it has a meaning, and the meaning is useless. `:` does
+not care about order and groups freely, so `Only: { x, y }: { x: 1, yy: 2 }` is the same set
+as `Only: { x, y, yy: 2 }`; a walk of the value finds `yy` among its fields, and the rule
+allows it. Nothing inside a set can tell the fields of its definition from the fields given
+later. So the allowed names must be held apart from the value they are about: `of`, a field
+of its own, with `value` as the result, the way every prelude struct gives an answer
+(`(join: { … }).text`).
 
-Three places in the book are already closed: a store ("A store is closed. It holds exactly the fields of its definition", section 10), a value from Rust ("exactly that type's fields", section 12), and every value as the program runs ("a struct then has the fields it was given, each with one value, and no others", section 6).
+**What the evaluator needed (three general changes, no rule about the name `Only`).**
+1. *A rule's names may be any set of texts that cannot be listed*, not only `Str` or a
+   regex: `Str` or a regex narrowed by comparisons with texts (`!= "x"`) or a test with its
+   subject left out. `{ k: never for k in Str: != "x": != "y" }` is a rule about every name
+   but these; it was refused with `E-NOT-LIST` (`rules.rs`, `names_that_cannot_be_listed`).
+   `Only` itself does not use this: see below.
+2. *A rule that says a name is `never` says there is no field of that name.* Reading such a
+   name is the usual `E-NO-FIELD` ("nothing says `p` has a field `zz`"), not an empty value;
+   so `==`, `repr` and `display` of a struct under `Only` behave as without it (`eval.rs`,
+   `field`). A field given that such a rule refuses gets its own message, at the field, with
+   the program's definition that holds the rule and the nearest allowed name (`mod.rs`,
+   `no_such_member_error`).
+3. *Two struct sets are apart when one has a field the other's rule says is `never`*
+   (`sets.rs`, `disjoint`): every value of a struct set has each of its fields. So `match` on
+   `Circle | Square`, each narrowed by `Only`, builds with no field that differs, and the Rust
+   is `enum { V0(Circle), V1(Square) }` with no tag in the data.
 
-**What other languages do.**
-- **CUE**, the closest relative, started fully open and found exactly this problem. Its answer: a struct is open, but a *definition* (`#Room`) is closed, and `#Room & {widht: 3}` is an error, "field not allowed". `...` inside a definition opens it again. Two kinds of struct, told apart by how the name is spelt.
-- **TypeScript** types are open (a value with extra fields fits), but an object written out directly where a type is expected may not have extra fields ("excess property check"). That is a special rule about where a value is written, and it is the most complained-about corner of its type system: the same object passes when it goes through a name first.
-- **Elm, Rust, Dhall, OCaml**: records are closed. Elm writes the open kind on purpose: `{ a | area : Float }` is "any record with at least an `area`".
-- **Rust patterns** are closed too, and `..` opens them: `Point { x, .. }`. The book already follows Rust for patterns (question 20) and writes "and any others" as `.._` in lists: `[1, .._]`.
+**Why `Only` uses `match k { in names => … }` and not a set of names `Str: != …`.** A set
+of names worked out from a list (`except: { texts, set: match texts { [] => Str, [t, ..r] =>
+(except: { texts: r }).set: != t } }`) is a field that holds a set; read from a struct, it is
+taken as *some text in that set* (question 1), and narrowing it by `!= t` is then a value
+that may be empty, which the struct check refuses. A rule over every name whose answer is
+`never` for the names not listed says the same and needs no set of names to be worked out.
+If question 1 is settled so that a field may hold a set, the rule can be written over
+`Str` narrowed by the names instead.
 
-**Options.**
-- **(a) Keep every struct open.** Nothing changes. A misspelt field given with `&` is never an error. A linter could warn, but a warning is a rule beside the language: it would have to guess when an extra field is meant (`Point & { name: Str }` in section 3 is meant).
-- **(b) CUE's way: a named struct is closed, an unnamed one open.** Catches the slip, but there are then two kinds of struct that differ by where they are written, which is the kind of exception the design avoids, and `HasArea` (a named struct that must be open) needs a way out anyway.
-- **(c) Braces say all the fields; `.._` says "and any others".** `{ w: Int32, h: Int32 }` is the structs with exactly `w` and `h`. `{ area: Float64, .._ }` is every struct with at least an `area`. This is the same `..` as in lists: `[1, .._]` is a list that starts with 1 and goes on with anything, `{ x: 1, .._ }` a struct that has `x` and goes on with anything. `{}` is then the struct with no fields, and "every struct" is `{ .._ }`.
+**Rust.** Nothing of the rule is left: an input `p: Point` is
+`pub struct Point { pub x: i32, pub y: i32 }`, as without `Only`.
 
-**What (c) changes, worked through the book.**
-- `Room & { widht: 3, h: 4 }` is `never`, and the error names `widht` (with "did you mean `w`?", which the compiler can now say).
-- An interface says it is one: `HasArea: { area: Float64, .._ };` and `Shape: { number_type: NumberKind, area: number_type, perimeter: number_type, .._ };`. `Circle` (closed) is still inside `HasArea` (open).
-- Adding fields to a struct is copying, which the book already has: `named: { ..Point, name: Str };` in place of `Point & { name: Str }`. `&` is then only ever narrowing, which is what section 1 says it is.
-- Section 3's units, section 14's sensor and section 15's page give only fields their structs already have; they are unchanged. `Quantity`'s operators are pieces of its own definition, also unchanged.
-- Two structs with different fields can never be the same value, so `match c { Circle => …, Square => … }` needs no telling-apart field and is never refused for "could be both". `Inc` and `Dbl` (same field names, different computing) still need their `kind`.
-- "What a struct is as a set" becomes the same as "what it is as the program runs", "what its store holds" and "what Rust gives": one meaning in place of the three closed places listed above.
-- Cost: section 3's sentence is rewritten, `{}` changes meaning (the library's `data`, `by_fields`, `same` and `get` write `{}` for "any struct" and would write `{ .._ }`), and the examples `named`, `HasArea`, `Shape`, `area_of` and `UserProfile`'s `db: {}` change by a few characters each.
+**Considered, not taken** (the question as it was asked, kept for the record):
 
-**Recommended: (c).** It fixes the definition instead of adding a check beside it; it uses notation the book already has for the same idea in lists; it makes the static meaning equal to the run-time one; and the commonest slip in every language of this family becomes an error with a suggestion. If you would rather keep section 3 as it is, the fallback is (a) with a warning, knowing the warning must guess.
+>
+> **What this is about.** Section 3 says: "A struct says what is known about its fields, and nothing about any others. So `{ x: 3, y: 4 }` is every struct whose `x` is 3 and whose `y` is 4, whatever else it has." A struct written this way is called *open*: more fields may always be there. The other choice is *closed*: `{ x: 3, y: 4 }` is the structs with exactly these two fields.
+>
+> **The program that shows the problem.**
+>
+> ```
+> Room:    { w: Int32, h: Int32, area: w * h };
+> kitchen: Room & { widht: 3, h: 4 };      // `widht` is a slip for `w`
+> size:    kitchen.area;
+> ```
+>
+> This builds today. `Room & { widht: 3, h: 4 }` is "the rooms that also have a field `widht`", a perfectly good open set. `w` is still any `Int32`, so `size` is not 12 but "some whole number": nothing reports the slip, here or at any later line. The REPL answers `kitchen.area` with `kitchen.area`. This is the one mistake the review could not give a better error for, because by the book it is not a mistake.
+>
+> The same openness is why section 5 has to say "to make a choice that can never be both, give each alternative a field that differs": `Circle` and `Square` do not rule each other out, so a `match` between them is refused for a value that could be both.
+>
+> Three places in the book are already closed: a store ("A store is closed. It holds exactly the fields of its definition", section 10), a value from Rust ("exactly that type's fields", section 12), and every value as the program runs ("a struct then has the fields it was given, each with one value, and no others", section 6).
+>
+> **What other languages do.**
+> - **CUE**, the closest relative, started fully open and found exactly this problem. Its answer: a struct is open, but a *definition* (`#Room`) is closed, and `#Room & {widht: 3}` is an error, "field not allowed". `...` inside a definition opens it again. Two kinds of struct, told apart by how the name is spelt.
+> - **TypeScript** types are open (a value with extra fields fits), but an object written out directly where a type is expected may not have extra fields ("excess property check"). That is a special rule about where a value is written, and it is the most complained-about corner of its type system: the same object passes when it goes through a name first.
+> - **Elm, Rust, Dhall, OCaml**: records are closed. Elm writes the open kind on purpose: `{ a | area : Float }` is "any record with at least an `area`".
+> - **Rust patterns** are closed too, and `..` opens them: `Point { x, .. }`. The book already follows Rust for patterns (question 20) and writes "and any others" as `.._` in lists: `[1, .._]`.
+>
+> **Options.**
+> - **(a) Keep every struct open.** Nothing changes. A misspelt field given with `&` is never an error. A linter could warn, but a warning is a rule beside the language: it would have to guess when an extra field is meant (`Point & { name: Str }` in section 3 is meant).
+> - **(b) CUE's way: a named struct is closed, an unnamed one open.** Catches the slip, but there are then two kinds of struct that differ by where they are written, which is the kind of exception the design avoids, and `HasArea` (a named struct that must be open) needs a way out anyway.
+> - **(c) Braces say all the fields; `.._` says "and any others".** `{ w: Int32, h: Int32 }` is the structs with exactly `w` and `h`. `{ area: Float64, .._ }` is every struct with at least an `area`. This is the same `..` as in lists: `[1, .._]` is a list that starts with 1 and goes on with anything, `{ x: 1, .._ }` a struct that has `x` and goes on with anything. `{}` is then the struct with no fields, and "every struct" is `{ .._ }`.
+>
+> **What (c) changes, worked through the book.**
+> - `Room & { widht: 3, h: 4 }` is `never`, and the error names `widht` (with "did you mean `w`?", which the compiler can now say).
+> - An interface says it is one: `HasArea: { area: Float64, .._ };` and `Shape: { number_type: NumberKind, area: number_type, perimeter: number_type, .._ };`. `Circle` (closed) is still inside `HasArea` (open).
+> - Adding fields to a struct is copying, which the book already has: `named: { ..Point, name: Str };` in place of `Point & { name: Str }`. `&` is then only ever narrowing, which is what section 1 says it is.
+> - Section 3's units, section 14's sensor and section 15's page give only fields their structs already have; they are unchanged. `Quantity`'s operators are pieces of its own definition, also unchanged.
+> - Two structs with different fields can never be the same value, so `match c { Circle => …, Square => … }` needs no telling-apart field and is never refused for "could be both". `Inc` and `Dbl` (same field names, different computing) still need their `kind`.
+> - "What a struct is as a set" becomes the same as "what it is as the program runs", "what its store holds" and "what Rust gives": one meaning in place of the three closed places listed above.
+> - Cost: section 3's sentence is rewritten, `{}` changes meaning (the library's `data`, `by_fields`, `same` and `get` write `{}` for "any struct" and would write `{ .._ }`), and the examples `named`, `HasArea`, `Shape`, `area_of` and `UserProfile`'s `db: {}` change by a few characters each.
+>
+> **Recommended: (c).** It fixes the definition instead of adding a check beside it; it uses notation the book already has for the same idea in lists; it makes the static meaning equal to the run-time one; and the commonest slip in every language of this family becomes an error with a suggestion. If you would rather keep section 3 as it is, the fallback is (a) with a warning, knowing the warning must guess.
+>
+> **On hold:** nothing built depends on this, but every example that gives fields with `&` is affected, so it is best settled before more of the library is written.
 
-**On hold:** nothing built depends on this, but every example that gives fields with `&` is affected, so it is best settled before more of the library is written.
+
+Also considered in the study and not taken: **closed by default** (`{ … }` says all the
+fields, `.._` for "and any others": every narrowing would need `.._`, since `Room: { w: 3 }`
+would be empty); **CUE's way** (named structs closed); **the one-way rule** (`A: B` where B
+may name only A's fields: gives up that `:` does not care about order); and **a check "given
+and never read"** beside the language (must guess what reading is).
 
 ---
 
@@ -2750,7 +2830,9 @@ that holds the test's result, which is a pattern on the walked item all the same
   `[[k, w] for [k & in names, w] in of]`. A short list of texts can be written out instead
   (`k & != "given" & != "size"`). **Open, for you:** whether "not in `S`" wants a pattern of
   its own (a complement `not S`, or the section `is S == false` with its subject left out).
-  Neither is built; nothing waits on it.
+  Neither is built; nothing waits on it. (`not in xs` already parses, as `not` of the set
+  `in xs`, which is empty: `not` is for Bools. Question 49's `Only` did not need it: a rule's
+  names may be `Str: != "x": != "y"`, and `Only` answers `never` by a `match` on the name.)
 
 **What other languages do.** Python and Haskell comprehensions take guards after the
 generators (`[x for x in xs if x % 2 == 0]`, `[x | x <- xs, even x]`), and Haskell also
@@ -3409,3 +3491,7 @@ only true once everything is a struct; before that it would make `_` mean less t
 **Recommendation.** Keep `_` (option 1 of both), and take `..Any` up with question 49 and
 when everything is a struct: then `_` can become sugar for `Any`, as `1.5` became sugar for
 `numeral`.
+
+(Question 49 is decided, 2026-11-24: structs stay open, so "and any other fields" needs no
+spelling; `..Any` is not taken for it. A struct with no other fields is narrowed by the
+prelude's `Only`.)

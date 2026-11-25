@@ -9,6 +9,7 @@
     - [Patterns](getting-started/patterns.md)
 - [Structs](structs/README.md)
     - [Structs say what is known](structs/structs-say-what-is-known.md)
+    - [Saying a struct has no other fields](structs/saying-a-struct-has-no-other-fields.md)
     - [Given and computed fields](structs/given-and-computed-fields.md)
     - [Types and interfaces](structs/types-and-interfaces.md)
     - [Sameness and brands](structs/sameness-and-brands.md)

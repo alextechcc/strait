@@ -38,12 +38,20 @@ rule names none.)
 
 **A name nobody gave**, read under a rule, is what the rule says such a field is, and not known
 yet: `bigger.zzz` waits, as `h` of `Room: { w: 10 }` does. A rule over `Str` therefore does not
-catch a misspelt name; a rule over a regex leaves names outside it alone.
+catch a misspelt name; a rule over a regex leaves names outside it alone. To catch one, say
+there are no other names (`Only`, below).
 
 A rule writes no field, so `for` does not walk it: `[k for k: _ in Deep]` is `[]`.
 
 The field is written `k: T`, with `k` the name walked and one `in` part;
-anything else is refused (`E-RULE`), since there is nothing to walk.
+anything else is refused (`E-RULE`), since there is nothing to walk. The names are any set
+of texts that cannot be listed: `Str`, a regex, or either narrowed, as in
+`{ k: never for k in Str: != "x": != "y" }`, a rule about every name but `x` and `y`.
+
+**A rule that says a name is `never`** says no field has that name: a struct given one is
+empty, the error names the field where it is given, and reading the name is the usual
+error for a field that is not there. That is how the prelude's `Only` says a struct has no
+fields but its own ([Saying a struct has no other fields](../structs/saying-a-struct-has-no-other-fields.md)).
 
 ## The default module's rule
 

@@ -892,6 +892,28 @@ by_fields: {
     } },
 };
 
+// A struct says what is known about its fields, and nothing about any others (book,
+// "Structs say what is known"). One that says all of its fields is narrowed by a rule over
+// every name: a field whose name is not one of its own is `never`, so it cannot be given.
+// The names are read from the struct given as `of`, so they are written once. `of` is a
+// field of its own, apart from `value`: `:` does not care about order, so a rule inside
+// `value` that walked `value` would see every field given to it later as one of its own.
+// Nothing here is provided: a walk, a rule over names and a `match`.
+/// A struct that has the fields of `of` and no others, as `value`: `of` narrowed by a rule
+/// that a member whose name is not in `names` (the names `of` writes, computed ones too) is
+/// `never`. A field given that `of` does not write is refused where it is given, with the
+/// nearest of `names`; reading one is an error, as for any field that is not there.
+///
+/// ```
+/// Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+/// p: Point: { x: 1, y: 2 };
+/// p.y
+/// ({ x: 1, y: 2, z: 3 }) is Point
+/// ```
+Only: { of: {}, names: [n for n: _ in of],
+    value: of: { k: match k { in names => _, _ => never } for k in Str },
+};
+
 // ------------------------------------------------------------------ more than one value
 
 // `join` writes texts one after another with `format`.

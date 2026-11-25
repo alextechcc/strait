@@ -2,7 +2,7 @@
 //! "Rules").
 //!
 //! `{ k: T for k in S }` with `S` a set of texts that cannot be listed (`Str`, a regex
-//! `r"…"`) writes no field. It says what any field with such a name is: wherever a struct
+//! `r"…"`, either narrowed: `Str: != "x"`) writes no field. It says what any field with such a name is: wherever a struct
 //! that holds the rule has a field whose name is in `S`, that field is also a `T` (worked out
 //! with `k` the field's name). So
 //!
@@ -10,7 +10,7 @@
 //!   one is reported with the rule that emptied it;
 //! - `is` and `match` test the fields that are there (`sets.rs`, `fits_rules`);
 //! - a name nobody gave, read under a rule, is what the rule says such a field is: not known
-//!   yet.
+//!   yet; a rule that says `never` says there is no such field (the prelude's `Only`).
 //!
 //! The rule is kept as a piece of the struct (`Piece::Rule`): nothing is walked.
 
@@ -144,8 +144,9 @@ impl Ev {
     }
 
     /// Notes that the rule `r` left the field `f` of `sv` empty, where it had `before`: the
-    /// error that names the field names the rule.
-    pub(crate) fn note_rule_refusal(&mut self, sv: &Rc<StructV>, f: &str, before: &V, r: &Rc<RuleV>) {
+    /// error that names the field names the rule. `none` when what the rule says of `f` is
+    /// `never`: that there is no member of that name.
+    pub(crate) fn note_rule_refusal(&mut self, sv: &Rc<StructV>, f: &str, before: &V, r: &Rc<RuleV>, none: bool) {
         let _ = sv;
         let key = (Rc::as_ptr(r) as usize, f.to_string());
         if self.rule_refusals.contains_key(&key) {
@@ -184,9 +185,13 @@ impl Ev {
             key,
             RuleRefusal {
                 rule,
-                says: format!("{which} says {names} is in the set {what}"),
+                says: match none {
+                    true => format!("{which} says there is no member named `{f}`"),
+                    false => format!("{which} says {names} is in the set {what}"),
+                },
                 what,
                 was,
+                none,
             },
         );
     }
@@ -201,6 +206,8 @@ pub(crate) struct RuleRefusal {
     pub says: String,
     pub what: String,
     pub was: Option<String>,
+    /// What the rule says of the field is `never`: no member has that name.
+    pub none: bool,
 }
 
 /// The rule of a struct that is a rule and nothing else (no field written), when it is one.
@@ -240,12 +247,31 @@ impl Ev {
 }
 
 /// Whether `v` is a set of names a rule is about: texts, not a list of them and not one that
-/// can be listed (`Str`, a regex, `Str: r"…"`).
+/// can be listed (`Str`, a regex, `Str: r"…"`), narrowed by anything that leaves texts
+/// with no end (`Str: != "x": != "y"`, every text but these; `Str: .len > 3`).
 fn names_that_cannot_be_listed(v: &V) -> bool {
+    fn texts(v: &V) -> bool {
+        match v {
+            V::Ty(d) => matches!(**d, crate::value::Desc::Str),
+            V::Regex(_) => true,
+            V::Inter(xs) => xs.iter().any(texts),
+            _ => false,
+        }
+    }
+    // what may narrow a set of texts that cannot be listed and leave one: a comparison with
+    // a text other than `==` (which leaves one text), or a test with its subject left out
+    fn narrows(v: &V) -> bool {
+        match v {
+            V::Cmp(op, x) => {
+                !matches!(op, ast::Compare::Eq) && matches!(&**x, V::Val(Value::Str(_)))
+            }
+            V::Sect(_) => true,
+            V::Inter(xs) => xs.iter().all(|x| texts(x) || narrows(x)),
+            _ => false,
+        }
+    }
     match v {
-        V::Ty(d) => matches!(**d, crate::value::Desc::Str),
-        V::Regex(_) => true,
-        V::Inter(xs) => xs.iter().all(names_that_cannot_be_listed),
-        _ => false,
+        V::Inter(xs) => texts(v) && xs.iter().all(|x| texts(x) || narrows(x)),
+        _ => texts(v),
     }
 }
