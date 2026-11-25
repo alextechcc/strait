@@ -348,3 +348,35 @@ fn a_structs_own_field_has_its_sets_editor() {
     assert!(was["ui"]["checked"].is_null(), "the widget keeps all of it: {was}");
     assert_eq!(was["start"], json!([0]), "{was}");
 }
+
+/// A struct's field Rust is given that is an input of the program is that input: written as
+/// the program's name (`{ n }`, which is `n: ^n`; `{ other: m }`), in a struct the export reads
+/// (`page.n` of `Out: { t: page.twice }` is `n`). It is no input of its own: the struct names
+/// the program's input it is, and the program's input is given to it. A field the struct says
+/// a set for (`was: Int32`) is its own.
+#[test]
+fn a_field_written_as_a_name_of_the_program_is_that_input() {
+    let app = app();
+    let mut sid = notebook(&app, "n: Int32;\nm: Int32;\npage: { n, other: m, twice: n * 2 + other };\nexport Out: { t: page.twice };\nstep: { was: Int32, now: was + 1 };\nexport step;\n");
+    let f = flow(&app, &mut sid, json!([]));
+    let s = |name: &str| f["structs"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap_or_else(|| panic!("no struct {name}: {}", f["structs"])).clone();
+    let out = s("Out");
+    let ins: Vec<(String, Value)> = out["inputs"].as_array().unwrap().iter().map(|x| (x["path"].as_str().unwrap().to_string(), x["input"].clone())).collect();
+    assert!(!ins.is_empty(), "{out}");
+    for (path, input) in &ins {
+        let want = match path.as_str() {
+            "page.n" | "n" => "n",
+            "page.other" | "m" => "m",
+            other => panic!("Out takes {other}: {out}"),
+        };
+        assert_eq!(*input, json!(want), "{path}: {out}");
+    }
+    // no field of a struct is an input of its own beside the program's
+    assert!(out["inputs"].as_array().unwrap().iter().all(|x| x["ui"].is_null()), "{out}");
+    let step = s("step");
+    let was = step["inputs"].as_array().unwrap().iter().find(|x| x["path"] == "was").unwrap_or_else(|| panic!("{step}"));
+    assert!(was["input"].is_null() && !was["ui"].is_null(), "was is the struct's own: {step}");
+    // the program's inputs are n and m, each once
+    let paths: Vec<&str> = f["inputs"].as_array().unwrap().iter().map(|i| i["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["n", "m"], "{paths:?}");
+}

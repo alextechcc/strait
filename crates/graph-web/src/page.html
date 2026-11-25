@@ -293,8 +293,12 @@
   .rp-rust .ed { border:1px solid var(--line); border-radius:6px; }
   .rp-rust .ed textarea { overflow:hidden; }
   .rp-rust .ed textarea[readonly] { caret-color:transparent; }
-  .rp-rust .ap-rows { margin:6px 0; }
   .rn-out:empty { display:none; }
+  .rn-out { margin:6px 0; }
+  .ap-runner { margin-top:4px; }
+  .ap-lab .ap-of { font-size:11px; }
+  .ap-rustgave { grid-column:1 / -1; font-size:12px; color:var(--warn); overflow-wrap:anywhere; }
+  .ap-rustgave code { color:var(--fg); }
   /* a narrow pane or a phone: an output's value goes under its name */
   @container (max-width: 330px) {
     .ap-form, .ap-rows { grid-template-columns:minmax(0, 1fr); }
@@ -686,14 +690,15 @@
     <div class="note rp-note" id="rpnote" hidden></div>
     <div id="apnone" class="ap-none" hidden></div>
     <div id="apexports" class="ap-exports" aria-label="what the program exports"></div>
+    <section id="aprunner" class="ap-x ap-runner" hidden><header class="ap-h"><h3>The runner also takes</h3><span class="ap-sub note">parameters of the Rust that runs the program that are no input of the program</span></header>
+      <div class="ap-form"><div id="aprustins" class="ap-rows ap-ins" aria-label="what the runner takes that the program does not"></div></div></section>
+    <div class="rn-out" id="rnout" aria-live="polite"></div>
     <details id="rprust" class="rp-rust"><summary id="rprustsum">Rust</summary>
       <div class="rp-rusthead"><span class="note" id="rnstate">…</span><span class="sp"></span><button type="button" id="rnedit" class="tiny" title="make the Rust your own, to write in (Custom)">Edit</button><button type="button" id="rndefault" class="tiny" hidden title="forget your Rust and take the generated one again">Back to the generated Rust</button></div>
       <pre class="mono rn-errors" id="rnerrors" hidden></pre>
       <div id="rpdiff" class="rp-diff" hidden></div>
       <pre class="mono rn-warn" id="rnwarn" hidden></pre>
-      <div id="aprustins" class="ap-rows" hidden aria-label="what your Rust takes that the program does not"></div>
       <div class="ed" id="rned"><pre class="mono" id="rnpre"></pre><textarea id="rnta" readonly spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="the Rust that runs the program"></textarea></div>
-      <div class="rn-out" id="rnout" aria-live="polite"></div>
     </details>
   </div></div></template>
 <template id="t-docs"><div class="pane" data-id="docs"><div class="docstop"><button id="docsprev" title="back (Alt+←)" aria-label="back">←</button><button id="docsnext" title="forward (Alt+→)" aria-label="forward">→</button><select id="docsfile" aria-label="whose docs"></select><input id="docsq" type="search" placeholder="search the docs…" aria-label="search the docs" autocapitalize="off" autocorrect="off" spellcheck="false"><button id="docsbook" title="the book of the language (the Book panel)">Book</button></div>
@@ -728,10 +733,19 @@
 // apart from the document), so wiring a pane never depends on which tab is in front.
 const $ = id => document.getElementById(id) || (window.graphPaneEl ? Object.values(window.graphPaneEl).map(p => p.id === id ? p : p.querySelector?.(`#${CSS.escape(id)}`)).find(Boolean) : null) || null;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+// The first request that changes the session makes it (and sets its cookie): one sent
+// while it is out would make another, and the cookie set last would win, leaving the page
+// on a session without its cells (a new visit, or a server started again). So the others
+// wait for it, once.
+let sessionFirst = null, sessionSure = false;
 async function api(method, path, data) {
   const opt = { method, credentials:"same-origin" };
   if (data) { opt.headers = { "Content-Type":"application/x-www-form-urlencoded" }; opt.body = new URLSearchParams(data).toString(); }
-  return (await fetch(path, opt)).json();
+  const send = async () => (await fetch(path, opt)).json();
+  if (method === "GET" || sessionSure) return send();
+  if (sessionFirst) { await sessionFirst.catch(() => {}); return send(); }
+  sessionFirst = send();
+  try { return await sessionFirst; } finally { sessionSure = true; }
 }
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -2190,6 +2204,14 @@ function flashAll(els) {
     try { el.animate([{ backgroundColor:"rgba(250, 204, 21, .55)", outline:"2px solid rgba(250, 204, 21, .9)" }, { backgroundColor:"transparent", outline:"2px solid transparent" }], { duration:1200, easing:"ease-out" }); } catch (e) {}
   }
 }
+// A page's form control gives an input of the store its value: read by an editor of the
+// input's set (made for it, not shown), and taken as a value typed in one of its editors is.
+function pageGives(p, el) {
+  const i = flow.inputs[p]; if (!i) return;
+  const ed = makeRoot(i.ui, () => {});
+  ed.set(el.type === "checkbox" ? el.checked : el.value);
+  offer(p, ed, null);
+}
 // The host connects ordinary form controls to known Graph inputs. Every derived output
 // still comes from the Graph program.
 function bindPage(f) {
@@ -2197,13 +2219,15 @@ function bindPage(f) {
   doc.querySelectorAll("form").forEach(form => form.onsubmit = e => e.preventDefault());
   doc.querySelectorAll("input[name], select[name], textarea[name]").forEach(el => {
     const path = el.name, info = treeData?.inputs?.[path];
-    if (!info) return;
+    if (!info && !flow.inputs[path]) return;
     if (el !== doc.activeElement) {
       if (el.type === "checkbox") el.checked = el.hasAttribute("checked");
       else el.value = el.getAttribute("value") ?? (el.tagName === "TEXTAREA" ? el.textContent : el.value);
     }
     const change = () => {
       if (!el.checkValidity()) return;
+      // an input of the store: its value is the store's, as if typed in its editor
+      if (flow.inputs[path]) { pageGives(path, el); return; }
       let text;
       if (el.type === "checkbox") text = String(el.checked);
       // a text is sent as typed (the server writes it as a text), a float as typed
@@ -2259,7 +2283,7 @@ function morph(from, to, doc, changed) {
 // editor there; a value given narrows every set that follows from it, down to one value, in
 // the same place, and what narrowed flashes, with the set it was beside it for a moment.
 let refusals = {};
-let givenVersion = 0, lastEdited = null, lastRefused = null, treeGiven = [], lastTexts = {}, treeData = null, treeOpen = store.get("graph.open", {}), treeTimer = null, treeAsked = 0;
+let treeFor = null, givenVersion = 0, lastEdited = null, lastRefused = null, treeGiven = [], lastTexts = {}, treeData = null, treeOpen = store.get("graph.open", {}), treeTimer = null, treeAsked = 0;
 // what is being worked out on the server, shown in the notebook's header
 let busy = 0;
 function setBusy(d) { busy = Math.max(0, busy + d); $("busy").hidden = !busy; }
@@ -2283,7 +2307,7 @@ async function loadTree(focusPath) {
   // what was taken, each path once, written in the language (unless more was given since)
   // (a value from an editor is given again as the editor sent it)
   if (r.given && version === givenVersion) treeGiven = r.given.filter(([p]) => !(p in flow.inputs)).map(([p, v, j]) => j ? [p, j.ui, "ui"] : [p, v, "value"]);
-  treeData = r; patternNames = new Set([...(r.names || []), ...(r.loaded || [])].map(n => n.label));
+  treeData = r; treeFor = JSON.stringify(given); patternNames = new Set([...(r.names || []), ...(r.loaded || [])].map(n => n.label));
   drawPreviews(focusPath);
   $("viznames").innerHTML = (r.names || []).map(n => `<option value="${esc(n.label ?? n.path)}">`).join("");
   for (const result of r.results || []) {
@@ -2709,14 +2733,16 @@ function remakeViews() {
 }
 // A view edited: the value is the store's when its editor takes it (and, for a set checked
 // live, when the program does); the other views show it.
-function viewChanged(v) {
-  const p = v.path, i = flow.inputs[p]; if (!i) return;
+function viewChanged(v) { offer(v.path, v.ed, v); }
+// a value offered by an editor (`from`: the view it was typed in, if one): the others show it
+function offer(p, ed, from) {
+  const i = flow.inputs[p]; if (!i) return;
   delete flow.pending[p];
-  const bad = v.ed.check?.();
+  const bad = ed.check?.();
   if (bad) { flow.why[p] = { why:bad, local:true }; flow.typed[p] = undefined; paintPath(p); return; }
-  const val = v.ed.get();
+  const val = ed.get();
   flow.typed[p] = val;
-  for (const o of viewsOf(p)) if (o !== v && !o.box.contains(document.activeElement)) o.ed.set(val);
+  for (const o of viewsOf(p)) if (o !== from && !o.box.contains(document.activeElement)) o.ed.set(val);
   paintDecided();
   if (!i.rust && hasChecked(i.ui) && !same(val, flow.values[p])) {
     flow.pending[p] = val; flow.why[p] = { checking:true }; paintPath(p);
@@ -2835,6 +2861,9 @@ function syncRust() {
     if (isMessage(name)) return;
     const i = flow.inputs[name];
     if (i && !i.rust) return;
+    // (one given from an input of the program is that input: no editor of its own)
+    const from = paramInput(name);
+    if (from && from !== name) return;
     names.add(name);
     const x = ownField(name, rui), ui = x ? x.ui : rui;
     const set = x ? x.set : "Rust: " + (rui.type || rui.name || rui.kind);
@@ -2972,12 +3001,25 @@ function runnerRun(extra = {}, keep = false) {
   return p;
 }
 // whether `run` can be given every parameter (a value checked live may not be one yet)
+// The input of the program a parameter of `run` is given from: a struct's field that the
+// program says is one of its inputs (`/api/flow`'s `structs[].inputs[].input`: `page.name`
+// of `page: { name, … }` is the input `name`), by the name the cell gives the parameter
+// (the field's path with `_`, or the struct's name first); else the parameter's own name.
+function paramInput(name) {
+  for (const s of flow.data?.structs || []) for (const x of s.inputs || []) {
+    if (!x.input) continue;
+    const f = x.path.replace(/\./g, "_");
+    if (f === name || `${s.name}_${f}` === name) return x.input;
+  }
+  return null;
+}
+const paramValue = name => flow.values[paramInput(name) ?? name];
 function runValues() {
   const out = {};
-  for (const [name] of runner.last?.describe?.inputs || []) if (flow.values[name] !== undefined) out[name] = flow.values[name];
+  for (const [name] of runner.last?.describe?.inputs || []) { const v = paramValue(name); if (v !== undefined) out[name] = v; }
   return out;
 }
-const runWaits = () => (runner.last?.describe?.inputs || []).map(i => i[0]).filter(n => !isMessage(n) && flow.values[n] === undefined);
+const runWaits = () => (runner.last?.describe?.inputs || []).map(i => i[0]).filter(n => !isMessage(n) && paramValue(n) === undefined).map(n => paramInput(n) ?? n).filter((n, k, a) => a.indexOf(n) === k);
 async function runnerSend(extra, asked, keep) {
   if (!keep && asked !== runner.asked) return null;
   const ta = $("rnta"); if (!ta) return null;
@@ -3037,7 +3079,7 @@ function applyRunner(r, sent = {}) {
   // what a run gave
   runner.door = null;
   if (r.run) {
-    if (r.run.ok && r.run.output && !("Err" in (r.run.output || {}))) runner.out = r.run.output;
+    if (r.run.ok && r.run.output && !("Err" in (r.run.output || {}))) { runner.out = r.run.output; runner.outFor = sent.run ?? null; }
     if (r.run.state != null) { runner.state = r.run.state; runner.stateKey = buildKey(r); }
     if (r.run.refusal?.input) runner.door = { input:r.run.refusal.input, why:r.run.refusal.why };
   }
@@ -3187,7 +3229,7 @@ function drawApp() {
     flow.tabKey = key; dropViews("tab");
     box.replaceChildren(...xs.map((x, k) => appSection(x, k === 0)));
     const rin = $("aprustins"); rin.replaceChildren(...rustOnly.map(p => appInput(null, { p, field:p, kept:false })));
-    rin.hidden = !rustOnly.length;
+    $("aprunner").hidden = !rustOnly.length;
     drawControls(); drawSupply();
   }
   appHeads(); appValues(); lightOutput(flow.hover || flow.lit);
@@ -3222,9 +3264,17 @@ function appInput(x, i) {
   // the name, its set small under it
   const lab = h("div", "ap-lab");
   const n = h("button", "ap-n k-def", esc(i.field)); n.type = "button";
-  n.title = (inp.rust ? (x ? "go to it in its cell" : "a parameter of your Rust") : "go to its control at its cell") + (i.field.length > 18 ? ": " + i.field : "");
+  n.title = (inp.rust ? (x ? "go to it in its cell" : "a parameter of the runner's Rust") : "go to its control at its cell") + (i.field.length > 18 ? ": " + i.field : "");
   n.onclick = () => inp.rust ? (x && goToName(x.name, i.field)) : goToCell(inp.cell, i.p);
   lab.append(n);
+  if (!x) {
+    // whose it is: a field of a struct the runner runs for a program that exports nothing,
+    // or a parameter of a Custom cell's own
+    const flat = q => q.replace(/\./g, "_");
+    const owner = (flow.data?.structs || []).find(s => (runner.last?.exports || []).includes(s.name) && (s.inputs || []).some(y => !y.input && (flat(y.path) === i.p || `${s.name}_${flat(y.path)}` === i.p)));
+    const t = h("span", "ap-of note", owner ? `of ${esc(owner.name)}, which the runner runs` : "of your Rust");
+    t.title = "a parameter of the Rust that runs the program, no input of the program"; lab.append(t);
+  }
   if (inp.set) { const s = h("code", "ap-set", inp.rust && !inp.lang ? esc(inp.set) : hl(inp.set)); s.title = inp.set; lab.append(s); }
   row.append(lab);
   // the control, and beside it whether it is kept (and, after the first step, what it is now)
@@ -3268,7 +3318,40 @@ function appValues() {
     out.dataset.t = shown.output ?? "";
     if (r.fromRun && was != null && was !== out.dataset.t) { out.classList.remove("rn-chg"); void out.offsetWidth; out.classList.add("rn-chg"); }
     row.classList.toggle("wide", !!out.querySelector(".pagebox, .rich, .template-result") || /\n/.test(prettyValue(shown.output || "")));
+    // what the Rust's run gave for it, when that is not the notebook's answer
+    const gave = r.fromRun ? null : rustDiffers(x, o, r);
+    let note = row.querySelector(".ap-rustgave");
+    if (gave == null) note?.remove();
+    else {
+      if (!note) { note = h("div", "ap-rustgave"); row.append(note); }
+      note.innerHTML = `the Rust gave <code>${esc(gave)}</code>, not the notebook's value`;
+    }
   });
+}
+// What the last run of the Rust gave for an output, written out, when it is a plain value
+// (a number, a text, a truth value, a tag) that is not the notebook's answer; else null.
+function rustDiffers(x, o, r) {
+  if (!r || r.error || r.output == null || !runner.last?.run?.ok) return null;
+  // (only when both were worked out with the values given now)
+  if (runner.outFor !== JSON.stringify(runValues()) || treeFor !== JSON.stringify(mergedGiven())) return null;
+  const v = outValue(runOut(x), o);
+  if (v === undefined || v === null || (typeof v === "object")) return null;
+  // (the notebook's answer a plain value too: a page, an `Html`, is a value Rust gives as
+  // its text, not compared)
+  if (r.html != null || !/^\s*(-?[0-9][0-9.eE+-]*|"(?:[^"\\]|\\.)*"|true|false|[A-Za-z_][A-Za-z0-9_]*)\s*$/.test(String(r.output))) return null;
+  const ui = runOutUi(x, o);
+  const text = ui ? valueText(ui, v) : typeof v === "string" ? quote(v) : String(v);
+  const norm = t => {
+    t = String(t).replace(/\s+/g, "");
+    const n = Number(t); if (t !== "" && isFinite(n)) return String(n);
+    return t;
+  };
+  const a = norm(text), b = norm(r.output);
+  if (a === b) return null;
+  // (a number the two write with different digits: the same within rounding)
+  const na = Number(a), nb = Number(b);
+  if (isFinite(na) && isFinite(nb) && Math.abs(na - nb) <= 1e-9 * Math.max(1, Math.abs(na), Math.abs(nb))) return null;
+  return text;
 }
 // goes to a name of the program in its cell (a field of it: the caret at its field)
 function goToName(name, field) {
