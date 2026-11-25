@@ -2380,6 +2380,58 @@ impl<'c> Gen<'c> {
                     let x = self.expr_as(a[1], &el, cx)?;
                     return Ok(quote!({ let __x = #x; #v.iter().any(|__m| *__m == __x) }));
                 }
+                // whether no two members are `==` (the library's `is_unique`, which compares
+                // each member with those after it): a `HashSet` that stops at the first
+                // member already in it; floats, which are not `Hash`, sorted by `total_cmp`
+                // (members `==` to each other are then side by side: `-0.0` and `0.0`, never
+                // `NaN`) and each compared with the next; anything else member by member, as
+                // written. The list is read where it is (a `Vec` Rust gave is not copied).
+                if op == L::IsUnique {
+                    let (l, el) = match &reprs[0] {
+                        Repr::Vector(e) => (self.expr_ref(a[0], cx)?, (**e).clone()),
+                        Repr::Tuple(rs) if !rs.is_empty() && rs.iter().all(|x| x == &rs[0]) => {
+                            let v = Repr::Vector(Box::new(rs[0].clone()));
+                            let e = self.expr_as(a[0], &v, cx)?;
+                            (quote!((&#e)), rs[0].clone())
+                        }
+                        other => return bug(format!("a list operation on {other:?}")),
+                    };
+                    fn hash(r: &Repr) -> bool {
+                        match r {
+                            Repr::Int(_)
+                            | Repr::Ratio(_)
+                            | Repr::BigRatio
+                            | Repr::Bool
+                            | Repr::Str
+                            | Repr::Unit(_) => true,
+                            Repr::Tuple(rs) => rs.iter().all(hash),
+                            Repr::Array(r, _) | Repr::Vector(r) => hash(r),
+                            _ => false,
+                        }
+                    }
+                    return Ok(if hash(&el) {
+                        quote!({
+                            let __l = #l;
+                            let mut __seen = ::std::collections::HashSet::with_capacity(__l.len());
+                            let __unique = __l.iter().all(|__x| __seen.insert(__x));
+                            __unique
+                        })
+                    } else if matches!(el, Repr::F64 | Repr::F32) {
+                        quote!({
+                            let __l = #l;
+                            let mut __sorted: ::std::vec::Vec<_> = __l.iter().copied().collect();
+                            __sorted.sort_by(|a, b| a.total_cmp(b));
+                            let __unique = __sorted.windows(2).all(|__w| __w[0] != __w[1]);
+                            __unique
+                        })
+                    } else {
+                        quote!({
+                            let __l = #l;
+                            let __unique = __l.iter().enumerate().all(|(__i, __a)| __l.iter().skip(__i + 1).all(|__b| __a != __b));
+                            __unique
+                        })
+                    });
+                }
                 // the whole numbers from one to before another
                 if op == L::Range {
                     let Repr::Vector(el) = r else {
@@ -2499,6 +2551,7 @@ impl<'c> Gen<'c> {
                 };
                 Ok(match op {
                     L::Contains | L::Range => return bug("handled above"),
+                    L::IsUnique => return bug("handled above"),
                     L::Slice => {
                         let (f, z) = (self.expr(a[1], cx, false)?, self.expr(a[2], cx, false)?);
                         self.coerce(
@@ -4804,7 +4857,7 @@ impl<'c> Gen<'c> {
                     let setter = Ident::new(&format!("set_{}", port.name), port.span);
                     // the conditions that read this input, on the value being set
                     let mut cond_tests = Vec::new();
-                    for (f, reads, site, plain) in cond_fns.iter().filter(|c| c.1.contains(&i)) {
+                    for (f, reads, site, plain, by_ref) in cond_fns.iter().filter(|c| c.1.contains(&i)) {
                         let args: Vec<TokenStream> = reads
                             .iter()
                             .map(|j| {
@@ -4813,11 +4866,13 @@ impl<'c> Gen<'c> {
                                     .repr_of(&ge.ports[*j].ty, ge.ports[*j].span)
                                     .is_ok_and(|r| self.is_copy(&r));
                                 let o = &self.port_fields[*j];
-                                match (*j == i, copy) {
-                                    (true, true) => quote!(v),
-                                    (true, false) => quote!(v.clone()),
-                                    (false, true) => quote!(self.#o),
-                                    (false, false) => quote!(self.#o.clone()),
+                                match (*j == i, copy, *by_ref) {
+                                    (true, true, _) => quote!(v),
+                                    (true, false, true) => quote!(&v),
+                                    (true, false, false) => quote!(v.clone()),
+                                    (false, true, _) => quote!(self.#o),
+                                    (false, false, true) => quote!(&self.#o),
+                                    (false, false, false) => quote!(self.#o.clone()),
                                 }
                             })
                             .collect();
@@ -6264,7 +6319,7 @@ impl<'c> Gen<'c> {
         ge: &GraphExport,
     ) -> G<(
         Vec<TokenStream>,
-        Vec<(Ident, Vec<usize>, Ident, bool)>,
+        Vec<(Ident, Vec<usize>, Ident, bool, bool)>,
         bool,
     )> {
         let mut new_checks = Vec::new();
@@ -6276,8 +6331,19 @@ impl<'c> Gen<'c> {
             let field = ge.check_fields.get(k).cloned().flatten();
             let names: Vec<String> = reads.iter().map(|j| ge.ports[*j].name.clone()).collect();
             let site = self.refusal(*tpl, &names, field.as_deref(), None, site);
-            let (f, plain) = self.door_template(*tpl)?;
+            // a plain test reads an input that is not `Copy` (a list, a text) where it is,
+            // borrowed, when the test is given it as it is
+            let as_given = self.cx.templates[*tpl].params.len() == reads.len()
+                && reads.iter().zip(self.cx.templates[*tpl].params.clone()).all(|(j, d)| {
+                    let (a, b) = (
+                        self.cx.repr_of(&ge.ports[*j].ty, ge.ports[*j].span),
+                        self.cx.repr_of(&d, ge.ports[*j].span),
+                    );
+                    matches!((a, b), (Ok(a), Ok(b)) if a == b)
+                });
+            let (f, plain) = self.door_template_reading(*tpl, as_given)?;
             door_memo |= !plain;
+            let by_ref = self.tpls.ref_tpls.contains(tpl);
             let copies: Vec<bool> = reads
                 .iter()
                 .map(|j| {
@@ -6293,6 +6359,8 @@ impl<'c> Gen<'c> {
                     let u = Ident::new(&ge.ports[*j].name, ge.ports[*j].span);
                     if *copy {
                         quote!(inputs.#u)
+                    } else if by_ref {
+                        quote!(&inputs.#u)
                     } else {
                         quote!(inputs.#u.clone())
                     }
@@ -6308,7 +6376,7 @@ impl<'c> Gen<'c> {
                         return Err(Self::#site);
                     };
                 });
-                cond_fns.push((f, reads.clone(), site, plain));
+                cond_fns.push((f, reads.clone(), site, plain, by_ref));
                 continue;
             }
             let test = call(&f, plain, at_new);
@@ -6317,7 +6385,7 @@ impl<'c> Gen<'c> {
                     return Err(Self::#site);
                 }
             });
-            cond_fns.push((f, reads.clone(), site, plain));
+            cond_fns.push((f, reads.clone(), site, plain, by_ref));
         }
         Ok((new_checks, cond_fns, door_memo))
     }
@@ -6785,10 +6853,25 @@ impl<'c> Gen<'c> {
     /// A door test's template, written; and whether it is a plain `fn` (it instantiates no
     /// template, so it needs no memo).
     fn door_template(&mut self, tpl: usize) -> G<(Ident, bool)> {
+        self.door_template_reading(tpl, false)
+    }
+
+    /// `door_template`, for a test given the inputs it reads as they are (`borrow`): a plain
+    /// one then reads each that is not `Copy` borrowed.
+    fn door_template_reading(&mut self, tpl: usize, borrow: bool) -> G<(Ident, bool)> {
         let plain = match self.cx.templates[tpl].body {
             Some(b) => !self.uses_templates(&[b]),
             None => false,
         };
+        if plain && borrow && !self.tpls.tpl_done.contains(&tpl) {
+            let params = self.cx.templates[tpl].params.clone();
+            if params
+                .iter()
+                .any(|d| self.cx.repr_of(d, self.span).is_ok_and(|r| !self.is_copy(&r)))
+            {
+                self.tpls.ref_tpls.insert(tpl);
+            }
+        }
         if plain {
             self.tpls.plain_tpls.insert(tpl);
             // a `BigRational` is tested where it is, borrowed
@@ -8299,13 +8382,18 @@ impl<'c> Gen<'c> {
     ) -> Ident {
         let (line, column) = self.site_at(site);
         let body = self.cx.templates[tpl].body;
-        // `c == true` is `c`
+        // `c == true` (and `true == c`) is `c`
         let body = body.map(|mut b| loop {
             match &self.cx.terms[b as usize] {
                 Term::Prim(Op::Eq, v)
                     if v.len() == 2 && self.cx.term_const_bool(v[1]) == Some(true) =>
                 {
                     b = v[0]
+                }
+                Term::Prim(Op::Eq, v)
+                    if v.len() == 2 && self.cx.term_const_bool(v[0]) == Some(true) =>
+                {
+                    b = v[1]
                 }
                 _ => break b,
             }
@@ -8590,6 +8678,9 @@ impl<'c> Gen<'c> {
             }
             Term::Select(c, t, b) if self.cx.term_const_bool(*t) == Some(true) => {
                 format!("{} || {}", sh(*c)?, sh(*b)?)
+            }
+            Term::Prim(Op::List(graph_compiler::value::ListOp::IsUnique), v) if v.len() == 1 => {
+                format!("{}.is_unique", sh(v[0])?)
             }
             Term::Prim(Op::Text(graph_compiler::value::TextOp::Matches), v) if v.len() == 2 => {
                 match &self.cx.terms[v[1] as usize] {
@@ -9519,6 +9610,15 @@ fn plain_ty(t: &graph_compiler::book::lower::PlainTy) -> TokenStream {
 /// The Rust name of a plain type's field: in snake case (`a` for `A`) unless another field
 /// of the type has that name.
 fn plain_field(fields: &[(String, graph_compiler::book::lower::PlainTy)], f: &str) -> Ident {
+    // a name that is a number (`{ i: n for [i, n] in pairs }`) is not a Rust name: `_0`,
+    // with more `_` while another field has that name
+    if f.chars().all(|c| c.is_ascii_digit()) && !f.is_empty() {
+        let mut n = format!("_{f}");
+        while fields.iter().any(|x| x.0 == n) {
+            n.insert(0, '_');
+        }
+        return format_ident!("{}", n);
+    }
     let lower = f.to_lowercase();
     if lower != f && !fields.iter().any(|x| x.0 == lower) {
         format_ident!("{}", lower)
@@ -9602,7 +9702,7 @@ fn plain_val(
                     .map(|y| &y.1);
                 let fi = match def {
                     Some(d) => plain_field(&d.fields, f),
-                    None => format_ident!("{}", f),
+                    None => plain_field(&[], f),
                 };
                 let e = plain_val(x, types, want, named);
                 quote!(#fi: #e)
@@ -9631,7 +9731,7 @@ fn plain_record(
     for (f, x) in fs {
         let fi = match def {
             Some(d) => plain_field(&d.fields, f),
-            None => format_ident!("{}", f),
+            None => plain_field(&[], f),
         };
         plain_record(x, types, quote!(#at.#fi), named);
     }

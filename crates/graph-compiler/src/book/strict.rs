@@ -640,6 +640,41 @@ impl Ev {
         }
         true
     }
+
+    /// Whether a field's value is a computation rather than data: a struct still waiting for
+    /// a field it is given that may be anything (`_`), as an operator's `left` and `right`
+    /// are (section 9). Such a field has nothing to keep, give or show; it is used where
+    /// something gives it what it waits for. Told by what the field holds, never by its
+    /// name: an input called `add` is data like any other.
+    pub fn is_computation(&mut self, v: &V, span: proc_macro2::Span) -> bool {
+        let V::Struct(s2) = v else {
+            return false;
+        };
+        let s2 = s2.clone();
+        for g in s2.fields() {
+            if !self.field_is_given(&s2, &g) {
+                continue;
+            }
+            // (`_`, or a value not known yet that may be anything)
+            let anything = match self.field(&s2, &g, span) {
+                Ok(V::Any) => true,
+                Ok(V::Res(_, s)) => matches!(*s, V::Any),
+                _ => false,
+            };
+            if anything {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// [`is_computation`](Self::is_computation) of the field `f` of `sv`.
+    pub fn field_is_computation(&mut self, sv: &Rc<StructV>, f: &str, span: proc_macro2::Span) -> bool {
+        match self.field(sv, f, span) {
+            Ok(v) => self.is_computation(&v, span),
+            Err(_) => false,
+        }
+    }
 }
 
 fn place_names(env: &Env) -> BTreeSet<String> {

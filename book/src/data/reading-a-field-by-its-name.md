@@ -119,6 +119,7 @@ pub fn v(&self) -> i32 {
 ```
 
 A field chosen by a walk is a plain field of the struct Rust is given (`flat` above is a
-struct with `x` and `z`). A map from Rust is read with `get`, which is one `get` of its
+struct with `x` and `z`). A name that is a number is not a Rust name, so the field `0` of a
+known struct is `_0` in Rust, and `words[k]` with `k: 0 | 1 | 2` is a choice on `k`. A map from Rust is read with `get`, which is one `get` of its
 `HashMap`: `prices.get(&item).copied().unwrap_or(-1)` for
 `match (get: { from: prices, at: item }).value { Missing => -1, c => c }`.

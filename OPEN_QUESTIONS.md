@@ -2919,8 +2919,16 @@ name one scope out.
    place the `match` was worked out another arm fit every value it was given. Only the
    arms of the program's own file are judged (a library's `match` serves other uses).
 3. `W-PATTERN-READS`: a name read only because an included file says something about it
-   ("`item` here tests against `item` from `html.graph`"). The library's names are the
-   language's words, and are meant.
+   ("`item` here tests against `item` from `html.graph`"), or a name of the file itself
+   whose value is one value, not a set or a tag (`xs: [name for name in [1, 2]]; name:
+   xs.len;`, or the name being defined). The library's names are the language's words, and
+   are meant; a set or a tag of the file is what a pattern tests against, and is meant;
+   `== name` tests against one value on purpose. Added 2026-11-25 with:
+4. `E-PATTERN-NEVER` (an error, not a lint): a pattern that can never match whatever it is
+   given, seen from the pattern alone where what it reads is the same in every place
+   (`match one { number: Numeric => number, … }` with `number` a struct). Between `for` and
+   `in`, after `is` and nested alike. A frozen list of the names every program sees
+   (`library_tests.rs`) makes adding a prelude name a deliberate step.
 
 The notebook draws a name of a pattern as new (dotted underline) or read (the colour of a
 set), from the names of the cells; it does not know the library's names, fields or outer
@@ -3418,7 +3426,6 @@ side. When requesting a value from the outputs in rust, the minimum is recompute
 - A struct whose steps may trap (a recursion as the program runs) or call templates is still
   written settled (`settle`, its view): its getters would need `&mut self` for the templates'
   memo. Rare; the Graph trait covers both (`outputs(&mut self)`).
-||||||| fe718fe
 
 ## Decided 2026-11-24: a literal is sugar for narrowing a literal maker (built)
 
@@ -3716,13 +3723,50 @@ outside a clause as one `get` in place of `contains_key` and `get().expect()`. T
 `fields_by_name.rs` (hand-written), conformance tests `s04_fields_by_name.rs`, the Rust
 agreement test `crates/graph/tests/fields_by_name_rust.rs`.
 
-**Left open.**
-- Fields named by numbers (`{ i: n for [i, n] in pairs }`) are half built today, before this
-  question: such a struct is not shown, and `get` from it is "not built". `s[1]` on one reads
-  the field `"1"` as `.name` would, and fails where `.name` fails.
-- Whether a walk with a text pattern (`[v for "x": v in point]`) gives `[3]` as the book says:
-  it gives `[]` today (found while testing; not touched here).
-## 88. A condition across a list's members: `Unique`, "no member twice"
+**Settled since (2026-11-25).**
+- Fields named by numbers (`{ i: n for [i, n] in pairs }`) are shown, walked, read by
+  `s[k]` (a number known or not when compiling) and by `get`, and have a Rust form: a field
+  `0` of a known struct is `_0` in Rust (`crates/graph/tests/fields_by_name_rust.rs`).
+- `[v for "x": v in point]` is `[3]`. It was `[]` where the program itself was called `v`
+  (`v: [v for "x": v in point]`): the pattern read the name being defined, as patterns
+  read every name in scope; that now warns (`W-PATTERN-READS`).
+## 88. A condition across a list's members: `Unique`, "no member twice" (decided 2026-11-25: option B, built)
+
+**Built (2026-11-25).** `is_unique` is a field of every list, written in the prelude (`Cons`):
+`match [m for m: == first in rest] { [] => rest.is_unique, _ => false }`, and `true` for
+`Empty`. Equality is the language's `==`, so a list of structs needs their `eq` (`..by_fields`
+compares field by field); a struct with no `eq` has no `is_unique`. A list with no repeat is
+said as a condition of the struct that holds it, the way any condition across fields is:
+
+```
+Users: { ids: [UserId; _], ids.is_unique: true };   // or `type: ids.is_unique`
+```
+
+`Users: { ids: [3, 1, 3] }` is refused, naming `ids.is_unique`. No short form on the list's
+own set (`ids: [UserId; _]: Unique`) was added: it needs option A below (inside `xs: { … }`
+the name `xs` is the struct being written, and lists do not carry `type`).
+
+- Cost when compiling: each member is compared with those after it. 1000 whole numbers take
+  1.5 M steps (0.3 s in a debug build); 300 structs with `..by_fields` take 17 M steps (of
+  the 20 M budget), almost all of it `by_fields`' own `eq` (about 400 steps a comparison).
+  The first spelling tried, `match rest { [.._, == first, .._] => false, … }`, was ten times
+  slower: a pattern with two `..` tries every split and makes a list for each.
+- Rust: a list Rust gives is asked as the program runs (`ListOp::IsUnique`): a `HashSet` that
+  stops at the first repeat for members that are `Hash` (whole numbers, texts, Bools, tags,
+  lists of them), a sort by `total_cmp` and a scan with `==` for floats (members `==` to each
+  other are then side by side: `-0.0` and `0.0`; `NaN` is `==` to nothing), and each pair
+  compared otherwise. As a condition it is tested in `new` and `update`, reading the list
+  borrowed (`crates/graph-codegen/tests/targets/unique.rs`; `crates/graph/tests/unique_rust.rs`
+  checks Rust and the evaluator agree). A list of known length whose members arrive
+  (`[a, b, c].is_unique`) is asked the same way.
+- Not built: `is_unique` of a list of structs that arrives while the program runs (Rust's
+  derived `==` is not known to be the members' own `eq`).
+- The Runner panel's list editor marks a member given twice only for sets and maps. For a
+  list it would need to know, from `/api/flow`, that the program asks for no repeat; what
+  reaches it now is the list's own set (`[Int32; _]`) and the refusal of the value given,
+  at the whole list. Marking the member would need either flow to look for `is_unique` by
+  name in the program (a special case, not built) or a set of lists that says "no repeat"
+  itself (option A), which `InputShape` could then carry as it carries a set's members.
 
 **What it is.** A set of lists whose members are all different (ids, say) cannot be written
 today. The natural spelling is a prelude set that a list is narrowed by, `ids: [UserId; _]:
@@ -3771,3 +3815,41 @@ key, and `in` over the names of such a struct (to pick one of the ids) is not bu
 **Recommendation.** (B): it adds one field written in the prelude, no new meaning for names,
 and the editor can refuse a repeat as it is typed (the list editor already marks a set's
 member given twice).
+
+## Decided 2026-11-25 (the designer): syntax as data, the postlude, editions; queued write-ups
+
+Recorded from the designer's answers (relayed through the second coordinating session). Detail
+and options: `analysis/syntax-postlude-questions.md` of the job folder (page "Syntax and
+Postlude Questions").
+
+1. **Syntax as data and the postlude: every recommendation of that document is taken**, with
+   these additions:
+   - Four tables in the prelude, **binary, prefix, postfix and surround**, keyed by the operator,
+     with one written meaning per kind, read with `s[k]` (question 87).
+   - **`is` is a binary entry:** `match left { right => true, _ => false }`.
+   - **Programs may add operator entries** (question J / 85), scoped to their file (and files
+     that include it), never redefining the prelude's.
+   - **Compiler options (C) as the designer wrote them:** prelude `CompilerMode: Debug |
+     Release; mode: CompilerMode;`, main optionally `mode: Release;`, the postlude reading it.
+   - The three designer-only questions there take their recommendations: a number written
+     next to a float is a conversion (write `0.25.float`); the parser stays Rust, checked by a
+     test against the table; L (a short form for closed structs) waits for question 59.
+2. **Question K: language editions.** An edition is a version of the prelude; a program picks
+   its prelude (edition), so names added in a new edition cannot change old programs ("just
+   prelude updates, so you can swap between preludes to get different language editions").
+   Within an edition the guards stay: the `E-PATTERN-NEVER` error and the frozen-names test.
+3. **Queued, needs a write-up before building: the `export` keyword goes away.** Like the
+   compiler mode, each struct says, as data the postlude reads, how it is optimised and stored:
+   `calc: Memoize | Recompute` (whether to pay for dependency tracking; per Leptos, recomputing
+   is often faster than memoizing), `store: RustType` (the Rust type bound, if wanted),
+   `export: Bool`. Caution for the write-up: plain field names like `store`/`export` on every
+   struct collide with users' own fields and become magic fields every struct seems to have
+   (forbidden by CLAUDE.md); consider grouping them under one name the postlude reads, as
+   `main.mode` does, and state the trade-off.
+4. **Queued write-ups:**
+   - Operator implementations as a program-wide union: `add: ^add | { left: Vec2, right:
+     Vec2, value: … }`, where widening an included definition extends it for the whole
+     program, with an orphan check (an arm must involve a type the file defines) and an
+     overlap error.
+   - Fix the outdated `self`/`this` hint at `crates/graph-compiler/src/book/eval.rs` (around
+     line 1172) to point to naming the value (`Room: r: { … }`).

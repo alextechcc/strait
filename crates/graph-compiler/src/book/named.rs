@@ -61,6 +61,12 @@ impl Ev {
                 let set = (**set).clone();
                 self.read_by_names(b, k, &set, span).map(Some)
             }
+            // a whole number not known when compiling, naming a field of a struct whose
+            // names are numbers: as a text does
+            V::Res(_, set) if self.has_named_fields(b) && self.is_whole(k, span)? => {
+                let set = (**set).clone();
+                self.read_by_names(b, k, &set, span).map(Some)
+            }
             _ => Ok(None),
         }
     }
@@ -76,6 +82,12 @@ impl Ev {
     fn is_name(&mut self, k: &V, span: Span) -> R<bool> {
         let texts = V::Ty(Rc::new(Desc::Str));
         Ok(self.fits(k, &texts, span)? == Fit::Yes)
+    }
+
+    /// Whether `k` is known to be a whole number.
+    fn is_whole(&mut self, k: &V, span: Span) -> R<bool> {
+        let whole = V::Ty(crate::value::range(None, None, true));
+        Ok(self.fits(k, &whole, span)? == Fit::Yes)
     }
 
     /// Whether a value's fields are its own names rather than a list's positions: a struct
@@ -193,6 +205,24 @@ fn listed_names(set: &V) -> Option<Vec<String>> {
                 None => false,
             },
             V::Union(alts) => alts.iter().all(|a| walk(a, out)),
+            // a few whole numbers from 0, `0..=2`: each a name
+            V::Ty(d) => match &**d {
+                Desc::Range {
+                    lo: Some(lo),
+                    hi: Some(hi),
+                    whole: true,
+                } if lo <= hi && hi - lo <= crate::value::rat(1000) => {
+                    let mut x = lo.clone();
+                    while &x <= hi {
+                        if !walk(&V::Val(Value::Num(x.clone())), out) {
+                            return false;
+                        }
+                        x += crate::value::rat(1);
+                    }
+                    true
+                }
+                _ => false,
+            },
             _ => false,
         }
     }

@@ -232,9 +232,21 @@ the fields it lists and the inputs it reads), one section each, named as in the 
   Undo, Reset), what was done in a fold-out under the outputs (the last steps; the
   messages sent, each with "replay to here"). The header says how far it is ("· steps ·
   step 11").
-- **The Rust** is a closed curtain at the bottom: how it was built (generated or your own,
-  the time), its errors and warnings, what a run printed, the parameters of a Custom cell
-  that are no input of the program, and the cell, read-only and highlighted, with **Edit**
+- **What the runner takes besides** (shown only when there is something): a parameter of
+  the Rust that runs the program that is no input of the program (a Custom cell's own; a
+  field of a struct the runner runs for a program that exports nothing, as the room's
+  `wide.h`) is a row of its own, "The runner also takes", labelled whose it is. A struct's
+  field that is an input of the program (`page.name` of the plain page, `page: { name, … }`,
+  is `name`; `flow::input_at` follows it) is that input: `structs[].inputs[].input` says
+  which, and the parameter `run` takes for it is given that input's value (`paramInput`).
+- **What a run gave**, under the exports and outside the Rust: a refusal at a door, a panic,
+  what it keeps (`state`), the cells a run filled, what it printed. Where the last run of
+  the Rust gave an output another plain value (a number, a text, a truth value, a tag) than
+  the notebook's answer with the same values, the output says so under its value ("the Rust
+  gave …, not the notebook's value").
+- **The Rust** is a closed curtain at the bottom, holding only the Rust: how it was built
+  (generated or your own, the time), its errors and warnings, and the cell, read-only and
+  highlighted, with **Edit**
   (it becomes your own: Custom), **Back to the generated Rust**, and, when the generated Rust
   a Custom one was made from changed, the change and **Take the generated one**. Picking a
   kind puts a Custom cell aside, to restore. When it does not build, the header says
@@ -386,6 +398,14 @@ list, a struct or a choice:
 What an editor holds travels as JSON in the schema's form (a given value of kind `"ui"`),
 and the server writes it in the language for the program (`ui::shape_text`). A value given
 another way (a form of a page, kind `"Str"`, `"Float64"` or `"value"`) is taken as before.
+
+**A page's own controls.** A form control of a page shown in a cell or in the Application
+tab whose `name` is an input's (`<input name="count">` of the plain page) edits that input
+(`bindPage`, `pageGives`): what it holds is read by an editor of the input's set (made for
+it, not shown) and offered to the store as a value typed into one of its editors is, so the
+input's control at its cell, its row in the tab and every output follow. A value the control
+or the set refuses is not taken. A page that keeps state (TodoMVC) sends its events itself
+(`live.js` → `/api/page_event`). Tests: `tests/browser/pages.mjs`.
 Tests: `tests/inputs.rs`.
 
 **Tabs.** A notebook holds files as tabs beside its own cells. `include "units.graph";` in

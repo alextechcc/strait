@@ -81,8 +81,9 @@ for (const [label, options] of kinds) {
       if (!(await row(p).first().isVisible())) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); }
       return row(p);
     }
-    // (a parameter of the Rust that is no input of the program is under the Rust's curtain)
-    await page.evaluate(() => { document.getElementById("rnopen").click(); document.getElementById("rprust").open = true; }); await page.waitForTimeout(300);
+    // (a parameter of the Rust that is no input of the program is a row of the Application
+    // tab's "The runner also takes", never under the Rust's curtain)
+    await page.evaluate(() => document.getElementById("rnopen").click()); await page.waitForTimeout(300);
     return page.locator(`#apbody .row.inp[data-p="${p}"]`);
   };
   const press = async l => { await l.scrollIntoViewIfNeeded(); if (phone) await l.tap(); else await l.click(); };

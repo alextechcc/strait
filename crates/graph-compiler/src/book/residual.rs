@@ -652,6 +652,9 @@ impl Ev {
             let t1 = self.cx.term(Term::Prim(Op::List(op), vec![t]), d);
             return Ok(Some(self.res_list(t1, pair_v)?));
         }
+        if name == "is_unique" {
+            return Ok(Some(self.unique_as_it_runs(t, &member, span)?));
+        }
         Ok(Some(match name {
             "len" => self.res_len(t, s, span)?,
             "sum" => {
@@ -742,6 +745,67 @@ impl Ev {
             }
         }
         Ok(())
+    }
+
+    /// `is_unique` of the list `t` whose members (each in `member`) are not known when
+    /// compiling: whether no two are `==`, worked out as the program runs. The written
+    /// definition (`prelude.graph`, `Cons`) compares each member with those after it with
+    /// `==`; Rust's `==` is that comparison for numbers, texts, Bools, tags and lists of them,
+    /// so the Rust made may use a `HashSet` or a sort (`graph-codegen`; tests check that the
+    /// two agree). Members that are structs compare by their own `eq`, which Rust's derived
+    /// `==` is not known to agree with: not built yet.
+    fn unique_as_it_runs(&mut self, t: TermId, member: &V, span: Span) -> R<V> {
+        let ed = self.to_desc(member);
+        fn plain(d: &Desc) -> bool {
+            match d {
+                Desc::Rational
+                | Desc::F64
+                | Desc::F32
+                | Desc::Str
+                | Desc::Keyword
+                | Desc::Range { .. }
+                | Desc::Never => true,
+                Desc::Single(v) => !matches!(v, Value::Map(_)),
+                Desc::Tag(_, p) => p.as_deref().is_none_or(plain),
+                Desc::Union(ds) => ds.iter().all(|d| plain(d)),
+                Desc::VecT(ds, rest) => {
+                    ds.iter().all(|d| plain(d)) && rest.as_deref().is_none_or(plain)
+                }
+                Desc::Array(d, _) => plain(d),
+                Desc::Any | Desc::Site | Desc::Extern(_) | Desc::MapT(_) => false,
+            }
+        }
+        if !plain(&ed) {
+            return unsupported(
+                span,
+                "`is_unique` of a list of structs that arrives while the program runs (each pair is compared by the members' own `eq`)",
+            );
+        }
+        let b = self.cx.d_bool.clone();
+        let t1 = self.cx.term(Term::Prim(Op::List(ListOp::IsUnique), vec![t]), b);
+        Ok(self.bool_res(t1))
+    }
+
+    /// `is_unique` of a list of known length whose members are not all known when compiling:
+    /// the members put in a list as the program runs, and that list asked
+    /// (`unique_as_it_runs`). `None` for members that are not single values (a choice), left
+    /// to the written `is_unique`.
+    pub fn unique_of_members_as_it_runs(&mut self, items: &[V], span: Span) -> R<Option<V>> {
+        let mut sets = Vec::new();
+        for x in items {
+            match x {
+                V::Res(_, s) => sets.push((**s).clone()),
+                V::Val(_) => sets.push(x.clone()),
+                _ => return Ok(None),
+            }
+        }
+        let member = V::union(sets);
+        let mut ts = Vec::new();
+        for x in items {
+            ts.push(self.materialize(x, span)?);
+        }
+        let v = self.vector_term(ts);
+        Ok(Some(self.unique_as_it_runs(v, &member, span)?))
     }
 
     /// `sorted` of a list of known length whose members' order is not known when compiling:

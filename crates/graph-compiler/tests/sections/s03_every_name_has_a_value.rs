@@ -33,7 +33,8 @@ fn rule1_a_field_worked_out_from_an_empty_value_does_not_build_unread() {
 
 #[test]
 fn rule1_an_empty_set_as_a_pattern_fits_nothing() {
-    shows("v: 5 is (Int8: > 200);", "v", "false");
+    // a pattern that is empty whatever it is given is a mistake (section 4)
+    does_not_build("v: 5 is (Int8: > 200);");
     shows(
         "P: Int32 | (Int8: > 200);\nv: 5 is P;\nw: \"a\" is P;",
         "v",

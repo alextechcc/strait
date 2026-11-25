@@ -208,6 +208,9 @@ pub struct Ev {
     pub walks_struct: HashMap<usize, bool>,
     /// The names of patterns already asked whether they are a slip (`W-PATTERN-NEW-NAME`).
     pub slips_checked: std::collections::HashSet<(usize, usize, String)>,
+    /// The patterns (by their address) already asked whether they can never match
+    /// (`E-PATTERN-NEVER`, `matching.rs`).
+    pub never_checked: std::collections::HashSet<usize>,
     /// Membership questions being answered (a set that mentions itself, section 8).
     pub assuming: Assuming,
     /// Statements of fields being worked out: (struct value, statement).
@@ -412,6 +415,7 @@ impl Ev {
             rest_arms: HashMap::new(),
             walks_struct: HashMap::new(),
             slips_checked: std::collections::HashSet::new(),
+            never_checked: std::collections::HashSet::new(),
             assuming: Assuming::default(),
             working: vec![],
             busy_seen: 0,
