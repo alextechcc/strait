@@ -236,6 +236,8 @@ fn the_names_every_program_sees_are_frozen() {
          Recheck the book's examples and the libraries for patterns that meant a new name \
          (see this test's comment), then update `NAMES`.\nNow: {seen:?}"
     );
+}
+
 /// `is_unique` as written in `List` (`Cons`: no member of the rest is `==` to the first, and
 /// the rest is unique): `==` is the language's, so numbers compare by value, lists member by
 /// member, and structs by their `eq` (`..by_fields`: field by field).

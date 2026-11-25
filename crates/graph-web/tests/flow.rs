@@ -379,6 +379,8 @@ fn a_field_written_as_a_name_of_the_program_is_that_input() {
     // the program's inputs are n and m, each once
     let paths: Vec<&str> = f["inputs"].as_array().unwrap().iter().map(|i| i["path"].as_str().unwrap()).collect();
     assert_eq!(paths, ["n", "m"], "{paths:?}");
+}
+
 /// A list the program asks to hold no repeat (`ids.is_unique: true`, a condition of the
 /// struct that reads it, OPEN_QUESTIONS 88): a list with a repeat is refused at the list,
 /// with the condition that fails. (The list's editor does not mark the repeated member:

@@ -3815,3 +3815,41 @@ key, and `in` over the names of such a struct (to pick one of the ids) is not bu
 **Recommendation.** (B): it adds one field written in the prelude, no new meaning for names,
 and the editor can refuse a repeat as it is typed (the list editor already marks a set's
 member given twice).
+
+## Decided 2026-11-25 (the designer): syntax as data, the postlude, editions; queued write-ups
+
+Recorded from the designer's answers (relayed through the second coordinating session). Detail
+and options: `analysis/syntax-postlude-questions.md` of the job folder (page "Syntax and
+Postlude Questions").
+
+1. **Syntax as data and the postlude: every recommendation of that document is taken**, with
+   these additions:
+   - Four tables in the prelude, **binary, prefix, postfix and surround**, keyed by the operator,
+     with one written meaning per kind, read with `s[k]` (question 87).
+   - **`is` is a binary entry:** `match left { right => true, _ => false }`.
+   - **Programs may add operator entries** (question J / 85), scoped to their file (and files
+     that include it), never redefining the prelude's.
+   - **Compiler options (C) as the designer wrote them:** prelude `CompilerMode: Debug |
+     Release; mode: CompilerMode;`, main optionally `mode: Release;`, the postlude reading it.
+   - The three designer-only questions there take their recommendations: a number written
+     next to a float is a conversion (write `0.25.float`); the parser stays Rust, checked by a
+     test against the table; L (a short form for closed structs) waits for question 59.
+2. **Question K: language editions.** An edition is a version of the prelude; a program picks
+   its prelude (edition), so names added in a new edition cannot change old programs ("just
+   prelude updates, so you can swap between preludes to get different language editions").
+   Within an edition the guards stay: the `E-PATTERN-NEVER` error and the frozen-names test.
+3. **Queued, needs a write-up before building: the `export` keyword goes away.** Like the
+   compiler mode, each struct says, as data the postlude reads, how it is optimised and stored:
+   `calc: Memoize | Recompute` (whether to pay for dependency tracking; per Leptos, recomputing
+   is often faster than memoizing), `store: RustType` (the Rust type bound, if wanted),
+   `export: Bool`. Caution for the write-up: plain field names like `store`/`export` on every
+   struct collide with users' own fields and become magic fields every struct seems to have
+   (forbidden by CLAUDE.md); consider grouping them under one name the postlude reads, as
+   `main.mode` does, and state the trade-off.
+4. **Queued write-ups:**
+   - Operator implementations as a program-wide union: `add: ^add | { left: Vec2, right:
+     Vec2, value: … }`, where widening an included definition extends it for the whole
+     program, with an orphan check (an arm must involve a type the file defines) and an
+     overlap error.
+   - Fix the outdated `self`/`this` hint at `crates/graph-compiler/src/book/eval.rs` (around
+     line 1172) to point to naming the value (`Room: r: { … }`).
