@@ -117,7 +117,7 @@ mod a {
         }
     }
 
-    graph_runtime::impl_graph!(A, AInputs, AOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(A, AInputs, AOutputs, Infallible, ok, cells [p]);
 }
 
 mod b {
@@ -183,7 +183,7 @@ mod b {
         }
     }
 
-    graph_runtime::impl_graph!(B, BInputs, BOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(B, BInputs, BOutputs, Infallible, ok, cells [q]);
 }
 
 // ---------------------------------------------------------------- the scenarios

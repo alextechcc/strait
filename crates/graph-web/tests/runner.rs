@@ -98,7 +98,8 @@ fn the_generated_cell_takes_the_programs_inputs_and_runs() {
     assert_eq!(p["greeting"], "hi Ada");
     assert_eq!(p["count"], 2);
     assert_eq!(p["warm"], true);
-    // the plain cell keeps nothing: each run is its inputs' alone
+    // the plain cell keeps the struct, and gives it each run's inputs at once: the outputs
+    // are those of the new inputs alone
     let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
     assert_eq!(out["output"]["Ok"]["p"]["warm"], false);
     // `n` is `Int32: > 0`, a type of its own (`N`): a number not in it is refused where the
@@ -127,6 +128,63 @@ fn the_generated_cell_takes_the_programs_inputs_and_runs() {
     assert_eq!(r["exports"], json!(["p", "q"]));
     assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
     assert!(r["describe"]["inputs"].as_array().unwrap().iter().any(|i| i[0] == "limit"), "{}", r["describe"]);
+}
+
+/// The plain cell keeps each struct from one run to the next and gives it the run's inputs in
+/// one `update`: the same inputs again work nothing out, a changed input works out again only
+/// the cells that read it (each run's answer says which, `ran`), and a refused batch leaves the
+/// struct and its outputs as they were.
+#[test]
+fn a_run_works_out_only_what_changed_and_a_refused_one_changes_nothing() {
+    if !has_bwrap() {
+        return;
+    }
+    let app = app();
+    let program = "n: Int32;\nm: Int32;\np: { n, m, n <= m: true, a: f\"n is {n}\", b: f\"m is {m}\" };";
+    let mut sid = notebook(&app, program);
+    let r = runner(&app, &mut sid, &[]);
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+    assert!(r["cell"].as_str().unwrap().contains("g.update(|i| {"), "{}", r["cell"]);
+    let run = |sid: &mut Option<String>, n: i32, m: i32| runner(&app, sid, &[("run", &json!({ "n": n, "m": m }).to_string())])["run"].clone();
+    let ran = |out: &Value| -> Vec<String> {
+        let mut v: Vec<String> = out["ran"]["p"].as_array().unwrap_or_else(|| panic!("{out}")).iter().map(|c| c.as_str().unwrap().to_string()).collect();
+        v.sort();
+        v
+    };
+    let out = run(&mut sid, 1, 2);
+    assert_eq!(out["output"]["Ok"]["p"], json!({ "a": "n is 1", "b": "m is 2" }), "{out}");
+    assert_eq!(ran(&out), ["a", "b"]);
+    // the same inputs: nothing is worked out again
+    let out = run(&mut sid, 1, 2);
+    assert_eq!(out["output"]["Ok"]["p"], json!({ "a": "n is 1", "b": "m is 2" }), "{out}");
+    assert!(ran(&out).is_empty(), "{out}");
+    // `m` alone changed: only what reads it
+    let out = run(&mut sid, 1, 5);
+    assert_eq!(out["output"]["Ok"]["p"]["b"], "m is 5", "{out}");
+    assert_eq!(ran(&out), ["b"]);
+    // refused as a whole (9 > 5): nothing changes
+    let out = run(&mut sid, 9, 5);
+    assert!(out["output"]["Err"].as_str().is_some_and(|e| e.contains("n <= m")), "{out}");
+    assert!(out["refusal"].is_object(), "the refusal is said: {out}");
+    // the struct is as it was: the inputs it had work nothing out
+    let out = run(&mut sid, 1, 5);
+    assert_eq!(out["output"]["Ok"]["p"], json!({ "a": "n is 1", "b": "m is 5" }), "{out}");
+    assert!(ran(&out).is_empty(), "{out}");
+
+    // Steps: a refused step is not taken either
+    let program = "acc: { inc: Int32, total: Int64, inc <= 10: true, grown: total + inc,\n  next: { total: Int64: match grown { t: Int64 => t, _ => 0 } } };";
+    let mut sid = notebook(&app, program);
+    let r = runner(&app, &mut sid, &[("kind", "Steps")]);
+    assert_eq!(r["kind"], "Steps", "{r}");
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+    assert!(r["cell"].as_str().unwrap().contains("next.step();"), "{}", r["cell"]);
+    let step = |sid: &mut Option<String>, inc: i32| runner(&app, sid, &[("run", &json!({ "inc": inc, "total": 0 }).to_string())])["run"].clone();
+    let total = |out: &Value| out["output"]["Ok"]["acc"]["total"].clone();
+    assert_eq!(total(&step(&mut sid, 1)), 1);
+    assert_eq!(total(&step(&mut sid, 1)), 2);
+    let out = step(&mut sid, 11);
+    assert!(out["output"]["Err"].is_string(), "{out}");
+    assert_eq!(total(&step(&mut sid, 1)), 3, "the refused step was not taken");
 }
 
 const OWN: &str = r#"use graph_runtime::Graph;

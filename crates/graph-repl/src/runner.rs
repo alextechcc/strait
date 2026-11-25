@@ -247,7 +247,14 @@ mod tests {
         // one parameter for `n`, which both structs take
         let cell = &r.default_cell;
         assert_eq!(cell.matches("n: N").count(), 1, "{cell}");
-        assert!(cell.contains("let p = P::eval(PInputs {"), "{cell}");
+        // each struct kept and given each run's inputs in one `update`; its outputs are read
+        // through its getters, saying which of its cells the run filled
+        assert!(cell.contains("p: Option<P>,") && cell.contains("q: Option<Q>,"), "{cell}");
+        assert!(cell.contains("let p = match &mut self.p {"), "{cell}");
+        assert!(cell.contains("i.n = n.clone();") || cell.contains("i.n = n;"), "{cell}");
+        assert!(cell.contains("let (p, p_ran) = graph_runtime::worked_out(p, |g| g.to_outputs());"), "{cell}");
+        assert!(cell.contains("self.ran = vec![(\"p\", p_ran), (\"q\", q_ran)];"), "{cell}");
+        assert!(!cell.contains("eval("), "{cell}");
         assert!(cell.contains("pub q: QOutputs,"), "{cell}");
         syn::parse_file(cell).expect("the default cell is Rust");
     }
@@ -328,7 +335,9 @@ mod forms {
         assert!(fit(&r, Kind::Steps) && !fit(&r, Kind::Messages), "{:?}", r.kinds);
         let cell = r.cell(Some(Kind::Steps), &[], "").unwrap();
         assert!(cell.contains("Option<Sensor>"), "{cell}");
-        assert!(cell.contains("g.set_samples(samples)"), "{cell}");
+        // stepped, then given the window in one `update`; what each step worked out is said
+        assert!(cell.contains("g.step();\n                g.update(|i| i.samples = samples);"), "{cell}");
+        assert!(cell.contains("graph_runtime::worked_out(") && cell.contains("pub fn ran(&self)"), "{cell}");
         syn::parse_file(&cell).unwrap();
     }
 
@@ -341,6 +350,8 @@ mod forms {
         assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);
         let cell = r.cell(Some(Kind::Messages), &[], "").unwrap();
         assert!(cell.contains("model: Option<Count>") && cell.contains("#[runner(state)]"), "{cell}");
+        assert!(cell.contains("#[interface(skip)]\n    step: Option<Step>"), "{cell}");
+        assert!(cell.contains("i.was = was;") && !cell.contains("eval("), "{cell}");
         // the same counter inside a `Reducer` of the HTML library: the same facts
         let page = format!("include \"html.graph\";\n{}\ncounter: Reducer: {{ model: Count, start: 0, update: step, view: div: {{ body: [] }} }};\n", src.replace("export step;\n", ""));
         let r = runner_rust(&format!("{page}export step;\n"), Files::Given(FILES)).unwrap();

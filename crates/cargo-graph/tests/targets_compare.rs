@@ -373,15 +373,18 @@ fn clamp_against_its_target() {
 // `choices`, `clamp`, `lists` and `page` were raised to where the generator is (it gives a
 // cell, or a getter, to a step the target works out inline, and `clamp`'s conditions are
 // written in `check` and in the setters' `update` where the target remakes the struct).
+// Then the runner's `ran` (each struct's cells named in its `impl_graph!`, `cells [..]`):
+// `prettyplease` lays a long macro call out over three or four lines where the targets write
+// one, so `choices`, `lists` and `page` were raised by those lines.
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
 const MONITOR: f64 = 1.15;
-const PAGE: f64 = 1.33;
+const PAGE: f64 = 1.34;
 const CARD: f64 = 1.13;
 const SCALE_COUNTER: f64 = 1.2;
 const CLAMP_CEILING: f64 = 1.35;
-const LISTS: f64 = 1.4;
-const CHOICES: f64 = 1.31;
+const LISTS: f64 = 1.43;
+const CHOICES: f64 = 1.33;
 const SHARES: f64 = 1.19;
 const SETS: f64 = 1.37;
 

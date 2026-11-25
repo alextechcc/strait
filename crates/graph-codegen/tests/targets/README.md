@@ -68,17 +68,24 @@ out one argument a line.
 ## Runner cells
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),
-each over one of the targets above, which the test crate includes as the module `notebook`:
-`plain.rs` (no kind, over `thermostat_ui.rs`), `steps.rs` (Steps, over `monitor.rs`: the
-monitor is made at the first run, and at each later one moved on with `step()` and given
-its window with `set_samples`), and
-`messages.rs` (Messages, over `counter.rs`: the model is kept as the runner's state). Each
-is hand-written first; `the_…_cell_matches_its_target` checks that the generator writes the
-same tokens, and `the_runner_cells_run` runs them.
+each over one of the targets above, which the test crate includes as the module `notebook`.
+Every cell keeps each exported struct from one run to the next (made with `new` at the first
+run), gives it a run's inputs in one `update` (tested once; refused, nothing changes), reads
+its outputs through its getters, and says which cells the run filled (`ran`, when a struct
+has cells): `plain.rs` (no kind, over `thermostat_ui.rs`: no cells, no `ran`),
+`plain_cells.rs` (no kind, over `monitor.rs`: the same inputs again fill no cell),
+`steps.rs` (Steps, over `monitor.rs`: `step()`, then the window in one `update`), and
+`messages.rs` (Messages, over `counter.rs`: the message and the model in one `update`; the
+model is the runner's state, the struct beside it `#[interface(skip)]`). Each is hand-written
+first; `the_…_cell_matches_its_target` checks that the generator writes the same tokens, and
+`the_runner_cells_run` and `a_run_works_out_only_what_its_changed_inputs_reach` run them.
 
 Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
 line, as the generated code does: the struct, its inputs and outputs, the error type of
-`new`, and whether `new` returns a `Result` (`result`) or the struct (`ok`).
+`new`, and whether `new` returns a `Result` (`result`) or the struct (`ok`); a struct with
+cells names them last (`cells [sensor, smooth, events]`), so that `Graph::cells` can say which
+hold a value without running a getter (what a runner reports as a run's work,
+`graph_runtime::worked_out`).
 
 ## The rules the targets follow
 

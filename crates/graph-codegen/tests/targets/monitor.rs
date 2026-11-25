@@ -405,7 +405,7 @@ mod monitor {
         }
     }
 
-    graph_runtime::impl_graph!(Monitor, MonitorInputs, MonitorOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Monitor, MonitorInputs, MonitorOutputs, Infallible, ok, cells [sensor, smooth, events]);
 }
 
 // ---------------------------------------------------------------- the scenarios

@@ -112,6 +112,10 @@ mod runners {
         use crate::counter as notebook;
         include!("targets/runners/messages.rs");
     }
+    pub mod plain_cells {
+        use crate::monitor as notebook;
+        include!("targets/runners/plain_cells.rs");
+    }
     // (an extra input is only named: it must build with no warning)
     #[deny(warnings)]
     pub mod plain_extra {
@@ -153,6 +157,14 @@ mod runner_cells {
         assert!(two.contains("let _ = (&users, &ids);"), "{two}");
     }
 
+    /// Over a struct with cells, the plain cell says what each run worked out.
+    #[test]
+    fn the_plain_cell_with_cells_matches_its_target() {
+        let r = runs(include_str!("targets/monitor.rs"));
+        assert_eq!(r[0].cells, ["sensor", "smooth", "events"]);
+        same(runner::cell(None, &r, &Facts::default(), &[], ""), include_str!("targets/runners/plain_cells.rs"));
+    }
+
     #[test]
     fn the_steps_cell_matches_its_target() {
         let r = runs(include_str!("targets/monitor.rs"));
@@ -189,7 +201,7 @@ mod runner_cells {
     }
 
     /// The runners built over the targets run: a step keeps the monitor, a message keeps the
-    /// model, and the plain cell keeps nothing.
+    /// model, and the plain cell keeps each struct, giving it each run's inputs at once.
     #[test]
     fn the_runner_cells_run() {
         use crate::runners::{messages, plain, steps};
@@ -197,23 +209,73 @@ mod runner_cells {
         let m = |msg: &str| Json::parse(&format!(r#"{{"message":"{msg}","was":5}}"#)).unwrap();
         assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":6}}}"#);
         assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":7}}}"#);
+        // the state is the model alone: the struct kept beside it is not shown
         assert_eq!(app.state_json().unwrap().to_string(), r#"{"model":{"some":7}}"#);
         app.restore_json(&Json::parse(r#"{"model":{"some":998}}"#).unwrap()).unwrap();
         assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":999}}}"#);
         assert_eq!(app.run_json(&m("Reset")).unwrap().to_string(), r#"{"Ok":{"step":{"now":0}}}"#);
+        // (a struct with no cell: nothing to say of what a run worked out)
+        assert_eq!(app.ran_json(), None);
 
         let mut app = steps::App::default();
         let s = Json::parse(r#"{"alarm":false,"avg":0,"last":0,"samples":[3000]}"#).unwrap();
         let first = app.run_json(&s).unwrap();
+        assert_eq!(app.ran_json().unwrap().to_string(), r#"{"monitor":["sensor","smooth","events"]}"#);
         let second = app.run_json(&s).unwrap();
         let rate = |o: &Json| o.get("Ok").and_then(|o| o.get("monitor")).and_then(|o| o.get("rate")).cloned().unwrap();
         assert_ne!(rate(&first), Json::Num("0".into()));
         assert_eq!(rate(&second), Json::Num("0".into()), "the kept `last` carried over: {second}");
+        // the step moved `avg` on (the window is the same): the smoothing and the events are
+        // worked out again, the reading of the window is not
+        assert_eq!(app.ran_json().unwrap().to_string(), r#"{"monitor":["smooth","events"]}"#);
 
-        let mut app = plain::App;
+        let mut app = plain::App::default();
         let i = Json::parse(r#"{"target":21,"celsius":20,"mode":"Heat","total":1,"clicks":[1,2],"step":3}"#).unwrap();
         let a = app.run_json(&i).unwrap();
         assert_eq!(app.run_json(&i).unwrap(), a);
+        assert_eq!(a.to_string(), r#"{"Ok":{"thermostat":{"error":1,"fahrenheit":68,"on":true},"acc":{"total":7,"big":true,"grown":7}}}"#);
+        let i = Json::parse(r#"{"target":21,"celsius":22,"mode":"Cool","total":1,"clicks":[],"step":3}"#).unwrap();
+        assert_eq!(
+            app.run_json(&i).unwrap().to_string(),
+            r#"{"Ok":{"thermostat":{"error":-1,"fahrenheit":71.6,"on":true},"acc":{"total":1,"big":false,"grown":1}}}"#
+        );
+    }
+
+    /// The plain cell over the monitor: the same inputs again work nothing out; a new input
+    /// works out again only the cells that read it.
+    #[test]
+    fn a_run_works_out_only_what_its_changed_inputs_reach() {
+        use crate::runners::plain_cells::App;
+        let mut app = App::default();
+        let run = |app: &mut App, avg: f64, last: f64, samples: &str| {
+            let i = Json::parse(&format!(r#"{{"alarm":false,"avg":{avg},"last":{last},"samples":{samples}}}"#)).unwrap();
+            let out = app.run_json(&i).unwrap();
+            (out, app.ran_json().unwrap().to_string())
+        };
+        let (first, ran) = run(&mut app, 50.0, 50.0, "[2110,2114]");
+        assert_eq!(ran, r#"{"monitor":["sensor","smooth","events"]}"#);
+        // the same inputs: the same outputs, nothing worked out
+        let (again, ran) = run(&mut app, 50.0, 50.0, "[2110,2114]");
+        assert_eq!((again, ran.as_str()), (first.clone(), r#"{"monitor":[]}"#));
+        // `last` is read only by `rate`, which has no cell
+        let (out, ran) = run(&mut app, 50.0, 40.0, "[2110,2114]");
+        assert_eq!(ran, r#"{"monitor":[]}"#);
+        assert_ne!(out, first);
+        // `avg` reaches the smoothing and the events, not the reading of the window
+        let (_, ran) = run(&mut app, 90.0, 40.0, "[2110,2114]");
+        assert_eq!(ran, r#"{"monitor":["smooth","events"]}"#);
+        // a new window reaches every cell
+        let (_, ran) = run(&mut app, 90.0, 40.0, "[3000]");
+        assert_eq!(ran, r#"{"monitor":["sensor","smooth","events"]}"#);
+        // and the outputs are those of a struct made anew for the inputs
+        let fresh = crate::monitor::Monitor::new(crate::monitor::MonitorInputs {
+            alarm: false,
+            avg: 90.0,
+            last: 40.0,
+            samples: graph_std::PoolVec::from_array([3000u16]),
+        });
+        let (out, _) = run(&mut app, 90.0, 40.0, "[3000]");
+        assert_eq!(out.get("Ok").and_then(|o| o.get("monitor")).unwrap(), &graph_ui::Interface::to_json(&fresh.to_outputs()));
     }
 
     /// The editor made from each input's set writes values the input's Rust type reads: its

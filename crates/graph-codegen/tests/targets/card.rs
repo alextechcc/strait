@@ -150,7 +150,7 @@ mod profile_card {
         pub(super) static VIEW_RUNS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }
 
-    graph_runtime::impl_graph!(ProfileCard, ProfileCardInputs, ProfileCardOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(ProfileCard, ProfileCardInputs, ProfileCardOutputs, Infallible, ok, cells [view]);
 }
 
 // ---------------------------------------------------------------- the scenarios

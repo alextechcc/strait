@@ -291,8 +291,15 @@ of its names that is a struct Rust runs; the cell's header says which ("exported
 
 **The generated cell.** A notebook that has not written the cell has one generated from
 its program (`graph_repl::runner`): `run` takes one parameter for each input of the structs
-Rust runs, works each struct out for them (`Thermo::eval(ThermoInputs { … })`) and gives
-their outputs. It also takes the program's inputs that no such struct takes (a top-level
+Rust runs, and keeps each of those structs from one run to the next (`Option<Thermo>`, made
+with `new` at the first run). Each run gives a struct its inputs in one `update(|i| { i.a =
+a; … })`, tested once as one change (refused, the struct and its outputs stay as they were),
+and reads its outputs through its getters, so that what reads only inputs that did not change
+is not worked out again. A run's answer says which steps kept in cells it filled (`ran`:
+`{"thermo": ["view"]}`, from `graph_runtime::worked_out`, which only looks at the cells), and
+the Runner panel shows it under the outputs. Steps calls `step()` and then gives the inputs
+that are not kept in one `update`; Messages gives the message and the model in one `update`.
+It also takes the program's inputs that no such struct takes (a top-level
 name that is a set and nothing more, which the program takes as a value), each with a Rust
 type its set's values fit (`ui::rust_type`: a struct or an enum declared in the cell; a set
 with no such type is `graph_ui::Written`, a value written in the language). It follows the
@@ -301,7 +308,7 @@ takes the generated one back.
 
 **The program is given the same values.** The cells are worked out with the same values,
 so they show their runtime state inline. A value from a real Rust caller outside a struct's
-set is refused at its door (`Thermo::eval` returns the door's `Mismatch`; the server reads
+set is refused at its door (`new` or `update` returns the struct's `Refusal`; the server reads
 it back, `runner::refusal`, and the page says "refused at the door" and marks the input);
 the page's own editors never send one.
 

@@ -22,8 +22,11 @@ pub fn run() -> String {
     writeln!(out, "12.5 km in 0.25 h: {} km/h", pace.speed().amount).unwrap();
     pace.set_taken_amount(0.5);
     writeln!(out, "12.5 km in 0.5 h: {} km/h", pace.speed().amount).unwrap();
-    pace.set_distance_amount(42.195);
-    pace.set_taken_amount(2.0);
+    // two inputs at once: one change, `speed` forgotten once
+    pace.update(|i| {
+        i.distance_amount = 42.195;
+        i.taken_amount = 2.0;
+    });
     writeln!(out, "a marathon in 2 h: {} km/h", pace.speed().amount).unwrap();
     out
 }

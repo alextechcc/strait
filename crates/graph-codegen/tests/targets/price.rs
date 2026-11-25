@@ -139,7 +139,7 @@ mod price {
         }
     }
 
-    graph_runtime::impl_graph!(Price, PriceInputs, PriceOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Price, PriceInputs, PriceOutputs, Infallible, ok, cells [t]);
 }
 
 // ---------------------------------------------------------------- the scenarios

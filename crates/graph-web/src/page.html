@@ -2997,6 +2997,12 @@ function runnerOutput(r) {
     d.append(h("summary", "", "state"), h("pre", "mono rn-value", valueHtmlDiff("state", r.describe.state, run.state)));
     parts.push(d);
   }
+  // what the run worked out: the steps kept in cells that it filled (the others were kept
+  // from the run before, their inputs the same)
+  if (run.ok && run.ran && typeof run.ran === "object") {
+    const done = Object.entries(run.ran).flatMap(([s, cs]) => (cs || []).map(c => `${s}.${c}`));
+    parts.push(h("div", "note rn-ran", done.length ? `worked out by this run: ${done.map(c => `<code>${esc(c)}</code>`).join(", ")}` : "nothing worked out again: what it keeps was kept"));
+  }
   if (run.log) { const d = h("details", "rn-log"); d.append(h("summary", "", "what the run printed"), h("pre", "mono", esc(run.log))); parts.push(d); }
   out.replaceChildren(...parts);
 }

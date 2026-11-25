@@ -98,7 +98,7 @@ mod out {
         }
     }
 
-    graph_runtime::impl_graph!(Out, OutInputs, OutOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Out, OutInputs, OutOutputs, Infallible, ok, cells [f]);
 }
 
 // ---------------------------------------------------------------- the scenarios

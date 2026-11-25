@@ -78,6 +78,13 @@ pub trait Graph: Sized {
     fn try_new(inputs: Self::Inputs) -> Result<Self, Self::InputError>;
     /// Every output, by value (each worked out if it is not yet).
     fn outputs(&mut self) -> Result<Self::Outputs, Self::Trap>;
+    /// Each step the struct keeps in a cell, by name, with whether the cell holds its value
+    /// now. Only looks at the cells: no getter runs, and nothing is paid for it unless it is
+    /// asked. A struct with no cell (each output a few operations, worked out where it is
+    /// read) has none.
+    fn cells(&self, each: &mut dyn FnMut(&'static str, bool)) {
+        let _ = each;
+    }
     /// The outputs for these inputs, worked out once.
     fn eval(
         inputs: Self::Inputs,
@@ -85,6 +92,29 @@ pub trait Graph: Sized {
         let mut g = Self::try_new(inputs).map_err(GraphError::Input)?;
         g.outputs().map_err(GraphError::Trap)
     }
+}
+
+/// Reads `g` with `read`, and says which of its cells `read` worked out: those empty before
+/// and holding a value after, in the order the struct keeps them. What a runner reports as a
+/// run's work (a cell kept from an earlier read, and not forgotten by `update`, is not
+/// listed).
+pub fn worked_out<G: Graph, R>(g: &mut G, read: impl FnOnce(&mut G) -> R) -> (R, Vec<&'static str>) {
+    let mut empty = Vec::new();
+    g.cells(&mut |name, full| {
+        if !full {
+            empty.push(name);
+        }
+    });
+    let r = read(g);
+    let mut ran = Vec::new();
+    if !empty.is_empty() {
+        g.cells(&mut |name, full| {
+            if full && empty.contains(&name) {
+                ran.push(name);
+            }
+        });
+    }
+    (r, ran)
 }
 
 /// Why a one-shot evaluation of a graph produced no outputs.
@@ -724,7 +754,9 @@ pub mod text {
 /// The `Graph` impl of a struct Rust runs, in one line: its name, its inputs and outputs, the
 /// error type of `new` and whether the inherent `new` returns a `Result` already (`result`)
 /// or the struct (`ok`). A struct that may trap is settled before its outputs are read
-/// (`settle`: its view, the trap type and whether `settle` returns a `Result`).
+/// (`settle`: its view, the trap type and whether `settle` returns a `Result`). A struct
+/// that keeps steps in cells names them last (`cells [sensor, smooth]`), for
+/// [`Graph::cells`].
 #[macro_export]
 macro_rules! impl_graph {
     (@new ok, $g:ident, $i:expr) => { ::core::result::Result::Ok($g::new($i)) };
@@ -742,6 +774,23 @@ macro_rules! impl_graph {
             }
             fn outputs(&mut self) -> ::core::result::Result<$o, ::core::convert::Infallible> {
                 ::core::result::Result::Ok(self.to_outputs())
+            }
+        }
+    };
+    ($g:ident, $i:ident, $o:ident, $ie:ty, $new:ident, cells [$($c:ident),+ $(,)?]) => {
+        impl $crate::Graph for $g {
+            type Inputs = $i;
+            type Outputs = $o;
+            type InputError = $ie;
+            type Trap = ::core::convert::Infallible;
+            fn try_new(inputs: $i) -> ::core::result::Result<Self, $ie> {
+                $crate::impl_graph!(@new $new, $g, inputs)
+            }
+            fn outputs(&mut self) -> ::core::result::Result<$o, ::core::convert::Infallible> {
+                ::core::result::Result::Ok(self.to_outputs())
+            }
+            fn cells(&self, each: &mut dyn FnMut(&'static str, bool)) {
+                $(each(::core::stringify!($c), self.$c.get().is_some());)+
             }
         }
     };

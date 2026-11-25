@@ -206,7 +206,7 @@ mod pace {
         }
     }
 
-    graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, Infallible, ok, cells [speed]);
 }
 
 // ---------------------------------------------------------------- the scenarios

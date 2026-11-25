@@ -1246,7 +1246,7 @@ pub const fn speed_dims (& self) -> Dims { Pace :: SPEED_DIMS }
 pub const fn speed_unit (& self) -> Unit { Pace :: SPEED_UNIT } # [doc = " `update(|i| i.distance_amount = v)`."]
 pub fn set_distance_amount (& mut self , v : f64) { self . update (| i | i . distance_amount = v) } # [doc = " `update(|i| i.taken_amount = v)`."]
 pub fn set_taken_amount (& mut self , v : f64) { self . update (| i | i . taken_amount = v) } # [doc = r" The outputs by value (each worked out if it is not yet)."] # [must_use]
-pub fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed : * self . speed () , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , Infallible , ok) ; } const _ : () = {
+pub fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed : * self . speed () , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , Infallible , ok , cells [speed]) ; } const _ : () = {
 "##;
 
 #[test]

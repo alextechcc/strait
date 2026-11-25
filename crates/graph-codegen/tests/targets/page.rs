@@ -295,7 +295,7 @@ mod page {
         }
     }
 
-    graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, Infallible, ok, cells [db, top, side, talk, view]);
 }
 
 // ---------------------------------------------------------------- the scenarios

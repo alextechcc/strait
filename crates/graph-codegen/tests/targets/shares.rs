@@ -203,7 +203,7 @@ mod split {
         }
     }
 
-    graph_runtime::impl_graph!(Split, SplitInputs, SplitOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Split, SplitInputs, SplitOutputs, Infallible, ok, cells [each]);
 }
 
 // ================================================================ scaled: amount * by / 3
@@ -273,7 +273,7 @@ mod scaled {
         }
     }
 
-    graph_runtime::impl_graph!(Scaled, ScaledInputs, ScaledOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Scaled, ScaledInputs, ScaledOutputs, Infallible, ok, cells [out]);
 }
 
 // ---------------------------------------------------------------- the scenarios

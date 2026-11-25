@@ -385,7 +385,7 @@ mod column {
         }
     }
 
-    graph_runtime::impl_graph!(Column, ColumnInputs, ColumnOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Column, ColumnInputs, ColumnOutputs, Infallible, ok, cells [first]);
 }
 
 // ================================================================ the scenarios

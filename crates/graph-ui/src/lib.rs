@@ -24,7 +24,7 @@ mod ui;
 
 pub use graph_ui_derive::{runner, Interface};
 pub use json::Json;
-pub use runner::{answer, serve, serve_main, Runner};
+pub use runner::{answer, ran_json, serve, serve_main, Ran, Runner};
 pub use ui::Ui;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

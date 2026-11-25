@@ -227,7 +227,10 @@ fn the_runner_says_which_kinds_fit() {
     let fits: Vec<(&str, bool)> = r["kinds"].as_array().unwrap().iter().map(|k| (k["kind"].as_str().unwrap(), k["fits"] == true)).collect();
     assert_eq!(fits, [("Page", false), ("Messages", true), ("Steps", false), ("Sources", false)]);
     assert!(r["cell"].as_str().unwrap().contains("#[runner(state)]"), "{r}");
-    assert!(r["plain"].as_str().unwrap().contains("pub struct App;"), "{r}");
+    // the plain cell keeps the struct too (each run gives it the inputs in one `update`), and
+    // shows no state
+    let plain = r["plain"].as_str().unwrap();
+    assert!(plain.contains("pub struct App {") && plain.contains("g.update(|i| {") && !plain.contains("#[runner(state)]"), "{r}");
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "plain")]);
     assert_eq!((r["choice"].as_str(), r["kind"].as_str()), (Some("plain"), None));
     assert_eq!(r["cell"], r["plain"]);

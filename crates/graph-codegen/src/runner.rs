@@ -44,9 +44,12 @@ pub struct Runs {
     pub inputs: Vec<(String, String)>,
     /// Each output: its field, and its Rust type as written.
     pub outputs: Vec<(String, String)>,
-    /// The inputs that have a setter (`set_samples`), each with whether the setter answers
-    /// with a `Result` (an input tested at the door).
-    pub setters: Vec<(String, bool)>,
+    /// Whether `new` and `update` answer with a `Result` (the struct has conditions to test).
+    pub refuses: bool,
+    /// Whether working its outputs out may stop at a failure (it is settled: `outputs()`).
+    pub traps: bool,
+    /// The steps it keeps in cells (`impl_graph!(…, cells [sensor, smooth])`).
+    pub cells: Vec<String>,
     /// The types of the expansion that are `Copy`, by name, as far as this struct's inputs
     /// and outputs name them.
     pub copy: Vec<String>,
@@ -108,33 +111,39 @@ pub fn runs_of(file: &syn::File) -> Vec<Runs> {
             if mac.mac.path.segments.last().map(|s| s.ident.to_string()).as_deref() != Some("impl_graph") {
                 continue;
             }
-            let args: Vec<String> = mac.mac.tokens.to_string().split(',').map(|a| a.trim().to_string()).collect();
-            if args.len() < 3 {
+            // the arguments, split at the commas outside brackets: `G, GInputs, GOutputs,
+            // InputError, ok|result` and then `settle Trap, ok|result` or `cells [a, b]`
+            let mut args: Vec<Vec<proc_macro2::TokenTree>> = vec![Vec::new()];
+            for t in mac.mac.tokens.clone() {
+                match &t {
+                    proc_macro2::TokenTree::Punct(p) if p.as_char() == ',' => args.push(Vec::new()),
+                    _ => args.last_mut().expect("one at least").push(t),
+                }
+            }
+            let text = |a: &[proc_macro2::TokenTree]| a.iter().map(|t| t.to_string()).collect::<String>();
+            if args.len() < 5 {
                 continue;
             }
-            let mut setters = Vec::new();
-            for it in items {
-                let syn::Item::Impl(imp) = it else { continue };
-                let syn::Type::Path(p) = &*imp.self_ty else { continue };
-                if !p.path.is_ident(&args[0]) {
-                    continue;
-                }
-                for f in &imp.items {
-                    let syn::ImplItem::Fn(f) = f else { continue };
-                    if let Some(field) = f.sig.ident.to_string().strip_prefix("set_") {
-                        let result = matches!(&f.sig.output, syn::ReturnType::Type(_, t) if type_text(t).starts_with("Result"));
-                        setters.push((field.to_string(), result));
+            let ty = text(&args[0]);
+            let traps = args.iter().skip(5).any(|a| a.first().is_some_and(|t| t.to_string() == "settle"));
+            let mut cells = Vec::new();
+            for a in args.iter().skip(5) {
+                if let [proc_macro2::TokenTree::Ident(k), proc_macro2::TokenTree::Group(g)] = a.as_slice() {
+                    if k == "cells" {
+                        cells.extend(g.stream().into_iter().filter(|t| matches!(t, proc_macro2::TokenTree::Ident(_))).map(|t| t.to_string()));
                     }
                 }
             }
             out.push(Runs {
                 name: name.trim_start_matches("r#").to_string(),
-                ty: args[0].clone(),
-                inputs_ty: args[1].clone(),
-                outputs_ty: args[2].clone(),
-                inputs: fields_of(items, &args[1]),
-                outputs: fields_of(items, &args[2]),
-                setters,
+                inputs_ty: text(&args[1]),
+                outputs_ty: text(&args[2]),
+                inputs: fields_of(items, &text(&args[1])),
+                outputs: fields_of(items, &text(&args[2])),
+                refuses: text(&args[4]) == "result",
+                traps,
+                cells,
+                ty,
                 copy: copy.clone(),
             });
         }
@@ -291,18 +300,12 @@ fn messages_run<'a>(runs: &'a [Runs], facts: &Facts) -> Result<&'a Runs, String>
     Err(why)
 }
 
-/// The structs a Steps runner keeps: those with kept fields, each needing a setter for
-/// every input that is not kept.
+/// The structs a Steps runner steps: those with kept fields (each given its other inputs
+/// with `update` at each step).
 fn steps_runs<'a>(runs: &'a [Runs], facts: &Facts) -> Result<Vec<&'a Runs>, String> {
     let kept: Vec<&Runs> = runs.iter().filter(|r| !facts.kept_of(&r.name).is_empty()).collect();
     if kept.is_empty() {
         return Err("no exported struct has kept fields (a `next` that names its inputs)".into());
-    }
-    for r in &kept {
-        let k = facts.kept_of(&r.name);
-        if let Some((f, _)) = r.inputs.iter().find(|(f, _)| !k.contains(f) && !r.setters.iter().any(|(s, _)| s == f)) {
-            return Err(format!("`{}.{f}` has no setter to give it at each step", r.name));
-        }
     }
     Ok(kept)
 }
@@ -388,7 +391,8 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
         return Err(format!("the {} runner is not built yet", k.name()));
     }
 
-    // how often each parameter is used, so that only a use before the last clones
+    // how often each parameter is used, so that only a use before the last clones (a
+    // struct uses each of its inputs once: in `update`, or in `new` at the first run)
     let mut uses: HashMap<&str, usize> = HashMap::new();
     for names in &given {
         for n in names {
@@ -407,6 +411,23 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
         }
     };
 
+    // the runner's own fields beside the structs: the model, what the last run worked out
+    let reported: Vec<&Runs> = runs.iter().filter(|r| !r.cells.is_empty()).collect();
+    let own_fields: Vec<&str> = match (model.is_some(), !reported.is_empty()) {
+        (true, true) => vec!["model", "ran"],
+        (true, false) => vec!["model"],
+        (false, true) => vec!["ran"],
+        (false, false) => vec![],
+    };
+    // each struct is kept in a field of its name (unless the runner's own has it)
+    let field_of = |r: &Runs| -> syn::Ident {
+        if own_fields.contains(&r.name.as_str()) {
+            format_ident!("{}_struct", r.name)
+        } else {
+            ident(&r.name)
+        }
+    };
+
     let mut body = Vec::new();
     // the extra inputs are only named: one alone, or a tuple of them
     match passed.as_slice() {
@@ -414,67 +435,89 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
         [one] => body.push(quote!(let _ = &#one;)),
         many => body.push(quote!(let _ = (#(&#many),*);)),
     }
+    let mut ran_items = Vec::new();
     for (r, names) in runs.iter().zip(&given) {
         let var = ident(&r.name);
+        let field = field_of(r);
         let (g, gi) = (ident(&r.ty), ident(&r.inputs_ty));
         let label = format!("{}: {{e}}", r.name);
-        let fields: Vec<TokenStream> = r
-            .inputs
-            .iter()
-            .zip(names)
-            .map(|((f, t), n)| {
-                let fi = ident(f);
-                let v = take(r, n, t);
-                if f == n && v.to_string() == fi.to_string() {
-                    quote!(#fi)
-                } else {
-                    quote!(#fi: #v)
-                }
-            })
-            .collect();
-        if stepped.iter().any(|s| s.name == r.name) {
-            let kept = facts.kept_of(&r.name);
-            let mut sets = Vec::new();
-            for ((f, _), n) in r.inputs.iter().zip(names) {
-                if kept.contains(f) {
-                    continue;
-                }
-                let set = format_ident!("set_{}", f.trim_start_matches("r#"));
-                let v = ident(n);
-                if r.setters.iter().any(|(s, res)| s == f && *res) {
-                    sets.push(quote!(g.#set(#v).map_err(|e| format!(#label))?;));
-                } else {
-                    sets.push(quote!(g.#set(#v);));
-                }
-            }
-            body.push(quote! {
-                let #var = match &mut self.#var {
-                    Some(g) => {
-                        g.step();
-                        #(#sets)*
-                        g
-                    }
-                    None => self.#var.insert(#g::try_new(#gi { #(#fields),* }).map_err(|e| format!(#label))?),
-                };
-                let #var = #var.outputs().map_err(|e| format!(#label))?;
-            });
-        } else if model.is_some_and(|m| m.name == r.name) {
+        let refused = if r.refuses { quote!(.map_err(|e| format!(#label))?) } else { quote!() };
+        let stepped_here = stepped.iter().any(|s| s.name == r.name);
+        let kept = if stepped_here { facts.kept_of(&r.name) } else { &[] };
+        let is_model = model.is_some_and(|m| m.name == r.name);
+        // the Messages struct is given the model as its `was`
+        if is_model {
             let n = &names[r.inputs.iter().position(|(f, _)| f == "was").expect("messages_run found it")];
             let was_ty = &r.inputs.iter().find(|(f, _)| f == "was").expect("found").1;
             let w = ident(n);
-            let (start, keep) = if r.is_copy(was_ty) {
-                (quote!(self.model.unwrap_or(#w)), quote!(self.model = Some(#var.now);))
-            } else {
-                (quote!(self.model.clone().unwrap_or(#w)), quote!(self.model = Some(#var.now.clone());))
-            };
-            body.push(quote! {
-                let #w = #start;
-                let #var = #g::eval(#gi { #(#fields),* }).map_err(|e| format!(#label))?;
-                #keep
-            });
-        } else {
-            body.push(quote!(let #var = #g::eval(#gi { #(#fields),* }).map_err(|e| format!(#label))?;));
+            let start = if r.is_copy(was_ty) { quote!(self.model.unwrap_or(#w)) } else { quote!(self.model.clone().unwrap_or(#w)) };
+            body.push(quote!(let #w = #start;));
         }
+        // each input once: in `new` (every one) or in `update` (those not kept)
+        let mut fields = Vec::new();
+        let mut sets = Vec::new();
+        for ((f, t), n) in r.inputs.iter().zip(names) {
+            let fi = ident(f);
+            let v = take(r, n, t);
+            fields.push(if f == n && v.to_string() == fi.to_string() { quote!(#fi) } else { quote!(#fi: #v) });
+            if !kept.contains(f) {
+                sets.push(quote!(i.#fi = #v));
+            }
+        }
+        let update = match sets.as_slice() {
+            [] => None,
+            [one] => Some(quote!(update(|i| #one)#refused;)),
+            many => Some(quote!(update(|i| { #(#many;)* })#refused;)),
+        };
+        let some_arm = match (stepped_here, r.refuses, update) {
+            // refused, the step is not taken either: it is taken on a copy
+            (true, true, Some(u)) => quote! {
+                let mut next = g.clone();
+                next.step();
+                next.#u
+                *g = next;
+                g
+            },
+            (true, _, u) => {
+                let u = u.map(|u| quote!(g.#u));
+                quote! {
+                    g.step();
+                    #u
+                    g
+                }
+            }
+            (false, _, Some(u)) => quote! {
+                g.#u
+                g
+            },
+            (false, _, None) => quote!(g),
+        };
+        body.push(quote! {
+            let #var = match &mut self.#field {
+                Some(g) => {
+                    #some_arm
+                }
+                None => self.#field.insert(#g::new(#gi { #(#fields),* })#refused),
+            };
+        });
+        // its outputs, through the getters
+        if r.traps {
+            body.push(quote!(let #var = #var.outputs().map_err(|e| format!(#label))?;));
+        } else if r.cells.is_empty() {
+            body.push(quote!(let #var = #var.to_outputs();));
+        } else {
+            let ran = format_ident!("{}_ran", r.name.trim_start_matches("r#"));
+            body.push(quote!(let (#var, #ran) = graph_runtime::worked_out(#var, |g| g.to_outputs());));
+            let name = &r.name;
+            ran_items.push(quote!((#name, #ran)));
+        }
+        if is_model {
+            let was_ty = &r.inputs.iter().find(|(f, _)| f == "was").expect("found").1;
+            body.push(if r.is_copy(was_ty) { quote!(self.model = Some(#var.now);) } else { quote!(self.model = Some(#var.now.clone());) });
+        }
+    }
+    if !ran_items.is_empty() {
+        body.push(quote!(self.ran = vec![#(#ran_items),*];));
     }
     let outs: Vec<syn::Ident> = runs.iter().map(|r| ident(&r.name)).collect();
     let out_fields: Vec<TokenStream> = runs
@@ -485,69 +528,77 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
         })
         .collect();
 
+    let graph_use = if runs.iter().any(|r| r.traps) { quote!(use graph_runtime::Graph;) } else { quote!() };
     let uses_items = if runs.is_empty() {
         quote!(use graph_ui::{runner, Interface};)
     } else {
         quote! {
-            use graph_runtime::Graph;
+            #graph_use
             use graph_ui::{runner, Interface};
             use notebook::*;
         }
     };
     let decls: Vec<syn::Item> = syn::parse_file(decls).map(|f| f.items).unwrap_or_default();
 
-    let (app, attr) = match (kind, model) {
-        (Some(Kind::Messages), Some(m)) => {
-            let t = ty(&m.inputs.iter().find(|(f, _)| f == "was").map(|(_, t)| t.as_str()).unwrap_or("()"));
-            let doc = docs(&["What is kept from one message to the next: the model, once a message has come.".into()]);
-            (
-                quote! {
-                    #doc
-                    #[derive(Default, Interface)]
-                    pub struct App {
-                        model: Option<#t>,
-                    }
-                },
-                quote!(#[runner(state)]),
-            )
+    // the runner: what it keeps
+    let (each, last) = match kind {
+        Some(Kind::Steps) => ("step", "step"),
+        Some(Kind::Messages) => ("message", "message"),
+        _ => ("run", "run"),
+    };
+    let mut kept_doc = format!("What is kept from one {each} to the next: ");
+    if model.is_some() {
+        kept_doc.push_str("the model, once a message has come, and ");
+    }
+    kept_doc.push_str("each exported struct, once made");
+    if !reported.is_empty() {
+        kept_doc.push_str(&format!(", and what the last {last} worked out"));
+    }
+    kept_doc.push('.');
+    let app_doc = docs(&wrap(&kept_doc));
+    let skip = if model.is_some() { quote!(#[interface(skip)]) } else { quote!() };
+    let mut app_fields: Vec<TokenStream> = Vec::new();
+    if let Some(m) = model {
+        let t = ty(&m.inputs.iter().find(|(f, _)| f == "was").map(|(_, t)| t.as_str()).unwrap_or("()"));
+        app_fields.push(quote!(model: Option<#t>));
+    }
+    for r in runs {
+        let (f, t) = (field_of(r), ty(&r.ty));
+        app_fields.push(quote!(#skip #f: Option<#t>));
+    }
+    if !reported.is_empty() {
+        app_fields.push(quote!(#skip ran: graph_ui::Ran));
+    }
+    let derive = if model.is_some() { quote!(#[derive(Default, Interface)]) } else { quote!(#[derive(Default)]) };
+    let app = if app_fields.is_empty() {
+        let doc = docs(&["The runner keeps nothing: each run is worked out from its inputs alone.".into()]);
+        quote! {
+            #doc
+            #[derive(Default)]
+            pub struct App;
         }
-        (Some(Kind::Steps), _) => {
-            let doc = docs(&["What is kept from one step to the next: each struct with kept fields, once made.".into()]);
-            let fs: Vec<TokenStream> = stepped
-                .iter()
-                .map(|r| {
-                    let (n, t) = (ident(&r.name), ty(&r.ty));
-                    quote!(#n: Option<#t>)
-                })
-                .collect();
-            (
-                quote! {
-                    #doc
-                    #[derive(Default)]
-                    pub struct App {
-                        #(#fs),*
-                    }
-                },
-                quote!(#[runner]),
-            )
-        }
-        _ => {
-            let doc = docs(&["The runner keeps nothing: each run is worked out from its inputs alone.".into()]);
-            (
-                quote! {
-                    #doc
-                    #[derive(Default)]
-                    pub struct App;
-                },
-                quote!(#[runner]),
-            )
+    } else {
+        quote! {
+            #app_doc
+            #derive
+            pub struct App {
+                #(#app_fields),*
+            }
         }
     };
-    let out_doc = docs(&[match kind {
-        Some(Kind::Steps) => "What a step gives: each exported struct's outputs.".to_string(),
-        Some(Kind::Messages) => "What a message gives: each exported struct's outputs.".to_string(),
-        _ => "What a run gives: each exported struct's outputs.".to_string(),
-    }]);
+    let attr = if model.is_some() { quote!(#[runner(state)]) } else { quote!(#[runner]) };
+    let ran_fn = if reported.is_empty() {
+        quote!()
+    } else {
+        let doc = docs(&[format!("What the last {last} worked out: the cells it filled, by struct.")]);
+        quote! {
+            #doc
+            pub fn ran(&self) -> &graph_ui::Ran {
+                &self.ran
+            }
+        }
+    };
+    let out_doc = docs(&[format!("What a {each} gives: each exported struct's outputs.")]);
     let mut run_doc = vec!["Each parameter is an input the notebook gives.".to_string()];
     match (kind, model) {
         (Some(Kind::Steps), _) => {
@@ -602,10 +653,26 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
                 #(#body)*
                 Ok(Out { #(#outs),* })
             }
+            #ran_fn
         }
     };
     let file = syn::parse2::<syn::File>(file).map_err(|e| format!("the runner cell is not Rust: {e}"))?;
     Ok(prettyplease::unparse(&file))
+}
+
+/// A doc's text in lines of at most 88 characters, as the targets lay it out.
+fn wrap(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for w in text.split(' ') {
+        match lines.last_mut() {
+            Some(l) if l.len() + 1 + w.len() <= 88 => {
+                l.push(' ');
+                l.push_str(w);
+            }
+            _ => lines.push(w.to_string()),
+        }
+    }
+    lines
 }
 
 /// A cell as the generator lays it out (`prettyplease`), for comparing one written by hand

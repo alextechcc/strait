@@ -4,13 +4,15 @@
 // nothing around it (no parentheses: one value is no tuple). `graph_codegen::runner::cell`
 // writes this (`the_plain_cell_with_an_extra_input_matches_its_target`).
 
-use graph_runtime::Graph;
 use graph_ui::{runner, Interface};
 use notebook::*;
 
-/// The runner keeps nothing: each run is worked out from its inputs alone.
+/// What is kept from one run to the next: each exported struct, once made.
 #[derive(Default)]
-pub struct App;
+pub struct App {
+    thermostat: Option<Thermostat>,
+    acc: Option<Acc>,
+}
 
 /// What a run gives: each exported struct's outputs.
 #[derive(Interface)]
@@ -33,9 +35,30 @@ impl App {
         users: graph_ui::Written,
     ) -> Result<Out, String> {
         let _ = &users;
-        let thermostat = Thermostat::eval(ThermostatInputs { target, celsius, mode })
-            .map_err(|e| format!("thermostat: {e}"))?;
-        let acc = Acc::eval(AccInputs { total, clicks, step }).map_err(|e| format!("acc: {e}"))?;
+        let thermostat = match &mut self.thermostat {
+            Some(g) => {
+                g.update(|i| {
+                    i.target = target;
+                    i.celsius = celsius;
+                    i.mode = mode;
+                });
+                g
+            }
+            None => self.thermostat.insert(Thermostat::new(ThermostatInputs { target, celsius, mode })),
+        };
+        let thermostat = thermostat.to_outputs();
+        let acc = match &mut self.acc {
+            Some(g) => {
+                g.update(|i| {
+                    i.total = total;
+                    i.clicks = clicks;
+                    i.step = step;
+                });
+                g
+            }
+            None => self.acc.insert(Acc::new(AccInputs { total, clicks, step })),
+        };
+        let acc = acc.to_outputs();
         Ok(Out { thermostat, acc })
     }
 }

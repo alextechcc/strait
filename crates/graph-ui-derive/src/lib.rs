@@ -28,9 +28,16 @@ fn body(fields: &Fields, path: Ts, struct_name: Option<&str>) -> Body {
             pattern: quote!(),
         },
         Fields::Named(named) => {
-            let ids: Vec<_> = named.named.iter().map(|f| f.ident.clone().unwrap()).collect();
+            // a field marked `#[interface(skip)]` is no part of the value: not shown, not
+            // written, and its `Default` when read
+            let skipped = |f: &syn::Field| {
+                f.attrs.iter().any(|a| a.path().is_ident("interface") && a.parse_args::<syn::Ident>().is_ok_and(|i| i == "skip"))
+            };
+            let shown: Vec<&syn::Field> = named.named.iter().filter(|f| !skipped(f)).collect();
+            let skip_ids: Vec<_> = named.named.iter().filter(|f| skipped(f)).map(|f| f.ident.clone().unwrap()).collect();
+            let ids: Vec<_> = shown.iter().map(|f| f.ident.clone().unwrap()).collect();
             let names: Vec<String> = ids.iter().map(|i| i.to_string().trim_start_matches("r#").to_string()).collect();
-            let tys: Vec<_> = named.named.iter().map(|f| &f.ty).collect();
+            let tys: Vec<_> = shown.iter().map(|f| &f.ty).collect();
             let name = struct_name.unwrap_or("");
             Body {
                 ui: quote!(::graph_ui::Ui::Struct {
@@ -45,9 +52,9 @@ fn body(fields: &Fields, path: Ts, struct_name: Option<&str>) -> Body {
                     #path { #(#ids: match v.get(#names) {
                         Some(x) => <#tys as ::graph_ui::Interface>::from_json(x).map_err(|e| e.in_field(#names))?,
                         None => return Err(::graph_ui::Error::new("this field is not given").in_field(#names)),
-                    }),* }
+                    },)* #(#skip_ids: ::core::default::Default::default(),)* }
                 }),
-                pattern: quote!({ #(#ids),* }),
+                pattern: quote!({ #(#ids,)* #(#skip_ids: _,)* }),
             }
         }
         Fields::Unnamed(un) => {
@@ -195,7 +202,10 @@ pub fn derive_interface(input: TokenStream) -> TokenStream {
 /// On `impl App { fn run(&mut self, a: A, b: &str) -> Out { … } }`: writes `Runner` for
 /// `App`. Each parameter after `&mut self` is an input, by its name; a parameter taken by
 /// reference (`&str`, `&[T]`, `&T`) is read as its owned type and lent. `#[runner(state)]`
-/// also shows the struct itself after each run (it must be an `Interface`).
+/// also shows the struct itself after each run (it must be an `Interface`; a field of it
+/// marked `#[interface(skip)]` is not shown, and is its `Default` when a state is restored).
+/// A `fn ran(&self) -> &graph_ui::Ran` in the impl says, with each run's answer, what the run
+/// worked out.
 #[proc_macro_attribute]
 pub fn runner(attr: TokenStream, item: TokenStream) -> TokenStream {
     let with_state = match attr.to_string().trim() {
@@ -262,6 +272,15 @@ pub fn runner(attr: TokenStream, item: TokenStream) -> TokenStream {
         ReturnType::Default => syn::parse_quote!(()),
         ReturnType::Type(_, t) => (**t).clone(),
     };
+    // `fn ran(&self) -> &graph_ui::Ran` in the impl: what each run worked out, with its answer
+    let has_ran = imp.items.iter().any(|i| matches!(i, ImplItem::Fn(f) if f.sig.ident == "ran"));
+    let ran = if has_ran {
+        quote! {
+            fn ran_json(&self) -> Option<::graph_ui::Json> { Some(::graph_ui::ran_json(self.ran())) }
+        }
+    } else {
+        quote!()
+    };
     let state = if with_state {
         quote! {
             fn state_ui() -> Option<::graph_ui::Ui> { Some(<Self as ::graph_ui::Interface>::interface()) }
@@ -296,6 +315,7 @@ pub fn runner(attr: TokenStream, item: TokenStream) -> TokenStream {
                 Ok(::graph_ui::Interface::to_json(&out))
             }
             #state
+            #ran
         }
     }
     .into()

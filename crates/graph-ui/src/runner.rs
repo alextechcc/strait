@@ -6,7 +6,7 @@
 //! → {"op":"describe"}
 //! ← {"ok":true,"inputs":[["celsius",{"kind":"float","type":"f64"}],…],"output":{…},"state":{…}|null}
 //! → {"op":"run","inputs":{"celsius":21.5,…}}
-//! ← {"ok":true,"output":…,"state":…|null}
+//! ← {"ok":true,"output":…,"state":…|null,"ran":{"monitor":["smooth"]}}   (`ran`: when the runner says)
 //! ← {"ok":false,"error":{"path":"celsius","why":"expected a number, got a text"}}
 //! ← {"ok":false,"panic":"index out of bounds…","state":…|null}
 //! → {"op":"reset"}                      the struct is its Default again
@@ -43,6 +43,21 @@ pub trait Runner {
     fn restore_json(&mut self, _state: &Json) -> Result<(), Error> {
         Err(Error::new("this runner does not show its state (#[runner(state)])"))
     }
+    /// What the last run worked out, when the runner says (its `impl` has
+    /// `fn ran(&self) -> &graph_ui::Ran`).
+    fn ran_json(&self) -> Option<Json> {
+        None
+    }
+}
+
+/// What a run worked out: for each struct Rust runs that keeps steps in cells, by name, the
+/// cells the run filled (`graph_runtime::worked_out`). A struct whose cells were all kept
+/// from the run before is listed with none.
+pub type Ran = Vec<(&'static str, Vec<&'static str>)>;
+
+/// `{"monitor": ["sensor", "smooth"]}`.
+pub fn ran_json(ran: &Ran) -> Json {
+    Json::obj(ran.iter().map(|(s, cells)| (*s, Json::Arr(cells.iter().map(|c| Json::str(*c)).collect()))))
 }
 
 fn state<R: Runner>(app: &R) -> Json {
@@ -82,7 +97,13 @@ pub fn answer<R: Runner + Default>(app: &mut R, line: &str) -> Json {
             // as the panic left it, and shown
             let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.run_json(inputs)));
             match out {
-                Ok(Ok(v)) => Json::obj([("ok", Json::Bool(true)), ("output", v), ("state", state(app))]),
+                Ok(Ok(v)) => {
+                    let mut fields = vec![("ok", Json::Bool(true)), ("output", v), ("state", state(app))];
+                    if let Some(ran) = app.ran_json() {
+                        fields.push(("ran", ran));
+                    }
+                    Json::obj(fields)
+                }
                 Ok(Err(e)) => Json::obj([
                     ("ok", Json::Bool(false)),
                     ("error", Json::obj([("path", Json::Str(e.path)), ("why", Json::Str(e.why))])),

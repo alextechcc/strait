@@ -1,18 +1,21 @@
 // Target: the Steps runner cell of the sensor's `monitor` (`monitor.rs`). A struct with kept
 // fields (`next: { avg, last, alarm }`) is kept from one run to the next: the first run makes
 // it from every input, the kept ones included (where they start); each later run steps it
-// (the kept fields become what `next` says) and gives it the inputs that are not kept.
-// `graph_codegen::runner::cell(Some(Kind::Steps), …)` writes this
-// (`the_steps_cell_matches_its_target`).
+// (the kept fields become what `next` says) and then gives it the inputs that are not kept,
+// in one `update`, as the book drives it (`step()`, then the new window). The outputs are read
+// through the getters, so that a cell nothing changed is not worked out again; the cells a
+// run filled are said with its answer (`ran`). `graph_codegen::runner::cell(Some(Kind::Steps),
+// …)` writes this (`the_steps_cell_matches_its_target`).
 
-use graph_runtime::Graph;
 use graph_ui::{runner, Interface};
 use notebook::*;
 
-/// What is kept from one step to the next: each struct with kept fields, once made.
+/// What is kept from one step to the next: each exported struct, once made, and what the
+/// last step worked out.
 #[derive(Default)]
 pub struct App {
     monitor: Option<Monitor>,
+    ran: graph_ui::Ran,
 }
 
 /// What a step gives: each exported struct's outputs.
@@ -29,15 +32,18 @@ impl App {
         let monitor = match &mut self.monitor {
             Some(g) => {
                 g.step();
-                g.set_samples(samples);
+                g.update(|i| i.samples = samples);
                 g
             }
-            None => self.monitor.insert(
-                Monitor::try_new(MonitorInputs { alarm, avg, last, samples })
-                    .map_err(|e| format!("monitor: {e}"))?,
-            ),
+            None => self.monitor.insert(Monitor::new(MonitorInputs { alarm, avg, last, samples })),
         };
-        let monitor = monitor.outputs().map_err(|e| format!("monitor: {e}"))?;
+        let (monitor, monitor_ran) = graph_runtime::worked_out(monitor, |g| g.to_outputs());
+        self.ran = vec![("monitor", monitor_ran)];
         Ok(Out { monitor })
+    }
+
+    /// What the last step worked out: the cells it filled, by struct.
+    pub fn ran(&self) -> &graph_ui::Ran {
+        &self.ran
     }
 }

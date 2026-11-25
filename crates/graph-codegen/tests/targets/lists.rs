@@ -294,7 +294,7 @@ mod shapes {
         }
     }
 
-    graph_runtime::impl_graph!(Shapes, ShapesInputs, ShapesOutputs, Infallible, ok);
+    graph_runtime::impl_graph!(Shapes, ShapesInputs, ShapesOutputs, Infallible, ok, cells [alternating, has_zero]);
 }
 
 // ================================================================ ends: `..` before the end

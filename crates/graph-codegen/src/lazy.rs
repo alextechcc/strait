@@ -157,6 +157,8 @@ impl<'c> Gen<'c> {
             locals: false,
         };
         let mut fields = vec![quote!(inputs: #inputs_name)];
+        // the cells, in the order the struct keeps them (`impl_graph!(…, cells [..])`)
+        let mut cell_names: Vec<Ident> = Vec::new();
         let mut inits = vec![quote!(inputs)];
         let mut methods: Vec<TokenStream> = Vec::new();
         let mut step_body = Vec::new();
@@ -260,6 +262,7 @@ impl<'c> Gen<'c> {
             }
             celled.insert(t);
             fields.push(quote!(#slot: ::core::cell::OnceCell<#ty>));
+            cell_names.push(slot.clone());
             inits.push(quote!(#slot: ::core::cell::OnceCell::new()));
             let doc = if public.contains_key(&t) {
                 quote!(#[doc = " Worked out on first read, and kept until an input it reads changes."])
@@ -377,6 +380,7 @@ impl<'c> Gen<'c> {
                     // (a field of the struct, beside the getter of the same name)
                     let cell = g.clone();
                     fields.push(quote!(#cell: ::core::cell::OnceCell<#ty>));
+                    cell_names.push(cell.clone());
                     inits.push(quote!(#cell: ::core::cell::OnceCell::new()));
                     out_fields.push(quote!(pub #g: #ty));
                     out_inits.push(if copy { quote!(#g: *self.#g()) } else { quote!(#g: self.#g().clone()) });
@@ -684,6 +688,7 @@ impl<'c> Gen<'c> {
             naming_allow(&outputs_name, &out_fields),
         );
         let to_outputs_const = quote!();
+        let cells_arg = if cell_names.is_empty() { quote!() } else { quote!(, cells [#(#cell_names),*]) };
         let main_impl = quote! {
             impl #name {
                 #(#known_consts)*
@@ -713,7 +718,7 @@ impl<'c> Gen<'c> {
                     #outputs_name { #(#out_inits,)* }
                 }
             }
-            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #input_err, #new_mode);
+            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #input_err, #new_mode #cells_arg);
         };
         self.out.helpers.push(main_impl);
         let _ = check_const;
