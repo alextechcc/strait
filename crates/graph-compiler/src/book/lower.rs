@@ -1037,6 +1037,17 @@ impl Lower<'_> {
         if let Some(er) = &mut self.ev.export_reads {
             er.inst = inst;
             er.fields = fresh.fields().into_iter().collect();
+            // the fields that list a name of the file (`{ n }` is `n: ^n`)
+            er.listing = er
+                .fields
+                .iter()
+                .filter(|f| {
+                    field_statements_ast(&fresh, f)
+                        .iter()
+                        .any(|st| reads_outer(&st.right.to_string(), f))
+                })
+                .cloned()
+                .collect();
         }
         let mut a = Analysis {
             inst,
@@ -1295,6 +1306,7 @@ impl Lower<'_> {
             }
         }
         if let Some(er) = self.ev.export_reads.clone() {
+            self.clash_error(&name, &a, &er)?;
             self.unlisted_inputs(&name, &a, &er)?;
         }
         // a field that needs itself inside a choice made as the program runs (`fact: { n: n
@@ -1657,6 +1669,31 @@ impl Lower<'_> {
             return Err(e);
         }
         Ok(())
+    }
+
+    /// A name an exported struct reads two ways: a field of its own (`n: Int32`) and, through
+    /// another definition, the name of the file (`n: Int32;`, read by `foo: { a: n * 2 }`).
+    /// The two would be one input without a word, so it is an error naming both.
+    fn clash_error(&mut self, name: &str, a: &Analysis, er: &super::eval::ExportReads) -> Result<(), Error> {
+        let Some((n, through, read_at, def_at)) = &er.clash else { return Ok(()) };
+        let own_at = field_span(&a.this, n).unwrap_or(*read_at);
+        let place = |s: &Span| format!("line {}, column {}", s.start().line, s.start().column + 1);
+        let mut e = Error::new(
+            "E-TWO-NAMES",
+            own_at,
+            format!(
+                "`{name}` has a field `{n}` of its own (at {}), and reads the name of the file `{n}` (written at {}, read at {} through `{through}`): they are two values, and Rust would give them as one input",
+                place(&own_at),
+                place(def_at),
+                place(read_at),
+            ),
+        )
+        .with_because(format!("inside `{name}`, `{n}` is its own field; the definition `{through}` reads reaches the `{n}` of the file"))
+        .with_help(format!("rename one of the two, or make the field list the file's: `{n}` (short for `{n}: ^{n}`)"));
+        if let Some(f) = statement_span(&a.this, n) {
+            e = e.with_fix(graph_syntax::Fix { at: f, text: n.clone(), insert: false, remove_comma: false });
+        }
+        Err(e)
     }
 
     /// A field an exported struct lists for Rust to give that nothing it gives reads.
@@ -5760,6 +5797,17 @@ pub(crate) fn field_statements_ast(sv: &StructV, f: &str) -> Vec<Rc<ast::Stateme
 }
 
 /// Every name an expression mentions (over-approximate: names made in arms count too).
+/// Whether an expression, as written, reads `^f` (`n: ^n` lists the file's `n`).
+fn reads_outer(written: &str, f: &str) -> bool {
+    let pat = format!("^{f}");
+    written.match_indices(&pat).any(|(i, _)| {
+        !written[i + pat.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
 pub(crate) fn expr_names(e: &ast::Expr, out: &mut Vec<String>) {
     use ast::ExprKind as K;
     match &e.kind {

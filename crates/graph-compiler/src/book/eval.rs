@@ -126,6 +126,12 @@ pub struct ExportReads {
     /// The structs of the file it reads that are not fields of it, each with the field that
     /// reads it (a field of one that nothing decides is an input it does not list).
     pub structs: Vec<(String, String)>,
+    /// Its fields that list a name of the file (`n` of `{ n }`, `n: ^n`): the others of
+    /// those names are fields of its own.
+    pub listing: Vec<String>,
+    /// A name of the file it reads (through `through`, at the place) that is also a field of
+    /// its own: one name read two ways (`clash_error`).
+    pub clash: Option<(String, String, Span, Span)>,
 }
 
 pub struct Ev {
@@ -1030,6 +1036,14 @@ impl Ev {
                 if self.export_reads.is_some() && !self.defs[i].lib && is_value_set(&v) {
                     let er = self.export_reads.as_ref().unwrap();
                     if er.fields.contains(&name.name) {
+                        // a field of its own of that name (not one listing it): the name is
+                        // read two ways, and the two would silently be one input
+                        if !er.listing.contains(&name.name) && er.clash.is_none() {
+                            let (def_at, through) = (self.defs[i].span, er.through.clone());
+                            let er = self.export_reads.as_mut().unwrap();
+                            er.clash = Some((name.name.clone(), through, name.span, def_at));
+                        }
+                        let er = self.export_reads.as_ref().unwrap();
                         let inst = er.inst;
                         return self.make_member(v, Origin::Field(inst, Value::kw(&name.name)));
                     }

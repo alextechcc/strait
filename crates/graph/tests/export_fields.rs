@@ -93,7 +93,7 @@ mod shorthand {
         foo: { a: n * 2, junk: n + 100 };
         baz: { r: m - 1, other: f "{m}" };
         /// The two outputs.
-        export Out: { n, m: Int32, a: foo.a, b: baz.r };
+        export Out: { n, m, a: foo.a, b: baz.r };
     }
 }
 
@@ -199,4 +199,22 @@ fn an_input_nothing_reads_is_an_error_with_its_fix() {
     // a field nothing decides is an input too
     let (e, _) = refused("Out: { n: Int32, k: Int32, a: n * 2 };\nexport Out;");
     assert!(e.message.contains("the input `k`"), "{}", e.message);
+}
+
+/// A field of its own named as a name of the file the struct also reads (through another
+/// definition) is one name read two ways: an error naming both, where each is written, and
+/// the fix (list the file's) or the other way out (rename one).
+#[test]
+fn one_name_read_two_ways_is_an_error_naming_both() {
+    let (e, at) = refused("n: Int32;\nfoo: { a: n * 2 };\nOut: { n: Int32, a: foo.a, b: n + 1 };\nexport Out;");
+    assert_eq!(e.code, "E-TWO-NAMES", "{}", e.text());
+    for says in ["`Out` has a field `n` of its own (at line 3, column 8)", "the name of the file `n` (written at line 1, column 1", "through `a`", "two values"] {
+        assert!(e.message.contains(says), "`{says}` not in: {}", e.message);
+    }
+    assert!(e.help.as_deref().unwrap().contains("rename one of the two, or make the field list the file's: `n` (short for `n: ^n`)"));
+    let fix = e.fix.clone().unwrap();
+    assert!(!fix.insert && fix.text == "n");
+    assert_eq!(at, Some((3, 7)));
+    // listed, it is one input, as before
+    assert!(graph_compiler::Source::text("n: Int32;\nfoo: { a: n * 2 };\nOut: { n, a: foo.a, b: n + 1 };\nexport Out;").lower().is_ok());
 }
