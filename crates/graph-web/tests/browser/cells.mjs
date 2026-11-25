@@ -12,6 +12,11 @@
 // - there is no Runtime button: the cells are always written in, the inputs always given,
 //   gives each input its editor at the end of its line, and narrows every hint in place;
 //   it is the same editor: hover cards (on words and on values), the menu work in it;
+// - a list's editor: an empty row last that typing makes a member, Enter to the next row,
+//   Backspace in an empty row takes it out, Alt+↑/↓ moves one, × removes one, the limit
+//   shown quietly and the empty row shut at it, lines pasted are members, a list of structs
+//   is a table, a list of tags is chips; a member outside its set is not taken; an input's
+//   name, its set under it, and its control right beside it;
 // - a Markdown cell renders headings, lists, tables, quotes, links and code (as newlang),
 //   takes no HTML, edits on double-click and renders again on Shift+Enter; its code
 //   block's button puts the example into a new code cell;
@@ -101,6 +106,78 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.mouse.move(vb.x + 4, vb.y + vb.height / 2); await page.mouse.move(vb.x + 5, vb.y + vb.height / 2); await page.waitForTimeout(1200);
   check(await page.locator("#hovercard").isVisible() && (await page.locator("#hovercard").textContent()).includes("42"), `${label}: hovering a value opens its card`);
   await page.keyboard.press("Escape");
+
+  // ---- the list editor: an empty row last to type into, Enter, Backspace, Alt+↑/↓, the
+  // limit, paste, a table for a list of structs, chips for a list of a few choices
+  await page.locator(".cell textarea").first().fill("tag Small;\ntag Large;\nnums: [Int32; <= 4];\nwords: [Str; _];\nitems: [{ name: Str, qty: Int32: >= 1 }; <= 3];\nsizes: [Small | Large; <= 3];\nf\"{nums.len} {words.len} {items.len} {sizes.len}\"");
+  await settle(page); await settle(page); await page.waitForTimeout(1500);
+  const lrow = p => page.locator(`#cells .row.inp[data-p="${p}"]`);
+  const members = p => lrow(p).locator(".vrow:not(.vnew)");
+  const newRow = p => lrow(p).locator(".vrow.vnew");
+  const values = p => members(p).locator("input.v").evaluateAll(xs => xs.map(x => x.value));
+  // (the value the store took, as the browser keeps it)
+  const taken = p => page.evaluate(p => JSON.stringify(JSON.parse(localStorage.getItem("graph.flow.inputs") || "{}")[p]?.value ?? null), p);
+  const until = async (f, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await page.waitForTimeout(150); } return false; };
+  check(await members("nums").count() === 0 && await newRow("nums").count() === 1 && await lrow("nums").locator(".vadd").count() === 0, `${label}: an empty list is one empty row to type into, no "+ member" button`);
+  check(/0 \/ 4/.test(await lrow("nums").locator(".vcount").innerText()), `${label}: the limit is shown quietly (${await lrow("nums").locator(".vcount").innerText()})`);
+  await newRow("nums").locator("input").click(); await page.keyboard.type("5");
+  check(await until(async () => await members("nums").count() === 1 && await newRow("nums").count() === 1), `${label}: typing in the empty row makes a member, and a new empty row is there`);
+  check(await page.evaluate(() => document.activeElement?.closest(".vrow")?.dataset.k) === "0", `${label}: the box being typed in keeps the focus`);
+  await page.keyboard.press("Enter");
+  check(await page.evaluate(() => !!document.activeElement?.closest(".vrow.vnew")), `${label}: Enter in the last member goes to the empty row`);
+  await page.keyboard.type("7"); await page.keyboard.press("Enter"); await page.keyboard.type("9");
+  check(await until(async () => JSON.stringify(await values("nums")) === '["5","7","9"]'), `${label}: Enter, then typing, makes the next (${await values("nums")})`);
+  check(await until(async () => await taken("nums") === "[5,7,9]", 6000), `${label}: they are taken (${await taken("nums")})`);
+  // Backspace in an empty row takes it out
+  const second = members("nums").nth(1).locator("input");
+  await second.fill(""); await second.press("Backspace");
+  check(await until(async () => JSON.stringify(await values("nums")) === '["5","9"]'), `${label}: Backspace in an empty row takes it out (${await values("nums")})`);
+  check(await page.evaluate(() => document.activeElement?.closest(".vrow")?.dataset.k) === "0", `${label}: and the row before has the focus`);
+  // Alt+↓ moves a member down, Alt+↑ up
+  await page.keyboard.press("Alt+ArrowDown");
+  check(await until(async () => JSON.stringify(await values("nums")) === '["9","5"]'), `${label}: Alt+↓ moves a member down (${await values("nums")})`);
+  check(await page.evaluate(() => document.activeElement?.value) === "5", `${label}: keeping the focus in it`);
+  check(await until(async () => await taken("nums") === "[9,5]", 6000), `${label}: the new order is taken (${await taken("nums")})`);
+  await page.keyboard.press("Alt+ArrowUp");
+  check(await until(async () => JSON.stringify(await values("nums")) === '["5","9"]'), `${label}: Alt+↑ moves it back up`);
+  // × takes one out
+  await members("nums").nth(0).locator('button[aria-label="remove member 0"]').click();
+  check(await until(async () => JSON.stringify(await values("nums")) === '["9"]'), `${label}: × takes a member out`);
+  // a member outside the set is not taken
+  await newRow("nums").locator("input").click(); await page.keyboard.type("99999999999"); await page.waitForTimeout(500);
+  check(/at most 2147483647/.test(await lrow("nums").locator(".inmeta").innerText()) && await taken("nums") === "[9]", `${label}: a member outside its set is not taken (${await lrow("nums").locator(".inmeta").innerText()}; ${await taken("nums")})`);
+  await members("nums").nth(1).locator("input").fill("2");
+  await newRow("nums").locator("input").click(); await page.keyboard.type("3");
+  await newRow("nums").locator("input").click(); await page.keyboard.type("4");
+  check(await until(async () => await members("nums").count() === 4 && /4 \/ 4/.test(await lrow("nums").locator(".vcount").innerText())), `${label}: up to the limit (${await lrow("nums").locator(".vcount").innerText()})`);
+  check(await newRow("nums").locator("input").isDisabled() && await newRow("nums").evaluate(r => r.classList.contains("vfull")), `${label}: at the limit the empty row is shut`);
+  // paste several lines into a list of texts: a member each
+  await newRow("words").locator("input").focus();
+  await newRow("words").locator("input").evaluate(i => { const d = new DataTransfer(); d.setData("text/plain", "alpha\nbeta\n\ngamma\n"); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData:d, bubbles:true, cancelable:true })); });
+  check(await until(async () => JSON.stringify(await values("words")) === '["alpha","beta","gamma"]'), `${label}: lines pasted are members, one a line (${await values("words")})`);
+  check(await until(async () => await taken("words") === '["alpha","beta","gamma"]', 6000), `${label}: taken (${await taken("words")})`);
+  // a list of structs of boxes is a table: a column a field
+  check(await lrow("items").locator(".vlist.vtable").count() === 1 && JSON.stringify(await lrow("items").locator(".vthead .k-fld").allInnerTexts()) === '["name","qty"]', `${label}: a list of structs is a table, a column a field`);
+  await newRow("items").locator('.vfield[data-f="name"] input').click(); await page.keyboard.type("pen");
+  check(await until(async () => await members("items").count() === 1), `${label}: typing in the table's empty row makes a row`);
+  await members("items").nth(0).locator('.vfield[data-f="qty"] input').fill("3"); await members("items").nth(0).locator('.vfield[data-f="qty"] input').press("Enter");
+  check(await until(async () => await taken("items") === '[{"name":"pen","qty":3}]', 6000), `${label}: its fields are given (${await taken("items")})`);
+  const cols = await members("items").nth(0).evaluate(r => [...r.querySelectorAll(".vfield")].map(f => Math.round(f.getBoundingClientRect().top)));
+  check(cols.length === 2 && cols[0] === cols[1], `${label}: the fields of a row are side by side (${cols})`);
+  // a list of a few choices is chips
+  check(await lrow("sizes").locator(".vchips").count() === 1, `${label}: a list of tags is chips`);
+  await lrow("sizes").locator('button[aria-label="add Large"]').click(); await lrow("sizes").locator('button[aria-label="add Small"]').click();
+  check(await until(async () => JSON.stringify(await lrow("sizes").locator(".vchip.vmember").evaluateAll(cs => cs.map(c => c.childNodes[1].textContent))) === '["Large","Small"]'), `${label}: a chip for each choice adds it`);
+  check(await until(async () => await taken("sizes") === '["Large","Small"]', 6000), `${label}: taken (${await taken("sizes")})`);
+  await lrow("sizes").locator(".vchip.vmember").first().focus(); await page.keyboard.press("Alt+ArrowRight");
+  check(await until(async () => await taken("sizes") === '["Small","Large"]', 6000), `${label}: Alt+→ moves a chip (${await taken("sizes")})`);
+  await lrow("sizes").locator('button[aria-label="add Large"]').click();
+  check(await until(async () => await lrow("sizes").locator('button[aria-label="add Large"]').isDisabled()), `${label}: at the limit the choices are shut`);
+  // the name, its set under it, and the control right beside it
+  // (beside it where there is room; on a phone, right under it)
+  const near = await lrow("words").evaluate(r => { const n = r.querySelector(".inlab .k-def").getBoundingClientRect(), c = r.querySelector(".inslot").getBoundingClientRect(); return c.top < n.bottom ? Math.round(c.left - n.right) : Math.round(Math.abs(c.left - n.left) + (c.top - n.bottom)); });
+  check(near >= 0 && near < 120, `${label}: an input's control is right beside its name, or under it (${near}px)`);
+  check(/\[Str; _\]/.test(await lrow("words").locator(".inlab .inset").innerText()), `${label}: the set is under the name`);
 
   // Markdown: typography, safety, editing, code blocks as newlang with "to a cell"
   await page.locator(".cell").first().locator("textarea").fill("");

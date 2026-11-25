@@ -16,14 +16,14 @@ Mode: Heat | Cool | Off;
 
 celsius: Float64;        // the room, °C
 mode:    Mode;
-level:   in 1..=5;       // how hard to work, 1 to 5
+level:   Int32: in 1..=5;  // how hard to work, 1 to 5
 
 //! ## The thermostat
 //!
-//! An exported struct lists every input it needs (`{ celsius }` is `celsius: ^celsius`,
-//! the input above) and the fields Rust reads.
+//! An exported struct lists the fields Rust reads. Its inputs are what those fields read
+//! that nothing decides: here `celsius`, `mode` and `level`, without being listed.
 
-export Thermostat: { celsius, mode, level,
+export Thermostat: {
     fahrenheit: celsius * 1.8 + 32.0,
     on:         match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },
     power:      match on { true => level * 20, false => 0 },    // percent

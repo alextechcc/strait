@@ -39,14 +39,14 @@ const fills = {
   units: [["type", "distance_amount", 0, "100"], ["type", "taken_amount", 0, "9.58"]],
   sensor: [["add", "samples"], ["type", "samples", 0, "2000"], ["type", "avg", 0, "1.5"], ["type", "last", 0, "1"], ["tick", "alarm"]],
   "plain-page": [["type", "count", 0, "3"], ["type", "name", 0, "Ann"]],
-  page: [["add", "users"], ["type", "users", 0, "a"], ["type", "users", 1, "Ann"], ["type", "selected", 0, "a"], ["add", "comments"], ["type", "comments", 0, "a"], ["type", "comments", 1, "hello"]],
+  page: [["add", "users"], ["type", "users", 0, "u1"], ["type", "users", 1, "Ann"], ["type", "selected", 0, "u1"], ["add", "comments"], ["type", "comments", 0, "u1"], ["type", "comments", 1, "hello"]],
   inputs: [["type", "id", 0, "5"], ["type", "code", 0, "ABC"], ["pick", "note", 0, "Some"], ["type", "note", 0, "fragile"], ["pick", "size", 0, "Large"],
     ["pick", "shape", 0, "Square"], ["type", "shape", 0, "2"], ["add", "prices"], ["type", "prices", 0, "tea"], ["type", "prices", 1, "3"], ["tick", "rush"],
     ["add", "items"], ["type", "items", 0, "pen"], ["type", "items", 1, "2"]],
 };
 // a value that shows the inputs were taken: [the name shown in a cell, what it is]
 const shows = {
-  narrowing: ["older", /^21$/], inputs: ["label", /^"ABC x1"$/], page: ["selected", /^"a"$/], sensor: ["avg", /^1\.5/],
+  narrowing: ["older", /^21$/], inputs: ["label", /^"ABC x1"$/], page: ["selected", /^"u1"$/], sensor: ["avg", /^1\.5/],
 };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
@@ -116,7 +116,8 @@ for (const [label, options] of kinds) {
     check(named.every(n => s.refused.some(r => r.startsWith(n + ": "))), `${label} ${id}: every input not taken says so beside its editor (${named}; ${s.refused.map(r => r.split(":")[0])})`);
     for (const [what, name, k, value] of fills[id] || []) {
       const r = await control(name);
-      if (what === "add") await press(r.locator(".vadd").first());
+      // (a list is added to by typing in its empty row, the last)
+      if (what === "add") await press(r.locator(".vrow.vnew input.v").first());
       else if (what === "tick") await press(r.locator("input[type=checkbox]").first());
       else if (what === "pick") await r.locator("select").nth(k).selectOption({ label: value });
       else {

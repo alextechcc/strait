@@ -147,6 +147,33 @@ fn what_a_widget_cannot_show_is_checked_live() {
     assert_eq!(items["refusal"]["path"], "items[1].qty", "{items}");
 }
 
+/// A named set used in the set of lists a map is made from (`[[UserId, UserName]; _]`) is a
+/// set, not an input: the users are a map from it, and `selected: UserId` is a `UserId`.
+#[test]
+fn a_set_a_map_is_made_from_is_no_input() {
+    let app = app();
+    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers: { id: name for [id, name] in [[UserId, UserName]; _] }: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nname: (get: { from: users, at: selected }).value;\nk: comments.len;\n";
+    let mut sid = notebook(&app, program);
+    let f = flow(&app, &mut sid, json!([]));
+    let paths: Vec<&str> = f["inputs"].as_array().unwrap().iter().filter_map(|i| i["path"].as_str()).collect();
+    assert!(!paths.contains(&"UserId") && !paths.contains(&"UserName"), "{paths:?}");
+    assert_eq!(input(&f, "users")["ui"]["kind"], "map");
+    assert_eq!(input(&f, "users")["ui"]["key"]["pattern"], "u[0-9]+");
+    assert_eq!(input(&f, "selected")["ui"]["pattern"], "u[0-9]+");
+    assert_eq!(field(&input(&f, "comments")["ui"]["item"], "author")["pattern"], "u[0-9]+");
+}
+
+/// A name in a hole of `f"…"` is read: it is an input (the holes are the values given to
+/// `format`), at the top and in an export's field.
+#[test]
+fn a_name_in_a_texts_hole_is_read() {
+    let app = app();
+    let mut sid = notebook(&app, "code: Str;\nid: Int32;\nl: f\"{code}!\";\nexport O: { s: f\"#{id}\" };\n");
+    let f = flow(&app, &mut sid, json!([]));
+    assert_eq!(input(&f, "code")["ui"]["kind"], "str");
+    assert_eq!(f["exports"][0]["inputs"], json!(["id"]), "{}", f["exports"]);
+}
+
 /// The sensor (an export, `Sensor`): its kept inputs say so, and each output says which
 /// inputs it reads.
 #[test]

@@ -25,7 +25,7 @@ Prices: { k: v for [k, v] in [[Str, Int32]; _] };
 
 //! ## The inputs
 //!
-//! Each is a set, and the order below takes it, so each is an input. With Runtime on, each
+//! Each is a set, and the order below reads it, so each is an input. With Runtime on, each
 //! line gets its editor.
 
 id:     Int32: > 0;
@@ -39,17 +39,25 @@ items:  [Item; <= 4];           // up to four lines
 
 //! ## The order, given the inputs
 //!
-//! `{ id }` is `id: ^id`, the `id` above: the order takes every input as it is, and works
-//! out two fields from them. It is exported, so the **Application** tab shows it: the
-//! inputs it lists, and the two fields.
+//! The order reads every input, so each is an input of it: nothing is listed. It is
+//! exported, so the **Application** tab shows it: its inputs (what its fields read), and
+//! its fields.
 
-order: {
-    id, code, note, size, shape, prices, rush, items,
-    count: items.len,
-    label: f"{code} x{count}",
+export Order: {
+    count:  items.len,
+    label:  f"{code} x{count}",
+    pieces: [one.qty for one in items].sum,
+    // each line at its price; a name with no price costs nothing
+    cost:   [one.qty * match (get: { from: prices, at: one.name }).value { Missing => 0, p => p }
+             for one in items].sum,
+    area:   match shape { c: Circle => c.r * c.r * 3.14159, s: Square => s.side * s.side },
+    post:   match size {
+        Large => match rush { true => "freight, express", false => "freight" },
+        Small => match rush { true => "post, express", false => "post" },
+    },
+    slip:   match note { None => f"#{id}", words: Str => f"#{id}: {words}" },
 };
-// `order` is not exported: its `prices`, a map of numbers, has no Rust form yet (book/src/limits).
 
 //! The label waits for `code` and `items`; give them and it is known.
 
-label: order.label;
+label: Order.label;
