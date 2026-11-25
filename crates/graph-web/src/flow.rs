@@ -143,6 +143,50 @@ fn names_in(e: &ast::Expr) -> Vec<String> {
     out
 }
 
+/// The input of the program a struct's given field is, when it is one: the field written as
+/// the program's name (`{ celsius }`, `name: ^name`, `{ temp: celsius }`), or a field the
+/// struct reads without writing it (a name of the file read as a value is its field of that
+/// name: `Out: { total: n + m }` takes `n`), followed through a struct of the program it
+/// reads (`Greeting: { html: page.html }` with `page: { name, … }` takes `page.name`,
+/// which is `name`). A field the struct says a set for (`was: Count`) is its own: `None`.
+pub(crate) fn input_at(prog: &ast::Program, start: &str, path: &[String], inputs: &[String]) -> Option<String> {
+    fn top<'a>(prog: &'a ast::Program, name: &str) -> Option<&'a ast::Expr> {
+        prog.items.iter().rev().find_map(|i| match i {
+            ast::Item::Statement(s) if s.left.as_name().is_some_and(|n| n.name == name) => Some(&s.right),
+            _ => None,
+        })
+    }
+    fn go(prog: &ast::Program, start: &str, path: &[String], inputs: &[String], depth: usize) -> Option<String> {
+        if path.is_empty() {
+            return inputs.iter().any(|i| i == start).then(|| start.to_string());
+        }
+        if depth > 16 {
+            return None;
+        }
+        let stmt = top(prog, start)?;
+        // the structs gone into, the outermost first
+        let mut chain: Vec<&ast::Expr> = vec![stmt];
+        for (k, seg) in path.iter().enumerate() {
+            let here = chain.last().copied()?;
+            let Some(right) = expr_at(here, seg) else {
+                // not written: the struct reads the file's name of it (only its own fields)
+                return if k == 0 { go(prog, seg, &path[1..], inputs, depth + 1) } else { None };
+            };
+            let rest = &path[k + 1..];
+            match &right.kind {
+                // `^name`: the name `up` structs out; past the outermost, the file's
+                ExprKind::Outer { name, up } if *up as usize >= chain.len() => return go(prog, &name.name, rest, inputs, depth + 1),
+                // a name no struct around has as a field is the file's
+                ExprKind::Name(n) if !chain.iter().any(|c| expr_at(c, &n.name).is_some()) => return go(prog, &n.name, rest, inputs, depth + 1),
+                ExprKind::Struct { .. } | ExprKind::Binary { op: BinOp::Both, .. } => chain.push(right),
+                _ => return None,
+            }
+        }
+        None
+    }
+    go(prog, start, path, inputs, 0)
+}
+
 /// The name a path of reads starts at (`comments[0].user` starts at `comments`).
 fn root_name(e: &ast::Expr) -> Option<&str> {
     match &e.kind {
@@ -611,9 +655,11 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
     // the fields of their own the structs take (a Messages runner's `was`), each with its
     // set, its shape and the probe of its widget
     let mut own_fields: HashMap<(String, String), (String, S, Option<(String, bool)>, Option<String>)> = HashMap::new();
+    let parsed = ast::parse_program_str(src).ok();
+    let input_of = |r: &str, path: &[String]| -> Option<String> { input_at(parsed.as_ref()?, r, path, &input_names) };
     for r in &runners {
         for (path, ..) in &r.inputs {
-            if path.len() == 1 && input_names.contains(&path[0]) {
+            if input_of(&r.name, path).is_some() {
                 continue;
             }
             if let Some(f) = field_set(&p0, src, &r.name, path) {
@@ -853,7 +899,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
             .map(|v| json!([v]));
         let kept_by: Vec<String> = runners
             .iter()
-            .filter(|r| r.inputs.iter().any(|(p, _, kept)| *kept && p.len() == 1 && p[0] == *name))
+            .filter(|r| r.inputs.iter().any(|(p, _, kept)| *kept && input_of(&r.name, p).as_ref() == Some(name)))
             .map(|r| r.name.clone())
             .collect();
         let cell = cells.iter().rev().find(|c| defined_names(&c.code).contains(name)).map(|c| c.id.clone());
@@ -882,11 +928,12 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
             .inputs
             .iter()
             .map(|(path, kind, kept)| {
-                let top = &path[0];
-                if path.len() == 1 && input_names.contains(top) && !taken_by_some.contains(top) {
-                    taken_by_some.push(top.clone());
+                let input = input_of(&r.name, path);
+                if let Some(top) = &input {
+                    if !taken_by_some.contains(top) {
+                        taken_by_some.push(top.clone());
+                    }
                 }
-                let input = (path.len() == 1 && input_names.contains(top)).then_some(top);
                 let mut x = json!({ "path": path.join("."), "kind": kind, "kept": kept, "input": input });
                 // a field of its own that `run` takes (a Messages runner's `was`): its set
                 // as the program says it, and the editor that set gives

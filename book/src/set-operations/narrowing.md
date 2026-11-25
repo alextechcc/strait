@@ -23,8 +23,9 @@ Wherever in the scope they are written, all of them hold, and every use of the n
 the result of all of them.
 
 **A set may be empty. A value may not.** `Int8: > 200` has nothing in it. It is `never`,
-the empty set. As a pattern it simply fits nothing: `Int32 | (Int8: > 200)` is `Int32`, and
-`5 is (Int8: > 200)` is `false`. But a name, a field and a member of a list each hold a value,
+the empty set. Inside a set it simply adds nothing: `Int32 | (Int8: > 200)` is `Int32`. A
+pattern that is empty whatever it is given, though, is a mistake: `5 is (Int8: > 200)` does not
+build (`E-PATTERN-NEVER`, [Taking apart](../data/taking-apart.md)). But a name, a field and a member of a list each hold a value,
 and so do what a `match` looks at and what an operator works on. Each of these must be known
 not to be empty. Where one is empty, the program does not build, at that place, whether or
 not anything reads it. Where it is empty only for some of what a struct could be given, those

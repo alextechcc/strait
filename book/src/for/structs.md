@@ -9,7 +9,8 @@ alphabetical order. Nothing is provided for this: walking is what `for` does to 
 it walks a list's members. The names are known without working anything out, and a
 member's value is worked out when the walk reads it: `[k for k: _ in point]` reads no
 value, and `[v for (k: != "x"): v in point]` does not read `x`. A field is chosen by its
-name with a text in the pattern: `[v for "x": v in point]` is `[3]`. `k` and `v` are patterns like any other ([Taking apart](../data/taking-apart.md)): a name
+name with a text in the pattern: `[v for "x": v in point]` is `[3]` (where nothing else
+called `v` is in scope; written as `v: [v for …]` it would read itself). `k` and `v` are patterns like any other ([Taking apart](../data/taking-apart.md)): a name
 nothing around says anything about is new, and one something says something about is read,
 so `[k for k: Int in point]` is the names of the fields whose value is an `Int`. `.x` on its
 own is a field name as a value. The value a walk pairs with a name `k` is `s[k]`

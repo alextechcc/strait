@@ -89,6 +89,7 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
             "reversed",
             "enumerated",
             "pairs",
+            "is_unique",
             "repr",
             "eq",
             "cmp",
@@ -695,6 +696,18 @@ impl Ev {
         // (`library_fields_of_long_lists_are_quick` does not finish within 3 GB without it).
         if let Some(x) = self.store_list_field(v, name, span)? {
             return Ok(Some(x));
+        }
+        // `is_unique` of a list of known length with members not known when compiling: the
+        // written `==` of each pair is decided as the program runs, so the list is asked then
+        // (as `sorted` of such a list is sorted then). A known list is worked out as written.
+        if name == "is_unique" && self.list_ends(v)? == Some(true) {
+            if let Some(items) = self.list_items(v, span)? {
+                if items.iter().any(|x| matches!(x, V::Res(..))) {
+                    if let Some(x) = self.unique_of_members_as_it_runs(&items, span)? {
+                        return Ok(Some(x));
+                    }
+                }
+            }
         }
         self.written_list_field(v, name, span)
     }

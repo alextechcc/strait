@@ -30,7 +30,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The operator fields (one list, kept in `opfields.rs`).
-use super::opfields::OP_FIELDS as OPERATOR_FIELDS;
 
 /// The file a statement is written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,10 +218,8 @@ impl Writer<'_> {
             V::Struct(sv) if depth < 6 => {
                 let sv = sv.clone();
                 for f in sv.fields() {
-                    if OPERATOR_FIELDS.contains(&f.as_str()) {
-                        continue;
-                    }
                     match self.ev.field(&sv, &f, self.span) {
+                        Ok(x) if self.ev.is_computation(&x, self.span) => {}
                         Ok(x) if self.is_known(&x, depth + 1) => {}
                         _ => return false,
                     }
@@ -240,7 +237,7 @@ impl Writer<'_> {
         let all = fresh.fields();
         let mut out = Vec::new();
         for f in sorted_fields(all.clone()) {
-            if OPERATOR_FIELDS.contains(&f.as_str()) {
+            if self.ev.field_is_computation(&fresh, &f, self.span) {
                 continue;
             }
             let mut names = Vec::new();
@@ -280,16 +277,18 @@ impl Writer<'_> {
         match (a, b) {
             (V::Val(x), V::Val(y)) => Ok(Some(super::ops::same_value(x, y))),
             (V::Struct(x), V::Struct(y)) => {
-                let fx: Vec<String> = x
-                    .fields()
-                    .into_iter()
-                    .filter(|f| !OPERATOR_FIELDS.contains(&f.as_str()))
-                    .collect();
-                let fy: Vec<String> = y
-                    .fields()
-                    .into_iter()
-                    .filter(|f| !OPERATOR_FIELDS.contains(&f.as_str()))
-                    .collect();
+                let mut fx: Vec<String> = Vec::new();
+                for f in x.fields() {
+                    if !self.ev.field_is_computation(x, &f, self.span) {
+                        fx.push(f);
+                    }
+                }
+                let mut fy: Vec<String> = Vec::new();
+                for f in y.fields() {
+                    if !self.ev.field_is_computation(y, &f, self.span) {
+                        fy.push(f);
+                    }
+                }
                 if fx != fy {
                     return Ok(Some(false));
                 }
@@ -328,10 +327,10 @@ impl Writer<'_> {
                 // a known value is written whole: every field it has
                 let mut parts = Vec::new();
                 for f in sorted_fields(sv.fields()) {
-                    if OPERATOR_FIELDS.contains(&f.as_str()) {
+                    let x = self.ev.field(&sv, &f, self.span)?;
+                    if self.ev.is_computation(&x, self.span) {
                         continue;
                     }
-                    let x = self.ev.field(&sv, &f, self.span)?;
                     parts.push(format!("{f}: {}", self.known(&x, depth + 1)?));
                 }
                 Ok(if parts.is_empty() {
@@ -350,10 +349,15 @@ impl Writer<'_> {
             Some((n, d)) => (format!("{n}: "), self.left_to_give(&d)),
             None => (
                 String::new(),
-                sorted_fields(sv.fields())
-                    .into_iter()
-                    .filter(|f| !OPERATOR_FIELDS.contains(&f.as_str()))
-                    .collect(),
+                {
+                    let mut fs = Vec::new();
+                    for f in sorted_fields(sv.fields()) {
+                        if !self.ev.field_is_computation(sv, &f, self.span) {
+                            fs.push(f);
+                        }
+                    }
+                    fs
+                },
             ),
         };
         let mut parts = Vec::new();
@@ -668,6 +672,7 @@ impl Writer<'_> {
             (Op::List(ListOp::Sort), [x]) => format!("{x}.sorted"),
             (Op::List(ListOp::Enumerated), [x]) => format!("{x}.enumerated"),
             (Op::List(ListOp::Pairs), [x]) => format!("{x}.pairs"),
+            (Op::List(ListOp::IsUnique), [x]) => format!("{x}.is_unique"),
             (Op::List(ListOp::Distinct), [_]) => format!("(in {}).members", a0[0]),
             (Op::List(ListOp::Contains), [_, _]) => paren(format!("{} is in {}", a0[1], a0[0])),
             (Op::List(ListOp::ToMap), [_]) => format!("{{ k: v for [k, v] in {} }}", a0[0]),
@@ -797,10 +802,10 @@ fn run_value(
     let first = order.len();
     order.extend(later);
     for (k, f) in order.into_iter().enumerate() {
-        if OPERATOR_FIELDS.contains(&f.as_str()) {
+        let v = ev.field(&fresh, &f, span)?;
+        if ev.is_computation(&v, span) {
             continue;
         }
-        let v = ev.field(&fresh, &f, span)?;
         if let (true, V::Struct(s2)) = (k < first, &v) {
             if s2.inst.get().is_none() {
                 let t = ev
@@ -848,12 +853,12 @@ fn note_paths(
         return;
     }
     for f in sv.fields() {
-        if OPERATOR_FIELDS.contains(&f.as_str()) {
-            continue;
-        }
         let Ok(V::Struct(s2)) = ev.field(sv, &f, Span::call_site()) else {
             continue;
         };
+        if ev.is_computation(&V::Struct(s2.clone()), Span::call_site()) {
+            continue;
+        }
         if let Some(t) = s2.inst.get() {
             let p = if at.is_empty() {
                 f.clone()
@@ -916,10 +921,10 @@ impl BookProgram {
                 let sv = sv.clone();
                 let mut parts = Vec::new();
                 for f in sorted_fields(sv.fields()) {
-                    if OPERATOR_FIELDS.contains(&f.as_str()) {
+                    let x = w.ev.field(&sv, &f, w.span).map_err(err_text)?;
+                    if w.ev.is_computation(&x, w.span) {
                         continue;
                     }
-                    let x = w.ev.field(&sv, &f, w.span).map_err(err_text)?;
                     let given = inst.is_some_and(|i| match &x {
                         V::Res(t, _) => {
                             w.paths.get(t).is_some_and(|p| *p == f)
@@ -986,10 +991,10 @@ impl BookProgram {
             match &x {
                 V::Struct(sv) => {
                     for f in sv.fields() {
-                        if OPERATOR_FIELDS.contains(&f.as_str()) {
-                            continue;
-                        }
                         if let Ok(y) = ev.field(sv, &f, Span::call_site()) {
+                            if ev.is_computation(&y, Span::call_site()) {
+                                continue;
+                            }
                             leaves.push((y, format!("{at}.{f}")));
                         }
                     }
@@ -1085,6 +1090,7 @@ mod tests {
             Op::List(ListOp::UniqueKeys),
             Op::List(ListOp::Enumerated),
             Op::List(ListOp::Pairs),
+            Op::List(ListOp::IsUnique),
             Op::List(ListOp::Range),
             Op::List(ListOp::Slice),
             Op::Format,
@@ -1129,7 +1135,8 @@ mod tests {
                         | ListOp::ToMap
                         | ListOp::UniqueKeys
                         | ListOp::Enumerated
-                        | ListOp::Pairs => 1,
+                        | ListOp::Pairs
+                        | ListOp::IsUnique => 1,
                         ListOp::Contains | ListOp::Range => 2,
                         ListOp::Slice => 3,
                     },

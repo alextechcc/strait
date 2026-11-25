@@ -259,3 +259,33 @@ fn a_field_in_a_list_another_input_gives_is_a_condition_rust_tests() {
     assert_eq!(code, "E-UNSUPPORTED", "{message}");
     assert!(message.contains("other than a field Rust gives"), "{message}");
 }
+
+/// What a field is to Rust is told by what it holds, never by its name: an input called
+/// `add`, the name `+` reads, is an input like any other; a field that holds a computation
+/// waiting for anything (`left: _`), as an operator does, is neither input nor output.
+#[test]
+fn an_input_named_like_an_operator_is_an_input() {
+    assert_eq!(refused("S: { add: Int32, b: add + 1 };\nexport S;"), None);
+    assert_eq!(refused("S: { neg: Int32, cmp: Str, b: neg * 2 };\nexport S;"), None);
+    // the same struct with an operator: the operator is left out, the input kept
+    assert_eq!(
+        refused(
+            "S: { x: Int32, b: x + 1,\n  plus: { left: _, right: _, value: 1 },\n  add: { left: _, right: _, value: 2 } };\nexport S;"
+        ),
+        None
+    );
+}
+
+mod operator_named_input {
+    graph::graph! {
+        S: { add: Int32, b: add + 1 };
+        export S;
+    }
+}
+
+#[test]
+fn an_input_named_add_runs() {
+    use operator_named_input::*;
+    let s = S::new(SInputs { add: 41 });
+    assert_eq!(s.b(), 42);
+}

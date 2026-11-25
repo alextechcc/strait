@@ -288,7 +288,6 @@ pub fn upper_camel(s: &str) -> String {
 
 /// The operator fields (one list, kept in `opfields.rs`).
 use super::include::Files;
-use super::opfields::OP_FIELDS as OPERATOR_FIELDS;
 
 /// The book's notation in, what the code generator reads out (`crate::Source::lower`): the
 /// program's `include`s read relative to `manifest_dir` (or refused).
@@ -772,8 +771,7 @@ impl Lower<'_> {
                         if let Some(Export::Graph(mut ge)) = self.exports.pop() {
                             // and the fields known to one value (`kind: "inc"`), as constants
                             for f in sv.fields() {
-                                if OPERATOR_FIELDS.contains(&f.as_str())
-                                    || ge.outputs.iter().any(|o| o.name == f)
+                                if ge.outputs.iter().any(|o| o.name == f)
                                     || ge.ports.iter().any(|p| p.name == f)
                                 {
                                     continue;
@@ -1181,7 +1179,7 @@ impl Lower<'_> {
                 Class::GivenStruct(keys) => a.given.push((f, GivenField::Struct(keys))),
                 Class::GivenChoice(keys) => a.given.push((f, GivenField::Choice(keys))),
                 // operator fields (section 9) are how the struct is combined, not outputs
-                Class::Computed if OPERATOR_FIELDS.contains(&f.as_str()) => {}
+                Class::Computed if self.ev.is_computation(&v, span) => {}
                 Class::Computed => a.computed.push((f, v)),
             }
         }
@@ -1295,9 +1293,8 @@ impl Lower<'_> {
         // nothing given and every computed field a known list (`Cfg: { names: ["a", "b"], n:
         // 3 }`): known as a whole, a constant like any other known struct
         let all_known = a.given.is_empty()
-            && a.computed.iter().all(|(f, v)| {
-                OPERATOR_FIELDS.contains(&f.as_str())
-                    || matches!(v, V::List(l) if l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))))
+            && a.computed.iter().all(|(_, v)| {
+                matches!(v, V::List(l) if l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))))
             });
         if a.computed.is_empty() || all_known {
             if a.given.is_empty() {
@@ -1419,11 +1416,11 @@ impl Lower<'_> {
         // the fields known when compiling are outputs too, each a constant (a known struct
         // gives one for each of its fields, named by the path)
         for f in a.known.clone() {
-            if OPERATOR_FIELDS.contains(&f.as_str()) {
-                continue;
-            }
             let fspan = field_span(&a.this, &f).unwrap_or(span);
             let v = self.ev.field(&a.this, &f, fspan)?;
+            if self.ev.is_computation(&v, fspan) {
+                continue;
+            }
             let before = outs.len();
             if let Err(d) = self.flatten(vec![f.clone()], v, &mut outs, fspan, 0) {
                 outs.truncate(before);
@@ -2981,10 +2978,10 @@ impl Lower<'_> {
         let r = (|| {
             let mut fields = Vec::new();
             for f in names {
-                if OPERATOR_FIELDS.contains(&f.as_str()) {
+                let v = self.ev.field(sv, &f, span).map_err(|e| e.message)?;
+                if self.ev.is_computation(&v, span) {
                     continue;
                 }
-                let v = self.ev.field(sv, &f, span).map_err(|e| e.message)?;
                 let pv = match v {
                     V::Val(x @ (Value::Num(_) | Value::F64(_) | Value::F32(_) | Value::Str(_))) => {
                         PlainVal::Scalar(x)
@@ -3362,10 +3359,13 @@ impl Lower<'_> {
                 // its `user_id` a set): what it would show is not an output; it is used where
                 // the program gives it the rest
                 for f in sv.fields() {
-                    if f == field || OPERATOR_FIELDS.contains(&f.as_str()) {
+                    if f == field {
                         continue;
                     }
                     let fv = self.ev.field(&sv.clone(), &f, span)?;
+                    if self.ev.is_computation(&fv, span) {
+                        continue;
+                    }
                     if matches!(fv, V::Ty(_) | V::Union(_) | V::Inter(_) | V::Cmp(..) | V::Rec(_) | V::Any | V::Num(_)) && !fv.is_value() || self.waits_on_a_part(&fv) {
                         return Err(Error::new(
                             "E-UNSUPPORTED",
@@ -3511,10 +3511,10 @@ impl Lower<'_> {
                 self.walking.push(sv.lit_keys());
                 let r = (|| {
                     for f in sv.fields() {
-                        if OPERATOR_FIELDS.contains(&f.as_str()) {
+                        let fv = self.ev.field(&sv, &f, span)?;
+                        if self.ev.is_computation(&fv, span) {
                             continue;
                         }
-                        let fv = self.ev.field(&sv, &f, span)?;
                         let mut p = path.clone();
                         p.push(f);
                         self.flatten(p, fv, outs, span, depth + 1)?;
@@ -3663,13 +3663,13 @@ impl Lower<'_> {
         depth: u32,
     ) -> Result<(), Error> {
         for f in sv.fields() {
-            if OPERATOR_FIELDS.contains(&f.as_str()) {
-                continue;
-            }
             let v = match self.ev.field(sv, &f, span) {
                 Ok(v) => v,
                 Err(_) => continue,
             };
+            if self.ev.is_computation(&v, span) {
+                continue;
+            }
             let mut p = path.clone();
             p.push(f.clone());
             // (paths are those of the struct being run: another's of the same path is gone)
@@ -4759,7 +4759,7 @@ impl Lower<'_> {
         self.walking.push(sv.lit_keys());
         let mut known = true;
         for f in sv.fields() {
-            if OPERATOR_FIELDS.contains(&f.as_str()) {
+            if self.ev.field_is_computation(sv, &f, span) {
                 continue;
             }
             match self.ev.field(sv, &f, span) {
@@ -5753,12 +5753,12 @@ impl Lower<'_> {
         let r = (|| {
             let mut any = false;
             for g in sv.fields() {
-                if OPERATOR_FIELDS.contains(&g.as_str()) {
-                    continue;
-                }
                 let Ok(x) = self.ev.field(sv, &g, span) else {
                     return None;
                 };
+                if self.ev.is_computation(&x, span) {
+                    continue;
+                }
                 match self.classify(&x, t, &g, depth + 1, span) {
                     Class::Computed => return None,
                     Class::Known => {}

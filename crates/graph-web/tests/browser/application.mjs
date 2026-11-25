@@ -33,6 +33,10 @@
 // - the Rust is under a closed curtain, read-only; Edit makes it Custom; picking a kind puts
 //   it aside (and it can be restored); "Back to the generated Rust";
 // - TodoMVC's page, an output of its export, can be clicked in the tab;
+// - the Rust section holds no input control and no output value: what a run gives (a
+//   refusal, its state, what it printed) is under the outputs, a parameter of the runner
+//   that is no input of the program (the room's `h`) a row of "The runner also takes";
+//   where the Rust's answer differs from the notebook's it is said at the output;
 // - at a phone's width nothing is wider than the phone; nothing throws.
 // `SHOTS=dir` saves screenshots of the thermostat, the sensor and TodoMVC (desktop and
 // phone, light and dark).
@@ -77,6 +81,8 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   const program = async text => { await toNotebook(); await page.locator(".cell textarea").first().fill(text); };
   const out = async () => ((await page.locator(".cell .out").first().innerText()) || "").trim();
   const tap = async l => { if (phone) await l.tap(); else await l.click(); };
+  // the Rust section: no control of an input, no value of an output (those are the export's)
+  const rustHoldsNoValues = () => page.evaluate(() => !document.getElementById("rprust").querySelector(".row.inp, .inslot, .inbox, input.v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state"));
 
   // ---- open at first; closed, opened again from the Panels menu and from the strip
   check(await tabOpen(), `${label}: the Application tab is open at first`);
@@ -130,6 +136,8 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await cellRow("level").isVisible() && (phone || await page.evaluate(() => document.activeElement?.closest?.("#cells .row.inp")?.dataset.p) === "level")), `${label}: an input's name goes to its control at its cell`);
   await toApp();
   check(await page.locator("#rprust").evaluate(d => !d.open) && await page.locator("#rnta").evaluate(t => t.readOnly), `${label}: the Rust is under a closed curtain, read-only`);
+  check(await rustHoldsNoValues(), `${label}: the Rust section holds no input control and no output value`);
+  check(await page.locator("#apexports .ap-rustgave").count() === 0, `${label}: the Rust's run and the notebook agree: no difference shown`);
 
   // ---- a value outside the set cannot be given
   await program('low: Int32: > 0;\neven: Int32: % 2 == 0;\ncode: Str: r"[A-Z]{3}";\npair: { low, even, code, twice: low * 2 };\npair.twice');
@@ -256,6 +264,16 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && (await page.inputValue("#rnta")).includes("// mine")), `${label}: and it is brought back as it was`);
   await page.click("#rndefault");
   check(await until(async () => /generated: Messages/.test(await page.textContent("#rprustsum"))), `${label}: "Back to the generated Rust"`);
+  check(await page.locator("#rprust").evaluate(d => d.open) && await rustHoldsNoValues(), `${label}: the Rust section, open, holds no input control and no output value (the counter's was, its now)`);
+
+  // ---- a parameter of the runner that is no input of the program: a row of its own,
+  // labelled the runner's, never under the Rust's curtain
+  await toNotebook();
+  await page.selectOption("#examples", "room");
+  await toApp();
+  check(await until(async () => await page.locator('#aprunner .row.inp[data-p="h"]').isVisible(), 240000), `${label}: the room's runner takes wide's h: a row of "The runner also takes", shown`);
+  check(/wide/.test(await page.locator('#aprunner .row.inp[data-p="h"] .ap-of').innerText()), `${label}: labelled as the field of wide the runner runs`);
+  check(await rustHoldsNoValues(), `${label}: and not in the Rust section`);
 
   if (phone) check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing is wider than the phone`);
   check(errors.length === 0, `${label}: nothing throws ${JSON.stringify(errors)}`);

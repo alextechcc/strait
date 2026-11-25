@@ -78,9 +78,18 @@ Inputs said to be `in` a list another input gives (rust-gaps G8, 2026-11-25), wr
 | `picks.rs` | `Pick`: `sel: in ids` (`ids.as_slice().contains(&sel)`, a condition); `Viewer`: `selected: in [k for k: _ in users]` and each comment's `author` likewise (`users.contains_key(…)`, the names never listed) | 213 | 137 |
 
 The generator writes the tests as the target does (`contains`, `contains_key`); what it does
-not yet: each condition is a `fn` given clones of the inputs it reads, `get(…).is_some()` for
-`contains_key`, the member test's key made a `String` (`author.to_string()`), and the comments'
+not yet: `get(…).is_some()` for `contains_key`, the member test's key made a `String` (`author.to_string()`), and the comments'
 refusal reads "`the test: true`" (as `members.rs`'s `Thread` does).
+
+A list with no member twice (OPEN_QUESTIONS 88, 2026-11-25), written first:
+
+| target | program | generated | target |
+| --- | --- | ---: | ---: |
+| `unique.rs` | `Users` (`ids.is_unique: true`, a `HashSet`), `Tags` (`type: names.is_unique`, texts), `Samples` (floats: a sort by `total_cmp` and a scan) | — | — |
+
+The generator now gives a plain condition the inputs it reads that are not `Copy` borrowed
+(`condition(&inputs.ids)`), so a check does not copy the list; `members.rs`' `Authored` and
+`Thread` are read the same way.
 
 ## Runner cells
 

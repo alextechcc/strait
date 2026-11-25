@@ -28,7 +28,9 @@ sign: { n: Int32,
 - **A name in an arm is read when something in scope says something about it.** `None`,
   `Str`, a name of the file, a field of the struct around, a name an outer arm made: the
   arm then asks whether the value is in that name's value. Any other name is new and names
-  the part. `[a, a]` asks for two equal members.
+  the part. `[a, a]` asks for two equal members. An arm that can never match, whatever it
+  is given (`number: Numeric` where `number` is a struct), does not build
+  (`E-PATTERN-NEVER`, [Taking apart](../data/taking-apart.md)).
 - **The arms must cover everything the value is known to be**: its set, narrowed by what
   the struct says about it. A value known to be 5 needs only an arm for 5. To give no
   result for some values, say so: narrow the input (`n: Int32: > 0`), or write
