@@ -15,7 +15,7 @@
 
 #![allow(unused_imports)]
 
-use graph_runtime::Mismatch;
+use graph_runtime::Refusal;
 
 pub use pairs::{Pairs, PairsInputs, PairsOutputs, PairsSettled};
 pub use shapes::{Shapes, ShapesInputs, ShapesOutputs, ShapesSettled};
@@ -25,7 +25,7 @@ pub use tagged::{Tagged, TaggedInputs, TaggedOutputs, TaggedSettled};
 // ================================================================ tagged: a tuple
 
 mod tagged {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
 
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -60,12 +60,12 @@ mod tagged {
 
     impl Tagged {
         /// `p` is not in its set.
-        pub const P_NOT_IN_SET: Mismatch = Mismatch::at(1, 10);
+        pub const P_NOT_IN_SET: Refusal = Refusal::at(1, 10);
 
         /// # Errors
         ///
         /// [`Self::P_NOT_IN_SET`] when `p` is not in its set.
-        pub fn new(inputs: TaggedInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: TaggedInputs) -> Result<Self, Refusal> {
             if !door_p(&inputs.p) {
                 return Err(Self::P_NOT_IN_SET);
             }
@@ -78,7 +78,7 @@ mod tagged {
         /// # Errors
         ///
         /// [`Self::P_NOT_IN_SET`] when `p` is not in its set; the struct keeps the old `p`.
-        pub fn set_p(&mut self, v: impl Into<(String, i32)>) -> Result<(), Mismatch> {
+        pub fn set_p(&mut self, v: impl Into<(String, i32)>) -> Result<(), Refusal> {
             let v = v.into();
             if !door_p(&v) {
                 return Err(Self::P_NOT_IN_SET);
@@ -136,7 +136,7 @@ mod tagged {
     }
 
     graph_runtime::impl_graph!(
-        Tagged, TaggedInputs, TaggedOutputs, TaggedSettled, Mismatch, result, Infallible, ok,
+        Tagged, TaggedInputs, TaggedOutputs, TaggedSettled, Refusal, result, Infallible, ok,
         view
     );
 }
@@ -144,7 +144,7 @@ mod tagged {
 // ================================================================ pairs: a Vec of groups
 
 mod pairs {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
     use graph_std::VecList;
 
@@ -181,12 +181,12 @@ mod pairs {
 
     impl Pairs {
         /// `xs` is not in its set.
-        pub const XS_NOT_IN_SET: Mismatch = Mismatch::at(2, 10);
+        pub const XS_NOT_IN_SET: Refusal = Refusal::at(2, 10);
 
         /// # Errors
         ///
         /// [`Self::XS_NOT_IN_SET`] when `xs` is not in its set.
-        pub fn new(inputs: PairsInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: PairsInputs) -> Result<Self, Refusal> {
             if !door_xs(&inputs.xs) {
                 return Err(Self::XS_NOT_IN_SET);
             }
@@ -197,7 +197,7 @@ mod pairs {
         /// # Errors
         ///
         /// [`Self::XS_NOT_IN_SET`] when `xs` is not in its set; the struct keeps the old `xs`.
-        pub fn set_xs(&mut self, v: impl Into<VecList<(i32, String)>>) -> Result<(), Mismatch> {
+        pub fn set_xs(&mut self, v: impl Into<VecList<(i32, String)>>) -> Result<(), Refusal> {
             let v = v.into();
             if !door_xs(&v) {
                 return Err(Self::XS_NOT_IN_SET);
@@ -236,7 +236,7 @@ mod pairs {
     }
 
     graph_runtime::impl_graph!(
-        Pairs, PairsInputs, PairsOutputs, PairsSettled, Mismatch, result, Infallible, ok, view
+        Pairs, PairsInputs, PairsOutputs, PairsSettled, Refusal, result, Infallible, ok, view
     );
 }
 

@@ -251,3 +251,6 @@ mod runner_cells {
         check::<crate::counter::StepInputs>(crate::counter::PROGRAM, "step");
     }
 }
+
+#[path = "targets/typed.rs"]
+mod typed;

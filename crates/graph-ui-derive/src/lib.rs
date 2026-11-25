@@ -109,6 +109,21 @@ pub fn derive_interface(input: TokenStream) -> TokenStream {
     }
     let (impl_g, ty_g, where_g) = generics.split_for_impl();
     let (ui, to, from) = match &input.data {
+        // a value of a checked set (`pub struct Count(i32)`, its field private): edited and
+        // written as the value it holds, and read through its `new`, which refuses a value
+        // not in the set
+        Data::Struct(s)
+            if matches!(&s.fields, Fields::Unnamed(u) if u.unnamed.len() == 1
+                && matches!(u.unnamed[0].vis, syn::Visibility::Inherited)) =>
+        {
+            let ty = &s.fields.iter().next().unwrap().ty;
+            (
+                quote!(<#ty as ::graph_ui::Interface>::interface()),
+                quote!(::graph_ui::Interface::to_json(&self.0)),
+                quote!(#ident::new(<#ty as ::graph_ui::Interface>::from_json(v)?)
+                    .map_err(|e| ::graph_ui::Error::new(e.to_string()))),
+            )
+        }
         Data::Struct(s) => {
             let b = body(&s.fields, quote!(#ident), Some(&name));
             let (ui, to, from, pattern) = (b.ui, b.to, b.from, b.pattern);

@@ -27,7 +27,7 @@ export acc;
 pub use thermostat::*;
 mod thermostat {
     use ::core::convert::Infallible;
-    use ::graph_runtime::Mismatch;
+    use ::graph_runtime::Refusal;
     #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
     pub struct Heat;
     #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
@@ -89,11 +89,11 @@ mod thermostat {
     }
     impl Thermostat {
         #[doc = " `mode` is not in its set."]
-        pub const MODE_NOT_IN_SET: Mismatch = Mismatch::at(6, 4);
+        pub const MODE_NOT_IN_SET: Refusal = Refusal::at(6, 4);
         #[doc = " # Errors"]
         #[doc = ""]
         #[doc = " [`Self::MODE_NOT_IN_SET`] when `mode` is not in its set."]
-        pub fn new(inputs: ThermostatInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: ThermostatInputs) -> Result<Self, Refusal> {
             if !door_mode(inputs.mode.clone()) {
                 return Err(Self::MODE_NOT_IN_SET);
             }
@@ -137,7 +137,7 @@ mod thermostat {
         #[doc = " # Errors"]
         #[doc = ""]
         #[doc = " [`Self::MODE_NOT_IN_SET`] when `mode` is not in its set; the struct keeps the old `mode`."]
-        pub fn set_mode(&mut self, v: impl Into<Mode>) -> Result<(), Mismatch> {
+        pub fn set_mode(&mut self, v: impl Into<Mode>) -> Result<(), Refusal> {
             let v = v.into();
             if !door_mode(v.clone()) {
                 return Err(Self::MODE_NOT_IN_SET);
@@ -214,7 +214,7 @@ mod thermostat {
         ThermostatInputs,
         ThermostatOutputs,
         ThermostatSettled,
-        Mismatch,
+        Refusal,
         result,
         Infallible,
         ok,

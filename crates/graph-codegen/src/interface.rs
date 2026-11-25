@@ -6,7 +6,8 @@
 //!
 //! The types are the public ones a caller writes values of: every `pub enum`, and every
 //! `pub struct` that has no lifetime and whose fields are all `pub` (`…Inputs`, `…Outputs`,
-//! the structs of a choice) or that has none (a tag). The struct that runs (`Scale`), whose
+//! the structs of a choice) or that has none (a tag), and every value of a checked set
+//! (`pub struct Count(i32)`, read through its `new`). The struct that runs (`Scale`), whose
 //! fields are its own, and the borrowed view of its outputs are left as they are.
 //!
 //! The target: `tests/targets/thermostat_ui.rs`.
@@ -21,6 +22,12 @@ fn crosses_the_door(vis: &syn::Visibility, generics: &syn::Generics, fields: Opt
     }
     match fields {
         None | Some(syn::Fields::Unit) => true,
+        // a value of a checked set: its one field is its own, read through its `new`
+        Some(syn::Fields::Unnamed(u))
+            if u.unnamed.len() == 1 && matches!(u.unnamed[0].vis, syn::Visibility::Inherited) =>
+        {
+            true
+        }
         Some(fs) => fs.iter().all(|f| matches!(f.vis, syn::Visibility::Public(_))),
     }
 }

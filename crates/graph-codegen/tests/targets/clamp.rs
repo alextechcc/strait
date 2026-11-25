@@ -16,14 +16,14 @@
 //! the last successful settle", so the output must not move before a settle). Then there
 //! is no `stale` flag: the struct is stale exactly when the two differ. All `const`.
 //!
-//! A refusal is an associated `const Mismatch` of its struct, named for what fails
+//! A refusal is an associated `const Refusal` of its struct, named for what fails
 //! (`Clamp::VALUE_NOT_INT8`). Each struct's items are in a private module named as the
 //! program names the struct, re-exported (README, "Where the items go").
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-use graph_runtime::Mismatch;
+use graph_runtime::Refusal;
 
 pub use clamp::{Clamp, ClampInputs, ClampOutputs, ClampSettled};
 pub use clamped::{Clamped, ClampedInputs, ClampedOutputs, ClampedSettled};
@@ -33,7 +33,7 @@ pub use s::{S, SInputs, SOutputs, SSettled};
 // ================================================================ clamp: { n: Int32, value: Int8 & n }
 
 mod clamp {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -70,12 +70,13 @@ mod clamp {
 
     impl Clamp {
         /// `value: Int8: n` is empty.
-        pub const VALUE_NOT_INT8: Mismatch = Mismatch::at(1, 0);
+        pub const VALUE_NOT_INT8: Refusal =
+            Refusal::new("clamp", "n", "`value: Int8: n` is empty: `n` is not an `Int8`", 1, 0);
 
         /// # Errors
         ///
         /// [`Self::VALUE_NOT_INT8`] when `n` is not an `Int8`.
-        pub const fn new(inputs: ClampInputs) -> Result<Self, Mismatch> {
+        pub const fn new(inputs: ClampInputs) -> Result<Self, Refusal> {
             match int8(inputs.n) {
                 Some(n) => Ok(Self { next: n, value: n, value_changed: false }),
                 None => Err(Self::VALUE_NOT_INT8),
@@ -87,10 +88,27 @@ mod clamp {
         /// # Errors
         ///
         /// [`Self::VALUE_NOT_INT8`] when `v` is not an `Int8`; the struct keeps the old `n`.
-        pub const fn set_n(&mut self, v: i32) -> Result<(), Mismatch> {
+        pub const fn set_n(&mut self, v: i32) -> Result<(), Refusal> {
             let Some(v) = int8(v) else { return Err(Self::VALUE_NOT_INT8) };
             self.next = v;
             Ok(())
+        }
+
+        /// The inputs the next `settle` works from: `n` is kept as the `Int8` it was tested
+        /// to be.
+        pub const fn to_inputs(&self) -> ClampInputs {
+            ClampInputs { n: self.next as i32 }
+        }
+
+        /// Changes the inputs at once, as their setters would; refused, nothing changes.
+        ///
+        /// # Errors
+        ///
+        /// As [`Self::set_n`].
+        pub fn update(&mut self, f: impl FnOnce(&mut ClampInputs)) -> Result<(), Refusal> {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_n(next.n)
         }
 
         /// Would `settle` do any work?
@@ -126,13 +144,13 @@ mod clamp {
         }
     }
 
-    graph_runtime::impl_graph!(Clamp, ClampInputs, ClampOutputs, ClampSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Clamp, ClampInputs, ClampOutputs, ClampSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ================================================================ room: { w: Int32, h: Int32, left: w % h }
 
 mod room {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
     use core::num::NonZeroI32;
 
@@ -171,15 +189,37 @@ mod room {
 
     impl Room {
         /// `left: w % h` is empty: `h` is 0.
-        pub const LEFT_EMPTY: Mismatch = Mismatch::at(1, 0);
+        pub const LEFT_EMPTY: Refusal =
+            Refusal::new("room", "h", "`left: w % h` is empty: `h != 0` does not hold", 1, 0);
 
         /// # Errors
         ///
         /// [`Self::LEFT_EMPTY`] when `h` is 0.
-        pub const fn new(inputs: RoomInputs) -> Result<Self, Mismatch> {
+        pub const fn new(inputs: RoomInputs) -> Result<Self, Refusal> {
             let Some(h) = NonZeroI32::new(inputs.h) else { return Err(Self::LEFT_EMPTY) };
             let w = inputs.w;
             Ok(Self { w, h, left: left(w, h), stale: false, left_changed: false })
+        }
+
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> RoomInputs {
+            RoomInputs { w: self.w, h: self.h.get() }
+        }
+
+        /// Changes several inputs at once: the struct's conditions are tested on all of them
+        /// together, then each that changed is set as its setter sets it. Refused, nothing
+        /// changes.
+        ///
+        /// # Errors
+        ///
+        /// [`Self::LEFT_EMPTY`] when `h` is 0.
+        pub fn update(&mut self, f: impl FnOnce(&mut RoomInputs)) -> Result<(), Refusal> {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            let Some(h) = NonZeroI32::new(next.h) else { return Err(Self::LEFT_EMPTY) };
+            self.set_w(next.w);
+            self.put_h(h);
+            Ok(())
         }
 
         /// Sets `w`; the next `settle` reports what it reaches.
@@ -195,13 +235,18 @@ mod room {
         /// # Errors
         ///
         /// [`Self::LEFT_EMPTY`] when `v` is 0; the struct keeps the old `h`.
-        pub const fn set_h(&mut self, v: i32) -> Result<(), Mismatch> {
+        pub const fn set_h(&mut self, v: i32) -> Result<(), Refusal> {
             let Some(v) = NonZeroI32::new(v) else { return Err(Self::LEFT_EMPTY) };
+            self.put_h(v);
+            Ok(())
+        }
+
+        /// `h`, tested.
+        const fn put_h(&mut self, v: NonZeroI32) {
             if self.h.get() != v.get() {
                 self.h = v;
                 self.stale = true;
             }
-            Ok(())
         }
 
         /// Would `settle` do any work?
@@ -242,13 +287,13 @@ mod room {
         }
     }
 
-    graph_runtime::impl_graph!(Room, RoomInputs, RoomOutputs, RoomSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Room, RoomInputs, RoomOutputs, RoomSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ================================================================ s: { n: Int32, n > 0: true, small: Int8 & n }
 
 mod s {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -275,7 +320,7 @@ mod s {
 
     /// Both tests as one range `match`. Where both fail (`n < -128`), the error is the one
     /// today's code gives, `SMALL_NOT_INT8` (which is meant is open, REVIEW.md C5).
-    const fn door(n: i32) -> Result<i8, Mismatch> {
+    const fn door(n: i32) -> Result<i8, Refusal> {
         match n {
             1..=127 => Ok(n as i8),
             -128..=0 => Err(S::N_NOT_POSITIVE),
@@ -285,15 +330,17 @@ mod s {
 
     impl S {
         /// `small: Int8: n` is empty.
-        pub const SMALL_NOT_INT8: Mismatch = Mismatch::at(1, 0);
+        pub const SMALL_NOT_INT8: Refusal =
+            Refusal::new("s", "n", "`small: Int8: n` is empty: `n` is not an `Int8`", 1, 0);
         /// `n > 0: true` does not hold.
-        pub const N_NOT_POSITIVE: Mismatch = Mismatch::at(1, 15);
+        pub const N_NOT_POSITIVE: Refusal =
+            Refusal::new("s", "n", "`n > 0: true` does not hold", 1, 15);
 
         /// # Errors
         ///
         /// [`Self::N_NOT_POSITIVE`] when `n <= 0` and `n` is an `Int8`, else
         /// [`Self::SMALL_NOT_INT8`] when `n` is not an `Int8`.
-        pub const fn new(inputs: SInputs) -> Result<Self, Mismatch> {
+        pub const fn new(inputs: SInputs) -> Result<Self, Refusal> {
             match door(inputs.n) {
                 Ok(n) => Ok(Self { next: n, small: n, small_changed: false }),
                 Err(e) => Err(e),
@@ -305,7 +352,7 @@ mod s {
         /// # Errors
         ///
         /// As [`Self::new`]; the struct keeps the old `n`.
-        pub const fn set_n(&mut self, v: i32) -> Result<(), Mismatch> {
+        pub const fn set_n(&mut self, v: i32) -> Result<(), Refusal> {
             match door(v) {
                 Ok(v) => {
                     self.next = v;
@@ -313,6 +360,23 @@ mod s {
                 }
                 Err(e) => Err(e),
             }
+        }
+
+        /// The inputs the next `settle` works from: `n` is kept as the `Int8` it was tested
+        /// to be.
+        pub const fn to_inputs(&self) -> SInputs {
+            SInputs { n: self.next as i32 }
+        }
+
+        /// Changes the inputs at once, as their setters would; refused, nothing changes.
+        ///
+        /// # Errors
+        ///
+        /// As [`Self::set_n`].
+        pub fn update(&mut self, f: impl FnOnce(&mut SInputs)) -> Result<(), Refusal> {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_n(next.n)
         }
 
         /// Would `settle` do any work?
@@ -348,7 +412,7 @@ mod s {
         }
     }
 
-    graph_runtime::impl_graph!(S, SInputs, SOutputs, SSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(S, SInputs, SOutputs, SSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ================================================================ the book's clamp, with a `match`: no door
@@ -370,6 +434,7 @@ mod clamped {
     /// `n` given last. `set_n(300)` then `set_n(1000)` leaves the struct not stale.
     #[derive(Clone, Debug)]
     pub struct Clamped {
+        n: i32,
         next: i8,
         value: i8,
         value_changed: bool,
@@ -393,11 +458,25 @@ mod clamped {
         #[must_use]
         pub const fn new(inputs: ClampedInputs) -> Self {
             let v = value(inputs.n);
-            Self { next: v, value: v, value_changed: false }
+            Self { n: inputs.n, next: v, value: v, value_changed: false }
+        }
+
+        /// The inputs the next `settle` works from: `n` as given (the `match` cannot be read
+        /// backwards, so it is kept beside what the struct reads of it).
+        pub const fn to_inputs(&self) -> ClampedInputs {
+            ClampedInputs { n: self.n }
+        }
+
+        /// Changes the inputs at once, as their setters would (nothing here can be refused).
+        pub fn update(&mut self, f: impl FnOnce(&mut ClampedInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_n(next.n);
         }
 
         /// Sets `n`; the next `settle` reports what it reaches.
         pub const fn set_n(&mut self, v: i32) {
+            self.n = v;
             self.next = value(v);
         }
 
@@ -527,6 +606,36 @@ fn a_match_on_a_value_from_rust_is_tested_while_running() {
     assert_eq!(g.settle().value(), 127);
     g.set_n(-1000);
     assert_eq!(g.settle().value(), -128);
+}
+
+/// Several inputs changed together are tested together; refused, the struct keeps its inputs
+/// and the outputs of its last settle.
+#[test]
+fn an_update_is_tested_whole_and_refused_whole() {
+    let mut r = Room::new(RoomInputs { w: 7, h: 3 }).unwrap();
+    assert_eq!(r.settle().left(), 1);
+    assert_eq!(
+        r.update(|i| {
+            i.w = 9;
+            i.h = 0;
+        }),
+        Err(Room::LEFT_EMPTY)
+    );
+    assert_eq!(r.to_inputs(), RoomInputs { w: 7, h: 3 });
+    assert!(!r.is_stale());
+    r.update(|i| {
+        i.w = 9;
+        i.h = 5;
+    })
+    .unwrap();
+    assert_eq!(r.settle().left(), 4);
+    let e = S::new(SInputs { n: -1 }).unwrap_err();
+    assert_eq!((e.set, e.inputs), ("s", "n"));
+    assert_eq!(e.to_string(), "`s` refuses `n`: `n > 0: true` does not hold (line 1, column 15)");
+    let mut c = Clamped::new(ClampedInputs { n: 300 });
+    c.update(|i| i.n += 1);
+    assert_eq!(c.to_inputs().n, 301);
+    assert!(!c.is_stale(), "301 clamps to 127 too");
 }
 
 #[test]

@@ -147,6 +147,20 @@ mod pace {
             }
         }
 
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> PaceInputs {
+            PaceInputs { distance_amount: self.distance_amount, taken_amount: self.taken_amount }
+        }
+
+        /// Changes several inputs at once: `f` is given the inputs as they are, and each it
+        /// changes is set as its setter sets it (nothing here can be refused).
+        pub fn update(&mut self, f: impl FnOnce(&mut PaceInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_distance_amount(next.distance_amount);
+            self.set_taken_amount(next.taken_amount);
+        }
+
         /// Sets `distance_amount`; the next `settle` reports what it reaches.
         pub const fn set_distance_amount(&mut self, v: f64) {
             if self.distance_amount.to_bits() != v.to_bits() {
@@ -241,6 +255,16 @@ fn pace_runs_the_units_book_example() {
     // nothing given: nothing changes
     assert!(!pace.is_stale());
     assert!(!pace.settle().speed_changed());
+    // two inputs at once
+    pace.update(|i| {
+        i.distance_amount = 10.0;
+        i.taken_amount = 4.0;
+    });
+    assert_eq!(pace.to_inputs(), PaceInputs { distance_amount: 10.0, taken_amount: 4.0 });
+    assert_eq!(pace.settle().speed().amount, 2.5);
+    // given back as they were: nothing to do
+    pace.update(|i| i.taken_amount = 4.0);
+    assert!(!pace.is_stale());
 }
 
 #[test]

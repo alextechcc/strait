@@ -17,7 +17,7 @@
 
 #![allow(unused_imports)]
 
-use graph_runtime::Mismatch;
+use graph_runtime::Refusal;
 
 pub use column::{Column, ColumnFirst, ColumnInputs, ColumnOutputs, ColumnSettled, ColumnXs};
 pub use flags::{Flag, Flags, FlagsInputs, FlagsOutputs, FlagsSettled};
@@ -27,7 +27,7 @@ pub use one::{One, OneInputs, OneOutputs, OneSettled, OneX};
 // ================================================================ one: `(Int32: > 0) | Str`
 
 mod one {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
 
     /// One of several kinds of value.
@@ -76,12 +76,12 @@ mod one {
 
     impl One {
         /// `x` is not in its set.
-        pub const X_NOT_IN_SET: Mismatch = Mismatch::at(1, 9);
+        pub const X_NOT_IN_SET: Refusal = Refusal::at(1, 9);
 
         /// # Errors
         ///
         /// [`Self::X_NOT_IN_SET`] when `x` is not in its set.
-        pub fn new(inputs: OneInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: OneInputs) -> Result<Self, Refusal> {
             if !door_x(&inputs.x) {
                 return Err(Self::X_NOT_IN_SET);
             }
@@ -92,7 +92,7 @@ mod one {
         /// # Errors
         ///
         /// [`Self::X_NOT_IN_SET`] when `x` is not in its set; the struct keeps the old `x`.
-        pub fn set_x(&mut self, v: impl Into<OneX>) -> Result<(), Mismatch> {
+        pub fn set_x(&mut self, v: impl Into<OneX>) -> Result<(), Refusal> {
             let v = v.into();
             if !door_x(&v) {
                 return Err(Self::X_NOT_IN_SET);
@@ -131,7 +131,7 @@ mod one {
     }
 
     graph_runtime::impl_graph!(
-        One, OneInputs, OneOutputs, OneSettled, Mismatch, result, Infallible, ok, view
+        One, OneInputs, OneOutputs, OneSettled, Refusal, result, Infallible, ok, view
     );
 }
 
@@ -325,7 +325,7 @@ mod flags {
 // ================================================================ column: `[Float64; <= 3] | [Str; _]`
 
 mod column {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
     use graph_std::VecList;
 
@@ -399,12 +399,12 @@ mod column {
 
     impl Column {
         /// `xs` is not in its set.
-        pub const XS_NOT_IN_SET: Mismatch = Mismatch::at(5, 10);
+        pub const XS_NOT_IN_SET: Refusal = Refusal::at(5, 10);
 
         /// # Errors
         ///
         /// [`Self::XS_NOT_IN_SET`] when `xs` is not in its set.
-        pub fn new(inputs: ColumnInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: ColumnInputs) -> Result<Self, Refusal> {
             if !door_xs(&inputs.xs) {
                 return Err(Self::XS_NOT_IN_SET);
             }
@@ -422,7 +422,7 @@ mod column {
         /// # Errors
         ///
         /// [`Self::XS_NOT_IN_SET`] when `xs` is not in its set; the struct keeps the old `xs`.
-        pub fn set_xs(&mut self, v: impl Into<ColumnXs>) -> Result<(), Mismatch> {
+        pub fn set_xs(&mut self, v: impl Into<ColumnXs>) -> Result<(), Refusal> {
             let v = v.into();
             if !door_xs(&v) {
                 return Err(Self::XS_NOT_IN_SET);
@@ -472,7 +472,7 @@ mod column {
     }
 
     graph_runtime::impl_graph!(
-        Column, ColumnInputs, ColumnOutputs, ColumnSettled, Mismatch, result, Infallible, ok,
+        Column, ColumnInputs, ColumnOutputs, ColumnSettled, Refusal, result, Infallible, ok,
         view
     );
 }

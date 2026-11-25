@@ -14,7 +14,7 @@ pub use profile_card::{ProfileCard, ProfileCardInputs, ProfileCardOutputs, Profi
 
 mod profile_card {
     use core::convert::Infallible;
-    use graph_runtime::Mismatch;
+    use graph_runtime::Refusal;
     use graph_std::text::CharMap;
 
     /// `esc`: the four `replace`s as one table; `CharMap` writes the text straight into the
@@ -70,12 +70,12 @@ mod profile_card {
 
     impl ProfileCard {
         /// `unread` is not in its set: `unread >= 0` does not hold.
-        pub const UNREAD_NOT_UINT32: Mismatch = Mismatch::at(8, 4);
+        pub const UNREAD_NOT_UINT32: Refusal = Refusal::at(8, 4);
 
         /// # Errors
         ///
         /// [`Self::UNREAD_NOT_UINT32`] when `unread >= 0` does not hold.
-        pub fn new(inputs: ProfileCardInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: ProfileCardInputs) -> Result<Self, Refusal> {
             if inputs.unread < 0 {
                 return Err(Self::UNREAD_NOT_UINT32);
             }
@@ -98,7 +98,7 @@ mod profile_card {
         /// # Errors
         ///
         /// [`Self::UNREAD_NOT_UINT32`] when `unread >= 0` does not hold; the struct keeps the old `unread`.
-        pub fn set_unread(&mut self, v: i32) -> Result<(), Mismatch> {
+        pub fn set_unread(&mut self, v: i32) -> Result<(), Refusal> {
             if v < 0 {
                 return Err(Self::UNREAD_NOT_UINT32);
             }
@@ -156,7 +156,7 @@ mod profile_card {
         }
     }
 
-    graph_runtime::impl_graph!(ProfileCard, ProfileCardInputs, ProfileCardOutputs, ProfileCardSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(ProfileCard, ProfileCardInputs, ProfileCardOutputs, ProfileCardSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ---------------------------------------------------------------- the scenarios

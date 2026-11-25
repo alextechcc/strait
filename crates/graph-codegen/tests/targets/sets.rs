@@ -3,28 +3,42 @@
 //! ```text
 //! Percent: in 0..=100;
 //! Byte:    in 0..=255;
-//! level:   Int32 & >= 0;
-//! Unit:    Float64 & >= 0.0 & <= 1.0;
+//! level:   Int32: >= 0;
+//! Unit:    Float64: >= 0.0: <= 1.0;
 //! export Percent; export Byte; export level; export Unit;
 //! ```
 //!
-//! A set of many values has no value of its own to be a constant; its Rust form is the Rust
-//! type its members have, named for the set, as `Window` names its pool in `monitor.rs`, and,
-//! when the set is narrower than the type, a `const fn` that tests a value of that type. No
-//! newtype: a struct's door takes a value of the plain type (`PInputs { n: i32 }`) and tests
-//! it there, so a newtype would be a second door for the same values, with a conversion at
-//! every use. Rust code that wants to know before it gives a value asks the `fn`.
+//! A set narrower than the Rust type its members have is a type of its own (the designer,
+//! 2026-11-24: "parse, don't validate"): a struct of one private field that only its `new`
+//! makes, and `new` refuses a value not in the set, naming it. So a `Percent` is always in
+//! `0..=100`, and whatever takes one has nothing left to test. `get` gives the value back.
+//! A set that is every value of its Rust type has nothing to test: it is that type, named
+//! (`Byte` is `u8`), with no wrapper.
 //!
-//! A range test is a range pattern; a bound on one side is a comparison. `Byte` is every
-//! `u8`: nothing to test, so no `fn`. A name written in lower case is named in UpperCamel
-//! for its type and in snake case for its test.
+//! A range test is a range pattern; a bound on one side is a comparison. A name written in
+//! lower case is named in UpperCamel for its type.
+
+use graph_runtime::Refusal;
 
 /// `Percent`: `in 0..=100`.
-pub type Percent = i32;
-/// Whether a value of [`Percent`] is in `Percent`.
-#[must_use]
-pub const fn is_percent(x: i32) -> bool {
-    matches!(x, 0..=100)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct Percent(i32);
+impl Percent {
+    /// A value is refused when it is not in `Percent`.
+    pub const REFUSAL: Refusal = Refusal::new("Percent", "", "`in 0..=100` does not hold", 1, 0);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when `v` is not in `Percent`.
+    pub const fn new(v: i32) -> Result<Self, Refusal> {
+        match v {
+            0..=100 => Ok(Self(v)),
+            _ => Err(Self::REFUSAL),
+        }
+    }
+    /// The value.
+    pub const fn get(self) -> i32 {
+        self.0
+    }
 }
 
 /// `Byte`: `in 0..=255`.
@@ -32,37 +46,63 @@ pub const fn is_percent(x: i32) -> bool {
 pub type Byte = u8;
 
 /// `level`: `Int32: >= 0`.
-pub type Level = i32;
-/// Whether a value of [`Level`] is in `level`.
-#[must_use]
-pub const fn is_level(x: i32) -> bool {
-    x >= 0
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct Level(i32);
+impl Level {
+    /// A value is refused when it is not in `level`.
+    pub const REFUSAL: Refusal = Refusal::new("level", "", "`x >= 0` does not hold", 3, 0);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when `v` is not in `level`.
+    pub const fn new(v: i32) -> Result<Self, Refusal> {
+        if v >= 0 { Ok(Self(v)) } else { Err(Self::REFUSAL) }
+    }
+    /// The value.
+    pub const fn get(self) -> i32 {
+        self.0
+    }
 }
 
 /// `Unit`: `Float64: >= 0.0: <= 1.0`.
-pub type Unit = f64;
-/// Whether a value of [`Unit`] is in `Unit`.
-#[must_use]
-pub const fn is_unit(x: f64) -> bool {
-    x >= 0.0 && x <= 1.0
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Default)]
+pub struct Unit(f64);
+impl Unit {
+    /// A value is refused when it is not in `Unit`.
+    pub const REFUSAL: Refusal = Refusal::new("Unit", "", "`x >= 0.0 && x <= 1.0` does not hold", 4, 0);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when `v` is not in `Unit`.
+    pub const fn new(v: f64) -> Result<Self, Refusal> {
+        if v >= 0.0 && v <= 1.0 { Ok(Self(v)) } else { Err(Self::REFUSAL) }
+    }
+    /// The value.
+    pub const fn get(self) -> f64 {
+        self.0
+    }
 }
 
 // ---------------------------------------------------------------- the scenarios
 
 #[test]
-fn a_set_is_its_type_and_its_test() {
-    let p: Percent = 42;
-    assert!(is_percent(p));
-    assert!(!is_percent(101));
-    assert!(!is_percent(-1));
+fn a_set_narrower_than_its_type_is_a_type_of_its_own() {
+    let p = Percent::new(42).unwrap();
+    assert_eq!(p.get(), 42);
+    assert_eq!(Percent::new(101), Err(Percent::REFUSAL));
+    assert!(Percent::new(-1).is_err());
+    assert_eq!(Percent::new(101).unwrap_err().to_string(), "not in `Percent`: `in 0..=100` does not hold (line 1, column 0)");
     let b: Byte = 255;
     assert_eq!(b, u8::MAX);
-    assert!(is_level(0) && !is_level(-1));
-    assert!(is_unit(0.5) && !is_unit(1.5) && !is_unit(f64::NAN));
+    assert!(Level::new(0).is_ok() && Level::new(-1).is_err());
+    assert!(Unit::new(0.5).is_ok() && Unit::new(1.5).is_err() && Unit::new(f64::NAN).is_err());
 }
 
 #[test]
-fn the_tests_are_const() {
-    const OK: bool = is_percent(100) && is_level(i32::MAX) && is_unit(1.0);
+fn the_types_are_const() {
+    const OK: bool = Percent::new(100).is_ok() && Level::new(i32::MAX).is_ok() && Unit::new(1.0).is_ok();
+    const HALF: f64 = match Unit::new(0.5) {
+        Ok(u) => u.get(),
+        Err(_) => 0.0,
+    };
     assert!(OK);
+    assert_eq!(HALF, 0.5);
 }

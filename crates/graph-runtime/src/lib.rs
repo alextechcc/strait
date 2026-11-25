@@ -61,8 +61,9 @@ pub fn mix(a: u128, b: u128) -> u128 {
 /// What every struct Rust runs implements (book section 12): its outputs worked out from its
 /// `Inputs`, kept up to date as the inputs change.
 ///
-/// The two error types say what can go wrong, in the type. A struct whose inputs' sets say
-/// nothing their Rust types do not has `InputError = Infallible`, and one with no run-time
+/// The two error types say what can go wrong, in the type. A struct with no condition over
+/// its inputs (a set narrower than its Rust type is the input's own type) has
+/// `InputError = Infallible`, and one with no run-time
 /// recursion has `Trap = Infallible`; for those, the inherent `new` and `settle` return their
 /// values directly, with no `Result` to unwrap.
 pub trait Graph: Sized {
@@ -74,7 +75,7 @@ pub trait Graph: Sized {
     type Settled<'a>
     where
         Self: 'a;
-    /// `Mismatch` if an input is tested when it is given, otherwise `Infallible`.
+    /// `Refusal` if the struct has conditions over its inputs, otherwise `Infallible`.
     type InputError;
     /// `Trap` if settling can stop at a failure, otherwise `Infallible`.
     type Trap;
@@ -123,31 +124,52 @@ pub struct Site {
     pub column: u32,
 }
 
-/// An input given to a struct is not in its set (or breaks a condition of the struct).
+/// A value refused: by a set's own type (`Count::new(1000)`: not in `Count`), or by a struct
+/// Rust runs, whose conditions over its inputs do not hold for the inputs given (`lo <= hi`,
+/// or a field such as `small: Int8: n` that would have no value). It names the set or the
+/// struct, the inputs the failing test reads (none for a set's own type), why, and where
+/// the test is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Mismatch {
+pub struct Refusal {
+    /// The set (`Count`) or the struct (`Span`) that refuses.
+    pub set: &'static str,
+    /// The inputs the failing test reads (`lo, hi`), or `""` for a set's own type.
+    pub inputs: &'static str,
+    /// Why, as the program says it: `` `lo <= hi: true` does not hold ``.
+    pub reason: &'static str,
+    /// Where the test is written.
     pub site: Site,
 }
 
-impl Mismatch {
-    /// The refusal of an input whose set is said at this line and column of the program.
-    pub const fn at(line: u32, column: u32) -> Mismatch {
-        Mismatch {
+impl Refusal {
+    /// The refusal of a test written at this line and column of the program.
+    pub const fn new(
+        set: &'static str,
+        inputs: &'static str,
+        reason: &'static str,
+        line: u32,
+        column: u32,
+    ) -> Refusal {
+        Refusal {
+            set,
+            inputs,
+            reason,
             site: Site { line, column },
         }
     }
 }
 
-impl fmt::Display for Mismatch {
+impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the input is not in the set said at line {}, column {}",
-            self.site.line, self.site.column
-        )
+        if self.inputs.is_empty() {
+            write!(f, "not in `{}`: {}", self.set, self.reason)?;
+        } else {
+            write!(f, "`{}` refuses `{}`: {}", self.set, self.inputs, self.reason)?;
+        }
+        write!(f, " (line {}, column {})", self.site.line, self.site.column)
     }
 }
-impl std::error::Error for Mismatch {}
+impl std::error::Error for Refusal {}
 
 /// `settle` stopped: a value demanded its own result.
 #[derive(Clone, Debug, PartialEq, Eq)]

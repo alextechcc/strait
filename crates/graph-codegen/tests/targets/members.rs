@@ -21,7 +21,7 @@
 
 #![allow(unused_imports)]
 
-use graph_runtime::Mismatch;
+use graph_runtime::Refusal;
 use std::borrow::Cow;
 
 /// A member of `comments`.
@@ -100,7 +100,7 @@ mod plain {
 // ================================================================ Fixed: a door
 
 mod fixed {
-    use super::{Comment, Mismatch};
+    use super::{Comment, Refusal};
     use core::convert::Infallible;
 
     #[derive(Clone, Debug)]
@@ -128,12 +128,12 @@ mod fixed {
 
     impl Fixed {
         /// `comments` is not in its set.
-        pub const COMMENTS_NOT_IN_SET: Mismatch = Mismatch::at(3, 11);
+        pub const COMMENTS_NOT_IN_SET: Refusal = Refusal::at(3, 11);
 
         /// # Errors
         ///
         /// [`Self::COMMENTS_NOT_IN_SET`] when `comments` is not in its set.
-        pub fn new(inputs: FixedInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: FixedInputs) -> Result<Self, Refusal> {
             if !door_comments(&inputs.comments) {
                 return Err(Self::COMMENTS_NOT_IN_SET);
             }
@@ -144,7 +144,7 @@ mod fixed {
         ///
         /// [`Self::COMMENTS_NOT_IN_SET`] when `comments` is not in its set; the struct keeps
         /// the old `comments`.
-        pub fn set_comments(&mut self, v: impl Into<graph_std::VecList<Comment>>) -> Result<(), Mismatch> {
+        pub fn set_comments(&mut self, v: impl Into<graph_std::VecList<Comment>>) -> Result<(), Refusal> {
             let comments = v.into();
             if !door_comments(&comments) {
                 return Err(Self::COMMENTS_NOT_IN_SET);
@@ -176,13 +176,13 @@ mod fixed {
             FixedOutputs { count: self.g.count }
         }
     }
-    graph_runtime::impl_graph!(Fixed, FixedInputs, FixedOutputs, FixedSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Fixed, FixedInputs, FixedOutputs, FixedSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ================================================================ Authored: a condition
 
 mod authored {
-    use super::{Comment, Mismatch};
+    use super::{Comment, Refusal};
     use core::convert::Infallible;
 
     #[derive(Clone, Debug)]
@@ -213,12 +213,12 @@ mod authored {
 
     impl Authored {
         /// `user: author` does not hold.
-        pub const CONDITION_4_37: Mismatch = Mismatch::at(4, 37);
+        pub const CONDITION_4_37: Refusal = Refusal::at(4, 37);
 
         /// # Errors
         ///
         /// [`Self::CONDITION_4_37`] when `user: author` does not hold.
-        pub fn new(inputs: AuthoredInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: AuthoredInputs) -> Result<Self, Refusal> {
             if !by_author(inputs.author, &inputs.comments) {
                 return Err(Self::CONDITION_4_37);
             }
@@ -230,7 +230,7 @@ mod authored {
         ///
         /// [`Self::CONDITION_4_37`] when `user: author` does not hold; the struct keeps the
         /// old `author`.
-        pub fn set_author(&mut self, v: i32) -> Result<(), Mismatch> {
+        pub fn set_author(&mut self, v: i32) -> Result<(), Refusal> {
             if !by_author(v, &self.comments) {
                 return Err(Self::CONDITION_4_37);
             }
@@ -241,7 +241,7 @@ mod authored {
         ///
         /// [`Self::CONDITION_4_37`] when `user: author` does not hold; the struct keeps the
         /// old `comments`.
-        pub fn set_comments(&mut self, v: impl Into<graph_std::VecList<Comment>>) -> Result<(), Mismatch> {
+        pub fn set_comments(&mut self, v: impl Into<graph_std::VecList<Comment>>) -> Result<(), Refusal> {
             let v = v.into();
             if !by_author(self.author, &v) {
                 return Err(Self::CONDITION_4_37);
@@ -281,13 +281,13 @@ mod authored {
             AuthoredOutputs { count: self.g.count }
         }
     }
-    graph_runtime::impl_graph!(Authored, AuthoredInputs, AuthoredOutputs, AuthoredSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Authored, AuthoredInputs, AuthoredOutputs, AuthoredSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ================================================================ Thread: `in ids`
 
 mod thread {
-    use super::{Comment, Mismatch};
+    use super::{Comment, Refusal};
     use core::convert::Infallible;
 
     #[derive(Clone, Debug)]
@@ -318,12 +318,12 @@ mod thread {
 
     impl Thread {
         /// `user: in ids` does not hold.
-        pub const CONDITION_5_41: Mismatch = Mismatch::at(5, 41);
+        pub const CONDITION_5_41: Refusal = Refusal::at(5, 41);
 
         /// # Errors
         ///
         /// [`Self::CONDITION_5_41`] when `user: in ids` does not hold.
-        pub fn new(inputs: ThreadInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: ThreadInputs) -> Result<Self, Refusal> {
             if !known_users(&inputs.comments, &inputs.ids) {
                 return Err(Self::CONDITION_5_41);
             }
@@ -335,7 +335,7 @@ mod thread {
         ///
         /// [`Self::CONDITION_5_41`] when `user: in ids` does not hold; the struct keeps the
         /// old `comments`.
-        pub fn set_comments(&mut self, v: impl Into<graph_std::VecList<Comment>>) -> Result<(), Mismatch> {
+        pub fn set_comments(&mut self, v: impl Into<graph_std::VecList<Comment>>) -> Result<(), Refusal> {
             let v = v.into();
             if !known_users(&v, &self.ids) {
                 return Err(Self::CONDITION_5_41);
@@ -350,7 +350,7 @@ mod thread {
         ///
         /// [`Self::CONDITION_5_41`] when `user: in ids` does not hold; the struct keeps the
         /// old `ids`.
-        pub fn set_ids(&mut self, v: impl Into<graph_std::VecList<i32>>) -> Result<(), Mismatch> {
+        pub fn set_ids(&mut self, v: impl Into<graph_std::VecList<i32>>) -> Result<(), Refusal> {
             let v = v.into();
             if !known_users(&self.comments, &v) {
                 return Err(Self::CONDITION_5_41);
@@ -387,7 +387,7 @@ mod thread {
             ThreadOutputs { count: self.g.count }
         }
     }
-    graph_runtime::impl_graph!(Thread, ThreadInputs, ThreadOutputs, ThreadSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Thread, ThreadInputs, ThreadOutputs, ThreadSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ---------------------------------------------------------------- the scenarios

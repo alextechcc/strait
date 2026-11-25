@@ -21,7 +21,7 @@
 
 #![allow(unused_imports)]
 
-use graph_runtime::Mismatch;
+use graph_runtime::Refusal;
 
 pub use scaled::{Scaled, ScaledInputs, ScaledOutputs, ScaledSettled};
 pub use split::{Split, SplitInputs, SplitOutputs, SplitSettled};
@@ -32,7 +32,7 @@ pub const THIRD: graph_std::Ratio<i32> = graph_std::Ratio::new_raw(1, 3);
 // ================================================================ split: cents / people
 
 mod split {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
     use graph_std::Ratio;
 
@@ -75,15 +75,15 @@ mod split {
 
     impl Split {
         /// `cents` is not in its set: `cents >= 0` does not hold.
-        pub const CENTS_NOT_UINT32: Mismatch = Mismatch::at(2, 10);
+        pub const CENTS_NOT_UINT32: Refusal = Refusal::at(2, 10);
         /// `people` is not in its set: `people >= 1 && people <= 12` does not hold.
-        pub const PEOPLE_OUT_OF_RANGE: Mismatch = Mismatch::at(2, 31);
+        pub const PEOPLE_OUT_OF_RANGE: Refusal = Refusal::at(2, 31);
 
         /// # Errors
         ///
         /// [`Self::CENTS_NOT_UINT32`] when `cents >= 0` does not hold.
         /// [`Self::PEOPLE_OUT_OF_RANGE`] when `people >= 1 && people <= 12` does not hold.
-        pub fn new(inputs: SplitInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: SplitInputs) -> Result<Self, Refusal> {
             if inputs.cents < 0 {
                 return Err(Self::CENTS_NOT_UINT32);
             }
@@ -108,7 +108,7 @@ mod split {
         /// # Errors
         ///
         /// [`Self::CENTS_NOT_UINT32`] when `cents >= 0` does not hold; the struct keeps the old `cents`.
-        pub fn set_cents(&mut self, v: i32) -> Result<(), Mismatch> {
+        pub fn set_cents(&mut self, v: i32) -> Result<(), Refusal> {
             if v < 0 {
                 return Err(Self::CENTS_NOT_UINT32);
             }
@@ -124,7 +124,7 @@ mod split {
         /// # Errors
         ///
         /// [`Self::PEOPLE_OUT_OF_RANGE`] when `people >= 1 && people <= 12` does not hold; the struct keeps the old `people`.
-        pub fn set_people(&mut self, v: i32) -> Result<(), Mismatch> {
+        pub fn set_people(&mut self, v: i32) -> Result<(), Refusal> {
             if !people_in_range(v) {
                 return Err(Self::PEOPLE_OUT_OF_RANGE);
             }
@@ -184,13 +184,13 @@ mod split {
         }
     }
 
-    graph_runtime::impl_graph!(Split, SplitInputs, SplitOutputs, SplitSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Split, SplitInputs, SplitOutputs, SplitSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ================================================================ scaled: amount * by / 3
 
 mod scaled {
-    use super::Mismatch;
+    use super::Refusal;
     use core::convert::Infallible;
     use graph_std::{BigInt, BigRational};
 
@@ -234,15 +234,15 @@ mod scaled {
 
     impl Scaled {
         /// `amount` is not in its set.
-        pub const AMOUNT_NOT_IN_SET: Mismatch = Mismatch::at(3, 10);
+        pub const AMOUNT_NOT_IN_SET: Refusal = Refusal::at(3, 10);
         /// `by` is not in its set: `by >= 1 && by <= 8` does not hold.
-        pub const BY_OUT_OF_RANGE: Mismatch = Mismatch::at(3, 35);
+        pub const BY_OUT_OF_RANGE: Refusal = Refusal::at(3, 35);
 
         /// # Errors
         ///
         /// [`Self::AMOUNT_NOT_IN_SET`] when `amount` is not in its set.
         /// [`Self::BY_OUT_OF_RANGE`] when `by >= 1 && by <= 8` does not hold.
-        pub fn new(inputs: ScaledInputs) -> Result<Self, Mismatch> {
+        pub fn new(inputs: ScaledInputs) -> Result<Self, Refusal> {
             if !amount_in_set(&inputs.amount) {
                 return Err(Self::AMOUNT_NOT_IN_SET);
             }
@@ -259,7 +259,7 @@ mod scaled {
         /// # Errors
         ///
         /// [`Self::AMOUNT_NOT_IN_SET`] when `amount` is not in its set; the struct keeps the old `amount`.
-        pub fn set_amount(&mut self, v: impl Into<BigRational>) -> Result<(), Mismatch> {
+        pub fn set_amount(&mut self, v: impl Into<BigRational>) -> Result<(), Refusal> {
             let v = v.into();
             if !amount_in_set(&v) {
                 return Err(Self::AMOUNT_NOT_IN_SET);
@@ -276,7 +276,7 @@ mod scaled {
         /// # Errors
         ///
         /// [`Self::BY_OUT_OF_RANGE`] when `by >= 1 && by <= 8` does not hold; the struct keeps the old `by`.
-        pub fn set_by(&mut self, v: i32) -> Result<(), Mismatch> {
+        pub fn set_by(&mut self, v: i32) -> Result<(), Refusal> {
             if !by_in_range(v) {
                 return Err(Self::BY_OUT_OF_RANGE);
             }
@@ -325,7 +325,7 @@ mod scaled {
         }
     }
 
-    graph_runtime::impl_graph!(Scaled, ScaledInputs, ScaledOutputs, ScaledSettled, Mismatch, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Scaled, ScaledInputs, ScaledOutputs, ScaledSettled, Refusal, result, Infallible, ok, view);
 }
 
 // ---------------------------------------------------------------- the scenarios

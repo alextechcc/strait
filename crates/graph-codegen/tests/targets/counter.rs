@@ -2,7 +2,10 @@
 //! message does to the count. The Messages runner cell (`runners/messages.rs`) runs over this.
 //!
 //! The expansion as `graph!` writes it, with `::graph_ui::Interface` derived for what crosses
-//! the door (as `thermostat_ui.rs` has it) and `[was + 1, 999].min` as Rust's `min`.
+//! the door (as `thermostat_ui.rs` has it). `Count` is a set narrower than its Rust type, so
+//! it is a type of its own, `Count(i32)`, that only `new` makes from a number and that
+//! refuses one not in the set; `was` is given as one, and `now` is one. With that, `step`
+//! has nothing left to test: its `new` and its setters cannot fail.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Count: 0..=999;
@@ -17,10 +20,30 @@ step: { was: Count, message: Inc | Reset,
 export step;
 "#;
 
+/// `Count`: `0..=999`. A value of it is one of the set: `new` tests it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default, ::graph_ui::Interface)]
+pub struct Count(i32);
+impl Count {
+    /// A value is refused when it is not in `Count`.
+    pub const REFUSAL: ::graph_runtime::Refusal =
+        ::graph_runtime::Refusal::new("Count", "", "`0..=999` does not hold", 1, 7);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when `v` is not in `0..=999`.
+    pub const fn new(v: i32) -> Result<Self, ::graph_runtime::Refusal> {
+        match v {
+            0..=999 => Ok(Self(v)),
+            _ => Err(Self::REFUSAL),
+        }
+    }
+    /// The number.
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
 pub use step::*;
 mod step {
-    use ::graph_runtime::Mismatch;
-    use ::core::convert::Infallible;
+    use super::Count;
     #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
     pub struct Inc;
     #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
@@ -34,15 +57,15 @@ mod step {
     #[derive(Clone, Debug)]
     pub struct Step {
         message: StepMessage,
-        was: i32,
-        now: i32,
+        was: Count,
+        now: Count,
         stale: bool,
         now_changed: bool,
     }
     #[derive(Clone, Debug, PartialEq, Eq, Hash, ::graph_ui::Interface)]
     pub struct StepInputs {
         pub message: StepMessage,
-        pub was: i32,
+        pub was: Count,
     }
     #[derive(Clone, Copy)]
     pub struct StepSettled<'a> {
@@ -50,96 +73,57 @@ mod step {
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ::graph_ui::Interface)]
     pub struct StepOutputs {
-        pub now: i32,
+        pub now: Count,
     }
-    fn door_message(p0: StepMessage) -> bool {
-        match &p0 {
-            StepMessage::Inc => true,
-            StepMessage::Reset => true,
-        }
-    }
-    const fn door_was(p0: i32) -> bool {
-        matches!(p0, 0..= 999)
-    }
-    fn now(message: &StepMessage, was: i32) -> i32 {
+    /// `now`: in `Count` for every `was` in it (proven when compiling), so made as one.
+    const fn now(message: StepMessage, was: Count) -> Count {
         match message {
-            StepMessage::Inc => (was + 1).min(999),
-            StepMessage::Reset => 0,
+            StepMessage::Inc => Count(if was.0 + 1 < 999 { was.0 + 1 } else { 999 }),
+            StepMessage::Reset => Count(0),
         }
     }
     impl Step {
-        /// `message` is not in its set.
-        pub const MESSAGE_NOT_IN_SET: Mismatch = Mismatch::at(4, 20);
-        /// `was` is not in its set: `was >= 0 && was <= 999` does not hold.
-        pub const WAS_OUT_OF_RANGE: Mismatch = Mismatch::at(4, 8);
-        /// # Errors
-        ///
-        /// [`Self::MESSAGE_NOT_IN_SET`] when `message` is not in its set.
-        /// [`Self::WAS_OUT_OF_RANGE`] when `was >= 0 && was <= 999` does not hold.
-        pub fn new(inputs: StepInputs) -> Result<Self, Mismatch> {
-            if !door_was(inputs.was) {
-                return Err(Self::WAS_OUT_OF_RANGE);
-            }
-            if !door_message(inputs.message.clone()) {
-                return Err(Self::MESSAGE_NOT_IN_SET);
-            }
+        /// The inputs are of their sets' types, so there is nothing left to test.
+        #[must_use]
+        pub const fn new(inputs: StepInputs) -> Self {
             let StepInputs { message, was } = inputs;
-            let now = now(&message, was);
-            Ok(Self {
-                message,
-                was,
-                now,
-                stale: false,
-                now_changed: false,
-            })
+            Self { message, was, now: now(message, was), stale: false, now_changed: false }
         }
-        /// Set this input, if it is in its set and the struct's conditions
-        /// hold; what reads it is worked out again by `settle`.
-        ///
-        /// # Errors
-        ///
-        /// [`Self::MESSAGE_NOT_IN_SET`] when `message` is not in its set; the struct keeps the old `message`.
-        pub fn set_message(
-            &mut self,
-            v: impl Into<StepMessage>,
-        ) -> Result<(), Mismatch> {
-            let v = v.into();
-            if !door_message(v.clone()) {
-                return Err(Self::MESSAGE_NOT_IN_SET);
-            }
-            if self.message != v {
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> StepInputs {
+            StepInputs { message: self.message, was: self.was }
+        }
+        /// Changes several inputs at once, each as its setter would.
+        pub fn update(&mut self, f: impl FnOnce(&mut StepInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_message(next.message);
+            self.set_was(next.was);
+        }
+        /// Set this input; what reads it is worked out again by `settle`.
+        pub const fn set_message(&mut self, v: StepMessage) {
+            if !matches!((self.message, v), (StepMessage::Inc, StepMessage::Inc) | (StepMessage::Reset, StepMessage::Reset)) {
                 self.message = v;
                 self.stale = true;
             }
-            Ok(())
         }
-        /// Set this input, if it is in its set and the struct's conditions
-        /// hold; what reads it is worked out again by `settle`.
-        ///
-        /// # Errors
-        ///
-        /// [`Self::WAS_OUT_OF_RANGE`] when `was >= 0 && was <= 999` does not hold; the struct keeps the old `was`.
-        pub fn set_was(&mut self, v: i32) -> Result<(), Mismatch> {
-            if !door_was(v) {
-                return Err(Self::WAS_OUT_OF_RANGE);
-            }
-            if self.was != v {
+        /// Set this input; what reads it is worked out again by `settle`.
+        pub const fn set_was(&mut self, v: Count) {
+            if self.was.0 != v.0 {
                 self.was = v;
                 self.stale = true;
             }
-            Ok(())
         }
         /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.stale
         }
         /// Bring every output up to date with the current inputs.
-        pub fn settle(&mut self) -> StepSettled<'_> {
+        pub const fn settle(&mut self) -> StepSettled<'_> {
             self.now_changed = false;
             if self.stale {
-                let message = &self.message;
-                let now = now(&message, self.was);
-                self.now_changed = self.now != now;
+                let now = now(self.message, self.was);
+                self.now_changed = self.now.0 != now.0;
                 self.now = now;
                 self.stale = false;
             }
@@ -151,7 +135,7 @@ mod step {
         }
     }
     impl StepSettled<'_> {
-        pub const fn now(self) -> i32 {
+        pub const fn now(self) -> Count {
             self.g.now
         }
         /// Whether this output changed in the last settle.
@@ -160,13 +144,13 @@ mod step {
         }
         /// The outputs by value.
         #[must_use]
-        pub fn to_outputs(self) -> StepOutputs {
+        pub const fn to_outputs(self) -> StepOutputs {
             StepOutputs { now: self.g.now }
         }
     }
     ::graph_runtime::impl_graph!(
-        Step, StepInputs, StepOutputs, StepSettled, Mismatch, result, Infallible, ok,
-        view
+        Step, StepInputs, StepOutputs, StepSettled, ::core::convert::Infallible, ok,
+        ::core::convert::Infallible, ok, view
     );
 }
 
@@ -178,12 +162,23 @@ mod scenarios {
     /// The book's table: +1, +1, reset.
     #[test]
     fn the_clicks_of_the_book() {
-        let mut was = 0;
+        let mut was = Count::default();
         for (message, now) in [(StepMessage::Inc, 1), (StepMessage::Inc, 2), (StepMessage::Reset, 0)] {
             was = Step::eval(StepInputs { message, was }).unwrap().now;
-            assert_eq!(was, now);
+            assert_eq!(was.get(), now);
         }
-        assert_eq!(Step::eval(StepInputs { message: StepMessage::Inc, was: 999 }).unwrap().now, 999);
-        assert!(Step::eval(StepInputs { message: StepMessage::Inc, was: 1000 }).is_err());
+        let top = Count::new(999).unwrap();
+        assert_eq!(Step::eval(StepInputs { message: StepMessage::Inc, was: top }).unwrap().now, top);
+        // a value not in `Count` is not a `Count`: refused where it is made, naming the set
+        let e = Count::new(1000).unwrap_err();
+        assert_eq!(e.set, "Count");
+        assert_eq!(e.to_string(), "not in `Count`: `0..=999` does not hold (line 1, column 7)");
+        // nothing is left for the struct to refuse
+        let mut s = Step::new(StepInputs { message: StepMessage::Inc, was: top });
+        s.update(|i| {
+            i.message = StepMessage::Reset;
+            i.was = Count::new(5).unwrap();
+        });
+        assert_eq!(s.settle().now().get(), 0);
     }
 }

@@ -12,7 +12,7 @@ use notebook::*;
 /// What is kept from one message to the next: the model, once a message has come.
 #[derive(Default, Interface)]
 pub struct App {
-    model: Option<i32>,
+    model: Option<Count>,
 }
 
 /// What a message gives: each exported struct's outputs.
@@ -25,7 +25,7 @@ pub struct Out {
 impl App {
     /// Each parameter is an input the notebook gives. `was` is the model before the first
     /// message: it is read then only.
-    pub fn run(&mut self, message: StepMessage, was: i32) -> Result<Out, String> {
+    pub fn run(&mut self, message: StepMessage, was: Count) -> Result<Out, String> {
         let was = self.model.unwrap_or(was);
         let step = Step::eval(StepInputs { message, was }).map_err(|e| format!("step: {e}"))?;
         self.model = Some(step.now);
