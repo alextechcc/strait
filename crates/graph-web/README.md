@@ -164,7 +164,7 @@ of the inputs are not given to such a page. The first click mounts the page (abo
 Examples menu's **TodoMVC** (`examples/todomvc.graph`) is one. Tests: `tests/todomvc.rs`
 (the example clicked through `/api/page_event`, and run again), `tests/browser/todomvc.mjs`.
 
-## The inputs, and the Runner tab
+## The inputs, and the Application tab
 
 **One store of the inputs.** An input of the program (a name written as a set and nothing
 more that the program takes as a value) has one value on the page. A field written
@@ -179,7 +179,7 @@ nothing reads `step`, and so are TodoMVC's `Id`, `Filter`, `Theme` and `Message`
 is kept in the browser
 (`graph.flow.inputs`, by path, with the set it was given for). Every editor of it is a view
 of that value: the **control at the cell that declares it** (under the cell's code), and its
-row in the **Runner** tab. Editing one sets the others (not the one being written in). A cell
+row in the **Application** tab (when an export lists it). Editing one sets the others (not the one being written in). A cell
 that only reads an input has a small read-only chip (`id = 7`) that goes to its control.
 
 **An editor cannot give a value outside the set.** Each editor is drawn from the input's
@@ -195,27 +195,49 @@ last good value stays in use. A refusal is painted on every view of the input, a
 (`Int32`) and takes it apart with `match`. An input whose set's start is outside it (a text
 matching a pattern) is not given until a value of it is typed.
 
-**The strip and the Runner tab.** At the top of the notebook a one-line strip says what
-supplies the inputs ("3 inputs · no state kept", "Supplied by Steps · 3 kept"), and whether
-the runner is not built or does not build; **Runner ↗** opens the tab. The tab (closed at
-first; the Panels menu opens it too) has: a header, "Inputs from the notebook · no state
-kept" with **Keep state…** (the kinds of runner, those that do not fit greyed with their
-reason), or "Supplied by: Steps ▾" when a kind is chosen; the inputs, by the struct Rust
-runs that takes them, the rest by the cell that declares them, and `run`'s own parameters
-that are no input of the program (a struct's own field, such as a Messages runner's `was`,
-with the editor of its set as the program says it, `Count`, given by `/api/flow` with the
-struct's inputs; any other with its Rust type's, marked so); each struct Rust runs as a
-card with its outputs and their values; a line from each output to the inputs it reads
-(`reads`), a dashed one from a kept field back to its input. Hovering (tapping) an output
-lights the inputs it reads. Shown in a pane narrower than 660 px (on a desktop), the tab
-widens it, up to half the page; a pane of medium width keeps the two columns, closer, with
-their lines. On a phone, or in a narrow pane (440 px or less): one column, no lines. The
-runner's errors are at the top; what a run gave, its state and what it printed under the
-outputs; the Rust under a closed curtain, read-only and highlighted, with **Edit** (it
-becomes your own: Custom), **Back to the generated cell**, and, when the generated runner a
-Custom one was made from changed, the change and **Take the generated one**. Picking a
-kind puts a Custom runner aside: "Custom (restore)" brings it back. The kind is saved in
-the `.ipynb` (`metadata.graph.runner.kind`).
+**The strip and the Application tab.** At the top of the notebook a one-line strip says
+what the program exports and how many inputs it has ("Thermostat · 3 inputs", "Sensor ·
+steps · step 11 · 4 inputs", "exports nothing · 1 input"), and whether its Rust does not
+build; **Application ↗** opens the tab (closed at first; the Panels menu opens it too).
+
+The tab is the program's exports (`flow` gives them, `exports`: each `export` line's name,
+the fields it lists and the inputs it reads), one section each, named as in the program (`export Thermostat:
+{ … };` is a section "Thermostat"). No export: the tab says how to make one (`export App:
+{ n, total: … };`).
+
+- **Inputs:** exactly the export's inputs: its own fields nothing decides and the inputs of
+  the program its fields read (as lowering says them, the struct's inputs; for an export
+  with no Rust form yet, `exports[].inputs`: the inputs of the program its steps read), in
+  the program's order. Each row is one line: the name (a button that goes to
+  the input's control at its cell), its set, small and muted, and the same editor the cell
+  has: a view of the one store, so the two stay in step. A kept input (Steps, Messages) is
+  marked "↺ kept", explained in its tooltip; after the first step it is read-only and says
+  what it is now.
+- **Outputs:** the fields the export lists that are worked out (a kept field given back is
+  its input's row). Each is shown as a cell shows a value, with the same code (`drawResult`,
+  `outputViews`, `graphOutputs.renderers`) and its tab bar (Pretty/Compact, Page/Source/
+  Graph, …); an `Html` is the live page, and a page that keeps state is clicked in place
+  (TodoMVC's `export Todos: { page: todomvc };`), keeping its own state. The values are
+  the notebook's answers to `Name.field`, asked with the cells as questions of their own
+  (`asks` of `/api/notebook` and `/api/tree`, ids `app:Name.field`, never cells of the
+  notebook), so they follow the inputs at once; with a kind that keeps state, an output is
+  what the last step (message) gave. A number written with many digits is rounded (four
+  figures), the whole value in its tooltip. Hovering (tapping) an output lights the inputs
+  it reads (`reads`); there are no lines.
+- **The kind** (Steps, Messages) is picked in the first section's header ("what keeps state
+  between runs"; those that do not fit greyed, with why); its controls sit in a bar under
+  the header (Steps: Step, ×10, every so many ms ▸/❚❚, Reset; Messages: the composer, Send,
+  Undo, Reset), what was done in a fold-out under the outputs (the last steps; the
+  messages sent, each with "replay to here"). The header says how far it is ("· steps ·
+  step 11").
+- **The Rust** is a closed curtain at the bottom: how it was built (generated or your own,
+  the time), its errors and warnings, what a run printed, the parameters of a Custom cell
+  that are no input of the program, and the cell, read-only and highlighted, with **Edit**
+  (it becomes your own: Custom), **Back to the generated Rust**, and, when the generated Rust
+  a Custom one was made from changed, the change and **Take the generated one**. Picking a
+  kind puts a Custom cell aside, to restore. When it does not build, the header says
+  "doesn't build: …" (one line; "no Rust form yet: …" when the compiler cannot write it yet).
+  The kind is saved in the `.ipynb` (`metadata.graph.runner.kind`).
 
 **How long it takes.** `/api/flow` is asked on every edit; it is one worker job
 (`flow_job`) that compiles each program text once (the program alone, with the values
@@ -235,11 +257,12 @@ the answer. `tests/flow_speed.rs` times every example (`FLOW_SPEED=1` prints the
 `FLOW_TIMES=1` on a worker prints where a `flow` job spends them).
 
 **Kinds.** Plain (no kind): every change runs it. **Steps** (a struct with kept fields):
-Step, Step ×10, every so many ms ▸/❚❚, the last 20 steps in a table, Reset; a kept field is
+Step, ×10, every so many ms ▸/❚❚, the last 20 steps in a table, Reset; a kept field is
 where it starts until the first step, then read-only, showing what it is now. **Messages**
 (a struct in the prelude's `run.update`): a composer for the message (its variant, then its
-fields), Send, the model (read-only), the messages sent with undo last and replay to here
-(reset, then each again), Reset; a runner built again is given its model back (`restore`).
+fields), Send, Undo, the messages sent with replay to here (reset, then each again),
+Reset; the model is the export's output `now`; a runner built again is given its model back
+(`restore`).
 
 ## The runner cell
 
@@ -255,7 +278,7 @@ impl App {
 
 Every parameter of `run` after `&mut self` is a run-time input: one named as an input of the
 program is given that input's value (the program's editor); any other has an editor drawn
-from its Rust type (`Interface::interface()`). What `run` gives is shown in the Runner tab;
+from its Rust type (`Interface::interface()`). What `run` gives is what the Application tab's outputs show while a kind keeps state;
 `#[runner(state)]` (with `App` an `Interface`) shows the struct after each run. What `run`
 prints is its log ("what the run printed"), never taken for its answer. **reset inputs**
 (the notebook's header) puts every input back where it starts.
@@ -311,7 +334,7 @@ Tests: `tests/runner.rs` (the generated cell built and run; a cell with state, a
 run that does not end, what it prints; the compiler's errors and what is refused; what the
 sandbox shows a runner), `crates/graph-ui/tests`, the tests of `graph_repl::runner`, the
 target `crates/graph-codegen/tests/targets/thermostat_ui.rs`, and in a browser
-`tests/browser/runner.mjs`.
+`tests/browser/application.mjs`.
 
 Not done: a Custom runner's text is not in a saved `.ipynb` (its kind is) or in the `.graph`
 export; the Assistant does not read or change it; a struct's own field whose set no widget
@@ -422,7 +445,7 @@ gives the cells as the file writes them (`cells`, the prose as `//!` lines) and 
 notebook does (`notebook`, `{ code }` or `{ code, type: "markdown" }`). `tests/examples.rs`
 checks that every comment is kept and every cell builds; a result an example pins is pinned
 by a second statement about the same name (`whole: 1;`), which does not build when wrong.
-Tests of the inputs: `tests/inputs.rs`, and in a browser `tests/browser/runner.mjs`.
+Tests of the inputs: `tests/inputs.rs`, and in a browser `tests/browser/application.mjs`.
 
 ## The Visualizer panel
 

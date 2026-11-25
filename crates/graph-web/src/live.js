@@ -4,7 +4,7 @@
 // runtime that keeps state (`graph_html::App`), its elements with handlers carry their
 // address (`data-graph-key`) and the events they take (`data-graph-on`). This listens to
 // those events in the frame, reads each as `graph-patch.js` reads it (`GraphPatch.events`),
-// posts it to `/api/page_event` with the cell's id, and shows the page it answers (and what
+// posts it to `/api/page_event` with the cell's id (or the output's, `app:Name.field`), and shows the page it answers (and what
 // its components keep now, the page's Graph view): the
 // notebook morphs it into the frame (`graphPages.shown`, from the page's own script), so
 // what did not change stays, and a box the change opens takes the focus.
@@ -25,9 +25,10 @@
     window.GraphPatch.events(null, {
       root: doc,
       send: function (fields) {
-        var cell = frame.closest(".cell");
+        // (a cell's page, or an output's in the Application tab)
+        var cell = frame.closest(".cell, [data-page-id]");
         if (!cell) return Promise.resolve();
-        var id = cell.dataset.id;
+        var id = cell.dataset.pageId || cell.dataset.id;
         fields.set("cell", id);
         return fetch("/api/page_event", { method: "POST", credentials: "same-origin", body: fields })
           .then(function (answer) { return answer.json(); })

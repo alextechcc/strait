@@ -27,6 +27,7 @@ const PAGE: &str = include_str!("../examples/page_notebook.graph");
 
 const INPUTS: &str = include_str!("../examples/inputs.graph");
 const TODOMVC: &str = include_str!("../examples/todomvc.graph");
+const THERMOSTAT: &str = include_str!("../examples/thermostat.graph");
 
 // The tour (`examples/tour/` at the root): small programs graded from names up, each one
 // idea. `examples/WALKTHROUGH.md` reads them in order.
@@ -117,6 +118,12 @@ pub const EXAMPLES: &[Example] = &[
         title: "Units (section 11)",
         source: crate::UNITS,
         dir: "",
+    },
+    Example {
+        id: "thermostat",
+        title: "A thermostat: an application of inputs and outputs",
+        source: THERMOSTAT,
+        dir: "crates/graph-web/examples",
     },
     Example {
         id: "sensor",

@@ -1,0 +1,286 @@
+// The Application tab, the inputs' controls at their cells and the strip, in a browser
+// (headless Chromium, playwright-core). The server builds and runs Rust for this (in
+// bubblewrap): it needs `bwrap`, a Rust toolchain and the registry's crates on the machine.
+// Run a local server, then:
+//
+//   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
+//     node crates/graph-web/tests/browser/application.mjs http://127.0.0.1:8799
+//
+// It checks that
+// - the Application tab is not open at first; the Panels menu and the strip's
+//   "Application ↗" open it;
+// - a program that exports nothing says so, with how to export one;
+// - an export is a section named as in the program, with exactly its listed inputs (each
+//   with the editor its cell has, one store: editing one sets the other) and its outputs
+//   (each shown with a cell's views, numbers rounded with the whole value in the tooltip);
+//   no internal labels, no "cell ↗" buttons: a name goes to its cell; an output hovered
+//   (tapped) lights the inputs it reads;
+// - a value outside an input's set cannot be given: a range of few values is a pick, a
+//   bound is kept (`> 0`: -5 becomes 1), a condition no widget shows (`% 2 == 0`) is checked
+//   live and not used (the last good value stays), a text not matching its pattern is not used;
+// - `comments: [{ author: in users, words: Str }; _]`: the author is a pick of the users given
+//   now; a comment whose author is no user any more is refused at `comments[0].author`, on
+//   every view; and "every comment by the same user" (`user: author`) shows the user, not
+//   editable;
+// - an export's inputs are those it lists and those its fields read (`Out: { total: n + m }`
+//   takes n and m);
+// - the sensor is kept by steps: Step, ×10, the step in the header, the last steps in a
+//   fold-out, the kept inputs marked "↺ kept" and read-only after the first step, Reset;
+// - the counter is kept by messages: Send, its output `now`, Undo, replay to here;
+// - the Rust is under a closed curtain, read-only; Edit makes it Custom; picking a kind puts
+//   it aside (and it can be restored); "Back to the generated Rust";
+// - TodoMVC's page, an output of its export, can be clicked in the tab;
+// - at a phone's width nothing is wider than the phone; nothing throws.
+// `SHOTS=dir` saves screenshots of the thermostat, the sensor and TodoMVC (desktop and
+// phone, light and dark).
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT || "playwright-core");
+const base = process.argv[2] || "http://127.0.0.1:8799";
+const shots = process.env.SHOTS;
+let failed = 0;
+const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) failed++; };
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
+
+const THERMO = 'tag Heat; tag Cool; tag Off;\nMode: Heat | Cool | Off;\ncelsius: Float64;\nmode: Mode;\nlevel: in 1..=5;\nexport Thermostat: { celsius, mode, level,\n    fahrenheit: celsius * 1.8 + 32.0,\n    on: match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },\n    boost: level * 10 };\n';
+const COUNTER = "Count: 0..=999;\ntag Inc;\ntag Reset;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+
+async function open(viewport, scheme, phone) {
+  const ctx = await browser.newContext({ viewport, colorScheme: scheme, hasTouch: phone });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("dialog", d => d.accept());
+  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  // (the layout kept from a visit before is not this test's)
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("graph.dockview")) localStorage.removeItem(k); });
+  await page.reload(); await page.waitForSelector(".cell textarea");
+  await page.click("#reset"); await page.waitForTimeout(800);
+  const until = async (f, ms = 30000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await page.waitForTimeout(150); } return false; };
+  return { ctx, page, errors, until };
+}
+
+for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100 }, "light"], ["phone", { width: 390, height: 844 }, "dark"]]) {
+  const phone = label === "phone";
+  const { ctx, page, errors, until } = await open(viewport, scheme, phone);
+  const cellRow = p => page.locator(`#cells .row.inp[data-p="${p}"]`);
+  const tabRow = p => page.locator(`#apexports .row.inp[data-p="${p}"]`);
+  const outRow = (x, o) => page.locator(`#apexports .ap-out[data-x="${x}"][data-o="${o}"]`);
+  // (what an output shows: the view picked, without its tab bar)
+  const outV = async (x, o) => ((await outRow(x, o).locator(".ap-val .viewsrc").innerText().catch(() => "")) || "").replace(/^→\s*/, "").trim();
+  const tabOpen = () => page.evaluate(() => [...document.querySelectorAll("#work .dv-tab")].some(t => /Application/.test(t.textContent)));
+  const toNotebook = async () => { if (phone) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); } };
+  const toApp = async () => { await toNotebook(); await page.click("#rnopen"); await page.waitForTimeout(400); };
+  const program = async text => { await toNotebook(); await page.locator(".cell textarea").first().fill(text); };
+  const out = async () => ((await page.locator(".cell .out").first().innerText()) || "").trim();
+  const tap = async l => { if (phone) await l.tap(); else await l.click(); };
+
+  // ---- hidden at first; opened from the Panels menu and from the strip
+  check(!(await tabOpen()), `${label}: the Application tab is not open at first`);
+  check(await page.locator('#panels option[value="application"]').textContent() === "Application", `${label}: the Panels menu names it Application`);
+  await page.selectOption("#panels", "application"); await page.waitForTimeout(500);
+  check(await tabOpen() && await page.locator("#apbody").isVisible(), `${label}: the Panels menu opens it`);
+  await page.evaluate(() => [...document.querySelectorAll("#work .dv-tab")].find(t => /Application/.test(t.textContent))?.querySelector(".dv-default-tab-action")?.click());
+  await page.waitForTimeout(400);
+  check(!(await tabOpen()), `${label}: and it closes`);
+  await toNotebook();
+  check(/Application ↗/.test(await page.textContent("#rnopen")), `${label}: the strip's button is "Application ↗"`);
+  await page.click("#rnopen"); await page.waitForTimeout(500);
+  check(await tabOpen(), `${label}: the strip's "Application ↗" opens it`);
+
+  // ---- a program that exports nothing
+  await program("n: Int32;\ntwice: n * 2;\ntwice");
+  await toApp();
+  check(await until(async () => /exports nothing/.test(await page.textContent("#apnone")) && /export App: \{ n, total: … \};/.test(await page.textContent("#apnone"))), `${label}: a program that exports nothing says how to export one (${(await page.textContent("#apnone")).slice(0, 80)})`);
+  check(await until(async () => /exports nothing · 1 input/.test(await page.textContent("#rnstrip"))), `${label}: and the strip says so (${await page.textContent("#rnstrip")})`);
+
+  // ---- an export: its inputs and outputs
+  await program(THERMO);
+  check(await until(async () => /^Thermostat · 3 inputs$/.test((await page.textContent("#rnstrip")).trim())), `${label}: the strip names the export (${await page.textContent("#rnstrip")})`);
+  check(await until(async () => await cellRow("celsius").count() === 1 && await cellRow("level").count() === 1), `${label}: each input has its control at the cell that declares it`);
+  check(JSON.stringify(await cellRow("level").locator("select option").allInnerTexts()) === JSON.stringify(["1", "2", "3", "4", "5"]), `${label}: a range of few values is a pick of them, and nothing else`);
+  check(await cellRow("mode").locator("select option").allInnerTexts().then(o => o.join()) === "Heat,Cool,Off", `${label}: a choice of tags is a pick`);
+  await cellRow("celsius").locator("input.vnum").fill("10"); await cellRow("celsius").locator("input.vnum").press("Enter");
+  await toApp();
+  check(await until(async () => await page.locator("#apexports .ap-x").count() === 1 && (await page.locator("#apexports .ap-x h3").innerText()).trim() === "Thermostat"), `${label}: one section, named as in the program`);
+  check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["celsius","mode","level"]'), `${label}: exactly its listed inputs, in order (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
+  check(await until(async () => await tabRow("celsius").locator("input.vnum").inputValue() === "10"), `${label}: the tab's editor follows the cell's control`);
+  check(await until(async () => /^50\b/.test(await outV("Thermostat", "fahrenheit")), 240000), `${label}: an output shows its value (${await outV("Thermostat", "fahrenheit")})`);
+  check(await page.locator("#apexports .ap-out").evaluateAll(rs => rs.map(r => r.dataset.o).join()) === "fahrenheit,on,boost", `${label}: its outputs are the fields it works out`);
+  const text = await page.textContent("#apexports");
+  check(!/what it takes|STRUCTS RUST RUNS|takes its own fields|cell ↗|Inputs from the notebook/i.test(text), `${label}: no internal labels or "cell ↗" buttons`);
+  await tabRow("level").locator("select").selectOption({ label: "3" });
+  check(await until(async () => /^30\b/.test(await outV("Thermostat", "boost"))), `${label}: an input changed in the tab works it out again (${await outV("Thermostat", "boost")})`);
+  await toNotebook();
+  check(await until(async () => await cellRow("level").locator("select").evaluate(s => s.options[s.selectedIndex].text) === "3"), `${label}: and the cell's control follows the tab`);
+  await toApp();
+  // a number with many digits is rounded, the whole of it in the tooltip
+  await tabRow("celsius").locator("input.vnum").fill("21.123456789"); await tabRow("celsius").locator("input.vnum").press("Enter");
+  check(await until(async () => /^70\.0?2\b/.test(await outV("Thermostat", "fahrenheit")) && /70\.02222/.test(await outRow("Thermostat", "fahrenheit").locator(".ap-val").getAttribute("title") || "")), `${label}: a number is rounded, the whole value on hover (${await outV("Thermostat", "fahrenheit")})`);
+  // an output picked lights the inputs it reads
+  if (phone) await outRow("Thermostat", "on").locator(".ap-val").tap(); else await outRow("Thermostat", "on").hover();
+  const lit = await page.locator("#apexports .ap-in.ap-lit").evaluateAll(rs => rs.map(r => r.dataset.p).sort().join());
+  check(lit === "celsius,mode", `${label}: an output picked lights the inputs it reads (${lit})`);
+  // a name goes to its cell
+  await tap(tabRow("level").locator(".ap-n"));
+  check(await until(async () => await cellRow("level").isVisible() && (phone || await page.evaluate(() => document.activeElement?.closest?.("#cells .row.inp")?.dataset.p) === "level")), `${label}: an input's name goes to its control at its cell`);
+  await toApp();
+  check(await page.locator("#rprust").evaluate(d => !d.open) && await page.locator("#rnta").evaluate(t => t.readOnly), `${label}: the Rust is under a closed curtain, read-only`);
+
+  // ---- a value outside the set cannot be given
+  await program('low: Int32: > 0;\neven: Int32: % 2 == 0;\ncode: Str: r"[A-Z]{3}";\npair: { low, even, code, twice: low * 2 };\npair.twice');
+  check(await until(async () => await cellRow("low").count() === 1 && await cellRow("even").count() === 1), `${label}: the inputs of a program with bounds`);
+  const low = cellRow("low").locator("input.vnum");
+  await low.fill("-5"); await page.waitForTimeout(400);
+  check(/at least 1/.test(await cellRow("low").locator(".inmeta").innerText()), `${label}: a number below its bound is not taken while it is typed`);
+  await low.press("Enter");
+  check(await until(async () => await low.inputValue() === "1"), `${label}: left, it is brought within the bound (${await low.inputValue()})`);
+  await low.fill("7"); await low.press("Enter");
+  await cellRow("code").locator("input.vtext").fill("ab"); await page.waitForTimeout(600);
+  check(/does not match/.test(await cellRow("code").locator(".inmeta").innerText()), `${label}: a text its pattern refuses is not used, with why`);
+  await cellRow("code").locator("input.vtext").fill("ABC");
+  await cellRow("even").locator("input.vnum").fill("4"); await cellRow("even").locator("input.vnum").press("Enter");
+  check(await until(async () => /14$/.test(await out())), `${label}: the values in the set are taken (${await out()})`);
+  await until(async () => await cellRow("even").locator(".inbox.checking").count() === 0);
+  await cellRow("even").locator("input.vnum").fill("3"); await cellRow("even").locator("input.vnum").press("Enter");
+  check(await until(async () => /not used: .*in use: 4/.test(await cellRow("even").locator(".inmeta").innerText())), `${label}: a condition no widget shows is checked live: not used, the last good value stays (${await cellRow("even").locator(".inmeta").innerText()})`);
+  check(/14$/.test(await out()), `${label}: and the program still has the good one (${await out()})`);
+
+  // ---- a choice said with another input
+  await program("users: [Str; _];\ncomments: [{ author: in users, words: Str }; _];\nexport Feed: { users, comments, count: comments.len };\nFeed.count");
+  check(await until(async () => await cellRow("users").count() === 1 && await cellRow("comments").count() === 1), `${label}: users and comments have their controls`);
+  await cellRow("users").locator(".vadd").click(); await cellRow("users").locator("input.vtext").nth(0).fill("ann");
+  await cellRow("users").locator(".vadd").click(); await cellRow("users").locator("input.vtext").nth(1).fill("bo");
+  await page.waitForTimeout(1500);
+  await cellRow("comments").locator(".vadd").click();
+  const authors = () => cellRow("comments").locator(".vfield[data-f=author] select option").allInnerTexts();
+  check(await until(async () => (await authors()).join() === '"ann","bo"'), `${label}: a comment's author is a pick of the users given now (${await authors()})`);
+  await cellRow("comments").locator(".vfield[data-f=author] select").selectOption({ label: '"bo"' });
+  await cellRow("comments").locator(".vfield[data-f=words] input").fill("hi");
+  check(await until(async () => /^1$/.test(await out())), `${label}: the comment is taken (${await out()})`);
+  await cellRow("users").locator(".vrow").nth(1).locator('button[aria-label^="remove"]').click();
+  check(await until(async () => await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad').count() === 1), `${label}: a comment whose author is no user any more is refused at comments[0].author`);
+  await toApp();
+  check(await until(async () => await tabRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad .vwhy').count() === 1), `${label}: on every view of it`);
+  await program("author: Int;\ncomments: [{ user: author, text: Str }; _];\ncount: comments.len;\ncount");
+  check(await until(async () => await cellRow("author").count() === 1 && await cellRow("comments").count() === 1), `${label}: "every comment by the same user": author and comments`);
+  await cellRow("author").locator("input.vnum").fill("7"); await cellRow("author").locator("input.vnum").press("Enter");
+  await page.waitForTimeout(1000);
+  await cellRow("comments").locator(".vadd").click();
+  check(await until(async () => /7/.test(await cellRow("comments").locator(".vdecided").first().innerText()) && await cellRow("comments").locator(".vfield[data-f=user] input").count() === 0), `${label}: each comment's user is shown, decided by author, not edited`);
+
+  // ---- an export's inputs: those it lists, and the inputs of the program its fields read
+  await program("n: Int32;\nm: Int32;\nexport Out: { n, total: n + m };\n");
+  await toApp();
+  check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["n","m"]', 240000), `${label}: an export's inputs are those its fields read too (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
+
+  // ---- Steps: the sensor
+  await toNotebook();
+  await page.selectOption("#examples", "sensor");
+  check(await until(async () => /Sensor · steps/.test(await page.textContent("#rnstrip")), 240000), `${label}: the sensor is kept by steps (${await page.textContent("#rnstrip")})`);
+  await toApp();
+  check(await until(async () => await tabRow("avg").locator(".ap-kept").count() === 1 && await tabRow("samples").locator(".ap-kept").count() === 0), `${label}: a kept input is marked "↺ kept"`);
+  check(/next/.test(await tabRow("avg").locator(".ap-kept").getAttribute("title")), `${label}: explained in a tooltip`);
+  check(await page.locator("#apexports .ap-out").evaluateAll(rs => rs.map(r => r.dataset.o).join()) === "pressure,smooth,rate,high,events", `${label}: its outputs, no library plumbing (${await page.locator("#apexports .ap-out").evaluateAll(rs => rs.map(r => r.dataset.o).join())})`);
+  await tabRow("samples").locator(".vadd").click();
+  await tabRow("samples").locator("input.vnum").first().fill("1200"); await tabRow("samples").locator("input.vnum").first().press("Enter");
+  check(await until(async () => !(await page.locator("#rpstep").isDisabled()), 240000), `${label}: Step can be taken once the Rust is built`);
+  await page.click("#rpstep");
+  check(await until(async () => /step 1\b/.test(await page.textContent("#apexports .ap-sub"))), `${label}: Step takes a step, said in the header`);
+  check(await tabRow("avg").locator("input").first().isDisabled() && /now/.test(await tabRow("avg").locator(".inmeta").innerText()), `${label}: a kept input is read-only after the first step, showing what it is now (${await tabRow("avg").locator(".inmeta").innerText()})`);
+  check(!/null/.test(await tabRow("avg").locator(".inmeta").innerText()), `${label}: what it is now is a value`);
+  await page.click("#rpstep10");
+  check(await until(async () => /Sensor · steps · step 11/.test((await page.locator("#apexports .ap-h").innerText()).replace(/\s+/g, " "))), `${label}: ×10 takes ten (${await page.locator("#apexports .ap-h").innerText()})`);
+  check(await until(async () => /^\d+(\.\d+)?$/.test(await outV("Sensor", "smooth"))), `${label}: the outputs are what the last step gave (${await outV("Sensor", "smooth")})`);
+  check(await page.locator("#apmore").evaluate(d => !d.hidden && d.compareDocumentPosition(document.querySelector("#apexports .ap-outs")) === Node.DOCUMENT_POSITION_PRECEDING), `${label}: the last steps are in a fold-out under the outputs`);
+  await page.locator("#apmore").evaluate(d => { d.open = true; });
+  check(await page.locator("#apmore .rp-table tbody tr").count() === 11, `${label}: with a row for each step`);
+  if (!phone) {
+    check(await cellRow("alarm").count() === 1, `${label}: the sensor's alarm has its control at the cell that declares it`);
+  }
+  await page.click("#rpsreset");
+  check(await until(async () => /no step yet/.test(await page.textContent("#apexports .ap-sub")) && !(await tabRow("avg").locator("input").first().isDisabled())), `${label}: Reset starts again, the kept inputs editable`);
+
+  // ---- Messages: the counter
+  await toNotebook();
+  await page.click("#reset"); await page.waitForTimeout(800);
+  await program(COUNTER);
+  check(await until(async () => /step · messages/.test(await page.textContent("#rnstrip")), 240000), `${label}: the counter is kept by messages (${await page.textContent("#rnstrip")})`);
+  await toApp();
+  check(await until(async () => !(await page.locator("#rpsend").isDisabled()), 240000), `${label}: Send can be used once the Rust is built`);
+  for (let k = 0; k < 3; k++) { await page.locator("#apbar .rp-composer select").selectOption({ label: "Inc" }); await page.click("#rpsend"); await until(async () => await page.locator("#rplog li button").count() === k + 1); }
+  check(await cellRow("Count").count() === 0 && await tabRow("Count").count() === 0, `${label}: the set Count is no input`);
+  check(await until(async () => /Count/.test(await tabRow("was").locator(".ap-set").textContent()) && await tabRow("was").locator("input.vnum").first().getAttribute("max") === "999"), `${label}: was has the editor of its set, Count`);
+  check(await until(async () => await outV("step", "now") === "3"), `${label}: three messages: now is 3 (${await outV("step", "now")})`);
+  await page.click("#rpundo");
+  check(await until(async () => await outV("step", "now") === "2" && await page.locator("#rplog li button").count() === 2), `${label}: Undo (${await outV("step", "now")})`);
+  await page.locator("#apmore").evaluate(d => { d.open = true; });
+  await page.locator('#rplog button[data-replay="0"]').click();
+  check(await until(async () => await outV("step", "now") === "1" && await page.locator("#rplog li button").count() === 1), `${label}: replay to here (${await outV("step", "now")})`);
+
+  // ---- Edit: Custom, put aside, brought back, and the generated Rust again
+  await page.click("#rprustsum");
+  await page.click("#rnedit");
+  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && !(await page.locator("#rnta").evaluate(t => t.readOnly))), `${label}: Edit makes the Rust one's own (Custom)`);
+  await page.locator("#rnta").evaluate(t => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
+  await page.keyboard.type("\n// mine\n");
+  await page.waitForTimeout(1500);
+  await page.selectOption("#rpkind", "Messages");
+  check(await until(async () => /generated: Messages/.test(await page.textContent("#rprustsum")) && /restore/.test(await page.locator('#rpkind option[value="custom"]').textContent())), `${label}: picking a kind puts it aside, to restore`);
+  await page.selectOption("#rpkind", "custom");
+  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && (await page.inputValue("#rnta")).includes("// mine")), `${label}: and it is brought back as it was`);
+  await page.click("#rndefault");
+  check(await until(async () => /generated: Messages/.test(await page.textContent("#rprustsum"))), `${label}: "Back to the generated Rust"`);
+
+  if (phone) check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing is wider than the phone`);
+  check(errors.length === 0, `${label}: nothing throws ${JSON.stringify(errors)}`);
+  await ctx.close();
+}
+
+// ---- TodoMVC: its export's page is clicked in the tab
+{
+  const { ctx, page, errors, until } = await open({ width: 1600, height: 1000 }, "light", false);
+  await page.selectOption("#examples", "todomvc");
+  await page.click("#rnopen");
+  const frame = () => page.frameLocator('#apexports .ap-out[data-o="page"] iframe.page');
+  check(await until(async () => await frame().locator("#todoapp").count() === 1, 240000), "todomvc: its export's page is shown in the tab");
+  check(/Todos/.test(await page.textContent("#apexports .ap-h h3")) && /Page/.test(await page.locator('#apexports .ap-out[data-o="page"] .viewtabs').innerText()), "todomvc: in a section named Todos, with a cell's views (Page, Source, Graph)");
+  const entry = frame().locator('form input:not([type="checkbox"])').first();
+  await entry.fill("Milk");
+  await entry.press("Enter");
+  check(await until(async () => /Milk/.test(await frame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: the page in the tab can be clicked (a todo added)");
+  check(errors.length === 0, `todomvc: nothing throws ${JSON.stringify(errors)}`);
+  await ctx.close();
+}
+
+// ---- the screenshots: the thermostat, the sensor and TodoMVC, desktop and phone, light and dark
+if (shots) for (const [label, viewport] of [["desktop", { width: 1600, height: 1000 }], ["phone", { width: 390, height: 844 }]]) for (const scheme of ["light", "dark"]) {
+  const phone = label === "phone";
+  const { ctx, page, until } = await open(viewport, scheme, phone);
+  for (const ex of ["thermostat", "sensor", "todomvc"]) {
+    if (phone) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); }
+    await page.selectOption("#examples", ex);
+    await page.click("#rnopen");
+    await until(async () => await page.locator("#apexports .ap-x").count() > 0, 240000);
+    if (ex === "thermostat") {
+      await page.locator('#apexports .row.inp[data-p="celsius"] input.vnum').fill("18.5");
+      await page.locator('#apexports .row.inp[data-p="celsius"] input.vnum').press("Enter");
+      await until(async () => /65\.3/.test(await page.locator('#apexports .ap-out[data-o="fahrenheit"]').innerText()), 60000);
+    }
+    if (ex === "sensor") {
+      await page.locator('#apexports .row.inp[data-p="samples"] .vadd').click();
+      await page.locator('#apexports .row.inp[data-p="samples"] input.vnum').first().fill("1200");
+      await page.locator('#apexports .row.inp[data-p="samples"] input.vnum').first().press("Enter");
+      await until(async () => !(await page.locator("#rpstep").isDisabled()), 240000);
+      await page.click("#rpstep10");
+      await until(async () => /step 10/.test(await page.textContent("#apexports .ap-sub")), 60000);
+    }
+    if (ex === "todomvc") await until(async () => await page.frameLocator('#apexports iframe.page').locator("#todoapp").count() === 1, 240000);
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${shots}/${ex}-${label}-${scheme}.png` });
+  }
+  await ctx.close();
+}
+await browser.close();
+console.log(failed ? `${failed} failed` : "all passed");
+process.exit(failed ? 1 : 0);
