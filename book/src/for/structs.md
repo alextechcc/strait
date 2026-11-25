@@ -12,7 +12,8 @@ value, and `[v for (k: != "x"): v in point]` does not read `x`. A field is chose
 name with a text in the pattern: `[v for "x": v in point]` is `[3]`. `k` and `v` are patterns like any other ([Taking apart](../data/taking-apart.md)): a name
 nothing around says anything about is new, and one something says something about is read,
 so `[k for k: Int in point]` is the names of the fields whose value is an `Int`. `.x` on its
-own is a field name as a value.
+own is a field name as a value. The value a walk pairs with a name `k` is `s[k]`
+([Reading a field by its name](../data/reading-a-field-by-its-name.md)).
 
 A struct is walked only this way: `for p in point` does not build (`E-WALK`). Over a list
 the same text `x: P` is the member `x` narrowed by `P`; a list of pairs is taken apart with

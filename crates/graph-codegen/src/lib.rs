@@ -1573,8 +1573,7 @@ impl<'c> Gen<'c> {
             }
             // what a lookup found, or another value when it found nothing: one lookup, matched
             Term::Select(c, d, v)
-                if (cx.locals || cx.tpl.is_some())
-                    && self.lookup_miss(c).is_some_and(|(m, k)| {
+                if self.lookup_miss(c).is_some_and(|(m, k)| {
                         matches!(&self.cx.terms[v as usize], Term::Prim(Op::MapAt, x) if x[0] == m && x[1] == k)
                     })
                     && matches!(self.repr(self.lookup_miss(c).unwrap().0)?, Repr::HashMap(..) | Repr::Map(..)) =>
@@ -1583,7 +1582,14 @@ impl<'c> Gen<'c> {
                 let (Repr::Map(_, vr) | Repr::HashMap(_, vr)) = self.repr(m)? else {
                     unreachable!()
                 };
-                let g = self.got(m, k, cx)?;
+                // (a lookup shared by a clause is a `let` of it; one read alone is looked up
+                // where it is)
+                let g = if cx.locals || cx.tpl.is_some() {
+                    self.got(m, k, cx)?
+                } else {
+                    let (me, ke) = (self.expr_ref(m, cx)?, self.lookup_key(m, k, cx)?);
+                    quote!(#me.get(#ke))
+                };
                 let some = self.coerce(quote!(__x.clone()), &vr, &r)?;
                 let de = self.expr_as(d, &r, cx)?;
                 // the value found, copied, or the other one
@@ -1673,6 +1679,20 @@ impl<'c> Gen<'c> {
                     return Ok(quote!((if #ce { #ae } else { #be })));
                 }
                 Ok(quote!((match #xe { #(#arms)* _ => #be })))
+            }
+            // a choice by which of some texts one text is (`s[k]` with `k` one of some
+            // names, a `match` on a text): a `match` on the `str`, one arm a text
+            Term::Select(c, a, b) if r != Repr::Bool && self.text_arms(t, cx).is_some() => {
+                let (x, arms, rest) = self.text_arms(t, cx).unwrap();
+                let _ = (c, a, b);
+                let mut out = Vec::new();
+                for (lit, v) in arms {
+                    let ve = self.expr_as(v, &r, cx)?;
+                    out.push(quote!(#lit => #ve,));
+                }
+                let re = self.expr_as(rest, &r, cx)?;
+                let xe = self.expr(x, cx, false)?;
+                Ok(quote!((match #xe.as_str() { #(#out)* _ => #re })))
             }
             Term::Select(c, a, b) => {
                 let ce = self.expr_as(c, &Repr::Bool, cx)?;
@@ -8170,6 +8190,53 @@ impl<'c> Gen<'c> {
     /// not terminate), anywhere in the residual program.
     /// A test that a whole number is in a range of known bounds (`lo <= x`, `x < hi`, and
     /// both): the number's term and the bounds, inclusive, within its Rust type.
+    /// `x == "a"`, `x == "b"`, … chosen one after another on one text `x`, two tests or more:
+    /// the text, each text with its value, and the value when none is.
+    #[allow(clippy::type_complexity)]
+    fn text_arms(
+        &mut self,
+        t: TermId,
+        cx: &Ctx,
+    ) -> Option<(TermId, Vec<(String, TermId)>, TermId)> {
+        let text_eq = |g: &mut Self, c: TermId| -> Option<(TermId, String)> {
+            let Term::Prim(Op::Eq, v) = g.cx.terms[c as usize].clone() else {
+                return None;
+            };
+            if v.len() != 2 {
+                return None;
+            }
+            let lit = |g: &Self, t: TermId| match &g.cx.terms[t as usize] {
+                Term::Const(Value::Str(s)) => Some(s.to_string()),
+                _ => None,
+            };
+            let (x, s) = match (lit(g, v[0]), lit(g, v[1])) {
+                (None, Some(s)) => (v[0], s),
+                (Some(s), None) => (v[1], s),
+                _ => return None,
+            };
+            (g.repr(x).ok()? == Repr::Str).then_some((x, s))
+        };
+        let Term::Select(c, a, b) = self.cx.terms[t as usize].clone() else {
+            return None;
+        };
+        let (x, s) = text_eq(self, c)?;
+        let mut arms = vec![(s, a)];
+        let mut rest = b;
+        while let Term::Select(c2, a2, b2) = self.cx.terms[rest as usize].clone() {
+            if cx.plan.slots.contains(&rest) {
+                break;
+            }
+            match text_eq(self, c2) {
+                Some((y, s2)) if y == x && !arms.iter().any(|(s, _)| *s == s2) => {
+                    arms.push((s2, a2));
+                    rest = b2;
+                }
+                _ => break,
+            }
+        }
+        (arms.len() >= 2).then_some((x, arms, rest))
+    }
+
     fn int_range(&mut self, c: TermId) -> Option<(TermId, (Option<i128>, Option<i128>))> {
         use num_traits::ToPrimitive;
         let whole = |g: &Self, t: TermId| match &g.cx.terms[t as usize] {

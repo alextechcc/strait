@@ -37,6 +37,7 @@ pub mod lower;
 pub(crate) mod maps;
 pub mod numset;
 pub(crate) mod matching;
+pub(crate) mod named;
 pub mod opfields;
 pub mod outline;
 pub(crate) mod ops;

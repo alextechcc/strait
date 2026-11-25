@@ -43,3 +43,4 @@ mod s13_left;
 
 // not a section: what an error says
 mod messages;
+mod s04_fields_by_name;

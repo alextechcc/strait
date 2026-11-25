@@ -36,7 +36,7 @@ The rest of the list notation is short for something about `first` and `rest`:
 
 | Written | Means |
 | --- | --- |
-| `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first` |
+| `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first` ([a field read by its name](reading-a-field-by-its-name.md) is the same brackets with a text) |
 | `xs.len` | how many members there are: a whole number |
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
 | `[0, ..xs, 9, ..ys]` | the members of each in turn ([Walking with for](../for/README.md)) |

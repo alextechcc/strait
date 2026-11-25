@@ -387,6 +387,7 @@ const LISTS: f64 = 1.43;
 const CHOICES: f64 = 1.33;
 const SHARES: f64 = 1.19;
 const SETS: f64 = 1.37;
+const FIELDS_BY_NAME: f64 = 1.8;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
@@ -501,6 +502,38 @@ fn sets_against_their_target() {
             "if v >= 0 { Ok(Self(v)) }",
             "pub struct Unit(f64);",
             "if v >= 0.0 && v <= 1.0 { Ok(Self(v)) }",
+        ],
+    );
+}
+
+const FIELDS_BY_NAME_FORMS: &str = r#"
+Point:  { x: Int32, y: Int32, z: Int32 };
+Prices: { k: Int32 for k in Str };
+pick: {
+    k: "x" | "y" | "z",
+    p: Point,
+    v: p[k],
+    w: p["y"],
+    flat: { n: p[n] for n in in ["x", "z"] },
+    prices: Prices,
+    item: Str,
+    price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
+};
+export pick;
+"#;
+
+/// A field read by its name: a known name is the field, a name chosen as the program runs a
+/// `match` on the text, a map one `get`.
+#[test]
+fn fields_by_name_against_their_target() {
+    check_with(
+        "fields_by_name",
+        &expand(FIELDS_BY_NAME_FORMS, None),
+        FIELDS_BY_NAME,
+        &[
+            "match self.inputs.k.0.as_str() { \"x\" =>",
+            "pub struct PickFlat { pub x: i32, pub z: i32, }",
+            ".prices.get(&self.inputs.item)",
         ],
     );
 }
