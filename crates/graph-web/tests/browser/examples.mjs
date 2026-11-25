@@ -5,7 +5,8 @@
 //     node crates/graph-web/tests/browser/examples.mjs http://127.0.0.1:8799
 //
 // For each example: the cells and tabs load, no exception reaches the page, every cell is
-// drawn, and the runner cell at the top has an editor for each of its inputs.
+// drawn, and the Application tab has an editor for each input its exports list, and says
+// whether its Rust is built.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT || "playwright-core");
@@ -36,13 +37,13 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
     await page.waitForTimeout(600); await idle(page);
     const cells = await page.locator(".cell").count();
     check(cells > 0 && errors.length === 0, `${label} ${id}: loads (${cells} cells) ${errors.length ? JSON.stringify(errors) : ""}`);
-    // always live: the runner is there (its strip, and the Runner tab), built or saying why
-    // not, with an editor for each input of the program
+    // always live: the Application tab is there (its strip, and the tab), built or saying
+    // why not, with an editor for each input its exports list
     await idle(page);
-    const boxes = await page.locator("#rpins .row.inp").count(), editors = await page.locator("#rpins .inslot .inbox").count();
+    const boxes = await page.locator("#apbody .row.inp").count(), editors = await page.locator("#apbody .inslot .inbox").count();
     const state = (await page.textContent("#rnstate")) || "";
-    check(errors.length === 0 && boxes === editors && /built|not running/.test(state), `${label} ${id}: the runner (${boxes} inputs, ${editors} editors; ${state.slice(0, 60)}) ${errors.length ? JSON.stringify(errors) : ""}`);
-    if (id === "inputs" || id === "page") check(boxes > 0, `${label} ${id}: has inputs`);
+    check(errors.length === 0 && boxes === editors && /built in|doesn't build|not built/.test(state), `${label} ${id}: the Application tab (${boxes} inputs, ${editors} editors; ${state.slice(0, 60)}) ${errors.length ? JSON.stringify(errors) : ""}`);
+    if (["inputs", "page", "thermostat", "sensor", "plain-page"].includes(id)) check(boxes > 0, `${label} ${id}: its export has inputs`);
     if (process.env.SHOTS && id === "page") await page.screenshot({ path: `${process.env.SHOTS}/example-${id}-${label}.png` });
   }
   await ctx.close();

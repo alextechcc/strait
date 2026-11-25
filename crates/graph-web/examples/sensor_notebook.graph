@@ -1,14 +1,14 @@
 //! # A sensor
 //!
 //! Raw counts in, a pressure out, smoothed, with an event when it crosses a limit (book
-//! section 14). At each settle the monitor is given up to eight raw counts and what it kept
+//! section 14). At each settle the sensor is given up to eight raw counts and what it kept
 //! from the settle before; it gives the pressure, the events, and what to keep for the
-//! next. Turn **Runtime** on and give the inputs. The book's own version, which Rust runs,
-//! is `crates/graph/examples/sensor`.
+//! next. Give the inputs at their cell, or step it in the **Application** tab. The book's
+//! own version, which Rust runs, is `crates/graph/examples/sensor`.
 //!
 //! ## The inputs
 //!
-//! What the monitor is given at each settle.
+//! What the sensor is given at each settle.
 
 samples: [UInt16; <= 8];    // up to eight raw counts
 avg:     Float64;           // the smoothed pressure kept from the settle before, kPa
@@ -89,21 +89,22 @@ Events: [Event; <= 2];
 
 limit: 80.float;
 
-//! ## The monitor
+//! ## The sensor
 //!
-//! The pressure is the average of the samples, smoothed toward the one kept; an event is
-//! made once per crossing of the limit, only when `high` differs from what was kept.
+//! The pressure is the average of the samples on the first channel, smoothed toward the one
+//! kept; an event is made once per crossing of the limit, only when `high` differs from what
+//! was kept. It is exported: it lists its inputs, and Rust (the **Application** tab) steps
+//! it, keeping what `next` says.
 
-monitor: {
+export Sensor: {
     samples, avg, last, alarm,          // given: the inputs
-    sensor:  channel: {
+    pressure: (channel: {
         cal:   calibration[0],
         count: samples.sum.float / samples.len.float,
-    },
+    }).pressure.amount,                 // kPa
 
-    p:       sensor.pressure.amount,
-    smooth:  avg + (p - avg) * 0.25,
-    rate:    p - last,
+    smooth:  avg + (pressure - avg) * 0.25,
+    rate:    pressure - last,
     high:    smooth > limit,
 
     // once per crossing: only when `high` differs from what was kept
@@ -120,11 +121,11 @@ monitor: {
     },
 
     // what the settle after keeps (`avg`, `last` and `alarm` above, given again)
-    next:    { avg: smooth, last: p, alarm: high },
+    next:    { avg: smooth, last: pressure, alarm: high },
 };  // quiet: `events` below is what it tells
 
 //! ## What it shows
 //!
 //! The events of this settle, once Runtime is given the inputs.
 
-events: monitor.events;
+events: Sensor.events;

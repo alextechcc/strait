@@ -214,9 +214,12 @@ impl App {
                         Err(e) => return Response::json(json!({ "error": e })),
                     }
                 }
-                self.notebook(&mut s, get(&f, "cells").unwrap_or("[]"))
+                self.notebook(&mut s, get(&f, "cells").unwrap_or("[]"), get(&f, "asks").unwrap_or("[]"))
             }
-            ("GET", "/api/tree") => self.tree(&s, get(&form(&req.query), "given").unwrap_or("[]")),
+            ("GET", "/api/tree") => {
+                let q = form(&req.query);
+                self.tree(&s, get(&q, "given").unwrap_or("[]"), get(&q, "asks").unwrap_or("[]"))
+            }
             ("GET", "/api/export") => {
                 let mut r = Response::plain(200, &s.repl.program_text());
                 r.download = Some("session.graph".into());
@@ -479,7 +482,7 @@ impl App {
 
     /// Runs the notebook: every cell's statements make the program, and each cell's result
     /// is worked out again; `changed` says which differ from the last run.
-    pub(crate) fn notebook(&self, s: &mut Session, cells: &str) -> Response {
+    pub(crate) fn notebook(&self, s: &mut Session, cells: &str, asks: &str) -> Response {
         let mut cells: Value = match serde_json::from_str(cells) {
             Ok(v @ Value::Array(_)) => v,
             _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
@@ -502,6 +505,12 @@ impl App {
             }
         }
         s.markdown = markdown;
+        // the questions the Application tab asks (each output of an export), answered as
+        // cells of their own after the others and kept apart from them
+        let asked = asks_of(asks);
+        if let Some(a) = cells.as_array_mut() {
+            a.extend(asked.iter().map(|c| json!({ "id": c.id, "code": c.code })));
+        }
         let size: usize = cells.as_array().map_or(0, |a| {
             a.iter()
                 .map(|c| c["code"].as_str().map_or(0, str::len))
@@ -519,10 +528,12 @@ impl App {
         let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells, "pages": pages });
         match self.job_for(s, job) {
             Ok(v) => {
+                let asked_id = |c: &Value| c["id"].as_str().is_some_and(is_ask);
                 s.cells = v["cells"]
                     .as_array()
                     .map(|a| {
                         a.iter()
+                            .filter(|c| !asked_id(c))
                             .map(|c| notebook::Cell {
                                 id: c["id"].as_str().unwrap_or("").to_string(),
                                 code: c["code"].as_str().unwrap_or("").to_string(),
@@ -555,9 +566,12 @@ impl App {
                     s.outputs.insert(id, r.clone());
                     results.push(r);
                 }
-                let keep: Vec<String> = s.cells.iter().map(|c| c.id.clone()).collect();
+                let keep: Vec<String> = s.cells.iter().map(|c| c.id.clone()).chain(asked.iter().map(|c| c.id.clone())).collect();
                 s.outputs.retain(|k, _| keep.contains(k));
                 let mut cells = v["cells"].clone();
+                if let Some(a) = cells.as_array_mut() {
+                    a.retain(|c| !asked_id(c));
+                }
                 for c in cells.as_array_mut().into_iter().flatten() {
                     if let Some(text) = c["id"].as_str().and_then(|id| s.markdown.get(id)) {
                         c["code"] = json!(text);
@@ -575,7 +589,7 @@ impl App {
 
     /// The cells' previews: the tree of every name, with the values given (`given`: JSON
     /// `[[path, text, kind]]`).
-    pub(crate) fn tree(&self, s: &Session, given: &str) -> Response {
+    pub(crate) fn tree(&self, s: &Session, given: &str, asks: &str) -> Response {
         let given: Value = serde_json::from_str(given).unwrap_or(json!([]));
         if given.to_string().len() > 64 << 10 {
             return Response::json(json!({ "error": "too much given" }));
@@ -587,6 +601,9 @@ impl App {
             .filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true))
             .cloned()
             .collect();
+        // (the Application tab's questions after the cells': each is named by its place)
+        let mut valid_cells = valid_cells;
+        valid_cells.extend(asks_of(asks));
         let questions = notebook::questions(&valid_cells);
         // what is loaded (the files loaded first, and what the program includes, from the
         // tabs too) is worked out in the worker, which has the tabs as files
@@ -769,4 +786,25 @@ pub(crate) fn tabs_of(text: &str) -> Result<Vec<notebook::Tab>, String> {
         out.push(notebook::Tab { name, cells: crate::worker::cells_of(&t["cells"]) });
     }
     Ok(out)
+}
+
+/// Whether a cell's id is one of the Application tab's questions (`app:Name.field`).
+pub(crate) fn is_ask(id: &str) -> bool {
+    id.starts_with("app:")
+}
+
+/// The Application tab's questions (`[[id, question]]`, each id `app:…`), as cells of one
+/// question each: at most 64, each a path of names (`Thermostat.fahrenheit`), nothing else.
+pub(crate) fn asks_of(asks: &str) -> Vec<notebook::Cell> {
+    let v: Value = serde_json::from_str(asks).unwrap_or(json!([]));
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let (id, q) = (a[0].as_str()?, a[1].as_str()?);
+            let path = q.len() <= 200 && q.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_'));
+            (is_ask(id) && id.len() <= 220 && path).then(|| notebook::Cell { id: id.to_string(), code: q.to_string() })
+        })
+        .take(64)
+        .collect()
 }

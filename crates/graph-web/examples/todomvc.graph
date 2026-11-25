@@ -301,3 +301,10 @@ todomvc: Reducer: {
         p: { class: "tm-info", body: "Double-click a todo to edit it." },
     ] },
 };
+
+//! ## The application
+//!
+//! Exported, the page is the application: the **Application** tab shows it, and it can be
+//! clicked there too (it keeps its own todos).
+
+export Todos: { page: todomvc };

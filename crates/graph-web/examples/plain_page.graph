@@ -41,3 +41,10 @@ page: {
 //! name and a count and it is shown as a page.
 
 view: page.html;
+
+//! ## The application
+//!
+//! Exported with the inputs it needs, the page is an application: the **Application** tab
+//! has the two inputs and the page.
+
+export Greeting: { name, count, html: page.html };

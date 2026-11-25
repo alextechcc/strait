@@ -1,14 +1,15 @@
 // "waiting for its inputs…" goes away when the inputs are given: every example of the
 // Examples menu, on a phone (touch, a phone's viewport and user agent) and on a desktop
 // (headless Chromium, playwright-core). The server builds and runs Rust for this (see
-// runner.mjs). Run a local server, then:
+// application.mjs). Run a local server, then:
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
 //     node crates/graph-web/tests/browser/waiting.mjs http://127.0.0.1:8799
 //
 // For each example it checks that
-// - every input of the program has an editor in the Runner tab (also when the runner does
-//   not build), and only this notebook's inputs are there (not those of the example before);
+// - every input of the program has an editor, at its cell or in the Application tab (also
+//   when the Rust does not build), and only this notebook's inputs are there (not those of
+//   the example before);
 // - a cell that waits says which inputs it waits for, each one in the pane, and a
 //   definition (a struct with fields not known) never waits;
 // - every input the program does not take says so beside its editor, not only one of them;
@@ -72,7 +73,7 @@ for (const [label, options] of kinds) {
     }
     return false;
   };
-  // an input's control: at the cell that declares it, else in the Runner tab (opened)
+  // an input's control: at the cell that declares it, else in the Application tab (opened)
   const row = p => page.locator(`#cells .row.inp[data-p="${p}"]`);
   const control = async p => {
     if (await row(p).count()) {
@@ -80,17 +81,18 @@ for (const [label, options] of kinds) {
       if (!(await row(p).first().isVisible())) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); }
       return row(p);
     }
-    await page.evaluate(() => document.getElementById("rnopen").click()); await page.waitForTimeout(300);
-    return page.locator(`#rpins .row.inp[data-p="${p}"]`);
+    // (a parameter of the Rust that is no input of the program is under the Rust's curtain)
+    await page.evaluate(() => { document.getElementById("rnopen").click(); document.getElementById("rprust").open = true; }); await page.waitForTimeout(300);
+    return page.locator(`#apbody .row.inp[data-p="${p}"]`);
   };
   const press = async l => { await l.scrollIntoViewIfNeeded(); if (phone) await l.tap(); else await l.click(); };
   const state = () => page.evaluate(() => ({
-    rows: [...document.querySelectorAll("#rpins .row.inp")].map(r => r.dataset.p),
+    rows: [...new Set([...document.querySelectorAll("#cells .row.inp, #apbody .row.inp")].map(r => r.dataset.p))],
     // each cell that waits: the inputs it names
     waits: [...document.querySelectorAll(".cell .res .note")].filter(n => /waiting for its inputs/.test(n.textContent)).map(n => ({
       cell: n.closest(".cell").querySelector("textarea").value.split("\n").find(l => l.trim() && !l.trim().startsWith("//")) || "",
       names: [...n.querySelectorAll(".waitin")].map(b => b.dataset.in), text: n.textContent })),
-    refused: [...document.querySelectorAll("#rpins .row.inp")].filter(r => r.querySelector(".inbox.refused")).map(r => r.dataset.p + ": " + r.querySelector(".inwhy")?.textContent),
+    refused: [...new Set([...document.querySelectorAll("#cells .row.inp, #apbody .row.inp")].filter(r => r.querySelector(".inbox.refused")).map(r => r.dataset.p + ": " + r.querySelector(".inwhy")?.textContent))],
     state: document.querySelector("#rnstate").textContent,
   }));
   const hint = p => page.evaluate(p => document.querySelector(`.hint .hn[data-p="${p}"] .hv`)?.textContent ?? null, p);
@@ -105,7 +107,7 @@ for (const [label, options] of kinds) {
     const inputs = await page.evaluate(async () => ((await (await fetch("/api/flow?given=[]")).json()).inputs || []).map(i => i.path).sort());
     let s = await state();
     // (the pane may have more: what an exported struct takes, which `run` gives it)
-    check(inputs.every(n => s.rows.includes(n)), `${label} ${id}: the Inputs pane has an editor for each input of the program (${s.rows}; the program's: ${inputs})`);
+    check(inputs.every(n => s.rows.includes(n)), `${label} ${id}: each input of the program has an editor (${s.rows}; the program's: ${inputs})`);
     const runs = await page.evaluate(async () => { const r = await (await fetch("/api/runner", { method:"POST", body:"" })).json(); return r.describe ? r.describe.inputs.map(i => i[0]) : null; });
     check(s.rows.every(n => inputs.includes(n) || runs?.includes(n)), `${label} ${id}: and only this notebook's inputs (${s.rows}; run's: ${runs})`);
     check(s.waits.every(w => w.names.length && w.names.every(n => s.rows.includes(n))), `${label} ${id}: a cell that waits says which inputs it waits for, each with its control ${JSON.stringify(s.waits.filter(w => !w.names.length || !w.names.every(n => s.rows.includes(n))).map(w => w.cell + " → " + w.names))}`);

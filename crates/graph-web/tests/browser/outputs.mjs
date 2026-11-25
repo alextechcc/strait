@@ -98,7 +98,10 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1300, height: 900 
 
   // the TodoMVC example: Graph, Page and Source
   await page.selectOption("#examples", "todomvc");
-  const last = page.locator(".cell").last().locator(".out");
+  // (the cell that shows the page: the one that says `todomvc`; the export follows it)
+  await until(async () => await page.evaluate(() => [...document.querySelectorAll(".cell textarea")].some(t => t.value.startsWith("todomvc:"))), async () => "the page's cell", 600);
+  const pageCell = await page.evaluate(() => [...document.querySelectorAll(".cell")].findIndex(c => c.querySelector("textarea")?.value.startsWith("todomvc:")));
+  const last = page.locator(".cell").nth(pageCell).locator(".out");
   await until(async () => JSON.stringify(await last.locator(".viewtabs button").allTextContents()) === '["Graph","Page","Source"]', async () => `the page has Graph, Page and Source (${JSON.stringify(await last.locator(".viewtabs button").allTextContents())})`, 1500);
   check(await last.locator('.viewtabs button[aria-selected="true"]').textContent() === "Page" && await last.locator("iframe.page").isVisible(), `${label}: Page is picked first, the frame shown`);
   let frame = null;
