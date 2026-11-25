@@ -507,7 +507,7 @@ with two fields, `repr` (like Rust's `Debug`: the value as written in the langua
 Bools have both; lists have `repr` when their members do; tags have `repr`; a struct has
 neither until it gives them, like the operator fields; `format`'s `{}` reads `display` and
 `{:?}` reads `repr`. Still open: a library default a struct can take in (like Rust's
-`#[derive(Debug)]`), which needs a way for the struct to name itself (see below).
+`#[derive(Debug)]`), which walks the struct's own fields through `self` (question 72).
 
 Section 13's REPL example answers `trip / time` with `50 km/h`. Nothing in the language says a
 quantity is written that way: `show` (section 10) writes a value as you would write it in the
@@ -559,12 +559,10 @@ comprehension over the fields), which you could also write yourself. You framed 
 declaration vs at combine". Notes: both are the same mechanism here (`Point: {…} & derive_repr;`
 at declaration, `(p & derive_repr).repr` at combine); the real choice is whether combining is
 allowed for structs you did not write (Rust forbids that, its "orphan rule"), since two
-different derives meeting give `never`. Either way a derive must walk the struct's own fields,
-and a struct has no name for itself; the shape that works is the operators' one:
-`derive_repr: { repr: { of: _, text: … of.fields … } }`, with `v.repr` meaning
-`(v.repr & { of: v }).text`. Nothing about derives is built. *(2026-11-23: a definition can
-now name its value, question 72, so a derive is `described: d & { … walks d … }` combined in
-with `&`; whether combining is allowed for structs you did not write is still open.)*
+different derives meeting give `never`. Either way a derive walks the struct's own fields,
+through the provided `self` (question 72): `described: { repr: … walks self … }`, copied in
+with `..described`, or the proposed `shape` (types as data, second part). Nothing about
+derives is built; whether combining is allowed for structs you did not write is still open.
 
 ---
 
@@ -830,29 +828,121 @@ the book and built, with a test file per rule.
 
 ---
 
-## 45. Is `next` magic? (raised by you, 2026-11-21)
+## 45. How does a struct keep something from one pass to the next? (decided 2026-11-25: by narrowing the prelude's `Stateful`)
 
-`next` is how a struct Rust runs keeps something from one settle to the next (section 12): the
-fields named inside `next` are kept, Rust gives their first value, and at each settle each one
-becomes what `next` said at the settle before. Inside the language `next` is an ordinary field;
-what makes it special is a rule only the Rust boundary knows, tied to the spelling `next`
-(a reserved name, section 10). Something must state the link "the next state becomes the
-current state", because time between settles is outside the language (Rust decides when to
-settle) and, under rule 3, a program cannot describe an endless sequence of states.
+**What it is.** A program says what its names are; it never changes anything. Yet a counter
+must remember its count between two clicks. Something must link "what the program worked
+out the last time" to "what it works out now". Time between two runs is outside the
+language (Rust decides when to run it), and a program cannot describe an endless sequence
+of states (an endless value has no value, question 41). The question is how a program asks
+for memory, and who keeps it.
 
-Options: (1) keep `next` (short, built, but a magic name); (2) state it in the export line:
-`export counter keeps count from new_count;`, with `new_count` an ordinary computed field — no
-magic field, and the one thing outside the language is said where the program meets Rust;
-(3) a library definition `Kept` — the same magic under a library name. Recommended: (2).
+**Words.** A *pass* is one run of a struct Rust runs: inputs in, outputs out. The *host* is
+the Rust program around it.
+
+**Decided (the designer).** One pass is one iteration. A struct that wants memory narrows
+the prelude's `Stateful`:
+
+```graph
+// prelude, in the section that lists what only the compiler provides (`Self`, question 72):
+Stateful: { last: Self | None };          // the pass before of whatever refines this; `None` at the first
+
+// a program
+Counter: Stateful: {
+    clicks: [Click; _],                                   // the clicks since the pass before
+    count:  (run: { update: count_update, start: last.count ?? 0, messages: clicks }).now,
+    view:   div: { body: [span: { body: f"{count}" }, ..counter_buttons] },
+};
+export Counter;
+```
+
+- `last` is a field of `Stateful`, read bare inside `Counter`'s braces (the direction of
+  `:`, question 49). It is the whole pass before of `Counter` (`Self` there is `Counter`),
+  and `None` at the first pass. A field of `None` is `None` (question 54), so `last.count ??
+  0` is the count before, or 0 at the first pass. The first value is in the program and may
+  read the first inputs.
+- **The host feeds back the last pass.** The generator runs an export that is a `Stateful`
+  again and again and gives each pass back as `last`. **Only the fields read through
+  `last` are kept**: the counter keeps one number, as an `Option` of a Rust struct with only
+  those fields (pay for what you use); giving them back is one `update` (question 80).
+- `last.count` is checked against `Counter`'s own fields, so a misspelt field does not
+  build. `last.last.count` is the count two passes back, and keeps one more pass.
+- A whole run is tested in the language with the prelude's `run`, the pass as the state:
+  `(run: { update: { was: _, message: _, now: Counter: { last: was, clicks: message } },
+  start: None, messages: [[Inc, Inc], [Preset: { to: 5 }, Inc]] }).now.count` is 6.
+- **Shapes on top, in the prelude.** `Loop: Stateful: { clock: Int64, outside: List, out:
+  [Out; _] }` is the whole contract with the host (what arrived, the time, what to do);
+  `App` (a reducer with requests), `Machine` (a state machine as data) and `Fields` (a
+  handler's fields are the message) are prelude shapes that give a `Loop`, so their users
+  never write `Stateful` themselves.
+- There is no reserved field name: a field called `next` is an ordinary field.
+
+**The other ways that were studied** (twelve, each on the same four programs: a counter, a
+todo list that sends events, a filter with an alarm, a door that locks itself; scored 1 to 5
+on magic, purity, runner, automation, clarity, being saved as one value, and laziness; the
+study is `analysis/state-case-study.md` of the job folder):
+
+| Way | Total of 35 |
+| --- | --- |
+| `last` through `Stateful` (decided) | 32 |
+| `Loop`: `last` plus one fixed contract with the host | 30 |
+| Kept fields: a reserved field `next` says what each kept field will be | 29 |
+| State machines as data | 29 |
+| Messages in, requests out (Elm's way) | 27 |
+| Streams, an event log, signals kept by Rust | 26 each |
+| `delay`: the value one pass ago, anywhere | 25 |
+| A button holds the new values; requests that wait; actors | 23, 23, 21 |
+
+**What other languages do.**
+
+- *Lustre and Esterel* (flight-control software): a program is a pure step from this
+  instant's inputs and the kept state to the outputs and the next state; `pre x` is "x at
+  the instant before". `last` is `pre` of a whole struct.
+- *Elm*: `update: msg -> model -> model`, with the runtime keeping the model; the whole
+  program's model is one plain value. `last` is the model, and `App` is Elm's shape.
+- *Cycle.js*: `main(sources) -> sinks`, with drivers doing the effects: `Loop`'s contract.
+- *Mealy machines, game loops*: the next state from the state and the input, run by a loop
+  outside.
+- *Excel, signals libraries (Solid, Incremental)*: state is the inputs the outside keeps;
+  nothing in the program says what is remembered.
+
+**Options and their consequences.**
+
+- **(a) A reserved field `next`** (kept fields; built first): short, and the generator knows
+  the kept fields at once, but the link "next becomes current" is a rule tied to the
+  spelling `next`, which CLAUDE.md forbids, and the first value comes from Rust.
+- **(b) Say it on the export line** (`export counter keeps count from new_count;`): no magic
+  field, but a second language of export lines, and parts with memory cannot be written.
+- **(c) `Stateful` with `last`** (decided): one provided name, `Self`, listed with the other
+  things only the compiler provides; `Stateful` is one ordinary prelude line; a struct opts in
+  where a reader sees it. Cost: a reader must know that `last` comes from `Stateful`; a part
+  with its own memory gets it from its parent in one line (`avg: Smoothed: { last:
+  ^last.avg, … }`).
+- **(d) `delay`, a provided "one pass ago" anywhere**: lets a part hide its own state, at
+  the price of the most magic and an exception to the rule about a name that mentions
+  itself.
+
+**Why (c).** The best total of the study (32 of 35), the clearest to read (5), and the
+whole state is one plain value: send the pass before, cut down to the fields read through
+`last`, and give it back on any machine. Every `next` program becomes a `last` program line
+by line (`next: { avg: smooth }` becomes `avg: before + (reading - before) * 0.25` with
+`before: last.avg ?? 0.float`).
+
+**Left to settle while building.** Whether a pass takes one outside event or all that are
+waiting (`outside` as a list allows both); the kinds of `Out` the host carries out (draw,
+send, store, alert, wake); how a host avoids comparing the old page with the new (the
+generated struct knows which outputs were forgotten); how a page gives a click to a `Loop`
+inside another.
 
 ## Decided 2026-11-21: names and scopes (design analysis, Part B)
 
 Accepted: `^name` (the `name` the nearest one hides) and Rust's shorthand `{ x }` (Q37); a field
-from the other side of `&` is mentioned with `name: _` to be used (Q19); pieces narrow a copied
+brought by `:` from the definition it refines is a name inside the braces (Q19, question 49); pieces narrow a copied
 field, as built (Q4); the left of `:` is a pattern and a condition binds nothing; `..` copies
 conditions too (Q5); each included file is its own scope (Q38); `^b` in a pattern means the set
 `b` already is, and an unused pattern name that hides another is refused (Q40, refining Q20);
-the library's helper fields go, and there is no `self` (Q33). Being written into the book and
+the library's helper fields go (Q33), and the value being defined is named by the provided
+`self` (question 72). Being written into the book and
 built, with tests per rule.
 
 ## Decided 2026-11-21: lists' two shapes (Q6) and stores (Q18)
@@ -913,7 +1003,7 @@ start of the statement, and an operator's error naming a field `value` the progr
 (Part 2 of the recommendation, "operators end with `_ => NotMine` or `_ => never`", is replaced
 by question 47.)
 
-## 47. What replaces `NotMine`? (decided 2026-11-21)
+## 47. How does `a * b` find its meaning? (`NotMine` removed, decided 2026-11-21; implementations as one program-wide union, proposed 2026-11-25, queued)
 
 After question 46, every operator ended with `_ => NotMine`, a tag whose only job was to say "I
 am not a value"; a mistyped tag in its place became an answer, and the error for a pair no side
@@ -934,6 +1024,89 @@ can no longer be written: the only other side ever asked is the other operand's 
 error for a pair no side has a value for names the pair and the arm each side reached:
 `` `r` has no value: neither side's `mul` has a value for [DegreesC, Metres] (Quantity's `mul`
 reaches `_ => never` on line 67) ``. Built; the generated Rust of the case studies is unchanged.
+
+### Proposed: an operator's implementations as one program-wide union
+
+**What it is.** Above, `a * b` reads the field `mul` of each operand, so an operator's
+meaning is spread over the definitions of the values it works on: a number's `add` is in
+the prelude, a `Vec2`'s in the `Vec2` definition. The proposal: each operator is one
+definition, a union of arms, and a file adds an arm for its own types by widening it.
+
+```graph
+// prelude
+add: { left: Rational, right: Rational, value: … }
+   | { left: Float64,  right: Float64,  value: … }
+   | …;
+// a + b   stands for   (add: { left: a, right: b }).value
+
+// vectors.graph
+Vec2: { x: Float64, y: Float64 };
+add: ^add | { left: Vec2, right: Vec2, value: Vec2: { x: left.x + right.x, y: left.y + right.y } };
+mul: ^mul | { left: Float64, right: Vec2, value: Vec2: { x: left * right.x, y: left * right.y } };
+
+// anywhere in the program, the prelude's `sum` included:
+total: [v1, v2, v3].sum;          // finds the Vec2 arm
+```
+
+Narrowing the union by `{ left: a, right: b }` keeps the arms whose `left` and `right` fit,
+so the arm for the operands' sets is chosen by the language's ordinary rule.
+
+**Why `^` is needed.** A statement about an included name makes a new name in the file
+that hides the included one (book, [Where a name is looked
+for](book/src/names/where-a-name-is-looked-for.md)). So `add: { left: Vec2, … }` alone
+would replace `+` for this file, and `add: add | { … }` would be a name that mentions
+itself, which builds nothing (question 41). `^add` is "the `add` the nearest one hides"
+(question 37): `add: ^add | { … }` says "the included `add`, and one more arm".
+
+**The three rules it needs.**
+
+1. **A file widening an included definition extends it for the whole program.** Otherwise
+   the prelude's `sum`, which writes `+` and does not include `vectors.graph`, would never
+   find the `Vec2` arm. This is a new rule of the core, against "each included file is its
+   own scope" (question 38), so it must be stated for every name, not for operators, and it
+   should apply only to definitions that say they may be widened: a file widening `Bool`
+   with its own tag would break every `match` on a Bool. The prelude would mark the operator
+   unions as open to widening by narrowing a prelude shape (say `Extensible`), not by their
+   spelling.
+2. **An orphan rule.** An arm must involve a set the widening file defines (`Vec2` above),
+   so two unrelated libraries cannot both give `Int32 + Str` a meaning.
+3. **Overlap is an error.** Two arms whose `left` and `right` sets meet are refused where
+   the second is written, naming both, rather than giving "either answer" at a use (today's
+   `x | y` rule above).
+
+**What other languages do.**
+
+- *Rust*: one trait per operator (`std::ops::Add`), implemented anywhere for any pair, under
+  the orphan rule (the crate must own the trait or the type) and coherence (two
+  implementations that overlap are refused). This proposal is that design.
+- *Haskell*: type classes; orphan instances are allowed with a warning, overlapping ones
+  only with an extension.
+- *Julia*: multiple dispatch; any file adds a method to a generic `+`; "type piracy" (a
+  method on types you do not own) is the known hazard, and ambiguities are found when the
+  program runs.
+- *Swift, Scala*: protocol conformances and `given` instances can be added retroactively,
+  for the whole program.
+- *C++*: operator overloads found by argument-dependent lookup, from the operands' own
+  namespaces: closest to the field model above.
+
+**Options and their consequences.**
+
+- **(a) Operators as fields of the values** (built, above). A type says its own operators
+  in its own definition; either side may answer, so `2 * v` works through `Vec2`'s `mul`.
+  But values carry behaviour fields: walks, `data`, `by_fields` and `Only` must tell
+  them from data with a hand-kept list (`notation`).
+- **(b) One program-wide union per operator** (proposed). Values hold only data; every
+  meaning of `+` is in one definition a tool can list; overlap is found where it is written;
+  the Rust is one `impl Add` per arm. Cost: a rule that a file can widen a definition for the
+  whole program, and its two guards; families (question 73), which today read "values that
+  have an `add`", are rewritten as "sets that have an arm in `add`".
+- **(c) The union scoped to the file and its includers** (as programs add operator tokens,
+  syntax question J): no program-wide rule, but generic code in the prelude never sees a
+  program's arms, which is what operators are for.
+
+**Recommendation: (b), with the three rules, and as the only model:** not beside the field
+model, which it replaces, and after "everything is a struct" is built, since both rewrite
+the prelude's operators.
 
 ## 48. How is a set of lists written: length, members, repeating groups? (decided 2026-11-22)
 
@@ -1041,7 +1214,7 @@ implementation log's commits of this date. In the order I would settle them: 49 
 what programs build, so earlier is cheaper; 50, 51, 52 and 54 are mostly sentences the book
 lacks; 55 and 56 are one model seen from two sides; 57 can wait for the first outside library.
 
-## 49. Does a struct say all of its fields, or only some? (decided 2026-11-24: open by default, closedness by `Only`, option R)
+## 49. Does a struct say all of its fields, or only some, and which way does `:` narrow? (decided: open by default, closedness by `Only`, option R, 2026-11-24; `:` is directional, 2026-11-25)
 
 **Decided (the designer): option R of the study** (`analysis/open-vs-closed.md`): "a trick
 using map comprehensions to define a `:` Only users can use". Structs stay open, as the book
@@ -1074,15 +1247,129 @@ The names are written once (read from `of` by a walk); the error is at the field
 is given, in a list member (`ps[1]`), a component or a struct inside a struct alike. Book:
 [Saying a struct has no other fields](book/src/structs/saying-a-struct-has-no-other-fields.md).
 
-**Why not `Point: Only: { x: Int32, y: Int32 }`.** The shorter form would have `Only` walk
-the value it narrows (`Only: s: { k: never for k in … [n for n: _ in s] }`). That is not a
-fixpoint the evaluator fails to find: it has a meaning, and the meaning is useless. `:` does
-not care about order and groups freely, so `Only: { x, y }: { x: 1, yy: 2 }` is the same set
-as `Only: { x, y, yy: 2 }`; a walk of the value finds `yy` among its fields, and the rule
-allows it. Nothing inside a set can tell the fields of its definition from the fields given
-later. So the allowed names must be held apart from the value they are about: `of`, a field
-of its own, with `value` as the result, the way every prelude struct gives an answer
-(`(join: { … }).text`).
+### `:` has a direction (decided by the designer, 2026-11-25)
+
+**What it is.** `A: B` narrows `A` by `B`. The question is whether the two sides are equal
+partners (the values in both, whichever side says what), or whether `B` is a refinement of
+`A`: it may say more about `A`, but not contradict it, and inside `B`'s braces `A`'s fields
+are known.
+
+**The programs that show it.**
+
+```graph
+Room:    { w: Int32, h: Int32, area: w * h };
+kitchen: Room: { w: 3, h: 4 };                 // fine: 3 and 4 are Int32s
+hall:    Room: { w: "wide" };                  // `w` is an Int32, and "wide" is not one
+lab:     Room: { w: Int };                     // wider than what `Room` allows for `w`
+loft:    Room: { depth: 2 };                   // a field `Room` does not write
+Point:   (Only: { of: { x: Int32, y: Int32 } }).value;
+p:       Point: { x: 1, yy: 2 };               // a field a closed struct does not have
+
+Stateful: { last: Self | None };              // question 45
+Counter:  Stateful: { clicks: [Inc; _], count: (last.count ?? 0) + clicks.len };
+save:     Button: { ..button_defaults, color: "primary" };   // question 64
+```
+
+Read with two equal sides, `hall` is the empty set, so the error appears where `hall` is
+used, as "this has no value", without saying which field was wrong; `lab` is the same as
+`Room`, and the writer's belief that `w` may be any whole number is silently dropped; the
+braces of `Counter` cannot read `last`, because "the two sides of `:` do not see each other's
+fields" (book, [Combining](book/src/set-operations/combining.md)), so they would have to write
+`last: _` to mention it, or `self.last`.
+
+**Decided: in `A: B`, `B` refines `A`.**
+
+1. **A field `A` defines may only be narrowed by `B`.** Where `B` writes a set for it that
+   is not inside `A`'s (another kind of value: `hall`; or wider: `lab`), that is an error at
+   that line, naming the field, what `A` allows and what was written.
+2. **`B` may add fields `A` does not define**, because structs are open (`loft` is a `Room`
+   that also has a `depth`). If `A` is closed with `Only`, an added field is an error with
+   "did you mean" (`p`: "`Point` has no field `yy`: did you mean `y`?").
+3. **Inside `B`'s braces, `A`'s fields are names.** `last` in `Counter`'s braces is
+   `Stateful`'s field, read bare, with no `self.` and no `last: _`.
+
+Two things keep their present meaning:
+
+- **Several statements about one name stay symmetric with each other.** `a: Int32; a: > 0;
+  a: 3;` are pieces of one definition (book, [Saying it in
+  pieces](book/src/names/saying-it-in-pieces.md)); none of them refines another, and their
+  order does not matter. Only the `:` inside one statement has a direction. A chain `a:
+  Int32: > 0: 3` reads left to right: each set refines what is before it.
+- **`..thing` fills the fields not written** in the same braces, as now: a field written
+  beside `..` replaces the copied one. It is Rust's struct update (`Button { color: Primary,
+  ..defaults }`). With `:` the result is also checked: in `save` above, `..button_defaults`
+  fills `size` and `look`, `color: "primary"` replaces the usual colour, and `Button:`
+  checks every field against `Button`. This answers question 64.
+
+**What other languages do.**
+
+- *CUE* (the closest relative): `&` is unification and fully symmetric; definitions
+  (`#Room`) are closed, and a field they do not allow is an error, "field not allowed".
+- *Rust*: struct update syntax (`..base`) fills the rest from a value of the same type, and
+  the struct's type checks every field. Traits: an `impl` may not change a method's
+  signature, only give a body.
+- *Java, Kotlin, Scala*: a subclass may narrow a method's result type (covariance) and add
+  members, never widen what the parent promises; Scala's refinement types (`A { type T <:
+  X }`) narrow a member and must stay inside its bound.
+- *TypeScript*: `satisfies T` checks a value against a type without changing it; an object
+  written where a type is expected may not have fields the type lacks (excess property
+  check).
+- *Jsonnet, Nix*: `+` and `//` are directional, but the right side replaces fields rather
+  than narrowing them, so a base's promise can be broken from outside.
+- *Dhall*: record completion `T::{ field = … }` fills from `T.default` and checks against
+  `T.Type`: the closest to `Button: { ..button_defaults, … }`.
+
+**Options that were weighed.**
+
+- **(a) Two equal sides** (what the book said). Simple to state ("`:` does not care about
+  order"), but a contradiction is an empty set found later, a wider set is silently ignored,
+  and the braces cannot read the fields they refine.
+- **(b) `B` refines `A`, and may add fields to an open `A`** (decided). Errors at the line,
+  the braces read `A`'s fields, and opening or closing a struct (`Only`) decides whether
+  adding is allowed.
+- **(c) The strict one-way rule: `B` may name only `A`'s fields.** Every narrowing is then a
+  closed one; `Point: { name: Str }` (section 3's "the Points that also have a name") would
+  be refused, which goes against open structs.
+
+**Consequences.** The set a statement describes is the same as under (a) wherever (a) gave
+a value: `kitchen` is the same set either way. What changes is what is refused, and where: a
+contradiction or a widening is an error at its line instead of an empty value further on.
+`A: B` and `B: A` are no longer the same thing to write, though when both build they are the
+same set. Rust code is unchanged.
+
+**Detail to settle when building: what "wider" means for a bound.** `Room: { w: > 0 }` must
+stay a narrowing, though `> 0` is not inside `Int32` taken alone (it has fractions and very
+large numbers). The reading proposed: `B`'s set is read inside `A`'s. It is refused when
+nothing is left (another kind of value, as `hall`), or when it holds every member of `A`'s
+set and more (written wider than `A` allows, as `lab`: the writer expects values `A`
+refuses). A bound that cuts `A`'s set (`> 0`) is a narrowing, and a set equal to `A`'s
+(restating `w: Int32`) is allowed.
+
+**Book changes it needs.**
+
+- The law that the order of narrowers does not matter: [Combining](book/src/set-operations/combining.md)
+  ("`:` narrows: what it chains is in all of them", "The two sides of `:` do not see each
+  other's fields") and [Saying a struct has no other
+  fields](book/src/structs/saying-a-struct-has-no-other-fields.md) ("`:` does not care about
+  order"). The pieces rule in [Saying it in pieces](book/src/names/saying-it-in-pieces.md)
+  stays symmetric and is said to be.
+- Examples that narrow the wrong way round (a wider set after a narrower one, a struct
+  written before the set it is meant to be checked against), and those that expect a
+  contradiction to give `never` (`Room: { w: "wide" }` "leaves nothing").
+- The name rule for fields brought by `:`: "A field that only `:` brings is used by saying
+  it: `number_type: _`" ([Saying it in pieces](book/src/names/saying-it-in-pieces.md))
+  becomes "the fields of what is refined are names inside the braces".
+
+**Why `of` is a field of `Only`, and not `Point: Only: { x: Int32, y: Int32 }`.** The
+shorter form would have `Only` walk the value it narrows (`Only: s: { k: never for k in …
+[n for n: _ in s] }`). That has a meaning, and the meaning is useless: a walk of the value
+sees the value after all narrowing (question 72), so in `p: Point: { x: 1, yy: 2 }` it
+finds `yy` among its fields, and the rule allows it. Nothing inside a set can tell the
+fields of its definition from the fields given later. So the allowed names must be held
+apart from the value they are about: `of`, a field of its own, with `value` as the result,
+the way every prelude struct gives an answer (`(join: { … }).text`). A shorter form for
+closed structs waits for question 59 and for the proposed `shape` (types as data, second
+part), which can read the fields a definition writes.
 
 **What the evaluator needed (three general changes, no rule about the name `Only`).**
 1. *A rule's names may be any set of texts that cannot be listed*, not only `Str` or a
@@ -1159,8 +1446,9 @@ If question 1 is settled so that a field may hold a set, the rule can be written
 
 Also considered in the study and not taken: **closed by default** (`{ … }` says all the
 fields, `.._` for "and any others": every narrowing would need `.._`, since `Room: { w: 3 }`
-would be empty); **CUE's way** (named structs closed); **the one-way rule** (`A: B` where B
-may name only A's fields: gives up that `:` does not care about order); and **a check "given
+would be empty); **CUE's way** (named structs closed); **the strict one-way rule** (`A: B`
+where B may name only A's fields: every narrowing closed, option (c) of the direction of
+`:` above); and **a check "given
 and never read"** beside the language (must guess what reading is).
 
 ---
@@ -1306,13 +1594,13 @@ Related, already open: question 28 (an output that is an `Int`), question 11 (`%
 
 ---
 
-## 54. Three ways to have no answer: `never`, a tag, and a refused input. Which is for what?
+## 54. Three ways to have no answer: `never`, a tag, and a refused input. Which is for what? And one absent value, `None` (decided 2026-11-25)
 
 **What this is about.** "There is no special way to fail" (section 5). In practice a program has three ways to say there is no ordinary answer, and the book uses all three without saying how to choose:
 
 1. **A tag in the answer's set.** `value: Int | Odd`. Whoever reads it must `match`. This is the stated way.
 2. **`never` for some inputs.** `_ => never` in a `match`, a condition, or a field that is empty for some givens. Those inputs are then "not in the struct's set": refused when compiling if known, and refused by Rust's door (`new` returns a `Result`) if they arrive.
-3. **The library's own tags**, each with its own name: `None`, `Missing`, `NotANumber`, `NotUnique`, `Unordered`.
+3. **The library's own values for "no answer"**: `None` (nothing is there), `NotANumber`, `NotUnique`, `Unordered`.
 
 ```
 half:  { n: Int, value: match n % 2 { 0 => (n / 2).floor, _ => Odd } };      // way 1
@@ -1323,25 +1611,56 @@ Both are right. They differ in who must deal with an odd `n`: with `half`, every
 
 Two further things follow from tags being plain members of a set, with no wrapper around the answer:
 
-- **Passing a failure on** takes a `match` at every layer. It can be written once for all tags, since an arm that is only a name takes what no other arm fits: `match (half & { n: of }).value { h & Int => …, failed => failed }` (checked: this builds and passes `Odd` through). The book's `quarter` example lists the tag by name instead, which does not scale to two failures.
-- **A missing thing inside a missing thing cannot be told apart.** A map whose values may be `None`: `get` gives `None` for a field that holds `None`, and `Missing` for no field, so those two are apart only because the library chose two tags. A list of `Int32 | None` searched by something that answers `None` for "not found" cannot tell "found a `None`" from "found nothing".
+- **Passing a failure on** takes a `match` at every layer. It can be written once for all tags, since an arm that is only a name takes what no other arm fits: `match (half: { n: of }).value { h: Int => …, failed => failed }` (checked: this builds and passes `Odd` through). The book's `quarter` example lists the tag by name instead, which does not scale to two failures.
+- **A missing thing inside a missing thing cannot be told apart.** A map whose values may be `None`: `get` gives `None` both for a field that holds `None` and for no field. A list of `Int32 | None` searched by something that answers `None` for "not found" cannot tell "found a `None`" from "found nothing". Whoever needs the difference writes a wrapper for the found value (`Found: { value: _ }`).
 
 **What other languages do.**
-- **Rust, Elm, Haskell, OCaml**: a wrapper: `Option<T>`, `Result<T, E>`. `Some(None)` and `None` differ, so nesting works. Passing on is short (`?` in Rust, `andThen` in Elm). A violated precondition is separate: a panic, or a type that cannot be built.
+- **Rust, Elm, Haskell, OCaml**: a wrapper: `Option<T>`, `Result<T, E>`. `Some(None)` and `None` differ, so nesting works. Passing on is short (`?` in Rust, `andThen` in Elm); a default is `unwrap_or`. A violated precondition is separate: a panic, or a type that cannot be built.
 - **Zig**: the closest to this language: an error is a tag in a set of tags, `!T` is "a `T` or one of them", and `try x` passes any error on. No nesting; errors are deliberately flat.
-- **TypeScript, Kotlin**: a union with `null`/`undefined`, narrowed by a test: the same as way 1, with the same nesting problem (JavaScript has both `null` and `undefined` for exactly the map case above).
-- **CUE**: only way 2: an error is the empty value, and it spreads to whatever holds it. There are no recoverable failures in the language.
+- **TypeScript, Kotlin, Swift, C#**: a union with `null`, narrowed by a test, with `a?.b` (a field of nothing is nothing) and `a ?? b` / `a ?: b` (a default). JavaScript has two absent values, `null` and `undefined`, for exactly the map case above, and it is a known source of confusion.
+- **Objective-C**: a message sent to `nil` answers `nil`: what reading a field of `None` does here. Its known cost is a `nil` that travels far before anyone notices.
+- **SQL**: `NULL` spreads through every expression; `COALESCE(a, b)` is `??`.
+- **CUE**: only way 2: an error is the empty value, and it spreads to whatever holds it.
 - **Go**: a second result beside the value; nothing checks that it is looked at.
 
-**Options.**
-- **(a) Leave it to each author.** As now.
-- **(b) State the rule in the book, keep the mechanisms.** *A struct gives `never` for what its giver should not have given, and a tag for what can happen in a correct program.* (`halve`'s odd number is the giver's mistake; a name missing from a database is not.) Each tag means one thing: a library never answers with a tag that its inputs may also hold (so `get` answers `Missing`, never `None`), and the book says so. The idiom for passing on (`failed => failed`) replaces the one in `quarter`. For Rust: a set of a value and tags is already an `enum`; say which shape is `Option` (one tag, `None`) and that everything else is a generated `enum`, never `Result`, since the language has no notion of which alternative is the failure.
+**Options for choosing a way.**
+- **(a) Leave it to each author.**
+- **(b) State the rule in the book, keep the mechanisms.** *A struct gives `never` for what its giver should not have given, and a value of its answer's set for what can happen in a correct program* (`halve`'s odd number is the giver's mistake; a name missing from a database is not). The idiom for passing on (`failed => failed`) replaces the one in `quarter`. For Rust: a set of a value and tags is already an `enum`; `T | None` is `Option<T>`, and everything else is a generated `enum`, never `Result`, since the language has no notion of which alternative is the failure.
 - **(c) Wrappers**: `Some: { value: _ }`, a library `Result`. Solves nesting; every reader unwraps; `Int32 | None` (section 10) goes. It is a second way of doing what sets already do.
 - **(d) Syntax for passing on** (`x?`). Shorter, but new syntax for what one arm already says.
 
-**Recommended: (b).** The mechanisms are right and fit the one idea (a failure is a member of the answer's set; a bad input is outside the struct's set). What is missing is the rule for choosing and the two idioms, and they cost a paragraph. Keep (c) and (d) out: a wrapper for the rare nested case can be written by whoever needs it (`Found: { value: _ }`), with nothing added to the language.
+**Recommended: (b).** The mechanisms are right and fit the one idea (a failure is a member of the answer's set; a bad input is outside the struct's set). What is missing is the rule for choosing and the idioms, and they cost a paragraph.
 
 **On hold:** the library's choices for `min`/`max`/`first` of an empty list (today: does not build; way 2) and `[].sum` (question 42) are instances of this rule and should follow it.
+
+### One absent value: `None` (decided by the designer, 2026-11-25)
+
+**What it is.** "Nothing here" turns up in two places: what an `Int32 | None` holds when it holds no number, and what `get` answers for a field that is not there. With a separate tag for each (say `None` and `Missing`), every reader must know which one a struct answers, and a shorthand for "this, or that when it is absent" cannot be written without a list of which tags count.
+
+**Decided.**
+
+```graph
+// prelude
+None:     { k: None for k in Str };                              // any field of `None` is `None`
+Optional: { of: _, value: of | None };                           // a value that may be absent
+"??":     { ..Binary, value: match left { None => right, v => v } };   // an entry of the binary table
+
+// a program
+port:  (get: { from: settings, at: "port" }).value ?? 8080;
+city:  user.address.city ?? "unknown";       // `None` if `address` is `None`, then "unknown"
+maybe: (Optional: { of: Int32 }).value;      // Int32 | None
+```
+
+- **One absent value, `None`.** `get`, maps, the book and the compiler's lookups by name all answer `None`; there is no second tag for "not there".
+- **Reading a field of `None` gives `None`** (optional chaining, with no syntax): `None` is the struct whose every field is `None`. `a.b.c` is `None` as soon as one step is.
+- **`a ?? b`** is `a`, or `b` where `a` is `None`. It is an entry of the prelude's table of binary operators, written in the language; `b` is worked out only when it is needed, as everything is.
+- **Rust:** `T | None` is `Option<T>`, `??` is `unwrap_or` (or `unwrap_or_else` when `b` costs something), and a field read through a value that may be `None` is `.and_then(…)` or `?`. `None | None` is `None`, so an `Optional` of an `Optional` is one `Option<T>`, not `Option<Option<T>>` as in Rust: the nesting case above is told apart with a wrapper.
+
+**Options that were weighed.** (i) Keep two tags, each with one meaning (`get` answers `Missing`, never `None`): tells nested absence apart, at the price of two words for one idea and no `??`. (ii) One `None`, with field reads giving `None` and `??` in the prelude (decided). (iii) A wrapper, `Some`, as Rust: nesting works, every reader unwraps.
+
+**Consequences.**
+- A misspelt field read through something that may be `None` is checked on the part that is not `None`: `last.cuont` in a `Stateful` struct (question 45) is an error, because `last` is `Self | None` and `Self` has no `cuont`. Where the other part is unknown (`_ | None`), a misspelt field gives `None` silently.
+- **Detail to settle when building.** "Everything is a struct" says a field that only a rule describes is not known to be there, so reading it does not build (decided 2026-11-23). `None`'s fields are given by a rule over every name, and must be readable. The two meet at one point: whether a rule whose answer is the same struct for every name (`None`, and question 86's `Any`) makes its fields known. And `{}` must not be `None`: a struct pattern asks for the fields it names, and a rule over every name asks for all of them, which only `None` has.
 
 ---
 
@@ -1350,14 +1669,14 @@ Two further things follow from tags being plain members of a set, with no wrappe
 **What this is about.** A program says what its names are. It cannot print, read a clock, ask a database or send a message; section 1 calls the language pure. A real program must do all of these. Today the pieces are spread over section 12 and the case studies, and they add up to a model that is never stated:
 
 - Rust gives **inputs** and reads **outputs** around `settle`.
-- **Kept fields** (`next`) carry a value from one settle to the next (question 45).
+- **The pass before** comes back as `last` in a struct that narrows the prelude's `Stateful` (question 45).
 - **What happened** arrives as a list input: section 12's `clicks`, section 14's `samples`.
 - **What should happen** leaves as an output that is data: section 14's `events` is a list of log lines Rust is to write.
 - A **source** is asked by name with `get` and filled by Rust (`provide_…`); not built, question 11.
 - `extern name: fn (A) => B = rust::path;` names a Rust function, used as a struct. Nothing says what that function may do.
 
 ```
-monitor: { samples: Window, …, events: Events & match [high, alarm] { … }, next: { … } };
+Monitor: Stateful: { samples: Window, …, avg: … last.avg ?? 0.float …, events: Events: match [high, alarm] { … } };
 ```
 
 The open points: may an `extern` function do something (write a file, return the time)? The compiler works a computed field out when it is read, perhaps never, perhaps once for two readers, perhaps again after a settle; a function with an effect would run an unknowable number of times. How does a program ask for something and get the reply (an HTTP request)? Where does the time come from?
@@ -1375,7 +1694,7 @@ The open points: may an `extern` function do something (write a file, return the
 - **(b) Effects in the language** (abilities). A large addition resting on ideas the language avoids.
 - **(c) Allow `extern` functions with effects**, run in an order the language would have to define. Gives up "statements are not run in order" and laziness for every program that uses one.
 
-**Recommended: (a).** It needs no new feature; it needs a section of the book ("A program in time") that says the six bullets above are one model, a sentence in section 12 that an `extern` function is pure and may run any number of times, and the request/reply pattern shown once (it is the page of section 15 with a database that is asked rather than given). It also tells question 45 what `next` is: the "next state" half of the step. Sources then need only their own small decision (question 11): they are replies keyed by name.
+**Recommended: (a).** It needs no new feature; it needs a section of the book ("A program in time") that says the six bullets above are one model, a sentence in section 12 that an `extern` function is pure and may run any number of times, and the request/reply pattern shown once (it is the page of section 15 with a database that is asked rather than given). It also tells question 45 what `last` is: the "state before" half of the step. Sources then need only their own small decision (question 11): they are replies keyed by name.
 
 **On hold:** sources; the `htmx-demo` in the language (its events and state are exactly this pattern).
 
@@ -1383,15 +1702,15 @@ The open points: may an `extern` function do something (write a file, return the
 
 ## 56. What is one `settle`? (instants, several inputs at once, and what "changed" means)
 
-**What this is about.** Section 12: Rust sets inputs with `set_…`, then `settle` "brings the outputs up to date, recomputing only what follows from what changed". With kept fields, a settle is also the moment `next` becomes current. Several things about that moment are not said, and each changes what programs mean.
+**What this is about.** Section 12: Rust sets inputs with `set_…`, then `settle` "brings the outputs up to date, recomputing only what follows from what changed". For a `Stateful` struct (question 45), a settle is also the moment the pass before is given back as `last`. Several things about that moment are not said, and each changes what programs mean.
 
 ```
-counter: { clicks: [Int32; _], step: Int32, count: Int64,
-           next: { count: … ^count + clicks.len * step … } };
+Counter: Stateful: { clicks: [Int32; _], step: Int32,
+                     count: Int64: (last.count ?? 0) + clicks.len * step };
 Span:    { lo: Int32, hi: Int32, lo <= hi: true };
 ```
 
-1. **Is every `settle` a step?** If Rust settles twice without setting anything, is `count` advanced twice? As built: yes, every settle after the first moves `next` into the kept fields (and does no other work if nothing changed). So `clicks` is counted again at each settle until Rust sets it to `[]`. Section 12 calls `clicks` "what happened since the last settle", which is true only if Rust makes it so (question 11 asks whether the list empties itself).
+1. **Is every `settle` a step?** If Rust settles twice without setting anything, is `count` advanced twice? Yes: every settle after the first is a new pass, with the one before as `last` (and does no other work if nothing changed). So `clicks` is counted again at each settle until Rust sets it to `[]`. Section 12 calls `clicks` "what happened since the last settle", which is true only if Rust makes it so (question 11 asks whether the list empties itself).
 2. **Setting two inputs that must agree.** `Span` at `lo: 2, hi: 9`; Rust wants `lo: 20, hi: 30`. "A setter that would empty the struct is refused and keeps the old value": `set_lo(20)` is refused (20 > 9), so the order of two setters decides whether a valid change goes through (question 25 notes this).
 3. **What is "changed"?** `double_changed()` is true when the value differs from before, compared how? As built: floats by their bits (so a not-a-number equals itself, and -0.0 differs from 0.0), other values by equality. Is an output that was worked out again to the same value "changed"? As built: no.
 4. **Are outputs ever seen half-updated?** As built: no; a settle works everything out before anything can be read.
@@ -1405,10 +1724,10 @@ Span:    { lo: Int32, hi: Int32, lo <= hi: true };
 
 **Options for points 1 and 2** (3 and 4 are right as built and only need saying):
 - **(a) As built**: every settle is a step; each setter is checked alone.
-- **(b) One settle is one instant, and inputs are checked together at it.** Setters never fail: they only stage a value. `settle` checks the staged inputs as a whole (sets, conditions, computed fields that would be empty) and returns a `Result`: either the whole instant happens (outputs updated, `next` moved), or nothing does and the old state stands, with the error naming the input or condition. `Span` goes from `(2, 9)` to `(20, 30)` in either order. Every successful settle is an instant, as built; inputs keep their value until set again, with no input that empties itself (that would be a rule tied to a kind of input). A program that wants "what happened since the last instant" is given it by Rust at each instant, which the generated type can make easy (`settle_with(inputs)`).
+- **(b) One settle is one instant, and inputs are checked together at it.** Setters never fail: they only stage a value. `settle` checks the staged inputs as a whole (sets, conditions, computed fields that would be empty) and returns a `Result`: either the whole instant happens (outputs updated, the pass given back as `last`), or nothing does and the old state stands, with the error naming the input or condition. `Span` goes from `(2, 9)` to `(20, 30)` in either order. Every successful settle is an instant, as built; inputs keep their value until set again, with no input that empties itself (that would be a rule tied to a kind of input). A program that wants "what happened since the last instant" is given it by Rust at each instant, which the generated type can make easy (`settle_with(inputs)`).
 - **(c) One message at a time**, as Elm: `settle(event)` with one value. Simple and atomic, but every struct Rust runs then needs an event set, and section 14's plain inputs become messages.
 
-**Recommended: (b), with points 3 and 4 written down as they are built.** It is the synchronous model (Lustre's), which is what section 14 already is; it removes the one place where the order of Rust statements changes the result; it keeps "no magic" for list inputs; and the cost is in the generated Rust only (`set_…` returns nothing, `settle` returns a `Result` where a struct has anything to check). The book gets a short definition: *an instant is one settle: the inputs as staged, the kept fields from the instant before, every output, and the kept fields of the next.*
+**Recommended: (b), with points 3 and 4 written down as they are built.** It is the synchronous model (Lustre's), which is what section 14 already is; it removes the one place where the order of Rust statements changes the result; it keeps "no magic" for list inputs; and the cost is in the generated Rust only (`set_…` returns nothing, `settle` returns a `Result` where a struct has anything to check). The book gets a short definition: *an instant is one settle: the inputs as staged, the pass before as `last`, and every output.*
 
 **On hold:** the list input that empties itself (question 11); testing conditions across inputs (question 25).
 
@@ -1518,7 +1837,7 @@ others are still sets the compiler provides, now kept in the canonical form abov
 
 ---
 
-## Decided 2026-11-23: types as data, second part (designer's option 2)
+## Decided 2026-11-23: types as data, second part (designer's option 2), and one provided `shape` (proposed 2026-11-25)
 
 - **Number types are prelude patterns.** `prelude.graph` writes `Int: Rational & % 1 == 0;`,
   `Nat: Int & >= 0;`, `Int8` … `UInt64` as `Int & >= … & <= …`, `Numeric: Rational | Float32
@@ -1548,6 +1867,115 @@ others are still sets the compiler provides, now kept in the canonical form abov
 - **Generated Rust:** a field named `type` is written `r#type`; a set of whole numbers with
   one number left out is `d != 3`; a test of several ranges never starts `matches!` with
   `..=` (`i32::MIN..=2 | 9..=12`).
+
+### Proposed: a definition's parts as data, through one provided `shape`
+
+**What it is.** A program sometimes needs to read what a *set* says, not what a value
+holds: which fields a struct type writes, which of them are given and which worked out, its
+conditions, whether it is closed. Today each need is met on its own:
+
+- `Only` (question 49) walks a value given as `of` to find the allowed names, because a
+  walk of the value itself would see fields given later.
+- `by_fields` and `data` (prelude) compare and list "the data fields" by leaving out a
+  hand-written list of behaviour names (`notation: in ["add", …, "repr", "display",
+  "suffix"]`); question 7 asked which fields count.
+- A derive of `repr` (question 29) walks `self`, and so also meets computed fields.
+- `Self` (question 72) is provided only so that a definition can name its own set.
+
+**Proposed.** One struct the compiler provides, `shape`, listed in the prelude's section of
+what only the compiler provides. Narrowed with a set as `of`, its `value` describes that set
+as plain data:
+
+```graph
+Counter: Stateful: { clicks: [Inc; _], count: (last.count ?? 0) + clicks.len };
+(shape: { of: Counter }).value
+// { fields: { last: { set: Counter | None, given: true },
+//             clicks: { set: [Inc; _], given: true },
+//             count: { set: Nat, given: false } },
+//   conditions: [],
+//   open: true }
+
+Span: { lo: Int32, hi: Int32, type: lo <= hi };
+(shape: { of: Span }).value.conditions        // [the set of `{ lo, hi }` with lo <= hi]
+
+Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+(shape: { of: Point }).value.open              // false
+```
+
+With it, the helpers above are written from what a definition says:
+
+```graph
+Only:      { of: {}, names: [k for [k, _] in (shape: { of }).value.fields],
+             value: of: { k: match k { in names => _, _ => never } for k in Str } };
+// the given fields of a value `of` of the set `set`
+given:     { of: _, set: _, value: [[k, of[k]] for [k, { given: true }] in (shape: { of: set }).value.fields] };
+// copied in with `..by_fields`, so `Self` is the set it is copied into
+by_fields: { eq: { left: _, right: _,
+                   value: (given: { of: left, set: Self }).value == (given: { of: right, set: Self }).value }, … };
+```
+
+- **`shape` is not a field on every value.** CLAUDE.md forbids a field nobody wrote that
+  every value seems to have (`v.shape`, `v.type`). `shape` is one struct, read by narrowing
+  it, as `join` is.
+- **`type` keeps its meaning**: the Bool field a struct type computes, its condition
+  (question 70). `shape` lists it among `conditions`; it adds no `type` to any value.
+- **It would replace `Self`** where `Self` is used to read a set's parts, and simplify
+  `Only`, `by_fields`, `data`, `repr` and derive-like helpers: the "given" fields are told
+  from computed and behaviour fields by what the definition says, so the `notation` list
+  goes. Whether `Self` itself can be written with `shape` (the set the value being defined
+  was made by) depends on the same detail as `Self` under narrowing (question 72).
+- **Worked out when compiling.** A set is known when compiling, so `shape` leaves nothing in
+  the generated Rust; a derive written with it is Rust's `#[derive]` written in the
+  language.
+
+**Recursive sets.** `List: Empty | Cons` with `Cons: { first: _, rest: List, … }`: the
+fields of `shape` hold sets as values, so `rest`'s `set` is the set `List` itself, not
+unfolded, and `(shape: { of: Cons }).value` is finite. A union answers with its alternatives
+(`{ any_of: [Empty, Cons] }`, a fourth form beside fields, conditions and open). A helper
+that walks deeper narrows `shape` again by a field's `set`, and must stop itself: either by a
+depth it is given, or by keeping the sets it has met and comparing with `==`, which needs
+equality of sets decided (it is exact for sets of numbers today, question 10).
+
+**Dependent sets.** A field whose set depends on another field: `Span`'s `hi: Int32: >= lo`,
+or `Vec: { n: Nat, items: [Float64; n] }`. A field's `set` cannot be one plain set there.
+Proposed: `fields` gives each field's set with the other fields not known (`hi: Int32`,
+`items: [Float64; _]`), and what ties fields together is in `conditions`, each a set of whole
+values (the `{ lo, hi }` with `lo <= hi`), so `v is c` tests one. The alternative, a field's
+set as a struct to narrow with the other fields (`{ given: { lo }, set: Int32: >= lo }`), is
+exact but makes every reader of `shape` handle two kinds of field.
+
+**What other languages do.**
+
+- *Zig*: `@typeInfo(T)` gives a struct describing a type (its fields, their types, defaults),
+  used while compiling; the closest model to this proposal. `@Type` builds a type back.
+- *C++26*: static reflection, `^^T` and `std::meta::members_of`, worked out while compiling.
+- *Rust*: no reflection; `#[derive]` macros read a type's tokens. Each derive is a program
+  of its own outside the language.
+- *Haskell*: `GHC.Generics` turns a type into a representation type (`Rep`) of sums and
+  products that generic code walks.
+- *TypeScript*: `keyof T` and mapped types read a type's fields while checking.
+- *Go, Java, C#, Python*: reflection while the program runs (`reflect`, `getFields`,
+  `dataclasses.fields`), with its cost and with no check while compiling.
+- *CUE*: no reflection struct; definitions are values, and closedness is a property of a
+  definition.
+
+**Options and their consequences.**
+
+- **(a) As now:** walks of values, the `notation` list, `Only`'s `of`, the provided `Self`.
+  Nothing new is provided, but each helper has its own trick, and "which fields are data" is
+  a hand-kept list of names.
+- **(b) One provided `shape`** (proposed): one listed thing in place of several tricks; every
+  question about a set is answered the same way. Cost: what `shape` gives (the forms of a
+  union, a dependent field, a condition) must be fixed and documented, and it is a second
+  thing only the compiler provides beside the `raw_…` primitives.
+- **(c) A field on every value** (`v.type`, `v.shape`): shortest, and forbidden by
+  CLAUDE.md.
+- **(d) Several provided structs** (`fields_of`, `conditions_of`, `is_open`): each smaller,
+  but more names that every program sees (the problem of syntax question K).
+
+**Recommendation: (b), after `self`, `Self` and the direction of `:` are built**, so that its
+first users (`Only`, `by_fields`, a `repr` derive) can be rewritten on it and measured
+against what they replace. Decide then whether `Self` stays a provided name of its own.
 
 ---
 
@@ -1733,7 +2161,7 @@ ten:      evens[..10];                    // the first ten: read ten, stop
 | `[1..]` as "every whole number from 1" | the set `Int & >= 1` |
 | `cycle xs` (round and round) | `xs[i % xs.len]` |
 | "the first member that fits", in a list with no end | a struct that combines with itself, given a number of steps it may take (section 8) |
-| events that keep arriving | Rust settles the struct as often as it likes; `next` keeps what must be kept (section 12) |
+| events that keep arriving | Rust settles the struct as often as it likes; `last` gives back what the pass before worked out (question 45) |
 
 In each case the bound that an endless list leaves unsaid is said where the list is made.
 That is the same trade the language makes everywhere else: a wide thing is narrowed before it
@@ -1859,11 +2287,9 @@ uses a guard on a field (`if c { … }`) or a default mark instead.
 **Consequences.** Two ways to write one thing, which the book would state as "short for" in
 section 5. A `match` on a Bool stays valid. No change to what builds.
 
-**Not proposed: a shorthand for "this, or that when it is missing"** (`v else d`, Swift's
-`??`, Kotlin's `?:`). "Missing" is not one thing here: the library's tags that mean "no
-value" are `None`, `Missing`, `NotANumber` and `NotUnique`, and a program has its own. A
-shorthand would need a list of which tags count, kept in the compiler. The `match` says which:
-`match v { Missing => d, found => found }`.
+**A shorthand for "this, or that when it is absent"** is a separate entry of the prelude's
+binary table, `a ?? b`, because there is one absent value, `None` (question 54):
+`(get: { from: m, at: k }).value ?? 0`. It is not a form of `if`.
 
 **Recommended:** add `if … then … else …` as that shorthand. Not built: it is new notation
 that was not asked for by name.
@@ -2084,32 +2510,40 @@ read). That is question 51's subject ("what must the compiler be able to see").
 failure that changes a program's meaning from outside becomes an error at the line. I would
 not take (e): tests by name are most of what `match` is for. Not built beyond (a).
 
-## 64. A field with a usual value: `&` cannot give one, so components are copied
+## 64. A field with a usual value (decided 2026-11-25: the usual values are copied in with `..`, and `:` checks them)
 
-**The problem.** An element is given its fields with `&`. A daisyUI button has a colour, a
-size and a look, each with a usual value, and one wants to say only what differs:
+**The problem.** A daisyUI button has a colour, a size and a look, each with a usual value,
+and one wants to say only what differs. A plain element is given its fields by narrowing:
 
+```graph
+p: { class: "lead", body: "Hello" }                       // an element: narrowed
+Button: { color: Color, size: Size, look: Look, body: Html, … };
+button_defaults: { color: "neutral", size: "md", look: "solid" };
 ```
-p   & { class: "lead", body: "Hello" }          // an element: `&`
-{ ..btn, color: "primary", body: "Save" }       // a component: copied
+
+Narrowing alone cannot give a usual value. `Button: { size: "md", … }` says `size` *is*
+"md", so narrowing it by `{ size: "lg" }` is a contradiction. And `Button: { size: Size, …
+}` says `size` is some size not known yet, so `Button: { body: "Save" }` has a class that is
+not known. Section 3's answer is to copy a struct that has every field and replace the ones
+that differ, with `..`. A field written beside `..` is not checked against the one it
+replaces, so on its own a copy lets `size: "huge"` through, and each component had to repeat
+the check as a condition (`size is Size: true`).
+
+**Decided (the designer, with the direction of `:`, question 49).** The two are used
+together, each for its own job:
+
+```graph
+save: Button: { ..button_defaults, color: "primary", body: "Save" };
+huge: Button: { ..button_defaults, size: "huge" };        // error at this line
 ```
 
-`&` cannot do the second. `btn: { size: "md", … }` says `size` *is* "md", so
-`btn & { size: "lg" }` is `never`. And `btn: { size: Size, … }` says `size` is some size not
-known yet, so `btn & { body: "Save" }` has a class that is not known. The book's answer is
-section 3's: "this is also how a default is written: copy a struct that has every field, and
-replace the ones that differ". So components are copied with `..`, and since a field written
-beside `..` is not checked against the one it replaces, each component has a condition that
-checks it (`size is Size: true`), which `..` copies.
-
-It works, and a wrong variant does not build. What is unsatisfying:
-
-- Two notations side by side in one page, for things that look alike.
-- `btn & { color: "primary" }`, the natural thing to try first, is `never`, and the error is
-  about a struct with no value, not about defaults.
-- The check is written twice in each component: the usual value, and the condition.
-- The error for `{ ..btn, size: "huge" }` is "this struct has no value: one of its
-  conditions does not hold". It does not say which, or what was allowed.
+- `..button_defaults` fills the fields the braces do not write (`size`, `look`), as Rust's
+  struct update does. The usual values are plain values, written once, and copied in.
+- `Button:` checks every field of the result against `Button`: `size: "huge"` is not a
+  `Size`, and the error is at that line, naming `size`, what `Size` allows and what was
+  written.
+- No value "gives way" to another: a field still has one value, and narrowing still only
+  narrows. Nothing new is added to the core; the components drop their repeated conditions.
 
 **What other languages do.**
 
@@ -2117,28 +2551,27 @@ It works, and a wrong variant does not build. What is unsatisfying:
   "one of these, and `md` if nothing else is said". Unifying with `size: "lg"` gives "lg".
 - *Nickel*: `size | default = "md"`; merging with a value that is not a default wins.
 - *Dhall*: record completion, `Button::{ color = "primary" }`, fills the rest from a
-  `default` record that the type carries.
-- *Jsonnet*: objects inherit, `btn { color: "primary" }`: what the language's `..` does.
-- *Rust*: `Button { color: Primary, ..Default::default() }`: copy and replace, as here.
+  `default` record that the type carries and checks the result against the type: the
+  decided form, with the defaults named apart from the type.
+- *Jsonnet*: objects inherit, `btn { color: "primary" }`, with no check of the result.
+- *Rust*: `Button { color: Primary, ..Default::default() }`: copy and replace, checked by
+  the struct's type, as decided here.
 
-**Options.**
+**Options that were weighed.**
 
-- **(a) Keep it** (built): `..` for anything with usual values.
-- **(b) A default that `&` respects**: some way to say "this value, unless narrowed
-  otherwise", as CUE and Nickel have. Then `btn & { color: "primary" }` works, elements and
-  components are written alike, and the set is written once (`size: Size`, usually "md").
-  This is a change to what a field's statement can say, at the core: a value that gives way.
-  It touches "a struct with an empty field is empty" (question 2) and question 49.
-- **(c) Copy everything**: write elements with `..` too (`{ ..p, class: "lead" }`), for one
-  notation. It works today, since an element is a struct with one known field. It gives up
-  the check `&` makes and the look you wrote.
+- **(a) Copy alone**, with a condition in each component to check it: works, but the check
+  is written twice and its error does not say which field.
+- **(b) A default that narrowing respects** ("this value, unless narrowed otherwise", as CUE
+  and Nickel): one notation for elements and components, but a value that gives way is a
+  change at the core, and it touches "a struct with an empty field is empty" (question 2).
+- **(c) Copy everything**, elements included: one notation, no check.
+- **(d) `..` to fill, `:` to check** (decided): two notations, each with one meaning already
+  in the language; the check comes from the direction of `:` and needs nothing new.
 
-**Consequences.** (b) is the only one that makes `card & { title: "Hi" }` mean what a reader
-expects, and it is not a library matter. Until it is decided, improving the error is
-possible on its own: a condition that fails could say which one and with what value.
-
-**Recommended:** (a) now; decide (b) together with question 49, where "does a struct say all
-of its fields" is already asked. If (b) is refused, keep (a) and improve the error.
+**Consequences.** Components are written `Name: { ..name_defaults, … }`. A component's
+usual values live in a plain struct beside it, which a program can copy, change or read
+like any value. `Button: { color: "primary" }` without the copy is still a `Button` whose
+size is not known yet: it is the fill that gives the usual values, never the set.
 
 ## 65. What a notebook shows, and what it shows for an element
 
@@ -2397,44 +2830,116 @@ Yours: "Why isn't it just Html & everything." Built so:
 - **Examples write `page: main & { … }`**, never `Html & main & …`: an element is already
   `Html`. `Html` is written as a set where a field may hold any HTML (`content: Html`).
 
-## 72. Naming the value being defined: `e & { … }` (built 2026-11-23; replaces a struct's own `fields`)
+## 72. Naming the value being defined: `self` and `Self` (decided 2026-11-25), and a name of one's own, `e: …` (built 2026-11-23)
 
-(This was the second question numbered 70, "A struct's own `fields`, inside its braces". That
-answer, a bare `fields` meaning "this struct's fields", was magic and is removed.)
-
-**What it is about.** A definition had no name for the value it describes. Two things need
-one:
+**What it is about.** A definition needs a name for the value it describes, and sometimes
+for the set it describes. Three things need one:
 
 - The HTML library. An element's `html` must list the attributes somebody gave it by
-  narrowing (`a & { href: "/x", class: "link", body: "Go" }` is `<a class="link"
+  narrowing (`a: { href: "/x", class: "link", body: "Go" }` is `<a class="link"
   href="/x">Go</a>`), and the element's definition cannot name them: they are whatever was
   added later.
 - "Everything is a struct" (T-types-as-data, Part 6). A type with one stored field writes its
   other fields from the value: `floor`, `display`, and sometimes the value itself (`abs` of a
-  number that is not negative is that number).
+  number that is not negative is that number). A derive written in the language (question
+  29) walks the value's own fields.
+- State (question 45). `Stateful: { last: Self | None }` must say "the pass before of
+  whatever narrows me", which is a set, not a value: `Counter`'s set when `Counter:
+  Stateful: { … }` is written.
 
-**Decided (your proposal) and built.** The pattern that names a value, `x & Set`, written on
-the right of a statement:
+### `self` and `Self` (decided by the designer, 2026-11-25)
+
+**Decided.** Two names that the compiler provides, listed in the prelude's section of what
+only the compiler provides (beside the `raw_…` primitives):
+
+- **`self`: the value being defined**, with every field it has, those brought by `:` and
+  those added later by narrowing included. It is a name in scope inside the braces, never a
+  field: a walk (`for [k, v] in self`) does not meet a field called `self`, and nothing reads
+  `x.self`.
+- **`Self`: the set of the definition that narrows by this one or copies it in.** Written in
+  a definition used on its own, it is that definition's set; copied in with `..`, it is the
+  set of the braces it is copied into; narrowed by (`Counter: Stateful: { … }`), it is the
+  refining definition's set, `Counter`.
+
+```graph
+Stateful: { last: Self | None };
+Counter:  Stateful: { clicks: [Inc; _], count: (last.count ?? 0) + clicks.len };
+// in Counter, `last` is `Counter | None`, so `last.count` is checked against Counter's fields
+
+Money: { cents: Int,
+    display: f"{(cents / 100).floor}.{cents % 100:02} EUR",
+    owed:    match cents < 0 { true => Self: { cents: 0 - cents }, false => self },
+};
+
+described: { repr: (join: { parts: [f"{k}: {v.repr}" for [k, v] in (data: { of: self }).value],
+                            by: ", " }).text };
+Point: { x: Int32, y: Int32, ..described };      // in the copy, `self` is the Point
+```
+
+**What other languages do.**
+
+- *Rust*: `self` is the value a method is given and `Self` the type of the `impl`; inside a
+  trait, `Self` is the type that implements it, which is the reading decided here for
+  narrowing (`Self` in `Stateful` is `Counter`).
+- *Swift*: `self` and `Self` the same way; in a protocol, `Self` is the conforming type.
+- *TypeScript*: the `this` type in a class or interface is the type of whatever extends it
+  ("polymorphic `this`").
+- *Python*: `self` is passed in; `typing.Self` (3.11) is the class it is used from,
+  subclasses included.
+- *Jsonnet*: `self` is the object after every later `+`, and a later `+` may *replace* a
+  field a base worked from, so a base's promise can be broken from outside.
+- *Nix*: `rec { … }` fixes names where written; late binding is a hand-written fix-point.
+- *CUE*: no `self`; an alias (`X={ … }`) names a value.
+
+**Options that were weighed.**
+
+- **(a) No provided name; a definition names its value with a pattern name** (`Element: e:
+  Html: { … }`, built below). Nothing provided, but each definition picks a name, and no
+  name exists for the set, so `Stateful` cannot be written.
+- **(b) `self` and `Self` provided** (decided). One spelling everywhere, the same as Rust's,
+  and `Stateful` is one ordinary line. Cost: two names the compiler provides, listed in one
+  place.
+- **(c) A field of every value** (`v.self`, `v.type`): forbidden by CLAUDE.md, since every
+  struct would seem to have a field nobody wrote.
+
+**Consequences.** Since narrowing only narrows, the Jsonnet pitfall does not arise: what a
+field worked out from `self` can change by is more being known, never a field replaced. A
+field that needs itself through `self` has no value (`{ a: self.a + 1 }`), as `{ a: a + 1
+}`. In Rust, `self` is `self` and `Self` is `Self`. The pattern name below stays: it names
+an outer value from inside nested braces, where `self` is the inner one.
+
+**Detail to settle when building: `Self` under narrowing.** `Stateful: { last: Self | None
+}` works only if `Self` there means `Counter`. So `Self` is the set of the definition that
+refines, not of the one it is written in. Options: (i) the definition the text is written
+in (`Stateful`: then `last` has no `count` and `Stateful` is useless); (ii) the definition
+the statement defines, `Counter` in `Counter: Stateful: { … }`, and in a chain `A: B: C: {
+… }` the name `A` (recommended: it is Rust's trait `Self`); (iii) the nearest refining one
+(`B` for `C`), which makes a chain's meaning depend on how it is grouped. In a narrowing
+written in place, `(Stateful: { … })`, `Self` is the set of that expression.
+
+### A name of one's own: `e: …` (built 2026-11-23)
+
+The pattern that names a value, written on the right of a statement before the rest:
 
 ```
-Element: e & Html & { element: Str,
+Element: e: Html: { element: Str,
     text: "<{}{}>{}</{}>",
-    with: [element, (attrs_of & { of: e }).attrs,
+    with: [element, (attrs_of: { of: e }).attrs,
            [inside for ["body", inside] in e], element],
 };
 
-Money: m & { cents: Int,
+Money: m: { cents: Int,
     display: f"{(m.cents / 100).floor}.{m.cents % 100:02} EUR",
-    owed: match m.cents < 0 { true => Money & { cents: 0 - m.cents }, false => m },
+    owed: match m.cents < 0 { true => Money: { cents: 0 - m.cents }, false => m },
 };
 
-Budget: b & { limit: Int } & { [k, Int & <= b.limit] for k in r".*_cost" };
+Budget: b: { limit: Int }: { [k, Int: <= b.limit] for k in r".*_cost" };
 ```
 
-**What it means.** The right of `:` is a pattern, the set of the values that fit it. `e & S`
+**What it means.** The right of `:` is a pattern, the set of the values that fit it. `e: S`
 fits what is in `S` and names it `e`. So `Element` is the set of every value `e` that is in
 the braces, and the braces may say things about `e`: `{ e : e is in S(e) }`. A value made
-later by narrowing (`a & { href: "/x" }`) is in `Element` when it meets the braces *with `e`
+later by narrowing (`a: { href: "/x" }`) is in `Element` when it meets the braces *with `e`
 being that value*. That is the whole rule, and everything below follows from it:
 
 1. **`e` is the value after all narrowing.** `for [k, v] in e` sees what was added later. Nothing is "late bound" by a special rule: a set described by a property of
@@ -2595,7 +3100,7 @@ The designer decided, after the design in `tmp/analysis/T-types-as-data.md` Part
   struct whose `type` is true and which follows the rule. `Bool` being a leaf stops the regress
   at `type: true`. Whether it replaces Q70's hook is decided when it is built.
 - **Q69 changes with it:** a field that only a rule describes is not known to be there, so
-  reading it does not build (`get` gives `Missing`). Otherwise a rule over `r".*"` would make
+  reading it does not build (`get` gives `None`). Otherwise a rule over `r".*"` would make
   every misspelt field wait instead of fail.
 - **No core rule depends on how a name is spelt** (CLAUDE.md). The pattern rule added on
   2026-11-23 ("a prelude set before `&` in a pattern is a test") is one and goes, by the `:`
@@ -2874,7 +3379,7 @@ was not used was refused (question 40). Three rules, and the second had an excep
 `in`, after `is`, nested in lists and structs). A name is **read** if anything in scope says
 something about it: a statement of the file or of an included file, a name of the library or
 of the language, a field of the braces around, a name an outer pattern made, a field walked.
-Then the part looked at must be in that name's value (it constrains, like a set: `Missing`,
+Then the part looked at must be in that name's value (it constrains, like a set: `None`,
 `Int`, an outer `x`). Otherwise the name is **new**: it is the part, narrowed by whatever else
 the pattern says about it. A name said twice in one pattern must match equal parts
 (`[x, x]`). `n & Int` says of a new `n` what the statement `n: Int` says of a name: `n` is
@@ -2911,8 +3416,8 @@ name one scope out.
 `graph!`):
 
 1. `W-PATTERN-NEW-NAME`: an arm that is only a new name the arm never reads, one slip from a tag or a set in scope ("this makes a new name
-   `Missign`, which fits anything: nothing in scope is called `Missign`", help "did you
-   mean `Missing`?"). Told by the names around, not by capitals: no rule, not even a
+   `Nnoe`, which fits anything: nothing in scope is called `Nnoe`", help "did you
+   mean `None`?"). Told by the names around, not by capitals: no rule, not even a
    lint, looks at how a name is spelt (`CLAUDE.md`); names of three letters or fewer are
    left alone, since every short name is a slip of another.
 2. `W-ARM-NEVER`: the arm that names the rest of a `match` is never taken, because in every
@@ -3015,8 +3520,8 @@ of `f"…"`, a `for` whose name pattern held an `&` beside `in`, two statements 
 intersect with `&`. Here they are one operation, so one sign.
 
 **Open, for you.** (a) The `e: Html: { … }` naming of question 72 reads the same as before:
-the first name of a chain that nothing in scope has. Self-reference is not decided (Part III
-of `S-self.md`); nothing here changes it. (b) A narrowing inside a hole of `f"…"` takes
+the first name of a chain that nothing in scope has. Self-reference is the provided `self`
+and `Self` (question 72). (b) A narrowing inside a hole of `f"…"` takes
 parentheses, since `:` there starts Rust's format spec: `f"{(x: Int).abs}"`.
 
 Built: `crates/graph-syntax/src/book/parse.rs` (`expr`, `head`, `both`, `statement_after`),
@@ -3047,8 +3552,8 @@ follow.
   `Ui::From`, `Ui::Decided` (crate graph-ui).
 - **Controls** are in the panel and at the cell that declares each input; the cells that
   only read an input show it as a chip; the notebook's runner box becomes a one-line strip.
-- **The kind of runner is not said in the program.** It is inferred from compiler facts (kept
-  fields; being in the prelude's `run.update`), may be picked in the panel, and is stored in
+- **The kind of runner is not said in the program.** It is inferred from compiler facts (narrowing
+  `Stateful`; being in the prelude's `run.update`), may be picked in the panel, and is stored in
   the notebook's metadata, never in the `.graph` file.
 - **One kind per notebook**; the other exported structs run plain beside it.
 - **A Custom runner is never overwritten.** When the program changes, the panel says that the
@@ -3286,7 +3791,7 @@ the decision as it was first made; read "lists every input it needs" as "may lis
    (question 80): a field that holds a struct is kept whole and lent, `fn p(self) -> &'a Pair`,
    whatever its fields are.
 
-## 79. `export App: { … };` (decided 2026-11-24, built)
+## 79. How a struct says it is exported: `export App: { … };` (decided 2026-11-24, built), and data the postlude reads in place of the keyword (proposed 2026-11-25, queued)
 
 **What it is.** A struct written only to be exported is written twice: once to define it and
 once to export it.
@@ -3309,6 +3814,76 @@ export. Option 3 would make every name a Rust item, against "pay for what you us
 **Decided (the designer, 2026-11-24): option 2.** `export App: { … };` is exactly
 `App: { … }; export App;`. `export Name = rust::Path;`, which chooses the Rust type that
 keeps a set's values, is a different item and unchanged.
+
+### Proposed: no `export` keyword; each struct says how it is built, as data
+
+**What it is.** The compiler mode is data the postlude reads (`mode: Release;` in main,
+syntax question C). The same could hold for everything the `export` keyword and its
+`= rust::Path` form say today, and for one more choice that has no spelling yet:
+
+- **whether Rust sees the struct** (`export App;`);
+- **the Rust type that keeps a set's values** (`export Int32 = i32;`);
+- **how its outputs are worked out**: memoized (each step kept once worked out, with the
+  dependency tracking that costs; question 81) or recomputed at each read. In Leptos and
+  other signals libraries, recomputing a cheap step is often faster than tracking it.
+
+The designer's sketch: a struct says `calc: Memoize | Recompute`, `store: RustType` and
+`export: Bool`, and the postlude reads them.
+
+```graph
+// as fields of the struct (the sketch)
+App: { db: Db, page: (render: { db }).value, export: true, calc: Recompute };
+Int32: Int: >= -2147483648: <= 2147483647;
+Int32: { store: "i32" };      // a set of numbers has no fields, so this does not fit
+```
+
+**The caution.** Plain field names on every struct are a problem twice over:
+
+- **They collide with users' fields.** A shop has a `store`; a report has an `export`; a
+  calculator has a `calc`. Such a program's own field would be read by the postlude as an
+  instruction, or the program must rename it.
+- **They become fields every struct seems to have**, which CLAUDE.md forbids ("No field is
+  magic"). A walk (`for [k, v] in app`), `data`, `by_fields`, a `repr` derive and the Rust
+  outputs would all meet `export` and `calc` beside the data; a struct closed with `Only`
+  would have to allow them. And a set that is not a struct (`Int32`) has no fields to say
+  `store` with.
+
+**What other languages do.**
+
+- *Rust*: `pub` and attributes (`#[derive]`, `#[repr(C)]`, `#[inline]`): said beside the
+  item, in a syntax of their own, never as fields of the value.
+- *Java, C#, Python*: annotations and decorators: data about a declaration, kept apart from
+  its members, read by tools and the compiler.
+- *Leptos, Solid*: `create_memo` versus a plain closure: the choice to memoize is written
+  where the value is made.
+- *Cargo, CUE tooling*: build settings in a manifest beside the code (`Cargo.toml`,
+  `cue.mod`), keyed by name.
+
+**Options and their consequences.**
+
+- **(a) Keep the keyword** (built): `export App;`, `export App: { … };`, `export Int32 =
+  i32;`. No collision; the language has a statement kind only the compiler reads, and
+  `calc` has no place yet.
+- **(b) Plain fields on the struct** (the sketch): beside the definition, but three names
+  collide with users' fields and appear in every walk; sets that are not structs cannot use
+  them.
+- **(c) One field name grouping them**, read by the postlude as `main.mode` is: `App: { …,
+  build: { export: true, calc: Recompute } }`. One collision instead of three, and one name
+  to leave out of walks, but it is still a field every struct may seem to have, and still
+  not available to `Int32`.
+- **(d) One name per file, outside the structs**, keyed by the definition: `build: { App:
+  { export: true, calc: Recompute }, Int32: { store: "i32" } };`. Several statements about
+  `build` are pieces of one definition (they combine), so each piece can be written beside
+  the definition it is about. No struct gains a field, sets that are not structs are covered,
+  and the postlude reads each file's `build` as it reads `main.mode`. Cost: the name of the
+  definition is written twice, and `build` is one more name every program sees (syntax
+  question K: the "arm can never match" error guards it).
+
+**Recommendation: (d)**, as the trade that keeps "no field is magic" and covers every set;
+**(c)** if the designer prefers the setting written inside the braces it is about. `export
+App: { … };` stays as a shorthand for the definition plus its `build` piece until the
+postlude is written. The value of `store` needs its own form: a text naming a Rust path, or a
+prelude struct (`Rust: { path: "i32" }`) the postlude reads.
 
 ## 80. The Rust API of a struct Rust runs: sets as types, one type per set, inputs changed together, outputs lent (decided 2026-11-24, built; `settle` replaced by question 81)
 
@@ -3416,8 +3991,8 @@ side. When requesting a value from the outputs in rust, the minimum is recompute
   input that differs from the copy taken before the closure ran the cells it reaches
   (directly or through other steps, from the static dependency graph) are taken, as straight
   code. Setters stay as one-line shortcuts, `set_x(v)` is `update(|i| i.x = v)`.
-- A struct with kept fields moves to its next instant with `step()`: each kept field becomes
-  what `next` says now, through `update`. There is no other instant.
+- A `Stateful` struct (question 45) moves to its next pass with `step()`: the fields read
+  through `last` are given back, through `update`. There is no other instant.
 - No `settle`, no `…Settled` view, no `is_stale`, no `…_changed()`: a reader that wants to
   know whether an output changed keeps the value it read and compares (graph-html's page diff
   compares the old and new page already; the reactive-page example does so).
@@ -3648,7 +4223,7 @@ name](book/src/data/reading-a-field-by-its-name.md).
 
 **What it is.** `s.x` reads a field whose name is written in the program. A program that
 holds the name in a value (walked from a table, given by Rust, worked out) had no way to read
-the field except the library's `get`, which always answers "the field or `Missing`", even
+the field except the library's `get`, which always answers "the field or `None`", even
 where the name is certainly there. The motivating program, a syntax table:
 
 ```
@@ -3680,7 +4255,7 @@ which would be a second spelling for what brackets already mean.
 **3. A name that is not there.** *It must be known to be there, as `s.x` and `xs[i]` must*:
 where the compiler cannot see that every name `k` may be is a field, the program does not build
 (`E-NO-FIELD`, naming the field, "the name may be `"q"`", and the help: narrow with a `match`,
-or use `get`). `get` stays as it is and is the read that asks: the field, or `Missing`. The
+or use `get`). `get` stays as it is and is the read that asks: the field, or `None`. The
 two are one idea with two answers for "not there", not two ways of doing one thing: `s[k]` says
 the name is there, `get` asks.
 
@@ -3696,10 +4271,10 @@ Options for "not there" and their consequences:
   be read only when the list is known to have it"); no run-time failure; static = dynamic
   without a new tag. Cost: on a map from Rust, `m[k]` with `k: Str` never builds; it is
   `(get: { from: m, at: k }).value`, which is longer.
-- **(b) `Missing` where it is decided as the program runs.** `m[k]` on a map would be
+- **(b) `None` where it is decided as the program runs.** `m[k]` on a map would be
   `get`, and `s[k]` with `k: Str` on a struct with known fields would be its fields or
-  `Missing` (a `match` with `_ => Missing` in Rust). Shorter for maps; but then positions of a
-  list whose length arrives would for consistency also give `Missing`, which changes lists,
+  `None` (a `match` with `_ => None` in Rust). Shorter for maps; but then positions of a
+  list whose length arrives would for consistency also give `None`, which changes lists,
   or lists and fields differ (a special case).
 - **(c) `never` as the program runs, refused at Rust's door.** A struct reading `m[k]` would
   refuse, in `new`, inputs whose map lacks `k`. Matches question 54's way 2, but it puts a test
@@ -3897,18 +4472,10 @@ Postlude Questions").
    its prelude (edition), so names added in a new edition cannot change old programs ("just
    prelude updates, so you can swap between preludes to get different language editions").
    Within an edition the guards stay: the `E-PATTERN-NEVER` error and the frozen-names test.
-3. **Queued, needs a write-up before building: the `export` keyword goes away.** Like the
-   compiler mode, each struct says, as data the postlude reads, how it is optimised and stored:
-   `calc: Memoize | Recompute` (whether to pay for dependency tracking; per Leptos, recomputing
-   is often faster than memoizing), `store: RustType` (the Rust type bound, if wanted),
-   `export: Bool`. Caution for the write-up: plain field names like `store`/`export` on every
-   struct collide with users' own fields and become magic fields every struct seems to have
-   (forbidden by CLAUDE.md); consider grouping them under one name the postlude reads, as
-   `main.mode` does, and state the trade-off.
+3. **Queued: the `export` keyword goes away**, each struct saying as data the postlude reads
+   how it is exported, stored and worked out. Written up in question 79.
 4. **Queued write-ups:**
-   - Operator implementations as a program-wide union: `add: ^add | { left: Vec2, right:
-     Vec2, value: … }`, where widening an included definition extends it for the whole
-     program, with an orphan check (an arm must involve a type the file defines) and an
-     overlap error.
+   - Operator implementations as a program-wide union (`add: ^add | { left: Vec2, right:
+     Vec2, value: … }`): written up in question 47.
    - Fix the outdated `self`/`this` hint at `crates/graph-compiler/src/book/eval.rs` (around
-     line 1172) to point to naming the value (`Room: r: { … }`).
+     line 1172) to point to the provided `self` (question 72).
