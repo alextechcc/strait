@@ -16,6 +16,8 @@
 //! `PriceSettled` (a `const fn` that returns the constant, no field behind it). It is not a
 //! field of `PriceOutputs`, which holds what each value works out: a constant is read from
 //! the type (the designer, 2026-11-24). It has no `…_changed`: it never changes.
+//!
+//! `t` is a struct output, kept whole as a `Tax` and read by reference (`t() -> &Tax`).
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
@@ -47,10 +49,10 @@ mod price {
     #[derive(Clone, Debug)]
     pub struct Price {
         n: i32,
-        t_tax: Ratio<i64>,
+        t: Tax,
         gross: Ratio<i64>,
         stale: bool,
-        t_tax_changed: bool,
+        t_changed: bool,
         gross_changed: bool,
     }
 
@@ -79,19 +81,31 @@ mod price {
         #[must_use]
         pub fn new(inputs: PriceInputs) -> Self {
             let PriceInputs { n } = inputs;
-            let t_tax = t_tax(n);
+            let tax = t_tax(n);
             Self {
                 n,
-                t_tax,
-                gross: t_tax + n as i64,
+                t: Tax { tax },
+                gross: tax + n as i64,
                 stale: false,
-                t_tax_changed: false,
+                t_changed: false,
                 gross_changed: false,
             }
         }
 
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> PriceInputs {
+            PriceInputs { n: self.n }
+        }
+
+        /// Changes the inputs at once, as their setters would.
+        pub fn update(&mut self, f: impl FnOnce(&mut PriceInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_n(next.n);
+        }
+
         /// Sets `n`; the next `settle` reports what it reaches.
-        pub fn set_n(&mut self, v: i32) {
+        pub const fn set_n(&mut self, v: i32) {
             if self.n != v {
                 self.n = v;
                 self.stale = true;
@@ -105,13 +119,13 @@ mod price {
 
         /// Brings every output up to date with the inputs given since the last settle.
         pub fn settle(&mut self) -> PriceSettled<'_> {
-            self.t_tax_changed = false;
+            self.t_changed = false;
             self.gross_changed = false;
             if self.stale {
-                let t_tax = t_tax(self.n);
-                let gross = t_tax + self.n as i64;
-                self.t_tax_changed = self.t_tax != t_tax;
-                self.t_tax = t_tax;
+                let tax = t_tax(self.n);
+                let gross = tax + self.n as i64;
+                self.t_changed = self.t.tax != tax;
+                self.t.tax = tax;
                 self.gross_changed = self.gross != gross;
                 self.gross = gross;
                 self.stale = false;
@@ -125,19 +139,19 @@ mod price {
         }
     }
 
-    impl PriceSettled<'_> {
+    impl<'a> PriceSettled<'a> {
         pub const fn t_rate(self) -> i32 {
             Price::T_RATE
         }
         pub const fn t_label(self) -> &'static str {
             Price::T_LABEL
         }
-        pub const fn t(self) -> Tax {
-            Tax { tax: self.g.t_tax }
+        pub const fn t(self) -> &'a Tax {
+            &self.g.t
         }
         /// Whether `t` changed in the last settle.
         pub const fn t_changed(self) -> bool {
-            self.g.t_tax_changed
+            self.g.t_changed
         }
         pub const fn gross(self) -> Ratio<i64> {
             self.g.gross
@@ -158,7 +172,7 @@ mod price {
         /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> PriceOutputs {
-            PriceOutputs { t: self.t(), gross: self.g.gross }
+            PriceOutputs { t: self.g.t, gross: self.g.gross }
         }
     }
 
@@ -178,7 +192,7 @@ fn known_outputs_are_constants_read_like_the_others() {
 
     let mut p = Price::new(PriceInputs { n: 50 });
     let s = p.settle();
-    assert_eq!(s.t(), Tax { tax: Ratio::from_integer(10) });
+    assert_eq!(s.t(), &Tax { tax: Ratio::from_integer(10) });
     assert_eq!(s.gross(), Ratio::from_integer(60));
     assert_eq!((s.t_rate(), s.t_label(), s.double_rate(), s.shown(), s.fixed()), (20, "20%", 40, "20%", 10));
 
@@ -199,4 +213,16 @@ fn outputs_hold_what_each_value_works_out() {
         out,
         PriceOutputs { t: Tax { tax: Ratio::from_integer(20) }, gross: Ratio::from_integer(120) }
     );
+}
+
+#[test]
+fn an_update_sets_the_input() {
+    use graph_std::Ratio;
+    let mut p = Price::new(PriceInputs { n: 50 });
+    p.settle();
+    p.update(|i| i.n = 100);
+    assert_eq!(p.to_inputs(), PriceInputs { n: 100 });
+    let s = p.settle();
+    assert!(s.t_changed());
+    assert_eq!(s.t().tax, Ratio::from_integer(20));
 }

@@ -622,8 +622,8 @@ fn refused(cell: &str, max: usize) -> Option<String> {
     bad
 }
 
-/// A struct's refusal in an error `run` gave (a `Mismatch` written out, `the input is not in
-/// the set said at line 2, column 5`): where the program says the set (`site`), the refusal's
+/// A struct's refusal in an error `run` gave (a `Refusal` written out, `` `P` refuses `n`: …
+/// (line 2, column 5) ``): where the program says the set (`site`), the refusal's
 /// constant in the notebook's Rust (`constant`, `P::N_NOT_POSITIVE`) and what its doc says
 /// fails (`why`), the struct (`struct`, the word before the first `:` of the error when it is
 /// a name, as the generated cell writes it), and the parameter of `run` it is about
@@ -635,11 +635,23 @@ pub(crate) fn refusal(src: &str, rust: &str, err: &str, describe: &Value) -> Opt
     let rest = &err[at..];
     let col: usize = rest[rest.find("column ")? + 7..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
     // the constant and its doc, in the notebook's Rust
-    let want = format!("Mismatch::at({line}, {col})");
+    // (`Refusal::new(set, inputs, reason, line, column)`, written on one line or several)
     let lines: Vec<&str> = rust.lines().collect();
+    let at_site = |k: usize| -> bool {
+        let mut text = String::new();
+        for l in &lines[k..] {
+            text.push_str(l);
+            if l.contains(';') {
+                break;
+            }
+        }
+        let squeezed: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let squeezed = squeezed.replace(",)", ")");
+        squeezed.contains("Refusal::new(") && squeezed.ends_with(&format!(",{line},{col});"))
+    };
     let mut constant = None;
     let mut why = String::new();
-    if let Some(k) = lines.iter().position(|l| l.contains(&want) && l.contains("pub const ")) {
+    if let Some(k) = (0..lines.len()).find(|&k| lines[k].contains("pub const ") && at_site(k)) {
         let name = lines[k].split("pub const ").nth(1).and_then(|r| r.split(':').next()).unwrap_or("").trim();
         let owner = lines[..k].iter().rev().find_map(|l| l.trim().strip_prefix("impl ").and_then(|r| r.strip_suffix(" {")));
         constant = Some(match owner {

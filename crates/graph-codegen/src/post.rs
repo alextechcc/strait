@@ -700,7 +700,7 @@ pub(crate) fn narrow_super_glob(
 /// The paths written in full where they are made, and the names they are `use`d by.
 /// (The prelude's names are written as they are, with no `use`.)
 pub(crate) const SHORT_PATHS: &[(&str, &str, bool)] = &[
-    ("::graph_runtime::Mismatch", "Mismatch", true),
+    ("::graph_runtime::Refusal", "Refusal", true),
     ("::core::result::Result", "Result", false),
     ("::core::convert::Infallible", "Infallible", true),
     ("::core::option::Option", "Option", false),

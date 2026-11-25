@@ -47,7 +47,7 @@ pub(crate) fn prelude_type(n: &str) -> Option<TokenStream> {
         "UInt16" => quote!(u16),
         "UInt32" => quote!(u32),
         "UInt64" => quote!(u64),
-        "Mismatch" => quote!(::graph_runtime::Mismatch),
+        "Refusal" => quote!(::graph_runtime::Refusal),
         _ => return None,
     })
 }

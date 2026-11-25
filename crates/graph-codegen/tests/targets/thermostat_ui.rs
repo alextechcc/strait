@@ -6,6 +6,11 @@
 //! tags, the enum `Mode`, each `…Inputs` and `…Outputs`). The structs that run and the
 //! borrowed views of their outputs are as they were. `graph_codegen::interface::with_interface`
 //! is changed to match (`derives_match_the_generator`).
+//!
+//! `Mode` is exactly its set, so `thermostat` has nothing to test at the door: `new`
+//! returns the struct and no setter can fail. Each struct has `to_inputs` and `update`
+//! (several inputs at once); `acc`'s `total` is kept, so `update` changing it sets the
+//! value the next settle reads, as if given anew.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"tag Heat; tag Cool; tag Off;
@@ -27,7 +32,6 @@ export acc;
 pub use thermostat::*;
 mod thermostat {
     use ::core::convert::Infallible;
-    use ::graph_runtime::Refusal;
     #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
     pub struct Heat;
     #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
@@ -70,13 +74,6 @@ mod thermostat {
         pub fahrenheit: f64,
         pub on: bool,
     }
-    fn door_mode(p0: Mode) -> bool {
-        match &p0 {
-            Mode::Heat => true,
-            Mode::Cool => true,
-            Mode::Off => true,
-        }
-    }
     const fn fahrenheit(celsius: f64) -> f64 {
         celsius * 1.8 + 32.0
     }
@@ -88,15 +85,9 @@ mod thermostat {
         }
     }
     impl Thermostat {
-        #[doc = " `mode` is not in its set."]
-        pub const MODE_NOT_IN_SET: Refusal = Refusal::at(6, 4);
-        #[doc = " # Errors"]
-        #[doc = ""]
-        #[doc = " [`Self::MODE_NOT_IN_SET`] when `mode` is not in its set."]
-        pub fn new(inputs: ThermostatInputs) -> Result<Self, Refusal> {
-            if !door_mode(inputs.mode.clone()) {
-                return Err(Self::MODE_NOT_IN_SET);
-            }
+        #[doc = " Nothing to test: each input is of its set's type."]
+        #[must_use]
+        pub fn new(inputs: ThermostatInputs) -> Self {
             let ThermostatInputs {
                 target,
                 celsius,
@@ -104,7 +95,7 @@ mod thermostat {
             } = inputs;
             let error = target - celsius;
             let on = on(&mode, error);
-            Ok(Self {
+            Self {
                 target,
                 celsius,
                 mode,
@@ -115,7 +106,23 @@ mod thermostat {
                 error_changed: false,
                 fahrenheit_changed: false,
                 on_changed: false,
-            })
+            }
+        }
+        #[doc = r" The inputs the next `settle` works from."]
+        pub const fn to_inputs(&self) -> ThermostatInputs {
+            ThermostatInputs {
+                target: self.target,
+                celsius: self.celsius,
+                mode: self.mode,
+            }
+        }
+        #[doc = r" Changes several inputs at once, each as its setter would."]
+        pub fn update(&mut self, f: impl FnOnce(&mut ThermostatInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_target(next.target);
+            self.set_celsius(next.celsius);
+            self.set_mode(next.mode);
         }
         #[doc = r" Set this input; what reads it is worked out again by `settle`."]
         pub fn set_target(&mut self, v: f64) {
@@ -131,22 +138,13 @@ mod thermostat {
                 self.stale = true;
             }
         }
-        #[doc = r" Set this input, if it is in its set and the struct's conditions"]
-        #[doc = r" hold; what reads it is worked out again by `settle`."]
-        #[doc = ""]
-        #[doc = " # Errors"]
-        #[doc = ""]
-        #[doc = " [`Self::MODE_NOT_IN_SET`] when `mode` is not in its set; the struct keeps the old `mode`."]
-        pub fn set_mode(&mut self, v: impl Into<Mode>) -> Result<(), Refusal> {
+        #[doc = r" Set this input; what reads it is worked out again by `settle`."]
+        pub fn set_mode(&mut self, v: impl Into<Mode>) {
             let v = v.into();
-            if !door_mode(v.clone()) {
-                return Err(Self::MODE_NOT_IN_SET);
-            }
             if self.mode != v {
                 self.mode = v;
                 self.stale = true;
             }
-            Ok(())
         }
         #[doc = r" Would `settle` do any work?"]
         pub const fn is_stale(&self) -> bool {
@@ -214,8 +212,8 @@ mod thermostat {
         ThermostatInputs,
         ThermostatOutputs,
         ThermostatSettled,
-        Refusal,
-        result,
+        Infallible,
+        ok,
         Infallible,
         ok,
         view
@@ -295,6 +293,27 @@ mod acc {
             } else {
                 self.kept_total
             }
+        }
+        #[doc = r" The inputs the next `settle` works from: `total` is the kept value it reads."]
+        pub fn to_inputs(&self) -> AccInputs {
+            AccInputs {
+                total: self.total(),
+                clicks: self.clicks.clone(),
+                step: self.step,
+            }
+        }
+        #[doc = r" Changes several inputs at once, each as its setter would; a `total` changed"]
+        #[doc = r" here is the kept value the next settle reads, as if given anew."]
+        pub fn update(&mut self, f: impl FnOnce(&mut AccInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            if next.total != self.total() {
+                self.kept_total = next.total;
+                self.carry = false;
+                self.stale = true;
+            }
+            self.set_clicks(next.clicks);
+            self.set_step(next.step);
         }
         #[doc = r" Set this input; what reads it is worked out again by `settle`."]
         pub fn set_clicks(&mut self, v: impl Into<graph_std::VecList<i32>>) {
@@ -401,7 +420,7 @@ mod scenarios {
             }
         );
         let given = Json::parse(r#"{"target":21,"celsius":18,"mode":"Heat"}"#).unwrap();
-        let mut g = Thermostat::new(ThermostatInputs::from_json(&given).unwrap()).unwrap();
+        let mut g = Thermostat::new(ThermostatInputs::from_json(&given).unwrap());
         let out = g.settle().to_outputs().to_json().to_string();
         assert_eq!(out, r#"{"error":3,"fahrenheit":64.4,"on":true}"#);
         // a list store is a list
@@ -411,5 +430,27 @@ mod scenarios {
             AccInputs::from_json(&Json::parse(r#"{"total":0,"clicks":[1,"x"],"step":2}"#).unwrap()).unwrap_err().to_string(),
             "clicks[1]: x is not a whole number"
         );
+    }
+
+    #[test]
+    fn an_update_gives_several_inputs_at_once() {
+        let mut g = Thermostat::new(ThermostatInputs { target: 21.0, celsius: 18.0, mode: Mode::Heat });
+        assert!(g.settle().on());
+        g.update(|i| {
+            i.target = 18.0;
+            i.mode = Mode::Cool;
+        });
+        assert_eq!(g.to_inputs(), ThermostatInputs { target: 18.0, celsius: 18.0, mode: Mode::Cool });
+        let s = g.settle();
+        assert!(s.on_changed() && !s.on());
+        // the kept `total` given anew: the next settle reads it
+        let mut a = Acc::new(AccInputs { total: 0, clicks: vec![1, 2].into(), step: 1 });
+        assert_eq!(a.settle().total(), 2);
+        assert_eq!(a.to_inputs().total, 2);
+        a.update(|i| {
+            i.total = 10;
+            i.step = 3;
+        });
+        assert_eq!(a.settle().total(), 16);
     }
 }

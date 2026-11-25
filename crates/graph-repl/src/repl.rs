@@ -1499,7 +1499,7 @@ fn door_parts(file: &syn::File, fields: &[(String, String)]) -> (String, Vec<Str
                 syn::Item::Impl(imp) if imp.trait_.is_none() && matches!(&*imp.self_ty, syn::Type::Path(p) if p.path.is_ident(&camel)) => {
                     let mut imp = imp.clone();
                     imp.items.retain(|ii| match ii {
-                        syn::ImplItem::Const(c) => quote::quote!(#c).to_string().contains("Mismatch"),
+                        syn::ImplItem::Const(c) => quote::quote!(#c).to_string().contains("Refusal"),
                         syn::ImplItem::Fn(f) => {
                             let n = f.sig.ident.to_string();
                             n == "new" || setters.contains(&n)

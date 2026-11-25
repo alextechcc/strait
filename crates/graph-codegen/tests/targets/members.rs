@@ -18,6 +18,14 @@
 //! struct (`Authored`, `Thread`), tested when either input is given, as `Win`'s `lo <= hi`
 //! is, so the struct keeps the inputs it reads. `in ids` is `ids.as_slice().contains(&c.user)`: a
 //! `Vec` walked, as a Rust programmer writes it for a list Rust gives.
+//!
+//! `Fixed`'s list is a set narrower than its Rust type, so it is a type of its own,
+//! `FixedComments`, whose `new` is the test that was `Fixed`'s door; `Fixed` then has
+//! nothing left to test. (The member struct stays the one `Comment`: what narrows it is
+//! tested where the list is made.) A struct that read only the list's length keeps the list
+//! too, for `to_inputs`, and is stale exactly when its length differs from `count`.
+//! `Authored` and `Thread` keep their conditions; `update` tests them on all the inputs it
+//! is given, together.
 
 #![allow(unused_imports)]
 
@@ -31,6 +39,33 @@ pub struct Comment {
     pub user: i32,
 }
 
+/// `Fixed`'s `comments`: `[{ user: Users, text: Str }; _]`, each `user` 3, 5 or 8.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
+pub struct FixedComments(graph_std::VecList<Comment>);
+impl FixedComments {
+    /// A list is refused when a member's `user` is not in `Users`.
+    pub const REFUSAL: Refusal =
+        Refusal::new("[{ user: Users, text: Str }; _]", "", "`user: Users` does not hold for every member", 3, 11);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when a member's `user` is not 3, 5 or 8.
+    pub fn new(v: graph_std::VecList<Comment>) -> Result<Self, Refusal> {
+        if v.iter().all(|c| matches!(c.user, 3 | 5 | 8)) {
+            Ok(Self(v))
+        } else {
+            Err(Self::REFUSAL)
+        }
+    }
+    /// The list.
+    pub const fn get(&self) -> &graph_std::VecList<Comment> {
+        &self.0
+    }
+    /// The list, given back.
+    pub fn into_inner(self) -> graph_std::VecList<Comment> {
+        self.0
+    }
+}
+
 pub use authored::{Authored, AuthoredInputs, AuthoredOutputs, AuthoredSettled};
 pub use fixed::{Fixed, FixedInputs, FixedOutputs, FixedSettled};
 pub use plain::{Plain, PlainInputs, PlainOutputs, PlainSettled};
@@ -42,10 +77,11 @@ mod plain {
     use super::Comment;
     use core::convert::Infallible;
 
+    /// `count` reads the list's length only; the list is kept for `to_inputs`.
     #[derive(Clone, Debug)]
     pub struct Plain {
+        comments: graph_std::VecList<Comment>,
         count: i64,
-        next_count: i64,
         count_changed: bool,
     }
     #[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
@@ -64,18 +100,29 @@ mod plain {
         #[must_use]
         pub fn new(inputs: PlainInputs) -> Self {
             let count = inputs.comments.len() as i64;
-            Self { count, next_count: count, count_changed: false }
+            Self { comments: inputs.comments, count, count_changed: false }
         }
-        /// Set this input: what the struct reads of it is worked out now.
+        /// The inputs the next `settle` works from.
+        pub fn to_inputs(&self) -> PlainInputs {
+            PlainInputs { comments: self.comments.clone() }
+        }
+        /// Changes the inputs at once, as their setters would.
+        pub fn update(&mut self, f: impl FnOnce(&mut PlainInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_comments(next.comments);
+        }
+        /// Sets `comments`; the next `settle` reports what it reaches.
         pub fn set_comments(&mut self, v: impl Into<graph_std::VecList<Comment>>) {
-            self.next_count = v.into().len() as i64;
+            self.comments = v.into();
         }
         pub fn is_stale(&self) -> bool {
-            self.next_count != self.count
+            self.comments.len() as i64 != self.count
         }
         pub fn settle(&mut self) -> PlainSettled<'_> {
-            self.count_changed = self.next_count != self.count;
-            self.count = self.next_count;
+            let count = self.comments.len() as i64;
+            self.count_changed = count != self.count;
+            self.count = count;
             PlainSettled { g: self }
         }
         pub const fn settled(&self) -> PlainSettled<'_> {
@@ -90,28 +137,29 @@ mod plain {
             self.g.count_changed
         }
         #[must_use]
-        pub fn to_outputs(self) -> PlainOutputs {
+        pub const fn to_outputs(self) -> PlainOutputs {
             PlainOutputs { count: self.g.count }
         }
     }
     graph_runtime::impl_graph!(Plain, PlainInputs, PlainOutputs, PlainSettled, Infallible, ok, Infallible, ok, view);
 }
 
-// ================================================================ Fixed: a door
+// ================================================================ Fixed: the list is of its set's type
 
 mod fixed {
-    use super::{Comment, Refusal};
+    use super::FixedComments;
     use core::convert::Infallible;
 
+    /// `count` reads the list's length only; the list is kept for `to_inputs`.
     #[derive(Clone, Debug)]
     pub struct Fixed {
+        comments: FixedComments,
         count: i64,
-        next_count: i64,
         count_changed: bool,
     }
     #[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
     pub struct FixedInputs {
-        pub comments: graph_std::VecList<Comment>,
+        pub comments: FixedComments,
     }
     #[derive(Clone, Copy)]
     pub struct FixedSettled<'a> {
@@ -122,42 +170,34 @@ mod fixed {
         pub count: i64,
     }
 
-    fn door_comments(comments: &graph_std::VecList<Comment>) -> bool {
-        comments.iter().all(|c| matches!(c.user, 3 | 5 | 8))
-    }
-
     impl Fixed {
-        /// `comments` is not in its set.
-        pub const COMMENTS_NOT_IN_SET: Refusal = Refusal::at(3, 11);
-
-        /// # Errors
-        ///
-        /// [`Self::COMMENTS_NOT_IN_SET`] when `comments` is not in its set.
-        pub fn new(inputs: FixedInputs) -> Result<Self, Refusal> {
-            if !door_comments(&inputs.comments) {
-                return Err(Self::COMMENTS_NOT_IN_SET);
-            }
-            let count = inputs.comments.len() as i64;
-            Ok(Self { count, next_count: count, count_changed: false })
+        /// Nothing to test: the list is of its set's type.
+        #[must_use]
+        pub fn new(inputs: FixedInputs) -> Self {
+            let count = inputs.comments.get().len() as i64;
+            Self { comments: inputs.comments, count, count_changed: false }
         }
-        /// # Errors
-        ///
-        /// [`Self::COMMENTS_NOT_IN_SET`] when `comments` is not in its set; the struct keeps
-        /// the old `comments`.
-        pub fn set_comments(&mut self, v: impl Into<graph_std::VecList<Comment>>) -> Result<(), Refusal> {
-            let comments = v.into();
-            if !door_comments(&comments) {
-                return Err(Self::COMMENTS_NOT_IN_SET);
-            }
-            self.next_count = comments.len() as i64;
-            Ok(())
+        /// The inputs the next `settle` works from.
+        pub fn to_inputs(&self) -> FixedInputs {
+            FixedInputs { comments: self.comments.clone() }
+        }
+        /// Changes the inputs at once, as their setters would.
+        pub fn update(&mut self, f: impl FnOnce(&mut FixedInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_comments(next.comments);
+        }
+        /// Sets `comments`; the next `settle` reports what it reaches.
+        pub fn set_comments(&mut self, v: FixedComments) {
+            self.comments = v;
         }
         pub fn is_stale(&self) -> bool {
-            self.next_count != self.count
+            self.comments.get().len() as i64 != self.count
         }
         pub fn settle(&mut self) -> FixedSettled<'_> {
-            self.count_changed = self.next_count != self.count;
-            self.count = self.next_count;
+            let count = self.comments.get().len() as i64;
+            self.count_changed = count != self.count;
+            self.count = count;
             FixedSettled { g: self }
         }
         pub const fn settled(&self) -> FixedSettled<'_> {
@@ -172,11 +212,11 @@ mod fixed {
             self.g.count_changed
         }
         #[must_use]
-        pub fn to_outputs(self) -> FixedOutputs {
+        pub const fn to_outputs(self) -> FixedOutputs {
             FixedOutputs { count: self.g.count }
         }
     }
-    graph_runtime::impl_graph!(Fixed, FixedInputs, FixedOutputs, FixedSettled, Refusal, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Fixed, FixedInputs, FixedOutputs, FixedSettled, Infallible, ok, Infallible, ok, view);
 }
 
 // ================================================================ Authored: a condition
@@ -213,7 +253,8 @@ mod authored {
 
     impl Authored {
         /// `user: author` does not hold.
-        pub const CONDITION_4_37: Refusal = Refusal::at(4, 37);
+        pub const CONDITION_4_37: Refusal =
+            Refusal::new("Authored", "author, comments", "`user: author` does not hold for every comment", 4, 37);
 
         /// # Errors
         ///
@@ -225,6 +266,26 @@ mod authored {
             let AuthoredInputs { author, comments } = inputs;
             let count = comments.len() as i64;
             Ok(Self { author, comments, count, stale: false, count_changed: false })
+        }
+        /// The inputs the next `settle` works from.
+        pub fn to_inputs(&self) -> AuthoredInputs {
+            AuthoredInputs { author: self.author, comments: self.comments.clone() }
+        }
+        /// Changes several inputs at once: `user: author` is tested on all of them together,
+        /// then each is set as its setter sets it. Refused, nothing changes.
+        ///
+        /// # Errors
+        ///
+        /// [`Self::CONDITION_4_37`] when `user: author` does not hold.
+        pub fn update(&mut self, f: impl FnOnce(&mut AuthoredInputs)) -> Result<(), Refusal> {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            if !by_author(next.author, &next.comments) {
+                return Err(Self::CONDITION_4_37);
+            }
+            self.author = next.author;
+            self.put_comments(next.comments);
+            Ok(())
         }
         /// # Errors
         ///
@@ -246,11 +307,14 @@ mod authored {
             if !by_author(self.author, &v) {
                 return Err(Self::CONDITION_4_37);
             }
+            self.put_comments(v);
+            Ok(())
+        }
+        fn put_comments(&mut self, v: graph_std::VecList<Comment>) {
             if self.comments != v {
                 self.comments = v;
                 self.stale = true;
             }
-            Ok(())
         }
         pub const fn is_stale(&self) -> bool {
             self.stale
@@ -277,7 +341,7 @@ mod authored {
             self.g.count_changed
         }
         #[must_use]
-        pub fn to_outputs(self) -> AuthoredOutputs {
+        pub const fn to_outputs(self) -> AuthoredOutputs {
             AuthoredOutputs { count: self.g.count }
         }
     }
@@ -318,7 +382,8 @@ mod thread {
 
     impl Thread {
         /// `user: in ids` does not hold.
-        pub const CONDITION_5_41: Refusal = Refusal::at(5, 41);
+        pub const CONDITION_5_41: Refusal =
+            Refusal::new("Thread", "ids, comments", "`user: in ids` does not hold for every comment", 5, 41);
 
         /// # Errors
         ///
@@ -331,6 +396,26 @@ mod thread {
             let count = comments.len() as i64;
             Ok(Self { comments, ids, count, stale: false, count_changed: false })
         }
+        /// The inputs the next `settle` works from.
+        pub fn to_inputs(&self) -> ThreadInputs {
+            ThreadInputs { comments: self.comments.clone(), ids: self.ids.clone() }
+        }
+        /// Changes several inputs at once: `user: in ids` is tested on all of them together,
+        /// then each is set as its setter sets it. Refused, nothing changes.
+        ///
+        /// # Errors
+        ///
+        /// [`Self::CONDITION_5_41`] when `user: in ids` does not hold.
+        pub fn update(&mut self, f: impl FnOnce(&mut ThreadInputs)) -> Result<(), Refusal> {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            if !known_users(&next.comments, &next.ids) {
+                return Err(Self::CONDITION_5_41);
+            }
+            self.put_comments(next.comments);
+            self.ids = next.ids;
+            Ok(())
+        }
         /// # Errors
         ///
         /// [`Self::CONDITION_5_41`] when `user: in ids` does not hold; the struct keeps the
@@ -340,10 +425,7 @@ mod thread {
             if !known_users(&v, &self.ids) {
                 return Err(Self::CONDITION_5_41);
             }
-            if self.comments != v {
-                self.comments = v;
-                self.stale = true;
-            }
+            self.put_comments(v);
             Ok(())
         }
         /// # Errors
@@ -357,6 +439,12 @@ mod thread {
             }
             self.ids = v;
             Ok(())
+        }
+        fn put_comments(&mut self, v: graph_std::VecList<Comment>) {
+            if self.comments != v {
+                self.comments = v;
+                self.stale = true;
+            }
         }
         pub const fn is_stale(&self) -> bool {
             self.stale
@@ -383,7 +471,7 @@ mod thread {
             self.g.count_changed
         }
         #[must_use]
-        pub fn to_outputs(self) -> ThreadOutputs {
+        pub const fn to_outputs(self) -> ThreadOutputs {
             ThreadOutputs { count: self.g.count }
         }
     }
@@ -407,12 +495,17 @@ fn a_member_with_nothing_narrowed_is_not_tested() {
 }
 
 #[test]
-fn a_member_narrowed_by_a_constant_set_is_tested_at_the_door() {
-    let mut g = Fixed::new(FixedInputs { comments: list(vec![comment(3, "a"), comment(8, "b")]) }).unwrap();
+fn a_member_narrowed_by_a_constant_set_is_tested_where_the_list_is_made() {
+    let comments = FixedComments::new(list(vec![comment(3, "a"), comment(8, "b")])).unwrap();
+    let mut g = Fixed::new(FixedInputs { comments });
     assert_eq!(g.settle().count(), 2);
-    assert_eq!(g.set_comments(list(vec![comment(4, "c")])), Err(Fixed::COMMENTS_NOT_IN_SET));
-    assert_eq!(g.settle().count(), 2);
-    assert!(Fixed::new(FixedInputs { comments: list(vec![comment(5, "a"), comment(6, "b")]) }).is_err());
+    assert_eq!(FixedComments::new(list(vec![comment(4, "c")])), Err(FixedComments::REFUSAL));
+    assert!(FixedComments::new(list(vec![comment(5, "a"), comment(6, "b")])).is_err());
+    g.set_comments(FixedComments::new(list(vec![comment(5, "c")])).unwrap());
+    assert!(g.is_stale());
+    assert_eq!(g.settle().count(), 1);
+    // the list is kept as given
+    assert_eq!(g.to_inputs().comments.get().as_slice(), [comment(5, "c")]);
 }
 
 #[test]
@@ -431,4 +524,42 @@ fn a_member_narrowed_by_another_input_is_a_condition() {
     assert_eq!(t.set_comments(list(vec![comment(3, "b")])), Err(Thread::CONDITION_5_41));
     t.set_comments(list(vec![comment(2, "b"), comment(1, "c")])).unwrap();
     assert_eq!(t.settle().count(), 2);
+}
+
+#[test]
+fn an_update_is_tested_whole_and_refused_whole() {
+    let mut g = Authored::new(AuthoredInputs { author: 5, comments: list(vec![comment(5, "a")]) }).unwrap();
+    g.settle();
+    // one at a time, either change is refused; together they hold
+    assert!(g.set_author(6).is_err());
+    g.update(|i| {
+        i.author = 6;
+        i.comments = list(vec![comment(6, "b"), comment(6, "c")]);
+    })
+    .unwrap();
+    assert_eq!(g.settle().count(), 2);
+    // refused: nothing changes
+    let e = g
+        .update(|i| {
+            i.author = 7;
+            i.comments = list(vec![comment(8, "d")]);
+        })
+        .unwrap_err();
+    assert_eq!((e.set, e.inputs), ("Authored", "author, comments"));
+    assert_eq!(g.to_inputs(), AuthoredInputs { author: 6, comments: list(vec![comment(6, "b"), comment(6, "c")]) });
+    assert!(!g.is_stale());
+    assert_eq!(g.settled().count(), 2);
+
+    let mut t = Thread::new(ThreadInputs { comments: list(vec![comment(1, "a")]), ids: graph_std::VecList::from_vec(vec![1]) }).unwrap();
+    t.update(|i| {
+        i.ids = graph_std::VecList::from_vec(vec![2]);
+        i.comments = list(vec![comment(2, "b")]);
+    })
+    .unwrap();
+    assert_eq!(t.to_inputs().ids.as_slice(), [2]);
+    assert_eq!(t.update(|i| i.ids = graph_std::VecList::EMPTY), Err(Thread::CONDITION_5_41));
+
+    let mut p = Plain::new(PlainInputs::default());
+    p.update(|i| i.comments = list(vec![comment(1, "a")]));
+    assert_eq!(p.settle().count(), 1);
 }

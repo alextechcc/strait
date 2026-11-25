@@ -15,6 +15,9 @@
 //! settled view like the other outputs. A constant adds nothing to a `Pace` and is not
 //! copied into `PaceOutputs`. A value equal to a part of one written before is named
 //! (`dims: Self::SPEED_DIMS`).
+//!
+//! `speed` is a struct output: the `Quantity` is kept whole and read by reference
+//! (`speed() -> &Quantity`), its `amount` assigned in `settle`.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
@@ -70,7 +73,7 @@ mod pace {
     pub struct Pace {
         distance_amount: f64,
         taken_amount: f64,
-        speed_amount: f64,
+        speed: Quantity,
         stale: bool,
         speed_amount_changed: bool,
     }
@@ -141,7 +144,7 @@ mod pace {
             Self {
                 distance_amount,
                 taken_amount,
-                speed_amount: distance_amount / taken_amount,
+                speed: Quantity { amount: distance_amount / taken_amount },
                 stale: false,
                 speed_amount_changed: false,
             }
@@ -187,8 +190,8 @@ mod pace {
             self.speed_amount_changed = false;
             if self.stale {
                 let v = self.distance_amount / self.taken_amount;
-                self.speed_amount_changed = v.to_bits() != self.speed_amount.to_bits();
-                self.speed_amount = v;
+                self.speed_amount_changed = v.to_bits() != self.speed.amount.to_bits();
+                self.speed.amount = v;
                 self.stale = false;
             }
             PaceSettled { g: self }
@@ -200,7 +203,7 @@ mod pace {
         }
     }
 
-    impl PaceSettled<'_> {
+    impl<'a> PaceSettled<'a> {
         pub const fn distance_dims(self) -> Dims {
             Pace::DISTANCE_DIMS
         }
@@ -213,8 +216,8 @@ mod pace {
         pub const fn taken_unit(self) -> Unit {
             Pace::TAKEN_UNIT
         }
-        pub const fn speed(self) -> Quantity {
-            Quantity { amount: self.g.speed_amount }
+        pub const fn speed(self) -> &'a Quantity {
+            &self.g.speed
         }
         /// Whether `speed` changed in the last settle.
         pub const fn speed_changed(self) -> bool {
@@ -229,7 +232,7 @@ mod pace {
         /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> PaceOutputs {
-            PaceOutputs { speed: self.speed() }
+            PaceOutputs { speed: self.g.speed }
         }
     }
 

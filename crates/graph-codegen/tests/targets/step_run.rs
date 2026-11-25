@@ -15,6 +15,8 @@
 //! `next_out` is the result of the step given last, `out` what the last settle reported.
 //! A different step with the same result (`Inc { x: 3 }`, `Dbl { x: 2 }`) leaves the struct
 //! not stale, and there is no `stale` flag: the struct is stale exactly when they differ.
+//! The step itself is kept too, as given, for `to_inputs` (a result cannot be read back
+//! into the step that made it).
 //!
 //! `Inc`, `Dbl` and `Step` are the program's data: plain types at the top. They have no
 //! `Store` impl: nothing in the program keeps them in a store (README rule 10). What belongs
@@ -92,6 +94,7 @@ mod run {
 
     #[derive(Clone, Debug)]
     pub struct Run {
+        step: Step,
         next_out: i64,
         out: i64,
         out_changed: bool,
@@ -106,11 +109,24 @@ mod run {
         #[must_use]
         pub const fn new(inputs: RunInputs) -> Self {
             let out = inputs.step.result();
-            Self { next_out: out, out, out_changed: false }
+            Self { step: inputs.step, next_out: out, out, out_changed: false }
+        }
+
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> RunInputs {
+            RunInputs { step: self.step }
+        }
+
+        /// Changes the inputs at once, as their setters would.
+        pub fn update(&mut self, f: impl FnOnce(&mut RunInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_step(next.step);
         }
 
         /// Sets `step`; the next `settle` reports what it reaches.
         pub const fn set_step(&mut self, v: Step) {
+            self.step = v;
             self.next_out = v.result();
         }
 
@@ -190,4 +206,20 @@ fn run_is_const_capable() {
     assert_eq!(OUT, 42);
     use graph_runtime::Graph;
     assert_eq!(Run::eval(RunInputs { step: Step::Inc(Inc { x: 9 }) }).unwrap().out, 10);
+}
+
+#[test]
+fn an_update_keeps_the_step_as_given() {
+    let mut g = Run::new(RunInputs { step: Step::Inc(Inc { x: 3 }) });
+    g.settle();
+    g.update(|i| i.step = Step::Dbl(Dbl { x: 2 }));
+    // the same result: nothing to do, and the step is the one given
+    assert!(!g.is_stale());
+    assert_eq!(g.to_inputs(), RunInputs { step: Step::Dbl(Dbl { x: 2 }) });
+    g.update(|i| {
+        if let Step::Dbl(d) = &mut i.step {
+            d.x += 1;
+        }
+    });
+    assert_eq!(g.settle().out(), 6);
 }

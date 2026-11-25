@@ -68,6 +68,19 @@ mod out {
             }
         }
 
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> OutInputs {
+            OutInputs { n: self.n, m: self.m }
+        }
+
+        /// Changes several inputs at once, each as its setter would.
+        pub fn update(&mut self, f: impl FnOnce(&mut OutInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_n(next.n);
+            self.set_m(next.m);
+        }
+
         /// Sets `n`; the next `settle` reports what it reaches.
         pub const fn set_n(&mut self, v: i32) {
             if self.n != v {
@@ -147,4 +160,18 @@ fn the_names_of_the_file_it_reads_are_its_inputs() {
     let s = g.settle();
     assert!(!s.a_changed() && s.b_changed());
     assert_eq!(s.to_outputs(), OutOutputs { a: 6, b: i32::MIN as i64 - 1 });
+}
+
+#[test]
+fn an_update_gives_both_inputs_at_once() {
+    let mut g = Out::new(OutInputs { n: 3, m: 10 });
+    g.settle();
+    g.update(|i| {
+        i.n = 4;
+        i.m = 1;
+    });
+    assert_eq!(g.to_inputs(), OutInputs { n: 4, m: 1 });
+    let s = g.settle();
+    assert!(s.a_changed() && s.b_changed());
+    assert_eq!((s.a(), s.b()), (8, 0));
 }

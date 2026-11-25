@@ -5,7 +5,8 @@
 //! is a mean of at most eight counts and a handful of float operations. So there is one
 //! `stale` flag, not one per output: a settle works out every float, and compares each with
 //! its old value for `…_changed`. The samples are read only through their mean, so the mean
-//! is what is kept: the window itself is not stored. The events list is a `PoolVec` (the
+//! is what a settle reads; the window is kept beside it only for `to_inputs`, and a new
+//! window with the same mean leaves the struct not stale. The events list is a `PoolVec` (the
 //! program chose that store); the two known lists are `const`s built by `PoolVec`'s `const
 //! fn`s, and only a warning is built as the program runs.
 //!
@@ -17,6 +18,10 @@
 //! (`Monitor::SENSOR_CAL: Calibration`, `SENSOR_PRESSURE_UNIT: Unit`), read through getters
 //! like the other outputs; nothing of them is stored in a `Monitor` or copied into
 //! `MonitorOutputs`.
+//!
+//! `sensor`, a struct output, is kept whole as a `Channel` and read by reference
+//! (`sensor() -> &Channel`). `update` changing a kept field (`alarm`, `avg`, `last`) sets
+//! the value the next settle reads, as if given anew.
 //!
 //! What crosses the door (`Event`, `MonitorInputs`, `MonitorOutputs`) also derives
 //! `::graph_ui::Interface`, as a runner's crate has it (`thermostat_ui.rs`), so that the Steps
@@ -182,9 +187,7 @@ mod monitor {
     /// `sensor.pressure.amount` and `next.last`, `smooth` is `next.avg`, `high` is `next.alarm`).
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct Floats {
-        count: f64,
-        volts: f64,
-        p: f64,
+        sensor: Channel,
         smooth: f64,
         rate: f64,
         high: bool,
@@ -203,6 +206,8 @@ mod monitor {
 
     #[derive(Clone, Debug)]
     pub struct Monitor {
+        /// The samples as given, for `to_inputs`.
+        samples: Window,
         /// `samples.sum.float / samples.len.float`: all the program reads of the samples.
         count: f64,
         kept: Kept,
@@ -232,7 +237,8 @@ mod monitor {
         let volts = (count - CALIBRATION_0_OFFSET) * CALIBRATION_0_GAIN_VOLTS_PER_COUNT;
         let p = (volts - SENSOR_ZERO_AMOUNT) / SENSITIVITY_AMOUNT;
         let smooth = k.avg + (p - k.avg) * 0.25;
-        Floats { count, volts, p, smooth, rate: p - k.last, high: smooth > LIMIT }
+        let sensor = Channel { count, volts: Volts { amount: volts }, pressure: Pressure { amount: p } };
+        Floats { sensor, smooth, rate: p - k.last, high: smooth > LIMIT }
     }
 
     /// `events`: once per crossing, when `high` differs from the kept `alarm`. Only the warning
@@ -299,7 +305,8 @@ mod monitor {
             let kept = Kept { avg, last, alarm };
             let out = floats(mean(&samples), kept);
             Self {
-                count: out.count,
+                samples,
+                count: out.sensor.count,
                 kept,
                 carry: false,
                 events: events(&out, alarm),
@@ -312,7 +319,7 @@ mod monitor {
         /// The kept fields' values at the next settle.
         const fn next(&self) -> Kept {
             if self.carry {
-                Kept { avg: self.out.smooth, last: self.out.p, alarm: self.out.high }
+                Kept { avg: self.out.smooth, last: self.out.sensor.pressure.amount, alarm: self.out.high }
             } else {
                 self.kept
             }
@@ -327,9 +334,30 @@ mod monitor {
             self.next().last
         }
 
+        /// The inputs the next `settle` works from: the kept fields are the values it reads.
+        pub fn to_inputs(&self) -> MonitorInputs {
+            let Kept { avg, last, alarm } = self.next();
+            MonitorInputs { alarm, avg, last, samples: self.samples.clone() }
+        }
+
+        /// Changes several inputs at once, each as its setter would; a kept field changed
+        /// here is the value the next settle reads, as if given anew.
+        pub fn update(&mut self, f: impl FnOnce(&mut MonitorInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            let n = self.next();
+            if next.alarm != n.alarm || !same(next.avg, n.avg) || !same(next.last, n.last) {
+                self.kept = Kept { avg: next.avg, last: next.last, alarm: next.alarm };
+                self.carry = false;
+                self.stale = true;
+            }
+            self.set_samples(next.samples);
+        }
+
         /// Sets `samples`; the next `settle` reports what it reaches.
         pub fn set_samples(&mut self, v: impl Into<Window>) {
-            let count = mean(&v.into());
+            self.samples = v.into();
+            let count = mean(&self.samples);
             if !same(count, self.count) {
                 self.count = count;
                 self.stale = true;
@@ -349,10 +377,11 @@ mod monitor {
                 self.kept = self.next();
                 let (a, b) = (self.out, floats(self.count, self.kept));
                 let events = events(&b, self.kept.alarm);
+                let (sa, sb) = (a.sensor, b.sensor);
                 self.changed = Changed {
-                    count: !same(a.count, b.count),
-                    volts: !same(a.volts, b.volts),
-                    p: !same(a.p, b.p),
+                    count: !same(sa.count, sb.count),
+                    volts: !same(sa.volts.amount, sb.volts.amount),
+                    p: !same(sa.pressure.amount, sb.pressure.amount),
                     smooth: !same(a.smooth, b.smooth),
                     rate: !same(a.rate, b.rate),
                     high: a.high != b.high,
@@ -388,7 +417,7 @@ mod monitor {
             self.g.changed.smooth
         }
         pub const fn last(self) -> f64 {
-            self.g.out.p
+            self.g.out.sensor.pressure.amount
         }
         /// Whether `last` changed in the last settle.
         pub const fn last_changed(self) -> bool {
@@ -409,7 +438,7 @@ mod monitor {
             self.g.changed.high
         }
         pub const fn p(self) -> f64 {
-            self.g.out.p
+            self.g.out.sensor.pressure.amount
         }
         /// Whether `p` changed in the last settle.
         pub const fn p_changed(self) -> bool {
@@ -425,13 +454,8 @@ mod monitor {
         pub const fn sensor_cal(self) -> Calibration {
             Monitor::SENSOR_CAL
         }
-        pub const fn sensor(self) -> Channel {
-            let o = &self.g.out;
-            Channel {
-                count: o.count,
-                volts: Volts { amount: o.volts },
-                pressure: Pressure { amount: o.p },
-            }
+        pub const fn sensor(self) -> &'a Channel {
+            &self.g.out.sensor
         }
         /// Whether `sensor` changed in the last settle.
         pub const fn sensor_changed(self) -> bool {
@@ -460,14 +484,15 @@ mod monitor {
         #[must_use]
         pub fn to_outputs(self) -> MonitorOutputs {
             let o = &self.g.out;
+            let p = o.sensor.pressure.amount;
             MonitorOutputs {
-                sensor: self.sensor(),
+                sensor: o.sensor,
                 alarm: o.high,
                 avg: o.smooth,
-                last: o.p,
+                last: p,
                 events: self.g.events.clone(),
                 high: o.high,
-                p: o.p,
+                p,
                 rate: o.rate,
                 smooth: o.smooth,
             }
@@ -615,4 +640,26 @@ fn monitor_known_parts_are_constants() {
     assert_eq!(s.sensor_pressure_dims().kg, 1);
     assert_eq!(s.sensor_volts_dims(), Monitor::SENSOR_VOLTS_DIMS);
     assert_eq!(s.sensor_pressure_unit().scale, Ratio::from_integer(1000));
+}
+
+#[test]
+fn an_update_gives_the_samples_and_the_kept_fields_anew() {
+    let mut g = Monitor::new(MonitorInputs { samples: window(&[3000]), avg: 0.0, last: 0.0, alarm: false });
+    let p = g.settle().p();
+    let i = g.to_inputs();
+    assert_eq!((i.avg, i.last, i.alarm), (g.avg(), p, false));
+    assert_eq!(i.samples.as_slice(), [3000]);
+    // a window of the same mean: kept as given, and the same mean is read
+    g.update(|i| i.samples = window(&[2999, 3001]));
+    assert_eq!(g.to_inputs().samples.as_slice(), [2999, 3001]);
+    assert!(!g.settle().sensor_changed());
+    // a kept field given anew, with new samples: the next settle starts from it
+    g.update(|i| {
+        i.last = 0.0;
+        i.samples = window(&[3000]);
+    });
+    assert_eq!(g.last(), 0.0);
+    let s = g.settle();
+    assert_eq!(s.rate().to_bits(), s.p().to_bits(), "`rate` is `p - last` with `last` 0");
+    assert_eq!(s.sensor().pressure.amount, s.p());
 }

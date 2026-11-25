@@ -1332,6 +1332,15 @@ Span:    { lo: Int32, hi: Int32, lo <= hi: true };
 
 **On hold:** the list input that empties itself (question 11); testing conditions across inputs (question 25).
 
+**Point 2 decided (the designer, 2026-11-24; question 80).** Several inputs are changed together
+with `update`, which tests the struct's conditions on all of them at once: `Span` goes from
+`(2, 9)` to `(20, 30)` with `g.update(|i| { i.lo = c(20); i.hi = c(30); })?`, where `set_lo(20)`
+alone is refused. Refused, nothing changes. The setters stay, each the same as `update` of one
+input. A value outside its own set never reaches the struct (its set is its Rust type), so what
+`update` tests is only what no single value can know (`lo <= hi`, `user: in ids`). `settle` stays
+the instant: it works out what the inputs given since the last one reach. Point 1 (is every
+settle a step) is as built.
+
 ---
 
 ## 57. What does a file show to those who include it, and can a library grow without breaking its users?
@@ -3175,10 +3184,9 @@ a listed one nothing reads, is an error; (C) derived unless some are listed.
    field Rust gave is left out (Rust has it), a known one is a constant. The alternative,
    every field, gives Rust one type per definition whatever is known, at the cost of copying
    constants and inputs into every value.
-3. *A struct output that holds a `String` is built where it is read*, copying its texts
-   (`fn p(self) -> Pair`), since the struct keeps each field on its own with its own flag.
-   Keeping such a struct whole and lending it (`-> &Pair`) is cheaper to read and needs a
-   flag per struct; not built yet.
+3. ~~*A struct output that holds a `String` is built where it is read*~~ Superseded
+   (question 80): a field that holds a struct is kept whole and lent, `fn p(self) -> &'a Pair`,
+   whatever its fields are.
 
 ## 79. `export App: { … };` (decided 2026-11-24, built)
 
@@ -3203,3 +3211,73 @@ export. Option 3 would make every name a Rust item, against "pay for what you us
 **Decided (the designer, 2026-11-24): option 2.** `export App: { … };` is exactly
 `App: { … }; export App;`. `export Name = rust::Path;`, which chooses the Rust type that
 keeps a set's values, is a different item and unchanged.
+
+## 80. The Rust API of a struct Rust runs: sets as types, one type per set, inputs changed together, outputs lent (decided 2026-11-24, built)
+
+**What it is.** Rust gives a struct its inputs and reads its outputs (question 78). How the
+values cross is a choice: what type an input is, where a value outside its set is refused,
+whether several inputs can change in one step, and whether outputs are copied or lent.
+
+```
+Count: Int32: >= 0: <= 999;
+Age:   Count;
+Small: Count: < 10;
+Span:  { lo: Count, hi: Count, lo <= hi: true, width: hi - lo };
+Ages:  { a: Age, b: Small, total: a + b };
+export Span; export Ages;
+```
+
+As built before, `SpanInputs { lo: i32, hi: i32 }`: `new` and each setter tested `0..=999` and
+`lo <= hi`; a setter was tested alone, so `(2, 9)` could not become `(20, 30)` in either order
+(question 56); a struct output was built afresh at each read (`fn speed(self) -> Quantity`).
+
+**What other languages do.** "Parse, don't validate" (Haskell, Rust's `NonZeroU32`,
+`std::num::NonZero`, the `nutype` crate): a narrow set is a type only its constructor makes, and
+code that holds one has nothing left to test. Rust's builder and "transaction" patterns change
+several fields and test once (`std::process::Command`, database transactions). Rust getters lend
+(`fn name(&self) -> &str`, `Vec::as_slice`), and return small `Copy` values by value.
+
+**Options.** (a) As built. (b) A set narrower than its Rust type is a Rust type (a struct of one
+private field, `Count::new(v) -> Result<Count, Refusal>`, `get`); the same set is one type, and
+every other name for it a `pub type` alias; the struct tests only what no single value can know;
+`update(|i| …)` changes several inputs and tests them together; struct outputs are kept whole and
+lent. (c) (b) without the types: the struct keeps testing every set.
+
+**Decided (the designer, 2026-11-24): (b).**
+
+- *Typed sets.* An input whose set says more than its Rust type is of the set's type: `Count(i32)`,
+  made only by `Count::new`, which refuses a value not in the set with a `Refusal` naming the
+  set. A set that is every value of its Rust type has no wrapper (`Int32` is `i32`). Named by the
+  program's name for the set when it has one, else by the field (`Cents`), with the struct's name
+  before it if another type has that name. Exported sets (`export Percent;`) are these types too.
+  graph-ui's `Interface` reads such a type through its `new`, so an editor's value outside the
+  set is refused when it is read.
+- *One type per set.* Two names of the same set, by what the compiler knows of the sets (not
+  their spelling), are one type: `Age: Count;` is `pub type Age = Count;`. `Small: Count: < 10`
+  is another set, another type with its own test. A type several exports read is written once,
+  outside their modules, so values pass between them as they are.
+- *What the struct tests.* Its conditions only: a `type` or condition relating inputs
+  (`lo <= hi`), a field that would have no value (`small: Int8: n`), a member set reading another
+  input (`user: in ids`). With none, `new` returns the struct and the setters return nothing.
+- *`update`.* `g.update(|i| { i.lo = …; i.hi = …; })` gives `f` the inputs the next settle reads
+  (`to_inputs`), tests every condition on what `f` leaves, and then gives each input to what its
+  setter does: only what an input that differs reaches is worked out again. Refused, nothing
+  changes (the inputs, staleness, the outputs of the last settle). The struct cannot see which
+  fields `f` changed, so each setter compares the value with the one it has, as setters always
+  did: a `Copy` input costs a compare, a list or text one clone for the working copy and one
+  compare. The struct keeps each input as given, beside what it reads of it (`monitor` keeps the
+  window and its mean), so that `to_inputs` can give it back. `set_x(v)` is `update(|i| i.x = v)`,
+  testing only the conditions that read `x`. A kept field changed by `update` is given anew: the
+  next settle reads it.
+- *`settle`* stays the instant (question 56): it works out what the inputs given since the last
+  one reach, and moves the kept fields. Several updates before a settle are worked out once.
+- *Outputs lent.* A field that holds a struct is kept whole and lent, `fn speed(self) -> &'a
+  Quantity`; a text `&'a str`; numbers, Bools, tags and the types of sets of numbers by value.
+  Known fields stay constants.
+- *`Refusal`* (graph-runtime) replaces `Mismatch`: the set or struct that refuses, the inputs
+  the failing test reads (none for a set's own type), why, and where the test is written.
+
+**Not built yet.** A struct type given as an input or as a member of a list (`Comment`) whose own
+fields narrow it: today the list or struct is one value of the set's type (`FixedComments`, a
+`Vec` of `Comment` whose `user`s are 3, 5 or 8), not a `Comment` with a `user: Users`. A struct
+type with a `type` of its own, given by Rust, would get a `new` testing it and private fields.

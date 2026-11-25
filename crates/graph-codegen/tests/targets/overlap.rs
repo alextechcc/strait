@@ -16,8 +16,8 @@
 //! program runs, `d` and `s`), and the step that makes the text, a plain `fn` both use,
 //! outside both modules.
 //!
-//! `Pair` holds a `String`, so it is not `Copy`: its getter gives a copy of the struct's
-//! fields.
+//! Each struct keeps its `Pair` whole and its getter returns it by reference (`p() ->
+//! &Pair`): `Pair` holds a `String`, so a copy would allocate. `to_outputs` clones it.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
@@ -55,8 +55,7 @@ mod a {
     #[derive(Clone, Debug)]
     pub struct A {
         n: i32,
-        p_d: i64,
-        p_s: String,
+        p: Pair,
         stale: bool,
         p_d_changed: bool,
         p_s_changed: bool,
@@ -73,16 +72,27 @@ mod a {
             let n = inputs.n;
             Self {
                 n,
-                p_d: n as i64 * 2,
-                p_s: p_s(n),
+                p: Pair { d: n as i64 * 2, s: p_s(n) },
                 stale: false,
                 p_d_changed: false,
                 p_s_changed: false,
             }
         }
 
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> AInputs {
+            AInputs { n: self.n }
+        }
+
+        /// Changes the inputs at once, as their setters would.
+        pub fn update(&mut self, f: impl FnOnce(&mut AInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_n(next.n);
+        }
+
         /// Sets `n`; the next `settle` reports what it reaches.
-        pub fn set_n(&mut self, v: i32) {
+        pub const fn set_n(&mut self, v: i32) {
             if self.n != v {
                 self.n = v;
                 self.stale = true;
@@ -99,12 +109,14 @@ mod a {
             self.p_d_changed = false;
             self.p_s_changed = false;
             if self.stale {
-                let p_d = self.n as i64 * 2;
-                let p_s = p_s(self.n);
-                self.p_d_changed = self.p_d != p_d;
-                self.p_d = p_d;
-                self.p_s_changed = self.p_s != p_s;
-                self.p_s = p_s;
+                let d = self.n as i64 * 2;
+                let s = p_s(self.n);
+                self.p_d_changed = self.p.d != d;
+                self.p.d = d;
+                self.p_s_changed = self.p.s != s;
+                if self.p_s_changed {
+                    self.p.s = s;
+                }
                 self.stale = false;
             }
             ASettled { g: self }
@@ -116,16 +128,16 @@ mod a {
         }
     }
 
-    impl ASettled<'_> {
-        pub fn p(self) -> Pair {
-            Pair { d: self.g.p_d, s: self.g.p_s.clone() }
+    impl<'a> ASettled<'a> {
+        pub const fn p(self) -> &'a Pair {
+            &self.g.p
         }
         /// Whether `p` changed in the last settle.
         pub const fn p_changed(self) -> bool {
             self.g.p_d_changed || self.g.p_s_changed
         }
         pub const fn twice(self) -> i64 {
-            self.g.p_d
+            self.g.p.d
         }
         /// Whether `twice` changed in the last settle.
         pub const fn twice_changed(self) -> bool {
@@ -134,7 +146,7 @@ mod a {
         /// The outputs by value.
         #[must_use]
         pub fn to_outputs(self) -> AOutputs {
-            AOutputs { p: self.p(), twice: self.g.p_d }
+            AOutputs { p: self.g.p.clone(), twice: self.g.p.d }
         }
     }
 
@@ -158,8 +170,7 @@ mod b {
     #[derive(Clone, Debug)]
     pub struct B {
         n: i32,
-        q_d: i64,
-        q_s: String,
+        q: Pair,
         stale: bool,
         q_d_changed: bool,
         q_s_changed: bool,
@@ -176,16 +187,27 @@ mod b {
             let n = inputs.n;
             Self {
                 n,
-                q_d: n as i64 * 2,
-                q_s: p_s(n),
+                q: Pair { d: n as i64 * 2, s: p_s(n) },
                 stale: false,
                 q_d_changed: false,
                 q_s_changed: false,
             }
         }
 
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> BInputs {
+            BInputs { n: self.n }
+        }
+
+        /// Changes the inputs at once, as their setters would.
+        pub fn update(&mut self, f: impl FnOnce(&mut BInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_n(next.n);
+        }
+
         /// Sets `n`; the next `settle` reports what it reaches.
-        pub fn set_n(&mut self, v: i32) {
+        pub const fn set_n(&mut self, v: i32) {
             if self.n != v {
                 self.n = v;
                 self.stale = true;
@@ -202,12 +224,14 @@ mod b {
             self.q_d_changed = false;
             self.q_s_changed = false;
             if self.stale {
-                let q_d = self.n as i64 * 2;
-                let q_s = p_s(self.n);
-                self.q_d_changed = self.q_d != q_d;
-                self.q_d = q_d;
-                self.q_s_changed = self.q_s != q_s;
-                self.q_s = q_s;
+                let d = self.n as i64 * 2;
+                let s = p_s(self.n);
+                self.q_d_changed = self.q.d != d;
+                self.q.d = d;
+                self.q_s_changed = self.q.s != s;
+                if self.q_s_changed {
+                    self.q.s = s;
+                }
                 self.stale = false;
             }
             BSettled { g: self }
@@ -219,9 +243,9 @@ mod b {
         }
     }
 
-    impl BSettled<'_> {
-        pub fn q(self) -> Pair {
-            Pair { d: self.g.q_d, s: self.g.q_s.clone() }
+    impl<'a> BSettled<'a> {
+        pub const fn q(self) -> &'a Pair {
+            &self.g.q
         }
         /// Whether `q` changed in the last settle.
         pub const fn q_changed(self) -> bool {
@@ -230,7 +254,7 @@ mod b {
         /// The outputs by value.
         #[must_use]
         pub fn to_outputs(self) -> BOutputs {
-            BOutputs { q: self.q() }
+            BOutputs { q: self.g.q.clone() }
         }
     }
 
@@ -251,4 +275,19 @@ fn two_exports_keep_their_own_inputs_and_share_a_type() {
     // one type: a `Pair` of one is a `Pair` of the other
     let same: Pair = sb.q;
     assert_ne!(sa.p, same);
+}
+
+#[test]
+fn an_update_sets_one_structs_input() {
+    let mut a = A::new(AInputs { n: 1 });
+    a.settle();
+    a.update(|i| i.n = 3);
+    assert_eq!(a.to_inputs(), AInputs { n: 3 });
+    let s = a.settle();
+    assert_eq!(s.p(), &Pair { d: 6, s: "x is 3".into() });
+    assert!(s.p_changed() && s.twice_changed());
+    let mut b = B::new(BInputs { n: 3 });
+    b.update(|i| i.n = 3);
+    assert!(!b.is_stale());
+    assert_eq!(b.settle().q().s, "x is 3");
 }

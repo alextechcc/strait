@@ -63,6 +63,8 @@ pub struct BookItems {
     /// Exported sets of many values of one Rust type (`Count: in 0..=99`, `count: Int32 &
     /// >= 0`): a type alias, and the set's test when the set is narrower than the type.
     pub sets: Vec<SetItem>,
+    /// The program's names of sets of many values that were worked out (`NamedSet`).
+    pub named_sets: Vec<NamedSet>,
     pub program: ast::Program,
     /// Names given a store with `extern`, with the path.
     pub externs: Vec<(ast::Name, Option<ast::RustPath>)>,
@@ -170,6 +172,19 @@ pub struct SetItem {
     /// The set as the program writes it, in backticks, for the doc of its Rust item.
     pub text: String,
     pub test: Option<usize>,
+}
+
+/// A name of the program for a set of many values of one Rust type (`Count: Int32: >= 0:
+/// <= 999;`, `Age: Count;`): what the Rust type of an input in that set is named. Two names
+/// of the same set (`desc`) are one type, the first written not as another name; the others
+/// are aliases of it.
+#[derive(Clone)]
+pub struct NamedSet {
+    pub name: String,
+    pub span: Span,
+    pub desc: Rc<Desc>,
+    /// The name it is written as (`Age: Count;` is `Count`), when it is only another name.
+    pub alias_of: Option<String>,
 }
 
 /// A known value of a set that has a store: a constant built with the store's `const` code.
@@ -352,6 +367,7 @@ pub(crate) fn compile_program(
         return Err(e);
     }
     r?;
+    let named_sets = lw.named_sets();
     let (plain_types, plain_consts) = lw.plain_items();
     let Lower {
         stores,
@@ -382,6 +398,7 @@ pub(crate) fn compile_program(
             plain_consts,
             known_sets,
             sets: set_items,
+            named_sets,
             program,
             externs,
             notes,
@@ -2871,6 +2888,38 @@ impl Lower<'_> {
         self.walking.pop();
         r
     }
+    /// The program's names of sets of many values (`NamedSet`), each worked out already (a
+    /// name nothing read is not worked out for this).
+    fn named_sets(&mut self) -> Vec<NamedSet> {
+        let mut out = Vec::new();
+        for i in 0..self.ev.defs.len() {
+            let def = self.ev.defs[i].clone();
+            if def.lib {
+                continue;
+            }
+            let v = match &*def.state.borrow() {
+                super::eval::DefState::Done(v) => v.clone(),
+                _ => continue,
+            };
+            if !super::eval::is_value_set(&v) {
+                continue;
+            }
+            let desc = self.ev.to_desc(&v);
+            if self.ev.cx.repr_of(&desc, def.span).is_err() {
+                continue;
+            }
+            let alias_of = match def.sources.as_slice() {
+                [super::eval::Source::Stmt(st)] => match &st.right.kind {
+                    ast::ExprKind::Name(n) if self.ev.by_name.contains_key(&n.name) => Some(n.name.clone()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            out.push(NamedSet { name: def.name.clone(), span: def.span, desc, alias_of });
+        }
+        out
+    }
+
 
     /// The plain types the known structs of no store need, and their constants: a field's
     /// type is the narrowest that holds the value of every constant of the type.

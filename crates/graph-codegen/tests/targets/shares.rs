@@ -14,7 +14,12 @@
 //! work on it (a greatest common divisor, a change of sign) stays within those, so it is a
 //! `Ratio<i32>` made by `Ratio::new`, and `+`, `*` and `<` are `Ratio`'s own, which cannot
 //! overflow here. An input whose set says nothing of its denominator (`Rational: >= 0`) is a
-//! `BigRational`, tested at the door, and what is made from it is one too.
+//! `BigRational`, and what is made from it is one too.
+//!
+//! Each input's set is narrower than its Rust type, so each is a type of its own that only
+//! its `new` makes (`Cents`, `People`, `Amount`, `By`): the tests that were the structs'
+//! doors. Then neither struct has a condition left: `new` returns the struct, no setter can
+//! fail, and `update` gives several inputs at once.
 //!
 //! `Ratio`'s arithmetic and comparisons are not `const`, so the structs' functions that work
 //! with them are plain `fn`s.
@@ -22,6 +27,94 @@
 #![allow(unused_imports)]
 
 use graph_runtime::Refusal;
+
+/// `cents`'s set, `Int32: >= 0`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct Cents(i32);
+impl Cents {
+    /// A value is refused when it is not in `Int32: >= 0`.
+    pub const REFUSAL: Refusal = Refusal::new("Int32: >= 0", "", "`>= 0` does not hold", 2, 10);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when `v < 0`.
+    pub const fn new(v: i32) -> Result<Self, Refusal> {
+        if v < 0 {
+            return Err(Self::REFUSAL);
+        }
+        Ok(Self(v))
+    }
+    /// The value.
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+/// `people`'s set, `Int32: >= 1: <= 12`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct People(i32);
+impl People {
+    /// A value is refused when it is not in `Int32: >= 1: <= 12`.
+    pub const REFUSAL: Refusal = Refusal::new("Int32: >= 1: <= 12", "", "`>= 1 && <= 12` does not hold", 2, 31);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when `v` is not in `1..=12`.
+    pub const fn new(v: i32) -> Result<Self, Refusal> {
+        match v {
+            1..=12 => Ok(Self(v)),
+            _ => Err(Self::REFUSAL),
+        }
+    }
+    /// The value.
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+/// `amount`'s set, `Rational: >= 0`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct Amount(graph_std::BigRational);
+impl Amount {
+    /// A value is refused when it is not in `Rational: >= 0`.
+    pub const REFUSAL: Refusal = Refusal::new("Rational: >= 0", "", "`>= 0` does not hold", 3, 10);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when `v < 0`.
+    pub fn new(v: graph_std::BigRational) -> Result<Self, Refusal> {
+        if v < graph_std::BigRational::from_integer(graph_std::BigInt::from(0)) {
+            return Err(Self::REFUSAL);
+        }
+        Ok(Self(v))
+    }
+    /// The value.
+    pub const fn get(&self) -> &graph_std::BigRational {
+        &self.0
+    }
+    /// The value, given back.
+    pub fn into_inner(self) -> graph_std::BigRational {
+        self.0
+    }
+}
+
+/// `by`'s set, `Int32: >= 1: <= 8`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct By(i32);
+impl By {
+    /// A value is refused when it is not in `Int32: >= 1: <= 8`.
+    pub const REFUSAL: Refusal = Refusal::new("Int32: >= 1: <= 8", "", "`>= 1 && <= 8` does not hold", 3, 35);
+    /// # Errors
+    ///
+    /// [`Self::REFUSAL`] when `v` is not in `1..=8`.
+    pub const fn new(v: i32) -> Result<Self, Refusal> {
+        match v {
+            1..=8 => Ok(Self(v)),
+            _ => Err(Self::REFUSAL),
+        }
+    }
+    /// The value.
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
 
 pub use scaled::{Scaled, ScaledInputs, ScaledOutputs, ScaledSettled};
 pub use split::{Split, SplitInputs, SplitOutputs, SplitSettled};
@@ -32,14 +125,14 @@ pub const THIRD: graph_std::Ratio<i32> = graph_std::Ratio::new_raw(1, 3);
 // ================================================================ split: cents / people
 
 mod split {
-    use super::Refusal;
+    use super::{Cents, People};
     use core::convert::Infallible;
     use graph_std::Ratio;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct SplitInputs {
-        pub cents: i32,
-        pub people: i32,
+        pub cents: Cents,
+        pub people: People,
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,8 +143,8 @@ mod split {
 
     #[derive(Clone, Debug)]
     pub struct Split {
-        cents: i32,
-        people: i32,
+        cents: Cents,
+        people: People,
         each: Ratio<i32>,
         over: bool,
         stale: bool,
@@ -64,35 +157,18 @@ mod split {
         g: &'a Split,
     }
 
-    const fn people_in_range(people: i32) -> bool {
-        matches!(people, 1..=12)
-    }
-
     /// Exact: the numerator is at most `cents`, the denominator at most 12.
-    fn each(cents: i32, people: i32) -> Ratio<i32> {
-        Ratio::new(cents, people)
+    fn each(cents: Cents, people: People) -> Ratio<i32> {
+        Ratio::new(cents.get(), people.get())
     }
 
     impl Split {
-        /// `cents` is not in its set: `cents >= 0` does not hold.
-        pub const CENTS_NOT_UINT32: Refusal = Refusal::at(2, 10);
-        /// `people` is not in its set: `people >= 1 && people <= 12` does not hold.
-        pub const PEOPLE_OUT_OF_RANGE: Refusal = Refusal::at(2, 31);
-
-        /// # Errors
-        ///
-        /// [`Self::CENTS_NOT_UINT32`] when `cents >= 0` does not hold.
-        /// [`Self::PEOPLE_OUT_OF_RANGE`] when `people >= 1 && people <= 12` does not hold.
-        pub fn new(inputs: SplitInputs) -> Result<Self, Refusal> {
-            if inputs.cents < 0 {
-                return Err(Self::CENTS_NOT_UINT32);
-            }
-            if !people_in_range(inputs.people) {
-                return Err(Self::PEOPLE_OUT_OF_RANGE);
-            }
+        /// Nothing to test: each input is of its set's type.
+        #[must_use]
+        pub fn new(inputs: SplitInputs) -> Self {
             let SplitInputs { cents, people } = inputs;
             let each = each(cents, people);
-            Ok(Self {
+            Self {
                 cents,
                 people,
                 each,
@@ -100,39 +176,36 @@ mod split {
                 stale: false,
                 each_changed: false,
                 over_changed: false,
-            })
+            }
+        }
+
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> SplitInputs {
+            SplitInputs { cents: self.cents, people: self.people }
+        }
+
+        /// Changes several inputs at once, each as its setter would.
+        pub fn update(&mut self, f: impl FnOnce(&mut SplitInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_cents(next.cents);
+            self.set_people(next.people);
         }
 
         /// Sets `cents`; the next `settle` reports what it reaches.
-        ///
-        /// # Errors
-        ///
-        /// [`Self::CENTS_NOT_UINT32`] when `cents >= 0` does not hold; the struct keeps the old `cents`.
-        pub fn set_cents(&mut self, v: i32) -> Result<(), Refusal> {
-            if v < 0 {
-                return Err(Self::CENTS_NOT_UINT32);
-            }
-            if self.cents != v {
+        pub const fn set_cents(&mut self, v: Cents) {
+            if self.cents.get() != v.get() {
                 self.cents = v;
                 self.stale = true;
             }
-            Ok(())
         }
 
         /// Sets `people`; the next `settle` reports what it reaches.
-        ///
-        /// # Errors
-        ///
-        /// [`Self::PEOPLE_OUT_OF_RANGE`] when `people >= 1 && people <= 12` does not hold; the struct keeps the old `people`.
-        pub fn set_people(&mut self, v: i32) -> Result<(), Refusal> {
-            if !people_in_range(v) {
-                return Err(Self::PEOPLE_OUT_OF_RANGE);
-            }
-            if self.people != v {
+        pub const fn set_people(&mut self, v: People) {
+            if self.people.get() != v.get() {
                 self.people = v;
                 self.stale = true;
             }
-            Ok(())
         }
 
         /// Would `settle` do any work?
@@ -184,20 +257,20 @@ mod split {
         }
     }
 
-    graph_runtime::impl_graph!(Split, SplitInputs, SplitOutputs, SplitSettled, Refusal, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Split, SplitInputs, SplitOutputs, SplitSettled, Infallible, ok, Infallible, ok, view);
 }
 
 // ================================================================ scaled: amount * by / 3
 
 mod scaled {
-    use super::Refusal;
+    use super::{Amount, By};
     use core::convert::Infallible;
     use graph_std::{BigInt, BigRational};
 
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub struct ScaledInputs {
-        pub amount: BigRational,
-        pub by: i32,
+        pub amount: Amount,
+        pub by: By,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -207,8 +280,8 @@ mod scaled {
 
     #[derive(Clone, Debug)]
     pub struct Scaled {
-        amount: BigRational,
-        by: i32,
+        amount: Amount,
+        by: By,
         out: BigRational,
         stale: bool,
         out_changed: bool,
@@ -219,72 +292,46 @@ mod scaled {
         g: &'a Scaled,
     }
 
-    /// `amount >= 0`, read where it is.
-    fn amount_in_set(amount: &BigRational) -> bool {
-        *amount >= BigRational::from_integer(BigInt::from(0))
-    }
-
-    const fn by_in_range(by: i32) -> bool {
-        matches!(by, 1..=8)
-    }
-
-    fn out(amount: &BigRational, by: i32) -> BigRational {
-        amount * BigInt::from(by) / BigInt::from(3)
+    fn out(amount: &Amount, by: By) -> BigRational {
+        amount.get() * BigInt::from(by.get()) / BigInt::from(3)
     }
 
     impl Scaled {
-        /// `amount` is not in its set.
-        pub const AMOUNT_NOT_IN_SET: Refusal = Refusal::at(3, 10);
-        /// `by` is not in its set: `by >= 1 && by <= 8` does not hold.
-        pub const BY_OUT_OF_RANGE: Refusal = Refusal::at(3, 35);
-
-        /// # Errors
-        ///
-        /// [`Self::AMOUNT_NOT_IN_SET`] when `amount` is not in its set.
-        /// [`Self::BY_OUT_OF_RANGE`] when `by >= 1 && by <= 8` does not hold.
-        pub fn new(inputs: ScaledInputs) -> Result<Self, Refusal> {
-            if !amount_in_set(&inputs.amount) {
-                return Err(Self::AMOUNT_NOT_IN_SET);
-            }
-            if !by_in_range(inputs.by) {
-                return Err(Self::BY_OUT_OF_RANGE);
-            }
+        /// Nothing to test: each input is of its set's type.
+        #[must_use]
+        pub fn new(inputs: ScaledInputs) -> Self {
             let ScaledInputs { amount, by } = inputs;
             let out = out(&amount, by);
-            Ok(Self { amount, by, out, stale: false, out_changed: false })
+            Self { amount, by, out, stale: false, out_changed: false }
+        }
+
+        /// The inputs the next `settle` works from.
+        pub fn to_inputs(&self) -> ScaledInputs {
+            ScaledInputs { amount: self.amount.clone(), by: self.by }
+        }
+
+        /// Changes several inputs at once, each as its setter would.
+        pub fn update(&mut self, f: impl FnOnce(&mut ScaledInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_amount(next.amount);
+            self.set_by(next.by);
         }
 
         /// Sets `amount`; the next `settle` reports what it reaches.
-        ///
-        /// # Errors
-        ///
-        /// [`Self::AMOUNT_NOT_IN_SET`] when `amount` is not in its set; the struct keeps the old `amount`.
-        pub fn set_amount(&mut self, v: impl Into<BigRational>) -> Result<(), Refusal> {
-            let v = v.into();
-            if !amount_in_set(&v) {
-                return Err(Self::AMOUNT_NOT_IN_SET);
-            }
+        pub fn set_amount(&mut self, v: Amount) {
             if self.amount != v {
                 self.amount = v;
                 self.stale = true;
             }
-            Ok(())
         }
 
         /// Sets `by`; the next `settle` reports what it reaches.
-        ///
-        /// # Errors
-        ///
-        /// [`Self::BY_OUT_OF_RANGE`] when `by >= 1 && by <= 8` does not hold; the struct keeps the old `by`.
-        pub fn set_by(&mut self, v: i32) -> Result<(), Refusal> {
-            if !by_in_range(v) {
-                return Err(Self::BY_OUT_OF_RANGE);
-            }
-            if self.by != v {
+        pub const fn set_by(&mut self, v: By) {
+            if self.by.get() != v.get() {
                 self.by = v;
                 self.stale = true;
             }
-            Ok(())
         }
 
         /// Would `settle` do any work?
@@ -325,7 +372,7 @@ mod scaled {
         }
     }
 
-    graph_runtime::impl_graph!(Scaled, ScaledInputs, ScaledOutputs, ScaledSettled, Refusal, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Scaled, ScaledInputs, ScaledOutputs, ScaledSettled, Infallible, ok, Infallible, ok, view);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -340,31 +387,49 @@ fn third_is_a_const_ratio() {
 
 #[test]
 fn split_shares_exactly() {
-    let mut g = Split::new(SplitInputs { cents: 1000, people: 3 }).unwrap();
+    let c = |v| Cents::new(v).unwrap();
+    let p = |v| People::new(v).unwrap();
+    let mut g = Split::new(SplitInputs { cents: c(1000), people: p(3) });
     let s = g.settle();
     assert_eq!(s.each(), Ratio::new(1000, 3));
     assert!(s.over());
     // the shares add up to the whole, exactly
     assert_eq!(s.each() * 3, Ratio::from_integer(1000));
-    g.set_people(12).unwrap();
+    g.set_people(p(12));
     let s = g.settle();
     assert_eq!(s.each(), Ratio::new(250, 3));
     assert!(s.each_changed() && s.over_changed() && !s.over());
-    assert!(g.set_people(13).is_err());
-    assert!(g.set_cents(-1).is_err());
-    let mut g = Split::new(SplitInputs { cents: i32::MAX, people: 12 }).unwrap();
+    assert_eq!(People::new(13), Err(People::REFUSAL));
+    assert_eq!(Cents::new(-1), Err(Cents::REFUSAL));
+    let mut g = Split::new(SplitInputs { cents: c(i32::MAX), people: p(12) });
     assert_eq!(g.settle().each(), Ratio::new(i32::MAX, 12));
-    assert!(Split::new(SplitInputs { cents: 1, people: 0 }).is_err());
+    assert!(People::new(0).is_err());
+    // two inputs at once
+    g.update(|i| {
+        i.cents = c(60);
+        i.people = p(4);
+    });
+    assert_eq!(g.to_inputs(), SplitInputs { cents: c(60), people: p(4) });
+    assert_eq!(g.settle().each(), Ratio::from_integer(15));
 }
 
 #[test]
-fn scaled_is_a_big_rational_tested_at_the_door() {
+fn scaled_is_a_big_rational_of_its_sets_type() {
     let big = |n: i64, d: i64| BigRational::new(BigInt::from(n), BigInt::from(d));
-    let mut g = Scaled::new(ScaledInputs { amount: big(3, 2), by: 4 }).unwrap();
+    let a = |n, d| Amount::new(big(n, d)).unwrap();
+    let by = |v| By::new(v).unwrap();
+    let mut g = Scaled::new(ScaledInputs { amount: a(3, 2), by: by(4) });
     assert_eq!(g.settle().out(), &big(2, 1));
-    assert!(g.set_amount(big(-1, 2)).is_err());
-    g.set_amount(big(i64::MAX, 7)).unwrap();
-    g.set_by(8).unwrap();
+    assert_eq!(Amount::new(big(-1, 2)), Err(Amount::REFUSAL));
+    assert!(Amount::new(big(0, 1)).is_ok());
+    g.set_amount(a(i64::MAX, 7));
+    g.set_by(by(8));
     assert_eq!(g.settle().out(), &(big(i64::MAX, 7) * BigInt::from(8) / BigInt::from(3)));
-    assert!(Scaled::new(ScaledInputs { amount: big(-1, 3), by: 1 }).is_err());
+    assert!(By::new(9).is_err());
+    g.update(|i| {
+        i.amount = a(3, 1);
+        i.by = by(1);
+    });
+    assert_eq!(g.to_inputs().amount.get(), &big(3, 1));
+    assert_eq!(g.settle().out(), &big(1, 1));
 }

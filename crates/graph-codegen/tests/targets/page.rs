@@ -11,6 +11,10 @@
 //! - *talk*: the comments, each with its author's class and name;
 //! - `view`: the page's top element, `top`, `side` and `talk` put together.
 //!
+//! The users are kept as given, for `to_inputs`, with an index from each id to its place in
+//! the list, so a name is stored once (`Db`); a setter compares lookups in the old and the
+//! new index, as before. `update` gives several inputs at once.
+//!
 //! What belongs to `page` (the lookup, the escaping table, the writers) is in a private
 //! module of that name, re-exported (README, "Where the items go").
 
@@ -38,8 +42,8 @@ mod page {
     }
 
     impl<'a> Who<'a> {
-        fn of(db: &'a HashMap<String, String>, user_id: &'a str) -> Self {
-            Self { user_id, user: db.get(user_id).map(String::as_str) }
+        fn of(db: &'a Db, user_id: &'a str) -> Self {
+            Self { user_id, user: db.get(user_id) }
         }
         const fn shown(self) -> &'a str {
             match self.user {
@@ -63,19 +67,37 @@ mod page {
         CharMap(s, HTML_ESCAPES)
     }
 
-    /// The users as a map from id to name; `{}` when an id is given two names (`NotUnique`).
-    fn index(users: VecList<(String, String)>) -> HashMap<String, String> {
-        let mut db = HashMap::with_capacity(users.len());
-        for (id, name) in users.into_vec() {
-            match db.entry(id) {
-                Entry::Vacant(e) => {
-                    e.insert(name);
+    /// The users as given, and the map from id to name the page reads them through: an id's
+    /// place in the list, so each name is stored once. The map is `{}` when an id is given two
+    /// names (`NotUnique`).
+    #[derive(Clone, Debug, Default)]
+    struct Db {
+        users: VecList<(String, String)>,
+        at: HashMap<String, usize>,
+    }
+
+    impl Db {
+        fn new(users: VecList<(String, String)>) -> Self {
+            let mut at = HashMap::with_capacity(users.len());
+            for (i, (id, name)) in users.iter().enumerate() {
+                match at.entry(id.clone()) {
+                    Entry::Vacant(e) => {
+                        e.insert(i);
+                    }
+                    Entry::Occupied(e) if users.as_slice()[*e.get()].1 != *name => {
+                        at = HashMap::new();
+                        break;
+                    }
+                    Entry::Occupied(_) => {}
                 }
-                Entry::Occupied(e) if *e.get() != name => return HashMap::new(),
-                Entry::Occupied(_) => {}
             }
+            Self { users, at }
         }
-        db
+
+        /// The name of `id`, or `None` (`Missing`).
+        fn get(&self, id: &str) -> Option<&str> {
+            self.at.get(id).map(|&i| self.users.as_slice()[i].1.as_str())
+        }
     }
 
     // ---------------------------------------------------------------- the page
@@ -97,8 +119,8 @@ mod page {
 
     #[derive(Clone, Debug)]
     pub struct Page {
-        /// All the page reads of `users`: they are not kept themselves.
-        db: HashMap<String, String>,
+        /// `users` and the map the page reads them through.
+        db: Db,
         comments: VecList<(String, String)>,
         selected: String,
         top: String,
@@ -131,7 +153,7 @@ mod page {
 
     /// `talk`, in a `String` of `capacity` bytes (a settle gives the old list's length: a new list
     /// is usually about as long, so it is written with no regrowth).
-    fn talk(db: &HashMap<String, String>, comments: &VecList<(String, String)>, capacity: usize) -> String {
+    fn talk(db: &Db, comments: &VecList<(String, String)>, capacity: usize) -> String {
         let mut s = String::with_capacity(capacity);
         s.push_str("<ul class=\"comments\">");
         for (author, words) in comments.iter() {
@@ -165,7 +187,7 @@ mod page {
         #[must_use]
         pub fn new(inputs: PageInputs) -> Self {
             let PageInputs { users, selected, comments } = inputs;
-            let db = index(users);
+            let db = Db::new(users);
             let w = Who::of(&db, &selected);
             let (top, side) = (top(w), side(w));
             let talk = talk(&db, &comments, 0);
@@ -187,10 +209,33 @@ mod page {
             }
         }
 
+        /// The inputs the next `settle` works from.
+        pub fn to_inputs(&self) -> PageInputs {
+            PageInputs {
+                users: self.db.users.clone(),
+                selected: self.selected.clone(),
+                comments: self.comments.clone(),
+            }
+        }
+
+        /// Changes several inputs at once, each as its setter would.
+        pub fn update(&mut self, f: impl FnOnce(&mut PageInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_users(next.users);
+            self.set_selected(next.selected);
+            self.set_comments(next.comments);
+        }
+
         /// A new database reaches the selected user if their entry changed, and the comments if
-        /// any author's did: one lookup each, not a rendering.
+        /// any author's did: one lookup each, not a rendering. The same list again is nothing
+        /// to do.
         pub fn set_users(&mut self, v: impl Into<VecList<(String, String)>>) {
-            let db = index(v.into());
+            let v = v.into();
+            if v == self.db.users {
+                return;
+            }
+            let db = Db::new(v);
             let differs = |id: &str| self.db.get(id) != db.get(id);
             self.who_stale |= differs(&self.selected);
             // (the comments are not asked once they are to be written again anyway)
@@ -405,4 +450,23 @@ fn an_output_outlives_the_view() {
     let mut p = page();
     let top: &str = p.settle().top();
     assert!(top.starts_with("<header>"));
+}
+
+#[test]
+fn an_update_gives_several_inputs_at_once() {
+    let mut p = page();
+    p.settle();
+    p.update(|i| {
+        i.selected = "u3".into();
+        i.comments = pairs(&[("u3", "Hi")]);
+    });
+    let s = p.settle();
+    assert!(s.top_changed() && s.talk_changed());
+    assert!(s.top().contains("Cy") && s.talk().contains("Cy"));
+    let i = p.to_inputs();
+    assert_eq!(i.users, pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")]));
+    assert_eq!((i.selected.as_str(), i.comments.len()), ("u3", 1));
+    // the users given back as they are: nothing to do
+    p.update(|i| i.users = pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")]));
+    assert!(!p.is_stale());
 }

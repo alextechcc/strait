@@ -13,10 +13,9 @@
 //! flattened into `f_a` and `f_junk`. `junk` is worked out because `f` is listed; a program
 //! that wants only `a` lists only `a`.
 //!
-//! The struct keeps each field of `f` on its own, with its own flag, as it keeps any output:
-//! `a` *is* `f.a`, so it reads the same field and flag, and `f()` puts the two fields
-//! together where it is read (a `Copy` struct of two `i64`s). `f_changed` is whether either
-//! changed.
+//! The struct keeps `f` whole, as a `Foo`, and `f()` returns it by reference; each field
+//! of it has its own flag, as any output has: `a` *is* `f.a`, so it reads the same field
+//! and flag. `f_changed` is whether either changed.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
@@ -47,8 +46,7 @@ mod out {
     #[derive(Clone, Debug)]
     pub struct Out {
         n: i32,
-        f_a: i64,
-        f_junk: i64,
+        f: Foo,
         stale: bool,
         f_a_changed: bool,
         f_junk_changed: bool,
@@ -65,12 +63,23 @@ mod out {
             let n = inputs.n;
             Self {
                 n,
-                f_a: n as i64 * 2,
-                f_junk: n as i64 + 100,
+                f: Foo { a: n as i64 * 2, junk: n as i64 + 100 },
                 stale: false,
                 f_a_changed: false,
                 f_junk_changed: false,
             }
+        }
+
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> OutInputs {
+            OutInputs { n: self.n }
+        }
+
+        /// Changes the inputs at once, as their setters would.
+        pub fn update(&mut self, f: impl FnOnce(&mut OutInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_n(next.n);
         }
 
         /// Sets `n`; the next `settle` reports what it reaches.
@@ -93,10 +102,10 @@ mod out {
             if self.stale {
                 let f_a = self.n as i64 * 2;
                 let f_junk = self.n as i64 + 100;
-                self.f_a_changed = self.f_a != f_a;
-                self.f_a = f_a;
-                self.f_junk_changed = self.f_junk != f_junk;
-                self.f_junk = f_junk;
+                self.f_a_changed = self.f.a != f_a;
+                self.f.a = f_a;
+                self.f_junk_changed = self.f.junk != f_junk;
+                self.f.junk = f_junk;
                 self.stale = false;
             }
             OutSettled { g: self }
@@ -108,16 +117,16 @@ mod out {
         }
     }
 
-    impl OutSettled<'_> {
-        pub const fn f(self) -> Foo {
-            Foo { a: self.g.f_a, junk: self.g.f_junk }
+    impl<'a> OutSettled<'a> {
+        pub const fn f(self) -> &'a Foo {
+            &self.g.f
         }
         /// Whether `f` changed in the last settle.
         pub const fn f_changed(self) -> bool {
             self.g.f_a_changed || self.g.f_junk_changed
         }
         pub const fn a(self) -> i64 {
-            self.g.f_a
+            self.g.f.a
         }
         /// Whether `a` changed in the last settle.
         pub const fn a_changed(self) -> bool {
@@ -126,7 +135,7 @@ mod out {
         /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> OutOutputs {
-            OutOutputs { f: self.f(), a: self.g.f_a }
+            OutOutputs { f: self.g.f, a: self.g.f.a }
         }
     }
 
@@ -139,7 +148,7 @@ mod out {
 fn a_listed_struct_is_one_output_of_its_own_type() {
     let mut g = Out::new(OutInputs { n: 5 });
     let s = g.settle();
-    assert_eq!(s.f(), Foo { a: 10, junk: 105 });
+    assert_eq!(s.f(), &Foo { a: 10, junk: 105 });
     assert_eq!(s.a(), 10);
     g.set_n(6);
     let s = g.settle();
@@ -147,4 +156,13 @@ fn a_listed_struct_is_one_output_of_its_own_type() {
     assert_eq!(s.to_outputs(), OutOutputs { f: Foo { a: 12, junk: 106 }, a: 12 });
     g.set_n(6);
     assert!(!g.is_stale());
+}
+
+#[test]
+fn an_update_sets_the_input() {
+    let mut g = Out::new(OutInputs { n: 5 });
+    g.settle();
+    g.update(|i| i.n *= 2);
+    assert_eq!(g.to_inputs(), OutInputs { n: 10 });
+    assert_eq!(g.settle().f(), &Foo { a: 20, junk: 110 });
 }

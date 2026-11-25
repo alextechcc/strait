@@ -14,6 +14,11 @@
 //! anything changed and compares each with its old value for `…_changed`: a dirty bit per
 //! output would cost as much as the operation it saves. Every output is `Copy`, so each
 //! struct keeps its outputs as one `…Outputs` value. All `const`.
+//!
+//! `to_inputs` gives the inputs the next settle works from: `scale` keeps `a` and `b` as
+//! given beside what it reads of them (`b * 3.0` cannot be read back into `b`), and `acc`'s
+//! `total` is the kept value the next settle reads. `update` changing `total` sets that
+//! value, as if given anew.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
@@ -46,6 +51,8 @@ mod scale {
     /// `out` what the last settle reported; the struct is stale exactly when they differ.
     #[derive(Clone, Debug)]
     pub struct Scale {
+        a: f64,
+        b: f64,
         next: ScaleOutputs,
         out: ScaleOutputs,
         double_changed: bool,
@@ -65,16 +72,31 @@ mod scale {
         #[must_use]
         pub const fn new(inputs: ScaleInputs) -> Self {
             let out = ScaleOutputs { double: inputs.a * 2.0, triple: inputs.b * 3.0 };
-            Self { next: out, out, double_changed: false, triple_changed: false }
+            Self { a: inputs.a, b: inputs.b, next: out, out, double_changed: false, triple_changed: false }
+        }
+
+        /// The inputs the next `settle` works from.
+        pub const fn to_inputs(&self) -> ScaleInputs {
+            ScaleInputs { a: self.a, b: self.b }
+        }
+
+        /// Changes several inputs at once, each as its setter would.
+        pub fn update(&mut self, f: impl FnOnce(&mut ScaleInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.set_a(next.a);
+            self.set_b(next.b);
         }
 
         /// Sets `a`; the next `settle` reports what it reaches.
         pub const fn set_a(&mut self, v: f64) {
+            self.a = v;
             self.next.double = v * 2.0;
         }
 
         /// Sets `b`; the next `settle` reports what it reaches.
         pub const fn set_b(&mut self, v: f64) {
+            self.b = v;
             self.next.triple = v * 3.0;
         }
 
@@ -191,6 +213,29 @@ mod acc {
         /// The kept field's value at the next settle.
         pub const fn total(&self) -> i64 {
             if self.carry { self.out.total } else { self.kept_total }
+        }
+
+        /// The inputs the next `settle` works from: `total` is the kept value it reads.
+        pub const fn to_inputs(&self) -> AccInputs {
+            AccInputs { total: self.total(), step: self.step }
+        }
+
+        /// Changes several inputs at once, each as its setter would; a `total` changed here
+        /// is the kept value the next settle reads, as if given anew.
+        pub fn update(&mut self, f: impl FnOnce(&mut AccInputs)) {
+            let mut next = self.to_inputs();
+            f(&mut next);
+            self.put_total(next.total);
+            self.set_step(next.step);
+        }
+
+        /// `total` given anew: the next settle starts from it.
+        const fn put_total(&mut self, v: i64) {
+            if self.total() != v {
+                self.kept_total = v;
+                self.carry = false;
+                self.stale = true;
+            }
         }
 
         /// Sets `step`; the next `settle` reports what it reaches.
@@ -332,4 +377,32 @@ fn kept_state_is_const_capable() {
         g.settle().double()
     };
     assert_eq!(DOUBLE, 5.0);
+}
+
+#[test]
+fn an_update_gives_several_inputs_and_the_kept_value_anew() {
+    let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
+    g.settle();
+    g.update(|i| {
+        i.a = 0.1;
+        i.b = 0.1;
+    });
+    assert_eq!(g.to_inputs(), ScaleInputs { a: 0.1, b: 0.1 });
+    let s = g.settle();
+    assert!(s.double_changed() && s.triple_changed());
+    assert_eq!(s.triple(), 0.1 * 3.0);
+
+    let mut a = Acc::new(AccInputs { step: 2, total: 1 });
+    assert_eq!(a.settle().total(), 3);
+    assert_eq!(a.to_inputs(), AccInputs { total: 3, step: 2 });
+    // the kept value given anew, with a new step: the next settle starts from it
+    a.update(|i| {
+        i.total = 100;
+        i.step = -1;
+    });
+    assert_eq!(a.total(), 100);
+    assert_eq!(a.settle().total(), 99);
+    // given as it is: nothing to do but carry on
+    a.update(|i| i.total = 99);
+    assert_eq!(a.settle().total(), 98);
 }
