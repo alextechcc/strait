@@ -230,14 +230,18 @@ fn struct_with_a_field_that_does_not_fit_is_never() {
 }
 
 #[test]
-fn sides_of_ampersand_do_not_see_each_other() {
-    // In `A: { y: x + 1 }` the braces do not see A's x, so `x` is the outer one.
+fn the_braces_on_the_right_of_colon_see_the_left_fields() {
+    // In `A: { y: x + 1 }` the braces see A's x, which hides the one outside
     shows(
         "x: 10;\nA: { x: 1 };\nB: A: { y: x + 1 };\nv: B.y;",
         "v",
-        "11",
+        "2",
     );
-    does_not_build("A: { x: 1 };\nB: A: { y: x + 1 };\nv: B.y;");
+    shows("A: { x: 1 };\nB: A: { y: x + 1 };\nv: B.y;", "v", "2");
+    // `^x` is the one outside
+    shows("x: 10;\nA: { x: 1 };\nB: A: { y: ^x + 1 };\nv: B.y;", "v", "11");
+    // the braces on the left do not see the fields on the right
+    does_not_build("A: { y: x + 1 };\nB: A: { x: 1 };\nv: B.y;");
 }
 
 #[test]
@@ -320,14 +324,14 @@ fn copy_is_how_a_default_is_written() {
 fn what_is_said_on_the_other_side_of_ampersand_narrows_a_copied_field() {
     let origin = "origin: { x: 0, y: 0 };\n";
     shows(
-        &format!("{origin}z: {{ ..origin, y: 5 }}: {{ y: Int32 }};"),
+        &format!("{origin}z: {{ y: Int32 }}: {{ ..origin, y: 5 }};"),
         "z.y",
         "5",
     );
-    fails(
-        &format!("{origin}z: {{ ..origin, y: 5 }}: {{ y: 6 }};"),
-        "z.y",
-    );
+    // `y: 6` on the right of a copy whose `y` is 5 leaves nothing: an error at `y: 6`
+    does_not_build(&format!("{origin}z: {{ ..origin, y: 5 }}: {{ y: 6 }};"));
+    // a wider set on the right is refused too
+    does_not_build(&format!("{origin}z: {{ ..origin, y: 5 }}: {{ y: Int32 }};"));
 }
 
 pub(crate) const SHAPE: &str = "\

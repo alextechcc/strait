@@ -683,6 +683,7 @@ fn place_names(env: &Env) -> BTreeSet<String> {
     while let Some(e) = cur {
         match &e.frame {
             Frame::Struct { group, .. } => out.extend(group.names.borrow().iter().cloned()),
+            Frame::Refined(r) => out.extend(r.iter().cloned()),
             Frame::Local(m) => out.extend(m.keys().cloned()),
             Frame::Member { name, .. } => {
                 out.insert(name.clone());

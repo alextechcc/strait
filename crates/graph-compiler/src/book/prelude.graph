@@ -982,8 +982,8 @@ split_from: { cs: _, bs: _, at: Nat, start: Nat,
 /// ```
 /// (replace: { text: "a-b-c", this: "-", with: "+" }).text_after
 /// ```
-replace: { text: Str, this: Str, with: Str,
-    text_after: (join: { parts: (split: { text, by: this }).parts, by: with }).text };
+replace: r: { text: Str, this: Str, with: Str,
+    text_after: (join: { parts: (split: { text: r.text, by: this }).parts, by: with }).text };
 
 // Whether `text` begins with `this`, ends with it, or has it anywhere in it, as Rust's
 // `starts_with`, `ends_with` and `contains`. The empty text is at the start, at the end and

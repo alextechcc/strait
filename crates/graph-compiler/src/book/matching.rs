@@ -930,6 +930,7 @@ impl Ev {
         while let Some(e) = cur {
             let said = match &e.frame {
                 Frame::Struct { group, .. } => group.names.borrow().contains(name),
+                Frame::Refined(r) => r.contains(name),
                 Frame::Local(m) => m.contains_key(name),
                 Frame::Member { name: n, .. } => n == name,
                 Frame::File => self.by_name.contains_key(name),

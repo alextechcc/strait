@@ -287,14 +287,14 @@ fn errors() {
     assert_eq!(code("v: match 3 { 0 => 1, _ => 2 };"), "ok");
     // a text has no `add` (section 9)
     assert_eq!(code("v: 1 + \"a\";"), "E-NO-FIELD");
-    // a plain number is never a float: `x` is empty where `value` needs it
+    // a plain number is never a float: `x: 2.5` leaves nothing of `f`'s `x`
     assert_eq!(
         refused(
             "f: { x: Float64, value: x + 1 }; g: { n: Int32, value: (f: { x: 2.5 }).value + n };",
             "g"
         )
         .as_deref(),
-        Some("E-NEVER")
+        Some("E-NARROW")
     );
     // a text and a number leave nothing: `v` is never, which builds while unused
     assert_eq!(code("v: Str; v: 3;"), "E-NEVER");

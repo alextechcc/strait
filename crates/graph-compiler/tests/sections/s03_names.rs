@@ -112,13 +112,11 @@ fn counter_with_caret_count() {
 // ---------------------------------------------------------------- `name: _`, pieces
 
 #[test]
-fn a_field_from_the_other_side_of_and_is_mentioned_with_underscore() {
+fn a_field_of_the_left_of_colon_is_a_name_in_the_braces() {
     let s = "S: { k: Int32, a: k };\n";
-    // not mentioned: not a name of these braces
-    does_not_build(&format!("{s}R: S: {{ b: k }};"));
-    // mentioned with `_`: this value's `k`
+    // the left's `k` is a name of these braces: this value's `k`
     shows(
-        &format!("{s}R: S: {{ k: _, b: k }};\nv: (R: {{ k: 3 }}).b;"),
+        &format!("{s}R: S: {{ b: k }};\nv: (R: {{ k: 3 }}).b;"),
         "v",
         "3",
     );
@@ -128,6 +126,10 @@ fn a_field_from_the_other_side_of_and_is_mentioned_with_underscore() {
         "v",
         "true",
     );
+    // a field another statement's `:` brings is not a name here: only this `:`'s left
+    does_not_build(&format!("{s}R: S: {{ c: 1 }};\nR: {{ b: k }};"));
+    // nor in the braces on the left of the `:`
+    does_not_build(&format!("{s}R: {{ b: k }}: S;"));
 }
 
 #[test]

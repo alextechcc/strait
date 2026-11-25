@@ -1233,6 +1233,7 @@ impl Ev {
         while let Some(e) = cur {
             match &e.frame {
                 Frame::Struct { group, .. } => names.extend(group.names.borrow().iter().cloned()),
+                Frame::Refined(r) => names.extend(r.iter().cloned()),
                 Frame::Local(m) => names.extend(m.keys().cloned()),
                 Frame::Member { name, .. } => names.push(name.clone()),
                 Frame::Scope(k) => names.extend(self.scope_seen[*k].keys().cloned()),
@@ -1261,9 +1262,22 @@ impl Ev {
         let mut cur = Some(env.clone());
         // the library's definition of the name, as the scope after a file's own
         let lib = self.lib_by_name.get(&name.name).copied();
+        // the braces just inside a `Refined` frame: the value `A`'s fields are read from
+        let mut inner: Option<(Rc<Group>, Rc<StructV>)> = None;
         while let Some(e) = cur {
             match &e.frame {
+                Frame::Refined(names) => {
+                    if let Some((group, this)) = &inner {
+                        if names.contains(&name.name) && !group.names.borrow().contains(&name.name) {
+                            if skip == 0 {
+                                return Meaning::Field(this.clone());
+                            }
+                            skip -= 1;
+                        }
+                    }
+                }
                 Frame::Struct { group, this } => {
+                    inner = Some((group.clone(), this.clone()));
                     if group.names.borrow().contains(&name.name) {
                         if skip == 0 {
                             // the name the definition gives its value is the whole value
@@ -1369,8 +1383,9 @@ impl Ev {
                     }
                 }
                 let a = self.eval_def(left, env, group)?;
-                let b = self.eval_def(right, env, group)?;
-                self.meet(a, b, e.span)
+                let env_b = self.refined_env(&a, right, env)?;
+                let b = self.eval_def(right, &env_b, group)?;
+                self.refine(left, a, b, e.span)
             }
             ast::ExprKind::Struct { entries } => {
                 self.make_struct(e, entries, env, Some(group.clone()))
@@ -1407,6 +1422,60 @@ impl Ev {
             }
             _ => self.eval(e, env),
         }
+    }
+
+    /// `A: B` (section 3, "Combining"): `B` refines `A`. The value is what is in both; when
+    /// both are structs, the value keeps which of its pieces came from which side, so that a
+    /// field `A` says something about is checked to be only narrowed by `B` where it is
+    /// worked out (`field_statements`).
+    pub fn refine(&mut self, left: &ast::Expr, a: V, b: V, span: Span) -> R<V> {
+        let resolve = |ev: &mut Ev, v: V| -> R<V> {
+            Ok(match v {
+                V::Lazy(i) => ev.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
+                other => other,
+            })
+        };
+        let (a, b) = (resolve(self, a)?, resolve(self, b)?);
+        let (sa, sb) = match (&a, &b) {
+            (V::Struct(x), V::Struct(y)) => (Some(x.clone()), Some(y.clone())),
+            _ => (None, None),
+        };
+        let r = self.meet(a, b, span)?;
+        if let (Some(sa), Some(_), V::Struct(m)) = (sa, sb, &r) {
+            let mid = sa.pieces.len();
+            let fresh = m.pieces.len() > mid && m.memo.borrow().is_empty() && Rc::strong_count(m) == 1;
+            if fresh {
+                m.refines.borrow_mut().push(super::val::Refine {
+                    start: 0,
+                    mid,
+                    end: m.pieces.len(),
+                    left: quoted(left),
+                    at: span,
+                });
+            }
+        }
+        Ok(r)
+    }
+
+    /// The scope `B` of `A: B` is read in: when `B` is braces, `A`'s fields are names in
+    /// them, as their own fields are (section 3, "Combining"). Fields that other statements
+    /// about the same name bring are not: only the left of this `:`.
+    pub fn refined_env(&mut self, a: &V, right: &ast::Expr, env: &Env) -> R<Env> {
+        if !matches!(right.kind, ast::ExprKind::Struct { .. }) {
+            return Ok(env.clone());
+        }
+        let a = match a {
+            V::Lazy(i) => self.resolve_lazy(*i)?.unwrap_or(V::Lazy(*i)),
+            other => other.clone(),
+        };
+        let V::Struct(sv) = &a else {
+            return Ok(env.clone());
+        };
+        let names = sv.fields();
+        if names.is_empty() {
+            return Ok(env.clone());
+        }
+        Ok(push(env, Frame::Refined(Rc::new(names))))
     }
 
     /// The name a definition gives the value it describes: in `e: { … }` (the pattern that
@@ -1573,10 +1642,15 @@ impl Ev {
                 op, left, right, ..
             } => {
                 let a = self.eval(left, env)?;
-                let b = self.eval(right, env)?;
+                let b = if *op == ast::BinOp::Both {
+                    let env_b = self.refined_env(&a, right, env)?;
+                    self.eval(right, &env_b)?
+                } else {
+                    self.eval(right, env)?
+                };
                 let sides = [(left, a.clone()), (right, b.clone())];
                 let r = match op {
-                    ast::BinOp::Both => self.meet(a, b, e.span),
+                    ast::BinOp::Both => self.refine(left, a, b, e.span),
                     ast::BinOp::Either => Ok(V::union(vec![a, b])),
                     ast::BinOp::And | ast::BinOp::Or => self.logic(*op, a, b, e.span),
                     ast::BinOp::Compare(c) => self.compare(*c, a, b, e.span),
@@ -1650,6 +1724,7 @@ impl Ev {
                     Frame::Struct { group, .. } if group.names.borrow().contains(n) => {
                         return false;
                     }
+                    Frame::Refined(r) if r.contains(n) => return false,
                     Frame::Local(m) if m.contains_key(n) => return false,
                     Frame::Member { name, .. } if name == n => return false,
                     _ => {}
@@ -2375,8 +2450,13 @@ impl Ev {
         }
         let mut acc = V::Any;
         let me = Rc::as_ptr(sv) as usize;
+        // what each piece says of the field, for the `:`s the value was made by
+        let refines = sv.refines.borrow().clone();
+        let mut said: Vec<Option<V>> = vec![None; if refines.is_empty() { 0 } else { sv.pieces.len() }];
+        let mut skipped = false;
         for i in 0..sv.pieces.len() {
             let p = sv.pieces[i].clone();
+            let mut piece_said: Option<V> = None;
             match p {
                 Piece::Lit {
                     lit,
@@ -2410,6 +2490,7 @@ impl Ev {
                         }
                         let key = (me, Rc::as_ptr(st) as usize);
                         if others && self.working.contains(&key) {
+                            skipped = true;
                             continue;
                         }
                         self.working.push(key);
@@ -2425,15 +2506,32 @@ impl Ev {
                         self.note_origin(n0, self.cx.terms.len(), st, &env);
                         self.working.pop();
                         let v = v?;
+                        if !said.is_empty() {
+                            piece_said = Some(match piece_said {
+                                Some(x) => self.meet(x, v.clone(), st.span)?,
+                                None => v.clone(),
+                            });
+                        }
                         acc = self.meet(acc, v, st.span)?;
                     }
                 }
                 Piece::Given { name, val } => {
                     if name == f {
+                        if !said.is_empty() {
+                            piece_said = Some(val.clone());
+                        }
                         acc = self.meet(acc, val, span)?;
                     }
                 }
                 Piece::Provided { .. } | Piece::Rule(_) => {}
+            }
+            if !said.is_empty() {
+                said[i] = piece_said;
+            }
+        }
+        if !refines.is_empty() && !skipped {
+            for r in &refines {
+                self.check_refine(sv, f, r, &said)?;
             }
         }
         // the rules last: what was said of the field is then what a rule refuses
@@ -2450,6 +2548,78 @@ impl Ev {
             }
         }
         Ok(acc)
+    }
+
+    /// `A: B` only narrows (section 3, "Combining"): what the pieces `B` brings say of the
+    /// field `f` must leave something of what `A`'s pieces say of it, and must not hold
+    /// every member of it and more. `said` is what each piece of `sv` says of `f`.
+    fn check_refine(&mut self, sv: &Rc<StructV>, f: &str, r: &super::val::Refine, said: &[Option<V>]) -> R<()> {
+        let side = |ev: &mut Ev, range: std::ops::Range<usize>| -> R<Option<V>> {
+            let mut acc: Option<V> = None;
+            for x in said[range].iter().flatten() {
+                acc = Some(match acc {
+                    Some(a) => ev.meet(a, x.clone(), Span::call_site())?,
+                    None => x.clone(),
+                });
+            }
+            Ok(acc)
+        };
+        let m = self.cx.mark();
+        let found = (|| -> R<Option<bool>> {
+            let (Some(a), Some(b)) = (side(self, r.start..r.mid)?, side(self, r.mid..r.end)?) else {
+                return Ok(None);
+            };
+            if a.is_never() || b.is_never() {
+                return Ok(None);
+            }
+            if self.meet(a.clone(), b.clone(), Span::call_site())?.is_never() {
+                return Ok(Some(false));
+            }
+            let wider = self.includes(&a, &b).unwrap_or(false) && !self.includes(&b, &a).unwrap_or(true);
+            Ok(wider.then_some(true))
+        })();
+        self.cx.reset(m);
+        let Some(wider) = found? else {
+            return Ok(());
+        };
+        // how each side writes the field: the first statement about it in its pieces
+        let written = |ev: &mut Ev, range: std::ops::Range<usize>| -> (String, Option<Span>) {
+            for p in &sv.pieces[range.clone()] {
+                if let Piece::Lit { lit, skip, copied, .. } = p {
+                    if skip.contains(f) {
+                        continue;
+                    }
+                    for st in &lit.stmts {
+                        if st.left.as_name().is_some_and(|n| n.name == f) {
+                            return (quoted(&st.right), (!*copied).then_some(st.span));
+                        }
+                    }
+                }
+            }
+            let v = said[range].iter().flatten().next().cloned().unwrap_or(V::Any);
+            (format!("`{}`", ev.set_text(&v, 0)), None)
+        };
+        let (a_text, _) = written(self, r.start..r.mid);
+        let (b_text, b_at) = written(self, r.mid..r.end);
+        let left = &r.left;
+        let at = b_at.unwrap_or(r.at);
+        let e = if wider {
+            Error::new(
+                "E-NARROW",
+                at,
+                format!("{left} says `{f}` is {a_text}, and {b_text} is wider: `:` narrows what is on its left, and may not widen it"),
+            )
+            .with_because(format!("`{left_bare}: {{ … }}` refines {left}: its braces may say more about `{f}`, not less", left_bare = left.trim_matches('`')))
+            .with_help(format!("write a set inside {a_text}, or leave `{f}` out to keep {a_text}"))
+        } else {
+            Error::new(
+                "E-NARROW",
+                at,
+                format!("{left} says `{f}` is {a_text}, and {b_text} is not in it: `:` narrows what is on its left, and nothing would be left"),
+            )
+            .with_because(format!("`{left_bare}: {{ … }}` refines {left}: its braces may only narrow `{f}`", left_bare = left.trim_matches('`')))
+        };
+        Err(e)
     }
 
     /// Whether a condition `a: b` holds: its left is a value like a field's, narrowed by its

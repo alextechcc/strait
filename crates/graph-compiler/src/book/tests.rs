@@ -102,7 +102,7 @@ fn structs_pieces_copies_and_ampersand() {
     );
     assert_eq!(
         build_error(&format!("{room}r: Room: {{ w: \"wide\" }};")),
-        "E-NEVER"
+        "E-NARROW"
     );
     assert_eq!(
         ty(&format!("{room}r: Room: {{ w: 10 }};"), "r.area"),
@@ -274,7 +274,7 @@ fn fields_whose_sets_mention_each_other() {
     );
     assert_eq!(
         build_error(&format!("{s}s: S: {{ lo: 2, hi: 1 }};")),
-        "E-NEVER"
+        "E-NARROW"
     );
 }
 
