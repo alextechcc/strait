@@ -31,6 +31,7 @@ use graph_syntax::book as ast;
 use proc_macro2::{Span, TokenStream};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Something of the program that got no Rust item: its name (`s`, or `s.f` for a field of
@@ -364,6 +365,7 @@ pub(crate) fn compile_program(
         cur_struct: None,
         struct_tys: vec![],
         first_field_span: None,
+        implied_pending: vec![],
     };
     let r = lw.run();
     // the lowering is part of the compile's request (`eval::Budget`)
@@ -479,6 +481,8 @@ struct Lower<'a> {
     struct_tys: Vec<(Vec<String>, Option<String>, Vec<String>)>,
     /// The first field of the exported struct being lowered, where a field is added.
     first_field_span: Option<Span>,
+    /// The names `E-IMPLIED` found (`unlisted_inputs`).
+    implied_pending: Vec<String>,
 }
 
 /// The store lines of the library (`export List = graph_std::VecList<_>;`).
@@ -1176,7 +1180,89 @@ impl Lower<'_> {
         if self.exported.contains(&name) {
             self.ev.export_reads = Some(super::eval::ExportReads { name: name.clone(), ..Default::default() });
         }
-        let r = self.struct_item_inner(i, sv, span, &name);
+        // its inputs are implied (the designer, 2026-11-24): a name of the file it reads that
+        // nothing decides is given to it as a field of that name, as `{ n }` would list it
+        let mut sv = sv.clone();
+        let mut added: Vec<String> = Vec::new();
+        let r = loop {
+            let r = self.struct_item_inner(i, &sv, span, &name);
+            let pending = std::mem::take(&mut self.implied_pending);
+            if r.is_ok() || pending.is_empty() || added.len() > 64 {
+                break r;
+            }
+            let new: Vec<String> = pending
+                .into_iter()
+                .filter(|n| !added.contains(n) && self.ev.by_name.contains_key(n))
+                .fold(Vec::new(), |mut v, n| {
+                    if !v.contains(&n) {
+                        v.push(n);
+                    }
+                    v
+                });
+            if new.is_empty() {
+                break r;
+            }
+            // `n: ^n` written in its braces, as `{ n }` writes it
+            let Some(k) = sv.pieces.iter().position(|p| matches!(p, Piece::Lit { .. })) else { break r };
+            let Piece::Lit { lit, skip, env, group, copied } = sv.pieces[k].clone() else { break r };
+            let mut stmts = lit.stmts.clone();
+            let mut written = lit.written.clone();
+            let mut names = group.names.borrow().clone();
+            for n in &new {
+                let nm = ast::Name { name: n.clone(), span };
+                stmts.push(Rc::new(ast::Statement {
+                    left: ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(nm.clone()), span }),
+                    right: ast::Expr { kind: ast::ExprKind::Outer { name: nm, up: 1 }, span },
+                    span,
+                    doc: None,
+                }));
+                written.insert(n.clone());
+                names.insert(n.clone());
+                added.push(n.clone());
+            }
+            let lit = Rc::new(Lit {
+                key: lit.key,
+                stmts,
+                conds: lit.conds.clone(),
+                copies: lit.copies.clone(),
+                written,
+                line: lit.line,
+            });
+            let new_group = Rc::new(Group { names: RefCell::new(names), value_name: RefCell::new(group.value_name.borrow().clone()) });
+            let pieces: Vec<Piece> = sv
+                .pieces
+                .iter()
+                .enumerate()
+                .map(|(j, p)| match p {
+                    _ if j == k => Piece::Lit { lit: lit.clone(), skip: skip.clone(), env: env.clone(), group: new_group.clone(), copied },
+                    Piece::Lit { lit: l2, skip: s2, env: e2, group: g2, copied: c2 } if Rc::ptr_eq(g2, &group) => Piece::Lit {
+                        lit: l2.clone(),
+                        skip: s2.clone(),
+                        env: e2.clone(),
+                        group: new_group.clone(),
+                        copied: *c2,
+                    },
+                    other => other.clone(),
+                })
+                .collect();
+            sv = StructV::new(pieces, None, &self.ev.made);
+            self.known_struct_outs.clear();
+            self.struct_tys.clear();
+            if self.exported.contains(&name) {
+                self.ev.export_reads = Some(super::eval::ExportReads { name: name.clone(), ..Default::default() });
+            }
+        };
+        // what it was given because it reads it is an input, not something it gives
+        if r.is_ok() && !added.is_empty() {
+            if let Some(Export::Graph(ge)) = self.exports.last_mut() {
+                if ge.name == name {
+                    drop_listed(ge, &added);
+                }
+            }
+            if let Some(ri) = self.runners.iter_mut().rev().find(|r| r.name == name) {
+                ri.outputs.retain(|p| !added.contains(&p[0]));
+            }
+        }
         self.ev.export_reads = outer_reads;
         self.known_struct_outs = outer_known;
         self.struct_tys = outer_tys;
@@ -1530,7 +1616,7 @@ impl Lower<'_> {
         // what an exported struct reads, it lists (the designer, 2026-11-24): a name of the
         // file read as a value is its field of that name, and each field Rust gives is read
         if let Some(er) = self.ev.export_reads.clone() {
-            self.unused_inputs(&name, &a, &sub, &kept, span)?;
+            let _ = (&sub, &kept);
             let _ = er;
         }
         let mut ports = Vec::new();
@@ -1664,11 +1750,10 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// The inputs an exported struct needs against those it lists: a name of the file it
-    /// reads as a value (`m`, through `b: baz.r`) that is not a field of it, and a field it
-    /// lists for Rust to give that nothing reads, are each an error, with the edit that
-    /// mends it.
-    fn unlisted_inputs(&mut self, name: &str, a: &Analysis, er: &super::eval::ExportReads) -> Result<(), Error> {
+    /// The names of the file an exported struct reads as values that are not fields of it:
+    /// its inputs too (implied, the designer, 2026-11-24). `E-IMPLIED` names them, for
+    /// `struct_item` to give them to it as fields and lower it again.
+    fn unlisted_inputs(&mut self, _name: &str, a: &Analysis, er: &super::eval::ExportReads) -> Result<(), Error> {
         // where a field is added: before the first field written
         let first = a
             .this
@@ -1677,18 +1762,15 @@ impl Lower<'_> {
             .filter_map(|f| field_span(&a.this, &f))
             .min_by_key(|s| (s.start().line, s.start().column));
         self.first_field_span = first;
-        if let Some((n, through, at)) = er.unlisted.first() {
-            let mut e = Error::new(
-                "E-UNLISTED",
-                *at,
-                format!("`{name}` reads `{n}` (through `{through}`), which it does not list: add `{n}`"),
-            )
-            .with_because(format!("an exported struct lists every input it needs; `{n}` is a name of the file that nothing decides, so Rust gives it"))
-            .with_help(format!("write `{n}` among the fields of `{name}` (short for `{n}: ^{n}`)"));
-            if let Some(f) = first {
-                e = e.with_fix(graph_syntax::Fix { at: f, text: format!("{n}, "), insert: true, remove_comma: false });
+        if !er.unlisted.is_empty() {
+            let mut names: Vec<String> = Vec::new();
+            for (n, _, _) in &er.unlisted {
+                if !names.contains(n) {
+                    names.push(n.clone());
+                }
             }
-            return Err(e);
+            self.implied_pending.extend(names);
+            return Err(Error::new("E-IMPLIED", er.unlisted[0].2, "an input it reads, to be given to it"));
         }
         Ok(())
     }
@@ -1718,40 +1800,6 @@ impl Lower<'_> {
         Err(e)
     }
 
-    /// A field an exported struct lists for Rust to give that nothing it gives reads.
-    fn unused_inputs(&mut self, name: &str, a: &Analysis, sub: &Subst, kept: &[String], span: Span) -> Result<(), Error> {
-        // a field it lists of which nothing is read (a struct Rust gives, part of which is
-        // read, is read: Rust gives that part)
-        let mut unused: Vec<&Vec<String>> = sub
-            .given
-            .keys()
-            .filter(|p| {
-                a.given.iter().any(|(g, _)| *g == p[0])
-                    && !kept.contains(&p[0])
-                    && !sub.port_of.keys().any(|q| q[0] == p[0])
-            })
-            .collect();
-        unused.sort();
-        if let Some(p) = unused.first() {
-            let p = &vec![p[0].clone()];
-            let at = path_span(&a.this, p).unwrap_or(span);
-            let whole = p.join(".");
-            let mut e = Error::new(
-                "E-UNUSED-INPUT",
-                at,
-                format!("`{name}` lists the input `{whole}`, which nothing it gives reads: remove it"),
-            )
-            .with_because("an input of an exported struct is something Rust gives it, and one that nothing reads would be given for nothing");
-            // a field of its own (not one inside a struct it holds) is removed whole
-            if p.len() == 1 {
-                if let Some(f) = statement_span(&a.this, &p[0]) {
-                    e = e.with_fix(graph_syntax::Fix { at: f, text: String::new(), insert: false, remove_comma: true });
-                }
-            }
-            return Err(e);
-        }
-        Ok(())
-    }
 
     /// The fields a struct lists that Rust reads, from the paths of its outputs: a path of
     /// one field is that output; a longer one is a field of the struct its first field
@@ -3885,19 +3933,9 @@ impl Lower<'_> {
                         .find(|(_, t)| self.cur_field == *t || self.cur_field.starts_with(&format!("{t}_")))
                         .or(er.structs.first())
                         .cloned();
-                    if let Some((n, t)) = through {
-                        let e = Error::new(
-                            "E-UNLISTED",
-                            span,
-                            format!("`{}` reads `{n}` (through `{t}`), a struct of the file with a field that nothing decides, which it does not list: add `{n}`", self.runner),
-                        )
-                        .with_because(format!("an exported struct lists every input it needs; a field of `{n}` that nothing decides is one, which Rust gives"))
-                        .with_help(format!("write `{n}` among the fields of `{}` (short for `{n}: ^{n}`): then Rust gives the fields of it that nothing decides, and reads the others", self.runner));
-                        let e = match self.first_field_span.take() {
-                            Some(f) => e.with_fix(graph_syntax::Fix { at: f, text: format!("{n}, "), insert: true, remove_comma: false }),
-                            None => e,
-                        };
-                        return Err(e);
+                    if let Some((n, _)) = &through {
+                        self.implied_pending.push(n.clone());
+                        return Err(Error::new("E-IMPLIED", span, "an input it reads, to be given to it"));
                     }
                 }
                 return Err(Error::new(
@@ -5919,6 +5957,43 @@ pub(crate) fn field_statements_ast(sv: &StructV, f: &str) -> Vec<Rc<ast::Stateme
 }
 
 /// Every name an expression mentions (over-approximate: names made in arms count too).
+/// The listed fields of an export that it was given (its inputs implied), and the outputs
+/// only they were made of, left out of what it gives.
+fn drop_listed(ge: &mut GraphExport, names: &[String]) {
+    use crate::Shape;
+    ge.listed.retain(|l| !names.contains(&l.name));
+    fn used(s: &Shape, out: &mut BTreeSet<usize>) {
+        match s {
+            Shape::Out(o) => {
+                out.insert(*o);
+            }
+            Shape::Struct { fields, .. } => fields.iter().for_each(|f| used(&f.1, out)),
+        }
+    }
+    let mut keep = BTreeSet::new();
+    ge.listed.iter().for_each(|l| used(&l.shape, &mut keep));
+    // a kept field's next value is an output that `next` reads
+    for (k, o) in ge.outputs.iter().enumerate() {
+        if ge.ports.iter().any(|p| p.kind == PortKind::Kept && p.name == o.name) {
+            keep.insert(k);
+        }
+    }
+    let map: BTreeMap<usize, usize> = keep.iter().enumerate().map(|(new, old)| (*old, new)).collect();
+    fn remap(s: &mut Shape, map: &BTreeMap<usize, usize>) {
+        match s {
+            Shape::Out(o) => *o = map[o],
+            Shape::Struct { fields, .. } => fields.iter_mut().for_each(|f| remap(&mut f.1, map)),
+        }
+    }
+    ge.listed.iter_mut().for_each(|l| remap(&mut l.shape, &map));
+    let outputs = std::mem::take(&mut ge.outputs);
+    ge.outputs = outputs.into_iter().enumerate().filter(|(k, _)| keep.contains(k)).map(|(_, o)| o).collect();
+    ge.known_structs.retain(|k| !names.iter().any(|n| k.name == *n || k.name.starts_with(&format!("{n}_"))));
+    for k in ge.known_structs.iter_mut() {
+        k.at = keep.iter().filter(|o| **o < k.at).count();
+    }
+}
+
 /// Whether an expression, as written, reads `^f` (`n: ^n` lists the file's `n`).
 fn reads_outer(written: &str, f: &str) -> bool {
     let pat = format!("^{f}");

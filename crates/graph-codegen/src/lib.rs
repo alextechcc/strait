@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 mod book;
+mod lazy;
 pub mod interface;
 mod nav;
 mod post;
@@ -95,6 +96,9 @@ struct Gen<'c> {
     /// The inputs of the struct being written whose set is a type of its own (`newtype`),
     /// by port: the type.
     port_nt: BTreeMap<usize, Ident>,
+    /// Writing a struct demand-driven (`lazy.rs`): a step is read through its getter, an
+    /// input where the struct keeps it, in `inputs`.
+    lazy: bool,
     tpls: Templates,
     locals: Locals,
     refuse: Refusals,
@@ -1154,6 +1158,9 @@ impl<'c> Gen<'c> {
             .cloned()
             .unwrap_or_else(|| format_ident!("s{}", t));
         let opt = self.slot_opt.contains(&t);
+        if self.lazy && !cx.locals {
+            return (quote!(self.#v()), false);
+        }
         if cx.locals {
             self.locals.local_reads.borrow_mut().insert(Err(t));
             (quote!(#v), opt)
@@ -1169,6 +1176,9 @@ impl<'c> Gen<'c> {
             return quote!(#v.clone());
         }
         let copy = self.repr(t).is_ok_and(|r| self.is_copy(&r));
+        if self.lazy && !cx.locals && cx.tpl.is_none() {
+            return if copy { v } else { quote!(#v.clone()) };
+        }
         match (opt, copy) {
             (true, true) => quote!(#v.expect("slot evaluated")),
             (true, false) => quote!(#v.clone().expect("slot evaluated")),
@@ -1185,6 +1195,14 @@ impl<'c> Gen<'c> {
             .get(i)
             .cloned()
             .unwrap_or_else(|| format_ident!("p_{}", cx.ports[i].name));
+        if self.lazy && !cx.locals && cx.tpl.is_none() {
+            let user = Ident::new(&cx.ports[i].name, cx.ports[i].span);
+            return if self.port_nt.contains_key(&i) {
+                quote!(self.inputs.#user.0)
+            } else {
+                quote!(self.inputs.#user)
+            };
+        }
         // (an input kept as a `NonZero…` is read as its number)
         let get = if self.nonzero.contains_key(&i) && cx.tpl.is_none() {
             quote!(.get())
@@ -3141,7 +3159,21 @@ impl<'c> Gen<'c> {
             .collect();
         let ge = &run;
         self.out.known = known;
-        let r = match self.graph_pass(ge) {
+        // demand-driven where it can be (`lazy.rs`), else settled (`graph_pass`)
+        let lazy = match self.lazy_pass(ge) {
+            Ok(x) => Ok(x),
+            Err(e) => {
+                self.lazy = false;
+                Err(e)
+            }
+        };
+        let r = match lazy {
+            Ok(Some(ts)) => Ok(ts),
+            Err(e) => Err(e),
+            Ok(None) => {
+                self.out.helpers.clear();
+                self.module_reset();
+                match self.graph_pass(ge) {
             Ok(Ok(ts)) => Ok(ts),
             Ok(Err(pre)) => {
                 self.pre = pre;
@@ -3152,6 +3184,8 @@ impl<'c> Gen<'c> {
                 }
             }
             Err(e) => Err(e),
+        }
+            }
         };
         let r = r.map_err(|e| self.name_the_output(ge, e));
         self.pre = Prepass::default();
@@ -8944,6 +8978,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         named_sets: c.items.named_sets.clone(),
         set_of: c.items.set_of.clone(),
         port_nt: BTreeMap::new(),
+        lazy: false,
     };
     // Only what the program exports is written (section 12), with what it needs: each item
     // keyed by the name it is in the program, or by the Rust names (or path) it defines

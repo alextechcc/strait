@@ -93,7 +93,7 @@ impl<'c> Gen<'c> {
         for k in &self.out.known {
             taken.insert(k.name.clone());
         }
-        let mut fresh = |want: String, taken: &mut BTreeSet<String>| -> Ident {
+        let fresh = |want: String, taken: &mut BTreeSet<String>| -> Ident {
             let mut n = want;
             while !taken.insert(n.clone()) {
                 n.push('_');
@@ -119,6 +119,34 @@ impl<'c> Gen<'c> {
                 self.names.slot_names.insert(*t, n);
             }
         }
+
+        // a step only a listed struct is made of, that nothing else reads, is worked out in
+        // the struct's own cell (no cell of its own)
+        let mut in_struct: BTreeSet<TermId> = BTreeSet::new();
+        for l in &ge.listed {
+            if let graph_compiler::Shape::Struct { .. } = &l.shape {
+                whole_leaves(&l.shape, &mut Vec::new(), &mut |o, _| {
+                    in_struct.insert(roots[o]);
+                });
+            }
+        }
+        let read_elsewhere = |t: &TermId| -> bool {
+            p.order.iter().any(|x| p.reads_slots[x].contains(t))
+                || ge.listed.iter().any(|l| matches!(&l.shape, graph_compiler::Shape::Out(o) if roots[*o] == *t))
+                || ge.ports.iter().any(|q| q.kind == PortKind::Kept && ge.outputs.iter().position(|o| o.name == q.name).is_some_and(|o| roots[o] == *t))
+        };
+        let mut leaf_count: BTreeMap<TermId, usize> = BTreeMap::new();
+        for l in &ge.listed {
+            whole_leaves(&l.shape, &mut Vec::new(), &mut |o, _| {
+                *leaf_count.entry(roots[o]).or_default() += 1;
+            });
+        }
+        let inline: BTreeSet<TermId> = in_struct
+            .iter()
+            .copied()
+            .filter(|t| p.slots.contains(t) && !read_elsewhere(t) && leaf_count.get(t) == Some(&1))
+            .collect();
+        let mut inline_exprs: BTreeMap<String, TokenStream> = BTreeMap::new();
 
         // the steps: a cell each, worked out on first read
         self.lazy = true;
@@ -148,6 +176,10 @@ impl<'c> Gen<'c> {
                 }
             };
             let lets = std::mem::take(&mut self.out.clause_lets);
+            if inline.contains(&t) {
+                inline_exprs.insert(slot.to_string(), quote!({ #(#lets)* #e }));
+                continue;
+            }
             fields.push(quote!(#slot: ::core::cell::OnceCell<#ty>));
             inits.push(quote!(#slot: ::core::cell::OnceCell::new()));
             let vis = if public.contains_key(&t) { quote!(pub) } else { quote!() };
@@ -207,7 +239,11 @@ impl<'c> Gen<'c> {
                         continue;
                     }
                     out_fields.push(quote!(pub #g: #ty));
-                    out_inits.push(if copy { quote!(#g: self.#g()) } else { quote!(#g: self.#g().clone()) });
+                    out_inits.push(match (copy, r == Repr::Str) {
+                        (true, _) => quote!(#g: self.#g()),
+                        (false, true) => quote!(#g: self.#g().to_owned()),
+                        (false, false) => quote!(#g: self.#g().clone()),
+                    });
                     if public.get(&root) == Some(&g) {
                         continue;
                     }
@@ -237,11 +273,11 @@ impl<'c> Gen<'c> {
                     let (ty, value, copy) =
                         self.struct_out(ge, &l.name, &l.shape, &roots, &out_reprs, &changed, &mut types, &mut flags);
                     // the view's reads (`self.g.speed_amount`) are the steps' getters
-                    let value = view_reads_to_getters(value, &self.names.slot_names, &p, &roots);
+                    let value = view_reads_to_getters(value, &self.names.slot_names, &inline_exprs);
                     let mut leaves = Vec::new();
                     whole_leaves(&l.shape, &mut Vec::new(), &mut |o, _| leaves.push(roots[o]));
-                    let cell = fresh(l.name.clone(), &mut taken);
-                    let cell = if cell == l.name.as_str() { cell } else { cell };
+                    // (a field of the struct, beside the getter of the same name)
+                    let cell = g.clone();
                     fields.push(quote!(#cell: ::core::cell::OnceCell<#ty>));
                     inits.push(quote!(#cell: ::core::cell::OnceCell::new()));
                     out_fields.push(quote!(pub #g: #ty));
@@ -301,6 +337,7 @@ impl<'c> Gen<'c> {
                 .order
                 .iter()
                 .filter(|t| reaches[i].contains(t))
+                .filter(|t| !inline.contains(t))
                 .map(|t| {
                     let s = &g.names.slot_names[t];
                     quote!(self.#s.take();)
@@ -474,12 +511,18 @@ impl<'c> Gen<'c> {
                 step_body.push((quote!(let #n = #v;), quote!(i.#user = #n;)));
             }
             let (lets, sets): (Vec<_>, Vec<_>) = step_body.into_iter().unzip();
+            // (what `next` gives is in each kept field's set: the compiler proved it)
+            let call = if any_check {
+                quote!(let _ = self.update(|i| { #(#sets)* });)
+            } else {
+                quote!(self.update(|i| { #(#sets)* });)
+            };
             methods.push(quote! {
                 /// The next instant: each kept field becomes what `next` says of it now, and
                 /// what reads one that changed is forgotten.
                 pub fn step(&mut self) {
                     #(#lets)*
-                    let _ = self.update(|i| { #(#sets)* });
+                    #call
                 }
             });
         }
@@ -549,9 +592,8 @@ impl<'c> Gen<'c> {
 
 /// The view's reads of steps (`self.g.speed_amount`, `self.g.text.clone()`) as the steps'
 /// getters (`self.speed_amount()`, `self.text().clone()`).
-fn view_reads_to_getters(ts: TokenStream, names: &BTreeMap<TermId, Ident>, p: &Plan, roots: &[TermId]) -> TokenStream {
+fn view_reads_to_getters(ts: TokenStream, names: &BTreeMap<TermId, Ident>, inline: &BTreeMap<String, TokenStream>) -> TokenStream {
     use proc_macro2::{Delimiter, Group, Punct, Spacing, TokenTree};
-    let _ = (p, roots);
     let known: BTreeSet<String> = names.values().map(|i| i.to_string()).collect();
     let v: Vec<TokenTree> = ts.into_iter().collect();
     let mut out: Vec<TokenTree> = Vec::new();
@@ -560,7 +602,7 @@ fn view_reads_to_getters(ts: TokenStream, names: &BTreeMap<TermId, Ident>, p: &P
     while k < v.len() {
         match &v[k] {
             TokenTree::Group(g) => {
-                let mut ng = Group::new(g.delimiter(), view_reads_to_getters(g.stream(), names, p, roots));
+                let mut ng = Group::new(g.delimiter(), view_reads_to_getters(g.stream(), names, inline));
                 ng.set_span(g.span());
                 out.push(TokenTree::Group(ng));
                 k += 1;
@@ -572,11 +614,20 @@ fn view_reads_to_getters(ts: TokenStream, names: &BTreeMap<TermId, Ident>, p: &P
                     && is_dot(v.get(k + 3))
                     && matches!(v.get(k + 4), Some(TokenTree::Ident(x)) if known.contains(&x.to_string())) =>
             {
-                out.push(v[k].clone());
-                out.push(TokenTree::Punct(Punct::new('.', Spacing::Alone)));
-                out.push(v[k + 4].clone());
-                out.push(TokenTree::Group(Group::new(Delimiter::Parenthesis, TokenStream::new())));
+                let x = v[k + 4].to_string();
                 k += 5;
+                if let Some(e) = inline.get(&x) {
+                    // worked out here; a `.clone()` of what the view would read is not needed
+                    out.extend(e.clone());
+                    if is_dot(v.get(k)) && matches!(v.get(k + 1), Some(TokenTree::Ident(c)) if c == "clone") {
+                        k += 3;
+                    }
+                    continue;
+                }
+                out.push(v[k - 5].clone());
+                out.push(TokenTree::Punct(Punct::new('.', Spacing::Alone)));
+                out.push(v[k - 1].clone());
+                out.push(TokenTree::Group(Group::new(Delimiter::Parenthesis, TokenStream::new())));
             }
             t => {
                 out.push(t.clone());
