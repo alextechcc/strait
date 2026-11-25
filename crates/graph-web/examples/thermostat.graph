@@ -16,7 +16,7 @@ Mode: Heat | Cool | Off;
 
 celsius: Float64;        // the room, °C
 mode:    Mode;
-level:   Int32: in 1..=5;  // how hard to work, 1 to 5
+level:   in 1..=5;        // how hard to work, 1 to 5
 
 //! ## The thermostat
 //!

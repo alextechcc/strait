@@ -491,6 +491,14 @@ impl Ev {
 
     fn meet_inner(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
+        // a name of the file an exported struct reads (its copy, `own_copy`) with a set that
+        // holds all of it: it, as it is, so that where it is read is still seen
+        // (`U: { id: sel }` with `id: Str`)
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if self.export_read_of(x).is_some() && !y.is_value() && self.includes(x, y)? {
+                return Ok(x.clone());
+            }
+        }
         // a set that can be listed, with something else: as a set it is its members (what
         // is left is no longer made with `in`, and is not listed)
         if let Some(r) = self.meet_listed(&a, &b, span)? {

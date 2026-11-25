@@ -319,3 +319,6 @@ mod runner_cells {
 
 #[path = "targets/typed.rs"]
 mod typed;
+
+#[path = "targets/span.rs"]
+mod span;

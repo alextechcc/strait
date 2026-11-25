@@ -116,6 +116,12 @@ impl Ev {
             V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
             other => other,
         };
+        // a name of the file that the exported struct being lowered reads, walked: the walk
+        // reads its members, so it is one value, the struct's field of that name (`need`)
+        let src = match self.export_read_of(&src) {
+            Some(_) => self.need(src, list.span)?,
+            None => src,
+        };
         // a struct walked as `[name, value]` pairs: each value is worked out when its name is
         // read, so a walk that keeps some members by their names reads only their values
         self.walk_kind(&src, clause)?;

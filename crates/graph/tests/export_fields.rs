@@ -260,3 +260,147 @@ fn one_name_read_two_ways_is_an_error_naming_both() {
     // listed, it is one input, as before
     assert!(graph_compiler::Source::text("n: Int32;\nfoo: { a: n * 2 };\nOut: { n, a: foo.a, b: n + 1 };\nexport Out;").lower().is_ok());
 }
+
+// ------------------------------------------------- implied inputs that are not plain sets
+
+// A name of the file read as a value is an input whatever its set: a list, a range, a choice
+// of structs, a map given by pairs. Each is the input it would be if the export listed it,
+// and a template (`f"…"`) or a walk (`for`) over one reads that one value.
+
+const SHAPES: &str = "Circle: { kind: \"circle\", r: Int32 };
+Square: { kind: \"square\", side: Int32 };
+samples: [UInt16; <= 8];
+level:   in 1..=5;
+shape:   Circle | Square;
+prices:  { k: v for [k, v] in [[Str, Int32]; _] }: {};
+code:    Str;
+Out: {
+    n:     samples.len,
+    some:  match [s * 2 for s in samples] { [] => 0, xs => xs.sum },
+    heat:  level * 10,
+    area:  match shape { c: Circle => c.r * c.r, s: Square => s.side * s.side },
+    price: match (get: { from: prices, at: code }).value { Missing => 0, p => p },
+    label: f\"{code}: {level}\",
+};";
+
+mod shapes {
+    graph::graph! {
+        Circle: { kind: "circle", r: Int32 };
+        Square: { kind: "square", side: Int32 };
+        samples: [UInt16; <= 8];
+        level:   in 1..=5;
+        shape:   Circle | Square;
+        prices:  { k: v for [k, v] in [[Str, Int32]; _] }: {};
+        code:    Str;
+        export Out: {
+            n:     samples.len,
+            some:  match [s * 2 for s in samples] { [] => 0, xs => xs.sum },
+            heat:  level * 10,
+            area:  match shape { c: Circle => c.r * c.r, s: Square => s.side * s.side },
+            price: match (get: { from: prices, at: code }).value { Missing => 0, p => p },
+            label: f "{code}: {level}",
+        };
+    }
+}
+
+#[test]
+fn implied_inputs_of_every_shape_agree_with_the_evaluator() {
+    use shapes::*;
+    let cases: &[(&[u16], i32, (&str, i32), &[(&str, i32)], &str)] = &[
+        (&[3, 5], 3, ("circle", 2), &[("a", 7), ("b", 2)], "a"),
+        (&[], 1, ("square", 3), &[("a", 7)], "zz"),
+        (&[1, 2, 3, 4, 5, 6, 7, 8], 5, ("square", -4), &[("x", -1)], "x"),
+    ];
+    for &(samples, level, (kind, size), prices, code) in cases {
+        let shape = match kind {
+            "circle" => Shape::Circle(Circle { r: size }),
+            _ => Shape::Square(Square { side: size }),
+        };
+        let g = Out::new(OutInputs {
+            samples: Samples::new(samples.to_vec().into()).unwrap(),
+            level: Level::new(level).unwrap(),
+            shape,
+            prices: prices.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+            code: code.to_string(),
+        });
+        let list = samples.iter().map(u16::to_string).collect::<Vec<_>>().join(", ");
+        let field = if kind == "circle" { "r" } else { "side" };
+        let map = prices.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", ");
+        let src = format!(
+            "{SHAPES}\nsamples: [{list}];\nlevel: {level};\nshape: {{ kind: \"{kind}\", {field}: {size} }};\nprices: {{ {map} }};\ncode: \"{code}\";"
+        );
+        let at = format!("{samples:?} {level} {kind} {prices:?} {code}");
+        assert_eq!(g.n().to_string(), support::value(&src, "Out.n"), "{at}");
+        assert_eq!(g.some().to_string(), support::value(&src, "Out.some"), "{at}");
+        assert_eq!(g.heat().to_string(), support::value(&src, "Out.heat"), "{at}");
+        assert_eq!(g.area().to_string(), support::value(&src, "Out.area"), "{at}");
+        assert_eq!(g.price().to_string(), support::value(&src, "Out.price"), "{at}");
+        assert_eq!(format!("{:?}", g.label()), support::value(&src, "Out.label"), "{at}");
+    }
+}
+
+#[test]
+fn an_implied_input_is_the_input_a_listed_one_is() {
+    // the inputs Rust gives are the same whether the export lists them or not
+    let inputs = |src: &str| -> String {
+        let text = expand(src);
+        let at = text.find("pub struct OutInputs").expect("an inputs struct");
+        text[at..at + text[at..].find('}').unwrap()].to_string()
+    };
+    let defs = "Circle: { kind: \"circle\", r: Int32 }; Square: { kind: \"square\", side: Int32 }; \
+                samples: [UInt16; <= 8]; level: in 1..=5; shape: Circle | Square; \
+                prices: { k: v for [k, v] in [[Str, Int32]; _] }: {};";
+    let fields = "n: samples.len, heat: level * 10, \
+                  area: match shape { c: Circle => c.r, s: Square => s.side }, \
+                  price: match (get: { from: prices, at: \"a\" }).value { Missing => 0, p => p }";
+    let implied = inputs(&format!("{defs} export Out: {{ {fields} }};"));
+    let listed = inputs(&format!("{defs} export Out: {{ samples, level, shape, prices, {fields} }};"));
+    let mut a: Vec<&str> = implied.split(',').map(str::trim).collect();
+    let mut b: Vec<&str> = listed.split(',').map(str::trim).collect();
+    a.sort();
+    b.sort();
+    assert_eq!(a, b, "\n{implied}\n{listed}");
+}
+
+// ------------------------------------------- conditions of a struct with nothing to work out
+
+// An exported struct whose fields Rust gives and which has a condition, and no field the
+// program works out, is still a struct Rust runs: its `new` and `update` test the condition,
+// so Rust cannot make a `Span` the evaluator says has no value.
+
+const SPAN: &str = "Span: { lo: Int32, hi: Int32, lo <= hi: true };";
+
+mod span {
+    graph::graph! {
+        Span: { lo: Int32, hi: Int32, lo <= hi: true };
+        export Span;
+    }
+}
+
+#[test]
+fn a_struct_with_only_conditions_refuses_what_the_evaluator_refuses() {
+    use span::*;
+    for (lo, hi) in [(0, 0), (2, 1), (-5, 7), (7, -5), (i32::MIN, i32::MAX), (i32::MAX, i32::MIN)] {
+        let src = format!("{SPAN}\nr: Span: {{ lo: {lo}, hi: {hi} }};");
+        let rust = Span::new(SpanInputs { lo, hi });
+        if lo <= hi {
+            assert_eq!(support::value(&src, "r.lo"), lo.to_string());
+            let g = rust.unwrap_or_else(|e| panic!("{lo} {hi}: {e:?}"));
+            assert_eq!(*g.inputs(), SpanInputs { lo, hi });
+        } else {
+            support::fails(&src, "r");
+            assert!(rust.is_err(), "{lo} {hi}");
+        }
+    }
+    // an update that breaks the condition is refused, and changes nothing
+    let refused = Span::new(SpanInputs { lo: 4, hi: 3 }).err().unwrap();
+    let mut g = Span::new(SpanInputs { lo: 1, hi: 3 }).unwrap();
+    assert_eq!(g.set_lo(4), Err(refused));
+    assert_eq!(*g.inputs(), SpanInputs { lo: 1, hi: 3 });
+    g.update(|i| {
+        i.lo = 10;
+        i.hi = 20;
+    })
+    .unwrap();
+    assert_eq!(*g.inputs(), SpanInputs { lo: 10, hi: 20 });
+}
