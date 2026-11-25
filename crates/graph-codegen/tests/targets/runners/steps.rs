@@ -1,7 +1,7 @@
 // Target: the Steps runner cell of the sensor's `monitor` (`monitor.rs`). A struct with kept
 // fields (`next: { avg, last, alarm }`) is kept from one run to the next: the first run makes
-// it from every input, the kept ones included (where they start); each later run gives it
-// the inputs that are not kept and settles, and the struct carries its kept fields itself.
+// it from every input, the kept ones included (where they start); each later run steps it
+// (the kept fields become what `next` says) and gives it the inputs that are not kept.
 // `graph_codegen::runner::cell(Some(Kind::Steps), …)` writes this
 // (`the_steps_cell_matches_its_target`).
 
@@ -28,6 +28,7 @@ impl App {
     pub fn run(&mut self, alarm: bool, avg: f64, last: f64, samples: Window) -> Result<Out, String> {
         let monitor = match &mut self.monitor {
             Some(g) => {
+                g.step();
                 g.set_samples(samples);
                 g
             }

@@ -4,14 +4,16 @@
 //! The program writes a daisyUI card as structs: a `card` with a `badge` and a `btn` in it.
 //! The card is `Html`, given to Rust as its `html`. Every element, attribute and class of it
 //! is known, so none of that is left: `view` is one `format!` text with the three values that
-//! arrive written into it (the name escaped as it is written, in one pass). What changed on a
-//! page is found by reading two such texts back as trees and comparing them
-//! (`graph_html::patch::parse` and `diff`).
+//! arrive written into it (the name escaped as it is written, in one pass), worked out when it
+//! is read and kept until an input changes. What changed on a page is found by reading two
+//! such texts back as trees and comparing them (`graph_html::patch::parse` and `diff`).
 //!
 //! `unread: Int32: >= 0` is a set narrower than `i32`, so it is a type of its own, `Unread`,
 //! that only its `new` makes (the test that was the card's door). With it the card has no
-//! condition left: `new` returns the card and no setter can fail. `update` gives several
-//! inputs at once.
+//! condition left: `new` returns the card and no update can fail.
+//!
+//! The cell is a `OnceCell`, so a `ProfileCard` is `Send` but not `Sync`; a `Sync` one would
+//! have a `std::sync::OnceLock`, with the same code.
 
 #![allow(unused_imports)]
 
@@ -38,10 +40,11 @@ impl Unread {
     }
 }
 
-pub use profile_card::{ProfileCard, ProfileCardInputs, ProfileCardOutputs, ProfileCardSettled};
+pub use profile_card::{ProfileCard, ProfileCardInputs, ProfileCardOutputs};
 
 mod profile_card {
     use super::Unread;
+    use core::cell::OnceCell;
     use core::convert::Infallible;
     use graph_std::text::CharMap;
 
@@ -84,107 +87,70 @@ mod profile_card {
 
     #[derive(Clone, Debug)]
     pub struct ProfileCard {
-        name: String,
-        unread: Unread,
-        online: bool,
-        view: String,
-        stale: bool,
-        changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct ProfileCardSettled<'a> {
-        g: &'a ProfileCard,
+        inputs: ProfileCardInputs,
+        view: OnceCell<String>,
     }
 
     impl ProfileCard {
-        /// Nothing to test: each input is of its set's type.
+        /// Nothing to test: each input is of its set's type. Works nothing out.
         #[must_use]
-        pub fn new(inputs: ProfileCardInputs) -> Self {
-            let ProfileCardInputs { name, unread, online } = inputs;
-            let view = view(&name, unread, online);
-            Self { name, unread, online, view, stale: false, changed: false }
+        pub const fn new(inputs: ProfileCardInputs) -> Self {
+            Self { inputs, view: OnceCell::new() }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> ProfileCardInputs {
-            ProfileCardInputs { name: self.name.clone(), unread: self.unread, online: self.online }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &ProfileCardInputs {
+            &self.inputs
         }
 
-        /// Changes several inputs at once, each as its setter would.
+        /// Changes the inputs at once: `f` changes any of them. Every input is shown, so a
+        /// change of any forgets `view`, to be written again when read.
         pub fn update(&mut self, f: impl FnOnce(&mut ProfileCardInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_name(next.name);
-            self.set_unread(next.unread);
-            self.set_online(next.online);
+            let old = self.inputs.clone();
+            f(&mut self.inputs);
+            if old != self.inputs {
+                self.view.take();
+            }
         }
 
-        /// Sets `name`; the next `settle` reports what it reaches.
+        /// `update(|i| i.name = v)`.
         pub fn set_name(&mut self, v: impl Into<String>) {
-            let v = v.into();
-            if self.name != v {
-                self.name = v;
-                self.stale = true;
-            }
+            self.update(|i| i.name = v.into());
         }
 
-        /// Sets `unread`; the next `settle` reports what it reaches.
-        pub const fn set_unread(&mut self, v: Unread) {
-            if self.unread.get() != v.get() {
-                self.unread = v;
-                self.stale = true;
-            }
+        /// `update(|i| i.unread = v)`.
+        pub fn set_unread(&mut self, v: Unread) {
+            self.update(|i| i.unread = v);
         }
 
-        /// Sets `online`; the next `settle` reports what it reaches.
-        pub const fn set_online(&mut self, v: bool) {
-            if self.online != v {
-                self.online = v;
-                self.stale = true;
-            }
+        /// `update(|i| i.online = v)`.
+        pub fn set_online(&mut self, v: bool) {
+            self.update(|i| i.online = v);
         }
 
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        pub fn view(&self) -> &str {
+            self.view.get_or_init(|| {
+                #[cfg(test)]
+                VIEW_RUNS.with(|n| n.set(n.get() + 1));
+                let ProfileCardInputs { name, unread, online } = &self.inputs;
+                view(name, *unread, *online)
+            })
         }
 
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub fn settle(&mut self) -> ProfileCardSettled<'_> {
-            self.changed = false;
-            if self.stale {
-                // a setter marks the card only when its input differs, every input is shown,
-                // and escaping keeps texts apart: `view` changes exactly when it is stale
-                self.view = view(&self.name, self.unread, self.online);
-                self.changed = true;
-                self.stale = false;
-            }
-            ProfileCardSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> ProfileCardSettled<'_> {
-            ProfileCardSettled { g: self }
-        }
-    }
-
-    impl<'a> ProfileCardSettled<'a> {
-        pub const fn view(self) -> &'a str {
-            self.g.view.as_str()
-        }
-        /// Whether `view` changed in the last settle.
-        pub const fn view_changed(self) -> bool {
-            self.g.changed
-        }
-        /// The outputs by value.
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub fn to_outputs(self) -> ProfileCardOutputs {
-            ProfileCardOutputs { view: self.g.view.clone() }
+        pub fn to_outputs(&self) -> ProfileCardOutputs {
+            ProfileCardOutputs { view: self.view().to_owned() }
         }
     }
 
-    graph_runtime::impl_graph!(ProfileCard, ProfileCardInputs, ProfileCardOutputs, ProfileCardSettled, Infallible, ok, Infallible, ok, view);
+    // How many times `view` was written on this thread, for the tests.
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static VIEW_RUNS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    graph_runtime::impl_graph!(ProfileCard, ProfileCardInputs, ProfileCardOutputs, Infallible, ok);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -199,12 +165,15 @@ mod tests {
         ProfileCard::new(ProfileCardInputs { name: "Ann <ann@example.com>".into(), unread: Unread::new(3).unwrap(), online: true })
     }
 
+    fn views() -> u32 {
+        profile_card::VIEW_RUNS.with(std::cell::Cell::get)
+    }
+
     #[test]
     fn the_card_is_written_with_its_classes_and_its_name_escaped() {
-        let mut c = card();
-        let s = c.settle();
+        let c = card();
         assert_eq!(
-            s.view(),
+            c.view(),
             "<div class=\"card bg-base-100 shadow-sm\" id=\"profile\"><div class=\"card-body\">\
              <h2 class=\"card-title\">Profile</h2><p class=\"font-bold\">Ann &lt;ann@example.com&gt;</p>\
              <p>Unread: <span class=\"badge badge-primary\">3</span></p>\
@@ -212,24 +181,23 @@ mod tests {
              <button class=\"btn btn-primary btn-sm\" hx-post=\"/message\" hx-swap=\"none\">Message</button></div></div></div>"
         );
         // read back as its tree and written out: the same page
-        assert_eq!(Rendered(&parse(s.view())).to_string(), s.view());
+        assert_eq!(Rendered(&parse(c.view())).to_string(), c.view());
     }
 
     #[test]
-    fn a_settle_gives_the_ops_that_change_the_card_in_place() {
+    fn an_update_gives_the_ops_that_change_the_card_in_place() {
         let mut c = card();
-        let before = parse(c.settle().view());
-        // nothing given: nothing changed, and nothing to compare
-        assert!(!c.settle().view_changed());
+        let before = parse(c.view());
+        // nothing given: the card is kept, not written again
+        c.view();
+        assert_eq!(views(), 1);
         c.set_unread(Unread::new(4).unwrap());
-        let s = c.settle();
-        assert!(s.view_changed());
-        let now = parse(s.view());
+        let now = parse(c.view());
+        assert_eq!(views(), 2);
         assert_eq!(diff(&before, &now), [Op::Text { path: vec![0, 2, 1, 0], text: "4".into() }]);
         c.set_online(false);
-        let s = c.settle();
         assert_eq!(
-            diff(&now, &parse(s.view())),
+            diff(&now, &parse(c.view())),
             [
                 Op::SetAttr { path: vec![0, 3], name: "class".into(), value: "badge badge-ghost".into() },
                 Op::Text { path: vec![0, 3, 0], text: "away".into() },
@@ -248,17 +216,17 @@ mod tests {
     #[test]
     fn an_update_gives_several_inputs_at_once() {
         let mut c = card();
-        c.settle();
+        c.view();
         c.update(|i| {
             i.name = "Bo".into();
             i.unread = Unread::new(9).unwrap();
         });
-        assert_eq!(c.to_inputs(), ProfileCardInputs { name: "Bo".into(), unread: Unread::new(9).unwrap(), online: true });
-        let s = c.settle();
-        assert!(s.view_changed());
-        assert!(s.view().contains("<p class=\"font-bold\">Bo</p>") && s.view().contains(">9</span>"));
-        // given back as they are: nothing to do
+        assert_eq!(c.inputs(), &ProfileCardInputs { name: "Bo".into(), unread: Unread::new(9).unwrap(), online: true });
+        assert!(c.view().contains("<p class=\"font-bold\">Bo</p>") && c.view().contains(">9</span>"));
+        assert_eq!(views(), 2);
+        // given back as they are: nothing is forgotten
         c.update(|i| i.online = true);
-        assert!(!c.is_stale());
+        c.view();
+        assert_eq!(views(), 2);
     }
 }

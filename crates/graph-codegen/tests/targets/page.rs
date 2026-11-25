@@ -4,16 +4,25 @@
 //! Everything about the HTML is known: the tags, the attributes, the classes, the order.
 //! What is left is the database (a `HashMap`, since the ids arrive at run time), the
 //! lookups, and the escaping. Each part is `Html`, given to Rust as its `html`: each is
-//! written with one `write!` into one `String`, escaping as it goes. The outputs fall into
-//! three groups, each worked out again only when what it reads changed:
+//! written with one `write!` into one `String`, escaping as it goes.
 //!
-//! - *who*: `top`, `side`: the selected user's class and name;
-//! - *talk*: the comments, each with its author's class and name;
+//! The struct keeps its inputs once, as given, and works its outputs out when they are read.
+//! Rendering is not cheap, so each part is a cell of its own, and so is the map the users are
+//! read through:
+//!
+//! - `db`: from each id to its place in the users list, so a name is stored once;
+//! - `top`, `side`: the selected user's class and name;
+//! - `talk`: the comments, each with its author's class and name;
 //! - `view`: the page's top element, `top`, `side` and `talk` put together.
 //!
-//! The users are kept as given, for `to_inputs`, with an index from each id to its place in
-//! the list, so a name is stored once (`Db`); a setter compares lookups in the old and the
-//! new index, as before. `update` gives several inputs at once.
+//! `update` forgets only what reads what changed: another user selected forgets `top` and
+//! `side`, other comments `talk`, and both `view`. New users are not enough by themselves: if
+//! the map was worked out, the new one is too, and it asks one lookup for the selected user
+//! and one per comment author whether the new map answers differently. Renaming a user nobody
+//! shows forgets nothing.
+//!
+//! The cells are `OnceCell`s, so a `Page` is `Send` but not `Sync`; a `Sync` one would have a
+//! `std::sync::OnceLock` per step, with the same code.
 //!
 //! What belongs to `page` (the lookup, the escaping table, the writers) is in a private
 //! module of that name, re-exported (README, "Where the items go").
@@ -23,14 +32,17 @@
 
 use graph_std::VecList;
 
-pub use page::{Page, PageInputs, PageOutputs, PageSettled};
+pub use page::{Page, PageInputs, PageOutputs};
 
 mod page {
     use super::VecList;
+    use core::cell::OnceCell;
     use core::convert::Infallible;
     use graph_std::text::CharMap;
     use std::collections::hash_map::{Entry, HashMap};
     use std::fmt::Write as _;
+    #[cfg(test)]
+    use std::{cell::Cell, thread::LocalKey};
 
     // ---------------------------------------------------------------- the component
 
@@ -42,9 +54,6 @@ mod page {
     }
 
     impl<'a> Who<'a> {
-        fn of(db: &'a Db, user_id: &'a str) -> Self {
-            Self { user_id, user: db.get(user_id) }
-        }
         const fn shown(self) -> &'a str {
             match self.user {
                 Some(name) => name,
@@ -67,17 +76,18 @@ mod page {
         CharMap(s, HTML_ESCAPES)
     }
 
-    /// The users as given, and the map from id to name the page reads them through: an id's
-    /// place in the list, so each name is stored once. The map is `{}` when an id is given two
+    /// The map from id to name the page reads the users through: an id's place in the list,
+    /// so each name is stored once, in the inputs. The map is `{}` when an id is given two
     /// names (`NotUnique`).
     #[derive(Clone, Debug, Default)]
     struct Db {
-        users: VecList<(String, String)>,
         at: HashMap<String, usize>,
     }
 
     impl Db {
-        fn new(users: VecList<(String, String)>) -> Self {
+        fn new(users: &VecList<(String, String)>) -> Self {
+            #[cfg(test)]
+            ran(&DB_RUNS);
             let mut at = HashMap::with_capacity(users.len());
             for (i, (id, name)) in users.iter().enumerate() {
                 match at.entry(id.clone()) {
@@ -91,12 +101,14 @@ mod page {
                     Entry::Occupied(_) => {}
                 }
             }
-            Self { users, at }
+            Self { at }
         }
 
-        /// The name of `id`, or `None` (`Missing`).
-        fn get(&self, id: &str) -> Option<&str> {
-            self.at.get(id).map(|&i| self.users.as_slice()[i].1.as_str())
+        /// The component for `user_id`: its name in `users` (the list this map was made
+        /// from), or `None` (`Missing`).
+        fn who<'a>(&self, users: &'a VecList<(String, String)>, user_id: &'a str) -> Who<'a> {
+            let user = self.at.get(user_id).map(|&i| users.as_slice()[i].1.as_str());
+            Who { user_id, user }
         }
     }
 
@@ -119,243 +131,177 @@ mod page {
 
     #[derive(Clone, Debug)]
     pub struct Page {
-        /// `users` and the map the page reads them through.
-        db: Db,
-        comments: VecList<(String, String)>,
-        selected: String,
-        top: String,
-        side: String,
-        talk: String,
-        view: String,
-        who_stale: bool,
-        talk_stale: bool,
-        who_changed: bool,
-        talk_changed: bool,
-        view_changed: bool,
+        inputs: PageInputs,
+        db: OnceCell<Db>,
+        top: OnceCell<String>,
+        side: OnceCell<String>,
+        talk: OnceCell<String>,
+        view: OnceCell<String>,
     }
 
-    #[derive(Clone, Copy)]
-    pub struct PageSettled<'a> {
-        g: &'a Page,
+    // How many times each step was worked out on this thread, for the tests.
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static DB_RUNS: Cell<u32> = const { Cell::new(0) };
+        pub(super) static TOP_RUNS: Cell<u32> = const { Cell::new(0) };
+        pub(super) static SIDE_RUNS: Cell<u32> = const { Cell::new(0) };
+        pub(super) static TALK_RUNS: Cell<u32> = const { Cell::new(0) };
+        pub(super) static VIEW_RUNS: Cell<u32> = const { Cell::new(0) };
     }
 
-    fn top(w: Who<'_>) -> String {
-        format!("<header>Signed in as <span class=\"{}\">{}</span></header>", w.class(), esc(w.shown()))
-    }
-
-    fn side(w: Who<'_>) -> String {
-        format!(
-            "<aside class=\"profile\">Profile: <span class=\"{}\">{}</span></aside>",
-            w.class(),
-            esc(w.shown())
-        )
-    }
-
-    /// `talk`, in a `String` of `capacity` bytes (a settle gives the old list's length: a new list
-    /// is usually about as long, so it is written with no regrowth).
-    fn talk(db: &Db, comments: &VecList<(String, String)>, capacity: usize) -> String {
-        let mut s = String::with_capacity(capacity);
-        s.push_str("<ul class=\"comments\">");
-        for (author, words) in comments.iter() {
-            let w = Who::of(db, author);
-            let _ = write!(
-                s,
-                "<li><span class=\"{}\">{}</span>{}</li>",
-                w.class(),
-                esc(w.shown()),
-                esc(words)
-            );
-        }
-        s.push_str("</ul>");
-        s
-    }
-
-    /// `view`'s `html`, written into `s` (a settle reuses the old page's buffer).
-    fn view_into(s: &mut String, top: &str, side: &str, talk: &str) {
-        const OPEN: &str = "<main>";
-        const BODY: &str = "<div class=\"body\">";
-        const CLOSE: &str = "</div></main>";
-        const KNOWN_LEN: usize = OPEN.len() + BODY.len() + CLOSE.len();
-        s.clear();
-        s.reserve(KNOWN_LEN + top.len() + side.len() + talk.len());
-        for part in [OPEN, top, BODY, side, talk, CLOSE] {
-            s.push_str(part);
-        }
+    #[cfg(test)]
+    fn ran(step: &'static LocalKey<Cell<u32>>) {
+        step.with(|n| n.set(n.get() + 1));
     }
 
     impl Page {
+        /// Nothing to test; works nothing out.
         #[must_use]
-        pub fn new(inputs: PageInputs) -> Self {
-            let PageInputs { users, selected, comments } = inputs;
-            let db = Db::new(users);
-            let w = Who::of(&db, &selected);
-            let (top, side) = (top(w), side(w));
-            let talk = talk(&db, &comments, 0);
-            let mut view = String::new();
-            view_into(&mut view, &top, &side, &talk);
+        pub const fn new(inputs: PageInputs) -> Self {
             Self {
-                db,
-                comments,
-                selected,
-                top,
-                side,
-                talk,
-                view,
-                who_stale: false,
-                talk_stale: false,
-                who_changed: false,
-                talk_changed: false,
-                view_changed: false,
+                inputs,
+                db: OnceCell::new(),
+                top: OnceCell::new(),
+                side: OnceCell::new(),
+                talk: OnceCell::new(),
+                view: OnceCell::new(),
             }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> PageInputs {
-            PageInputs {
-                users: self.db.users.clone(),
-                selected: self.selected.clone(),
-                comments: self.comments.clone(),
-            }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &PageInputs {
+            &self.inputs
         }
 
-        /// Changes several inputs at once, each as its setter would.
+        /// Changes the inputs at once: `f` changes any of them. What reads an input that
+        /// changed is forgotten, to be worked out again when read. New users reach the
+        /// selected user if their entry changed and the comments if any author's did: one
+        /// lookup each in the old and the new map, not a rendering.
         pub fn update(&mut self, f: impl FnOnce(&mut PageInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_users(next.users);
-            self.set_selected(next.selected);
-            self.set_comments(next.comments);
+            let old = self.inputs.clone();
+            f(&mut self.inputs);
+            let new = &self.inputs;
+            let mut who = old.selected != new.selected;
+            let mut talk = old.comments != new.comments;
+            // The parts read the users only through the map: with no map, none is worked out.
+            // With one, and something left to keep, the new map is made to compare with.
+            if old.users != new.users {
+                if let Some(was) = self.db.take().filter(|_| !(who && talk)) {
+                    let db = Db::new(&new.users);
+                    let differs = |id: &str| was.who(&old.users, id).user != db.who(&new.users, id).user;
+                    // (what is forgotten anyway is not asked)
+                    who = who || differs(&new.selected);
+                    talk = talk || new.comments.iter().any(|(author, _)| differs(author));
+                    let _ = self.db.set(db);
+                }
+            }
+            if who {
+                self.top.take();
+                self.side.take();
+            }
+            if talk {
+                self.talk.take();
+            }
+            if who || talk {
+                self.view.take();
+            }
         }
 
-        /// A new database reaches the selected user if their entry changed, and the comments if
-        /// any author's did: one lookup each, not a rendering. The same list again is nothing
-        /// to do.
+        /// `update(|i| i.users = v)`.
         pub fn set_users(&mut self, v: impl Into<VecList<(String, String)>>) {
-            let v = v.into();
-            if v == self.db.users {
-                return;
-            }
-            let db = Db::new(v);
-            let differs = |id: &str| self.db.get(id) != db.get(id);
-            self.who_stale |= differs(&self.selected);
-            // (the comments are not asked once they are to be written again anyway)
-            if !self.talk_stale {
-                self.talk_stale = self.comments.iter().any(|(author, _)| differs(author));
-            }
-            self.db = db;
+            self.update(|i| i.users = v.into());
         }
 
-        /// Sets `selected`; the next `settle` reports what it reaches.
+        /// `update(|i| i.selected = v)`.
         pub fn set_selected(&mut self, v: impl Into<String>) {
-            let v = v.into();
-            if self.selected != v {
-                self.selected = v;
-                self.who_stale = true;
-            }
+            self.update(|i| i.selected = v.into());
         }
 
-        /// Sets `comments`; the next `settle` reports what it reaches.
+        /// `update(|i| i.comments = v)`.
         pub fn set_comments(&mut self, v: impl Into<VecList<(String, String)>>) {
-            let v = v.into();
-            if self.comments != v {
-                self.comments = v;
-                self.talk_stale = true;
-            }
+            self.update(|i| i.comments = v.into());
         }
 
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.who_stale || self.talk_stale
+        fn db(&self) -> &Db {
+            self.db.get_or_init(|| Db::new(&self.inputs.users))
         }
 
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub fn settle(&mut self) -> PageSettled<'_> {
-            self.who_changed = false;
-            self.talk_changed = false;
-            self.view_changed = false;
-            if self.who_stale {
-                let w = Who::of(&self.db, &self.selected);
-                let top = top(w);
-                // `top` shows the class and the escaped name, and escaping keeps texts apart,
-                // so `side` changes exactly when it does
-                if top != self.top {
-                    self.top = top;
-                    self.side = side(w);
-                    self.who_changed = true;
+        /// The selected user.
+        fn who(&self) -> Who<'_> {
+            self.db().who(&self.inputs.users, &self.inputs.selected)
+        }
+
+        pub fn top(&self) -> &str {
+            self.top.get_or_init(|| {
+                #[cfg(test)]
+                ran(&TOP_RUNS);
+                let w = self.who();
+                format!("<header>Signed in as <span class=\"{}\">{}</span></header>", w.class(), esc(w.shown()))
+            })
+        }
+
+        pub fn side(&self) -> &str {
+            self.side.get_or_init(|| {
+                #[cfg(test)]
+                ran(&SIDE_RUNS);
+                let w = self.who();
+                format!(
+                    "<aside class=\"profile\">Profile: <span class=\"{}\">{}</span></aside>",
+                    w.class(),
+                    esc(w.shown())
+                )
+            })
+        }
+
+        pub fn talk(&self) -> &str {
+            self.talk.get_or_init(|| {
+                #[cfg(test)]
+                ran(&TALK_RUNS);
+                let (db, users) = (self.db(), &self.inputs.users);
+                let mut s = String::from("<ul class=\"comments\">");
+                for (author, words) in self.inputs.comments.iter() {
+                    let w = db.who(users, author);
+                    let _ = write!(
+                        s,
+                        "<li><span class=\"{}\">{}</span>{}</li>",
+                        w.class(),
+                        esc(w.shown()),
+                        esc(words)
+                    );
                 }
-                self.who_stale = false;
-            }
-            if self.talk_stale {
-                let talk = talk(&self.db, &self.comments, self.talk.len());
-                if talk != self.talk {
-                    self.talk = talk;
-                    self.talk_changed = true;
-                }
-                self.talk_stale = false;
-            }
-            // `top` ends at its first `</header>` and `side` at its first `</aside>` (escaping
-            // keeps `<` out of the texts), so `view` changes exactly when one of its parts does:
-            // no comparison, and the old buffer is written over
-            if self.who_changed || self.talk_changed {
-                view_into(&mut self.view, &self.top, &self.side, &self.talk);
-                self.view_changed = true;
-            }
-            PageSettled { g: self }
+                s.push_str("</ul>");
+                s
+            })
         }
 
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> PageSettled<'_> {
-            PageSettled { g: self }
+        /// `view`'s `html`: its parts, in one `String` of the length it will have.
+        pub fn view(&self) -> &str {
+            self.view.get_or_init(|| {
+                #[cfg(test)]
+                ran(&VIEW_RUNS);
+                ["<main>", self.top(), "<div class=\"body\">", self.side(), self.talk(), "</div></main>"].concat()
+            })
         }
-    }
 
-    impl<'a> PageSettled<'a> {
-        pub const fn side(self) -> &'a str {
-            self.g.side.as_str()
-        }
-        /// Whether `side` changed in the last settle.
-        pub const fn side_changed(self) -> bool {
-            self.g.who_changed
-        }
-        pub const fn talk(self) -> &'a str {
-            self.g.talk.as_str()
-        }
-        /// Whether `talk` changed in the last settle.
-        pub const fn talk_changed(self) -> bool {
-            self.g.talk_changed
-        }
-        pub const fn top(self) -> &'a str {
-            self.g.top.as_str()
-        }
-        /// Whether `top` changed in the last settle.
-        pub const fn top_changed(self) -> bool {
-            self.g.who_changed
-        }
-        pub const fn view(self) -> &'a str {
-            self.g.view.as_str()
-        }
-        /// Whether `view` changed in the last settle.
-        pub const fn view_changed(self) -> bool {
-            self.g.view_changed
-        }
-        /// The outputs by value.
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub fn to_outputs(self) -> PageOutputs {
-            let g = self.g;
+        pub fn to_outputs(&self) -> PageOutputs {
             PageOutputs {
-                side: g.side.clone(),
-                talk: g.talk.clone(),
-                top: g.top.clone(),
-                view: g.view.clone(),
+                side: self.side().to_owned(),
+                talk: self.talk().to_owned(),
+                top: self.top().to_owned(),
+                view: self.view().to_owned(),
             }
         }
     }
 
-    graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, PageSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, Infallible, ok);
 }
 
 // ---------------------------------------------------------------- the scenarios
 // `crates/graph/tests/reactive_page.rs`
+
+use std::cell::Cell;
 
 fn pairs(xs: &[(&str, &str)]) -> VecList<(String, String)> {
     VecList::from(xs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>())
@@ -369,66 +315,93 @@ fn page() -> Page {
     })
 }
 
+/// How many times each step was worked out on this thread: `(db, top, side, talk, view)`.
+fn runs() -> (u32, u32, u32, u32, u32) {
+    use page::{DB_RUNS, SIDE_RUNS, TALK_RUNS, TOP_RUNS, VIEW_RUNS};
+    let n = |k: &'static std::thread::LocalKey<Cell<u32>>| k.with(Cell::get);
+    (n(&DB_RUNS), n(&TOP_RUNS), n(&SIDE_RUNS), n(&TALK_RUNS), n(&VIEW_RUNS))
+}
+
 #[test]
 fn the_page_shows_each_user_by_name() {
-    let mut p = page();
-    let s = p.settle();
-    assert_eq!(s.top(), "<header>Signed in as <span class=\"user\">Ann</span></header>");
+    let p = page();
+    assert_eq!(p.top(), "<header>Signed in as <span class=\"user\">Ann</span></header>");
     assert_eq!(
-        s.side(),
+        p.side(),
         "<aside class=\"profile\">Profile: <span class=\"user\">Ann</span></aside>"
     );
     assert_eq!(
-        s.talk(),
+        p.talk(),
         "<ul class=\"comments\">\
          <li><span class=\"user\">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>\
          <li><span class=\"user\">Ann</span>Thanks.</li>\
          <li><span class=\"user missing\">u9</span>Who am I?</li></ul>"
     );
-    assert!(s.view().starts_with("<main><header>"));
+    assert!(p.view().starts_with("<main><header>"));
     assert_eq!(
-        s.view(),
-        format!("<main>{}<div class=\"body\">{}{}</div></main>", s.top(), s.side(), s.talk())
+        p.view(),
+        format!("<main>{}<div class=\"body\">{}{}</div></main>", p.top(), p.side(), p.talk())
     );
 }
 
+/// Reading one part works out only the steps it reads; `view` reads them all.
 #[test]
-fn settle_recomputes_only_what_reads_what_changed() {
+fn reading_a_part_works_out_only_its_steps() {
+    let p = page();
+    assert_eq!(runs(), (0, 0, 0, 0, 0), "`new` works nothing out");
+    p.top();
+    assert_eq!(runs(), (1, 1, 0, 0, 0), "`top` reads the map and the selected user");
+    p.talk();
+    assert_eq!(runs(), (1, 1, 0, 1, 0), "the map is worked out once");
+    p.view();
+    assert_eq!(runs(), (1, 1, 1, 1, 1), "`view` works out `side`, the one part not yet read");
+    let _ = p.to_outputs();
+    assert_eq!(runs(), (1, 1, 1, 1, 1));
+}
+
+#[test]
+fn an_update_forgets_only_what_reads_what_changed() {
     let mut p = page();
-    p.settle();
-    // a user with no comment and not selected: nothing shown changes, nothing is redone
+    let _ = p.to_outputs();
+    assert_eq!(runs(), (1, 1, 1, 1, 1));
+    // a user with no comment and not selected: the new map is made, nothing shown is redone
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
-    assert!(!p.is_stale());
-    {
-        let s = p.settle();
-        assert!(!s.top_changed() && !s.side_changed() && !s.talk_changed() && !s.view_changed());
-    }
-    // the author of a comment: the comments change, the header does not
+    let _ = p.to_outputs();
+    assert_eq!(runs(), (2, 1, 1, 1, 1));
+    // the author of a comment: the comments are written again, the header is not
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bob"), ("u3", "Cyrus")]));
-    {
-        let s = p.settle();
-        assert!(s.talk_changed() && s.view_changed());
-        assert!(!s.top_changed() && !s.side_changed());
-        assert!(s.talk().contains("Bob"));
-    }
-    // another user selected: the header and the sidebar change, the comments do not
+    assert!(p.talk().contains("Bob"));
+    let _ = p.to_outputs();
+    assert_eq!(runs(), (3, 1, 1, 2, 2));
+    // another user selected: the header and the sidebar, not the comments
     p.set_selected("u2");
-    let s = p.settle();
-    assert!(s.top_changed() && s.side_changed() && s.view_changed());
-    assert!(!s.talk_changed());
-    assert!(s.top().contains("Bob"));
+    assert!(p.top().contains("Bob"));
+    let _ = p.to_outputs();
+    assert_eq!(runs(), (3, 2, 2, 2, 3));
+    // the comments given as they are: nothing
+    p.set_comments(p.inputs().comments.clone());
+    let _ = p.to_outputs();
+    assert_eq!(runs(), (3, 2, 2, 2, 3));
+}
+
+/// New users before anything was read: nothing was worked out, so nothing is compared.
+#[test]
+fn new_users_before_a_read_make_no_map() {
+    let mut p = page();
+    p.set_users(pairs(&[("u1", "Annie")]));
+    assert_eq!(runs(), (0, 0, 0, 0, 0));
+    assert!(p.top().contains(">Annie<"));
 }
 
 #[test]
 fn an_id_given_twice_with_two_names_leaves_nobody_known() {
     let mut p = page();
     p.set_users(pairs(&[("u1", "Ann"), ("u1", "Annie")]));
-    let s = p.settle();
-    assert!(s.top().contains("user missing"));
+    assert!(p.top().contains("user missing"));
     // the same name twice is one entry
     let mut p = page();
     p.set_users(pairs(&[("u1", "Ann"), ("u1", "Ann")]));
-    assert!(p.settle().top().contains("\"user\">Ann<"));
+    assert!(p.top().contains("\"user\">Ann<"));
 }
 
 #[test]
@@ -443,30 +416,30 @@ fn a_name_is_escaped_where_it_is_written() {
     assert_eq!(out.top, "<header>Signed in as <span class=\"user missing\">a&quot;b</span></header>");
 }
 
-/// The view is `Copy` and its getters take it by value, so a text borrows from the page, not
-/// from the view: it outlives the view `settle` returned.
+/// A text output borrows from the page, which keeps it until an update forgets it.
 #[test]
-fn an_output_outlives_the_view() {
-    let mut p = page();
-    let top: &str = p.settle().top();
-    assert!(top.starts_with("<header>"));
+fn an_output_is_lent_by_the_page() {
+    let p = page();
+    let (top, view): (&str, &str) = (p.top(), p.view());
+    assert!(view.starts_with("<main>") && view.contains(top));
 }
 
 #[test]
 fn an_update_gives_several_inputs_at_once() {
     let mut p = page();
-    p.settle();
+    let _ = p.to_outputs();
     p.update(|i| {
         i.selected = "u3".into();
         i.comments = pairs(&[("u3", "Hi")]);
     });
-    let s = p.settle();
-    assert!(s.top_changed() && s.talk_changed());
-    assert!(s.top().contains("Cy") && s.talk().contains("Cy"));
-    let i = p.to_inputs();
+    assert!(p.top().contains("Cy") && p.talk().contains("Cy"));
+    let i = p.inputs();
     assert_eq!(i.users, pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")]));
     assert_eq!((i.selected.as_str(), i.comments.len()), ("u3", 1));
-    // the users given back as they are: nothing to do
+    let _ = p.to_outputs();
+    let before = runs();
+    // the users given back as they are: nothing is forgotten
     p.update(|i| i.users = pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")]));
-    assert!(!p.is_stale());
+    let _ = p.to_outputs();
+    assert_eq!(runs(), before);
 }

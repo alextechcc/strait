@@ -1,31 +1,32 @@
 //! Target for `pace` (book section 11, `crates/graph/examples/units_book/pace.graph`).
 //!
 //! Units, dimensions and the choice of `Quantity.div` are all known when compiling, so what
-//! runs is one `f64` division. Every function is `const`: a pace known when compiling is
-//! worked out by Rust in a `const` block, the same code.
+//! runs is one `f64` division, written where it is worked out (the init of `speed`'s cell),
+//! with no helper `fn` for it.
+//!
+//! The struct keeps its inputs as given, in one `PaceInputs`, and one cell per step a
+//! getter needs: here `speed`, a struct output lent by reference (`speed() -> &Quantity`).
+//! Nothing is worked out until it is read (`new` only stores the inputs); `update` forgets
+//! `speed` exactly when an input it reads changed. A `Pace` is `!Sync` (its cell is a
+//! `OnceCell`); a `Sync` variant would hold a `std::sync::OnceLock`, with the same code.
 //!
 //! The struct's items are in a private module named as the program names the struct
-//! (`mod pace`), re-exported (README, "Where the items go"). The division is one
-//! operation, so it is written where it is worked out, in `new` and in `settle`, with no
-//! helper `fn` for it.
+//! (`mod pace`), re-exported (README, "Where the items go").
 //!
 //! The quantities' units and dimensions are known: each is one associated `const` of a
 //! plain struct, `Unit` or `Dims`, the library's own names, one type for every quantity
-//! (`Pace::SPEED_UNIT`, a `Unit` of `short_name: "km/h"`), read through a getter of the
-//! settled view like the other outputs. A constant adds nothing to a `Pace` and is not
-//! copied into `PaceOutputs`. A value equal to a part of one written before is named
-//! (`dims: Self::SPEED_DIMS`).
-//!
-//! `speed` is a struct output: the `Quantity` is kept whole and read by reference
-//! (`speed() -> &Quantity`), its `amount` assigned in `settle`.
+//! (`Pace::SPEED_UNIT`, a `Unit` of `short_name: "km/h"`), read through a getter like the
+//! other outputs. A constant adds nothing to a `Pace` and is not copied into `PaceOutputs`.
+//! A value equal to a part of one written before is named (`dims: Self::SPEED_DIMS`).
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
 
-pub use pace::{Dims, Pace, PaceInputs, PaceOutputs, PaceSettled, Quantity, Unit};
+pub use pace::{Dims, Pace, PaceInputs, PaceOutputs, Quantity, Unit};
 
 mod pace {
+    use core::cell::OnceCell;
     use core::convert::Infallible;
     use graph_std::Ratio;
 
@@ -71,16 +72,14 @@ mod pace {
 
     #[derive(Clone, Debug)]
     pub struct Pace {
-        distance_amount: f64,
-        taken_amount: f64,
-        speed: Quantity,
-        stale: bool,
-        speed_amount_changed: bool,
+        inputs: PaceInputs,
+        speed: OnceCell<Quantity>,
     }
 
-    #[derive(Clone, Copy)]
-    pub struct PaceSettled<'a> {
-        g: &'a Pace,
+    // How many times `speed` was worked out on this thread, for the tests.
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static SPEED_RUNS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
     }
 
     impl Pace {
@@ -136,107 +135,78 @@ mod pace {
             short_name: "km/h",
         };
 
-        /// `speed.amount` is `distance.amount / taken.amount`: km / h, both amounts already
-        /// in the units of the result.
+        /// Nothing to test, and nothing is worked out until it is read.
         #[must_use]
         pub const fn new(inputs: PaceInputs) -> Self {
-            let PaceInputs { distance_amount, taken_amount } = inputs;
-            Self {
-                distance_amount,
-                taken_amount,
-                speed: Quantity { amount: distance_amount / taken_amount },
-                stale: false,
-                speed_amount_changed: false,
-            }
+            Self { inputs, speed: OnceCell::new() }
         }
 
-        /// The inputs the next `settle` works from.
-        pub const fn to_inputs(&self) -> PaceInputs {
-            PaceInputs { distance_amount: self.distance_amount, taken_amount: self.taken_amount }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &PaceInputs {
+            &self.inputs
         }
 
-        /// Changes several inputs at once: `f` is given the inputs as they are, and each it
-        /// changes is set as its setter sets it (nothing here can be refused).
+        /// Changes the inputs at once: `f` changes any of them (nothing here can be
+        /// refused). What reads an input that changed is forgotten, to be worked out again
+        /// when read.
         pub fn update(&mut self, f: impl FnOnce(&mut PaceInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_distance_amount(next.distance_amount);
-            self.set_taken_amount(next.taken_amount);
-        }
-
-        /// Sets `distance_amount`; the next `settle` reports what it reaches.
-        pub const fn set_distance_amount(&mut self, v: f64) {
-            if self.distance_amount.to_bits() != v.to_bits() {
-                self.distance_amount = v;
-                self.stale = true;
+            let old = self.inputs;
+            f(&mut self.inputs);
+            if old.distance_amount.to_bits() != self.inputs.distance_amount.to_bits()
+                || old.taken_amount.to_bits() != self.inputs.taken_amount.to_bits()
+            {
+                self.speed.take();
             }
         }
 
-        /// Sets `taken_amount`; the next `settle` reports what it reaches.
-        pub const fn set_taken_amount(&mut self, v: f64) {
-            if self.taken_amount.to_bits() != v.to_bits() {
-                self.taken_amount = v;
-                self.stale = true;
-            }
+        /// `update(|i| i.distance_amount = v)`.
+        pub fn set_distance_amount(&mut self, v: f64) {
+            self.update(|i| i.distance_amount = v);
         }
 
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        /// `update(|i| i.taken_amount = v)`.
+        pub fn set_taken_amount(&mut self, v: f64) {
+            self.update(|i| i.taken_amount = v);
         }
 
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub const fn settle(&mut self) -> PaceSettled<'_> {
-            self.speed_amount_changed = false;
-            if self.stale {
-                let v = self.distance_amount / self.taken_amount;
-                self.speed_amount_changed = v.to_bits() != self.speed.amount.to_bits();
-                self.speed.amount = v;
-                self.stale = false;
-            }
-            PaceSettled { g: self }
+        /// `speed.amount` is `distance.amount / taken.amount`: km / h, both amounts already
+        /// in the units of the result. Worked out on first read, then kept until an input
+        /// changes.
+        pub fn speed(&self) -> &Quantity {
+            self.speed.get_or_init(|| {
+                #[cfg(test)]
+                SPEED_RUNS.with(|r| r.set(r.get() + 1));
+                Quantity { amount: self.inputs.distance_amount / self.inputs.taken_amount }
+            })
         }
 
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> PaceSettled<'_> {
-            PaceSettled { g: self }
+        pub const fn distance_dims(&self) -> Dims {
+            Self::DISTANCE_DIMS
         }
-    }
+        pub const fn distance_unit(&self) -> Unit {
+            Self::DISTANCE_UNIT
+        }
+        pub const fn taken_dims(&self) -> Dims {
+            Self::TAKEN_DIMS
+        }
+        pub const fn taken_unit(&self) -> Unit {
+            Self::TAKEN_UNIT
+        }
+        pub const fn speed_dims(&self) -> Dims {
+            Self::SPEED_DIMS
+        }
+        pub const fn speed_unit(&self) -> Unit {
+            Self::SPEED_UNIT
+        }
 
-    impl<'a> PaceSettled<'a> {
-        pub const fn distance_dims(self) -> Dims {
-            Pace::DISTANCE_DIMS
-        }
-        pub const fn distance_unit(self) -> Unit {
-            Pace::DISTANCE_UNIT
-        }
-        pub const fn taken_dims(self) -> Dims {
-            Pace::TAKEN_DIMS
-        }
-        pub const fn taken_unit(self) -> Unit {
-            Pace::TAKEN_UNIT
-        }
-        pub const fn speed(self) -> &'a Quantity {
-            &self.g.speed
-        }
-        /// Whether `speed` changed in the last settle.
-        pub const fn speed_changed(self) -> bool {
-            self.g.speed_amount_changed
-        }
-        pub const fn speed_dims(self) -> Dims {
-            Pace::SPEED_DIMS
-        }
-        pub const fn speed_unit(self) -> Unit {
-            Pace::SPEED_UNIT
-        }
-        /// The outputs by value.
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub const fn to_outputs(self) -> PaceOutputs {
-            PaceOutputs { speed: self.g.speed }
+        pub fn to_outputs(&self) -> PaceOutputs {
+            PaceOutputs { speed: *self.speed() }
         }
     }
 
-    graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, PaceSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, Infallible, ok);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -245,39 +215,53 @@ mod pace {
 #[test]
 fn pace_runs_the_units_book_example() {
     let mut pace = Pace::new(PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
-    assert_eq!(pace.settle().speed().amount, 50.0);
+    assert_eq!(pace.speed().amount, 50.0);
     pace.set_taken_amount(0.5);
-    {
-        let s = pace.settle();
-        assert_eq!(s.speed().amount, 25.0);
-        assert!(s.speed_changed());
-    }
+    assert_eq!(pace.speed().amount, 25.0);
     pace.set_distance_amount(42.195);
     pace.set_taken_amount(2.0);
-    assert_eq!(pace.settle().speed().amount, 42.195 / 2.0);
-    // nothing given: nothing changes
-    assert!(!pace.is_stale());
-    assert!(!pace.settle().speed_changed());
+    assert_eq!(pace.speed().amount, 42.195 / 2.0);
     // two inputs at once
     pace.update(|i| {
         i.distance_amount = 10.0;
         i.taken_amount = 4.0;
     });
-    assert_eq!(pace.to_inputs(), PaceInputs { distance_amount: 10.0, taken_amount: 4.0 });
-    assert_eq!(pace.settle().speed().amount, 2.5);
-    // given back as they were: nothing to do
-    pace.update(|i| i.taken_amount = 4.0);
-    assert!(!pace.is_stale());
+    assert_eq!(*pace.inputs(), PaceInputs { distance_amount: 10.0, taken_amount: 4.0 });
+    assert_eq!(pace.speed().amount, 2.5);
+}
+
+/// Reading `speed` works it out once; reading it again, reading a known output, or an
+/// `update` that changes nothing works nothing out; an input that changed makes the next
+/// read work it out again, once.
+#[test]
+fn pace_works_out_only_what_is_read() {
+    let start = pace::SPEED_RUNS.with(core::cell::Cell::get);
+    let runs = || pace::SPEED_RUNS.with(core::cell::Cell::get) - start;
+    let mut p = Pace::new(PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
+    assert_eq!(p.speed_unit().short_name, "km/h");
+    assert_eq!(runs(), 0, "`new` and a known output work nothing out");
+    assert_eq!(p.speed().amount, 50.0);
+    assert_eq!(p.speed().amount, 50.0);
+    assert_eq!(runs(), 1, "kept after the first read");
+    // given as they are: nothing is forgotten
+    p.update(|i| i.taken_amount = 0.25);
+    p.set_distance_amount(12.5);
+    assert_eq!(p.speed().amount, 50.0);
+    assert_eq!(runs(), 1);
+    // changed twice before a read: forgotten, and worked out once when read
+    p.set_taken_amount(1.0);
+    p.set_taken_amount(0.5);
+    assert_eq!(runs(), 1, "forgetting works nothing out");
+    assert_eq!(p.speed().amount, 25.0);
+    assert_eq!(p.to_outputs().speed.amount, 25.0);
+    assert_eq!(runs(), 2);
 }
 
 #[test]
-fn pace_is_const_capable() {
-    const SPEED: f64 = {
-        let mut p = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
-        p.set_taken_amount(0.25);
-        p.settle().speed().amount
-    };
-    assert_eq!(SPEED, 40.0);
+fn pace_is_made_in_a_const() {
+    // `new` only stores the inputs; the division is done when `speed` is read
+    let p = const { Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.25 }) };
+    assert_eq!(p.speed().amount, 40.0);
 }
 
 #[test]
@@ -295,12 +279,11 @@ fn pace_units_are_constants() {
     assert_eq!(UNIT.scale, Ratio::new(5, 18));
     assert_eq!(UNIT.dims, Pace::SPEED_DIMS);
     assert_eq!((UNIT.dims.m, UNIT.dims.s), (1, -1));
-    let mut p = Pace::new(PaceInputs { distance_amount: 1.0, taken_amount: 1.0 });
-    let s = p.settle();
-    assert_eq!(s.distance_unit().short_name, "km");
-    assert_eq!(s.taken_unit().scale, Ratio::from_integer(3600));
-    assert_eq!(s.speed_unit(), UNIT);
-    assert_eq!(s.taken_dims().s, 1);
-    // nothing of them is kept in each value
-    assert_eq!(core::mem::size_of::<Pace>(), 3 * 8 + 8);
+    let p = Pace::new(PaceInputs { distance_amount: 1.0, taken_amount: 1.0 });
+    assert_eq!(p.distance_unit().short_name, "km");
+    assert_eq!(p.taken_unit().scale, Ratio::from_integer(3600));
+    assert_eq!(p.speed_unit(), UNIT);
+    assert_eq!(p.taken_dims().s, 1);
+    // nothing of them is kept in each value: the two inputs and the cell of `speed`
+    assert_eq!(core::mem::size_of::<Pace>(), 2 * 8 + 16);
 }

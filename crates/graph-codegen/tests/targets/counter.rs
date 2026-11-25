@@ -6,6 +6,9 @@
 //! it is a type of its own, `Count(i32)`, that only `new` makes from a number and that
 //! refuses one not in the set; `was` is given as one, and `now` is one. With that, `step`
 //! has nothing left to test: its `new` and its setters cannot fail.
+//!
+//! `now` is a `match` and a comparison, cheaper than the test of a cell, so `Step` is its
+//! inputs alone and `now()` works it out when read.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Count: 0..=999;
@@ -57,102 +60,55 @@ mod step {
     }
     #[derive(Clone, Debug)]
     pub struct Step {
-        message: StepMessage,
-        was: Count,
-        now: Count,
-        stale: bool,
-        now_changed: bool,
+        inputs: StepInputs,
     }
     #[derive(Clone, Debug, PartialEq, Eq, Hash, ::graph_ui::Interface)]
     pub struct StepInputs {
         pub message: StepMessage,
         pub was: Count,
     }
-    #[derive(Clone, Copy)]
-    pub struct StepSettled<'a> {
-        g: &'a Step,
-    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ::graph_ui::Interface)]
     pub struct StepOutputs {
         pub now: Count,
-    }
-    /// `now`: in `Count` for every `was` in it (proven when compiling), so made as one.
-    const fn now(message: StepMessage, was: Count) -> Count {
-        match message {
-            StepMessage::Inc => Count(if was.0 + 1 < 999 { was.0 + 1 } else { 999 }),
-            StepMessage::Reset => Count(0),
-        }
     }
     impl Step {
         /// The inputs are of their sets' types, so there is nothing left to test.
         #[must_use]
         pub const fn new(inputs: StepInputs) -> Self {
-            let StepInputs { message, was } = inputs;
-            Self { message, was, now: now(message, was), stale: false, now_changed: false }
+            Self { inputs }
         }
-        /// The inputs the next `settle` works from.
-        pub const fn to_inputs(&self) -> StepInputs {
-            StepInputs { message: self.message, was: self.was }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &StepInputs {
+            &self.inputs
         }
-        /// Changes several inputs at once, each as its setter would.
+        /// Changes the inputs at once (nothing is kept to forget, nothing can be refused).
         pub fn update(&mut self, f: impl FnOnce(&mut StepInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_message(next.message);
-            self.set_was(next.was);
+            f(&mut self.inputs);
         }
-        /// Set this input; what reads it is worked out again by `settle`.
-        pub const fn set_message(&mut self, v: StepMessage) {
-            if !matches!((self.message, v), (StepMessage::Inc, StepMessage::Inc) | (StepMessage::Reset, StepMessage::Reset)) {
-                self.message = v;
-                self.stale = true;
+        /// `update(|i| i.message = v)`.
+        pub fn set_message(&mut self, v: StepMessage) {
+            self.update(|i| i.message = v);
+        }
+        /// `update(|i| i.was = v)`.
+        pub fn set_was(&mut self, v: Count) {
+            self.update(|i| i.was = v);
+        }
+        /// `now`: in `Count` for every `was` in it (proven when compiling), so made as one.
+        /// Not worth a cell.
+        pub const fn now(&self) -> Count {
+            let was = self.inputs.was.0;
+            match self.inputs.message {
+                StepMessage::Inc => Count(if was + 1 < 999 { was + 1 } else { 999 }),
+                StepMessage::Reset => Count(0),
             }
-        }
-        /// Set this input; what reads it is worked out again by `settle`.
-        pub const fn set_was(&mut self, v: Count) {
-            if self.was.0 != v.0 {
-                self.was = v;
-                self.stale = true;
-            }
-        }
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
-        }
-        /// Bring every output up to date with the current inputs.
-        pub const fn settle(&mut self) -> StepSettled<'_> {
-            self.now_changed = false;
-            if self.stale {
-                let now = now(self.message, self.was);
-                self.now_changed = self.now.0 != now.0;
-                self.now = now;
-                self.stale = false;
-            }
-            StepSettled { g: self }
-        }
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> StepSettled<'_> {
-            StepSettled { g: self }
-        }
-    }
-    impl StepSettled<'_> {
-        pub const fn now(self) -> Count {
-            self.g.now
-        }
-        /// Whether this output changed in the last settle.
-        pub const fn now_changed(self) -> bool {
-            self.g.now_changed
         }
         /// The outputs by value.
         #[must_use]
-        pub const fn to_outputs(self) -> StepOutputs {
-            StepOutputs { now: self.g.now }
+        pub const fn to_outputs(&self) -> StepOutputs {
+            StepOutputs { now: self.now() }
         }
     }
-    ::graph_runtime::impl_graph!(
-        Step, StepInputs, StepOutputs, StepSettled, ::core::convert::Infallible, ok,
-        ::core::convert::Infallible, ok, view
-    );
+    ::graph_runtime::impl_graph!(Step, StepInputs, StepOutputs, ::core::convert::Infallible, ok);
 }
 
 #[cfg(test)]
@@ -176,10 +132,13 @@ mod scenarios {
         assert_eq!(e.to_string(), "not in `Count`: `0..=999` does not hold (line 1, column 7)");
         // nothing is left for the struct to refuse
         let mut s = Step::new(StepInputs { message: StepMessage::Inc, was: top });
+        assert_eq!(s.now(), top);
         s.update(|i| {
             i.message = StepMessage::Reset;
             i.was = Count::new(5).unwrap();
         });
-        assert_eq!(s.settle().now().get(), 0);
+        assert_eq!(s.now().get(), 0);
+        s.set_message(StepMessage::Inc);
+        assert_eq!(s.to_outputs().now.get(), 6);
     }
 }

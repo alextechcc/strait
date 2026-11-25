@@ -3152,7 +3152,15 @@ Rust struct type. For inputs: (A) derived from what the outputs read, wherever i
 declared; (B) the struct lists every input it needs, and a needed input it does not list, or
 a listed one nothing reads, is an error; (C) derived unless some are listed.
 
-**Decided (the designer, 2026-11-24): (b) and (B).**
+**Decided (the designer, 2026-11-24): (b) and (B).** *Inputs revised the same day to (A):*
+"you export a struct or inline define with name, just like today, but the inputs are implied
+based on that, the top level unconstrained sources of that value". An export's inputs are its
+own fields nothing decides and the names of the file nothing decides that its fields read
+(`n` through `foo.a`, a struct of the file `bar` through `bar.a`, given as `bar_k`); listing them
+(`{ n }`) is allowed, never required, and a listed field nothing reads is simply an input.
+`E-UNLISTED` and `E-UNUSED-INPUT` are gone; the error for one name read two ways (an own
+field `n` and the file's `n` through another definition, `E-TWO-NAMES`) stays. What follows is
+the decision as it was first made; read "lists every input it needs" as "may list".
 
 - What Rust reads is exactly the fields the struct lists that the program works out, one
   `…Outputs` per export. A field that holds a struct is one output whose Rust type is a
@@ -3212,7 +3220,7 @@ export. Option 3 would make every name a Rust item, against "pay for what you us
 `App: { … }; export App;`. `export Name = rust::Path;`, which chooses the Rust type that
 keeps a set's values, is a different item and unchanged.
 
-## 80. The Rust API of a struct Rust runs: sets as types, one type per set, inputs changed together, outputs lent (decided 2026-11-24, built)
+## 80. The Rust API of a struct Rust runs: sets as types, one type per set, inputs changed together, outputs lent (decided 2026-11-24, built; `settle` replaced by question 81)
 
 **What it is.** Rust gives a struct its inputs and reads its outputs (question 78). How the
 values cross is a choice: what type an input is, where a value outside its set is refused,
@@ -3281,3 +3289,50 @@ lent. (c) (b) without the types: the struct keeps testing every set.
 fields narrow it: today the list or struct is one value of the set's type (`FixedComments`, a
 `Vec` of `Comment` whose `user`s are 3, 5 or 8), not a `Comment` with a `user: Users`. A struct
 type with a `type` of its own, given by Rust, would get a `new` testing it and private fields.
+
+## 81. Demand-driven outputs: nothing is worked out until it is read (decided 2026-11-24, built)
+
+**What it is.** When does a struct Rust runs work its outputs out? Question 80 kept `settle`:
+setters and `update` marked what an input reaches, and `settle` worked out every output that
+was marked, each with a `…_changed()` flag.
+
+```
+Two: { a: Int32, b: Int32, big: slow(a), small: fast(b), both: big + small };
+```
+
+With `settle`, reading `small` after a change of `b` also works out `both` (and `big` if `a`
+changed), whether or not anyone reads them.
+
+**What other languages do.** Salsa (rust-analyzer), Adapton and Jane Street's Incremental
+work out a query when it is asked, keep the answer, and forget what an input change reaches;
+Excel recalculates eagerly; Rust's `OnceCell` / `LazyCell` are the plain form of "worked out
+on first read, kept".
+
+**Options.** (a) `settle`, eager over what changed (as built in question 80). (b)
+Demand-driven: a getter works out its value on first read, only the steps it needs, and keeps
+it; `update` forgets only the steps an input that changed reaches. (c) Recompute on every
+read, no cache.
+
+**Decided (the designer, 2026-11-24): (b).** "it will be demand driven full lazy on the rust
+side. When requesting a value from the outputs in rust, the minimum is recomputed."
+
+- The struct keeps its inputs once (`inputs: XInputs`, read with `inputs()`), and one
+  `core::cell::OnceCell` per step a getter may need. Getters are on the struct, `&self`: a
+  number, Bool, tag or a `Copy` type of a set by value, a struct, text or list by reference.
+  A step reads the steps it needs through their getters, so reading one output works out
+  exactly the steps it needs (`crates/graph/tests/demand.rs` counts them).
+- `update(|i| …)` is the one way inputs change: the closure changes any of them at once, the
+  struct's conditions are tested on what it leaves, refused nothing changes, and for each
+  input that differs from the copy taken before the closure ran the cells it reaches
+  (directly or through other steps, from the static dependency graph) are taken, as straight
+  code. Setters stay as one-line shortcuts, `set_x(v)` is `update(|i| i.x = v)`.
+- A struct with kept fields moves to its next instant with `step()`: each kept field becomes
+  what `next` says now, through `update`. There is no other instant.
+- No `settle`, no `…Settled` view, no `is_stale`, no `…_changed()`: a reader that wants to
+  know whether an output changed keeps the value it read and compares (graph-html's page diff
+  compares the old and new page already; the reactive-page example does so).
+- `OnceCell` makes the struct `!Sync` (it is `Send` when its values are). A `Sync` variant
+  would keep each step in a `std::sync::OnceLock`, with the same code; not built.
+- A struct whose steps may trap (a recursion as the program runs) or call templates is still
+  written settled (`settle`, its view): its getters would need `&mut self` for the templates'
+  memo. Rare; the Graph trait covers both (`outputs(&mut self)`).

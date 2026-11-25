@@ -12,19 +12,24 @@
 //! that holds it (an `i32` for a whole number, `&'static str` for a text). The rest of the
 //! struct is what runs: `t.tax` and `gross`, worked out from `n` with `rate` folded in.
 //!
-//! A known output is read the same way as one worked out as the program runs: a getter on
-//! `PriceSettled` (a `const fn` that returns the constant, no field behind it). It is not a
-//! field of `PriceOutputs`, which holds what each value works out: a constant is read from
-//! the type (the designer, 2026-11-24). It has no `…_changed`: it never changes.
+//! A known output is read the same way as one worked out as the program runs: a getter (a
+//! `const fn` that returns the constant, no field behind it). It is not a field of
+//! `PriceOutputs`, which holds what each value works out: a constant is read from the type
+//! (the designer, 2026-11-24).
 //!
-//! `t` is a struct output, kept whole as a `Tax` and read by reference (`t() -> &Tax`).
+//! `t` is a struct output, kept whole as a `Tax` in a cell and lent by reference (`t() ->
+//! &Tax`); making its `Ratio` reduces a fraction, so it is worth keeping. `gross` is one
+//! addition to `t.tax`, worked out when read through `t()`: reading `gross` works out `t`
+//! (once) and nothing else. A `Price` is `!Sync` (its cell is a `OnceCell`); a `Sync`
+//! variant would hold a `std::sync::OnceLock`, with the same code.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-pub use price::{Price, PriceInputs, PriceOutputs, PriceSettled, Tax};
+pub use price::{Price, PriceInputs, PriceOutputs, Tax};
 
 mod price {
+    use core::cell::OnceCell;
     use core::convert::Infallible;
     use graph_std::Ratio;
 
@@ -48,22 +53,14 @@ mod price {
 
     #[derive(Clone, Debug)]
     pub struct Price {
-        n: i32,
-        t: Tax,
-        gross: Ratio<i64>,
-        stale: bool,
-        t_changed: bool,
-        gross_changed: bool,
+        inputs: PriceInputs,
+        t: OnceCell<Tax>,
     }
 
-    #[derive(Clone, Copy)]
-    pub struct PriceSettled<'a> {
-        g: &'a Price,
-    }
-
-    /// `t.tax`: `net * rate / 100` with `net` given `n` and `rate` 20.
-    fn t_tax(n: i32) -> Ratio<i64> {
-        Ratio::new(n as i64 * 20, 100)
+    // How many times `t` was worked out on this thread, for the tests.
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static T_RUNS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
     }
 
     impl Price {
@@ -78,105 +75,71 @@ mod price {
         /// `fixed`, known.
         pub const FIXED: i32 = 10;
 
+        /// Nothing to test, and nothing is worked out until it is read.
         #[must_use]
-        pub fn new(inputs: PriceInputs) -> Self {
-            let PriceInputs { n } = inputs;
-            let tax = t_tax(n);
-            Self {
-                n,
-                t: Tax { tax },
-                gross: tax + n as i64,
-                stale: false,
-                t_changed: false,
-                gross_changed: false,
-            }
+        pub const fn new(inputs: PriceInputs) -> Self {
+            Self { inputs, t: OnceCell::new() }
         }
 
-        /// The inputs the next `settle` works from.
-        pub const fn to_inputs(&self) -> PriceInputs {
-            PriceInputs { n: self.n }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &PriceInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once (nothing here can be refused). What reads an input
+        /// that changed is forgotten, to be worked out again when read.
         pub fn update(&mut self, f: impl FnOnce(&mut PriceInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_n(next.n);
-        }
-
-        /// Sets `n`; the next `settle` reports what it reaches.
-        pub const fn set_n(&mut self, v: i32) {
-            if self.n != v {
-                self.n = v;
-                self.stale = true;
+            let old = self.inputs;
+            f(&mut self.inputs);
+            if old.n != self.inputs.n {
+                self.t.take();
             }
         }
 
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        /// `update(|i| i.n = v)`.
+        pub fn set_n(&mut self, v: i32) {
+            self.update(|i| i.n = v);
         }
 
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub fn settle(&mut self) -> PriceSettled<'_> {
-            self.t_changed = false;
-            self.gross_changed = false;
-            if self.stale {
-                let tax = t_tax(self.n);
-                let gross = tax + self.n as i64;
-                self.t_changed = self.t.tax != tax;
-                self.t.tax = tax;
-                self.gross_changed = self.gross != gross;
-                self.gross = gross;
-                self.stale = false;
-            }
-            PriceSettled { g: self }
+        pub const fn t_rate(&self) -> i32 {
+            Self::T_RATE
+        }
+        pub const fn t_label(&self) -> &'static str {
+            Self::T_LABEL
         }
 
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> PriceSettled<'_> {
-            PriceSettled { g: self }
+        /// `t.tax` is `net * rate / 100` with `net` given `n` and `rate` 20.
+        pub fn t(&self) -> &Tax {
+            self.t.get_or_init(|| {
+                #[cfg(test)]
+                T_RUNS.with(|r| r.set(r.get() + 1));
+                Tax { tax: Ratio::new(i64::from(self.inputs.n) * 20, 100) }
+            })
         }
-    }
 
-    impl<'a> PriceSettled<'a> {
-        pub const fn t_rate(self) -> i32 {
-            Price::T_RATE
+        /// `n + t.tax`: one addition, not worth a cell.
+        pub fn gross(&self) -> Ratio<i64> {
+            self.t().tax + i64::from(self.inputs.n)
         }
-        pub const fn t_label(self) -> &'static str {
-            Price::T_LABEL
+
+        pub const fn double_rate(&self) -> i32 {
+            Self::DOUBLE_RATE
         }
-        pub const fn t(self) -> &'a Tax {
-            &self.g.t
+        pub const fn shown(&self) -> &'static str {
+            Self::SHOWN
         }
-        /// Whether `t` changed in the last settle.
-        pub const fn t_changed(self) -> bool {
-            self.g.t_changed
+        pub const fn fixed(&self) -> i32 {
+            Self::FIXED
         }
-        pub const fn gross(self) -> Ratio<i64> {
-            self.g.gross
-        }
-        /// Whether `gross` changed in the last settle.
-        pub const fn gross_changed(self) -> bool {
-            self.g.gross_changed
-        }
-        pub const fn double_rate(self) -> i32 {
-            Price::DOUBLE_RATE
-        }
-        pub const fn shown(self) -> &'static str {
-            Price::SHOWN
-        }
-        pub const fn fixed(self) -> i32 {
-            Price::FIXED
-        }
-        /// The outputs by value.
+
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub const fn to_outputs(self) -> PriceOutputs {
-            PriceOutputs { t: self.g.t, gross: self.g.gross }
+        pub fn to_outputs(&self) -> PriceOutputs {
+            PriceOutputs { t: *self.t(), gross: self.gross() }
         }
     }
 
-    graph_runtime::impl_graph!(Price, PriceInputs, PriceOutputs, PriceSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Price, PriceInputs, PriceOutputs, Infallible, ok);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -191,17 +154,14 @@ fn known_outputs_are_constants_read_like_the_others() {
     assert_eq!((Price::DOUBLE_RATE, Price::FIXED, Price::T_LABEL), (40, 10, "20%"));
 
     let mut p = Price::new(PriceInputs { n: 50 });
-    let s = p.settle();
-    assert_eq!(s.t(), &Tax { tax: Ratio::from_integer(10) });
-    assert_eq!(s.gross(), Ratio::from_integer(60));
-    assert_eq!((s.t_rate(), s.t_label(), s.double_rate(), s.shown(), s.fixed()), (20, "20%", 40, "20%", 10));
+    assert_eq!(p.t(), &Tax { tax: Ratio::from_integer(10) });
+    assert_eq!(p.gross(), Ratio::from_integer(60));
+    assert_eq!((p.t_rate(), p.t_label(), p.double_rate(), p.shown(), p.fixed()), (20, "20%", 40, "20%", 10));
 
     p.set_n(7);
-    let s = p.settle();
-    assert_eq!(s.gross(), Ratio::new(42, 5));
-    assert!(s.gross_changed());
-    // the known ones are the same after every settle
-    assert_eq!(s.fixed(), 10);
+    assert_eq!(p.gross(), Ratio::new(42, 5));
+    // the known ones are the same whatever the inputs
+    assert_eq!(p.fixed(), 10);
 }
 
 #[test]
@@ -219,10 +179,30 @@ fn outputs_hold_what_each_value_works_out() {
 fn an_update_sets_the_input() {
     use graph_std::Ratio;
     let mut p = Price::new(PriceInputs { n: 50 });
-    p.settle();
+    assert_eq!(p.t().tax, Ratio::from_integer(10));
     p.update(|i| i.n = 100);
-    assert_eq!(p.to_inputs(), PriceInputs { n: 100 });
-    let s = p.settle();
-    assert!(s.t_changed());
-    assert_eq!(s.t().tax, Ratio::from_integer(20));
+    assert_eq!(*p.inputs(), PriceInputs { n: 100 });
+    assert_eq!(p.t().tax, Ratio::from_integer(20));
+}
+
+/// Reading `gross` works out the step it reads, `t`, once; reading `t` then works nothing
+/// out; a known output works nothing out; an `update` that changes nothing forgets nothing.
+#[test]
+fn reading_an_output_works_out_only_its_steps() {
+    let start = price::T_RUNS.with(core::cell::Cell::get);
+    let runs = || price::T_RUNS.with(core::cell::Cell::get) - start;
+    let mut p = Price::new(PriceInputs { n: 50 });
+    assert_eq!((p.fixed(), p.shown()), (10, "20%"));
+    assert_eq!(runs(), 0);
+    let _ = p.gross();
+    assert_eq!(runs(), 1, "`gross` reads `t`");
+    let _ = (p.t(), p.gross(), p.to_outputs());
+    assert_eq!(runs(), 1, "kept");
+    p.set_n(50);
+    let _ = p.gross();
+    assert_eq!(runs(), 1, "given as it was: nothing forgotten");
+    p.set_n(51);
+    assert_eq!(runs(), 1, "forgetting works nothing out");
+    let _ = p.t();
+    assert_eq!(runs(), 2);
 }

@@ -6,8 +6,8 @@
 //! nothing is kept), and may fit a **kind** that keeps state from one run to the next:
 //!
 //! - [`Kind::Steps`]: an exported struct with kept fields (`next`, book: State) is made at the
-//!   first run and given its other inputs and settled at each later one: it carries its kept
-//!   fields itself (`targets/runners/steps.rs`).
+//!   first run; at each later one it moves to its next instant (`step`: each kept field
+//!   becomes what `next` said) and is given its other inputs (`targets/runners/steps.rs`).
 //! - [`Kind::Messages`]: an exported struct in the set the prelude's `run` takes as its
 //!   `update` (`{ was: _, message: _, now: _ }`) is given one message a run; its `now` is kept
 //!   as the next `was`, the model (`targets/runners/messages.rs`).
@@ -445,6 +445,7 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
             body.push(quote! {
                 let #var = match &mut self.#var {
                     Some(g) => {
+                        g.step();
                         #(#sets)*
                         g
                     }

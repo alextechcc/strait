@@ -18,11 +18,17 @@
 //!
 //! Each input's set is narrower than its Rust type, so each is a type of its own that only
 //! its `new` makes (`Cents`, `People`, `Amount`, `By`): the tests that were the structs'
-//! doors. Then neither struct has a condition left: `new` returns the struct, no setter can
-//! fail, and `update` gives several inputs at once.
+//! doors. Then neither struct has a condition left: `new` returns the struct and no update
+//! can fail.
 //!
-//! `Ratio`'s arithmetic and comparisons are not `const`, so the structs' functions that work
-//! with them are plain `fn`s.
+//! Each struct keeps its inputs once, as given, and a cell per step worth keeping: `split`'s
+//! `each` (a greatest common divisor, which `over` reads too) and `scaled`'s `out` (a
+//! `BigRational`, lent by reference). `over` is one comparison of `each`, worked out where it
+//! is read. The cells are `OnceCell`s, so the structs are `Send` but not `Sync`; a `Sync` one
+//! would have a `std::sync::OnceLock` per step.
+//!
+//! `Ratio`'s arithmetic and comparisons are not `const`, so the getters that work with them
+//! are plain `fn`s.
 
 #![allow(unused_imports)]
 
@@ -116,8 +122,8 @@ impl By {
     }
 }
 
-pub use scaled::{Scaled, ScaledInputs, ScaledOutputs, ScaledSettled};
-pub use split::{Split, SplitInputs, SplitOutputs, SplitSettled};
+pub use scaled::{Scaled, ScaledInputs, ScaledOutputs};
+pub use split::{Split, SplitInputs, SplitOutputs};
 
 /// `1 / 3`, made when compiling.
 pub const THIRD: graph_std::Ratio<i32> = graph_std::Ratio::new_raw(1, 3);
@@ -126,6 +132,7 @@ pub const THIRD: graph_std::Ratio<i32> = graph_std::Ratio::new_raw(1, 3);
 
 mod split {
     use super::{Cents, People};
+    use core::cell::OnceCell;
     use core::convert::Infallible;
     use graph_std::Ratio;
 
@@ -143,127 +150,67 @@ mod split {
 
     #[derive(Clone, Debug)]
     pub struct Split {
-        cents: Cents,
-        people: People,
-        each: Ratio<i32>,
-        over: bool,
-        stale: bool,
-        each_changed: bool,
-        over_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct SplitSettled<'a> {
-        g: &'a Split,
-    }
-
-    /// Exact: the numerator is at most `cents`, the denominator at most 12.
-    fn each(cents: Cents, people: People) -> Ratio<i32> {
-        Ratio::new(cents.get(), people.get())
+        inputs: SplitInputs,
+        each: OnceCell<Ratio<i32>>,
     }
 
     impl Split {
-        /// Nothing to test: each input is of its set's type.
+        /// Nothing to test: each input is of its set's type. Works nothing out.
         #[must_use]
-        pub fn new(inputs: SplitInputs) -> Self {
-            let SplitInputs { cents, people } = inputs;
-            let each = each(cents, people);
-            Self {
-                cents,
-                people,
-                each,
-                over: each > Ratio::from_integer(100),
-                stale: false,
-                each_changed: false,
-                over_changed: false,
-            }
+        pub const fn new(inputs: SplitInputs) -> Self {
+            Self { inputs, each: OnceCell::new() }
         }
 
-        /// The inputs the next `settle` works from.
-        pub const fn to_inputs(&self) -> SplitInputs {
-            SplitInputs { cents: self.cents, people: self.people }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &SplitInputs {
+            &self.inputs
         }
 
-        /// Changes several inputs at once, each as its setter would.
+        /// Changes the inputs at once; a change of either forgets `each`.
         pub fn update(&mut self, f: impl FnOnce(&mut SplitInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_cents(next.cents);
-            self.set_people(next.people);
-        }
-
-        /// Sets `cents`; the next `settle` reports what it reaches.
-        pub const fn set_cents(&mut self, v: Cents) {
-            if self.cents.get() != v.get() {
-                self.cents = v;
-                self.stale = true;
+            let old = self.inputs;
+            f(&mut self.inputs);
+            if old != self.inputs {
+                self.each.take();
             }
         }
 
-        /// Sets `people`; the next `settle` reports what it reaches.
-        pub const fn set_people(&mut self, v: People) {
-            if self.people.get() != v.get() {
-                self.people = v;
-                self.stale = true;
-            }
+        /// `update(|i| i.cents = v)`.
+        pub fn set_cents(&mut self, v: Cents) {
+            self.update(|i| i.cents = v);
         }
 
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        /// `update(|i| i.people = v)`.
+        pub fn set_people(&mut self, v: People) {
+            self.update(|i| i.people = v);
         }
 
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub fn settle(&mut self) -> SplitSettled<'_> {
-            self.each_changed = false;
-            self.over_changed = false;
-            if self.stale {
-                let each = each(self.cents, self.people);
-                let over = each > Ratio::from_integer(100);
-                self.each_changed = self.each != each;
-                self.each = each;
-                self.over_changed = self.over != over;
-                self.over = over;
-                self.stale = false;
-            }
-            SplitSettled { g: self }
+        /// `cents / people`, exact: the numerator is at most `cents`, the denominator at
+        /// most 12.
+        pub fn each(&self) -> Ratio<i32> {
+            *self.each.get_or_init(|| Ratio::new(self.inputs.cents.get(), self.inputs.people.get()))
         }
 
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> SplitSettled<'_> {
-            SplitSettled { g: self }
+        /// `each > 100`: one comparison, not worth a cell.
+        pub fn over(&self) -> bool {
+            self.each() > Ratio::from_integer(100)
         }
-    }
 
-    impl SplitSettled<'_> {
-        pub const fn each(self) -> Ratio<i32> {
-            self.g.each
-        }
-        /// Whether `each` changed in the last settle.
-        pub const fn each_changed(self) -> bool {
-            self.g.each_changed
-        }
-        pub const fn over(self) -> bool {
-            self.g.over
-        }
-        /// Whether `over` changed in the last settle.
-        pub const fn over_changed(self) -> bool {
-            self.g.over_changed
-        }
-        /// The outputs by value.
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub const fn to_outputs(self) -> SplitOutputs {
-            SplitOutputs { each: self.g.each, over: self.g.over }
+        pub fn to_outputs(&self) -> SplitOutputs {
+            SplitOutputs { each: self.each(), over: self.over() }
         }
     }
 
-    graph_runtime::impl_graph!(Split, SplitInputs, SplitOutputs, SplitSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Split, SplitInputs, SplitOutputs, Infallible, ok);
 }
 
 // ================================================================ scaled: amount * by / 3
 
 mod scaled {
     use super::{Amount, By};
+    use core::cell::OnceCell;
     use core::convert::Infallible;
     use graph_std::{BigInt, BigRational};
 
@@ -280,99 +227,53 @@ mod scaled {
 
     #[derive(Clone, Debug)]
     pub struct Scaled {
-        amount: Amount,
-        by: By,
-        out: BigRational,
-        stale: bool,
-        out_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct ScaledSettled<'a> {
-        g: &'a Scaled,
-    }
-
-    fn out(amount: &Amount, by: By) -> BigRational {
-        amount.get() * BigInt::from(by.get()) / BigInt::from(3)
+        inputs: ScaledInputs,
+        out: OnceCell<BigRational>,
     }
 
     impl Scaled {
-        /// Nothing to test: each input is of its set's type.
+        /// Nothing to test: each input is of its set's type. Works nothing out.
         #[must_use]
-        pub fn new(inputs: ScaledInputs) -> Self {
-            let ScaledInputs { amount, by } = inputs;
-            let out = out(&amount, by);
-            Self { amount, by, out, stale: false, out_changed: false }
+        pub const fn new(inputs: ScaledInputs) -> Self {
+            Self { inputs, out: OnceCell::new() }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> ScaledInputs {
-            ScaledInputs { amount: self.amount.clone(), by: self.by }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &ScaledInputs {
+            &self.inputs
         }
 
-        /// Changes several inputs at once, each as its setter would.
+        /// Changes the inputs at once; a change of either forgets `out`.
         pub fn update(&mut self, f: impl FnOnce(&mut ScaledInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_amount(next.amount);
-            self.set_by(next.by);
+            let old = self.inputs.clone();
+            f(&mut self.inputs);
+            if old != self.inputs {
+                self.out.take();
+            }
         }
 
-        /// Sets `amount`; the next `settle` reports what it reaches.
+        /// `update(|i| i.amount = v)`.
         pub fn set_amount(&mut self, v: Amount) {
-            if self.amount != v {
-                self.amount = v;
-                self.stale = true;
-            }
+            self.update(|i| i.amount = v);
         }
 
-        /// Sets `by`; the next `settle` reports what it reaches.
-        pub const fn set_by(&mut self, v: By) {
-            if self.by.get() != v.get() {
-                self.by = v;
-                self.stale = true;
-            }
+        /// `update(|i| i.by = v)`.
+        pub fn set_by(&mut self, v: By) {
+            self.update(|i| i.by = v);
         }
 
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        pub fn out(&self) -> &BigRational {
+            self.out.get_or_init(|| self.inputs.amount.get() * BigInt::from(self.inputs.by.get()) / BigInt::from(3))
         }
 
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub fn settle(&mut self) -> ScaledSettled<'_> {
-            self.out_changed = false;
-            if self.stale {
-                let out = out(&self.amount, self.by);
-                self.out_changed = self.out != out;
-                self.out = out;
-                self.stale = false;
-            }
-            ScaledSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> ScaledSettled<'_> {
-            ScaledSettled { g: self }
-        }
-    }
-
-    impl<'a> ScaledSettled<'a> {
-        pub const fn out(self) -> &'a BigRational {
-            &self.g.out
-        }
-        /// Whether `out` changed in the last settle.
-        pub const fn out_changed(self) -> bool {
-            self.g.out_changed
-        }
-        /// The outputs by value.
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub fn to_outputs(self) -> ScaledOutputs {
-            ScaledOutputs { out: self.g.out.clone() }
+        pub fn to_outputs(&self) -> ScaledOutputs {
+            ScaledOutputs { out: self.out().clone() }
         }
     }
 
-    graph_runtime::impl_graph!(Scaled, ScaledInputs, ScaledOutputs, ScaledSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Scaled, ScaledInputs, ScaledOutputs, Infallible, ok);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -390,27 +291,26 @@ fn split_shares_exactly() {
     let c = |v| Cents::new(v).unwrap();
     let p = |v| People::new(v).unwrap();
     let mut g = Split::new(SplitInputs { cents: c(1000), people: p(3) });
-    let s = g.settle();
-    assert_eq!(s.each(), Ratio::new(1000, 3));
-    assert!(s.over());
+    assert_eq!(g.each(), Ratio::new(1000, 3));
+    assert!(g.over());
     // the shares add up to the whole, exactly
-    assert_eq!(s.each() * 3, Ratio::from_integer(1000));
+    assert_eq!(g.each() * 3, Ratio::from_integer(1000));
+    let (each, over) = (g.each(), g.over());
     g.set_people(p(12));
-    let s = g.settle();
-    assert_eq!(s.each(), Ratio::new(250, 3));
-    assert!(s.each_changed() && s.over_changed() && !s.over());
+    assert_eq!(g.each(), Ratio::new(250, 3));
+    assert!(g.each() != each && g.over() != over && !g.over());
     assert_eq!(People::new(13), Err(People::REFUSAL));
     assert_eq!(Cents::new(-1), Err(Cents::REFUSAL));
     let mut g = Split::new(SplitInputs { cents: c(i32::MAX), people: p(12) });
-    assert_eq!(g.settle().each(), Ratio::new(i32::MAX, 12));
+    assert_eq!(g.each(), Ratio::new(i32::MAX, 12));
     assert!(People::new(0).is_err());
     // two inputs at once
     g.update(|i| {
         i.cents = c(60);
         i.people = p(4);
     });
-    assert_eq!(g.to_inputs(), SplitInputs { cents: c(60), people: p(4) });
-    assert_eq!(g.settle().each(), Ratio::from_integer(15));
+    assert_eq!(g.inputs(), &SplitInputs { cents: c(60), people: p(4) });
+    assert_eq!(g.each(), Ratio::from_integer(15));
 }
 
 #[test]
@@ -419,17 +319,17 @@ fn scaled_is_a_big_rational_of_its_sets_type() {
     let a = |n, d| Amount::new(big(n, d)).unwrap();
     let by = |v| By::new(v).unwrap();
     let mut g = Scaled::new(ScaledInputs { amount: a(3, 2), by: by(4) });
-    assert_eq!(g.settle().out(), &big(2, 1));
+    assert_eq!(g.out(), &big(2, 1));
     assert_eq!(Amount::new(big(-1, 2)), Err(Amount::REFUSAL));
     assert!(Amount::new(big(0, 1)).is_ok());
     g.set_amount(a(i64::MAX, 7));
     g.set_by(by(8));
-    assert_eq!(g.settle().out(), &(big(i64::MAX, 7) * BigInt::from(8) / BigInt::from(3)));
+    assert_eq!(g.out(), &(big(i64::MAX, 7) * BigInt::from(8) / BigInt::from(3)));
     assert!(By::new(9).is_err());
     g.update(|i| {
         i.amount = a(3, 1);
         i.by = by(1);
     });
-    assert_eq!(g.to_inputs().amount.get(), &big(3, 1));
-    assert_eq!(g.settle().out(), &big(1, 1));
+    assert_eq!(g.inputs().amount.get(), &big(3, 1));
+    assert_eq!(g.out(), &big(1, 1));
 }

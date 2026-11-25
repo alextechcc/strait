@@ -15,17 +15,23 @@
 //! whole list. Where the set says more than the Rust type (`> 0`, at most 3), the input is
 //! a type of its own over the `enum` (`X`, `Xs`), whose `new` tests it for the variant
 //! given; the two enums it wraps are then outside the structs' modules too. No struct has a
-//! condition left. A struct that reads its input through one value keeps the input as
-//! given too, for `to_inputs`.
+//! condition left.
+//!
+//! Each struct keeps its inputs once, as given. An output that is one cheap operation on them
+//! (a `match` and a length, or a first member that is `Copy`) is worked out where it is read,
+//! with no cell, so `one`, `maybe` and `flags` keep nothing else and `update` has nothing to
+//! forget. `column`'s `first` is a text when the list is, lent by reference, so it is a cell
+//! (a `OnceCell`: `Column` is `Send` but not `Sync`; a `Sync` one would have a
+//! `std::sync::OnceLock`).
 
 #![allow(unused_imports)]
 
 use graph_runtime::Refusal;
 
-pub use column::{Column, ColumnFirst, ColumnInputs, ColumnOutputs, ColumnSettled};
-pub use flags::{Flag, Flags, FlagsInputs, FlagsOutputs, FlagsSettled};
-pub use maybe::{Maybe, MaybeInputs, MaybeOutputs, MaybeSettled, MaybeX};
-pub use one::{One, OneInputs, OneOutputs, OneSettled};
+pub use column::{Column, ColumnFirst, ColumnInputs, ColumnOutputs};
+pub use flags::{Flag, Flags, FlagsInputs, FlagsOutputs};
+pub use maybe::{Maybe, MaybeInputs, MaybeOutputs, MaybeX};
+pub use one::{One, OneInputs, OneOutputs};
 
 /// `one`'s `x`: one of several kinds of value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -109,86 +115,49 @@ mod one {
         pub n: i64,
     }
 
-    /// Only `n` is read of `x`: the struct keeps it as `next_n` (and `x` as given, for
-    /// `to_inputs`), and is stale exactly when it differs from `n`.
+    /// `n` is a `match` on `x`: nothing is kept but the inputs.
     #[derive(Clone, Debug)]
     pub struct One {
-        x: X,
-        n: i64,
-        next_n: i64,
-        n_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct OneSettled<'a> {
-        g: &'a One,
-    }
-
-    fn n(x: &X) -> i64 {
-        match x.get() {
-            OneX::Int32(i) => *i as i64 + 1,
-            OneX::Str(text) => text.chars().count() as i64,
-        }
+        inputs: OneInputs,
     }
 
     impl One {
         /// Nothing to test: `x` is of its set's type.
         #[must_use]
-        pub fn new(inputs: OneInputs) -> Self {
-            let n = n(&inputs.x);
-            Self { x: inputs.x, n, next_n: n, n_changed: false }
+        pub const fn new(inputs: OneInputs) -> Self {
+            Self { inputs }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> OneInputs {
-            OneInputs { x: self.x.clone() }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &OneInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once: nothing is kept that reads them.
         pub fn update(&mut self, f: impl FnOnce(&mut OneInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_x(next.x);
+            f(&mut self.inputs);
         }
 
-        /// Sets `x`; the next `settle` reports what it reaches.
+        /// `update(|i| i.x = v)`.
         pub fn set_x(&mut self, v: X) {
-            self.next_n = n(&v);
-            self.x = v;
+            self.update(|i| i.x = v);
         }
 
-        pub const fn is_stale(&self) -> bool {
-            self.next_n != self.n
+        pub fn n(&self) -> i64 {
+            match self.inputs.x.get() {
+                OneX::Int32(i) => *i as i64 + 1,
+                OneX::Str(text) => text.chars().count() as i64,
+            }
         }
 
-        pub const fn settle(&mut self) -> OneSettled<'_> {
-            self.n_changed = self.next_n != self.n;
-            self.n = self.next_n;
-            OneSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> OneSettled<'_> {
-            OneSettled { g: self }
-        }
-    }
-
-    impl OneSettled<'_> {
-        pub const fn n(self) -> i64 {
-            self.g.n
-        }
-        pub const fn n_changed(self) -> bool {
-            self.g.n_changed
-        }
+        /// The outputs by value.
         #[must_use]
-        pub const fn to_outputs(self) -> OneOutputs {
-            OneOutputs { n: self.g.n }
+        pub fn to_outputs(&self) -> OneOutputs {
+            OneOutputs { n: self.n() }
         }
     }
 
-    graph_runtime::impl_graph!(
-        One, OneInputs, OneOutputs, OneSettled, Infallible, ok, Infallible, ok, view
-    );
+    graph_runtime::impl_graph!(One, OneInputs, OneOutputs, Infallible, ok);
 }
 
 // ================================================================ maybe: `Int32 | Str | None`
@@ -214,85 +183,49 @@ mod maybe {
         pub n: i64,
     }
 
-    /// `n` is kept as `next_n`, and `x` as given, for `to_inputs`.
+    /// `n` is a `match` on `x`: nothing is kept but the inputs.
     #[derive(Clone, Debug)]
     pub struct Maybe {
-        x: MaybeX,
-        n: i64,
-        next_n: i64,
-        n_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct MaybeSettled<'a> {
-        g: &'a Maybe,
-    }
-
-    fn n(x: &MaybeX) -> i64 {
-        match x {
-            MaybeX::Int32(i) => *i as i64,
-            MaybeX::Str(text) => text.chars().count() as i64,
-            MaybeX::None => -1,
-        }
+        inputs: MaybeInputs,
     }
 
     impl Maybe {
         #[must_use]
-        pub fn new(inputs: MaybeInputs) -> Self {
-            let n = n(&inputs.x);
-            Self { x: inputs.x, n, next_n: n, n_changed: false }
+        pub const fn new(inputs: MaybeInputs) -> Self {
+            Self { inputs }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> MaybeInputs {
-            MaybeInputs { x: self.x.clone() }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &MaybeInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once: nothing is kept that reads them.
         pub fn update(&mut self, f: impl FnOnce(&mut MaybeInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_x(next.x);
+            f(&mut self.inputs);
         }
 
+        /// `update(|i| i.x = v)`.
         pub fn set_x(&mut self, v: impl Into<MaybeX>) {
-            let v = v.into();
-            self.next_n = n(&v);
-            self.x = v;
+            self.update(|i| i.x = v.into());
         }
 
-        pub const fn is_stale(&self) -> bool {
-            self.next_n != self.n
+        pub fn n(&self) -> i64 {
+            match &self.inputs.x {
+                MaybeX::Int32(i) => *i as i64,
+                MaybeX::Str(text) => text.chars().count() as i64,
+                MaybeX::None => -1,
+            }
         }
 
-        pub const fn settle(&mut self) -> MaybeSettled<'_> {
-            self.n_changed = self.next_n != self.n;
-            self.n = self.next_n;
-            MaybeSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> MaybeSettled<'_> {
-            MaybeSettled { g: self }
-        }
-    }
-
-    impl MaybeSettled<'_> {
-        pub const fn n(self) -> i64 {
-            self.g.n
-        }
-        pub const fn n_changed(self) -> bool {
-            self.g.n_changed
-        }
+        /// The outputs by value.
         #[must_use]
-        pub const fn to_outputs(self) -> MaybeOutputs {
-            MaybeOutputs { n: self.g.n }
+        pub fn to_outputs(&self) -> MaybeOutputs {
+            MaybeOutputs { n: self.n() }
         }
     }
 
-    graph_runtime::impl_graph!(
-        Maybe, MaybeInputs, MaybeOutputs, MaybeSettled, Infallible, ok, Infallible, ok, view
-    );
+    graph_runtime::impl_graph!(Maybe, MaybeInputs, MaybeOutputs, Infallible, ok);
 }
 
 // ================================================================ flags: `[Int32 | Bool; _]`
@@ -319,98 +252,59 @@ mod flags {
         pub n: i64,
     }
 
-    /// The outputs are read from the list's length and first member, one step: kept as one
-    /// `Copy` value, worked out from the list (kept as given) when asked.
+    /// The outputs are the list's length and its first member: nothing is kept but the
+    /// inputs.
     #[derive(Clone, Debug)]
     pub struct Flags {
-        xs: VecList<Flag>,
-        out: FlagsOutputs,
-        first_changed: bool,
-        n_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct FlagsSettled<'a> {
-        g: &'a Flags,
-    }
-
-    fn outputs(xs: &VecList<Flag>) -> FlagsOutputs {
-        let first = match xs.as_slice() {
-            [x, ..] => *x,
-            [] => Flag::Bool(false),
-        };
-        FlagsOutputs { first, n: xs.len() as i64 }
+        inputs: FlagsInputs,
     }
 
     impl Flags {
         #[must_use]
-        pub fn new(inputs: FlagsInputs) -> Self {
-            let out = outputs(&inputs.xs);
-            Self { xs: inputs.xs, out, first_changed: false, n_changed: false }
+        pub const fn new(inputs: FlagsInputs) -> Self {
+            Self { inputs }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> FlagsInputs {
-            FlagsInputs { xs: self.xs.clone() }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &FlagsInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once: nothing is kept that reads them.
         pub fn update(&mut self, f: impl FnOnce(&mut FlagsInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_xs(next.xs);
+            f(&mut self.inputs);
         }
 
+        /// `update(|i| i.xs = v)`.
         pub fn set_xs(&mut self, v: impl Into<VecList<Flag>>) {
-            self.xs = v.into();
+            self.update(|i| i.xs = v.into());
         }
 
-        pub fn is_stale(&self) -> bool {
-            outputs(&self.xs) != self.out
+        pub fn first(&self) -> Flag {
+            match self.inputs.xs.as_slice() {
+                [x, ..] => *x,
+                [] => Flag::Bool(false),
+            }
+        }
+        pub fn n(&self) -> i64 {
+            self.inputs.xs.len() as i64
         }
 
-        pub fn settle(&mut self) -> FlagsSettled<'_> {
-            let next = outputs(&self.xs);
-            self.first_changed = next.first != self.out.first;
-            self.n_changed = next.n != self.out.n;
-            self.out = next;
-            FlagsSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> FlagsSettled<'_> {
-            FlagsSettled { g: self }
-        }
-    }
-
-    impl FlagsSettled<'_> {
-        pub const fn first(self) -> Flag {
-            self.g.out.first
-        }
-        pub const fn first_changed(self) -> bool {
-            self.g.first_changed
-        }
-        pub const fn n(self) -> i64 {
-            self.g.out.n
-        }
-        pub const fn n_changed(self) -> bool {
-            self.g.n_changed
-        }
+        /// The outputs by value.
         #[must_use]
-        pub const fn to_outputs(self) -> FlagsOutputs {
-            self.g.out
+        pub fn to_outputs(&self) -> FlagsOutputs {
+            FlagsOutputs { first: self.first(), n: self.n() }
         }
     }
 
-    graph_runtime::impl_graph!(
-        Flags, FlagsInputs, FlagsOutputs, FlagsSettled, Infallible, ok, Infallible, ok, view
-    );
+    graph_runtime::impl_graph!(Flags, FlagsInputs, FlagsOutputs, Infallible, ok);
 }
 
 // ================================================================ column: `[Float64; <= 3] | [Str; _]`
 
 mod column {
     use super::{ColumnXs, Xs};
+    use core::cell::OnceCell;
     use core::convert::Infallible;
 
     /// A member of either list.
@@ -431,122 +325,67 @@ mod column {
         pub n: i64,
     }
 
-    /// `first` and `n` of the list given are kept as `next_…`, and the list as given, for
-    /// `to_inputs`.
+    /// `first` is a cell, lent by reference; `n`, a length, is read from the list.
     #[derive(Clone, Debug)]
     pub struct Column {
-        xs: Xs,
-        first: ColumnFirst,
-        n: i64,
-        next_first: ColumnFirst,
-        next_n: i64,
-        first_changed: bool,
-        n_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct ColumnSettled<'a> {
-        g: &'a Column,
-    }
-
-    fn first(xs: &Xs) -> ColumnFirst {
-        match xs.get() {
-            ColumnXs::Float64(items) => match items.as_slice() {
-                [x, ..] => ColumnFirst::Float64(*x),
-                [] => ColumnFirst::Str("none".into()),
-            },
-            ColumnXs::Str(items) => match items.as_slice() {
-                [x, ..] => ColumnFirst::Str(x.clone()),
-                [] => ColumnFirst::Str("none".into()),
-            },
-        }
-    }
-
-    fn n(xs: &Xs) -> i64 {
-        match xs.get() {
-            ColumnXs::Float64(items) => items.len() as i64,
-            ColumnXs::Str(items) => items.len() as i64,
-        }
+        inputs: ColumnInputs,
+        first: OnceCell<ColumnFirst>,
     }
 
     impl Column {
-        /// Nothing to test: `xs` is of its set's type.
+        /// Nothing to test: `xs` is of its set's type. Works nothing out.
         #[must_use]
-        pub fn new(inputs: ColumnInputs) -> Self {
-            let (first, n) = (first(&inputs.xs), n(&inputs.xs));
-            Self {
-                xs: inputs.xs,
-                next_first: first.clone(),
-                first,
-                next_n: n,
-                n,
-                first_changed: false,
-                n_changed: false,
-            }
+        pub const fn new(inputs: ColumnInputs) -> Self {
+            Self { inputs, first: OnceCell::new() }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> ColumnInputs {
-            ColumnInputs { xs: self.xs.clone() }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &ColumnInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once; another list forgets `first`.
         pub fn update(&mut self, f: impl FnOnce(&mut ColumnInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_xs(next.xs);
-        }
-
-        /// Sets `xs`; the next `settle` reports what it reaches.
-        pub fn set_xs(&mut self, v: Xs) {
-            self.next_first = first(&v);
-            self.next_n = n(&v);
-            self.xs = v;
-        }
-
-        pub fn is_stale(&self) -> bool {
-            self.next_first != self.first || self.next_n != self.n
-        }
-
-        pub fn settle(&mut self) -> ColumnSettled<'_> {
-            self.first_changed = self.next_first != self.first;
-            if self.first_changed {
-                self.first = self.next_first.clone();
+            let old = self.inputs.clone();
+            f(&mut self.inputs);
+            if old.xs != self.inputs.xs {
+                self.first.take();
             }
-            self.n_changed = self.next_n != self.n;
-            self.n = self.next_n;
-            ColumnSettled { g: self }
         }
 
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> ColumnSettled<'_> {
-            ColumnSettled { g: self }
+        /// `update(|i| i.xs = v)`.
+        pub fn set_xs(&mut self, v: Xs) {
+            self.update(|i| i.xs = v);
         }
-    }
 
-    impl<'a> ColumnSettled<'a> {
-        pub const fn first(self) -> &'a ColumnFirst {
-            &self.g.first
+        pub fn first(&self) -> &ColumnFirst {
+            self.first.get_or_init(|| match self.inputs.xs.get() {
+                ColumnXs::Float64(items) => match items.as_slice() {
+                    [x, ..] => ColumnFirst::Float64(*x),
+                    [] => ColumnFirst::Str("none".into()),
+                },
+                ColumnXs::Str(items) => match items.as_slice() {
+                    [x, ..] => ColumnFirst::Str(x.clone()),
+                    [] => ColumnFirst::Str("none".into()),
+                },
+            })
         }
-        pub const fn first_changed(self) -> bool {
-            self.g.first_changed
+
+        pub fn n(&self) -> i64 {
+            match self.inputs.xs.get() {
+                ColumnXs::Float64(items) => items.len() as i64,
+                ColumnXs::Str(items) => items.len() as i64,
+            }
         }
-        pub const fn n(self) -> i64 {
-            self.g.n
-        }
-        pub const fn n_changed(self) -> bool {
-            self.g.n_changed
-        }
+
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub fn to_outputs(self) -> ColumnOutputs {
-            ColumnOutputs { first: self.g.first.clone(), n: self.g.n }
+        pub fn to_outputs(&self) -> ColumnOutputs {
+            ColumnOutputs { first: self.first().clone(), n: self.n() }
         }
     }
 
-    graph_runtime::impl_graph!(
-        Column, ColumnInputs, ColumnOutputs, ColumnSettled, Infallible, ok, Infallible, ok,
-        view
-    );
+    graph_runtime::impl_graph!(Column, ColumnInputs, ColumnOutputs, Infallible, ok);
 }
 
 // ================================================================ the scenarios
@@ -555,49 +394,47 @@ mod column {
 fn a_choice_of_several_values_is_an_enum_matched_as_one() {
     let x = |v| X::new(v).unwrap();
     let mut g = One::new(OneInputs { x: x(OneX::Int32(4)) });
-    assert_eq!(g.settle().n(), 5);
+    assert_eq!(g.n(), 5);
     g.set_x(x(OneX::Str("abc".into())));
-    assert_eq!(g.settle().n(), 3);
+    assert_eq!(g.n(), 3);
     assert_eq!(X::new(OneX::Int32(0)), Err(X::REFUSAL));
-    // another value with the same `n`: nothing to do, but it is the input now
+    // another value with the same `n`: the same output, and it is the input now
     g.update(|i| i.x = x(OneX::Int32(2)));
-    assert!(!g.is_stale());
-    assert_eq!(g.to_inputs().x.get(), &OneX::Int32(2));
+    assert_eq!(g.n(), 3);
+    assert_eq!(g.inputs().x.get(), &OneX::Int32(2));
     let mut m = Maybe::new(MaybeInputs { x: MaybeX::None });
-    assert_eq!(m.settle().n(), -1);
+    assert_eq!(m.n(), -1);
     m.set_x(MaybeX::Str("ab".into()));
-    assert_eq!(m.settle().n(), 2);
+    assert_eq!(m.n(), 2);
     m.update(|i| i.x = MaybeX::Int32(7));
-    assert_eq!(m.settle().n(), 7);
+    assert_eq!(m.n(), 7);
 }
 
 #[test]
 fn a_list_whose_members_vary_is_a_vec_of_an_enum() {
     let xs = graph_std::VecList::from_vec(vec![Flag::Int32(1), Flag::Bool(true)]);
     let mut g = Flags::new(FlagsInputs { xs });
-    let s = g.settle();
-    assert_eq!(s.n(), 2);
-    assert_eq!(s.first(), Flag::Int32(1));
+    assert_eq!(g.n(), 2);
+    assert_eq!(g.first(), Flag::Int32(1));
     g.set_xs(graph_std::VecList::from_vec(vec![]));
-    assert_eq!(g.settle().first(), Flag::Bool(false));
+    assert_eq!(g.first(), Flag::Bool(false));
     g.update(|i| i.xs = graph_std::VecList::from_vec(vec![Flag::Bool(true)]));
-    assert_eq!(g.to_inputs().xs.as_slice(), [Flag::Bool(true)]);
-    assert_eq!(g.settle().first(), Flag::Bool(true));
+    assert_eq!(g.inputs().xs.as_slice(), [Flag::Bool(true)]);
+    assert_eq!(g.first(), Flag::Bool(true));
 }
 
 #[test]
 fn one_kind_for_the_whole_list_is_an_enum_of_vecs() {
     let xs = |v| Xs::new(v).unwrap();
     let mut g = Column::new(ColumnInputs { xs: xs(ColumnXs::Float64(graph_std::VecList::from_vec(vec![1.5, 2.0]))) });
-    let s = g.settle();
-    assert_eq!(s.n(), 2);
-    assert_eq!(s.first(), &ColumnFirst::Float64(1.5));
+    assert_eq!(g.n(), 2);
+    assert_eq!(g.first(), &ColumnFirst::Float64(1.5));
     g.set_xs(xs(ColumnXs::Str(graph_std::VecList::from_vec(vec!["a".into()]))));
-    assert_eq!(g.settle().first(), &ColumnFirst::Str("a".into()));
+    assert_eq!(g.first(), &ColumnFirst::Str("a".into()));
     let four = graph_std::VecList::from_vec(vec![1.0; 4]);
     assert_eq!(Xs::new(ColumnXs::Float64(four)), Err(Xs::REFUSAL));
     // any number of texts
     let many = graph_std::VecList::from_vec(vec!["b".to_string(); 5]);
     g.update(|i| i.xs = xs(ColumnXs::Str(many)));
-    assert_eq!(g.settle().n(), 5);
+    assert_eq!((g.n(), g.first()), (5, &ColumnFirst::Str("b".into())));
 }

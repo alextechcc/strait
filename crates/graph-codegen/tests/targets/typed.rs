@@ -18,10 +18,10 @@
 //! - `Span`'s inputs are `Count`s, so the only test left to it is the one no single value
 //!   can know, `lo <= hi`. `update` gives several inputs at once and tests them together:
 //!   `(2, 9)` to `(20, 30)` goes through in one step, where `set_lo(20)` alone is refused.
-//!   Refused, nothing changes: not the inputs, not the outputs of the last settle.
-//! - `update` works on a copy of the inputs (`to_inputs`; here a copy of two numbers), tests
-//!   it, then gives each input that differs from what the struct has to what its setter
-//!   does, so only what a changed input reaches is worked out again.
+//!   `update` gives `f` a copy of the inputs (two numbers) and makes the struct anew from
+//!   what `f` leaves (`*self = Self::new(next)?`), so refused, nothing changes.
+//! - Each output is one subtraction or addition, cheaper than the test of a cell: a struct
+//!   is its inputs alone, and each getter works its output out when read (a `const fn`).
 
 #![allow(unused_imports)]
 
@@ -72,14 +72,13 @@ impl Small {
     }
 }
 
-pub use ages::{Ages, AgesInputs, AgesOutputs, AgesSettled};
-pub use span::{Span, SpanInputs, SpanOutputs, SpanSettled};
+pub use ages::{Ages, AgesInputs, AgesOutputs};
+pub use span::{Span, SpanInputs, SpanOutputs};
 
 // ================================================================ Span
 
 mod span {
     use super::{Count, Refusal};
-    use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct SpanInputs {
@@ -94,16 +93,7 @@ mod span {
 
     #[derive(Clone, Debug)]
     pub struct Span {
-        lo: Count,
-        hi: Count,
-        width: i32,
-        stale: bool,
-        width_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct SpanSettled<'a> {
-        g: &'a Span,
+        inputs: SpanInputs,
     }
 
     impl Span {
@@ -114,116 +104,61 @@ mod span {
         ///
         /// [`Self::LO_ABOVE_HI`] when `lo > hi`.
         pub const fn new(inputs: SpanInputs) -> Result<Self, Refusal> {
-            let SpanInputs { lo, hi } = inputs;
-            if lo.get() > hi.get() {
+            if inputs.lo.get() > inputs.hi.get() {
                 return Err(Self::LO_ABOVE_HI);
             }
-            Ok(Self { lo, hi, width: hi.get() - lo.get(), stale: false, width_changed: false })
+            Ok(Self { inputs })
         }
 
-        /// The inputs the next `settle` works from.
-        pub const fn to_inputs(&self) -> SpanInputs {
-            SpanInputs { lo: self.lo, hi: self.hi }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &SpanInputs {
+            &self.inputs
         }
 
         /// Changes several inputs at once: `lo <= hi` is tested on the inputs as `f` leaves
-        /// them, then each that changed is set as its setter sets it. Refused, nothing
-        /// changes.
+        /// them, and refused, nothing changes.
         ///
         /// # Errors
         ///
         /// [`Self::LO_ABOVE_HI`] when `lo > hi`.
         pub fn update(&mut self, f: impl FnOnce(&mut SpanInputs)) -> Result<(), Refusal> {
-            let mut next = self.to_inputs();
+            let mut next = self.inputs;
             f(&mut next);
-            if next.lo.get() > next.hi.get() {
-                return Err(Self::LO_ABOVE_HI);
-            }
-            self.put_lo(next.lo);
-            self.put_hi(next.hi);
+            *self = Self::new(next)?;
             Ok(())
         }
 
-        /// Sets `lo`, as `update(|i| i.lo = v)` does.
+        /// `update(|i| i.lo = v)`.
         ///
         /// # Errors
         ///
         /// [`Self::LO_ABOVE_HI`] when `v` is above `hi`; the struct keeps the old `lo`.
-        pub const fn set_lo(&mut self, v: Count) -> Result<(), Refusal> {
-            if v.get() > self.hi.get() {
-                return Err(Self::LO_ABOVE_HI);
-            }
-            self.put_lo(v);
-            Ok(())
+        pub fn set_lo(&mut self, v: Count) -> Result<(), Refusal> {
+            self.update(|i| i.lo = v)
         }
 
-        /// Sets `hi`, as `update(|i| i.hi = v)` does.
+        /// `update(|i| i.hi = v)`.
         ///
         /// # Errors
         ///
         /// [`Self::LO_ABOVE_HI`] when `v` is below `lo`; the struct keeps the old `hi`.
-        pub const fn set_hi(&mut self, v: Count) -> Result<(), Refusal> {
-            if self.lo.get() > v.get() {
-                return Err(Self::LO_ABOVE_HI);
-            }
-            self.put_hi(v);
-            Ok(())
+        pub fn set_hi(&mut self, v: Count) -> Result<(), Refusal> {
+            self.update(|i| i.hi = v)
         }
 
-        const fn put_lo(&mut self, v: Count) {
-            if self.lo.get() != v.get() {
-                self.lo = v;
-                self.stale = true;
-            }
-        }
-
-        const fn put_hi(&mut self, v: Count) {
-            if self.hi.get() != v.get() {
-                self.hi = v;
-                self.stale = true;
-            }
-        }
-
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
-        }
-
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub const fn settle(&mut self) -> SpanSettled<'_> {
-            self.width_changed = false;
-            if self.stale {
-                let v = self.hi.get() - self.lo.get();
-                self.width_changed = v != self.width;
-                self.width = v;
-                self.stale = false;
-            }
-            SpanSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> SpanSettled<'_> {
-            SpanSettled { g: self }
-        }
-    }
-
-    impl SpanSettled<'_> {
         /// `hi - lo`: both in `0..=999`, so an `i32` holds it.
-        pub const fn width(self) -> i32 {
-            self.g.width
+        pub const fn width(&self) -> i32 {
+            self.inputs.hi.get() - self.inputs.lo.get()
         }
-        /// Whether `width` changed in the last settle.
-        pub const fn width_changed(self) -> bool {
-            self.g.width_changed
-        }
+
         /// The outputs by value.
         #[must_use]
-        pub const fn to_outputs(self) -> SpanOutputs {
-            SpanOutputs { width: self.g.width }
+        pub const fn to_outputs(&self) -> SpanOutputs {
+            SpanOutputs { width: self.width() }
         }
     }
 
-    graph_runtime::impl_graph!(Span, SpanInputs, SpanOutputs, SpanSettled, Refusal, result, Infallible, ok, view);
+    graph_runtime::impl_graph!(Span, SpanInputs, SpanOutputs, Refusal, result);
 }
 
 // ================================================================ Ages
@@ -245,94 +180,50 @@ mod ages {
 
     #[derive(Clone, Debug)]
     pub struct Ages {
-        a: Age,
-        b: Small,
-        total: i32,
-        stale: bool,
-        total_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct AgesSettled<'a> {
-        g: &'a Ages,
+        inputs: AgesInputs,
     }
 
     impl Ages {
         /// Nothing to test: each input is of its set's type.
         #[must_use]
         pub const fn new(inputs: AgesInputs) -> Self {
-            let AgesInputs { a, b } = inputs;
-            Self { a, b, total: a.get() + b.get(), stale: false, total_changed: false }
+            Self { inputs }
         }
 
-        /// The inputs the next `settle` works from.
-        pub const fn to_inputs(&self) -> AgesInputs {
-            AgesInputs { a: self.a, b: self.b }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &AgesInputs {
+            &self.inputs
         }
 
-        /// Changes several inputs at once, each as its setter would.
+        /// Changes several inputs at once (nothing is kept to forget, nothing can be
+        /// refused).
         pub fn update(&mut self, f: impl FnOnce(&mut AgesInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_a(next.a);
-            self.set_b(next.b);
+            f(&mut self.inputs);
         }
 
-        /// Sets `a`; the next `settle` reports what it reaches.
-        pub const fn set_a(&mut self, v: Age) {
-            if self.a.get() != v.get() {
-                self.a = v;
-                self.stale = true;
-            }
+        /// `update(|i| i.a = v)`.
+        pub fn set_a(&mut self, v: Age) {
+            self.update(|i| i.a = v);
         }
 
-        /// Sets `b`; the next `settle` reports what it reaches.
-        pub const fn set_b(&mut self, v: Small) {
-            if self.b.get() != v.get() {
-                self.b = v;
-                self.stale = true;
-            }
+        /// `update(|i| i.b = v)`.
+        pub fn set_b(&mut self, v: Small) {
+            self.update(|i| i.b = v);
         }
 
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        /// `a + b`: both in `0..=999`, so an `i32` holds it.
+        pub const fn total(&self) -> i32 {
+            self.inputs.a.get() + self.inputs.b.get()
         }
 
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub const fn settle(&mut self) -> AgesSettled<'_> {
-            self.total_changed = false;
-            if self.stale {
-                let v = self.a.get() + self.b.get();
-                self.total_changed = v != self.total;
-                self.total = v;
-                self.stale = false;
-            }
-            AgesSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> AgesSettled<'_> {
-            AgesSettled { g: self }
-        }
-    }
-
-    impl AgesSettled<'_> {
-        pub const fn total(self) -> i32 {
-            self.g.total
-        }
-        /// Whether `total` changed in the last settle.
-        pub const fn total_changed(self) -> bool {
-            self.g.total_changed
-        }
         /// The outputs by value.
         #[must_use]
-        pub const fn to_outputs(self) -> AgesOutputs {
-            AgesOutputs { total: self.g.total }
+        pub const fn to_outputs(&self) -> AgesOutputs {
+            AgesOutputs { total: self.total() }
         }
     }
 
-    graph_runtime::impl_graph!(Ages, AgesInputs, AgesOutputs, AgesSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Ages, AgesInputs, AgesOutputs, Infallible, ok);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -344,7 +235,7 @@ fn c(v: i32) -> Count {
 #[test]
 fn two_inputs_valid_only_together_go_through_together() {
     let mut s = Span::new(SpanInputs { lo: c(2), hi: c(9) }).unwrap();
-    assert_eq!(s.settle().width(), 7);
+    assert_eq!(s.width(), 7);
     // one at a time, the first is refused: 20 > 9
     assert_eq!(s.set_lo(c(20)), Err(Span::LO_ABOVE_HI));
     // together, they are tested together
@@ -353,13 +244,12 @@ fn two_inputs_valid_only_together_go_through_together() {
         i.hi = c(30);
     })
     .unwrap();
-    assert_eq!(s.settle().width(), 10);
+    assert_eq!(s.width(), 10);
 }
 
 #[test]
 fn a_refused_update_keeps_the_inputs_and_the_outputs() {
     let mut s = Span::new(SpanInputs { lo: c(2), hi: c(9) }).unwrap();
-    s.settle();
     let e = s
         .update(|i| {
             i.lo = c(50);
@@ -367,9 +257,8 @@ fn a_refused_update_keeps_the_inputs_and_the_outputs() {
         })
         .unwrap_err();
     assert_eq!((e.set, e.inputs), ("Span", "lo, hi"));
-    assert_eq!(s.to_inputs(), SpanInputs { lo: c(2), hi: c(9) });
-    assert!(!s.is_stale());
-    assert_eq!(s.settled().width(), 7);
+    assert_eq!(*s.inputs(), SpanInputs { lo: c(2), hi: c(9) });
+    assert_eq!(s.width(), 7);
 }
 
 #[test]
@@ -377,10 +266,10 @@ fn the_same_set_is_the_same_type_and_another_set_another() {
     // an `Age` is a `Count`: no conversion
     let a: Age = c(40);
     let mut g = Ages::new(AgesInputs { a, b: Small::new(3).unwrap() });
-    assert_eq!(g.settle().total(), 43);
+    assert_eq!(g.total(), 43);
     // a value of `Count` is not one of `Small`
     assert!(Small::new(10).is_err());
     assert_eq!(Small::new(10).unwrap_err().set, "Small");
     g.update(|i| i.a = c(1));
-    assert_eq!(g.settle().total(), 4);
+    assert_eq!(g.total(), 4);
 }

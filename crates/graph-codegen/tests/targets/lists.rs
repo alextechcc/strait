@@ -15,9 +15,14 @@
 //!
 //! `tagged`'s `p` and `pairs`' `xs` are sets narrower than their Rust types, so each is a
 //! type of its own that only its `new` makes (`P`, `Xs`): the tests that were the doors.
-//! Neither struct has a condition left. A struct that reads its list only through a value
-//! that is one step to work out (`pairs`' `n`, `ends`' `both`) keeps the list, for
-//! `to_inputs`, and works the value out when asked whether it is stale.
+//! Neither struct has a condition left.
+//!
+//! Each struct keeps its inputs once, as given. An output that is one cheap operation on them
+//! (`tagged`'s `label` and `after`, `pairs`' `n`, `ends`' `both`: a field, a length, the two
+//! ends) is worked out where it is read, with no cell, so those structs keep nothing else and
+//! `update` has nothing to forget. `shapes` walks its list for each output, so each is a cell
+//! (a `OnceCell`, which makes `Shapes` `Send` but not `Sync`; a `Sync` one would have a
+//! `std::sync::OnceLock` per step).
 
 #![allow(unused_imports)]
 
@@ -82,10 +87,10 @@ impl Xs {
     }
 }
 
-pub use pairs::{Pairs, PairsInputs, PairsOutputs, PairsSettled};
-pub use shapes::{Shapes, ShapesInputs, ShapesOutputs, ShapesSettled};
-pub use ends::{Ends, EndsInputs, EndsOutputs, EndsSettled};
-pub use tagged::{Tagged, TaggedInputs, TaggedOutputs, TaggedSettled};
+pub use ends::{Ends, EndsInputs, EndsOutputs};
+pub use pairs::{Pairs, PairsInputs, PairsOutputs};
+pub use shapes::{Shapes, ShapesInputs, ShapesOutputs};
+pub use tagged::{Tagged, TaggedInputs, TaggedOutputs};
 
 // ================================================================ tagged: a tuple
 
@@ -104,101 +109,51 @@ mod tagged {
         pub label: String,
     }
 
+    /// Both outputs are read straight from `p`: nothing is kept but the inputs.
     #[derive(Clone, Debug)]
     pub struct Tagged {
-        p: P,
-        after: i64,
-        label: String,
-        stale: bool,
-        after_changed: bool,
-        label_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct TaggedSettled<'a> {
-        g: &'a Tagged,
+        inputs: TaggedInputs,
     }
 
     impl Tagged {
         /// Nothing to test: `p` is of its set's type.
         #[must_use]
-        pub fn new(inputs: TaggedInputs) -> Self {
-            let p = inputs.p;
-            let after = p.get().1 as i64 + 1;
-            let label = p.get().0.clone();
-            Self { p, after, label, stale: false, after_changed: false, label_changed: false }
+        pub const fn new(inputs: TaggedInputs) -> Self {
+            Self { inputs }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> TaggedInputs {
-            TaggedInputs { p: self.p.clone() }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &TaggedInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once: nothing is kept that reads them.
         pub fn update(&mut self, f: impl FnOnce(&mut TaggedInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_p(next.p);
+            f(&mut self.inputs);
         }
 
-        /// Sets `p`; the next `settle` reports what it reaches.
+        /// `update(|i| i.p = v)`.
         pub fn set_p(&mut self, v: P) {
-            if self.p != v {
-                self.p = v;
-                self.stale = true;
-            }
+            self.update(|i| i.p = v);
         }
 
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        /// `p[1] + 1`, exact.
+        pub const fn after(&self) -> i64 {
+            self.inputs.p.get().1 as i64 + 1
+        }
+        /// `p[0]`.
+        pub const fn label(&self) -> &str {
+            self.inputs.p.get().0.as_str()
         }
 
-        pub fn settle(&mut self) -> TaggedSettled<'_> {
-            self.after_changed = false;
-            self.label_changed = false;
-            if self.stale {
-                let (label, n) = self.p.get();
-                let after = *n as i64 + 1;
-                self.after_changed = self.after != after;
-                self.after = after;
-                self.label_changed = self.label != *label;
-                if self.label_changed {
-                    self.label.clone_from(label);
-                }
-                self.stale = false;
-            }
-            TaggedSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> TaggedSettled<'_> {
-            TaggedSettled { g: self }
-        }
-    }
-
-    impl<'a> TaggedSettled<'a> {
-        pub const fn after(self) -> i64 {
-            self.g.after
-        }
-        pub const fn after_changed(self) -> bool {
-            self.g.after_changed
-        }
-        pub const fn label(self) -> &'a str {
-            self.g.label.as_str()
-        }
-        pub const fn label_changed(self) -> bool {
-            self.g.label_changed
-        }
+        /// The outputs by value.
         #[must_use]
-        pub fn to_outputs(self) -> TaggedOutputs {
-            TaggedOutputs { after: self.g.after, label: self.g.label.clone() }
+        pub fn to_outputs(&self) -> TaggedOutputs {
+            TaggedOutputs { after: self.after(), label: self.label().to_owned() }
         }
     }
 
-    graph_runtime::impl_graph!(
-        Tagged, TaggedInputs, TaggedOutputs, TaggedSettled, Infallible, ok, Infallible, ok,
-        view
-    );
+    graph_runtime::impl_graph!(Tagged, TaggedInputs, TaggedOutputs, Infallible, ok);
 }
 
 // ================================================================ pairs: a Vec of groups
@@ -217,88 +172,53 @@ mod pairs {
         pub n: i32,
     }
 
-    /// Only the flat `len` is read, which is one step from the list: the struct keeps the
-    /// list (for `to_inputs`) and is stale exactly when its `n` differs.
+    /// Only the flat `len` is read, a length: nothing is kept but the inputs.
     #[derive(Clone, Debug)]
     pub struct Pairs {
-        xs: Xs,
-        n: i32,
-        n_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct PairsSettled<'a> {
-        g: &'a Pairs,
-    }
-
-    /// At most three groups of two.
-    fn n(xs: &Xs) -> i32 {
-        xs.get().len() as i32 * 2
+        inputs: PairsInputs,
     }
 
     impl Pairs {
         /// Nothing to test: `xs` is of its set's type.
         #[must_use]
-        pub fn new(inputs: PairsInputs) -> Self {
-            let n = n(&inputs.xs);
-            Self { xs: inputs.xs, n, n_changed: false }
+        pub const fn new(inputs: PairsInputs) -> Self {
+            Self { inputs }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> PairsInputs {
-            PairsInputs { xs: self.xs.clone() }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &PairsInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once: nothing is kept that reads them.
         pub fn update(&mut self, f: impl FnOnce(&mut PairsInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_xs(next.xs);
+            f(&mut self.inputs);
         }
 
-        /// Sets `xs`; the next `settle` reports what it reaches.
+        /// `update(|i| i.xs = v)`.
         pub fn set_xs(&mut self, v: Xs) {
-            self.xs = v;
+            self.update(|i| i.xs = v);
         }
 
-        pub fn is_stale(&self) -> bool {
-            n(&self.xs) != self.n
+        /// The groups times two: at most three groups, so it fits.
+        pub fn n(&self) -> i32 {
+            self.inputs.xs.get().len() as i32 * 2
         }
 
-        pub fn settle(&mut self) -> PairsSettled<'_> {
-            let n = n(&self.xs);
-            self.n_changed = n != self.n;
-            self.n = n;
-            PairsSettled { g: self }
-        }
-
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> PairsSettled<'_> {
-            PairsSettled { g: self }
-        }
-    }
-
-    impl PairsSettled<'_> {
-        pub const fn n(self) -> i32 {
-            self.g.n
-        }
-        pub const fn n_changed(self) -> bool {
-            self.g.n_changed
-        }
+        /// The outputs by value.
         #[must_use]
-        pub const fn to_outputs(self) -> PairsOutputs {
-            PairsOutputs { n: self.g.n }
+        pub fn to_outputs(&self) -> PairsOutputs {
+            PairsOutputs { n: self.n() }
         }
     }
 
-    graph_runtime::impl_graph!(
-        Pairs, PairsInputs, PairsOutputs, PairsSettled, Infallible, ok, Infallible, ok, view
-    );
+    graph_runtime::impl_graph!(Pairs, PairsInputs, PairsOutputs, Infallible, ok);
 }
 
 // ================================================================ shapes: automata as it runs
 
 mod shapes {
+    use core::cell::OnceCell;
     use core::convert::Infallible;
     use graph_std::VecList;
 
@@ -313,122 +233,68 @@ mod shapes {
         pub has_zero: bool,
     }
 
+    /// Each output is a walk over the list: a cell each.
     #[derive(Clone, Debug)]
     pub struct Shapes {
-        xs: VecList<i32>,
-        alternating: bool,
-        has_zero: bool,
-        stale: bool,
-        alternating_changed: bool,
-        has_zero_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct ShapesSettled<'a> {
-        g: &'a Shapes,
-    }
-
-    /// `[Int32: > 0, Int32: < 0; _]`: a positive member, then a negative one, again.
-    fn alternating(xs: &VecList<i32>) -> bool {
-        let mut want_positive = true;
-        for x in xs.as_slice() {
-            let ok = if want_positive { *x > 0 } else { *x < 0 };
-            if !ok {
-                return false;
-            }
-            want_positive = !want_positive;
-        }
-        want_positive
-    }
-
-    /// `[.._, 0, .._]`: some member is 0.
-    fn has_zero(xs: &VecList<i32>) -> bool {
-        xs.as_slice().contains(&0)
+        inputs: ShapesInputs,
+        alternating: OnceCell<bool>,
+        has_zero: OnceCell<bool>,
     }
 
     impl Shapes {
+        /// Nothing to test; works nothing out.
         #[must_use]
-        pub fn new(inputs: ShapesInputs) -> Self {
-            let xs = inputs.xs;
-            let alternating = alternating(&xs);
-            let has_zero = has_zero(&xs);
-            Self {
-                xs,
-                alternating,
-                has_zero,
-                stale: false,
-                alternating_changed: false,
-                has_zero_changed: false,
-            }
+        pub const fn new(inputs: ShapesInputs) -> Self {
+            Self { inputs, alternating: OnceCell::new(), has_zero: OnceCell::new() }
         }
 
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> ShapesInputs {
-            ShapesInputs { xs: self.xs.clone() }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &ShapesInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once; another list forgets both outputs.
         pub fn update(&mut self, f: impl FnOnce(&mut ShapesInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_xs(next.xs);
+            let old = self.inputs.clone();
+            f(&mut self.inputs);
+            if old.xs != self.inputs.xs {
+                self.alternating.take();
+                self.has_zero.take();
+            }
         }
 
+        /// `update(|i| i.xs = v)`.
         pub fn set_xs(&mut self, v: impl Into<VecList<i32>>) {
-            let v = v.into();
-            if self.xs != v {
-                self.xs = v;
-                self.stale = true;
-            }
+            self.update(|i| i.xs = v.into());
         }
 
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        /// `xs is [Int32: > 0, Int32: < 0; _]`: a positive member, then a negative one, again.
+        pub fn alternating(&self) -> bool {
+            *self.alternating.get_or_init(|| {
+                let mut want_positive = true;
+                for &x in self.inputs.xs.as_slice() {
+                    if !(if want_positive { x > 0 } else { x < 0 }) {
+                        return false;
+                    }
+                    want_positive = !want_positive;
+                }
+                want_positive
+            })
         }
 
-        pub fn settle(&mut self) -> ShapesSettled<'_> {
-            self.alternating_changed = false;
-            self.has_zero_changed = false;
-            if self.stale {
-                let a = alternating(&self.xs);
-                self.alternating_changed = self.alternating != a;
-                self.alternating = a;
-                let z = has_zero(&self.xs);
-                self.has_zero_changed = self.has_zero != z;
-                self.has_zero = z;
-                self.stale = false;
-            }
-            ShapesSettled { g: self }
+        /// `xs is [.._, 0, .._]`: some member is 0.
+        pub fn has_zero(&self) -> bool {
+            *self.has_zero.get_or_init(|| self.inputs.xs.as_slice().contains(&0))
         }
 
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> ShapesSettled<'_> {
-            ShapesSettled { g: self }
-        }
-    }
-
-    impl ShapesSettled<'_> {
-        pub const fn alternating(self) -> bool {
-            self.g.alternating
-        }
-        pub const fn alternating_changed(self) -> bool {
-            self.g.alternating_changed
-        }
-        pub const fn has_zero(self) -> bool {
-            self.g.has_zero
-        }
-        pub const fn has_zero_changed(self) -> bool {
-            self.g.has_zero_changed
-        }
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub const fn to_outputs(self) -> ShapesOutputs {
-            ShapesOutputs { alternating: self.g.alternating, has_zero: self.g.has_zero }
+        pub fn to_outputs(&self) -> ShapesOutputs {
+            ShapesOutputs { alternating: self.alternating(), has_zero: self.has_zero() }
         }
     }
 
-    graph_runtime::impl_graph!(
-        Shapes, ShapesInputs, ShapesOutputs, ShapesSettled, Infallible, ok, Infallible, ok, view
-    );
+    graph_runtime::impl_graph!(Shapes, ShapesInputs, ShapesOutputs, Infallible, ok);
 }
 
 // ================================================================ ends: `..` before the end
@@ -449,75 +315,44 @@ mod ends {
         pub both: i128,
     }
 
-    /// `both` is one step from the list (its ends and its length): the struct keeps the list
-    /// (for `to_inputs`) and is stale exactly when its `both` differs.
+    /// `both` reads the list's ends and its length: nothing is kept but the inputs.
     #[derive(Clone, Debug)]
     pub struct Ends {
-        xs: VecList<i32>,
-        both: i128,
-        both_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct EndsSettled<'a> {
-        g: &'a Ends,
-    }
-
-    fn both(xs: &VecList<i32>) -> i128 {
-        match xs.as_slice() {
-            [a, m @ .., b] => *a as i128 + *b as i128 + m.len() as i128,
-            _ => 0,
-        }
+        inputs: EndsInputs,
     }
 
     impl Ends {
+        /// Nothing to test.
         #[must_use]
-        pub fn new(inputs: EndsInputs) -> Self {
-            let both = both(&inputs.xs);
-            Self { xs: inputs.xs, both, both_changed: false }
+        pub const fn new(inputs: EndsInputs) -> Self {
+            Self { inputs }
         }
-        /// The inputs the next `settle` works from.
-        pub fn to_inputs(&self) -> EndsInputs {
-            EndsInputs { xs: self.xs.clone() }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &EndsInputs {
+            &self.inputs
         }
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once: nothing is kept that reads them.
         pub fn update(&mut self, f: impl FnOnce(&mut EndsInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_xs(next.xs);
+            f(&mut self.inputs);
         }
+        /// `update(|i| i.xs = v)`.
         pub fn set_xs(&mut self, v: impl Into<VecList<i32>>) {
-            self.xs = v.into();
+            self.update(|i| i.xs = v.into());
         }
-        pub fn is_stale(&self) -> bool {
-            both(&self.xs) != self.both
+        pub fn both(&self) -> i128 {
+            match self.inputs.xs.as_slice() {
+                [a, m @ .., b] => *a as i128 + *b as i128 + m.len() as i128,
+                _ => 0,
+            }
         }
-        pub fn settle(&mut self) -> EndsSettled<'_> {
-            let both = both(&self.xs);
-            self.both_changed = both != self.both;
-            self.both = both;
-            EndsSettled { g: self }
-        }
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> EndsSettled<'_> {
-            EndsSettled { g: self }
-        }
-    }
-
-    impl EndsSettled<'_> {
-        pub const fn both(self) -> i128 {
-            self.g.both
-        }
-        pub const fn both_changed(self) -> bool {
-            self.g.both_changed
-        }
+        /// The outputs by value.
         #[must_use]
-        pub const fn to_outputs(self) -> EndsOutputs {
-            EndsOutputs { both: self.g.both }
+        pub fn to_outputs(&self) -> EndsOutputs {
+            EndsOutputs { both: self.both() }
         }
     }
 
-    graph_runtime::impl_graph!(Ends, EndsInputs, EndsOutputs, EndsSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Ends, EndsInputs, EndsOutputs, Infallible, ok);
 }
 
 // ================================================================ the scenarios
@@ -525,55 +360,51 @@ mod ends {
 #[test]
 fn a_list_from_rust_is_taken_apart_from_both_ends() {
     let mut g = Ends::new(EndsInputs { xs: graph_std::VecList::from_vec(vec![10, 1, 1, 20]) });
-    assert_eq!(g.settle().both(), 32);
+    assert_eq!(g.both(), 32);
     g.set_xs(graph_std::VecList::from_vec(vec![5]));
-    assert_eq!(g.settle().both(), 0);
+    assert_eq!(g.both(), 0);
 }
 
 #[test]
 fn a_list_of_fixed_positions_is_a_tuple() {
     let mut g = Tagged::new(TaggedInputs { p: P::new(("a".to_string(), 4)).unwrap() });
-    let s = g.settle();
-    assert_eq!(s.label(), "a");
-    assert_eq!(s.after(), 5);
+    assert_eq!(g.label(), "a");
+    assert_eq!(g.after(), 5);
     assert_eq!(P::new(("b".to_string(), 0)), Err(P::REFUSAL));
     g.update(|i| i.p = P::new(("b".to_string(), 1)).unwrap());
-    let s = g.settle();
-    assert_eq!((s.label(), s.after()), ("b", 2));
+    assert_eq!((g.label(), g.after()), ("b", 2));
 }
 
 #[test]
 fn a_repeating_group_is_a_vec_of_tuples() {
     let xs = graph_std::VecList::from_vec(vec![(1, "a".to_string()), (2, "b".to_string())]);
     let mut g = Pairs::new(PairsInputs { xs: Xs::new(xs).unwrap() });
-    assert_eq!(g.settle().n(), 4);
+    assert_eq!(g.n(), 4);
     assert!(Xs::new(graph_std::VecList::from_vec(vec![(0, "a".to_string())])).is_err());
     let four = (1..=4).map(|i| (i, i.to_string())).collect::<Vec<_>>();
     assert_eq!(Xs::new(graph_std::VecList::from_vec(four)), Err(Xs::REFUSAL));
-    // another list of the same length: nothing to do, though the list is kept as given
+    // another list of the same length: the same `n`, and the list is kept as given
     let other = Xs::new(graph_std::VecList::from_vec(vec![(7, "x".to_string()), (8, "y".to_string())])).unwrap();
     g.update(|i| i.xs = other.clone());
-    assert!(!g.is_stale());
-    assert_eq!(g.to_inputs().xs, other);
+    assert_eq!(g.n(), 4);
+    assert_eq!(g.inputs().xs, other);
 }
 
 #[test]
 fn a_set_made_of_parts_is_tested_in_one_pass() {
     let mut g = Shapes::new(ShapesInputs { xs: graph_std::VecList::from_vec(vec![1, -1, 2, -5]) });
-    let s = g.settle();
-    assert!(s.alternating() && !s.has_zero());
+    assert!(g.alternating() && !g.has_zero());
     g.set_xs(graph_std::VecList::from_vec(vec![1, -1, 0]));
-    let s = g.settle();
-    assert!(!s.alternating() && s.has_zero());
+    assert!(!g.alternating() && g.has_zero());
 }
 
 #[test]
 fn an_update_gives_the_list_anew() {
     let mut g = Shapes::new(ShapesInputs::default());
     g.update(|i| i.xs = graph_std::VecList::from_vec(vec![0]));
-    assert!(g.settle().has_zero());
+    assert!(g.has_zero());
     let mut e = Ends::new(EndsInputs::default());
     e.update(|i| i.xs = graph_std::VecList::from_vec(vec![1, 9]));
-    assert_eq!(e.to_inputs().xs.as_slice(), [1, 9]);
-    assert_eq!(e.settle().both(), 10);
+    assert_eq!(e.inputs().xs.as_slice(), [1, 9]);
+    assert_eq!(e.both(), 10);
 }

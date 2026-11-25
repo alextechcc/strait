@@ -13,16 +13,18 @@
 //! flattened into `f_a` and `f_junk`. `junk` is worked out because `f` is listed; a program
 //! that wants only `a` lists only `a`.
 //!
-//! The struct keeps `f` whole, as a `Foo`, and `f()` returns it by reference; each field
-//! of it has its own flag, as any output has: `a` *is* `f.a`, so it reads the same field
-//! and flag. `f_changed` is whether either changed.
+//! The struct keeps `f` whole, as a `Foo` in a cell, and `f()` lends it. `a` is `f.a`, that
+//! is `n * 2`: one operation on the input, worked out when read without making `f`.
+//! An `Out` is `!Sync` (its cell is a `OnceCell`); a `Sync` variant would hold a
+//! `std::sync::OnceLock`, with the same code.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-pub use out::{Foo, Out, OutInputs, OutOutputs, OutSettled};
+pub use out::{Foo, Out, OutInputs, OutOutputs};
 
 mod out {
+    use core::cell::OnceCell;
     use core::convert::Infallible;
 
     /// The fields of a `Foo` worked out as the program runs.
@@ -45,101 +47,58 @@ mod out {
 
     #[derive(Clone, Debug)]
     pub struct Out {
-        n: i32,
-        f: Foo,
-        stale: bool,
-        f_a_changed: bool,
-        f_junk_changed: bool,
-    }
-
-    #[derive(Clone, Copy)]
-    pub struct OutSettled<'a> {
-        g: &'a Out,
+        inputs: OutInputs,
+        f: OnceCell<Foo>,
     }
 
     impl Out {
+        /// Nothing to test, and nothing is worked out until it is read.
         #[must_use]
         pub const fn new(inputs: OutInputs) -> Self {
-            let n = inputs.n;
-            Self {
-                n,
-                f: Foo { a: n as i64 * 2, junk: n as i64 + 100 },
-                stale: false,
-                f_a_changed: false,
-                f_junk_changed: false,
-            }
+            Self { inputs, f: OnceCell::new() }
         }
 
-        /// The inputs the next `settle` works from.
-        pub const fn to_inputs(&self) -> OutInputs {
-            OutInputs { n: self.n }
+        /// The inputs the outputs are worked out from.
+        pub const fn inputs(&self) -> &OutInputs {
+            &self.inputs
         }
 
-        /// Changes the inputs at once, as their setters would.
+        /// Changes the inputs at once (nothing here can be refused). What reads an input
+        /// that changed is forgotten, to be worked out again when read.
         pub fn update(&mut self, f: impl FnOnce(&mut OutInputs)) {
-            let mut next = self.to_inputs();
-            f(&mut next);
-            self.set_n(next.n);
-        }
-
-        /// Sets `n`; the next `settle` reports what it reaches.
-        pub const fn set_n(&mut self, v: i32) {
-            if self.n != v {
-                self.n = v;
-                self.stale = true;
+            let old = self.inputs;
+            f(&mut self.inputs);
+            if old.n != self.inputs.n {
+                self.f.take();
             }
         }
 
-        /// Would `settle` do any work?
-        pub const fn is_stale(&self) -> bool {
-            self.stale
+        /// `update(|i| i.n = v)`.
+        pub fn set_n(&mut self, v: i32) {
+            self.update(|i| i.n = v);
         }
 
-        /// Brings every output up to date with the inputs given since the last settle.
-        pub const fn settle(&mut self) -> OutSettled<'_> {
-            self.f_a_changed = false;
-            self.f_junk_changed = false;
-            if self.stale {
-                let f_a = self.n as i64 * 2;
-                let f_junk = self.n as i64 + 100;
-                self.f_a_changed = self.f.a != f_a;
-                self.f.a = f_a;
-                self.f_junk_changed = self.f.junk != f_junk;
-                self.f.junk = f_junk;
-                self.stale = false;
-            }
-            OutSettled { g: self }
+        /// `Foo: { n }`, kept whole.
+        pub fn f(&self) -> &Foo {
+            self.f.get_or_init(|| {
+                let n = i64::from(self.inputs.n);
+                Foo { a: n * 2, junk: n + 100 }
+            })
         }
 
-        /// The outputs of the last settle.
-        pub const fn settled(&self) -> OutSettled<'_> {
-            OutSettled { g: self }
+        /// `f.a`, `n * 2`: not worth a cell, and `f` is not made for it.
+        pub const fn a(&self) -> i64 {
+            self.inputs.n as i64 * 2
         }
-    }
 
-    impl<'a> OutSettled<'a> {
-        pub const fn f(self) -> &'a Foo {
-            &self.g.f
-        }
-        /// Whether `f` changed in the last settle.
-        pub const fn f_changed(self) -> bool {
-            self.g.f_a_changed || self.g.f_junk_changed
-        }
-        pub const fn a(self) -> i64 {
-            self.g.f.a
-        }
-        /// Whether `a` changed in the last settle.
-        pub const fn a_changed(self) -> bool {
-            self.g.f_a_changed
-        }
-        /// The outputs by value.
+        /// The outputs by value (each worked out if it is not yet).
         #[must_use]
-        pub const fn to_outputs(self) -> OutOutputs {
-            OutOutputs { f: self.g.f, a: self.g.f.a }
+        pub fn to_outputs(&self) -> OutOutputs {
+            OutOutputs { f: *self.f(), a: self.a() }
         }
     }
 
-    graph_runtime::impl_graph!(Out, OutInputs, OutOutputs, OutSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Out, OutInputs, OutOutputs, Infallible, ok);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -147,22 +106,17 @@ mod out {
 #[test]
 fn a_listed_struct_is_one_output_of_its_own_type() {
     let mut g = Out::new(OutInputs { n: 5 });
-    let s = g.settle();
-    assert_eq!(s.f(), &Foo { a: 10, junk: 105 });
-    assert_eq!(s.a(), 10);
+    assert_eq!(g.f(), &Foo { a: 10, junk: 105 });
+    assert_eq!(g.a(), 10);
     g.set_n(6);
-    let s = g.settle();
-    assert!(s.f_changed() && s.a_changed());
-    assert_eq!(s.to_outputs(), OutOutputs { f: Foo { a: 12, junk: 106 }, a: 12 });
-    g.set_n(6);
-    assert!(!g.is_stale());
+    assert_eq!(g.to_outputs(), OutOutputs { f: Foo { a: 12, junk: 106 }, a: 12 });
 }
 
 #[test]
 fn an_update_sets_the_input() {
     let mut g = Out::new(OutInputs { n: 5 });
-    g.settle();
+    assert_eq!(g.f().a, 10);
     g.update(|i| i.n *= 2);
-    assert_eq!(g.to_inputs(), OutInputs { n: 10 });
-    assert_eq!(g.settle().f(), &Foo { a: 20, junk: 110 });
+    assert_eq!(*g.inputs(), OutInputs { n: 10 });
+    assert_eq!(g.f(), &Foo { a: 20, junk: 110 });
 }
