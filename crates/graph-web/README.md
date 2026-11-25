@@ -85,9 +85,9 @@ part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
 ## The Book
 
 The **Book** panel is the book of the language (`book/src`, the mdBook), in the page: from
-the Panels menu, the Docs pane's **Book** button, or the welcome text's link. It is not open
-by default (the side group has enough tabs); it opens beside the other side panels, or with
-the notebook on a phone. The contents (`SUMMARY.md`) sit beside the page, each chapter
+the Panels menu, the Docs pane's **Book** button, or the welcome text's link. Like every panel
+but the notebook, it is open by default in the right-hand group (on a phone, beside the
+notebook); the Application panel is the one shown first. The contents (`SUMMARY.md`) sit beside the page, each chapter
 folding, the page shown marked and its chapter open; where the pane is narrow (under 620px:
 a phone, a narrow side group) they open over the page from ☰ and close when a page is
 picked. A page is drawn with the notebook's Markdown renderer and theme: ```` ```graph ````
@@ -237,7 +237,6 @@ the fields it lists and the inputs it reads), one section each, named as in the 
   a Custom one was made from changed, the change and **Take the generated one**. Picking a
   kind puts a Custom cell aside, to restore. When it does not build, the header says
   "doesn't build: …" (one line; "no Rust form yet: …" when the compiler cannot write it yet).
-  The kind is saved in the `.ipynb` (`metadata.graph.runner.kind`).
 
 **How long it takes.** `/api/flow` is asked on every edit; it is one worker job
 (`flow_job`) that compiles each program text once (the program alone, with the values
@@ -336,7 +335,7 @@ sandbox shows a runner), `crates/graph-ui/tests`, the tests of `graph_repl::runn
 target `crates/graph-codegen/tests/targets/thermostat_ui.rs`, and in a browser
 `tests/browser/application.mjs`.
 
-Not done: a Custom runner's text is not in a saved `.ipynb` (its kind is) or in the `.graph`
+Not done: a Custom runner's text is not in the `.graph`
 export; the Assistant does not read or change it; a struct's own field whose set no widget
 keeps all of (`% 2 == 0`) is marked `checked`, but what is typed into it is not checked live
 by the evaluator as an input's is; the Page and Sources kinds are not built.
@@ -401,7 +400,7 @@ server keeps it with the session (`type: "markdown"`) and the program sees it as
 scripted browser check of cells, previews, Markdown and the values given:
 `tests/browser/cells.mjs` (headless Chromium through playwright-core; see its header). The
 faults a bug hunt found (the Docs pane loading, the read-only tabs changing
-nothing, a cell moved, .ipynb files that are not quite notebooks, completion, number boxes,
+nothing, a cell moved, completion, number boxes,
 list rows, the marks after a resize) are checked by `tests/browser/regressions.mjs`.
 
 **Outputs.** Each answer comes with a Jupyter MIME bundle (`bundle`: `text/plain` always,
@@ -428,11 +427,6 @@ a line) and **Compact** (the one-line view), when the two differ. With each, the
 result), when they are texts that say something the view does not. One view alone has no
 tabs. The layout is the page's own (`prettyHtml`, `prettyValue`, `hlHtml`): it adds or takes
 away only whitespace that means nothing. Tested by `tests/browser/outputs.mjs`.
-
-**.ipynb.** **save .ipynb** writes the notebook as a Jupyter notebook (nbformat 4.5): code
-and Markdown cells, each code cell's output (`execute_result` with its bundle, or `error`),
-collapsed outputs, and the file tabs in the notebook's metadata (`metadata.graph.tabs`);
-**open .ipynb** reads one back (raw cells as Markdown). Tests: `tests/jupyter.rs`.
 
 The **Examples** menu opens an example as a literate notebook (`examples::example_notebook`):
 a run of `//!` lines (the file's doc comment, which the program means the same without) is a

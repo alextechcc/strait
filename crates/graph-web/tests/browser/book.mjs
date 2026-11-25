@@ -36,7 +36,7 @@ const settle = page => page.waitForTimeout(350);
 {
   // (wide enough that the side group, where the Book opens, has its contents beside the page)
   const { page, errors } = await open(1600, 900);
-  check((await page.locator("#work .dv-tab", { hasText: /^\s*Book\s*$/ }).count()) === 0, "the Book is not open by default");
+  check((await page.locator("#work .dv-tab", { hasText: /^\s*Book\s*$/ }).count()) === 1, "the Book is open by default, beside the notebook");
   await page.selectOption("#panels", "book"); await settle(page);
   check(await page.locator("#bookbody").isVisible(), "the Panels menu opens the Book");
   check((await title(page)).trim() === "The language" && (await current(page)) === "README.md", `it starts on the first page, marked in the contents (${await title(page)})`);

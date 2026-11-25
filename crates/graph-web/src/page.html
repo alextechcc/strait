@@ -586,8 +586,6 @@
   <button id="reset" title="clear every cell and start again">new notebook</button>
   <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="rusttypes">Rust: Types</option><option value="rustimpls">Rust: Impls</option><option value="graph">Graph</option><option value="docs">Docs</option><option value="book">Book</option><option value="assistant">Assistant</option><option value="application">Application</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
   <a id="export" href="/api/export" download="session.graph" title="save every cell's statements as one .graph file">export .graph</a>
-  <button id="saveipynb" title="save the notebook (its cells, Markdown, outputs and file tabs) as a Jupyter .ipynb file">save .ipynb</button>
-  <button id="openipynb" title="open a Jupyter .ipynb notebook">open .ipynb</button><input type="file" id="ipynbfile" accept=".ipynb,application/x-ipynb+json,application/json" hidden>
   <span class="note" id="status"></span>
 </div>
 <div id="work" aria-label="REPL panels"></div>
@@ -802,7 +800,8 @@ const dock = DV.createDockview($("work"), {
   },
 });
 darkScheme.addEventListener("change", () => { try { dock.updateOptions({ theme:darkScheme.matches ? DV.themeDark : DV.themeLight }); } catch (e) {} });
-const SIDE = ["rusttypes", "rustimpls", "graph", "docs", "assistant"];
+// every panel but the notebook, in the right-hand group (on a phone, beside it), the first shown
+const SIDE = ["application", "graph", "docs", "book", "rusttypes", "rustimpls", "assistant"];
 function defaultLayout() {
   dock.clear();
   dock.addPanel({ id:"notebook", component:"notebook", title:TITLES.notebook });
@@ -813,7 +812,8 @@ function defaultLayout() {
     try { dock.getPanel("notebook").group.api.setSize({ width:Math.round($("work").clientWidth * 0.58) }); } catch (e) {}
   }
 }
-const LAYOUT_KEY = narrow ? "graph.dockview.v1.narrow" : "graph.dockview.v1";
+// (v2: every panel is open by default; a layout saved before that is not taken)
+const LAYOUT_KEY = narrow ? "graph.dockview.v2.narrow" : "graph.dockview.v2";
 dock.layout($("work").clientWidth, $("work").clientHeight);
 try {
   const saved = store.get(LAYOUT_KEY, null);
@@ -4900,65 +4900,6 @@ dock.onDidActivePanelChange(e => { if ((e?.panel ?? e)?.id === "book") loadBook(
 // opened on a page by the address, or shown in front by the layout kept
 if (bookParse(location.hash)) bookFromAddress();
 else if (dock.getPanel("book")?.api.isVisible) loadBook();
-
-// ---- Jupyter's .ipynb: the notebook saved (its cells, Markdown, outputs, and its file tabs
-// in the notebook's metadata) and opened again
-const sourceLines = t => String(t).split(/(?<=\n)/);
-function toIpynb() {
-  const outputs = c => {
-    const r = results[c.id]; if (!r || (!r.output && !r.bundle)) return [];
-    if (r.error) return [{ output_type:"error", ename:(/E-[A-Z-]+/.exec(r.output) || ["error"])[0], evalue:r.output, traceback:[r.output] }];
-    const data = {}; for (const [m, v] of Object.entries(r.bundle || { "text/plain":r.output })) data[m] = typeof v === "string" ? sourceLines(v) : v;
-    return [{ output_type:"execute_result", execution_count:null, metadata:{}, data }];
-  };
-  return {
-    nbformat:4, nbformat_minor:5,
-    metadata:{ kernelspec:{ name:"graph", display_name:"graph", language:"graph" }, language_info:{ name:"graph", file_extension:".graph" },
-               graph:{ tabs:tabs.filter(t => !t.readonly).map(t => ({ name:t.name, cells:t.cells.map(c => c.code) })),
-                       // what supplies the inputs (the kind of runner picked: `auto`, `plain`, `Steps`, …)
-                       runner:{ kind:runner.last?.choice ?? "auto" } } },
-    cells:mainCells.map(c => c.type === "markdown"
-      ? { id:c.id, cell_type:"markdown", metadata:{}, source:sourceLines(c.code) }
-      : { id:c.id, cell_type:"code", metadata:c.fold ? { collapsed:true } : {}, execution_count:null, source:sourceLines(c.code), outputs:outputs(c) }),
-  };
-}
-$("saveipynb").onclick = () => {
-  const blob = new Blob([JSON.stringify(toIpynb(), null, 1)], { type:"application/x-ipynb+json" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "notebook.ipynb"; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-};
-$("openipynb").onclick = () => $("ipynbfile").click();
-$("ipynbfile").onchange = async () => {
-  const f = $("ipynbfile").files[0]; $("ipynbfile").value = ""; if (!f) return;
-  let nb; try { nb = JSON.parse(await f.text()); } catch (e) { $("status").textContent = "not a notebook: " + e.message; return; }
-  if (!nb || nb.nbformat !== 4 || !Array.isArray(nb.cells)) { $("status").textContent = "not a Jupyter notebook (nbformat 4)"; return; }
-  // the file is read whole before the notebook on the page is cleared: one that cannot be
-  // read leaves the page as it is. What is not a cell, or a file tab, of the right form is
-  // left out.
-  const text = s => Array.isArray(s) ? s.join("") : String(s ?? "");
-  const list = x => Array.isArray(x) ? x : [];
-  let read, readTabs;
-  try {
-    read = nb.cells.filter(c => c && typeof c === "object" && ["code", "markdown", "raw"].includes(c.cell_type))
-      .map(c => ({ id:newId(), code:text(c.source), type:c.cell_type === "code" ? undefined : "markdown", fold:!!c.metadata?.collapsed }));
-    readTabs = [];
-    for (const t of list(nb.metadata?.graph?.tabs)) {
-      if (!t || typeof t.name !== "string" || !fileName(t.name) || readTabs.some(x => x.name === t.name)) continue;
-      const cs = list(t.cells).map(code => ({ id:newId(), code:text(code) }));
-      readTabs.push({ name:t.name, cells:cs.length ? cs : [{ id:newId(), code:"" }] });
-    }
-  } catch (e) { $("status").textContent = "not a notebook: " + e.message; return; }
-  if ((mainCells.some(c => c.code.trim()) || tabs.some(t => !t.readonly)) && !keepCells()) return;
-  await newNotebook();
-  mainCells = cells = read;
-  if (!cells.length) cells.push({ id:newId(), code:"" });
-  tabs = readTabs;
-  curTab = -1; drawTabs(); renderCells(); edited = true;
-  await runAll();
-  // the kind of runner the notebook was saved with
-  const kind = nb.metadata?.graph?.runner?.kind;
-  if (typeof kind === "string" && kind !== "auto" && /^[A-Za-z]+$/.test(kind)) { await runnerRun({ kind }, true); runnerRun(); }
-};
 
 // ---------------------------------------------------------------- start
 (async () => {

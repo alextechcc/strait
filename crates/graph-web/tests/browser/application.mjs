@@ -7,7 +7,7 @@
 //     node crates/graph-web/tests/browser/application.mjs http://127.0.0.1:8799
 //
 // It checks that
-// - the Application tab is not open at first; the Panels menu and the strip's
+// - the Application tab is open at first, beside the notebook; closed, the Panels menu and the strip's
 //   "Application ↗" open it;
 // - a program that exports nothing says so, with how to export one;
 // - an export is a section named as in the program, with exactly its listed inputs (each
@@ -75,14 +75,15 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   const out = async () => ((await page.locator(".cell .out").first().innerText()) || "").trim();
   const tap = async l => { if (phone) await l.tap(); else await l.click(); };
 
-  // ---- hidden at first; opened from the Panels menu and from the strip
-  check(!(await tabOpen()), `${label}: the Application tab is not open at first`);
+  // ---- open at first; closed, opened again from the Panels menu and from the strip
+  check(await tabOpen(), `${label}: the Application tab is open at first`);
+  const closeApp = async () => { await page.evaluate(() => [...document.querySelectorAll("#work .dv-tab")].find(t => /Application/.test(t.textContent))?.querySelector(".dv-default-tab-action")?.click()); await page.waitForTimeout(400); };
+  await closeApp();
+  check(!(await tabOpen()), `${label}: it closes`);
   check(await page.locator('#panels option[value="application"]').textContent() === "Application", `${label}: the Panels menu names it Application`);
   await page.selectOption("#panels", "application"); await page.waitForTimeout(500);
   check(await tabOpen() && await page.locator("#apbody").isVisible(), `${label}: the Panels menu opens it`);
-  await page.evaluate(() => [...document.querySelectorAll("#work .dv-tab")].find(t => /Application/.test(t.textContent))?.querySelector(".dv-default-tab-action")?.click());
-  await page.waitForTimeout(400);
-  check(!(await tabOpen()), `${label}: and it closes`);
+  await closeApp();
   await toNotebook();
   check(/Application ↗/.test(await page.textContent("#rnopen")), `${label}: the strip's button is "Application ↗"`);
   await page.click("#rnopen"); await page.waitForTimeout(500);

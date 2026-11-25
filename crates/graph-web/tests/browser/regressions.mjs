@@ -12,8 +12,6 @@
 //   leave them as they are;
 // - a cell moved up is moved in the session too (it is where it was put after a reload);
 // - an example picked while an empty file tab is shown starts a notebook of its own;
-// - a .ipynb with parts that are no cells opens with the cells it has, and one that cannot
-//   be read leaves the notebook as it is;
 // - Tab completes a name defined in the cell being written;
 // - a number typed as `1e3` into a number box is given as the language writes it;
 // - a cell that shows a set (a definition, an input) shows it, and only what follows from
@@ -113,22 +111,6 @@ check((await tabNames(page)).includes("my.graph"), "a file tab is added");
 await page.selectOption("#examples", "hello"); await settle(page, 3000);
 const after = await texts(page);
 check(!after.some(t => t.includes("mine: 42")) && !(await tabNames(page)).includes("my.graph") && after.length > 3, `the example replaces the notebook and its files (${after.length} cells, tabs ${await tabNames(page)})`);
-
-// ---- .ipynb files that are not quite notebooks
-await fresh();
-await first().fill("kept: 1;"); await settle(page, 900);
-const odd = path.join(tmp, "odd.ipynb"), bad = path.join(tmp, "bad.ipynb");
-fs.writeFileSync(bad, JSON.stringify({ nbformat: 4, cells: 3 }));
-await page.setInputFiles("#ipynbfile", bad); await settle(page, 600);
-check((await texts(page))[0] === "kept: 1;" && /not a Jupyter notebook/.test(await page.locator("#status").innerText()), "a file that is no notebook leaves the cells as they are, and says so");
-fs.writeFileSync(odd, JSON.stringify({ nbformat: 4, cells: [{ cell_type: "code", source: "x: 1" }, null, 7, { cell_type: "weird" }, { cell_type: "markdown", source: ["# hi\n", "<img src=x onerror=alert(1)>"] }],
-  metadata: { graph: { tabs: [null, { name: "../evil.graph", cells: ["a: 1;"] }, { name: "ok.graph" }, { name: "ok.graph", cells: "no list" }, { name: 3 }] } } }));
-await page.setInputFiles("#ipynbfile", odd); await settle(page, 2000);
-check(JSON.stringify((await texts(page)).slice(0, 1)) === JSON.stringify(["x: 1"]) && (await page.locator(".cell").count()) === 2, `a notebook with parts that are no cells opens with the cells it has (${JSON.stringify(await texts(page))})`);
-check(JSON.stringify(await tabNames(page)) === JSON.stringify(["notebook", "prelude.graph", "ok.graph"]), `and with the file tabs that are files, each once (${await tabNames(page)})`);
-check((await page.locator(".cell .mdview img").count()) === 0, "its Markdown is text, not HTML");
-await page.locator("#tabbar [role=tab]", { hasText: "ok.graph" }).click(); await settle(page, 400);
-check((await page.locator(".cell textarea").count()) === 1, "a file tab without cells has one to write in");
 
 // ---- a cell that shows a set shows it; what follows from the inputs waits for them
 answer = undefined;
