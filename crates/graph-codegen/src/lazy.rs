@@ -70,13 +70,13 @@ impl<'c> Gen<'c> {
         }
 
         // an output of a set that is a type of its own: made by the struct
-        let upper = graph_compiler::book::lower::upper_camel;
         let out_nt: Vec<Option<Ident>> = (0..ge.outputs.len())
             .map(|o| {
                 self.set_of
                     .iter()
                     .find(|x| x.0 == ge.rust_name && x.1 && x.2 == o)
-                    .and_then(|x| self.names.newtypes.iter().find(|n| n.1 == upper(&x.3) && n.2))
+                    .and_then(|x| self.names.newtype_sets.iter().find(|n| n.0 == x.3))
+                    .and_then(|(_, id)| self.names.newtypes.iter().find(|n| n.1 == *id && n.2))
                     .map(|n| n.1.clone())
                     .filter(|_| self.is_copy(&out_reprs[o]))
             })
@@ -105,8 +105,7 @@ impl<'c> Gen<'c> {
         let mut public: BTreeMap<TermId, Ident> = BTreeMap::new();
         for l in &ge.listed {
             let graph_compiler::Shape::Out(o) = &l.shape else { continue };
-            let r = &out_reprs[*o];
-            let own = out_nt[*o].is_none() && *r != Repr::Str && p.slots.contains(&roots[*o]);
+            let own = out_nt[*o].is_none() && p.slots.contains(&roots[*o]);
             if own && !public.contains_key(&roots[*o]) {
                 let id = Ident::new(&l.name, self.src.output(ge.span, &l.name));
                 public.insert(roots[*o], id.clone());
@@ -162,6 +161,22 @@ impl<'c> Gen<'c> {
         let mut methods: Vec<TokenStream> = Vec::new();
         let mut step_body = Vec::new();
         let mut celled: BTreeSet<TermId> = BTreeSet::new();
+        // a step one other step reads, and nothing else: a local of that step's own work
+        let readers = |t: &TermId| -> Vec<TermId> { p.order.iter().copied().filter(|x| p.reads_slots[x].contains(t)).collect() };
+        let mut hosted: BTreeSet<TermId> = BTreeSet::new();
+        for t in &p.order {
+            let rs = readers(t);
+            if rs.len() == 1
+                && rs[0] != *t
+                && !inline.contains(t)
+                && !in_struct.contains(t)
+                && !read_elsewhere_but_steps(&ge, &roots, t)
+                && guard_is_true(&p.guards[t])
+            {
+                hosted.insert(*t);
+            }
+        }
+        let mut bodies: Vec<(TermId, Ident, Repr, TokenStream, TokenStream)> = Vec::new();
         for t in p.order.clone() {
             let slot = self.names.slot_names[&t].clone();
             let tr = self.repr(t)?;
@@ -177,6 +192,42 @@ impl<'c> Gen<'c> {
                 }
             };
             let lets = std::mem::take(&mut self.out.clause_lets);
+            bodies.push((t, slot, tr, ty, quote!(#(#lets)* #e)));
+        }
+        let local_copy: BTreeMap<String, bool> = bodies
+            .iter()
+            .filter(|b| hosted.contains(&b.0))
+            .map(|b| (b.1.to_string(), self.is_copy(&b.2)))
+            .collect();
+        let body_of: BTreeMap<TermId, (Ident, TokenStream, TokenStream)> =
+            bodies.iter().map(|b| (b.0, (b.1.clone(), b.3.clone(), b.4.clone()))).collect();
+        // the locals a step's work starts with: the hosted steps it reads, theirs first
+        let prelude = |t: TermId| -> Vec<TokenStream> {
+            let mut need: BTreeSet<TermId> = BTreeSet::new();
+            let mut stack: Vec<TermId> = p.reads_slots[&t].iter().copied().collect();
+            while let Some(x) = stack.pop() {
+                if hosted.contains(&x) && need.insert(x) {
+                    stack.extend(p.reads_slots[&x].iter().copied());
+                }
+            }
+            p.order
+                .iter()
+                .filter(|x| need.contains(x))
+                .map(|x| {
+                    let (n, ty, b) = &body_of[x];
+                    let b = use_locals(b.clone(), &local_copy);
+                    quote!(let #n: #ty = { #b };)
+                })
+                .collect()
+        };
+        for (t, slot, tr, ty, body) in bodies.clone() {
+            if hosted.contains(&t) {
+                continue;
+            }
+            let pre = prelude(t);
+            let body = use_locals(body, &local_copy);
+            let (lets, e) = (pre, body);
+            let lets: Vec<TokenStream> = lets;
             if inline.contains(&t) {
                 inline_exprs.insert(slot.to_string(), quote!({ #(#lets)* #e }));
                 continue;
@@ -202,7 +253,14 @@ impl<'c> Gen<'c> {
                 quote!()
             };
             let init = quote!(|| { #(#lets)* #e });
-            methods.push(if self.is_copy(&tr) {
+            methods.push(if tr == Repr::Str {
+                quote! {
+                    #doc
+                    #vis fn #slot(&self) -> &str {
+                        self.#slot.get_or_init(#init)
+                    }
+                }
+            } else if self.is_copy(&tr) {
                 quote! {
                     #doc
                     #vis fn #slot(&self) -> #ty {
@@ -266,7 +324,7 @@ impl<'c> Gen<'c> {
                         },
                         (false, true) if p.slots.contains(&root) => quote! {
                             /// Worked out on first read, and kept until an input it reads changes.
-                            pub fn #g(&self) -> &str { #read.as_str() }
+                            pub fn #g(&self) -> &str { #read }
                         },
                         (false, _) if p.slots.contains(&root) => quote! {
                             pub fn #g(&self) -> &#ty { #read }
@@ -509,6 +567,8 @@ impl<'c> Gen<'c> {
                     let s = &self.names.slot_names[&root];
                     if self.is_copy(&out_reprs[oi]) {
                         quote!(self.#s())
+                    } else if out_reprs[oi] == Repr::Str {
+                        quote!(self.#s().to_owned())
                     } else {
                         quote!(self.#s().clone())
                     }
@@ -675,4 +735,55 @@ fn reads_a_list(g: &mut Gen, t: TermId, p: &Plan, ports: &[Port]) -> bool {
         stack.extend(g.cx.terms[x as usize].children());
     }
     false
+}
+
+/// Whether a step is something Rust reads (an output, or a kept field's next value), not only
+/// a step other steps read.
+fn read_elsewhere_but_steps(ge: &GraphExport, roots: &[TermId], t: &TermId) -> bool {
+    roots.iter().any(|r| r == t)
+        || ge.ports.iter().any(|q| {
+            q.kind == PortKind::Kept
+                && ge.outputs.iter().position(|o| o.name == q.name).is_some_and(|o| roots[o] == *t)
+        })
+}
+
+/// The reads of hosted steps (`self.db()`) as their locals (`db`, or `(&db)` for one lent).
+fn use_locals(ts: TokenStream, locals: &BTreeMap<String, bool>) -> TokenStream {
+    use proc_macro2::{Delimiter, Group, TokenTree};
+    if locals.is_empty() {
+        return ts;
+    }
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out: Vec<TokenTree> = Vec::new();
+    let is_dot = |t: Option<&TokenTree>| matches!(t, Some(TokenTree::Punct(p)) if p.as_char() == '.');
+    let mut k = 0;
+    while k < v.len() {
+        match &v[k] {
+            TokenTree::Group(g) => {
+                let mut ng = Group::new(g.delimiter(), use_locals(g.stream(), locals));
+                ng.set_span(g.span());
+                out.push(TokenTree::Group(ng));
+                k += 1;
+            }
+            TokenTree::Ident(i)
+                if i == "self"
+                    && is_dot(v.get(k + 1))
+                    && matches!(v.get(k + 2), Some(TokenTree::Ident(x)) if locals.contains_key(&x.to_string()))
+                    && matches!(v.get(k + 3), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis && g.stream().is_empty()) =>
+            {
+                let TokenTree::Ident(x) = &v[k + 2] else { unreachable!() };
+                if locals[&x.to_string()] {
+                    out.push(v[k + 2].clone());
+                } else {
+                    out.extend(quote!((&#x)));
+                }
+                k += 4;
+            }
+            t => {
+                out.push(t.clone());
+                k += 1;
+            }
+        }
+    }
+    out.into_iter().collect()
 }

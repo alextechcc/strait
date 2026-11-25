@@ -2305,7 +2305,7 @@ stages, each with the workspace's tests.
   compiling. (`{ ..toggle, checked: done }.view.html` is the form that builds.) Both stay
   in `an_export_whose_only_output_fails_names_the_field`.
 
-## The Rust API: sets as types, `update`, outputs lent (2026-11-24, branch `rust-api`, OPEN_QUESTIONS 80)
+## The Rust API: sets as types, `update`, outputs lent, demand-driven (2026-11-24, branch `rust-api`, OPEN_QUESTIONS 78, 80, 81)
 
 - **One name read two ways** (`E-TWO-NAMES`): an export with a field `n` of its own that also
   reads the file's `n` through another definition is refused, naming both, where each is
@@ -2335,6 +2335,19 @@ stages, each with the workspace's tests.
   refusal.
 - Targets first: every target rewritten (`typed.rs` new); tests ported; ceilings of
   `targets_compare.rs` raised where the `Refusal::new` constants take lines.
+- **Demand-driven** (question 81, `graph-codegen/src/lazy.rs`): the settle round above was
+  replaced the same day. A struct keeps its inputs once; each step a getter needs is a
+  `OnceCell` (none for a few operations on numbers; a step one other step reads is a local of
+  it; a step only a listed struct is made of is worked out in that struct's cell); getters
+  are on the struct; `update` compares each input with the copy taken before the closure and
+  takes the cells it reaches (straight code from the plan's reads); `step()` moves kept
+  fields through `update`; `new` and `update` test the conditions with one `check`. Structs
+  that may trap or call templates are still written by `graph_pass`, settled. The Graph
+  trait is `try_new` and `outputs(&mut self)`. tidy's `drop_rebindings` no longer folds a
+  copy taken before `&mut self.f` is lent.
+- **Inputs implied again** (question 78 revised): `E-IMPLIED` (internal) names the names of
+  the file an export reads; `struct_item` writes `n: ^n` into its braces and lowers it again;
+  what was added is not an output (`drop_listed`). `E-UNLISTED`, `E-UNUSED-INPUT` are gone.
 - **Not done**: a struct type given as an input or a member whose own fields narrow it is not
   a type with a `new` yet (a list of them is one value of the list's type, `FixedComments`);
   an enum of tags is still lent by reference where its store is not known `Copy`.

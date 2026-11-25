@@ -128,6 +128,8 @@ struct Names {
     /// The same, by their Rust type and test as written: two sets with both the same are
     /// the same set.
     newtype_tests: Vec<(String, Ident)>,
+    /// The same, by the program's name of the set.
+    newtype_sets: Vec<(String, Ident)>,
     uid: String,
 }
 
@@ -1177,7 +1179,13 @@ impl<'c> Gen<'c> {
         }
         let copy = self.repr(t).is_ok_and(|r| self.is_copy(&r));
         if self.lazy && !cx.locals && cx.tpl.is_none() {
-            return if copy { v } else { quote!(#v.clone()) };
+            // (a text's getter lends a `&str`)
+            let text = self.repr(t).is_ok_and(|r| r == Repr::Str);
+            return match (copy, text) {
+                (true, _) => v,
+                (false, true) => quote!(#v.to_owned()),
+                (false, false) => quote!(#v.clone()),
+            };
         }
         match (opt, copy) {
             (true, true) => quote!(#v.expect("slot evaluated")),
@@ -3275,8 +3283,11 @@ impl<'c> Gen<'c> {
             .names
             .newtypes
             .iter()
-            .find(|x| (scalar && *x.0 == **desc) || named.is_some_and(|n| x.1 == upper(n)))
+            .find(|x| scalar && *x.0 == **desc)
         {
+            return Ok(Some(id.clone()));
+        }
+        if let Some((_, id)) = self.names.newtype_sets.iter().find(|x| named == Some(x.0.as_str())) {
             return Ok(Some(id.clone()));
         }
         // the program's names of this set: the first written as itself, then the others
@@ -3347,6 +3358,7 @@ impl<'c> Gen<'c> {
             return Ok(Some(other.clone()));
         }
         self.names.newtype_tests.push((key, id.clone()));
+        self.names.newtype_sets.push((set_name.clone(), id.clone()));
         self.names.newtypes.push((desc.clone(), id.clone(), copy));
         let test_const = test.sig.constness.is_some();
         let ty = self.ty(&r);
@@ -6455,12 +6467,12 @@ impl<'c> Gen<'c> {
             let copy = self.is_copy(&out_reprs[o]);
             // an output in a set that is a type of its own is one of that type (made by
             // the struct: the compiler proved it is in the set)
-            let upper = graph_compiler::book::lower::upper_camel;
             let nt = self
                 .set_of
                 .iter()
                 .find(|x| x.0 == ge.rust_name && x.1 && x.2 == o)
-                .and_then(|x| self.names.newtypes.iter().find(|n| n.1 == upper(&x.3) && n.2))
+                .and_then(|x| self.names.newtype_sets.iter().find(|n| n.0 == x.3))
+                    .and_then(|(_, id)| self.names.newtypes.iter().find(|n| n.1 == *id && n.2))
                 .map(|n| n.1.clone());
             if let (Some(nt), true, false) = (&nt, copy, opt) {
                 out_fields.push((o, quote!(pub #g: #nt)));

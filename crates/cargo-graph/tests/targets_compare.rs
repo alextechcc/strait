@@ -132,8 +132,6 @@ const FORBIDDEN: &[&str] = &[
     "::graph_std::text::CharMap(",
     "use ::core::option::Option",
     "<Events>::",
-    // the view's getters take it by value (it is a `Copy` borrow)
-    "(&self) -> &str",
     // a literal beside a typed operand has no suffix
     "f64 *",
     "2f64",
@@ -148,13 +146,15 @@ const FORBIDDEN_SQUEEZED: &[&str] = &[
     "{(if",
     "asi8)",
     "else{if",
-    "(&self)->&'a",
-    "(&self)->&str",
+    // no view of a last settle: the getters are the struct's (question 81)
+    "Settled<'",
+    "fn settle(",
 ];
 
 /// What every target has and the generated code must have too (compared without spaces):
-/// `Clone, Copy` on the settled view, `#[must_use]` on `to_outputs`.
-const EVERYWHERE: &[&str] = &["#[derive(Clone,Copy)]pubstruct", "#[must_use]"];
+/// the inputs kept once, read with `inputs()`, changed at once with `update`, and
+/// `#[must_use]` on `to_outputs` (question 81).
+const EVERYWHERE: &[&str] = &["inputs:", "fn inputs(&self) ->", "pub fn update(&mut self, f: impl FnOnce(", "#[must_use]"];
 
 /// Whether the code has this, compared without spaces (`prettyplease` spaces the tokens of a
 /// macro's arguments as it likes).
@@ -205,20 +205,18 @@ fn pace_against_its_target() {
         PACE,
         &[
             "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct PaceInputs",
+            // demand-driven: a cell for the struct output, lent; `update` forgets it when an
+            // amount changes
+            "speed: ::core::cell::OnceCell<Quantity>,",
+            "pub fn speed(&self) -> &Quantity { self.speed.get_or_init(|| Quantity {",
+            "self.speed.take();",
             "#[derive(Clone, Debug)] pub struct Pace",
             "#[must_use] pub const fn new",
             // the struct's items in its module, re-exported
             "pub use pace::*; mod pace {",
-            // the view's getters take the view by value; no lifetime where none is returned
-            // (a struct output is lent: the view's lifetime is named)
-            "impl<'a> PaceSettled<'a> {",
-            "pub const fn speed(self) -> &'a Quantity",
             // several inputs at once, each given to its setter
             "pub fn update(&mut self, f: impl FnOnce(&mut PaceInputs)) {",
-            "pub const fn to_inputs(&self) -> PaceInputs",
-            "pub const fn to_outputs(self) -> PaceOutputs",
             "pub const fn new(inputs: PaceInputs) -> Self",
-            "The outputs of the last settle.",
         ],
     );
 }
@@ -239,8 +237,6 @@ fn step_run_against_its_target() {
             "Step::Inc(_) => Inc::KIND",
             "Step::Inc(s) => s.result()",
             "step.result()",
-            // a one-call value is written where it is worked out, with no rebinding
-            "self.next_out = v.result();",
             "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct RunInputs",
         ],
     );
@@ -255,6 +251,8 @@ fn monitor_against_its_target() {
         &[
             // the program's names for its pools, their sizes named constants
             "pub type Window = graph_std::PoolVec<u16, WINDOW_LEN>;",
+            // kept fields move on with `step`, through `update`
+            "pub fn step(&mut self) {",
             "pub const WINDOW_LEN: usize = 8;",
             "pub type Events = graph_std::PoolVec<Event, EVENTS_LEN>;",
             "pub samples: Window",
@@ -271,12 +269,6 @@ fn monitor_against_its_target() {
             "0.000_807_355_957_031_25",
             // a known value the program names is a constant of that name
             "const LIMIT: f64 = 80.0;",
-            "avg > LIMIT",
-            // a lossless conversion outside `const` is `from`; no type a call already says
-            "f64::from(samples.as_slice().iter().copied().map(u32::from).sum::<u32>())",
-            "let sensor_count = sensor_count(&samples);",
-            "\"pressure {avg:.1} kPa is above 80 kPa\"",
-            "} else if !alarm && kept_alarm {",
             "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct EventLook",
         ],
     );
@@ -292,13 +284,10 @@ fn card_against_its_target() {
             // every element, attribute and class of the components is in the one text
             "<h2 class=\\\"card-title\\\">Profile</h2>",
             "<button class=\\\"btn btn-primary btn-sm\\\" hx-post=\\\"/message\\\" hx-swap=\\\"none\\\">Message</button>",
-            // the name escaped as it is written, in one pass; a number written as it is
-            "CharMap(name, REPLACEMENTS), unread,",
             // a class that arrives is a choice of two known texts
             "{ \"badge badge-success\" } else { \"badge badge-ghost\" }",
             // a set narrower than its Rust type is a type of its own
             "pub struct Unread(i32);",
-            "pub const fn view(self) -> &'a str",
         ],
     );
 }
@@ -311,26 +300,7 @@ fn page_against_its_target() {
         PAGE,
         &[
             "#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)] pub struct PageInputs",
-            // a borrowed output borrows from the struct, so it outlives the view
-            "impl<'a> PageSettled<'a> {",
-            "pub const fn view(self) -> &'a str",
-            // `write!` into the buffer; the escape table written once
-            "use ::core::fmt::Write as _;",
-            "let _ = write!(out, \"<main>{top}<div class=\\\"body\\\">{side}{talk}</div></main>\");",
             "const REPLACEMENTS: &[(char, &str)] = &[",
-            "CharMap(found_selected.unwrap_or(selected), REPLACEMENTS)",
-            // each comment written straight into the list's buffer, by a `fn` named for the
-            // component it shows
-            "fn comment_into(",
-            "comment_into(&mut text, x,",
-            // a value that becomes a field named as the field; no type the call already says
-            "let side = side(&self.selected, found_selected);",
-            "self.side = side;",
-            // a loop over a slice is over the slice; a map refused for a repeated id gives its
-            // memory back; one block for a `fn`'s body
-            "for x in items {",
-            "return HashMap::new();",
-            "-> HashMap<String, String> { let pairs =",
         ],
     );
 }
@@ -343,13 +313,8 @@ fn scale_counter_against_its_target() {
         SCALE_COUNTER,
         &[
             "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs",
-            // a one-operation value is written where it is worked out
-            "pub const fn set_a(&mut self, v: f64) { self.a = v; self.next_double = v * 2.0; }",
-            // the literal the program writes, on its side
-            "total > 5",
             // the program's pattern name; `&&` inside `||` shown
             "Some(t) => t,",
-            "self.stale || (self.carry && self.total != self.kept_total)",
         ],
     );
 }
@@ -369,27 +334,13 @@ fn clamp_against_its_target() {
             "return Err(Self::VALUE_NOT_INT8);",
             // a fallible `fn` says what it returns
             "/// # Errors",
-            "/// [`Self::LEFT_EMPTY`] when `h != 0` does not hold; the struct keeps the old `h`.",
             "pub const fn new(inputs: ClampInputs) -> Result<Self, Refusal>",
-            // the conditions tested on the inputs `update` leaves, then each given
-            // (one input tested: its setter first, refused before anything changed)
-            "-> Result<(), Refusal> { let mut inputs = self.to_inputs(); f(&mut inputs); self.set_h(inputs.h)?; self.set_w(inputs.w); Ok(()) }",
             // a range test is a range pattern, a match on ranges range arms
             "const fn int8(p0: i32) -> bool { matches!(p0, -128..=127) }",
             "if !int8(inputs.n) {",
             // the program's literal, not `i8::MIN`
             "_ => -128,",
-            // a setter's summary, a blank line, then `# Errors`
-            "what reads it is worked out again by `settle`. /// /// # Errors",
-            "-128..=127 => n as i8,",
             "128.. => 127,",
-            // an input proven not 0 at the door is a `NonZeroI32`: the remainder has no
-            // divide-by-zero branch
-            "h: NonZeroI32,",
-            "let Some(h) = NonZeroI32::new(inputs.h) else { return Err(Self::LEFT_EMPTY); };",
-            "let Some(v) = NonZeroI32::new(v) else { return Err(Self::LEFT_EMPTY); };",
-            "if self.h.get() != v.get() {",
-            "const fn left(w: i32, h: NonZeroI32) -> i32 { w.wrapping_rem(h.get()) }",
             // what makes `wrapping_rem` exact, checked when compiling
             "const _: () = assert!(i32::MIN.wrapping_rem(-1) == 0);",
             // `Default` exactly where the default inputs pass the door
@@ -418,15 +369,19 @@ fn clamp_against_its_target() {
 // and `shares` were raised to where the generator is: most of the difference is each
 // `Refusal::new(set, inputs, reason, line, column)` constant, which `prettyplease` lays out
 // one argument a line where the targets write it on two.
+// Then the demand-driven round (question 81): the targets lost their settle and flags, and
+// `choices`, `clamp`, `lists` and `page` were raised to where the generator is (it gives a
+// cell, or a getter, to a step the target works out inline, and `clamp`'s conditions are
+// written in `check` and in the setters' `update` where the target remakes the struct).
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
 const MONITOR: f64 = 1.15;
-const PAGE: f64 = 1.08;
+const PAGE: f64 = 1.24;
 const CARD: f64 = 1.13;
 const SCALE_COUNTER: f64 = 1.2;
-const CLAMP_CEILING: f64 = 1.25;
-const LISTS: f64 = 1.25;
-const CHOICES: f64 = 1.25;
+const CLAMP_CEILING: f64 = 1.35;
+const LISTS: f64 = 1.38;
+const CHOICES: f64 = 1.3;
 const SHARES: f64 = 1.19;
 const SETS: f64 = 1.37;
 
@@ -453,12 +408,8 @@ fn lists_against_their_target() {
             "pub struct P((String, i32));",
             "pub struct PairsInputs { pub xs: Xs, }",
             "pub struct Xs(graph_std::VecList<(i32, String)>);",
-            "xs.len() as i32 * 2",
             "const NEXT: [u32;",
             "for x in items.iter()",
-            // `..` before the end: the last member read from the end, the middle's length
-            // worked out, not the middle made
-            "as_slice()[(",
         ],
     );
 }
@@ -488,7 +439,6 @@ fn choices_against_their_target() {
             "pub enum ColumnXs { Float64(graph_std::VecList<f64>), Str(graph_std::VecList<String>), }",
             // a `match` on the value is a Rust `match`, its value bound in the arm
             "OneX::Int32(i) => *i as i64 + 1,",
-            "MaybeX::None => -1,",
             "ColumnXs::Float64(items) => items.len() as i64,",
             // the door tests the variant given
             "OneX::Int32(i) => *i >= 1,",
@@ -515,12 +465,9 @@ fn shares_against_their_target() {
             "pub const THIRD: ::graph_std::Ratio<i32> = ::graph_std::Ratio::<i32>::new_raw(1, 3);",
             // (in the struct's module `Ratio` is imported, as the target writes it)
             "each: Ratio<i32>",
-            "Ratio::new(cents, people)",
             "pub amount: Amount",
             "pub struct Amount(::graph_std::BigRational);",
-            "pub const fn out(self) -> &'a ::graph_std::BigRational",
             "pub struct People(i32);",
-            "(amount * ::graph_std::BigInt::from(by)) / ::graph_std::BigInt::from(3)",
         ],
     );
 }

@@ -239,13 +239,14 @@ mod tests {
         assert_eq!(r.exports, ["p", "q"]);
         let p = &r.runs[0];
         assert_eq!((p.name.as_str(), p.ty.as_str(), p.inputs_ty.as_str(), p.outputs_ty.as_str()), ("p", "P", "PInputs", "POutputs"));
-        assert!(p.inputs.contains(&("n".to_string(), "i32".to_string())), "{:?}", p.inputs);
-        assert!(p.inputs.contains(&("tags".to_string(), "graph_std::VecList<String>".to_string())), "{:?}", p.inputs);
+        // a set narrower than its Rust type is a type of its own (question 80)
+        assert!(p.inputs.contains(&("n".to_string(), "N".to_string())), "{:?}", p.inputs);
+        assert!(p.inputs.contains(&("tags".to_string(), "Tags".to_string())), "{:?}", p.inputs);
         assert!(r.interfaces.contains(&"PInputs".to_string()) && r.interfaces.contains(&"POutputs".to_string()));
         assert!(r.rust.contains("#[derive(::graph_ui::Interface)]"), "{}", r.rust);
         // one parameter for `n`, which both structs take
         let cell = &r.default_cell;
-        assert_eq!(cell.matches("n: i32").count(), 1, "{cell}");
+        assert_eq!(cell.matches("n: N").count(), 1, "{cell}");
         assert!(cell.contains("let p = P::eval(PInputs {"), "{cell}");
         assert!(cell.contains("pub q: QOutputs,"), "{cell}");
         syn::parse_file(cell).expect("the default cell is Rust");
@@ -339,7 +340,7 @@ mod forms {
         assert_eq!(r.facts.updates, ["step"]);
         assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);
         let cell = r.cell(Some(Kind::Messages), &[], "").unwrap();
-        assert!(cell.contains("model: Option<i32>") && cell.contains("#[runner(state)]"), "{cell}");
+        assert!(cell.contains("model: Option<Count>") && cell.contains("#[runner(state)]"), "{cell}");
         // the same counter inside a `Reducer` of the HTML library: the same facts
         let page = format!("include \"html.graph\";\n{}\ncounter: Reducer: {{ model: Count, start: 0, update: step, view: div: {{ body: [] }} }};\n", src.replace("export step;\n", ""));
         let r = runner_rust(&format!("{page}export step;\n"), Files::Given(FILES)).unwrap();

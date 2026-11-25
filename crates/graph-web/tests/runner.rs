@@ -86,7 +86,8 @@ fn the_generated_cell_takes_the_programs_inputs_and_runs() {
     assert_eq!(ui("color")["variants"][0][0], "Red");
     assert_eq!(ui("tags")["item"]["kind"], "str");
     let at = names.iter().position(|n| *n == "n").unwrap();
-    assert_eq!(d["starts"][at], json!([0]), "an input not given starts at its Default");
+    // `n: Int32: > 0` is a type of its own, and 0 is not in it: no `Default` to start at
+    assert_eq!(d["starts"][at], Value::Null, "an input with no Default starts at nothing");
     assert_eq!(d["output"]["kind"], "enum", "run gives a Result");
 
     let run = |sid: &mut Option<String>, inputs: Value| runner(&app, sid, &[("run", &inputs.to_string())])["run"].clone();
@@ -175,7 +176,9 @@ impl App {
         }
         assert!(n >= 0, "n is negative");
         self.seen.push(name.to_string());
-        let p = P::eval(PInputs { tags: Vec::new().into(), name: name.to_string(), n: n.max(1), color: Color::Red }).unwrap();
+        // (a set narrower than its Rust type is a type of its own, made with `new`)
+        let (tags, n) = (Tags::new(Vec::new().into()).unwrap(), N::new(n.max(1)).unwrap());
+        let p = P::eval(PInputs { tags, name: name.to_string(), n, color: Color::Red }).unwrap();
         Out { greeting: p.greeting, seen: self.seen.len(), depth: depth(&tree) }
     }
 }
