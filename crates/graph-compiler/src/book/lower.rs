@@ -2508,13 +2508,19 @@ impl Lower<'_> {
                 captured: vec![],
             });
             let mparam = self.ev.cx.term(Term::Param(mtpl, 0), elem.clone());
-            let Some(c) = self.test_on(&elem, &ls.member, mparam, span)? else { continue };
+            // (the members' set is read as a set: a name of the file in it, `user: Users`,
+            // is not a value the struct reads)
+            let reads = self.ev.export_reads.take();
+            let c = self.test_on(&elem, &ls.member, mparam, span);
+            self.ev.export_reads = reads;
+            let Some(c) = c? else { continue };
             let captured = self.ev.cx.captured(mtpl, c);
             if captured.is_empty() {
                 continue;
             }
             // where: the first field of the member whose set reads another input
             let mut at = field_span(&msv, f).unwrap_or(span);
+            let reads = self.ev.export_reads.take();
             for g in msv.fields() {
                 let Ok(gset) = self.ev.field(&msv, &g, span) else { continue };
                 if self.ev.term_of(&gset).is_some() || matches!(&gset, V::Listed(l) if matches!(l.list, V::Res(..))) {
@@ -2522,6 +2528,7 @@ impl Lower<'_> {
                     break;
                 }
             }
+            self.ev.export_reads = reads;
             self.ev.cx.templates[mtpl].body = Some(c);
             self.ev.cx.templates[mtpl].captured = captured.clone();
             let mut args = vec![*t];

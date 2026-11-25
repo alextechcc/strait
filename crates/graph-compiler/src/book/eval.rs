@@ -278,6 +278,12 @@ pub struct Ev {
     /// The alternative each test `TagIs(_, Alt(i))` asks about, by the test's term: what is
     /// left writes the test as `x is <alternative>` (`left.rs`).
     pub alt_sets: HashMap<TermId, V>,
+    /// The sets of names of the file read where no exported struct is being lowered, by
+    /// where each is in memory: the name's index (`need` names the value it makes of one).
+    pub top_reads: HashMap<usize, usize>,
+    /// A value made of a name of the file where one was needed (`n` of `n: Int32;` read as
+    /// a number), by its term: the name, for the steps to show it as that input.
+    pub sym_names: HashMap<TermId, String>,
     /// How many times a field was asked for while it was being worked out (a field that needs
     /// itself): `check` tells an empty field apart from one it cannot work out.
     pub field_cycles: u64,
@@ -442,6 +448,8 @@ impl Ev {
             rests: HashMap::new(),
             arrays: HashMap::new(),
             alt_sets: HashMap::new(),
+            top_reads: HashMap::new(),
+            sym_names: HashMap::new(),
             field_cycles: 0,
             needs_itself: Vec::new(),
             expanding_sets: Vec::new(),
@@ -1049,6 +1057,13 @@ impl Ev {
                 // where a value is needed without being one of its fields, it is noted
                 // (`need`): the set is given as a copy of its own, which says which name
                 // it is
+                // (read where no exported struct is being lowered: noted, for `need` to name
+                // the value it makes of it)
+                if self.export_reads.is_none() && !self.defs[i].lib && is_value_set(&v) && !matches!(v, V::Ty(_)) {
+                    if let Some(p) = own_ptr(&v) {
+                        self.top_reads.insert(p, i);
+                    }
+                }
                 let maps = if self.export_reads.is_some() { self.map_sets(&v) } else { vec![] };
                 if self.export_reads.is_some() && !self.defs[i].lib && (is_value_set(&v) || !maps.is_empty()) {
                     let er = self.export_reads.as_ref().unwrap();
@@ -2893,7 +2908,12 @@ impl Ev {
                         return self.make_member(orig, Origin::Field(inst, Value::kw(&name)));
                     }
                 }
-                self.make_member(other, Origin::Sym)
+                let name = own_ptr(&other).and_then(|p| self.top_reads.get(&p)).map(|i| self.defs[*i].name.clone());
+                let m = self.make_member(other, Origin::Sym)?;
+                if let (Some(n), Some(t)) = (name, self.term_of(&m)) {
+                    self.sym_names.insert(t, n);
+                }
+                Ok(m)
             }
         }
     }
@@ -3025,7 +3045,8 @@ fn article(kind: &str) -> String {
 
 
 /// A value of a name of the file that an exported struct reads as one value of it: a set of
-/// numbers, texts, Bools or tags (`n: Int32;`), not a struct, a list or a value known.
+/// many values (`n: Int32;`, `xs: [UInt16; <= 8]`, `level: in 1..=5`, `shape: Circle |
+/// Square`), not a struct definition or a value known.
 pub fn is_value_set(v: &V) -> bool {
     match v {
         V::Ty(_) | V::Num(_) | V::Cmp(..) | V::Sect(_) | V::Regex(_) | V::Listed(_) | V::ListSet(_) | V::Seq(_) | V::Rec(_) => true,
@@ -3093,7 +3114,13 @@ fn own_copy(v: &V) -> Option<(V, usize)> {
         V::Union(xs) => V::Union(Rc::new((**xs).clone())),
         V::Inter(xs) => V::Inter(Rc::new((**xs).clone())),
         V::Cmp(c, x) => V::Cmp(c.clone(), Rc::new((**x).clone())),
+        V::Ty(_) => V::Union(Rc::new(vec![v.clone()])),
+        // each in its own form (a test that reads the form, as the door's of `3 | 5 | 8`,
+        // still sees it)
+        V::Num(n) => V::Num(Rc::new((**n).clone())),
         V::Listed(l) => V::Listed(Rc::new(super::val::ListedV { list: l.list.clone(), members: l.members.clone() })),
+        V::ListSet(l) => V::ListSet(Rc::new(ListSetV { source: l.source.clone(), member: l.member.clone(), source_name: l.source_name.clone() })),
+        V::Rec(fs) => V::Rec(Rc::new((**fs).clone())),
         // any other set: a union of it alone
         _ => V::Union(Rc::new(vec![v.clone()])),
     };
@@ -3109,6 +3136,9 @@ fn own_ptr(v: &V) -> Option<usize> {
         V::Inter(xs) => Rc::as_ptr(xs) as *const u8 as usize,
         V::Cmp(_, x) => Rc::as_ptr(x) as *const u8 as usize,
         V::Listed(l) => Rc::as_ptr(l) as *const u8 as usize,
+        V::Num(n) => Rc::as_ptr(n) as *const u8 as usize,
+        V::ListSet(l) => Rc::as_ptr(l) as *const u8 as usize,
+        V::Rec(fs) => Rc::as_ptr(fs) as *const u8 as usize,
         _ => return None,
     })
 }

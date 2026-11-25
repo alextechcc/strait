@@ -707,6 +707,9 @@ impl Writer<'_> {
             let term = w.ev.cx.terms[t as usize].clone();
             let (op, text, kids): (String, String, Vec<TermId>) = if let Some(p) = w.paths.get(&t) {
                 ("input".into(), p.clone(), vec![])
+            } else if let Some(n) = w.ev.sym_names.get(&t) {
+                // a name of the file read as a value: that input
+                ("input".into(), n.clone(), vec![])
             } else {
                 match &term {
                     Term::Const(v) => ("constant".into(), fmt_value(v), vec![]),
