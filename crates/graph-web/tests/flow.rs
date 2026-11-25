@@ -149,10 +149,12 @@ fn what_a_widget_cannot_show_is_checked_live() {
 
 /// A named set used in the set of lists a map is made from (`[[UserId, UserName]; _]`) is a
 /// set, not an input: the users are a map from it, and `selected: UserId` is a `UserId`.
+/// (The name looked up is not called `name`: a name of the file is read in the walk's
+/// pattern `[id, name]`, book/src/data/taking-apart.md.)
 #[test]
 fn a_set_a_map_is_made_from_is_no_input() {
     let app = app();
-    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers: { id: name for [id, name] in [[UserId, UserName]; _] }: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nname: (get: { from: users, at: selected }).value;\nk: comments.len;\n";
+    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers: { id: name for [id, name] in [[UserId, UserName]; _] }: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nshown: (get: { from: users, at: selected }).value;\nk: comments.len;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
     let paths: Vec<&str> = f["inputs"].as_array().unwrap().iter().filter_map(|i| i["path"].as_str()).collect();

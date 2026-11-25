@@ -325,9 +325,10 @@ fn the_inputs_example_takes_values_of_every_shape() {
         ]),
     );
     assert!(t["refused"].is_null(), "{t}");
-    let o = root(&t, "order");
-    assert_eq!(find(o, "order.count").unwrap()["text"], "2");
-    assert_eq!(find(o, "order.label").unwrap()["text"], "\"ABC x2\"");
+    let o = root(&t, "Order");
+    assert_eq!(find(o, "Order.count").unwrap()["text"], "2");
+    assert_eq!(find(o, "Order.label").unwrap()["text"], "\"ABC x2\"");
+    assert_eq!(find(o, "Order.pieces").unwrap()["text"], "3");
     // refused: a text the regex does not match, a list member outside its set
     for bad in [
         json!([["code", "\"abc\"", "value"]]),
@@ -540,16 +541,18 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
         ]]),
     );
     assert!(t["refused"].is_null(), "{t}");
-    let picked = find(root(&t, "order"), "order.shape").unwrap();
+    let picked = find(root(&t, "shape"), "shape").unwrap();
     assert_eq!(
         picked["kind"], "struct",
         "one struct, not a choice: {picked}"
     );
     assert_eq!(
-        find(picked, "order.shape.kind").unwrap()["text"],
+        find(picked, "shape.kind").unwrap()["text"],
         "\"square\""
     );
-    assert_eq!(find(picked, "order.shape.side").unwrap()["text"], "2.float");
+    assert_eq!(find(picked, "shape.side").unwrap()["text"], "2.float");
+    // the order reads the one picked: a square's area
+    assert_eq!(find(root(&t, "Order"), "Order.area").unwrap()["text"], "4.float");
 }
 
 #[test]

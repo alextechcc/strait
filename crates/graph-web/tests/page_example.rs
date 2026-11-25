@@ -1,5 +1,7 @@
 //! The reactive page (book section 15) in the notebook: loaded from the examples and given
-//! users and comments, `page` works out to its HTML.
+//! users and comments, `page` works out to its HTML. The page reads the inputs `users`,
+//! `comments` and `selected` of the file; a later cell gives them, as statements about the
+//! same names (pieces of one definition, book/src/names/where-a-name-is-looked-for.md).
 
 use graph_web::examples::example_cells;
 use graph_web::notebook::{run, Cell};
@@ -17,7 +19,7 @@ fn the_reactive_page_renders_in_the_notebook() {
         .collect();
     cells.push(Cell {
         id: "ask".into(),
-        code: "p: page: { users: [[\"u1\", \"Ann\"], [\"u2\", \"Bo\"]], comments: [[\"u2\", \"Nice <b>page</b>!\"], [\"u9\", \"Who?\"]], selected: \"u1\" };\np.view"
+        code: "users: { u1: \"Ann\", u2: \"Bo\" };\ncomments: [{ author: \"u2\", words: \"Nice <b>page</b>!\" }, { author: \"u9\", words: \"Who?\" }];\nselected: \"u1\";\npage.view"
             .into(),
     });
     let r = run("", cells);
@@ -30,11 +32,16 @@ fn the_reactive_page_renders_in_the_notebook() {
         "{}",
         last.output
     );
+    // an author nobody is is shown as the id, marked missing
+    let html = last.html.as_deref().expect("`page.view` previews");
+    assert!(html.contains("<li><span class=\"user missing\">u9</span>Who?</li>"), "{html}");
+    assert!(html.contains("<li><span class=\"user\">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>"), "{html}");
     // every cell of the example builds, `page` itself included
     assert!(r.typed.iter().any(|t| t.starts_with("page:")));
 }
 
-/// The example's cells, then one cell asking a question about the page given these users.
+/// The example's cells, then one cell giving the inputs (a hostile name among the users)
+/// and asking a question about the page.
 fn ask(question: &str) -> graph_web::notebook::CellResult {
     let mut cells: Vec<Cell> = example_cells("page")
         .expect("the example")
@@ -48,7 +55,7 @@ fn ask(question: &str) -> graph_web::notebook::CellResult {
     cells.push(Cell {
         id: "ask".into(),
         code: format!(
-            "p: page: {{ users: [[\"u1\", \"<script>alert(1)</script>\"], [\"u2\", \"Bo\"]], comments: [[\"u2\", \"Nice <b>page</b>!\"], [\"u1\", \"Hi\"]], selected: \"u1\" }};\n{question}"
+            "users: {{ u1: \"<script>alert(1)</script>\", u2: \"Bo\" }};\ncomments: [{{ author: \"u2\", words: \"Nice <b>page</b>!\" }}, {{ author: \"u1\", words: \"Hi\" }}];\nselected: \"u1\";\n{question}"
         ),
     });
     let r = run("", cells);
@@ -60,7 +67,7 @@ fn ask(question: &str) -> graph_web::notebook::CellResult {
 
 #[test]
 fn the_page_and_each_view_preview_as_html_with_names_escaped() {
-    let page = ask("p.view");
+    let page = ask("page.view");
     let html = page
         .html
         .as_deref()
@@ -84,11 +91,11 @@ fn the_page_and_each_view_preview_as_html_with_names_escaped() {
     assert!(html.ends_with("</ul></div></main>"), "{html}");
     // each view's `html` previews on its own, and the page holds it as it is
     for (q, start) in [
-        ("p.top", "<header>"),
-        ("p.side", "<aside class=\"profile\">"),
-        ("p.talk", "<ul class=\"comments\">"),
+        ("page.top", "<header>"),
+        ("page.side", "<aside class=\"profile\">"),
+        ("page.talk", "<ul class=\"comments\">"),
         (
-            "(banner: { show_user: p.profile, current: \"u1\" })",
+            "(banner: { show_user: page.profile, current: \"u1\" })",
             "<header>",
         ),
     ] {

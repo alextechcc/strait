@@ -46,10 +46,11 @@ items:  [Item; <= 4];           // up to four lines
 export Order: {
     count:  items.len,
     label:  f"{code} x{count}",
-    pieces: [one.qty for one in items].sum,
+    // an empty list has no `sum` (OPEN_QUESTIONS 17): no lines, nothing
+    pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
     // each line at its price; a name with no price costs nothing
-    cost:   [one.qty * match (get: { from: prices, at: one.name }).value { Missing => 0, p => p }
-             for one in items].sum,
+    cost:   match [one.qty * match (get: { from: prices, at: one.name }).value { Missing => 0, p => p }
+                   for one in items] { [] => 0, cs => cs.sum },
     area:   match shape { c: Circle => c.r * c.r * 3.14159, s: Square => s.side * s.side },
     post:   match size {
         Large => match rush { true => "freight, express", false => "freight" },

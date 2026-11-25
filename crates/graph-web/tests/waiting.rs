@@ -198,21 +198,48 @@ fn the_page_example_waits_for_nothing_once_its_inputs_are_given() {
         assert!(c.contains("page"), "a definition waits: {c}");
         assert!(!waits_for(&t, id).is_empty(), "{c}: {t}");
     }
-    // the inputs as the pane's editors send them: rows of pairs, a text
-    let given = json!([["users", [["a", "Ann"], ["b", "Bo"]], "ui"], ["selected", "a", "ui"], ["comments", [["b", "hello"]], "ui"]]);
-    let t = tree(&app, &mut sid, given);
+    // the inputs as the pane's editors send them: the users as rows of an id and a name,
+    // the comments as rows of an author's id and the words, an id. The users and the
+    // comments are sets of structs with a set of their own in them, so their editors are
+    // the flow's (`/api/flow`), and the cells are given what the flow wrote in the language
+    // (as the page does, `mergedGiven`); the id is given as its editor sends it.
+    let ui = json!([["users", [["u1", "Ann"], ["u2", "Bo"]], "ui"], ["selected", "u1", "ui"], ["comments", [{ "author": "u2", "words": "hello" }], "ui"]]);
+    let f = req(&app, &mut sid, "POST", "/api/flow", &format!("given={}", enc(&ui.to_string())));
+    assert!(f["error"].is_null(), "{f}");
+    let t = tree(&app, &mut sid, json!([]));
+    let given: Vec<Value> = ui
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| {
+            let p = g[0].as_str().unwrap();
+            if !t["inputs"][p]["ui"].is_null() {
+                return g.clone();
+            }
+            let i = f["inputs"].as_array().unwrap().iter().find(|i| i["path"] == p).unwrap_or_else(|| panic!("no input {p}: {f}"));
+            assert!(i["refusal"].is_null(), "{p}: {i}");
+            json!([p, i["text"], "value"])
+        })
+        .collect();
+    let t = tree(&app, &mut sid, json!(given));
     assert_eq!(t["refusals"], json!([]), "{t}");
     assert_eq!(t["given"].as_array().unwrap().len(), 3, "{t}");
     for (id, c) in &cells {
         assert!(!waits(&t, id), "still waits: {c}\n{}", result(&t, id));
     }
+    let shown = cells.iter().find(|(_, c)| c.starts_with("shown:")).unwrap().0.clone();
+    let html = result(&t, &shown)["html"].as_str().unwrap_or_default().to_string();
+    assert!(html.contains("<li><span class=\"user\">Bo</span>hello</li>"), "{html}");
+    // an id that is no `UserId` is refused, and said
+    let t = tree(&app, &mut sid, json!([["selected", "a", "ui"]]));
+    assert_eq!(t["refusals"][0][0], "selected", "{t}");
 }
 
 #[test]
 fn the_inputs_example_says_what_is_missing_until_everything_is_given() {
     let app = app();
     let (mut sid, cells) = example(&app, "inputs");
-    let order = cells.iter().find(|(_, c)| c.starts_with("order:")).unwrap().0.clone();
+    let order = cells.iter().find(|(_, c)| c.starts_with("export Order:")).unwrap().0.clone();
     let label = cells.iter().find(|(_, c)| c.starts_with("label:")).unwrap().0.clone();
     // as the pane starts: `id` and `code` at their Rust `Default`s are refused, both said
     let start = json!([["id", 0, "ui"], ["code", "", "ui"], ["note", null, "ui"], ["size", "Small", "ui"],
