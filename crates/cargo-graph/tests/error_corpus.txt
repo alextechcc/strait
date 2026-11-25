@@ -170,7 +170,7 @@ error[E-NAME]: nothing called `self` is here
   |
 1 | p: { w: 3, a: self.w };
   |               ^^^^
-  = help: a struct has no name for itself: inside its braces a field is named directly, `area: w * h` (section 3)
+  = help: inside braces a field is named directly, `area: w * h`, and so is a field of what is on the left of `:`; the whole value is named by a name of its own, `Room: r: { … }` (section 3)
 
 
 ## wrong field of a struct
@@ -304,13 +304,141 @@ error[E-NEVER]: `a` has no value: `-3` (line 3) is not in `> 0` (line 2)
 Room: { w: Int32, h: Int32, area: w * h };
 k: Room: { w: "wide", h: 4 };
 
-error[E-NEVER]: `k.w` has no value: `"wide"` (line 2) is not in `Int32` (line 1)
- --> program.graph:2:1
+error[E-NARROW]: `Room` says `w` is `Int32`, and `"wide"` is not in it: `:` narrows what is on its left, and nothing would be left
+ --> program.graph:2:12
   |
 2 | k: Room: { w: "wide", h: 4 };
+  |            ^^^^^^^^^
+  = because: `Room: { … }` refines `Room`: what is on the right may only narrow `w`
+
+
+## text where a number goes, in pieces
+
+Room: { w: Int32, h: Int32, area: w * h };
+k: Room;
+k: { w: "wide", h: 4 };
+
+error[E-NEVER]: `k.w` has no value: `"wide"` (line 3) is not in `Int32` (line 1)
+ --> program.graph:2:1
+  |
+2 | k: Room;
   | ^
   = because: `k.area` has no value because `k.w` has none
   = because: `Int32` is `Int: >= -2147483648: <= 2147483647` (prelude)
+
+
+## field widened on the right of :
+
+Room: { w: Int32, h: Int32, area: w * h };
+lab: Room: { w: Int, h: 3 };
+
+error[E-NARROW]: `Room` says `w` is `Int32`, and `Int` is wider: `:` narrows what is on its left, and may not widen it
+ --> program.graph:2:14
+  |
+2 | lab: Room: { w: Int, h: 3 };
+  |              ^^^^^^
+  = because: `Room: { … }` refines `Room`: what is on the right may say more about `w`, not less
+  = help: write a set inside `Int32`, or leave `w` out to keep `Int32`
+
+
+## value contradicted on the right of :
+
+Room: { w: Int32, h: Int32, area: w * h };
+wide: Room: { w: 10 };
+hall: wide: { w: 3 };
+
+error[E-NARROW]: `wide` says `w` is `10`, and `3` is not in it: `:` narrows what is on its left, and nothing would be left
+ --> program.graph:3:15
+  |
+3 | hall: wide: { w: 3 };
+  |               ^^^^
+  = because: `wide: { … }` refines `wide`: what is on the right may only narrow `w`
+
+
+## definition written on the right of :
+
+Room: { w: Int32, h: Int32, area: w * h };
+x: { w: 3, h: 4 }: Room;
+
+error[E-NARROW]: `{ w: 3, h: 4 }` says `w` is `3`, and `Int32` is wider: `:` narrows what is on its left, and may not widen it
+ --> program.graph:2:4
+  |
+2 | x: { w: 3, h: 4 }: Room;
+  |    ^^^^^^^^^^^^^^^^^^^^
+  = because: `{ w: 3, h: 4 }: Room` refines `{ w: 3, h: 4 }`: what is on the right may say more about `w`, not less
+  = help: the wider set comes first: `Room: { w: 3, h: 4 }`
+
+
+## mentioning a field of the left with _
+
+Shape: { kind: "a" | "b", area: Int32 };
+Sq: Shape: { kind: _, side: Int32, area: side * side };
+
+error[E-NARROW]: `Shape` says `kind` is `"a" | "b"`, and `_` is wider: `:` narrows what is on its left, and may not widen it
+ --> program.graph:2:14
+  |
+2 | Sq: Shape: { kind: _, side: Int32, area: side * side };
+  |              ^^^^^^^
+  = because: `Shape: { … }` refines `Shape`: what is on the right may say more about `kind`, not less
+  = help: write a set inside `"a" | "b"`, or leave `kind` out to keep `"a" | "b"`
+
+
+## usual value refused by the set
+
+Size: "sm" | "md" | "lg";
+Button: { size: Size, label: Str };
+button_defaults: { size: "md" };
+huge: Button: { ..button_defaults, size: "huge", label: "Go" };
+
+error[E-NARROW]: `Button` says `size` is `Size`, and `"huge"` is not in it: `:` narrows what is on its left, and nothing would be left
+ --> program.graph:4:36
+  |
+4 | huge: Button: { ..button_defaults, size: "huge", label: "Go" };
+  |                                    ^^^^^^^^^^^^
+  = because: `Button: { … }` refines `Button`: what is on the right may only narrow `size`
+
+
+## field of the left read in another piece
+
+Base: { n: Int32, twice: n * 2 };
+C: Base: { a: 1 };
+C: { next: twice + 1 };
+
+error[E-NAME]: nothing called `twice` is here
+ --> program.graph:3:12
+  |
+3 | C: { next: twice + 1 };
+  |            ^^^^^
+
+
+## added field nothing reads (warning)
+
+Room: { w: Int32, h: Int32, area: w * h };
+k: Room: { widht: 3, h: 4 };
+export Size: { extra: Int32, total: k.h + extra };
+
+warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
+ --> program.graph:2:12
+  |
+2 | k: Room: { widht: 3, h: 4 };
+  |            ^^^^^
+  = because: `Room` has no field `widht`, so `:` adds one
+  = help: did you mean `w`?
+
+
+## closed struct given another field
+
+Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+p: Point: { x: 1, yy: 2 };
+
+error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
+ --> program.graph:2:19
+  |
+2 | p: Point: { x: 1, yy: 2 };
+  |                   ^^
+  = because: `Only` (prelude) says there is no member named `yy`
+  = because: its fields are `x`, `y`
+  = help: did you mean `y`?
 
 
 ## type rule false (Sound)

@@ -507,7 +507,8 @@ with two fields, `repr` (like Rust's `Debug`: the value as written in the langua
 Bools have both; lists have `repr` when their members do; tags have `repr`; a struct has
 neither until it gives them, like the operator fields; `format`'s `{}` reads `display` and
 `{:?}` reads `repr`. Still open: a library default a struct can take in (like Rust's
-`#[derive(Debug)]`), which walks the struct's own fields through `self` (question 72).
+`#[derive(Debug)]`), which walks the struct's own fields through the name a definition gives
+its value (`Point: p: { … }`, question 72).
 
 Section 13's REPL example answers `trip / time` with `50 km/h`. Nothing in the language says a
 quantity is written that way: `show` (section 10) writes a value as you would write it in the
@@ -560,8 +561,8 @@ declaration vs at combine". Notes: both are the same mechanism here (`Point: {�
 at declaration, `(p & derive_repr).repr` at combine); the real choice is whether combining is
 allowed for structs you did not write (Rust forbids that, its "orphan rule"), since two
 different derives meeting give `never`. Either way a derive walks the struct's own fields,
-through the provided `self` (question 72): `described: { repr: … walks self … }`, copied in
-with `..described`, or the proposed `shape` (types as data, second part). Nothing about
+through the name a definition gives its value (question 72): `described: d: { repr: … walks d
+… }`, copied in with `..described`, or the proposed `shape` (types as data, second part). Nothing about
 derives is built; whether combining is allowed for structs you did not write is still open.
 
 ---
@@ -941,8 +942,8 @@ brought by `:` from the definition it refines is a name inside the braces (Q19, 
 field, as built (Q4); the left of `:` is a pattern and a condition binds nothing; `..` copies
 conditions too (Q5); each included file is its own scope (Q38); `^b` in a pattern means the set
 `b` already is, and an unused pattern name that hides another is refused (Q40, refining Q20);
-the library's helper fields go (Q33), and the value being defined is named by the provided
-`self` (question 72). Being written into the book and
+the library's helper fields go (Q33), and the value being defined is named by a name of its
+own, `Room: r: { … }` (question 72). Being written into the book and
 built, with tests per rule.
 
 ## Decided 2026-11-21: lists' two shapes (Q6) and stores (Q18)
@@ -1274,8 +1275,7 @@ Read with two equal sides, `hall` is the empty set, so the error appears where `
 used, as "this has no value", without saying which field was wrong; `lab` is the same as
 `Room`, and the writer's belief that `w` may be any whole number is silently dropped; the
 braces of `Counter` cannot read `last`, because "the two sides of `:` do not see each other's
-fields" (book, [Combining](book/src/set-operations/combining.md)), so they would have to write
-`last: _` to mention it, or `self.last`.
+fields" (as the book said), so they would have to write `last: _` to mention it.
 
 **Decided: in `A: B`, `B` refines `A`.**
 
@@ -1286,7 +1286,7 @@ fields" (book, [Combining](book/src/set-operations/combining.md)), so they would
    that also has a `depth`). If `A` is closed with `Only`, an added field is an error with
    "did you mean" (`p`: "`Point` has no field `yy`: did you mean `y`?").
 3. **Inside `B`'s braces, `A`'s fields are names.** `last` in `Counter`'s braces is
-   `Stateful`'s field, read bare, with no `self.` and no `last: _`.
+   `Stateful`'s field, read bare, with no `last: _`. There is no `self` (question 72).
 
 Two things keep their present meaning:
 
@@ -1337,34 +1337,89 @@ contradiction or a widening is an error at its line instead of an empty value fu
 `A: B` and `B: A` are no longer the same thing to write, though when both build they are the
 same set. Rust code is unchanged.
 
-**Detail to settle when building: what "wider" means for a bound.** `Room: { w: > 0 }` must
-stay a narrowing, though `> 0` is not inside `Int32` taken alone (it has fractions and very
-large numbers). The reading proposed: `B`'s set is read inside `A`'s. It is refused when
-nothing is left (another kind of value, as `hall`), or when it holds every member of `A`'s
-set and more (written wider than `A` allows, as `lab`: the writer expects values `A`
-refuses). A bound that cuts `A`'s set (`> 0`) is a narrowing, and a set equal to `A`'s
-(restating `w: Int32`) is allowed.
+**What "wider" means for a bound (settled when building).** `Room: { w: > 0 }` stays a
+narrowing, though `> 0` is not inside `Int32` taken alone (it has fractions and very large
+numbers): `B`'s set is read inside `A`'s. It is refused when nothing is left (another kind
+of value, as `hall`), or when it holds every member of `A`'s set and more (written wider
+than `A` allows, as `lab`: the writer expects values `A` refuses). A bound that cuts `A`'s
+set (`> 0`) is a narrowing, and a set equal to `A`'s (restating `w: Int32`) is allowed. A
+value, one not known yet included (`unit: u` with `u` some `Unit`), is never wider: it fits,
+or is tested where it is given. `x: _` is wider than any set but `_`, so the old way of
+mentioning a field of the other side (`number_type: _`) is now refused, with the help
+"leave `number_type` out".
 
-**Book changes it needs.**
+### Built (2026-11-25)
 
-- The law that the order of narrowers does not matter: [Combining](book/src/set-operations/combining.md)
-  ("`:` narrows: what it chains is in all of them", "The two sides of `:` do not see each
-  other's fields") and [Saying a struct has no other
-  fields](book/src/structs/saying-a-struct-has-no-other-fields.md) ("`:` does not care about
-  order"). The pieces rule in [Saying it in pieces](book/src/names/saying-it-in-pieces.md)
-  stays symmetric and is said to be.
-- Examples that narrow the wrong way round (a wider set after a narrower one, a struct
-  written before the set it is meant to be checked against), and those that expect a
-  contradiction to give `never` (`Room: { w: "wide" }` "leaves nothing").
-- The name rule for fields brought by `:`: "A field that only `:` brings is used by saying
-  it: `number_type: _`" ([Saying it in pieces](book/src/names/saying-it-in-pieces.md))
-  becomes "the fields of what is refined are names inside the braces".
+- **The check (rule 1)** is in the core, with no rule about any name: a struct value made by
+  `A: B` keeps which of its pieces came from which side (`val.rs`, `Refine`; kept through
+  every later `:`, `sets.rs`, `meet`), and where a field is worked out, what `B`'s pieces
+  say of it is compared with what `A`'s say (`eval.rs`, `field_statements`,
+  `check_refine`). So the check costs nothing for a field nobody works out, and every field
+  of every name is worked out when the program is checked: the compiler and the evaluator
+  give the same error. It is `E-NARROW`, at the field written in the braces (at the `:`
+  when `B` is a name), naming `A`, the field, and both sets:
+
+  ```text
+  error[E-NARROW]: `Room` says `w` is `Int32`, and `"wide"` is not in it: `:` narrows what is on its left, and nothing would be left
+    = because: `Room: { … }` refines `Room`: what is on the right may only narrow `w`
+  error[E-NARROW]: `Room` says `w` is `Int32`, and `Int` is wider: `:` narrows what is on its left, and may not widen it
+    = help: write a set inside `Int32`, or leave `w` out to keep `Int32`
+  error[E-NARROW]: `{ w: 3, h: 4 }` says `w` is `3`, and `Int32` is wider: …
+    = help: the wider set comes first: `Room: { w: 3, h: 4 }`
+  ```
+
+- **Names (rule 3).** The braces on the right of a `:` are read in a scope that has the
+  left's fields (`val.rs`, `Frame::Refined`; `eval.rs`, `refined_env`, `meaning`): each is
+  the field of the value the braces describe, so it is in every struct written inside them
+  too. A field the braces write hides one of the left of the same spelling; `^name` skips
+  the pair as one. **One consequence to know:** a field of the left also hides a name
+  outside. `(format: { text: "{}", with: [value] })` inside a struct with a field `value`
+  now reads `format`'s own `value`; the outer one is `^value`. One program had to change
+  for it (`Above5`'s `repr`), and the prelude's `replace` now names its value (`replace: r:
+  { … (split: { text: r.text, … }) … }`), since its `text` is hidden by `join`'s.
+- **Pieces stay symmetric (rule 4)**: statements about one name are met with no direction,
+  and a field another statement's `:` brings is not a name in these braces.
+- **`..` with `:` (rule 5)** needs nothing of its own: the copied fields are pieces of the
+  braces on the right, and are checked as the written ones are.
+- **`Only` (rule 2)** works as before: an added field is refused where it is given, with
+  "did you mean". Its `of`/`.value` form cannot be made shorter by the direction: see
+  below.
+- **The one slip that is not refused**, a misspelt field added to an open struct (`k: Room:
+  { widht: 3, h: 4 }`), gets a warning, `W-UNUSED`: "`widht` is added to `Room`, and
+  nothing reads it", with "did you mean `w`?" (the nearest field of `Room` the braces do not
+  give). "Nothing reads it" is decided from what the program reads as the evaluator works it
+  out (a name used, a field read with `.`, by its name in braces, by a pattern, by a walk,
+  and whatever an export holds), never from spelling (`unused.rs`). It is measured only in a
+  file that exports something, and only for fields added to a struct of the program's own
+  file: a library's element walks the attributes it is given, and the page's runtime reads a
+  component's `key`, where the compiler does not see it. Fields of other structs are not
+  measured: a value handed to Rust or to the page's runtime is read where the compiler
+  cannot see it; nor are top-level names, since every file is also a notebook whose names
+  are shown or asked about there (book, [Warnings](book/src/left/when-a-program-does-not-build.md#warnings)).
+  **Open, for you:** a top-level name nothing reads could be warned about too, if the
+  notebook's rule for what is shown (the last statement of a cell, written without its `;`)
+  became part of the language, so the compiler sees it; today it is the notebook's reading
+  of the layout. A deliberately unread field has no way to say so: the cleanest would be to
+  read it (`_: x.f`) or to give it to the left's definition, rather than a spelling rule.
+
+**How many programs had to change.** The book's law that "the order of narrowers does not
+change what the chain holds" and "the two sides of `:` do not see each other's fields" are
+rewritten ([Combining](book/src/set-operations/combining.md), [Narrowing](book/src/set-operations/narrowing.md),
+[Copying](book/src/set-operations/copying.md), [Saying it in pieces](book/src/names/saying-it-in-pieces.md),
+[Where a name is looked for](book/src/names/where-a-name-is-looked-for.md), [Saying a struct
+has no other fields](book/src/structs/saying-a-struct-has-no-other-fields.md), [When a
+program does not build](book/src/left/when-a-program-does-not-build.md)). Programs: the
+`view: _` mentions of `Fields`, `Reducer` and `EventLog` in `html.graph` (and its README),
+the book's `Rectangle` (`..Shape` and `number_type: _` no longer needed), the prelude's
+`replace`, and the tests that expected a contradiction on the right of `:` to give `never`
+(now `E-NARROW`) or a name of the left to be unseen.
 
 **Why `of` is a field of `Only`, and not `Point: Only: { x: Int32, y: Int32 }`.** The
 shorter form would have `Only` walk the value it narrows (`Only: s: { k: never for k in …
 [n for n: _ in s] }`). That has a meaning, and the meaning is useless: a walk of the value
 sees the value after all narrowing (question 72), so in `p: Point: { x: 1, yy: 2 }` it
-finds `yy` among its fields, and the rule allows it. Nothing inside a set can tell the
+finds `yy` among its fields, and the rule allows it. The direction of `:` does not change
+this: it orders what may be said about a field, not what fields the value has. Nothing inside a set can tell the
 fields of its definition from the fields given later. So the allowed names must be held
 apart from the value they are about: `of`, a field of its own, with `value` as the result,
 the way every prelude struct gives an answer (`(join: { … }).text`). A shorter form for
@@ -1879,7 +1934,8 @@ conditions, whether it is closed. Today each need is met on its own:
 - `by_fields` and `data` (prelude) compare and list "the data fields" by leaving out a
   hand-written list of behaviour names (`notation: in ["add", …, "repr", "display",
   "suffix"]`); question 7 asked which fields count.
-- A derive of `repr` (question 29) walks `self`, and so also meets computed fields.
+- A derive of `repr` (question 29) walks the value by its own name (`d: { … }`), and so also
+  meets computed fields.
 - `Self` (question 72) is provided only so that a definition can name its own set.
 
 **Proposed.** One struct the compiler provides, `shape`, listed in the prelude's section of
@@ -1973,7 +2029,7 @@ exact but makes every reader of `shape` handle two kinds of field.
 - **(d) Several provided structs** (`fields_of`, `conditions_of`, `is_open`): each smaller,
   but more names that every program sees (the problem of syntax question K).
 
-**Recommendation: (b), after `self`, `Self` and the direction of `:` are built**, so that its
+**Recommendation: (b), after `Self` and the direction of `:` are built**, so that its
 first users (`Only`, `by_fields`, a `repr` derive) can be rewritten on it and measured
 against what they replace. Decide then whether `Self` stays a provided name of its own.
 
@@ -2510,7 +2566,7 @@ read). That is question 51's subject ("what must the compiler be able to see").
 failure that changes a program's meaning from outside becomes an error at the line. I would
 not take (e): tests by name are most of what `match` is for. Not built beyond (a).
 
-## 64. A field with a usual value (decided 2026-11-25: the usual values are copied in with `..`, and `:` checks them)
+## 64. A field with a usual value (decided 2026-11-25: the usual values are copied in with `..`, and `:` checks them; built the same day)
 
 **The problem.** A daisyUI button has a colour, a size and a look, each with a usual value,
 and one wants to say only what differs. A plain element is given its fields by narrowing:
@@ -2567,6 +2623,12 @@ huge: Button: { ..button_defaults, size: "huge" };        // error at this line
 - **(c) Copy everything**, elements included: one notation, no check.
 - **(d) `..` to fill, `:` to check** (decided): two notations, each with one meaning already
   in the language; the check comes from the direction of `:` and needs nothing new.
+
+**Built** with the direction of `:` (question 49): nothing of its own was needed, since the
+copied fields are pieces of the braces on the right and are checked as the written ones are.
+`huge` above is `E-NARROW` at `size: "huge"`: "`Button` says `size` is `Size`, and
+`"huge"` is not in it". Book: [Copying](book/src/set-operations/copying.md), "Copying, then
+checking".
 
 **Consequences.** Components are written `Name: { ..name_defaults, … }`. A component's
 usual values live in a plain struct beside it, which a program can copy, change or read
@@ -2830,7 +2892,7 @@ Yours: "Why isn't it just Html & everything." Built so:
 - **Examples write `page: main & { … }`**, never `Html & main & …`: an element is already
   `Html`. `Html` is written as a set where a field may hold any HTML (`content: Html`).
 
-## 72. Naming the value being defined: `self` and `Self` (decided 2026-11-25), and a name of one's own, `e: …` (built 2026-11-23)
+## 72. Naming the value being defined: `Self` (decided 2026-11-25, not built yet), no `self`, and a name of one's own, `e: …` (built 2026-11-23)
 
 **What it is about.** A definition needs a name for the value it describes, and sometimes
 for the set it describes. Three things need one:
@@ -2847,33 +2909,39 @@ for the set it describes. Three things need one:
   whatever narrows me", which is a set, not a value: `Counter`'s set when `Counter:
   Stateful: { … }` is written.
 
-### `self` and `Self` (decided by the designer, 2026-11-25)
+### `Self`, and why there is no `self` (decided by the designer, 2026-11-25)
 
-**Decided.** Two names that the compiler provides, listed in the prelude's section of what
+**Decided.** One name that the compiler provides, listed in the prelude's section of what
 only the compiler provides (beside the `raw_…` primitives):
 
-- **`self`: the value being defined**, with every field it has, those brought by `:` and
-  those added later by narrowing included. It is a name in scope inside the braces, never a
-  field: a walk (`for [k, v] in self`) does not meet a field called `self`, and nothing reads
-  `x.self`.
 - **`Self`: the set of the definition that narrows by this one or copies it in.** Written in
   a definition used on its own, it is that definition's set; copied in with `..`, it is the
   set of the braces it is copied into; narrowed by (`Counter: Stateful: { … }`), it is the
   refining definition's set, `Counter`.
+
+There is **no `self`**. What it was wanted for is already said without it:
+
+- *A field brought by `:`.* Since `:` has a direction (question 49), the fields of the left
+  of `A: B` are names inside `B`'s braces: `last` in `Counter`'s braces is `Stateful`'s
+  field, read bare. `self.last` would say the same thing longer.
+- *The whole value*, every field it has, those added later by narrowing included: the name a
+  definition gives its value, `Room: r: { … }` (below). It is chosen by the writer, so a
+  struct inside still reaches the outer value by its name, where `self` would mean the inner
+  one.
 
 ```graph
 Stateful: { last: Self | None };
 Counter:  Stateful: { clicks: [Inc; _], count: (last.count ?? 0) + clicks.len };
 // in Counter, `last` is `Counter | None`, so `last.count` is checked against Counter's fields
 
-Money: { cents: Int,
+Money: m: { cents: Int,
     display: f"{(cents / 100).floor}.{cents % 100:02} EUR",
-    owed:    match cents < 0 { true => Self: { cents: 0 - cents }, false => self },
+    owed:    match cents < 0 { true => Self: { cents: 0 - cents }, false => m },
 };
 
-described: { repr: (join: { parts: [f"{k}: {v.repr}" for [k, v] in (data: { of: self }).value],
-                            by: ", " }).text };
-Point: { x: Int32, y: Int32, ..described };      // in the copy, `self` is the Point
+described: d: { repr: (join: { parts: [f"{k}: {v.repr}" for [k, v] in (data: { of: d }).value],
+                               by: ", " }).text };
+Point: { x: Int32, y: Int32, ..described };      // in the copy, `d` is the Point
 ```
 
 **What other languages do.**
@@ -2889,33 +2957,38 @@ Point: { x: Int32, y: Int32, ..described };      // in the copy, `self` is the P
 - *Jsonnet*: `self` is the object after every later `+`, and a later `+` may *replace* a
   field a base worked from, so a base's promise can be broken from outside.
 - *Nix*: `rec { … }` fixes names where written; late binding is a hand-written fix-point.
-- *CUE*: no `self`; an alias (`X={ … }`) names a value.
+- *CUE*: no `self`; an alias (`X={ … }`) names a value, as the name of one's own does here.
 
 **Options that were weighed.**
 
 - **(a) No provided name; a definition names its value with a pattern name** (`Element: e:
   Html: { … }`, built below). Nothing provided, but each definition picks a name, and no
   name exists for the set, so `Stateful` cannot be written.
-- **(b) `self` and `Self` provided** (decided). One spelling everywhere, the same as Rust's,
-  and `Stateful` is one ordinary line. Cost: two names the compiler provides, listed in one
-  place.
-- **(c) A field of every value** (`v.self`, `v.type`): forbidden by CLAUDE.md, since every
+- **(b) `self` and `Self` provided.** One spelling everywhere, the same as Rust's. Weighed
+  first; `self` was dropped once `:` became directional, since a field brought by `:` is
+  then a name in the braces and the whole value has a name of its own already. Two names
+  for one thing is one too many.
+- **(c) `Self` provided, the value named by a name of its own** (decided): `Stateful` is one
+  ordinary line, and nothing else is provided.
+- **(d) A field of every value** (`v.self`, `v.type`): forbidden by CLAUDE.md, since every
   struct would seem to have a field nobody wrote.
 
 **Consequences.** Since narrowing only narrows, the Jsonnet pitfall does not arise: what a
-field worked out from `self` can change by is more being known, never a field replaced. A
-field that needs itself through `self` has no value (`{ a: self.a + 1 }`), as `{ a: a + 1
-}`. In Rust, `self` is `self` and `Self` is `Self`. The pattern name below stays: it names
-an outer value from inside nested braces, where `self` is the inner one.
+field worked out from the value's own name can change by is more being known, never a field
+replaced. A field that needs itself through that name has no value (`r: { a: r.a + 1 }`), as
+`{ a: a + 1 }`. In Rust, `Self` is `Self`, and the value's own name is `self`. `self` written
+in a program is a name like any other, and nothing defines it: "nothing called `self` is
+here", with a note that a struct's fields are named directly.
 
-**Detail to settle when building: `Self` under narrowing.** `Stateful: { last: Self | None
-}` works only if `Self` there means `Counter`. So `Self` is the set of the definition that
-refines, not of the one it is written in. Options: (i) the definition the text is written
-in (`Stateful`: then `last` has no `count` and `Stateful` is useless); (ii) the definition
-the statement defines, `Counter` in `Counter: Stateful: { … }`, and in a chain `A: B: C: {
-… }` the name `A` (recommended: it is Rust's trait `Self`); (iii) the nearest refining one
-(`B` for `C`), which makes a chain's meaning depend on how it is grouped. In a narrowing
-written in place, `(Stateful: { … })`, `Self` is the set of that expression.
+**Not built yet: `Self`.** It waits for state (question 45), its first user. **Detail to
+settle when building: `Self` under narrowing.** `Stateful: { last: Self | None }` works
+only if `Self` there means `Counter`. So `Self` is the set of the definition that refines,
+not of the one it is written in. Options: (i) the definition the text is written in
+(`Stateful`: then `last` has no `count` and `Stateful` is useless); (ii) the definition the
+statement defines, `Counter` in `Counter: Stateful: { … }`, and in a chain `A: B: C: { … }`
+the name `A` (recommended: it is Rust's trait `Self`); (iii) the nearest refining one (`B`
+for `C`), which makes a chain's meaning depend on how it is grouped. In a narrowing written
+in place, `(Stateful: { … })`, `Self` is the set of that expression.
 
 ### A name of one's own: `e: …` (built 2026-11-23)
 
@@ -3520,8 +3593,8 @@ of `f"…"`, a `for` whose name pattern held an `&` beside `in`, two statements 
 intersect with `&`. Here they are one operation, so one sign.
 
 **Open, for you.** (a) The `e: Html: { … }` naming of question 72 reads the same as before:
-the first name of a chain that nothing in scope has. Self-reference is the provided `self`
-and `Self` (question 72). (b) A narrowing inside a hole of `f"…"` takes
+the first name of a chain that nothing in scope has. The set of the refining definition is
+the provided `Self` (question 72); there is no `self`. (b) A narrowing inside a hole of `f"…"` takes
 parentheses, since `:` there starts Rust's format spec: `f"{(x: Int).abs}"`.
 
 Built: `crates/graph-syntax/src/book/parse.rs` (`expr`, `head`, `both`, `statement_after`),

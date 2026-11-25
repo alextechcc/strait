@@ -388,6 +388,10 @@ pub struct Refine {
     pub left: String,
     /// Where `A: B` is written.
     pub at: proc_macro2::Span,
+    /// Whether `B` is braces written there (an error about a field is then at the field).
+    pub braces: bool,
+    /// `B` as the program writes it (`{ … }` for braces), for errors.
+    pub right: String,
 }
 
 /// The struct values one evaluator made, so that their memos can be emptied when it is

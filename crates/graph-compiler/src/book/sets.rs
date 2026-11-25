@@ -914,6 +914,11 @@ impl Ev {
 
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         use V::*;
+        // a value asked whether it is in a struct set is read at each field the set says
+        // something about (`unused.rs`)
+        if let Struct(_) = s {
+            self.note_read_all(s);
+        }
         // a set that can be listed is, as a set, its members
         if let Listed(l) = s {
             let l = l.clone();

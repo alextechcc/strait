@@ -55,8 +55,9 @@ error[E-NEVER]: `a` has no value: `300` (line 2) is not in `Int8` (line 1)
   = because: `Int8` is `Int: >= -128: <= 127` (prelude)
 ```
 
-In a struct, the field named is the one the emptiness starts at, not a field computed from
-it; the fields it emptied on the way are a step of why:
+A struct given a field on the right of `:` is checked against what the left says of it, at
+the field ([Combining](../set-operations/combining.md)). The right side only narrows: a value
+outside the left's set, or a set wider than it, is refused there, with the two sets:
 
 ```graph
 Room: { w: Int32, h: Int32, area: w * h };
@@ -64,10 +65,29 @@ k:    Room: { w: "wide", h: 4 };
 ```
 
 ```text
-error[E-NEVER]: `k.w` has no value: `"wide"` (line 2) is not in `Int32` (line 1)
- --> rooms.graph:2:1
+error[E-NARROW]: `Room` says `w` is `Int32`, and `"wide"` is not in it: `:` narrows what is on its left, and nothing would be left
+ --> rooms.graph:2:15
   |
 2 | k:    Room: { w: "wide", h: 4 };
+  |               ^^^^^^^^^
+  = because: `Room: { … }` refines `Room`: what is on the right may only narrow `w`
+```
+
+Statements about one name in pieces are not a `:`: none refines another, and what they leave
+empty is told as an empty value. In a struct, the field named is the one the emptiness starts
+at, not a field computed from it; the fields it emptied on the way are a step of why:
+
+```graph
+Room: { w: Int32, h: Int32, area: w * h };
+k:    Room;
+k:    { w: "wide", h: 4 };
+```
+
+```text
+error[E-NEVER]: `k.w` has no value: `"wide"` (line 3) is not in `Int32` (line 1)
+ --> rooms.graph:2:1
+  |
+2 | k:    Room;
   | ^
   = because: `k.area` has no value because `k.w` has none
   = because: `Int32` is `Int: >= -2147483648: <= 2147483647` (prelude)
@@ -90,3 +110,44 @@ A name or a field nothing defines is answered with the one it is a slip of (``he
 mean `width`?``), or with what the same thing is called here when the word is another
 language's: `xs.length` is `xs.len`, `null` is a set with the tag `None` in it, `if` is a
 `match`, and `a = 3` is `a: 3`.
+
+## Warnings
+
+A warning does not stop a program building: it points at something that is most likely a
+mistake. `cargo graph lint` and `graph!` print them after the errors, in the same form, with
+`warning` in place of `error`.
+
+**A field added that nothing reads** (`W-UNUSED`). A field added on the right of `:` to a
+struct of the program (`k: Room: { … }`, where `Room` has no field of that name) that
+nothing reads is most likely a slip: it is the one the direction of `:` cannot refuse,
+since a struct may always be given more fields, so a misspelt field is a new one. The
+warning names the nearest field of the left that the braces do not give:
+
+```graph
+Room: { w: Int32, h: Int32, area: w * h };
+k:    Room: { widht: 3, h: 4 };
+export Size: { extra: Int32, total: k.h + extra };
+```
+
+```text
+warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
+ --> rooms.graph:2:15
+  |
+2 | k:    Room: { widht: 3, h: 4 };
+  |               ^^^^^
+  = because: `Room` has no field `widht`, so `:` adds one
+  = help: did you mean `w`?
+```
+
+What counts as read is what the program reads, as the compiler works it out: a name used, a
+field read with `.`, by its name inside braces, by a pattern, by a walk (`for k: v in s`),
+by a test against a struct set, and whatever an export holds (Rust reads it). Nothing is
+decided from how a name is spelt. It is measured in a program that exports something, from
+its exports. Not measured, and so never warned about: a file that exports nothing (a
+notebook, the REPL, a file to include: each of its names is there to be asked about), a
+top-level name (every file is also a notebook, whose names are shown or asked about), the
+files a program includes and the prelude, the names a pattern makes and does not use, the
+fields of a struct that are not added with `:` (a value handed to Rust or to the page is
+read where the compiler does not see it), and a field added to a struct of an included file
+or of the library (an element walks the attributes it is given, and the page's runtime
+reads a component's `key`).

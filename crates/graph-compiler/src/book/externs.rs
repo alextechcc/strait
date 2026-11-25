@@ -200,7 +200,7 @@ pub(crate) fn compile_with_externs(
     files: super::include::Files,
     noting_uses: bool,
 ) -> Result<super::BookProgram, super::Error> {
-    let (program, _) = split_exports(program)?;
+    let (program, exports) = split_exports(program)?;
     let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
     let doc = program.doc;
     for it in program.items {
@@ -215,6 +215,7 @@ pub(crate) fn compile_with_externs(
         if noting_uses {
             ev.uses = Some(Default::default());
         }
+        ev.note_exports(&exports);
         register(ev, &fns, &tys)
     })
 }

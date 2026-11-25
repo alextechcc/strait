@@ -492,6 +492,7 @@ impl Ev {
         let V::Struct(sv) = src else {
             return Ok(None);
         };
+        self.note_read_all(src);
         if sv.has("len") || sv.has("first") {
             return Ok(None);
         }

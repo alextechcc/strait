@@ -226,6 +226,7 @@ impl Ev {
                 let nv = self.narrow(v, &shape, p.span)?;
                 let mut acc = f;
                 for fp in fields {
+                    self.note_read(&nv, &fp.field.name);
                     let x = self.get_field(nv.clone(), &fp.field.name, fp.field.span)?;
                     let fi = self.walk(&x, &fp.pattern, env, out, arm)?;
                     acc = self.fit_and(acc, fi);

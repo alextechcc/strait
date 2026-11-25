@@ -968,7 +968,8 @@ fn s13_the_errors_the_page_prints() {
     let blocks = code_blocks(&page("left/when-a-program-does-not-build.md"));
     let mut seen = 0;
     for (k, (info, text)) in blocks.iter().enumerate() {
-        if info != "text" || !text.starts_with("error[") {
+        let warning = text.starts_with("warning[");
+        if info != "text" || !(text.starts_with("error[") || warning) {
             continue;
         }
         let file = text
@@ -987,6 +988,8 @@ fn s13_the_errors_the_page_prints() {
             }
         };
         let e = match source(&program).evaluate() {
+            // a warning: the program builds, and the first warning is the one printed
+            Ok(p) if warning => p.warnings().into_iter().next().expect("the program warns"),
             Ok(_) => panic!("builds:\n{program}"),
             Err(e) => e,
         };

@@ -26,7 +26,9 @@ Each of these is `never`, so none of them builds wherever its value is needed:
 - `trip + 1`: neither side's `add` has a value for a length and a number.
 - `(DegreesC: { amount: 20 }) * trip`: a temperature has an offset, so no arm of `mul`
   takes the pair, and the result is `never`.
-- `Length: { unit: hour }`: an hour's dims are not a length's.
+- `Length: { unit: hour }`: an hour's dims are not a length's. This one is refused where it
+  is written, at `unit: hour`, since the braces on the right of `:` only narrow what
+  `Length` says of `unit` ([Combining](../set-operations/combining.md)).
 - `(convert: { from: trip, to: hour }).value`: the same, inside `convert`.
 
 And `trip == metres` does not build at all: a quantity has no `eq`.
