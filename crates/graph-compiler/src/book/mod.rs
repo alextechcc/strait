@@ -49,6 +49,7 @@ pub(crate) mod sets;
 pub(crate) mod show;
 pub(crate) mod strict;
 pub(crate) mod twins;
+pub(crate) mod unused;
 pub(crate) mod val;
 pub mod view;
 
@@ -87,6 +88,7 @@ pub(crate) fn compile_parsed(
 ) -> Result<BookProgram, Error> {
     // `include` (section 12): the files' statements, in place
     let program = include::expand_in(program, dir, files)?;
+
     // `export` (section 12) is what Rust sees: nothing of it changes what a name is
     let program = &graph_syntax::book::Program {
         items: program
@@ -138,7 +140,11 @@ fn check_one(ev: &mut Ev, i: usize, seen: &mut HashSet<Vec<usize>>) -> Result<()
     // reported where such a value is used, not for the definition itself
     let name = ev.defs[i].name.clone();
     let needs_before = ev.needs_itself.len();
+    // what an export holds is read by Rust: every field worked out while checking it is read
+    let root = ev.unused.exported.contains(&name) as u32;
+    ev.unused_all += root;
     let checked = ev.check(&v, &name, seen);
+    ev.unused_all -= root;
     for x in &mut ev.needs_itself[needs_before..] {
         x.2.get_or_insert(i);
     }
@@ -774,6 +780,7 @@ impl BookProgram {
     pub fn warnings(&self) -> Vec<Error> {
         let ev = self.ev.borrow();
         let mut out = ev.warnings.clone();
+        out.extend(ev.unused_warnings());
         let mut never: Vec<&Error> = ev
             .rest_arms
             .values()

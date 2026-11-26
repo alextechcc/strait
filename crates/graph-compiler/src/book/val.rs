@@ -370,6 +370,28 @@ pub struct StructV {
     pub twin: RefCell<Option<Rc<StructV>>>,
     /// Whether this value has been looked for among the values needed before (`twins.rs`).
     pub keyed: Cell<bool>,
+    /// The `:`s this value was made by (`A: B`, section 3, "Combining"): which of its pieces
+    /// came from `A` and which from `B`. A field `A` says something about may only be
+    /// narrowed by `B`; that is checked where the field is worked out (`eval.rs`,
+    /// `field_statements`).
+    pub refines: RefCell<Vec<Refine>>,
+}
+
+/// One `A: B` a struct value was made by: its pieces `start..mid` came from `A`, and
+/// `mid..end` from `B`.
+#[derive(Clone)]
+pub struct Refine {
+    pub start: usize,
+    pub mid: usize,
+    pub end: usize,
+    /// `A` as the program writes it, for errors.
+    pub left: String,
+    /// Where `A: B` is written.
+    pub at: proc_macro2::Span,
+    /// Whether `B` is braces written there (an error about a field is then at the field).
+    pub braces: bool,
+    /// `B` as the program writes it (`{ … }` for braces), for errors.
+    pub right: String,
 }
 
 /// The struct values one evaluator made, so that their memos can be emptied when it is
@@ -458,6 +480,7 @@ impl StructV {
             state: RefCell::new(None),
             twin: RefCell::new(None),
             keyed: Cell::new(false),
+            refines: RefCell::new(Vec::new()),
         });
         let n = made.1.get();
         made.1.set(n + 1);
@@ -527,6 +550,10 @@ pub enum Frame {
     Library,
     /// The braces of a struct: its names are the fields of `this`.
     Struct { group: Rc<Group>, this: Rc<StructV> },
+    /// Just outside the braces `B` of `A: B`: the fields of `A`, which are names inside `B`
+    /// as its own fields are (section 3, "Combining"). Each is the field of the value the
+    /// braces describe, the `this` of the `Struct` frame just inside this one.
+    Refined(Rc<BTreeSet<String>>),
     /// A `match` arm: the names its pattern makes.
     Local(HashMap<String, V>),
     /// A name a `for` over a struct gives a member's value (`v` of `for k: v in s`): the

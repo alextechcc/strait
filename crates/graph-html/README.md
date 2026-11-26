@@ -21,7 +21,7 @@ narrowing with a contract; the host keeps it. The contracts are ordinary structs
 Fields:   Component: { state: "fields", start: {}, view: _ };
 Reducer:  Component: { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
             keep_messages: Bool, messages: List, view: _ };
-EventLog: Component: { state: "log", events: List, view: _ };
+EventLog: Component: { state: "log", events: List };
 ```
 
 Any of them may also have a `key`. An element's handler is a field `on` + the event's name.

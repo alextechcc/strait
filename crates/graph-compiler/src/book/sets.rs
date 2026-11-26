@@ -598,6 +598,9 @@ impl Ev {
                     return Ok(Struct(b));
                 }
                 let mut pieces = a.pieces.clone();
+                // where each of `b`'s pieces is kept (`None`: said once already), for the
+                // `:`s each side was made by (`StructV::refines`)
+                let mut kept_at: Vec<Option<usize>> = Vec::with_capacity(b.pieces.len());
                 // a piece both sides have (`show_user: UserProfile` given a value of
                 // `UserProfile: { … }`) is one statement, said once: two things with the
                 // same definition are the same thing (section 1)
@@ -638,7 +641,10 @@ impl Ev {
                         _ => false,
                     };
                     if !dup {
+                        kept_at.push(Some(pieces.len()));
                         pieces.push(p.clone());
+                    } else {
+                        kept_at.push(None);
                     }
                 }
                 // the other side says nothing this one does not (`{}`, any struct): the same
@@ -647,7 +653,19 @@ impl Ev {
                     return Ok(Struct(a));
                 }
                 let inst = a.inst.get().or(b.inst.get());
-                Struct(StructV::new(pieces, inst, &self.made))
+                let m = StructV::new(pieces, inst, &self.made);
+                // each side keeps the `:`s it was made by, at its pieces' new places
+                let mut refines = a.refines.borrow().clone();
+                let n = m.pieces.len();
+                let at = |i: usize| kept_at[i..].iter().flatten().next().copied().unwrap_or(n);
+                for r in b.refines.borrow().iter() {
+                    let (start, mid, end) = (at(r.start), at(r.mid), at(r.end.min(kept_at.len())));
+                    if start < mid && mid < end {
+                        refines.push(super::val::Refine { start, mid, end, ..r.clone() });
+                    }
+                }
+                *m.refines.borrow_mut() = refines;
+                Struct(m)
             }
             (List(a), List(b)) => self.meet_lists(&a, &b, span)?,
             (a, b) => self.meet_sets(a, b, span)?,
@@ -896,6 +914,11 @@ impl Ev {
 
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         use V::*;
+        // a value asked whether it is in a struct set is read at each field the set says
+        // something about (`unused.rs`)
+        if let Struct(_) = s {
+            self.note_read_all(s);
+        }
         // a set that can be listed is, as a set, its members
         if let Listed(l) = s {
             let l = l.clone();

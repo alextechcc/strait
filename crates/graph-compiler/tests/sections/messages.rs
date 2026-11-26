@@ -86,7 +86,7 @@ fn another_languages_word_for_it() {
     says("a: String;", &["`Str`"]);
     says("a: i32;", &["`Int32`"]);
     says("a: f64;", &["`Float64`"]);
-    says("p: { w: 3, a: self.w };", &["no name for itself"]);
+    says("p: { w: 3, a: self.w };", &["a field is named directly", "`Room: r: { … }`"]);
 }
 
 // ---------------------------------------------------------------- fields
@@ -176,7 +176,12 @@ fn the_field_named_is_the_one_the_emptiness_starts_at() {
     // `area` is empty only because `w` is: `w` is named, with both of its statements
     says(
         "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { w: \"wide\", h: 4 };",
-        &["`k.w` has no value", "`\"wide\"` (line 2) is not in `Int32` (line 1)", "`k.area` has no value because `k.w` has none"],
+        &["`Room` says `w` is `Int32`, and `\"wide\"` is not in it", "what is on the right may only narrow `w`"],
+    );
+    // two pieces of one definition are not a `:`: the emptiness is named as before
+    says(
+        "Room: { w: Int32, h: Int32, area: w * h };\nk: Room;\nk: { w: \"wide\", h: 4 };",
+        &["`k.w` has no value", "`k.area` has no value because `k.w` has none"],
     );
     says(
         "T: { a: Int8: 300, b: a + 1, c: b * 2 };",

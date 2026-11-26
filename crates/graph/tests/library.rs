@@ -389,7 +389,7 @@ fn a_rust_type_keeps_a_set() {
 /// Was `{ value: 7, ..Above5 }` (`..` filled in fields); now `Above5: { value: 7 }` (`:`
 /// narrows; `..` copies, section 3). `{:?}` reads a `repr`, which `Above5` now gives. `saturate` and `to_float64` are replaced by a `match`
 /// and `0.float`.
-const ABOVE: &str = "Above5: { value: Int32: > 5, repr: (format: { text: \"Above5 {}\", with: [value] }).value };
+const ABOVE: &str = "Above5: { value: Int32: > 5, repr: (format: { text: \"Above5 {}\", with: [^value] }).value };
 seven: Above5: { value: 7 };
 seven_is_its_type: match seven { Above5 => true, _ => false };
 shown: (format: { text: \"{:?}\", with: [seven] }).value;

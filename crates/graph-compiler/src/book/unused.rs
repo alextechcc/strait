@@ -1,0 +1,234 @@
+//! Names and fields the program defines and nothing reads (book, "When a program does not
+//! build", Warnings). A warning, never an error: it points at a likely mistake, most often a
+//! misspelt field added with `:` (`k: Room: { widht: 3 }`).
+//!
+//! What counts as read is what the program reads, as the evaluator sees it: a name looked up,
+//! a field read with `.`, by its name in braces, by a pattern, by a walk (`for k: v in s`), or
+//! shown. Nothing is decided from how a name is spelt.
+
+use super::eval::Ev;
+use super::val::{Lit, Piece, StructV, V};
+use super::Error;
+use graph_syntax::book as ast;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+#[derive(Default)]
+pub struct Unused {
+    /// (literal, field): a field some value made from that literal was read by the program.
+    pub reads: HashSet<(usize, String)>,
+    /// For a literal on the right of `A: B`: how `A` is written, and its fields (a field of
+    /// `A` written in `B` narrows it; any other is added).
+    pub refines: HashMap<usize, (String, BTreeSet<String>)>,
+    /// The literals on the right of a `:` whose left is a struct of an included file or of
+    /// the library: their added fields are not measured.
+    pub not_measured: HashSet<usize>,
+    /// (literal, field): a field of the left of `A: B` that `B` gives (an input of `A`).
+    pub given: HashSet<(usize, String)>,
+    /// The literals written in the program's own file, as they were met.
+    pub own: Vec<(Rc<Lit>, proc_macro2::Span)>,
+    /// The names the program exports (`export name;`): what Rust reads.
+    pub exported: HashSet<String>,
+    /// Whether the program's own file exports anything. What is read is measured from the
+    /// exports; a file that exports nothing is a set of names to be asked about (a notebook,
+    /// the REPL, a file to include), each of them there to be read from outside.
+    pub has_exports: bool,
+}
+
+/// The literals a field read of `v` reads from.
+fn structs_in(v: &V, out: &mut Vec<Rc<StructV>>, depth: u32) {
+    if depth > 8 {
+        return;
+    }
+    match v {
+        V::Struct(sv) => out.push(sv.clone()),
+        V::Union(xs) => xs.iter().for_each(|x| structs_in(x, out, depth + 1)),
+        V::Choice(_, a, b) => {
+            structs_in(a, out, depth + 1);
+            structs_in(b, out, depth + 1);
+        }
+        V::Guarded(_, x) | V::Res(_, x) => structs_in(x, out, depth + 1),
+        _ => {}
+    }
+}
+
+impl Ev {
+    /// The program's `export` lines: what Rust reads.
+    pub fn note_exports(&mut self, exports: &[ast::Export]) {
+        self.unused.exported.extend(exports.iter().map(|x| x.name.name.clone()));
+        self.unused.has_exports = !self.unused.exported.is_empty();
+    }
+
+    /// The program read the field `f` of `v`.
+    pub fn note_read(&mut self, v: &V, f: &str) {
+        let mut svs = Vec::new();
+        structs_in(v, &mut svs, 0);
+        for sv in svs {
+            self.note_read_of(&sv, f);
+        }
+    }
+
+    /// The program read the field `f` of the struct `sv`.
+    pub fn note_read_of(&mut self, sv: &Rc<StructV>, f: &str) {
+        for p in &sv.pieces {
+            if let Piece::Lit { lit, skip, .. } = p {
+                if lit.written.contains(f) && !skip.contains(f) {
+                    self.unused.reads.insert((lit.key, f.to_string()));
+                }
+            }
+        }
+    }
+
+    /// The program read every field of `v` (a walk, a value shown).
+    pub fn note_read_all(&mut self, v: &V) {
+        let mut svs = Vec::new();
+        structs_in(v, &mut svs, 0);
+        for sv in svs {
+            for p in &sv.pieces {
+                if let Piece::Lit { lit, skip, .. } = p {
+                    for f in lit.written.iter() {
+                        if !skip.contains(f) {
+                            self.unused.reads.insert((lit.key, f.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `A: B` with both sides structs: which of `B`'s fields narrow `A`'s, and which of
+    /// `A`'s fields `B` gives.
+    pub fn note_refine(&mut self, left: &str, a: &Rc<StructV>, b: &Rc<StructV>) {
+        let (fa, fb) = (a.fields(), b.fields());
+        // a struct of an included file or the library: what it does with a field added to
+        // it (an element walks its attributes, the page's runtime reads a component's `key`)
+        // is seen only where it runs, so an added field is not measured
+        let own = |ev: &Ev, sv: &Rc<StructV>| {
+            sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if ev.unused.own.iter().any(|(l, _)| l.key == lit.key)))
+        };
+        let measured = own(self, a);
+        for p in &b.pieces {
+            if let Piece::Lit { lit, .. } = p {
+                if !measured {
+                    self.unused.not_measured.insert(lit.key);
+                }
+                let e = self
+                    .unused
+                    .refines
+                    .entry(lit.key)
+                    .or_insert_with(|| (left.to_string(), BTreeSet::new()));
+                e.1.extend(fa.iter().cloned());
+            }
+        }
+        for p in &a.pieces {
+            if let Piece::Lit { lit, .. } = p {
+                for f in lit.written.iter().filter(|f| fb.contains(*f)) {
+                    self.unused.given.insert((lit.key, f.clone()));
+                }
+            }
+        }
+    }
+
+    /// The warnings: each field added with `:` to a struct of the program's own file that
+    /// nothing reads, in a file that exports something.
+    pub fn unused_warnings(&self) -> Vec<Error> {
+        let u = &self.unused;
+        let mut out = Vec::new();
+        // a file that exports nothing is a set of names to be asked about (a notebook, the
+        // REPL, a library to include): any of its names, and any field of them, may be read
+        // from outside, so nothing is measured
+        if !u.has_exports {
+            return out;
+        }
+        // the literals inside each top-level name's statements, and the names Rust reads
+        let mut owner: HashMap<usize, usize> = HashMap::new();
+        // (a top-level name nothing reads is not measured: every file is also a notebook,
+        // whose names are shown or asked about where the compiler does not see it)
+        for (i, d) in self.defs.iter().enumerate().take(self.n_user) {
+            if d.scope != 0 || d.lib {
+                continue;
+            }
+            for s in &d.sources {
+                if let super::eval::Source::Stmt(st) | super::eval::Source::Pat(st) = s {
+                    st.each_expr(&mut |e: &ast::Expr| {
+                        if matches!(e.kind, ast::ExprKind::Struct { .. }) {
+                            owner.insert(e as *const ast::Expr as usize, i);
+                        }
+                    });
+                }
+            }
+        }
+        let mut seen: HashSet<(usize, String)> = HashSet::new();
+        for (lit, _) in &u.own {
+            let def = owner.get(&lit.key).copied();
+            // a literal of a name Rust reads: its fields are outputs
+            if let Some(i) = def {
+                if u.exported.contains(&self.defs[i].name) {
+                    continue;
+                }
+            }
+            // only a field added with `:` is measured: what else a value holds may be read
+            // where the compiler does not see it (by Rust, by the page's runtime)
+            let Some(added) = u.refines.get(&lit.key) else { continue };
+            if u.not_measured.contains(&lit.key) {
+                continue;
+            }
+            for st in &lit.stmts {
+                let Some(n) = st.left.as_name() else { continue };
+                let f = &n.name;
+                let key = (lit.key, f.clone());
+                if u.reads.contains(&key) || u.given.contains(&key) || !seen.insert(key) {
+                    continue;
+                }
+                match Some(added) {
+                    // a field of the left narrowed: the field is the left's
+                    Some((_, fa)) if fa.contains(f) => continue,
+                    Some((left, fa)) => {
+                        let names: Vec<String> = fa.iter().cloned().collect();
+                        let mut w = Error::new(
+                            "W-UNUSED",
+                            n.span,
+                            format!("`{f}` is added to {left}, and nothing reads it"),
+                        )
+                        .with_because(format!("{left} has no field `{f}`, so `:` adds one"));
+                        // the nearest field of the left, else the nearest one these braces do
+                        // not give that starts the same way (`widht` for `w`)
+                        let written: BTreeSet<&String> = lit.written.iter().collect();
+                        let open: Vec<String> =
+                            names.iter().filter(|n| !written.contains(n)).cloned().collect();
+                        let near = super::library::closest(f, &names).map(str::to_string).or_else(|| {
+                            open.iter()
+                                .filter(|n| n.chars().next() == f.chars().next())
+                                .min_by_key(|n| distance(f, n))
+                                .cloned()
+                        });
+                        if let Some(c) = near {
+                            w = w.with_help(format!("did you mean `{c}`?"));
+                        }
+                        out.push(w);
+                    }
+                    None => {}
+                }
+            }
+        }
+        out.sort_by_key(|w| (w.line(), w.column()));
+        out
+    }
+}
+
+/// How many letters must change to turn `a` into `b`.
+fn distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut prev = row[0];
+        row[0] = i;
+        for j in 1..=b.len() {
+            let cur = row[j];
+            row[j] = (row[j] + 1).min(row[j - 1] + 1).min(prev + usize::from(a[i - 1] != b[j - 1]));
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}

@@ -316,7 +316,7 @@ Component: Html: { view: { content_type: "text/html", html: Str }, text: "{}", w
 // `^count` the value now (section 3). A handler may also hold `was: { … }`, the values it was
 // worked out from: when those are no longer the component's, the click is refused
 // (compare-and-set).
-Fields: Component: { state: "fields", start: {}, view: _ };
+Fields: Component: { state: "fields", start: {} };
 
 // The handler holds a message; `update` says what a message does to the model it `was`, and
 // the runtime keeps `(update: { was: model, message }).now`, the new `model`. `start` is the
@@ -324,11 +324,11 @@ Fields: Component: { state: "fields", start: {}, view: _ };
 // gives them as `messages` (for a history, an undo or a replay: `run` folds them again); a
 // component that does not give `keep_messages` keeps none.
 Reducer: Component: { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
-           keep_messages: Bool, messages: List, view: _ };
+           keep_messages: Bool, messages: List };
 
 // The handler holds an event; the runtime adds it to the end of `events`, which starts empty,
 // and the component's facts are read from that list.
-EventLog: Component: { state: "log", events: List, view: _ };
+EventLog: Component: { state: "log", events: List };
 
 // ---- components: daisyUI ---------------------------------------------------------------
 // A component is a struct with a `view`, an element made from its other fields. It goes

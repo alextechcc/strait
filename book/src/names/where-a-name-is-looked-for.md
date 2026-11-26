@@ -22,9 +22,13 @@ makes a new name, which hides the included one here ([Rust](../rust/README.md)).
 - `{ name }` says the field `name` and the name `name` around the braces are one value: it
   is short for `name: ^name`. `comment: { show_user }` gives `comment` the `show_user` of
   the struct it is written in, and `{ x }: point` names `point.x` as `x`.
-- The names of a definition's braces are the fields written in any of its pieces and those
-  `..` copies in. A field that only the other side of `:` brings is not one of them. To use
-  it, say it: `number_type: _` narrows nothing and makes the name usable.
+- The names of a definition's braces are the fields written in any of its pieces, those
+  `..` copies in, and, for braces on the right of `:`, the fields of what is on its left:
+  in `Counter: Base: { next: twice + 1 }`, `twice` is `Base`'s field, of this value
+  ([Combining](../set-operations/combining.md)). A field that another statement's `:`
+  brings is not one of them, nor a field of the right of a `:` in the braces on its left.
+  A field of the left hides a name of the same spelling outside, and is hidden by one the
+  braces write.
 - To name one field of another struct, use a path: `Room.area` is the set of every room's
   area.
 - To name the value the braces describe, as a whole, give it a name in front of them:

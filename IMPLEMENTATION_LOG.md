@@ -2408,3 +2408,39 @@ stages, each with the workspace's tests.
 - **Frozen prelude names**: `library_tests.rs::the_names_every_program_sees_are_frozen`.
 - Tests: `s03_name_patterns.rs`, `export_errors.rs`, `fields_by_name_rust.rs`, three corpus
   entries.
+
+## `:` has a direction (2026-11-25, branch `directional-narrowing`, OPEN_QUESTIONS 49, 64, 72)
+
+- **The rule.** In `A: B`, `B` refines `A`. A struct value made by `A: B` keeps which of its
+  pieces came from which side (`val.rs`, `StructV::refines`, kept through every later `:` by
+  `sets.rs`, `meet`). Where a field is worked out (`eval.rs`, `field_statements`), what `B`'s
+  pieces say of it is compared with what `A`'s say (`check_refine`): nothing left, or a set
+  strictly wider, is `E-NARROW` at the field (at the `:` when `B` is a name). A value, one
+  not known yet included, is never wider. Pieces of one definition are met with no
+  direction, as before.
+- **Names.** The braces on the right of a `:` are read in a scope with the left's fields
+  (`Frame::Refined`, `refined_env`, `meaning`): each is the field of the value the braces
+  describe. No `self` (question 72).
+- **Warnings.** `W-UNUSED` (`unused.rs`): in a file that exports something, a field added on
+  the right of `:` to a struct of the program that nothing reads ("did you mean" the nearest
+  field of the left the braces do not give). Reads are what the evaluator sees the program
+  read (a name, `.x`, a pattern, a walk, a struct set a value is tested against, and
+  whatever an export holds), never spelling. Top-level names and other fields are not
+  measured (notebook cells show names; Rust and the page's runtime read values the compiler
+  does not see); tried first, they warned about a dozen names the examples show.
+- **Programs changed:** `html.graph` (`view: _` in `Fields`, `Reducer`, `EventLog`, and its
+  README), the prelude's `replace` (names its value: `join`'s `text` hides its own), the
+  book's `Rectangle`, `Above5`'s `repr` in `crates/graph/tests/library.rs` (`^value`), and
+  the tests that expected `never` from a contradiction on the right of `:`.
+
+## The first arm that fits wins (2026-11-25, branch `directional-narrowing`, OPEN_QUESTIONS 90)
+
+- `matching.rs`, `eval_match`: the arms are asked top to bottom; the first that fits every
+  value is taken, and before it the arms that may fit are asked in order (`if t1 … else if
+  t2 … else`). The refusal of two arms a value may both fit is gone, and so is "at most one
+  arm that is only a name". Inside arm *k* the value is narrowed by the arms above it
+  (`take_nth`, `excluded`). Coverage is checked as before.
+- `W-ARM-NEVER` now names any arm the arms above it cover (after `_`, `> 3` after `> 0`, `_`
+  after arms covering every value), in every place the `match` is worked out on a set.
+- The Rust is an ordered `match` (`4.. => 2, 1.. => 1, _ => 0`); open `Circle | Square`
+  builds with no telling-apart field.

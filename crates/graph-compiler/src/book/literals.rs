@@ -279,7 +279,7 @@ impl Ev {
 
 /// The file an expression is written in: 0 for the program's own, an included file's
 /// scope, or `None` for the library.
-fn file_of(env: &Env) -> Option<usize> {
+pub(crate) fn file_of(env: &Env) -> Option<usize> {
     let mut cur = Some(env.clone());
     while let Some(e) = cur {
         match &e.frame {

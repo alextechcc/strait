@@ -3,8 +3,8 @@
 The examples use `Room` and `kitchen` from [Combining](combining.md).
 
 `..name` inside braces copies every field of that struct into them. A field written in
-the same braces replaces the copied one. Anything said about the field elsewhere, in
-another piece of the definition or on the other side of `:`, narrows it as usual:
+the same braces replaces the copied one. Anything said about the field in another piece of
+the definition narrows it as usual:
 
 ```graph
 origin: { x: 0, y: 0 };
@@ -22,9 +22,32 @@ the names of the copied struct's fields mean the fields of the new struct; any o
 means what it meant where it was written. `{ ..Span, lo: 9, hi: 2 }` is `never` (`Span` is
 on [Conditions](conditions.md)).
 
+## Copying, then checking
+
 `..` does not check that the copy is what the original was: a field written beside it
 replaces the copied one, and is not checked against it. `{ ..kitchen, area: "big" }`
-builds, and is not a `Room`. To say that a struct meets another, use `:`, which narrows.
+builds, and is not a `Room`. To say that a struct meets another, put the other on the left
+of `:` ([Combining](combining.md)), which checks every field of the braces against it, the
+copied ones included. That is how usual values are written: the usual values are a plain
+struct, copied in with `..`, and the struct they are for checks them:
+
+```graph
+Size:            "sm" | "md" | "lg";
+Button:          { size: Size, label: Str, class: f"btn btn-{size}" };
+button_defaults: { size: "md" };
+
+save: Button: { ..button_defaults, label: "Save" };               // size "md"
+big:  Button: { ..button_defaults, size: "lg", label: "Go" };     // size "lg" replaces "md"
+```
+
+`..button_defaults` fills the fields the braces do not write, as Rust's struct update
+(`Button { label, ..defaults }`) does; a field written beside it replaces the copied one;
+and `Button:` checks every field of the result. `Button: { ..button_defaults, size: "huge"
+}` is refused at `size: "huge"`, which is not a `Size`, as an error naming the field and
+both sets.
+
+## Building on a struct
+
 Here `Shape` is anything with an area and a perimeter that are the same kind of number,
 and `Rectangle` is a `Shape`:
 
@@ -35,7 +58,6 @@ NumberKind:   in number_kinds;             // one of the three sets
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
 
 Rectangle: Shape: {
-    ..Shape,
     width:     number_type,
     height:    number_type,
     area:      width * height,
@@ -43,26 +65,10 @@ Rectangle: Shape: {
 };
 ```
 
-`..Shape` brings `Shape`'s fields, `number_type` among them, into the braces, and the
-`area` and `perimeter` written there replace the copied ones. `Shape:` then checks that
-the result is still a `Shape`: its `area` must still be of the type.
-
-To use a field the other side of `:` brings without copying anything, say it in the braces:
-
-```graph
-Rectangle: Shape: {
-    number_type: _,
-    width:       number_type,
-    height:      number_type,
-    area:        width * height,
-    perimeter:   width * 2 + height * 2,
-};
-```
-
-`number_type: _` narrows nothing: the value already has a `number_type`, from `Shape`. It
-makes `number_type` one of the names of these braces, so `width: number_type` is this
-value's. A path names a field of a named set: `Shape.number_type` is any kind a `Shape`
-may have, not this value's.
+`Shape`'s fields are names inside the braces on the right of `Shape:`, so `width:
+number_type` is this value's `number_type`, with nothing copied. The `area` and `perimeter`
+written there narrow `Shape`'s: each must still be of the type. A path names a field of a
+named set: `Shape.number_type` is any kind a `Shape` may have, not this value's.
 
 `number_type` holds a set: one of the three kinds of number. It does not hold a number,
 which is what `number_type: Numeric` would say, since the members of `Numeric` are

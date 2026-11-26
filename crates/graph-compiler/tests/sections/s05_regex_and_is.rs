@@ -36,9 +36,11 @@ fn regex_asks_only_about_something_known_to_be_a_text() {
 }
 
 #[test]
-fn regex_arms_that_overlap_do_not_build() {
-    // "ab" matches both
-    does_not_build("S: { t: Str, k: match t { r\"a.*\" => 1, r\".*b\" => 2, _ => 3 } };");
+fn regex_arms_that_overlap_take_the_first() {
+    // "ab" matches both: the first is taken
+    let src = "S: { t: Str, k: match t { r\"a.*\" => 1, r\".*b\" => 2, _ => 3 } };\n";
+    shows(&format!("{src}x: (S: {{ t: \"ab\" }}).k;"), "x", "1");
+    shows(&format!("{src}x: (S: {{ t: \"cb\" }}).k;"), "x", "2");
     builds("S: { t: Str, k: match t { r\"a.*\" => 1, r\"b.*\" => 2, _ => 3 } };");
 }
 

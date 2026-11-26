@@ -14,13 +14,15 @@ a: > 0;
 a: 3;              // a is 3: it is an Int32, above zero, and 3
 ```
 
-This is the same as writing the sets in one chain: `a: Int32: > 0: 3;`. Each `:` narrows
-what is before it by what is after it, so a chain says the same as its statements one by
-one.
+This is the same set as writing them in one chain: `a: Int32: > 0: 3;`. Each `:` narrows
+what is before it by what is after it. A chain has a direction: what is after a `:`
+refines what is before it, and may say more but not contradict it or widen it (for the
+fields of a struct, this is checked where they are written, [Combining](combining.md)), so
+the wider set comes first.
 
 Statements have no order, so there is no "earlier" or "later" statement about a name.
-Wherever in the scope they are written, all of them hold, and every use of the name sees
-the result of all of them.
+Wherever in the scope they are written, all of them hold, none refines another, and every
+use of the name sees the result of all of them.
 
 **A set may be empty. A value may not.** `Int8: > 200` has nothing in it. It is `never`,
 the empty set. Inside a set it simply adds nothing: `Int32 | (Int8: > 200)` is `Int32`. A

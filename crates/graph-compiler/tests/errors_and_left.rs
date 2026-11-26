@@ -287,14 +287,14 @@ fn errors() {
     assert_eq!(code("v: match 3 { 0 => 1, _ => 2 };"), "ok");
     // a text has no `add` (section 9)
     assert_eq!(code("v: 1 + \"a\";"), "E-NO-FIELD");
-    // a plain number is never a float: `x` is empty where `value` needs it
+    // a plain number is never a float: `x: 2.5` leaves nothing of `f`'s `x`
     assert_eq!(
         refused(
             "f: { x: Float64, value: x + 1 }; g: { n: Int32, value: (f: { x: 2.5 }).value + n };",
             "g"
         )
         .as_deref(),
-        Some("E-NEVER")
+        Some("E-NARROW")
     );
     // a text and a number leave nothing: `v` is never, which builds while unused
     assert_eq!(code("v: Str; v: 3;"), "E-NEVER");
@@ -317,21 +317,18 @@ fn errors_of_the_notation() {
     // nothing is called, and `=` gives no name a value
     assert_eq!(code("f: { x: Int32, value: x }; y: f(3);"), "E-SYNTAX");
     assert_eq!(code("x = 3;"), "E-SYNTAX");
-    // a value must not fit two arms (section 5)
-    assert_eq!(
-        code("v: match 3 { > 0 => 1, > 2 => 2, _ => 3 };"),
-        "E-MATCH"
-    );
+    // a value may fit two arms: the first is taken (section 5)
+    assert_eq!(show("v: match 3 { > 0 => 1, > 2 => 2, _ => 3 };", "v"), "1");
     assert_eq!(
         code("f: { x: Int32, value: match x { > 0 => 1, > 5 => 2, _ => 3 } };"),
-        "E-MATCH"
+        "ok"
     );
     assert_eq!(
         code("f: { x: Int32, value: match x { > 0 => 1, 0 => 2, _ => 3 } };"),
         "ok"
     );
-    // at most one arm is only a new name
-    assert_eq!(code("v: match 3 { 0 => 1, _ => 2, _ => 3 };"), "E-MATCH");
+    // a second arm that is only a name is never taken: a warning, not an error
+    assert_eq!(show("v: match 3 { 0 => 1, _ => 2, _ => 3 };", "v"), "2");
     // statements about one name all hold; what leaves nothing is never
     assert_eq!(code("a: Int8; a: > 200;"), "E-NEVER");
     assert_eq!(show("a: Int16: > 100; a: 120;", "a"), "120");
@@ -510,14 +507,12 @@ fn an_exact_number_and_a_float_not_known_are_compared_as_the_program_runs() {
 
 #[test]
 fn a_list_pattern_and_a_struct_pattern_on_its_fields_may_both_fit() {
+    // both may fit: the first written is taken
     assert_eq!(
         code("f: { v: _, w: match v { [x] => 1, { first: Int32 } => 2, _ => 3 } };"),
-        "E-MATCH"
+        "ok"
     );
-    assert_eq!(
-        code("r: match [5] { [x] => 1, { first: Int32 } => 2, _ => 3 };"),
-        "E-MATCH"
-    );
+    assert_eq!(show("r: match [5] { [x] => 1, { first: Int32 } => 2, _ => 3 };", "r"), "1");
 }
 
 #[test]

@@ -907,8 +907,9 @@ by_fields: {
 // "Structs say what is known"). One that says all of its fields is narrowed by a rule over
 // every name: a field whose name is not one of its own is `never`, so it cannot be given.
 // The names are read from the struct given as `of`, so they are written once. `of` is a
-// field of its own, apart from `value`: `:` does not care about order, so a rule inside
-// `value` that walked `value` would see every field given to it later as one of its own.
+// field of its own, apart from `value`: a rule inside `value` that walked `value` would see
+// every field given to it later as one of its own (the direction of `:` orders what may be
+// said about a field, not which fields the value has).
 // Nothing here is provided: a walk, a rule over names and a `match`.
 /// A struct that has the fields of `of` and no others, as `value`: `of` narrowed by a rule
 /// that a member whose name is not in `names` (the names `of` writes, computed ones too) is
@@ -982,8 +983,8 @@ split_from: { cs: _, bs: _, at: Nat, start: Nat,
 /// ```
 /// (replace: { text: "a-b-c", this: "-", with: "+" }).text_after
 /// ```
-replace: { text: Str, this: Str, with: Str,
-    text_after: (join: { parts: (split: { text, by: this }).parts, by: with }).text };
+replace: r: { text: Str, this: Str, with: Str,
+    text_after: (join: { parts: (split: { text: r.text, by: this }).parts, by: with }).text };
 
 // Whether `text` begins with `this`, ends with it, or has it anywhere in it, as Rust's
 // `starts_with`, `ends_with` and `contains`. The empty text is at the start, at the end and

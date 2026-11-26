@@ -3,9 +3,11 @@
 A struct that says all of its fields, written with the prelude's `Only`.
 
 A struct says nothing about fields it does not write ([Structs say what is
-known](structs-say-what-is-known.md)), so a misspelt field given to it is just one more
-field: `Room: { widht: 3, h: 4 }` builds, and its `area` waits for a `width` nobody gives.
-A struct that should have its own fields and no others says so with `Only`:
+known](structs-say-what-is-known.md)), and the right of `:` may add fields
+([Combining](../set-operations/combining.md)), so a misspelt field given to it is one more
+field: `Room: { widht: 3, h: 4 }` builds, its `area` waits for a `width` nobody gives, and
+the compiler can only warn that nothing reads `widht`. A struct that should have its own
+fields and no others says so with `Only`, and then an added field is an error:
 
 ```graph
 Point: (Only: { of: { x: Int32, y: Int32 } }).value;
@@ -56,10 +58,12 @@ hand.
 
 **Why `of` is a field of its own.** It would be shorter to narrow by `Only` directly,
 `Point: Only: { x: Int32, y: Int32 }`, with `Only` walking the value it narrows. That cannot
-mean "these fields": `:` does not care about order, so `Only: { x, y }: { x: 1, yy: 2 }` is
-the same set as `Only: { x, y, yy: 2 }`, and a walk of the value finds `yy` among its own
-fields ([Naming the value being defined](../names/naming-the-value.md)). The fields that
-are allowed have to be held apart from the value they are about, and that is `of`.
+mean "these fields". `:` has a direction ([Combining](../set-operations/combining.md)), but
+what it orders is what may be said, not what the value is: `Point: { x: 1, yy: 2 }` is one
+value with three fields, and a walk of it finds `yy` among its own fields ([Naming the value
+being defined](../names/naming-the-value.md)), whichever braces wrote it. Nothing inside a
+set can tell the fields of its definition from those given later. The fields that are
+allowed have to be held apart from the value they are about, and that is `of`.
 
 ## Adding fields
 
@@ -77,8 +81,8 @@ n:     Named: { x: 1, y: 2, name: "start" };
 ## Choosing between them
 
 Two structs narrowed by `Only` with different fields have no value in common: a value of
-one has a field the other says is `never`. So a `match` between them needs no field that
-tells them apart ([Arms over structs](../match/arms-over-structs.md)):
+one has a field the other says is `never`. So in a `match` between them no value fits two
+arms, and the order of the arms does not matter ([Arms over structs](../match/arms-over-structs.md)):
 
 ```graph
 Circle: (Only: { of: { r: Int32 } }).value;
@@ -89,9 +93,8 @@ area:   { shape: Circle | Square, value: match shape {
 } };
 ```
 
-Without `Only`, `{ r: 1, side: 2 }` is both a `Circle` and a `Square`, and the `match` is
-refused. Structs with the same fields that compute them differently still need a field
-that differs.
+Without `Only`, `{ r: 1, side: 2 }` is both a `Circle` and a `Square`, and takes the first
+arm: the `match` builds either way, and `Only` only makes the order of its arms not matter.
 
 ## In Rust
 

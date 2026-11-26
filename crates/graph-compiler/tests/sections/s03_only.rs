@@ -119,12 +119,13 @@ fn match_on_only_structs_needs_no_field_that_differs() {
                   kind: { v: Circle | Square, k: match v { Circle => \"circle\", Square => \"square\" } };\n";
     shows(&format!("{shapes}a: (kind: {{ v: {{ r: 1 }} }}).k;"), "a", "\"circle\"");
     shows(&format!("{shapes}a: (kind: {{ v: {{ side: 1 }} }}).k;"), "a", "\"square\"");
-    // the same structs, open, overlap: a value could be both
+    // the same structs, open, overlap: a value that is both takes the first arm
     let open = "Circle: { r: Int32 };\nSquare: { side: Int32 };\n\
-                kind: { v: Circle | Square, k: match v { Circle => \"circle\", Square => \"square\" } };\n\
-                a: (kind: { v: { r: 1 } }).k;";
-    let e = refusal(open);
-    assert_eq!(e.code, "E-MATCH", "{}", e.text());
+                kind: { v: Circle | Square, k: match v { Circle => \"circle\", Square => \"square\" } };\n";
+    shows(&format!("{open}a: (kind: {{ v: {{ r: 1 }} }}).k;"), "a", "\"circle\"");
+    // (`{ side: 1 }` given here is a `Circle` whose `r` is not known yet, or a `Square`: which
+    // one is not known while compiling, and the first arm asks for `r`)
+    shows(&format!("{open}a: (kind: {{ v: {{ r: 1, side: 2 }} }}).k;"), "a", "\"circle\"");
     // one closed is enough: no value of the open one is in the closed one when it has a
     // field the closed one refuses
     let one = "Circle: (Only: { of: { r: Int32 } }).value;\nSquare: { side: Int32 };\n\

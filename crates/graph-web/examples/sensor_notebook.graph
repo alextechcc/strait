@@ -112,7 +112,7 @@ export Sensor: {
     events:  Events: match [high, alarm] {
         [true, false] => [Event: {
             level:   "warn",
-            message: f"pressure {smooth:.1} kPa is above {limit} kPa",
+            message: f"pressure {smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
         }],
         [false, true] => [Event: {
             level:   "info",

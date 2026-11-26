@@ -39,6 +39,16 @@ const CORPUS: &[(&str, &str)] = &[
     ("narrowing with nothing in common", "a: Int8: > 200;\n"),
     ("three statements", "a: Int32;\na: > 0;\na: -3;\n"),
     ("text where a number goes", "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { w: \"wide\", h: 4 };\n"),
+    ("text where a number goes, in pieces", "Room: { w: Int32, h: Int32, area: w * h };\nk: Room;\nk: { w: \"wide\", h: 4 };\n"),
+    // ---------------------------------------------------------------- the direction of `:`
+    ("field widened on the right of :", "Room: { w: Int32, h: Int32, area: w * h };\nlab: Room: { w: Int, h: 3 };\n"),
+    ("value contradicted on the right of :", "Room: { w: Int32, h: Int32, area: w * h };\nwide: Room: { w: 10 };\nhall: wide: { w: 3 };\n"),
+    ("definition written on the right of :", "Room: { w: Int32, h: Int32, area: w * h };\nx: { w: 3, h: 4 }: Room;\n"),
+    ("mentioning a field of the left with _", "Shape: { kind: \"a\" | \"b\", area: Int32 };\nSq: Shape: { kind: _, side: Int32, area: side * side };\n"),
+    ("usual value refused by the set", "Size: \"sm\" | \"md\" | \"lg\";\nButton: { size: Size, label: Str };\nbutton_defaults: { size: \"md\" };\nhuge: Button: { ..button_defaults, size: \"huge\", label: \"Go\" };\n"),
+    ("field of the left read in another piece", "Base: { n: Int32, twice: n * 2 };\nC: Base: { a: 1 };\nC: { next: twice + 1 };\n"),
+    ("added field nothing reads (warning)", "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { widht: 3, h: 4 };\nexport Size: { extra: Int32, total: k.h + extra };\n"),
+    ("closed struct given another field", "Point: (Only: { of: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, yy: 2 };\n"),
     ("type rule false (Sound)", "Span: { lo: Int32, hi: Int32, type: lo <= hi };\nt: Span: { lo: 9, hi: 2 };\n"),
     ("type rule false, number", "Positive: { value: Int32, type: value > 0 };\nmy_number: Positive: { value: -1 };\n"),
     ("struct condition false", "S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S: { lo: 9, hi: 2 };\n"),
@@ -55,7 +65,8 @@ const CORPUS: &[(&str, &str)] = &[
     ("operator on structs", "p: { x: 1 };\na: p == p;\n"),
     // ---------------------------------------------------------------- match
     ("match with no arm for a value", "f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };\n"),
-    ("match arm never reached", "v: match 3 { 0 => 1, _ => 2, _ => 3 };\n"),
+    ("match arm never reached", "s: { n: Int32, v: match n { 0 => 1, _ => 2, _ => 3 } };\n"),
+    ("match arm covered by the arm above (warning)", "s: { n: Int32, w: match n { > 0 => 1, > 3 => 2, _ => 0 } };\n"),
     ("match on a known value, no arm", "v: match 5 { 0 => 1, 1 => 2 };\n"),
     // ---------------------------------------------------------------- lists
     ("pattern that fits in several ways", "[..a, ..b]: [1, 2, 3];\n"),

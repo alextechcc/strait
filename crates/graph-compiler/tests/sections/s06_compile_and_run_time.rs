@@ -214,8 +214,8 @@ fn bare_set_name_of_the_language_is_a_test() {
 fn unknown_bare_name_in_an_arm_is_a_catch_all() {
     // `limt` is misspelt: it names nothing, so it is a new name and fits anything
     shows("limit: 10;\nx: match 3 { limt => limt + 1 };", "x", "4");
-    // and, as a name that fits anything, it is the one default arm
-    does_not_build("limit: 10;\nx: match 3 { limt => 1, _ => 0 };");
+    // and, as a name that fits anything, it takes every value: the arm after it is never taken
+    shows("limit: 10;\nx: match 3 { limt => 1, _ => 0 };", "x", "1");
 }
 
 #[test]
