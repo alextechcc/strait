@@ -27,6 +27,8 @@ pub struct Unused {
     pub given: HashSet<(usize, String)>,
     /// The literals written in the program's own file, as they were met.
     pub own: Vec<(Rc<Lit>, proc_macro2::Span)>,
+    /// Their keys.
+    pub own_keys: HashSet<usize>,
     /// The names the program exports (`export name;`): what Rust reads.
     pub exported: HashSet<String>,
     /// Whether the program's own file exports anything. What is read is measured from the
@@ -99,12 +101,12 @@ impl Ev {
     /// `A: B` with both sides structs: which of `B`'s fields narrow `A`'s, and which of
     /// `A`'s fields `B` gives.
     pub fn note_refine(&mut self, left: &str, a: &Rc<StructV>, b: &Rc<StructV>) {
-        let (fa, fb) = (a.fields(), b.fields());
+        let fa = a.fields();
         // a struct of an included file or the library: what it does with a field added to
         // it (an element walks its attributes, the page's runtime reads a component's `key`)
         // is seen only where it runs, so an added field is not measured
         let own = |ev: &Ev, sv: &Rc<StructV>| {
-            sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if ev.unused.own.iter().any(|(l, _)| l.key == lit.key)))
+            sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if ev.unused.own_keys.contains(&lit.key)))
         };
         let measured = own(self, a);
         for p in &b.pieces {
@@ -117,12 +119,16 @@ impl Ev {
                     .refines
                     .entry(lit.key)
                     .or_insert_with(|| (left.to_string(), BTreeSet::new()));
-                e.1.extend(fa.iter().cloned());
+                for f in &fa {
+                    if !e.1.contains(f) {
+                        e.1.insert(f.clone());
+                    }
+                }
             }
         }
         for p in &a.pieces {
             if let Piece::Lit { lit, .. } = p {
-                for f in lit.written.iter().filter(|f| fb.contains(*f)) {
+                for f in lit.written.iter().filter(|f| b.has(f)) {
                     self.unused.given.insert((lit.key, f.clone()));
                 }
             }

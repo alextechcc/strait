@@ -3,6 +3,7 @@
 //! time.
 
 use super::*;
+use std::sync::mpsc::RecvTimeoutError;
 
 /// Limits on what one session or one input may cost.
 #[derive(Clone, Copy, Debug)]
@@ -79,7 +80,12 @@ pub(crate) struct Session {
     /// The pages that keep state (`live.rs`): a lock of their own, so that a click is
     /// answered while the session is busy (a runner being built).
     pub(crate) live: Arc<Mutex<crate::live::Pages>>,
+    /// The session's mark on the warm workers it used (`App::job_warm`).
+    pub(crate) warm: u64,
 }
+
+/// The next session's `warm` mark.
+static NEXT_WARM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Session {
     pub(crate) fn new() -> Session {
@@ -101,6 +107,7 @@ impl Session {
             flow_known: None,
             runner_rust: None,
             live: Default::default(),
+            warm: NEXT_WARM.fetch_add(1, Ordering::SeqCst),
         }
     }
 }
@@ -133,6 +140,45 @@ pub struct App {
     pub(crate) worker: PathBuf,
     /// The runner cells: where they are built, and those running.
     pub(crate) runners: crate::runner::Runners,
+    /// The warm workers free now, the one used last at the end (`job_warm`).
+    pub(crate) warm: Mutex<Vec<Warm>>,
+}
+
+/// A worker's answer (`{"ok": …}` or `{"error": …}`), from one that ended well (`ended_well`).
+fn answer_of(out: &[u8], ended_well: bool) -> Result<Value, String> {
+    let answer: Option<Value> = serde_json::from_slice(out).ok();
+    match answer {
+        Some(v) if ended_well => {
+            if let Some(e) = v.get("error").and_then(Value::as_str) {
+                Err(e.to_string())
+            } else {
+                Ok(v["ok"].clone())
+            }
+        }
+        _ => Err("the compile stopped: it ran out of memory or stack, or failed".into()),
+    }
+}
+
+/// How long a warm worker is kept unused.
+const WARM_IDLE: Duration = Duration::from_secs(5 * 60);
+
+/// A warm worker (`graph-web --worker --warm`): a child that does a session's jobs one after
+/// another, keeping what it compiled. It has the limits a compile has (its memory, its time
+/// for each job), and ends when dropped.
+pub(crate) struct Warm {
+    /// The session it worked for last (`Session::warm`).
+    owner: u64,
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    answers: std::sync::mpsc::Receiver<Vec<u8>>,
+    used: Instant,
+}
+
+impl Drop for Warm {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 /// A compile slot, given back when dropped (whatever happens to the compile).
@@ -163,6 +209,7 @@ impl App {
             next_id: AtomicUsize::new(1),
             worker: worker.into(),
             runners: crate::runner::Runners::new(crate::runner::Runners::default_dir(), Default::default()),
+            warm: Mutex::new(Vec::new()),
         }
     }
 
@@ -181,11 +228,38 @@ impl App {
     /// The same, given `timeout` (a job done once for each program, its runner's Rust, is
     /// given longer than one asked on every edit).
     pub(crate) fn job_within(&self, job: Value, timeout: Duration) -> Result<Value, String> {
+        self.job_of(None, job, timeout)
+    }
+
+    /// A job of a session (`Session::warm`): done in a warm worker that session used before
+    /// when one is free, so that what it compiled for the session's last jobs is there.
+    pub(crate) fn job_warm(&self, owner: u64, job: Value) -> Result<Value, String> {
+        self.job_of(Some(owner), job, self.limits.timeout)
+    }
+
+    fn job_of(&self, owner: Option<u64>, job: Value, timeout: Duration) -> Result<Value, String> {
         if self.running.fetch_add(1, Ordering::SeqCst) >= self.limits.max_running {
             self.running.fetch_sub(1, Ordering::SeqCst);
             return Err("busy: too many programs are being compiled; try again in a moment".into());
         }
         let _slot = Slot(self.running.clone());
+        let started = Instant::now();
+        let kind = job["job"].as_str().unwrap_or("").to_string();
+        if let Some(dir) = std::env::var_os("GRAPH_WEB_JOB_DUMP") {
+            let n = self.next_id.fetch_add(1, Ordering::SeqCst);
+            let _ = std::fs::write(PathBuf::from(dir).join(format!("{n:04}-{kind}.json")), job.to_string());
+        }
+        let out = match owner {
+            Some(owner) => self.job_in_warm(owner, job, timeout),
+            None => self.job_in_child(job, timeout),
+        };
+        if std::env::var_os("GRAPH_WEB_JOB_TIMES").is_some() {
+            eprintln!("graph-web: job {kind} {} ms", started.elapsed().as_millis());
+        }
+        out
+    }
+
+    fn job_in_child(&self, job: Value, timeout: Duration) -> Result<Value, String> {
         let mut cmd = std::process::Command::new(&self.worker);
         cmd.arg("--worker")
             .stdin(std::process::Stdio::piped())
@@ -232,17 +306,93 @@ impl App {
                 timeout.as_secs()
             ));
         };
-        let answer: Option<Value> = serde_json::from_slice(&out).ok();
-        match answer {
-            Some(v) if status.success() => {
-                if let Some(e) = v.get("error").and_then(Value::as_str) {
-                    Err(e.to_string())
-                } else {
-                    Ok(v["ok"].clone())
+        answer_of(&out, status.success())
+    }
+
+    /// A job done in a warm worker of `owner`'s (one started when none is free). A worker
+    /// that was warm and is gone (it ended after its last job, for its memory or its time) is
+    /// replaced, and the job given to the new one.
+    fn job_in_warm(&self, owner: u64, job: Value, timeout: Duration) -> Result<Value, String> {
+        let line = job.to_string();
+        for _ in 0..2 {
+            let (mut w, fresh) = match self.take_warm(owner) {
+                Some(w) => (w, false),
+                None => (self.start_warm(owner, timeout)?, true),
+            };
+            let sent = writeln!(w.stdin, "{line}").and_then(|_| w.stdin.flush());
+            let answer = match sent {
+                Ok(()) => w.answers.recv_timeout(timeout),
+                Err(_) => Err(RecvTimeoutError::Disconnected),
+            };
+            match answer {
+                Ok(out) => {
+                    let r = answer_of(&out, true);
+                    self.give_back_warm(w);
+                    return r;
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(format!("this took longer than {} s, and was given up", timeout.as_secs()));
+                }
+                Err(RecvTimeoutError::Disconnected) if !fresh => continue,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        Err("the compile stopped: it ran out of memory or stack, or failed".into())
+    }
+
+    /// A free warm worker of `owner`'s that is still running; those idle too long end.
+    fn take_warm(&self, owner: u64) -> Option<Warm> {
+        let mut pool = lock(&self.warm);
+        pool.retain_mut(|w| w.used.elapsed() < WARM_IDLE && matches!(w.child.try_wait(), Ok(None)));
+        let i = pool.iter().rposition(|w| w.owner == owner)?;
+        Some(pool.remove(i))
+    }
+
+    /// A warm worker given back after a job: kept while it runs, the least recently used
+    /// ending when more than `max_running` are kept.
+    fn give_back_warm(&self, mut w: Warm) {
+        if !matches!(w.child.try_wait(), Ok(None)) {
+            return;
+        }
+        w.used = Instant::now();
+        let mut pool = lock(&self.warm);
+        pool.push(w);
+        while pool.len() > self.limits.max_running {
+            pool.remove(0);
+        }
+    }
+
+    fn start_warm(&self, owner: u64, timeout: Duration) -> Result<Warm, String> {
+        let mut cmd = std::process::Command::new(&self.worker);
+        cmd.arg("--worker")
+            .arg("--warm")
+            .arg((self.limits.memory / 2).to_string())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(if std::env::var_os("GRAPH_WEB_JOB_TIMES").is_some() { std::process::Stdio::inherit() } else { std::process::Stdio::null() });
+        // its processor time in all: what it may take before it ends, and one job more
+        limit_child(&mut cmd, self.limits.memory, Duration::from_secs(crate::worker::WARM_CPU_SECONDS) + timeout);
+        let mut child = cmd.spawn().map_err(|_| "cannot start a compile".to_string())?;
+        let stdin = child.stdin.take().ok_or("cannot start a compile")?;
+        let out = child.stdout.take().ok_or("cannot start a compile")?;
+        let (tx, answers) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut r = std::io::BufReader::new(out);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                // an answer is a line; one over 64 MB is cut (and then is no JSON)
+                match std::io::BufRead::read_until(&mut r.by_ref().take(64 << 20), b'\n', &mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if tx.send(std::mem::take(&mut line)).is_err() {
+                            break;
+                        }
+                    }
                 }
             }
-            _ => Err("the compile stopped: it ran out of memory or stack, or failed".into()),
-        }
+        });
+        Ok(Warm { owner, child, stdin, answers, used: Instant::now() })
     }
 
     pub(crate) fn new_id(&self) -> String {

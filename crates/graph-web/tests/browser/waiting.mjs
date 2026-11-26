@@ -39,7 +39,9 @@ const fills = {
   units: [["type", "distance_amount", 0, "100"], ["type", "taken_amount", 0, "9.58"]],
   sensor: [["add", "samples"], ["type", "samples", 0, "2000"], ["type", "avg", 0, "1.5"], ["type", "last", 0, "1"], ["tick", "alarm"]],
   "plain-page": [["type", "count", 0, "3"], ["type", "name", 0, "Ann"]],
-  page: [["add", "users"], ["type", "users", 0, "u1"], ["type", "users", 1, "Ann"], ["type", "selected", 0, "u1"], ["add", "comments"], ["type", "comments", 0, "u1"], ["type", "comments", 1, "hello"]],
+  // (`selected` is one of the users' ids: picked among them once they are given)
+  page: [["add", "users"], ["type", "users", 0, "u1"], ["type", "users", 1, "Ann"], ["type", "users", 2, "u2"], ["type", "users", 3, "Bob"],
+    ["pick", "selected", 0, '"u1"'], ["add", "comments"], ["type", "comments", 0, "u1"], ["type", "comments", 1, "hello"]],
   inputs: [["type", "id", 0, "5"], ["type", "code", 0, "ABC"], ["pick", "note", 0, "Some"], ["type", "note", 0, "fragile"], ["pick", "size", 0, "Large"],
     ["pick", "shape", 0, "Square"], ["type", "shape", 0, "2"], ["add", "prices"], ["type", "prices", 0, "tea"], ["type", "prices", 1, "3"], ["tick", "rush"],
     ["add", "items"], ["type", "items", 0, "pen"], ["type", "items", 1, "2"]],
@@ -63,12 +65,12 @@ for (const [label, options] of kinds) {
   page.on("dialog", d => d.accept());
   await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
   // nothing is being worked out, and has not been for a moment (a build may take a while)
-  const idle = async (ms = 240000) => {
+  const idle = async (ms = 240000, polls = 8) => {
     const t = Date.now(); let quiet = 0;
     while (Date.now() - t < ms) {
       const busy = await page.evaluate(() => !document.querySelector("#busy").hidden);
       quiet = busy ? 0 : quiet + 1;
-      if (quiet >= 8) return true;
+      if (quiet >= polls) return true;
       await page.waitForTimeout(150);
     }
     return false;
@@ -116,6 +118,9 @@ for (const [label, options] of kinds) {
     const named = [...new Set(s.waits.flatMap(w => [...w.text.matchAll(/(\w+) \([^)]*is not taken\)/g)].map(m => m[1])))];
     check(named.every(n => s.refused.some(r => r.startsWith(n + ": "))), `${label} ${id}: every input not taken says so beside its editor (${named}; ${s.refused.map(r => r.split(":")[0])})`);
     for (const [what, name, k, value] of fills[id] || []) {
+      // (what the last value given changes is drawn first: a control drawn again while it
+      // is tapped is no longer the one tapped)
+      await idle(240000, 3);
       const r = await control(name);
       // (a list is added to by typing in its empty row, the last)
       if (what === "add") await press(r.locator(".vrow.vnew input.v").first());

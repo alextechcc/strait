@@ -18,7 +18,9 @@
 //   the inputs waits for them;
 // - what is typed into a row just added to a list replaces the value the row starts at;
 // - the Docs pane's back leaves a search;
-// - the marks of the selection follow the text when the notebook's width changes.
+// - the marks of the selection follow the text when the notebook's width changes;
+// - a change of an input of the reactive page is shown in under PAGE_CHANGE_MS (500 ms by
+//   default), the median of several changes.
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
@@ -150,6 +152,49 @@ check(JSON.stringify(m1.have) === JSON.stringify(m1.want), `the uses of a name a
 await page.setViewportSize({ width: 950, height: 900 }); await settle(page, 900);
 const m2 = await marks();
 check(JSON.stringify(m2.have) === JSON.stringify(m2.want) && JSON.stringify(m2.want) !== JSON.stringify(m1.want), `and where they are after the notebook's width changed (${JSON.stringify(m2)})`);
+
+// ---- a change of an input of the reactive page is shown soon: the median of several changes
+// (time from the change to the page in the Application tab showing it) is under
+// PAGE_CHANGE_MS, 500 ms by default (once 1 to 5 s: each change compiled the program afresh
+// several times, in a new process each)
+{
+  const ctx2 = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+  const p2 = await ctx2.newPage();
+  p2.on("pageerror", e => errors.push(e.message));
+  const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await p2.waitForTimeout(10); } return false; };
+  await p2.goto(base + "/"); await p2.waitForSelector(".cell textarea");
+  await p2.selectOption("#examples", "page");
+  const row = p => p2.locator(`#apexports .row.inp[data-p="${p}"]`);
+  const shown = () => p2.frameLocator('#apexports .ap-out[data-o="html"] iframe').locator("body").innerText({ timeout: 200 });
+  await until(async () => await row("users").locator("input").count() >= 2, 120000);
+  const users = row("users").locator("input");
+  await users.nth(0).fill("u1"); await users.nth(1).fill("Ann");
+  await until(async () => await users.count() >= 4, 60000);
+  await users.nth(2).fill("u2"); await users.nth(3).fill("Bob");
+  const selected = () => row("selected").locator("select").first();
+  await until(async () => (await selected().locator("option").count()) === 2, 60000);
+  await selected().selectOption({ label: '"u1"' });
+  const ready = await until(async () => /Profile: Ann/.test(await shown()), 120000);
+  check(ready, `the reactive page shows the user picked (${(await shown().catch(() => "")).replace(/\n/g, " | ")})`);
+  const times = [];
+  const change = async (set, want) => {
+    await p2.waitForTimeout(400);
+    const t = Date.now();
+    await set();
+    const ok = await until(async () => want.test(await shown()), 20000);
+    times.push(ok ? Date.now() - t : Infinity);
+  };
+  for (let k = 0; k < 3; k++) {
+    await change(() => selected().selectOption({ label: '"u2"' }), /Profile: Bob/);
+    await change(() => selected().selectOption({ label: '"u1"' }), /Profile: Ann/);
+  }
+  await change(() => users.nth(1).fill("Annie"), /Profile: Annie/);
+  await change(() => users.nth(1).fill("Ann"), /Profile: Ann\b(?!ie)/);
+  times.sort((a, b) => a - b);
+  const median = times[times.length >> 1], bound = +(process.env.PAGE_CHANGE_MS || 500);
+  check(median <= bound, `a change of an input of the reactive page is shown in ${median} ms (median; bound ${bound} ms; each: ${times.join(" ")})`);
+  await ctx2.close();
+}
 
 check(errors.length === 0, `no error reached the page ${errors.length ? JSON.stringify(errors) : ""}`);
 await browser.close();

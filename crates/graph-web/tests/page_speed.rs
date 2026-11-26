@@ -139,3 +139,49 @@ fn the_reactive_page_runs_in_the_web_repl_within_its_limits() {
     );
     assert!(took < budget, "the Rust pane took {took:?}");
 }
+
+/// A change of one input of the reactive page, once the page has been worked out with its
+/// inputs, is answered soon: the Runner panel's view of the inputs (`/api/flow`) and the
+/// cells with the new value (`/api/tree`). A session's jobs go to a worker kept warm for it,
+/// which keeps the programs it compiled (the program alone, with the values given, with
+/// some of them), and checks an included file (`html.graph`) once, so a change compiles the
+/// program with the new value and little more. Before, each request compiled the program
+/// several times afresh, in a new process: a change took 1 to 5 s in the browser.
+#[test]
+fn a_change_of_an_input_of_the_reactive_page_is_answered_soon() {
+    let app = App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"));
+    let mut sid = None;
+    let cells: Vec<Value> = example_cells("page")
+        .expect("the example")
+        .into_iter()
+        .enumerate()
+        .map(|(i, code)| json!({ "id": format!("c{i}"), "code": code }))
+        .collect();
+    let body = format!("cells={}", enc(&Value::Array(cells).to_string()));
+    let (r, _) = req(&app, &mut sid, "POST", "/api/notebook", &body);
+    assert!(r.get("error").is_none(), "{r}");
+    let users = r#"{ u1: "Ann", u2: "Bo" }"#;
+    // (each change gives words not given before: the program with them is compiled anew)
+    let mut n = 0;
+    let mut change = |selected: &str| -> Duration {
+        n += 1;
+        let comments = format!(r#"[{{ author: "u2", words: "hello {n}" }}]"#);
+        let given = json!([["users", users, "value"], ["comments", comments, "value"], ["selected", format!("\"{selected}\""), "value"]]);
+        let (f, a) = req(&app, &mut sid, "POST", "/api/flow", &format!("given={}", enc(&given.to_string())));
+        assert!(f.get("error").is_none(), "{f}");
+        let (t, b) = req(&app, &mut sid, "GET", &format!("/api/tree?given={}", enc(&given.to_string())), "");
+        assert!(t.get("error").is_none() && t["refused"].is_null(), "{t}");
+        let shown = t["names"].as_array().unwrap().iter().find(|n| n["label"] == "selected").map(|n| n["text"].clone());
+        assert_eq!(shown, Some(json!(format!("\"{selected}\""))), "{t}");
+        a + b
+    };
+    // the first time each value is given (the program is compiled with it)
+    change("u1");
+    change("u2");
+    let mut took: Vec<Duration> = ["u1", "u2", "u1", "u2", "u1", "u2"].iter().map(|s| change(s)).collect();
+    took.sort();
+    let median = took[took.len() / 2];
+    // (a debug build is given ten times as long)
+    let bound = Duration::from_millis(if cfg!(debug_assertions) { 5000 } else { 500 });
+    assert!(median < bound, "a change took {median:?} (the median; each: {took:?})");
+}

@@ -170,6 +170,10 @@ pub struct Ev {
     /// The scope of each condition written at the top of a file (`conds`).
     pub cond_scopes: Vec<usize>,
     pub lits: HashMap<usize, Rc<Lit>>,
+    /// The names each literal mentions freely, by its `key` (`strict.rs`, `lit_free`).
+    pub lit_free: RefCell<HashMap<usize, Rc<BTreeSet<String>>>>,
+    /// `quoted` of each expression asked, by its address (`quoted_of`).
+    pub quoted_memo: RefCell<HashMap<usize, Rc<str>>>,
     /// For each chain looked at (by its place in the source): the name it gives the
     /// value being defined, when it gives one (`value_name`).
     pub value_names: HashMap<usize, Option<String>>,
@@ -416,6 +420,8 @@ impl Ev {
             scope_envs: vec![],
             cond_scopes: vec![],
             lits: HashMap::new(),
+            lit_free: RefCell::new(HashMap::new()),
+            quoted_memo: RefCell::new(HashMap::new()),
             value_names: HashMap::new(),
             here: HashMap::new(),
             lenient: 0,
@@ -571,6 +577,34 @@ impl Ev {
         Ok(())
     }
 
+    /// What an included file is (`check_names`' `CHECKED`): its text, the names it makes and
+    /// what it includes, each the same way; `None` for the program's own file, or a file
+    /// whose text is not known. Two scopes with the same key mean the same names.
+    pub(crate) fn scope_key(&self, k: usize) -> Option<u64> {
+        use std::hash::{Hash, Hasher};
+        fn put(ev: &Ev, k: usize, h: &mut std::collections::hash_map::DefaultHasher, visiting: &mut Vec<usize>) -> Option<()> {
+            if visiting.contains(&k) {
+                return Some(());
+            }
+            visiting.push(k);
+            ev.scope_texts.get(k)?.as_deref()?.hash(h);
+            ev.scope_modules.get(k).hash(h);
+            let mut names: Vec<&String> = ev.scope_names[k].keys().collect();
+            names.sort();
+            names.hash(h);
+            for u in &ev.scope_uses[k] {
+                put(ev, *u, h, visiting)?;
+            }
+            Some(())
+        }
+        if k == 0 {
+            return None;
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        put(self, k, &mut h, &mut Vec::new())?;
+        Some(h.finish())
+    }
+
     /// The names each file sees: its own, then those of the files it includes (section 3:
     /// `include "file";` makes the file's names usable here; a statement here about one of
     /// them makes a new name, which hides the included one here). The program's own file sees
@@ -625,7 +659,7 @@ impl Ev {
     /// outside it).
     fn load_library(&mut self) -> R<()> {
         let lib =
-            graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE).map_err(|e| {
+            super::library::library_program().map_err(|e| {
                 Error::new(
                     e.code,
                     proc_macro2::Span::call_site(),
@@ -1451,7 +1485,8 @@ impl Ev {
             _ => (None, None),
         };
         if let (Some(x), Some(y)) = (&sa, &sb) {
-            self.note_refine(&quoted(left), x, y);
+            let q = self.quoted_of(left);
+            self.note_refine(&q, x, y);
         }
         let r = self.meet(a, b, span)?;
         if let (Some(sa), Some(_), V::Struct(m)) = (sa, sb, &r) {
@@ -1462,12 +1497,12 @@ impl Ev {
                     start: 0,
                     mid,
                     end: m.pieces.len(),
-                    left: quoted(left),
+                    left: self.quoted_of(left).to_string(),
                     at: span,
                     braces: matches!(right.kind, ast::ExprKind::Struct { .. }),
                     right: match right.kind {
                         ast::ExprKind::Struct { .. } => "`{ … }`".to_string(),
-                        _ => quoted(right),
+                        _ => self.quoted_of(right).to_string(),
                     },
                 });
             }
@@ -1911,9 +1946,7 @@ impl Ev {
             }
         }
         group.names.borrow_mut().extend(lit.written.iter().cloned());
-        if super::literals::file_of(env) == Some(0)
-            && !self.unused.own.iter().any(|(l, _)| l.key == lit.key)
-        {
+        if super::literals::file_of(env) == Some(0) && self.unused.own_keys.insert(lit.key) {
             self.unused.own.push((lit.clone(), e.span));
         }
         let mut pieces = Vec::new();
@@ -3196,6 +3229,20 @@ pub fn guard(c: TermId, v: V) -> V {
 /// Whether a set is of structs or lists (its members are told apart by which one they are).
 pub fn structural(v: &V) -> bool {
     matches!(v, V::Struct(_) | V::List(_) | V::Rec(_))
+}
+
+impl Ev {
+    /// `quoted(e)`, worked out once for each expression of the source (by its address, as
+    /// `lits` knows a literal): `A: B` notes how `A` is written each time it is worked out.
+    pub fn quoted_of(&self, e: &ast::Expr) -> Rc<str> {
+        let key = e as *const ast::Expr as usize;
+        if let Some(q) = self.quoted_memo.borrow().get(&key) {
+            return q.clone();
+        }
+        let q: Rc<str> = quoted(e).into();
+        self.quoted_memo.borrow_mut().insert(key, q.clone());
+        q
+    }
 }
 
 /// An expression as written, in backticks, cut short when it is long.

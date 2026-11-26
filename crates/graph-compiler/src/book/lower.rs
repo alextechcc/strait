@@ -326,7 +326,7 @@ pub(crate) fn compile_program(
         items,
         doc: program.doc.clone(),
     };
-    let bp = super::compile_parsed(&stripped, None, Files::Read, |ev| {
+    let bp = super::compile_parsed(&stripped, None, Files::Read, false, |ev| {
         ev.note_exports(&export_lines);
         super::externs::register(ev, &fns, &ext_tys)
     })?;

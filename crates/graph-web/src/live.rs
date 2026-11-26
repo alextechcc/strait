@@ -40,7 +40,7 @@ pub fn page_main() -> i32 {
 }
 
 /// The memory the child holds now (its resident set), in bytes.
-fn resident() -> u64 {
+pub(crate) fn resident() -> u64 {
     std::fs::read_to_string("/proc/self/statm")
         .ok()
         .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())

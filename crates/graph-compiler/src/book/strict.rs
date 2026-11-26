@@ -365,8 +365,7 @@ impl Ev {
                     copied,
                     ..
                 } => {
-                    let outer = place_names(env);
-                    if !outer.is_empty() && lit_mentions(lit, &outer) {
+                    if self.mentions_place(lit, env) {
                         return None;
                     }
                     let mut k: Vec<String> = skip.iter().cloned().collect();
@@ -677,6 +676,7 @@ impl Ev {
     }
 }
 
+/// The names a place gives: the fields of the structs around it and the names arms made.
 fn place_names(env: &Env) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut cur = Some(env.clone());
@@ -695,27 +695,56 @@ fn place_names(env: &Env) -> BTreeSet<String> {
     out
 }
 
+/// Whether a place (`env`) has a name of `names`: a field of a struct around it, or a name
+/// an arm made.
+fn place_has_any(env: &Env, names: &BTreeSet<String>) -> bool {
+    let mut cur = Some(env);
+    while let Some(e) = cur {
+        let found = match &e.frame {
+            Frame::Struct { group, .. } => {
+                let g = group.names.borrow();
+                names.iter().any(|n| g.contains(n))
+            }
+            Frame::Refined(r) => names.iter().any(|n| r.contains(n)),
+            Frame::Local(m) => names.iter().any(|n| m.contains_key(n)),
+            Frame::Member { name, .. } => names.contains(name),
+            _ => false,
+        };
+        if found {
+            return true;
+        }
+        cur = e.parent.as_ref();
+    }
+    false
+}
+
 impl Ev {
     /// Whether a literal mentions a name of the place it is written: a field of a struct
     /// around it, or a name an arm made.
     pub(crate) fn mentions_place(&self, lit: &Lit, env: &Env) -> bool {
-        let outer = place_names(env);
-        !outer.is_empty() && lit_mentions(lit, &outer)
+        let free = self.lit_free(lit);
+        !free.is_empty() && place_has_any(env, &free)
     }
-}
 
-/// Whether a literal mentions any of `names` freely: not counting names made inside it (its
-/// own fields, and the names its patterns make).
-fn lit_mentions(lit: &Lit, names: &BTreeSet<String>) -> bool {
-    let mut free = BTreeSet::new();
-    let bound: BTreeSet<String> = lit.written.iter().cloned().collect();
-    for st in lit.stmts.iter().chain(lit.conds.iter()) {
-        free_in_stmt(st, &bound, &mut free);
+    /// The names a literal mentions freely: not counting names made inside it (its own
+    /// fields, and the names its patterns make). Worked out once for each literal (`lits`
+    /// holds one `Lit` for each literal of the source, by `key`).
+    fn lit_free(&self, lit: &Lit) -> Rc<BTreeSet<String>> {
+        if let Some(f) = self.lit_free.borrow().get(&lit.key) {
+            return f.clone();
+        }
+        let mut free = BTreeSet::new();
+        let bound: BTreeSet<String> = lit.written.iter().cloned().collect();
+        for st in lit.stmts.iter().chain(lit.conds.iter()) {
+            free_in_stmt(st, &bound, &mut free);
+        }
+        for c in &lit.copies {
+            free_in(c, &bound, &mut free);
+        }
+        let free = Rc::new(free);
+        self.lit_free.borrow_mut().insert(lit.key, free.clone());
+        free
     }
-    for c in &lit.copies {
-        free_in(c, &bound, &mut free);
-    }
-    free.iter().any(|n| names.contains(n))
 }
 
 fn free_in_stmt(st: &ast::Statement, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
