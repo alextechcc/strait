@@ -682,23 +682,14 @@ impl Ev {
                 _ => false,
             });
         }
-        let defaults: Vec<usize> = (0..arms.len()).filter(|i| is_default[*i]).collect();
-        if defaults.len() > 1 {
-            return Err(super::Error::new(
-                "E-MATCH",
-                arms[defaults[1]].span,
-                format!(
-                    "this arm is never taken: the arm on line {} is only a name too, and takes every value no other arm fits",
-                    ast::line(arms[defaults[0]].span)
-                ),
-            )
-            .with_because("a `match` has at most one arm that is only a name (section 5)")
-            .with_help("remove one of the two arms"));
-        }
-        let default = defaults.first().copied();
-        let others: Vec<usize> = (0..arms.len()).filter(|i| !is_default[*i]).collect();
-        let mut fits = Vec::new();
-        for &i in &others {
+        // the arms are tried top to bottom, and the first the value fits is taken (section 5)
+        let n = arms.len();
+        let mut fits = Vec::with_capacity(n);
+        for i in 0..n {
+            if is_default[i] {
+                fits.push(Fit::Yes);
+                continue;
+            }
             let mut scratch = Vec::new();
             let f = self.walk(&sv, &arms[i].pattern, env, &mut scratch, true)?;
             // a name said twice in the pattern is one name: the pieces must be the same value
@@ -707,108 +698,80 @@ impl Ev {
             let f = if f == Fit::Partly { Fit::No } else { f };
             fits.push(f);
         }
-        // a value must not fit two arms (section 5)
-        for a in 0..others.len() {
-            for b in a + 1..others.len() {
-                let (fa, fb) = (fits[a], fits[b]);
-                if fa == Fit::No || fb == Fit::No {
-                    continue;
-                }
-                let (ia, ib) = (others[a], others[b]);
-                if fa == Fit::Yes && fb == Fit::Yes {
-                    let what = match self.short_value(&sv) {
-                        Some(w) => format!("`{w}`"),
-                        None => "the value".to_string(),
-                    };
-                    return Err(super::Error::new(
-                        "E-MATCH",
-                        arms[ib].span,
-                        format!(
-                            "{what} fits two arms of this `match`: this one and the arm on line {}",
-                            ast::line(arms[ia].span)
-                        ),
-                    )
-                    .with_because("a value must fit one arm only (section 5)")
-                    .with_help("narrow one of the two patterns so that they have nothing in common"));
-                }
-                let pa = self.pat_set(&arms[ia].pattern, env)?;
-                let pb = self.pat_set(&arms[ib].pattern, env)?;
-                if self.disjoint(&pa, &pb)? {
-                    continue;
-                }
-                if let (Some(ta), Some(tb)) = (self.fit_term(fa), self.fit_term(fb)) {
-                    let m = self.cx.mark();
-                    self.cx.learn(ta, true, false);
-                    let apart = self.cx.contradictory() || self.cx.prove(tb) == V3::No;
-                    self.cx.reset(m);
-                    if apart {
-                        continue;
-                    }
-                }
-                return Err(super::Error::new("E-MATCH", arms[ib].span, format!(
-                    "the compiler cannot see that no value fits both this arm and the arm on line {}",
-                    ast::line(arms[ia].span)
-                ))
-                .with_because("a value must fit one arm only (section 5)")
-                .with_help("narrow one of the two patterns so that they have nothing in common"));
-            }
-        }
-        let yes: Vec<usize> = (0..others.len()).filter(|k| fits[*k] == Fit::Yes).collect();
-        // lint: in every place this `match` was worked out, an arm fit every value the
-        // subject could be, so the arm that names the rest is never taken. Only the arms of
-        // the program's own file are judged: a library's `match` serves programs that use
-        // it otherwise. (`x is P` is a `match` whose arms are written at its own place.)
-        if let Some(d) = default {
-            let written = {
-                let (a, m) = (arms[d].span.start(), span.start());
-                (a.line, a.column) != (m.line, m.column)
-            };
-            let a_set = matches!(sv, V::Ty(_) | V::Res(..) | V::Union(_) | V::Any | V::Num(_));
-            if written && (a_set || yes.is_empty()) && self.in_own_file(env) {
-                let st = arms[d].span.start();
-                let key = (st.line, st.column);
-                let never_here = yes.first().is_some() && a_set;
-                let taken_here = yes.is_empty();
-                let known = self.rest_arms.get(&key).map(|e| (e.0, e.1));
-                // (the warning is written once, the first time it would be true)
-                let w = match (yes.first(), known) {
-                    (Some(&k), None | Some((false, _))) if never_here => Some(
-                        super::Error::new(
-                            "W-ARM-NEVER",
-                            arms[d].span,
-                            format!(
-                                "this arm is never taken: the arm on line {} fits every value this `match` is given",
-                                ast::line(arms[others[k]].span)
-                            ),
-                        )
-                        .with_help("remove the arm, or narrow the other one"),
-                    ),
-                    _ => None,
+        let first_yes = (0..n).find(|&i| fits[i] == Fit::Yes);
+        let reached = first_yes.map_or(n, |y| y + 1);
+        // the arms above `i` that a value may fit, and those of them that are not only a name
+        let above = |i: usize, fits: &[Fit]| -> Vec<usize> { (0..i).filter(|&j| fits[j] != Fit::No).collect() };
+        // lint: an arm that, in every place this `match` was worked out on a set, is covered
+        // by the arms above it is never taken. Only the arms of the program's own file are
+        // judged: a library's `match` serves programs that use it otherwise. (`x is P` is a
+        // `match` whose arms are written at its own place.)
+        let a_set = matches!(sv, V::Ty(_) | V::Res(..) | V::Union(_) | V::Any | V::Num(_));
+        if self.in_own_file(env) {
+            for i in 0..n {
+                let written = {
+                    let (x, m) = (arms[i].span.start(), span.start());
+                    (x.line, x.column) != (m.line, m.column)
                 };
+                if !written {
+                    continue;
+                }
+                let up = above(i, &fits);
+                let never_here = a_set
+                    && match first_yes {
+                        Some(y) if y < i => true,
+                        _ if up.is_empty() || fits[i] == Fit::No => false,
+                        _ => {
+                            let plain: Vec<usize> = up.iter().copied().filter(|&j| !is_default[j]).collect();
+                            let ex = self.excluded(&sv, &plain, arms, env).unwrap_or(sv.clone());
+                            ex.is_never()
+                                || (!is_default[i]
+                                    && matches!(self.walk(&ex, &arms[i].pattern, env, &mut Vec::new(), true), Ok(Fit::No)))
+                        }
+                    };
+                let taken_here = i < reached && fits[i] != Fit::No && !never_here;
+                let st = arms[i].span.start();
+                let key = (st.line, st.column);
+                // the arms that cover it: the first above it that fits every value, else
+                // every arm above it that a value may fit
+                let covering: Vec<usize> = match first_yes {
+                    Some(y) if y < i => vec![y],
+                    _ => up.clone(),
+                };
+                let written_as: Vec<String> = covering
+                    .iter()
+                    .map(|&j| {
+                        let p = &arms[j].pattern;
+                        let t = p.span.source_text().unwrap_or_else(|| "_".to_string());
+                        format!("`{}` (line {})", t.split_whitespace().collect::<Vec<_>>().join(" "), ast::line(p.span))
+                    })
+                    .collect();
                 let e = self
                     .rest_arms
                     .entry(key)
-                    .or_insert_with(|| (false, false, super::Error::new("W-ARM-NEVER", arms[d].span, String::new())));
+                    .or_insert_with(|| (false, false, super::Error::new("W-ARM-NEVER", arms[i].span, String::new())));
+                if never_here && !e.0 {
+                    let by = match written_as.as_slice() {
+                        [one] => format!("the arm {one} above it fits"),
+                        more => format!("the arms {} above it fit", more.join(", ")),
+                    };
+                    e.2 = super::Error::new(
+                        "W-ARM-NEVER",
+                        arms[i].span,
+                        format!("this arm is never taken: {by} every value it would"),
+                    )
+                    .with_because("the arms are tried top to bottom, and the first that fits is taken (section 5)")
+                    .with_help("remove the arm, move it above, or narrow the arms above it");
+                }
                 e.0 |= never_here;
                 e.1 |= taken_here;
-                if let Some(w) = w {
-                    e.2 = w;
-                }
             }
         }
-        if let Some(&k) = yes.first() {
-            return self.take_arm(&sv, &arms[others[k]], env);
-        }
-        let tests: Vec<usize> = (0..others.len())
-            .filter(|k| matches!(fits[*k], Fit::Test(_)))
-            .collect();
+        let tests: Vec<usize> = (0..reached).filter(|&k| matches!(fits[k], Fit::Test(_))).collect();
+        // decided while compiling: the first arm that fits, with none above it to ask
         if tests.is_empty() {
-            // decided while compiling: no arm but the default fits
-            return match default {
-                Some(d) => {
-                    let ex = self.excluded(&sv, &others, arms, env)?;
-                    self.take_default(&ex, &arms[d], env)
-                }
+            return match first_yes {
+                Some(y) => self.take_nth(&sv, arms, y, &is_default, &fits, env),
                 // the arms must cover everything the value is known to be (section 5)
                 None => {
                     let what = match self.short_value(&sv) {
@@ -840,7 +803,7 @@ impl Ev {
         }
         // decided as the program runs: the arms must cover everything the value is known to
         // be, counting what the structs around the `match` say about it (section 5)
-        if default.is_none() {
+        if first_yes.is_none() {
             let mut covered = self.covered(&tests, &fits)?;
             if !covered {
                 covered = self.covered_by_conditions(&tests, &fits, env)?;
@@ -848,17 +811,17 @@ impl Ev {
             if !covered {
                 // arms that are sets of texts: their union must match every text the value
                 // could be, decided with automata (`regex.rs`)
-                let ra: Vec<&ast::Arm> = others.iter().map(|i| &arms[*i]).collect();
+                let ra: Vec<&ast::Arm> = tests.iter().map(|i| &arms[*i]).collect();
                 covered = self.text_arms_cover(&sv, &ra, env)?;
             }
             if !covered {
                 // what is left of the value's set once every arm's set is taken away: nothing
                 // left means the arms cover it (`true`/`false` of a Bool, the tags of a
                 // choice, `Int32`/`Str` of `Int32 | Str`)
-                let left = self.excluded(&sv, &others, arms, env)?;
+                let left = self.excluded(&sv, &tests, arms, env)?;
                 covered = left.is_never();
                 if !covered {
-                    let ra: Vec<&ast::Arm> = others.iter().map(|i| &arms[*i]).collect();
+                    let ra: Vec<&ast::Arm> = tests.iter().map(|i| &arms[*i]).collect();
                     let missing = self.not_covered(&sv, &left, &ra, env)?;
                     let set = self.set_text(&sv, 0);
                     let mut e = super::Error::new(
@@ -880,23 +843,22 @@ impl Ev {
         }
         self.residual += 1;
         let r = (|| -> R<V> {
+            // each arm asked in turn: `if t1 then r1 else if t2 then r2 … else` the first arm
+            // that fits every value left, or the last arm asked when the arms cover the value
             let mut results: Vec<(Option<crate::value::TermId>, V)> = Vec::new();
             for &k in &tests {
                 let Fit::Test(t) = fits[k] else {
                     unreachable!()
                 };
-                let r = self.take_arm(&sv, &arms[others[k]], env)?;
+                let r = self.take_nth(&sv, arms, k, &is_default, &fits, env)?;
                 results.push((Some(t), r));
             }
-            if let Some(d) = default {
-                let ex = self.excluded(&sv, &others, arms, env)?;
-                let r = self.take_default(&ex, &arms[d], env)?;
+            if let Some(y) = first_yes {
+                let r = self.take_nth(&sv, arms, y, &is_default, &fits, env)?;
                 results.push((None, r));
             }
             let mut acc: Option<V> = None;
             for (t, r) in results.into_iter().rev() {
-                // the last result needs no test: it is the default, or the arms cover
-                // everything and no two fit
                 acc = Some(match acc {
                     None => r,
                     Some(rest) => self.choice(t.unwrap(), r, rest),
@@ -906,6 +868,25 @@ impl Ev {
         })();
         self.residual -= 1;
         r
+    }
+
+    /// The arm `k` taken: inside it, the value is known to be in the arm's set and in none
+    /// of the sets of the arms above it (section 5).
+    fn take_nth(&mut self, sv: &V, arms: &[ast::Arm], k: usize, is_default: &[bool], fits: &[Fit], env: &Env) -> R<V> {
+        let above: Vec<usize> = (0..k).filter(|&j| fits[j] != Fit::No && !is_default[j]).collect();
+        let v = if above.is_empty() {
+            sv.clone()
+        } else {
+            match self.excluded(sv, &above, arms, env)? {
+                V::Never => sv.clone(),
+                ex => ex,
+            }
+        };
+        if is_default[k] {
+            self.take_default(&v, &arms[k], env)
+        } else {
+            self.take_arm(&v, &arms[k], env)
+        }
     }
 
     /// `f`, with each name the pattern made more than once asked to be one value.

@@ -620,15 +620,28 @@ error[E-MATCH]: the arms of this `match` do not cover everything `x` could be
 
 ## match arm never reached
 
-v: match 3 { 0 => 1, _ => 2, _ => 3 };
+s: { n: Int32, v: match n { 0 => 1, _ => 2, _ => 3 } };
 
-error[E-MATCH]: this arm is never taken: the arm on line 1 is only a name too, and takes every value no other arm fits
- --> program.graph:1:30
+warning[W-ARM-NEVER]: this arm is never taken: the arm `_` (line 1) above it fits every value it would
+ --> program.graph:1:45
   |
-1 | v: match 3 { 0 => 1, _ => 2, _ => 3 };
-  |                              ^^^^^^
-  = because: a `match` has at most one arm that is only a name (section 5)
-  = help: remove one of the two arms
+1 | s: { n: Int32, v: match n { 0 => 1, _ => 2, _ => 3 } };
+  |                                             ^^^^^^
+  = because: the arms are tried top to bottom, and the first that fits is taken (section 5)
+  = help: remove the arm, move it above, or narrow the arms above it
+
+
+## match arm covered by the arm above (warning)
+
+s: { n: Int32, w: match n { > 0 => 1, > 3 => 2, _ => 0 } };
+
+warning[W-ARM-NEVER]: this arm is never taken: the arm `> 0` (line 1) above it fits every value it would
+ --> program.graph:1:39
+  |
+1 | s: { n: Int32, w: match n { > 0 => 1, > 3 => 2, _ => 0 } };
+  |                                       ^^^^^^^^
+  = because: the arms are tried top to bottom, and the first that fits is taken (section 5)
+  = help: remove the arm, move it above, or narrow the arms above it
 
 
 ## match on a known value, no arm
@@ -745,17 +758,26 @@ warning[W-PATTERN-NEW-NAME]: this makes a new name `Missign`, which fits anythin
   |                             ^^^^^^^
   = help: did you mean `Missing`? To name the part, choose a name further from it
 
+warning[W-ARM-NEVER]: this arm is never taken: the arm `Missign` (line 3) above it fits every value it would
+ --> program.graph:3:43
+  |
+3 | x: { f: found, v: match f { Missign => 0, n: Int32 => n } };
+  |                                           ^^^^^^^^^^^^^
+  = because: the arms are tried top to bottom, and the first that fits is taken (section 5)
+  = help: remove the arm, move it above, or narrow the arms above it
+
 
 ## arm never taken
 
 s: { n: Int32, v: match n { Int32 => 1, other => 2 } };
 
-warning[W-ARM-NEVER]: this arm is never taken: the arm on line 1 fits every value this `match` is given
+warning[W-ARM-NEVER]: this arm is never taken: the arm `Int32` (line 1) above it fits every value it would
  --> program.graph:1:41
   |
 1 | s: { n: Int32, v: match n { Int32 => 1, other => 2 } };
   |                                         ^^^^^^^^^^
-  = help: remove the arm, or narrow the other one
+  = because: the arms are tried top to bottom, and the first that fits is taken (section 5)
+  = help: remove the arm, move it above, or narrow the arms above it
 
 
 ## pattern that can never match

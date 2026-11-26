@@ -257,7 +257,7 @@ other once this is decided.
 
 ---
 
-## 13. The example of a value that fits two arms is itself empty
+## 13. The example of a value that fits two arms is itself empty (moot since question 90: the first arm wins)
 
 Section 5: "A match is refused when a value could fit two arms, as
 `Circle & Square & { r: 1.float, side: 1.float }` would here." But that value's `area` must be
@@ -1545,7 +1545,7 @@ Some narrowing does flow between fields already: `Window: { from: Int32 & <= to,
 **What this is about.** Many rules of the book end in "if the compiler cannot see that …, the program does not build": that two arms of a `match` never both fit, that the arms cover everything, that a value is not empty, that a list set lies inside another, that a struct combining with itself ends. Whether a program builds therefore depends on how clever the compiler is. Section 16 says so: "the check that `match` arms are apart is as strong as the prover", and list sets are worked "up to 4096 copies"; the compiler also has a work budget (`E-TOO-BIG`) and a depth limit (`E-DEPTH`).
 
 ```
-s: { n: Int32, w: match n { > 0 => "p", >= 0 => "z", _ => "n" } };   // refused: 5 fits two arms. Clear.
+s: { n: Int32, w: match n { > 0 => "p", >= 0 => "z", _ => "n" } };   // (was refused: 5 fits two arms; now the first arm wins, question 90)
 t: { a: Int32, b: Int32, w: match a * a + b * b { >= 0 => "ok" } };   // true for every a and b. Seen?
 ```
 
@@ -4154,6 +4154,42 @@ wait until a text is given; recommended: the first, in the evaluator, if it matt
 **Limits.** A maker's suffix is read where it is written as a text in its own braces; a
 maker that gets its `suffix` only by `..` copying another struct is not found. Errors in a
 maker's working point at the literal, with a `because` line naming the maker.
+
+## 90. Are the arms of a `match` tried in order? (decided 2026-11-25: yes, the first that fits wins; built)
+
+**What it is.** A value may fit two arms of a `match`: `match n { > 0 => 1, > 3 => 2, _ => 0
+}` with `n` 5, or `match shape { Circle => …, Square => … }` with open structs and a shape
+that has both an `r` and a `side`. The book said the arms are not tried in order and a value
+must not fit two: the compiler refused a `match` whose arms it could not prove apart, so
+open structs needed a field that tells them apart, or `Only`.
+
+**What other languages do.** Rust, Haskell, OCaml, Elm, Scala, Swift: arms are tried top to
+bottom, the first that fits wins, and an arm that earlier arms always take first is
+reported ("unreachable pattern"). Prolog clauses are ordered too. Only languages built on
+unification without order (CUE's disjunctions) ask alternatives to be told apart.
+
+**Options.** (a) Arms apart (what the book said): the order never matters, but open structs
+need a telling-apart field, and a proof the prover may not find refuses a correct
+program. (b) The first that fits wins (decided by the designer): what every functional
+language does; overlap is allowed and has one meaning; an arm the ones above always take is
+a warning.
+
+**Decided and built.** (b). Inside arm *k* the value is known to be in arm *k*'s set and in
+none of the sets of the arms above it (`matching.rs`, `take_nth`, with `excluded`). An arm
+that is only `_` or a new name fits every value, wherever it is written. `W-ARM-NEVER`
+names an arm covered by the arms above it, in every place the `match` is worked out on a set
+(a value known while compiling is not judged). Coverage is unchanged: the arms must cover
+everything the value is known to be. The Rust is a plain ordered `match` (`4.. => 2, 1.. =>
+1, _ => 0` for `> 3`, `> 0`, `_`), and `Circle | Square` with no telling-apart field is an
+`enum` of the two structs with a `match` on it. Tests:
+`crates/graph-compiler/tests/sections/s05_match.rs`. Book: [Match](book/src/match/README.md),
+[Arms over structs](book/src/match/arms-over-structs.md).
+
+**Left.** A struct written in the program and given where a choice of open structs is
+expected (`v: Circle | Square` given `{ side: 1 }`) is, while compiling, a `Circle` whose `r`
+is not known or a `Square`: a `match` whose first arm is `Circle` then waits for a value
+that arrives while the program runs, where a value Rust gives is one or the other by its
+type.
 
 ## 84. The operator table as data: a prelude struct the parser reads?
 

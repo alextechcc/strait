@@ -48,26 +48,55 @@ fn match_of_a_known_value() {
 }
 
 #[test]
-fn arm_order_does_not_matter() {
-    shows("x: match 7 { _ => 0, > 5 => 1 };", "x", "1");
+fn arms_are_tried_top_to_bottom() {
+    shows("x: match 7 { _ => 0, > 5 => 1 };", "x", "0");
     shows("x: match 3 { > 5 => 1, < 5 => 2, _ => 0 };", "x", "2");
     shows("x: match 3 { < 5 => 2, _ => 0, > 5 => 1 };", "x", "2");
 }
 
 #[test]
-fn value_fitting_two_arms_does_not_build() {
-    does_not_build("x: match 5 { > 0 => 1, > 3 => 2, _ => 0 };");
+fn a_value_fitting_two_arms_takes_the_first() {
+    shows("x: match 5 { > 0 => 1, > 3 => 2, _ => 0 };", "x", "1");
+    shows("x: match 5 { > 3 => 2, > 0 => 1, _ => 0 };", "x", "2");
 }
 
 #[test]
-fn arms_that_may_overlap_do_not_build() {
-    // The compiler cannot see that no Int32 fits both `> 0` and `> 3`.
-    does_not_build("s: { n: Int32, w: match n { > 0 => 1, > 3 => 2, _ => 0 } };");
+fn overlapping_arms_on_a_value_not_known_pick_the_first_as_the_program_runs() {
+    let src = "s: { n: Int32, w: match n { > 3 => 2, > 0 => 1, _ => 0 } };
+";
+    shows(&format!("{src}x: (s: {{ n: 5 }}).w;"), "x", "2");
+    shows(&format!("{src}x: (s: {{ n: 2 }}).w;"), "x", "1");
+    shows(&format!("{src}x: (s: {{ n: -2 }}).w;"), "x", "0");
 }
 
 #[test]
-fn at_most_one_arm_is_only_a_name() {
-    does_not_build("x: match 3 { 3 => 1, a => 2, _ => 3 };");
+fn inside_a_later_arm_the_value_is_in_none_of_the_arms_above() {
+    // in the second arm `m` is known not to be a Str: `m + 1` builds
+    let src = "t: { n: Int32 | Str, v: match n { Str => 0, m: _ => m + 1 } };\n";
+    shows(&format!("{src}x: (t: {{ n: 4 }}).v;"), "x", "5");
+    // in the arm `> 0`, after `> 10`, the value is at most 10: it fits an Int8
+    let src = "t: { n: Int32, v: match n { > 10 => 0, m: > 0 => (m: Int8) + 1, _ => 0 } };\n";
+    shows(&format!("{src}x: (t: {{ n: 7 }}).v;"), "x", "8");
+}
+
+fn warnings_of(src: &str) -> Vec<String> {
+    source(src).evaluate().unwrap_or_else(|e| panic!("{e}")).warnings().iter().map(|w| format!("{}: {}", w.code, w.text())).collect()
+}
+
+#[test]
+fn an_arm_the_arms_above_always_take_first_is_warned_about() {
+    // `> 3` after `> 0`: every value it would take is taken above
+    let w = warnings_of("s: { n: Int32, w: match n { > 0 => 1, > 3 => 2, _ => 0 } };");
+    assert!(w.iter().any(|w| w.contains("W-ARM-NEVER") && w.contains("`> 0` (line 1) above it fits every value it would")), "{w:?}");
+    // an arm after `_`
+    let w = warnings_of("s: { n: Int32, w: match n { _ => 0, 3 => 1 } };");
+    assert!(w.iter().any(|w| w.contains("W-ARM-NEVER")), "{w:?}");
+    // `_` after arms that cover every value
+    let w = warnings_of("s: { b: Bool, w: match b { true => 1, false => 0, _ => 2 } };");
+    assert!(w.iter().any(|w| w.contains("W-ARM-NEVER")), "{w:?}");
+    // arms that overlap only in part are each taken: no warning
+    let w = warnings_of("s: { n: Int32, w: match n { > 3 => 2, > 0 => 1, _ => 0 } };");
+    assert!(!w.iter().any(|w| w.contains("W-ARM-NEVER")), "{w:?}");
 }
 
 #[test]
@@ -197,12 +226,10 @@ fn arms_over_structs() {
 }
 
 #[test]
-fn match_refused_when_value_could_fit_two_arms() {
-    // The book's own example, `Circle: Square: { r: 1.float, side: 1.float }`, is empty
-    // (its two areas differ), so this uses one that is plainly in both.
+fn a_value_in_two_struct_arms_takes_the_first() {
     let src = "A1: { a: Int32 };\nB1: { b: Int32 };\nv: A1: B1: { a: 1, b: 2 };\n\
                k: match v { x: A1 => 1, y: B1 => 2 };";
-    fails(src, "k");
+    shows(src, "k", "1");
 }
 
 #[test]

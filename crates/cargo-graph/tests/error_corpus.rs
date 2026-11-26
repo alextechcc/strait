@@ -65,7 +65,8 @@ const CORPUS: &[(&str, &str)] = &[
     ("operator on structs", "p: { x: 1 };\na: p == p;\n"),
     // ---------------------------------------------------------------- match
     ("match with no arm for a value", "f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };\n"),
-    ("match arm never reached", "v: match 3 { 0 => 1, _ => 2, _ => 3 };\n"),
+    ("match arm never reached", "s: { n: Int32, v: match n { 0 => 1, _ => 2, _ => 3 } };\n"),
+    ("match arm covered by the arm above (warning)", "s: { n: Int32, w: match n { > 0 => 1, > 3 => 2, _ => 0 } };\n"),
     ("match on a known value, no arm", "v: match 5 { 0 => 1, 1 => 2 };\n"),
     // ---------------------------------------------------------------- lists
     ("pattern that fits in several ways", "[..a, ..b]: [1, 2, 3];\n"),

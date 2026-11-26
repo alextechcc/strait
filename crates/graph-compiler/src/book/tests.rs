@@ -174,10 +174,8 @@ fn a_struct_that_combines_with_itself() {
 
 #[test]
 fn match_rules() {
-    assert_eq!(
-        build_error("x: match 5 { > 0 => 1, > 3 => 2, _ => 0 };"),
-        "E-MATCH"
-    );
+    // the arms are tried top to bottom: the first that fits is taken
+    assert_eq!(show("x: match 5 { > 0 => 1, > 3 => 2, _ => 0 };", "x"), "1");
     assert_eq!(
         build_error("s: { n: Int32, w: match n { > 0 => 1, < 0 => 2 } };"),
         "E-MATCH"
@@ -195,7 +193,7 @@ fn match_rules() {
         build_error("s: { n: Int32, w: match n { > 0 => 1, <= 0 => 2 } };"),
         "builds"
     );
-    assert_eq!(build_error("x: match 1 { a => 1, b => 2 };"), "E-MATCH");
+    assert_eq!(show("x: match 1 { a => 1, b => 2 };", "x"), "1");
     // `true` and `false` in an arm are values, not names
     assert_eq!(show("x: match 3 > 2 { true => 1, false => 0 };", "x"), "1");
     // an arm does not narrow the value matched

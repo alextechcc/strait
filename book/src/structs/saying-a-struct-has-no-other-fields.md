@@ -81,8 +81,8 @@ n:     Named: { x: 1, y: 2, name: "start" };
 ## Choosing between them
 
 Two structs narrowed by `Only` with different fields have no value in common: a value of
-one has a field the other says is `never`. So a `match` between them needs no field that
-tells them apart ([Arms over structs](../match/arms-over-structs.md)):
+one has a field the other says is `never`. So in a `match` between them no value fits two
+arms, and the order of the arms does not matter ([Arms over structs](../match/arms-over-structs.md)):
 
 ```graph
 Circle: (Only: { of: { r: Int32 } }).value;
@@ -93,9 +93,8 @@ area:   { shape: Circle | Square, value: match shape {
 } };
 ```
 
-Without `Only`, `{ r: 1, side: 2 }` is both a `Circle` and a `Square`, and the `match` is
-refused. Structs with the same fields that compute them differently still need a field
-that differs.
+Without `Only`, `{ r: 1, side: 2 }` is both a `Circle` and a `Square`, and takes the first
+arm: the `match` builds either way, and `Only` only makes the order of its arms not matter.
 
 ## In Rust
 
