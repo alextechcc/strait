@@ -67,6 +67,37 @@ thread_local! {
         std::cell::RefCell::new(HashMap::new());
 }
 
+/// What `exists` is asked of two patterns: a text in both, or in the first and not the second.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Question {
+    Both,
+    OnlyFirst,
+}
+
+type Asked = (String, String, Question);
+
+thread_local! {
+    /// What `exists` answered, by the patterns and the question: the same patterns are asked
+    /// about again and again (each time a value is checked against a set of texts).
+    static ANSWERS: std::cell::RefCell<HashMap<Asked, Option<bool>>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// `answer` of `asked`, worked out once (`ANSWERS`).
+fn answered(asked: Asked, answer: impl FnOnce(&Asked) -> Option<bool>) -> Option<bool> {
+    if let Some(a) = ANSWERS.with(|m| m.borrow().get(&asked).copied()) {
+        return a;
+    }
+    let a = answer(&asked);
+    ANSWERS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 1 << 16 {
+            m.clear();
+        }
+        m.insert(asked, a);
+    });
+    a
+}
+
 /// An anchored DFA matching the whole text (built once per pattern).
 fn dfa(pat: &str) -> Option<Rc<dense::DFA<Vec<u32>>>> {
     if let Some(d) = DFAS.with(|m| m.borrow().get(pat).cloned()) {
@@ -240,7 +271,7 @@ impl Ev {
             return None;
         }
         let (p, q) = (text_pattern(a)?, text_pattern(b)?);
-        exists(&p, &q, |x, y| x && y).map(|some| !some)
+        answered((p, q, Question::Both), |(p, q, _)| exists(p, q, |x, y| x && y)).map(|some| !some)
     }
 
     /// Whether every member of `s` is in `c`, for sets of texts with a regex in them.
@@ -249,7 +280,7 @@ impl Ev {
             return None;
         }
         let (p, q) = (text_pattern(s)?, text_pattern(c)?);
-        exists(&p, &q, |x, y| x && !y).map(|some| !some)
+        answered((p, q, Question::OnlyFirst), |(p, q, _)| exists(p, q, |x, y| x && !y)).map(|some| !some)
     }
 
     /// Whether the arms of a `match` cover every text the value could be, when the value is

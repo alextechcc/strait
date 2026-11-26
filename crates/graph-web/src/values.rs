@@ -120,6 +120,27 @@ pub(crate) fn program_inputs(
     out
 }
 
+/// The path a question names, when it only names a value: a name, or fields of one
+/// (`Page.html`).
+fn value_path(question: &str) -> Option<String> {
+    use graph_syntax::book::ExprKind;
+    fn path(e: &graph_syntax::book::Expr) -> Option<String> {
+        match &e.kind {
+            ExprKind::Name(n) => Some(n.name.clone()),
+            ExprKind::Field { base, name } => Some(format!("{}.{}", path(base)?, name.name)),
+            _ => None,
+        }
+    }
+    path(&graph_syntax::book::parse_expr_str(question).ok()?)
+}
+
+thread_local! {
+    /// The trees of the names a program loads and does not define, and those of its own names
+    /// with no value given, by the files `include` reads, the program's text and the name
+    /// (`tree_job`).
+    static LOADED: std::cell::RefCell<HashMap<(usize, String, String), Value>> = Default::default();
+}
+
 /// The notebook in runtime: every name of the program as a tree of values, with the values
 /// given so far (`given`: `[[path, text, kind]]`). An input is a name of the program written
 /// as a set and nothing more, that the program takes as a value (`roles`): `name: Str;`
@@ -131,8 +152,10 @@ pub(crate) fn tree_job(
     src: &str,
     names: &[String],
     base_names: &[String],
+    base_defined: &[String],
     given: &Value,
     questions: &Value,
+    loaded_key: &str,
 ) -> Result<Value, String> {
     // Only the program's own names are inputs here: a statement about a name of an
     // included file would make a new name, which hides the included one (book section 12)
@@ -144,7 +167,10 @@ pub(crate) fn tree_job(
         .flat_map(|q| q[1].as_array().cloned().unwrap_or_default())
         .filter_map(|x| x[1].as_str().map(str::to_string))
         .collect();
+    let t0 = std::time::Instant::now();
+    let tr = |what: &str| crate::flow::trace(&format!("tree {what}: {:?}", t0.elapsed()));
     let roles = roles(src, &asked);
+    tr("roles");
     let mut starts: HashMap<String, (String, bool)> = HashMap::new();
     let mut set_text: HashMap<String, String> = HashMap::new();
     let mut shapes: HashMap<String, Value> = HashMap::new();
@@ -253,6 +279,11 @@ pub(crate) fn tree_job(
         if values.is_empty() {
             return out;
         }
+        // (in the order of the paths: statements about different names mean the same in any
+        // order, and the same text is the same program to `compile`, which keeps it; a path
+        // given twice keeps its order)
+        let mut values: Vec<&(String, String)> = values.iter().collect();
+        values.sort_by(|a, b| a.0.cmp(&b.0));
         let split: Vec<(Vec<String>, String)> = values
             .iter()
             .map(|(p, v)| (p.split('.').map(|x| x.to_string()).collect(), v.clone()))
@@ -293,6 +324,7 @@ pub(crate) fn tree_job(
     let mut values = last_of_each(&raw);
     // the inputs not given start at their defaults
     let first = compile(&with(&values));
+    tr("first");
     let mut refused = None;
     // the input whose value was refused, when it is known
     let mut refused_path: Option<String> = None;
@@ -409,6 +441,7 @@ pub(crate) fn tree_job(
     // program decides alone. A node whose value differs from its `base` is runtime state,
     // narrowed by the values given; one that does not is decided by what is written.
     let before = if values.is_empty() { None } else { compile(src).ok() };
+    tr("before");
     fn put_base(t: &mut Value, b: &Value) {
         t["base"] = b["text"].clone();
         if let (Some(ts), Some(bs)) = (t["children"].as_array_mut(), b["children"].as_array()) {
@@ -424,8 +457,18 @@ pub(crate) fn tree_job(
         .map(|n| {
             let mut t = tree(n);
             t["label"] = json!(n);
-            if let Some(b) = before.as_ref().and_then(|b| b.tree(n, 6, 50).ok()) {
-                put_base(&mut t, &tree_json(&b, n, &HashMap::new()));
+            // (what the program decides alone is the same for every value given: kept)
+            if let Some(b) = &before {
+                let key = (crate::all_files().as_ptr() as usize, src.to_string(), format!("\0before {n}"));
+                let kept = LOADED.with(|l| l.borrow().get(&key).cloned());
+                let b = kept.or_else(|| {
+                    let b = b.tree(n, 6, 50).ok().map(|b| tree_json(&b, n, &HashMap::new()))?;
+                    LOADED.with(|l| l.borrow_mut().insert(key, b.clone()));
+                    Some(b)
+                });
+                if let Some(b) = b {
+                    put_base(&mut t, &b);
+                }
             }
             if let (Some(w), Some(text)) = (written.get(n), t["text"].as_str()) {
                 if t["kind"] != "error" && squeeze(w) == squeeze(text) {
@@ -435,17 +478,38 @@ pub(crate) fn tree_job(
             t
         })
         .collect();
+    tr("names");
+    // a name of a file included that the program does not define is the same in
+    // every program with this text, whatever values are given (book: names, "A file's scope
+    // … never in the file that includes it"): its tree is kept (`LOADED`)
+    let key_of = |n: &str| (crate::all_files().as_ptr() as usize, src.to_string(), n.to_string());
     let base_v: Vec<Value> = base_names
         .iter()
         .map(|n| {
+            // (a name the files loaded first define is the program's own: its text is the
+            // program's, and may read what the program gives)
+            let own = every_name.contains(n) || base_defined.contains(n);
+            if let Some(t) = (!own).then(|| LOADED.with(|l| l.borrow().get(&key_of(n)).cloned())).flatten() {
+                return t;
+            }
             let mut t = tree(n);
             t["label"] = json!(n);
             t["open"] = json!(false);
+            if !own {
+                LOADED.with(|l| {
+                    let mut l = l.borrow_mut();
+                    if l.len() > 4096 {
+                        l.clear();
+                    }
+                    l.insert(key_of(n), t.clone());
+                });
+            }
             t
         })
         .collect();
     // Questions are evaluated after discovering and applying the program's inputs. A bad
     // question must not stop the Values tree or another cell's preview from updating.
+    tr("loaded");
     let questions: Vec<&Value> = questions.as_array().into_iter().flatten().collect();
     // the inputs, and every name that uses one or uses a name that follows from one
     let mut from_inputs: std::collections::HashSet<String> =
@@ -473,10 +537,19 @@ pub(crate) fn tree_job(
         }
         text
     };
-    let query_program = if questions.is_empty() {
-        None
-    } else {
-        compile(&query_source(&questions)).ok()
+    // The questions asked as statements of the program (`__q…: question;`), compiled when a
+    // question is not answered from `p` alone (`direct`).
+    let query_program: std::cell::OnceCell<Option<std::rc::Rc<graph_compiler::book::BookProgram>>> = Default::default();
+    let query_program = || query_program.get_or_init(|| compile(&query_source(&questions)).ok()).clone();
+    // A question that only names a value (a name, or a field of one: `shown`, `Page.html`) is
+    // that value of `p`, which is the program with the values given (`with(&all)`), every
+    // name of it checked: asked as a statement, it is the same value. One that is not a value
+    // there is asked as a statement, so that it says why as a statement says it.
+    let direct = |q: &Value| -> Option<notebook::CellResult> {
+        let id = q[0].as_str().unwrap_or("");
+        let paths: Vec<String> = q[1].as_array()?.iter().map(|x| value_path(x[1].as_str()?)).collect::<Option<_>>()?;
+        let r = notebook::answer_questions(&p, id, &paths);
+        (!r.error).then_some(r)
     };
     // What a cell that has no value yet waits for: the inputs it follows from (through the
     // names it uses) that are not one value now, each with why: `null` (nothing was given
@@ -573,7 +646,10 @@ pub(crate) fn tree_job(
                 }
                 v
             };
-            if let Some(program) = &query_program {
+            if let Some(r) = direct(q) {
+                return marked(r);
+            }
+            if let Some(program) = &query_program() {
                 return marked(notebook::answer_questions(program, id, &names));
             }
             match compile(&query_source(&[q])) {
@@ -595,9 +671,23 @@ pub(crate) fn tree_job(
             }
         })
         .collect();
+    tr("questions");
+    // the trees of what is loaded are the same while the program's text is: the page sends
+    // the key of those it has (`loaded_key`), and when they are the same they are not sent
+    // again (`loaded_same`)
+    let base_v = Value::Array(base_v);
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        base_v.to_string().hash(&mut h);
+        format!("{:x}", h.finish())
+    };
+    let same = !loaded_key.is_empty() && loaded_key == key;
     Ok(json!({
         "names": names_v,
-        "loaded": base_v,
+        "loaded": if same { Value::Null } else { base_v },
+        "loaded_key": key,
+        "loaded_same": same,
         "inputs": input_info,
         // the values given and taken (not those started at their defaults), written in the
         // language: what the page gives again after a refusal

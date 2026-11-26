@@ -2309,15 +2309,20 @@ function loadTree(focusPath) {
   })().finally(() => { treeFlight = null; });
   return treeFlight;
 }
+// the trees of what is loaded the server sent last, by their key (`/api/tree`'s `loaded_key`)
+const loadedKept = new Map();
 async function readTree(focusPath, asked) {
   const version = givenVersion;
   let r;
   setBusy(1);
   // the runner's inputs, and what was given another way
   const given = mergedGiven();
-  try { r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(given)) + "&asks=" + encodeURIComponent(JSON.stringify(appAsks()))); }
+  // (the trees of what is loaded are sent again only when they changed: `loadedKept`)
+  try { r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(given)) + "&asks=" + encodeURIComponent(JSON.stringify(appAsks())) + "&loaded_key=" + encodeURIComponent(loadedKept.size ? [...loadedKept.keys()].pop() : "")); }
   catch (e) { r = { error:"the server could not be reached: " + e.message, names:[] }; }
   finally { setBusy(-1); }
+  if (r.loaded_same) r.loaded = loadedKept.get(r.loaded_key) || [];
+  else if (r.loaded_key && r.loaded) { loadedKept.delete(r.loaded_key); loadedKept.set(r.loaded_key, r.loaded); while (loadedKept.size > 4) loadedKept.delete(loadedKept.keys().next().value); }
   if (asked !== treeAsked || version !== givenVersion) return;
   if (r.error) $("status").textContent = r.error;
   // a value the program refuses is not taken: the editor shows the refusal, the preview what
@@ -2791,8 +2796,20 @@ function changedSoon() {
   flow.timer = setTimeout(() => {
     const compiled = compiledEdits();
     if (runsOnEdit()) runnerRun(); else flowAsk();
-    if (!compiled) { clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 0); }
+    // (an input the cells are given as the language writes it waits for the flow's answer,
+    // which brings that text: the cells are asked for then, once)
+    if (!compiled) {
+      if (waitsForText()) flow.treeAfter = true;
+      else { clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 0); }
+    }
   }, 0);
+}
+// whether an input given to the cells as text has a value the flow has not written yet
+const waitsForText = () => flowGiven().some(([p, v]) => { const i = flow.inputs[p]; return byText(p) && !(i?.text != null && same(i.value?.[0], v)); });
+// the cells asked for once the flow's answer is in (`changedSoon`)
+function treeAfterFlow() {
+  if (!flow.treeAfter) return;
+  flow.treeAfter = false; clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 0);
 }
 // The compiled graph already validates and updates its inputs. Static editors need no
 // evaluator round trip; dependent editors and notebook questions without a compiled
@@ -2840,8 +2857,9 @@ async function flowAsk(again = 0) {
   // a server too busy to work it out now, or given up for its time, is asked again in a
   // moment (a few times); the last answer stays meanwhile
   if (givenUp(f) && again < 4) { setWorking(true); setTimeout(() => { if (asked === flow.asked) flowAsk(again + 1); }, 500 * (again + 1)); return; }
-  if (givenUp(f) && flow.data) { setWorking(false, plainWhy(f.error)); return; }
+  if (givenUp(f) && flow.data) { setWorking(false, plainWhy(f.error)); treeAfterFlow(); return; }
   if (flowApply(f, pend)) changedSoon();
+  treeAfterFlow();
 }
 // an answer the server gave up on for now (too many compiles at once, its time limit, its
 // memory), not about the program
@@ -2889,7 +2907,7 @@ function flowApply(f, pend = {}) {
   remakeViews(); drawApp(); drawCellControls(); paintAll(); drawStrip(); headerButtons();
   appAsksChanged();
   // the cells are worked out again with the values new inputs came with
-  if (added) { clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 40); }
+  if (added) { clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 0); }
   return added;
 }
 // run's parameters that are no input of the program (those of a Custom cell, the model a
@@ -3044,7 +3062,8 @@ function runnerTrouble(r) {
 // again meanwhile) is not sent. A step, a message and a reset are always sent.
 function runnerRun(extra = {}, keep = false) {
   const asked = ++runner.asked;
-  const p = runner.chain.then(() => runnerSend(extra, asked, keep));
+  // (whatever it answers, the cells waiting for its view of the inputs are asked for then)
+  const p = runner.chain.then(() => runnerSend(extra, asked, keep)).finally(treeAfterFlow);
   runner.chain = p.catch(() => {});
   return p;
 }

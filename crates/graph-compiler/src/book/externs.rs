@@ -211,7 +211,7 @@ pub(crate) fn compile_with_externs(
         }
     }
     let stripped = ast::Program { items, doc };
-    super::compile_parsed(&stripped, dir, files, |ev| {
+    super::compile_parsed(&stripped, dir, files, true, |ev| {
         if noting_uses {
             ev.uses = Some(Default::default());
         }
@@ -250,7 +250,7 @@ pub fn split_exports(
     // the library's names: a program may choose the store of one (`export List =
     // graph_std::VecList<_>;`), not export it
     let mut library = std::collections::BTreeSet::new();
-    if let Ok(lib) = ast::parse_program_str(super::library::LIBRARY_SOURCE) {
+    if let Ok(lib) = super::library::library_program() {
         names(&lib.items, &mut library);
     }
     // the `export` lines, wherever they are (an included file may export its names), taken

@@ -5,8 +5,12 @@ use super::*;
 
 /// The child's side: reads one job (JSON) from standard input, does it, writes
 /// `{"ok": answer}` or `{"error": text}` to standard output. Run by `graph-web --worker`.
-/// `include` is refused in every compile here.
+/// `include` is refused in every compile here. `graph-web --worker --warm` does one job a
+/// line instead, kept warm between them (`warm_main`).
 pub fn worker_main() -> i32 {
+    if std::env::args().nth(2).as_deref() == Some("--warm") {
+        return warm_main();
+    }
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
         return 2;
@@ -15,18 +19,10 @@ pub fn worker_main() -> i32 {
         Ok(v) => v,
         Err(_) => return 2,
     };
-    // the notebook's tabs are files `include` reads by name, for this job (a process of its own)
-    let tabs: Vec<(String, String)> = job["tabs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|t| Some((t[0].as_str()?.to_string(), t[1].as_str()?.to_string())))
-        .collect();
-    crate::set_tabs(&tabs);
     // a large stack: the compiler goes deep on big programs
     let out = std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || work(&job))
+        .spawn(move || work_with_tabs(&job))
         .ok()
         .and_then(|h| h.join().ok());
     let answer = match out {
@@ -38,6 +34,73 @@ pub fn worker_main() -> i32 {
     0
 }
 
+/// A job with the notebook's tabs as files `include` reads by name, for this job.
+fn work_with_tabs(job: &Value) -> Result<Value, String> {
+    let tabs: Vec<(String, String)> = job["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| Some((t[0].as_str()?.to_string(), t[1].as_str()?.to_string())))
+        .collect();
+    crate::set_tabs(&tabs);
+    work(job)
+}
+
+/// The processor time a warm worker takes in all before it ends after a job (the server
+/// starts another for the next job).
+pub(crate) const WARM_CPU_SECONDS: u64 = 120;
+
+/// A warm worker (`graph-web --worker --warm <memory>`): one job a line on standard input,
+/// one answer a line on standard output, as `worker_main` answers. What it compiled stays
+/// (`compile`), so a job about a program compiled before does not compile it again. It ends
+/// after a job when its memory passes `memory` bytes or its processor time
+/// `WARM_CPU_SECONDS`, and after a job that panicked; the server starts another.
+fn warm_main() -> i32 {
+    let memory: u64 = std::env::args().nth(3).and_then(|m| m.parse().ok()).unwrap_or(u64::MAX);
+    let serve = move || {
+        let stdin = std::io::stdin();
+        let mut stdout = std::io::stdout();
+        for line in std::io::BufRead::lines(stdin.lock()) {
+            let Ok(line) = line else { break };
+            let Ok(job) = serde_json::from_str::<Value>(&line) else { break };
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work_with_tabs(&job)));
+            let answer = match &out {
+                Ok(Ok(v)) => json!({ "ok": v }),
+                Ok(Err(e)) => json!({ "error": e }),
+                Err(_) => json!({ "error": "the compiler stopped on this program" }),
+            };
+            if std::env::var_os("FLOW_TIMES").is_some() {
+                eprintln!("warm: resident {} MB, processor {} s", crate::live::resident() >> 20, cpu_seconds());
+            }
+            if writeln!(stdout, "{answer}").and_then(|_| stdout.flush()).is_err()
+                || out.is_err()
+                || crate::live::resident() > memory
+                || cpu_seconds() > WARM_CPU_SECONDS
+            {
+                break;
+            }
+        }
+    };
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(serve)
+        .ok()
+        .and_then(|h| h.join().ok())
+        .map_or(2, |_| 0)
+}
+
+/// The processor time this process has taken, in seconds.
+fn cpu_seconds() -> u64 {
+    // SAFETY: getrusage fills the struct given; nothing else is touched
+    unsafe {
+        let mut u: libc::rusage = std::mem::zeroed();
+        if libc::getrusage(libc::RUSAGE_SELF, &mut u) != 0 {
+            return 0;
+        }
+        (u.ru_utime.tv_sec + u.ru_stime.tv_sec) as u64
+    }
+}
+
 /// A session's REPL in the worker: the units library, when loaded, named as its file.
 pub(crate) fn session_repl(base: &str, typed: Vec<String>) -> Repl {
     let mut repl = crate::repl_of(base, typed);
@@ -47,13 +110,56 @@ pub(crate) fn session_repl(base: &str, typed: Vec<String>) -> Repl {
     repl
 }
 
-/// A program typed here worked out: its `extern` lines read, no file read.
-pub(crate) fn compile(
-    src: &str,
-) -> Result<graph_compiler::book::BookProgram, graph_compiler::Error> {
-    graph_compiler::Source::text(src)
+type Compiled = Result<std::rc::Rc<graph_compiler::book::BookProgram>, graph_compiler::Error>;
+
+/// The programs compiled last in this worker, by the files `include` reads and the text:
+/// the same text with the same files is the same program, compiled once (a job asks for the
+/// program alone and with values given, several times; a warm worker's next job asks for
+/// them again).
+#[derive(Default)]
+struct Programs {
+    by_text: HashMap<(usize, String), Compiled>,
+    /// the keys, the one used last at the end
+    order: std::collections::VecDeque<(usize, String)>,
+}
+
+/// How many programs a worker keeps compiled (a program of a page with a few components
+/// holds about 25 MB): those of the values given last, and of the ones before them.
+const PROGRAMS_KEPT: usize = 8;
+
+thread_local! {
+    static PROGRAMS: std::cell::RefCell<Programs> = Default::default();
+}
+
+/// A program typed here worked out: its `extern` lines read, no file read. Kept
+/// (`Programs`): asked again, it is the program worked out before.
+pub(crate) fn compile(src: &str) -> Compiled {
+    let key = (crate::all_files().as_ptr() as usize, src.to_string());
+    let kept = PROGRAMS.with(|p| {
+        let mut p = p.borrow_mut();
+        let r = p.by_text.get(&key).cloned()?;
+        p.order.retain(|k| *k != key);
+        p.order.push_back(key.clone());
+        Some(r)
+    });
+    if let Some(r) = kept {
+        return r;
+    }
+    let r = graph_compiler::Source::text(src)
         .files(crate::files())
         .evaluate()
+        .map(std::rc::Rc::new);
+    PROGRAMS.with(|p| {
+        let mut p = p.borrow_mut();
+        while p.order.len() >= PROGRAMS_KEPT {
+            if let Some(old) = p.order.pop_front() {
+                p.by_text.remove(&old);
+            }
+        }
+        p.order.push_back(key.clone());
+        p.by_text.insert(key, r.clone());
+    });
+    r
 }
 
 /// A program typed here lowered for Rust: no file read.
@@ -223,8 +329,10 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             &src,
             &strs(&job["names"]),
             &loaded_names(&text("base"), &text("typed")),
+            &defined_names(&text("base")),
             &job["given"],
             &job["questions"],
+            job["loaded_key"].as_str().unwrap_or(""),
         ),
         _ => Err("no such job".into()),
     }

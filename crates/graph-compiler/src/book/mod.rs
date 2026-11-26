@@ -80,10 +80,15 @@ pub struct BookProgram {
 /// A program already parsed, its `include`s read relative to `dir` (or refused), with
 /// `setup` run on the evaluator before any name is worked out (the Rust boundary registers
 /// the program's `extern` items there; see `externs`).
+///
+/// `checked_before`: an included file checked before in this thread (`CHECKED`) is not
+/// checked again. Not for lowering: the terms Rust is written from would then depend on
+/// what was compiled before (the names of their variables).
 pub(crate) fn compile_parsed(
     program: &graph_syntax::book::Program,
     dir: Option<&std::path::Path>,
     files: include::Files,
+    checked_before: bool,
     setup: impl FnOnce(&mut Ev) -> Result<(), Error>,
 ) -> Result<BookProgram, Error> {
     // `include` (section 12): the files' statements, in place
@@ -101,7 +106,7 @@ pub(crate) fn compile_parsed(
     let mut ev = Ev::new(program)?;
     // the whole compile is one request of the budget (`eval::Budget`): when it is spent,
     // that is the error, whatever the work gave
-    let r = check_names(&mut ev, setup);
+    let r = check_names(&mut ev, checked_before, setup);
     if let Some(e) = ev.budget_error() {
         return Err(e);
     }
@@ -173,7 +178,7 @@ fn never_error(ev: &Ev, i: usize) -> Error {
 }
 
 /// Every name of the program worked out and checked (`compile_parsed`).
-fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) -> Result<(), Error> {
+fn check_names(ev: &mut Ev, checked_before: bool, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) -> Result<(), Error> {
     setup(ev)?;
     for i in 0..ev.n_user {
         if let Err(e) = ev.name_value(i) {
@@ -216,11 +221,42 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
             }
         }
     }
+    // an included file's names are checked once for each text of it (`CHECKED`): they mean
+    // the same in any program that includes it (book: names, "A file's scope … never in the
+    // file that includes it")
+    let keys: Vec<Option<u64>> = (0..ev.scope_names.len()).map(|k| ev.scope_key(k)).collect();
+    let mut unclean: HashSet<usize> = HashSet::new();
     let mut seen = HashSet::new();
     for i in 0..ev.n_user {
+        let scope = ev.defs[i].scope;
+        let key = keys.get(scope).copied().flatten().filter(|_| scope != 0 && !ev.unused.exported.contains(&ev.defs[i].name));
+        if checked_before && key.is_some_and(|k| CHECKED.with(|c| c.borrow().contains(&k))) {
+            continue;
+        }
+        let (warnings, needs) = (ev.warnings.len(), ev.needs_itself.len());
         check_one(ev, i, &mut seen)?;
+        if key.is_none() || ev.warnings.len() != warnings || ev.needs_itself.len() != needs {
+            unclean.insert(scope);
+        }
     }
+    // (a file whose check said anything is checked again each time, to say it again)
+    CHECKED.with(|c| {
+        let mut c = c.borrow_mut();
+        for (k, key) in keys.iter().enumerate() {
+            if let (Some(key), false, true) = (key, unclean.contains(&k), k != 0) {
+                c.insert(*key);
+            }
+        }
+    });
     Ok(())
+}
+
+thread_local! {
+    /// The included files whose names were all checked and said nothing (`Ev::scope_key`):
+    /// in another program that includes them, they are not checked again. A name's value
+    /// is still worked out where it is read; only the check, whose answer is known, is not
+    /// done again.
+    static CHECKED: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
 }
 
 impl Ev {

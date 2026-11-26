@@ -218,7 +218,7 @@ impl App {
             }
             ("GET", "/api/tree") => {
                 let q = form(&req.query);
-                self.tree(&s, get(&q, "given").unwrap_or("[]"), get(&q, "asks").unwrap_or("[]"))
+                self.tree(&s, get(&q, "given").unwrap_or("[]"), get(&q, "asks").unwrap_or("[]"), get(&q, "loaded_key").unwrap_or(""))
             }
             ("GET", "/api/export") => {
                 let mut r = Response::plain(200, &s.repl.program_text());
@@ -247,7 +247,7 @@ impl App {
     /// Does a job with the session's tabs, the files its cells may include by name.
     pub(crate) fn job_for(&self, s: &Session, mut job: Value) -> Result<Value, String> {
         job["tabs"] = json!(s.tabs.iter().map(|t| json!([t.name, t.text()])).collect::<Vec<_>>());
-        self.job(job)
+        self.job_warm(s.warm, job)
     }
 
     pub(crate) fn too_big(&self, s: &Session, extra: usize) -> Option<Response> {
@@ -589,7 +589,7 @@ impl App {
 
     /// The cells' previews: the tree of every name, with the values given (`given`: JSON
     /// `[[path, text, kind]]`).
-    pub(crate) fn tree(&self, s: &Session, given: &str, asks: &str) -> Response {
+    pub(crate) fn tree(&self, s: &Session, given: &str, asks: &str, loaded_key: &str) -> Response {
         let given: Value = serde_json::from_str(given).unwrap_or(json!([]));
         if given.to_string().len() > 64 << 10 {
             return Response::json(json!({ "error": "too much given" }));
@@ -615,6 +615,7 @@ impl App {
             "names": defined_names(&typed),
             "given": given,
             "questions": questions,
+            "loaded_key": loaded_key,
         });
         // the cell each name is defined in, and the line its value is shown at the end of
         // (the last line of its statement)

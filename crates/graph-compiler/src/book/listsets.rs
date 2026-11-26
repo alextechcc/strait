@@ -496,6 +496,10 @@ impl Ev {
                 Ok(true)
             }
             V::Struct(sv) => {
+                // (a struct with no `len` is no list: its fields are not gathered)
+                if !sv.has("len") {
+                    return Ok(false);
+                }
                 let fs = sv.fields();
                 if fs.len() == 1 && fs.contains("len") {
                     c.len_only = true;

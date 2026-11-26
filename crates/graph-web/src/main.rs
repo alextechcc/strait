@@ -12,6 +12,11 @@
 //! `--assistant-config`; see `graph_web::assistant::Config` and `assistant::codex`); its
 //! requests are answered by `Assistant::handle`: a turn runs on its own thread, and its
 //! events stream on a connection of their own (`/api/assistant/events`).
+//!
+//! To see where a request's time goes: `GRAPH_WEB_JOB_TIMES=1` writes how long each job took
+//! on standard error (with `FLOW_TIMES=1`, the warm workers' own times too), and
+//! `GRAPH_WEB_JOB_DUMP=<dir>` writes each job to that directory, to be done again with
+//! `graph-web --worker < <file>`.
 
 use graph_web::assistant::{Assistant, Config as AssistantConfig};
 use graph_web::{parse_request, App, Limits, Response};

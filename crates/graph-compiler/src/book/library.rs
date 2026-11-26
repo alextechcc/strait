@@ -49,6 +49,22 @@ use std::rc::Rc;
 /// The library's statements, in the book's notation.
 pub const LIBRARY_SOURCE: &str = include_str!("prelude.graph");
 
+thread_local! {
+    /// `LIBRARY_SOURCE` read: it is the same text for every program, so it is read once in a
+    /// thread (each compile reads it otherwise, twice).
+    static LIBRARY_PROGRAM: Result<Rc<ast::Program>, graph_syntax::Error> =
+        ast::parse_program_str(LIBRARY_SOURCE).map(Rc::new);
+}
+
+/// The library's statements, read (`LIBRARY_PROGRAM`). Inside `graph!` each expansion reads
+/// it afresh: its tokens belong to the expansion that made them.
+pub(crate) fn library_program() -> Result<Rc<ast::Program>, graph_syntax::Error> {
+    if graph_syntax::in_macro() {
+        return ast::parse_program_str(LIBRARY_SOURCE).map(Rc::new);
+    }
+    LIBRARY_PROGRAM.with(|p| p.clone())
+}
+
 /// Field names no struct of a program may have (section 10: "These names are reserved").
 /// `first`, `rest` and `len` make a struct a list, `next` belongs to Rust, and the operator
 /// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
@@ -942,15 +958,15 @@ impl Ev {
                     if skip.contains(f) || !lit.written.contains(f) {
                         continue;
                     }
-                    let mut names: BTreeSet<String> = group.names.borrow().clone();
-                    names.extend(lit.written.iter().cloned());
+                    let group_names = group.names.borrow();
+                    let is_one = |n: &str| group_names.contains(n) || lit.written.contains(n);
                     for st in &lit.stmts {
                         match &st.left {
                             ast::Left::Pattern(ast::Pattern {
                                 kind: ast::PatternKind::Name(n),
                                 ..
                             }) if n.name == f => {
-                                if mentions(&st.right, &names) {
+                                if mentions_any(&st.right, &is_one) {
                                     return false;
                                 }
                             }
@@ -1386,19 +1402,24 @@ pub fn format_error(msg: String, span: Span) -> super::Error {
 /// Whether an expression mentions any of these names (conservatively: a name anywhere in it,
 /// even one an inner scope makes).
 pub fn mentions(e: &ast::Expr, names: &BTreeSet<String>) -> bool {
-    mentions_in(e, names, 0)
+    mentions_in(e, &|n| names.contains(n), 0)
 }
 
-fn mentions_in(e: &ast::Expr, names: &BTreeSet<String>, nested: u32) -> bool {
+/// `mentions`, with the names said by `is_one` (one of several sets, none of them copied).
+pub fn mentions_any(e: &ast::Expr, is_one: &dyn Fn(&str) -> bool) -> bool {
+    mentions_in(e, is_one, 0)
+}
+
+fn mentions_in(e: &ast::Expr, names: &dyn Fn(&str) -> bool, nested: u32) -> bool {
     use ast::ExprKind as K;
     let m = |x: &ast::Expr| mentions_in(x, names, nested);
     let inner = |x: &ast::Expr| mentions_in(x, names, nested + 1);
     match &e.kind {
-        K::Name(n) => names.contains(&n.name),
+        K::Name(n) => names(&n.name),
         // A shorthand inside nested braces (`{ text, with }`) reads the enclosing
         // fields. That dependency still makes its owner's result computed, not input.
         // A `^name` at this expression's own level refers outside the owner instead.
-        K::Outer { name, up } => *up <= nested && names.contains(&name.name),
+        K::Outer { name, up } => *up <= nested && names(&name.name),
         K::Number(_)
         | K::Text(_)
         | K::Regex(_)

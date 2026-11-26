@@ -16,34 +16,42 @@ use graph_codegen::runner::{editor_with, field_path, member_path, widget_set, Ma
 use graph_compiler::book::view::InputShape as S;
 use graph_syntax::book::{self as ast, BinOp, Entry, ExprKind};
 
-thread_local! {
-    /// The programs a job compiled, by their text: the same text (the program with the same
-    /// values, a base two inputs share) is compiled once in a job.
-    static PROGRAMS: std::cell::RefCell<HashMap<String, Result<std::rc::Rc<graph_compiler::book::BookProgram>, graph_compiler::Error>>> = Default::default();
-}
-
-/// The program of this text, compiled once in this job (`PROGRAMS`).
+/// The program of this text, compiled once in this worker (`worker::compile`).
 fn compile(src: &str) -> Result<std::rc::Rc<graph_compiler::book::BookProgram>, graph_compiler::Error> {
-    if let Some(r) = PROGRAMS.with(|m| m.borrow().get(src).cloned()) {
-        return r;
-    }
     let t = std::time::Instant::now();
-    let r = super::compile(src).map(std::rc::Rc::new);
+    let r = super::compile(src);
     trace(&format!("compile {} bytes: {:?}", src.len(), t.elapsed()));
-    PROGRAMS.with(|m| m.borrow_mut().insert(src.to_string(), r.clone()));
     r
 }
 
 /// (`FLOW_TIMES` set: where a job spends its time, on stderr)
-fn trace(what: &str) {
+pub(crate) fn trace(what: &str) {
     if std::env::var_os("FLOW_TIMES").is_some() {
         eprintln!("flow: {what}");
     }
 }
 
-/// The program with values given to its inputs: a statement each.
+/// Every name `name`'s statements read, and those their statements read, and so on.
+fn reads_of(roles: &Roles, name: &str) -> std::collections::HashSet<String> {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut todo = vec![name.to_string()];
+    while let Some(n) = todo.pop() {
+        for u in roles.uses.get(&n).into_iter().flatten() {
+            if seen.insert(u.clone()) {
+                todo.push(u.clone());
+            }
+        }
+    }
+    seen
+}
+
+/// The program with values given to its inputs: a statement each, in the order of the
+/// names (statements about different names mean the same in any order, and the same text
+/// is the same program to `compile`, which keeps it).
 fn with(src: &str, values: &[(String, String)]) -> String {
     let mut out = src.to_string();
+    let mut values: Vec<&(String, String)> = values.iter().collect();
+    values.sort_by(|a, b| a.0.cmp(&b.0));
     for (n, v) in values {
         out.push_str(&format!("\n{n}: {v};"));
     }
@@ -301,35 +309,27 @@ fn set_of(s: &S) -> Option<&str> {
 }
 
 /// Of each probe `(widget) is (set)`, whether the program says `true`: every value the
-/// widget lets through is in the set. One program for all of them; if it does not build,
-/// each on its own.
+/// widget lets through is in the set. Each is asked of the program `base` as it is (the
+/// program it is compiled once for, `compile`), as a statement of it would be worked out:
+/// read where the program's names are. One the program gives no value is not true.
 fn probes_true(base: &str, probes: &[String]) -> Vec<bool> {
-    let text = |ps: &[(usize, &String)]| {
-        let mut t = base.to_string();
-        for (k, p) in ps {
-            t.push_str(&format!("\n__flow_probe_{k}: {p};"));
-        }
-        t
-    };
-    let all: Vec<(usize, &String)> = probes.iter().enumerate().collect();
-    let read = |p: &graph_compiler::book::BookProgram, k: usize| p.show(&format!("__flow_probe_{k}")).is_ok_and(|t| t == "true");
     if probes.is_empty() {
         return Vec::new();
     }
-    // (each text its own: not kept in `PROGRAMS`)
     let t = std::time::Instant::now();
-    let all_at_once = super::compile(&text(&all));
-    trace(&format!("probes ({}): {:?}, {}", probes.len(), t.elapsed(), if all_at_once.is_ok() { "together" } else { "each on its own" }));
-    match all_at_once {
-        Ok(p) => (0..probes.len()).map(|k| read(&p, k)).collect(),
-        Err(_) => all
-            .iter()
-            .take(24)
-            .map(|one| super::compile(&text(&[*one])).is_ok_and(|p| read(&p, one.0)))
-            .chain(std::iter::repeat(false))
-            .take(probes.len())
-            .collect(),
-    }
+    let Ok(p) = compile(base) else {
+        return vec![false; probes.len()];
+    };
+    let out = probes
+        .iter()
+        .map(|probe| {
+            p.eval_expr(probe, &[])
+                .and_then(|h| p.look(&h))
+                .is_ok_and(|l| matches!(l, graph_compiler::book::data::Look::Bool(true)))
+        })
+        .collect();
+    trace(&format!("probes ({}): {:?}", probes.len(), t.elapsed()));
+    out
 }
 
 /// Where in a value given to an input it is refused: the deepest part whose own set refuses
@@ -685,7 +685,12 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
     trace(&format!("own fields: {:?}", t.elapsed()));
     let mut preps: Vec<Prep> = Vec::new();
     for (name, s0, set, default) in &inputs {
-        let others: Vec<(String, String, Value)> = taken.iter().filter(|(p, ..)| p != name).cloned().collect();
+        // the other inputs given, those the input's statements read (through the names they
+        // read): a name's value is what its statements make of the names they read, so the
+        // others are no part of its set, and the program given only these is the same for
+        // every value of the others (and so compiled once for them)
+        let reads = reads_of(&roles, name);
+        let others: Vec<(String, String, Value)> = taken.iter().filter(|(p, ..)| p != name && reads.contains(p)).cloned().collect();
         let stmt = statement_of(src, name);
         // what the statement says of the parts: their sets said with other inputs, and
         // parts other values decide
