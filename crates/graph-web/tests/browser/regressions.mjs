@@ -18,7 +18,10 @@
 //   the inputs waits for them;
 // - what is typed into a row just added to a list replaces the value the row starts at;
 // - the Docs pane's back leaves a search;
-// - the marks of the selection follow the text when the notebook's width changes.
+// - the marks of the selection follow the text when the notebook's width changes;
+// - going to a name (from the Application to the Notebook behind it, after the window was
+//   narrowed) and clicks in the other panes scroll nothing that is not meant to scroll, and
+//   the page scrolls back to its top.
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
@@ -150,6 +153,75 @@ check(JSON.stringify(m1.have) === JSON.stringify(m1.want), `the uses of a name a
 await page.setViewportSize({ width: 950, height: 900 }); await settle(page, 900);
 const m2 = await marks();
 check(JSON.stringify(m2.have) === JSON.stringify(m2.want) && JSON.stringify(m2.want) !== JSON.stringify(m1.want), `and where they are after the notebook's width changed (${JSON.stringify(m2)})`);
+
+// ---- going to a name never scrolls what holds the panes
+// Dockview leaves a pane that is behind another where it was last shown; once its group has
+// moved (here the window is narrowed), the pane sticks out past #work until it is brought
+// forward. Going to a name in the Notebook (a tab behind the Application) scrolled into view
+// at once, and that scrolled #work sideways (overflow:hidden still lets a script scroll it):
+// the whole dock moved left, and nothing could scroll it back.
+{
+  const c2 = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const p2 = await c2.newPage();
+  p2.on("pageerror", e => errors.push(e.message));
+  await p2.goto(base + "/"); await p2.waitForSelector(".cell textarea");
+  await p2.selectOption("#examples", "sensor"); await settle(p2, 3500);
+  const tab = t => p2.locator("#work .dv-tab", { hasText: t }).first();
+  await tab("Graph").dragTo(tab("Notebook")); await settle(p2, 600);
+  await tab("Notebook").dragTo(tab("Application")); await settle(p2, 600);
+  await p2.selectOption("#panels", "application"); await settle(p2, 600);
+  await p2.setViewportSize({ width: 1000, height: 800 }); await settle(p2, 1200);
+  // every box that has moved though it is not one that scrolls (overflow auto or scroll)
+  const moved = () => p2.evaluate(() => {
+    const out = [];
+    if (scrollX || scrollY) out.push(`the window (${scrollX}, ${scrollY})`);
+    for (const el of [document.documentElement, document.body, ...document.querySelectorAll("body *")]) {
+      // (Dockview's row of tabs scrolls itself sideways, with its own bar)
+      if (!(el.scrollTop || el.scrollLeft) || el.classList.contains("dv-tabs-container")) continue;
+      const s = getComputedStyle(el), scrolls = v => v === "auto" || v === "scroll";
+      if ((el.scrollTop && !scrolls(s.overflowY)) || (el.scrollLeft && !scrolls(s.overflowX)) || el === document.body || el === document.documentElement)
+        out.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${[...el.classList].join(".")} (${el.scrollLeft}, ${el.scrollTop})`);
+    }
+    return out;
+  });
+  const bad = [];
+  const names = p2.locator("#apexports button.ap-n");
+  for (let k = 0, n = Math.min(await names.count(), 6); k < n; k++) {
+    await p2.selectOption("#panels", "application"); await settle(p2, 400);
+    const label = await names.nth(k).innerText();
+    await names.nth(k).click(); await settle(p2, 900);
+    for (const m of await moved()) bad.push(`${label}: ${m}`);
+  }
+  check(await p2.locator("#cellsview").evaluate(v => v.scrollTop > 0), "going to a name in the Application scrolls the Notebook to it");
+  check(bad.length === 0, `and scrolls nothing that is not meant to scroll ${bad.length ? JSON.stringify(bad.slice(0, 4)) : ""}`);
+  // a click in each of the other panes moves nothing either
+  const other = [];
+  for (const [pane, sel] of [["docs", "#docsbody a[data-item]"], ["book", "#bookbody a[data-path]"], ["rusttypes", '.rustpane[data-kind="types"] button:visible'], ["graph", "#viz button:visible"], ["notebook", "#cells .hint .hn"]]) {
+    await p2.selectOption("#panels", pane); await settle(p2, 1500);
+    const els = p2.locator(sel);
+    for (let k = 0, n = Math.min(await els.count(), 3); k < n; k++) {
+      if (!(await els.nth(k).isVisible())) continue;
+      await els.nth(k).click({ timeout: 2000 }).catch(() => {}); await settle(p2, 500);
+      await p2.keyboard.press("Escape");
+      for (const m of await moved()) other.push(`${pane}: ${m}`);
+    }
+  }
+  check(other.length === 0, `a click in the Docs, the Book, the Rust, the Graph or the Notebook scrolls nothing that is not meant to scroll ${other.length ? JSON.stringify(other.slice(0, 4)) : ""}`);
+  // the page can still be scrolled back to its top: the Notebook to its first cell, and the
+  // dock where it belongs
+  await p2.selectOption("#panels", "notebook"); await settle(p2, 600);
+  const view = await p2.locator("#cellsview").boundingBox();
+  await p2.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+  for (let k = 0; k < 40; k++) await p2.mouse.wheel(0, -2000);
+  await settle(p2, 800);
+  const back = await p2.evaluate(() => {
+    const work = document.getElementById("work"), w = work.getBoundingClientRect(), tabs = [...document.querySelectorAll("#work .dv-tabs-and-actions-container")].map(t => t.getBoundingClientRect());
+    return { top: document.getElementById("cellsview").scrollTop, work: [work.scrollLeft, work.scrollTop],
+             tabsTop: Math.round(Math.min(...tabs.map(t => t.top)) - w.top), tabsLeft: Math.round(Math.min(...tabs.map(t => t.left)) - w.left) };
+  });
+  check(back.top === 0 && back.work[0] === 0 && back.work[1] === 0 && back.tabsTop === 0 && back.tabsLeft === 0, `the page scrolls back to its top, the dock where it belongs (${JSON.stringify(back)})`);
+  await c2.close();
+}
 
 check(errors.length === 0, `no error reached the page ${errors.length ? JSON.stringify(errors) : ""}`);
 await browser.close();

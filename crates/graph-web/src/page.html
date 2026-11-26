@@ -26,8 +26,15 @@
   button, select { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:6px; padding:4px 9px; cursor:pointer; }
   button:hover { border-color:var(--accent); }
   a { color:var(--accent); }
-  #work { flex:1; min-height:0; min-width:0; position:relative; overflow:hidden; }
-  .pane { display:flex; flex-direction:column; height:100%; min-height:0; background:var(--card); color:var(--fg); overflow:hidden; }
+  /* What holds the panes never scrolls: it clips (overflow:clip), it is not a scroll box.
+     (overflow:hidden still lets a script scroll it, and Dockview leaves a pane that is behind
+     another where it was last shown: when its group has moved, by a resize or a sash, that
+     pane sticks out past #work's edge until it is brought forward, and a scroll into view
+     made at once, as going to a name in its cell is, scrolled #work and every box around it
+     sideways, where nothing scrolls them back.) Each pane's own .body is what scrolls. */
+  #work { flex:1; min-height:0; min-width:0; position:relative; overflow:clip; }
+  #work .dv-split-view-container, #work .dv-render-overlay { overflow:clip; }
+  .pane { display:flex; flex-direction:column; height:100%; min-height:0; background:var(--card); color:var(--fg); overflow:clip; }
   .pane > header { display:flex; align-items:center; gap:6px; padding:3px 8px; border-bottom:1px solid var(--line); font-size:13px; }
   .pane > header .sp { flex:1; }
   .pane > header button { padding:1px 7px; font-size:12px; }
@@ -51,7 +58,7 @@
     --dv-inactivegroup-visiblepanel-tab-background-color:var(--card); --dv-tabs-and-actions-container-font-size:13px; --dv-tabs-and-actions-container-height:36px; --dv-separator-border:var(--line);
     --dv-paneview-header-border-color:var(--line); --dv-activegroup-visiblepanel-tab-color:var(--fg); --dv-inactivegroup-visiblepanel-tab-color:var(--muted);
     --dv-activegroup-hiddenpanel-tab-color:var(--muted); --dv-inactivegroup-hiddenpanel-tab-color:var(--muted); font-family:system-ui, -apple-system, Segoe UI, sans-serif; }
-  .dvpane { height:100%; width:100%; overflow:hidden; }
+  .dvpane { height:100%; width:100%; overflow:clip; }
   /* notebook: each cell a bounded box (its code on a tinted editor, its output under it),
      a bar on its left that is the accent when it is picked (command mode, Esc) and the
      accent with a lit editor while it is written (edit mode) */
