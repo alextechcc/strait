@@ -1,45 +1,86 @@
-// Pages that keep state, clicked in a cell's output (`live.rs`).
+// Pages on events, clicked in a cell's output (`live.rs`).
 //
-// A cell's page is shown in a frame. When the page was drawn by the
-// runtime that keeps state (`graph_html::App`), its elements with handlers carry their
-// address (`data-graph-key`) and the events they take (`data-graph-on`). This listens to
-// those events in the frame, reads each as `graph-patch.js` reads it (`GraphPatch.events`),
-// posts it to `/api/page_event` with the cell's id (or the output's, `app:Name.field`), and shows the page it answers (and what
-// its components keep now, the page's Graph view): the
-// notebook morphs it into the frame (`graphPages.shown`, from the page's own script), so
-// what did not change stays, and a box the change opens takes the focus.
+// A cell's page is shown in a frame. When the page runs on events (`html.graph`'s
+// `BrowserPage`), its elements with handlers are written with the handler's name alone
+// (`<button onclick>`). This listens to those events in the frame, reads each as
+// `graph-patch.js` reads it (`GraphPatch.events`: the element's path from the frame's body,
+// the event's name, its value), posts it to `/api/page_event` with the cell's id, and carries
+// out the commands it answers (`GraphPatch.apply`) on the frame's body: the page changes
+// where it changed, a row that leaves fades out, and what was typed stays. The log (the
+// page's Graph view) is kept with the cell's result. A timer the program started (a
+// `StartTimer` to `clock`) is kept here, and sends a `Tick` back each time it fires.
 (function () {
   "use strict";
-  // what a person changed is in properties, which morphing (attributes) does not set
+  var HANDLERS = ["click", "dblclick", "input", "change", "submit", "keydown", "focusout"];
+  var LISTENS = HANDLERS.map(function (n) { return "[on" + n + "]"; }).join(",");
+  // the timers running, by cell: { "k,i": interval }
+  var timers = {};
+
+  // what a person changed is in properties, which the page's attributes do not set
   function settle(doc) {
     doc.querySelectorAll("input[type=checkbox], input[type=radio]").forEach(function (el) {
       el.checked = el.hasAttribute("checked");
     });
   }
+  function cellOf(frame) {
+    var cell = frame.closest(".cell, [data-page-id]");
+    return cell ? (cell.dataset.pageId || cell.dataset.id) : null;
+  }
+  function post(fields) {
+    return fetch("/api/page_event", { method: "POST", credentials: "same-origin", body: fields })
+      .then(function (answer) { return answer.json(); });
+  }
+  // what the page answers: its commands carried out on the frame, the timers it asks for
+  function answered(frame, id, answer) {
+    if (answer.error) { console.warn("page:", answer.error); return; }
+    var doc = frame.contentDocument;
+    if (doc && doc.body && answer.changes && answer.changes.length) {
+      var before = window.GraphPatch.autofocused(doc);
+      try { window.GraphPatch.apply(doc.body, answer.changes); }
+      catch (e) {
+        // the frame is not the page the program thinks it shows: shown afresh
+        console.warn("page:", e);
+        if (window.graphPages) window.graphPages.shown(id, answer.html, answer.state);
+      }
+      settle(doc);
+      window.GraphPatch.focusNew(doc, before);
+    }
+    if (window.graphPages) window.graphPages.kept(id, answer.html, answer.state, answer);
+    var t = answer.timers || {};
+    (t.stop || []).forEach(function (k) { stopTimer(id, String(k)); });
+    (t.start || []).forEach(function (s) { startTimer(frame, id, s.timer, s.every_ms); });
+  }
+  function startTimer(frame, id, timer, ms) {
+    var key = String(timer), all = timers[id] || (timers[id] = {});
+    if (all[key]) return;
+    all[key] = setInterval(function () {
+      // a frame no longer shown stops its timers
+      if (!frame.isConnected) { stopTimer(id, key); return; }
+      var fields = new URLSearchParams();
+      fields.set("cell", id);
+      fields.set("tick", JSON.stringify(timer));
+      post(fields).then(function (answer) { answered(frame, id, answer); });
+    }, Math.max(100, ms || 1000));
+  }
+  function stopTimer(id, key) {
+    var all = timers[id];
+    if (all && all[key]) { clearInterval(all[key]); delete all[key]; }
+  }
   function bind(frame) {
     var doc = frame.contentDocument;
     if (!doc || !doc.body || !window.GraphPatch) return;
     settle(doc);
-    if (doc.graphLive || !doc.querySelector("[data-graph-on]")) return;
+    if (doc.graphLive || !doc.querySelector(LISTENS)) return;
     doc.graphLive = true;
     window.GraphPatch.events(null, {
       root: doc,
+      base: function () { return frame.contentDocument.body; },
       send: function (fields) {
         // (a cell's page, or an output's in the Application tab)
-        var cell = frame.closest(".cell, [data-page-id]");
-        if (!cell) return Promise.resolve();
-        var id = cell.dataset.pageId || cell.dataset.id;
+        var id = cellOf(frame);
+        if (!id) return Promise.resolve();
         fields.set("cell", id);
-        return fetch("/api/page_event", { method: "POST", credentials: "same-origin", body: fields })
-          .then(function (answer) { return answer.json(); })
-          .then(function (answer) {
-            if (answer.error) { console.warn("page:", answer.error); return; }
-            var now = frame.contentDocument;
-            var before = now ? window.GraphPatch.autofocused(now) : [];
-            if (window.graphPages) window.graphPages.shown(id, answer.html, answer.state);
-            now = frame.contentDocument;
-            if (now) { settle(now); window.GraphPatch.focusNew(now, before); }
-          });
+        return post(fields).then(function (answer) { answered(frame, id, answer); });
       },
     });
     submits(doc);
@@ -49,7 +90,7 @@
   // for the listener above to read.
   function submits(doc) {
     var send = function (form, event) {
-      if (!form || !form.matches("[data-graph-on~=submit]")) return;
+      if (!form || !form.hasAttribute("onsubmit")) return;
       event.preventDefault();
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     };
@@ -61,5 +102,5 @@
       if (button && button.type === "submit") send(button.form, event);
     }, true);
   }
-  window.graphLive = { bind: bind };
+  window.graphLive = { bind: bind, answered: answered, timers: timers };
 })();

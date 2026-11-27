@@ -44,7 +44,7 @@ event sends, because sending only ever needs now.**
 | the piece | `Receiver` | `Sender` |
 | where | `listens_to: [Address; _]`, chosen once | `to` on each event sent, chosen each time |
 | the field | `events_in`: every event received, oldest first | `events_out`: what the newest event sends |
-| when | as each event arrives | each time `events_in` gains an event |
+| when | as each event arrives | each time it handles an event: each one received, or a machine's each step |
 
 The pages of this chapter:
 

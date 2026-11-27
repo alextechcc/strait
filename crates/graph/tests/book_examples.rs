@@ -1493,6 +1493,7 @@ fn state_program(paths: &[&str]) -> String {
         })
         .collect();
     let mut out = String::new();
+    let mut included = false;
     for path in paths {
         for (info, b) in code_blocks(&page(path)) {
             if info != "graph" {
@@ -1504,8 +1505,14 @@ fn state_program(paths: &[&str]) -> String {
                 _ => false,
             });
             if !all_library {
-                // the HTML library, as `graph-html` has it
-                let b = b.replace("include \"html.graph\";", include_str!("../../graph-html/html.graph"));
+                // the HTML library, as `graph-html` has it, once
+                let b = match (b.contains("include \"html.graph\";"), included) {
+                    (true, false) => {
+                        included = true;
+                        b.replace("include \"html.graph\";", include_str!("../../graph-html/html.graph"))
+                    }
+                    _ => b.replace("include \"html.graph\";", ""),
+                };
                 out.push_str(&b);
                 out.push('\n');
             }
@@ -1575,6 +1582,11 @@ fn the_state_chapter_runs() {
     // the page: sent whole at the start, then one `SetText` for a click
     let click = handle(&mut a, "Clicked: { to: clicks }");
     assert!(click.len() == 1 && click[0].contains("SetText") && click[0].contains("\"1 clicks\""), "{click:?}");
+    // a keyed list: a row added is one `Insert`, a row deleted leaves by its `on_removed`
+    let add = handle(&mut a, "Add: { to: todos, title: \"milk\" }");
+    assert!(add.len() == 1 && add[0].contains("Insert") && !add[0].contains("Remove"), "{add:?}");
+    let delete = handle(&mut a, "Delete: { to: todos.rows.at[0] }");
+    assert!(delete.len() == 1 && delete[0].contains("FadeOut") && delete[0].contains("key: 0"), "{delete:?}");
 }
 
 #[test]

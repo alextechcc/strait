@@ -14,11 +14,22 @@ is left out of the Rust items.
   events inside the program when each answers again (a run-time queue), events that may
   answer each other without end (the limit as a Rust error), and watches whose events change
   what the watches read.
-- **A page's keyed lists, watched as one part** ([The outside world](../state/the-outside-world.md)):
-  `BrowserPage` watches each text and attribute of its view by its place; a list of rows that
-  `keyed_changes` would move and remove by key needs the compiler to say where such a list
-  is. Until then a row added or taken out shifts the places of the parts after it. The
-  REPL's and the web demo's pages still run on `graph-html`'s earlier runtime.
+- **Watching only what can change, and forgetting a row that left** ([The outside
+  world](../state/the-outside-world.md)): `BrowserPage` watches every text, attribute and
+  keyed list of its view, where the compiler could say which of them can change at all; and
+  the runtime keeps what each watch last saw even after the row it was in left, so a key used
+  again meets its old row's memory.
+- **Elements that come and go without a key** ([The outside
+  world](../state/the-outside-world.md)): a watch is known by its place among the page's parts, so an element that
+  comes and goes among neighbours that have no key (a `match` that shows a `p` or a `ul`)
+  shifts the parts after it, and the browser's page is no longer the view. Until the
+  compiler says where such parts are, give elements that come and go a `key`: what is inside
+  their element is then followed as one part, by key (TodoMVC's `"empty"` and `"foot"`).
+- **A program on events that is fast to run** ([In Rust](../state/in-rust.md)): the runtime
+  the REPL, `cargo graph run` and the web demo use works the whole program out again for each
+  event of the log (only the statements whose definitions can hold a receiver, a sender or a
+  watch are walked), so an event costs a few tenths of a second, more as the log grows. The
+  generated `App` keeps only what it needs, updated in place.
 - **What a step sees, for a machine that reads another thing** ([Machines](../state/machines.md)):
   its earlier states (`before`, `states`) are worked out with every other thing as it is now,
   not as it was at that step. A machine that reads only its own events is exact.
@@ -50,15 +61,12 @@ is left out of the Rust items.
   by Rust, and a component's variant given by Rust (`color: match online { … }`) do not
   build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
   the notebook, all of them build.
-- **Each part of a page asking for its own commands** ([Changing the page in
-  place](../page/changing-the-page-in-place.md)). The library's pieces (`text_changes`,
-  `attribute_change`, `keyed_changes`) are written and tested against `Diff`, but nothing puts
-  them on a view yet: that needs a `Watch` per part, from the event runtime, and the compiler
-  telling `html.graph` which parts can change. Until then the runtime that keeps state
-  compares the whole page with `graph_html::patch::diff`, which does not read `on_removed`
-  (an element it takes out leaves with `Remove`). Rust that `graph!` generates gives an
-  output's `html`, read back as its tree and compared; the compiler giving the commands itself
-  is not wanted now (open question 66).
+- **Each part of a page asking for its own commands, in Rust** ([Changing the page in
+  place](../page/changing-the-page-in-place.md)): on the evaluator, `BrowserPage` puts a
+  `Watch` on each part of its view and sends what each asks for. Rust that `graph!` generates
+  gives an output's `html`, read back as its tree and compared with `graph_html::patch::diff`,
+  which does not read `on_removed`; the compiler giving the commands itself is not wanted now
+  (open question 66).
 - **A plot of data given by Rust** ([The library](../library/README.md)): it is written with `zip`, below.
 - **Doc examples run as tests.** A code block in a doc comment is shown, not run
   ([Doc comments](../getting-started/doc-comments.md)). Running each as a cell of a

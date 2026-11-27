@@ -4,11 +4,13 @@
 //!
 //! `TimedDoor` is a `Door` (`events_door.rs`: one `DoorState`, stepped in place by the
 //! definition's `match`) that is also a `Sender`. Its `events_out` reads `before.state` and
-//! `state`: the state the newest event arrived to and the state after it. So handling a step
-//! keeps the state before it in a local, steps, and compares the two; `before` is never
-//! stored. `events_in[-1] is (in on)` is "this event is one the door steps on": the arms of
-//! the `match` on the handed-in event say it, so a `Tick` (or a `StartTimer` handed in) goes
-//! to an arm that sends nothing.
+//! `state`: the state the step arrived to and the state after it. So handling a step keeps
+//! the state before it in a local, steps, and compares the two; `before` is never stored.
+//! A `Machine` that sends answers each of its steps (`handled` is its `steps`), not each
+//! event it hears: the arms of the `match` on the handed-in event say which are steps, so a
+//! `Tick` (or a `StartTimer` handed in) goes to an arm that sends nothing. Its `Init` step
+//! (at `Start`) sends nothing either: `before.state` is `None` there, which only `_` takes,
+//! so `new()` sends nothing, known when compiling.
 //!
 //! `clock` is no receiver of the program, so `StartTimer` and `StopTimer` are `Out`s. The
 //! clock sends its `Tick`s to who started it: only the garage sends these, so `from` is known
@@ -33,10 +35,10 @@ StartTimer: { id, every_ms: Int64 };
 StopTimer:  { id };
 
 TimedDoor: Door: Receiver: Sender: {
-    events_out: match [events_in[-1] is (in on), before.state, state] {
-        [true, Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
-        [true, Open, Closed] => [StopTimer: { to: clock }],
-        _                    => [],
+    events_out: match [before.state, state] {
+        [Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
+        [Open, Closed] => [StopTimer: { to: clock }],
+        _              => [],
     },
 };
 garage: TimedDoor: { id };
@@ -180,7 +182,9 @@ mod scenarios {
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
             (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::StartTimer { to: To::Garage, every_ms: 5 }, "StartTimer: { to: garage, every_ms: 5 }"),
+            (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
+            (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::Lock { to: To::Garage }, "Lock: { to: garage }"),
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
             (In::Unlock { to: To::Garage }, "Unlock: { to: garage }"),

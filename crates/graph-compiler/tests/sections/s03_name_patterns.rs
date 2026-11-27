@@ -163,6 +163,25 @@ fn an_included_file_changes_what_a_pattern_reads_and_says_so() {
 }
 
 #[test]
+fn a_name_before_a_colon_that_is_read_says_so() {
+    // `a` is a name of the file (a set: a struct with a field to give), so in `a: Change` it
+    // is read: the part must be in `a` and in `Change`, and nothing is named. The arm is not
+    // taken for a `Change`, and the compiler says why.
+    let src = "a: { element: Str };\nChange: { id, old: _ };\nx: match (Change: { old: 1 }) { a: Change => 1, _ => 0 };";
+    let p = program(src);
+    assert_eq!(p.show("x").unwrap(), "0");
+    let w = p.warnings();
+    let found = w.iter().find(|w| w.code == "W-PATTERN-READS").unwrap_or_else(|| panic!("not warned: {w:?}"));
+    assert!(found.message.contains("before `:`"), "{}", found.message);
+    assert!(found.help.as_deref().unwrap_or("").contains("`_: a: …`"), "{:?}", found.help);
+    // a new name names the part, and the arm is taken
+    shows("a: { element: Str };\nChange: { id, old: _ };\nx: match (Change: { old: 1 }) { changed: Change => changed.old, _ => 0 };", "x", "1");
+    // testing against both on purpose: no warning
+    let p = program("a: { element: Str };\nChange: { id, old: _ };\nx: match (Change: { old: 1 }) { _: a: Change => 1, _ => 0 };");
+    assert!(!p.warnings().iter().any(|w| w.code == "W-PATTERN-READS"), "{:?}", p.warnings());
+}
+
+#[test]
 fn a_name_of_the_file_that_is_one_value_read_in_a_pattern_says_so() {
     // a name of the program's own file that is one value: most likely meant as a new name
     let p = program("item: 5;\nx: match 3 { item => 1, _ => 0 };");

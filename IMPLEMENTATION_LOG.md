@@ -2829,3 +2829,133 @@ stages, each with the workspace's tests.
   join hosted in a format is copied, not written in place; steps no field names (`page`'s
   `s6104`/`s6115`, `counter`'s `s41`/`s44`); a sum's widening as a second `map`; the event
   `App`'s structure (event generator).
+
+## Event fixes: matching, per-step sending, keyed lists on the page (2026-11-27, branch `ev-fix`)
+
+- **`a: AttributeChanged` never matched on the page.** Not a fault in matching: with
+  `html.graph` in scope, `a` is its link element, and a name something in scope says something
+  about is read in a pattern (Taking apart). The arm asked "in `a` and in `AttributeChanged`",
+  which no event is; the two are open structs whose meet is not empty, so `E-PATTERN-NEVER`
+  could not refuse it, and inside `html.graph` `a` is a set of its own file, which
+  `W-PATTERN-READS` did not warn about. Fixed: the arm is `changed: AttributeChanged`; and
+  `W-PATTERN-READS` now also warns about a name before `:` in a pattern that is read because a
+  file has it (`lint_read_before_set` in `matching.rs`): written so, it looks as if it names
+  the part, and it names nothing. To test against both on purpose: `_: a: S`.
+- **`events_in is [.._, Delete, .._]` refused with two `Delete`s.** `walk_seq` decided whether
+  a pattern makes names from its spelling (`Pattern::names`), which counts `Delete`, a name
+  that is read. It now walks the parts with `never` and asks whether any name was made, so a
+  name that is read makes none (and a field whose pattern names nothing, which is named, counts).
+- **A `Machine` with a field `n` had no `states`.** `states: [{ ..m, steps: ^steps[0..n] } for n
+  in …]` read the copy's field `n` inside the copy's braces (every field copied is a name
+  there). Now `before` is the copy, written as a list's `rest`: `match steps { [_] => None, _ =>
+  { ..m, steps: ^steps[0..^steps.len - 1] } }`, and `states: [..(before.states ?? []), m]`; the
+  only name read inside the copy's braces is `^steps`. (`^n` could not be used: the check that
+  `^` hides something sees only the names written in the braces, not those copied. A helper
+  struct holding `m` as a field was tried: a value with no value then made the helper have
+  none, and the error blamed `states` as "worked out from itself".)
+- **A `Machine` that is a `Sender` answers its steps.** `Sender` has `handled: (Handling: { of:
+  s }).handled`: a machine's `steps`, else `events_in`. The runtime sends `events_out` each time
+  `handled` gains a member (it read `events_in` before); a sender first met answers its newest
+  when it is the event being handled or one no one sent (`Init`), so a machine's `Init` step
+  sends at `Start`. Case 10 no longer tests `events_in[-1] is (in on)`.
+- **Keyed lists on the page.** `keyed_rows` is an `Html` with a kind id, written as a member of
+  a `body` (`ul: { body: keyed_rows: { rows } }`); `nodes_of` (and `graph_html::commands::nodes`)
+  show it as its rows. `BrowserPage` finds it (`inside_members`, `members_of`, `members_parts`)
+  and makes one part per list (`keyed_parts`): a `Watch` on its rows as shown (`pairs`,
+  `[key, row]`) that sends `KeyedChanged { at, before, old, new }`, answered with
+  `keyed_changes`, and the parts of each row in a struct keyed by the row's key, so the
+  runtime's memory of a row's watches follows the row. OPEN_QUESTIONS 99, 5c.
+- **Found along the way:** a program that includes `html.graph` shares its file scope, so a
+  pattern name in `html.graph` that a program also defines is read, not made. A first version
+  of `keyed_rows` walked `[row for [_, row] in pairs]`, and a test program's own `row` made it
+  a test against that struct (`E-NOT-LIST` far away, in `attrs_of`). The names are now
+  `shown_row`, `row_key`, `row_name`; the hazard is OPEN_QUESTIONS 75's, for every pattern of
+  an included file.
+- **Tests:** `s04_lists::a_name_the_pattern_reads_makes_no_name_so_any_one_way_is_enough`,
+  `s03_name_patterns::a_name_before_a_colon_that_is_read_says_so`, `events.rs`
+  (`a_machine_that_sends_answers_each_step_and_init_first`, case 10 with ticks),
+  `page_events.rs` (an attribute that changes; a todo list on the page carried out on a
+  `patch::Dom`; no `W-PATTERN-READS` from the libraries). Targets: `events_page.rs` has
+  `disabled: count >= 3` (one `SetAttribute`), `events_timer.rs` drops the step test,
+  `events_todos.rs` sends a second `Delete`.
+
+## The hosts on events: the web REPL, htmx-demo, `cargo graph run` (2026-11-27, branch `ev-hosts`, `DESIGN_EVENTS.md` sections 4 and 6, OPEN_QUESTIONS 100)
+
+- **`graph_html::run`** replaces `graph-html`'s `App` (`Fields`, `Reducer`, `EventLog`, kept
+  state by path): `Running` holds a program on the evaluator's event runtime and reads each
+  `Patch` sent to `browser` as `patch::Command`s (`Out::Patch`, with the page's id), the rest
+  as `Out::Other` for the host to carry out (`reply`). `interact(page, BrowserEvent)` finds the
+  element a browser reports (its path from the place the page is shown in, the steps of a
+  command's `at`) in the page as it is now, reads its handler (`on` + the event's name), and
+  hands the event in as text the program reads (`(page.view.body[1].view.onclick): { to:
+  page.view.body[1] }`): to its `to`, else to the nearest value with an `id` of its own around
+  the element (else the page), given the element's value as `value` when the event has a
+  `value` nothing gave. `page_html(page)` is the page now, with its keys; `path_of(html,
+  names)` gives the path a browser reports (for hosts' tests); `OnThread<T>` keeps a value on
+  a thread of its own.
+- **`html.graph`:** a field holding an event (`onclick: Toggle`) is written alone in the HTML
+  (`<button onclick>`): the browser knows the element listens, and the event stays in the
+  program (`attributes_of`, `attrs_of`; the Rust `commands::nodes` does the same). The state
+  contracts are gone. `BrowserPage` watches what is inside an element as one part when it is
+  one text, nothing, or a list of elements each known by a key (`inside_parts`,
+  `InsideChanged`, `inside_changes`: `children_changes` between the two lists of nodes), so a
+  todo added is one `Insert` by key, a row deleted goes by its `on_removed`, and the rows'
+  insides are no separate parts (adding a row no longer shifts the watches after it). An
+  attribute is watched by what HTML writes of it. `keyed_row` keeps a component (a row that is
+  a thing) and gives it the key (`{ ..of, key }`); `nodes_of`/`shown_of` show a keyed
+  component as its view known by that key; `removal` reads the shown node's `on_removed`.
+  `BrowserPage`'s `view` is `_` with a condition (`(view is Shown): true`), not `view: Shown`:
+  narrowing a thing makes a new value with ids of its own (`page → view → rows → 1`).
+  Arm bindings renamed (`a:` and `i:` are the HTML library's `a` and `i` elements: a library
+  name in a pattern is that value, so the attribute arm never matched). What a command puts
+  in and what a page's watches remember are plain nodes (`plain_node`: a component shown as
+  its view, so no thing's events or a machine's states go into the log), and `Element`'s
+  `with` holds what is inside it as its finished HTML, not the nodes again: an element held
+  as data was twice the size of what is inside it at every level, so a deep page's first
+  `Patch` was exponential in its depth.
+- **The runtime** (`graph-compiler/src/book/events.rs`): the names an included file narrows
+  are kinds too (`include "html.graph"` made its definitions live things); statements whose
+  definitions name nothing leading to `Receiver`, `Sender`, `Watch` or `events` are not walked
+  (`never_live`); a recompile for a longer log skips the whole-program checks
+  (`Checks::None`; the program was checked with an empty log); an event no live receiver can
+  hear (a `Patch` to `browser`) is not worked out again for (`Hearing`, `valid_to`); a field
+  whose statement names nothing leading to those is not walked (`may_live`); a statement of an
+  included file that makes no `id` is a definition. Measured (debug build, graph-compiler at
+  opt-level 2): a compile 190 ms → 25 ms; a click on a counter page (a panel sending to a
+  counter) 0.85 s → 0.22 s; a todo added 70 ms with no rows, 290 ms with five (the rows are
+  walked and compared again for each event). TodoMVC in the web REPL (debug server): its page
+  starts in about 4 s; events take 0.8 s to 3.9 s, growing by about 0.25 s with each event in
+  the log, and the page's process grows by about 50 MB an event (1.4 GB after 25 events:
+  every compile keeps what it made), so under a 2 GB cap the server's scope is killed after
+  a few dozen events. The generated `App` is the way out; until then the page child is
+  started afresh when it is past its memory (`fresh`), the events handed in again for at most
+  8 s.
+- **Merged `book-implementation-wip` (ev-fix):** keyed lists written in a body
+  (`ul: { body: keyed_rows: { rows } }`, watched as one part by `keyed_parts`) kept, with
+  plain nodes in what their watch remembers and rows that are things showing their views'
+  parts; an element's inside watched as one part when it holds elements each known by a key
+  (not a `keyed_rows`) stays; the hosts walk a `keyed_rows` by its `shown` after a
+  component's `view` (TodoMVC's list has fields named `rows` and `shown`).
+- **The web REPL:** a cell whose answer `is BrowserPage` runs the program as typed (without
+  the notebook's questions) on events (`live::PageRun`): the first page, the events handed in
+  again after an edit (8 s at most; those that no longer fit are left out and counted), the
+  log as the Graph view. `/api/page_event` takes `at`/`name`/`value`, `handle` (an event as
+  text) or `tick`, and answers the commands (`changes`), the page's `html`, the log
+  (`state`), what else was sent, and the timers to start and stop. A `Read` for `files` is
+  answered from the files a notebook can include; a `StartTimer` for `clock` is kept by the
+  page (`live.js`), which posts a `Tick` back. `live.js` carries the commands out with
+  `GraphPatch.apply` on the frame's body (no morph: a row fading out stays while it fades);
+  `graphPages.kept` keeps the result's HTML and log without drawing the frame again.
+  `graph-patch.js`'s `events` reports the element's path (`pathOf`) instead of an address.
+  TodoMVC (`examples/todomvc.notebook`) is a `Machine` over the same `step`, its events
+  carrying `todo` where the messages carried `id`; its `export` is gone (the Application tab
+  runs generated Rust, which has no events yet).
+- **htmx-demo:** `board.graph` on events (items are things, the board's order a `Machine`,
+  `Watching` handed in by the server to `"watching"`); `main.rs` hosts it with `OnThread<Running>`.
+- **`cargo graph run <file>`:** each line is an event handed in; `Read`s are answered from
+  files beside the program, timers kept for `:tick`; `:log`, `:show`.
+- **Examples:** `crates/graph/examples/state/` is now `counter.graph` (two `Machine`
+  counters), `todos.graph` (rows that are things, fading out) and `viewer.graph` (a `Read`
+  answered by the host); `state.rs` runs them.
+- **Tests:** `crates/graph-html/tests/run.rs`, htmx-demo's tests, `crates/graph-web/tests/todomvc.rs`,
+  `crates/cargo-graph/tests/run.rs`; browser suite `crates/graph-web/tests/browser/events.mjs`.

@@ -280,18 +280,18 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await ctx.close();
 }
 
-// ---- TodoMVC: its export's page is clicked in the tab
+// ---- TodoMVC: a page on events; the tab's Events section hands an event in and shows it
 {
   const { ctx, page, errors, until } = await open({ width: 1600, height: 1000 }, "light", false);
   await page.selectOption("#examples", "todomvc");
   await page.click("#rnopen");
-  const frame = () => page.frameLocator('#apexports .ap-out[data-o="page"] iframe.page');
-  check(await until(async () => await frame().locator("#todoapp").count() === 1, 240000), "todomvc: its export's page is shown in the tab");
-  check(/Todos/.test(await page.textContent("#apexports .ap-h h3")) && /Page/.test(await page.locator('#apexports .ap-out[data-o="page"] .viewtabs').innerText()), "todomvc: in a section named Todos, with a cell's views (Page, Source, Graph)");
-  const entry = frame().locator('form input:not([type="checkbox"])').first();
-  await entry.fill("Milk");
-  await entry.press("Enter");
-  check(await until(async () => /Milk/.test(await frame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: the page in the tab can be clicked (a todo added)");
+  const cellFrame = () => page.locator("#cells .cell:has(iframe.page)").last().frameLocator("iframe.page");
+  check(await until(async () => await cellFrame().locator("#todoapp").count() === 1 && await page.locator("#apevents").isVisible(), 240000), "todomvc: the tab shows the page's Events section");
+  await page.fill("#apeventtext", 'NewTodo: { to: todomvc, value: "Milk" }');
+  await page.click("#apeventform button[type=submit]");
+  check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event handed in from the tab changes the page in its cell");
+  check(await until(async () => /NewTodo/.test(await page.locator("#apeventlist").innerText()) && /browser: Insert/.test(await page.locator("#apeventlist").innerText()), 5000), `todomvc: the event is listed with what it sent (${await page.locator("#apeventlist").innerText()})`);
+  check(/NewTodo/.test(await page.locator("#apeventlog").textContent()), "todomvc: and it is in the log");
   check(errors.length === 0, `todomvc: nothing throws ${JSON.stringify(errors)}`);
   await ctx.close();
 }
@@ -317,7 +317,7 @@ if (shots) for (const [label, viewport] of [["desktop", { width: 1600, height: 1
       await page.click("#rpstep10");
       await until(async () => /step 10/.test(await page.textContent("#apexports .ap-sub")), 60000);
     }
-    if (ex === "todomvc") await until(async () => await page.frameLocator('#apexports iframe.page').locator("#todoapp").count() === 1, 240000);
+    if (ex === "todomvc") await until(async () => await page.locator("#apevents").isVisible(), 240000);
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${shots}/${ex}-${label}-${scheme}.png` });
   }

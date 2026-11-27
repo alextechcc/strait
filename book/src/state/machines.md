@@ -8,11 +8,11 @@ opens on a push only when it is closed) is a `Machine`.
 Init: { id };
 Machine: m: {
     events_in: [Event; _],
-    on:        [Event; _],
-    steps:     [Init, ..[e for e: (in on) in events_in]],
-    event:     steps[-1],
-    states:    [{ ..m, steps: ^steps[0..n] } for n in 1..steps.len + 1],
-    before:    states[-2],
+    on: [Event; _],
+    steps: [Init, ..[e for e: (in on) in events_in]],
+    event: steps[-1],
+    before: match steps { [_] => None, _ => { ..m, steps: ^steps[0..^steps.len - 1] } },
+    states: [..(before.states ?? []), m],
 };
 ```
 
@@ -29,12 +29,17 @@ It is a fold written as a list's `len` is:
   it, not the set (open question 95, [Waiting on an open question](../limits/waiting-on-an-open-question.md)), so the kinds are a list:
   `on: [Push, Lock, Unlock]`.
 - `steps` is `Init`, then each event of `events_in` of a kind in `on`.
-- `states[n]` is this value worked out again over its first n + 1 steps: `{ ..m, … }` copies
-  the value being defined (`m`) with a shorter `steps`, and everything follows the shorter
-  history. `^steps` is the machine's own `steps`, which the copy's braces hide.
+- `before` is this value worked out again without its newest step, as a list's `rest` is the
+  list without its first member: `{ ..m, … }` copies the value being defined (`m`) with a
+  shorter `steps`, and everything follows the shorter history. `^steps` is the machine's own
+  `steps`, which the copy's braces hide. It is the only name read inside the copy's braces,
+  where every field of the machine is a name too (a machine with a field `n` would make
+  `steps[0..n]` read that field). At `Init` there is no step before: `None`.
+- `states` is `before`'s states, then this value: `states[n]` is this value after its first
+  n + 1 steps.
 - `states[-1]` is the value itself, `states[0]` the value after `Init`, and `before` is
-  `states[-2]`: `None` at `Init`, since a position past either end of a list is `None`. A copy
-  keeps its ids, so `before` is the same thing as the value, one event ago.
+  `states[-2]` (`None` at `Init`, as a position past either end of a list is). A copy keeps
+  its ids, so `before` is the same thing as the value, one event ago.
 
 ## Writing a step
 
@@ -105,30 +110,33 @@ to 28, and another to 29.6.
 
 ## A machine that sends
 
-A machine that is also a sender sends on every event it hears, not only those it steps on.
-A garage door asks the clock for a tick each second while it is open: the change of state is
-the request, so nothing has to be cancelled by hand.
+A machine that is also a sender sends for each of its steps: `Init`, and each event it
+steps on. An event it hears but does not step on is not answered. A garage door asks the
+clock for a tick each second while it is open: the change of state is the request, so
+nothing has to be cancelled by hand.
 
 ```graph
 Tick:       { id };
 StartTimer: { id, every_ms: Int64 };
 StopTimer:  { id };
 
-TimedDoor: Door: Receiver: Sender: { events_out: match [
-    events_in[-1] is (in on),
-    before.state,
-    state,
-] {
-    [true, Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
-    [true, Open, Closed] => [StopTimer: { to: clock }],
-    _                    => [],
+TimedDoor: Door: Receiver: Sender: { events_out: match [before.state, state] {
+    [Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
+    [Open, Closed] => [StopTimer: { to: clock }],
+    _              => [],
 } };
 garage: TimedDoor: { id };
 ```
 
-`events_out` is written for the newest event, so the state before it (`before.state`) and
+`events_out` is written for the newest step, so the state before it (`before.state`) and
 after it (`state`) sit side by side. The `Tick`s the clock sends back are heard but are not
-steps: `events_in[-1] is (in on)` is `false` for them, so a tick sends nothing.
+steps, so a tick sends nothing, though `before.state` and `state` still differ. At `Init`,
+the first step, taken when the program starts, `before.state` is `None`, which only `_`
+takes.
+
+Which events a sender answers is its field `handled`, worked out in the library
+(`Handling`): a machine's `steps`, and for any other sender every event it receives
+(`events_in`).
 
 ## What a step sees
 

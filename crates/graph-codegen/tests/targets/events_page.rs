@@ -9,9 +9,9 @@
 //!   sends `FIRST_PAGE`, a `const`. A browser that connects later (`Connected`) is sent the
 //!   page as it is now, written by `page_html` with the same shape; a test checks the two
 //!   agree at the start.
-//! - **Only the parts that can change are watched**: the counter's text (`f"{count}"`) and
-//!   the viewer's text. The panel's `"+1"` and the handlers (`onclick`) never change, so they
-//!   have no watch and cost nothing. Where each part is (`at`) is known when compiling: a
+//! - **Only the parts that can change are watched**: the counter's `disabled`, its text
+//!   (`f"{count}"`) and the viewer's text. The panel's `"+1"` and the handlers (`onclick`)
+//!   never change, so they have no watch and cost nothing. Where each part is (`at`) is known when compiling: a
 //!   `const` path.
 //! - **What a watch remembers is the value itself.** Each part is read only by its watch,
 //!   and after every run the watch has seen the value as it is, so one copy is kept: the
@@ -20,10 +20,10 @@
 //!   values are known, so nothing is an `Option`. The count's text is `f"{count}"`, which
 //!   changes exactly when the count does, so the count is compared, and the text written
 //!   only when it changed.
-//! - An attribute that can change would be one more remembered value and one
-//!   `Command::SetAttribute` (`Value::On`/`Value::Off` for a `Bool`). It is not here: the
-//!   evaluator sends no `SetAttribute` yet (its page's `a: AttributeChanged` arm does not
-//!   match the events its watches send), so there is nothing to check it against.
+//! - **An attribute that can change** (`disabled: count >= 3`) is one
+//!   `Command::SetAttribute`, `Value::On`/`Value::Off` for a `Bool`. It follows from the count
+//!   alone, so nothing more is remembered: the count before and after the run give it before
+//!   and after.
 //! - Each watch's event goes to the page, which answers with its own `Patch`, so a run that
 //!   changes two parts sends two `Patch`es, in the order the parts are in the page.
 //!
@@ -31,12 +31,12 @@
 //! page. Clicks and the viewer's events are as in `events_panel.rs` and `events_viewer.rs`:
 //! direct updates.
 
-use graph_html::patch::{Command, Escaped, Step};
+use graph_html::patch::{Command, Escaped, Step, Value};
 
 /// The program this is the target of (after `html.graph`).
 pub const PROGRAM: &str = r#"OnClick: { id };
 Increment: { id };
-Counter: Receiver: Component: { count: events_in.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: Receiver: Component: { count: events_in.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
 counter: Counter: { id };
 Panel: Receiver: Sender: Component: {
     target:     Address,
@@ -62,6 +62,8 @@ page: BrowserPage: { id, view: div: { body: [counter, panel, viewer] } };
 /// The page at the start, as the browser is sent it.
 pub const FIRST_PAGE: &str = "<div><button>0</button><button>+1</button><pre></pre></div>";
 
+/// The counter's `button`: the first in the page's `div`.
+const COUNTER_BUTTON: [Step; 2] = [Step::Place(0), Step::Place(0)];
 /// Where the counter's text is: in the page's `div`, the first `button`.
 const COUNTER_TEXT: [Step; 3] = [Step::Place(0), Step::Place(0), Step::Place(0)];
 /// The viewer's text, inside its `pre`.
@@ -177,7 +179,12 @@ impl App {
             _ => {}
         }
 
-        // the watches, in the order their parts are in the page
+        // the watches, in the order their parts are in the page: the counter's button's
+        // attribute, then its text, then the viewer's text
+        if (self.counter_count >= 3) != (count >= 3) {
+            let value = if self.counter_count >= 3 { Value::On } else { Value::Off };
+            out.push(Out::Patch { changes: vec![Command::SetAttribute { at: COUNTER_BUTTON.to_vec(), name: "disabled".into(), value }] });
+        }
         if self.counter_count != count {
             out.push(Out::Patch { changes: vec![Command::SetText { at: COUNTER_TEXT.to_vec(), text: self.counter_count.to_string() }] });
         }
@@ -201,7 +208,8 @@ impl App {
     /// The page as it is now, as the browser is sent it.
     fn page_html(&self) -> String {
         format!(
-            "<div><button>{}</button><button>+1</button><pre>{}</pre></div>",
+            "<div><button{}>{}</button><button>+1</button><pre>{}</pre></div>",
+            if self.counter_count >= 3 { " disabled" } else { "" },
             self.counter_count,
             Escaped(&self.viewer_text)
         )
@@ -272,6 +280,9 @@ mod scenarios {
             (In::OnClick { to: To::Viewer }, "OnClick: { to: viewer }".to_string()),
             (In::OnClick { to: To::Counter }, "OnClick: { to: counter }".to_string()),
             (In::Increment { to: To::Panel }, "Increment: { to: panel }".to_string()),
+            // the third: the button is disabled
+            (In::OnClick { to: To::Panel }, "OnClick: { to: panel }".to_string()),
+            (In::OnClick { to: To::Panel }, "OnClick: { to: panel }".to_string()),
             (In::OnClick { to: To::Topic("nowhere".into()) }, "OnClick: { to: \"nowhere\" }".to_string()),
             (
                 In::Connected { to: To::Topic("connected".into()), conn: Id::Page },

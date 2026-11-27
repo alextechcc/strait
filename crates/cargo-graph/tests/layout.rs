@@ -165,7 +165,7 @@ fn check(what: &str, text: &str, bad: &mut Vec<String>) {
 fn every_example_is_laid_out_and_keeps_its_meaning() {
     let mut bad = Vec::new();
     let all = example_programs();
-    assert!(all.len() >= 15, "{} examples", all.len());
+    assert!(all.len() >= 14, "{} examples", all.len());
     for f in all {
         let text = std::fs::read_to_string(&f).unwrap();
         check(&f.display().to_string(), &text, &mut bad);

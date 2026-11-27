@@ -53,7 +53,6 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
-- **A `Machine` that is also a `Sender` should send per step**, not per event received: today case 10 tests `events_in[-1] is (in on)` first (OPEN_QUESTIONS 99, choice 4). Fix in `events.graph`/the runtime and drop the test from case 10.
 - **`Machine.on` as a set** (`on: Push | Lock | Unlock`) instead of a list: blocked on question 95.
 - **Exact `before` for a `Machine` that reads other things** ("what a step sees"), and the runtime's cost (it recompiles per event).
 
@@ -72,9 +71,10 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   kept as a plain value. The old state model (kept fields with `next`, `settle`, the
   runner's Steps/Messages) is still there: the sensor example and its target, the web's
   examples and the runners still use it.
-- **The page (case 11)**, built with a `Watch` per text and attribute: still to do, the
-  compiler saying which parts can change (so the others are not watched) and where keyed
-  lists are (a `Watch` on the `OrderedMap` asking `keyed_changes`); the hosts switching to
+- **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
+  list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
+  still to do, the compiler saying which parts can change (so the others are not watched);
+  the runtime forgetting the watches of a row that left (OPEN_QUESTIONS 99, 5c); the hosts switching to
   it (`graph-html`'s `App` with `Fields`, `Reducer`, `EventLog` still runs the REPL's and the
   demo's pages; `live.js` to apply `Patch`es with `GraphPatch.apply`).
 - **The runners on events:** cargo-graph's runner, the web REPL's runner, `htmx-demo` and

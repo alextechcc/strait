@@ -234,6 +234,12 @@
   .ap-none { padding:10px 12px; border:1px dashed var(--line); border-radius:8px; font-size:13.5px; line-height:1.5; color:var(--muted); }
   .ap-none pre { margin:6px 0 0; color:var(--fg); }
   .ap-exports { display:grid; gap:14px; min-width:0; }
+  .ap-evform { display:flex; gap:6px; margin:4px 0; }
+  .ap-evform input { flex:1; min-width:0; font-size:12.5px; padding:2px 6px; }
+  .ap-evlist { margin:4px 0; padding-left:1.6em; font-size:12.5px; max-height:16em; overflow:auto; }
+  .ap-evlist li { margin:2px 0; overflow-wrap:anywhere; }
+  .ap-evlist .ap-evsent { display:block; opacity:.75; }
+  .ap-evlog pre { font-size:12px; max-height:20em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   .ap-x { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 12px 10px; min-width:0; box-shadow:var(--cellshadow); }
   .ap-h { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; min-width:0; padding:0 0 4px; }
   .ap-h h3 { margin:0; font:600 15px/1.4 system-ui, sans-serif; overflow-wrap:anywhere; }
@@ -706,6 +712,11 @@
     <div id="rpworking" class="note rp-working" role="status" hidden></div>
     <div class="note rp-note" id="rpnote" hidden></div>
     <div id="apnone" class="ap-none" hidden></div>
+    <section id="apevents" class="ap-x ap-events" hidden><header class="ap-h"><h3>Events</h3><span class="ap-sub note">the page on events of the notebook: each event handed in, what it sent, and the log (run by the language's runtime: the Rust below has no events yet)</span></header>
+      <form id="apeventform" class="ap-evform"><input id="apeventtext" class="mono" placeholder="an event, as the program writes it: Clicked: { to: counter }" aria-label="an event to hand in" autocomplete="off" spellcheck="false"><button type="submit">Hand in</button></form>
+      <div id="apeventerr" class="note bad" role="status"></div>
+      <ol id="apeventlist" class="ap-evlist" aria-label="the events handed in"></ol>
+      <details class="ap-evlog"><summary>the log: every event so far</summary><pre id="apeventlog" class="mono"></pre></details></section>
     <div id="apexports" class="ap-exports" aria-label="what the program exports"></div>
     <section id="aprunner" class="ap-x ap-runner" hidden><header class="ap-h"><h3>The runner also takes</h3><span class="ap-sub note">parameters of the Rust that runs the program that are no input of the program</span></header>
       <div class="ap-form"><div id="aprustins" class="ap-rows ap-ins" aria-label="what the runner takes that the program does not"></div></div></section>
@@ -1393,7 +1404,7 @@ function drawResult(out, r, id, folded, flash) {
 // Every way a value can be shown is a tab over the output, the richest first picked, and
 // the pick kept for the cell (by its label, so it stays while the views around it change):
 // - a page: Page (the frame), Source (its HTML laid out and highlighted) and Graph (the
-//   value as the language writes it; for a page that keeps state, what it keeps);
+//   value as the language writes it; for a page on events, the events so far);
 // - a plot, a picture, Markdown: that view, its Source, and Graph;
 // - a plain template: its Text, and Graph;
 // - any other value: Pretty (laid out over lines) and Compact (one line), when they differ;
@@ -1406,7 +1417,7 @@ function outputViews(id, out, r, o) {
   const { box, plain, rich, kind, folded } = o;
   const views = [];
   if (!folded && !r.error) {
-    const graph = () => ({ label:"Graph", html:r.state ? `<span class="vnote">what it keeps</span>\n${hl(prettyValue(r.state))}` : hl(prettyValue(r.output)) });
+    const graph = () => ({ label:"Graph", html:r.state ? `<span class="vnote">the events so far</span>\n${esc(r.state)}` : hl(prettyValue(r.output)) });
     if (box) views.push(graph(), { label:"Page", el:box, best:true }, { label:"Source", html:hlHtml(prettyHtml(r.html)), cls:"htmlsrc" });
     else if (rich && kind) {
       const spec = typeof r.bundle[kind] === "string" ? r.bundle[kind] : JSON.stringify(r.bundle[kind], null, 2);
@@ -2483,7 +2494,7 @@ function bindPage(f) {
     };
     el.oninput = change; el.onchange = change;
   });
-  // a page that keeps state sends its events (live.js); what it answers is shown here
+  // a page on events sends what is clicked and typed (live.js), and carries out what it answers
   window.graphLive?.bind(f);
 }
 window.graphPages = { shown(id, html, state) {
@@ -2491,7 +2502,21 @@ window.graphPages = { shown(id, html, state) {
   r.html = html; if (r.bundle) r.bundle["text/html"] = html;
   if (state != null) r.state = state;
   showResult(id);
-} };
+},
+  // a page on events changed in place (its commands carried out on the frame): the result
+  // keeps its new HTML and log, and its other views are drawn again; the frame is not
+  // touched (a row fading out is still in it)
+  kept(id, html, state, answer) {
+    const r = results[id]; if (!r) return;
+    if (answer?.event) (evSeen[id] ||= []).push({ event:answer.event, changes:answer.changes, sent:answer.sent });
+    drawEvents();
+    r.html = html; if (r.bundle) r.bundle["text/html"] = html;
+    if (state != null) r.state = state;
+    const out = cellDiv(id)?.querySelector(".out"), box = out?.querySelector(".pagebox");
+    if (!out || !box) return;
+    box.latestHtml = html;
+    outputViews(id, out, r, { box, plain:null, rich:null, kind:null, folded:false, flash:false });
+  } };
 // Makes `from` look like `to`, keeping the nodes that stay: children are matched by `id`,
 // else by position and tag; attributes and texts are set only where they differ.
 // `changed`, when given, collects the elements whose text or attributes changed, and those added.
@@ -3561,7 +3586,37 @@ function roundNum(t) {
   return s;
 }
 const roundText = t => String(t).replace(/(?<![\w."])-?\d+\.\d{4,}(?:e[-+]?\d+)?(?!\w|\.\d)/g, roundNum);
+// ---- the page on events of the notebook (the last cell that shows one): each event handed
+// in since this page was loaded, with what it sent, and the log; an event can be handed in
+// as the program writes it
+const evSeen = {};
+const liveCell = () => cells.map(c => c.id).filter(id => results[id]?.live).pop() || null;
+function drawEvents() {
+  const sec = $("apevents"); if (!sec) return;
+  const id = liveCell(); sec.hidden = !id; if (!id) return;
+  const seen = evSeen[id] || [];
+  const kinds = cs => { const n = {}; for (const c of cs || []) n[c.command] = (n[c.command] || 0) + 1; return Object.entries(n).map(([k, v]) => v > 1 ? `${v} ${k}` : k).join(", "); };
+  $("apeventlist").innerHTML = seen.length ? seen.map(e => `<li><code>${hl(e.event || "")}</code>`
+    + `<span class="ap-evsent">→ ${[...(e.changes?.length ? [`browser: ${esc(kinds(e.changes))}`] : []), ...(e.sent || []).map(esc)].join("; ") || "nothing sent outside"}</span></li>`).join("")
+    : `<li class="note">nothing handed in yet: click the page in its cell, or hand an event in here</li>`;
+  $("apeventlog").textContent = results[id]?.state || "";
+  const form = $("apeventform");
+  if (!form.graphBound) {
+    form.graphBound = true;
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const cell = liveCell(), text = $("apeventtext").value.trim(); if (!cell || !text) return;
+      const a = await api("POST", "/api/page_event", { cell, handle: text }).catch(err => ({ error: err.message }));
+      $("apeventerr").textContent = a.error ? "not handed in: " + a.error : "";
+      if (a.error) return;
+      const frame = cellDiv(cell)?.querySelector("iframe.page");
+      if (frame && window.graphLive) window.graphLive.answered(frame, cell, a);
+      else window.graphPages.kept(cell, a.html, a.state, a);
+    };
+  }
+}
 function drawApp() {
+  drawEvents();
   const box = $("apexports"); if (!box) return;
   const xs = appExports(), kind = runner.last?.kind ?? null;
   const none = $("apnone");

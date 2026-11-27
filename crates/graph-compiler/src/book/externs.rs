@@ -200,7 +200,7 @@ pub(crate) fn compile_with_externs(
     files: super::include::Files,
     noting_uses: bool,
 ) -> Result<super::BookProgram, super::Error> {
-    compile_with_externs_then(program, dir, files, noting_uses, |_| Ok(()))
+    compile_with_externs_then(program, dir, files, noting_uses, super::Checks::All, |_| Ok(()))
 }
 
 /// `compile_with_externs`, with `then` run on the evaluator after the program's items are
@@ -210,6 +210,7 @@ pub(crate) fn compile_with_externs_then(
     dir: Option<&std::path::Path>,
     files: super::include::Files,
     noting_uses: bool,
+    checks: super::Checks,
     then: impl FnOnce(&mut Ev) -> R<()>,
 ) -> Result<super::BookProgram, super::Error> {
     let (program, exports) = split_exports(program)?;
@@ -223,7 +224,7 @@ pub(crate) fn compile_with_externs_then(
         }
     }
     let stripped = ast::Program { items, doc };
-    super::compile_parsed(&stripped, dir, files, true, |ev| {
+    super::compile_parsed_checking(&stripped, dir, files, true, checks, |ev| {
         if noting_uses {
             ev.uses = Some(Default::default());
         }

@@ -15,7 +15,8 @@
 //! # A run
 //!
 //! A handed-in event is appended to the log. Then each event of the log not yet handled is
-//! handled in turn: every `Sender` whose `events_in` gained it sends its `events_out`, appended
+//! handled in turn: every `Sender` whose `handled` gained it (the events it receives, or a
+//! `Machine`'s steps, `events.graph`'s `Handling`) sends its `events_out`, appended
 //! after it, senders in the order each is first reached (statements in written order, and
 //! within one, depth first). So all answers to one event come before any answer to those
 //! answers. When none is left, every `Watch` compares its value with what it last saw, and
@@ -319,17 +320,70 @@ pub struct App {
     source: String,
     dir: Option<PathBuf>,
     files: Files,
-    /// The names of the statements other statements narrow: definitions, not things.
+    /// The statements not walked for live values: those other statements narrow
+    /// (definitions, not things), and those that can hold none (`never_live`).
     kinds: HashSet<String>,
     ids: Ids,
     log: Vec<Entry>,
-    /// How many events each live receiver had heard at the last event handled.
+    /// How many events each live sender had handled (its `handled`) at the last event.
     heard: HashMap<String, usize>,
     /// What each watch last saw.
     watched: HashMap<String, Data>,
     limit: usize,
-    /// The program compiled for the log up to a length.
+    /// The program compiled for the log up to a length, and the length up to which it is the
+    /// program still (the events after it heard by no live receiver).
     at: Option<(usize, BookProgram)>,
+    valid_to: usize,
+    /// What the live receivers of the program at `at` hear, found by the last step.
+    hearing: Option<Hearing>,
+    /// The definitions that lead to `Receiver`, `Sender`, `Watch` or `events` (`never_live`).
+    live_names: HashSet<String>,
+}
+
+/// The addresses the live receivers of a program hear: their own ids, and what they list in
+/// `listens_to` (a thing's id, an id, a channel).
+#[derive(Default)]
+struct Hearing {
+    ids: HashSet<Value>,
+    topics: HashSet<Rc<str>>,
+}
+
+impl Hearing {
+    fn add(&mut self, ev: &mut Ev, l: &Live) -> R<()> {
+        if let Some(id) = &l.id {
+            self.ids.insert(id.clone());
+        }
+        let V::Struct(sv) = &l.value else { return Ok(()) };
+        if !sv.has("listens_to") {
+            return Ok(());
+        }
+        let ls = ev.get_field(l.value.clone(), "listens_to", sp())?;
+        let Data::List(ls) = data_of(ev, ls, 0)? else { return Ok(()) };
+        for a in ls {
+            match a {
+                Data::Text(t) => {
+                    self.topics.insert(t);
+                }
+                Data::Id(i) => {
+                    self.ids.insert(i);
+                }
+                d @ Data::Struct(_) => {
+                    if let Some(Data::Id(i)) = d.field("id") {
+                        self.ids.insert(i.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn hears(&self, to: &To) -> bool {
+        match to {
+            To::Thing(id) => self.ids.contains(id),
+            To::Topic(t) => self.topics.contains(t),
+        }
+    }
 }
 
 /// A thing the walk found.
@@ -384,9 +438,38 @@ impl App {
             watched: HashMap::new(),
             limit: DEFAULT_LIMIT,
             at: None,
+            valid_to: 0,
+            hearing: None,
+            live_names: HashSet::new(),
         };
         // the program with nothing in the log: whatever does not build is found here
         app.program_at(0)?;
+        // the statements of the files it includes narrow names too (`include "html.graph"`);
+        // and a statement whose definition names nothing that leads to `Receiver`, `Sender`,
+        // `Watch` or the log holds no live value whatever the log is: it is not walked (the
+        // places listeners can sit, as the compiler lists them)
+        let more = app.at.as_ref().unwrap().1.request(|ev| -> R<(HashSet<String>, HashSet<String>)> {
+            let mut out = HashSet::new();
+            for d in &ev.defs[..ev.n_user] {
+                for s in &d.sources {
+                    let (Source::Stmt(st) | Source::Pat(st)) = s;
+                    narrowed_in(st, &mut out);
+                }
+                // a statement of an included file that makes no id is a definition the file
+                // offers (`html.graph`'s `BrowserPage`, unused by this program), not a thing
+                if d.scope != 0 && !d.sources.iter().any(|s| {
+                    let (Source::Stmt(st) | Source::Pat(st)) = s;
+                    makes_id(st)
+                }) {
+                    out.insert(d.name.clone());
+                }
+            }
+            let (never, live) = never_live(ev);
+            out.extend(never);
+            Ok((out, live))
+        })?;
+        app.kinds.extend(more.0);
+        app.live_names = more.1;
         let out = app.hand_in("Start: { to: \"start\" }", &[])?;
         Ok((app, out))
     }
@@ -534,39 +617,58 @@ impl App {
         .with_help("an event that answers itself, or two things that answer each other, without a case that sends nothing")
     }
 
-    /// Handles the event at `k`: each sender whose `events_in` gained it sends its
-    /// `events_out`, appended to the log after everything already there.
+    /// Handles the event at `k`: each sender whose `handled` (what it answers: the events it
+    /// receives, or a `Machine`'s steps) gained a member sends its `events_out`, appended to
+    /// the log after everything already there.
     fn step(&mut self, k: usize) -> R<()> {
+        // an event no live receiver can hear changes nothing: the program after it is the one
+        // before it (nothing but `Receiver` reads the log), so it is not worked out again
+        if let Some(hearing) = &self.hearing {
+            if self.valid_to == k && !hearing.hears(&self.log[k].to) {
+                self.log[k].outside = matches!(self.log[k].to, To::Thing(_));
+                self.valid_to = k + 1;
+                return Ok(());
+            }
+        }
         self.program_at(k + 1)?;
         let (p_len, p) = self.at.take().unwrap();
         let mut heard = std::mem::take(&mut self.heard);
         let entry = self.log[k].clone();
-        let kinds = &self.kinds;
-        let r = p.request(|ev| -> R<(Vec<Entry>, bool)> {
-            let (live, _) = walk(ev, kinds)?;
+        let (kinds, live_names) = (&self.kinds, &self.live_names);
+        let log = &self.log[..=k];
+        let r = p.request(|ev| -> R<(Vec<Entry>, bool, Hearing)> {
+            let (live, _) = walk(ev, kinds, live_names)?;
             let mut sent = Vec::new();
             let mut inside = false;
+            let mut hearing = Hearing::default();
             for l in &live {
+                if l.receiver {
+                    hearing.add(ev, l)?;
+                }
                 if let (Some(id), To::Thing(to)) = (&l.id, &entry.to) {
                     if l.receiver && id == to {
                         inside = true;
                     }
                 }
-                if !l.receiver {
+                if !l.sender {
                     continue;
                 }
-                let ein = ev.get_field(l.value.clone(), "events_in", sp())?;
-                let len = list_len(ev, &ein)?;
+                let handled = ev.get_field(l.value.clone(), "handled", sp())?;
+                let len = list_len(ev, &handled)?;
                 let before = heard.insert(l.key.clone(), len);
                 let gained = match before {
                     Some(b) => len > b,
-                    // a receiver first met: it gained this event when its newest is this one
+                    // a sender first met (at the start, or made by this event): it answers its
+                    // newest when that is this event, or one no one sent (a `Machine`'s `Init`,
+                    // its first step, taken where it begins); what it heard from before it was
+                    // there is not answered
                     None => len > 0 && {
-                        let last = ev.index(ein.clone(), num(len - 1), sp())?;
-                        data_of(ev, last, 0)? == entry.event
+                        let last = ev.index(handled.clone(), num(len - 1), sp())?;
+                        let last = data_of(ev, last, 0)?;
+                        last == entry.event || !log.iter().any(|e| e.event == last)
                     },
                 };
-                if !gained || !l.sender {
+                if !gained {
                     continue;
                 }
                 let out = ev.get_field(l.value.clone(), "events_out", sp())?;
@@ -576,11 +678,12 @@ impl App {
                     sent.push(entry_of(ev, e, l.id.clone(), &format!("`{}`'s `events_out`", l.key))?);
                 }
             }
-            Ok((sent, inside))
+            Ok((sent, inside, hearing))
         });
         self.at = Some((p_len, p));
         self.heard = heard;
-        let (sent, inside) = r?;
+        let (sent, inside, hearing) = r?;
+        self.hearing = Some(hearing);
         self.log[k].outside = matches!(self.log[k].to, To::Thing(_)) && !inside;
         self.log.extend(sent);
         Ok(())
@@ -593,7 +696,7 @@ impl App {
         self.program_at(n)?;
         let (p_len, p) = self.at.take().unwrap();
         let r = (|| -> R<Vec<Entry>> {
-            let found = p.request(|ev| walk(ev, &self.kinds).map(|(_, w)| w))?;
+            let found = p.request(|ev| walk(ev, &self.kinds, &self.live_names).map(|(_, w)| w))?;
             let mut out = Vec::new();
             for w in found {
                 let (value, now) = p.request(|ev| {
@@ -643,7 +746,9 @@ impl App {
 
     /// The program compiled with the log's first `n` events as `events`.
     fn program_at(&mut self, n: usize) -> R<()> {
-        if matches!(&self.at, Some((m, _)) if *m == n) {
+        // the program worked out for `m` events is the one for `n` when no live receiver can
+        // hear the events between (`step`)
+        if matches!(&self.at, Some((m, _)) if *m <= n && n <= self.valid_to) {
             return Ok(());
         }
         // the ids the program made since it was compiled are kept for the next compile
@@ -671,7 +776,10 @@ impl App {
         };
         let program = ast::parse_program_str(&self.source)?;
         let ids = self.ids.clone();
-        let mut bp = super::externs::compile_with_externs_then(program, self.dir.as_deref(), self.files, false, move |ev| {
+        // the program was checked with an empty log (`App::new`): a later log changes only
+        // the values that follow from it, worked out as they are read
+        let checks = if n == 0 { super::Checks::All } else { super::Checks::None };
+        let mut bp = super::externs::compile_with_externs_then(program, self.dir.as_deref(), self.files, false, checks, move |ev| {
             if !ids.tags.is_empty() {
                 if ev.cx.tags.len() > 2 || !ev.made_tags.is_empty() {
                     return Err(events_error("the program made ids before the log was given".into()));
@@ -689,6 +797,8 @@ impl App {
         })?;
         bp.source = self.source.clone();
         self.at = Some((n, bp));
+        self.valid_to = n;
+        self.hearing = None;
         Ok(())
     }
 }
@@ -851,19 +961,77 @@ fn field_order(sv: &StructV) -> Vec<String> {
 fn narrowed_names(items: &[ast::Item], out: &mut HashSet<String>) {
     for it in items {
         match it {
-            ast::Item::Statement(st) => st.each_expr(&mut |e| {
-                if let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &e.kind {
-                    for side in [left, right] {
-                        if let ast::ExprKind::Name(n) = &side.kind {
-                            out.insert(n.name.clone());
-                        }
-                    }
-                }
-            }),
+            ast::Item::Statement(st) => narrowed_in(st, out),
             ast::Item::Scope(sc) => narrowed_names(&sc.items, out),
             _ => {}
         }
     }
+}
+
+/// The program's statements that can hold no live value, with any log: those whose
+/// definitions name nothing that leads, through the definitions it names, to `Receiver`,
+/// `Sender`, `Watch` or `events`. A value is made live only by one of those pieces, and a piece
+/// is reached only through a name, so a statement none of whose names leads there holds none.
+/// (A name may be a field rather than a definition; counting it as one only walks more.)
+fn never_live(ev: &Ev) -> (HashSet<String>, HashSet<String>) {
+    let mut refs: HashMap<String, HashSet<String>> = HashMap::new();
+    for d in &ev.defs {
+        let names = refs.entry(d.name.clone()).or_default();
+        for s in &d.sources {
+            let (Source::Stmt(st) | Source::Pat(st)) = s;
+            st.each_expr(&mut |e| {
+                if let Some(n) = name_in(e) {
+                    names.insert(n.to_string());
+                }
+            });
+        }
+    }
+    let mut live: HashSet<String> = ["Receiver", "Sender", "Watch", "events"].iter().map(|s| s.to_string()).collect();
+    loop {
+        let more: Vec<String> = refs
+            .iter()
+            .filter(|(n, rs)| !live.contains(*n) && rs.iter().any(|r| live.contains(r)))
+            .map(|(n, _)| n.clone())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        live.extend(more);
+    }
+    let never = ev.defs[..ev.n_user].iter().map(|d| d.name.clone()).filter(|n| !live.contains(n)).collect();
+    (never, live)
+}
+
+/// The name an expression is, written plainly or with `^`.
+fn name_in(e: &ast::Expr) -> Option<&str> {
+    match &e.kind {
+        ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } => Some(&n.name),
+        _ => None,
+    }
+}
+
+/// Whether a statement writes `id` (makes an id) anywhere.
+fn makes_id(st: &ast::Statement) -> bool {
+    let mut found = false;
+    st.each_expr(&mut |e| {
+        if matches!(e.kind, ast::ExprKind::Id { .. }) {
+            found = true;
+        }
+    });
+    found
+}
+
+/// The names one statement narrows.
+fn narrowed_in(st: &ast::Statement, out: &mut HashSet<String>) {
+    st.each_expr(&mut |e| {
+        if let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &e.kind {
+            for side in [left, right] {
+                if let ast::ExprKind::Name(n) = &side.kind {
+                    out.insert(n.name.clone());
+                }
+            }
+        }
+    })
 }
 
 /// The key of the struct literal a library definition is written with (`Receiver`).
@@ -893,6 +1061,9 @@ fn made_with(sv: &StructV, key: Option<usize>) -> bool {
 
 struct Walker<'a> {
     kinds: &'a HashSet<String>,
+    live_names: &'a HashSet<String>,
+    /// Whether a field of a literal (its key, the field) may hold a live value.
+    fields: HashMap<(usize, String), bool>,
     receiver: Option<usize>,
     sender: Option<usize>,
     watch: Option<usize>,
@@ -902,9 +1073,11 @@ struct Walker<'a> {
 }
 
 /// The live things of the program, in the order first reached, and its watches.
-fn walk(ev: &mut Ev, kinds: &HashSet<String>) -> R<(Vec<Live>, Vec<LiveWatch>)> {
+fn walk(ev: &mut Ev, kinds: &HashSet<String>, live_names: &HashSet<String>) -> R<(Vec<Live>, Vec<LiveWatch>)> {
     let mut w = Walker {
         kinds,
+        live_names,
+        fields: HashMap::new(),
         receiver: library_literal(ev, "Receiver"),
         sender: library_literal(ev, "Sender"),
         watch: library_literal(ev, "Watch"),
@@ -926,6 +1099,49 @@ fn walk(ev: &mut Ev, kinds: &HashSet<String>) -> R<(Vec<Live>, Vec<LiveWatch>)> 
 }
 
 impl Walker<'_> {
+    /// Whether the field `f` of `sv` may hold a live value: what it is written as names a
+    /// definition that leads to `Receiver`, `Sender`, `Watch` or `events`, or it was given as
+    /// a value. A field written with none of those (an element's `html`, a row's `title`, a
+    /// list filtered from another field) holds only values made without them, or values
+    /// another field holds already (`kept` of `rows`), and is not walked.
+    fn may_live(&mut self, sv: &StructV, f: &str) -> bool {
+        for p in &sv.pieces {
+            match p {
+                Piece::Lit { lit, skip, .. } => {
+                    if skip.contains(f) || !lit.written.contains(f) {
+                        continue;
+                    }
+                    let live_names = self.live_names;
+                    let live = *self.fields.entry((lit.key, f.to_string())).or_insert_with(|| {
+                        let mut live = false;
+                        for st in &lit.stmts {
+                            let ast::Left::Pattern(pat) = &st.left else { continue };
+                            if !pat.names().iter().any(|n| n.name == f) {
+                                continue;
+                            }
+                            st.right.each(&mut |e| {
+                                if name_in(e).is_some_and(|n| live_names.contains(n)) {
+                                    live = true;
+                                }
+                            });
+                        }
+                        live
+                    });
+                    if live {
+                        return true;
+                    }
+                }
+                Piece::Given { name, .. } | Piece::Provided { name, .. } => {
+                    if name == f {
+                        return true;
+                    }
+                }
+                Piece::Rule(_) => {}
+            }
+        }
+        false
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn value(&mut self, ev: &mut Ev, v: V, path: &str, stmt: &str, holders: &mut Vec<u64>, thing: Option<Value>, depth: usize) -> R<()> {
         if depth > MAX_WALK_DEPTH {
@@ -980,6 +1196,9 @@ impl Walker<'_> {
                     holders.push(p);
                 }
                 for f in field_order(sv) {
+                    if !self.may_live(sv, &f) {
+                        continue;
+                    }
                     let Ok(x) = ev.get_field(v.clone(), &f, sp()) else { continue };
                     self.value(ev, x, &format!("{path}.{f}"), stmt, holders, thing.clone(), depth + 1)?;
                 }

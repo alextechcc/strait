@@ -79,7 +79,7 @@ pub(crate) struct Session {
     pub(crate) runner_rust: Option<(u64, Value)>,
     /// The Rust panes' answer (`rust` job), by the program's text and its tabs.
     pub(crate) rust: Option<(u64, Value)>,
-    /// The pages that keep state (`live.rs`): a lock of their own, so that a click is
+    /// The pages on events (`live.rs`): a lock of their own, so that a click is
     /// answered while the session is busy (a runner being built).
     pub(crate) live: Arc<Mutex<crate::live::Pages>>,
     /// The session's mark on the warm workers it used (`App::job_warm`).
@@ -128,7 +128,7 @@ pub(crate) enum RunnerChoice {
 /// A session kept: its lock answers its requests one at a time.
 pub(crate) struct Kept {
     pub(crate) session: Arc<Mutex<Session>>,
-    /// The session's pages that keep state (the same as its `live`).
+    /// The session's pages on events (the same as its `live`).
     pub(crate) live: Arc<Mutex<crate::live::Pages>>,
     pub(crate) client: Option<IpAddr>,
     pub(crate) used: Instant,
