@@ -45,11 +45,15 @@ REPL shows `match "my_counter" == topic_filter { … }`. What is left to build:
   - Anything else (a reverse, a sort) keeps the whole history, with a warning naming the
     field.
   - Recording a log for replay is the host's choice, with snapshots of the running values.
-- **The runtime as create-once, feed-events**: `App::new(config)`, `App::handle(event)`,
-  `App::view()`.
+- **Events in, events out** (design page: "Events In, Events Out"): `App::new()` and
+  `App::handle(event)` each return the events for the host to carry out; one generated
+  `enum In`, one `enum Out`. Configuration and time are events.
+- **The page as a diff**, written in `html.graph`: the first page is the diff from `Empty`,
+  then only what changed, compared only for entities that heard the event.
+- **I/O as events**: a request out (`Read`), a reply in (`ReadCompleted`, `ReadFailed`).
 - **Subscriptions**: a field worked out from current state that says what the host should
-  keep running ("a tick every second while the door is open"). The collector gathers it and
-  the host starts or stops timers and sockets when it changes.
+  keep running ("a tick every second while the door is open"); its changes go out as `Start`
+  and `Stop`.
 - **The collector's `deep`**: a walk of the program that gives each value with its path.
 - **Library helpers over the history**: the latest value, changes only, count since the last
   reset.
