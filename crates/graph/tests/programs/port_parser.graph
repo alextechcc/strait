@@ -1,0 +1,20 @@
+Error: { kind: Str };
+EmptyInput: Error: { kind: "empty", expected: Str };
+NotInteger: Error: { kind: "not_integer", text: Str };
+OutOfRange: Error: { kind: "out_of_range", number: Int64, minimum: 0, maximum: 65535 };
+Timeout:      Error: { kind: "timeout", service: Str };
+AccessDenied: Error: { kind: "denied", resource: Str };
+ErrorSet: EmptyInput | NotInteger | OutOfRange | Timeout | AccessDenied;
+parse_port: {
+    text: Str,
+    value: match text {
+        "" => EmptyInput: { expected: "a port number" },
+        input_ => match input_.int {
+            port_: UInt16 => port_,
+            NotANumber    => NotInteger: { text: input_ },
+            outside_      => OutOfRange: { number: outside_ },
+        },
+    },
+};
+port_text: Str;
+export PortParser: { port_text, result: (parse_port: { text: port_text }).value };

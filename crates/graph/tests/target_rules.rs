@@ -565,7 +565,7 @@ fn a_key_only_asked_about_is_contains_key() {
     assert!(code.contains("contains_key"), "{code}");
     assert!(!code.contains(". is_some ()"), "{code}");
     assert!(!code.contains("to_string ()"), "{code}");
-    let users: graph_runtime::Map<String, String> =
+    let users: std::collections::HashMap<String, String> =
         [("ann".to_string(), "Ann".to_string())].into_iter().collect();
     let c = |a: &str| asked::Comment { author: a.to_string().into(), words: "hi".into() };
     let g = asked::Viewer::new(asked::ViewerInputs {
@@ -986,4 +986,81 @@ fn float_arithmetic_folds_as_ieee_does() {
     assert!(g.below());
     let g = floats::Floats::new(floats::FloatsInputs { a: f64::INFINITY, b: f64::INFINITY });
     assert!(!g.below());
+}
+
+// ---------------------------------------------------------------- codegen loop 6
+
+mod priced {
+    graph::graph! {
+        Prices: { k: Int32 for k in Str };
+        export Priced: {
+            prices: Prices,
+            at: Str,
+            found: match (get: { from: prices, at }).value { Missing => -1, v => v },
+        };
+    }
+}
+
+const PRICED: &str = r#"
+    Prices: { k: Int32 for k in Str };
+    export Priced: {
+        prices: Prices,
+        at: Str,
+        found: match (get: { from: prices, at }).value { Missing => -1, v => v },
+    };
+"#;
+
+/// (codegen loop 6, README "Conventions" 5 and 6) A map Rust gives that the program only
+/// looks up in is Rust's `HashMap`, named as the program names its set, and given to its
+/// setter as it is; a choice of tags is `Copy`, given as itself; a choice of structs that is
+/// only an input's type has no method for the field every alternative has (`kind`).
+#[test]
+fn a_map_given_is_a_hashmap_named_for_its_set_and_a_choice_delegates_only_when_exported() {
+    let code = expand(PRICED);
+    let code = code[..code.find("const _ : () =").unwrap_or(code.len())].to_string();
+    let s = squeezed(&code);
+    assert!(s.contains("pubtypePrices=HashMap<String,i32>;"), "{code}");
+    assert!(s.contains("pubprices:Prices,"), "{code}");
+    assert!(s.contains("pubfnset_prices(&mutself,v:Prices)"), "{code}");
+    assert!(!s.contains("graph_runtime::Map"), "{code}");
+    use priced::*;
+    let mut prices = Prices::new();
+    prices.insert("tea".to_string(), 3);
+    let mut g = Priced::new(PricedInputs { prices, at: "tea".into() });
+    assert_eq!(g.found(), 3);
+    g.set_at("jam");
+    assert_eq!(g.found(), -1);
+    // (`SHOP`: `size` a choice of tags, `shape` of structs only an input's type)
+    let shop = expand(SHOP);
+    let shop = squeezed(&shop[..shop.find("const _ : () =").unwrap_or(shop.len())]);
+    assert!(shop.contains("pubfnset_size(&mutself,v:Size)"), "{shop}");
+    assert!(!shop.contains("fnkind("), "{shop}");
+}
+
+/// (codegen loop 6) A walk of a list its set keeps short (`[Item; <= 4]`, at most eight
+/// members), each member a few operations, has no cell: it is worked out at each read, as a
+/// sum of a few numbers is.
+#[test]
+fn a_walk_of_a_short_list_has_no_cell() {
+    let code = expand(SHOP);
+    let s = squeezed(&code[..code.find("const _ : () =").unwrap_or(code.len())]);
+    assert!(!s.contains("pieces:::core::cell::OnceCell"), "{s}");
+    assert!(s.contains("pubfnpieces(&self)->i64{self.inputs.items.0.iter().map(|x|x.qtyasi64).sum::<i64>()}"), "{s}");
+    // a list nothing bounds keeps its cell
+    let long = expand("export Long: { xs: [Int32; _], total: xs.sum };");
+    assert!(squeezed(&long).contains("total:::core::cell::OnceCell"), "{long}");
+}
+
+/// (codegen loop 6) A test of a Rust integer type's whole range and the conversion to it is
+/// `T::try_from`; a step's `fn` of the inputs called once, its arguments places, is written in
+/// its cell however often it reads them (no `fn result(port_text: &String)`); an associated
+/// `const`'s literal has no suffix.
+#[test]
+fn a_range_and_a_conversion_is_try_from() {
+    let code = expand(PORT_PARSER);
+    let code = code[..code.find("const _ : () =").unwrap_or(code.len())].to_string();
+    let s = squeezed(&code);
+    assert!(s.contains("matchu16::try_from(x){Ok(i)=>PortParserResult::UInt16(i),Err(_)=>"), "{code}");
+    assert!(!s.contains("fnresult(port_text"), "{code}");
+    assert!(s.contains("pubconstMAXIMUM:i32=65535;"), "{code}");
 }

@@ -77,8 +77,9 @@ mod rules {
 #[test]
 fn a_rule_over_names_that_arrive_is_a_hashmap() {
     use rules::*;
-    let mut prices = graph_runtime::Map::new();
-    prices = prices.insert("pear".to_string(), 3);
+    // (codegen loop 6) Rust's `HashMap`, named as the program names the set
+    let mut prices = Prices::new();
+    prices.insert("pear".to_string(), 3);
     let mut g = Inv::new(InvInputs { prices, at: "pear".into() });
     assert_eq!(g.found(), 3);
     g.set_at("kiwi");
