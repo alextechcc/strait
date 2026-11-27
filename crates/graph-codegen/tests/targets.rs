@@ -346,3 +346,6 @@ mod ev_timer;
 
 #[path = "targets/events/alarm.rs"]
 mod ev_alarm;
+
+#[path = "targets/events/router.rs"]
+mod ev_router;
