@@ -432,3 +432,34 @@ fn sets_of_numbers_are_written_as_a_rust_programmer_would() {
     assert!(flat.contains("matches!(self.inputs.d,1..=3|7..=9)"), "{code}");
     assert!(flat.contains("self.inputs.d%2==0"), "{code}");
 }
+
+/// A line's warnings are told under it, and a `// silence:` comment at its end is kept with
+/// the statement (book: When a program does not build, "Silencing a warning").
+#[test]
+fn a_lines_warnings_and_its_silence_comment() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("low: 3"), "");
+    let warned = r.line("x: match [5] { [low..] => 1, _ => 0 }");
+    assert!(warned.starts_with("warning W-RANGE-MEMBER: `low..` here is one member"), "{warned}");
+    assert_eq!(r.line("y: match [5] { [low..] => 1, _ => 0 }  // silence: W-RANGE-MEMBER"), "");
+    assert!(r.typed().last().unwrap().ends_with("// silence: W-RANGE-MEMBER"));
+    assert_eq!(r.line("y"), "1");
+    // a question's warnings come after its answer, and a comment silences them too
+    let asked = r.line("match [5] { [low..] => 1, _ => 0 }");
+    assert_eq!(asked.lines().next(), Some("1"));
+    assert!(asked.contains("warning W-RANGE-MEMBER"), "{asked}");
+    assert_eq!(r.line("match [5] { [low..] => 1, _ => 0 }  // silence: W-RANGE-MEMBER"), "1");
+    // a comment that silences nothing is told
+    let unused = r.line("z: 4  // silence: W-UNUSED");
+    assert!(unused.starts_with("warning W-SILENCE-UNUSED: `W-UNUSED` is not given on this line"), "{unused}");
+    // a plain comment is still taken out
+    assert_eq!(r.line("w: 5  // five"), "");
+    assert_eq!(r.typed().last().unwrap(), "w: 5;");
+}
+
+#[test]
+fn a_bare_rest_in_the_repl() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("match [7, 8, 9] { [e, ..] => e, [] => 0 }"), "7");
+    assert_eq!(r.line("[5, 0, 6] is [.., 0, ..]"), "true");
+}

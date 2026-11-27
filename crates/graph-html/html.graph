@@ -550,7 +550,7 @@ keyed: { node: _, value: match node {
 /// if it is.
 found_in: { cur: List, node: _, found: match (known_by: { of: node }).value {
     None => match cur {
-        [here, .._] => match (same_element: { old: here, new: node }).value {
+        [here, ..] => match (same_element: { old: here, new: node }).value {
             true  => [[0, here]],
             false => [],
         },
@@ -561,7 +561,7 @@ found_in: { cur: List, node: _, found: match (known_by: { of: node }).value {
         for [spot, one] in cur.enumerated,
         keep in match (same_element: { old: one, new: node }).value { true => [[spot, one]], false => [] }
     ] {
-        [first_found, .._] => [first_found],
+        [first_found, ..] => [first_found],
         _                  => [],
     },
 } };
@@ -865,7 +865,7 @@ inside_changes: { at: Path, old: List | None, new: List, changes: match old {
 /// `false` (not written), as `attributes_of` writes it.
 attribute_value: { field: Str, of: _,
     pairs: (attributes_of: { of: { name: given for [name, given] in [[field, ^of]] } }).pairs,
-    value: match pairs { [] => false, [[_, written], .._] => written },
+    value: match pairs { [] => false, [[_, written], ..] => written },
 };
 
 /// What `keyed_changes` reads of an `OrderedMap`: its keys, and its values by key.

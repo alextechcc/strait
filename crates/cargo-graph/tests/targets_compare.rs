@@ -508,11 +508,11 @@ const STEP_RUN: f64 = 0.98;
 // Codegen loop 4 (README, "Codegen loop 4"): lowered where the generator came closer.
 const TAGGED_CEILING: f64 = 0.67;
 const PAGE: f64 = 0.85;
-const CARD: f64 = 0.99;
+const CARD: f64 = 0.96;
 // (codegen loop 5: counted without its `PROGRAM`; ev-rustapp-4: `acc_step(total, step)`)
 const SCALE_COUNTER: f64 = 1.16;
 const CLAMP_CEILING: f64 = 1.19;
-const LISTS: f64 = 1.14;
+const LISTS: f64 = 1.09;
 const CHOICES: f64 = 1.07;
 // Codegen loop 2: `Amount`'s test is written in its `new`, as the target writes it (no `fn
 // test`), and `prettyplease` lays the `BigRational` comparison out over three lines there: one
@@ -521,7 +521,7 @@ const CHOICES: f64 = 1.07;
 // writes it (no free `fn` and its call), and `prettyplease` lays the closure over more lines.
 const SHARES: f64 = 1.15;
 const SETS: f64 = 1.37;
-const FIELDS_BY_NAME: f64 = 1.53;
+const FIELDS_BY_NAME: f64 = 1.51;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
@@ -551,6 +551,8 @@ fn lists_against_their_target() {
             "for x in self.inputs.xs.iter()",
             // (codegen loop 2) both ends read by a slice pattern
             "[at, rest @ .., back] =>",
+            // (codegen loop 6) "some member is 0" a walk that stops there
+            "self.inputs.xs.iter().any(|x| *x == 0)",
         ],
     );
 }
@@ -674,7 +676,7 @@ export till: {
 };
 "#;
 
-const ORDERED_MAP: f64 = 1.32;
+const ORDERED_MAP: f64 = 1.30;
 
 /// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
 /// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
@@ -697,6 +699,8 @@ fn ordered_map_against_its_target() {
             // the map
             "at: ::core::cell::OnceCell<Option<HashMap<String, i32>>>,",
             "Some(was) if *was != *value => return None,",
+            // (codegen loop 6) the slice walked as it is, counted with `len()`
+            "HashMap::with_capacity(menu_pairs.len()); for (key, value) in menu_pairs {",
         ],
     );
 }
@@ -715,6 +719,9 @@ fn fields_by_name_against_their_target() {
             ".prices.get(&self.inputs.item)",
             // (codegen loop 2) one text among known texts, tested in `new`
             "if matches!(v.as_str(), \"x\" | \"y\" | \"z\")",
+            // (codegen loop 6, README "Conventions" 5) the map named as the program names it
+            "pub type Prices = HashMap<String, i32>;",
+            "pub prices: Prices,",
         ],
     );
 }
@@ -744,7 +751,7 @@ fn positions_against_their_target() {
         &[
             ".as_slice().first().copied().unwrap_or(0",
             ".as_slice().last().copied().unwrap_or(0",
-            ".iter().rev().nth(1usize).copied()",
+            ".iter().rev().nth(1).copied()",
             "::graph_std::at(",
             "self.inputs.n.unwrap_or(7",
         ],
@@ -1047,7 +1054,7 @@ Viewer: {
 };
 export Pick; export Viewer;
 "#;
-const PICKS: f64 = 1.14;
+const PICKS: f64 = 1.12;
 
 #[test]
 fn picks_against_its_target() {
@@ -1059,6 +1066,9 @@ fn picks_against_its_target() {
         &[
             "\"`author: in [k for k: _ in users]` does not hold for every comment\"",
             ".all(|x| inputs.users.contains_key(&*x.author))",
+            // (codegen loop 6, README "Conventions" 5) Rust's `HashMap`, given as it is
+            "pub users: HashMap<String, String>,",
+            "pub fn set_users(&mut self, v: HashMap<String, String>)",
         ],
     );
 }
@@ -1137,7 +1147,7 @@ export step;
 // Codegen loop 4: `now`'s steps no field names (`s41`, `s44`) are written where they are
 // read, and `prettyplease` lays the `if` over five lines (0.96 → 0.99).
 // (codegen loop 5: counted without its `PROGRAM`, and without the unit structs both lost)
-const COUNTER: f64 = 1.15;
+const COUNTER: f64 = 1.14;
 
 #[test]
 fn counter_against_its_target() {
@@ -1145,10 +1155,12 @@ fn counter_against_its_target() {
 }
 
 // ---- round 5 (2026-11-27): programs people write, each checked against the evaluator by its
-// target's scenarios
+// target's scenarios (and, since codegen loop 6, the generated code by
+// `crates/graph/tests/round5_rust.rs`). Codegen loop 6 lowered `card`, `counter`,
+// `fields_by_name`, `lists`, `order`, `picks` and `port_parser` to where the generator is.
 
-const ORDER: f64 = 1.17;
-const PORT_PARSER: f64 = 1.18;
+const ORDER: f64 = 1.09;
+const PORT_PARSER: f64 = 1.17;
 const TRIP: f64 = 1.24;
 
 /// The web REPL's `inputs` example: every kind of input a form has.
@@ -1172,8 +1184,24 @@ fn order_against_its_target() {
             "pub post: &'static str,",
             "(Size::Large, true) => \"freight, express\",",
             "None => format!(",
+            // (codegen loop 6) the conventions: `i32`/`i64`/`i128` steps, a map Rust gives a
+            // `HashMap` named as its set, given as it is; a tag given as itself; a walk of a
+            // short list no cell; a step's `fn` called once written in its cell
+            "pub count: i32,",
+            "self.inputs.items.0.len() as i32",
+            "pub type Prices = HashMap<String, i32>;",
+            "pub prices: Prices,",
+            "pub fn set_prices(&mut self, v: Prices)",
+            "pub fn set_size(&mut self, v: Size)",
+            "pub fn pieces(&self) -> i64 { self.inputs.items.0.iter()",
+            "self.slip.get_or_init(|| match &self.inputs.note {",
         ],
     );
+    let code = expand_text(&event_program("order"));
+    // (codegen loop 6, README "Conventions" 6) `Shape` is only an input's type: no `kind()`
+    for gone in ["fn kind(", "graph_runtime::Map", "pieces: ::core::cell::OnceCell", "fn each(", "fn slip(note"] {
+        assert!(!code.contains(gone), "{gone} in\n{code}");
+    }
 }
 
 /// The web REPL's `error_sets` example: a text read as a number, its errors as data.
@@ -1190,10 +1218,16 @@ fn port_parser_against_its_target() {
             "pub const MAXIMUM:",
             "cells[result]",
             ".is_empty()",
+            // (codegen loop 6) the range test and conversion one `try_from`; the result's
+            // work written in its cell
+            "pub const MAXIMUM: i32 = 65535;",
+            "match u16::try_from(x) { Ok(i) => PortParserResult::UInt16(i),",
+            "const EMPTY_INPUT: EmptyInput = EmptyInput {",
+            "PortParserResult::EmptyInput(EMPTY_INPUT)",
         ],
     );
     let code = expand_text(&event_program("port_parser"));
-    for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue"] {
+    for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue", "fn result(port_text", "&String"] {
         assert!(!code.contains(gone), "{gone} in\n{code}");
     }
 }
@@ -1215,6 +1249,9 @@ fn trip_against_its_target() {
             "self.inputs.walk_amount < self.inputs.distance_amount * 1000.0",
             "self.whole().amount * 1000.0 + 0.0",
             "self.inputs.outside_amount + 273.15",
+            // (codegen loop 6) the struct `add` makes is a `Quantity`, as `pace`'s is
+            "pub struct Quantity {",
+            "pub whole: Quantity,",
         ],
     );
 }

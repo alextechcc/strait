@@ -1374,7 +1374,6 @@ arm that can never be taken because of the value's kind (`0` against a `Float64`
 (question 53); a misspelt field given with `&` builds (question 49); line numbers in REPL
 errors count the session's lines, not the user's.
 
-
 - Ergonomics round (2026-11-22; asked: "ranges of integer shorthand syntax, for infinite lists
   and such"). **Built:** `a..=b`, short for `a..b + 1`, in ranges and in the brackets after a
   list (`xs[..=3]`); the parser writes the longer form, so nothing after it changed. The set
@@ -1431,7 +1430,6 @@ errors count the session's lines, not the user's.
   program writes out given as one of some sets of lists, walking one with `for`, choices of
   sets of lists made of parts or kept alike in Rust (book section 16). `cargo test
   --workspace`: 988 pass, 0 fail.
-
 
 - What an `export` line asks for (designer: "if you explicitly request it to be exported it
   should be a hard error"). A name exported by its own `export` line that got no Rust item was
@@ -2665,7 +2663,6 @@ stages, each with the workspace's tests.
   Fields an event's value has but nothing gave (an element's attributes not written) are left
   out of its data.
 
-
 ## Codegen loop 1: the general waste between generated Rust and the targets (2026-11-27, branch `codegen-loop-1`)
 
 - **Measured over every target.** `crates/cargo-graph/tests/targets_compare.rs` now checks the
@@ -3261,6 +3258,55 @@ grew by tens of MB an event. Now the runtime keeps one evaluator for the whole r
   stepping on that history's members; in a step, histories that gain a member for exactly
   the state's events have its event as their newest). TodoMVC's step is changes in place
   (`push`, `retain`, `for one in &mut …`): 1.51 by codegen loop 5's counting.
+
+## 2026-11-27 — Codegen loop 6 (branch `codegen-loop-6`)
+
+- **The targets agree** (`crates/graph-codegen/tests/targets/README.md`, "Conventions" 4–6):
+  an integer worked out or known is the narrowest of `i32`/`i64`/`i128` that holds its set
+  (a narrower or unsigned type only where the program names one); a map Rust gives is Rust's
+  `HashMap`, named as the program names its set, given to its setter as it is; a choice
+  delegates a field every alternative has only when it is exported by name or the field is
+  read. `order.rs`, `port_parser.rs`, `fields_by_name.rs`, `picks.rs` edited to them.
+- **The generator follows them, and the waste loop 5 left** (README, "Codegen loop 6"): map
+  inputs only looked up in are `HashMap`s (`Cx::hash_map_descs`) with the set's alias; a tag
+  choice is `Copy`; a private method nothing names is dropped; a walk of a list its set keeps
+  to at most 8 members has no cell; a step's `fn` called once with places is written in its
+  cell; `T::try_from`; `any`/`all` for automata that wait for one class; a struct output is of
+  the definition its own literals narrow (`trip`'s `whole` is a `Quantity`); a known struct in
+  a `const` block is a named `const`; the program's doc replaces the expansion's.
+- **A bug found by compiling round 5's programs** (`crates/graph/tests/round5_rust.rs`, new):
+  the generated `order` did not compile (`match &m.get(k) { Some(v) => … v.clone() as i64 }`
+  cast a `&i32`); `tidy`'s `is_none`/`expect` rewrite now clones what `expect` gave.
+- Ratios: `order` 1.17 → 1.08, `lists` 1.14 → 1.09, `fields_by_name` 1.53 → 1.51, `card` 0.99 →
+  0.96, `counter` 1.15 → 1.13, `picks` 1.14 → 1.12, `port_parser` 1.17 → 1.16, `ordered_map` 1.31
+  → 1.30.
+
+## 2026-11-27 — A bare `..` in list patterns, and `// silence:` (branch `nd-syntax`)
+
+From DESIGN_EVENTS, "Work this design implies".
+
+- **`..` with nothing after it is any rest**: before `,`, `;` or the closing bracket the parser
+  reads `..` as `.._` (`[e, ..]`, `[b, a, ..]`, `[.., Delete, ..]`, `[..]`), so the evaluator
+  and the generator see the tree they saw before; the tree is written back bare. An open range
+  (`e..`) now spans both dots.
+- **`W-RANGE-MEMBER`**: `[e..]` in a pattern (a list of one member, at least `e`) is warned
+  about, read from the program as written (`book/lints.rs`), with the comma as its help and
+  fix; `[_: e..]` says one member in the range and is not warned about. Where `e` is not
+  defined, the error inside it carries the same help.
+- **`// silence: W-…`**: the parser keeps the comments that end a line (`Program::silences`,
+  `graph-syntax/src/book/silence.rs`: the text after a line's last token), included files'
+  too; `BookProgram::warnings` drops the warnings each names on its line
+  (`graph-compiler/src/book/silence.rs`) and adds `W-SILENCE-UNUSED` for an id that is no
+  warning (with the nearest), an error's id, one not given on that line, a comment naming
+  nothing, and one on a line of its own. `silence::WARNINGS` lists every warning; a test checks
+  every `"W-…"` the compiler writes is in it. `cargo graph lint` reads them in `.graph` files
+  and in `graph!` of `.rs` files (`Source::with_text`); the REPL keeps the comment with its
+  line and tells a line's warnings under it (it told none before); the notebook keeps the
+  comment in its statements and tells each cell's warnings in its output.
+- Book: Lists ("Any rest"), Taking apart, Again and again, the warnings page (a table of the
+  warnings, `W-RANGE-MEMBER`, "Silencing a warning", both checked by
+  `s13_the_errors_the_page_prints`), Basic syntax, Doc comments, A REPL; `.._` is `..` in
+  the book, the examples, the prelude and `html.graph`.
 
 ## 2026-11-27 — Numbers, stage 1 (numbers-1): the tower up to `Rational`, `F64` and `F32`
 

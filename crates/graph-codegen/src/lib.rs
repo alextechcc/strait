@@ -105,6 +105,11 @@ struct Gen<'c> {
     /// The inputs of the struct being written whose set is a type of its own (`newtype`),
     /// by port: the type.
     port_nt: BTreeMap<usize, Ident>,
+    /// (codegen loop 6) The inputs of the struct being written that are maps of a set the
+    /// program names: that name, an alias of the map's type (`pub type Prices = …;`).
+    port_alias: BTreeMap<usize, Ident>,
+    /// (codegen loop 6) The most members an input's set lets it have (`[Item; <= 4]`), by port.
+    port_len_max: BTreeMap<usize, u64>,
     /// Writing a struct demand-driven (`lazy.rs`): a step is read through its getter, an
     /// input where the struct keeps it, in `inputs`.
     lazy: bool,
@@ -7227,6 +7232,22 @@ impl<'c> Gen<'c> {
                     if __n < #tl { HEAD[__n] } else { CYCLE[(__n - #tl) % #pl] }
                 }))
             }
+            // (codegen loop 6) an automaton that accepts once a member of some classes has
+            // come (`[.._, 0, .._]`), or as long as none of the others has, is a walk that
+            // stops there: `any`, `all`
+            EachKind::Dfa(i) if dfa_any(&self.cx.dfas[i]).is_some() => {
+                let (classes, any) = dfa_any(&self.cx.dfas[i]).unwrap();
+                let cs: Vec<Literal> = classes.iter().map(|c| Literal::u32_unsuffixed(*c)).collect();
+                let test = match cs.as_slice() {
+                    [c] => quote!((#call) == #c),
+                    _ => quote!(matches!(#call, #(#cs)|*)),
+                };
+                Ok(wrap(if any {
+                    quote!(__coll.iter().any(|__x| #test))
+                } else {
+                    quote!(__coll.iter().all(|__x| #test))
+                }))
+            }
             EachKind::Dfa(i) => {
                 let d = self.cx.dfas[i].clone();
                 let n = d.table.len();
@@ -8277,7 +8298,7 @@ impl<'c> Gen<'c> {
     /// in a loop's body that is given them and does not recurse): kept as Rust's `HashMap`,
     /// built once, never walked in order. `roots` are what the program gives Rust (never one
     /// of them: Rust sees the set's own form).
-    fn choose_hash_maps(&mut self, roots: &BTreeSet<TermId>) {
+    fn choose_hash_maps(&mut self, roots: &BTreeSet<TermId>, given: &[GraphExport]) {
         let n = self.cx.terms.len();
         // the terms anything reads: the outputs and the templates' bodies, and what they
         // read (a value the program names but nothing reads, `menu.at` read only through
@@ -8341,6 +8362,50 @@ impl<'c> Gen<'c> {
             let mut found = Vec::new();
             if only_looked_up(self, t, &parents, roots, &mut found) {
                 self.maps.hash_maps.extend(found);
+            }
+        }
+        // (codegen loop 6, README "Conventions" 5) a map Rust gives that the program only
+        // looks up in, wherever it is read (the struct, a loop it is given to, a test of the
+        // struct's conditions or of its set): Rust's `HashMap`, for every value of its set
+        let mut hash: BTreeMap<Rc<graph_compiler::value::Desc>, bool> = BTreeMap::new();
+        for ge in given {
+            for (i, port) in ge.ports.iter().enumerate() {
+                if !matches!(self.cx.repr_of(&port.ty, ge.span), Ok(Repr::Map(..))) {
+                    continue;
+                }
+                // the tests that are given this input, and as which parameter
+                let given_as: Vec<(usize, usize)> = ge
+                    .checks
+                    .iter()
+                    .flat_map(|(tpl, ps, _)| ps.iter().enumerate().filter(|(_, p)| **p == i).map(|(j, _)| (*tpl, j)).collect::<Vec<_>>())
+                    .chain(ge.doors.iter().filter(|d| d.0 == i).map(|d| (d.1, 0)))
+                    .collect();
+                let reads: Vec<TermId> = (0..n)
+                    .filter(|k| match &self.cx.terms[*k] {
+                        Term::Port(j) => *j == i && *self.cx.term_desc[*k] == *port.ty,
+                        Term::Param(tpl, j) => given_as.contains(&(*tpl, *j)),
+                        _ => false,
+                    })
+                    .map(|k| k as TermId)
+                    .collect();
+                let looked_up = reads.iter().all(|t| {
+                    let mut found = Vec::new();
+                    only_looked_up(self, *t, &parents, roots, &mut found)
+                });
+                let all = hash.entry(port.ty.clone()).or_insert(true);
+                *all &= looked_up;
+            }
+        }
+        // (and no value of the set made by the program is walked)
+        for (d, all) in hash {
+            let made_walked = (0..n).any(|k| {
+                live[k]
+                    && *self.cx.term_desc[k] == *d
+                    && matches!(self.cx.terms[k], Term::Prim(Op::List(graph_compiler::value::ListOp::ToMap), _))
+                    && !self.maps.hash_maps.contains(&(k as TermId))
+            });
+            if all && !made_walked {
+                self.cx.hash_map_descs.insert(d);
             }
         }
         self.fold_unique_flags(&parents, roots);
@@ -8659,10 +8724,26 @@ impl<'c> Gen<'c> {
     /// Whether a value's own work (up to the values it reads) is a few operations: no list
     /// walked, no template, no Rust function.
     fn is_cheap(&self, t: TermId, p: &Plan) -> bool {
+        // (codegen loop 6) a walk of a list its set keeps short is no loop to keep a value of
+        // (`lazy::constant_time` weighs its body)
+        let short = |x: TermId| match &self.cx.terms[x as usize] {
+            Term::Each(EachKind::Map | EachKind::Filter | EachKind::All, _, a)
+            | Term::Prim(Op::List(graph_compiler::value::ListOp::Sum | graph_compiler::value::ListOp::Contains), a) => {
+                a.first().and_then(|l| lazy::list_len_max(self, *l)).is_some_and(|n| n <= lazy::SHORT_WALK)
+            }
+            _ => false,
+        };
+        if short(t) {
+            return true;
+        }
         let mut seen = BTreeSet::new();
         let mut stack: Vec<TermId> = self.cx.terms[t as usize].children();
         while let Some(x) = stack.pop() {
             if !seen.insert(x) || p.slots.contains(&x) {
+                continue;
+            }
+            if short(x) {
+                stack.extend(self.cx.terms[x as usize].children());
                 continue;
             }
             if matches!(
@@ -10007,6 +10088,8 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         named_sets: c.items.named_sets.clone(),
         set_of: c.items.set_of.clone(),
         port_nt: BTreeMap::new(),
+        port_alias: BTreeMap::new(),
+        port_len_max: BTreeMap::new(),
         lazy: false,
         select_as: None,
         static_texts: false,
@@ -10075,7 +10158,14 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         })
         .flatten()
         .collect();
-    g.choose_hash_maps(&out_terms);
+    let given: Vec<GraphExport> = exports
+        .iter()
+        .filter_map(|e| match e {
+            Export::Graph(ge) if exported.contains(&ge.name) => Some(ge.clone()),
+            _ => None,
+        })
+        .collect();
+    g.choose_hash_maps(&out_terms, &given);
     for e in &exports {
         if let Export::Graph(ge) = e {
             if exported.contains(&ge.name) {
@@ -11215,4 +11305,50 @@ pub(crate) fn let_of_place(ts: &TokenStream) -> Option<(String, TokenStream)> {
     }
     let e: TokenStream = v[3..v.len() - 1].iter().cloned().collect();
     (tidy::is_place_tokens(&e) || tidy::is_slice_of_place(&e)).then(|| (n.to_string(), e))
+}
+
+/// (codegen loop 6) Whether an automaton over the classes of members accepts exactly the
+/// lists with a member of some classes (`Some((classes, true))`: a walk's `any`), or exactly
+/// those whose every member is of some classes (`Some((classes, false))`: `all`).
+fn dfa_any(d: &graph_compiler::cx::Dfa) -> Option<(Vec<u32>, bool)> {
+    let k = d.classes;
+    if k < 2 || k > 8 {
+        return None;
+    }
+    // for each set of classes `s` (a mask): every reachable state is "one of `s` has come" or
+    // not, its start not, and acceptance is that
+    for mask in 1u32..(1 << k) - 1 {
+        for want in [true, false] {
+            let mut seen: std::collections::BTreeMap<u32, bool> = std::collections::BTreeMap::new();
+            let mut stack = vec![(d.start, false)];
+            let mut ok = true;
+            while let Some((q, came)) = stack.pop() {
+                match seen.get(&q) {
+                    Some(c) if *c == came => continue,
+                    Some(_) => {
+                        ok = false;
+                        break;
+                    }
+                    None => {}
+                }
+                seen.insert(q, came);
+                // any: accepted once one has come; all: accepted while none of the others has
+                if d.accept[q as usize] != (came == want) {
+                    ok = false;
+                    break;
+                }
+                for c in 0..k {
+                    let next = d.table[(q * k + c) as usize];
+                    let hit = (mask >> c) & 1 == 1;
+                    let came2 = came || if want { hit } else { !hit };
+                    stack.push((next, came2));
+                }
+            }
+            if ok {
+                let classes: Vec<u32> = (0..k).filter(|c| ((mask >> c) & 1 == 1) == true).collect();
+                return Some((classes, want));
+            }
+        }
+    }
+    None
 }

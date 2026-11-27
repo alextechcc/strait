@@ -169,6 +169,7 @@ pub fn outline(src: &str, files: Files) -> Result<Outline, String> {
     let program = super::include::expand_in(&program, None, files).map_err(|e| e.message)?;
     // what names Rust items changes nothing a definition says
     let program = ast::Program {
+        silences: program.silences,
         items: program
             .items
             .into_iter()

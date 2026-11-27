@@ -23,6 +23,8 @@ pub struct Source<'a> {
     dir: Option<PathBuf>,
     files: Files,
     noting_uses: bool,
+    /// The `// silence:` comments of tokens read from a text (`with_text`).
+    silences: Vec<ast::Silence>,
 }
 
 enum Input<'a> {
@@ -38,6 +40,7 @@ impl<'a> Source<'a> {
             dir: None,
             files: Files::Read,
             noting_uses: false,
+            silences: Vec::new(),
         }
     }
 
@@ -48,7 +51,18 @@ impl<'a> Source<'a> {
             dir: None,
             files: Files::Read,
             noting_uses: false,
+            silences: Vec::new(),
         }
+    }
+
+    /// For tokens read from a text (a `graph!` in a Rust file that `cargo graph lint` reads):
+    /// the text, whose `// silence: W-…` comments on the tokens' lines then silence warnings
+    /// as in a program's text.
+    pub fn with_text(mut self, text: &str) -> Self {
+        if let Input::Tokens(ts) = &self.input {
+            self.silences = ast::silences(text, ts);
+        }
+        self
     }
 
     /// The directory the program's `include`s are relative to (the crate's, for `graph!`;
@@ -111,7 +125,11 @@ impl<'a> Source<'a> {
     fn parse(&self) -> Result<ast::Program, Error> {
         match &self.input {
             Input::Text(s) => ast::parse_program_str(s),
-            Input::Tokens(ts) => ast::parse_program(ts.clone()),
+            Input::Tokens(ts) => {
+                let mut p = ast::parse_program(ts.clone())?;
+                p.silences = self.silences.clone();
+                Ok(p)
+            }
         }
     }
 }

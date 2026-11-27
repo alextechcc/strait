@@ -86,7 +86,7 @@ Framed: [Str, ..Ints, Bool];
 //! [] is Hand
 //! ["n", 1, 2, true] is Framed
 //! xs is [> 0; _]
-//! xs is [.._, > 2, .._]
+//! xs is [.., > 2, ..]
 //! ```
 //!
 //! ## A set made from a list

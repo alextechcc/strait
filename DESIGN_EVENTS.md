@@ -287,10 +287,10 @@ gone, so a quick re-add of the same key does not collide with it.
 
 **1. A click counter.**
 ```graph
-Counter: { steps: [OnClick; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: { steps: [OnClick | Increment; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
 counter: Counter: { id };
 ```
-The click has no `to`, so it goes to the nearest thing around the button: the counter.
+The click has no `to`, so it goes to the nearest thing around the button: the counter. (`Increment` is case 2's event.)
 
 **2. A button that counts on another counter.**
 ```graph
@@ -455,6 +455,8 @@ cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 door_log:  Watch: { value: front_door.state, on_change: DoorMoved: { to: notices } };
+notices:   [DoorMoved; _];                          // this program's topic holds door moves
+log:       { moves: notices[0..100] };
 ```
 `room.value > 30` is a plain value and knows nothing about sending; `When` watches it, as
 `onclick` asks the browser to watch a button: the program never says *when*.
@@ -500,8 +502,9 @@ thing around each makes them two.
 - **Order and loss.** The host must carry out the events it is handed in order and drop none.
 - **Events nobody takes.** An event sent to a thing with no input, or a row that left, is
   dropped. Proposal: send it out as `Unhandled: { event }` for the host to log.
-- **Silencing by comment.** `// silence: W-…` is the first comment that means something to the
-  compiler; it applies to the line it ends.
+- **Silencing by comment** (built: book, When a program does not build, "Silencing a
+  warning"). `// silence: W-…` is the first comment that means something to the compiler; it
+  applies to the line it ends.
 - **Printing a `Series`.** A walk of a thing's fields meets `history`; printing should show it
   only when asked.
 
@@ -518,6 +521,7 @@ The build so far has the earlier pieces: a global events log, `Receiver`, `Sende
 - **`Series`** in the library and recognised as a fold.
 - **The keep policy** (what each reader keeps, dropping what can no longer matter) written like
   the optimizer passes, used by the runtime and the generator alike; `W-KEEPS-ALL`; `// silence:`.
-- **A bare `..` in a list pattern** (`[e, ..]`, `[.., Delete, ..]`), with a lint for `[e..]`.
+- **A bare `..` in a list pattern** (built: `[e, ..]`, `[.., Delete, ..]`), with a lint for
+  `[e..]` (`W-RANGE-MEMBER`).
 - Moving the library, runtime, generator, hosts, examples and book from the earlier pieces.
 - **Indexing** (built): `xs[-1]` counts from the end, any index past either end is `None`.

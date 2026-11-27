@@ -131,6 +131,7 @@ pub fn expand_in(
         active: Vec::new(),
         next: 1,
         files,
+        silences: Vec::new(),
     };
     load(
         program.items.clone(),
@@ -141,9 +142,12 @@ pub fn expand_in(
         &mut hoisted,
     )?;
     hoisted.extend(items);
+    let mut silences = program.silences.clone();
+    silences.append(&mut st.silences);
     Ok(ast::Program {
         items: hoisted,
         doc: program.doc.clone(),
+        silences,
     })
 }
 
@@ -157,6 +161,8 @@ struct Loading {
     next: usize,
     /// Where files are read from.
     files: Files,
+    /// The `// silence:` comments of the files read.
+    silences: Vec<ast::Silence>,
 }
 
 /// Adds `items` to `out`, with each `include` replaced by the file's scope. The `extern` and
@@ -219,6 +225,7 @@ fn load(
                 format!("`{}` is not made of Rust tokens", full.display()),
             )
         })?;
+        st.silences.extend(ast::silences(&text, &ts));
         // inside `graph!` the file's tokens are all the invocation's: they get the `include`
         // statement's span, so that Rust points there for what is wrong in the file
         let ts = if graph_syntax::in_macro() {

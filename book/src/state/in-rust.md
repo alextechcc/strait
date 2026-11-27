@@ -42,7 +42,7 @@ keeps:
 | --- | --- |
 | `events_in.len`, `[t for t: Toggle in events_in].len` | a count, `+= 1` |
 | `[t for t: Toggle in events_in].len % 2 == 1` | a `bool`, flipped by each |
-| `events_in is [.._, Delete, .._]` | a `bool`, set by the first |
+| `events_in is [.., Delete, ..]` | a `bool`, set by the first |
 | `[e.id for e in events_in]`: a list read whole whose members are not events | a `Vec`, pushed |
 | `events_in[-1].text ?? ""`, `match events_in[-1] { … }` | the field's value, worked out again when an event arrives |
 | a field that reads its value one event earlier (a `Machine`'s `before`) | the thing's state, stepped |

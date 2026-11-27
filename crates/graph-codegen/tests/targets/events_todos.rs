@@ -1,3 +1,6 @@
+//! **Replaced** by `events/todos.rs` (the events design as rewritten 2026-11-27; README, "Targets for
+//! the new design"). Kept, on the earlier pieces, until the generator moves.
+//!
 //! Target: a todo list whose rows are made while the program runs, each a thing of its own
 //! (DESIGN_EVENTS.md, case 8; `TODOS` in `crates/graph-compiler/tests/events.rs`).
 //! Hand-written first; the generator is to be changed to match.

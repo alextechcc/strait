@@ -33,6 +33,11 @@ age + 1, where age: Int: >= 18
 - **A statement about a name already given narrows it, as anywhere else.** `age: 30`
   after `age: Adult` says more about `age`. It does not replace it. To change your mind,
   the REPL takes a statement back, which a program never does.
+- **A line's warnings are told under it** (`warning W-RANGE-MEMBER: …`), after the answer to
+  a question; a statement that builds is still added. A `// silence: W-…` comment at the end
+  of the line is kept with it and silences them, as in a file
+  ([Silencing a warning](when-a-program-does-not-build.md#silencing-a-warning)); any other
+  comment is left out.
 - **Rust is the edge.** The language, the library and stores written in it all run in
   the REPL. A Rust function named with `extern`, or a store that is your own Rust type,
   needs that Rust compiled first and loaded, so a REPL that only has the language itself

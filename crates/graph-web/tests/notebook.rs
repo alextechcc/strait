@@ -215,7 +215,9 @@ fn every_example_types_into_cells_that_build() {
                 }
                 let st = if st.trim_end().ends_with(';') { st } else { format!("{st};") };
                 let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
-                assert_eq!(o["output"], "", "example {id}: typing `{st}`");
+                // a statement that builds answers nothing, or the warnings of its line
+                let out = o["output"].as_str().unwrap_or("error");
+                assert!(out.is_empty() || out.starts_with("warning "), "example {id}: typing `{st}`: {out}");
             }
         }
         let typed2 = req(&app, &mut other, "GET", "/api/session", &[])["typed"].clone();
@@ -963,4 +965,32 @@ fn a_value_s_display_and_repr_come_with_its_result() {
     assert_eq!(views("2"), Value::Null);
     // a text's display is the text itself, its repr its view
     assert_eq!(views("3"), json!([["Display", "hi"]]));
+}
+
+/// A cell's warnings are told in its output, and a `// silence:` comment at the end of a line
+/// silences them there (book: When a program does not build, "Silencing a warning").
+#[test]
+fn a_cells_warnings_and_silence_comments() {
+    use graph_web::notebook::{run, Cell};
+    let cell = |id: &str, code: &str| Cell { id: id.into(), code: code.into() };
+    let r = run(
+        "",
+        vec![
+            cell("a", "low: 3;"),
+            cell("b", "x: match [5] { [low..] => 1, _ => 0 };"),
+            cell("c", "y: match [5] { [low..] => 1, _ => 0 };  // silence: W-RANGE-MEMBER\ny"),
+            cell("d", "T: {\n    z: match [5] { [low..] => 1, _ => 0 },  // silence: W-RANGE-MEMBER\n};"),
+            cell("e", "match [5] { [low..] => 1, _ => 0 }"),
+            cell("f", "w: 4;  // silence: W-UNUSED"),
+        ],
+    );
+    let out = |id: &str| r.results.iter().find(|c| c.id == id).map(|c| c.output.clone()).unwrap();
+    assert_eq!(out("a"), "");
+    assert!(out("b").starts_with("warning W-RANGE-MEMBER: `low..` here is one member"), "{}", out("b"));
+    assert_eq!(out("c"), "1");
+    assert_eq!(out("d"), "");
+    let e = out("e");
+    assert!(e.starts_with("1\nwarning W-RANGE-MEMBER"), "{e}");
+    assert!(out("f").starts_with("warning W-SILENCE-UNUSED: `W-UNUSED` is not given on this line"), "{}", out("f"));
+    assert!(r.results.iter().all(|c| !c.error));
 }

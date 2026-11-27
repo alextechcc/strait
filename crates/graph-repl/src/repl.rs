@@ -90,8 +90,20 @@ fn strip_comment(s: &str) -> &str {
     s
 }
 
+/// The `// silence: W-…` comment that ends a line (`rest` is the line after its code), kept
+/// with the statement it ends: the one comment that means something to the compiler.
+fn silence_comment(rest: &str) -> Option<&str> {
+    let c = rest.trim();
+    c.strip_prefix("//")?.trim_start().starts_with("silence:").then_some(c)
+}
+
 fn error_text(e: &Error) -> String {
     format!("error {}: {}", e.code, e.text())
+}
+
+/// A warning as the REPL tells it, under the line it is about.
+pub fn warning_text(w: &Error) -> String {
+    format!("warning {}: {}", w.code, w.text())
 }
 
 impl Default for Repl {
@@ -251,15 +263,40 @@ impl Repl {
             .unwrap_or_default()
     }
 
+    /// The first and last line of each statement typed, in `program_text`.
+    pub fn typed_lines(&self) -> Vec<(usize, usize)> {
+        let mut line = 1 + self.base.matches('\n').count();
+        self.typed
+            .iter()
+            .map(|t| {
+                let first = line + 1;
+                line = first + t.matches('\n').count();
+                (first, line)
+            })
+            .collect()
+    }
+
+    /// The warnings of `p` (the program as typed, perhaps with more after it) whose place is
+    /// on the lines `first..=last` of its text, as the REPL tells them.
+    pub fn warnings_on(p: &BookProgram, first: usize, last: usize) -> Vec<String> {
+        p.own_warnings()
+            .iter()
+            .filter(|w| (first..=last).contains(&w.line()))
+            .map(warning_text)
+            .collect()
+    }
+
     /// Answers one line.
     pub fn line(&mut self, input: &str) -> String {
-        let line = strip_comment(input).trim();
+        let code = strip_comment(input);
+        let line = code.trim();
         if line.is_empty() {
             return String::new();
         }
         if let Some(cmd) = line.strip_prefix(':') {
             return self.command(cmd.trim());
         }
+        let silence = silence_comment(&input[code.len()..]);
         let stmt = if line.ends_with(';') {
             line.to_string()
         } else {
@@ -267,9 +304,16 @@ impl Repl {
         };
         match ast::parse_program_str(&stmt) {
             Ok(p) if !p.items.is_empty() => {
-                self.typed.push(stmt);
+                self.typed.push(match silence {
+                    Some(c) => format!("{stmt}  {c}"),
+                    None => stmt,
+                });
                 return match self.build(None) {
-                    Ok(_) => String::new(),
+                    // the warnings of the line typed, each on a line of its own
+                    Ok(p) => {
+                        let (first, last) = *self.typed_lines().last().unwrap();
+                        Self::warnings_on(&p, first, last).join("\n")
+                    }
                     Err(e) => {
                         self.typed.pop();
                         error_text(&e)
@@ -290,7 +334,7 @@ impl Repl {
             }
             Ok(_) => {}
         }
-        self.question(line.trim_end_matches(';'))
+        self.question(line.trim_end_matches(';'), silence)
     }
 
     fn command(&mut self, cmd: &str) -> String {
@@ -474,12 +518,13 @@ impl Repl {
         }
     }
 
-    fn question(&mut self, expr: &str) -> String {
+    fn question(&mut self, expr: &str, silence: Option<&str>) -> String {
         let parsed = match ast::parse_expr_str(expr) {
             Ok(e) => e,
             Err(e) => return format!("error {}: {}", e.code, e.text()),
         };
-        let p = match self.build(Some(&format!("{ANSWER}: {expr};"))) {
+        let asked = format!("{ANSWER}: {expr};  {}", silence.unwrap_or(""));
+        let p = match self.build(Some(&asked)) {
             Ok(p) => p,
             // a set may be empty (section 3): asked for, it is shown as what it is. Only a
             // name, a field or what an operator works on may not be, and then the program
@@ -493,7 +538,14 @@ impl Repl {
             }
             Err(e) => return error_text(&e),
         };
-        self.answer_with(&p, ANSWER, expr, &parsed)
+        // the question is the line after the program: its warnings come after the answer
+        let line = self.program(None).matches('\n').count() + 2;
+        let mut out = self.answer_with(&p, ANSWER, expr, &parsed);
+        for w in Self::warnings_on(&p, line, line) {
+            out.push('\n');
+            out.push_str(&w);
+        }
+        out
     }
 
     /// The answer to the question `expr`, already asked in the program `p` as the name
@@ -635,6 +687,7 @@ impl Repl {
         let program = ast::Program {
             items: items.clone(),
             doc: None,
+            silences: Vec::new(),
         };
         let expanded =
             graph_compiler::book::include::expand_in(&program, self.dir.as_deref(), self.files)

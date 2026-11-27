@@ -1,3 +1,6 @@
+//! **Replaced** by `events/http.rs` (the events design as rewritten 2026-11-27; README, "Targets for
+//! the new design"). Kept, on the earlier pieces, until the generator moves.
+//!
 //! Target: an HTTP endpoint that answers each request to the client that asked
 //! (DESIGN_EVENTS.md, case 9; `HELLO` in `crates/graph-compiler/tests/events.rs`).
 //! Hand-written first; the generator is to be changed to match.

@@ -6,7 +6,9 @@
 
 pub mod ast;
 pub mod parse;
+pub mod silence;
 mod show;
 
 pub use ast::*;
 pub use parse::{parse_expr_str, parse_program, parse_program_str, RESERVED};
+pub use silence::silences;

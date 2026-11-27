@@ -12,7 +12,9 @@ ratio:    1 / 3;  // exact: one third, not 0.333…
 
 Statements are not run in order, so they may come in any order and refer to each other.
 Comments are `//` to the end of the line. Comments that are kept, `///` and `//!`, are
-[Doc comments](doc-comments.md).
+[Doc comments](doc-comments.md). One comment at the end of a line means something to the
+compiler: `// silence: W-…` names warnings it is not to give for that line
+([Silencing a warning](../left/when-a-program-does-not-build.md#silencing-a-warning)).
 
 A statement is always written name first: `after: answer + 1;`. (There was once a second
 form written the other way round, `answer + 1 -> after;`. It is gone: `:` is the one way to

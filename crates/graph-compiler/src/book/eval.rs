@@ -214,6 +214,8 @@ pub struct Ev {
     /// Conditions written at the top of the file.
     pub conds: Vec<Rc<ast::Statement>>,
     pub warnings: Vec<Error>,
+    /// The program's `// silence: W-…` comments (`silence.rs`): the warnings not given.
+    pub silences: Vec<ast::Silence>,
     /// What the program reads, for the names and fields nothing reads (`unused.rs`).
     pub unused: super::unused::Unused,
     /// Above zero while an exported name is checked: every field worked out then is read
@@ -464,6 +466,7 @@ impl Ev {
             pat_memo: HashMap::new(),
             conds: vec![],
             warnings: vec![],
+            silences: vec![],
             unused: Default::default(),
             unused_all: 0,
             rest_arms: HashMap::new(),

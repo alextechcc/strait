@@ -278,7 +278,30 @@ fn s4_positions_from_the_end() {
     shows(b, "diffs", "[3, 5, 7]");
     // walked from 0, the first member reads the last
     shows(&format!("{b}d0: [ys[i] - ys[i - 1] for i in 0..ys.len][0];"), "d0", "-15");
-    blocks_are_in(&["data/lists.md"], &[a, b, DATA_LISTS_REST]);
+    blocks_are_in(&["data/lists.md"], &[a, b, DATA_LISTS_REST, ANY_REST]);
+}
+
+/// Lists, "Any rest": the block as the book writes it.
+const ANY_REST: &str = "\
+newest: match [7, 8, 9] { [e, ..] => e, [] => 0 };        // 7: the first, and any rest
+step:   match [7, 8, 9] { [b, a, ..] => b - a, _ => 0 };  // -1: the first two
+ends:   match [7, 8, 9] { [a, .., b] => a + b, _ => 0 };  // 16: the first and the last
+some:   [5, 0, 6] is [.., 0, ..];                         // true: some member is 0
+Named:  [Str, ..];                                        // lists starting with a text
+";
+
+#[test]
+fn s4_any_rest() {
+    shows(ANY_REST, "newest", "7");
+    shows(ANY_REST, "step", "-1");
+    shows(ANY_REST, "ends", "16");
+    shows(ANY_REST, "some", "true");
+    holds(&format!("{ANY_REST}ok: [\"a\", 1] is Named;"), "ok");
+    shows(&format!("{ANY_REST}no: [1, \"a\"] is Named;"), "no", "false");
+    // `[e..]` is one member in a range, warned about; `[_: e..]` says so
+    let w = |src: &str| source(src).evaluate().unwrap().warnings().iter().map(|w| w.code).collect::<Vec<_>>();
+    assert_eq!(w("e: 3;\nx: match [5] { [e..] => 1, _ => 0 };"), ["W-RANGE-MEMBER"]);
+    assert!(w("e: 3;\nx: match [5] { [_: e..] => 1, _ => 0 };").is_empty());
 }
 
 /// The other blocks of the Lists page, checked elsewhere (`s4_lists_and_taking_apart`,
@@ -1073,7 +1096,7 @@ till: {
     item:  Str,
     menu:  OrderedMap: { pairs: items },
     count: menu.values.len,
-    first: match menu.values { [v, .._] => v, [] => 0 },
+    first: match menu.values { [v, ..] => v, [] => 0 },
     price: match menu.at {
         NotUnique => -2,
         found => match (get: { from: found, at: item }).value { Missing => -1, c => c },
@@ -1133,7 +1156,7 @@ mod till {
             item:  Str,
             menu:  OrderedMap: { pairs: items },
             count: menu.values.len,
-            first: match menu.values { [v, .._] => v, [] => 0 },
+            first: match menu.values { [v, ..] => v, [] => 0 },
             price: match menu.at {
                 NotUnique => -2,
                 found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },

@@ -115,7 +115,21 @@ language's: `xs.length` is `xs.len`, `null` is a set with the id `None` in it, `
 
 A warning does not stop a program building: it points at something that is most likely a
 mistake. `cargo graph lint` and `graph!` print them after the errors, in the same form, with
-`warning` in place of `error`.
+`warning` in place of `error`; the REPL and the notebook tell a line's warnings under it
+(`warning W-UNUSED: …`). Each has an id, by which a comment can silence it
+([below](#silencing-a-warning)):
+
+| Id | Warns about | Told in |
+| --- | --- | --- |
+| `W-ARM-NEVER` | an arm of a `match` that the arms above it always take first | [Match](../match/README.md) |
+| `W-COPY-HIDES` | a field copied with `..x` that hides a name outside the braces | below |
+| `W-PATTERN-NEW-NAME` | a pattern that makes a new name one slip from a name in scope | [Taking apart](../data/taking-apart.md) |
+| `W-PATTERN-READS` | a name in a pattern that is read, where a new name may have been meant | [Taking apart](../data/taking-apart.md) |
+| `W-RANGE-MEMBER` | `[e..]` in a pattern, one member in a range, where `[e, ..]` may have been meant | below |
+| `W-READS-ITSELF` | a field that reads itself | below |
+| `W-RUST-NAME` | a Rust item named otherwise than its name in the program, since that name is taken | the Rust `graph!` writes |
+| `W-SILENCE-UNUSED` | a `// silence:` comment that silences nothing | [below](#silencing-a-warning) |
+| `W-UNUSED` | a field added with `:` that nothing reads | below |
 
 **A field added that nothing reads** (`W-UNUSED`). A field added on the right of `:` to a
 struct of the program (`k: Room: { … }`, where `Room` has no field of that name) that
@@ -163,7 +177,69 @@ a name of the same spelling is outside the braces and is not the same field, is 
 about: in a `Machine`'s step `{ ..before, seen: total + 1 }`, `total` is `before.total`, not
 the machine's own. Writing `before.total` (or `^total`) says which.
 
+**One member in a range, where any rest was meant** (`W-RANGE-MEMBER`). `..` straight after
+a member is a range, so the pattern `[low..]` is a list of one member, at least `low`, not
+`low` and the rest of the list, which is `[low, ..]` ([Lists](../data/lists.md#any-rest)).
+The warning gives the comma; `[_: low..]` says one member in the range, and is not warned
+about. Where the name before `..` is not defined, the error it gives says the same.
+
+```graph
+low: 3;
+x:   match [5, 9] { [low..] => 1, _ => 0 };
+```
+
+```text
+warning[W-RANGE-MEMBER]: `low..` here is one member, in the range from `low` up, not `low` and the rest of the list
+ --> lists.graph:2:22
+  |
+2 | x:   match [5, 9] { [low..] => 1, _ => 0 };
+  |                      ^^^^^
+  = because: `..` straight after a member is a range: `[e..]` is a list of one member, at least `e`
+  = help: for the first member and any rest, write a comma: `low, ..`; for one member in the range, `_: low..`
+```
+
 **Where an error is met in another file.** An error met while working out a struct of the
 library or of an included file is told at the program's innermost place that led there, and
 says where it was met as a step of why (``because: met at line 845 of the included file
 `html`, while working this out``).
+
+## Silencing a warning
+
+A warning is most likely a mistake, not always one. Where what it points at is meant, a
+comment at the end of the line says so, and the warning is not given:
+
+```graph
+low: 3;
+x:   match [5, 9] { [low..] => 1, _ => 0 };  // silence: W-RANGE-MEMBER
+```
+
+`// silence:` is followed by one id or more, parted by commas
+(`// silence: W-UNUSED, W-PATTERN-READS`); after the last id and a space, anything may
+follow, for the reader (`// silence: W-RANGE-MEMBER one member, at least 3`). It silences
+those warnings on the line it ends, and only there: a warning is on the line its place starts
+at, the line its `-->` names. It works the same wherever a program is compiled:
+`cargo graph lint`, the REPL, the notebook, and the files a program includes.
+
+**This is the one comment that means something to the compiler.** Every other comment changes
+nothing, and a doc comment (`///`) only says what a statement is for
+([Doc comments](../getting-started/doc-comments.md)). A `// silence:` comment changes no
+value either: it only says which warnings are not told.
+
+A comment that silences nothing is itself warned about (`W-SILENCE-UNUSED`), so that one
+left behind when the code it was about changed, or one with a misspelt id, is found: an id
+that is not given on its line, an id that is no warning (with the one it is a slip of), an
+error's id (an error cannot be silenced: a program with one does not build), a comment that
+names no id, and one on a line of its own, which ends no line of code.
+
+```graph
+x: match [5, 9] { [n, ..] => n, _ => 0 };  // silence: W-RANGE-MEMBER
+```
+
+```text
+warning[W-SILENCE-UNUSED]: `W-RANGE-MEMBER` is not given on this line, so silencing it here does nothing
+ --> lists.graph:1:41
+  |
+1 | x: match [5, 9] { [n, ..] => n, _ => 0 };  // silence: W-RANGE-MEMBER
+  |                                         ^
+  = help: take `W-RANGE-MEMBER` out of the comment, or move the comment to the line the warning points at
+```

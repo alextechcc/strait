@@ -33,6 +33,21 @@ an out-of-range or malformed value means (a tag, an error message as data, a cla
 rather than exporting a narrow set that makes Rust's door refuse the value. Narrow input sets
 (door checks) are for when refusing at the door is really what the program wants.
 
+## Where the compiler is going
+
+The program a user writes is (almost) the compiler's tree. The goal is for the language to
+optimize it down to hardly anything, with passes written in the language itself
+(`graphlang.graph`: the prelude, the program as `main.graph`, the postlude), working out
+everything known while compiling and leaving only what depends on inputs and events, then
+to emit code from what is left. A later goal is self-hosting: the language parsed by a parser
+written in the language, producing the program as data the passes read. Until then the parser
+stays Rust, checked against the prelude's operator tables (decided 2026-11-25).
+
+**Rust is the primary target, by far, and must be supported very well.** JavaScript is a
+reasonable second emitter (the browser side of a page). Other languages are a long way off:
+do not design for them now. Never make the Rust worse for another target's sake; keep a
+lowering general only where that costs the Rust nothing.
+
 ## Generated Rust
 
 Pay for what you use, and what you pay for is as good as a Rust programmer would write

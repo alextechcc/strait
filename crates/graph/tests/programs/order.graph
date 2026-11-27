@@ -1,0 +1,32 @@
+Small: id;
+Large: id;
+Item: { name: Str, qty: Int32: >= 1 };
+Circle: { kind: "circle", r: Float64 };
+Square: { kind: "square", side: Float64 };
+Prices: { k: v for [k, v] in [[Str, Int32]; _] };
+number: Int32: > 0;
+code:   Str: r"[A-Z]{3}";  // three capital letters
+note:   Str | None;        // a text, or nothing
+size:   Small | Large;
+shape:  Circle | Square;
+prices: Prices: {};
+rush:   Bool;
+items:  [Item; <= 4];  // up to four lines
+export Order: {
+    count: items.len,
+    label: f"{code} x{count}",
+    pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
+    cost: match [
+        one.qty * match (get: { from: prices, at: one.name }).value {
+            Missing => 0,
+            p       => p,
+        }
+        for one in items
+    ] { [] => 0, cs => cs.sum },
+    area: match shape { c: Circle => c.r * c.r * 3.14159, s: Square => s.side * s.side },
+    post: match size {
+        Large => match rush { true => "freight, express", false => "freight" },
+        Small => match rush { true => "post, express", false => "post" },
+    },
+    slip: match note { None => f"#{number}", words: Str => f"#{number}: {words}" },
+};

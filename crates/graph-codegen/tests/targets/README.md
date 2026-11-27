@@ -227,7 +227,7 @@ hold a value without running a getter (what a runner reports as a run's work,
 14. **`!Sync`.** `OnceCell` makes the struct `!Sync` (it is `Send` when its values are); a `Sync`
     variant would use `std::sync::OnceLock` per step, the same code.
 
-## Conventions (codegen loop 4, 2026-11-27)
+## Conventions (codegen loops 4 and 6, 2026-11-27)
 
 Where the targets disagreed, one way was chosen, every target was edited to it, and the
 generator follows it:
@@ -258,6 +258,36 @@ generator follows it:
    `free_step`) takes a store it only walks, counts or reads as a slice as `&[T]`; `tidy`'s
    `slice_params` does the same for any other private `fn` of a module that takes
    `&VecList<T>` or `&PoolVec<T, N>` and is only called by name.
+
+Codegen loop 6 (2026-11-27) added three more:
+
+4. **An integer the program works out, or knows, is the narrowest of `i32`, `i64` and `i128`
+   that holds every value of its set**; a narrower or unsigned type only where the program
+   names one (`Int8: n` is an `i8`, a member `UInt16` a `u16`, `Byte: in 0..=255` a `u8`), and
+   inside a step's work rule 8's narrowest exact type (the window's `u16`s summed in a `u32`).
+   `order`'s `count` (`0..=4`) is an `i32`, `pieces` an `i64`; `port_parser`'s `MINIMUM` and
+   `MAXIMUM` (`0`, `65535`) are `i32`s; `typed`'s `width`, `counter`'s `Count(i32)` stay. Why:
+   what Rust reads is used in more arithmetic by the code that reads it, where a `u8` or `u16`
+   overflows at a small number and an unsigned difference wraps below zero; `i32` is Rust's
+   default integer, so the reader's code needs no casts; the steps are the ones rule 8 and the
+   book's `Ratio<i32>`/`Ratio<i64>`/`Ratio<i128>` already use; and a value no cell keeps costs
+   nothing more for being an `i32`. The set's bounds still choose among the three (`pieces` is
+   no `i128`), and a type the program names is the type it names.
+5. **A map Rust gives is Rust's `HashMap`, named as the program names its set** (`pub type
+   Prices = HashMap<String, i32>;`; a set the program does not name is the type itself: `users:
+   HashMap<String, String>`), and its setter takes it as it is (no `impl Into<…>`).
+   `fields_by_name` and `picks` lost `graph_runtime::Map`. Why: it is the map every Rust caller
+   already has, so the API names no type of the runtime crate; looking a key up is a hash, not
+   a walk down a tree of `Arc`s; and what `graph_runtime::Map` adds (a persistent shape, an
+   identity of the whole map) is for the evaluator, which no generated struct reads (rule 5:
+   no hashing of values). (A program that walks a map Rust gives, in key order as the
+   language walks one, would get a `BTreeMap`: no target has one yet.)
+6. **A choice of structs delegates a field every alternative has (`Step::kind()`) when the
+   program exports the choice by name, or when the expansion reads that field of it**; a choice
+   that is only the type of an input (`order`'s `Shape`) has none. Why: `export Step;` says
+   the choice's fields are its API, as `run`'s `step.result` reads one; Rust that builds a
+   `Shape` to give it in can `match` it, and a public method nothing asks for is code to keep
+   for nobody (pay for what you use).
 
 ## Where the items go
 
@@ -372,7 +402,144 @@ The id is not kept: each struct with an id is a plain struct of its other fields
 `enum` of them, and the `match` one Rust `match`. What the generator still writes beyond the
 target: a cell for `aim`'s `c.target` where the target lends the field.
 
-## Event apps (DESIGN_EVENTS.md, "Events In, Events Out")
+## Targets for the new design (DESIGN_EVENTS.md as rewritten 2026-11-27)
+
+`events/` holds one target per case of the design as approved: inputs are un-narrowed event
+lists, topics are lists made at a statement, `On` is the one piece that emits, state is a
+`Series` with `history`, newest first, `When`/`Watch` look after each run, and what is kept
+follows the keep policy. Each is an `App` with `new() -> (App, Vec<Out>)` (hands in `Start`)
+and `handle(In) -> Vec<Out>`, and its own unit tests (`cargo test -p graph-codegen --test
+targets ev_`). The tests that feed the same events to a target and to the evaluator's runtime
+and compare every output and readable value are to be added once the new runtime is built
+(branch `nd-runtime`).
+
+Numbers (NUMBERS_PROPOSAL.md, stage 1: `Numeric` is gone): the filter and the alarm are on
+`F64` (`f64`; `smoothing: 0.2.f64`); counts are `Int` as `i64`; the router's `celsius` and
+the HTTP `status` are `Int32` (`i32`); the timer's `every_ms` is `Int64`. No target uses
+`graph_std::Numeric`, and no `handle` here can fail.
+
+| target | case | what it shows | rules |
+| --- | --- | --- | --- |
+| `events/counter.rs` | 1 | an input of one fieldless kind is a unit `In` variant; `steps.len` one `i64`; `Out` empty | N1, N2, N3a |
+| `events/panel.rs` | 2 | the panel is nothing in Rust; a handler known when compiling is a `const In` (`PANEL_CLICK`); an input of a choice of kinds carries `CounterEvent` | N1, N3a, N10 |
+| `events/log.rs` | 3 | a topic is an `In` variant; `notices[0..100]` a `VecDeque` window of 100 holding only `n.text` | N1, N3e |
+| `events/door.rs` | 4 | a `Series` fold: one `State`, a `const fn step` with an arm per arm; two doors, one step; `[Event; _]` carries `Event` | N1, N3c, N6 |
+| `events/filter.rs` | 5 | a `Series` over a topic; the instance's values `const`s folded into the step (`KEEP = 1.0 - SMOOTHING`) | N3c, N6 |
+| `events/form.rs` | 6 | `[t, ..] => t.text, [] => ""`: one `String` per thing, the text moved in | N3b |
+| `events/viewer.rs` | 7 | an `On` is an arm of its input's `match`; `Out::Read(Read)` with no `to`; the reply into the sender's input; the newest event kept as the view's `match` reads it (`Body`), its text worked out when read | N2, N3b, N5 |
+| `events/todos.rs` | 8 | places counted because read; rows a `BTreeMap<Place, Row>`, reached by key (`In::TodosRows(k, _)`); `done` a flipped `bool`; `deleted` never stored: the row is dropped | N3d, N3f, N4, N8 |
+| `events/http.rs` | 9 | an `On` over a topic; a `to` chosen at run time carried by the `Out` (`Entity`, the host's number); `Reply` no struct | N2, N4, N5 |
+| `events/timer.rs` | 10 | two `When`s over a `Copy` state: no memory, the state before the run is a local; first look in `new()` (`StopTimer`); a `const` `StartTimer` | N6, N7 |
+| `events/alarm.rs` | 12 | two `When`s on an `f64`, each a remembered `bool`; a `Watch` on a `Copy` state with `old` the local before; its event into a topic, pushed in place (no second look) | N3e, N7 |
+| `events/router.rs` | "choosing where" | forwarding is a move; a `match` on the `Entity` (a thing with an input is a direct update, the rest `Out`); a `to` that is a field of the event is not carried twice | N4, N5 |
+| `events/page.rs` | 11 | the first page a `const` sent as one `Insert`; each changeable part at a `const` path, its `Patch` sent in the arm that changes it; keyed rows `Insert` at the end and `Remove` by key; `checked` a `SetAttribute`; `clicked(at) -> Option<In>` reads a click from the page as it is now | N9, N10 |
+
+### The rules, in the order to build them
+
+N1. **`In`: one variant per input.** An input is a list of events nobody narrows on a thing
+    made at a statement (`counter.steps`), or a topic statement (`notices`); the runtime's
+    own topics (`start`, `runs`) are not. The variant is the input's path in UpperCamel
+    (`FrontDoor`, `Kitchen`); an input of things made in a keyed collection carries the key
+    first (`TodosRows(Place, RowEvent)`). It carries the list's member: nothing for one kind
+    with no fields; the kind's `struct` for one kind; for a choice of kinds an `enum` named
+    for its owner (`CounterEvent`, `RowEvent`); for `[Event; _]` the `enum Event` of every
+    kind the program declares. A kind with fields is a `pub struct` of them (its `id` is the
+    kind); in an `enum`, a kind with no fields is a unit variant.
+N2. **`Out`: one variant per kind sent to a thing outside** (an `Entity` with no input:
+    `files`, `clock`, `browser`, `pager`, a connection). No `to` when it is known when
+    compiling; a `to` when it is chosen at run time, unless it is a field of the event sent
+    (`{ ..r, to: r.room }`: `Out::Reading(Reading)`). The variant wraps the kind's `struct`
+    where one exists (the kind is an input's event or a field's type: `Out::Read(Read)`,
+    which the host moves into its reply), else has the kind's fields (`Out::Reply { to,
+    status, body }`). An empty `enum` when nothing goes out. With one sender of a kind, the
+    reply goes into that sender's input and `Out` carries no sender; several senders would
+    carry which.
+N3. **What is kept, per reader of an input** (the keep policy):
+    a. `steps.len`: an `i64`, `+= 1`.
+    b. a `match` on the newest event (`[e, ..]`, `[l: Load, ..]`): the value it gives, set
+       as each event arrives, when it is one field of the event (`t.text` → a `String`
+       moved in); else which arm the newest event chose and the fields that arm reads (an
+       `enum`, `Body`), the value worked out when read.
+    c. a `Series` with `history[1]`: one value per field, stepped in place by a `const fn`
+       of the value one step ago and the newest event, one arm per arm of the `match`; a
+       kind made several times has one step.
+    d. `[t for t: K in steps].len % 2 == 1`: a `bool` flipped by each `K`.
+    e. `xs[0..n]`: a `VecDeque` of at most `n` (made with room for `n`), newest at the
+       front, of only the fields read.
+    f. a value that can no longer change any output (a row whose `deleted` became true and
+       is only filtered out): nothing; the thing is dropped (`remove`), and the `bool` that
+       says so is never stored. (`steps is [.., K, ..]` read otherwise is a `bool` set once.)
+    An input read by nothing, or only by an `On` through its newest event, keeps nothing.
+N4. **Where an event goes.** Known when compiling: a direct update of the thing's kept
+    values in the arm, or a push to `out`. Chosen at run time: a `match` on the `Entity`
+    (`enum Entity`: a variant per thing the program names, and `Host(u64)`; just `struct
+    Entity(u64)` when no thing of the program has an id), an arm per thing with an input (a
+    direct update), the rest out; a thing made while running is reached by its key
+    (`get_mut`), and a key with no thing takes nothing.
+N5. **An `On` is an arm of its steps' input**: what it emits, worked out with the handed-in
+    event newest, is pushed (or delivered, N4) in that arm; a forward (`{ ..a, to: … }`)
+    moves the event.
+N6. **Values known when compiling are `const`s**: an instance's parameters folded into its
+    step (`SMOOTHING`, `KEEP`, `INITIAL`), what a `When` sends (`START_TIMER`), a window's
+    length (`LOG_LINES`), the first page and the paths of its parts.
+N7. **`When` and `Watch` look at the end of `handle`**, in the order written; nothing of
+    `runs` is stored. What one saw last: the watched value at the start of the run, a local,
+    when it is `Copy` and changes only inside runs (the door's state; a `When` over it needs
+    no field, a `Watch`'s `old` is that local); else a field (a `When` over an `f64`: the
+    `bool` it saw). The first look is in `new()` with every value known, so the memories are
+    plain values: a `When` whose condition holds sends, a `Watch` sends with `old: None`. What
+    they send starts a new run with another look; that look is written only when what was
+    sent can change something a `When` or `Watch` reads (here it never can).
+N8. **Places are counted only when read**: `next_place`; `Start` is 0 and its `RunDone` 1, then
+    each handed-in event and each event sent inside take the next, and each run's `RunDone`
+    the one after. Events sent outside take none, and a run of only outside events adds no
+    `RunDone`. An `OrderedMap` keyed by places in the order they came is a `BTreeMap`: a new
+    key is the greatest.
+N9. **The page**: the first page is a `const` sent as one `Insert` on `Start`; only parts that
+    can change are watched, each at a `const` path; a part only one arm changes is looked at
+    in that arm; a text part keeps its text (an empty text is no node: `Insert`/`Remove`);
+    a count's text is compared as the count; keyed rows: `Insert` at the new key's place,
+    `Remove` by key (or the row's `on_removed`), `Move` when keys can be reordered; an
+    attribute is a `SetAttribute`. One `Patch` per changed part, in page order.
+N10. **Handlers**: a handler whose event and destination are known when compiling is a `const
+    In` (`COUNTER_CLICK`, `PANEL_CLICK`); on a page, `clicked(&self, at) -> Option<In>`
+    matches the path the browser reports, a row's handlers found by its key (`Step::Key`)
+    among the rows kept, places inside counting only nodes that are there.
+
+### Points the agreement tests must settle (with nd-runtime)
+
+- **Places**: N8's counting (`RunDone` takes a place; outside events and runs of only outside
+  events do not) is this file's reading of the design; the keys in `todos.rs` and `page.rs`
+  follow it.
+- **The first look**: `When`'s `history[1].condition ?? false` and `Watch`'s `None =>` arm
+  need `history[1]` to be `None` at the first `RunDone`, where `Series` gives the value before
+  any step; the targets follow the prose (a condition true at `Start` sends; the first
+  `DoorMoved` has `old: None`).
+- **Program changes**: case 2's counter takes `[OnClick | Increment; _]` (case 1's
+  `[OnClick; _]` does not fit an `Increment`); case 12's `notices` is `[DoorMoved; _]` (the
+  design sends `DoorMoved` to case 3's `[Notice; _]`), read by `log: { moves: notices[0..100]
+  }`; the router's kinds (`Alarm`, `Reading { room, celsius }`, `Note`) and readers are made
+  up to make it whole; the checks of the filter use `0.5`, exact in `f64`.
+- **`[Event; _]`** carries the kinds the program declares, not the library's (`Start`,
+  `RunDone`, `Patch`).
+- **The page**: a row's HTML (`<li data-key="k"><input type="checkbox" onclick>…`) is written
+  from `html.graph`'s rules as read, not yet checked; `Connected` (a browser that connects
+  later) is not in the new design's case 11 and not in the target.
+
+The `events_*.rs` targets of the earlier pieces (`Receiver`, `Sender`, `Machine`, a global
+log) that these replace are marked in the next section; `crates/cargo-graph/tests/
+targets_compare.rs` and `crates/graph/tests/events_rust.rs` still read them until the
+generator moves to the new design.
+
+## Event apps of the earlier pieces (replaced by "Targets for the new design")
+
+**Replaced**: `events_counter.rs`, `events_panel.rs`, `events_door.rs`, `events_form.rs`,
+`events_viewer.rs`, `events_todos.rs`, `events_http.rs`, `events_timer.rs`, `events_filter.rs`,
+`events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
+`Receiver`, `Sender`, `Machine`); `events/` replaces them, and they go once the generator and
+`targets_compare.rs` move. `events_monitor.rs` (the runner cell's), `events_order.rs`,
+`events_rally.rs`, `events_mirror.rs`, `events_todomvc.rs`, `events_board.rs` and
+`events_watching.rs` are on the earlier pieces too and have no new target yet.
 
 A program on events is one `App`: `App::new() -> (App, Vec<Out>)` hands in `Start`,
 `app.handle(e: In) -> Vec<Out>` hands in one event and gives what was sent outside; one
@@ -1197,6 +1364,122 @@ What is left, by cause:
   needs the evaluator to follow the library's pattern binding (`[a: Quantity, b: Quantity]`
   given `[left, right]`) to what the export gives (rule 6's `operand_names` stops at a local).
 
+## Codegen loop 6 (2026-11-27): the targets agree, then the waste loop 5 left
+
+First the targets were made to agree ("Conventions" 4–6 above: integers in the `i32`/`i64`/
+`i128` steps, a map Rust gives a `HashMap` named as its set, a choice's delegating method only
+when the choice is exported or the field read): `order.rs` (`count: i32`, `pieces: i64`),
+`port_parser.rs` (`MINIMUM`, `MAXIMUM: i32`), `fields_by_name.rs` (`pub type Prices =
+HashMap<String, i32>;`) and `picks.rs` (`users: HashMap<String, String>`, its setter taking
+it as it is) were edited; `typed`, `counter`, `step_run` already followed them. Then the
+generator was changed to write them, by general rules only. `crates/graph/tests/round5_rust.rs`
+is new: it compiles `order`, `port_parser` and `trip` through `graph!` and checks them against
+the evaluator (until now only their line counts were checked, and the generated `order` did
+not compile: `match &m.get(k) { Some(value) => … value.clone() as i64 }` cast a `&i32`).
+
+The rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen loop 6", or
+`tidy`'s `loop6` tests):
+
+1. **A map Rust gives that the program only looks up in is Rust's `HashMap`** (`lib.rs`,
+   `choose_hash_maps`; `Cx::hash_map_descs`, read by `repr_of`): every read of the input, in
+   the struct, in a loop it is given to and in the tests of its conditions and set, is a
+   `get` or a `contains_key`, and no map of that set the program makes is walked. **Named as
+   the program names its set** (`lazy.rs`, `port_alias`; `lower.rs`, `named_sets` takes a set
+   of maps too, `{ k: Int32 for k in Str }` included): `pub type Prices = HashMap<String,
+   i32>;`, the input's field and setter of that type. **A setter takes a map as it is** (no
+   `impl Into`), and **a choice of tags alone is `Copy`**, given by value (`set_size(v:
+   Size)`; `book.rs`): `order`, `fields_by_name`, `picks`, `counter`, `thermostat_ui`.
+2. **A choice's delegating method is public only when the program exports the choice by
+   name** (`book.rs`, `choice_field_fns`); else it is private, and **a private method nothing
+   names is not written** (`tidy`, `drop_unused_methods`, an `impl` left empty with it):
+   `order`'s `Shape::kind()` (8 lines) is gone, `step_run`'s `Step::kind()` stays.
+3. **A walk of a list its set keeps short is a few operations** (`lazy.rs`, `list_len_max`,
+   `test_len_max`, `SHORT_WALK` = 8; `is_cheap`): the length bound is read off the input's
+   test (`v.len() <= 4`, in its set's `new`), and a walk of such a list (or of a walk of one)
+   whose body is a few operations has no cell: `order`'s `pieces`. (A cell costs a test and a
+   store, about what eight additions cost.)
+4. **A step's `fn` called once, its arguments places, is written where it is called however
+   often it reads them** (`tidy`, `inline_small_fns`; the "each parameter read once" test was
+   for arguments worked out, and a place is not): `order`'s `slip` and `each`, `port_parser`'s
+   `result` (no `fn result(port_text: &String)`), `card`'s `view`, `lists`' `member_class`.
+5. **Conversions and literals** (`tidy`): a test of a Rust integer type's whole range with the
+   conversion to it is `T::try_from` (`match u16::try_from(x) { Ok(i) => UInt16(i), Err(_) =>
+   OutOfRange { number: x } }`, `range_conversion`); a length cast twice, the first type at
+   least as wide, is cast once (`len() as i64 as i32` is `len() as i32`); an integer `0` added
+   is nothing; `(if c { 1 } else { 0 }) == 1` is `c`; an associated `const`'s literal and a
+   literal given to `unwrap_or`/`nth` have no suffix (`MAXIMUM: i32 = 65535`, `unwrap_or(-1)`);
+   `match &&x` is `match &x`; `let it = xs.iter();` of a slice read as `it.len()` and a `for`'s
+   list is the slice (`ordered_map`'s `at`); `(*value).clone()` in the `match` an
+   `is_none`/`expect` pair becomes (exact for an `Option<&T>` too: the bug above), and an
+   `Option` made where it is matched is matched as it is (`match m.get(k) { Some(value) =>
+   value.clone() … }`, `option_temporary`); `*x` in a format's arguments is `x`;
+   `Option::Some`/`Option::None` are `Some`/`None`; **a struct known whole, built in a `const`
+   block where it is read, is a `const` of the module named for its type** (rule 6,
+   `name_known_structs`: `port_parser`'s `EMPTY_INPUT`, as the target writes it).
+6. **A set of lists that accepts once a member of some classes has come is `any`, one that
+   accepts while every member is of some classes `all`** (`lib.rs`, `dfa_any`): `lists`'
+   `has_zero` (`[.._, 0, .._]`) is `xs.iter().any(|x| *x == 0)`, not an automaton's table.
+7. **A struct output is of the definition its own literals narrow, not of those it copies with
+   `..`** (`lower.rs`, `def_of_made`): the library's `add` makes `Quantity: { ..a, … }`, so
+   `trip`'s `whole` is a `Quantity` (as `pace`'s `speed` is), not a `Kilometres`. **A
+   program's doc is the item's doc** (`book.rs`, `add_docs`: the expansion's own words for the
+   item go), and **only a fence that opens a code block is marked `graph`** (`rust_doc`: the
+   closing one had become an opening one).
+
+Generated lines against the target, before and after (ratio; targets not listed did not
+change):
+
+| target | before | after |
+| --- | ---: | ---: |
+| `order` | 263/225 (1.17) | 244/225 (1.08) |
+| `lists` | 264/232 (1.14) | 252/232 (1.09) |
+| `fields_by_name` | 130/85 (1.53) | 131/87 (1.51) |
+| `card` | 99/100 (0.99) | 96/100 (0.96) |
+| `counter` | 78/68 (1.15) | 77/68 (1.13) |
+| `picks` | 156/137 (1.14) | 153/137 (1.12) |
+| `port_parser` | 108/92 (1.17) | 107/92 (1.16) |
+| `ordered_map` | 118/90 (1.31) | 117/90 (1.30) |
+| `page` | 179/212 (0.84) | 178/212 (0.84) |
+| `thermostat_ui` | 137/123 (1.11) | 136/123 (1.11) |
+| `trip` | 165/134 (1.23) | 165/134 (1.23): `Quantity`, one doc each, the same lines |
+
+(`fields_by_name`'s target gained the `Prices` alias and its `use`. `port_parser` lost
+the `fn result`, its call and the known `EmptyInput` built in place, and `prettyplease` lays
+the cell's closure over as many lines again. The event targets' numbers moved with
+ev-rustapp-4, merged in this round, not with these rules: `scale_counter` 117/94 → 109/94.)
+
+What is left, by cause (input for round 7):
+
+- **Known numbers through the library's pattern bindings** (`trip`): `1000.0` and `273.15`
+  stay literals where rule 6 names them `DISTANCE_UNIT_SCALE` and `OUTSIDE_UNIT_OFFSET`. The
+  evaluator's `name_operands` names an operand by the program's path only when every name on
+  it is a definition of the file; here the path is `b.unit.scale` with `b` bound by `add`'s
+  `[a: Quantity, b: Quantity]` from `[left, right]`, and `right` a field of the library's
+  `add` given `walk` by `distance + walk`. Following it needs two links the evaluator does not
+  keep: a `match` arm's names to the parts of the subject they were bound from, and a
+  struct's field to the expression it was given where the struct is made (here by an
+  operator). Two lines more in the generated code when it is done (the two `const`s).
+- **Layout** (`trip` 1.2x: each known `Dims` and `Unit` laid over seven to nine lines where
+  the target writes one; `sets`, `span`, `typed`, `clamp`, `unique`: `Refusal::new(…)` and
+  long signatures one part a line). Formatting, not work.
+- **`fields_by_name`'s `flat`** and its `same_0`: for the designer (OPEN_QUESTIONS 78/80).
+- **A map Rust gives that the program walks** would be a `BTreeMap` ("Conventions" 5); it is
+  still `graph_runtime::Map` (no target walks one yet).
+- **`port_parser`** (1.16): `graph_std::text::parse_int(…)` matched as `Some`/`None` where the
+  target writes `text.parse::<i64>()` and `Ok`/`Err` (the same work and lines: `parse_int` is
+  that call); the rest is the cell's closure laid out by `prettyplease`.
+- **`lists`' `alternating`** stays an automaton's table where the target flips a `bool`: an
+  automaton that alternates between two classes is a flag, a rule like loop 6's `any`/`all`.
+- **`order`'s `cost`** (1.08): `match prices.get(…) { None => 0, Some(value) => q *
+  value.clone() as i64 }` where the target writes `q * prices.get(…).copied().unwrap_or(0)`:
+  the product was distributed into the arms when the program's `match` was folded (`q * 0` is
+  `0`), and is not taken back out; and `.clone()` of a `&i32` where `*` reads it (`tidy` does
+  not know the type is `Copy`).
+- **Events**: the `App` (app.rs) is not passed through `tidy`, so what tidy does for a
+  struct is not done there (`counts.as_slice().iter()` in `events_monitor`), and the
+  structure of `handle` (`events_timer`, `events_door`, `events_mirror`, `events_order`) is the
+  event generator's.
+
 ## The event generator, round 4 (ev-rustapp-4, 2026-11-27)
 
 General rules built in `app.rs`, none about a program or a name:
@@ -1311,4 +1594,3 @@ general cause:
   `events_monitor`'s `Measured` reads the state's fields one by one where the target takes
   the state apart once.
 
-||||||| 7c7ff79

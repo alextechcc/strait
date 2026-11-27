@@ -13,7 +13,7 @@ Delete: { id };
 Row: Receiver: {
     title:   Str,
     done:    [t for t: Toggle in events_in].len % 2 == 1,
-    deleted: events_in is [.._, Delete, .._],
+    deleted: events_in is [.., Delete, ..],
 };
 Todos: Receiver: {
     adds: [added for added: Add in events_in],

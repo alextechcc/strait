@@ -483,9 +483,10 @@ fn from_root(dir: &str, st: &str) -> String {
 
 /// A program's statements, in order, each with the number of its block (blocks are parted by
 /// an empty line): `//` comments taken out (outside texts), split at each `;` outside
-/// brackets and texts.
+/// brackets and texts. A `// silence: W-…` comment means something to the compiler, and is
+/// kept at the end of the line it ends.
 pub fn statements(src: &str) -> Vec<(usize, String)> {
-    let mut out = Vec::new();
+    let mut out: Vec<(usize, String)> = Vec::new();
     let mut cur = String::new();
     let mut depth: i32 = 0;
     let mut group = 0;
@@ -502,6 +503,7 @@ pub fn statements(src: &str) -> Vec<(usize, String)> {
         let cs: Vec<char> = line.chars().collect();
         let mut i = 0;
         let mut kept = String::new();
+        let mut ended_here = false;
         while i < cs.len() {
             let c = cs[i];
             if in_str {
@@ -517,6 +519,18 @@ pub fn statements(src: &str) -> Vec<(usize, String)> {
                 continue;
             }
             if c == '/' && cs.get(i + 1) == Some(&'/') {
+                let comment: String = cs[i..].iter().collect();
+                if comment[2..].trim_start().starts_with("silence:") {
+                    match out.last_mut() {
+                        // after the `;` of a statement ended on this line: it ends that one
+                        Some((_, last)) if ended_here && kept.trim().is_empty() => {
+                            last.push_str("  ");
+                            last.push_str(comment.trim_end());
+                        }
+                        _ if !kept.trim().is_empty() || !cur.is_empty() => kept.push_str(comment.trim_end()),
+                        _ => {}
+                    }
+                }
                 break;
             }
             match c {
@@ -538,6 +552,7 @@ pub fn statements(src: &str) -> Vec<(usize, String)> {
                     }
                     blank = false;
                     out.push((group, s.trim().to_string()));
+                    ended_here = true;
                 }
                 cur.clear();
                 kept.clear();

@@ -21,6 +21,7 @@ mod s03_direction;
 mod s04_data;
 mod s04_events_core;
 mod s04_lists;
+mod s04_bare_rest_and_silence;
 mod s04_list_narrowing;
 mod s04_ranges;
 mod s05_match;
