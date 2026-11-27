@@ -228,7 +228,11 @@ impl Ev {
                 for fp in fields {
                     self.note_read(&nv, &fp.field.name);
                     let x = self.get_field(nv.clone(), &fp.field.name, fp.field.span)?;
-                    let fi = self.walk(&x, &fp.pattern, env, out, arm)?;
+                    // in an arm, a field whose pattern names nothing is named as the field,
+                    // when that name is new (on the left of a statement `resolve_left` has
+                    // said so already)
+                    let named = if arm { self.arm_field_named(fp, env)? } else { None };
+                    let fi = self.walk(&x, named.as_ref().unwrap_or(&fp.pattern), env, out, arm)?;
                     acc = self.fit_and(acc, fi);
                 }
                 Ok(acc)
@@ -1663,3 +1667,178 @@ impl Ev {
     }
 }
 
+
+// ------------------------------------------------------------------ the left of a statement
+
+/// Where the names around the left of a statement are looked for, to tell a name the left
+/// reads from one it makes: the scope around some braces, or (for a statement of a file) the
+/// library's names and the language's.
+pub(crate) enum Around<'a> {
+    Env(&'a Env),
+    File,
+}
+
+thread_local! {
+    /// The names the library writes, and the sets of the language: what a statement of a
+    /// file sees around it.
+    static LIBRARY_NAMES: std::collections::BTreeSet<String> = {
+        let mut out: std::collections::BTreeSet<String> =
+            ["Rational", "Float64", "Float32", "Str", "Tag"].iter().map(|s| s.to_string()).collect();
+        if let Ok(p) = super::library::library_program() {
+            for it in &p.items {
+                if let ast::Item::Statement(s) = it {
+                    if let Some(n) = s.left.as_name() {
+                        out.insert(n.name.clone());
+                    }
+                }
+            }
+        }
+        out
+    };
+}
+
+impl Ev {
+    /// The left of a statement as the scope it is a statement of reads it (section 4,
+    /// "Taking apart"). Its names are statements about that scope's own names, with two
+    /// readings that need the names around:
+    ///
+    /// - a name inside the pattern that something outside the scope says something about
+    ///   (`Int32`, a name of the file seen from braces), and that no statement of the scope
+    ///   writes on its own, is read, as in an arm: the part must be in its value;
+    /// - a field of a struct pattern whose own pattern names nothing names the field, as
+    ///   `{ y }` does: `{ target: Int32 }: e` says `target` is `e.target`, and an `Int32`.
+    ///   (`{ x: left }` with `left` a new name names `left`.)
+    ///
+    /// `own` are the names the scope's statements write on their own (`name: …`).
+    pub(crate) fn resolve_left(
+        &mut self,
+        p: &ast::Pattern,
+        own: &std::collections::BTreeSet<String>,
+        around: &Around,
+    ) -> R<ast::Pattern> {
+        use ast::PatternKind as P;
+        // the whole left being one name is the plain statement `name: …`
+        if matches!(p.kind, P::Name(_)) {
+            return Ok(p.clone());
+        }
+        self.resolve_part(p, own, around)
+    }
+
+    fn resolve_part(
+        &mut self,
+        p: &ast::Pattern,
+        own: &std::collections::BTreeSet<String>,
+        around: &Around,
+    ) -> R<ast::Pattern> {
+        use ast::PatternKind as P;
+        let kind = match &p.kind {
+            P::Name(n) => {
+                if !own.contains(&n.name) && self.said_around(&n.name, around)? {
+                    P::Test(ast::Expr {
+                        kind: ast::ExprKind::Name(n.clone()),
+                        span: n.span,
+                    })
+                } else {
+                    P::Name(n.clone())
+                }
+            }
+            P::Any | P::Test(_) => p.kind.clone(),
+            P::Within { pattern, set } => P::Within {
+                pattern: Box::new(self.resolve_part(pattern, own, around)?),
+                set: set.clone(),
+            },
+            P::List { items, rest } => P::List {
+                items: items.iter().map(|x| self.resolve_part(x, own, around)).collect::<R<Vec<_>>>()?,
+                rest: match rest {
+                    Some(r) => Some(Box::new(self.resolve_part(r, own, around)?)),
+                    None => None,
+                },
+            },
+            P::Seq { parts } => P::Seq {
+                parts: parts
+                    .iter()
+                    .map(|x| {
+                        Ok(match x {
+                            ast::Part::One(q) => ast::Part::One(self.resolve_part(q, own, around)?),
+                            ast::Part::Spread(q) => ast::Part::Spread(self.resolve_part(q, own, around)?),
+                        })
+                    })
+                    .collect::<R<Vec<_>>>()?,
+            },
+            P::Struct { fields } => {
+                let mut out = Vec::with_capacity(fields.len());
+                for fp in fields {
+                    // `{ y }`: the field `y` named `y`
+                    let pun = matches!(&fp.pattern.kind, P::Name(n) if n.name == fp.field.name && n.span.start() == fp.field.span.start());
+                    let q = if pun {
+                        fp.pattern.clone()
+                    } else {
+                        let q = self.resolve_part(&fp.pattern, own, around)?;
+                        if q.names().is_empty() {
+                            named_field(&fp.field, &q).unwrap_or(q)
+                        } else {
+                            q
+                        }
+                    };
+                    out.push(ast::FieldPattern {
+                        field: fp.field.clone(),
+                        pattern: q,
+                        span: fp.span,
+                    });
+                }
+                P::Struct { fields: out }
+            }
+        };
+        Ok(ast::Pattern { kind, span: p.span })
+    }
+
+    /// In an arm, the pattern of the field `fp` that also names the field, as `{ y }` does,
+    /// when its own pattern names nothing and nothing in scope says something about the
+    /// field's name: `{ x: Int32 } => x + 1`. `None` leaves the pattern as written.
+    pub(crate) fn arm_field_named(&mut self, fp: &ast::FieldPattern, env: &Env) -> R<Option<ast::Pattern>> {
+        use ast::PatternKind as P;
+        if matches!(&fp.pattern.kind, P::Name(n) if n.name == fp.field.name) {
+            return Ok(None);
+        }
+        if self.pattern_reads(&fp.field.name, env)? {
+            return Ok(None);
+        }
+        let own = std::collections::BTreeSet::new();
+        let q = self.resolve_part(&fp.pattern, &own, &Around::Env(env))?;
+        if !q.names().is_empty() {
+            return Ok(None);
+        }
+        Ok(named_field(&fp.field, &q))
+    }
+
+    /// Whether something outside the scope says something about `name`.
+    fn said_around(&mut self, name: &str, around: &Around) -> R<bool> {
+        match around {
+            Around::Env(env) => self.pattern_reads(name, env),
+            Around::File => Ok(LIBRARY_NAMES.with(|l| l.contains(name))),
+        }
+    }
+}
+
+/// `q`, a pattern that names nothing, as the pattern of the field `f` that names it `f`:
+/// `Int32` is `f: Int32`, `_` is `f`, `> 0` is `f: > 0`. `None` for a list or struct
+/// pattern, which is left as it is.
+fn named_field(f: &ast::Name, q: &ast::Pattern) -> Option<ast::Pattern> {
+    use ast::PatternKind as P;
+    let kind = match &q.kind {
+        P::Any => P::Name(f.clone()),
+        P::Test(e) => P::Within {
+            pattern: Box::new(ast::Pattern {
+                kind: P::Name(f.clone()),
+                span: f.span,
+            }),
+            set: Box::new(e.clone()),
+        },
+        P::Within { pattern, set } => P::Within {
+            pattern: Box::new(named_field(f, pattern)?),
+            set: set.clone(),
+        },
+        _ => return None,
+    };
+    Some(ast::Pattern { kind, span: q.span })
+}

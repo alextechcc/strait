@@ -505,10 +505,22 @@ impl Ev {
     /// The statements of a file, as definitions of its scope; an included file's statements
     /// in a scope of their own (section 3).
     fn load_items(&mut self, items: &[ast::Item], scope: usize) -> R<()> {
+        // the names the file's statements write on their own
+        let own: BTreeSet<String> = items
+            .iter()
+            .filter_map(|it| match it {
+                ast::Item::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
+                _ => None,
+            })
+            .collect();
         for item in items {
             match item {
                 ast::Item::Statement(s) => {
-                    let s = Rc::new(s.clone());
+                    let mut s = s.clone();
+                    if let ast::Left::Pattern(p) = &s.left {
+                        s.left = ast::Left::Pattern(self.resolve_left(p, &own, &super::matching::Around::File)?);
+                    }
+                    let s = Rc::new(s);
                     match &s.left {
                         ast::Left::Condition(_) => {
                             self.conds.push(s.clone());
@@ -1912,11 +1924,21 @@ impl Ev {
 
     // ------------------------------------------------------------------ structs
 
-    pub fn lit(&mut self, e: &ast::Expr, entries: &[ast::Entry]) -> Rc<Lit> {
+    /// The literal `e` (kept once made). `env` is the scope around its braces, which tells a
+    /// name the left of a statement reads from one it makes (`resolve_left`).
+    pub fn lit(&mut self, e: &ast::Expr, entries: &[ast::Entry], env: &Env) -> R<Rc<Lit>> {
         let key = e as *const ast::Expr as usize;
         if let Some(l) = self.lits.get(&key) {
-            return l.clone();
+            return Ok(l.clone());
         }
+        // the names the braces' statements write on their own
+        let own: BTreeSet<String> = entries
+            .iter()
+            .filter_map(|en| match en {
+                ast::Entry::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
+                _ => None,
+            })
+            .collect();
         let mut lit = Lit {
             key,
             stmts: vec![],
@@ -1929,10 +1951,13 @@ impl Ev {
             match en {
                 ast::Entry::Statement(s) => match &s.left {
                     ast::Left::Pattern(p) => {
+                        let p = self.resolve_left(p, &own, &super::matching::Around::Env(env))?;
                         for n in p.names() {
                             lit.written.insert(n.name.clone());
                         }
-                        lit.stmts.push(Rc::new(s.clone()));
+                        let mut s = s.clone();
+                        s.left = ast::Left::Pattern(p);
+                        lit.stmts.push(Rc::new(s));
                     }
                     ast::Left::Condition(_) => lit.conds.push(Rc::new(s.clone())),
                 },
@@ -1941,7 +1966,7 @@ impl Ev {
         }
         let l = Rc::new(lit);
         self.lits.insert(key, l.clone());
-        l
+        Ok(l)
     }
 
     pub fn make_struct(
@@ -1951,7 +1976,7 @@ impl Ev {
         env: &Env,
         group: Option<Rc<Group>>,
     ) -> R<V> {
-        let lit = self.lit(e, entries);
+        let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
         // `{ abs: _ }` says nothing about `abs`, and is how the book writes "has `abs`"
         // (section 10); a statement that says something about such a field is refused
