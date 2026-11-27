@@ -60,7 +60,7 @@ page: BrowserPage: { id, view: div: { body: [counter, panel, viewer] } };
 "#;
 
 /// The page at the start, as the browser is sent it.
-pub const FIRST_PAGE: &str = "<div><button>0</button><button>+1</button><pre></pre></div>";
+pub const FIRST_PAGE: &str = "<div><button onclick>0</button><button onclick>+1</button><pre></pre></div>";
 
 /// The counter's `button`: the first in the page's `div`.
 const COUNTER_BUTTON: [Step; 2] = [Step::Place(0), Step::Place(0)];
@@ -208,7 +208,7 @@ impl App {
     /// The page as it is now, as the browser is sent it.
     fn page_html(&self) -> String {
         format!(
-            "<div><button{}>{}</button><button>+1</button><pre>{}</pre></div>",
+            "<div><button{} onclick>{}</button><button onclick>+1</button><pre>{}</pre></div>",
             if self.counter_count >= 3 { " disabled" } else { "" },
             self.counter_count,
             Escaped(&self.viewer_text)
