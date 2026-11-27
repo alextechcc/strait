@@ -608,3 +608,84 @@ fn the_number_sets_are_written_in_the_prelude_with_their_rust_forms() {
     // a program may name its own `Int`, which hides the prelude's in that program only
     shows("Int: 3;\nx: Int + 1;", "x", "4");
 }
+
+// ---------------------------------------------------------------- values by key, in order
+
+const ROWS: &str = "rows: OrderedMap: { pairs: [[n, f\"row {n}\"] for n in 0..3] };\n";
+
+#[test]
+fn an_ordered_map_reads_by_position_and_by_key() {
+    // the library's example
+    shows(&format!("{ROWS}v: rows.values[2];"), "v", "\"row 2\"");
+    shows(&format!("{ROWS}v: rows.at[1];"), "v", "\"row 1\"");
+    shows(&format!("{ROWS}v: rows.keys;"), "v", "[0, 1, 2]");
+    shows(
+        &format!("{ROWS}v: rows.pairs;"),
+        "v",
+        "[[0, \"row 0\"], [1, \"row 1\"], [2, \"row 2\"]]",
+    );
+    shows(&format!("{ROWS}v: (get: {{ from: rows.at, at: 2 }}).value;"), "v", "\"row 2\"");
+    shows(&format!("{ROWS}v: (get: {{ from: rows.at, at: 7 }}).value;"), "v", "Missing");
+}
+
+#[test]
+fn an_ordered_map_keeps_the_order_the_pairs_were_added_in() {
+    // a struct is walked by its names; the ordered map's `keys` and `values` by `pairs`
+    let src = "m: OrderedMap: { pairs: [[\"pear\", 2], [\"apple\", 3], [\"fig\", 1]] };\n";
+    shows(&format!("{src}v: m.keys;"), "v", "[\"pear\", \"apple\", \"fig\"]");
+    shows(&format!("{src}v: m.values;"), "v", "[2, 3, 1]");
+    shows(&format!("{src}v: [k for k: _ in m.at];"), "v", "[\"apple\", \"fig\", \"pear\"]");
+    shows(&format!("{src}v: m.at.apple;"), "v", "3");
+    shows(&format!("{src}v: m.at[\"fig\"];"), "v", "1");
+    // the same entries in another order are another value
+    let both = format!("{src}n: OrderedMap: {{ pairs: [[\"apple\", 3], [\"fig\", 1], [\"pear\", 2]] }};\n");
+    shows(&format!("{both}v: (same: {{ a: m, b: n }}).value;"), "v", "false");
+    shows(&format!("{both}v: (same: {{ a: m.at, b: n.at }}).value;"), "v", "true");
+    shows(&format!("{both}v: (same: {{ a: m, b: m }}).value;"), "v", "true");
+}
+
+#[test]
+fn an_ordered_map_with_two_values_for_one_key_has_at_not_unique() {
+    // the rule of `{ k: v for [k, v] in pairs }`: one name with two values is `NotUnique`
+    let src = "m: OrderedMap: { pairs: [[\"a\", 1], [\"b\", 3], [\"a\", 2]] };\n";
+    shows(&format!("{src}v: m.at;"), "v", "NotUnique");
+    shows(&format!("{src}v: m.keys;"), "v", "[\"a\", \"b\", \"a\"]");
+    shows(&format!("{src}v: m.values[2];"), "v", "2");
+    // one name given twice with one value is one field
+    let once = "m: OrderedMap: { pairs: [[\"a\", 1], [\"b\", 3], [\"a\", 1]] };\n";
+    shows(&format!("{once}v: m.at;"), "v", "{ a: 1, b: 3 }");
+    shows(&format!("{once}v: m.keys.len;"), "v", "3");
+}
+
+#[test]
+fn an_ordered_map_reads_only_what_is_there() {
+    // a key it does not have, or a position past the end, does not build
+    does_not_build(&format!("{ROWS}v: rows.at[5];"));
+    does_not_build(&format!("{ROWS}v: rows.values[3];"));
+    // its members are pairs
+    fails("m: OrderedMap: { pairs: [1, 2] };", "m");
+    shows("m: OrderedMap: { pairs: [] };\nv: m.at;", "v", "{}");
+    shows("m: OrderedMap: { pairs: [] };\nv: m.keys;", "v", "[]");
+}
+
+#[test]
+fn an_ordered_map_from_pairs_that_arrive_is_read_with_get() {
+    let src = "s: { entries: [[Str, Int32]; _], key: Str,\n     m: OrderedMap: { pairs: entries },\n     price: match m.at { NotUnique => -2, found => match (get: { from: found, at: key }).value { Missing => -1, c => c } } };\n";
+    let t = type_of(src, "s.m.at");
+    assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
+    assert_eq!(type_of(src, "s.price"), "Int32");
+    for (entries, key, price) in [
+        ("[[\"tea\", 3], [\"milk\", 2]]", "milk", "2"),
+        ("[[\"tea\", 3]]", "milk", "-1"),
+        ("[[\"tea\", 3], [\"tea\", 2]]", "tea", "-2"),
+        ("[[\"tea\", 3], [\"tea\", 3]]", "tea", "3"),
+    ] {
+        shows(
+            &format!("{src}v: (s: {{ entries: {entries}, key: \"{key}\" }}).price;"),
+            "v",
+            price,
+        );
+    }
+    // a key that may be any text is not known to be one of the map's names
+    does_not_build(&format!("{src}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, m => m[k] }} }};"));
+}

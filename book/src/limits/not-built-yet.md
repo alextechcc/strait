@@ -18,7 +18,9 @@ is left out of the Rust items.
   any length (`[..[A; _], Str, ..[B; _]]`) given by Rust is a tuple of its members and a `Vec`
   for each repeat.
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list
-  set member by member, a member at a position not known when compiling, parts and ranges
+  set member by member, a member at a position not known when compiling (so `values[i]` of an
+  [`OrderedMap`](../library/values-by-key-in-order.md) whose pairs arrive, with `i` given by
+  Rust; its `at`, read with `get`, is built), parts and ranges
   whose ends are not known, sorting or taking apart such a list inside a definition, and a
   `for` with two `in` parts over one. Walking, summing, counting, sorting at the top of a
   definition, and taking apart in a `match` are built.
@@ -42,8 +44,6 @@ is left out of the Rust items.
   future work.
 - **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
   Rust's rules on implementing traits stand in the way (open question 39).
-- **Taking each pair apart while walking a list from Rust** (`[k, v]` in `rates`, on
-  [Values that may be missing](../library/values-that-may-be-missing.md)).
 - **Two Rust items of one name**: a struct Rust runs that an included file defines and the
   program defines again (hiding it, [Where a name is looked for](../names/where-a-name-is-looked-for.md)) would need a Rust module for the included
   file; the two are not kept apart yet.

@@ -660,9 +660,12 @@ equals a known field (`"unit"` in `incoming`), is the result `NotUnique`, or `ne
 store of the extra part be fixed with `extern` separately? Or should mixing not be allowed (keep
 the map in a field of its own)?
 
-Note: a plain map whose names arrive while the program runs (section 10's `rates`) is not built
-yet either; it is queued (default store `graph_std::HashMapStore`, replaceable with `extern` on
-a named set of maps).
+Note: a plain map whose names arrive while the program runs (section 10's `rates`) is built
+(2026-11-27, checked while building `OrderedMap`; the evaluator's `book/maps.rs` and the
+generated Rust had it since round 7): `{ k: v for [k, v] in incoming }` is the map or
+`NotUnique`, read with `get`, walked, counted, matched against a struct; an output of it is a
+`graph_std::HashMapStore`. Still not built: a store of your own for a set of maps (`export
+Rates = …;`, the book's "Not built yet").
 
 ---
 
@@ -4811,3 +4814,57 @@ what a set is, matching how operators are reached, and the condition becomes the
 the description it always was. If the cost of rewriting every `type: <predicate>` is too
 high now, (a) with `.form` keeps the door open, since the description is the same data
 under either name. Nothing is built.
+
+---
+
+## 94. A map made from pairs whose keys may be anything: `{ k: v for [k, v] in [[_, _]; _] }`
+
+**What it is.** The library's `OrderedMap` (book, The library: "Values by key, in order") is
+written as agreed:
+
+```graph
+OrderedMap: {
+    pairs:  [[_, _]; _],
+    keys:   [k for [k, _] in pairs],
+    values: [v for [_, v] in pairs],
+    at:     { k: v for [k, v] in pairs },
+};
+```
+
+Every use with real pairs works (`OrderedMap: { pairs: [["tea", 3]] }`, pairs given by Rust,
+pairs worked out by a `for`). But the definition itself, `OrderedMap` with nothing given, has no
+value: its `at` is a map made from pairs whose keys may be anything (`_`), and the evaluator
+refuses that with `E-NOT-PAIR` ("the names of a map are texts or whole numbers from 0"). So:
+
+- in the prelude, nothing notices: a name of the prelude is worked out only where it is used;
+- the same text written in a program does not build, since a program's statements are all
+  worked out (the book's page shows the definition; its test compares it with the prelude's
+  text instead of building it);
+- `OrderedMap` typed alone in the REPL, or `OrderedMap.at`, is an error, not a set.
+
+The same holds for keys `Str | Nat` (a text or a number): the evaluator asks that the keys be
+all texts or all whole numbers from 0, not either.
+
+**What other languages do.** Python's `dict` takes any hashable key, and refuses a list as a
+key only when one arrives; TypeScript's `Map<K, V>` takes any `K`, and a plain object's keys
+are strings; Rust's `HashMap<K, V>` asks `K: Hash + Eq` of the type, so a map of "anything" is
+not written.
+
+**Options.**
+
+- (a) **A set, refused only for keys that are not names.** `{ k: v for [k, v] in P }` with
+  keys that may be anything is the set of the maps the members of `P` make; a pair whose key is
+  not a text or a whole number from 0 makes no map, so that member gives `never`, refused where
+  it is used, as any empty field. `OrderedMap` alone is then a set, the definition builds in a
+  program, and `OrderedMap: { pairs: [[1.5, 2]] }` is refused at its `at`, where it is read.
+  This is the rule the book already has for a set that holds a value that is not there.
+- (b) **Keep the refusal, and narrow the definition's keys** to what a map's names may be:
+  `pairs: [[Str | Nat, _]; _]`, plus letting a map's keys be texts or numbers in one map. Then
+  `OrderedMap: { pairs: [[1.5, 2]] }` is refused at the door, even when only `values` is read.
+- (c) **Keep both as they are**: the definition is the prelude's and is used narrowed; the
+  prelude is the only place it is written. A REPL user asking for `OrderedMap` gets an error.
+
+**Recommendation: (a).** It makes the definition build wherever it is written (the prelude is
+"code a program could have written"), keeps an ordered map of any values usable by position
+when its keys are not names, and is the book's existing reading of a set with an empty member.
+Nothing is on hold for it: `OrderedMap` is built and used narrowed.

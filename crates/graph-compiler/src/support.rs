@@ -11,6 +11,14 @@ use std::rc::Rc;
 impl Cx {
     /// The length of a vector, as a term: at least the members written, below 2^63.
     pub fn len_term(&mut self, t: TermId) -> TermId {
+        // a list made by a `for` that keeps every member (`[f for x in xs]`) is as long as
+        // the list it walks: its length is read there, and the list need not be made
+        if let Term::Each(EachKind::Map, _, args) = &self.terms[t as usize] {
+            let xs = args[0];
+            if matches!(&*self.term_desc[xs as usize], Desc::VecT(..)) {
+                return self.len_term(xs);
+            }
+        }
         let lo = match &*self.term_desc[t as usize] {
             Desc::VecT(ps, _) => ps.len() as i64,
             _ => 0,

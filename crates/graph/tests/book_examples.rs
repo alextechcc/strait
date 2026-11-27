@@ -850,13 +850,122 @@ fn s10_written_out_is_a_list() {
 fn s10_stores() {}
 
 #[test]
-#[ignore = "not built: a map made from pairs that arrive from Rust (`rates`): taking each pair apart (`[k, v]`) while walking a list not known when compiling"]
 fn s10_maps_from_rust() {
     builds(
         "incoming: [[Str, Float64]; _];\n\
          rates:    { k: v for [k, v] in incoming };\n\
          use:      match rates { NotUnique => 0.0, m => 1.0 };\n",
     );
+}
+
+// library/values-by-key-in-order.md
+const ORDERED_MAP_DEFINITION: &str = "\
+OrderedMap: {
+    pairs:  [[_, _]; _],
+    keys:   [k for [k, _] in pairs],
+    values: [v for [_, v] in pairs],
+    at:     { k: v for [k, v] in pairs },
+};
+";
+
+const ROWS: &str = "\
+rows:  OrderedMap: { pairs: [[n, f\"row {n}\"] for n in 0..3] };
+third: rows.values[2];  // \"row 2\": by position
+one:   rows.at[1];      // \"row 1\": by key
+ids:   rows.keys;       // [0, 1, 2]
+";
+
+const BILL: &str = "\
+bill:  OrderedMap: { pairs: [[\"tea\", 3], [\"bun\", 5], [\"tea\", 4]] };
+first: bill.values[0];  // 3: the value added first
+names: bill.keys;       // [\"tea\", \"bun\", \"tea\"]
+clash: bill.at;         // NotUnique: \"tea\" is 3 and 4
+";
+
+const TILL: &str = "\
+till: {
+    items: [[Str, Int32]; _],  // a name and a price, given by Rust
+    item:  Str,
+    menu:  OrderedMap: { pairs: items },
+    count: menu.values.len,
+    first: match menu.values { [v, .._] => v, [] => 0 },
+    price: match menu.at {
+        NotUnique => -2,
+        found => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+    },
+};
+";
+
+#[test]
+fn s10_values_by_key_in_order() {
+    // the page's blocks are these, in its order
+    blocks_are_in(&["library/values-by-key-in-order.md"], &[ORDERED_MAP_DEFINITION, ROWS, BILL, TILL]);
+    // the definition is the prelude's, as written there (a program that writes it again
+    // does not build: the map of pairs whose keys may be anything, OPEN_QUESTIONS 94)
+    assert!(
+        code(graph_compiler::book::library::LIBRARY_SOURCE).contains(&code(ORDERED_MAP_DEFINITION)),
+        "the page's `OrderedMap` is not the prelude's"
+    );
+    shows(ROWS, "third", "\"row 2\"");
+    shows(ROWS, "one", "\"row 1\"");
+    shows(ROWS, "ids", "[0, 1, 2]");
+    shows(BILL, "first", "3");
+    shows(BILL, "names", "[\"tea\", \"bun\", \"tea\"]");
+    shows(BILL, "clash", "NotUnique");
+    // the order is part of the value; `at` is a struct, which keeps none
+    let other = format!("{ROWS}back: OrderedMap: {{ pairs: [[2, \"row 2\"], [1, \"row 1\"], [0, \"row 0\"]] }};\n");
+    shows(&format!("{other}v: (same: {{ a: rows, b: back }}).value;"), "v", "false");
+    shows(&format!("{other}v: (same: {{ a: rows.at, b: back.at }}).value;"), "v", "true");
+    // a key `keys` is read through `at`
+    let k = "m: OrderedMap: { pairs: [[\"keys\", 1]] };\n";
+    shows(&format!("{k}v: m.at.keys;"), "v", "1");
+    shows(&format!("{k}v: m.keys;"), "v", "[\"keys\"]");
+    // the pairs given while the program runs
+    for (items, item, price, first) in [
+        ("[[\"tea\", 3], [\"bun\", 5]]", "bun", "5", "3"),
+        ("[[\"tea\", 3]]", "bun", "-1", "3"),
+        ("[[\"tea\", 3], [\"tea\", 4]]", "tea", "-2", "3"),
+        ("[]", "tea", "-1", "0"),
+    ] {
+        // (not `v`: a top-level `v` would make the arm `[v, .._]` a test, OPEN_QUESTIONS 38)
+        let at = format!("{TILL}run: (till: {{ items: {items}, item: \"{item}\" }});\n");
+        shows(&format!("{at}p: run.price;"), "p", price);
+        shows(&format!("{at}f: run.first;"), "f", first);
+    }
+    does_not_build(&format!("{TILL}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, found => found[k] }} }};"));
+    does_not_build(&format!("{TILL}t: {{ e: [[Str, Int32]; _], i: Int32, v: (OrderedMap: {{ pairs: e }}).values[i] }};"));
+}
+
+mod till {
+    graph::graph! {
+        till: {
+            items: [[Str, Int32]; _],
+            item:  Str,
+            menu:  OrderedMap: { pairs: items },
+            count: menu.values.len,
+            first: match menu.values { [v, .._] => v, [] => 0 },
+            price: match menu.at {
+                NotUnique => -2,
+                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+            },
+        };
+        export till;
+    }
+}
+
+#[test]
+fn s10_values_by_key_in_order_from_rust() {
+    use graph::graph_std::VecList;
+    use till::*;
+    let mut g = Till::new(TillInputs {
+        items: VecList::from(vec![("tea".to_string(), 3), ("bun".into(), 5)]),
+        item: "bun".into(),
+    });
+    assert_eq!((g.count(), g.first(), g.price()), (2, 3, 5));
+    assert_eq!(g.menu().keys.as_slice(), ["tea", "bun"]);
+    g.set_items(VecList::from(vec![("tea".to_string(), 3), ("tea".into(), 4)]));
+    assert_eq!(g.price(), -2);
+    assert_eq!(g.menu().at, TillMenuAt::NotUnique);
 }
 
 // ---------------------------------------------------------------- 11. Case study: units
