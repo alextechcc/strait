@@ -1447,5 +1447,3 @@ general cause:
 - **`Out`'s texts** are `String` where the target lends known ones (`Cow<'static, str>`), and
   `events_monitor`'s `Measured` reads the state's fields one by one where the target takes
   the state apart once.
-
-||||||| 7c7ff79
