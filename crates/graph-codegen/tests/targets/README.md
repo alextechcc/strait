@@ -1225,3 +1225,97 @@ What is left, by cause:
   literals (`1000.0`, `273.15`): naming them by the program's path (`DISTANCE_UNIT_SCALE`)
   needs the evaluator to follow the library's pattern binding (`[a: Quantity, b: Quantity]`
   given `[left, right]`) to what the export gives (rule 6's `operand_names` stops at a local).
+
+## Codegen loop 6 (2026-11-27): the targets agree, then the waste loop 5 left
+
+First the targets were made to agree ("Conventions" 4–6 above: integers in the `i32`/`i64`/
+`i128` steps, a map Rust gives a `HashMap` named as its set, a choice's delegating method only
+when the choice is exported or the field read): `order.rs` (`count: i32`, `pieces: i64`),
+`port_parser.rs` (`MINIMUM`, `MAXIMUM: i32`), `fields_by_name.rs` (`pub type Prices =
+HashMap<String, i32>;`) and `picks.rs` (`users: HashMap<String, String>`, its setter taking
+it as it is) were edited; `typed`, `counter`, `step_run` already followed them. Then the
+generator was changed to write them, by general rules only. `crates/graph/tests/round5_rust.rs`
+is new: it compiles `order`, `port_parser` and `trip` through `graph!` and checks them against
+the evaluator (until now only their line counts were checked, and the generated `order` did
+not compile: `match &m.get(k) { Some(value) => … value.clone() as i64 }` cast a `&i32`).
+
+The rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen loop 6", or
+`tidy`'s `loop6` tests):
+
+1. **A map Rust gives that the program only looks up in is Rust's `HashMap`** (`lib.rs`,
+   `choose_hash_maps`; `Cx::hash_map_descs`, read by `repr_of`): every read of the input, in
+   the struct, in a loop it is given to and in the tests of its conditions and set, is a
+   `get` or a `contains_key`, and no map of that set the program makes is walked. **Named as
+   the program names its set** (`lazy.rs`, `port_alias`; `lower.rs`, `named_sets` takes a set
+   of maps too, `{ k: Int32 for k in Str }` included): `pub type Prices = HashMap<String,
+   i32>;`, the input's field and setter of that type. **A setter takes a map as it is** (no
+   `impl Into`), and **a choice of tags alone is `Copy`**, given by value (`set_size(v:
+   Size)`; `book.rs`): `order`, `fields_by_name`, `picks`, `counter`, `thermostat_ui`.
+2. **A choice's delegating method is public only when the program exports the choice by
+   name** (`book.rs`, `choice_field_fns`); else it is private, and **a private method nothing
+   names is not written** (`tidy`, `drop_unused_methods`, an `impl` left empty with it):
+   `order`'s `Shape::kind()` (8 lines) is gone, `step_run`'s `Step::kind()` stays.
+3. **A walk of a list its set keeps short is a few operations** (`lazy.rs`, `list_len_max`,
+   `test_len_max`, `SHORT_WALK` = 8; `is_cheap`): the length bound is read off the input's
+   test (`v.len() <= 4`, in its set's `new`), and a walk of such a list (or of a walk of one)
+   whose body is a few operations has no cell: `order`'s `pieces`. (A cell costs a test and a
+   store, about what eight additions cost.)
+4. **A step's `fn` called once, its arguments places, is written where it is called however
+   often it reads them** (`tidy`, `inline_small_fns`; the "each parameter read once" test was
+   for arguments worked out, and a place is not): `order`'s `slip` and `each`, `port_parser`'s
+   `result` (no `fn result(port_text: &String)`), `card`'s `view`, `lists`' `member_class`.
+5. **Conversions and literals** (`tidy`): a test of a Rust integer type's whole range with the
+   conversion to it is `T::try_from` (`match u16::try_from(x) { Ok(i) => UInt16(i), Err(_) =>
+   OutOfRange { number: x } }`, `range_conversion`); a length cast twice, the first type at
+   least as wide, is cast once (`len() as i64 as i32` is `len() as i32`); an integer `0` added
+   is nothing; `(if c { 1 } else { 0 }) == 1` is `c`; an associated `const`'s literal and a
+   literal given to `unwrap_or`/`nth` have no suffix (`MAXIMUM: i32 = 65535`, `unwrap_or(-1)`);
+   `match &&x` is `match &x`; `let it = xs.iter();` of a slice read as `it.len()` and a `for`'s
+   list is the slice (`ordered_map`'s `at`); `(*value).clone()` in the `match` an
+   `is_none`/`expect` pair becomes (exact for an `Option<&T>` too: the bug above).
+6. **A set of lists that accepts once a member of some classes has come is `any`, one that
+   accepts while every member is of some classes `all`** (`lib.rs`, `dfa_any`): `lists`'
+   `has_zero` (`[.._, 0, .._]`) is `xs.iter().any(|x| *x == 0)`, not an automaton's table.
+7. **A struct output is of the definition its own literals narrow, not of those it copies with
+   `..`** (`lower.rs`, `def_of_made`): the library's `add` makes `Quantity: { ..a, … }`, so
+   `trip`'s `whole` is a `Quantity` (as `pace`'s `speed` is), not a `Kilometres`. **A
+   program's doc is the item's doc** (`book.rs`, `add_docs`: the expansion's own words for the
+   item go), and **only a fence that opens a code block is marked `graph`** (`rust_doc`: the
+   closing one had become an opening one).
+
+Generated lines against the target, before and after (ratio; targets not listed did not
+change):
+
+GENERATED_TABLE
+
+What is left, by cause (input for round 7):
+
+- **Known numbers through the library's pattern bindings** (`trip`): `1000.0` and `273.15`
+  stay literals where rule 6 names them `DISTANCE_UNIT_SCALE` and `OUTSIDE_UNIT_OFFSET`. The
+  evaluator's `name_operands` names an operand by the program's path only when every name on
+  it is a definition of the file; here the path is `b.unit.scale` with `b` bound by `add`'s
+  `[a: Quantity, b: Quantity]` from `[left, right]`, and `right` a field of the library's
+  `add` given `walk` by `distance + walk`. Following it needs two links the evaluator does not
+  keep: a `match` arm's names to the parts of the subject they were bound from, and a
+  struct's field to the expression it was given where the struct is made (here by an
+  operator). Two lines more in the generated code when it is done (the two `const`s).
+- **Layout** (`trip` 1.2x: each known `Dims` and `Unit` laid over seven to nine lines where
+  the target writes one; `sets`, `span`, `typed`, `clamp`, `unique`: `Refusal::new(…)` and
+  long signatures one part a line). Formatting, not work.
+- **`fields_by_name`'s `flat`** and its `same_0`: for the designer (OPEN_QUESTIONS 78/80).
+- **A map Rust gives that the program walks** would be a `BTreeMap` ("Conventions" 5); it is
+  still `graph_runtime::Map` (no target walks one yet).
+- **`port_parser`**: the known `EmptyInput` built in place (`const { EmptyInput { … } }`)
+  where the target names it (`const EMPTY_INPUT`); `graph_std::text::parse_int(…)` matched as
+  `Some`/`None` where the target writes `text.parse::<i64>()` and `Ok`/`Err` (the same work and
+  lines: `parse_int` is that call).
+- **`lists`' `alternating`** stays an automaton's table where the target flips a `bool`: an
+  automaton that alternates between two classes is a flag, a rule like loop 6's `any`/`all`.
+- **`order`'s `cost`**: `match prices.get(…) { None => 0, Some(value) => q * value.clone() as
+  i64 }` where the target writes `q * prices.get(…).copied().unwrap_or(0)`: the product was
+  distributed into the arms when the program's `match` was folded (`q * 0` is `0`), and is
+  not taken back out.
+- **Events**: the `App` (app.rs) is not passed through `tidy`, so what tidy does for a
+  struct is not done there (`counts.as_slice().iter()` in `events_monitor`), and the
+  structure of `handle` (`events_timer`, `events_door`, `events_mirror`, `events_order`) is the
+  event generator's.

@@ -2004,6 +2004,7 @@ impl Gen<'_> {
         alts: &[(String, Span, usize)],
         tys: &[usize],
         own: usize,
+        public: bool,
     ) -> TokenStream {
         let Some(first) = tys.first().and_then(|t| self.store_fns.get(t)).cloned() else {
             return quote!();
@@ -2048,9 +2049,10 @@ impl Gen<'_> {
             let kw = if constness { quote!(const) } else { quote!() };
             let m = Ident::new(fname, name.span());
             let doc = format!(" `{fname}` of the alternative it is.");
+            let vis = if public { quote!(pub) } else { quote!() };
             items.push(quote! {
                 #[doc = #doc]
-                pub #kw fn #m(#recv) -> #ty {
+                #vis #kw fn #m(#recv) -> #ty {
                     match self { #(#arms)* }
                 }
             });
@@ -2387,8 +2389,9 @@ impl Gen<'_> {
                         let i = Ident::new(n, s.span);
                         vars.push(quote!(#i));
                     }
-                    // (a value or tags keeps the API it had: read by reference)
-                    if copy && values.len() > 1 {
+                    // (a value or tags keeps the API it had: read by reference; tags alone
+                    // are given and read by value, codegen loop 6)
+                    if copy && values.len() != 1 {
                         self.copy_stores.insert(s.ty);
                     }
                     let copy = if copy { quote!(Copy,) } else { quote!() };
@@ -2406,6 +2409,8 @@ impl Gen<'_> {
                 }
                 StoreKind::Known { alts } => {
                     let vars: Vec<Ident> = alts.iter().map(|(n, sp)| Ident::new(n, *sp)).collect();
+                    // (codegen loop 6) a tag is `Copy`: given and read by value
+                    self.copy_stores.insert(s.ty);
                     out.push(quote! {
                         /// One of some known values: which one it is (book section 6).
                         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2449,7 +2454,13 @@ impl Gen<'_> {
                         };
                         let atys: Vec<usize> =
                             alts.iter().map(|(_, _, i)| b.stores[*i].ty).collect();
-                        let field_fns = self.choice_field_fns(&name, &vars, alts, &atys, s.ty);
+                        // (codegen loop 6, README "Conventions" 6) the choice's fields are
+                        // its API when the program exports it by name; else each is private,
+                        // written only when the expansion reads it
+                        let named = b.exported.iter().any(|e| {
+                            e.path.is_none() && graph_compiler::book::lower::upper_camel(&e.name.name) == s.name
+                        });
+                        let field_fns = self.choice_field_fns(&name, &vars, alts, &atys, s.ty, named);
                         out.push(quote! {
                             #[derive(Clone, #copy Debug, PartialEq, #eq)]
                             pub enum #name { #(#vars(#tys),)* }
@@ -3002,12 +3013,19 @@ pub fn program_docs(p: &graph_syntax::book::Program) -> BTreeMap<String, String>
 /// A doc text as a Rust doc comment says it: each line after a space, and a fence with no
 /// info string (or `ignore`, `refused`) marked `graph`.
 fn rust_doc(doc: &str) -> String {
+    // (codegen loop 6) only a fence that opens a block: the one that closes it has no info
+    // string
+    let mut open = false;
     doc.lines()
         .map(|l| {
             let t = l.trim_start();
             let fence = if t.starts_with("```") { "```" } else if t.starts_with("~~~") { "~~~" } else { "" };
             let info = t.get(3..).unwrap_or("").trim();
-            if !fence.is_empty() && matches!(info, "" | "ignore" | "refused") {
+            let opens = !fence.is_empty() && !open;
+            if !fence.is_empty() {
+                open = !open;
+            }
+            if opens && matches!(info, "" | "ignore" | "refused") {
                 format!(" {fence}graph")
             } else {
                 format!(" {l}")
@@ -3058,6 +3076,19 @@ pub fn add_docs(ts: TokenStream, docs: &BTreeMap<String, String>) -> TokenStream
                                     && matches!(&out[at - 2], TokenTree::Punct(p) if p.as_char() == '#')
                                 {
                                     at -= 2;
+                                }
+                                // (codegen loop 6) the program's doc is the item's: the
+                                // expansion's own words for it go
+                                let mut j = at;
+                                while j + 1 < out.len() {
+                                    let is_doc = matches!(&out[j + 1], TokenTree::Group(g)
+                                        if g.delimiter() == proc_macro2::Delimiter::Bracket
+                                            && matches!(g.stream().into_iter().next(), Some(TokenTree::Ident(d)) if d == "doc"));
+                                    if is_doc {
+                                        out.drain(j..j + 2);
+                                    } else {
+                                        j += 2;
+                                    }
                                 }
                                 let d: &str = d;
                                 let doc: Vec<TokenTree> = quote!(#[doc = #d]).into_iter().collect();

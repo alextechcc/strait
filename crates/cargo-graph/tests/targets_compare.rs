@@ -690,6 +690,9 @@ fn fields_by_name_against_their_target() {
             ".prices.get(&self.inputs.item)",
             // (codegen loop 2) one text among known texts, tested in `new`
             "if matches!(v.as_str(), \"x\" | \"y\" | \"z\")",
+            // (codegen loop 6, README "Conventions" 5) the map named as the program names it
+            "pub type Prices = HashMap<String, i32>;",
+            "pub prices: Prices,",
         ],
     );
 }
@@ -719,7 +722,7 @@ fn positions_against_their_target() {
         &[
             ".as_slice().first().copied().unwrap_or(0",
             ".as_slice().last().copied().unwrap_or(0",
-            ".iter().rev().nth(1usize).copied()",
+            ".iter().rev().nth(1).copied()",
             "::graph_std::at(",
             "self.inputs.n.unwrap_or(7",
         ],
@@ -1002,6 +1005,9 @@ fn picks_against_its_target() {
         &[
             "\"`author: in [k for k: _ in users]` does not hold for every comment\"",
             ".all(|x| inputs.users.contains_key(&*x.author))",
+            // (codegen loop 6, README "Conventions" 5) Rust's `HashMap`, given as it is
+            "pub users: HashMap<String, String>,",
+            "pub fn set_users(&mut self, v: HashMap<String, String>)",
         ],
     );
 }
@@ -1115,8 +1121,24 @@ fn order_against_its_target() {
             "pub post: &'static str,",
             "(Size::Large, true) => \"freight, express\",",
             "None => format!(",
+            // (codegen loop 6) the conventions: `i32`/`i64`/`i128` steps, a map Rust gives a
+            // `HashMap` named as its set, given as it is; a tag given as itself; a walk of a
+            // short list no cell; a step's `fn` called once written in its cell
+            "pub count: i32,",
+            "self.inputs.items.0.len() as i32",
+            "pub type Prices = HashMap<String, i32>;",
+            "pub prices: Prices,",
+            "pub fn set_prices(&mut self, v: Prices)",
+            "pub fn set_size(&mut self, v: Size)",
+            "pub fn pieces(&self) -> i64 { self.inputs.items.0.iter()",
+            "self.slip.get_or_init(|| match &self.inputs.note {",
         ],
     );
+    let code = expand_text(&event_program("order"));
+    // (codegen loop 6, README "Conventions" 6) `Shape` is only an input's type: no `kind()`
+    for gone in ["fn kind(", "graph_runtime::Map", "pieces: ::core::cell::OnceCell", "fn each(", "fn slip(note"] {
+        assert!(!code.contains(gone), "{gone} in\n{code}");
+    }
 }
 
 /// The web REPL's `error_sets` example: a text read as a number, its errors as data.
@@ -1133,10 +1155,14 @@ fn port_parser_against_its_target() {
             "pub const MAXIMUM:",
             "cells[result]",
             ".is_empty()",
+            // (codegen loop 6) the range test and conversion one `try_from`; the result's
+            // work written in its cell
+            "pub const MAXIMUM: i32 = 65535;",
+            "match u16::try_from(x) { Ok(i) => PortParserResult::UInt16(i),",
         ],
     );
     let code = expand_text(&event_program("port_parser"));
-    for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue"] {
+    for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue", "fn result(port_text", "&String"] {
         assert!(!code.contains(gone), "{gone} in\n{code}");
     }
 }
@@ -1158,6 +1184,9 @@ fn trip_against_its_target() {
             "self.inputs.walk_amount < self.inputs.distance_amount * 1000.0",
             "self.whole().amount * 1000.0 + 0.0",
             "self.inputs.outside_amount + 273.15",
+            // (codegen loop 6) the struct `add` makes is a `Quantity`, as `pace`'s is
+            "pub struct Quantity {",
+            "pub whole: Quantity,",
         ],
     );
 }

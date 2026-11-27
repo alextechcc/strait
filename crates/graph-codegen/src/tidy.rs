@@ -62,6 +62,7 @@ fn tidy_file(ts: TokenStream) -> TokenStream {
             Tidy.visit_item_mut(it);
         }
     }
+    drop_unused_methods(&mut f.items);
     drop_unnamed_types(&mut f.items, &named_before);
     SaidTypes.visit_file_mut(&mut f);
     Lossless.visit_file_mut(&mut f);
@@ -565,6 +566,40 @@ impl Blocks {
 }
 
 impl VisitMut for Blocks {
+    // (codegen loop 6) `Option::Some`, `Option::None` (and `::core::option::Option::…`) are
+    // the prelude's `Some`, `None`, as a person writes them
+    fn visit_path_mut(&mut self, p: &mut syn::Path) {
+        visit_mut::visit_path_mut(self, p);
+        let names: Vec<String> = p.segments.iter().map(|s| s.ident.to_string()).collect();
+        let n = names.len();
+        let prelude = n >= 2
+            && matches!(names[n - 1].as_str(), "Some" | "None")
+            && names[n - 2] == "Option"
+            && (n == 2 || names[..n - 2] == ["core", "option"] || names[..n - 2] == ["std", "option"])
+            && p.segments.iter().all(|s| s.arguments.is_none());
+        if prelude {
+            let last = p.segments.last().unwrap().clone();
+            p.leading_colon = None;
+            p.segments = std::iter::once(last).collect();
+        }
+    }
+
+    // (codegen loop 6) an associated `const` likewise: `const MAXIMUM: i32 = 65535;`
+    fn visit_impl_item_const_mut(&mut self, c: &mut syn::ImplItemConst) {
+        visit_mut::visit_impl_item_const_mut(self, c);
+        if let syn::Type::Path(tp) = &c.ty {
+            if tp
+                .path
+                .get_ident()
+                .is_some_and(|i| SCALARS.contains(&i.to_string().as_str()))
+            {
+                if let Some(l) = lit_mut(&mut c.expr) {
+                    unsuffixed(l);
+                }
+            }
+        }
+    }
+
     fn visit_item_fn_mut(&mut self, f: &mut syn::ItemFn) {
         visit_mut::visit_item_fn_mut(self, f);
         Self::flatten(&mut f.block);
@@ -814,6 +849,17 @@ fn float_identity(b: &syn::ExprBinary) -> Option<Expr> {
         BinOp::Mul(_) if one(&b.left) => Some((*b.right).clone()),
         BinOp::Div(_) if one(&b.right) => Some((*b.left).clone()),
         BinOp::Sub(_) if zero(&b.right) => Some((*b.left).clone()),
+        _ => None,
+    }
+}
+
+/// (codegen loop 6) `0 + x`, `x + 0` or `x - 0` with an integer `0` written bare: `x`, which
+/// they are for every integer (no float: `0.0 + -0.0` is `0.0`).
+fn int_identity(b: &syn::ExprBinary) -> Option<Expr> {
+    let zero = |e: &Expr| matches!(e, Expr::Lit(ExprLit { lit: Lit::Int(l), .. }) if l.suffix().is_empty() && l.base10_digits() == "0");
+    match b.op {
+        BinOp::Add(_) if zero(&b.left) => Some((*b.right).clone()),
+        BinOp::Add(_) | BinOp::Sub(_) if zero(&b.right) => Some((*b.left).clone()),
         _ => None,
     }
 }
@@ -1397,13 +1443,360 @@ fn option_tested(i: &syn::ExprIf) -> Option<Expr> {
     let (_, els) = i.else_branch.as_ref()?;
     let then = Expr::Block(syn::ExprBlock { attrs: vec![], label: None, block: i.then_branch.clone() });
     let (mut some, other) = if none { ((**els).clone(), then) } else { (then, (**els).clone()) };
-    let mut u = Unwraps { of: &of, with: syn::parse_quote!(value.clone()), found: 0 };
+    // (codegen loop 6: `(*value).clone()` is `o.expect(…).clone()` for every `Option<T>`, a
+    // `T` that is a reference too, as `m.get(k)` gives)
+    let mut u = Unwraps { of: &of, with: syn::parse_quote!((*value).clone()), found: 0 };
     u.visit_expr_mut(&mut some);
     if u.found == 0 {
         return None;
     }
     let place: Expr = syn::parse_str(&of).ok()?;
     Some(syn::parse_quote!(match &#place { None => #other, Some(value) => #some }))
+}
+
+/// (codegen loop 6) `let it = xs.iter();` read only as `it.len()` and as a `for`'s list, `xs`
+/// a slice the `fn` is given: `xs.len()`, `for … in xs`, no `let`.
+fn iter_of_slice(b: &mut syn::Block, slices: &[String]) {
+    let mut k = 0;
+    while k < b.stmts.len() {
+        let syn::Stmt::Local(l) = &b.stmts[k] else {
+            k += 1;
+            continue;
+        };
+        let syn::Pat::Ident(pi) = &l.pat else {
+            k += 1;
+            continue;
+        };
+        let name = pi.ident.clone();
+        let Some(init) = &l.init else {
+            k += 1;
+            continue;
+        };
+        let Expr::MethodCall(m) = &*init.expr else {
+            k += 1;
+            continue;
+        };
+        let of = (*m.receiver).clone();
+        if m.method != "iter" || !m.args.is_empty() || !matches!(&of, Expr::Path(p) if p.path.get_ident().is_some_and(|i| slices.contains(&i.to_string()))) {
+            k += 1;
+            continue;
+        }
+        // every read of the name is `name.len()` or a `for`'s list
+        struct Uses<'a>(&'a syn::Ident, usize, usize, Expr);
+        impl VisitMut for Uses<'_> {
+            fn visit_expr_mut(&mut self, e: &mut Expr) {
+                match e {
+                    Expr::MethodCall(m) if m.method == "len" && m.args.is_empty() && matches!(&*m.receiver, Expr::Path(p) if p.path.is_ident(self.0)) => {
+                        self.2 += 1;
+                        m.receiver = Box::new(self.3.clone());
+                        return;
+                    }
+                    Expr::ForLoop(f) if matches!(&*f.expr, Expr::Path(p) if p.path.is_ident(self.0)) => {
+                        self.2 += 1;
+                        f.expr = Box::new(self.3.clone());
+                        visit_mut::visit_block_mut(self, &mut f.body);
+                        return;
+                    }
+                    Expr::Path(p) if p.path.is_ident(self.0) => self.1 += 1,
+                    _ => {}
+                }
+                visit_mut::visit_expr_mut(self, e);
+            }
+        }
+        let mut rest: Vec<syn::Stmt> = b.stmts[k + 1..].to_vec();
+        let mut u = Uses(&name, 0, 0, of);
+        for st in rest.iter_mut() {
+            u.visit_stmt_mut(st);
+        }
+        if u.1 == 0 && u.2 > 0 {
+            b.stmts.truncate(k);
+            b.stmts.extend(rest);
+        } else {
+            k += 1;
+        }
+    }
+}
+
+/// `match &call { None => a, Some(v) => b }`, the `Option` made by a method call and each read
+/// of `v` in `b` a `(*v).clone()`: `match call { None => a, Some(v) => b }` with `v.clone()`,
+/// the same value (for an `Option<&T>` and for an `Option<T>` alike).
+fn option_temporary(m: &syn::ExprMatch) -> Option<Expr> {
+    let Expr::Reference(r) = &*m.expr else { return None };
+    if r.mutability.is_some() || !matches!(&*r.expr, Expr::MethodCall(_)) || m.arms.len() != 2 {
+        return None;
+    }
+    let mut out = m.clone();
+    out.expr = r.expr.clone();
+    let mut changed = false;
+    for arm in out.arms.iter_mut() {
+        if arm.guard.is_some() {
+            return None;
+        }
+        match &arm.pat {
+            syn::Pat::Ident(pi) if pi.ident == "None" => {}
+            syn::Pat::Path(p) if p.path.is_ident("None") => {}
+            syn::Pat::TupleStruct(ts) if ts.path.is_ident("Some") && ts.elems.len() == 1 => {
+                let syn::Pat::Ident(b) = &ts.elems[0] else { return None };
+                if b.by_ref.is_some() || b.subpat.is_some() {
+                    return None;
+                }
+                let name = b.ident.clone();
+                struct Clones<'a>(&'a syn::Ident, usize, usize);
+                impl VisitMut for Clones<'_> {
+                    fn visit_expr_mut(&mut self, e: &mut Expr) {
+                        if let Expr::MethodCall(c) = e {
+                            if c.method == "clone" && c.args.is_empty() {
+                                let mut r = &*c.receiver;
+                                while let Expr::Paren(p) = r {
+                                    r = &p.expr;
+                                }
+                                if let Expr::Unary(u) = r {
+                                    if matches!(u.op, UnOp::Deref(_)) && matches!(&*u.expr, Expr::Path(p) if p.path.is_ident(self.0)) {
+                                        let id = self.0.clone();
+                                        *e = syn::parse_quote!(#id.clone());
+                                        self.1 += 1;
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                        if let Expr::Path(p) = e {
+                            if p.path.is_ident(self.0) {
+                                self.2 += 1;
+                            }
+                        }
+                        visit_mut::visit_expr_mut(self, e);
+                    }
+                    // (a read in a macro's arguments is a read the rewrite does not see)
+                    fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+                        let mut ns = std::collections::BTreeSet::new();
+                        crate::token_idents(m.tokens.clone(), &mut ns);
+                        if ns.contains(&self.0.to_string()) {
+                            self.2 += 1;
+                        }
+                    }
+                }
+                let mut c = Clones(&name, 0, 0);
+                c.visit_expr_mut(&mut arm.body);
+                if c.2 > 0 || c.1 == 0 {
+                    return None;
+                }
+                changed = true;
+            }
+            _ => return None,
+        }
+    }
+    changed.then_some(Expr::Match(out))
+}
+
+/// `&&x` (or `&(&x)`): `&x`.
+fn double_ref(e: &Expr) -> Option<Expr> {
+    let peel = |e: &Expr| -> Expr {
+        let mut e = e.clone();
+        while let Expr::Paren(p) = e {
+            e = *p.expr;
+        }
+        e
+    };
+    let Expr::Reference(r) = peel(e) else { return None };
+    if r.mutability.is_some() {
+        return None;
+    }
+    let inner = peel(&r.expr);
+    match &inner {
+        Expr::Reference(r2) if r2.mutability.is_none() => Some(inner.clone()),
+        _ => None,
+    }
+}
+
+/// `(if c { a } else { b }) == x` with `a`, `b`, `x` whole numbers written out and `a != b`:
+/// `c` when `x` is `a`, `!c` when it is `b`, `false` otherwise.
+fn chosen_literal(b: &syn::ExprBinary) -> Option<Expr> {
+    let mut l = &*b.left;
+    while let Expr::Paren(p) = l {
+        l = &p.expr;
+    }
+    let Expr::If(i) = l else { return None };
+    let int = |e: &Expr| -> Option<i128> {
+        match lit_of(e) {
+            Some(Lit::Int(n)) => {
+                let v = n.base10_parse::<i128>().ok()?;
+                Some(if matches!(e, Expr::Unary(_)) { -v } else { v })
+            }
+            _ => None,
+        }
+    };
+    let arm = |blk: &syn::Block| -> Option<i128> {
+        match blk.stmts.as_slice() {
+            [syn::Stmt::Expr(x, None)] => int(x),
+            _ => None,
+        }
+    };
+    let a = arm(&i.then_branch)?;
+    let Some((_, els)) = &i.else_branch else { return None };
+    let Expr::Block(eb) = &**els else { return None };
+    let bv = arm(&eb.block)?;
+    let x = int(&b.right)?;
+    if a == bv {
+        return None;
+    }
+    let c = &*i.cond;
+    if x == a {
+        Some(syn::parse_quote!(#c))
+    } else if x == bv {
+        Some(syn::parse_quote!(!(#c)))
+    } else {
+        Some(syn::parse_quote!(false))
+    }
+}
+
+/// `(xs.len() as A) as B` with `A` an integer type at least as wide as the integer type `B`.
+fn twice_cast_length(c: &syn::ExprCast) -> Option<Expr> {
+    let bits = |t: &syn::Type| -> Option<u32> {
+        match t.to_token_stream().to_string().as_str() {
+            "i8" | "u8" => Some(8),
+            "i16" | "u16" => Some(16),
+            "i32" | "u32" => Some(32),
+            "i64" | "u64" | "usize" | "isize" => Some(64),
+            "i128" | "u128" => Some(128),
+            _ => None,
+        }
+    };
+    let mut inner = &*c.expr;
+    while let Expr::Paren(p) = inner {
+        inner = &p.expr;
+    }
+    let Expr::Cast(c2) = inner else { return None };
+    if bits(&c2.ty)? < bits(&c.ty)? {
+        return None;
+    }
+    let Expr::MethodCall(m) = &*c2.expr else { return None };
+    if !(m.args.is_empty() && matches!(m.method.to_string().as_str(), "len" | "count")) {
+        return None;
+    }
+    let (x, t) = (&c2.expr, &c.ty);
+    Some(syn::parse_quote!(#x as #t))
+}
+
+/// (codegen loop 6) `match &x { i if *i >= LO && *i <= HI => f(*i as T), j => g(*j) }`, with
+/// `LO..=HI` the whole range of the integer type `T`: `match T::try_from(x) { Ok(i) => f(i),
+/// Err(_) => g(x) }`, the test and the conversion Rust's one checked conversion.
+fn range_conversion(m: &syn::ExprMatch) -> Option<Expr> {
+    let (place, by_ref) = match &*m.expr {
+        Expr::Reference(r) if r.mutability.is_none() => ((*r.expr).clone(), true),
+        x => (x.clone(), false),
+    };
+    if !matches!(place, Expr::Path(_)) || m.arms.len() != 2 {
+        return None;
+    }
+    let bound = |p: &syn::Pat| match p {
+        syn::Pat::Ident(pi) if pi.subpat.is_none() && pi.by_ref.is_none() => Some(pi.ident.to_string()),
+        _ => None,
+    };
+    let (a0, a1) = (&m.arms[0], &m.arms[1]);
+    let i = bound(&a0.pat)?;
+    let j = match &a1.pat {
+        syn::Pat::Wild(_) => None,
+        p => Some(bound(p)?),
+    };
+    if a1.guard.is_some() {
+        return None;
+    }
+    // the value the arm's name reads: `*i` (by reference) or `i`
+    let reads = |e: &Expr, n: &str| -> bool {
+        let e = match e {
+            Expr::Paren(p) => &*p.expr,
+            e => e,
+        };
+        match e {
+            Expr::Unary(u) if by_ref && matches!(u.op, UnOp::Deref(_)) => matches!(&*u.expr, Expr::Path(p) if p.path.is_ident(n)),
+            Expr::Path(p) if !by_ref => p.path.is_ident(n),
+            _ => false,
+        }
+    };
+    let (_, guard) = a0.guard.as_ref()?;
+    let Expr::Binary(and) = &**guard else { return None };
+    if !matches!(and.op, BinOp::And(_)) {
+        return None;
+    }
+    let num = |e: &Expr| -> Option<i128> {
+        match e {
+            Expr::Lit(ExprLit { lit: Lit::Int(l), .. }) => l.base10_parse::<i128>().ok(),
+            Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => match &*u.expr {
+                Expr::Lit(ExprLit { lit: Lit::Int(l), .. }) => l.base10_parse::<i128>().ok().map(|v| -v),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let side = |e: &Expr, ge: bool| -> Option<i128> {
+        let Expr::Binary(b) = e else { return None };
+        let ok = if ge { matches!(b.op, BinOp::Ge(_)) } else { matches!(b.op, BinOp::Le(_)) };
+        (ok && reads(&b.left, &i)).then(|| num(&b.right)).flatten()
+    };
+    let (lo, hi) = (side(&and.left, true)?, side(&and.right, false)?);
+    let ty = match (lo, hi) {
+        (0, 255) => "u8",
+        (0, 65535) => "u16",
+        (0, 4294967295) => "u32",
+        (-128, 127) => "i8",
+        (-32768, 32767) => "i16",
+        (-2147483648, 2147483647) => "i32",
+        _ => return None,
+    };
+    // each read of `i` in the arm is `i as T`
+    struct Casts<'a>(&'a str, &'a str, bool, bool, usize);
+    impl VisitMut for Casts<'_> {
+        fn visit_expr_mut(&mut self, e: &mut Expr) {
+            if let Expr::Cast(c) = e {
+                let read = match &*c.expr {
+                    Expr::Unary(u) if self.2 && matches!(u.op, UnOp::Deref(_)) => matches!(&*u.expr, Expr::Path(p) if p.path.is_ident(self.0)),
+                    Expr::Path(p) if !self.2 => p.path.is_ident(self.0),
+                    _ => false,
+                };
+                if read && c.ty.to_token_stream().to_string() == self.1 {
+                    let id = syn::Ident::new(self.0, Span::call_site());
+                    *e = syn::parse_quote!(#id);
+                    self.4 += 1;
+                    return;
+                }
+            }
+            if let Expr::Path(p) = e {
+                if p.path.is_ident(self.0) {
+                    self.3 = true;
+                }
+            }
+            visit_mut::visit_expr_mut(self, e);
+        }
+    }
+    let mut body0 = (*a0.body).clone();
+    let mut c = Casts(&i, ty, by_ref, false, 0);
+    c.visit_expr_mut(&mut body0);
+    if c.3 || c.4 == 0 {
+        return None;
+    }
+    // the other arm reads the value itself
+    struct Reads<'a>(&'a str, bool, &'a Expr);
+    impl VisitMut for Reads<'_> {
+        fn visit_expr_mut(&mut self, e: &mut Expr) {
+            let hit = match e {
+                Expr::Unary(u) if self.1 && matches!(u.op, UnOp::Deref(_)) => matches!(&*u.expr, Expr::Path(p) if p.path.is_ident(self.0)),
+                Expr::Path(p) => p.path.is_ident(self.0),
+                _ => false,
+            };
+            if hit {
+                *e = self.2.clone();
+                return;
+            }
+            visit_mut::visit_expr_mut(self, e);
+        }
+    }
+    let mut body1 = (*a1.body).clone();
+    if let Some(j) = &j {
+        Reads(j, by_ref, &place).visit_expr_mut(&mut body1);
+    }
+    let (id, t) = (syn::Ident::new(&i, Span::call_site()), syn::Ident::new(ty, Span::call_site()));
+    Some(syn::parse_quote!(match #t::try_from(#place) { Ok(#id) => #body0, Err(_) => #body1 }))
 }
 
 /// A method that reads its receiver by reference, so that `(&x).m()` is `x.m()`.
@@ -1449,6 +1842,8 @@ impl VisitMut for Tidy {
                 }
             }
             drop_unused_fns(items);
+            drop_unused_methods(items);
+            name_known_structs(items);
         }
     }
 
@@ -1471,6 +1866,22 @@ impl VisitMut for Tidy {
     fn visit_item_fn_mut(&mut self, f: &mut syn::ItemFn) {
         visit_mut::visit_item_fn_mut(self, f);
         tail_literals(&f.sig.output, &mut f.block);
+        // (the parameters that are slices: a `for` over one walks it by reference)
+        let slices: Vec<String> = f
+            .sig
+            .inputs
+            .iter()
+            .filter_map(|a| match a {
+                syn::FnArg::Typed(t) => match (&*t.pat, &*t.ty) {
+                    (syn::Pat::Ident(pi), syn::Type::Reference(r)) if matches!(&*r.elem, syn::Type::Slice(_)) => {
+                        Some(pi.ident.to_string())
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        iter_of_slice(&mut f.block, &slices);
     }
 
     fn visit_impl_item_fn_mut(&mut self, f: &mut syn::ImplItemFn) {
@@ -1561,6 +1972,46 @@ impl VisitMut for Tidy {
             // empty sum is 0
             Expr::If(i) if empty_or_sum(i).is_some() => {
                 let x = empty_or_sum(i).unwrap();
+                *e = x;
+            }
+            // (codegen loop 6) a literal given where the receiver fixes its type has no
+            // suffix: `.unwrap_or(-1)`, `.nth(1)`
+            Expr::MethodCall(m)
+                if matches!(m.method.to_string().as_str(), "unwrap_or" | "nth")
+                    && m.args.len() == 1
+                    && matches!(lit_of(&m.args[0]), Some(Lit::Int(l)) if !l.suffix().is_empty()) =>
+            {
+                if let Some(l) = lit_mut(&mut m.args[0]) {
+                    unsuffixed(l);
+                }
+            }
+            // (codegen loop 6) `(if c { 1 } else { 0 }) == 1` is `c` (and `== 0` is `!c`)
+            Expr::Binary(b) if matches!(b.op, BinOp::Eq(_)) && chosen_literal(b).is_some() => {
+                let x = chosen_literal(b).unwrap();
+                *e = x;
+            }
+            // (codegen loop 6) `match &&x` is `match &x`: the patterns bind the same way
+            // (codegen loop 6) an `Option` made where it is matched is matched as it is: `match
+            // &m.get(k) { Some(v) => (*v).clone() … }` is `match m.get(k) { Some(v) => v.clone() … }`
+            Expr::Match(m) if option_temporary(m).is_some() => {
+                let x = option_temporary(m).unwrap();
+                *e = x;
+            }
+            Expr::Match(m) if double_ref(&m.expr).is_some() => {
+                let inner = double_ref(&m.expr).unwrap();
+                m.expr = Box::new(inner);
+            }
+            // (codegen loop 6) a length cast twice, the first type at least as wide as the
+            // second, is cast once: `xs.len() as i64 as i32` is `xs.len() as i32` (each keeps
+            // the low bits)
+            Expr::Cast(c) if twice_cast_length(c).is_some() => {
+                *e = twice_cast_length(c).unwrap();
+            }
+            // (codegen loop 6) a test of a Rust integer type's range and the conversion to it
+            // is `T::try_from`
+            Expr::Match(m) if range_conversion(m).is_some() => {
+                let mut x = range_conversion(m).unwrap();
+                self.visit_expr_mut(&mut x);
                 *e = x;
             }
             // (round 5) `if o.is_none() { a } else { b }` with `b` unwrapping `o`: `o` matched
@@ -1712,6 +2163,10 @@ impl VisitMut for Tidy {
             // `-0.0` `0.0`) and stays where the sign of a zero can reach the value
             Expr::Binary(b) if float_identity(b).is_some() => {
                 let x = float_identity(b).unwrap();
+                *e = x;
+            }
+            Expr::Binary(b) if int_identity(b).is_some() => {
+                let x = int_identity(b).unwrap();
                 *e = x;
             }
             // `x == ""` is `x.is_empty()`
@@ -2601,11 +3056,8 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
             if matches!(body, Expr::Block(_)) || inner.contains("let") {
                 continue;
             }
-            // each parameter read once (an argument is not worked out twice)
-            let reads = |p: &str| crate::ident_count(body.to_token_stream(), p);
-            if params.iter().any(|p| reads(p) > 1) {
-                continue;
-            }
+            // (a parameter may be read more than once: each argument is a place, or the
+            // slice a place keeps, so nothing is worked out twice; codegen loop 6)
             once.insert(name.clone());
         }
         small.push((name, params, body.clone()));
@@ -3019,6 +3471,111 @@ fn is_place(e: &Expr) -> bool {
 /// A private free `fn` of a module that gives a value and that nothing else in it names is
 /// not written (a step nothing reads took the `fn`s of its work with it); then those only it
 /// named, and so on.
+/// (codegen loop 6) A struct known whole, built in place in a `const` block (`const {
+/// EmptyInput { expected: Cow::Borrowed("a port number") } }`), is a `const` of the module
+/// named for its type (`EMPTY_INPUT`; rule 6), read where it was built.
+fn name_known_structs(items: &mut Vec<syn::Item>) {
+    struct Hoist(Vec<(String, syn::Ident, Expr)>);
+    impl VisitMut for Hoist {
+        fn visit_item_mod_mut(&mut self, _: &mut syn::ItemMod) {}
+        fn visit_expr_mut(&mut self, e: &mut Expr) {
+            if let Expr::Const(c) = e {
+                if let [syn::Stmt::Expr(Expr::Struct(st), None)] = c.block.stmts.as_slice() {
+                    if let (Some(ty), None) = (st.path.get_ident(), &st.qself) {
+                        let base = crate::upper_snake(&ty.to_string());
+                        let value = Expr::Struct(st.clone());
+                        let key = value.to_token_stream().to_string();
+                        let mut name = base.clone();
+                        let mut k = 2;
+                        loop {
+                            match self.0.iter().find(|x| x.0 == name) {
+                                Some(x) if x.2.to_token_stream().to_string() == key => break,
+                                Some(_) => {
+                                    name = format!("{base}_{k}");
+                                    k += 1;
+                                }
+                                None => {
+                                    self.0.push((name.clone(), ty.clone(), value.clone()));
+                                    break;
+                                }
+                            }
+                        }
+                        let id = syn::Ident::new(&name, Span::call_site());
+                        *e = syn::parse_quote!(#id);
+                        return;
+                    }
+                }
+            }
+            visit_mut::visit_expr_mut(self, e);
+        }
+    }
+    // (a name the module has already is not taken)
+    let mut taken = std::collections::BTreeSet::new();
+    for it in items.iter() {
+        crate::token_idents(it.to_token_stream(), &mut taken);
+    }
+    let mut h = Hoist(Vec::new());
+    let before = items.clone();
+    for it in items.iter_mut() {
+        h.visit_item_mut(it);
+    }
+    if h.0.is_empty() {
+        return;
+    }
+    if h.0.iter().any(|x| taken.contains(&x.0)) {
+        *items = before;
+        return;
+    }
+    let at = items.iter().position(|it| !matches!(it, syn::Item::Use(_))).unwrap_or(items.len());
+    for (k, (name, ty, value)) in h.0.into_iter().enumerate() {
+        let id = syn::Ident::new(&name, Span::call_site());
+        items.insert(at + k, syn::parse_quote!(const #id: #ty = #value;));
+    }
+}
+
+/// (codegen loop 6) A private method of an inherent `impl` that nothing names (a choice's
+/// field its program does not export, README "Conventions" 6) is not written, and an `impl`
+/// left empty goes with it.
+pub(crate) fn drop_unused_methods(items: &mut Vec<syn::Item>) {
+    loop {
+        let mut gone: Option<(usize, usize)> = None;
+        'find: for (k, it) in items.iter().enumerate() {
+            let syn::Item::Impl(im) = it else { continue };
+            if im.trait_.is_some() {
+                continue;
+            }
+            for (m, ii) in im.items.iter().enumerate() {
+                let syn::ImplItem::Fn(f) = ii else { continue };
+                if !matches!(f.vis, syn::Visibility::Inherited) {
+                    continue;
+                }
+                let n = f.sig.ident.to_string();
+                let mut names = std::collections::BTreeSet::new();
+                for (j, other) in items.iter().enumerate() {
+                    if j != k {
+                        crate::token_idents(other.to_token_stream(), &mut names);
+                    }
+                }
+                for (j, other) in im.items.iter().enumerate() {
+                    if j != m {
+                        crate::token_idents(other.to_token_stream(), &mut names);
+                    }
+                }
+                if !names.contains(&n) {
+                    gone = Some((k, m));
+                    break 'find;
+                }
+            }
+        }
+        let Some((k, m)) = gone else { return };
+        let syn::Item::Impl(im) = &mut items[k] else { return };
+        im.items.remove(m);
+        if im.items.is_empty() {
+            items.remove(k);
+        }
+    }
+}
+
 pub(crate) fn drop_unused_fns(items: &mut Vec<syn::Item>) {
     loop {
         let names: Vec<std::collections::BTreeSet<String>> = items
@@ -3759,5 +4316,126 @@ mod loop5 {
         }));
         assert!(s.contains("ift.is_empty()"), "{s}");
         assert!(s.contains("parse(&t)") || s.contains("parse(t)"), "{s}");
+    }
+}
+
+#[cfg(test)]
+mod loop6 {
+    use super::tidy;
+    use proc_macro2::TokenStream;
+    use quote::quote;
+
+    fn tidied(ts: TokenStream, in_place: &[&str]) -> String {
+        let set = in_place.iter().map(|s| s.to_string()).collect();
+        let f = syn::parse2::<syn::File>(tidy(ts, &set)).unwrap();
+        prettyplease::unparse(&f)
+    }
+
+    fn squeezed(s: &str) -> String {
+        s.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    /// (codegen loop 6) A test of a Rust integer type's whole range and the conversion is
+    /// `T::try_from`; a length cast twice is cast once; an integer `0` added is nothing; `(if c
+    /// { 1 } else { 0 }) == 1` is `c`; a literal the receiver types has no suffix; `match &&x`
+    /// is `match &x`.
+    #[test]
+    fn conversions_and_literals() {
+        let out = squeezed(&tidied(
+            quote! {
+                mod m {
+                    pub fn port(x: i64) -> R {
+                        match &x { i if *i >= 0 && *i <= 65535 => R::Port(*i as u16), i => R::Out(*i) }
+                    }
+                    pub fn count(xs: &[i32]) -> i32 { xs.len() as i64 as i32 }
+                    pub fn class(x: i32) -> bool { (0 + if x == 0 { 1i32 } else { 0i32 }) == 1 }
+                    pub fn or(o: Option<i32>) -> i32 { o.unwrap_or(-1i32) }
+                    pub fn note(o: &Option<String>) -> usize { match &&o { None => 0, Some(v) => v.len() } }
+                    pub fn cost(m: &HashMap<String, i32>, k: &str, q: i64) -> i64 {
+                        match &m.get(k) { None => 0, Some(value) => q * (*value).clone() as i64 }
+                    }
+                }
+            },
+            &[],
+        ));
+        assert!(out.contains("matchu16::try_from(x){Ok(i)=>R::Port(i),Err(_)=>R::Out(x),}"), "{out}");
+        assert!(out.contains("xs.len()asi32"), "{out}");
+        assert!(out.contains("{x==0}"), "{out}");
+        assert!(out.contains("o.unwrap_or(-1)"), "{out}");
+        assert!(out.contains("match&o{"), "{out}");
+        assert!(out.contains("matchm.get(k){None=>0,Some(value)=>q*value.clone()asi64,}"), "{out}");
+    }
+
+    /// (codegen loop 6) A struct known whole, built in a `const` block where it is read, is a
+    /// `const` of the module named for its type.
+    #[test]
+    fn a_known_struct_is_a_named_const() {
+        let out = squeezed(&tidied(
+            quote! {
+                mod m {
+                    use std::borrow::Cow;
+                    pub struct EmptyInput { pub expected: Cow<'static, str> }
+                    pub fn r(t: &str) -> Option<EmptyInput> {
+                        if t.is_empty() { Some(const { EmptyInput { expected: Cow::Borrowed("a port") } }) } else { None }
+                    }
+                }
+            },
+            &[],
+        ));
+        assert!(out.contains("constEMPTY_INPUT:EmptyInput=EmptyInput{expected:Cow::Borrowed(\"aport\"),};"), "{out}");
+        assert!(out.contains("Some(EMPTY_INPUT)"), "{out}");
+    }
+
+    /// (codegen loop 6) A private method nothing calls is not written (an `impl` left empty
+    /// goes too); a public one stays.
+    #[test]
+    fn a_private_method_nothing_calls_is_not_written() {
+        let out = squeezed(&tidied(
+            quote! {
+                mod m {
+                    pub enum S { A(A), B(B) }
+                    impl S { fn kind(self) -> &'static str { "a" } }
+                    pub enum T { A(A) }
+                    impl T { pub fn kind(self) -> &'static str { "a" } }
+                    pub struct U;
+                    impl U { fn used(&self) -> i32 { 1 } pub fn get(&self) -> i32 { self.used() } }
+                }
+            },
+            &[],
+        ));
+        assert!(!out.contains("implS{"), "{out}");
+        assert!(out.contains("implT{pubfnkind"), "{out}");
+        assert!(out.contains("fnused("), "{out}");
+    }
+
+    /// (codegen loop 6) `let it = xs.iter();` of a slice read as `it.len()` and a `for`'s list
+    /// is the slice; a step's `fn` called once with places is written there, a place read
+    /// twice too.
+    #[test]
+    fn a_slice_walked_and_a_fn_written_where_it_is_called() {
+        let out = squeezed(&tidied(
+            quote! {
+                mod m {
+                    fn at(pairs: &[(String, i32)]) -> usize {
+                        let it = pairs.iter();
+                        let mut n = it.len();
+                        for (_, v) in it { n += *v as usize; }
+                        n
+                    }
+                    fn slip(note: &Option<String>, number: i32) -> String {
+                        match note { None => format!("#{}", number), Some(w) => format!("#{}: {}", number, w) }
+                    }
+                    pub struct G { note: Option<String>, number: i32 }
+                    impl G {
+                        pub fn at(&self, p: &[(String, i32)]) -> usize { at(p) }
+                        pub fn slip(&self) -> String { slip(&self.note, self.number) }
+                    }
+                }
+            },
+            &["slip"],
+        ));
+        assert!(out.contains("letmutn=pairs.len();for(_,v)inpairs{"), "{out}");
+        assert!(!out.contains("fnslip("), "{out}");
+        assert!(out.contains("self.number"), "{out}");
     }
 }

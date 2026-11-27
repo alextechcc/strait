@@ -2840,7 +2840,30 @@ impl Lower<'_> {
     /// The struct definition of the program a struct value is of: the one it narrows with
     /// the most fields written (`Volts`, not `Quantity`), or else the one only it fits.
     fn def_of(&mut self, sv: &Rc<StructV>, span: Span) -> (Option<String>, Option<Rc<StructV>>) {
-        let keys = sv.lit_keys();
+        self.def_of_made(sv, span, false)
+    }
+
+    /// The definition a struct is of. With `made`, only the literals it is made of count, not
+    /// those it copies with `..` (codegen loop 6: the library's `add` makes `Quantity: { ..a,
+    /// … }`, a `Quantity` whatever unit `a` is in, so `trip`'s `whole` is a `Quantity`, as
+    /// `pace`'s `speed` is).
+    fn def_of_made(&mut self, sv: &Rc<StructV>, span: Span, made: bool) -> (Option<String>, Option<Rc<StructV>>) {
+        let mut keys = sv.lit_keys();
+        if made {
+            let mut own: Vec<usize> = sv
+                .pieces
+                .iter()
+                .filter_map(|p| match p {
+                    Piece::Lit { lit, copied: false, .. } => Some(lit.key),
+                    _ => None,
+                })
+                .collect();
+            own.sort();
+            own.dedup();
+            if !own.is_empty() {
+                keys = own;
+            }
+        }
         // the sets of the program that are structs (not known values)
         let mut sets: Vec<(String, Rc<StructV>)> = Vec::new();
         for i in 0..self.ev.n_user {
@@ -2970,15 +2993,29 @@ impl Lower<'_> {
                 super::eval::DefState::Done(v) => v.clone(),
                 _ => continue,
             };
-            if matches!(v, V::Struct(_) | V::Val(_) | V::Never | V::Any) {
+            if std::env::var_os("NAMED_DEBUG").is_some() {
+                eprintln!("named_sets {}: {}", def.name, match &v { V::Struct(_) => "struct", V::Ty(_) => "ty", V::Inter(_) => "inter", V::Union(_) => "union", V::Res(..) => "res", _ => "other" });
+            }
+            if matches!(v, V::Val(_) | V::Never | V::Any) {
                 continue;
+            }
+            // (codegen loop 6) a struct only as a map of names that arrive (`{ k: Int32 for k
+            // in Str }`): a set of maps the program names
+            if let V::Struct(sv) = &v {
+                if !sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) {
+                    continue;
+                }
             }
             let desc = self.ev.to_desc(&v);
             use crate::graph::Repr;
-            if !matches!(
-                self.ev.cx.repr_of(&desc, def.span),
-                Ok(Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str)
-            ) {
+            let scalar_or_map = match self.ev.cx.repr_of(&desc, def.span) {
+                Ok(Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str) => {
+                    !matches!(v, V::Struct(_))
+                }
+                Ok(Repr::Map(..)) => true,
+                _ => false,
+            };
+            if !scalar_or_map {
                 continue;
             }
             let alias_of = match def.sources.as_slice() {
@@ -3043,8 +3080,11 @@ impl Lower<'_> {
                     }
                     let dv = V::Ty(d.clone());
                     for &n in &order {
-                        let same = self.ev.includes(&dv, &values[n]).unwrap_or(false)
-                            && self.ev.includes(&values[n], &dv).unwrap_or(false);
+                        // (codegen loop 6: a set of maps by its description, which says all
+                        // of it)
+                        let same = (matches!(**d, Desc::MapT(_)) && *out[n].desc == **d)
+                            || (self.ev.includes(&dv, &values[n]).unwrap_or(false)
+                                && self.ev.includes(&values[n], &dv).unwrap_or(false));
                         if same {
                             set_of.push((rust.clone(), is_out, k, out[n].name.clone()));
                             break;
@@ -3435,7 +3475,7 @@ impl Lower<'_> {
             } => Ok(()),
             V::Struct(sv) if !self.walking_into(sv) => {
                 let sv = sv.clone();
-                let (def, def_sv) = self.def_of(&sv, span);
+                let (def, def_sv) = self.def_of_made(&sv, span, true);
                 // its fields in the order its definition writes them, then its own
                 let mut order: Vec<String> = Vec::new();
                 for src in def_sv.iter().chain(std::iter::once(&sv)) {

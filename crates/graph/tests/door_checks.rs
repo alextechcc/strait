@@ -366,7 +366,7 @@ fn a_name_of_a_map_another_input_gives_is_tested_as_the_evaluator_tests_it() {
     for users in maps {
         for selected in ["u1", "u2", "u3"] {
             for authors in [&[][..], &["u1"], &["u2", "u1"], &["u3"]] {
-                let map: graph_runtime::Map<String, String> = users.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
+                let map: std::collections::HashMap<String, String> = users.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
                 let cs: Vec<Comment> = authors.iter().map(|a| Comment { author: (*a).into(), words: "hi".into() }).collect();
                 let rust = Viewer::new(ViewerInputs { users: map, selected: selected.into(), comments: cs.into() });
                 let written_users: Vec<String> = users.iter().map(|(k, v)| format!("{k}: {v:?}")).collect();
