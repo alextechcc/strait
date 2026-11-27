@@ -349,3 +349,6 @@ mod ev_alarm;
 
 #[path = "targets/events/router.rs"]
 mod ev_router;
+
+#[path = "targets/events/page.rs"]
+mod ev_page;
