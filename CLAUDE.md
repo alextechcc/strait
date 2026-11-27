@@ -39,7 +39,9 @@ The program a user writes is (almost) the compiler's tree. The goal is for the l
 optimize it down to hardly anything, with passes written in the language itself
 (`graphlang.graph`: the prelude, the program as `main.graph`, the postlude), working out
 everything known while compiling and leaving only what depends on inputs and events, then
-to emit code from what is left.
+to emit code from what is left. A later goal is self-hosting: the language parsed by a parser
+written in the language, producing the program as data the passes read. Until then the parser
+stays Rust, checked against the prelude's operator tables (decided 2026-11-25).
 
 **Rust is the primary target, by far, and must be supported very well.** JavaScript is a
 reasonable second emitter (the browser side of a page). Other languages are a long way off:
