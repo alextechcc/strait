@@ -48,6 +48,12 @@ const REFUSED: &[(&str, &str, usize)] = &[
 /// every warning it has. (The parser's error set names errors it never produces.)
 const WARNED: &[(&str, &str)] = &[
     ("crates/graph-web/examples/error_sets.graph", "W-UNUSED"),
+    // not shown on purpose: the `to` of an event sent and the `id` of a thing nothing
+    // addresses are said to be read by nothing, though the runtime reads both (the lint does
+    // not see the library's `Sender` and `Receiver` read them); this flips when it does
+    ("crates/graph/examples/sensor/sensor.graph", "W-UNUSED"),
+    ("examples/tour/10_rust.graph", "W-UNUSED"),
+    ("crates/graph-web/examples/sensor.graph", "W-UNUSED"),
 ];
 
 fn examples() -> Vec<PathBuf> {
