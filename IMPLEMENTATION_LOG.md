@@ -2785,3 +2785,47 @@ stages, each with the workspace's tests.
   refused as "`the test: true`"; a loop body with a `let` kept as a `fn` (`ids.contains(&c.user)`
   in the target); a filter then a map as two loops with a `Vector` between; steps named by
   their term (`s215`); `fields_by_name`'s `flat` cell (and its `same_0`), for the designer.
+
+## Codegen loop 3: the waste loop 2 left (2026-11-27, branch `codegen-loop-3`)
+
+- **Measured:** `members` 1.25 → 1.17, `page` 1.11 → 0.97, `picks` 1.20 → 1.18, `lists` 1.18 →
+  1.16, `ordered_map` 1.39 → 1.37, `tagged` 0.68 → 0.66, `shares` 1.13 → 1.14 (layout of a
+  cell's work written in the cell); the others and the event targets unchanged. Ceilings in
+  `targets_compare.rs` lowered (`shares` raised to 1.15, why there), required patterns added.
+  Table and rules in `crates/graph-codegen/tests/targets/README.md`, "Codegen loop 3".
+- **Rules (`graph-codegen`, `graph-compiler`):**
+  - A member compared with a list's members is `contains` (graph-runtime's `Vector` has
+    `contains` too, so a list lent as a slice reads the same); one number among known
+    numbers or ranges is `matches!` (`num_among`).
+  - `tidy`: `inline_small_fns` runs until nothing changes (a small `fn` called in another
+    small `fn` is inlined once that one is), outside the struct modules too, never across a
+    module's scope, only for private `fn`s, never for a `fn` whose format string names a
+    parameter in a hole; a lone `matches!` is a `fn`'s expression and parameters are put in
+    a macro's arguments; a bare name in a macro (`cells [names]`) is no call; a `let` of a
+    field read once is the field (`let_of_field_read_once`); `x.to_string()` in a plain `{}`
+    hole is `x`.
+  - `plan` (`graph-compiler/src/graph.rs`, `walked_with`): a map or a filter read once by a
+    walk (map, filter, `all`, `sum`, `join`) that reads no input the list does not has no slot;
+    the generator writes the two as one iterator (`walk_iter`, `each_parts_over`).
+  - Names (`Cx::name_term`, `weak_names`): a field the program writes, and the library does
+    not, names the value on any struct (`written_by_program` replaces `of_library`); a library
+    field the program reads names it weakly (`menu.at` is `at`); the map a choice gives is
+    named for its field.
+  - A refusal of a condition on each member says what fails (`show_each`), for a struct's
+    condition and a set of lists.
+  - A unique map is built by `get` then `insert` (the key copied only into the map).
+  - `lazy.rs`: a step one step reads, with the same inputs, is hosted in it (no cell); a
+    choice of known texts in a few operations is a `&'static str` getter with no cell; a
+    cell's one-expression work of inputs is written in the cell (`IN_PLACE`); a hosted step
+    the work does not name is not worked out; a block is not put in another.
+- **Tests:** `crates/graph/tests/target_rules.rs` (`a_test_of_each_member_is_written_in_the_loop_and_said_in_the_refusal`,
+  `a_list_one_walk_reads_is_walked_with_it`, `a_step_is_named_for_the_field_it_is`; loop 2's
+  slice test now checks the slice read in the loop); `tidy` tests
+  (`small_fns_are_written_where_they_are_called_however_they_nest`, `a_modules_fn_is_its_own`,
+  `a_text_made_to_be_written_is_not_made`).
+- **Left:** layout (`Refusal::new`, long signatures); `fields_by_name`'s `flat` (designer);
+  targets disagree on `.iter()` vs `.as_slice().iter()` for a `VecList` and on naming a
+  member list's set type; a step `fn` takes the store where the target takes a slice; a
+  join hosted in a format is copied, not written in place; steps no field names (`page`'s
+  `s6104`/`s6115`, `counter`'s `s41`/`s44`); a sum's widening as a second `map`; the event
+  `App`'s structure (event generator).

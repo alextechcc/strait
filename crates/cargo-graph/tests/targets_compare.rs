@@ -293,6 +293,8 @@ fn tagged_against_its_target() {
     );
     // nothing is written for the tag: no unit struct of its name
     assert!(!has(&code, "pub struct OnClick;"), "{code}");
+    // (codegen loop 3) a text written in a `{}` hole is written as it is, not made first
+    assert!(!code.contains(".to_string())"), "{code}");
     assert!(!code.contains("unreachable!"), "{code}");
     // a tagged struct alone (the target's `aim`, a program of its own here, since two
     // structs Rust runs share `OnClick` through `use super::`): a plain struct of its other
@@ -365,6 +367,11 @@ fn page_against_its_target() {
         &[
             "#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)] pub struct PageInputs",
             "const REPLACEMENTS: &[(char, &str)] = &[",
+            // (codegen loop 3) steps named for their fields; the comments walked with the join
+            // that writes them, in `talk`'s own cell; a choice of known texts lent, no cell
+            "db: ::core::cell::OnceCell<HashMap<String, String>>,",
+            "comment_into(&mut text, x, cap);",
+            "fn class(&self) -> &'static str",
         ],
     );
 }
@@ -446,19 +453,21 @@ const STEP_RUN: f64 = 0.98;
 // Codegen loop 1 (2026-11-27): every ceiling lowered to where the generator is, the ratio
 // rounded up to 0.01 (crates/graph-codegen/tests/targets/README.md, "Codegen loop 1").
 // Codegen loop 2 (2026-11-27): lowered again where the generator came closer (README,
-// "Codegen loop 2").
-const TAGGED_CEILING: f64 = 0.69;
+// "Codegen loop 2"); codegen loop 3 too (README, "Codegen loop 3").
+const TAGGED_CEILING: f64 = 0.67;
 const MONITOR: f64 = 1.00;
-const PAGE: f64 = 1.11;
+const PAGE: f64 = 0.97;
 const CARD: f64 = 1.00;
 const SCALE_COUNTER: f64 = 1.09;
 const CLAMP_CEILING: f64 = 1.19;
-const LISTS: f64 = 1.18;
+const LISTS: f64 = 1.17;
 const CHOICES: f64 = 1.07;
 // Codegen loop 2: `Amount`'s test is written in its `new`, as the target writes it (no `fn
 // test`), and `prettyplease` lays the `BigRational` comparison out over three lines there: one
 // line more than the `fn` and its call.
-const SHARES: f64 = 1.14;
+// Codegen loop 3: `out`'s work, one expression of inputs, is written in its cell as the target
+// writes it (no free `fn` and its call), and `prettyplease` lays the closure over more lines.
+const SHARES: f64 = 1.15;
 const SETS: f64 = 1.37;
 const FIELDS_BY_NAME: f64 = 1.53;
 
@@ -613,7 +622,7 @@ export till: {
 };
 "#;
 
-const ORDERED_MAP: f64 = 1.39;
+const ORDERED_MAP: f64 = 1.37;
 
 /// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
 /// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
@@ -632,6 +641,10 @@ fn ordered_map_against_its_target() {
             "OnceCell<Option<HashMap<String, i32>>>",
             "graph_std::VecList::from_vec(",
             "[at, ..] =>",
+            // (codegen loop 3) `menu.at` named `at`; each name looked up, copied only into
+            // the map
+            "at: ::core::cell::OnceCell<Option<HashMap<String, i32>>>,",
+            "Some(was) if *was != *value => return None,",
         ],
     );
 }
@@ -889,12 +902,26 @@ Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: co
 Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
 export Plain; export Fixed; export Authored; export Thread;
 "#;
-const MEMBERS: f64 = 1.25;
+const MEMBERS: f64 = 1.18;
 
 #[test]
 fn members_against_its_target() {
-    // (codegen loop 2) the body of `Thread`'s loop is lent `ids` as a slice
-    check_with("members", &expand(MEMBERS_FORMS, None), MEMBERS, &["c0: &[i32]", ".all(|x| member_comments(x, inputs.ids.as_slice()))"]);
+    // (codegen loop 2) the body of `Thread`'s loop is lent `ids` as a slice; (codegen loop
+    // 3) a member compared with a list's members is `contains`, and the body, one
+    // expression, is written in the loop; one number among known numbers is `matches!`; a
+    // condition on each member says what each must hold
+    check_with(
+        "members",
+        &expand(MEMBERS_FORMS, None),
+        MEMBERS,
+        &[
+            ".all(|x| inputs.ids.as_slice().contains(&x.user))",
+            ".all(|x| x.user == inputs.author)",
+            ".all(|x| matches!(x.user, 3 | 5 | 8))",
+            "\"`user: author` does not hold for every comment\"",
+            "\"`user: in ids` does not hold for every comment\"",
+        ],
+    );
 }
 
 const PICKS_FORMS: &str = r#"
@@ -908,11 +935,20 @@ Viewer: {
 };
 export Pick; export Viewer;
 "#;
-const PICKS: f64 = 1.20;
+const PICKS: f64 = 1.18;
 
 #[test]
 fn picks_against_its_target() {
-    check_with("picks", &expand(PICKS_FORMS, None), PICKS, &[]);
+    // (codegen loop 3) the comments' condition says what each must hold, written in `new`
+    check_with(
+        "picks",
+        &expand(PICKS_FORMS, None),
+        PICKS,
+        &[
+            "\"`author: in [k for k: _ in users]` does not hold for every comment\"",
+            ".all(|x| inputs.users.contains_key(&*x.author))",
+        ],
+    );
 }
 
 const TYPED_FORMS: &str = r#"

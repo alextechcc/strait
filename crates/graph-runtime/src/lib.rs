@@ -289,6 +289,13 @@ impl<T> Vector<T> {
     pub fn iter(&self) -> impl Iterator<Item = &T> + '_ {
         (0..self.len).map(move |i| self.get(i).unwrap())
     }
+    /// Whether a member is equal to `x`, as a slice's `contains` answers.
+    pub fn contains(&self, x: &T) -> bool
+    where
+        T: PartialEq,
+    {
+        self.iter().any(|m| m == x)
+    }
     /// The identity of the vector, given the identity of an element. Unchanged subtrees
     /// are not visited again.
     pub fn ident(&self, f: &dyn Fn(&T) -> u128) -> u128 {
