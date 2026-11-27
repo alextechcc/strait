@@ -127,7 +127,7 @@ Todos: Receiver: Component: {
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [
         form: { onsubmit: Add, body: input: { name: "title" } },
-        ul: { body: (keyed_rows: { rows: kept }).shown },
+        ul: { body: keyed_rows: { rows: kept } },
     ] },
 };
 todos: Todos: { id };
@@ -148,7 +148,7 @@ fn a_todo_added_is_one_insert_by_key_and_a_delete_fades() {
     // a click on the second row's checkbox goes to that row, found by its key
     let (text, cs, _) =
         report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key("1".into()), Step::Place(0)])));
-    assert_eq!(text, "(page.view.view.body[1].body[1].view.body[0].onclick): { to: page.view.view.body[1].body[1] }");
+    assert_eq!(text, "(page.view.view.body[1].body.shown[1].view.body[0].onclick): { to: page.view.view.body[1].body.shown[1] }");
     assert_eq!(run.show("todos.rows.at[1].done").unwrap(), "true");
     assert_eq!(run.show("todos.rows.at[0].done").unwrap(), "false");
     assert!(matches!(&cs[..], [Command::SetAttribute { name, .. }] if name == "checked"), "{cs:?}");

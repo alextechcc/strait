@@ -101,26 +101,40 @@ pub type Kept = std::collections::HashMap<String, Vec<crate::live::Handed>>;
 /// program starts (`html.graph`'s `BrowserPage`), by the names of their ids. A question that
 /// names one is shown as that page, run on events. (Only a program that writes
 /// `BrowserPage` is started to find out.)
-fn page_ids(src: &str) -> std::collections::HashSet<String> {
+/// The program started is given back, for the first page to run on.
+fn page_ids(src: &str) -> (std::collections::HashSet<String>, Option<graph_html::run::Running>) {
     if !src.contains("BrowserPage") {
         return Default::default();
     }
     match graph_html::run::Running::new(src, None, crate::files()) {
-        Ok((_, first)) => first
-            .into_iter()
-            .filter_map(|o| match o {
-                graph_html::run::Out::Patch { page, .. } => Some(page),
-                _ => None,
-            })
-            .collect(),
+        Ok((run, first)) => {
+            let ids = first
+                .into_iter()
+                .filter_map(|o| match o {
+                    graph_html::run::Out::Patch { page, .. } => Some(page),
+                    _ => None,
+                })
+                .collect();
+            (ids, Some(run))
+        }
         Err(_) => Default::default(),
     }
 }
 
 /// The page `root` of the program `src` started on events, with the events `kept` handed in
 /// again (those that no longer fit are left out): its HTML, and what the session keeps.
-pub fn start_live(src: &str, root: &str, kept: &[crate::live::Handed]) -> Result<(String, Live), String> {
-    let (mut p, left_out) = crate::live::PageRun::start(src, root, kept, crate::live::REPLAY_BUDGET)?;
+/// It runs on the program `started` already, when there is one.
+pub fn start_live(
+    started: Option<graph_html::run::Running>,
+    src: &str,
+    root: &str,
+    kept: &[crate::live::Handed],
+) -> Result<(String, Live), String> {
+    let budget = crate::live::REPLAY_BUDGET;
+    let (mut p, left_out) = match started {
+        Some(run) => crate::live::PageRun::on(run, root, kept, budget)?,
+        None => crate::live::PageRun::start(src, root, kept, budget)?,
+    };
     let html = p.html()?;
     Ok((html, Live { root: root.into(), src: src.into(), handed: p.handed().to_vec(), log: p.log(), left_out }))
 }
@@ -391,7 +405,7 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
         program = compile(format!("{}{asked}", repl.program_text()));
     }
     // the pages on events of the program as typed, and where their results are
-    let pages_of = page_ids(&repl.program_text());
+    let (pages_of, mut started) = page_ids(&repl.program_text());
     let mut pages: Vec<(usize, String)> = Vec::new();
     let mut results = Vec::new();
     for (i, c) in cells.iter().enumerate() {
@@ -494,7 +508,7 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
             r.error = true;
             continue;
         }
-        match start_live(&src, &root, had) {
+        match start_live(started.take(), &src, &root, had) {
             Ok((page, l)) => {
                 if l.left_out > 0 {
                     r.output = format!("{}\n({} of the events handed in before were left out: they no longer fit the program, or took too long to hand in again)", r.output, l.left_out);

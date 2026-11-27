@@ -47,16 +47,22 @@ fn lines(code: &str) -> usize {
 }
 
 fn target(name: &str) -> usize {
+    lines(&target_code(name))
+}
+
+/// A target's code: everything before its scenarios.
+fn target_code(name: &str) -> String {
     let path = format!(
         "{}/../graph-codegen/tests/targets/{name}.rs",
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(&path).expect(&path);
-    let code = match text.find("the scenarios") {
+    // (or before `mod scenarios`, where a target keeps them in a module)
+    let code = match text.find("the scenarios").or_else(|| text.find("#[cfg(test)]\nmod scenarios")) {
         Some(i) => &text[..i],
         None => &text[..],
     };
-    lines(code)
+    code.to_string()
 }
 
 fn example(dir: &str, file: &str) -> String {
@@ -150,6 +156,10 @@ const FORBIDDEN: &[&str] = &[
     "2f64",
 ];
 
+/// A pattern of `FORBIDDEN` a program's generated code still has, with why: each is waste
+/// the generator does not yet avoid, to take out of this list when it does.
+const KNOWN_GAPS: &[(&str, &str, &str)] = &[];
+
 /// Patterns compared without spaces that no target has: a parenthesised `if`, `match` or
 /// cast as a whole value, `else { if`, a getter that takes the view by reference.
 const FORBIDDEN_SQUEEZED: &[&str] = &[
@@ -185,7 +195,18 @@ fn check_with(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
 
 /// The same, with only `wanted` asked for (a program with no struct Rust runs).
 fn check_code(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
+    // (`TARGETS_DUMP=dir` writes each program's generated Rust there, to read beside its
+    // target)
+    if let Ok(dir) = std::env::var("TARGETS_DUMP") {
+        std::fs::write(Path::new(&dir).join(format!("{name}.rs")), code).unwrap();
+    }
+    // (a pattern the target itself has is what a person writes there: two structs that
+    // read one type of the program import it with `use super::`)
+    let target_text = target_code(name);
     for bad in FORBIDDEN {
+        if target_text.contains(bad) || KNOWN_GAPS.iter().any(|g| g.0 == name && g.1 == *bad) {
+            continue;
+        }
         assert!(!code.contains(bad), "{name}: `{bad}` in\n{code}");
     }
     for bad in FORBIDDEN_SQUEEZED {
@@ -419,20 +440,27 @@ fn clamp_against_its_target() {
 // Then the runner's `ran` (each struct's cells named in its `impl_graph!`, `cells [..]`):
 // `prettyplease` lays a long macro call out over three or four lines where the targets write
 // one, so `choices`, `lists` and `page` were raised by those lines.
-const PACE: f64 = 1.05;
-const STEP_RUN: f64 = 1.06;
-// `{ id }` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it
-const TAGGED_CEILING: f64 = 1.5;
-const MONITOR: f64 = 1.15;
-const PAGE: f64 = 1.34;
-const CARD: f64 = 1.13;
-const SCALE_COUNTER: f64 = 1.2;
-const CLAMP_CEILING: f64 = 1.35;
-const LISTS: f64 = 1.43;
-const CHOICES: f64 = 1.33;
-const SHARES: f64 = 1.19;
+const PACE: f64 = 1.00;
+const STEP_RUN: f64 = 0.98;
+// `{ id }` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it.
+// Codegen loop 1 (2026-11-27): every ceiling lowered to where the generator is, the ratio
+// rounded up to 0.01 (crates/graph-codegen/tests/targets/README.md, "Codegen loop 1").
+// Codegen loop 2 (2026-11-27): lowered again where the generator came closer (README,
+// "Codegen loop 2").
+const TAGGED_CEILING: f64 = 0.69;
+const MONITOR: f64 = 1.00;
+const PAGE: f64 = 1.11;
+const CARD: f64 = 1.00;
+const SCALE_COUNTER: f64 = 1.09;
+const CLAMP_CEILING: f64 = 1.19;
+const LISTS: f64 = 1.18;
+const CHOICES: f64 = 1.07;
+// Codegen loop 2: `Amount`'s test is written in its `new`, as the target writes it (no `fn
+// test`), and `prettyplease` lays the `BigRational` comparison out over three lines there: one
+// line more than the `fn` and its call.
+const SHARES: f64 = 1.14;
 const SETS: f64 = 1.37;
-const FIELDS_BY_NAME: f64 = 1.8;
+const FIELDS_BY_NAME: f64 = 1.53;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
@@ -458,7 +486,10 @@ fn lists_against_their_target() {
             "pub struct PairsInputs { pub xs: Xs, }",
             "pub struct Xs(graph_std::VecList<(i32, String)>);",
             "const NEXT: [u32;",
-            "for x in items.iter()",
+            // (the list walked where it is kept)
+            "for x in self.inputs.xs.as_slice().iter()",
+            // (codegen loop 2) both ends read by a slice pattern
+            "[at, rest @ .., back] =>",
         ],
     );
 }
@@ -582,7 +613,7 @@ export till: {
 };
 "#;
 
-const ORDERED_MAP: f64 = 2.31;
+const ORDERED_MAP: f64 = 1.39;
 
 /// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
 /// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
@@ -596,6 +627,11 @@ fn ordered_map_against_its_target() {
             "pub struct TillInputs { pub menu_pairs: graph_std::VecList<(String, i32)>, pub item: String, }",
             ".get(&self.inputs.item)",
             "price: ::core::cell::OnceCell<i32>,",
+            // (codegen loop 2) the map and whether its names are unique, made in one pass;
+            // `names` made as the output's `Vec`; the first value by a slice pattern
+            "OnceCell<Option<HashMap<String, i32>>>",
+            "graph_std::VecList::from_vec(",
+            "[at, ..] =>",
         ],
     );
 }
@@ -612,6 +648,8 @@ fn fields_by_name_against_their_target() {
             "match self.inputs.k.0.as_str() { \"x\" =>",
             "pub struct PickFlat { pub x: i32, pub z: i32, }",
             ".prices.get(&self.inputs.item)",
+            // (codegen loop 2) one text among known texts, tested in `new`
+            "if matches!(v.as_str(), \"x\" | \"y\" | \"z\")",
         ],
     );
 }
@@ -630,7 +668,7 @@ export Ends: {
     or_n:  n ?? 7,
 };
 "#;
-const POSITIONS: f64 = 1.7;
+const POSITIONS: f64 = 1.02;
 
 #[test]
 fn positions_against_their_target() {
@@ -646,4 +684,310 @@ fn positions_against_their_target() {
             "self.inputs.n.unwrap_or(7",
         ],
     );
+}
+
+// ---------------------------------------------------------------- programs on events
+
+/// The program a target of a program on events is written for (its `PROGRAM`).
+fn event_program(name: &str) -> String {
+    let path = format!("{}/../graph-codegen/tests/targets/{name}.rs", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).expect(&path);
+    let start = text.find("PROGRAM: &str = r#\"").expect("a PROGRAM") + "PROGRAM: &str = r#\"".len();
+    let end = start + text[start..].find("\"#;").expect("its end");
+    text[start..end].to_string()
+}
+
+/// A program written as text (`f"…"` is no Rust token) expanded as `graph!` would.
+fn expand_text(src: &str) -> String {
+    let src = src.to_string();
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            graph_codegen::expand(graph_compiler::Source::text(&src), graph_codegen::Tooling::Without).to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
+}
+
+/// What every `App` has: the interface of events in, events out.
+const APP: &[&str] = &[
+    "pub enum To {",
+    "pub enum In {",
+    "pub enum Out {",
+    "pub fn new() -> (Self, Vec<Out>)",
+    "pub fn handle(&mut self, event: In) ->",
+];
+
+fn check_app(name: &str, ceiling: f64, wanted: &[&str]) {
+    let code = expand_text(&event_program(name));
+    check_code(name, &code, ceiling, &[APP, wanted].concat());
+}
+
+#[test]
+fn events_counter_against_its_target() {
+    check_app(
+        "events_counter",
+        EVENTS_COUNTER,
+        &[
+            // the panel's `Increment` is a direct update of the count
+            "In::OnClick { to: To::Panel } => { self.counter_count += 1; }",
+            "counter_count: i64,",
+            "shown_watch: Option<i64>,",
+            "out.push(Out::Show { count: new });",
+        ],
+    );
+}
+
+#[test]
+fn events_door_against_its_target() {
+    check_app(
+        "events_door",
+        EVENTS_DOOR,
+        &[
+            "pub enum DoorState { Closed, Open, Locked, }",
+            "pub enum DoorEvent { Push, Lock, Unlock, }",
+            "pub const INIT: Self = DoorState::Closed;",
+            "pub const fn step(self, event: DoorEvent) -> Self",
+            "self.front_door = self.front_door.step(DoorEvent::Push);",
+        ],
+    );
+}
+
+#[test]
+fn events_panel_against_its_target() {
+    check_app("events_panel", EVENTS_PANEL, &["log_lines: Vec<Kind>,", "self.log_lines.push(Kind::OnClick);"]);
+}
+
+#[test]
+fn events_form_against_its_target() {
+    check_app("events_form", EVENTS_FORM, &["In::Typed { to: To::Name, text } => { self.name_text = text; }"]);
+}
+
+#[test]
+fn events_viewer_against_its_target() {
+    check_app(
+        "events_viewer",
+        EVENTS_VIEWER,
+        &["self.viewer_shown = format!(\"loading {path}\");", "out.push(Out::Read { path });", "pub const fn from(&self) -> To"],
+    );
+}
+
+#[test]
+fn events_timer_against_its_target() {
+    check_app(
+        "events_timer",
+        EVENTS_TIMER,
+        &["let before = self.garage;", "self.garage = before.step(DoorEvent::Push);", "out.push(Out::StartTimer { every_ms: 1000 });"],
+    );
+}
+
+#[test]
+fn events_http_against_its_target() {
+    check_app("events_http", EVENTS_HTTP, &["Reply { to: Id, status: i32, body: String }", "Host(u64)"]);
+}
+
+#[test]
+fn events_filter_against_its_target() {
+    check_app(
+        "events_filter",
+        EVENTS_FILTER,
+        &[
+            // the library's `Numeric`, exact or a float of either kind
+            "Reading { to: To, value: ::graph_std::Numeric }",
+            "pub fn exp_filter_step(",
+            "-> Result<Vec<Out>, ::graph_runtime::Refusal>",
+            "None => return Err(*self.refused.insert(ROOM_VALUE_NONE)),",
+        ],
+    );
+}
+
+#[test]
+fn events_alarm_against_its_target() {
+    check_app(
+        "events_alarm",
+        EVENTS_ALARM,
+        &["self.room.cmp_ratio(30, 1)", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
+    );
+}
+
+// The ceilings of the programs on events: where the generator is, each the ratio rounded up.
+const EVENTS_COUNTER: f64 = 0.88;
+const EVENTS_DOOR: f64 = 0.99;
+const EVENTS_PANEL: f64 = 0.94;
+const EVENTS_FORM: f64 = 1.15;
+const EVENTS_VIEWER: f64 = 0.87;
+const EVENTS_TIMER: f64 = 1.07;
+const EVENTS_HTTP: f64 = 0.96;
+const EVENTS_FILTER: f64 = 0.78;
+const EVENTS_ALARM: f64 = 0.83;
+
+// ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
+// program as its target's doc writes it
+
+const PRICE_FORMS: &str = r#"
+Tax:   { net: Int32, rate: 20, label: f"{rate}%", tax: net * rate / 100 };
+Price: { n: Int32, t: Tax: { net: n }, gross: n + t.tax, double_rate: t.rate * 2,
+         shown: t.label, fixed: (Tax: { net: 50 }).tax };
+export Price;
+"#;
+const PRICE: f64 = 1.02;
+
+#[test]
+fn price_against_its_target() {
+    check_with("price", &expand(PRICE_FORMS, None), PRICE, &[]);
+}
+
+const LISTED_STRUCT_FORMS: &str = r#"
+Foo: { n: Int32, a: n * 2, junk: n + 100 };
+Out: { n: Int32, f: Foo: { n }, a: f.a };
+export Out;
+"#;
+const LISTED_STRUCT: f64 = 1.09;
+
+#[test]
+fn listed_struct_against_its_target() {
+    check_with("listed_struct", &expand(LISTED_STRUCT_FORMS, None), LISTED_STRUCT, &[]);
+}
+
+const FILE_INPUTS_FORMS: &str = r#"
+n: Int32;  m: Int32;
+foo: { a: n * 2, junk: n + 100 };
+baz: { r: m - 1, other: f"{m}" };
+Out: { n, m, a: foo.a, b: baz.r };
+export Out;
+"#;
+const FILE_INPUTS: f64 = 1.05;
+
+#[test]
+fn file_inputs_against_its_target() {
+    check_with("file_inputs", &expand(FILE_INPUTS_FORMS, None), FILE_INPUTS, &[]);
+}
+
+const OVERLAP_FORMS: &str = r#"
+Pair: { x: Int32, d: x * 2, s: f"x is {x}" };
+n: Int32;
+A: { n, p: Pair: { x: n }, twice: p.d };
+B: { n, q: Pair: { x: n } };
+export A;
+export B;
+"#;
+const OVERLAP: f64 = 1.02;
+
+#[test]
+fn overlap_against_its_target() {
+    check_with("overlap", &expand(OVERLAP_FORMS, None), OVERLAP, &[]);
+}
+
+const MEMBERS_FORMS: &str = r#"
+Users:    3 | 5 | 8;
+Plain:    { comments: [{ user: Int32, text: Str }; _], count: comments.len };
+Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
+Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
+Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+export Plain; export Fixed; export Authored; export Thread;
+"#;
+const MEMBERS: f64 = 1.25;
+
+#[test]
+fn members_against_its_target() {
+    // (codegen loop 2) the body of `Thread`'s loop is lent `ids` as a slice
+    check_with("members", &expand(MEMBERS_FORMS, None), MEMBERS, &["c0: &[i32]", ".all(|x| member_comments(x, inputs.ids.as_slice()))"]);
+}
+
+const PICKS_FORMS: &str = r#"
+Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
+Viewer: {
+    users:    { who: Str for who in Str },
+    selected: in [k for k: _ in users],
+    comments: [{ author: in [k for k: _ in users], words: Str }; _],
+    shown:    selected,
+    count:    comments.len,
+};
+export Pick; export Viewer;
+"#;
+const PICKS: f64 = 1.20;
+
+#[test]
+fn picks_against_its_target() {
+    check_with("picks", &expand(PICKS_FORMS, None), PICKS, &[]);
+}
+
+const TYPED_FORMS: &str = r#"
+Count: Int32: >= 0: <= 999;
+Age:   Count;
+Small: Count: < 10;
+Span:  { lo: Count, hi: Count, lo <= hi: true, width: hi - lo };
+Ages:  { a: Age, b: Small, total: a + b };
+export Span; export Ages;
+"#;
+const TYPED: f64 = 1.13;
+
+#[test]
+fn typed_against_its_target() {
+    check_with("typed", &expand(TYPED_FORMS, None), TYPED, &[]);
+}
+
+const SPAN_FORMS: &str = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\nexport Span;";
+const SPAN: f64 = 1.13;
+
+#[test]
+fn span_against_its_target() {
+    check_with("span", &expand(SPAN_FORMS, None), SPAN, &[]);
+}
+
+const UNIQUE_FORMS: &str = r#"
+Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
+Tags:    { names: [Str; _], type: names.is_unique, count: names.len };
+Samples: { xs: [Float64; _], xs.is_unique: true, count: xs.len };
+export Users; export Tags; export Samples;
+"#;
+const UNIQUE: f64 = 1.24;
+
+#[test]
+fn unique_against_its_target() {
+    check_with("unique", &expand(UNIQUE_FORMS, None), UNIQUE, &[]);
+}
+
+const THERMOSTAT_UI_FORMS: &str = r#"Heat: id; Cool: id; Off: id;
+Mode: Heat | Cool | Off;
+thermostat: {
+    celsius: Float64,
+    target:  Float64,
+    mode:    Mode,
+    fahrenheit: celsius * 1.8 + 32.0,
+    error:      target - celsius,
+    on: match mode { Heat => error > 0.5, Cool => error < -0.5, Off => false },
+};
+export thermostat;
+acc: { clicks: [Int32; _], step: Int32, total: Int64, grown: total + clicks.len * step,
+       next: { total: Int64: match grown { t: Int64 => t, _ => 0 } }, big: next.total > 5 };
+export acc;
+"#;
+const THERMOSTAT_UI: f64 = 1.02;
+
+/// (the target adds `graph_ui::Interface` to derives, a word on lines that are there anyway)
+#[test]
+fn thermostat_ui_against_its_target() {
+    check_with("thermostat_ui", &expand(THERMOSTAT_UI_FORMS, None), THERMOSTAT_UI, &[]);
+}
+
+const COUNTER_FORMS: &str = r#"Count: 0..=999;
+Inc: id;
+Reset: id;
+step: { was: Count, message: Inc | Reset,
+    now: Count: match message {
+        Inc   => [was + 1, 999].min,
+        Reset => 0,
+    },
+};
+export step;
+"#;
+const COUNTER: f64 = 0.97;
+
+#[test]
+fn counter_against_its_target() {
+    check_with("counter", &expand(COUNTER_FORMS, None), COUNTER, &[]);
 }

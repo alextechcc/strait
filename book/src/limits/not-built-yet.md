@@ -6,15 +6,21 @@ What a program exports by its own `export` line and that needs one of these does
 the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
 is left out of the Rust items.
 
-- **The `App` of a program on events, written by the generator** ([In Rust](../state/in-rust.md)):
-  the runtime the REPL and the tests use hands events in and gets them out, and two Rust
-  targets are written by hand (a counter with a panel, two doors), but `graph!` does not write
-  an `App` yet.
-- **The compiler listing a page's parts that can change** ([The outside
-  world](../state/the-outside-world.md)): `BrowserPage` watches every text and attribute of
-  its view, and the inside of an element that is one text, none, or a keyed list as one part;
-  the compiler is to tell it which of them can change at all, so the others are not looked at
-  after each event. A watch is known by its place among the page's parts, so an element that
+- **The `App` of a program on events, the rest** ([In Rust](../state/in-rust.md)): `graph!`
+  writes the `App` of the counter, the panel and its log, the doors, the form, the file
+  viewer, the timed door, the HTTP endpoint, the filter and the alarm. Not yet: things made
+  while the program runs (the rows of a list that grows by events, an `OrderedMap` of
+  `Receiver`s), the page (`BrowserPage`'s watches over a view), one event that sends several
+  events inside the program when each answers again (a run-time queue), events that may
+  answer each other without end (the limit as a Rust error), and watches whose events change
+  what the watches read.
+- **Watching only what can change, and forgetting a row that left** ([The outside
+  world](../state/the-outside-world.md)): `BrowserPage` watches every text, attribute and
+  keyed list of its view, where the compiler could say which of them can change at all; and
+  the runtime keeps what each watch last saw even after the row it was in left, so a key used
+  again meets its old row's memory.
+- **Elements that come and go without a key** ([The outside
+  world](../state/the-outside-world.md)): a watch is known by its place among the page's parts, so an element that
   comes and goes among neighbours that have no key (a `match` that shows a `p` or a `ul`)
   shifts the parts after it, and the browser's page is no longer the view. Until the
   compiler says where such parts are, give elements that come and go a `key`: what is inside

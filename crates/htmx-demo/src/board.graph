@@ -168,7 +168,7 @@ board: Board: Receiver: Component: {
             ul: {
                 id:    "items",
                 class: "list bg-base-100 rounded-box shadow-sm",
-                body:  (keyed_rows: { rows: items }).shown,
+                body:  keyed_rows: { rows: items },
             },
         ],
     },

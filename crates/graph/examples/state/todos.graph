@@ -54,7 +54,7 @@ Todos: Receiver: Component: {
             onsubmit: Add,
             body:     input: { name: "title", placeholder: "What needs doing?" },
         },
-        ul: { body: (keyed_rows: { rows: kept }).shown },
+        ul: { body: keyed_rows: { rows: kept } },
         p:  { body: f"{left} left" },
     ] },
 };

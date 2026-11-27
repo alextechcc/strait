@@ -267,7 +267,9 @@ mod tests {
         assert!(cell.contains("let p = match &mut self.p {"), "{cell}");
         assert!(cell.contains("i.n = n.clone();") || cell.contains("i.n = n;"), "{cell}");
         assert!(cell.contains("let (p, p_ran) = graph_runtime::worked_out(p, |g| g.to_outputs());"), "{cell}");
-        assert!(cell.contains("self.ran = vec![(\"p\", p_ran), (\"q\", q_ran)];"), "{cell}");
+        // (`q` has no cell: each of its outputs is a few operations, so a run of it works
+        // nothing out that it keeps)
+        assert!(cell.contains("self.ran = vec![(\"p\", p_ran)];"), "{cell}");
         assert!(!cell.contains("eval("), "{cell}");
         assert!(cell.contains("pub q: QOutputs,"), "{cell}");
         syn::parse_file(cell).expect("the default cell is Rust");

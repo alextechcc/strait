@@ -134,6 +134,11 @@ impl Ev {
                 };
                 // what is before `:` is a pattern like any other: a name is read or new by
                 // the one rule, and a new one names the value narrowed
+                if let P::Name(n) = &pattern.kind {
+                    if arm && self.pattern_reads(&n.name, env)? {
+                        self.lint_read_before_set(n, env);
+                    }
+                }
                 let f2 = self.walk(&nv, pattern, env, out, arm)?;
                 Ok(self.fit_and(f, f2))
             }
@@ -502,7 +507,16 @@ impl Ev {
         out: &mut Vec<(String, V)>,
         arm: bool,
     ) -> R<Fit> {
-        let names = !p.names().is_empty();
+        // whether the pattern makes names: a name it reads (`Delete`, `Str`, an outer `x`) is
+        // a test and makes none, and a field whose pattern names nothing may name the field,
+        // so the walk itself says (a part given no value is named `never`)
+        let names = {
+            let mut made = Vec::new();
+            for x in parts {
+                self.walk(&V::Never, x.inner(), env, &mut made, arm)?;
+            }
+            !made.is_empty()
+        };
         let items = if super::lists::is_list_value(v) && self.list_ends(v)? == Some(true) {
             self.list_items(v, p.span)?
         } else {
@@ -1092,6 +1106,54 @@ impl Ev {
         );
     }
 
+    /// Lint: a name before `:` in a pattern (`a: AttributeChanged`) that is read because a
+    /// name of a file has it (the HTML library's element `a`). Written so, the name looks as if
+    /// it names the part, and instead the part must be in that name's value and in the set
+    /// after `:`, and nothing is named: an arm that silently is never taken when the two have
+    /// no member the value is. Told by where the name is defined, never by how it is spelt.
+    /// (The library's names are the language's words, and are meant.)
+    fn lint_read_before_set(&mut self, n: &ast::Name, env: &Env) {
+        let st = n.span.start();
+        // (the same key as `lint_read_from_elsewhere`'s, so one place is warned about once)
+        let key = (st.line, st.column, format!("^{}", n.name));
+        if self.slips_checked.contains(&key) {
+            return;
+        }
+        let Some(here) = self.scope_here(env) else {
+            return;
+        };
+        let super::eval::Meaning::Def { i, .. } = self.meaning(n, env, 0) else {
+            return;
+        };
+        let (lib, scope) = (self.defs[i].lib, self.defs[i].scope);
+        if lib {
+            return;
+        }
+        self.slips_checked.insert(key);
+        let what = if scope != here {
+            match &self.scope_modules[scope] {
+                Some(m) => format!("`{0}` from `{m}.graph`", n.name),
+                None => format!("`{0}` from an included file", n.name),
+            }
+        } else {
+            format!("`{0}` of this file", n.name)
+        };
+        self.warn(
+            super::Error::new(
+                "W-PATTERN-READS",
+                n.span,
+                format!(
+                    "`{}` here tests against {what}: before `:` it is read, so the part must be in it and in the set after `:`, and is not named",
+                    n.name
+                ),
+            )
+            .with_help(format!(
+                "to name the part, choose a name nothing else has (`{0}_`, say); to test against both on purpose, write `_: {0}: …`",
+                n.name
+            )),
+        );
+    }
+
     /// Whether the name of the file `defs[i]` is one ordinary value rather than a set or a
     /// tag: a number, a text, a Bool, a list of values, a struct with no field left to give,
     /// a value not known yet, or a name still being worked out (read inside its own
@@ -1647,7 +1709,7 @@ impl Ev {
                 let back = self.cx.const_term(Value::int((parts.len() - i) as i64));
                 self.cx.term(Term::Prim(Op::Sub, vec![len, back]), ld.clone())
             };
-            let x = self.cx.term(Term::Prim(Op::Index, vec![t, it]), md.clone());
+            let x = self.cx.index_term(t, it, md.clone());
             out.push(self.view(x, member.clone())?);
         }
         Ok((c, out))

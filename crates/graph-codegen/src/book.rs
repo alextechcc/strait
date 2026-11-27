@@ -398,6 +398,23 @@ impl Gen<'_> {
         r: &Repr,
         cx: &Ctx,
     ) -> G<TokenStream> {
+        self.store_field_as(x, k, r, false, cx)
+    }
+
+    /// `x.k`, a text, borrowed where the struct keeps it (`&*c.author`) when it is a text
+    /// of the struct's own: for a reader that only looks at it (a key looked up).
+    pub(crate) fn store_text_ref(&mut self, x: TermId, k: &Value, cx: &Ctx) -> G<TokenStream> {
+        self.store_field_as(x, k, &Repr::Str, true, cx)
+    }
+
+    fn store_field_as(
+        &mut self,
+        x: TermId,
+        k: &Value,
+        r: &Repr,
+        borrow: bool,
+        cx: &Ctx,
+    ) -> G<TokenStream> {
         let fields = self.struct_store(x).unwrap();
         let Value::Kw(key) = k else {
             return bug("a field that is not a name");
@@ -405,6 +422,10 @@ impl Gen<'_> {
         let Some((_, fstore)) = fields.iter().find(|f| f.0 == **key) else {
             return bug("a field the store does not keep");
         };
+        if borrow && fstore.is_some() {
+            let e = self.store_field_as(x, k, r, false, cx)?;
+            return Ok(quote!(&(#e)));
+        }
         let look = self.look_of(x, cx)?;
         let f = Ident::new(key, Span::call_site());
         let gs = gs();
@@ -427,6 +448,9 @@ impl Gen<'_> {
                     let lk = self.look_ty(&info.name);
                     quote!(<#lk<'_> as #shape>::#f(&#look))
                 };
+                if *r == Repr::Str && borrow {
+                    return Ok(quote!(&*#read));
+                }
                 if *r == Repr::Str {
                     return Ok(quote!(#read.to_string()));
                 }
@@ -597,7 +621,7 @@ impl Gen<'_> {
         graph_compiler::types::tag_set(d).is_none_or(|s| s.contains(&key))
     }
 
-    fn info_of_repr(&self, r: &Repr) -> Option<InfoKind> {
+    pub(crate) fn info_of_repr(&self, r: &Repr) -> Option<InfoKind> {
         let Repr::Extern(id) = r else { return None };
         self.stores.get(id).map(|s| s.kind.clone())
     }
@@ -1178,7 +1202,7 @@ impl Gen<'_> {
     }
 
     /// The number of members a pool (`PoolVec<T, N>`) holds at most.
-    fn pool_capacity(&self, r: &Repr) -> Option<i128> {
+    pub(crate) fn pool_capacity(&self, r: &Repr) -> Option<i128> {
         let Repr::Extern(id) = r else { return None };
         self.pool_size(*id)
     }
@@ -1212,7 +1236,9 @@ impl Gen<'_> {
         let xr = self.repr(x)?;
         if self.default_list_repr(&xr) {
             let el = self.list_elem_repr(&xr).ok_or_else(|| Error::new("E-UNSUPPORTED", self.span, "a list's members"))?;
-            return self.coerce(quote!((#xe).as_slice()[#i].clone()), &el, r);
+            // (a `Copy` member is copied, not cloned)
+            let read = if self.is_copy(&el) { quote!((#xe).as_slice()[#i]) } else { quote!((#xe).as_slice()[#i].clone()) };
+            return self.coerce(read, &el, r);
         }
         Ok(
             quote!((#gs::ListView::get(#gs::ListStore::view(#xe), #i).expect("proven to be there") as #ty)),
@@ -2595,9 +2621,25 @@ impl Keyed {
 
 /// A program compiled and written as Rust items, or a `compile_error!` that says why not.
 pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> TokenStream {
-    let r = source
-        .lower()
-        .and_then(|mut c| super::generate(&mut c, tooling));
+    // a program on events is one `App` too (book: State, "In Rust")
+    // a program on events is one `App` (book: State, "In Rust"); what it exports besides is
+    // written as for any program
+    let app = source.program().and_then(|p| {
+        fn exports(items: &[graph_syntax::book::Item]) -> bool {
+            items.iter().any(|i| match i {
+                graph_syntax::book::Item::Export(_) => true,
+                graph_syntax::book::Item::Scope(s) => exports(&s.items),
+                _ => false,
+            })
+        }
+        let exports = exports(&p.items);
+        super::app::app(&p).map(|a| (a, exports))
+    });
+    let r = match app {
+        Ok((Some(app), false)) => Ok(app),
+        Ok((app, _)) => source.lower().and_then(|mut c| super::generate(&mut c, tooling)).map(|items| quote::quote!(#items #app)),
+        Err(e) => Err(e),
+    };
     match r {
         Ok(t) => t,
         Err(d) => {

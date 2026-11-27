@@ -79,3 +79,73 @@ mod tests {
         }
     }
 }
+
+/// A value of the library's `Numeric` (`Rational | Float32 | Float64`) that arrives while the
+/// program runs, each number as it is, with the evaluator's rules: an exact number meeting a
+/// float becomes a float of that kind first; a `Float32` and a `Float64` do not meet, and what
+/// they would make has no value (`None`).
+#[cfg(feature = "alloc")]
+#[derive(Clone, Debug, PartialEq)]
+pub enum Numeric {
+    Rational(BigRational),
+    Float32(f32),
+    Float64(f64),
+}
+
+#[cfg(feature = "alloc")]
+impl Numeric {
+    /// The exact number `n / d`.
+    pub fn ratio(n: i64, d: i64) -> Numeric {
+        Numeric::Rational(BigRational::new(BigInt::from(n), BigInt::from(d)))
+    }
+
+    fn meet(
+        self,
+        o: Numeric,
+        q: fn(BigRational, BigRational) -> BigRational,
+        f: fn(f32, f32) -> f32,
+        g: fn(f64, f64) -> f64,
+    ) -> Option<Numeric> {
+        use num_traits::ToPrimitive;
+        use Numeric::{Float32 as F32, Float64 as F64, Rational as Q};
+        let f32_of = |x: &BigRational| x.to_f32().unwrap_or(f32::NAN);
+        let f64_of = |x: &BigRational| x.to_f64().unwrap_or(f64::NAN);
+        Some(match (self, o) {
+            (Q(a), Q(b)) => Q(q(a, b)),
+            (F64(a), F64(b)) => F64(g(a, b)),
+            (F32(a), F32(b)) => F32(f(a, b)),
+            (Q(a), F64(b)) => F64(g(f64_of(&a), b)),
+            (F64(a), Q(b)) => F64(g(a, f64_of(&b))),
+            (Q(a), F32(b)) => F32(f(f32_of(&a), b)),
+            (F32(a), Q(b)) => F32(f(a, f32_of(&b))),
+            (F32(_), F64(_)) | (F64(_), F32(_)) => return None,
+        })
+    }
+
+    /// `self + o`.
+    pub fn plus(self, o: Numeric) -> Option<Numeric> {
+        self.meet(o, |a, b| a + b, |a, b| a + b, |a, b| a + b)
+    }
+
+    /// `self - o`.
+    pub fn minus(self, o: Numeric) -> Option<Numeric> {
+        self.meet(o, |a, b| a - b, |a, b| a - b, |a, b| a - b)
+    }
+
+    /// `self * o`.
+    pub fn times(self, o: Numeric) -> Option<Numeric> {
+        self.meet(o, |a, b| a * b, |a, b| a * b, |a, b| a * b)
+    }
+
+    /// How `self` compares with the exact number `n / d`, exactly; `None` for a NaN, which no
+    /// comparison holds for.
+    pub fn cmp_ratio(&self, n: i64, d: i64) -> Option<core::cmp::Ordering> {
+        use num_traits::FromPrimitive;
+        let k = BigRational::new(BigInt::from(n), BigInt::from(d));
+        match self {
+            Numeric::Rational(x) => Some(x.cmp(&k)),
+            Numeric::Float32(x) => BigRational::from_f32(*x).map(|x| x.cmp(&k)),
+            Numeric::Float64(x) => BigRational::from_f64(*x).map(|x| x.cmp(&k)),
+        }
+    }
+}

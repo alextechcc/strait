@@ -112,6 +112,11 @@ impl PageRun {
     /// event that no longer fits the program, or past the budget).
     pub fn start(src: &str, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
         let (run, _first) = Running::new(src, None, crate::files())?;
+        PageRun::on(run, root, handed, budget)
+    }
+
+    /// `start`, on a program started already (nothing handed in but `Start`).
+    pub fn on(run: Running, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
         let mut p = PageRun { run, root: root.to_string(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new() };
         p.page_id = p.run.show(&format!("{root}.id")).map_err(|e| format!("`{root}` is not a page that runs on events: {e}"))?;
         let started = Instant::now();

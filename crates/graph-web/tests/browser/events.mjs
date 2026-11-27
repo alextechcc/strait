@@ -47,7 +47,7 @@ Todos: Receiver: Component: {
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [
         form: { onsubmit: Add, body: input: { name: "title", id: "title" } },
-        ul: { id: "rows", body: (keyed_rows: { rows: kept }).shown },
+        ul: { id: "rows", body: keyed_rows: { rows: kept } },
     ] },
 };
 todos: Todos: { id };

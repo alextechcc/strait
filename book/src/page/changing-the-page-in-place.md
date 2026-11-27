@@ -147,18 +147,20 @@ rows_changed: (keyed_changes: {
 //  Insert: { at: [{ place: 0 }, { place: 2 }], html: li: { key: 4, body: "jam" } }]
 ```
 
-A keyed list's rows are shown with their keys: `ul: { body: (keyed_rows: { rows }).shown }`
-gives each row the key it has in the map, so the page and the commands name each row the
-same way. A row that is a thing (a `Component` with an id of its own) stays the thing, shown
-as its view known by the key, so a click on it goes to it. `before` is how many other nodes
-come before the rows in their element. The first time a part is asked, `old` is `None` and it
-asks for nothing: the page's first `Insert` put it in.
+A keyed list's rows are shown with their keys: `ul: { body: keyed_rows: { rows } }` gives each
+row the key it has in the map, so the page and the commands name each row the same way. In a
+`body` a `keyed_rows` is its rows, side by side; on a page that runs on events
+(`BrowserPage`, [The outside world](../state/the-outside-world.md)) it is one part, watched
+whole, which asks `keyed_changes`. `before` is how many other nodes come before the rows in their element. A row that
+stays and changed inside asks for its own commands, as any other part does. The first time a
+part is asked, `old` is `None` and it asks for nothing: the page's first `Insert` put it in.
+A row that is a thing (a `Component` with an id of its own) stays the thing, shown as its
+view known by the key, so a click on it goes to it.
 
-On a page, `BrowserPage` watches what is inside an element as one part when it is a keyed
-list (or one text, or nothing), and asks `inside_changes`, which is `Diff` over those
-nodes: rows that leave go by their `on_removed`, rows that moved are moved, new rows are put
-in, and a row that stays and changed inside is changed in place. So a todo added is one
-`Insert`, and the rows around it, with what was typed into them, are not touched.
+On a page, what is inside an element that holds elements each known by a key (or one text,
+or nothing) is watched as one part as well, and asks `inside_changes`, which is `Diff` over
+those nodes: elements that leave go by their `on_removed`, those that moved are moved, new
+ones are put in, and one that stays and changed inside is changed in place.
 
 What changed between two lists is one library piece, `ListChanges`, shared with anything
 else that follows a list (a timer for each member of a list of what should be running):

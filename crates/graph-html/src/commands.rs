@@ -100,8 +100,8 @@ fn path(program: &BookProgram, at: &Handle) -> R<Vec<Step>> {
 }
 
 /// What a `body` holds, as nodes: an element (with its key), a component as its `view` (known
-/// by the component's `key` when it has one), a text, a number, finished HTML, or a list of
-/// these.
+/// by the component's `key` when it has one), a keyed list (`keyed_rows`) as its rows, a text,
+/// a number, finished HTML, or a list of these (`html.graph`'s `nodes_of`).
 pub fn nodes(program: &BookProgram, h: &Handle) -> R<Vec<Node>> {
     let mut out = Vec::new();
     walk(program, h, None, &mut out)?;
@@ -117,6 +117,10 @@ fn walk(program: &BookProgram, h: &Handle, key: Option<String>, out: &mut Vec<No
             }
         }
         Look::Struct(fields) if fields.iter().any(|f| f == "element") => out.push(element(program, h, &fields, key)?),
+        // a keyed list (`keyed_rows`): its rows, each with its key
+        Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
+            walk(program, &field(program, h, "shown")?, None, out)?
+        }
         Look::Struct(fields) if fields.iter().any(|f| f == "view") => {
             let key = match key {
                 Some(k) => Some(k),

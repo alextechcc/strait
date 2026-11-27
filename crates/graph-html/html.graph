@@ -351,8 +351,8 @@ shown_of: { of: _, shown: match of {
 } };
 
 /// The nodes something a `body` holds is in a browser, in order: an element (a component
-/// as its view), a text, or finished HTML (`Html: t"…"`). Texts side by side are one text,
-/// an empty text is none, and a number is its text.
+/// as its view, a keyed list as its rows), a text, or finished HTML (`Html: t"…"`). Texts
+/// side by side are one text, an empty text is none, and a number is its text.
 ///
 /// ```
 /// (nodes_of: { of: ["Hello ", "Ann", "", br, 3] }).nodes.len
@@ -364,6 +364,8 @@ nodes_of: { of: _, nodes: match of {
     many: List           => (joined_texts: {
         parts: [node for one in many, node in (nodes_of: { of: one }).nodes],
     }).nodes,
+    el: { element: Str }          => [el],
+    rows_shown: keyed_rows        => (nodes_of: { of: rows_shown.shown }).nodes,
     part: { view: Shown, key: _ } => (nodes_of: { of: { ..part.view, key: part.key } }).nodes,
     part: { view: Shown }         => (nodes_of: { of: part.view }).nodes,
     other                         => [other],
@@ -641,14 +643,17 @@ Diff: { from: Shown | [], to: Shown,
 
 // ---- the page, on events (book, "State")
 // A page is sent once whole, when the program starts (or a browser connects), and after that
-// each part that can change asks for its own commands: a `Watch` on each text and on each
-// attribute, which the runtime looks at after each event handed in. (Keyed lists, a `Watch`
-// on their `OrderedMap` asking `keyed_changes`, wait for the compiler to say where they are.)
+// each part that can change asks for its own commands: a `Watch` on each text, on each
+// attribute and on each keyed list, which the runtime looks at after each event handed in.
 
 /// What the watch on a text of the page sends: where the text is, and it before and now.
 TextChanged: { id, at: Path, old: Str | None, new: Str };
 /// What the watch on an attribute of the page sends.
 AttributeChanged: { id, at: Path, field: Str, old: _, new: _ };
+/// What the watch on a keyed list of the page sends: the element its rows are in (`at`), how
+/// many nodes come before them there (`before`), and its rows before and now, each `[key,
+/// row as shown]` (the `pairs` of `keyed_rows`).
+KeyedChanged: { id, at: Path, before: Nat, old: _, new: _ };
 
 /// The parts of the nodes `nodes`, which sit inside the element at `at`: each node's.
 parts_of: {
@@ -677,30 +682,82 @@ node_parts: {
                 } for field: given in el,
                 keep in match field is NotAttr { true => [], false => [field] },
             ],
-            ..(inside_parts: { at, nodes: (inside_of: { of: el }).nodes }).parts,
+            ..(inside_parts: { at, members: (inside_members: { of: el }).members }).parts,
         ],
         _ => [],
     },
 };
-/// The parts inside the element at `at`: what is inside it, watched as one part, when that
-/// is one text or none (an empty text is no node, so a text that comes and goes is one part)
-/// or a list of elements each known by a key (a keyed list: its rows come, go and move by
-/// key, and each row that stays and changed asks for its own commands, as `Diff` does);
-/// else each node's.
+
+/// What is inside an element as its parts are found: its nodes (`inside_of`), except that a
+/// keyed list (`keyed_rows`) is one member, not its rows.
+inside_members: { of: {}, members: (members_of: { of: [inside for "body": inside in ^of] }).members };
+/// What a `body` holds, as `nodes_of` gives it, but with each keyed list kept whole.
+members_of: { of: _, members: match of {
+    many: List             => (joined_texts: {
+        parts: [member for one in many, member in (members_of: { of: one }).members],
+    }).nodes,
+    el: { element: Str }   => [el],
+    rows_shown: keyed_rows => [rows_shown],
+    other                  => (nodes_of: { of: other }).nodes,
+} };
+
+/// The parts inside the element at `at`, whose members are `members` (`inside_members`):
+/// what is inside it, watched as one part, when that is one text or none (an empty text is no
+/// node, so a text that comes and goes is one part) or elements each known by a key (they
+/// come, go and move by key, and one that stays and changed is changed in place, as `Diff`
+/// does); else each member's.
 inside_parts: {
-    at:    Path,
-    nodes: List,
-    by_keys: [one for one in nodes, keep in match (keyed: { node: one }).value {
+    at:      Path,
+    members: List,
+    by_keys: [one for one in members, keep in match (keyed: { node: one }).value {
         true  => [],
         false => [one],
     }].len == 0,
-    parts: match [nodes, by_keys] {
-        [[], _]          => [inside_watch],
-        [[_: Str], _]    => [inside_watch],
-        [_, true]        => [inside_watch],
-        _                => (parts_of: { at, nodes }).parts,
+    parts:   match [members, by_keys] {
+        [[], _]       => [inside_watch],
+        [[_: Str], _] => [inside_watch],
+        [_, true]     => [inside_watch],
+        _             => (members_parts: { at, members, start: 0 }).parts,
     },
-    inside_watch: Watch: { value: (plain_nodes: { of: nodes }).plain, on_change: InsideChanged: { at: ^at } },
+    inside_watch: Watch: { value: (plain_nodes: { of: members }).plain, on_change: InsideChanged: { at: ^at } },
+};
+
+/// The parts of `members` inside the element at `at`, the first of them at place `start`:
+/// a node's (`node_parts`), and a keyed list's (`keyed_parts`, one part for the whole list,
+/// its rows starting at the place it is at).
+members_parts: { at: Path, members: List, start: Nat, parts: match members {
+    [] => [],
+    [rows_shown: keyed_rows, ..later] => [
+        keyed_parts: { at, before: start, pairs: rows_shown.pairs },
+        ..(members_parts: { at, members: later, start: ^start + rows_shown.shown.len }).parts,
+    ],
+    [node, ..later] => [
+        ..(node_parts: { at: [..^at, (step_to: { node, place: start }).step], node }).parts,
+        ..(members_parts: { at, members: later, start: ^start + 1 }).parts,
+    ],
+} };
+
+/// The parts of a keyed list whose rows sit inside the element at `at`, after `before` other
+/// nodes, `pairs` each `[key, row as shown]`: one `Watch` on the rows, which asks
+/// `keyed_changes` when they change, and in `rows` the parts of each row, found by its key
+/// (`[..at, { key }]`), so a row put in or taken out moves no other row's watches.
+keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
+    rows_at: at,
+    // (each row as a plain node: what the watch remembers holds no thing's own fields)
+    watch:   Watch: {
+        value:     [[row_key, (plain_node: { of: shown_row }).node] for [row_key, shown_row] in pairs],
+        on_change: KeyedChanged: { at: ^at, before: ^before },
+    },
+    // (named by the key's text: a field's name is a text, and a key a number or a text, as
+    // a browser's `data-key` is)
+    named:   [[f"{row_key}", row_key, shown_row] for [row_key, shown_row] in pairs],
+    rows:    {
+        row_name: (node_parts: {
+            at:   [..rows_at, { key: row_key }],
+            node: (shown_of: { of: shown_row }).shown,
+        }).parts
+        for [row_name, row_key, shown_row] in named
+    },
 };
 
 /// What the watch on what is inside an element sends: where the element is, and the nodes
@@ -730,13 +787,17 @@ BrowserPage: Receiver: Sender: {
             old: text.old,
             new: text.new,
         }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
-        // (not `a: …`: `a` is the link element, and a name of the library in a pattern is
-        // that value)
-        attribute: AttributeChanged => match (attribute_change: {
-            at:    attribute.at,
-            field: attribute.field,
-            old:   attribute.old,
-            new:   attribute.new,
+        changed: AttributeChanged => match (attribute_change: {
+            at:    changed.at,
+            field: changed.field,
+            old:   changed.old,
+            new:   changed.new,
+        }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
+        listed: KeyedChanged => match (keyed_changes: {
+            at:     listed.at,
+            before: listed.before,
+            old:    match listed.old { None => None, was => OrderedMap: { pairs: was } },
+            new:    OrderedMap: { pairs: listed.new },
         }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
         inside: InsideChanged => match (inside_changes: {
             at:  inside.at,
@@ -815,8 +876,19 @@ Keyed: { keys: List, at: {} };
 /// its view known by the key (`shown_of`).
 keyed_row: { key: _, of: _, shown: { ..of, key } };
 /// The rows of an `OrderedMap` as they are shown, each known by its key in the map:
-/// `ul: { body: (keyed_rows: { rows }).shown }`.
-keyed_rows: { rows: { pairs: [[_, _]; _] }, shown: [(keyed_row: { key: k, of: v }).shown for [k, v] in rows.pairs] };
+/// `ul: { body: keyed_rows: { rows } }`. In a `body` it is its rows (`shown`), side by side;
+/// a `BrowserPage` watches it as one part, which `keyed_changes` changes by key. `pairs` is
+/// each row as shown, with its key.
+///
+/// ```
+/// (ul: { body: keyed_rows: { rows: OrderedMap: { pairs: [[1, li: { body: "milk" }]] } } }).html
+/// ```
+keyed_rows: Html: { id, rows: { pairs: [[_, _]; _] },
+    pairs: [[k, (keyed_row: { key: k, of: v }).shown] for [k, v] in rows.pairs],
+    shown: [shown_row for [_, shown_row] in pairs],
+    text:  "{}",
+    with:  [shown],
+};
 
 /// A keyed list of rows that changed: the rows inside the element at `at`, after `before`
 /// other nodes, `old` and `new` `OrderedMap`s of what each row shows by its key (shown with

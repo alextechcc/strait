@@ -300,3 +300,317 @@ fn an_included_file_has_a_module_of_its_own() {
     });
     assert_eq!(g.s(), 7);
 }
+
+// ---------------------------------------------------------------- codegen loop 1: what has a cell
+
+mod ends {
+    graph::graph! {
+        Ends: { ys: [Int32; _], first: ys[0] ?? 0, last: ys[-1] ?? 0, n: ys.len,
+                total: ys.sum };
+        export Ends;
+    }
+}
+
+/// Rule 3: a step is worth a cell by what working it out costs, not by what it reads. A
+/// list's length or one member at a position is a few operations whatever the list holds:
+/// no cell; a walk of it (`sum`) has one.
+#[test]
+fn rule3_reading_a_list_at_a_position_has_no_cell_walking_it_has_one() {
+    let code = expand(
+        "Ends: { ys: [Int32; _], first: ys[0] ?? 0, last: ys[-1] ?? 0, n: ys.len, total: ys.sum };
+         export Ends;",
+    );
+    let f = fields(&code, "Ends");
+    assert_eq!(f.matches("OnceCell").count(), 1, "only `total` keeps a cell: {f}");
+    assert!(f.contains("total"), "{f}");
+    let mut g = ends::Ends::new(ends::EndsInputs { ys: vec![5, 6, 7].into() });
+    assert_eq!((g.first(), g.last(), g.n(), g.total()), (5, 7, 3, 18));
+    g.set_ys(vec![]);
+    assert_eq!((g.first(), g.last(), g.n(), g.total()), (0, 0, 0, 0));
+}
+
+mod unread {
+    graph::graph! {
+        Unread: { xs: [Int32; _], first: match [x * 2 for x in xs] { [d, .._] => d, [] => -1 },
+                  n: [x * 2 for x in xs].len };
+        export Unread;
+    }
+}
+
+/// A member of a list made by a `for` is the `for`'s work on the member of the list it walks
+/// there, and its length is that list's: the list `[x * 2 for x in xs]` is never made, so no
+/// step, no cell and no `fn` is written for it.
+#[test]
+fn a_list_made_by_a_for_and_read_only_by_position_is_not_made() {
+    let code = expand(
+        "Unread: { xs: [Int32; _], first: match [x * 2 for x in xs] { [d, .._] => d, [] => -1 },
+                   n: [x * 2 for x in xs].len };
+         export Unread;",
+    );
+    assert!(!code.contains("OnceCell"), "{code}");
+    assert!(!code.contains("Vector"), "{code}");
+    let mut g = unread::Unread::new(unread::UnreadInputs { xs: vec![4, 5].into() });
+    assert_eq!((g.first(), g.n()), (8, 2));
+    g.set_xs(vec![]);
+    assert_eq!((g.first(), g.n()), (-1, 0));
+}
+
+mod pick {
+    graph::graph! {
+        Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
+        export Pick;
+    }
+}
+
+/// A struct with a condition and no cell: `new` tests the condition where it is made, written
+/// in place (the generator cannot name it for what it tests), and `update` makes the struct
+/// anew from what `f` leaves; refused, nothing changes.
+#[test]
+fn a_condition_with_no_cell_is_tested_in_new_and_update_makes_the_struct_anew() {
+    let code = expand("Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 }; export Pick;");
+    assert!(!code.contains("fn condition"), "{code}");
+    assert!(!code.contains("fn check"), "{code}");
+    assert!(code.contains("* self = Self :: new (next) ?"), "{code}");
+    let ids = |xs: &[i32]| graph::graph_std::VecList::from_vec(xs.to_vec());
+    let mut g = pick::Pick::new(pick::PickInputs { ids: ids(&[1, 2]), sel: 2 }).unwrap();
+    assert_eq!(g.twice(), 4);
+    assert!(g.set_sel(9).is_err());
+    assert_eq!(g.inputs().sel, 2);
+    g.update(|i| {
+        i.ids = ids(&[9]);
+        i.sel = 9;
+    })
+    .unwrap();
+    assert_eq!(g.twice(), 18);
+    assert!(pick::Pick::new(pick::PickInputs { ids: ids(&[]), sel: 0 }).is_err());
+}
+
+mod echo {
+    graph::graph! {
+        Echo: { name: Str, tags: [Str; _], shown: name, all: tags };
+        export Echo;
+    }
+}
+
+/// An output that is an input as it is given is lent from the inputs: no step, no copy.
+#[test]
+fn an_output_that_is_an_input_is_lent_from_the_inputs() {
+    let code = expand("Echo: { name: Str, tags: [Str; _], shown: name, all: tags }; export Echo;");
+    assert!(!code.contains("OnceCell"), "{code}");
+    let mut g = echo::Echo::new(echo::EchoInputs { name: "ann".into(), tags: vec!["a".to_string()].into() });
+    assert_eq!(g.shown(), "ann");
+    assert_eq!(g.all().as_slice(), ["a"]);
+    g.set_name("bo");
+    assert_eq!(g.shown(), "bo");
+    assert_eq!(g.to_outputs().shown, "bo");
+}
+
+// ---------------------------------------------------------------- codegen loop 2
+
+mod thread {
+    graph::graph! {
+        Thread: { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+        export Thread;
+    }
+}
+
+/// A list a loop's body reads (`in ids`, for each comment) is lent to the body as the slice
+/// the struct keeps: no run-time vector is made of it, and the condition is one expression,
+/// written where it is tested.
+#[test]
+fn a_list_a_loop_reads_is_lent_as_a_slice() {
+    let code = expand(
+        "Thread: { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+         export Thread;",
+    );
+    assert!(code.contains("c0 : & [i32]"), "{code}");
+    assert!(!code.contains("Vector"), "{code}");
+    assert!(!code.contains("fn condition"), "{code}");
+    use graph::graph_std::VecList;
+    let c = |u: i32| thread::Comment { user: u, text: "hi".into() };
+    let mut g = thread::Thread::new(thread::ThreadInputs {
+        ids: VecList::from_vec(vec![1, 2]),
+        comments: VecList::from_vec(vec![c(1), c(2)]),
+    })
+    .unwrap();
+    assert_eq!(g.count(), 2);
+    assert!(g.set_comments(VecList::from_vec(vec![c(3)])).is_err());
+    assert_eq!(g.count(), 2);
+    assert!(g.set_ids(VecList::from_vec(vec![2])).is_err());
+    g.update(|i| {
+        i.ids = VecList::from_vec(vec![3]);
+        i.comments = VecList::from_vec(vec![c(3), c(3), c(3)]);
+    })
+    .unwrap();
+    assert_eq!(g.count(), 3);
+}
+
+mod keys {
+    graph::graph! {
+        Keys: { pairs: [[Str, Int32]; _], names: [k for [k, _] in pairs] };
+        export Keys;
+    }
+}
+
+/// A list a `for` makes for an output is made as the output's `Vec` at once (`iter().map(…)
+/// .collect()`), not pushed into a run-time vector one member at a time and then copied.
+#[test]
+fn a_list_a_for_makes_for_an_output_is_made_as_the_output() {
+    let code = expand(
+        "Keys: { pairs: [[Str, Int32]; _], names: [k for [k, _] in pairs] };
+         export Keys;",
+    );
+    assert!(!code.contains("Vector"), "{code}");
+    assert!(code.contains(". collect :: < Vec < _ > > ()"), "{code}");
+    let f = fields(&code, "Keys");
+    assert_eq!(f.matches("OnceCell").count(), 1, "the output's cell only: {f}");
+    let pairs = |ps: &[(&str, i32)]| {
+        graph::graph_std::VecList::from_vec(ps.iter().map(|(k, v)| (k.to_string(), *v)).collect())
+    };
+    let mut g = keys::Keys::new(keys::KeysInputs { pairs: pairs(&[("a", 1), ("b", 5), ("a", 3)]) });
+    assert_eq!(g.names().as_slice(), ["a", "b", "a"]);
+    g.set_pairs(pairs(&[]));
+    assert!(g.names().as_slice().is_empty());
+}
+
+mod one_pass {
+    graph::graph! {
+        items: [[Str, Int32]; _];
+        item:  Str;
+        menu:  OrderedMap: { pairs: items };
+        export till: {
+            price: match menu.at {
+                NotUnique => -2,
+                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+            },
+        };
+    }
+}
+
+/// A map read only where its pairs give no name two values, and the test that they do, are
+/// one value made in one pass: `None` when a name comes with two values (`NotUnique`), else
+/// the `HashMap`. No second pass tests the names, no persistent map is built.
+#[test]
+fn a_map_and_whether_its_names_are_unique_are_made_in_one_pass() {
+    let code = expand(
+        r#"items: [[Str, Int32]; _];
+        item:  Str;
+        menu:  OrderedMap: { pairs: items };
+        export till: {
+            price: match menu.at {
+                NotUnique => -2,
+                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+            },
+        };"#,
+    );
+    let f = fields(&code, "Till");
+    assert_eq!(f.matches("OnceCell").count(), 2, "the map and the price: {f}");
+    assert!(f.contains("Option < HashMap < String , i32 > >"), "{f}");
+    assert!(!code.contains("graph_runtime :: Map"), "{code}");
+    let pairs = |ps: &[(&str, i32)]| {
+        graph::graph_std::VecList::from_vec(ps.iter().map(|(k, v)| (k.to_string(), *v)).collect())
+    };
+    let mut g = one_pass::Till::new(one_pass::TillInputs { menu_pairs: pairs(&[("tea", 3), ("bun", 5)]), item: "bun".into() });
+    assert_eq!(g.price(), 5);
+    g.set_item("jam");
+    assert_eq!(g.price(), -1);
+    g.set_menu_pairs(pairs(&[("jam", 4), ("tea", 3), ("jam", 4)]));
+    assert_eq!(g.price(), 4);
+    g.set_menu_pairs(pairs(&[("jam", 4), ("jam", 1)]));
+    assert_eq!(g.price(), -2);
+}
+
+mod among {
+    graph::graph! {
+        Pick: { k: "x" | "y" | "z", n: Int32, v: match k { "x" => n, _ => 0 } };
+        export Pick;
+    }
+}
+
+/// One text among some known ones is a `matches!` on the `str`, written in the set's `new`
+/// (no `fn test`), as one number in some ranges is.
+#[test]
+fn a_text_among_known_texts_is_a_matches_on_the_str() {
+    let code = expand(r#"Pick: { k: "x" | "y" | "z", n: Int32, v: match k { "x" => n, _ => 0 } }; export Pick;"#);
+    assert!(code.contains(r#"matches ! (v . as_str () , "x" | "y" | "z")"#), "{code}");
+    assert!(!code.contains("fn test"), "{code}");
+    assert!(among::K::new("y".to_string()).is_ok());
+    assert!(among::K::new("w".to_string()).is_err());
+    let g = among::Pick::new(among::PickInputs { k: among::K::new("x".into()).unwrap(), n: 4 });
+    assert_eq!(g.v(), 4);
+}
+
+mod slice_ends {
+    graph::graph! {
+        Ends: { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 },
+                first: match xs { [v, .._] => v, [] => -1 } };
+        export Ends;
+    }
+}
+
+/// A choice on a list being long enough whose side reads members at known places from
+/// either end (and how many are between) is a slice pattern: `[a, rest @ .., b]`.
+#[test]
+fn members_at_both_ends_are_a_slice_pattern() {
+    let code = expand(
+        "Ends: { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 },
+                 first: match xs { [v, .._] => v, [] => -1 } };
+         export Ends;",
+    );
+    assert!(code.contains("rest @ .."), "{code}");
+    assert!(code.contains("[at , ..]"), "{code}");
+    assert!(!code.contains(">= 2"), "no length test of its own: {code}");
+    let mut g = slice_ends::Ends::new(slice_ends::EndsInputs { xs: vec![5, 6, 7, 8].into() });
+    assert_eq!((g.both(), g.first()), (15, 5));
+    g.set_xs(vec![2]);
+    assert_eq!((g.both(), g.first()), (0, 2));
+    g.set_xs(vec![2, 3]);
+    assert_eq!((g.both(), g.first()), (5, 2));
+    g.set_xs(vec![]);
+    assert_eq!((g.both(), g.first()), (0, -1));
+}
+
+mod asked {
+    graph::graph! {
+        Viewer: {
+            users:    { who: Str for who in Str },
+            selected: in [k for k: _ in users],
+            comments: [{ author: in [k for k: _ in users], words: Str }; _],
+            count:    comments.len,
+        };
+        export Viewer;
+    }
+}
+
+/// A key only asked about (no value read at it) is `contains_key`, and a text a struct keeps
+/// is looked up where it is kept (`&*c.author`), not copied into a `String` first.
+#[test]
+fn a_key_only_asked_about_is_contains_key() {
+    let code = expand(
+        "Viewer: {
+            users:    { who: Str for who in Str },
+            selected: in [k for k: _ in users],
+            comments: [{ author: in [k for k: _ in users], words: Str }; _],
+            count:    comments.len,
+        };
+        export Viewer;",
+    );
+    assert!(code.contains("contains_key"), "{code}");
+    assert!(!code.contains(". is_some ()"), "{code}");
+    assert!(!code.contains("to_string ()"), "{code}");
+    let users: graph_runtime::Map<String, String> =
+        [("ann".to_string(), "Ann".to_string())].into_iter().collect();
+    let c = |a: &str| asked::Comment { author: a.to_string().into(), words: "hi".into() };
+    let g = asked::Viewer::new(asked::ViewerInputs {
+        users: users.clone(),
+        selected: "ann".into(),
+        comments: graph::graph_std::VecList::from_vec(vec![c("ann")]),
+    });
+    assert_eq!(g.unwrap().count(), 1);
+    assert!(asked::Viewer::new(asked::ViewerInputs {
+        users,
+        selected: "ann".into(),
+        comments: graph::graph_std::VecList::from_vec(vec![c("bo")]),
+    })
+    .is_err());
+}

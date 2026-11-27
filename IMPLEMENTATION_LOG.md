@@ -2665,6 +2665,175 @@ stages, each with the workspace's tests.
   Fields an event's value has but nothing gave (an element's attributes not written) are left
   out of its data.
 
+
+## Codegen loop 1: the general waste between generated Rust and the targets (2026-11-27, branch `codegen-loop-1`)
+
+- **Measured over every target.** `crates/cargo-graph/tests/targets_compare.rs` now checks the
+  11 targets it did not (`price`, `listed_struct`, `file_inputs`, `overlap`, `members`,
+  `picks`, `typed`, `span`, `unique`, `thermostat_ui`, `counter`), each with a ceiling; a
+  `FORBIDDEN` pattern a target itself writes is allowed for it, and `KNOWN_GAPS` lists the one
+  pattern a program still has against its target (`members`' `fn condition`, with why).
+  `TARGETS_DUMP=dir` writes the generated Rust to read beside the targets. Before and after
+  for each target: `crates/graph-codegen/tests/targets/README.md`, "Codegen loop 1"
+  (`ordered_map` 2.30 → 1.74, `positions` 1.69 → 1.01, `unique` 1.63 → 1.23, `members`
+  1.57 → 1.29, `picks` 1.55 → 1.20, `lists` 1.42 → 1.23, `choices` 1.33 → 1.09, `page`
+  1.33 → 1.11, `clamp` 1.33 → 1.19, `thermostat_ui` 1.23 → 1.01).
+- **Rules changed in the generator** (all general; none names a program or a struct):
+  - What has a cell is decided by cost (`lazy.rs`, `constant_time`, `flat`): a step reading a
+    list's length or one member, a text's length, a choice's alternative, or comparing with a
+    known value has none; a walk, a hash lookup or a value made has one. Before, every step
+    reading an input that is not `Copy` had a cell.
+  - Steps nothing reads (as the Rust of their readers is written) are not written
+    (`live_steps`); private `fn`s nothing names are dropped (`tidy::drop_unused_fns`).
+  - A struct with conditions and no cells: `new` tests them in place, `update` makes the
+    struct anew (`*self = Self::new(next)?`); a condition the generator cannot name for what
+    it tests, one expression called once, is written where it is tested
+    (`Gen::in_place_fns`, `tidy::inline_small_fns`).
+  - A list walked where it is kept (no `match coll { items => … }`), captured places read
+    where they are.
+  - `graph-compiler`: a member at a position of a list made by a `for` that keeps every
+    member is the `for`'s body on the member of the walked list (`Cx::index_term`,
+    `Cx::position_term`, used by `res_index`, the list patterns of `match`, and
+    `Origin::Field`), and the length test of a list pattern reads the walked list's length
+    (`len_term`, now also through casts). The list is then never made.
+  - An output that is an input as given is lent from the inputs; a step that only reads (a
+    field, a length) is written where it is read.
+  - Tidy: `(&x).len()`/`.iter()`/`.as_slice()` lose the borrow (an earlier arm had caught
+    those methods, so the rule never ran), `(&x).f` and `(&x.clone()).f` are `x.f`, `{ let x
+    = m.get(k); x.is_some() }` is one expression; the keyword `type` is made raw before the
+    tidy (a program with a field `type` was not tidied at all). `is_unique` is written in
+    two statements; a `Copy` member is not `.clone()`d; a text compared with a known text
+    compares with the literal.
+- **Tests:** `crates/graph/tests/target_rules.rs` (`rule3_reading_a_list_at_a_position_has_no_cell_walking_it_has_one`,
+  `a_list_made_by_a_for_and_read_only_by_position_is_not_made`,
+  `a_condition_with_no_cell_is_tested_in_new_and_update_makes_the_struct_anew`,
+  `an_output_that_is_an_input_is_lent_from_the_inputs`); `graph-codegen`'s `tidy::tests`
+  (borrow, unused `fn`s, conditions in place).
+- **Decided against:** a struct output made only of reads returned by value with no cell
+  (what `fields_by_name.rs`' `flat` does): `library.rs` checks that a struct output is lent
+  (OPEN_QUESTIONS 78/80), so struct outputs keep their cell. The target and the rule
+  disagree; left for the designer.
+- **Left** (general causes, for the next round): `prettyplease`'s layout of `Refusal::new`; a
+  captured list converted to the loop body's run-time `Vector` (the body should take a
+  slice); a `for`'s list made as a persistent `Vector` then copied into the output's
+  `VecList`; `ordered_map`'s two passes (the "key with two values" test, then a persistent
+  `Map`) where the target makes one `HashMap` in one pass.
+## 2026-11-27 — The generator writes a program on events as one `App` (ev-rustapp)
+
+- **What:** `crates/graph-codegen/src/app.rs`, reached from `graph_codegen::expand` (a
+  program with live `Receiver`s or `Sender`s gets its `App`; with no `export` line the
+  struct lowering is not run, since it reads `events_in` with an empty log).
+  `graph_compiler::Source::program` gives the program with its `include`s read.
+- **How:** an abstract evaluation of the program's AST (the evaluator's names, pieces and
+  narrowing, kept in step by the agreement tests): values known when compiling stay values
+  (ids, kinds, things, texts, exact numbers), the rest are Rust tokens with a type. A
+  thing's `events_in` (found as the runtime finds it, by the library's `Receiver` literal)
+  is a history; how a field reads it says what is kept (README rules); a field reading
+  `s[-2]` of the list of its own value over the starts of a history
+  (`[{ ..m, h: ^h[0..n] } for n in 1..h.len + 1]`, recognised by its shape, not its name)
+  makes a state with a start and a step. `match` arms that cannot fit are dropped; a
+  pattern name that names something is a test (as the evaluator's `pattern_reads`).
+  Delivery is inlined, hearers' updates first and then their sends, in log order; the
+  arms of `handle` are every `(kind, to)`, identical code joined.
+- **Library:** `graph_std::Numeric` (exact, `Float32`, `Float64`, the evaluator's meeting
+  rules, exact comparison with an exact number).
+- **Tests:** `crates/graph/tests/events_rust.rs` (11: counter, door, panel, form, timer,
+  viewer, http, filter, alarm; each event by event against `book::events::App`);
+  `targets_compare` `events_*` (9).
+- **Left:** `events_todos`, `events_page`, the run-time queue and limit, the old state
+  model (see TODO.md).
+
+## Codegen loop 2: the waste loop 1 left (2026-11-27, branch `codegen-loop-2`)
+
+- **Measured:** `ordered_map` 1.74 → 1.39, `fields_by_name` 1.62 → 1.53, `members` 1.29 →
+  1.25, `lists` 1.23 → 1.18, `choices` 1.09 → 1.07, `picks` 1.20 → 1.20 (164 lines), `shares`
+  1.12 → 1.13 (its set's test written in `new`, laid over three lines); the ceilings in
+  `targets_compare.rs` lowered to match, and its `KNOWN_GAPS` is empty. Table and rules in
+  `crates/graph-codegen/tests/targets/README.md`, "Codegen loop 2".
+- **Rules (`graph-codegen`):**
+  - A list a loop's body reads, given by every loop as a list a store keeps and only walked,
+    counted or read at a place there, is a slice parameter (`&[i32]`), lent with
+    `as_slice()`; a place's `as_slice()` is read where it is (`let_of_place`).
+  - A list a `for` makes for a store (`Cast` of a loop to a `VecList`) is made as the store's
+    `Vec` at once (`made_for_store`), with no step of its own; a plain body's list is
+    `iter().map(…).collect()` / `filter(…)`. The loop's code moved to `each_expr`.
+  - A map read only where its names are unique, and that test, are one `Option<HashMap>`
+    made in one pass (`choose_option_maps`; the struct's cell `option_live`; the choice a
+    `match` on it). What Rust runs reads (`Maps::live`: exported structs' outputs, templates'
+    bodies) decides whether a map is only looked up, not every term (a dead `menu.at`, a
+    struct that is not exported, kept `HashMap`s from being chosen).
+  - `matches!(k.as_str(), "x" | "y")` for one text among known texts (`text_among`); a set's
+    one-expression test written in `new` for a type that is not `Copy` too, a `match` bound
+    to `ok` first; `into_inner` stays.
+  - A slice pattern for a choice on a list's length whose side reads members at known
+    places from both ends (`slice_arm`, `len_offset`), the middle's length `rest.len()`.
+  - `contains_key` for a key only asked about; a struct's text key borrowed (`&*c.author`,
+    `store_text_ref`); `.copied().unwrap_or(d)` for a `Copy` value and a known default; a
+    `Copy` value put in a map copied; a membership test of a run-time vector reads it in
+    place (no `.clone()`).
+  - `tidy`: a loop body the generator cannot name, one expression read once, is written in
+    the loop whatever it gives (`IN_PLACE` now also holds loop bodies).
+- **Target changed:** `fields_by_name.rs` gained `K::into_inner`, as every other target's set
+  type that is not `Copy` has it.
+- **Tests:** `crates/graph/tests/target_rules.rs` (`a_list_a_loop_reads_is_lent_as_a_slice`,
+  `a_list_a_for_makes_for_an_output_is_made_as_the_output`,
+  `a_map_and_whether_its_names_are_unique_are_made_in_one_pass`,
+  `a_text_among_known_texts_is_a_matches_on_the_str`, `members_at_both_ends_are_a_slice_pattern`,
+  `a_key_only_asked_about_is_contains_key`); `tidy::tests::an_unnamed_loop_body_is_written_in_the_loop`;
+  `ordered_map_rust.rs` checks the one-pass map against the evaluator.
+- **Left:** `prettyplease`'s `Refusal::new` layout; a condition over each member of a list
+  refused as "`the test: true`"; a loop body with a `let` kept as a `fn` (`ids.contains(&c.user)`
+  in the target); a filter then a map as two loops with a `Vector` between; steps named by
+  their term (`s215`); `fields_by_name`'s `flat` cell (and its `same_0`), for the designer.
+## Event fixes: matching, per-step sending, keyed lists on the page (2026-11-27, branch `ev-fix`)
+
+- **`a: AttributeChanged` never matched on the page.** Not a fault in matching: with
+  `html.graph` in scope, `a` is its link element, and a name something in scope says something
+  about is read in a pattern (Taking apart). The arm asked "in `a` and in `AttributeChanged`",
+  which no event is; the two are open structs whose meet is not empty, so `E-PATTERN-NEVER`
+  could not refuse it, and inside `html.graph` `a` is a set of its own file, which
+  `W-PATTERN-READS` did not warn about. Fixed: the arm is `changed: AttributeChanged`; and
+  `W-PATTERN-READS` now also warns about a name before `:` in a pattern that is read because a
+  file has it (`lint_read_before_set` in `matching.rs`): written so, it looks as if it names
+  the part, and it names nothing. To test against both on purpose: `_: a: S`.
+- **`events_in is [.._, Delete, .._]` refused with two `Delete`s.** `walk_seq` decided whether
+  a pattern makes names from its spelling (`Pattern::names`), which counts `Delete`, a name
+  that is read. It now walks the parts with `never` and asks whether any name was made, so a
+  name that is read makes none (and a field whose pattern names nothing, which is named, counts).
+- **A `Machine` with a field `n` had no `states`.** `states: [{ ..m, steps: ^steps[0..n] } for n
+  in …]` read the copy's field `n` inside the copy's braces (every field copied is a name
+  there). Now `before` is the copy, written as a list's `rest`: `match steps { [_] => None, _ =>
+  { ..m, steps: ^steps[0..^steps.len - 1] } }`, and `states: [..(before.states ?? []), m]`; the
+  only name read inside the copy's braces is `^steps`. (`^n` could not be used: the check that
+  `^` hides something sees only the names written in the braces, not those copied. A helper
+  struct holding `m` as a field was tried: a value with no value then made the helper have
+  none, and the error blamed `states` as "worked out from itself".)
+- **A `Machine` that is a `Sender` answers its steps.** `Sender` has `handled: (Handling: { of:
+  s }).handled`: a machine's `steps`, else `events_in`. The runtime sends `events_out` each time
+  `handled` gains a member (it read `events_in` before); a sender first met answers its newest
+  when it is the event being handled or one no one sent (`Init`), so a machine's `Init` step
+  sends at `Start`. Case 10 no longer tests `events_in[-1] is (in on)`.
+- **Keyed lists on the page.** `keyed_rows` is an `Html` with a kind id, written as a member of
+  a `body` (`ul: { body: keyed_rows: { rows } }`); `nodes_of` (and `graph_html::commands::nodes`)
+  show it as its rows. `BrowserPage` finds it (`inside_members`, `members_of`, `members_parts`)
+  and makes one part per list (`keyed_parts`): a `Watch` on its rows as shown (`pairs`,
+  `[key, row]`) that sends `KeyedChanged { at, before, old, new }`, answered with
+  `keyed_changes`, and the parts of each row in a struct keyed by the row's key, so the
+  runtime's memory of a row's watches follows the row. OPEN_QUESTIONS 99, 5c.
+- **Found along the way:** a program that includes `html.graph` shares its file scope, so a
+  pattern name in `html.graph` that a program also defines is read, not made. A first version
+  of `keyed_rows` walked `[row for [_, row] in pairs]`, and a test program's own `row` made it
+  a test against that struct (`E-NOT-LIST` far away, in `attrs_of`). The names are now
+  `shown_row`, `row_key`, `row_name`; the hazard is OPEN_QUESTIONS 75's, for every pattern of
+  an included file.
+- **Tests:** `s04_lists::a_name_the_pattern_reads_makes_no_name_so_any_one_way_is_enough`,
+  `s03_name_patterns::a_name_before_a_colon_that_is_read_says_so`, `events.rs`
+  (`a_machine_that_sends_answers_each_step_and_init_first`, case 10 with ticks),
+  `page_events.rs` (an attribute that changes; a todo list on the page carried out on a
+  `patch::Dom`; no `W-PATTERN-READS` from the libraries). Targets: `events_page.rs` has
+  `disabled: count >= 3` (one `SetAttribute`), `events_timer.rs` drops the step test,
+  `events_todos.rs` sends a second `Delete`.
+
 ## The hosts on events: the web REPL, htmx-demo, `cargo graph run` (2026-11-27, branch `ev-hosts`, `DESIGN_EVENTS.md` sections 4 and 6, OPEN_QUESTIONS 100)
 
 - **`graph_html::run`** replaces `graph-html`'s `App` (`Fields`, `Reducer`, `EventLog`, kept

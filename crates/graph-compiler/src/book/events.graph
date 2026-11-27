@@ -56,14 +56,30 @@ Receiver: r: { events_in: [
 
 // ---- sending
 
-/// Sends `events_out`, the events caused by the newest one in `events_in`, each time
-/// `events_in` gains an event. Each goes where its `to` says, after the event that caused it;
+/// The events a sender answers, oldest first (`of` is the sender): a `Machine`'s steps
+/// (`Init`, then each event it steps on), else every event it receives (`events_in`).
+///
+/// ```
+/// (Handling: { of: { events_in: [Start] } }).handled
+/// ```
+Handling: {
+    of:      _,
+    handled: match of {
+        { steps: stepped }     => stepped,
+        { events_in: arrived } => arrived,
+        _                      => [],
+    },
+};
+
+/// Sends `events_out`, the events caused by the newest one it handles, each time it handles
+/// one: each event it receives, or for a `Machine` each step (`Init`, and each event that fits
+/// `on`; `handled` is the list). Each goes where its `to` says, after the event that caused it;
 /// one with no `to` goes back to the sender itself (which then needs `{ id }`). A reply to a
 /// request goes back to whoever sent the request (`from` in the log), so no event carries its
 /// sender's address.
 /// It says nothing of `events_in`: a sender comes after what gives it (`Receiver: Sender`),
 /// and `:` may say more of a field, never less.
-Sender: { events_out: [Event; _] };
+Sender: s: { events_out: [Event; _], handled: (Handling: { of: s }).handled };
 
 // ---- what the runtime watches
 
@@ -98,14 +114,17 @@ Init: { id };
 /// member of it, OPEN_QUESTIONS 95). `event` is the event
 /// being handled. `states` holds this value after each step, oldest first: `states[-1]` is
 /// this value, `states[0]` the value after `Init`, and `before` (`states[-2]`) the value the
-/// event arrived to (`None` at `Init`).
+/// event arrived to (`None` at `Init`): this value worked out again without its newest step,
+/// as a list's `rest` is the list without its first member.
 Machine: m: {
     events_in: [Event; _],
     on:        [Event; _],
     steps:     [Init, ..[e for e: (in on) in events_in]],
     event:     steps[-1],
-    states:    [{ ..m, steps: ^steps[0..n] } for n in 1..steps.len + 1],
-    before:    states[-2],
+    // (inside the copy's braces every field of the machine is a name, so the only name read
+    // there is `^steps`, the machine's own, which the copy's `steps` hides)
+    before:    match steps { [_] => None, _ => { ..m, steps: ^steps[0..^steps.len - 1] } },
+    states:    [..(before.states ?? []), m],
 };
 
 // ---- the outside world: things that live outside the program, addressed like any thing

@@ -56,7 +56,7 @@ fn a_name_chosen_as_the_program_runs_is_a_match_on_the_text() {
     let code = squeeze(&code);
     assert!(code.contains(&squeeze("match self.inputs.k.0.as_str() { \"x\" =>")), "{code}");
     // a known name is the field
-    assert!(code.contains(&squeeze("pub fn w(&self) -> i32 { (&self.inputs.p).y }")), "{code}");
+    assert!(code.contains(&squeeze("pub fn w(&self) -> i32 { self.inputs.p.y }")), "{code}");
     // a map is looked up once
     assert!(code.contains(&squeeze(".prices.get(&self.inputs.item)")), "{code}");
     assert!(!code.contains("contains_key"), "{code}");
