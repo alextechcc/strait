@@ -852,7 +852,7 @@ error[E-PATTERN-NEVER]: this pattern can never match: `number` here is read: it 
  --> program.graph:2:14
   |
 2 | x: match 3 { number: Number => number, _ => 0 };
-  |              ^^^^^^^^^^^^^^^
+  |              ^^^^^^^^^^^^^^
   = because: a name something in scope says something about is read in a pattern, not made (section 4)
   = help: to name the part, choose a name nothing else has (`number_`, say): `number_: …`
 

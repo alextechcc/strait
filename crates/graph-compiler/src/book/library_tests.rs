@@ -223,13 +223,13 @@ fn the_names_every_program_sees_are_frozen() {
         // the numbers (NUMBERS_PROPOSAL stage 1)
         "AwayFromZero", "BFloat16", "BinaryFloats", "Cents", "Decimal", "Dyadic", "F32", "F64",
         "Float16", "Infinity", "MinusInfinity", "MinusZero", "Places", "ToEven", "bfloat16",
-        "binary16", "binary32", "binary64", "binary_fraction", "binary_of", "binary_scaled", "binary_whole",
+        "binary16", "binary32", "binary64", "binary_fraction", "binary_near", "binary_of", "binary_scaled", "binary_whole", "binary_whole_at",
         "decimal_of", "decimal_place", "decimal_text", "denominator", "denominator_from", "f32",
         "f64", "float_answer", "float_compared", "float_operators", "float_repr", "float_text",
         "floor_log", "floor_log_down", "floor_log_from", "floor_log_up", "ieee", "ieee_abs",
         "ieee_add", "ieee_cmp", "ieee_compared", "ieee_div", "ieee_eq", "ieee_mul", "ieee_narrow",
         "ieee_neg", "ieee_negative", "ieee_rem", "ieee_signed", "ieee_whole", "nearest",
-        "nearest_at", "nearest_size", "number_f64", "number_f32", "float_abs", "float_floor", "float_ceil", "float_round", "float_f64", "float_f32", "float_of", "power", "round", "shortest", "shortest_at",
+        "nearest_above", "nearest_at", "nearest_size", "number_f64", "number_f32", "float_abs", "float_floor", "float_ceil", "float_round", "float_f64", "float_f32", "float_of", "power", "round", "shortest", "shortest_at",
         "shortest_digits", "valuation", "valuation_from", "whole_of", "Number",
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();

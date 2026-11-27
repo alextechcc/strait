@@ -503,7 +503,7 @@ fn a_value_from_an_editor_is_written_in_the_language() {
     assert_eq!(g("color"), "Green");
     assert_eq!(g("n"), "4");
     assert_eq!(g("ok"), "true");
-    assert_eq!(g("scale"), "(2.5).f64");
+    assert_eq!(g("scale"), "2.5f64");
     assert_eq!(g("big"), "12");
     assert_eq!(g("tags"), "[\"a\", \"b \\\"c\\\"\"]");
     assert_eq!(g("maybe"), "7");
@@ -533,7 +533,7 @@ fn a_value_an_editor_cannot_write_or_the_program_refuses_is_not_taken() {
     let mut sid = session(&app);
     // the language writes no infinity: the value before it stands
     let t = tree(&app, &mut sid, json!([["scale", 1.5, "ui"], ["scale", "inf", "ui"]]));
-    assert_eq!(t["inputs"]["scale"]["given"], "(1.5).f64");
+    assert_eq!(t["inputs"]["scale"]["given"], "1.5f64");
     assert!(t["refused"].as_str().unwrap().contains("no NaN and no infinity"), "{}", t["refused"]);
     // not one of the values
     let t = tree(&app, &mut sid, json!([["mode", "warp", "ui"]]));
@@ -587,7 +587,7 @@ fn structs_choices_maps_and_lists_of_structs_from_their_editors() {
         ]),
     );
     assert_eq!(t["refused"], Value::Null, "{}", t["refused"]);
-    assert_eq!(t["inputs"]["shape"]["given"], "Square: { kind: \"square\", side: (2).f64 }");
+    assert_eq!(t["inputs"]["shape"]["given"], "Square: { kind: \"square\", side: 2f64 }");
     assert_eq!(t["inputs"]["note"]["given"], "\"fragile\"");
     assert_eq!(
         t["inputs"]["items"]["given"],

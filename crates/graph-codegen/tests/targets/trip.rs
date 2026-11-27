@@ -25,12 +25,12 @@
 //! struct output (`whole`, a `Quantity` of its amount) has a cell and is lent, and the three
 //! numbers are worked out at each read.
 
+// The re-exports are the public API; in this test crate nothing outside the file uses them.
+#![allow(unused_imports)]
+
 /// Exact numbers are graph-std's `rational` feature: named, so that a crate
 /// without it is told which to switch on.
 const _: graph_std::RationalFeature = graph_std::RationalFeature;
-
-// The re-exports are the public API; in this test crate nothing outside the file uses them.
-#![allow(unused_imports)]
 
 pub use trip::{Dims, Quantity, Trip, TripInputs, TripOutputs, Unit};
 

@@ -22,7 +22,7 @@ fn texts(out: &[Out]) -> Vec<String> {
     out.iter()
         .map(|o| match o {
             Out::Measured { pressure, smooth, rate } => format!(
-                "Measured: {{ to: display, pressure: {pressure}.f64, smooth: {smooth}.f64, rate: {rate}.f64 }}"
+                "Measured: {{ to: display, pressure: {pressure}f64, smooth: {smooth}f64, rate: {rate}f64 }}"
             ),
             Out::Log { level, message } => format!("Log: {{ to: console, level: {level:?}, message: {message:?} }}"),
         })

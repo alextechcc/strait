@@ -7,7 +7,8 @@ zero is an `F64` that compares at or above -273.15 (exactly; `NotANumber` compar
 nothing, so it is not one), and as the program runs it is a bare `f64`:
 
 ```graph
-Celsius: F64: >= -273.15;   // or, by what it holds: F64: { holds: (Float64: >= -273.15) | MinusZero }
+// the same set, by what it holds: F64: { holds: (Float64: >= -273.15) | MinusZero }
+Celsius: F64: >= -273.15;
 warmer: {
     t:     Celsius,
     by:    F64,

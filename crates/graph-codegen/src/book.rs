@@ -2868,13 +2868,14 @@ impl BookNav {
             let p = nav::respan_last(p, span);
             self.outer
                 .push(quote!(let _: ::core::option::Option<#p> = ::core::option::Option::None;));
-        } else if self.library.iter().any(|x| x == n) {
-            let i = Ident::new(n, span);
-            self.out.push(quote!(let _: ::core::option::Option<::graph::library::#i> = ::core::option::Option::None;));
         } else if let Some(p) = nav::prelude_type(n) {
+            // a library set with a Rust form (`Int32`, `F64`) is a use of that Rust type
             let p = nav::respan_last(&p, span);
             self.out
                 .push(quote!(let _: ::core::option::Option<#p> = ::core::option::Option::None;));
+        } else if self.library.iter().any(|x| x == n) {
+            let i = Ident::new(n, span);
+            self.out.push(quote!(let _: ::core::option::Option<::graph::library::#i> = ::core::option::Option::None;));
         }
     }
     fn block(&mut self, f: impl FnOnce(&mut Self)) {

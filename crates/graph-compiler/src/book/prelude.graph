@@ -328,12 +328,25 @@ binary_of: { of: Number, value: match of % 1 {
         _ => (binary_whole: { of, twos: (valuation: { of, by: 2 }).value }).value,
     },
     // a fraction a binary float holds is a whole number of 2^-1074: its significand is
-    // found from that whole number, without its continued fraction
+    // found from its first 53 binary digits, or from that whole number, without its
+    // continued fraction
     _ => match of * (power: { of: 2, n: 1074 }).value % 1 {
-        0 => (binary_scaled: { of, scaled: of * (power: { of: 2, n: 1074 }).value }).value,
+        0 => (binary_near: { of, e: (floor_log: { of: ^of.abs, base: 2 }).value }).value,
         _ => (binary_fraction: { of, d: (denominator: { of }).value }).value,
     },
 } };
+// `of`, a whole number of 2^-1074 and not whole, with 2^e <= |of| < 2^(e+1): its first 53
+// binary digits, when they are all of it
+binary_near: { of: Number, e: Int,
+    digits: of * (power: { of: 2, n: 52 - e }).value,
+    value: match digits % 1 {
+        0 => (binary_whole_at: { whole: digits, at: e - 52 }).value,
+        _ => (binary_scaled: { of, scaled: of * (power: { of: 2, n: 1074 }).value }).value,
+    },
+};
+// `whole` · 2^`at`: the odd significand and its exponent
+binary_whole_at: { whole: Int, at: Int, twos: (valuation: { of: whole, by: 2 }).value,
+    value: { significand: whole / (power: { of: 2, n: twos }).value, exponent: at + twos } };
 // `of` is `scaled` / 2^1074, `scaled` whole: the odd significand and the exponent from it
 binary_scaled: { of: Number, scaled: Int, twos: (valuation: { of: scaled, by: 2 }).value,
     value: { significand: scaled / (power: { of: 2, n: twos }).value, exponent: twos - 1074 } };
@@ -372,11 +385,15 @@ nearest: { of: Number, to: BinaryFloats,
 // `of` at least 0
 nearest_size: { of: Number, to: BinaryFloats, value: match of {
     0 => 0,
-    _ => (nearest_at: { of, to, at: match (floor_log: { of, base: 2 }).value - to.digits + 1 < to.lowest {
-        true  => to.lowest,
-        false => (floor_log: { of, base: 2 }).value - to.digits + 1,
-    } }).value,
+    _ => (nearest_above: { of, to }).value,
 } };
+// `of` above 0, with 2^e <= of < 2^(e+1): put to a whole number of its last place
+nearest_above: { of: Number, to: BinaryFloats, e: (floor_log: { of: ^of, base: 2 }).value,
+    value: (nearest_at: { of, to, at: match e - to.digits + 1 < to.lowest {
+        true  => to.lowest,
+        false => e - to.digits + 1,
+    } }).value,
+};
 // `of` (above 0) put to a whole number of 2^`at`, ties to an even number of them; at or
 // past the format's `top`, `Infinity`
 nearest_at: { of: Number, to: BinaryFloats, at: Int,

@@ -1642,16 +1642,17 @@ fn the_state_chapter_runs() {
     assert_eq!(a.show("hall.heating").unwrap(), "true");
     assert_eq!(a.show("hall.before.target").unwrap(), "22");
     assert_eq!(a.show("hall.states[0].target").unwrap(), "20");
-    handle(&mut a, "Reading: { to: \"sensor\", value: 30 }");
-    assert_eq!(a.show("room.value").unwrap(), "28");
+    handle(&mut a, "Reading: { to: \"sensor\", value: 30f64 }");
+    assert_eq!(a.show("room.value").unwrap(), "28f64");
+    assert_eq!(a.show("smoothed").unwrap(), "0.9600000000000001f64");
     // watching values, over the machines of the page before it
     let (mut a, _) = start(&["state/machines.md", "state/watching.md"]);
     assert_eq!(a.show("moves.seen").unwrap(), "[[None, Closed]]");
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Push: { to: back_door }");
     assert_eq!(a.show("moves.seen").unwrap(), "[[None, Closed], [Closed, Open]]");
-    assert_eq!(handle(&mut a, "Reading: { to: \"sensor\", value: 60 }"), vec!["TooHot: { to: pager }"]);
-    assert!(handle(&mut a, "Reading: { to: \"sensor\", value: 60 }").is_empty());
+    assert_eq!(handle(&mut a, "Reading: { to: \"sensor\", value: 60f64 }"), vec!["TooHot: { to: pager }"]);
+    assert!(handle(&mut a, "Reading: { to: \"sensor\", value: 60f64 }").is_empty());
     // a run: a sender sees what came earlier in the log
     let (mut a, _) = start(&["state/a-run.md"]);
     assert_eq!(handle(&mut a, "OnClick: { to: panel }"), vec!["Report: { to: screen, count: 1 }"]);

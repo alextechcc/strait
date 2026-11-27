@@ -453,6 +453,10 @@ or change the example.
 number is turned into a float first, giving `0.33`. Options: write the exact decimal rounded to
 the precision (same answer here, but different for large numbers), or refuse.
 
+*Follows from question 53 (NUMBERS_PROPOSAL 6.3):* no set of numbers rounds, so the
+recommendation is the exact decimal, rounded half to even. Not built yet: `format` still goes
+through the nearest `f64`.
+
 ---
 
 ## 25. The Rust side (section 12): names and shapes the book does not fix
@@ -2799,6 +2803,12 @@ Options:
 
 Recommendation: (a). It is the rule the library already follows for lists, it shrinks the
 compiler's part to what is really primitive, and it makes each primitive visible in one list.
+
+*Built in part (2026-11-27, numbers stage 1, question 102):* a number's `binary`, `decimal`,
+`f64` and `f32` are written in the prelude, each a struct of its own read with the number as
+`of` (`library::OWN_FIELDS`); `float` and `float32` are gone (`f64`, `f32`), and so is the
+"nearest float" primitive: `nearest` is written. Every field of an `F64` or `F32` is written.
+`abs`, `floor`, `ceil`, `round` of numbers, and the texts' fields, are as before.
 
 **2. A known list's `len`, `sum`, `min`, `max`, `reversed` and `sorted`.** These are written
 (`Cons` and `Empty` in `prelude.graph`), and the written ones are what they mean; for a list
@@ -5596,13 +5606,14 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
    `floor`, `ceil`, `round` stay the compiler's (question 68 is still open for them).
    `binary` finds the denominator by the continued fraction (Euclid), and the powers of two
    and five by squaring, so its cost grows with the logarithm of the exponent.
-6. **What an `F64` that arrives holds** is tested as the program runs where the set is the
-   four values that are not numbers and bounds on the number (`F64: { holds: (Float64: >=
-   -273.15) | MinusZero }`, `match f.holds { NotANumber => … }`): NaN is the float not equal
-   to itself, `MinusZero` the zero whose reciprocal is below 0. Exact arithmetic on the
-   number it holds is refused ("not built"): its Rust form would be an exact fraction made
-   from the `f64`. `F64: >= -273.15` says the same as the `holds` form more shortly (NaN
-   compares with nothing), and is what the book's `Celsius` uses.
+6. **What an `F64` that arrives holds** is kept as the float's own term, a member of what
+   its struct says it holds. Tested as the program runs where the set is the four values
+   that are not numbers and bounds on the number (`F64: { holds: (Float64: >= -273.15) |
+   MinusZero }`, `match f.holds { NotANumber => …, x => … }`): NaN is the float not equal to
+   itself, `MinusZero` the zero whose reciprocal is below 0; the number it holds compares
+   exactly. Exact arithmetic on that number is refused ("not built"): its Rust form would be
+   an exact fraction made from the `f64`. `F64: >= -273.15` says the same as the `holds` form
+   more shortly (NaN compares with nothing), and is what the book's `Celsius` uses.
 7. **A number of `Float64` that arrives from Rust** (`x: Float64` exported) has no Rust form
    yet; the proposal's row "an `f64` with a door test for finiteness, exact arithmetic" is
    left for later. Programs take `F64` for Rust's `f64`.

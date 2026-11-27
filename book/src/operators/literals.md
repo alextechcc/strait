@@ -70,8 +70,8 @@ writes them: `0.2f64` is `(f64: { text: "0.2" }).value`, the `F64` nearest one f
 ([Numbers, text and Bools](../getting-started/numbers-text-and-bools.md)):
 
 ```graph
-f64: { ..Literal, suffix: "f64", value: number.f64 };   // as the prelude writes it
-step:  0.2f64;   // 0.2f64: it holds 3602879701896397 / 2^54
+f64:  { ..Literal, suffix: "f64", value: number.f64 };  // as the prelude writes it
+step: 0.2f64;  // 0.2f64: it holds 3602879701896397 / 2^54
 ```
 
 The units library ([Case study: units](../units/README.md)) gives its quantities makers, so

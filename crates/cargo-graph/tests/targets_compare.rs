@@ -871,11 +871,11 @@ fn events_filter_against_its_target() {
         "events_filter",
         EVENTS_FILTER,
         &[
-            // the library's `Number | F64`, exact or a float of either kind
-            "Reading { to: To, value: ::graph_std::Number | F64 }",
-            "pub fn exp_filter_step(",
-            "-> Result<Vec<Out>, ::graph_runtime::Refusal>",
-            "None => return Err(*self.refused.insert(ROOM_VALUE_NONE)),",
+            // `F64` is Rust's `f64`; the exact smoothing factor meets it as a constant
+            "Reading { to: To, value: f64 }",
+            "pub const fn exp_filter_step(before: f64, value: f64) -> f64",
+            "before * 0.2 + value * 0.8",
+            "pub fn handle(&mut self, event: In) -> Vec<Out>",
         ],
     );
 }
@@ -885,7 +885,7 @@ fn events_alarm_against_its_target() {
     check_app(
         "events_alarm",
         EVENTS_ALARM,
-        &["self.room.cmp_ratio(30, 1)", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
+        &["self.room > 30.0", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
     );
 }
 

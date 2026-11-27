@@ -65,10 +65,10 @@ They nest: `Float32` is inside `Float64`, which is inside `Dyadic`, which is ins
 `Rational`; `Int32` is inside `Float64` too (every `i32` is an `f64` exactly).
 
 ```graph
-a: 1.5 is Float64;          // true: 1.5 is 3 / 2
-b: 0.1 is Float64;          // false: one tenth is no binary fraction
-c: 0.1 is Decimal;          // true
-d: 0.375.binary;            // { exponent: -3, significand: 3 }
+a: 1.5 is Float64;  // true: 1.5 is 3 / 2
+b: 0.1 is Float64;  // false: one tenth is no binary fraction
+c: 0.1 is Decimal;  // true
+d: 0.375.binary;    // { exponent: -3, significand: 3 }
 ```
 
 Beside the numbers are Rust's floats, structs of the prelude with arithmetic of their own:
@@ -79,11 +79,11 @@ Beside the numbers are Rust's floats, structs of the prelude with arithmetic of 
 | `F32` | the same over `Float32` | `f32` |
 
 ```graph
-sum:   0.1f64 + 0.2f64;     // 0.30000000000000004f64
-same:  0.1f64 == 0.1;       // false: comparisons are exact
-inf:   (1f64 / 0f64).holds; // Infinity
-mixed: 1.5f32 + 1.5f64;     // 3f64: an F32 beside an F64 is an F64
-shown: 0.1f64.display;      // "0.1", as Rust's `{}`
+sum:   0.1f64 + 0.2f64;      // 0.30000000000000004f64
+same:  0.1f64 == 0.1;        // false: comparisons are exact
+inf:   (1f64 / 0f64).holds;  // Infinity
+mixed: 1.5f32 + 1.5f64;      // 3f64: an F32 beside an F64 is an F64
+shown: 0.1f64.display;       // "0.1", as Rust's `{}`
 ```
 
 An `F64` is not a number, so a `match` on one reads what it holds:

@@ -245,6 +245,27 @@ impl Ev {
             if !matches!(y, V::Struct(_) | V::Rec(_)) {
                 continue;
             }
+            // a struct that names a field a float's struct has not (`{ place: 0 }`) is no
+            // float: a float is kept as Rust keeps it, with only its struct's fields
+            if let Some(k) = match x {
+                V::Val(f) => value_fkind(f),
+                V::Ty(_) => set_fkind(x),
+                _ => None,
+            } {
+                let def = self.float_def(k)?;
+                let own = match &def {
+                    V::Struct(sv) => sv.fields(),
+                    _ => Default::default(),
+                };
+                let named: Vec<String> = match y {
+                    V::Struct(sv) => sv.fields().into_iter().collect(),
+                    V::Rec(fs) => fs.iter().map(|(n, _)| n.clone()).collect(),
+                    _ => Vec::new(),
+                };
+                if named.iter().any(|n| !own.contains(n)) {
+                    return Ok(Some(V::Never));
+                }
+            }
             match x {
                 V::Val(f) if value_fkind(f).is_some() => {
                     let view = self.float_view(f, span)?;
