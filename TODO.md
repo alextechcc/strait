@@ -31,10 +31,20 @@ REPL shows `match "my_counter" == topic_filter { … }`. What is left to build:
 
 - **`Stateful` as one step, run over the history**: `last`, `event_in`, `steps`, `now`.
   Needs `Self`.
-- **Stepping runs**: keep each run's last value between events instead of redoing the fold,
-  in the evaluator and in generated Rust (a count keeps a counter, a scan its last step;
-  reading `events_in[3]`, a reverse or a sort keeps the whole history, and the compiler says
-  so).
+- **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps
+  only what its readers still need, and drops an event once every reader has stepped past it.
+  - Each library construct states how it steps, in the language, next to its definition:
+    `Stateful` keeps its last step; `.len`, `.sum`, `.any`, `.max` keep one running value.
+    A test checks each stepping form agrees with the plain definition.
+  - An optimizer pass, run once the program is known (like a postlude), handles plain
+    comprehensions: a scan (`values[i]` reads only `values[i - 1]`) keeps its last member; a
+    filter or translation is a new stream stepped the same way; a window
+    (`events_in[n - 5..n]`) keeps a buffer; `events_in[3]` keeps that one event. Written in
+    the language once the program can be read as a value; until then the same rules live in
+    the evaluator and the generator, behind the same tests.
+  - Anything else (a reverse, a sort) keeps the whole history, with a warning naming the
+    field.
+  - Recording a log for replay is the host's choice, with snapshots of the running values.
 - **The runtime as create-once, feed-events**: `App::new(config)`, `App::handle(event)`,
   `App::view()`.
 - **Subscriptions**: a field worked out from current state that says what the host should
