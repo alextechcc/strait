@@ -12,9 +12,9 @@ const HTML: &str = include_str!("../html.graph");
 const PAGE: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: Receiver: { count: events_in.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: Receiver: Component: { count: events_in.len, view: button: { onclick: OnClick, body: f"{count}" } };
 counter: Counter: { id };
-Panel: Receiver: Sender: {
+Panel: Receiver: Sender: Component: {
     target:     Address,
     events_out: match events_in[-1] { _: OnClick => [Increment: { to: target }], _ => [] },
     view:       button: { onclick: OnClick, body: "+1" },
@@ -23,7 +23,7 @@ panel: Panel: { id, target: counter };
 Open: { id, path: Str };
 Read: { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
-Viewer: Receiver: Sender: {
+Viewer: Receiver: Sender: Component: {
     events_out: match events_in[-1] { o: Open => [Read: { to: files, path: o.path }], _ => [] },
     view: pre: { body: match events_in[-1] {
         o: Open          => f"loading {o.path}",
@@ -69,9 +69,10 @@ fn case_11_the_page_sends_what_changed() {
     carry_out(&mut app, &mut page, &first);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 
-    // a click on the panel: the counter's text changes, and nothing else is sent
+    // a click on the panel: the counter's text changes, one `SetText`, and nothing else
     let out = app.handle("OnClick: { to: panel }").unwrap();
     assert_eq!(out.len(), 1, "{out:?}");
+    assert!(out[0].to_string().contains("SetText"), "{out:?}");
     assert!(carry_out(&mut app, &mut page, &out).is_empty());
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 

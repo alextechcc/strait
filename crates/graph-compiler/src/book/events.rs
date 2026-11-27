@@ -558,9 +558,6 @@ impl App {
                 let ein = ev.get_field(l.value.clone(), "events_in", sp())?;
                 let len = list_len(ev, &ein)?;
                 let before = heard.insert(l.key.clone(), len);
-                if std::env::var("GRAPH_EVENTS_DEBUG").is_ok() {
-                    eprintln!("step {k}: {} heard {len} (before {before:?}), sender {}", l.key, l.sender);
-                }
                 let gained = match before {
                     Some(b) => len > b,
                     // a receiver first met: it gained this event when its newest is this one

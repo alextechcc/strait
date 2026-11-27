@@ -1504,6 +1504,8 @@ fn state_program(paths: &[&str]) -> String {
                 _ => false,
             });
             if !all_library {
+                // the HTML library, as `graph-html` has it
+                let b = b.replace("include \"html.graph\";", include_str!("../../graph-html/html.graph"));
                 out.push_str(&b);
                 out.push('\n');
             }
@@ -1539,10 +1541,10 @@ fn the_state_chapter_runs() {
     assert_eq!(a.show("log.lines").unwrap(), "[OnClick]");
     assert_eq!(a.show("email.text").unwrap(), "\"ann@x\"");
     assert_eq!(a.show("name.text").unwrap(), "\"\"");
-    handle(&mut a, "Add: { to: todos, text: \"milk\" }");
-    handle(&mut a, "Add: { to: todos, text: \"eggs\" }");
+    handle(&mut a, "Add: { to: todos, title: \"milk\" }");
+    handle(&mut a, "Add: { to: todos, title: \"eggs\" }");
     handle(&mut a, "Toggle: { to: todos.rows.at[1] }");
-    handle(&mut a, "Remove: { to: todos.rows.at[0] }");
+    handle(&mut a, "Delete: { to: todos.rows.at[0] }");
     assert_eq!(a.show("todos.shown").unwrap(), "[\"eggs\"]");
     assert_eq!(a.show("todos.rows.at[1].done").unwrap(), "true");
     // machines
@@ -1570,6 +1572,9 @@ fn the_state_chapter_runs() {
     assert_eq!(out.iter().map(|s| s.to_string()).collect::<Vec<_>>(), vec!["Read: { to: files, path: \"a.txt\" }"]);
     a.reply(&out[0], "ReadCompleted: { request, contents: \"hi\" }").unwrap();
     assert_eq!(a.show("viewer.shown").unwrap(), "\"hi\"");
+    // the page: sent whole at the start, then one `SetText` for a click
+    let click = handle(&mut a, "Clicked: { to: clicks }");
+    assert!(click.len() == 1 && click[0].contains("SetText") && click[0].contains("\"1 clicks\""), "{click:?}");
 }
 
 #[test]

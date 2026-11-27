@@ -121,22 +121,22 @@ Each row of a todo list is a thing with its own id, given by a key that stays wi
 (`id[n]`, [Identity](../structs/identity.md)):
 
 ```graph
-Add:    { id, text: Str };
+Add:    { id, title: Str };
 Toggle: { id };
-Remove: { id };
+Delete: { id };
 
 Row: Receiver: {
-    text:    Str,
+    title:   Str,
     done:    [t for t: Toggle in events_in].len % 2 == 1,
-    removed: events_in is [.._, Remove, .._],
+    deleted: events_in is [.._, Delete, .._],
 };
 Todos: Receiver: {
     adds: [a for a: Add in events_in],
     rows: OrderedMap: { pairs: [
-        [n, Row: { id: id[n], text: adds[n].text }]
+        [n, Row: { id: id[n], title: adds[n].title }]
         for n in 0..adds.len
     ] },
-    shown: [r.text for r: { removed: false } in rows.values],
+    shown: [r.title for r: { deleted: false } in rows.values],
 };
 todos: Todos: { id };
 ```

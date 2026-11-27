@@ -63,3 +63,32 @@ hello: Receiver: Sender: {
 
 Each reply goes to the client that asked, whose id arrived inside the request: an id is an
 address.
+
+## The page
+
+A page is a thing too: it is sent to `browser`, as commands that change the page in place
+([Changing the page in place](../page/changing-the-page-in-place.md)). `html.graph` gives
+`Page`: it sends the whole page when the program starts, and after that each part of it that
+can change asks for its own commands, through a `Watch` of its own on each text and each
+attribute. Nobody writes those watches: `Page` finds the parts in its `view`.
+
+```graph
+include "html.graph";
+
+Clicked: { id };
+Clicks: Receiver: Component: {
+    count: events_in.len,
+    view:  button: { onclick: Clicked, body: f"{count} clicks" },
+};
+clicks: Clicks: { id };
+page:   Page: { id, view: div: { body: [h1: { body: "Clicks" }, clicks] } };
+```
+
+```text
+App::new()                   → [Patch: { to: browser, changes: [Insert: { …, html: "<div>…</div>" }] }]
+app.handle(Clicked → clicks) → [Patch: { to: browser, changes: [SetText: { …, text: "1 clicks" }] }]
+```
+
+A thing shown on the page is a `Component`: it is shown as its `view`. A keyed list of rows,
+which `keyed_changes` moves and removes by key, is not watched as one part yet ([Not built
+yet](../limits/not-built-yet.md)): its rows' texts and attributes are, by their places.

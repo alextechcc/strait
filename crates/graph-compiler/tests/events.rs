@@ -240,19 +240,19 @@ fn case_7_a_file_viewer_asks_files_and_shows_the_answer() {
 // ------------------------------------------------------------------ 8. a todo list
 
 const TODOS: &str = r#"
-Add: { id, text: Str };
+Add: { id, title: Str };
 Toggle: { id };
-Remove: { id };
+Delete: { id };
 
 Row: Receiver: {
-    text:    Str,
+    title:   Str,
     done:    [t for t: Toggle in events_in].len % 2 == 1,
-    removed: events_in is [.._, Remove, .._],
+    deleted: events_in is [.._, Delete, .._],
 };
 Todos: Receiver: {
     adds: [a for a: Add in events_in],
-    rows: OrderedMap: { pairs: [[n, Row: { id: id[n], text: adds[n].text }] for n in 0..adds.len] },
-    shown: [r.text for r: { removed: false } in rows.values],
+    rows: OrderedMap: { pairs: [[n, Row: { id: id[n], title: adds[n].title }] for n in 0..adds.len] },
+    shown: [r.title for r: { deleted: false } in rows.values],
 };
 todos: Todos: { id };
 "#;
@@ -260,17 +260,17 @@ todos: Todos: { id };
 #[test]
 fn case_8_a_todo_list_whose_rows_have_their_own_identity() {
     let mut a = app(TODOS);
-    handle(&mut a, "Add: { to: todos, text: \"milk\" }");
-    handle(&mut a, "Add: { to: todos, text: \"eggs\" }");
-    handle(&mut a, "Add: { to: todos, text: \"tea\" }");
+    handle(&mut a, "Add: { to: todos, title: \"milk\" }");
+    handle(&mut a, "Add: { to: todos, title: \"eggs\" }");
+    handle(&mut a, "Add: { to: todos, title: \"tea\" }");
     assert_eq!(show(&mut a, "todos.shown"), r#"["milk", "eggs", "tea"]"#);
     handle(&mut a, "Toggle: { to: todos.rows.at[1] }");
     assert_eq!(show(&mut a, "todos.rows.at[1].done"), "true");
     assert_eq!(show(&mut a, "todos.rows.at[0].done"), "false");
-    handle(&mut a, "Remove: { to: todos.rows.values[0] }");
+    handle(&mut a, "Delete: { to: todos.rows.values[0] }");
     assert_eq!(show(&mut a, "todos.shown"), r#"["eggs", "tea"]"#);
     // a row keeps what it heard when another is added
-    handle(&mut a, "Add: { to: todos, text: \"jam\" }");
+    handle(&mut a, "Add: { to: todos, title: \"jam\" }");
     assert_eq!(show(&mut a, "todos.rows.at[1].done"), "true");
     assert_eq!(show(&mut a, "todos.shown"), r#"["eggs", "tea", "jam"]"#);
 }
