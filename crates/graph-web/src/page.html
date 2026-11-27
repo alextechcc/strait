@@ -283,7 +283,9 @@
   .ev-head, .ev-rowin { display:grid; grid-template-columns:2.4em minmax(0, 1fr) minmax(0, 1fr) auto; column-gap:12px; align-items:start; }
   .ev-head { position:sticky; top:0; z-index:1; padding:6px 10px; background:color-mix(in srgb, var(--accent) 7%, var(--card)); border-bottom:1px solid var(--line); font-size:11.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
   .ev-rows { list-style:none; margin:0; padding:0; }
-  .ev-row { display:grid; grid-template-rows:1fr; border-bottom:1px solid var(--line); transition:grid-template-rows .3s ease, opacity .3s ease; content-visibility:auto; contain-intrinsic-size:auto 40px; }
+  .ev-row { display:grid; grid-template-rows:1fr; border-bottom:1px solid var(--line); transition:grid-template-rows .3s ease, opacity .3s ease; }
+  /* (a long log: the rows past the newest few hundred are laid out only when scrolled to) */
+  .ev-row:nth-child(n+300) { content-visibility:auto; contain-intrinsic-size:auto 40px; }
   .ev-row:last-child { border-bottom:0; }
   .ev-row.ev-enter { grid-template-rows:0fr; opacity:0; transition:none; }
   .ev-row.ev-fresh > .ev-rowin { animation:evfresh 1.6s ease-out; }
