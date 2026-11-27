@@ -69,6 +69,23 @@ pub use map::{copy_map, Got, HashMapStore, HashSetStore, MapStore, OwnedMap, Own
 #[cfg(feature = "alloc")]
 pub use allocator_api2::alloc::{AllocError, Allocator, Global};
 
+/// The member of `xs` at position `i`, counted from the end when `i` is below 0 (`-1` is
+/// the last member), or `None` past either end: the language's `xs[i]` (book, Data
+/// structures: "Lists").
+///
+/// ```
+/// assert_eq!(graph_std::at(&[5, 6, 7], -1), Some(&7));
+/// assert_eq!(graph_std::at(&[5, 6, 7], 3), None);
+/// ```
+pub fn at<T>(xs: &[T], i: i64) -> Option<&T> {
+    let k = if i < 0 {
+        xs.len().checked_sub(usize::try_from(i.unsigned_abs()).ok()?)?
+    } else {
+        usize::try_from(i).ok()?
+    };
+    xs.get(k)
+}
+
 /// The library's tags (book, section 10, "Values that may be missing, maps and sets") that
 /// the stores give. Each is a value equal only to itself, so its Rust form is a unit struct.
 pub mod tag {

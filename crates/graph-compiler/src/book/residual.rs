@@ -895,28 +895,46 @@ impl Ev {
         })
     }
 
-    /// `xs[i]` on a list not known when compiling: the position must be known to be there.
+    /// `xs[i]` on a list not known when compiling: the member at `i`, counted from the end
+    /// when `i` is below 0, or `None` where the list has no member there (section 4, Lists).
+    /// Where the position is proven to be there it is read as it is (`Op::Index`); where it
+    /// is proven not to be, it is `None`; otherwise it is the step `Op::At`, a value or `None`.
     pub fn res_index(&mut self, t: TermId, s: &V, i: &V, span: Span) -> R<V> {
         let Some(member) = self.res_member_set(s) else {
             return unsupported(span, "a position of this value");
         };
-        let it = self.materialize(i, span)?;
+        let zero = V::Val(Value::int(0));
         let lt = self.cx.len_term(t);
-        let b = self.cx.d_bool.clone();
-        let below = self.cx.term(Term::Prim(Op::Lt, vec![it, lt]), b.clone());
-        let zero = self.cx.const_term(Value::int(0));
-        let from0 = self.cx.term(Term::Prim(Op::Le, vec![zero, it]), b);
-        let ok = self.cx.and_term(from0, below);
-        if self.cx.prove(ok) != crate::facts::V3::Yes {
-            return err(
-                "E-NO-FIELD",
-                span,
-                "the list is not known to have a member at this position (narrow it with a `match`)",
-            );
+        let len = V::Res(lt, Rc::new(V::Ty(self.cx.term_desc[lt as usize].clone())));
+        let neg = self.compare(ast::Compare::Lt, i.clone(), zero, span)?;
+        // the position counted from the start, where it is known which way `i` counts
+        let j = match neg.bool_val() {
+            Some(false) => Some(i.clone()),
+            Some(true) => Some(self.arith(ast::BinOp::Add, len, i.clone(), span)?),
+            None => None,
+        };
+        if let Some(j) = &j {
+            let jt = self.materialize(j, span)?;
+            let b = self.cx.d_bool.clone();
+            let below = self.cx.term(Term::Prim(Op::Lt, vec![jt, lt]), b.clone());
+            let z = self.cx.const_term(Value::int(0));
+            let from0 = self.cx.term(Term::Prim(Op::Le, vec![z, jt]), b);
+            let ok = self.cx.and_term(from0, below);
+            match self.cx.prove(ok) {
+                crate::facts::V3::No => return Ok(self.none_value()),
+                crate::facts::V3::Yes => {
+                    let d = self.to_desc(&member);
+                    let t1 = self.cx.term(Term::Prim(Op::Index, vec![t, jt]), d);
+                    return self.view(t1, member);
+                }
+                _ => {}
+            }
         }
-        let d = self.to_desc(&member);
-        let t1 = self.cx.term(Term::Prim(Op::Index, vec![t, it]), d);
-        self.view(t1, member)
+        let it = self.materialize(i, span)?;
+        let set = V::union(vec![member, self.none_value()]);
+        let d = self.to_desc(&set);
+        let t1 = self.cx.term(Term::Prim(Op::At, vec![t, it]), d);
+        Ok(V::Res(t1, Rc::new(set)))
     }
 
     /// The fields of a number or a text not known when compiling that the library provides

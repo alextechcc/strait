@@ -10,6 +10,23 @@ A value that may be missing is a set with `None` in it. `None` is an id (`None: 
 maybe: Int32 | None;
 ```
 
+A field of `None` is `None`, so `user.address.city` is `None` as soon as one step is, and
+`a ?? b` is `a`, or `b` where `a` is `None`. It is a narrowing of the prelude's `otherwise`
+with `a` and `b` as `left` and `right`, as `a + b` is a narrowing of `a.add`, and `b` is
+worked out only where it is read. A position past the end of a list is `None` too
+([Lists](../data/lists.md)):
+
+```graph
+user:  { name: "ann", address: None };
+city:  user.address.city ?? "unknown";  // "unknown"
+xs:    [3, 1, 2];
+last:  xs[-1] ?? 0;  // 2
+fifth: xs[4] ?? 0;   // 0
+```
+
+`??` is looser than `or` and tighter than `|`: `x.n ?? 0 + 1` is `x.n ?? (0 + 1)`. In Rust,
+`Int32 | None` is an `Option<i32>`, and `??` its `unwrap_or`.
+
 A **map** is a struct whose field names arrive while the program runs. It is made from
 `[name, value]` pairs with a `for` in braces, `{ k: v for [k, v] in pairs }` ([Walking with for](../for/README.md)). Pairs that arrive from Rust
 are not known to give each name one value, so the result may be `NotUnique`:

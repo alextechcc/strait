@@ -2517,3 +2517,46 @@ stages, each with the workspace's tests.
   htmx-demo 7. New: `book::tests::{ids_by_key_and_place, a_copy_of_itself_keeps_its_ids,
   a_key_outside_a_for}`, `book_parse::an_id_in_a_for_has_a_key`, `book_examples::identity_*`
   (5), `tag_structs_rust::ids_by_key_agree_with_the_evaluator`, an error-corpus entry.
+
+## Core pieces of the events design: `??`, fields of `None`, positions from the end, taking apart inside braces (2026-11-27, branch `ev-core`)
+
+- **`a ?? b` and fields of `None`** (ported from `self-stateful` 08f4c32, without `Self` or
+  `Stateful`, which `Machine` replaces): the parser reads `??` between `|` and `or`
+  (`BinOp::Otherwise`); `eval_otherwise` narrows the prelude's `otherwise` with `left: a` and
+  braces `{ right: b }` written in place, so `b` is worked out only where it is read; a field of
+  the value `None` is `None` (`get_field_of`, the evaluator's until OPEN_QUESTIONS 54's detail
+  is settled). `otherwise` joins the frozen list of names every program sees.
+- **Positions** (decided 2026-11-27, DESIGN_EVENTS.md): any position below 0 counts from the
+  end, computed ones too, and any position past either end is `None`. Evaluator: `index`
+  (`index_from_end`, `member_or_none`: a list kept as members, a list after them, a list worked
+  out a member at a time, a choice decided as the program runs, a list written as a struct),
+  `index_unknown` (a known list at a position that arrives: the positions it may be, from
+  either end, then `None` unless it is known to be one of them), `res_index` (a list that
+  arrives: `Op::Index` where the position is proven there, `None` where it is proven not, else
+  the new step `Op::At`, a value or `None`). A position below 0 of a list with no end is
+  `E-NO-END`. The old rule "a position can be read only when the list is known to have it"
+  is gone from the book (Lists; Reading a field by its name), and so are the errors that
+  said so (tests changed: `errors_and_left`, `s04_data`, `s10_library`, `book_examples`, the
+  error corpus entry, now "index from the end of a list with no end").
+- **Rust for positions and `??`:** `Op::At` is an `Option` of the member, written for what is
+  known of the position: `first()`, `last()`, `get(k)`, `iter().rev().nth(k - 1)`,
+  `get(i as usize)` for a position at least 0, and `graph_std::at(xs, i)` (new, in
+  `graph-std`: Python's indexing with `None` past the ends) otherwise. `x ?? d` of an `Option`
+  is `x.unwrap_or(d)` (`unwrap_or_else` when `d` is worked out); the planner counts the
+  `Option` read by `??` once, so it is not kept in a `let`. Target
+  `crates/graph-codegen/tests/targets/positions.rs` (generated 122 lines against 72, ceiling
+  1.7: the generator keeps each getter that reads a list in a `OnceCell`, which the target does
+  not); Rust against the evaluator in `crates/graph/tests/positions_rust.rs`.
+- **Taking apart inside braces** (OPEN_QUESTIONS 96): a struct pattern's field whose own
+  pattern names nothing is named as the field (`{ target: Int32 }`), on the left of a
+  statement always, in an arm only where the name is new; on the left of a statement a name
+  read from outside the scope (`Int32`, a file name seen from braces) is a test. The left is
+  resolved once per literal (`resolve_left` in `Ev::lit`, and for a file in `load_items`), so
+  everything that reads a literal's statements sees the names it makes. A step's `match`
+  whose arms are struct values built with `..before` copies, and `_ => before`, works (the
+  door and the thermostat of the design, with `before` and `event` given by hand). Rust: each
+  field taken apart is its own getter over the `match`.
+- Book: Lists ("Positions from the end, and past the ends", with the `xs[i - 1]` warning and
+  the list that writes its first member on its own), Taking apart ("Taking apart inside
+  braces"), Values that may be missing (`??`), Said with what is there, Values by key in order,
+  Not built yet.

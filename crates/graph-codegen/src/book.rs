@@ -3214,3 +3214,130 @@ fn known_texts_struct(part: &TokenStream) -> Option<((proc_macro2::Ident, TokenS
     };
     Some(((maker.clone(), item), quote!(#maker(#(#texts),*))))
 }
+
+// ---------------------------------------------------------------- positions and `??`
+
+impl Gen<'_> {
+    /// `xs[i]` where `i` may be past either end (book, Data structures: "Lists"): an
+    /// `Option` of the member, written as a Rust programmer writes it for what is known of
+    /// `i`: `first()`, `last()`, `get(k)`, `iter().rev().nth(k - 1)`, `get(i as usize)` for a
+    /// position at least 0, and `graph_std::at` for one that may count from either end.
+    pub(crate) fn list_at_or_none(&mut self, xs: TermId, i: TermId, r: &Repr, cx: &Ctx) -> G<TokenStream> {
+        let xr = self.repr(xs)?;
+        let el = match self.list_elem_repr(&xr) {
+            Some(el) if self.default_list_repr(&xr) => el,
+            Some(_) => {
+                return Err(Error::new(
+                    "E-UNSUPPORTED",
+                    self.span,
+                    "not built yet: a position that may be past the end, in a list kept by a store of your own",
+                ))
+            }
+            None => match &xr {
+                Repr::Vector(e) => (**e).clone(),
+                Repr::Array(e, _) => (**e).clone(),
+                other => return Err(Error::new("E-UNSUPPORTED", self.span, format!("not built yet: a position of {other:?}"))),
+            },
+        };
+        let Some(InfoKind::Option(inner)) = self.info_of_repr(r) else {
+            return Err(Error::new("E-UNSUPPORTED", self.span, "not built yet: a member or `None` kept other than as an `Option`"));
+        };
+        let ir = diag(self.cx.repr_of(&inner, self.span))?;
+        let xe = self.expr_ref(xs, cx)?;
+        let s = if self.list_store(xs) { quote!((#xe).as_slice()) } else { quote!((#xe)) };
+        let known = match &self.cx.terms[i as usize] {
+            Term::Const(Value::Num(k)) if graph_compiler::value::is_whole(k) => {
+                num_traits::ToPrimitive::to_i64(k.numer())
+            }
+            _ => None,
+        };
+        let found = match known {
+            Some(0) => quote!(#s.first()),
+            Some(-1) => quote!(#s.last()),
+            Some(k) if k > 0 => {
+                let k = k as usize;
+                quote!(#s.get(#k))
+            }
+            Some(k) => {
+                let back = (-(k + 1)) as usize;
+                quote!(#s.iter().rev().nth(#back))
+            }
+            None => {
+                let ie = self.expr(i, cx, false)?;
+                let from0 = matches!(&*self.cx.term_desc[i as usize], Desc::Range { lo: Some(lo), .. } if !num_traits::Signed::is_negative(lo));
+                if from0 {
+                    quote!(#s.get(#ie as usize))
+                } else {
+                    quote!(::graph_std::at(#s, (#ie) as i64))
+                }
+            }
+        };
+        let plain = self.coerce(quote!(__x), &el, &ir)?;
+        if plain.to_string() == quote!(__x).to_string() {
+            return Ok(if matches!(el, Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool) {
+                quote!(#found.copied())
+            } else {
+                quote!(#found.cloned())
+            });
+        }
+        let some = self.coerce(quote!(__x.clone()), &el, &ir)?;
+        Ok(quote!(#found.map(|__x| #some)))
+    }
+
+    /// The value a `??` reads when `c` asks whether it is `None` and `v` is that value where
+    /// it is not: `match left { None => right, v => v }`, kept as an `Option`.
+    pub(crate) fn otherwise_of(&mut self, c: TermId, v: TermId) -> Option<TermId> {
+        let is_none = |cx: &Cx, t: TermId| {
+            matches!(&cx.terms[t as usize], Term::Const(Value::Tag(d, None)) if d.name == "None")
+        };
+        let x = match self.cx.terms[c as usize].clone() {
+            Term::TagIs(x, TagKey::User(k)) if self.cx.tags[k].name == "None" => x,
+            Term::Prim(Op::Eq, a) if a.len() == 2 && is_none(&self.cx, a[1]) => a[0],
+            Term::Prim(Op::Eq, a) if a.len() == 2 && is_none(&self.cx, a[0]) => a[1],
+            _ => return None,
+        };
+        let xr = self.repr(x).ok()?;
+        if !matches!(self.info_of_repr(&xr), Some(InfoKind::Option(_))) {
+            return None;
+        }
+        let mut w = v;
+        while let Term::Cast(y) = self.cx.terms[w as usize] {
+            if y == x {
+                return Some(x);
+            }
+            w = y;
+        }
+        (w == x).then_some(x)
+    }
+
+    /// `x ?? d` with `x` an `Option`: `x.unwrap_or(d)`, or `unwrap_or_else` when `d` is
+    /// worked out (it is worked out only where it is read).
+    pub(crate) fn unwrap_or(&mut self, x: TermId, d: TermId, r: &Repr, cx: &Ctx) -> G<TokenStream> {
+        let xr = self.repr(x)?;
+        let Some(InfoKind::Option(inner)) = self.info_of_repr(&xr) else {
+            return Err(Error::new("E-UNSUPPORTED", self.span, "`??` of a value not kept as an `Option`"));
+        };
+        let ir = diag(self.cx.repr_of(&inner, self.span))?;
+        // an `Option` of a value that is `Copy` is read where it is
+        let mut xe = self.expr(x, cx, false)?;
+        if self.is_copy(&ir) {
+            let text = xe.to_string();
+            if let Some(t) = text.strip_suffix(". clone ()") {
+                if let Ok(t) = t.parse() {
+                    xe = t;
+                }
+            }
+        }
+        let de = self.expr_as(d, r, cx)?;
+        let some = self.coerce(quote!(__x), &ir, r)?;
+        let cheap = matches!(self.cx.terms[d as usize], Term::Const(_));
+        if some.to_string() == quote!(__x).to_string() {
+            return Ok(if cheap {
+                quote!(#xe.unwrap_or(#de))
+            } else {
+                quote!(#xe.unwrap_or_else(|| #de))
+            });
+        }
+        Ok(quote!(match #xe { ::core::option::Option::Some(__x) => #some, ::core::option::Option::None => #de }))
+    }
+}
