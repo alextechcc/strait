@@ -5337,14 +5337,14 @@ the targets read it as a thing outside (`Id::Client`, no `In::Client`); case 10 
 `Tick: { id }`, a kind (`In::Tick`). The two are written alike: only the spelling (a capital)
 tells them apart, and no rule of the core may read spelling. The runtime does not need to
 know (an id is an address, and any struct with an id is an event). The generator needs to,
-for `In` and `Id`. *Built:* a statement with an id of its own that is no thing is a kind
-(`In::Client`), and every such statement is also a variant of `Id` (so `conn: client.id`
-works). An `Entity` (`pager: Entity: { id }`) is a thing outside and no kind. *Other
-options:* (a) write things outside as `Entity` always (`client: Entity: { id }`), and keep
-kinds out of `Id`; (b) a kind is a statement some pattern or `:` reads as a set (but
-`Typed: { id, text: Str }` in case 6 is read by nothing, and Rust still hands it in).
-*Recommendation:* (a): `Entity` already says "one particular thing", and the examples would
-say what they mean.
+for `In` and `Id`. *Built (2026-11-27, ev-rustapp-2), the recommendation (a):* a thing
+outside is written as an `Entity` always (`client: Entity: { id }`, `pager: Entity: { id }`),
+and is a variant of `Id`, no kind; a statement with an id of its own that is no thing and no
+`Entity` is a kind (`In::Tick`), and kinds are not in `Id`. Case 9, its test and its target
+write `client: Entity: { id }`. (First built the other way: every such statement was both a
+kind and an `Id` variant.) *Other option:* (b) a kind is a statement some pattern or `:` reads
+as a set (but `Typed: { id, text: Str }` in case 6 is read by nothing, and Rust still hands it
+in).
 
 ## 100. Hosts on events: choices made while moving the web REPL, the demo and `cargo graph run` (raised 2026-11-27; built as below, for the designer to confirm)
 
@@ -5444,3 +5444,56 @@ the board listens to (`to: "order"`). (3) `cargo graph lint` of a program on
 events works its things out over a log not known (`events`), which for the demo's board (a
 `Machine` whose order a list of things is made from) is past the budget; the program runs.
 
+
+## 101. In `{ ..before, x: … before … }`, which `before` is read? (raised 2026-11-27 while writing the event examples)
+
+**What it is.** A `Machine`'s step is most often "as before, with one field changed":
+`{ ..before, x: … }`. When the new field is worked out from the value before, the design
+writes (`DESIGN_EVENTS.md`, section 5):
+
+```graph
+Paid: { id, amount: Int };
+Till: Machine: {
+    on: [Paid],
+    { total: Int, count: Int }: match event {
+        Init    => { total: 0, count: 0 },
+        p: Paid => { ..before, total: before.total + p.amount },
+    },
+};
+```
+
+As built this does not work. Inside braces, the fields of the braces are names, and the
+fields `..before` copies are fields of these braces. A `Machine`'s value has a field
+`before`, so `before` inside `{ ..before, … }` is the *copy's* `before`: the value two events
+back, and `None` on the second step (`+` on `None`, `E-NO-FIELD`). The same holds for any
+copy of a value that has a field of the name it was copied from (`{ ..node, next: node.next
+}` where a node has a field `node`).
+
+**What other languages do.** In every language with a copy-and-change form, the value
+copied is read where the copy is written, and the copied fields are not names: JavaScript
+`{ ...before, total: before.total + 1 }`, Rust `Till { total: before.total + 1, ..before }`,
+OCaml `{ before with total = before.total + 1 }`, Elm `{ before | total = before.total + 1
+}`. In Nix, `with before; …` brings the fields in as names, but a name bound outside always
+wins over them.
+
+**Options.**
+- **(a) Keep it**, and write `^before` (the name one scope out) for the value copied:
+  `{ ..before, total: ^before.total + p.amount }`. One rule for every name in braces. Cost:
+  the design's main idiom reads right and means something else; `^` must be learnt for it.
+  A warning would catch it: a statement written beside `..x` that reads `x` while `x` is a
+  copied field.
+- **(b) The name after `..` means its outer value throughout its braces.** `{ ..before,
+  total: before.total + 1 }` reads the value copied, as in every language above; a copied
+  field of that same name is still a field of the result, read from outside
+  (`copy.before`). Cost: one more sentence in the scope rule, about the copied name only.
+- **(c) Copied fields are names only in the copied statements**, not in those written
+  beside them. Breaks the book's `Room3: { ..Room, d: Int32, volume: area * d }`, whose
+  `volume` reads the copied `area`.
+
+**As built now.** (a), without the warning. The book's Machines page explains `^before` and
+writes its examples so that they do not meet it (an arm that gives every kept field needs no
+copy: `{ total: before.total + p.amount }`); TodoMVC keeps one field. `TODO.md`, "Traps met
+while writing the event examples".
+
+**Recommendation: (b)**, since a copy-and-change is how every step of a `Machine` is
+written, and (a)'s warning now in any case.

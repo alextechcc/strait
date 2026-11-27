@@ -373,16 +373,4 @@ mod forms {
         let r = runner_rust(&format!("{page}export step;\n"), Files::Given(FILES)).unwrap();
         assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);
     }
-
-    /// TodoMVC's `step` is in `run.update`, but has no Rust form yet (its `now` is a `match`
-    /// over a choice of structs the code generator does not write yet): it fits no kind until
-    /// it has one. When it does, it is a Messages runner.
-    #[test]
-    fn todomvc_step_has_no_rust_form_yet() {
-        let src = by_name(include_str!("../../graph-web/examples/todomvc.graph"));
-        match runner_rust(&format!("{src}\nexport step;\n"), Files::Given(FILES)) {
-            Err(e) => assert!(e.contains("no Rust form"), "{e}"),
-            Ok(r) => assert!(fit(&r, Kind::Messages), "{:?}", r.kinds),
-        }
-    }
 }

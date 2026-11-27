@@ -3,7 +3,7 @@
 //! Two counters, each a thing of its own with a "+1" and a "reset" button. A counter is a
 //! `Machine`: its count after an event follows from its count before it. The page is a
 //! `BrowserPage`: it sends the whole page at the start, then what changed, one command per
-//! part. (Book: State, "Machines" and "The outside world".)
+//! part. (Book: State, "Machines" and "The page".)
 //!
 //! ## The HTML library
 //!

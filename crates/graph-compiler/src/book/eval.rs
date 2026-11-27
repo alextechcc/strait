@@ -1815,6 +1815,12 @@ impl Ev {
                 }
                 let kept = self.uses.is_some().then(|| b.clone());
                 let r = self.get_field(b, &name.name, name.span);
+                // a field the program reads names the value as the program writes it, a
+                // field of one of the library's definitions too (`menu.at` is `at`)
+                // (and each value of a choice it is, `match menu.at { NotUnique => …, m => … }`)
+                if let (Ok(v), false) = (&r, in_library(env)) {
+                    self.name_terms_of(v, &name.name, true);
+                }
                 if let Some(b) = kept {
                     self.note_field(name, env, b, &r);
                 }
@@ -2758,11 +2764,8 @@ impl Ev {
         };
         // the field a value is given as names it too (`db` of `UserProfile: { db: … }`),
         // where no field it is read through named it first
-        if let (V::Res(t, _), false) = (&v, of_library(sv)) {
-            self.cx
-                .term_names
-                .entry(*t)
-                .or_insert_with(|| f.to_string());
+        if written_by_program(sv, f) {
+            self.name_terms_of(&v, f, false);
         }
         // a choice of scalars (`class: match user { Missing => "user missing", _ => "user" }`)
         // is named when it is written as a term
@@ -2773,7 +2776,7 @@ impl Ev {
                 _ => false,
             }
         }
-        if let (V::Choice(c, a, b), true, false) = (&v, scalars(&v), of_library(sv)) {
+        if let (V::Choice(c, a, b), true, true) = (&v, scalars(&v), written_by_program(sv, f)) {
             let side = |x: &V| match x {
                 V::Val(k) => Some(crate::cx::side_key_val(k)),
                 V::Res(t, _) => Some(crate::cx::side_key_term(*t)),
@@ -3096,14 +3099,11 @@ impl Ev {
         let keep = v.clone();
         // (a field of one of the library's definitions, `replace`'s `text_after`, is not a
         // name of the program's)
-        let library = matches!(&v, V::Struct(sv) if of_library(sv));
+        let library = matches!(&v, V::Struct(sv) if !written_by_program(sv, name));
         let r = self.get_field_inner(v, name, span);
         // the first field a value is reached through names it (for the Rust that holds it)
         if let (Ok(V::Res(t, _)), false) = (&r, library) {
-            self.cx
-                .term_names
-                .entry(*t)
-                .or_insert_with(|| name.to_string());
+            self.cx.name_term(*t, name, false);
         }
         match r {
             // said once, by the read of the field the message names: a read that reached it
@@ -3702,11 +3702,47 @@ impl Default for V {
 /// Whether a scope is inside the library's own (`prelude.graph`).
 /// Whether a struct value is made of one of the library's definitions (`replace: { … }`):
 /// its field names are the library's, not the program's.
-fn of_library(sv: &StructV) -> bool {
-    sv.pieces.iter().any(|p| {
-        matches!(p, Piece::Provided { .. })
-            || matches!(p, Piece::Lit { env, .. } if in_library(env))
-    })
+impl Ev {
+    /// Names the term a value is when Rust works it out (`Cx::name_term`): the value itself,
+    /// or the map a choice gives when it gives one (`match { … } { NotUnique => {}, m => m }`,
+    /// `menu.at`): the map is that field's whatever else the choice gives.
+    fn name_terms_of(&mut self, v: &V, name: &str, weak: bool) {
+        match v {
+            V::Res(t, _) => self.cx.name_term(*t, name, weak),
+            V::Map(m) => self.cx.name_term(m.term, name, weak),
+            V::Choice(..) | V::Guarded(..) => {
+                let mut maps = Vec::new();
+                let mut stack = vec![v];
+                while let Some(v) = stack.pop() {
+                    match v {
+                        V::Map(m) => maps.push(m.term),
+                        V::Choice(_, a, b) => stack.extend([&**a, &**b]),
+                        V::Guarded(_, a) => stack.push(&**a),
+                        _ => {}
+                    }
+                }
+                if let [m] = maps.as_slice() {
+                    self.cx.name_term(*m, name, weak);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether field `f` of the struct is the program's own: written by the program (a
+/// statement of one of its pieces outside the library) and by none of the library's
+/// definitions (`db` of `UserProfile: Component: { db: … }`, not `from` of `get: { from: … }`).
+/// Its name is then the program's.
+fn written_by_program(sv: &StructV, f: &str) -> bool {
+    let written = |lib: bool| {
+        sv.pieces.iter().any(|p| match p {
+            Piece::Lit { lit, skip, env, .. } => lit.written.contains(f) && !skip.contains(f) && in_library(env) == lib,
+            Piece::Provided { name, .. } => lib && name == f,
+            _ => false,
+        })
+    };
+    written(false) && !written(true)
 }
 
 pub fn in_library(env: &Env) -> bool {

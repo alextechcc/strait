@@ -280,7 +280,7 @@ fn case_8_a_todo_list_whose_rows_have_their_own_identity() {
 const HELLO: &str = r#"
 Request: { id, conn: Id, method: Str, path: Str };
 Reply:   { id, status: Int32, body: Str };
-client:  { id };
+client:  Entity: { id };
 
 hello: Receiver: Sender: {
     listens_to: ["http"],

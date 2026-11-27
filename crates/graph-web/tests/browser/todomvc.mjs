@@ -109,17 +109,19 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   // empty words delete
   await box.fill("Temporary"); await box.press("Enter");
   await until(() => document.querySelectorAll("#todo-list li").length === 3, null, "a third todo");
-  await frame.locator("#todo-3 .tm-title").dblclick();
-  await until(() => !!document.querySelector("#todo-3 input.tm-edit-box"), null, "editing the third");
-  await frame.locator("#todo-3 input.tm-edit-box").fill("");
-  await frame.locator("#todo-3 input.tm-edit-box").press("Enter");
-  await until(() => !document.querySelector("#todo-3"), null, "empty words delete the todo");
+  // (a todo's number is the step that added it, so the third todo is found by its place)
+  const third = "#todo-list li:nth-of-type(3)";
+  await frame.locator(`${third} .tm-title`).dblclick();
+  await until(s => !!document.querySelector(`${s} input.tm-edit-box`), third, "editing the third");
+  await frame.locator(`${third} input.tm-edit-box`).fill("");
+  await frame.locator(`${third} input.tm-edit-box`).press("Enter");
+  await until(() => document.querySelectorAll("#todo-list li").length === 2, null, "empty words delete the todo");
 
   // delete with ✕
   await box.fill("Gone soon"); await box.press("Enter");
-  if (!await until(() => !!document.querySelector("#todo-4"), null, "a fourth todo")) console.log("rows:", await frame.evaluate(() => document.querySelector(".card-body").innerHTML.replace(/<style>.*<\/style>/, "").slice(0, 1500)));
-  await frame.locator("#todo-4 .tm-destroy").click();
-  await until(() => !document.querySelector("#todo-4"), null, "✕ deletes it");
+  if (!await until(() => document.querySelectorAll("#todo-list li").length === 3, null, "a fourth todo")) console.log("rows:", await frame.evaluate(() => document.querySelector(".card-body").innerHTML.replace(/<style>.*<\/style>/, "").slice(0, 1500)));
+  await frame.locator(`${third} .tm-destroy`).click();
+  await until(() => document.querySelectorAll("#todo-list li").length === 2, null, "✕ deletes it");
 
   // filters
   await frame.locator("#todo-1 input[type=checkbox]").click();

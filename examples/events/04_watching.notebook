@@ -1,0 +1,58 @@
+//! # Events 4 of 6: watching values
+//!
+//! The program never says *when* something happens: the runtime decides. Something that
+//! should hold for a while is declared as a value, and the runtime watches it: after each
+//! event handed in, a `Watch` whose `value` changed sends its `on_change`, with the value
+//! before (`old`) and now (`new`). `When` is built on it: it sends an event each time a
+//! condition becomes true. (Book: State, "Watching values".)
+
+include "../../crates/graph-html/html.graph";
+
+//! ## A room
+//!
+//! Two buttons warm the room and cool it. The temperature is worked out from how many of
+//! each it heard: no earlier value of itself is needed.
+
+Warmer: { id };
+Cooler: { id };
+
+room: Receiver: Component: {
+    id,
+    temperature: 20 + [w for w: Warmer in events_in].len - [
+        c
+        for c: Cooler in events_in
+    ].len,
+    view: p: { body: [
+        f"{temperature}° ",
+        button: { onclick: Warmer, body: "warmer" },
+        button: { onclick: Cooler, body: "cooler" },
+    ] },
+};
+
+//! ## When it gets too hot
+//!
+//! `room.temperature > 22` is a plain value, true or false; `When` asks the runtime to watch
+//! it, and sends `TooHot` to the alerts each time it becomes true.
+
+TooHot: { id };
+
+alerts:  Receiver: Component: { id, view: p: { body: f"too hot {events_in.len} times" } };
+too_hot: When: { id, condition: room.temperature > 22, send: TooHot: { to: alerts } };
+
+//! ## Every change
+//!
+//! A `Watch` works for any value. Each change of the temperature comes to `changes` as a
+//! `Changed`, which shows the newest.
+
+Changed: { id, old: Int | None, new: Int };
+
+changes: Receiver: Component: {
+    id,
+    watch: Watch: { value: room.temperature, on_change: Changed },
+    view: p: { body: match events_in[-1] {
+        c: Changed => f"was {c.old ?? \"nothing\"}, now {c.new}",
+        _          => "",
+    } },
+};
+
+page: BrowserPage: { id, view: div: { body: [room, alerts, changes] } }

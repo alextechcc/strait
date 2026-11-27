@@ -190,6 +190,60 @@ impl fmt::Display for Refusal {
 }
 impl std::error::Error for Refusal {}
 
+/// How many events one event handed to a program on events may cause before `handle` stops
+/// (the evaluator's runtime has the same): `App::set_limit` changes it.
+pub const EVENT_LIMIT: usize = 500;
+
+/// One event handed in caused more events than the limit: a cascade that does not end (an
+/// event that answers itself, or two things that answer each other), a bug in the program
+/// rather than an event a program handles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cascade {
+    /// The event handed in, as Rust shows it.
+    pub event: String,
+    /// The limit it went past.
+    pub limit: usize,
+}
+
+impl fmt::Display for Cascade {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the event handed in as `{}` caused more than {} events: a cascade that does not end",
+            self.event, self.limit
+        )
+    }
+}
+impl std::error::Error for Cascade {}
+
+/// Why `handle` gave no answer, for a program that can both have a value with none and a
+/// cascade.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stop {
+    Refused(Refusal),
+    Cascade(Cascade),
+}
+
+impl From<Refusal> for Stop {
+    fn from(r: Refusal) -> Stop {
+        Stop::Refused(r)
+    }
+}
+impl From<Cascade> for Stop {
+    fn from(c: Cascade) -> Stop {
+        Stop::Cascade(c)
+    }
+}
+impl fmt::Display for Stop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Stop::Refused(r) => r.fmt(f),
+            Stop::Cascade(c) => c.fmt(f),
+        }
+    }
+}
+impl std::error::Error for Stop {}
+
 /// `settle` stopped: a value demanded its own result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trap {
@@ -288,6 +342,13 @@ impl<T> Vector<T> {
     }
     pub fn iter(&self) -> impl Iterator<Item = &T> + '_ {
         (0..self.len).map(move |i| self.get(i).unwrap())
+    }
+    /// Whether a member is equal to `x`, as a slice's `contains` answers.
+    pub fn contains(&self, x: &T) -> bool
+    where
+        T: PartialEq,
+    {
+        self.iter().any(|m| m == x)
     }
     /// The identity of the vector, given the identity of an element. Unchanged subtrees
     /// are not visited again.

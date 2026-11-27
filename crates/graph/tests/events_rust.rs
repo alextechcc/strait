@@ -241,6 +241,187 @@ program! { form {
     }
 }
 
+program! { todos {
+    Add: { id, title: Str };
+    Toggle: { id };
+    Delete: { id };
+
+    Row: Receiver: {
+        title:   Str,
+        done:    [t for t: Toggle in events_in].len % 2 == 1,
+        deleted: events_in is [.._, Delete, .._],
+    };
+    Todos: Receiver: {
+        adds: [a for a: Add in events_in],
+        rows: OrderedMap: { pairs: [[n, Row: { id: id[n], title: adds[n].title }] for n in 0..adds.len] },
+        shown: [r.title for r: { deleted: false } in rows.values],
+    };
+    todos: Todos: { id };
+}
+    fn to_text(to: &To) -> String {
+        match to {
+            To::Todos => "todos".into(),
+            To::TodosRow(n) => format!("todos.rows.at[{n}]"),
+            To::Topic(t) => format!("{t:?}"),
+        }
+    }
+
+    fn text(e: &In) -> String {
+        match e {
+            In::Add { to, title } => format!("Add: {{ to: {}, title: {title:?} }}", to_text(to)),
+            In::Toggle { to } => format!("Toggle: {{ to: {} }}", to_text(to)),
+            In::Delete { to } => format!("Delete: {{ to: {} }}", to_text(to)),
+        }
+    }
+
+    #[test]
+    fn the_app_and_the_evaluator_agree() {
+        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, start) = App::new();
+        assert!(first.is_empty() && start.is_empty());
+        let script = [
+            In::Add { to: To::Todos, title: "milk".into() },
+            In::Add { to: To::Todos, title: "eggs".into() },
+            In::Add { to: To::Todos, title: "tea".into() },
+            In::Toggle { to: To::TodosRow(1) },
+            In::Delete { to: To::TodosRow(0) },
+            In::Add { to: To::Todos, title: "jam".into() },
+            In::Toggle { to: To::TodosRow(3) },
+            In::Toggle { to: To::TodosRow(3) },
+            In::Toggle { to: To::TodosRow(0) },
+            In::Add { to: To::TodosRow(2), title: "x".into() },
+            In::Toggle { to: To::Todos },
+            In::Delete { to: To::TodosRow(2) },
+            In::Delete { to: To::TodosRow(0) },
+            In::Delete { to: To::TodosRow(2) },
+            In::Add { to: To::Topic("all".into()), title: "y".into() },
+        ];
+        for rust in script {
+            let t = text(&rust);
+            assert!(app.handle(rust).is_empty());
+            assert!(ev.handle(&t).unwrap_or_else(|e| panic!("{t}: {e}")).is_empty());
+            // `todos.shown`, worked out from the rows as the program says
+            let shown: Vec<String> = app.todos_rows.iter().filter(|r| !r.deleted).map(|r| format!("{:?}", r.title)).collect();
+            assert_eq!(format!("[{}]", shown.join(", ")), ev.show("todos.shown").unwrap(), "{t}");
+            assert_eq!(app.todos_rows.len().to_string(), ev.show("todos.rows.values.len").unwrap(), "{t}");
+            for (n, row) in app.todos_rows.iter().enumerate() {
+                assert_eq!(row.done.to_string(), ev.show(&format!("todos.rows.at[{n}].done")).unwrap(), "{t}: row {n}");
+                assert_eq!(row.deleted.to_string(), ev.show(&format!("todos.rows.at[{n}].deleted")).unwrap(), "{t}: row {n}");
+                assert_eq!(format!("{:?}", row.title), ev.show(&format!("todos.rows.values[{n}].title")).unwrap(), "{t}: row {n}");
+            }
+        }
+        assert_eq!(app.todos_rows.len(), 4);
+        // a key with no row: nobody hears it (the evaluator cannot write such an address)
+        assert!(app.handle(In::Toggle { to: To::TodosRow(9) }).is_empty());
+    }
+}
+
+// ---- events that answer events: a run-time queue, in the log's order, with the limit
+
+program! { order {
+    Go: { id }; Ping: { id }; Pong: { id }; Note: { id };
+    starter: Receiver: Sender: { id, events_out: match events_in[-1] { _: Go => [Ping: { to: echo }, Note: { to: rec }], _ => [] } };
+    echo: Receiver: Sender: { id, events_out: match events_in[-1] { _: Ping => [Pong: { to: rec }], _ => [] } };
+    rec: Receiver: { id, lines: [e.id for e in events_in] };
+}
+    fn lines(app: &App) -> String {
+        let kinds: Vec<String> = app.rec_lines.iter().map(|k| format!("{k:?}")).collect();
+        format!("[{}]", kinds.join(", "))
+    }
+
+    /// `Note` was sent after `Ping`, so `rec` hears it before `Ping`'s answer `Pong`: all the
+    /// answers to one event come before any answer to those answers.
+    #[test]
+    fn the_app_and_the_evaluator_agree() {
+        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, start) = App::new();
+        assert!(first.is_empty() && start.is_empty());
+        for (rust, text) in [
+            (In::Go { to: To::Starter }, "Go: { to: starter }"),
+            (In::Ping { to: To::Rec }, "Ping: { to: rec }"),
+            (In::Go { to: To::Starter }, "Go: { to: starter }"),
+        ] {
+            assert!(app.handle(rust).unwrap().is_empty());
+            assert!(ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}")).is_empty());
+            assert_eq!(lines(&app), ev.show("rec.lines").unwrap(), "{text}");
+        }
+        assert_eq!(lines(&app), "[Note, Pong, Ping, Note, Pong]");
+    }
+}
+
+program! { rally {
+    Ball: { id, n: Int };
+    left: Receiver: Sender: { id, events_out: match events_in[-1] { b: Ball => match b.n > 0 { true => [Ball: { to: right, n: b.n - 1 }], false => [] }, _ => [] } };
+    right: Receiver: Sender: { id, events_out: match events_in[-1] { b: Ball => match b.n > 0 { true => [Ball: { to: left, n: b.n - 1 }], false => [] }, _ => [] } };
+    hits: Receiver: { listens_to: [left, right], count: events_in.len };
+}
+    /// Two things that answer each other: each event to one is answered while `n` lasts; past
+    /// the limit for one handed-in event, `handle` stops with an error naming it, as the
+    /// evaluator does.
+    #[test]
+    fn the_app_and_the_evaluator_agree() {
+        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, _) = App::new();
+        assert!(app.handle(In::Ball { to: To::Left, n: 3 }).unwrap().is_empty());
+        assert!(ev.handle("Ball: { to: left, n: 3 }").unwrap().is_empty());
+        assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
+        assert_eq!(app.hits_count, 4);
+        // a limit of its own: a run of 6 events fits 6, not 5
+        app.set_limit(6);
+        ev.set_limit(6);
+        assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_ok());
+        assert!(ev.handle("Ball: { to: left, n: 5 }").is_ok());
+        assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
+        app.set_limit(5);
+        ev.set_limit(5);
+        assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_err());
+        assert!(ev.handle("Ball: { to: left, n: 5 }").is_err());
+        // (after a cascade stops, what was left of it is in the evaluator's log, unhandled,
+        // and dropped by the app: the two are compared afresh)
+        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, _) = App::new();
+        // the evaluator's limit and the app's are the same
+        let stop = app.handle(In::Ball { to: To::Right, n: 1000 }).unwrap_err();
+        let e = ev.handle("Ball: { to: right, n: 1000 }").unwrap_err();
+        assert_eq!(e.code, "E-EVENTS-LIMIT");
+        assert_eq!(stop.limit, graph_runtime::EVENT_LIMIT);
+        assert_eq!(stop.event, "Ball { to: Right, n: 1000 }");
+    }
+}
+
+program! { mirror {
+    Increment: { id }; Changed: { id, old: Int | None, new: Int }; Show: { id, n: Int };
+    display: Entity: { id };
+    a: Receiver: { id, count: events_in.len };
+    b: Receiver: { id, count: events_in.len };
+    mirror: Receiver: Sender: { id, watch: Watch: { value: a.count, on_change: Changed }, events_out: match events_in[-1] { c: Changed => [Increment: { to: b }], _ => [] } };
+    shower: Receiver: Sender: { id, watch: Watch: { value: b.count, on_change: Changed }, events_out: match events_in[-1] { c: Changed => [Show: { to: display, n: c.new }], _ => [] } };
+}
+    fn texts(out: &[Out]) -> Vec<String> {
+        out.iter().map(|Out::Show { n }| format!("Show: {{ to: display, n: {n} }}")).collect()
+    }
+
+    /// A watch whose event changes another watched value: the watches look again until
+    /// nothing changes.
+    #[test]
+    fn the_app_and_the_evaluator_agree() {
+        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, start) = App::new();
+        assert_eq!(texts(&start), evaluated(&first));
+        assert_eq!(texts(&start), vec!["Show: { to: display, n: 0 }", "Show: { to: display, n: 1 }"]);
+        for (rust, text) in [
+            (In::Increment { to: To::A }, "Increment: { to: a }"),
+            (In::Increment { to: To::B }, "Increment: { to: b }"),
+            (In::Show { to: To::A, n: 1 }, "Show: { to: a, n: 1 }"),
+        ] {
+            let a = texts(&app.handle(rust).unwrap());
+            let b = evaluated(&ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}")));
+            assert_eq!(a, b, "{text}");
+            assert_eq!(app.b_count.to_string(), ev.show("b.count").unwrap(), "{text}");
+        }
+    }
+}
+
 program! { timer {
     Push: { id }; Lock: { id }; Unlock: { id };
     Closed: id; Open: id; Locked: id;
@@ -260,10 +441,10 @@ program! { timer {
     StopTimer:  { id };
 
     TimedDoor: Door: Receiver: Sender: {
-        events_out: match [events_in[-1] is (in on), before.state, state] {
-            [true, Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
-            [true, Open, Closed] => [StopTimer: { to: clock }],
-            _                    => [],
+        events_out: match [before.state, state] {
+            [Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
+            [Open, Closed] => [StopTimer: { to: clock }],
+            _              => [],
         },
     };
     garage: TimedDoor: { id };
@@ -294,7 +475,9 @@ program! { timer {
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
             (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::StartTimer { to: To::Garage, every_ms: 5 }, "StartTimer: { to: garage, every_ms: 5 }"),
+            (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
+            (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::Lock { to: To::Garage }, "Lock: { to: garage }"),
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
             (In::Unlock { to: To::Garage }, "Unlock: { to: garage }"),
@@ -385,7 +568,7 @@ program! { viewer {
 program! { http {
     Request: { id, conn: Id, method: Str, path: Str };
     Reply:   { id, status: Int32, body: Str };
-    client:  { id };
+    client:  Entity: { id };
 
     hello: Receiver: Sender: {
         listens_to: ["http"],
@@ -401,7 +584,6 @@ program! { http {
                 let to = match to {
                     Id::Client => "client".to_string(),
                     Id::Host(n) => format!("host {n}"),
-                    other => format!("{other:?}"),
                 };
                 format!("Reply: {{ to: {to}, status: {status}, body: {body:?} }}")
             })

@@ -1,0 +1,57 @@
+// Generated from `03_machines.notebook` by `cargo graph program`: edit the notebook, not this file.
+//! # Events 3 of 6: machines
+//!
+//! Most things need no earlier value of themselves: a count is how many events were heard.
+//! A thing whose value after an event follows from its value before it is a `Machine`. It
+//! steps on `Init`, where it begins, and on each event of a kind in `on`; `event` is the
+//! event of the step, and `before` the value the event arrived to. (Book: State, "Machines".)
+//!
+//! ## A thermostat
+//!
+//! Two fields are kept: the temperature wanted and the one measured. One `match` on `event`
+//! gives both: `Init`'s arm the start, every other arm the value as before with one field
+//! changed. `heating` only follows from the two, so it is written plainly.
+
+include "../../crates/graph-html/html.graph";
+
+SetTarget: { id, value: Int32 };
+Measured:  { id, value: Int32 };
+
+Thermostat: Machine: {
+    on: [SetTarget, Measured],
+    { target: Int32, temperature: Int32 }: match event {
+        Init         => { target: 20, temperature: 18 },
+        t: SetTarget => { ..before, target: t.value },
+        m: Measured  => { ..before, temperature: m.value },
+    },
+    heating: temperature < target,
+};
+
+//! The kind holds the logic, so a history can be given to it by hand. Both statements about
+//! `check` hold, so the program builds only if the thermostat heats after these two events.
+
+check: (Thermostat: { events_in: [
+    SetTarget: { value: 22 },
+    Measured:  { value: 21 },
+] }).heating;
+check: true;
+
+//! ## On a page
+//!
+//! `hall` is one thermostat that receives what is sent to it. Each button holds an event
+//! with its value; `states` is every value the thermostat has had, oldest first.
+
+hall: Thermostat: Receiver: Component: {
+    id,
+    view: div: { body: [
+        p:      { body: f"wanted {target}°, measured {temperature}°" },
+        p:      { body: match heating { true => "heating", false => "off" } },
+        button: { onclick: SetTarget: { value: 18 }, body: "want 18°" },
+        button: { onclick: SetTarget: { value: 22 }, body: "want 22°" },
+        button: { onclick: Measured: { value: 19 }, body: "the room reads 19°" },
+        button: { onclick: Measured: { value: 23 }, body: "the room reads 23°" },
+        p:      { body: f"{states.len} steps so far" },
+    ] },
+};
+
+page: BrowserPage: { id, view: hall };

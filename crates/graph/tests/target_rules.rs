@@ -423,7 +423,9 @@ fn a_list_a_loop_reads_is_lent_as_a_slice() {
         "Thread: { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
          export Thread;",
     );
-    assert!(code.contains("c0 : & [i32]"), "{code}");
+    // (codegen loop 3: the body, one expression, is written in the loop, so the slice is
+    // read where it is lent)
+    assert!(code.contains("inputs . ids . as_slice () . contains"), "{code}");
     assert!(!code.contains("Vector"), "{code}");
     assert!(!code.contains("fn condition"), "{code}");
     use graph::graph_std::VecList;
@@ -613,4 +615,132 @@ fn a_key_only_asked_about_is_contains_key() {
         comments: graph::graph_std::VecList::from_vec(vec![c("bo")]),
     })
     .is_err());
+}
+
+// ---------------------------------------------------------------- codegen loop 3
+
+mod each_member {
+    graph::graph! {
+        Users:    3 | 5 | 8;
+        Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
+        Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
+        Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+        export Fixed; export Authored; export Thread;
+    }
+}
+
+const EACH_MEMBER: &str = "Users:    3 | 5 | 8;
+    Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
+    Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
+    Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+    export Fixed; export Authored; export Thread;";
+
+/// A test of each member of a list: a member compared with the members of a list is
+/// `contains`, one number among known numbers is `matches!`, the loop's body (one
+/// expression) is written in the loop, a field bound once and read once is read where it
+/// is; and the refusal says what each member must hold, in the language's words.
+#[test]
+fn a_test_of_each_member_is_written_in_the_loop_and_said_in_the_refusal() {
+    let code = expand(EACH_MEMBER);
+    assert!(code.contains(". all (| x | inputs . ids . as_slice () . contains (& x . user))"), "{code}");
+    assert!(code.contains(". all (| x | x . user == inputs . author)"), "{code}");
+    assert!(code.contains(". all (| x | matches ! (x . user , 3 | 5 | 8))"), "{code}");
+    assert!(!code.contains("fn member_comments"), "{code}");
+    assert!(!code.contains("any (|"), "{code}");
+    assert!(code.contains("\"`user: author` does not hold for every comment\""), "{code}");
+    assert!(code.contains("\"`user: in ids` does not hold for every comment\""), "{code}");
+    assert!(code.contains("\"`user: 3 | 5 | 8` does not hold for every member\""), "{code}");
+    assert!(!code.contains("the test"), "{code}");
+    use graph::graph_std::VecList;
+    let c = |u: i32| each_member::Comment { user: u, text: "hi".into() };
+    let t = each_member::Thread::new(each_member::ThreadInputs { ids: VecList::from_vec(vec![1, 2]), comments: VecList::from_vec(vec![c(2)]) });
+    assert_eq!(t.unwrap().count(), 1);
+    let refused = each_member::Thread::new(each_member::ThreadInputs { ids: VecList::from_vec(vec![1]), comments: VecList::from_vec(vec![c(2)]) });
+    assert!(refused.unwrap_err().to_string().contains("`user: in ids` does not hold for every comment"));
+    assert!(each_member::Authored::new(each_member::AuthoredInputs { author: 4, comments: VecList::from_vec(vec![c(4), c(4)]) }).is_ok());
+    assert!(each_member::Authored::new(each_member::AuthoredInputs { author: 4, comments: VecList::from_vec(vec![c(4), c(5)]) }).is_err());
+    assert!(each_member::Comments::new(VecList::from_vec(vec![c(3), c(8)])).is_ok());
+    assert!(each_member::Comments::new(VecList::from_vec(vec![c(3), c(4)])).is_err());
+}
+
+mod walked {
+    graph::graph! {
+        Big:   { pairs: [[Str, Int32]; _], big: [v for [_, v: > 2] in pairs] };
+        Total: { xs: [Int32; _], total: [x * 2 for x: > 0 in xs].sum };
+        Twice: { xs: [Int32; _], ys: [y + 1 for y in [x * 2 for x in xs]] };
+        export Big; export Total; export Twice;
+    }
+}
+
+/// A list a loop makes that one walk over it reads, and nothing else, is walked with it:
+/// one iterator (`filter(…).map(…)`, `map(…).sum()`), no run-time vector, no cell of its own.
+#[test]
+fn a_list_one_walk_reads_is_walked_with_it() {
+    let code = expand(
+        "Big:   { pairs: [[Str, Int32]; _], big: [v for [_, v: > 2] in pairs] };
+         Total: { xs: [Int32; _], total: [x * 2 for x: > 0 in xs].sum };
+         Twice: { xs: [Int32; _], ys: [y + 1 for y in [x * 2 for x in xs]] };
+         export Big; export Total; export Twice;",
+    );
+    assert!(!code.contains("Vector"), "{code}");
+    assert!(code.contains(". filter (| & x | x . 1 > 2) . map (| x | x . 1)"), "{code}");
+    assert!(code.contains(". filter (| & x | * x > 0) . map (| x | * x as i64 * 2)"), "{code}");
+    assert!(code.contains(". map (| x | * x as i64 * 2) . map (| x | x + 1)"), "{code}");
+    for s in ["Big", "Total", "Twice"] {
+        assert_eq!(fields(&code, s).matches("OnceCell").count(), 1, "{s}: the output's cell only: {code}");
+    }
+    use graph::graph_std::VecList;
+    let pairs = |ps: &[(&str, i32)]| VecList::from_vec(ps.iter().map(|(k, v)| (k.to_string(), *v)).collect());
+    let mut g = walked::Big::new(walked::BigInputs { pairs: pairs(&[("a", 1), ("b", 5), ("c", 3)]) });
+    assert_eq!(g.big().as_slice(), [5, 3]);
+    g.set_pairs(pairs(&[("a", 9)]));
+    assert_eq!(g.big().as_slice(), [9]);
+    let t = walked::Total::new(walked::TotalInputs { xs: VecList::from_vec(vec![-4, 1, 2]) });
+    assert_eq!(t.total(), 6);
+    let w = walked::Twice::new(walked::TwiceInputs { xs: VecList::from_vec(vec![1, 2]) });
+    assert_eq!(w.ys().as_slice(), [3, 5]);
+}
+
+mod field_names {
+    graph::graph! {
+        items: [[Str, Int32]; _];
+        item:  Str;
+        menu:  OrderedMap: { pairs: items };
+        export till: {
+            price: match menu.at {
+                NotUnique => -2,
+                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+            },
+        };
+    }
+}
+
+/// A step is named for the field the program reads it as, a field of one of the library's
+/// definitions too (`menu.at` is `at`), unless a field of the program's own names it; a field
+/// the library writes (`from` of `get`) names nothing. A map made in one pass with its test
+/// looks each name up and copies it only into the map.
+#[test]
+fn a_step_is_named_for_the_field_it_is() {
+    let code = expand(
+        r#"items: [[Str, Int32]; _];
+        item:  Str;
+        menu:  OrderedMap: { pairs: items };
+        export till: {
+            price: match menu.at {
+                NotUnique => -2,
+                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+            },
+        };"#,
+    );
+    let f = fields(&code, "Till");
+    assert!(f.contains("at : :: core :: cell :: OnceCell"), "{f}");
+    assert!(!code.contains("fn from"), "{code}");
+    assert!(!code.contains("Entry"), "{code}");
+    let pairs = |ps: &[(&str, i32)]| {
+        graph::graph_std::VecList::from_vec(ps.iter().map(|(k, v)| (k.to_string(), *v)).collect())
+    };
+    let mut g = field_names::Till::new(field_names::TillInputs { menu_pairs: pairs(&[("tea", 3), ("tea", 3)]), item: "tea".into() });
+    assert_eq!(g.price(), 3);
+    g.set_menu_pairs(pairs(&[("tea", 3), ("tea", 4)]));
+    assert_eq!(g.price(), -2);
 }

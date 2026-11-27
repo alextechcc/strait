@@ -439,7 +439,7 @@ no attribute that changes until it does); `events_in is [.._, Delete, .._]` is r
 names nothing. Not covered: keyed lists on the page (`keyed_changes` is not watched yet), and
 events nobody takes (`Unhandled`, an open question): the targets drop them.
 
-### The generator against these rules (ev-rustapp, 2026-11-27)
+### The generator against these rules (ev-rustapp, then ev-rustapp-2, 2026-11-27)
 
 `crates/graph-codegen/src/app.rs` writes the `App`; `crates/graph/tests/events_rust.rs` runs
 each program through `graph!` and the evaluator's runtime side by side, and
@@ -454,29 +454,42 @@ ratio under a ceiling:
 | `events_form.rs` | 47 | 41 | 1.15 |
 | `events_viewer.rs` | 63 | 73 | 0.86 |
 | `events_timer.rs` | 109 | 102 | 1.07 |
-| `events_http.rs` | 43 | 45 | 0.96 |
+| `events_http.rs` | 40 | 45 | 0.89 |
 | `events_filter.rs` | 71 | 92 | 0.77 |
 | `events_alarm.rs` | 114 | 139 | 0.82 |
-| `events_todos.rs` | — | — | not built |
+| `events_todos.rs` | 54 | 65 | 0.83 |
 | `events_page.rs` | — | — | not built |
 
-Rules 1–4 and 7, 8, 10–13, 15, 18, 19 are built as written, with these differences:
+Rules 1–5, 7–16, 18, 19 are built as written (round 2: rule 5 with things outside written as
+`Entity`, OPEN_QUESTIONS 99.9; rules 9 and 16, things made while running; rule 14, a parity
+as a flipped `bool`), with these differences:
 
-- Rule 5: `Id` also has a variant per kind. `client: { id }` and `Tick: { id }` are written
-  alike; telling a thing from a kind by its spelling would be a rule over names, so each is
-  both a kind (`In::Client`) and an id (`Id::Client`).
-- Rule 14: `[t for t: Toggle in events_in].len % 2 == 1` keeps the count and works the
-  parity out where it is read (a `bool` flipped is not built).
-- Rule 17: a watch keeps an `Option` always (the plain value when the first look is in `new`
-  is not built), and a watched value is kept beside the program's value.
+- Rule 17: a watch's memory is a plain value when every watch's first look is known when
+  compiling (its start is, nothing is sent before it, no event reads `old`), and `new()`
+  sends the first look's events; else an `Option` (the door, whose `DoorMoved` reads `old`).
+  The counter's target keeps an `Option`; the generator, following the rule, does not. A
+  watched value read by nothing else is still kept beside the program's value (the single
+  field is not built).
 - Rule 20: `Numeric` is the library type `graph_std::Numeric` (`plus`, `minus`, `times`,
   `cmp_ratio`), not an `enum` written per program; arithmetic is `Option`, the step of a
   state that may have none returns `Option`, and `handle` then returns `Result` and refuses
   from the first `None` on (`refused`).
-- Rule 6 (`Result` only where a value can have none) holds; the per-event limit as an error
-  (events that answer each other) is not built: such a program does not build yet.
-- Rules 9 (a receiver chosen by key) and 16 (`OrderedMap` as a `Vec`), the page (18's page
-  parts) and rule 17's single field are not built: `events_todos` and `events_page`.
+- Rule 6 holds, and also: where inline delivery would not give the log's order (an answer
+  inside before a later event, an answer outside before a later event outside, a later
+  event's fields read after an earlier one changed them, events that answer each other, a
+  watch's event that changes what is kept), the program gets a run-time queue (`handle`,
+  `drain`, `run`; answers to things inside pushed as `In`s; the watches looking again until
+  nothing changes) and `handle` returns `Result<Vec<Out>, graph_runtime::Cascade>`, the
+  limit (`graph_runtime::EVENT_LIMIT`, 500, as the evaluator's) set with `set_limit`
+  (`graph_runtime::Stop` when a value can also have none). `events_rust.rs`'s `order`,
+  `rally` and `mirror` check it against the evaluator; no target is written for it yet.
+- Things made while running are built for receivers that keep counts, parities, "one has
+  arrived", values worked out from what they were made from; not for ones that send, listen
+  to a channel, watch or are `Machine`s.
+- The page (18's page parts, `events_page`) is not built: it needs the lowering to work out
+  `html.graph`'s `parts_of`, `Diff`, `text_changes` and `attribute_change` (struct walks,
+  `for` of several parts, `.enumerated`, list patterns with a rest, `Html` written out with
+  run-time holes) and `Command` as `graph_html::patch::Command`.
 - Every `(kind, to)` is its own arm, identical arms joined with `|`; a `Machine` that sends
   repeats its send per kind it steps on (the timer), where the target steps once on a
   `DoorEvent` and sends once.
@@ -661,3 +674,109 @@ What is left, by general cause (input for the next round):
 - **Steps named by their term** (`s215` for `menu.at`): named for the field they are.
 - **`fields_by_name`'s `same_0`** (a `fn` comparing two `Point`s field by field, for `flat`'s
   cell) where `Point` derives `PartialEq`: goes with the `flat` question above.
+
+## Codegen loop 3 (2026-11-27): the waste loop 2 left, by general cause
+
+Generated lines against the target, before and after (ratio; targets not listed did not
+change):
+
+| target | before | after |
+| --- | ---: | ---: |
+| `members` | 273/219 (1.25) | 257/219 (1.17) |
+| `page` | 235/212 (1.11) | 205/212 (0.97) |
+| `picks` | 164/137 (1.20) | 161/137 (1.18) |
+| `lists` | 273/232 (1.18) | 270/232 (1.16) |
+| `ordered_map` | 125/90 (1.39) | 123/90 (1.37) |
+| `tagged` | 79/116 (0.68) | 77/116 (0.66) |
+| `shares` | 190/168 (1.13) | 192/168 (1.14) |
+
+The event targets did not change: what is longer there than the target (`events_form` 1.15,
+`events_timer` 1.07) is the `App`'s structure (`new` writing each field where the target
+derives `Default`; a `match` per event and target where the target matches the target once,
+or works out the step first and matches the states once), which is the event generator's.
+
+The general rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen loop
+3", or `tidy`'s tests):
+
+1. **A member compared with the members of a list is `contains`** (`ListOp::Contains`):
+   `ids.contains(&c.user)`, on a slice as on a run-time vector (graph-runtime's `Vector` got
+   the same `contains`), not `{ let x = c.user; ids.iter().any(|m| *m == x) }`. **One number
+   among known numbers or ranges is `matches!`** (`num_among`), however its `or`s nest, as
+   one text among known texts is: `matches!(c.user, 3 | 5 | 8)`. **A `let` of a field read
+   once is the field** (`tidy`, `let_of_field_read_once`, in a macro's arguments too). Then
+   **a small `fn` written where it is called is written there however they nest** (`tidy`
+   runs `inline_small_fns` until nothing changes: a loop body called in a condition that is
+   itself written in `new` was left behind), outside every struct's module too (a set's test
+   in its `new`), a lone `matches!(…)` being the `fn`'s expression; only a private `fn` is
+   inlined or dropped, and a bare name in a macro (`cells [names]`) is no call. `Thread`,
+   `Authored` and `Fixed`'s tests are each one closure in `new`, as the targets write them:
+   `.all(|x| inputs.ids.as_slice().contains(&x.user))`. `members` −16, `picks` −3.
+2. **A list a loop makes that one walk over it reads, and nothing else, is walked with it**
+   (`graph-compiler`'s `plan`, `walked_with`; `walk_iter`): a map or a filter read once by a
+   map, a filter, an `all`, a `sum` or a `join` that reads no input the list does not has no
+   slot, and the walks are one iterator: `xs.iter().filter(|&x| x.1 > 2).map(|x| x.1)`,
+   `.map(…).sum()`; a join writes each text into the one it makes. No run-time `Vector`, no
+   cell between. `page`'s comments (with rules 3, 5 and 6, `page` −30).
+3. **A step is named for the field it is** (`graph-compiler`, `Cx::name_term`): the field the
+   program writes a value as names it even on a struct made from one of the library's
+   (`db` of `UserProfile: Component: { db: … }`, `written` of `comment_list`), when no
+   definition of the library writes that field (`from` of `get: { from: … }` names nothing);
+   a field of the library's that the program reads names it too (`menu.at` is `at`), but
+   gives way to a field of the program's own; the map a choice gives is named for the field
+   too (`match … { NotUnique => {}, found => found }`). `ordered_map`'s `s215` is `at`,
+   `page`'s `s6101` `db`, `s6118` `each`, `html` `written`.
+4. **A condition on each member of a list says what fails** (`show_each`): "`user: author`
+   does not hold for every comment", "`user: in ids` …", "`author: in [k for k: _ in users]`
+   …", "`user: 3 | 5 | 8` does not hold for every member" (a set of lists), where it said
+   "`the test: true` does not hold". `members`, `picks`.
+5. **A map whose names must be unique is looked up, then added to** (one-pass and emptied
+   forms): `match m.get(k) { Some(was) if *was != *v => return None, Some(_) => {}, None => {
+   m.insert(k.clone(), *v); } }`, the key copied only into the map (the `Entry` form copied
+   it for every pair). `ordered_map` −4, `page`.
+6. **A step one other step reads, that reads no input its reader does not, has no cell**
+   (`lazy.rs`, `hosted`): it is worked out again exactly when its reader is, so it is a local
+   of the reader's work (`page`'s `written` in `talk`). **One of some known texts chosen in a
+   few operations is a `&'static str`** with no cell (`page`'s `class`). **A cell's work that
+   reads only inputs, one expression, is written in its cell** (`IN_PLACE`), as the targets
+   write `names`, `out`: no free `fn` and a call (one made the same way by two structs is
+   still shared, `share_steps`). `lists`' `label` and `tagged`'s `value` (−3, −2); `ordered_map`'s
+   `names` and `shares`' `out` (+2 each: `prettyplease` lays the closure over more lines than
+   the call took).
+7. **A text made only to be written in a plain `{}` hole is not made** (`tidy`):
+   `format!("key {}", k.key)`, not `k.key.to_string()`.
+
+Ceilings lowered to where the generator is (`members` 1.18, `page` 0.97, `picks` 1.18,
+`lists` 1.17, `ordered_map` 1.37, `tagged` 0.67), and required patterns added so each rule
+stays (`targets_compare.rs`). One raised: `shares` 1.14 → 1.15, as rule 6 writes `out`'s
+work in its cell as the target does and `prettyplease` lays the closure over more lines than
+the `fn` and its call took (layout, not work). No target was changed.
+
+What is left, by general cause (input for round 4):
+
+- **Layout** (`sets` 1.37, `span`, `typed`, `clamp`, `unique`): `prettyplease` lays
+  `Refusal::new(…)` and a long signature (`update`, a setter) one part a line where the
+  targets write two lines. Formatting, not work.
+- **`fields_by_name`'s `flat`** (1.53): a struct output kept in a cell and lent (OPEN_QUESTIONS
+  78/80) where the target returns it by value; and its `same_0`. For the designer.
+- **A list a store keeps is walked as `.as_slice().iter()`** where `members`, `picks` and
+  `page` write `.iter()` (graph-std's `VecList` has it) but `lists` and `ordered_map` write
+  `.as_slice().iter()`: the targets disagree, and `prettyplease` breaks the longer chain over
+  five lines (`members`, `picks`). The targets should pick one.
+- **A step's `fn` over a list kept by a store takes the store** (`fn at(menu_pairs:
+  &VecList<…>)`, `let pairs = ….iter(); with_capacity(pairs.size_hint().0)`) where the target
+  takes the slice (`fn at(pairs: &[(String, i32)])`, `pairs.len()`): `ordered_map` 1.37.
+- **A text made and then copied into a format** (`page`'s `talk`: the comments joined into
+  `written`, then `format!("<ul…>{}</ul>", written)`): the join's step is hosted, so
+  `fused_join`'s `pre`/`post` form (one `String`, the format's text written around the walk)
+  is not reached. A format whose hole is a join it alone reads should write into one text.
+- **Steps the program does not name** (`page`'s `s6104`, whether the selected user is
+  missing, and `s6115`, the escaped name: made of the library's `get` and `esc`; `counter`'s
+  `s41`, `was + 1`, and `s44`, `now` before it is a `Count`): no field is that value; a name
+  from what they are made of (`user_missing`, `shown`) would need a rule of its own.
+- **A sum of a map is two maps** (`.map(|x| *x as i64 * 2).map(|v| v as i128).sum()`): the
+  widening to the sum's type is a map of its own.
+- **`Fixed`'s set type is `Comments`** where `members` names it `FixedComments` (but `lists`
+  names its `P`, `Xs` with no owner): the targets disagree on naming a member list's set
+  type; and its doc says "not in `comments`" where the target says "a member's `user` is not
+  in `Users`" (the member's set name is not kept to the generator).
+- **Events**: the `App`'s structure, for the event generator (see above).

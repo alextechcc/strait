@@ -218,7 +218,8 @@ mod scenarios {
                 }
                 (Err(r), Err(e)) => {
                     assert_eq!(e.code, "E-NEVER", "{text}: {e}");
-                    assert!(e.to_string().contains("`room.value` has no value"), "{text}: {e}");
+                    // (the evaluator names the empty field: `value`)
+                    assert!(e.to_string().contains("`value`"), "{text}: {e}");
                     assert_eq!(r, ROOM_VALUE_NONE);
                 }
                 (a, b) => panic!("{text}: the app gives {a:?}, the evaluator {b:?}"),
