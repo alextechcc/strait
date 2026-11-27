@@ -370,3 +370,6 @@ mod events_filter;
 
 #[path = "targets/events_alarm.rs"]
 mod events_alarm;
+
+#[path = "targets/events_page.rs"]
+mod events_page;
