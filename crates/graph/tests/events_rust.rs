@@ -491,6 +491,160 @@ program! { pool {
     }
 }
 
+// ---- a machine whose state is a list (TodoMVC's model, `targets/events_todomvc.rs`)
+
+program! { todomvc {
+    Todo:   { number: Int32, title: Str, done: Bool };
+    Filter: in ["all", "active", "completed"];
+    Nobody: id;
+
+    NewTodo:        { id, value: Str };
+    Toggle:         { id, which: Int32 };
+    ToggleAll:      { id };
+    StartEdit:      { id, which: Int32 };
+    SaveEdit:       { id, which: Int32, value: Str };
+    EditKey:        { id, which: Int32, value: Str };
+    Destroy:        { id, which: Int32 };
+    ShowOnly:       { id, filter: Filter };
+    ClearCompleted: { id };
+    SwitchTheme:    { id };
+
+    TodoMvc: Machine: {
+        on: [NewTodo, Toggle, ToggleAll, SaveEdit, Destroy, ClearCompleted],
+        { todos: [Todo; _] }: match event {
+            Init => { todos: [] },
+            typed: NewTodo => match typed.value.trim {
+                "" => before,
+                words => { todos: [
+                    ..before.todos,
+                    { number: steps.len - 1, title: words, done: false },
+                ] },
+            },
+            tick: Toggle => { todos: [
+                match one.number == tick.which {
+                    true  => { ..one, done: not one.done },
+                    false => one,
+                }
+                for one in before.todos
+            ] },
+            _: ToggleAll => { todos: [
+                { ..one, done: before.left > 0 }
+                for one in before.todos
+            ] },
+            save: SaveEdit => { todos: match save.value.trim {
+                "" => [one for one: .number != save.which in before.todos],
+                words => [
+                    match one.number == save.which {
+                        true  => { ..one, title: words },
+                        false => one,
+                    }
+                    for one in before.todos
+                ],
+            } },
+            gone: Destroy => { todos: [one for one: .number != gone.which in before.todos] },
+            _: ClearCompleted => { todos: [one for one: { done: false } in before.todos] },
+        },
+
+        filter: [show.filter for show: ShowOnly in events_in][-1] ?? "all",
+        edited: match [
+            e
+            for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in events_in
+        ][-1] { edit: StartEdit => edit.which, _ => Nobody },
+        theme: match [flip for flip: SwitchTheme in events_in].len % 2 {
+            0 => "light",
+            _ => "dark",
+        },
+
+        left:      [1 for { done: false } in todos].len,
+        completed: todos.len - left,
+        shown: match filter {
+            "active"    => [one for one: { done: false } in todos],
+            "completed" => [one for one: { done: true } in todos],
+            _           => todos,
+        },
+    };
+    todomvc: TodoMvc: Receiver: { id };
+}
+    fn todos(ts: &[Todo]) -> String {
+        let shown: Vec<String> = ts.iter().map(|t| format!("{{ done: {}, number: {}, title: {:?} }}", t.done, t.number, t.title)).collect();
+        format!("[{}]", shown.join(", "))
+    }
+
+    fn to_text(to: &To) -> String {
+        match to {
+            To::Todomvc => "todomvc".into(),
+            To::Topic(t) => format!("{t:?}"),
+        }
+    }
+
+    fn text(e: &In) -> String {
+        match e {
+            In::NewTodo { to, value } => format!("NewTodo: {{ to: {}, value: {value:?} }}", to_text(to)),
+            In::Toggle { to, which } => format!("Toggle: {{ to: {}, which: {which} }}", to_text(to)),
+            In::ToggleAll { to } => format!("ToggleAll: {{ to: {} }}", to_text(to)),
+            In::StartEdit { to, which } => format!("StartEdit: {{ to: {}, which: {which} }}", to_text(to)),
+            In::SaveEdit { to, which, value } => format!("SaveEdit: {{ to: {}, which: {which}, value: {value:?} }}", to_text(to)),
+            In::EditKey { to, which, value } => format!("EditKey: {{ to: {}, which: {which}, value: {value:?} }}", to_text(to)),
+            In::Destroy { to, which } => format!("Destroy: {{ to: {}, which: {which} }}", to_text(to)),
+            In::ShowOnly { to, filter } => format!("ShowOnly: {{ to: {}, filter: {:?} }}", to_text(to), filter.as_str()),
+            In::ClearCompleted { to } => format!("ClearCompleted: {{ to: {} }}", to_text(to)),
+            In::SwitchTheme { to } => format!("SwitchTheme: {{ to: {} }}", to_text(to)),
+        }
+    }
+
+    /// The list's state, the filter, the todo being edited and the theme, event by event,
+    /// as the evaluator has them (the script of `targets/events_todomvc.rs`).
+    #[test]
+    fn the_app_and_the_evaluator_agree() {
+        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, start) = App::new();
+        assert!(first.is_empty() && start.is_empty());
+        let t = || To::Todomvc;
+        let script = [
+            In::NewTodo { to: t(), value: "  Buy milk ".into() },
+            In::NewTodo { to: t(), value: "Walk the dog".into() },
+            In::NewTodo { to: t(), value: "   ".into() },
+            In::Toggle { to: t(), which: 1 },
+            In::ShowOnly { to: t(), filter: Filter::Active },
+            In::StartEdit { to: t(), which: 2 },
+            In::EditKey { to: t(), which: 2, value: "a".into() },
+            In::SaveEdit { to: t(), which: 2, value: "Walk the cat".into() },
+            In::NewTodo { to: t(), value: "Read".into() },
+            In::SwitchTheme { to: t() },
+            In::ToggleAll { to: t() },
+            In::ShowOnly { to: t(), filter: Filter::Completed },
+            In::Toggle { to: t(), which: 6 },
+            In::StartEdit { to: t(), which: 6 },
+            In::EditKey { to: t(), which: 6, value: "Escape".into() },
+            In::ToggleAll { to: t() },
+            In::ToggleAll { to: t() },
+            In::Toggle { to: t(), which: 6 },
+            In::ClearCompleted { to: t() },
+            In::SwitchTheme { to: t() },
+            In::NewTodo { to: t(), value: "Write".into() },
+            In::NewTodo { to: t(), value: "Post".into() },
+            In::StartEdit { to: t(), which: 14 },
+            In::SaveEdit { to: t(), which: 14, value: "  ".into() },
+            In::Toggle { to: t(), which: 99 },
+            In::Destroy { to: t(), which: 1 },
+            In::ShowOnly { to: t(), filter: Filter::All },
+            In::NewTodo { to: To::Topic("all".into()), value: "nobody hears".into() },
+            In::SwitchTheme { to: To::Topic("all".into()) },
+        ];
+        for rust in script {
+            let e = text(&rust);
+            assert!(app.handle(rust).unwrap_or_else(|err| panic!("{e}: {err}")).is_empty());
+            assert!(ev.handle(&e).unwrap_or_else(|err| panic!("{e}: {err}")).is_empty());
+            let show = |ev: &mut Evaluated, path: &str| ev.show(path).unwrap_or_else(|err| panic!("{e}: {path}: {err}"));
+            assert_eq!(todos(&app.todomvc.todos), show(&mut ev, "todomvc.todos"), "{e}");
+            assert_eq!(format!("{:?}", app.todomvc_filter.as_str()), show(&mut ev, "todomvc.filter"), "{e}");
+            assert_eq!(app.todomvc_edited.map_or("Nobody".to_string(), |n| n.to_string()), show(&mut ev, "todomvc.edited"), "{e}");
+            assert_eq!(format!("{:?}", if app.todomvc_theme { "dark" } else { "light" }), show(&mut ev, "todomvc.theme"), "{e}");
+        }
+        assert_eq!(todos(&app.todomvc.todos), r#"[{ done: false, number: 2, title: "Walk the cat" }, { done: false, number: 13, title: "Write" }]"#);
+    }
+}
+
 program! { timer {
     Push: { id }; Lock: { id }; Unlock: { id };
     Closed: id; Open: id; Locked: id;

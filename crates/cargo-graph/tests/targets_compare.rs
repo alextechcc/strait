@@ -867,6 +867,28 @@ fn events_alarm_against_its_target() {
 }
 
 #[test]
+fn events_todomvc_against_its_target() {
+    check_app(
+        "events_todomvc",
+        EVENTS_TODOMVC,
+        &[
+            // a struct the program defines, a closed choice of texts, a value or one id
+            "pub struct Todo { pub number: i32, pub title: String, pub done: bool, }",
+            "pub enum Filter { All, Active, Completed, }",
+            "todomvc_edited: Option<i32>,",
+            // a parity read by a `match`: one `bool` flipped
+            "self.todomvc_theme = !self.todomvc_theme;",
+            // a member that fits by a test made as the program runs
+            "if value == \"Escape\" { self.todomvc_edited = None; }",
+            // the list moved into the step and walked
+            "match ::core::mem::take(&mut self.todomvc).step(event)",
+            ".filter(|one| !one.done)",
+            "let left = self.todos.iter().filter(|x| !x.done).count();",
+        ],
+    );
+}
+
+#[test]
 fn events_todos_against_its_target() {
     check_app(
         "events_todos",
@@ -903,6 +925,7 @@ const EVENTS_MONITOR: f64 = 1.34;
 const EVENTS_ORDER: f64 = 0.93;
 const EVENTS_RALLY: f64 = 1.10;
 const EVENTS_MIRROR: f64 = 1.15;
+const EVENTS_TODOMVC: f64 = 1.24;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it
