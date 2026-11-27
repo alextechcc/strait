@@ -332,6 +332,30 @@ fn events_monitor_against_its_target() {
     );
 }
 
+/// The web sensor gives its window no store (`Window: [UInt16; <= 8]` alone): the program on
+/// events keeps it in a pool of as many as the set holds at most.
+#[test]
+fn a_bounded_list_with_no_store_is_a_pool() {
+    let path = format!("{}/../graph-web/examples/sensor.graph", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).expect(&path);
+    assert!(!text.contains("export Window"), "the web sensor names no store");
+    let dir = std::path::Path::new(&path).parent().map(|d| d.to_path_buf());
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            graph_codegen::expand(graph_compiler::Source::text(&text).relative_to(dir), graph_codegen::Tooling::Without).to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    let code = prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"));
+    assert!(!code.contains("compile_error"), "{code}");
+    assert!(has(&code, "pub type Window = ::graph_std::PoolVec<u16, WINDOW_LEN>;"), "{code}");
+    assert!(has(&code, "pub const WINDOW_LEN: usize = 8;"), "{code}");
+    assert!(has(&code, "Samples { to: To, counts: Window }"), "{code}");
+}
+
 #[test]
 fn card_against_its_target() {
     check_with(

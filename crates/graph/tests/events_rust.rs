@@ -466,6 +466,31 @@ program! { arithmetic {
     }
 }
 
+// ---- a list of a set the program gives no store: a pool of as many as the set holds at most
+
+program! { pool {
+    Window: [UInt16; <= 4];
+    Samples: { id, counts: Window }; Seen: { id, n: Int };
+    display: Entity: { id };
+    seen: Receiver: Sender: { listens_to: ["adc"], events_out: match events_in[-1] {
+        s: Samples => [Seen: { to: display, n: s.counts.len }],
+        _ => [],
+    } };
+}
+    #[test]
+    fn the_window_is_a_pool_of_four() {
+        use graph::graph_std::ListStore;
+        let _: graph::graph_std::PoolVec<u16, 4> = Window::from_members([1, 2, 3].into_iter());
+        assert_eq!(WINDOW_LEN, 4);
+        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, _) = App::new();
+        let counts = Window::from_members([7u16, 8, 9].into_iter());
+        let a: Vec<String> = app.handle(In::Samples { to: To::Topic("adc".into()), counts }).iter().map(|Out::Seen { n }| format!("Seen: {{ to: display, n: {n} }}")).collect();
+        let b = evaluated(&ev.handle("Samples: { to: \"adc\", counts: [7, 8, 9] }").unwrap());
+        assert_eq!(a, b);
+    }
+}
+
 program! { timer {
     Push: { id }; Lock: { id }; Unlock: { id };
     Closed: id; Open: id; Locked: id;
