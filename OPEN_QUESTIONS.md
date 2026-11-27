@@ -5306,4 +5306,19 @@ so too ("needs the program as it was at an event"); the runtime would have to ke
 machine's earlier states itself. Not built; machines that read only their own events (every
 case) are exact. *Recommendation:* the "program at an event" of the design's last section,
 when the program can be read as a value.
+
+**9. A statement `{ id }` with no other field: a kind of event, or a thing outside?** (raised
+2026-11-27 while the generator learnt to write the `App`) Case 9 writes `client: { id }`, and
+the targets read it as a thing outside (`Id::Client`, no `In::Client`); case 10 writes
+`Tick: { id }`, a kind (`In::Tick`). The two are written alike: only the spelling (a capital)
+tells them apart, and no rule of the core may read spelling. The runtime does not need to
+know (an id is an address, and any struct with an id is an event). The generator needs to,
+for `In` and `Id`. *Built:* a statement with an id of its own that is no thing is a kind
+(`In::Client`), and every such statement is also a variant of `Id` (so `conn: client.id`
+works). An `Entity` (`pager: Entity: { id }`) is a thing outside and no kind. *Other
+options:* (a) write things outside as `Entity` always (`client: Entity: { id }`), and keep
+kinds out of `Id`; (b) a kind is a statement some pattern or `:` reads as a set (but
+`Typed: { id, text: Str }` in case 6 is read by nothing, and Rust still hands it in).
+*Recommendation:* (a): `Entity` already says "one particular thing", and the examples would
+say what they mean.
 ||||||| e5082d4

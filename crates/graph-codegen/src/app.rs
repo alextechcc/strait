@@ -35,7 +35,7 @@
 
 use graph_compiler::Error;
 use graph_syntax::book as ast;
-use proc_macro2::{Delimiter, Group as TokGroup, Ident, Literal, Span, TokenStream, TokenTree};
+use proc_macro2::{Group as TokGroup, Ident, Literal, Span, TokenStream, TokenTree};
 use quote::{format_ident, quote};
 use std::cell::{Cell as StdCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -3903,6 +3903,5 @@ fn bind_inputs(ts: TokenStream) -> (TokenStream, Vec<String>) {
             })
             .collect()
     }
-    let _ = Delimiter::None;
     (rename(ts), found)
 }
