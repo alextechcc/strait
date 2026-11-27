@@ -337,3 +337,6 @@ mod ev_viewer;
 
 #[path = "targets/events/todos.rs"]
 mod ev_todos;
+
+#[path = "targets/events/http.rs"]
+mod ev_http;
