@@ -23,7 +23,7 @@ async function open(width, height) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", e => errors.push(e.message));
-  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("graph.book")) localStorage.removeItem(k); });
   await page.selectOption("#panels", "-reset"); await page.waitForTimeout(300);
   return { page, errors };
@@ -85,19 +85,19 @@ const settle = page => page.waitForTimeout(350);
   await hit.click(); await settle(page);
   check((await current(page)) === "match/arms-over-structs.md" && (await page.inputValue("#bookq")) === "", "a result opens its page and leaves the search");
   // an example copied into a new cell
-  const cellsBefore = await page.locator(".cell textarea").count();
+  const cellsBefore = await page.locator(".cell .cm-content").count();
   const block = page.locator('#bookbody .mdcode[data-lang="graph"]').first();
   const code = await block.locator("pre").textContent();
   await block.locator(".bk-copy").click(); await page.waitForTimeout(800);
-  const texts = await page.locator(".cell textarea").evaluateAll(ts => ts.map(t => t.value));
+  const texts = await page.locator(".cell .cm-content").evaluateAll(ts => ts.map(t => t.value));
   check(texts.includes(code) && texts.length >= cellsBefore, `the example is in a cell (${texts.length} cells)`);
   check((await block.locator(".bk-copy").textContent()).includes("copied"), "the button says it was copied");
   // the page last read is kept
-  await page.reload(); await page.waitForSelector(".cell textarea", { state: "attached" }); await page.waitForTimeout(600);
+  await page.reload(); await page.waitForSelector(".cell .cm-content", { state: "attached" }); await page.waitForTimeout(600);
   await page.selectOption("#panels", "book"); await settle(page);
   check((await current(page)) === "match/arms-over-structs.md", "the page last read is kept over a reload");
   // a deep link to a heading
-  await page.goto(base + "/#book-data/lists.md@lists-with-no-end"); await page.waitForSelector(".cell textarea", { state: "attached" }); await page.waitForTimeout(900);
+  await page.goto(base + "/#book-data/lists.md@lists-with-no-end"); await page.waitForSelector(".cell .cm-content", { state: "attached" }); await page.waitForTimeout(900);
   check((await current(page)) === "data/lists.md", "#book-data/lists.md@… opens the page");
   const h = page.locator("#bk-lists-with-no-end");
   const hb = await h.boundingBox(), bb = await page.locator("#bookbody").boundingBox();
@@ -136,8 +136,8 @@ const settle = page => page.waitForTimeout(350);
   const block = page.locator('#bookbody .mdcode[data-lang="graph"]').first();
   const code = await block.locator("pre").textContent();
   await block.locator(".bk-copy").click(); await page.waitForTimeout(800);
-  check(await page.locator(".cell textarea").first().isVisible(), "a copy goes to the notebook's tab");
-  const texts = await page.locator(".cell textarea").evaluateAll(ts => ts.map(t => t.value));
+  check(await page.locator(".cell .cm-content").first().isVisible(), "a copy goes to the notebook's tab");
+  const texts = await page.locator(".cell .cm-content").evaluateAll(ts => ts.map(t => t.value));
   check(texts.includes(code), "with the example in a cell");
   check(errors.length === 0, `no errors ${JSON.stringify(errors)}`);
 }

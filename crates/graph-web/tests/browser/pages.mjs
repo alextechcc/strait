@@ -27,7 +27,7 @@ async function open() {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("dialog", d => d.accept());
-  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
   const until = async (f, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await page.waitForTimeout(150); } return false; };
   return { ctx, page, errors, until };
 }

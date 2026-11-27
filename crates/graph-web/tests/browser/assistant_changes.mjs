@@ -33,11 +33,11 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.route("**/api/assistant/chat", r => { turn++; kept = turn; return r.fulfill({ contentType: "application/json", body: JSON.stringify({ turn }) }); });
   await page.route("**/api/assistant/turn", r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ turn: kept }) }));
   await page.route("**/api/assistant/events*", r => r.fulfill({ contentType: "text/event-stream", body: stream(events) }));
-  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
   // a notebook of three cells
   await page.click("#reset").catch(() => {});
   await page.waitForTimeout(600);
-  await page.locator(".cell textarea").first().fill("x: 1;");
+  await page.locator(".cell .cm-content").first().fill("x: 1;");
   await page.waitForTimeout(900);
   await page.selectOption("#panels", "assistant");
   await page.waitForSelector("#asstin", { state: "attached" });

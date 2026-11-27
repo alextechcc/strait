@@ -20,6 +20,10 @@
 // - a Markdown cell renders headings, lists, tables, quotes, links and code (as newlang),
 //   takes no HTML, edits on double-click and renders again on Shift+Enter; its code
 //   block's button puts the example into a new code cell;
+// - the editor: Tab and Shift+Tab indent and unindent (a selection of lines too), Enter keeps
+//   the indentation and adds a level after `{`, a closing bracket alone goes back a level,
+//   Esc leaves the text; a cell's Format lays it out (its value unchanged; one Ctrl+Z takes it
+//   back; a cell that does not read is left with a short note);
 // - the page fits a phone's width.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -38,19 +42,19 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.goto(pageUrl);
-  await page.waitForSelector(".cell textarea");
+  await page.waitForSelector(".cell .cm-content");
   page.on("dialog", d => d.accept());
   // a new notebook
   await page.click("#reset").catch(() => {});
   await settle(page);
-  const ta = page.locator(".cell textarea").first();
+  const ta = page.locator(".cell .cm-content").first();
   await ta.fill("// the starting value\nx: 3; // a comment\ny: x + 1");
   await settle(page); await settle(page);
   const rows = async () => (await page.locator(".cell").first().locator(".hint .hn").allTextContents()).map(t => t.replace(/\s+/g, " ").trim());
   const out = async () => ((await page.locator(".cell").first().locator(".out").textContent()) || "").trim();
   check((await rows()).length === 0, `${label}: while writing nothing is inline (what is decided by what is written is not runtime state) (${JSON.stringify(await rows())})`);
   check(/4$/.test(await out()), `${label}: the last line without \`;\` shows its value under the cell (${await out()})`);
-  check(!(await ta.inputValue()).includes("⟶"), `${label}: the hints are not part of the text`);
+  check(!(await ta.evaluate(t => t.value)).includes("⟶"), `${label}: the hints are not part of the text`);
   // M then Y, in command mode
   const cell = page.locator(".cell").first();
   await ta.press("Escape"); await cell.press("m"); await settle(page);
@@ -59,27 +63,27 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.locator(".cell").first().focus(); await page.locator(".cell").first().press("y"); await settle(page); await settle(page);
   const c1 = page.locator(".cell").first();
   check(!(await c1.evaluate(d => d.classList.contains("mdcell"))), `${label}: Y makes it code again`);
-  check((await c1.locator("textarea").count()) === 1 && (await c1.locator(".ed").isVisible()), `${label}: one editor`);
+  check((await c1.locator(".cm-content").count()) === 1 && (await c1.locator(".ed").isVisible()), `${label}: one editor`);
   check(!(await c1.locator(".mdview").isVisible()), `${label}: no Markdown view left on the code cell`);
-  check((await c1.locator("textarea").inputValue()).includes("// a comment"), `${label}: the comments are kept`);
+  check((await c1.locator(".cm-content").evaluate(t => t.value)).includes("// a comment"), `${label}: the comments are kept`);
   check((await rows()).length === 0 && /4$/.test(await out()), `${label}: after M, Y the cell shows what it showed`);
   // the md/code button both ways
   await c1.locator('[data-a="type"]').click(); await settle(page);
   await page.locator(".cell").first().locator('[data-a="type"]').click(); await settle(page); await settle(page);
   check((await page.locator(".cell").first().locator(".ed:visible").count()) === 1, `${label}: the md/code button both ways keeps one editor`);
   // a `;` keeps it quiet
-  await page.locator(".cell textarea").first().fill("x: 3;\ny: x + 1;");
+  await page.locator(".cell .cm-content").first().fill("x: 3;\ny: x + 1;");
   await settle(page); await settle(page);
   check((await out()) === "" && (await rows()).length === 0, `${label}: with \`;\` the cell shows nothing`);
-  await page.locator(".cell textarea").first().fill("x: 3;\nx + 10");
+  await page.locator(".cell .cm-content").first().fill("x: 3;\nx + 10");
   await settle(page); await settle(page);
   check(/13$/.test(await out()) && (await rows()).length === 0, `${label}: a bare expression's answer is the cell's output (${await out()})`);
 
   // always live: no running and paused; the cells are written in while the inputs are given
   check((await page.locator("#runtime").count()) === 0, `${label}: there is no Runtime button`);
-  await page.locator(".cell textarea").first().fill("n: Int32;\nm: n * 2;");
+  await page.locator(".cell .cm-content").first().fill("n: Int32;\nm: n * 2;");
   await settle(page); await settle(page); await page.waitForTimeout(2500);
-  check(!(await page.locator(".cell textarea").first().evaluate(t => t.readOnly)), `${label}: the text is never read-only`);
+  check(!(await page.locator(".cell .cm-content").first().evaluate(t => t.readOnly)), `${label}: the text is never read-only`);
   check((await page.locator('#cells .inslot[data-in="n"] input').count()) === 1, `${label}: the input n has its control at the cell that declares it`);
   const nIn = page.locator('#cells .inslot[data-in="n"] input').first();
   await nIn.fill("21"); await nIn.press("Enter"); await settle(page); await settle(page);
@@ -87,10 +91,10 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check(JSON.stringify(await rows()) === JSON.stringify([": is 21", ": is 42"]), `${label}: given n, n and m show their runtime state inline (${JSON.stringify(await rows())})`);
   // Runtime is the same editor: the text is there (read-only), and a word, a value and the
   // right-click menu answer as while writing
-  const rta = page.locator(".cell textarea").first();
+  const rta = page.locator(".cell .cm-content").first();
   check(await rta.isVisible(), `${label}: the editor is there with the values shown`);
   await page.locator(".cell").first().scrollIntoViewIfNeeded();
-  const wordAt = await page.evaluate(() => { const pre = document.querySelector(".cell .ed pre"); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (n.parentElement.closest(".hint")) continue; const i = n.data.indexOf("m"); if (i >= 0 && n.data.trim() === "m") { const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1); const q = rg.getBoundingClientRect(); return { x:q.left + q.width / 2, y:q.top + q.height / 2 }; } } return null; });
+  const wordAt = await page.evaluate(() => { const pre = document.querySelector(".cell .ed .cm-content"); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (n.parentElement.closest(".hint")) continue; const i = n.data.indexOf("m"); if (i >= 0 && n.data.trim() === "m") { const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1); const q = rg.getBoundingClientRect(); return { x:q.left + q.width / 2, y:q.top + q.height / 2 }; } } return null; });
   if (wordAt) {
     await page.mouse.move(wordAt.x, wordAt.y); await page.mouse.move(wordAt.x + 1, wordAt.y); await page.waitForTimeout(1800);
     check(await page.locator("#hovercard").isVisible(), `${label}: hovering a word opens its card`);
@@ -109,7 +113,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
 
   // ---- the list editor: an empty row last to type into, Enter, Backspace, Alt+↑/↓, the
   // limit, paste, a table for a list of structs, chips for a list of a few choices
-  await page.locator(".cell textarea").first().fill("tag Small;\ntag Large;\nnums: [Int32; <= 4];\nwords: [Str; _];\nitems: [{ name: Str, qty: Int32: >= 1 }; <= 3];\nsizes: [Small | Large; <= 3];\nf\"{nums.len} {words.len} {items.len} {sizes.len}\"");
+  await page.locator(".cell .cm-content").first().fill("tag Small;\ntag Large;\nnums: [Int32; <= 4];\nwords: [Str; _];\nitems: [{ name: Str, qty: Int32: >= 1 }; <= 3];\nsizes: [Small | Large; <= 3];\nf\"{nums.len} {words.len} {items.len} {sizes.len}\"");
   await settle(page); await settle(page); await page.waitForTimeout(1500);
   const lrow = p => page.locator(`#cells .row.inp[data-p="${p}"]`);
   const members = p => lrow(p).locator(".vrow:not(.vnew)");
@@ -180,26 +184,26 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check(/\[Str; _\]/.test(await lrow("words").locator(".inlab .inset").innerText()), `${label}: the set is under the name`);
 
   // Markdown: typography, safety, editing, code blocks as newlang with "to a cell"
-  await page.locator(".cell").first().locator("textarea").fill("");
-  await page.locator(".cell").first().locator("textarea").press("Escape");
-  await page.locator(".cell").first().locator("textarea").press("Escape");
+  await page.locator(".cell").first().locator(".cm-content").fill("");
+  await page.locator(".cell").first().locator(".cm-content").press("Escape");
+  await page.locator(".cell").first().locator(".cm-content").press("Escape");
   await page.locator(".cell").first().press("m"); await settle(page);
   const md = page.locator(".cell").first();
   await md.press("Enter");
-  await md.locator("textarea").fill("# Title\n\nSome *words* and `code`, a [link](https://example.com).\n\n- one\n- two\n\n1. first\n2. second\n\n> a quote\n\n| a | b |\n| - | -: |\n| 1 | 2 |\n\n<img src=x onerror=\"window.__pwned=1\"><script>window.__pwned=2</script>\n\n```\nanswer: 41 + 1;\n```\n");
-  await md.locator("textarea").press("Shift+Enter"); await settle(page);
+  await md.locator(".cm-content").fill("# Title\n\nSome *words* and `code`, a [link](https://example.com).\n\n- one\n- two\n\n1. first\n2. second\n\n> a quote\n\n| a | b |\n| - | -: |\n| 1 | 2 |\n\n<img src=x onerror=\"window.__pwned=1\"><script>window.__pwned=2</script>\n\n```\nanswer: 41 + 1;\n```\n");
+  await md.locator(".cm-content").press("Shift+Enter"); await settle(page);
   const view = page.locator(".cell").first().locator(".mdview");
   check(await view.isVisible(), `${label}: Shift+Enter renders the Markdown`);
   for (const sel of ["h1", "ul li", "ol li", "blockquote", "table th", "a[href^='https://']", "code", "pre .k-def, pre .k-num, pre span"])
     check((await view.locator(sel).count()) > 0, `${label}: Markdown renders ${sel}`);
   check(!(await page.evaluate(() => window.__pwned)) && (await view.locator("img, script").count()) === 0, `${label}: no HTML is run`);
   await page.locator(".cell").first().locator(".mdview").dblclick();
-  check(await page.locator(".cell").first().locator("textarea").isVisible(), `${label}: double-click edits it`);
-  await page.locator(".cell").first().locator("textarea").press("Shift+Enter"); await settle(page);
+  check(await page.locator(".cell").first().locator(".cm-content").isVisible(), `${label}: double-click edits it`);
+  await page.locator(".cell").first().locator(".cm-content").press("Shift+Enter"); await settle(page);
 
   // a card's own fields, and (toggled) all of them with where they come from
-  await page.locator(".cell textarea").last().fill("Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };"); await settle(page); await settle(page);
-  const kat = await page.evaluate(() => { const pre = [...document.querySelectorAll(".cell .ed pre")].pop(); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const i = n.data.indexOf("kitchen"); if (i >= 0) { const rg = document.createRange(); rg.setStart(n, i + 2); rg.setEnd(n, i + 3); const q = rg.getBoundingClientRect(); return { x:q.left + 1, y:q.top + q.height / 2 }; } } return null; });
+  await page.locator(".cell .cm-content").last().fill("Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };"); await settle(page); await settle(page);
+  const kat = await page.evaluate(() => { const pre = [...document.querySelectorAll(".cell .ed .cm-content")].pop(); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const i = n.data.indexOf("kitchen"); if (i >= 0) { const rg = document.createRange(); rg.setStart(n, i + 2); rg.setEnd(n, i + 3); const q = rg.getBoundingClientRect(); return { x:q.left + 1, y:q.top + q.height / 2 }; } } return null; });
   await page.mouse.move(kat.x, kat.y); await page.mouse.move(kat.x + 1, kat.y); await page.waitForTimeout(2200);
   const card = page.locator("#hovercard");
   if (await card.locator('button[data-f="own"][aria-pressed="false"]').count()) await card.locator('button[data-f="own"]').click();
@@ -213,14 +217,55 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
 
   // the prelude is a read-only tab after the notebook; a library name's definition is there
   check(JSON.stringify((await page.locator("#tabbar .tab").allTextContents()).slice(0, 2)) === JSON.stringify(["notebook", "prelude.graph"]), `${label}: prelude.graph is the first tab after the notebook`);
-  const pta = page.locator(".cell textarea").last();
+  const pta = page.locator(".cell .cm-content").last();
   await pta.fill("[3, 1, 2].sorted"); await settle(page);
-  await pta.focus(); await page.evaluate(() => { const t = [...document.querySelectorAll(".cell textarea")].pop(); const i = t.value.indexOf("sorted") + 2; t.setSelectionRange(i, i); });
+  await pta.focus(); await page.evaluate(() => { const t = [...document.querySelectorAll(".cell .cm-content")].pop(); const i = t.value.indexOf("sorted") + 2; t.setSelectionRange(i, i); });
   await pta.press("F12"); await page.waitForTimeout(2500);
   check(await page.locator('#tabbar .tab[aria-selected="true"]').textContent() === "prelude.graph", `${label}: F12 on sorted opens prelude.graph`);
-  check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly && t.value.includes("sorted:")), `${label}: there, read-only, with its source`);
+  check(await page.locator(".cell .cm-content").first().evaluate(t => t.readOnly && t.value.includes("sorted:")), `${label}: there, read-only, with its source`);
   check((await page.locator("#tabbar .tab[aria-selected=\"true\"] .tclose").count()) === 0, `${label}: it cannot be renamed or closed`);
   await page.locator('#tabbar .tab[data-t="-1"]').click(); await page.waitForTimeout(300);
+
+  // ---- the editor: Tab and Shift+Tab indent and unindent, Enter keeps the indentation and
+  // adds a level after an opening bracket, Format lays a cell out (one Ctrl+Z takes it back)
+  const ed = page.locator(".cell .cm-content").last();
+  const edVal = () => ed.evaluate(t => t.value);
+  const setText = (text, caret) => ed.evaluate((t, [x, c]) => { t.edit(0, t.value.length, x, c ?? x.length, "input.type"); t.focus(); }, [text, caret]);
+  await setText("");
+  await page.keyboard.press("Tab");
+  check(await edVal() === "    ", `${label}: Tab on an empty line writes four spaces (${JSON.stringify(await edVal())})`);
+  await setText("a: 1;\nb: 2;"); await ed.evaluate(t => t.setSelectionRange(0, t.value.length));
+  await page.keyboard.press("Tab");
+  check(await edVal() === "    a: 1;\n    b: 2;", `${label}: Tab with two lines selected indents both (${JSON.stringify(await edVal())})`);
+  check(await ed.evaluate(t => t.selectionStart <= 4 && t.selectionEnd === t.value.length), `${label}: and keeps them selected (${await ed.evaluate(t => [t.selectionStart, t.selectionEnd])})`);
+  await page.keyboard.press("Shift+Tab");
+  check(await edVal() === "a: 1;\nb: 2;", `${label}: Shift+Tab unindents both (${JSON.stringify(await edVal())})`);
+  await setText("p: {\n    x: 1,");
+  await page.keyboard.press("Enter");
+  check(await edVal() === "p: {\n    x: 1,\n    ", `${label}: Enter after a line indented 4 keeps 4 (${JSON.stringify(await edVal())})`);
+  await setText("p: {\n    q: {");
+  await page.keyboard.press("Enter");
+  check(await edVal() === "p: {\n    q: {\n        ", `${label}: Enter after \`{\` gives 8 (${JSON.stringify(await edVal())})`);
+  await page.keyboard.type("x: 1,"); await page.keyboard.press("Enter"); await page.keyboard.type("}");
+  check(await edVal() === "p: {\n    q: {\n        x: 1,\n    }", `${label}: a closing bracket typed on its own line goes back a level (${JSON.stringify(await edVal())})`);
+  await page.keyboard.press("Escape");
+  check(await page.locator(".cell").last().evaluate(d => d === document.activeElement), `${label}: Esc leaves the text for the cell`);
+  // Format: a cell laid out badly, laid out by the formatter; its value stays
+  const fcell = page.locator(".cell").last();
+  await setText("kitchen:{w:3,\n  h:4}"); await settle(page); await settle(page);
+  const fout = async () => ((await fcell.locator(".out").textContent()) || "").replace(/\s+/g, " ").trim();
+  const valueBefore = await fout();
+  await fcell.locator(".fmtbtn").click();
+  await page.waitForFunction(() => [...document.querySelectorAll(".cell .cm-content")].pop().value !== "kitchen:{w:3,\n  h:4}", null, { timeout:5000 }).catch(() => {});
+  check(await edVal() === "kitchen: { w: 3, h: 4 }", `${label}: Format lays the cell out (${JSON.stringify(await edVal())})`);
+  await settle(page); await settle(page);
+  check(valueBefore.includes("3") && await fout() === valueBefore, `${label}: and its value is unchanged (${valueBefore} / ${await fout()})`);
+  await ed.focus(); await page.keyboard.press("Control+z");
+  check(await edVal() === "kitchen:{w:3,\n  h:4}", `${label}: one Ctrl+Z takes the Format back (${JSON.stringify(await edVal())})`);
+  await setText("x: {"); await settle(page);
+  await fcell.locator(".fmtbtn").click(); await page.waitForTimeout(800);
+  check(await edVal() === "x: {" && /not formatted/.test(await fcell.locator(".fmtbtn").getAttribute("data-note") || ""), `${label}: a cell that does not read is left as it is, with a short note`);
+  await setText(""); await settle(page);
 
   // the page fits the width
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

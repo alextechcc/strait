@@ -142,11 +142,24 @@ of many fields, is drawn as its outline, its kind and the names of its fields
 (`banner: { current, show_user, view, … } ▸ 10 lines`), opened by a click on it or the
 cell's ▸ (`outlineOf` in `page.html`), as Jupyter collapses a long output.
 
-**Laying out a cell.** A code cell's **⋯ › Lay out the code** (Alt+Shift+F) lays its text
-out by the language's one layout (book: Style; `graph_syntax::format`, the same as
-`cargo graph fmt`) through `POST /api/format`, which answers only when the laid out text
-reads as the same program. The examples are laid out that way, and the Docs panel and the
-hover cards lay a definition out by it (`pretty`).
+**The editor.** Every text of code (a cell, Markdown or code, and the Rust tab's cell) is a
+CodeMirror 6 editor (`src/vendor/codemirror`, one bundle served from `/vendor/`; its README
+says how it is built): Tab and Shift+Tab indent and unindent by four spaces, a selection of
+lines too; Esc leaves the text for the cell (command mode), where Tab moves on; Enter keeps
+the line's indentation and adds a level after an opening bracket, and a closing bracket
+typed alone on its line goes back one; brackets are matched and closed; Ctrl+Z undoes, Ctrl+F
+searches. It is coloured by the page's own highlighter (`hl`, the same as the Book's and the
+Docs'), and a value worked out from the inputs is a widget in the text (`paintHints`).
+
+**Format.** A code cell's **Format** button (and its ⋯ menu, and Alt+Shift+F) lays its text
+out by the language's one layout (book: Style; `graph_syntax::notebook::format`, the same as
+`cargo graph fmt` on a notebook: each block laid out, the cell's last `;` or its lack and its
+REPL commands as they are) through `POST /api/format`, which answers only when the cell reads
+as code and the laid out text reads as the same program. The text is changed only when the
+layout differs, as one edit (one Ctrl+Z takes it back), the caret kept before the same
+character of code; a cell that does not read is left as it is, with a short note beside the
+button. The examples are laid out that way, and the Docs panel and the hover cards lay a
+definition out by it (`pretty`). Tested by `tests/browser/cells.mjs`.
 
 **Always live.** There is no running and paused, and no Runtime button. The cells are
 always written in; each input has its control at the cell that declares it; a value given runs the runner again and

@@ -20,7 +20,7 @@ try {
       await page.waitForFunction(() => document.getElementById("busy").hidden);
     };
     await page.goto(base);
-    await page.waitForSelector(".cell textarea");
+    await page.waitForSelector(".cell .cm-content");
     await page.selectOption("#examples", "error-sets");
     await page.waitForFunction(() => document.getElementById("rnstate").textContent.includes("built in"));
     await idle();
@@ -70,7 +70,7 @@ try {
     // (on a phone the Application tab is in front of the notebook: back to its cells)
     if (width < 600) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); }
     const source = 'a: Int32; b: Int32; export Pair: { a, b, first: f"a={a}", second: f"b={b}" };';
-    await page.locator(".cell textarea").first().fill(source);
+    await page.locator(".cell .cm-content").first().fill(source);
     await page.waitForFunction(() => document.querySelector('#apexports .ap-out[data-x="Pair"]'));
     await idle();
     await page.evaluate(() => document.getElementById("rnopen").click());

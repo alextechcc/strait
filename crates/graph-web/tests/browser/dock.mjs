@@ -12,7 +12,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
 const page = await ctx.newPage();
 const errors = []; page.on("pageerror", e => errors.push(e.message));
-await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
 await page.selectOption("#panels", "-reset"); await page.waitForTimeout(400);
 const groups = () => page.locator("#work .dv-groupview").count();
 const tab = t => page.locator("#work .dv-tab", { hasText: t }).first();
@@ -47,20 +47,20 @@ check((await page.locator("#work .dv-tab", { hasText: "Assistant" }).count()) ==
 // the layout is kept
 const before = await groups(), docsGroup = await groupOf("Docs");
 await page.waitForTimeout(400);
-await page.reload(); await page.waitForSelector(".cell textarea", { state:"attached" }); await page.waitForTimeout(800);
+await page.reload(); await page.waitForSelector(".cell .cm-content", { state:"attached" }); await page.waitForTimeout(800);
 await tab("Notebook").click(); await page.waitForTimeout(200);
 check((await groups()) === before && (await groupOf("Graph")) === (await groupOf("Notebook")), `the layout is kept over a reload (${await groups()} groups)`);
-check(await page.locator(".cell textarea").first().isVisible(), "the notebook still works");
+check(await page.locator(".cell .cm-content").first().isVisible(), "the notebook still works");
 // a layout that cannot be read gives the default
 await page.evaluate(() => localStorage.setItem("graph.dockview.v1", JSON.stringify({ grid: "broken" })));
-await page.reload(); await page.waitForSelector(".cell textarea", { state:"attached" }); await page.waitForTimeout(800);
+await page.reload(); await page.waitForSelector(".cell .cm-content", { state:"attached" }); await page.waitForTimeout(800);
 check((await groups()) === 2, "a broken saved layout gives the default one");
 await page.selectOption("#panels", "-reset"); await page.waitForTimeout(300);
 check(errors.length === 0, `no errors ${JSON.stringify(errors)}`);
 // a phone: the panes are tabs of one group, and are not dragged
 const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
 const pp = await phone.newPage();
-await pp.goto(base + "/"); await pp.waitForSelector(".cell textarea");
+await pp.goto(base + "/"); await pp.waitForSelector(".cell .cm-content");
 check((await pp.locator("#work .dv-groupview").count()) === 1, "a phone has one group of tabs");
 await pp.locator("#work .dv-tab", { hasText: "Graph" }).first().click(); await pp.waitForTimeout(300);
 check(await pp.locator("#viz").isVisible(), "a tab shows its pane");

@@ -58,10 +58,10 @@ async function open(viewport, scheme, phone) {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("dialog", d => d.accept());
-  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
   // (the layout kept from a visit before is not this test's)
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("graph.dockview")) localStorage.removeItem(k); });
-  await page.reload(); await page.waitForSelector(".cell textarea");
+  await page.reload(); await page.waitForSelector(".cell .cm-content");
   await page.click("#reset"); await page.waitForTimeout(800);
   const until = async (f, ms = 30000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await page.waitForTimeout(150); } return false; };
   return { ctx, page, errors, until };
@@ -78,7 +78,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   const tabOpen = () => page.evaluate(() => [...document.querySelectorAll("#work .dv-tab")].some(t => /Application/.test(t.textContent)));
   const toNotebook = async () => { if (phone) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); } };
   const toApp = async () => { await toNotebook(); await page.click("#rnopen"); await page.waitForTimeout(400); };
-  const program = async text => { await toNotebook(); await page.locator(".cell textarea").first().fill(text); };
+  const program = async text => { await toNotebook(); await page.locator(".cell .cm-content").first().fill(text); };
   const out = async () => ((await page.locator(".cell .out").first().innerText()) || "").trim();
   const tap = async l => { if (phone) await l.tap(); else await l.click(); };
   // the Rust section: no control of an input, no value of an output (those are the export's)
@@ -135,7 +135,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await tap(tabRow("level").locator(".ap-n"));
   check(await until(async () => await cellRow("level").isVisible() && (phone || await page.evaluate(() => document.activeElement?.closest?.("#cells .row.inp")?.dataset.p) === "level")), `${label}: an input's name goes to its control at its cell`);
   await toApp();
-  check(await page.locator("#rprust").evaluate(d => !d.open) && await page.locator("#rnta").evaluate(t => t.readOnly), `${label}: the Rust is under a closed curtain, read-only`);
+  check(await page.locator("#rprust").evaluate(d => !d.open) && await page.locator("#rnta .cm-content").evaluate(t => t.readOnly), `${label}: the Rust is under a closed curtain, read-only`);
   check(await rustHoldsNoValues(), `${label}: the Rust section holds no input control and no output value`);
   check(await page.locator("#apexports .ap-rustgave").count() === 0, `${label}: the Rust's run and the notebook agree: no difference shown`);
 
@@ -254,14 +254,14 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   // ---- Edit: Custom, put aside, brought back, and the generated Rust again
   await page.click("#rprustsum");
   await page.click("#rnedit");
-  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && !(await page.locator("#rnta").evaluate(t => t.readOnly))), `${label}: Edit makes the Rust one's own (Custom)`);
-  await page.locator("#rnta").evaluate(t => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
+  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && !(await page.locator("#rnta .cm-content").evaluate(t => t.readOnly))), `${label}: Edit makes the Rust one's own (Custom)`);
+  await page.locator("#rnta .cm-content").evaluate(t => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
   await page.keyboard.type("\n// mine\n");
   await page.waitForTimeout(1500);
   await page.selectOption("#rpkind", "Messages");
   check(await until(async () => /generated: Messages/.test(await page.textContent("#rprustsum")) && /restore/.test(await page.locator('#rpkind option[value="custom"]').textContent())), `${label}: picking a kind puts it aside, to restore`);
   await page.selectOption("#rpkind", "custom");
-  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && (await page.inputValue("#rnta")).includes("// mine")), `${label}: and it is brought back as it was`);
+  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && (await page.locator("#rnta .cm-content").evaluate(t => t.value)).includes("// mine")), `${label}: and it is brought back as it was`);
   await page.click("#rndefault");
   check(await until(async () => /generated: Messages/.test(await page.textContent("#rprustsum"))), `${label}: "Back to the generated Rust"`);
   check(await page.locator("#rprust").evaluate(d => d.open) && await rustHoldsNoValues(), `${label}: the Rust section, open, holds no input control and no output value (the counter's was, its now)`);

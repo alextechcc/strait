@@ -501,12 +501,13 @@ fn completion_through_the_web() {
     );
     assert_eq!(r["start"], 7, "{r}");
     assert_eq!(r["candidates"], serde_json::json!(["sum"]));
-    // the page completes with Tab in the input and shows suggestions
+    // the page completes with Tab in a cell (when suggestions are shown; else Tab indents)
+    // and shows suggestions
     let page = app.handle(&Request {
         method: "GET".into(),
         path: "/".into(),
         ..Default::default()
     });
-    assert!(page.body.contains("e.key === \"Tab\" && !e.shiftKey"));
+    assert!(page.body.contains("{ key:\"Tab\", run:() => { if (!$(\"chips\")?.children.length"));
     assert!(page.body.contains("id=\"chips\""));
 }

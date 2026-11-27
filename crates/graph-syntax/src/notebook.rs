@@ -214,6 +214,41 @@ pub fn program(src: &str) -> String {
     text
 }
 
+/// Whether a code cell reads as code: its statements (each `;` that is missing put back, its
+/// commands left out) make a program, or the statements before its last make one and its last
+/// is a question (an expression, `x + 1`).
+pub fn reads(cell: &str) -> bool {
+    let p = program(cell);
+    if crate::book::parse_program_str(&p).is_ok() {
+        return true;
+    }
+    // the last `;` outside brackets, texts and comments before the one at the end
+    let code: Vec<(usize, char)> = {
+        let mut out = Vec::new();
+        let (mut in_str, mut esc) = (false, false);
+        let mut at = 0;
+        for line in p.split_inclusive('\n') {
+            scan(line, &mut in_str, &mut esc, |i, c| out.push((at + i, c)));
+            at += line.len();
+        }
+        out
+    };
+    let mut depth = 0i32;
+    let mut semis = Vec::new();
+    for &(i, c) in &code {
+        match c {
+            '{' | '[' | '(' => depth += 1,
+            '}' | ']' | ')' => depth -= 1,
+            ';' if depth == 0 => semis.push(i),
+            _ => {}
+        }
+    }
+    let Some(&end) = semis.last() else { return false };
+    let start = semis.len().checked_sub(2).map_or(0, |k| semis[k] + 1);
+    let (before, last) = (&p[..start], &p[start..end]);
+    (before.trim().is_empty() || crate::book::parse_program_str(before).is_ok()) && crate::book::parse_expr_str(last.trim()).is_ok()
+}
+
 /// The program file written beside a notebook (`name` is the notebook's file name) for the
 /// tools that read programs (`cargo graph program` writes it): a line that says where it comes
 /// from, then `program`.
@@ -334,6 +369,16 @@ p: {
         assert_eq!(program("b: 2 // two; three\n"), "b: 2; // two; three\n");
         assert_eq!(program("s: \"a // b\"\n"), "s: \"a // b\";\n");
         assert_eq!(program("a: 1;\n"), "a: 1;\n");
+    }
+
+    #[test]
+    fn a_cell_reads_or_not() {
+        for ok in ["x: 3", "x: 3;", "a: 1;\na + 1", "a: 1;\n:type a", "// a note\nb: { c: 1 }  // shown"] {
+            assert!(reads(ok), "{ok}");
+        }
+        for bad in ["x: {", "x: 3 +", "a: 1;\n)("] {
+            assert!(!reads(bad), "{bad}");
+        }
     }
 
     #[test]

@@ -29,7 +29,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
     page.on("console", m => { if (!m.text().includes("Blocked")) console.log("  console:", m.text()); });
   }
   await page.goto(base + "/");
-  await page.waitForSelector(".cell textarea");
+  await page.waitForSelector(".cell .cm-content");
   await page.selectOption("#examples", "todomvc");
   // the page's frame: the one whose document has the app
   let frame = null;

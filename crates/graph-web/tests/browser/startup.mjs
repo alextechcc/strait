@@ -26,7 +26,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
     for (const t of ["Docs", "Assistant", "Rust: Types", "Graph", "Notebook"]) {
       await page.locator("#work .dv-tab", { hasText: t }).first().click(); await page.waitForTimeout(400);
     }
-    check(errors.length === 0 && await page.locator(".cell textarea").first().isVisible(), `${label}, ${front} in front: every pane opens`);
+    check(errors.length === 0 && await page.locator(".cell .cm-content").first().isVisible(), `${label}, ${front} in front: every pane opens`);
     await ctx.close();
   }
 }

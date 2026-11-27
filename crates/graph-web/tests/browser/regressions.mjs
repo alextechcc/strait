@@ -35,7 +35,7 @@ const base = process.argv[2] || "http://127.0.0.1:8799";
 let failed = 0;
 const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) failed++; };
 const settle = (page, ms = 900) => page.waitForTimeout(ms);
-const texts = page => page.locator(".cell textarea").evaluateAll(ts => ts.map(t => t.value));
+const texts = page => page.locator(".cell .cm-content").evaluateAll(ts => ts.map(t => t.value));
 // (a tab's name: its label, without the ✕ a file's tab has)
 const tabNames = page => page.locator("#tabbar [role=tab] .tlabel").allInnerTexts();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "graph-web-"));
@@ -47,11 +47,11 @@ const errors = [];
 page.on("pageerror", e => errors.push(e.message));
 let answer = "my.graph";
 page.on("dialog", d => d.accept(answer));
-await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
 const fresh = async () => {
   await page.click("#reset"); await settle(page, 600);
 };
-const first = () => page.locator(".cell textarea").first();
+const first = () => page.locator(".cell .cm-content").first();
 
 // ---- the Docs pane loads when its tab is brought forward
 await page.locator("#work .dv-tab", { hasText: "Docs" }).click(); await settle(page, 2000);
@@ -93,10 +93,10 @@ check(await page.locator("#addcell").isVisible(), "the notebook has its + again"
 
 // ---- a cell moved stays moved after a reload
 await first().fill("a: 1;"); await first().press("Shift+Enter"); await settle(page, 900);
-await page.locator(".cell textarea").nth(1).fill("b: 2;"); await settle(page, 1200);
+await page.locator(".cell .cm-content").nth(1).fill("b: 2;"); await settle(page, 1200);
 await page.locator(".cell").nth(1).hover(); await page.locator(".cell").nth(1).locator('[data-a="more"]').click();
 await page.locator("#ctxmenu button", { hasText: "Move up" }).click(); await settle(page, 1500);
-await page.reload(); await page.waitForSelector(".cell textarea"); await settle(page, 800);
+await page.reload(); await page.waitForSelector(".cell .cm-content"); await settle(page, 800);
 check(JSON.stringify(await texts(page)) === JSON.stringify(["b: 2;", "a: 1;"]), `a cell moved up is where it was put after a reload (${JSON.stringify(await texts(page))})`);
 
 // ---- a pinned Rust tab takes no cell
@@ -121,7 +121,7 @@ check(!after.some(t => t.includes("mine: 42")) && !(await tabNames(page)).includ
 answer = undefined;
 await page.locator("#tabbar [role=tab]").first().click();
 await page.selectOption("#examples", "inputs"); await settle(page, 3500);
-const outs = () => page.locator(".cell:not(.mdcell)").evaluateAll(cs => cs.map(c => [c.querySelector("textarea").value.trim().split("\n").pop().slice(0, 12), (c.querySelector(".out").innerText || "").replace(/\s+/g, " ").trim()]));
+const outs = () => page.locator(".cell:not(.mdcell)").evaluateAll(cs => cs.map(c => [c.querySelector(".cm-content").value.trim().split("\n").pop().slice(0, 12), (c.querySelector(".out").innerText || "").replace(/\s+/g, " ").trim()]));
 const shows = (list, last, re) => list.some(([l, o]) => l.startsWith(last) && re.test(o));
 {
   const o = await outs();
@@ -146,8 +146,9 @@ await first().fill("price: 12; // the price of one thing, written with a long co
 await first().evaluate(t => { const i = t.value.lastIndexOf("price") + 2; t.focus(); t.setSelectionRange(i, i); });
 await page.keyboard.press("Shift+F12"); await settle(page, 900);
 const marks = () => page.evaluate(() => {
-  const d = document.querySelector(".cell"), pre = d.querySelector("pre"), ed = d.querySelector(".ed").getBoundingClientRect(), v = d.querySelector("textarea").value;
-  const at = i => { const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let k = 0, n; while ((n = w.nextNode())) { if (i < k + n.data.length) { const r = document.createRange(); r.setStart(n, i - k); r.setEnd(n, i - k + 5); const q = r.getBoundingClientRect(); return [Math.round(q.left - ed.left), Math.round(q.top - ed.top)]; } k += n.data.length; } };
+  const d = document.querySelector(".cell"), view = d.querySelector(".cm-editor").cmView, ed = d.querySelector(".ed").getBoundingClientRect(), v = d.querySelector(".cm-content").value;
+  // where the text's own characters are drawn (the DOM's range over them)
+  const at = i => { const p = view.domAtPos(i), r = document.createRange(); r.setStart(p.node, p.offset); const e = view.domAtPos(i + 5); r.setEnd(e.node, e.offset); const q = r.getClientRects()[0] || r.getBoundingClientRect(); return [Math.round(q.left - ed.left), Math.round(q.top - ed.top)]; };
   return { have: [...d.querySelectorAll(".occ")].map(m => [Math.round(parseFloat(m.style.left)), Math.round(parseFloat(m.style.top))]), want: [at(0), at(v.lastIndexOf("price"))] };
 });
 const m1 = await marks();
@@ -166,7 +167,7 @@ check(JSON.stringify(m2.have) === JSON.stringify(m2.want) && JSON.stringify(m2.w
   const c2 = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const p2 = await c2.newPage();
   p2.on("pageerror", e => errors.push(e.message));
-  await p2.goto(base + "/"); await p2.waitForSelector(".cell textarea");
+  await p2.goto(base + "/"); await p2.waitForSelector(".cell .cm-content");
   await p2.selectOption("#examples", "sensor"); await settle(p2, 3500);
   const tab = t => p2.locator("#work .dv-tab", { hasText: t }).first();
   await tab("Graph").dragTo(tab("Notebook")); await settle(p2, 600);
@@ -234,7 +235,7 @@ check(JSON.stringify(m2.have) === JSON.stringify(m2.want) && JSON.stringify(m2.w
   const p2 = await ctx2.newPage();
   p2.on("pageerror", e => errors.push(e.message));
   const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await p2.waitForTimeout(10); } return false; };
-  await p2.goto(base + "/"); await p2.waitForSelector(".cell textarea");
+  await p2.goto(base + "/"); await p2.waitForSelector(".cell .cm-content");
   await p2.selectOption("#examples", "page");
   const row = p => p2.locator(`#apexports .row.inp[data-p="${p}"]`);
   const shown = () => p2.frameLocator('#apexports .ap-out[data-o="html"] iframe').locator("body").innerText({ timeout: 200 });

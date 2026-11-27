@@ -755,7 +755,15 @@ fn vendored_libraries_are_served_locally_without_a_session() {
     let js = "text/javascript; charset=utf-8";
     let _css = "text/css; charset=utf-8";
     let text = "text/plain; charset=utf-8";
-    let files: [(&str, &str, usize, usize, &str); 7] = [
+    let files: [(&str, &str, usize, usize, &str); 9] = [
+        (
+            "codemirror/codemirror.min.js",
+            js,
+            200_000,
+            600_000,
+            "cm-editor",
+        ),
+        ("codemirror/LICENSE", text, 5_000, 60_000, "MIT"),
         (
             "dockview/dockview-core.min.js",
             js,
@@ -853,7 +861,7 @@ fn the_page_loads_every_script_it_names_from_this_server() {
             found += 1;
         }
     }
-    for lib in ["dockview-core.min.js", "cytoscape.min.js", "elk-api.js"] {
+    for lib in ["codemirror.min.js", "dockview-core.min.js", "cytoscape.min.js", "elk-api.js"] {
         assert!(page.contains(lib), "{lib}");
     }
     // the layout worker is started from the page's script, not a tag

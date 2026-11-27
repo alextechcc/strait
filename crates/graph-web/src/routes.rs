@@ -224,10 +224,16 @@ impl App {
                 if code.len() > self.limits.max_program {
                     return Response::json(json!({ "error": "the text is too long" }));
                 }
-                let laid = graph_syntax::format::format(code);
-                let laid = if code.ends_with('\n') { laid } else { laid.trim_end_matches('\n').to_string() };
-                match graph_syntax::format::same_meaning(code, &laid) {
-                    Ok(()) => Response::json(json!({ "code": laid })),
+                // (a cell is laid out as a notebook's: its last `;`, or its lack, and its
+                // commands as they are)
+                if !graph_syntax::notebook::reads(code) {
+                    return Response::json(json!({ "error": "the cell does not read as code yet" }));
+                }
+                match graph_syntax::notebook::format(code) {
+                    Ok(laid) => {
+                        let laid = if code.ends_with('\n') { laid } else { laid.trim_end_matches('\n').to_string() };
+                        Response::json(json!({ "code": laid }))
+                    }
                     Err(why) => Response::json(json!({ "error": why })),
                 }
             }
@@ -770,6 +776,17 @@ pub(crate) const TEXT: &str = "text/plain; charset=utf-8";
 /// so the page needs no network beyond this server. Each directory's `README.md` says
 /// where its files come from and how to update them.
 pub const VENDOR: &[(&str, &str, &str)] = &[
+    // the editor of the cells
+    (
+        "/vendor/codemirror/codemirror.min.js",
+        JS,
+        include_str!("vendor/codemirror/codemirror.min.js"),
+    ),
+    (
+        "/vendor/codemirror/LICENSE",
+        TEXT,
+        include_str!("vendor/codemirror/LICENSE"),
+    ),
     // the docking panels
     (
         "/vendor/dockview/dockview-core.min.js",

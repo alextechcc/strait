@@ -31,7 +31,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   let errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("dialog", d => d.accept());
-  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
   const ids = await page.evaluate(async () => (await (await fetch("/api/examples")).json()).examples.map(e => e.id));
   for (const id of ids) {
     errors = [];

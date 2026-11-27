@@ -74,10 +74,17 @@
   .ed { position:relative; background:var(--edbg); border-radius:0 7px 0 0; border-bottom:1px solid var(--line); }
   .cell:not(:has(.out > *)):not(:has(.pv:not([hidden]))) .ed { border-radius:0 7px 7px 0; border-bottom:0; }
   .cell:focus-within:not(:focus) .ed { background:var(--edfocus); }
-  .ed pre, .ed textarea { margin:0; padding:8px 10px; white-space:pre-wrap; word-break:break-word; line-height:1.5; border:0; }
-  .ed pre { pointer-events:none; min-height:1.5em; }
-  .ed textarea::placeholder { color:var(--muted); }
-  .ed textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; background:transparent; color:transparent; caret-color:var(--fg); outline:none; overflow:hidden; }
+  /* the editor (CodeMirror): the cell's tinted box, the page's monospace and colours */
+  .ed .cm-editor { background:transparent; color:var(--fg); }
+  .ed .cm-editor.cm-focused { outline:none; }
+  .ed .cm-scroller { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; line-height:1.5; overflow:visible; }
+  .ed .cm-content { padding:8px 0; min-height:1.5em; caret-color:var(--fg); }
+  .ed .cm-line { padding:0 10px; }
+  .ed .cm-placeholder { color:var(--muted); }
+  .ed .cm-matchingBracket { background:color-mix(in srgb, var(--accent) 22%, transparent); outline:1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius:2px; }
+  .ed .cm-nonmatchingBracket { color:var(--warn); }
+  .ed .cm-panels { background:var(--card); color:var(--fg); border-color:var(--line); font-size:12.5px; }
+  .ed .cm-searchMatch { background:color-mix(in srgb, var(--accent) 25%, transparent); }
   .out:empty, .out:not(:has(.restext:not(:empty), .pagebox, .template-result, .rich, .viewsrc, .outline)) { display:none; }
   .out { padding:4px 0 6px; background:var(--outbg); border-radius:0 0 7px 0; }
   .res { padding:2px 10px 0 12px; color:var(--fg); white-space:pre-wrap; word-break:break-word; }
@@ -89,6 +96,7 @@
   .ctl { position:absolute; right:4px; top:2px; display:none; gap:3px; z-index:2; }
   .cell:hover .ctl, .cell:focus-within .ctl { display:flex; }
   .ctl button { padding:0 6px; font-size:12px; opacity:.85; }
+  .ctl .fmtbtn.noted::after { content:" · " attr(data-note); color:var(--muted); }
   iframe.page { width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; margin-top:4px; min-height:60px; }
   #chips { display:flex; gap:4px; flex-wrap:wrap; padding:4px 8px; }
   #chips:empty { display:none; }
@@ -303,8 +311,7 @@
   .rp-difflines .d-add { color:var(--viz-out); } .rp-difflines .d-del { color:var(--warn); }
   .rn-warn { margin:4px 0; padding:6px 8px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted); font-size:12px; border:1px solid var(--line); border-radius:6px; max-height:14em; overflow:auto; }
   .rp-rust .ed { border:1px solid var(--line); border-radius:6px; }
-  .rp-rust .ed textarea { overflow:hidden; }
-  .rp-rust .ed textarea[readonly] { caret-color:transparent; }
+  .rp-rust .ed .cm-editor.ro .cm-content { caret-color:transparent; }
   .rn-out:empty { display:none; }
   .rn-out { margin:6px 0; }
   .ap-runner { margin-top:4px; }
@@ -484,8 +491,6 @@
   /* show definition: an underline while Ctrl/Cmd is held over a word, and a peek popover
      placed over the cells (absolute: nothing in the cells moves) */
   #cellsview { position:relative; }
-  .ed.probe textarea { pointer-events:none; }
-  .ed.probe pre { pointer-events:auto; }
   .defline { position:absolute; pointer-events:none; border-bottom:2px solid var(--accent); }
   .defmark { position:absolute; pointer-events:none; background:var(--sel); outline:1px solid var(--accent); border-radius:3px; opacity:.85; animation:fadeout 1.6s forwards; }
   @keyframes fadeout { 0%, 60% { opacity:.85; } 100% { opacity:0; } }
@@ -520,7 +525,7 @@
     .ctl { display:flex; position:static; justify-content:flex-end; }
     /* 16px keeps a phone from zooming in on focus; the highlighted copy under a cell's
        textarea is the same size, so the caret stays on the text it shows */
-    textarea, input.v, select.v, .ed pre { font-size:16px; }
+    textarea, input.v, select.v, .ed .cm-scroller { font-size:16px; }
   }
   /* the selection: every use of the name or field at the caret (the compiler's resolution) */
   .occ { position:absolute; pointer-events:none; background:color-mix(in srgb, var(--accent) 16%, transparent); border-radius:3px; }
@@ -693,7 +698,7 @@
   <div class="tabrow"><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" class="inclib" hidden title="put every input back where it starts">reset inputs</button><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
   <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="runnerbox" class="rnstrip" role="status" aria-label="what the program exports"><span class="rs-title">application</span><span id="rnstrip" class="rs-text">…</span><button type="button" id="rnopen" class="tiny" title="what the program exports: its inputs to give and its outputs, and the Rust that runs it">Application ↗</button></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32: >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel, or read the <a href="#book-README.md">Book</a>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. An input's control is under the cell that declares it; the <b>Application</b> tab (the strip at the top) shows what the program exports: its inputs and its outputs, and the Rust that runs it.</p></div></div>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel, or read the <a href="#book-README.md">Book</a>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Tab indents and Shift+Tab unindents; Esc leaves a cell's text (then Tab moves on), and a cell's <b>Format</b> lays its code out. Hover a name for its definition and value; right-click it for more. An input's control is under the cell that declares it; the <b>Application</b> tab (the strip at the top) shows what the program exports: its inputs and its outputs, and the Rust that runs it.</p></div></div>
 </div></template>
 
 <template id="t-application"><div class="pane apppane" data-id="application">
@@ -710,7 +715,7 @@
       <pre class="mono rn-errors" id="rnerrors" hidden></pre>
       <div id="rpdiff" class="rp-diff" hidden></div>
       <pre class="mono rn-warn" id="rnwarn" hidden></pre>
-      <div class="ed" id="rned"><pre class="mono" id="rnpre"></pre><textarea id="rnta" readonly spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="the Rust that runs the program"></textarea></div>
+      <div class="ed" id="rned"></div>
     </details>
   </div></div></template>
 <template id="t-docs"><div class="pane" data-id="docs"><div class="docstop"><button id="docsprev" title="back (Alt+←)" aria-label="back">←</button><button id="docsnext" title="forward (Alt+→)" aria-label="forward">→</button><select id="docsfile" aria-label="whose docs"></select><input id="docsq" type="search" placeholder="search the docs…" aria-label="search the docs" autocapitalize="off" autocorrect="off" spellcheck="false"><button id="docsbook" title="the book of the language (the Book panel)">Book</button></div>
@@ -733,6 +738,8 @@
 <script src="/assistant.js"></script>
 <script src="/assets/graph-patch.js"></script>
 <script src="/live.js"></script>
+<!-- the editor of the cells: CodeMirror 6 (src/vendor/codemirror), the global `CM` -->
+<script src="/vendor/codemirror/codemirror.min.js"></script>
 <!-- the docking panels: Dockview 8.8.3 (src/vendor/dockview) -->
 <script src="/vendor/dockview/dockview-core.min.js"></script>
 <!-- the Visualizer's graph: Cytoscape.js 3.34.4 draws it, elkjs 0.12.0 lays it out (src/vendor) -->
@@ -974,7 +981,7 @@ const flow = { saved:flowSaved(), out:false, queued:false, values:{}, inputs:{},
 const fixedTab = () => curTab >= 0 && !!tabs[curTab]?.readonly;
 const writable = () => !fixedTab();
 function runtimeCells() {
-  document.querySelectorAll(".cell textarea").forEach(t => { t.readOnly = t.closest(".cell")?.dataset.id === "prelude"; });
+  document.querySelectorAll(".cell .cm-editor").forEach(t => { t.readOnly = t.closest(".cell")?.dataset.id === "prelude"; });
 }
 function headerButtons() {
   $("inputsreset").hidden = !Object.values(flow.inputs).some(i => !i.rust);
@@ -986,6 +993,156 @@ $("inputsreset").onclick = () => {
   flowClear();
 };
 
+// ---------------------------------------------------------------- the code editor
+// Every text of code on the page (a cell, Markdown or code, and the Rust tab's cell) is a
+// CodeMirror 6 editor (src/vendor/codemirror, the global `CM`): Tab and Shift+Tab indent and
+// unindent by four spaces (Esc, then Tab, leaves the editor), Enter keeps the indentation of
+// the line and adds a level after an opening bracket, a closing bracket typed alone on its
+// line goes back a level, brackets are matched and closed, and Ctrl+Z undoes an edit (a
+// Format too) in one step. It is coloured by the page's own highlighter (`hl`, `hlRust`), as
+// the Book and the Docs are. Its element (`.cm-editor`) is used as a text box is: `value`,
+// `selectionStart`, `selectionEnd`, `setSelectionRange`, `focus`, `select`, `readOnly`.
+const IND = "    ";
+// the marks of a highlighter's HTML (the text it writes is the text given, escaped) over the
+// editor's text: each run of text takes the class of the innermost span it is in
+const markOf = {};
+function marksOf(state, html) {
+  const text = state.doc.toString(), t = document.createElement("template"), b = new CM.RangeSetBuilder();
+  t.innerHTML = html(text);
+  let at = 0, ok = true;
+  const walk = (node, cls) => {
+    for (const ch of node.childNodes) {
+      if (!ok) return;
+      if (ch.nodeType === 3) {
+        const n = ch.data.length;
+        if (text.slice(at, at + n) !== ch.data) { ok = false; return; }
+        if (cls && n) b.add(at, at + n, markOf[cls] ||= CM.Decoration.mark({ class:cls }));
+        at += n;
+      } else if (ch.nodeType === 1) walk(ch, ch.getAttribute("class") || cls);
+    }
+  };
+  walk(t.content, "");
+  return ok && at === text.length ? b.finish() : CM.Decoration.none;
+}
+const colouring = html => CM.ViewPlugin.fromClass(class {
+  constructor(v) { this.decorations = marksOf(v.state, html); }
+  update(u) { if (u.docChanged) this.decorations = marksOf(u.state, html); }
+}, { decorations:v => v.decorations });
+// the values written into a cell's text (`paintHints`): widgets at their places, drawn over
+// the rest of their line
+const setHints = CM.StateEffect.define();
+class HintWidget extends CM.WidgetType {
+  constructor(html, key) { super(); this.html = html; this.key = key; }
+  eq(o) { return o.html === this.html && o.key === this.key; }
+  toDOM() { const el = document.createElement("span"); el.className = "hint"; el.contentEditable = "false"; el.innerHTML = this.html; return el; }
+  ignoreEvent() { return true; }
+}
+const hintField = CM.StateField.define({
+  create:() => CM.Decoration.none,
+  update(v, tr) {
+    v = v.map(tr.changes);
+    for (const e of tr.effects) if (e.is(setHints)) v = e.value;
+    return v;
+  },
+  provide:f => CM.EditorView.decorations.from(f),
+});
+// the brackets that a line leaves open (outside texts and comments): more than it closes
+function openedBy(line) {
+  let n = 0, str = false, esc1 = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (str) { if (esc1) esc1 = false; else if (c === "\\") esc1 = true; else if (c === '"') str = false; continue; }
+    if (c === "/" && line[i + 1] === "/") break;
+    if (c === '"') str = true;
+    else if ("{[(".includes(c)) n++;
+    else if ("}])".includes(c)) n--;
+  }
+  return n;
+}
+// the indentation of a new line at `pos`: that of the last line with text before it, a
+// level more when that line leaves a bracket open, a level less when what follows starts
+// with a closing bracket
+function indentAt(cx, pos) {
+  const doc = cx.state.doc;
+  let line = doc.lineAt(pos), text = line.text.slice(0, pos - line.from);
+  while (!text.trim() && line.number > 1) { line = doc.line(line.number - 1); text = line.text; }
+  if (!text.trim()) return 0;
+  let n = /^ */.exec(text)[0].length;
+  if (openedBy(text) > 0) n += IND.length;
+  if (/^\s*[}\])]/.test(cx.textAfterPos(pos))) n -= IND.length;
+  return Math.max(0, n);
+}
+// the editor in `host`: `o.text`, `o.html` (its highlighter), `o.readOnly`, `o.placeholder`,
+// `o.label`, `o.keys` (bindings before the usual ones), `o.change(update)` (on an edit made by
+// the user: typing, undo, a completion or a Format, not a text set from the program)
+function makeEditor(host, o) {
+  const ro = new CM.Compartment();
+  const roExt = b => CM.EditorState.readOnly.of(!!b);
+  const view = new CM.EditorView({
+    parent:host,
+    state:CM.EditorState.create({ doc:o.text || "", extensions:[
+      CM.history(), CM.indentUnit.of(IND), CM.EditorState.tabSize.of(4),
+      CM.EditorState.languageData.of(() => [{ indentOnInput:/^\s*[}\])]$/, closeBrackets:{ brackets:["(", "[", "{", '"'] }, commentTokens:{ line:"//" } }]),
+      CM.indentService.of(indentAt), CM.indentOnInput(), CM.bracketMatching(), CM.closeBrackets(),
+      CM.EditorView.lineWrapping,
+      CM.Prec.highest(CM.keymap.of(o.keys || [])),
+      CM.keymap.of([...CM.closeBracketsKeymap, ...CM.defaultKeymap, ...CM.searchKeymap, ...CM.historyKeymap, CM.indentWithTab]),
+      o.html ? colouring(o.html) : [], hintField,
+      o.placeholder ? CM.placeholder(o.placeholder) : [],
+      ro.of(roExt(o.readOnly)),
+      CM.EditorView.contentAttributes.of({ spellcheck:"false", autocapitalize:"off", autocorrect:"off", autocomplete:"off", "aria-label":o.label || "code" }),
+      CM.EditorView.updateListener.of(u => {
+        if (u.docChanged && o.change && u.transactions.some(t => t.annotation(CM.Transaction.userEvent) != null)) o.change(u);
+      }),
+    ] }),
+  });
+  const el = view.dom;
+  el.cmView = view; el.classList.toggle("ro", !!o.readOnly);
+  Object.defineProperties(el, {
+    // a text set by the program: no edit of the user's (nothing is run because of it)
+    value:{ get:() => view.state.doc.toString(), set:v => { v = String(v ?? ""); if (v !== view.state.doc.toString()) view.dispatch({ changes:{ from:0, to:view.state.doc.length, insert:v } }); }, configurable:true },
+    selectionStart:{ get:() => view.state.selection.main.from, configurable:true },
+    selectionEnd:{ get:() => view.state.selection.main.to, configurable:true },
+    readOnly:{ get:() => view.state.readOnly, set:b => { el.classList.toggle("ro", !!b); if (!!b !== view.state.readOnly) view.dispatch({ effects:ro.reconfigure(roExt(b)) }); }, configurable:true },
+  });
+  const clamp = i => Math.max(0, Math.min(view.state.doc.length, i));
+  el.setSelectionRange = (a, b) => view.dispatch({ selection:{ anchor:clamp(a), head:clamp(b ?? a) } });
+  el.focus = opts => { view.focus(); if (!opts?.preventScroll) view.dispatch({ effects:CM.EditorView.scrollIntoView(view.state.selection.main.head) }); };
+  el.select = () => el.setSelectionRange(0, view.state.doc.length);
+  el.isEditing = () => view.hasFocus;
+  // the editable text answers as the editor does (what a script or a test finds focused)
+  const c = view.contentDOM;
+  for (const k of ["value", "selectionStart", "selectionEnd", "readOnly"]) Object.defineProperty(c, k, { get:() => el[k], set:v => { el[k] = v; }, configurable:true });
+  c.setSelectionRange = el.setSelectionRange; c.select = el.select; c.edit = (...a) => el.edit(...a);
+  // an edit of the user's (one step of undo): `from`..`to` written `text`, the caret at `caret`
+  el.edit = (from, to, text, caret, event = "input") => view.dispatch({
+    changes:{ from:clamp(from), to:clamp(to), insert:text }, selection:caret == null ? undefined : { anchor:caret },
+    userEvent:event, scrollIntoView:true });
+  return el;
+}
+// the client rectangles of a range of an editor's text (not of what is drawn over it)
+function rangeRects(ed, a, b) {
+  const v = ed?.cmView; if (!v) return [];
+  const len = v.state.doc.length; a = Math.max(0, Math.min(len, a)); b = Math.max(a, Math.min(len, b));
+  const out = [];
+  for (let at = a; at <= b;) {
+    const line = v.state.doc.lineAt(at), end = Math.min(b, line.to);
+    const s = v.coordsAtPos(at, 1), e = v.coordsAtPos(end, -1);
+    if (s && e && Math.abs(s.top - e.top) < 2) out.push({ left:s.left, right:Math.max(e.right, s.left), top:Math.min(s.top, e.top), bottom:Math.max(s.bottom, e.bottom), width:Math.max(0, e.right - s.left), height:Math.max(s.bottom, e.bottom) - Math.min(s.top, e.top) });
+    else if (s || e) {
+      // a range over wrapped lines: the DOM's own rectangles of it
+      try {
+        const r = document.createRange(), p = v.domAtPos(at), q = v.domAtPos(end);
+        r.setStart(p.node, p.offset); r.setEnd(q.node, q.offset);
+        for (const q2 of r.getClientRects()) if (q2.width || at === end) out.push(q2);
+      } catch (err) {}
+    }
+    if (line.to >= b) break;
+    at = line.to + 1;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- the notebook
 // `cells` are the cells of the tab shown: the notebook's own (`mainCells`), or a file's
 let cells = [], mainCells = cells, results = {}, nextId = 1, running = 0, notebookTimer = null, runPromise = null, runAgain = false;
@@ -996,8 +1153,8 @@ function cellEl(c) {
   const d = document.createElement("div"); d.className = "cell" + (md ? " mdcell" : ""); d.dataset.id = c.id;
   // the cell's toolbar: what is used most, as icons; the rest in its ⋯ menu. A cell is
   // added with the + in the gap above a cell (or after the last), or A/B in command mode.
-  d.innerHTML = `<div class="ctl"><button data-a="type" title="${md ? "make it a code cell (Y)" : "make it a Markdown cell (M)"}" aria-label="${md ? "make it a code cell" : "make it a Markdown cell"}">${md ? "{ }" : "M↓"}</button><button data-a="fold" title="${c.fold ? "show" : "hide"} the output" aria-label="${c.fold ? "show" : "hide"} the output" aria-pressed="${!!c.fold}">${c.fold ? "▸" : "▾"}</button><button data-a="more" title="more: move, insert, definition…" aria-label="more" aria-haspopup="menu">⋯</button><button data-a="del" title="delete the cell (D D)" aria-label="delete the cell">✕</button></div>
-    <div class="pv tree" hidden aria-label="the inputs of this cell"></div><div class="mdview" tabindex="-1" title="double-click (or Enter) to edit"></div><div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="${md ? "Markdown: # a heading, *words*, `code`, - a list" : "a statement, or an expression to see"}"></textarea></div><div class="out"></div>
+  d.innerHTML = `<div class="ctl"><button data-a="type" title="${md ? "make it a code cell (Y)" : "make it a Markdown cell (M)"}" aria-label="${md ? "make it a code cell" : "make it a Markdown cell"}">${md ? "{ }" : "M↓"}</button><button data-a="fold" title="${c.fold ? "show" : "hide"} the output" aria-label="${c.fold ? "show" : "hide"} the output" aria-pressed="${!!c.fold}">${c.fold ? "▸" : "▾"}</button>${md ? "" : `<button data-a="format" class="fmtbtn" title="Format: lay the code out by the language's layout (Alt+Shift+F)" aria-label="format the code">Format</button>`}<button data-a="more" title="more: move, insert, definition…" aria-label="more" aria-haspopup="menu">⋯</button><button data-a="del" title="delete the cell (D D)" aria-label="delete the cell">✕</button></div>
+    <div class="pv tree" hidden aria-label="the inputs of this cell"></div><div class="mdview" tabindex="-1" title="double-click (or Enter) to edit"></div><div class="ed"></div><div class="out"></div>
     <button class="gap" data-a="above" title="add a cell above this one" aria-label="add a cell above">+</button>`;
   d.tabIndex = -1;
   // command mode (as in Jupyter): with the cell picked and its text not being written (Esc),
@@ -1017,12 +1174,16 @@ function cellEl(c) {
     else if (key === "y" && md) { e.preventDefault(); act("type", c); cellDiv(c.id)?.focus(); }
     else if (key === "k" && k > 0) { e.preventDefault(); cellDiv(cells[k - 1].id)?.focus(); }
     else if (key === "j" && k < cells.length - 1) { e.preventDefault(); cellDiv(cells[k + 1].id)?.focus(); }
-    else if (e.key === "Enter") { e.preventDefault(); if (md) d.classList.add("editing"); d.querySelector("textarea").focus(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (md) d.classList.add("editing"); d.querySelector(".cm-editor").focus(); }
     else if (e.key === "ArrowUp" && k > 0) { e.preventDefault(); cellDiv(cells[k - 1].id)?.focus(); }
     else if (e.key === "ArrowDown" && k < cells.length - 1) { e.preventDefault(); cellDiv(cells[k + 1].id)?.focus(); }
   });
-  const ta = d.querySelector("textarea");
-  ta.value = c.code; paint(d); ta.readOnly = c.id === "prelude";
+  const ta = makeEditor(d.querySelector(".ed"), {
+    text:c.code, html:md ? null : hl, readOnly:c.id === "prelude", label:md ? "a Markdown cell" : "a code cell",
+    placeholder:md ? "Markdown: # a heading, *words*, `code`, - a list" : "a statement, or an expression to see",
+    keys:cellKeys(c, d), change:() => edit(),
+  });
+  paint(d);
   if (c.id === "prelude") d.classList.add("prelude");
   // a Markdown cell shows its text rendered, and its editor while it is written
   if (md) {
@@ -1030,20 +1191,20 @@ function cellEl(c) {
     const show = () => { view.innerHTML = markdown(c.code) || '<span class="note">an empty Markdown cell: double-click to write</span>'; };
     show();
     view.ondblclick = () => { d.classList.add("editing"); ta.focus(); };
-    ta.addEventListener("blur", () => { d.classList.remove("editing"); show(); });
-    ta.addEventListener("focus", () => d.classList.add("editing"));
+    ta.addEventListener("focusout", () => { d.classList.remove("editing"); show(); });
+    ta.addEventListener("focusin", () => d.classList.add("editing"));
   }
-  ta.oninput = () => { d.classList.add("typing"); c.code = ta.value; edited = true; closePeek(); paint(d); showWelcome(); queueCompletion(ta); queueNotebook(); };
-  ta.onkeydown = e => keys(e, c, ta);
-  ta.addEventListener("mousedown", e => defClick(e, d, ta));
+  function edit() { d.classList.add("typing"); c.code = ta.value; edited = true; closePeek(); showWelcome(); queueCompletion(ta); queueNotebook(); $("cells").dispatchEvent(new Event("input")); }
+  // (before the editor's own handling: Ctrl/Cmd+click looks the word up)
+  ta.addEventListener("mousedown", e => defClick(e, d, ta), true);
   d.querySelectorAll(".ctl button, .gap").forEach(b => b.onclick = e => act(b.dataset.a, c, e));
   // the ⋯ button keeps the caret (and a phone's keyboard) where they are
-  d.querySelector('[data-a="more"]').addEventListener("pointerdown", e => e.preventDefault());
+  d.querySelectorAll('[data-a="more"], [data-a="format"]').forEach(b => b.addEventListener("pointerdown", e => e.preventDefault()));
   return d;
 }
 function paint(d) {
-  const ta = d.querySelector("textarea"), pre = d.querySelector("pre");
-  pre.innerHTML = (d.classList.contains("mdcell") ? esc(ta.value) : hl(ta.value)) + "\n"; delete pre.dataset.hints;
+  const ta = d.querySelector(".cm-editor"); if (!ta) return;
+  delete ta.dataset.hints;
   // the inline values, when the text is what the program was worked out from
   const c = cells.find(x => x.id === d.dataset.id);
   if (c && treeData && c.code === ta.value) paintHints(d, c);
@@ -1151,10 +1312,11 @@ document.addEventListener("click", e => {
   const b = e.target.closest?.(".waitin"); if (!b) return;
   focusInput(b.dataset.in);
 });
-// A value too large to read at a glance (more than FOLD_LINES lines laid out: a component,
-// a struct of many fields) is shown folded to its outline, the names of its fields, until it
-// is opened (a click on it, or the cell's ▸); nothing in the program says what a cell shows
-// (OPEN_QUESTIONS 91). (Or more than FOLD_CHARS characters: a few lines of long texts.)
+// A value too long to read at a glance (more than FOLD_LINES lines laid out: a struct of
+// many fields) is drawn collapsed to its outline, the names of its fields, until it is opened
+// (a click on it, or the cell's ▸): a convenience of the display only. Whether a cell shows
+// a value at all is decided by its `;` alone (OPEN_QUESTIONS 91). (Or more than FOLD_CHARS
+// characters: a few lines of long texts.)
 const FOLD_LINES = 12, FOLD_CHARS = 800;
 function outlineOf(r) {
   if (!r || r.error || r.html != null || r.template != null || !r.output || r.live || r.waits_for?.length) return null;
@@ -1312,31 +1474,38 @@ Object.assign(graphOutputs.renderers, {
   "text/markdown": (box, text) => { box.innerHTML = `<div class="mdview">${markdown(asText(text))}</div>`; },
 });
 for (const m of ["application/vnd.vegalite.v5+json", "image/svg+xml", "image/png", "text/markdown"]) if (!graphOutputs.order.includes(m)) graphOutputs.order.push(m);
-function keys(e, c, ta) {
-  if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); const k = cells.indexOf(c); if (k < 0) return; if (k === cells.length - 1) { if (writable()) addCell(k + 1, ""); } else focusCell(cells[k + 1]); }
-  else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); complete(ta, true); }
-  else if (e.key === "Enter" && e.altKey) { e.preventDefault(); openPeek(cellDiv(c.id), ta.selectionStart); }
-  else if (e.code === "KeyF" && e.altKey && e.shiftKey) { e.preventDefault(); formatCell(c); }
-  else if (e.key === "Escape") {
-    if (peekOpen()) { e.preventDefault(); closePeek(); }
-    else if (!$("chips")?.children.length) cellDiv(c.id)?.focus();
-    hideChips();
-  }
+// A cell's keys, before the editor's own: Shift+Enter goes to the next cell (or adds one),
+// Tab takes the completion offered (when one is; else it indents), Alt+Enter peeks the
+// definition at the caret, Alt+Shift+F formats the cell, Esc closes the peek or the
+// suggestions, else leaves the text for the cell (command mode, where Tab moves on).
+function cellKeys(c, d) {
+  const ta = () => d.querySelector(".cm-editor");
+  return [
+    { key:"Shift-Enter", run:() => { const k = cells.indexOf(c); if (k < 0) return true; if (k === cells.length - 1) { if (writable()) addCell(k + 1, ""); } else focusCell(cells[k + 1]); return true; } },
+    { key:"Tab", run:() => { if (!$("chips")?.children.length || ta().readOnly) return false; complete(ta(), true); return true; } },
+    { key:"Alt-Enter", run:() => { openPeek(cellDiv(c.id), ta().selectionStart); return true; } },
+    { key:"Alt-Shift-f", run:() => { formatCell(c); return true; } },
+    { key:"Escape", run:() => {
+      if (peekOpen()) closePeek();
+      else if (!$("chips")?.children.length) cellDiv(c.id)?.focus();
+      hideChips(); return true;
+    } },
+  ];
 }
-function focusCell(c) { const d = cellDiv(c.id); if (d) d.querySelector("textarea").focus(); }
+function focusCell(c) { const d = cellDiv(c.id); if (d) d.querySelector(".cm-editor").focus(); }
 function addCell(k, code) { const c = { id:newId(), code }; cells.splice(k, 0, c); renderCells(); focusCell(c); return c; }
 function act(a, c, e) {
   const k = cells.indexOf(c);
   if (a === "more") {
     const r = (e?.currentTarget || e?.target)?.getBoundingClientRect?.() || { left:innerWidth / 2, bottom:100 };
-    const ta = cellDiv(c.id)?.querySelector("textarea");
+    const ta = cellDiv(c.id)?.querySelector(".cm-editor");
     showMenu(r.left, r.bottom + 4, [
       { label:"Insert a cell above", key:"A", run:() => act("above", c), off:false },
       { label:"Insert a cell below", key:"B", run:() => act("below", c), off:false },
       { label:"Move up", run:() => act("up", c), off:k === 0 },
       { label:"Move down", run:() => act("down", c), off:k === cells.length - 1 },
       { label:"Show definition at the caret", key:"Alt+Enter", run:() => act("def", c), off:!ta || !wordAround(ta.value, ta.selectionStart) },
-      { label:"Lay out the code (book: Style)", key:"Alt+Shift+F", run:() => act("format", c), off:c.type === "markdown" || !writable() },
+      { label:"Format", key:"Alt+Shift+F", run:() => act("format", c), off:c.type === "markdown" || !writable() },
     ]);
     return;
   }
@@ -1350,21 +1519,36 @@ function act(a, c, e) {
   if (a === "fold") { c.fold = !(c.fold ?? autoFolded(c)); renderCells(); }
   if (a === "type") { c.type = c.type === "markdown" ? undefined : "markdown"; delete results[c.id]; edited = true; renderCells(); queueNotebook(); }
   if (a === "del") { cells.splice(k, 1); renderCells(); runAll(); }
-  if (a === "def") { const d = cellDiv(c.id); openPeek(d, d.querySelector("textarea").selectionStart); }
+  if (a === "def") { const d = cellDiv(c.id); openPeek(d, d.querySelector(".cm-editor").selectionStart); }
   if (a === "format") formatCell(c);
 }
-// a cell laid out by the language's layout (`/api/format`): its text replaced when it means
-// the same, as an edit of its own
+// Format: a cell laid out by the language's layout (`/api/format`, book: Style). Its text is
+// changed only when the layout differs, as one edit (one Ctrl+Z takes it back), the caret
+// kept before the same character of code; a cell that does not read is left as it is, with
+// a short note.
+function sameSpot(a, b, i) {
+  // the place in `b` with as many characters that are not spaces before it as `a` has before `i`
+  let n = 0; for (let k = 0; k < i && k < a.length; k++) if (!/\s/.test(a[k])) n++;
+  let j = 0; while (j < b.length && n > 0) { if (!/\s/.test(b[j])) n--; j++; }
+  return j;
+}
 async function formatCell(c) {
   if (c.type === "markdown" || !writable()) return;
   const before = c.code;
-  const r = await api("POST", "/api/format", { code:before });
-  if (r.error || r.code == null) { $("status").textContent = "not laid out: " + (r.error || "no answer"); return; }
-  if (c.code !== before || r.code === before) return;
-  const ta = cellDiv(c.id)?.querySelector("textarea");
-  if (ta) { ta.focus(); ta.select(); document.execCommand("insertText", false, r.code); }
-  if (c.code !== r.code) { c.code = r.code; renderCells(); }
-  edited = true; queueNotebook();
+  const r = await api("POST", "/api/format", { code:before }).catch(() => ({ error:"the server could not be reached" }));
+  if (r.error || r.code == null) { formatNote(c, "not formatted: " + (r.error || "no answer")); return; }
+  if (c.code !== before) return;
+  if (r.code === before) { formatNote(c, "already formatted"); return; }
+  const ta = cellDiv(c.id)?.querySelector(".cm-editor");
+  if (ta) ta.edit(0, before.length, r.code, ta.isEditing() ? sameSpot(before, r.code, ta.selectionStart) : null, "input.format");
+  else { c.code = r.code; edited = true; queueNotebook(); }
+}
+// a short note beside a cell's Format button, gone after a moment
+function formatNote(c, text) {
+  $("status").textContent = text;
+  const b = cellDiv(c.id)?.querySelector(".fmtbtn"); if (!b) return;
+  b.dataset.note = text; b.classList.add("noted"); b.title = text;
+  clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("noted"); b.title = "Format: lay the code out by the language's layout (Alt+Shift+F)"; }, 2500);
 }
 $("addcell").onclick = () => { if (writable()) addCell(cells.length, ""); };
 async function runAll() {
@@ -1514,7 +1698,7 @@ function goToFile(name, line) {
     if (line < at + n) {
       const d = cellDiv(c.id); if (!d) return;
       d.scrollIntoView({ block:"center", behavior:"smooth" });
-      const ta = d.querySelector("textarea"), ls = c.code.split("\n").slice(0, line - at), a = ls.join("\n").length + (ls.length ? 1 : 0);
+      const ta = d.querySelector(".cm-editor"), ls = c.code.split("\n").slice(0, line - at), a = ls.join("\n").length + (ls.length ? 1 : 0);
       const b = a + (c.code.split("\n")[line - at] || "").length;
       markRange(d, a, b, "defmark").forEach(m => setTimeout(() => m.remove(), 1700));
       if (matchMedia("(pointer: fine)").matches) { ta.focus({ preventScroll:true }); ta.setSelectionRange(a, b); }
@@ -1565,7 +1749,9 @@ async function askCompletion(ta) {
 function applyCompletion(w) {
   const { ta, ls, line, pos, start } = comp, cs = Array.from(line);
   const before = ta.value.slice(0, ls) + cs.slice(0, start).join(""), after = cs.slice(pos).join("") + ta.value.slice(ls + line.length);
-  ta.value = before + w + after; ta.setSelectionRange((before + w).length, (before + w).length); ta.dispatchEvent(new Event("input")); ta.focus();
+  // one edit of the user's: the word typed so far replaced by the one taken
+  const from = before.length, to = ta.value.length - after.length;
+  ta.edit(from, to, w, from + w.length, "input.complete"); ta.focus({ preventScroll:true });
 }
 function chipsBox(ta) { let b = $("chips"); if (!b) { b = document.createElement("div"); b.id = "chips"; } ta.closest(".cell").appendChild(b); return b; }
 function hideChips() { const b = $("chips"); if (b) b.innerHTML = ""; }
@@ -1602,55 +1788,33 @@ function wordAround(v, i) {
   let a = i, b = i; while (a > 0 && isWord(v[a - 1])) a--; while (b < v.length && isWord(v[b])) b++;
   return [a, b];
 }
-// the text nodes of a cell's highlighted copy that are its text (not its inline values)
-const codeWalker = pre => document.createTreeWalker(pre, NodeFilter.SHOW_TEXT, { acceptNode:n => n.parentElement?.closest(".hint") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
-// a range over the highlighted copy of a cell's text (the <pre> under its textarea)
-function preRange(pre, a, b) {
-  const r = document.createRange(), w = codeWalker(pre);
-  let at = 0, n, set = false;
-  while ((n = w.nextNode())) {
-    const len = n.data.length;
-    if (!set && a <= at + len) { r.setStart(n, a - at); set = true; }
-    if (set && b <= at + len) { r.setEnd(n, b - at); return r; }
-    at += len;
-  }
-  return set ? r : null;
-}
 // the text index under a point of a cell, when the point is on a word (else -1)
 function indexAt(d, x, y) {
-  const ed = d.querySelector(".ed"), pre = ed.querySelector("pre"), v = d.querySelector("textarea").value;
-  let node = null, off = 0;
-  ed.classList.add("probe");
-  try {
-    if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (p) { node = p.offsetNode; off = p.offset; } }
-    else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (r) { node = r.startContainer; off = r.startOffset; } }
-  } finally { ed.classList.remove("probe"); }
-  if (!node || !pre.contains(node) || node.nodeType !== 3) return -1;
-  const w = codeWalker(pre); let at = 0, n;
-  while ((n = w.nextNode()) && n !== node) at += n.data.length;
-  const i = at + off, wd = wordAround(v, i);
+  const ta = d.querySelector(".cm-editor"), v = ta?.cmView; if (!v) return -1;
+  if (document.elementFromPoint(x, y)?.closest?.(".hint")) return -1;
+  const i = v.posAtCoords({ x, y }); if (i == null) return -1;
+  const wd = wordAround(ta.value, i);
   if (!wd) return -1;
   // the point is on the word itself, not past the end of its line
-  const r = preRange(pre, wd[0], wd[1]);
-  if (!r || ![...r.getClientRects()].some(q => x >= q.left - 1 && x <= q.right + 1 && y >= q.top - 1 && y <= q.bottom + 1)) return -1;
+  if (!rangeRects(ta, wd[0], wd[1]).some(q => x >= q.left - 1 && x <= q.right + 1 && y >= q.top - 1 && y <= q.bottom + 1)) return -1;
   return Math.max(wd[0], Math.min(i, wd[1] - 1));
 }
 // marks drawn over a range of a cell: the underline while Ctrl/Cmd is held, or a flash
 function markRange(d, a, b, cls) {
-  const ed = d.querySelector(".ed"), r = preRange(ed.querySelector("pre"), a, b); if (!r) return [];
+  const ed = d.querySelector(".ed"), rs = rangeRects(d.querySelector(".cm-editor"), a, b); if (!rs.length) return [];
   const base = ed.getBoundingClientRect();
-  return [...r.getClientRects()].map(q => {
+  return rs.map(q => {
     const m = document.createElement("div"); m.className = cls;
-    Object.assign(m.style, { left:(q.left - base.left) + "px", top:(q.top - base.top) + "px", width:q.width + "px", height:q.height + "px" });
+    Object.assign(m.style, { left:(q.left - base.left) + "px", top:(q.top - base.top) + "px", width:(q.right - q.left) + "px", height:(q.bottom - q.top) + "px" });
     ed.appendChild(m); return m;
   });
 }
 let underline = [], hoverTimer = null, lastMove = null;
-function clearUnderline() { clearTimeout(hoverTimer); underline.forEach(m => m.remove()); underline = []; document.querySelectorAll(".cell textarea").forEach(t => t.style.cursor = ""); }
+function clearUnderline() { clearTimeout(hoverTimer); underline.forEach(m => m.remove()); underline = []; document.querySelectorAll(".cell .cm-editor").forEach(t => t.style.cursor = ""); }
 function hoverWord() {
   clearUnderline();
   const e = lastMove; if (!e) return;
-  const ta = e.target.closest?.(".cell textarea"); if (!ta) return;
+  const ta = e.target.closest?.(".cell .cm-editor"); if (!ta) return;
   const d = ta.closest(".cell"), i = indexAt(d, e.clientX, e.clientY); if (i < 0) return;
   const [a, b] = wordAround(ta.value, i);
   underline = markRange(d, a, b, "defline"); ta.style.cursor = "pointer";
@@ -1663,7 +1827,7 @@ $("cells").addEventListener("mousemove", e => {
 $("cells").addEventListener("mouseleave", () => { lastMove = null; clearUnderline(); });
 document.addEventListener("keydown", e => {
   if ((e.key === "Control" && !MAC) || (e.key === "Meta" && MAC)) { if (lastMove) { clearTimeout(hoverTimer); hoverTimer = setTimeout(hoverWord, 90); } }
-  else if (e.key === "Escape" && peekOpen() && !e.target.closest?.(".cell textarea")) closePeek();
+  else if (e.key === "Escape" && peekOpen() && !e.target.closest?.(".cell .cm-editor")) closePeek();
 });
 document.addEventListener("keyup", e => { if (e.key === "Control" || e.key === "Meta") clearUnderline(); });
 window.addEventListener("blur", clearUnderline);
@@ -1677,8 +1841,8 @@ function defClick(e, d, ta) {
 }
 // a cell's def button is live while the caret is in a word
 document.addEventListener("selectionchange", () => {
-  const ta = document.activeElement;
-  if (!ta || !ta.matches?.(".cell textarea")) return;
+  const ta = document.activeElement?.closest?.(".cell .cm-editor");
+  if (!ta) return;
   const b = ta.closest(".cell").querySelector(".defbtn");
   if (b) b.disabled = !wordAround(ta.value, ta.selectionStart);
 });
@@ -1690,15 +1854,15 @@ function closePeek() { if (!peek && $("peek").hidden) return; peek = null; peekA
 function placePeek() {
   const box = $("peek"), view = $("cellsview"); if (!peek) return;
   const d = cellDiv(peek.cell); if (!d) { closePeek(); return; }
-  const r = preRange(d.querySelector("pre"), peek.a, peek.b); if (!r) return;
-  const q = r.getClientRects()[0] || r.getBoundingClientRect(), v = view.getBoundingClientRect();
+  const q = rangeRects(d.querySelector(".cm-editor"), peek.a, peek.b)[0]; if (!q) return;
+  const v = view.getBoundingClientRect();
   const w = box.offsetWidth || Math.min(560, view.clientWidth - 16);
   box.style.top = (q.bottom - v.top + view.scrollTop + 4) + "px";
   box.style.left = Math.max(8, Math.min(q.left - v.left + view.scrollLeft, view.clientWidth - w - 8)) + "px";
 }
 async function openPeek(d, i, keep) {
   if (!d) return;
-  const ta = d.querySelector("textarea"), wd = wordAround(ta.value, i);
+  const ta = d.querySelector(".cm-editor"), wd = wordAround(ta.value, i);
   if (!wd) { closePeek(); return; }
   const id = d.dataset.id, k = cells.findIndex(c => c.id === id); if (k < 0) return;
   clearUnderline();
@@ -1767,7 +1931,7 @@ function bindPeek() {
 // or flashed (a touch screen, where focusing would open the keyboard); the peek follows it
 function goToPlace(p) {
   const d = cellDiv(p.cell); if (!d || !peek) return;
-  const ta = d.querySelector("textarea"), a = units(ta.value, p.from), b = units(ta.value, p.to), view = $("cellsview");
+  const ta = d.querySelector(".cm-editor"), a = units(ta.value, p.from), b = units(ta.value, p.to), view = $("cellsview");
   const from = { cell:peek.cell, a:peek.a, b:peek.b, data:peek.data, scroll:view.scrollTop };
   const back = peek.back.concat([from]);
   view.scrollTop += d.getBoundingClientRect().top - view.getBoundingClientRect().top - view.clientHeight / 3;
@@ -1781,7 +1945,7 @@ function peekBack() {
   const back = peek.back; showTab("notebook");
   $("cellsview").scrollTop = to.scroll;
   const d = cellDiv(to.cell);
-  if (d && matchMedia("(pointer: fine)").matches) { const ta = d.querySelector("textarea"); ta.focus({ preventScroll:true }); ta.setSelectionRange(to.b, to.b); }
+  if (d && matchMedia("(pointer: fine)").matches) { const ta = d.querySelector(".cm-editor"); ta.focus({ preventScroll:true }); ta.setSelectionRange(to.b, to.b); }
   peek = { cell:to.cell, a:to.a, b:to.b, data:to.data, back }; drawPeek();
 }
 // the Docs pane, at the library's item the entry is about
@@ -1794,7 +1958,7 @@ function openEntry(name) {
 // a tap or click outside the peek closes it (the def button and Ctrl+click open a new one)
 document.addEventListener("pointerdown", e => {
   if (!peekOpen() || e.target.closest?.("#peek, .defbtn")) return;
-  if (modHeld(e) && e.target.closest?.(".cell textarea")) return;
+  if (modHeld(e) && e.target.closest?.(".cell .cm-editor")) return;
   closePeek();
 }, true);
 window.addEventListener("resize", () => placePeek());
@@ -1835,7 +1999,7 @@ $("examples").onchange = async () => {
 // them, and back and forward. Clicking a cell shows its items; the notebook's own docs follow
 // its cells.
 let lastTa = null;
-document.addEventListener("focusin", e => { if (e.target.matches(".cell textarea")) lastTa = e.target; });
+document.addEventListener("focusin", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta) lastTa = ta; });
 const books = {};                    // a library's book, by file (`library`, `units.graph`, …)
 let docsAt = null, docsBack = [], docsFwd = [], docsLibs = null;
 const docsVisible = () => !!paneContainers.docs?.visible || !!paneEl.docs?.isConnected && paneEl.docs.offsetParent !== null;
@@ -2069,7 +2233,7 @@ $("docsnext").onclick = () => { if (!docsFwd.length) return; $("docsq").value = 
 paneEl.docs.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") $("docsprev").click(); if (e.altKey && e.key === "ArrowRight") $("docsnext").click(); });
 // a cell clicked: the Docs pane (when it is shown) shows that cell's items
 document.addEventListener("focusin", e => {
-  const ta = e.target.closest?.(".cell textarea"); if (!ta || !paneContainers.docs?.visible) return;
+  const ta = e.target.closest?.(".cell .cm-editor"); if (!ta || !paneContainers.docs?.visible) return;
   const k = mainCells.findIndex(c => c.id === ta.closest(".cell").dataset.id); if (k < 0) return;
   const names = defined(mainCells[k].code);
   if (docsAt?.cell === mainCells[k].id) return;
@@ -2478,46 +2642,38 @@ function hintHtml(h, lines, texts) {
   const restHtml = rest ? hl(rest) : "";
   return `<span class="hn${n.kind === "error" ? " bad" : n.kind === "wait" ? " wait" : ""}" data-p="${esc(p)}"><span class="hcolon">:</span><span class="sr"> is</span> ${h.input ? `<span class="inslot" data-in="${esc(p)}"></span>` : ""}${value}</span>${restHtml ? `<span class="hrest">${restHtml}</span>` : ""}`;
 }
-// the hints of one cell put into its highlighted text, each at its place
+// the hints of one cell put into its text, each at its place (widgets of its editor)
 function paintHints(d, c, texts = {}) {
-  const pre = d.querySelector(".ed pre"), ta = d.querySelector("textarea"); if (!pre || !c) return;
+  const ta = d.querySelector(".cm-editor"); if (!ta || !c) return;
   const hs = hintsOf(c), lines = ta.value.split("\n");
   const key = hs.map(h => `${h.n.path}@${h.line}:${h.col}${h.input ? "i" : ""}`).join(";") + "|" + ta.value.length;
-  const have = [...pre.querySelectorAll(".hint")];
-  if (pre.dataset.hints === key && have.length === hs.length) {
-    // the same hints: their values changed in place (an input's editor stays where it is)
+  const have = [...ta.querySelectorAll(".hint")];
+  if (ta.dataset.hints === key && have.length === hs.length) {
+    // the same hints: their values changed in place
     for (const h of hs) {
-      const hv = pre.querySelector(`.hn[data-p="${CSS.escape(h.n.path)}"] .hv`);
+      const hv = ta.querySelector(`.hn[data-p="${CSS.escape(h.n.path)}"] .hv`);
       texts[h.n.path] = h.n.text;
       if (!hv) continue;
       const t = hintText(h.n), html = h.n.kind === "error" || h.n.kind === "wait" ? esc(t) : hl(t);
       if (hv.innerHTML !== html) hv.innerHTML = html;
     }
   } else {
-    pre.querySelectorAll(".hint").forEach(x => x.remove());
     const starts = []; let at = 0;
     for (const l of lines) { starts.push(at); at += l.length + 1; }
-    // from the last place up, so the earlier places stay where they are
-    for (const h of [...hs].reverse()) {
+    const ws = hs.map(h => {
       const i = Math.min(ta.value.length, (starts[h.line] ?? 0) + units(lines[h.line] || "", h.col));
-      const r = preRange(pre, i, i); if (!r) continue;
-      // put it among the pre's own children (after the token it follows)
-      let top = r.startContainer; while (top.parentNode && top.parentNode !== pre) top = top.parentNode;
-      if (top !== r.startContainer && top.parentNode === pre && r.startOffset >= (r.startContainer.length ?? 0)) r.setStartAfter(top);
-      const el = document.createElement("span"); el.className = "hint"; el.contentEditable = "false"; el.setAttribute("aria-hidden", runtime ? "false" : "true");
-      el.innerHTML = hintHtml(h, lines, texts);
-      r.insertNode(el);
-    }
-    pre.dataset.hints = key;
+      return CM.Decoration.widget({ widget:new HintWidget(hintHtml(h, lines, texts), h.n.path), side:1 }).range(i);
+    });
+    ta.cmView.dispatch({ effects:setHints.of(CM.Decoration.set(ws, true)) });
+    ta.dataset.hints = key;
   }
   fitHints(d);
 }
-// a hint written over the text is cut to the room left on its line (an input's editor in
-// it always shows: then the value is what is cut)
+// a hint written over the text is cut to the room left on its line
 function fitHints(d) {
-  const pre = d.querySelector(".ed pre"); if (!pre) return;
-  const w = pre.clientWidth;
-  for (const el of pre.querySelectorAll(".hint")) {
+  const ta = d.querySelector(".cm-editor"); if (!ta) return;
+  const w = ta.clientWidth;
+  for (const el of ta.querySelectorAll(".hint")) {
     el.style.maxWidth = "";
     const slot = el.querySelector(".inslot"), least = slot ? slot.offsetWidth + 36 : 28;
     const room = w - el.offsetLeft - 10;
@@ -2529,7 +2685,7 @@ function fitHints(d) {
 new ResizeObserver(() => { document.querySelectorAll(".cell").forEach(fitHints); if (selection && occMarks.length) markUses(selection); }).observe($("cells"));
 function drawPreviews(focusPath) {
   const r = treeData; if (!r) return;
-  for (const c of cells) { const d = cellDiv(c.id); if (d && d.querySelector("textarea")?.value === c.code) d.classList.remove("typing"); }
+  for (const c of cells) { const d = cellDiv(c.id); if (d && d.querySelector(".cm-editor")?.value === c.code) d.classList.remove("typing"); }
   // a value the program does not take says so beside each of its editors
   try { paintAll(); } catch (e) { console.warn("the inputs could not be marked", e); }
   const texts = {};
@@ -2649,14 +2805,24 @@ function mergedGiven() {
   if (k >= 0) out.push(...out.splice(k, 1));
   return out;
 }
+// the Rust tab's cell: an editor (read-only while it is generated), made once
+function rnEditor() {
+  const host = rn("rned"); if (!host) return null;
+  let ta = host.querySelector(".cm-editor");
+  if (!ta) {
+    ta = makeEditor(host, { html:hlRust, readOnly:true, label:"the Rust that runs the program",
+      change:() => { if (ta.readOnly) return; runner.dirty = true; paintRunner(); clearTimeout(runner.timer); runner.timer = setTimeout(() => runnerRun(), 450); } });
+    ta.id = "rnta";
+  }
+  return ta;
+}
 function paintRunner() {
-  const ta = rn("rnta"), pre = rn("rnpre"); if (!ta || !pre) return;
-  pre.innerHTML = hlRust(ta.value) + "\n";
+  if (!rnEditor()) return;
   runnerMarks();
 }
 // the places of the cell the compiler's messages are about, underlined where they are
 function runnerMarks() {
-  const ed = rn("rned"), pre = rn("rnpre"), ta = rn("rnta"); if (!ed) return;
+  const ed = rn("rned"), ta = rnEditor(); if (!ed || !ta) return;
   ed.querySelectorAll(".rn-mark").forEach(x => x.remove());
   const b = runner.last?.build; if (!b || runner.dirty) return;
   const lines = ta.value.split("\n"), starts = []; let at = 0;
@@ -2665,10 +2831,9 @@ function runnerMarks() {
   for (const m of b.marks || []) {
     const from = (starts[m.line - 1] ?? 0) + units(lines[m.line - 1] || "", m.column - 1);
     const to = m.end_line === m.line ? (starts[m.line - 1] ?? 0) + units(lines[m.line - 1] || "", m.end_column - 1) : from + 1;
-    const r = preRange(pre, from, Math.max(to, from + 1)); if (!r) continue;
-    for (const rect of r.getClientRects()) {
+    for (const rect of rangeRects(ta, from, Math.max(to, from + 1))) {
       const x = h("span", "rn-mark " + (m.level || "error")); x.title = m.message || "";
-      x.style.left = rect.left - box.left + "px"; x.style.top = rect.bottom - box.top - 3 + "px"; x.style.width = Math.max(6, rect.width) + "px";
+      x.style.left = rect.left - box.left + "px"; x.style.top = rect.bottom - box.top - 3 + "px"; x.style.width = Math.max(6, rect.right - rect.left) + "px";
       ed.appendChild(x);
     }
   }
@@ -3155,7 +3320,7 @@ function runValues() {
 const runWaits = () => (runner.last?.describe?.inputs || []).map(i => i[0]).filter(n => !isMessage(n) && paramValue(n) === undefined).map(n => paramInput(n) ?? n).filter((n, k, a) => a.indexOf(n) === k);
 async function runnerSend(extra, asked, keep) {
   if (!keep && asked !== runner.asked) return null;
-  const ta = $("rnta"); if (!ta) return null;
+  const ta = rnEditor(); if (!ta) return null;
   const data = { ...extra };
   const program = programNow(), version = givenVersion;
   const sentCell = runner.dirty && !data.default && !data.kind ? ta.value : null;
@@ -3196,7 +3361,7 @@ function applyRunner(r, sent = {}) {
   runner.last = r;
   // a kind changed: the state of the one before is gone
   if (before && (before.kind !== r.kind || before.cell !== r.cell)) { stopPlaying(); if (before.kind !== r.kind) { runner.steps = []; runner.stepN = 0; runner.msgs = []; runner.state = null; runner.out = null; } }
-  const ta = $("rnta");
+  const ta = rnEditor();
   // the generated cell follows the program; a cell of one's own is what was typed (the
   // server's copy, when nothing is being typed: a Custom cell brought back)
   if (!runner.dirty && typeof r.cell === "string" && ta.value !== r.cell) ta.value = r.cell;
@@ -3546,7 +3711,7 @@ function goToName(name, field) {
   const d = cellDiv(id); if (!d) return;
   d.scrollIntoView({ block:"center", behavior:"smooth" });
   if (!field) return;
-  const ta = d.querySelector("textarea"), code = ta.value;
+  const ta = d.querySelector(".cm-editor"), code = ta.value;
   const m = new RegExp(`(^|[{,\\s])(${reEsc(field)})\\s*(:|,|\\})`, "m").exec(code.slice(Math.max(0, code.search(new RegExp(`\\b${reEsc(name)}\\b`)))));
   if (!m) return;
   const at = Math.max(0, code.search(new RegExp(`\\b${reEsc(name)}\\b`))) + m.index + m[1].length;
@@ -3811,13 +3976,8 @@ function flowForget() {
   drawStrip(); drawControls();
 }
 function runnerStart() {
-  const ta = $("rnta"); if (!ta || ta.dataset.wired) return;
+  const ta = rnEditor(); if (!ta || ta.dataset.wired) return;
   ta.dataset.wired = "1";
-  ta.oninput = () => { if (ta.readOnly) return; runner.dirty = true; paintRunner(); clearTimeout(runner.timer); runner.timer = setTimeout(() => runnerRun(), 450); };
-  ta.onkeydown = e => {
-    if (ta.readOnly) return;
-    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); document.execCommand("insertText", false, "    "); }
-  };
   // Edit: the generated cell becomes one's own (Custom), to write in
   $("rnedit").onclick = async () => {
     $("rprust").open = true; runner.dirty = true;
@@ -4853,7 +5013,7 @@ function vizFlash(lit) { lit.addClass("flash"); setTimeout(() => lit.removeClass
 const defCache = new Map();
 function defKey(k, i) { return JSON.stringify([cellsJson(cells), k, i]); }
 async function definitionAt(d, i) {
-  const ta = d.querySelector("textarea"), k = cells.findIndex(c => c.id === d.dataset.id);
+  const ta = d.querySelector(".cm-editor"), k = cells.findIndex(c => c.id === d.dataset.id);
   const wd = wordAround(ta.value, i); if (k < 0 || !wd) return null;
   const key = defKey(k, wd[0]);
   if (defCache.has(key)) return defCache.get(key);
@@ -4868,7 +5028,7 @@ function markUses(r) {
   clearOcc();
   for (const u of r?.uses || []) {
     const d = cellDiv(u.cell); if (!d) continue;
-    const v = d.querySelector("textarea").value;
+    const v = d.querySelector(".cm-editor").value;
     occMarks.push(...markRange(d, units(v, u.from), units(v, u.to), "occ" + (u.defines ? " def" : "")));
   }
 }
@@ -4878,7 +5038,7 @@ function clearSelection() {
 }
 async function selectAt(d, i) {
   if (!d || d.classList.contains("mdcell")) return;
-  const ta = d.querySelector("textarea"), wd = wordAround(ta.value, i);
+  const ta = d.querySelector(".cm-editor"), wd = wordAround(ta.value, i);
   if (!wd) { if (selection) clearSelection(); return; }
   const asked = ++selAsked;
   const r = await definitionAt(d, i);
@@ -4887,11 +5047,11 @@ async function selectAt(d, i) {
 }
 function queueSelect(ta) {
   clearTimeout(selTimer);
-  selTimer = setTimeout(() => { if (document.activeElement === ta && ta.selectionStart === ta.selectionEnd) selectAt(ta.closest(".cell"), ta.selectionStart); }, 250);
+  selTimer = setTimeout(() => { if (ta.contains(document.activeElement) && ta.selectionStart === ta.selectionEnd) selectAt(ta.closest(".cell"), ta.selectionStart); }, 250);
 }
-$("cells").addEventListener("mouseup", e => { const ta = e.target.closest?.(".cell textarea"); if (ta && e.button === 0 && !modHeld(e)) queueSelect(ta); });
-$("cells").addEventListener("touchend", e => { const ta = e.target.closest?.(".cell textarea"); if (ta) { queueSelect(ta); setTimeout(() => cardAtCaret(ta), 400); } });
-$("cells").addEventListener("keyup", e => { const ta = e.target.closest?.(".cell textarea"); if (ta && /^(Arrow|Home|End|Page)/.test(e.key)) queueSelect(ta); });
+$("cells").addEventListener("mouseup", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta && e.button === 0 && !modHeld(e)) queueSelect(ta); });
+$("cells").addEventListener("touchend", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta) { queueSelect(ta); setTimeout(() => cardAtCaret(ta), 400); } });
+$("cells").addEventListener("keyup", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta && /^(Arrow|Home|End|Page)/.test(e.key)) queueSelect(ta); });
 $("cells").addEventListener("input", () => { clearOcc(); selAsked++; hideCard(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { hideCard(); hideMenu(); if (selection) clearSelection(); }
@@ -5101,7 +5261,7 @@ async function nameMenu(d, i, x, y) {
   ], `<code>${hl(r.name || "")}</code> · ${esc(kindText(r))}`);
 }
 $("cells").addEventListener("contextmenu", e => {
-  const ta = e.target.closest?.(".cell textarea"); if (!ta || e.shiftKey) return;
+  const ta = e.target.closest?.(".cell .cm-editor"); if (!ta || e.shiftKey) return;
   const d = ta.closest(".cell"), i = indexAt(d, e.clientX, e.clientY); if (i < 0) return;
   e.preventDefault(); hideCard();
   nameMenu(d, i, e.clientX, e.clientY);
@@ -5109,7 +5269,7 @@ $("cells").addEventListener("contextmenu", e => {
 // a long press on a phone is the right click
 let pressTimer = null;
 $("cells").addEventListener("touchstart", e => {
-  const ta = e.target.closest?.(".cell textarea"); if (!ta || e.touches.length !== 1) return;
+  const ta = e.target.closest?.(".cell .cm-editor"); if (!ta || e.touches.length !== 1) return;
   const t = e.touches[0], d = ta.closest(".cell");
   clearTimeout(pressTimer);
   pressTimer = setTimeout(() => { const i = indexAt(d, t.clientX, t.clientY); if (i >= 0) nameMenu(d, i, t.clientX, t.clientY + 12); }, 550);
@@ -5117,7 +5277,7 @@ $("cells").addEventListener("touchstart", e => {
 for (const ev of ["touchmove", "touchend", "touchcancel"]) $("cells").addEventListener(ev, () => clearTimeout(pressTimer), { passive:true });
 // F12, Shift+F12, Alt+R in a cell's text
 document.addEventListener("keydown", async e => {
-  const ta = e.target.closest?.(".cell textarea"); if (!ta) return;
+  const ta = e.target.closest?.(".cell .cm-editor"); if (!ta) return;
   const f12 = e.key === "F12", rust = e.altKey && (e.key === "r" || e.key === "R" || e.code === "KeyR");
   if (!f12 && !rust) return;
   e.preventDefault();
@@ -5216,7 +5376,7 @@ function showCard(r, rect) {
     b.onclick = () => { const a = b.dataset.h; hideCard(); if (a === "go") goDefinition(r, cellDiv(r.cell)); if (a === "uses") findUses(r); if (a === "docs") showDocsFor(r); if (a === "rust") viewRust(r); };
   });
 }
-function wordRect(d, a, b) { const rg = preRange(d.querySelector("pre"), a, b); return rg ? (rg.getClientRects()[0] || rg.getBoundingClientRect()) : d.getBoundingClientRect(); }
+function wordRect(d, a, b) { return rangeRects(d.querySelector(".cm-editor"), a, b)[0] || d.getBoundingClientRect(); }
 // Hovering opens a card for a word of the code or a value after ⟶, after a short rest (so
 // passing over text opens nothing); it stays while the pointer rests on the word, the value
 // or the card, and goes when the pointer has left them all for a moment (or on Esc, or a
@@ -5233,7 +5393,7 @@ $("cells").addEventListener("mousemove", e => {
     cardTimer = setTimeout(() => { if (hn.isConnected && hn.matches(":hover")) valueCard(hn, false); }, CARD_REST);
     return;
   }
-  const ta = e.target.closest?.(".cell textarea");
+  const ta = e.target.closest?.(".cell .cm-editor");
   if (!ta) { clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, CARD_GRACE); return; }
   clearTimeout(cardTimer); clearTimeout(cardHide);
   const x = e.clientX, y = e.clientY;

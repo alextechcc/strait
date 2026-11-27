@@ -63,7 +63,7 @@ for (const [label, options] of kinds) {
   let errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("dialog", d => d.accept());
-  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
   // nothing is being worked out, and has not been for a moment (a build may take a while)
   const idle = async (ms = 240000, polls = 8) => {
     const t = Date.now(); let quiet = 0;
@@ -93,7 +93,7 @@ for (const [label, options] of kinds) {
     rows: [...new Set([...document.querySelectorAll("#cells .row.inp, #apbody .row.inp")].map(r => r.dataset.p))],
     // each cell that waits: the inputs it names
     waits: [...document.querySelectorAll(".cell .res .note")].filter(n => /waiting for its inputs/.test(n.textContent)).map(n => ({
-      cell: n.closest(".cell").querySelector("textarea").value.split("\n").find(l => l.trim() && !l.trim().startsWith("//")) || "",
+      cell: n.closest(".cell").querySelector(".cm-content").value.split("\n").find(l => l.trim() && !l.trim().startsWith("//")) || "",
       names: [...n.querySelectorAll(".waitin")].map(b => b.dataset.in), text: n.textContent })),
     refused: [...new Set([...document.querySelectorAll("#cells .row.inp, #apbody .row.inp")].filter(r => r.querySelector(".inbox.refused")).map(r => r.dataset.p + ": " + r.querySelector(".inwhy")?.textContent))],
     state: document.querySelector("#rnstate").textContent,
@@ -150,11 +150,11 @@ for (const [label, options] of kinds) {
     // given until one is typed)
     await page.click("#reset"); await page.waitForTimeout(500); await idle();
     if (phone) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); }
-    const ta = page.locator(".cell textarea").first();
+    const ta = page.locator(".cell .cm-content").first();
     await ta.fill("low: Int32: > 0;\ncode: Str: r\"[A-Z]{3}\";\nShape: { w: Int32, h: Int32, area: w * h }");
     await page.waitForTimeout(900); await idle();
     await page.evaluate(() => document.querySelector("#addcell").click());
-    await page.locator(".cell textarea").last().fill("pair: { code, low, twice: low * 2 }");
+    await page.locator(".cell .cm-content").last().fill("pair: { code, low, twice: low * 2 }");
     await page.waitForTimeout(900); await idle();
     let s = await state();
     const w = s.waits.find(w => w.cell.startsWith("pair"));
@@ -187,7 +187,7 @@ for (const [label, options] of kinds) {
     check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "14", `${label}: and nothing waits (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)})`);
     // a new notebook starts without them
     await page.click("#reset"); await page.waitForTimeout(500); await idle();
-    await page.locator(".cell textarea").first().fill("low: Int32: > 0;\npair: { low }");
+    await page.locator(".cell .cm-content").first().fill("low: Int32: > 0;\npair: { low }");
     await page.waitForTimeout(900); await idle();
     check(await row("low").locator("input.v").inputValue() === "1", `${label}: a new notebook's inputs start where their sets start`);
     check(errors.length === 0, `${label}: nothing throws ${JSON.stringify(errors)}`);

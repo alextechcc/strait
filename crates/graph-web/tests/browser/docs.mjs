@@ -35,7 +35,7 @@ async function open(width, height, colorScheme = "light") {
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme });
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", e => errors.push(e.message));
-  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
   await page.selectOption("#panels", "-reset"); await settle(page, 300);
   await page.click("#reset"); await settle(page, 500);
   return { page, errors };
@@ -112,7 +112,7 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   check((await page.inputValue("#docsq")) === "" && /^Cons|^text_operators|^format/.test(await page.locator("#docsbody .doc-def").first().innerText()), "back leaves the search");
 
   // the notebook's own names: in the groups, and in the library's backlinks
-  await page.locator(".cell textarea").first().fill("/// A room.\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nP: { x: Int32, ..by_fields };\nT: text_operators: { };");
+  await page.locator(".cell .cm-content").first().fill("/// A room.\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nP: { x: Int32, ..by_fields };\nT: text_operators: { };");
   await settle(page, 2500);
   await page.selectOption("#docsfile", "notebook"); await settle(page, 1200);
   const nb = await page.locator("#docsbody .docside").innerText();
@@ -128,7 +128,7 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   await shot(page, "by-fields-notebook-light");
 
   // the item under the cursor: a cell clicked shows its items
-  await page.locator(".cell textarea").first().click(); await settle(page, 1200);
+  await page.locator(".cell .cm-content").first().click(); await settle(page, 1200);
   check(/Cell/.test(await page.locator("#docsbody .docmain").innerText()) && await page.locator('#docsbody .doc-entry .doc-name').count() >= 3, "a cell clicked shows its names, each once");
   // the Book button
   await page.locator("#docsbook").click(); await settle(page);
