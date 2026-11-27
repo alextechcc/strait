@@ -615,3 +615,35 @@ fn fields_by_name_against_their_target() {
         ],
     );
 }
+
+/// Positions of a list given by Rust, counted from either end, and `??`
+/// (`targets/positions.rs`).
+const POSITIONS_FORMS: &str = r#"
+export Ends: {
+    ys:    [Int32; _],
+    i:     Int32,
+    n:     Int32 | None,
+    first: ys[0] ?? 0,
+    last:  ys[-1] ?? 0,
+    back:  ys[-2] ?? 0,
+    at:    ys[i] ?? -1,
+    or_n:  n ?? 7,
+};
+"#;
+const POSITIONS: f64 = 1.7;
+
+#[test]
+fn positions_against_their_target() {
+    check_with(
+        "positions",
+        &expand(POSITIONS_FORMS, None),
+        POSITIONS,
+        &[
+            ".as_slice().first().copied().unwrap_or(0",
+            ".as_slice().last().copied().unwrap_or(0",
+            ".iter().rev().nth(1usize).copied()",
+            "::graph_std::at(",
+            "self.inputs.n.unwrap_or(7",
+        ],
+    );
+}

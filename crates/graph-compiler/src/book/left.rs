@@ -638,7 +638,7 @@ impl Writer<'_> {
             (Op::IsWhole, [x]) => format!("({x} is Int)"),
             (Op::Len | Op::TextLen, [x]) => format!("{x}.len"),
             (Op::Has, [_, _]) => format!("not ({} is Missing)", get(&a0[0], &a0[1])),
-            (Op::Index, [x, _]) => format!("{x}[{}]", a0[1]),
+            (Op::Index | Op::At, [x, _]) => format!("{x}[{}]", a0[1]),
             (Op::MapAt, [_, _]) => get(&a0[0], &a0[1]),
             (Op::Push, [x, _]) => format!("[..{x}, {}]", a0[1]),
             (Op::Concat, [x, y]) => format!("[..{x}, ..{y}]"),
@@ -1071,6 +1071,7 @@ mod tests {
             Op::Len,
             Op::Has,
             Op::Index,
+            Op::At,
             Op::MapAt,
             Op::Push,
             Op::Concat,
@@ -1121,6 +1122,7 @@ mod tests {
                     | Op::Eq
                     | Op::Has
                     | Op::Index
+                    | Op::At
                     | Op::MapAt
                     | Op::Push
                     | Op::Concat

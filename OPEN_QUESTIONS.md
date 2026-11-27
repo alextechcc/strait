@@ -1704,7 +1704,8 @@ maybe: (Optional: { of: Int32 }).value;      // Int32 | None
 
 **Consequences.**
 - A misspelt field read through something that may be `None` is checked on the part that is not `None`: `last.cuont` in a `Stateful` struct (question 45) is an error, because `last` is `Self | None` and `Self` has no `cuont`. Where the other part is unknown (`_ | None`), a misspelt field gives `None` silently.
-- **Detail to settle when building.** "Everything is a struct" says a field that only a rule describes is not known to be there, so reading it does not build (decided 2026-11-23). `None`'s fields are given by a rule over every name, and must be readable. The two meet at one point: whether a rule whose answer is the same struct for every name (`None`, and question 86's `Any`) makes its fields known. And `{}` must not be `None`: a struct pattern asks for the fields it names, and a rule over every name asks for all of them, which only `None` has.
+- **Built (2026-11-27, branch `ev-core`, ported from `self-stateful`):** `a ?? b` narrows the prelude's `otherwise: { left: _, right: _, value: match left { None => right, v => v } }` (the parser reads `??` looser than `or`, tighter than `|`); in Rust it is `unwrap_or` of the `Option`. A field of `None` is `None`, **answered by the evaluator for the value `None`**, not yet by the prelude's rule `None: { k: None for k in Str }`, because of the detail below; until it is settled this one rule is the evaluator's (`get_field_of`). One cost of the name: a program's pattern `otherwise` now reads the library's (it is in the frozen list of names every program sees).
+- **Detail to settle when building** (still open). "Everything is a struct" says a field that only a rule describes is not known to be there, so reading it does not build (decided 2026-11-23). `None`'s fields are given by a rule over every name, and must be readable. The two meet at one point: whether a rule whose answer is the same struct for every name (`None`, and question 86's `Any`) makes its fields known. And `{}` must not be `None`: a struct pattern asks for the fields it names, and a rule over every name asks for all of them, which only `None` has.
 
 ---
 
@@ -5087,4 +5088,64 @@ is (a) with spawning as the one place.
 design's "on a definition: a kind", and `id[k]` already gives per-value things wherever they
 are wanted. If nested things turn out common in the event examples, (c) turns the silent
 case into a build error with a fix.
+
+---
+
+## 97. A struct pattern's field whose own pattern names nothing: is the field named? (built 2026-11-27 with the answer below; yours to confirm)
+
+**What it is.** The events design (`DESIGN_EVENTS.md`) writes a `Machine`'s step as one
+statement inside braces whose left is a struct pattern:
+
+```graph
+Thermo: Machine: {
+    { target: Int32, temperature: Int32 }: match event {
+        Init         => { target: 20, temperature: 20 },
+        t: SetTarget => { ..before, target: t.value },
+    },
+};
+```
+
+It means "`target` and `temperature` are fields of `Thermo`, each an `Int32`, taken from the
+`match`". The book's table said `{ x: p }` names *what `p` names*, and its statement-left rule
+said *every* name on the left is a statement about the scope's own names. Read so, the left above
+names `Int32` (twice), not `target`: before this change `T: { { a: Int32 }: … }` made a field
+called `Int32`, and `{ x: Int32 }: point;` at the top of a file defined a file-level `Int32`
+equal to 3, hiding the library's.
+
+**What other languages do.** JavaScript and TypeScript destructuring: `{ x }` binds `x`, `{ x:
+left }` renames, and a type is written apart (`const { a }: { a: number } = …`). Rust:
+`Point { x, .. }` binds `x`, `Point { x: 0, .. }` tests, `Point { x: a, .. }` renames; types are
+never patterns. Python's `match`: `Point(x=0)` tests, `Point(x=a)` binds `a`. None has a pattern
+that both tests a set and binds the field, since none has sets as patterns.
+
+**Options.**
+- (a) Keep the table: `{ target: Int32 }` names nothing; the design would write `{ target:
+  target: Int32 }`. Consistent, but noisy, and it is the design's main idiom.
+- (b) **A field whose pattern names nothing is named as the field**, as `{ y }` is (`{ y }` is
+  the case where nothing is said). `{ x: Int32 }`, `{ x: > 0 }`, `{ x: _ }` name `x`;
+  `{ x: left }` with `left` new still names `left`. Whether `Int32` "names something" is the one
+  rule of patterns: a name something in scope says something about is read.
+- (c) The field is always named, besides what its pattern names: `{ x: left }` names `x` and
+  `left`. Breaks the book's `{ x: left, y: up }: point;` at the top of a file (it would define
+  `x` and `y` there too).
+
+**Built: (b)**, with two details that make it one rule:
+
+1. *On the left of a statement*, a name inside the pattern that something **outside** the
+   scope says something about (the library's `Int32`, a name of the file seen from braces) and
+   that no statement of the scope writes on its own is **read** (a test), as in an arm.
+   `[Str, n]: ["a", 2];` now asks that the first member be a text and leaves `Str` the
+   library's (it used to define a file-level `Str`). A name the scope writes itself is still
+   narrowed (`limit: 10; [limit, x]: pair;`, as the book says).
+2. *In an arm, between `for` and `in`, and after `is`*, the field is named only where its
+   name is **new**: with an `x` in scope, `match p { { x: Int32 } => x }` reads that `x`. (The
+   alternative, naming it anyway and so shadowing the outer `x`, would make `{ kind: "add" }`
+   in an arm silently hide a field `kind` of the braces around.) On the left of a statement the
+   field is always the scope's own.
+
+Built in `crates/graph-compiler/src/book/matching.rs` (`resolve_left`, used where a literal's
+statements and a file's statements are read; `arm_field_named` in `walk`). Tests:
+`crates/graph-compiler/tests/sections/s04_events_core.rs`. Book: [Taking
+apart](book/src/data/taking-apart.md). Not done: the REPL's and the editor's lists of the names
+a statement makes still read the left as written (`Int32` among them for `{ x: Int32 }: p;`).
 

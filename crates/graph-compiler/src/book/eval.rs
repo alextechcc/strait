@@ -518,10 +518,22 @@ impl Ev {
     /// The statements of a file, as definitions of its scope; an included file's statements
     /// in a scope of their own (section 3).
     fn load_items(&mut self, items: &[ast::Item], scope: usize) -> R<()> {
+        // the names the file's statements write on their own
+        let own: BTreeSet<String> = items
+            .iter()
+            .filter_map(|it| match it {
+                ast::Item::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
+                _ => None,
+            })
+            .collect();
         for item in items {
             match item {
                 ast::Item::Statement(s) => {
-                    let s = Rc::new(s.clone());
+                    let mut s = s.clone();
+                    if let ast::Left::Pattern(p) = &s.left {
+                        s.left = ast::Left::Pattern(self.resolve_left(p, &own, &super::matching::Around::File)?);
+                    }
+                    let s = Rc::new(s);
                     match &s.left {
                         ast::Left::Condition(_) => {
                             self.conds.push(s.clone());
@@ -1693,6 +1705,59 @@ impl Ev {
         r
     }
 
+    /// `a ?? b` (OPEN_QUESTIONS 54): `(otherwise: { left: a, right: b }).value` with the
+    /// library's `otherwise`, always (a program's name `otherwise` does not change what `??`
+    /// means). `b` is a field of braces written in place, worked out only where the
+    /// library's `match` reads it, and seen from here.
+    fn eval_otherwise(&mut self, e: &ast::Expr, left: &ast::Expr, right: &ast::Expr, env: &Env) -> R<V> {
+        let Some(i) = self.lib_by_name.get("otherwise").copied() else {
+            return err("E-NAME", e.span, "the library has no `otherwise`, which `??` narrows");
+        };
+        let maker = self.name_value(i)?;
+        let a = self.eval(left, env)?;
+        // the braces `{ right: b }`, one for each `??` of the source (kept as a literal is)
+        let key = e as *const ast::Expr as usize;
+        let lit = match self.lits.get(&key) {
+            Some(l) => l.clone(),
+            None => {
+                let name = ast::Name { name: "right".to_string(), span: right.span };
+                let st = ast::Statement {
+                    left: ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(name), span: right.span }),
+                    right: right.clone(),
+                    span: right.span,
+                    doc: None,
+                };
+                let l = Rc::new(Lit {
+                    key,
+                    stmts: vec![Rc::new(st)],
+                    conds: vec![],
+                    copies: vec![],
+                    written: ["right".to_string()].into_iter().collect(),
+                    line: line_of(e.span),
+                });
+                self.lits.insert(key, l.clone());
+                l
+            }
+        };
+        let given = V::Struct(StructV::new(
+            vec![
+                Piece::Given { name: "left".to_string(), val: a },
+                Piece::Lit {
+                    lit,
+                    skip: Rc::new(BTreeSet::new()),
+                    env: env.clone(),
+                    // no names of its own: `b` reads the names around it, never `left`
+                    group: Rc::new(Group::default()),
+                    copied: false,
+                },
+            ],
+            None,
+            &self.made,
+        ));
+        let q = self.meet(maker, given, e.span)?;
+        self.get_field(q, "value", e.span)
+    }
+
     fn eval_inner(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
         use ast::ExprKind as K;
         match &e.kind {
@@ -1840,6 +1905,7 @@ impl Ev {
                 let group = Rc::new(Group::default());
                 self.eval_def(e, env, &group)
             }
+            K::Binary { op: ast::BinOp::Otherwise, left, right, .. } => self.eval_otherwise(e, left, right, env),
             K::Binary {
                 op, left, right, ..
             } => {
@@ -2019,11 +2085,21 @@ impl Ev {
 
     // ------------------------------------------------------------------ structs
 
-    pub fn lit(&mut self, e: &ast::Expr, entries: &[ast::Entry]) -> Rc<Lit> {
+    /// The literal `e` (kept once made). `env` is the scope around its braces, which tells a
+    /// name the left of a statement reads from one it makes (`resolve_left`).
+    pub fn lit(&mut self, e: &ast::Expr, entries: &[ast::Entry], env: &Env) -> R<Rc<Lit>> {
         let key = e as *const ast::Expr as usize;
         if let Some(l) = self.lits.get(&key) {
-            return l.clone();
+            return Ok(l.clone());
         }
+        // the names the braces' statements write on their own
+        let own: BTreeSet<String> = entries
+            .iter()
+            .filter_map(|en| match en {
+                ast::Entry::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
+                _ => None,
+            })
+            .collect();
         let mut lit = Lit {
             key,
             stmts: vec![],
@@ -2036,10 +2112,13 @@ impl Ev {
             match en {
                 ast::Entry::Statement(s) => match &s.left {
                     ast::Left::Pattern(p) => {
+                        let p = self.resolve_left(p, &own, &super::matching::Around::Env(env))?;
                         for n in p.names() {
                             lit.written.insert(n.name.clone());
                         }
-                        lit.stmts.push(Rc::new(s.clone()));
+                        let mut s = s.clone();
+                        s.left = ast::Left::Pattern(p);
+                        lit.stmts.push(Rc::new(s));
                     }
                     ast::Left::Condition(_) => lit.conds.push(Rc::new(s.clone())),
                 },
@@ -2048,7 +2127,7 @@ impl Ev {
         }
         let l = Rc::new(lit);
         self.lits.insert(key, l.clone());
-        l
+        Ok(l)
     }
 
     pub fn make_struct(
@@ -2058,7 +2137,7 @@ impl Ev {
         env: &Env,
         group: Option<Rc<Group>>,
     ) -> R<V> {
-        let lit = self.lit(e, entries);
+        let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
         // `{ abs: _ }` says nothing about `abs`, and is how the book writes "has `abs`"
         // (section 10); a statement that says something about such a field is refused
@@ -3017,6 +3096,25 @@ impl Ev {
     }
 
     fn get_field_of(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // a field of `None` is `None` (OPEN_QUESTIONS 54): `a.b.c` is `None` as soon as one
+        // step is. The fields the library gives every value (`repr`, `graph`, the
+        // operators) are its own still
+        let tag = match &v {
+            _ if name == "repr" || name == "display" || name == "graph" || super::view::NOTATION.contains(&name) => None,
+            V::Val(x @ Value::Tag(..)) => Some(x.clone()),
+            V::Res(_, s) => match &**s {
+                V::Val(x @ Value::Tag(..)) => Some(x.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(x) = tag {
+            if let Some(none) = self.library_tag("None") {
+                if super::ops::same_value(&x, &none) {
+                    return Ok(V::Val(none));
+                }
+            }
+        }
         // every list ends (section 8), so the `len` of a list in `List` is a whole number:
         // the set of the `len`s of every list is `Nat`
         if name == "len" && self.every_list(&v)?.is_some() {
@@ -3231,8 +3329,10 @@ impl Ev {
                 return self.index_unknown(b, i, span);
             }
         };
+        // a position below 0 counts from the end: `xs[-1]` is the last member, `xs[-2]` the
+        // one before (section 4, Lists)
         if num_traits::Signed::is_negative(&k) {
-            return err("E-NO-FIELD", span, "a position counts from 0");
+            return self.index_from_end(b, k, span);
         }
         let n = num_traits::ToPrimitive::to_usize(k.numer()).unwrap_or(usize::MAX);
         // a member of a list kept as members is read where it is, not by walking `rest` a
@@ -3244,28 +3344,117 @@ impl Ev {
                 }
             }
         }
-        let mut cur = b;
-        for _ in 0..n {
-            cur = self.index_rest(cur, span)?;
-        }
-        self.get_field(cur, "first", span)
+        self.member_or_none(b, n, span)
     }
 
-    fn index_rest(&mut self, v: V, span: Span) -> R<V> {
-        match &v {
-            V::List(l) if l.items.is_empty() && l.tail.is_none() => err(
-                "E-NO-FIELD",
-                span,
-                "the list is not known to have a member at this position",
-            ),
-            _ => match self.get_field(v, "rest", span) {
-                Err(e) if e.code == "E-NO-FIELD" => err(
-                    "E-NO-FIELD",
-                    span,
-                    "the list is not known to have a member at this position",
-                ),
-                other => other,
-            },
+    /// The library's `None`: what a position past either end of a list is.
+    pub fn none_value(&mut self) -> V {
+        match self.library_tag("None") {
+            Some(n) => V::Val(n),
+            None => V::Never,
+        }
+    }
+
+    /// `xs[k]` with `k` below 0: the member `-k` from the end, `xs[xs.len + k]`, or `None`
+    /// when the list is shorter than that.
+    fn index_from_end(&mut self, b: V, k: num_rational::BigRational, span: Span) -> R<V> {
+        if self.list_ends(&b)? == Some(false) {
+            return err("E-NO-END", span, "a position below 0 counts from the end, and this list has no end")
+                .map_err(|e: Error| e.with_because("every read ends (section 8)").with_help("count from the start: `xs[i]` with `i` at least 0"));
+        }
+        if let Some(items) = self.list_items(&b, span)? {
+            let len = items.len() as i64;
+            let j = len + num_traits::ToPrimitive::to_i64(k.numer()).unwrap_or(i64::MIN / 2);
+            if j < 0 {
+                return Ok(self.none_value());
+            }
+            return Ok(items[j as usize].clone());
+        }
+        // a list whose length is known only as the program runs: its length, then the
+        // position counted from the start
+        let len = self.get_field(b.clone(), "len", span)?;
+        let j = self.arith(ast::BinOp::Add, len, V::Val(Value::Num(k)), span)?;
+        if let V::Val(Value::Num(r)) = &j {
+            if num_traits::Signed::is_negative(r) {
+                return Ok(self.none_value());
+            }
+        }
+        self.index(b, j, span)
+    }
+
+    /// The member at position `n` of a list, or `None` where the list ends before it: `rest`
+    /// `n` times, then `first`, each step asking whether the list there is empty.
+    fn member_or_none(&mut self, b: V, n: usize, span: Span) -> R<V> {
+        let mut cur = b;
+        let mut n = n;
+        loop {
+            match &cur {
+                V::List(l) if n < l.items.len() => return Ok(l.items[n].clone()),
+                V::List(l) if l.tail.is_none() => return Ok(self.none_value()),
+                // past the members kept, in the list after them (unless that is the list
+                // itself: a list that is only its own rest has no member)
+                V::List(l) => {
+                    let l = l.clone();
+                    let t = l.tail.clone().unwrap();
+                    let next = self.settle_list(&t)?;
+                    if l.items.is_empty() && matches!(&next, V::List(l2) if Rc::ptr_eq(&l, l2)) {
+                        return Ok(self.none_value());
+                    }
+                    n -= l.items.len();
+                    cur = next;
+                    continue;
+                }
+                // a list worked out a member at a time: that member, worked out
+                V::Gen(g, off) => {
+                    let (g, off) = (g.clone(), *off);
+                    return Ok(match self.gen_member(&g, off + n, span)? {
+                        Some(x) => x,
+                        None => self.none_value(),
+                    });
+                }
+                V::Choice(c, x, y) => {
+                    let (c, x, y) = (*c, (**x).clone(), (**y).clone());
+                    let a = self.member_or_none(x, n, span)?;
+                    let e = self.member_or_none(y, n, span)?;
+                    return Ok(self.choice(c, a, e));
+                }
+                V::Guarded(c, x) => {
+                    let (c, x) = (*c, (**x).clone());
+                    let a = self.member_or_none(x, n, span)?;
+                    return Ok(guard(c, a));
+                }
+                // a list that arrives: the position is read as the program runs
+                V::Res(_, set) if self.res_member_set(set).is_some() => {
+                    return self.index(cur.clone(), V::Val(Value::int(n as i64)), span);
+                }
+                _ => {}
+            }
+            // the empty list has no member at any position
+            if let Some(empty) = self.list_pattern_shape(0, false, span)? {
+                match self.fits(&cur, &empty, span)? {
+                    Fit::Yes => return Ok(self.none_value()),
+                    Fit::Test(c) if !matches!(cur, V::List(_)) => {
+                        // empty or not as the program runs: `None`, or the member of the
+                        // list seen as one that is not empty
+                        let none = self.none_value();
+                        let shape = self.list_pattern_shape(1, true, span)?.unwrap_or(V::Any);
+                        let full = self.narrow(&cur, &shape, span)?;
+                        let member = if n == 0 {
+                            self.get_field(full, "first", span)?
+                        } else {
+                            let r = self.get_field(full, "rest", span)?;
+                            self.member_or_none(r, n - 1, span)?
+                        };
+                        return Ok(self.choice(c, none, member));
+                    }
+                    _ => {}
+                }
+            }
+            if n == 0 {
+                return self.get_field(cur, "first", span);
+            }
+            cur = self.get_field(cur, "rest", span)?;
+            n -= 1;
         }
     }
 

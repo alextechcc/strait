@@ -237,15 +237,18 @@ error[E-NO-FIELD]: nothing says `xs` (a list) has a field `length`
   = help: the number of members is the field `len`
 
 
-## index past the end
+## index from the end of a list with no end
 
-v: [10, 20][5];
+n: [k for k in 0..];
+v: n[-1];
 
-error[E-NO-FIELD]: the list is not known to have a member at this position
- --> program.graph:1:4
+error[E-NO-END]: a position below 0 counts from the end, and this list has no end
+ --> program.graph:2:4
   |
-1 | v: [10, 20][5];
-  |    ^^^^^^^^^^^
+2 | v: n[-1];
+  |    ^^^^^
+  = because: every read ends (section 8)
+  = help: count from the start: `xs[i]` with `i` at least 0
 
 
 ## index of a text

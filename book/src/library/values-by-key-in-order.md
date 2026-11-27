@@ -68,9 +68,10 @@ till: {
 };
 ```
 
-A value at a position known when compiling is read by taking the list apart in a `match`,
-as `first` does, since the list may be shorter. A position that arrives too (`values[i]`
-with `i` given by Rust) is not built yet ([Not built yet](../limits/not-built-yet.md)).
+A value at a position is read with brackets, as in any list, and is `None` where the list is
+shorter ([Lists](../data/lists.md)): `menu.values[0] ?? 0` is `first` again, said the other
+way, and `menu.values[i] ?? 0` with `i` given by Rust reads the position `i`, counted from the
+end when it is below 0.
 
 In Rust the pairs are kept once, as Rust gives them, a `Vec` of `(key, value)`. The length
 of `values` and its first member are read from it; `at` is a map made from the pairs the

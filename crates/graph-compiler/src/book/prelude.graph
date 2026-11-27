@@ -30,6 +30,16 @@
 /// match None { None => 0, n => n + 1 }
 /// ```
 None: id;
+/// `a ?? b`: `a`, or `b` where `a` is `None` (OPEN_QUESTIONS 54). It is short for narrowing
+/// this with `a` as `left` and `b` as `right`, and reading `value`, as `a + b` narrows
+/// `a.add`. A field of `None` is `None`, so `user.address.city ?? "unknown"` is the city, or
+/// `"unknown"` as soon as one step is `None`.
+///
+/// ```
+/// None ?? 3
+/// 2 ?? 3
+/// ```
+otherwise: { left: _, right: _, value: match left { None => right, v => v } };
 /// What `get` gives for a field that is not there.
 ///
 /// ```

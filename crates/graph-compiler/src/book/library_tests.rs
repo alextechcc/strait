@@ -214,7 +214,7 @@ fn the_names_every_program_sees_are_frozen() {
         "contains", "data", "ends_with", "esc", "format", "get", "holds",
         "html_part", "html_text", "insert", "integers", "join", "law", "list_operators",
         "naturals", "notation", "number_operators", "numeral", "numeral_digit",
-        "numeral_fraction", "numeral_whole", "order", "rationals", "replace", "run", "same",
+        "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
         "split", "split_from", "starts_with", "id_operators", "text_operators", "texts", "zip",
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
