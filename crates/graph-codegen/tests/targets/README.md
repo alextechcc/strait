@@ -634,7 +634,7 @@ Values and constants:
 
 19. Everything known when compiling is a literal or a `const`: `smoothing`, `every_ms`,
     `status`, the page's first HTML, each part's path.
-20. *(Removed with `Numeric`, NUMBERS_PROPOSAL stage 1.)* A program that says `F64` gets
+20. *(Removed with `Number | F64`, NUMBERS_PROPOSAL stage 1.)* A program that says `F64` gets
     `f64` and Rust's own `f64` operators, which agree with `F64`'s written in the prelude; an
     exact number beside one is the `f64` nearest it, a constant rounded when compiling. A
     union of numbers of different Rust forms (`Number | F64`) is an `enum` of one variant
@@ -678,7 +678,7 @@ as a flipped `bool`), with these differences:
   The counter's target keeps an `Option`; the generator, following the rule, does not. A
   watched value read by nothing else is still kept beside the program's value (the single
   field is not built).
-- Rule 20 (removed): `graph_std::Numeric` is gone; floats are `f64`.
+- Rule 20 (removed): `graph_std::Number | F64` is gone; floats are `f64`.
 - Rule 6 holds, and also: where inline delivery would not give the log's order (an answer
   inside before a later event, an answer outside before a later event outside, a later
   event's fields read after an earlier one changed them, events that answer each other, a

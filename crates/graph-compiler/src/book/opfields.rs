@@ -752,7 +752,7 @@ impl Ev {
         Ok(r)
     }
 
-    /// A number not known when compiling, of a kind not known either (`Rational | Float64`):
+    /// A number not known when compiling, of a kind not known either (`Number | F64`):
     /// the test of its first kind, the number as that kind, and the number as the others.
     fn split_kind(&mut self, v: &V) -> R<Option<(crate::value::TermId, V, V)>> {
         let V::Res(t, s) = v else { return Ok(None) };

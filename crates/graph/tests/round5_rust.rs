@@ -22,9 +22,9 @@ mod trip {
     graph::graph! {
         include "examples/units/units.graph";
         trip: {
-            distance:  Kilometres: { amount: Float64 },
-            walk:      Metres: { amount: Float64 },
-            outside:   DegreesC: { amount: Float64 },
+            distance:  Kilometres: { amount: F64 },
+            walk:      Metres: { amount: F64 },
+            outside:   DegreesC: { amount: F64 },
             whole:     distance + walk,
             longer:    walk < distance,
             in_metres: (convert: { from: whole, to: metre }).value.amount,
@@ -35,9 +35,9 @@ mod trip {
 }
 
 const TRIP: &str = r#"trip: {
-    distance:  Kilometres: { amount: Float64 },
-    walk:      Metres: { amount: Float64 },
-    outside:   DegreesC: { amount: Float64 },
+    distance:  Kilometres: { amount: F64 },
+    walk:      Metres: { amount: F64 },
+    outside:   DegreesC: { amount: F64 },
     whole:     distance + walk,
     longer:    walk < distance,
     in_metres: (convert: { from: whole, to: metre }).value.amount,

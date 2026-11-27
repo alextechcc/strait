@@ -792,7 +792,7 @@ impl Lower<'_> {
                         }
                     } else if made.is_ok() && self.exports.len() == ne {
                         // (round 5) nothing worked out, but fields known to one value
-                        // (`Circle: { kind: "circle", r: Float64 }`): those, as constants
+                        // (`Circle: { kind: "circle", r: F64 }`): those, as constants
                         let mut outputs = Vec::new();
                         for f in sv.fields() {
                             if let Ok(V::Val(v)) = self.ev.field(&sv, &f, span) {
@@ -1167,7 +1167,7 @@ impl Lower<'_> {
                         return Err(Error::new(
                             "E-UNSUPPORTED",
                             span,
-                            format!("not built yet: `{f}`, a map Rust gives under a rule, checked at the door: testing {what} as the map arrives. A rule `{{ k: T for k in Str }}` with `T` a Rust type (`Int32`, `Str`, `Float64`) is a `HashMap<String, T>`"),
+                            format!("not built yet: `{f}`, a map Rust gives under a rule, checked at the door: testing {what} as the map arrives. A rule `{{ k: T for k in Str }}` with `T` a Rust type (`Int32`, `Str`, `F64`) is a `HashMap<String, T>`"),
                         ));
                     }
                 }
