@@ -79,13 +79,13 @@ channel: {
 //! What Rust hands in, and what the program sends to the things outside it.
 
 /// One window of raw counts, handed in at each step.
-Samples:  { id, counts: Window };
+Samples: { id, counts: Window };
 /// Each step's pressures, sent to the display.
 Measured: { id, pressure: Float64, smooth: Float64, rate: Float64 };
 /// A line for the console: how serious, and what.
-Log:      { id, level: Str, message: Str };
-display:  Entity: { id };
-console:  Entity: { id }
+Log:     { id, level: Str, message: Str };
+display: Entity: { id };
+console: Entity: { id }
 
 limit: 80.float
 
@@ -98,9 +98,9 @@ limit: 80.float
 Monitor: Machine: Sender: {
     on: [Samples],
     { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
-        Init       => { pressure: 50.float, smooth: 50.float, rate: 0.float },
+        Init => { pressure: 50.float, smooth: 50.float, rate: 0.float },
         s: Samples => match s.counts {
-            []     => before,
+            [] => before,
             counts => {
                 pressure: (channel: {
                     cal:   calibration[0],
@@ -127,7 +127,7 @@ monitor: Monitor: Receiver: { listens_to: ["adc"] };
 HighChanged: { id, old: Bool | None, new: Bool };
 alarm: Receiver: Sender: {
     id,
-    watch:      Watch: { value: monitor.smooth > limit, on_change: HighChanged },
+    watch: Watch: { value: monitor.smooth > limit, on_change: HighChanged },
     events_out: match events_in[-1] {
         c: HighChanged => match [c.old, c.new] {
             [false, true] => [Log: {
@@ -135,8 +135,12 @@ alarm: Receiver: Sender: {
                 level:   "warn",
                 message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
             }],
-            [true, false] => [Log: { to: console, level: "info", message: "pressure is back below the limit" }],
-            _             => [],
+            [true, false] => [Log: {
+                to:      console,
+                level:   "info",
+                message: "pressure is back below the limit",
+            }],
+            _ => [],
         },
         _ => [],
     },
@@ -148,8 +152,11 @@ alarm: Receiver: Sender: {
 //! `states` are its value after each step, oldest first (`Init`'s first); here, the
 //! smoothed pressure of each.
 
-smoothed: [m.smooth for m in (Monitor: { events_in: [
-    Samples: { counts: [2110, 2114, 2109] },
-    Samples: { counts: [2112, 2108] },
-    Samples: { counts: [3900, 3910, 3895, 3905] },
-] }).states]
+smoothed: [
+    m.smooth
+    for m in (Monitor: { events_in: [
+        Samples: { counts: [2110, 2114, 2109] },
+        Samples: { counts: [2112, 2108] },
+        Samples: { counts: [3900, 3910, 3895, 3905] },
+    ] }).states
+]

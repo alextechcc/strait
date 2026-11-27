@@ -1,50 +1,65 @@
 # The monitor
 
-The [sensor case study](README.md) continued: the struct Rust runs, made of `channel`, `Window` and `Events` from the pages before.
+The [sensor case study](README.md) continued: the program on events, made of `channel`,
+`Window` and the events from the pages before.
 
 ```graph
-limit: 80.float;
-
-monitor: {
-    samples: Window,
-    sensor: channel: {
-        cal:   calibration[0],
-        count: samples.sum.float / samples.len.float,
+Monitor: Machine: Sender: {
+    on: [Samples],
+    { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
+        Init => { pressure: 50.float, smooth: 50.float, rate: 0.float },
+        s: Samples => match s.counts {
+            // an empty window changes nothing
+            [] => before,
+            counts => {
+                pressure: (channel: {
+                    cal:   calibration[0],
+                    count: counts.sum.float / counts.len.float,
+                }).pressure.amount,
+                smooth: before.smooth + (pressure - before.smooth) * 0.25,
+                rate:   pressure - before.pressure,
+            },
+        },
     },
+    events_out: match event {
+        _: Samples => [Measured: { to: display, pressure, smooth, rate }],
+        _          => [],
+    },
+};
+monitor: Monitor: Receiver: { listens_to: ["adc"] };
 
-    avg:   Float64,  // kept: the smoothed pressure, kPa
-    last:  Float64,  // kept: the pressure at the step before
-    alarm: Bool,     // kept: whether the pressure is above the limit
-
-    p:      sensor.pressure.amount,
-    smooth: avg + (p - avg) * 0.25,
-    rate:   p - last,
-    high:   smooth > limit,
-
-    events: Events: match [high, alarm] {
-        [true, false] => [Event: {
-            level:   "warn",
-            message: f"pressure {smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-        }],
-        [false, true] => [Event: {
-            level:   "info",
-            message: "pressure is back below the limit",
-        }],
+HighChanged: { id, old: Bool | None, new: Bool };
+alarm: Receiver: Sender: {
+    id,
+    watch: Watch: { value: monitor.smooth > limit, on_change: HighChanged },
+    events_out: match events_in[-1] {
+        c: HighChanged => match [c.old, c.new] {
+            [false, true] => [Log: {
+                to:      console,
+                level:   "warn",
+                message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+            }],
+            [true, false] => [Log: {
+                to:      console,
+                level:   "info",
+                message: "pressure is back below the limit",
+            }],
+            _ => [],
+        },
         _ => [],
     },
-
-    next: { avg: smooth, last: p, alarm: high },
 };
-export monitor;
 ```
 
+- **The monitor is a `Machine`** ([Machines](../state/machines.md)): its three fields follow
+  from what they were one window earlier (`before`) and the window (`event`). `Init`'s arm is
+  where it starts, at 50 kPa. It hears the channel `"adc"`, where Rust hands the windows in.
 - **The reading** is the mean of the window, given to channel 0. Which channel is known, so
-  its calibration is known too.
-- **Smoothing** moves a quarter of the way from what was kept towards the new pressure.
-  `avg` is a kept field ([Rust](../rust/README.md)): Rust gives its first value, and after each `step()` it
-  is what `next.avg` was.
-- **The rate of change** is the difference from the pressure kept from the step before.
-- **Events** are edge-triggered. `alarm` keeps whether the pressure was above the limit at
-  the step before; an event is written only when `high` differs from it. Both arms that
-  write an event give a list of one, the other a list of none, so `events` is always a list
-  of at most two, and is kept in its pool.
+  its calibration is known too. An empty window has no mean: the program says what it means
+  (nothing changes), rather than refusing it.
+- **Smoothing** moves a quarter of the way from the smoothed pressure before towards the new
+  pressure; **the rate of change** is the difference from the pressure before.
+- **It sends** what it measured after each window: `events_out` answers the newest step.
+- **The log lines** are edge-triggered. The runtime watches whether the smoothed pressure is
+  above the limit ([Watching values](../state/watching.md)) and tells `alarm` each time that
+  changes; `alarm` logs a crossing, and nothing at the first look, which has no `old`.

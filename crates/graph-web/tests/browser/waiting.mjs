@@ -37,7 +37,6 @@ const fills = {
   match: [["type", "n", 0, "5"]],
   rust: [["type", "a", 0, "2"], ["type", "b", 0, "3"], ["type", "count", 0, "4"], ["add", "clicks"]],
   units: [["type", "distance_amount", 0, "100"], ["type", "taken_amount", 0, "9.58"]],
-  sensor: [["add", "samples"], ["type", "samples", 0, "2000"], ["type", "avg", 0, "1.5"], ["type", "last", 0, "1"], ["tick", "alarm"]],
   "plain-page": [["type", "count", 0, "3"], ["type", "name", 0, "Ann"]],
   // (`selected` is one of the users' ids: picked among them once they are given)
   page: [["add", "users"], ["type", "users", 0, "u1"], ["type", "users", 1, "Ann"], ["type", "users", 2, "u2"], ["type", "users", 3, "Bob"],
@@ -48,7 +47,7 @@ const fills = {
 };
 // a value that shows the inputs were taken: [the name shown in a cell, what it is]
 const shows = {
-  narrowing: ["older", /^21$/], inputs: ["label", /^"ABC x1"$/], page: ["selected", /^"u1"$/], sensor: ["avg", /^1\.5/],
+  narrowing: ["older", /^21$/], inputs: ["label", /^"ABC x1"$/], page: ["selected", /^"u1"$/],
 };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });

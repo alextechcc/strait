@@ -1,13 +1,14 @@
-//! A sensor pipeline: raw ADC counts from Rust, a calibrated, smoothed pressure, and log
-//! events when it crosses a limit. The program is `sensor/sensor.graph`, built on the units
-//! library of the units case study (`units/units.graph`), which it includes.
+//! A sensor on events: Rust hands in windows of raw ADC counts, one a step; the program
+//! sends back a calibrated, smoothed pressure, and a log line when it crosses a limit. The
+//! program is `sensor/sensor.graph`, built on the units library of the units case study
+//! (`units/units.graph`), which it includes.
 //!
 //!     cargo run -p graph --example sensor
 //!
 //! What it prints is in `sensor.out`; `examples/WALKTHROUGH.md` ("A sensor") explains it in
 //! plain words.
 
-use graph::graph_std::{ListStore, ListView, PoolVec};
+use graph::graph_std::{ListStore, PoolVec};
 
 graph::graph! {
     include "examples/sensor/sensor.graph";
@@ -33,29 +34,22 @@ pub fn run() -> String {
         &[1497],
         &[1502],
     ];
-    let mut g = Monitor::new(MonitorInputs {
-        samples: window(readings[0]),
-        avg: 50.0,
-        last: 50.0,
-        alarm: false,
-    });
+    // the program, started: `Start` is handed in (the alarm's first look sends nothing)
+    let (mut app, start) = App::new();
+    assert!(start.is_empty());
     for (i, r) in readings.iter().enumerate() {
-        if i > 0 {
-            // the kept fields become what `next` says of the instant before
-            g.step();
-        }
-        g.set_samples(window(r));
-        writeln!(
-            out,
-            "step {i:>4}: {:>3} samples  p = {:6.2} kPa  smooth = {:6.2} kPa  rate = {:+7.2} kPa",
-            r.len(),
-            g.p(),
-            g.smooth(),
-            g.rate()
-        )
-        .unwrap();
-        for e in g.events().view().iter() {
-            writeln!(out, "          event [{}] {}", e.level, e.message).unwrap();
+        // one window, to the channel the monitor listens to; what comes back is what the
+        // program sent: the step's pressures, and a log line when one is due
+        for sent in app.handle(In::Samples { to: To::Topic("adc".into()), counts: window(r) }) {
+            match sent {
+                Out::Measured { pressure, smooth, rate } => writeln!(
+                    out,
+                    "step {i:>4}: {:>3} samples  p = {pressure:6.2} kPa  smooth = {smooth:6.2} kPa  rate = {rate:+7.2} kPa",
+                    r.len(),
+                )
+                .unwrap(),
+                Out::Log { level, message } => writeln!(out, "          event [{level}] {message}").unwrap(),
+            }
         }
     }
     out

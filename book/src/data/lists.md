@@ -125,7 +125,7 @@ with no end has no answer, so it does not build.
 | `xs == ys`, `xs < ys` | refused | "equal" is never reached |
 | `xs is [T; _]`, `xs is List`, any set of lists | refused | every set of lists holds lists that end |
 | `[x for x: < 5 in xs]`, a pattern that may not fit | refused | the next member kept may never come |
-| a kept field, or handed to Rust | refused | everything kept ends |
+| handed to Rust | refused | everything kept ends |
 
 The refusal says what to do instead:
 

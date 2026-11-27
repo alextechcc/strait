@@ -924,7 +924,7 @@ const STEP_RUN: &str = r#"
 "#;
 const SCALE: &str = "scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };";
 const ACC: &str = "acc: { step: Int32, total: Int64, grown: total + step,
-    sum: Int64: match grown { t: Int64 => t, _ => 0 }, big: sum > 5 };";
+    kept: Int64: match grown { t: Int64 => t, _ => 0 }, big: kept > 5 };";
 
 #[test]
 fn no_run_time_step_reads_only_constants() {

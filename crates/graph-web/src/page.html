@@ -3609,6 +3609,8 @@ function drawApp() {
   drawEvents();
   const box = $("apexports"); if (!box) return;
   const xs = appExports(), kind = runner.last?.kind ?? null;
+  // a program on events is its `App`: one section of its own, where events are handed in
+  if (kind === "Events") xs.unshift({ name:"App", ins:[], outs:[], events:true });
   const none = $("apnone");
   none.hidden = !!xs.length || (!flow.data && !flow.error);
   if (!xs.length) none.innerHTML = flow.error && !flow.data
@@ -3647,7 +3649,8 @@ function appSection(x, first) {
     const val = h("div", "out ap-val"); val.dataset.pageId = appId(x.name, o);
     row.append(n, val); outs.append(row);
   }
-  if (!x.outs.length) outs.append(h("div", "note", "it lists no output"));
+  if (x.events) outs.append(h("div", "note", "a program on events: hand it one event at a time below; what it sends outside is its answer"));
+  else if (!x.outs.length) outs.append(h("div", "note", "it lists no output"));
   form.append(outs); sec.append(form);
   if (first) { const more = h("details", "ap-more"); more.id = "apmore"; more.hidden = true; more.open = store.get("graph.app.more", false) === true; more.ontoggle = () => store.set("graph.app.more", more.open); sec.append(more); }
   return sec;

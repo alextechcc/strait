@@ -16,6 +16,15 @@ mod step_run;
 #[path = "targets/events_monitor.rs"]
 mod events_monitor;
 
+#[path = "targets/events_order.rs"]
+mod events_order;
+
+#[path = "targets/events_rally.rs"]
+mod events_rally;
+
+#[path = "targets/events_mirror.rs"]
+mod events_mirror;
+
 #[path = "targets/page.rs"]
 mod page;
 

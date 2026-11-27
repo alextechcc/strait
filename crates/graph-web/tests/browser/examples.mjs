@@ -45,7 +45,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
     const boxes = await page.locator("#apbody .row.inp").count(), editors = await page.locator("#apbody .inslot .inbox").count();
     const state = (await page.textContent("#rnstate")) || "";
     check(errors.length === 0 && boxes === editors && /built in|doesn't build|not built/.test(state), `${label} ${id}: the Application tab (${boxes} inputs, ${editors} editors; ${state.slice(0, 60)}) ${errors.length ? JSON.stringify(errors) : ""}`);
-    if (["inputs", "page", "thermostat", "sensor", "plain-page"].includes(id)) check(boxes > 0, `${label} ${id}: its export has inputs`);
+    if (["inputs", "page", "thermostat", "plain-page"].includes(id)) check(boxes > 0, `${label} ${id}: its export has inputs`);
     // each input once in each export, and none that is another's field under another name
     // (`page.name`, `page_name` beside `name`); the Rust section holds no control or value
     const seen = await page.evaluate(() => {

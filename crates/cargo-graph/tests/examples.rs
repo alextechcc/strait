@@ -51,6 +51,11 @@ const WARNED: &[(&str, &str)] = &[
     // not shown on purpose: the arms over kinds of events are said never to be taken, and are
     // (OPEN_QUESTIONS 100, I); this flips when the warning is right
     ("crates/graph/examples/state/viewer.graph", "W-ARM-NEVER"),
+    // not shown on purpose: the `to` of an event sent and the `id` of a thing nothing
+    // addresses are said to be read by nothing, though the runtime reads both (the lint does
+    // not see the library's `Sender` and `Receiver` read them); this flips when it does
+    ("crates/graph/examples/sensor/sensor.graph", "W-UNUSED"),
+    ("examples/tour/10_rust.graph", "W-UNUSED"),
 ];
 
 fn examples() -> Vec<PathBuf> {

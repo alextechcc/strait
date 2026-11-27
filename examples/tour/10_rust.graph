@@ -34,16 +34,17 @@ export scale;
 //! `App::new()` hands in the start, `app.handle(In::Click { to: To::Counter, n: 3 })` one
 //! event, and each answers with what was sent outside.
 
-Click:  { id, n: Int32 };                   // handed in by Rust: `n` clicks
-Shown:  { id, count: Int64, big: Bool };    // sent out after each step
-screen: Entity: { id };                     // outside the program: where Rust shows it
+Click:  { id, n: Int32 };                 // handed in by Rust: `n` clicks
+Shown:  { id, count: Int64, big: Bool };  // sent out after each step
+screen: Entity: { id };                   // outside the program: where Rust shows it
 
 /// A count of clicks, from 0 to 99 and round again.
 Counter: Machine: Sender: {
     on: [Click],
     { count: Int64 }: match event {
-        Init     => { count: 0 },
-        c: Click => { count: (before.count + c.n) % 100 },  // after 99 it starts again at 0
+        Init => { count: 0 },
+        // after 99 it starts again at 0
+        c: Click => { count: (before.count + c.n) % 100 },
     },
     big:        count > 50,
     events_out: [Shown: { to: screen, count, big }],
@@ -65,7 +66,7 @@ try_scale: scale: { a: 1.5.float, b: 1.float };
 //! Two clicks and then 99 more go round to 1, and the count one event before was 2. (Read
 //! in parentheses, the tried counter is a value, not a thing of the program that sends.)
 
-try_count:  (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).count;
+try_count: (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).count;
 
 try_before: (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).before.count;
 

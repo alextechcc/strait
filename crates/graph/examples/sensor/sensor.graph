@@ -71,10 +71,10 @@ limit: 80.float;
 Monitor: Machine: Sender: {
     on: [Samples],
     { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
-        Init       => { pressure: 50.float, smooth: 50.float, rate: 0.float },
+        Init => { pressure: 50.float, smooth: 50.float, rate: 0.float },
         s: Samples => match s.counts {
             // an empty window changes nothing
-            []     => before,
+            [] => before,
             counts => {
                 pressure: (channel: {
                     cal:   calibration[0],
@@ -96,7 +96,7 @@ monitor: Monitor: Receiver: { listens_to: ["adc"] };
 HighChanged: { id, old: Bool | None, new: Bool };
 alarm: Receiver: Sender: {
     id,
-    watch:      Watch: { value: monitor.smooth > limit, on_change: HighChanged },
+    watch: Watch: { value: monitor.smooth > limit, on_change: HighChanged },
     events_out: match events_in[-1] {
         c: HighChanged => match [c.old, c.new] {
             [false, true] => [Log: {
@@ -104,8 +104,12 @@ alarm: Receiver: Sender: {
                 level:   "warn",
                 message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
             }],
-            [true, false] => [Log: { to: console, level: "info", message: "pressure is back below the limit" }],
-            _             => [],
+            [true, false] => [Log: {
+                to:      console,
+                level:   "info",
+                message: "pressure is back below the limit",
+            }],
+            _ => [],
         },
         _ => [],
     },

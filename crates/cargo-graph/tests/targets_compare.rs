@@ -356,6 +356,21 @@ fn page_against_its_target() {
 }
 
 #[test]
+fn events_order_against_its_target() {
+    check_app("events_order", EVENTS_ORDER, &["rec_lines: Vec<Kind>,"]);
+}
+
+#[test]
+fn events_rally_against_its_target() {
+    check_app("events_rally", EVENTS_RALLY, &["hits_count: i64,"]);
+}
+
+#[test]
+fn events_mirror_against_its_target() {
+    check_app("events_mirror", EVENTS_MIRROR, &["b_count: i64,"]);
+}
+
+#[test]
 fn scale_counter_against_its_target() {
     check_app(
         "scale_counter",
@@ -436,7 +451,7 @@ const STEP_RUN: f64 = 0.98;
 const TAGGED_CEILING: f64 = 0.69;
 const PAGE: f64 = 1.11;
 const CARD: f64 = 1.00;
-const SCALE_COUNTER: f64 = 1.06;
+const SCALE_COUNTER: f64 = 1.07;
 const CLAMP_CEILING: f64 = 1.19;
 const LISTS: f64 = 1.18;
 const CHOICES: f64 = 1.07;
@@ -826,6 +841,9 @@ const EVENTS_FILTER: f64 = 0.78;
 const EVENTS_ALARM: f64 = 0.83;
 const EVENTS_TODOS: f64 = 0.84;
 const EVENTS_MONITOR: f64 = 1.62;
+const EVENTS_ORDER: f64 = 2.11;
+const EVENTS_RALLY: f64 = 1.52;
+const EVENTS_MIRROR: f64 = 2.00;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it
@@ -966,10 +984,10 @@ thermostat: {
 };
 export thermostat;
 acc: { clicks: [Int32; _], step: Int32, total: Int64, grown: total + clicks.len * step,
-       next: { total: Int64: match grown { t: Int64 => t, _ => 0 } }, big: next.total > 5 };
+       fitted: Int64: match grown { t: Int64 => t, _ => 0 }, big: fitted > 5 };
 export acc;
 "#;
-const THERMOSTAT_UI: f64 = 1.02;
+const THERMOSTAT_UI: f64 = 1.00;
 
 /// (the target adds `graph_ui::Interface` to derives, a word on lines that are there anyway)
 #[test]

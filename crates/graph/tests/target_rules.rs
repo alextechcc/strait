@@ -110,7 +110,7 @@ fn rule2_an_input_proven_at_the_door_is_read_as_its_narrow_type() {
 mod acc {
     graph::graph! {
         acc: { step: Int32, total: Int64, grown: total + step,
-               sum: Int64: match grown { t: Int64 => t, _ => 0 } };
+               kept: Int64: match grown { t: Int64 => t, _ => 0 } };
         export acc;
         room: { w: Int32, h: Int32, left: w % h };
         export room;
@@ -121,7 +121,7 @@ mod acc {
 fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
     let code = expand(
         "acc: { step: Int32, total: Int64, grown: total + step,
-                sum: Int64: match grown { t: Int64 => t, _ => 0 } };
+                kept: Int64: match grown { t: Int64 => t, _ => 0 } };
          export acc;",
     );
     assert!(
@@ -129,10 +129,10 @@ fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
         "{code}"
     );
     let mut g = acc::Acc::new(acc::AccInputs { step: 1, total: i64::MAX - 1 });
-    assert_eq!(g.sum(), i64::MAX);
+    assert_eq!(g.kept(), i64::MAX);
     // `i64::MAX + 1` is not an `Int64`: the `match` gives 0
     g.set_total(i64::MAX);
-    assert_eq!(g.sum(), 0);
+    assert_eq!(g.kept(), 0);
 }
 
 #[test]
