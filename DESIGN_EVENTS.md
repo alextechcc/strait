@@ -72,11 +72,13 @@ Receiver: r: {
 };
 
 // ---- sending
-/// Sends `events_out`, the events caused by the newest one in `events_in`, each time
-/// `events_in` gains an event. Each goes where its `to` says, after the event that caused it;
-/// one with no `to` goes back to the sender itself. A reply to a request goes back to
-/// whoever sent the request (`from`), so no event carries its sender's address.
-Sender: { events_in: [Event; _], events_out: [Event: { to: Address }; _] };
+/// Sends `events_out`, the events caused by the newest event it handles, each time it handles
+/// one: a `Machine`'s steps (so `Init` too, and only the events in `on`), otherwise the
+/// events it receives. Each goes where its `to` says, after the event that caused it; one
+/// with no `to` goes back to the sender itself. A reply to a request goes back to whoever
+/// sent the request (`from`), so no event carries its sender's address. (As built:
+/// `handled: (Handling: { of: s }).handled`.)
+Sender: s: { events_out: [Event: { to: Address }; _], handled: (Handling: { of: s }).handled };
 ```
 
 ```graph
@@ -112,11 +114,11 @@ Init: { id };
 /// after the event before this one in the log (section 5, "What a step sees").
 Machine: m: {
     events_in: [Event; _],
-    on:        Event,
-    steps:     [Init, ..[e for e: on in events_in]],
+    on:        [Event; _],                 // the kinds it steps on (as built: a list; see question 95)
+    steps:     [Init, ..[e for e: in on in events_in]],
     event:     steps[-1],
-    states:    [{ ..m, steps: steps[0..n] } for n in 1..steps.len + 1],
-    before:    states[-2],
+    before:    match steps { [_] => None, _ => { ..m, steps: ^steps[0..^steps.len - 1] } },
+    states:    [..(before.states ?? []), m],
 };
 ```
 
@@ -464,7 +466,7 @@ Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
 Door: Machine: {
-    on: Push | Lock | Unlock,
+    on: [Push, Lock, Unlock],
     { state: Closed | Open | Locked }: match [before.state, event] {
         [_, Init]        => { state: Closed },
         [Closed, Push]   => { state: Open },
@@ -494,7 +496,7 @@ changes nothing.
 ```graph
 Reading: { id, value: Numeric };
 ExpFilter: Machine: {
-    on:        Reading,
+    on:        [Reading],
     smoothing: Numeric,
     initial:   Numeric,
     { value: Numeric }: match event {
