@@ -88,8 +88,8 @@ A list with no member twice (OPEN_QUESTIONS 88, 2026-11-25), written first:
 | `unique.rs` | `Users` (`ids.is_unique: true`, a `HashSet`), `Tags` (`type: names.is_unique`, texts), `Samples` (floats: a sort by `total_cmp` and a scan) | — | — |
 
 The generator now gives a plain condition the inputs it reads that are not `Copy` borrowed
-(`condition(&inputs.ids)`), so a check does not copy the list; `members.rs`' `Authored` and
-`Thread` are read the same way.
+(since codegen loop 4, as the slice: `condition(inputs.ids.as_slice())`), so a check does not
+copy the list; `members.rs`' `Authored` and `Thread` are read the same way.
 
 An ordered map whose pairs arrive while the program runs (the library's `OrderedMap`,
 2026-11-27), written first:
@@ -225,6 +225,38 @@ hold a value without running a getter (what a runner reports as a run's work,
 15. **`!Sync`.** `OnceCell` makes the struct `!Sync` (it is `Send` when its values are); a `Sync`
     variant would use `std::sync::OnceLock` per step, the same code.
 
+## Conventions (codegen loop 4, 2026-11-27)
+
+Where the targets disagreed, one way was chosen, every target was edited to it, and the
+generator follows it:
+
+1. **A list a store keeps is walked with the store's own `iter()`** (`xs.iter()`, `for &x in
+   xs.iter()`), as a `Vec` is: `VecList` and `PoolVec` (graph-std; `PoolVec::iter` added for
+   it) both have it. `as_slice()` only for what only a slice has: `contains`, `first`, `last`,
+   a slice pattern (`match xs.as_slice() { [a, ..] => … }`), indexing, and giving the list to
+   a `fn` (3). Why: it is what a Rust programmer writes for any collection, and
+   `as_slice().iter()` is two calls for one (and `prettyplease` breaks the longer chain over
+   five lines). The generator: `tidy` writes `xs.as_slice().iter()` as `xs.iter()`, which
+   holds for every type the expansion calls `as_slice` on.
+2. **A set a struct's field narrows, that the program does not name, is a type named for the
+   field** (`P`, `Xs`, `X`, `K`, `Cents`, `Comments`), with the struct's name put before it only
+   when another item of the expansion has that name; a set the program names is that name
+   (`Count`, `Age`). `members.rs`' `FixedComments` became `Comments`. Why: it is the rule
+   OPEN_QUESTIONS 77 gives the structs written in braces (short names, as a person writes;
+   the owner only to tell two apart), the book's `Amount(BigRational)`, and what every other
+   target and the generator already wrote; the enum of a choice's Rust types keeps its place
+   in the name (`OneX`, the type `X` wraps; book, "What the compiler makes"), since a set
+   type and its enum need two names. The price (a name can change when another type of that
+   name is added) is question 77's, which the designer may revise.
+3. **A step's `fn` takes the slice, not the store** (`fn at(pairs: &[(String, i32)])`, `fn
+   mean(samples: &[u16])`, `Db::new(users: &[(String, String)])`, `fn condition(ids: &[i32])`),
+   called with `xs.as_slice()`, and counts it with `len()`. Why: clippy's `ptr_arg` asks it of
+   a `&Vec`, a slice is what the `fn` reads, and the `fn` then works for any store that keeps
+   its members side by side. The generator: a step's `fn` of the inputs (`lazy.rs`,
+   `free_step`) takes a store it only walks, counts or reads as a slice as `&[T]`; `tidy`'s
+   `slice_params` does the same for any other private `fn` of a module that takes
+   `&VecList<T>` or `&PoolVec<T, N>` and is only called by name.
+
 ## Where the items go
 
 Generated items must not collide with the crate the macro expands in, and a person would
@@ -245,7 +277,7 @@ mod monitor {
     // the struct, its view, inputs, outputs, and its private helpers under plain names:
     const LIMIT: f64 = 80.0;
     const BACK_BELOW: Events = …;
-    fn mean(samples: &Window) -> f64 { … }
+    fn mean(samples: &[u16]) -> f64 { … }
     …
 }
 ```
@@ -320,7 +352,7 @@ Each file's doc comment says what it keeps and why; in short (question 81):
   `update` asks the lookups whether a new users list answers differently (rule 4).
 - `card`, `shapes`, `column`, `split`, `scaled`: one cell each for the costly step; the
   others are cheap reads.
-- `members`, `lists`, `choices`, `shares`: the types of their sets (`FixedComments`, `P`,
+- `members`, `lists`, `choices`, `shares`: the types of their sets (`Comments`, `P`,
   `Xs`, `X`, `Cents`, `People`, `Amount`, `By`); `Authored` and `Thread` keep their condition.
 
 ## Not done here

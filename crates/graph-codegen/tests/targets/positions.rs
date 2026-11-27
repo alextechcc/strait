@@ -65,7 +65,7 @@ mod ends {
             self.inputs.ys.as_slice().last().copied().unwrap_or(0)
         }
         pub fn back(&self) -> i32 {
-            self.inputs.ys.as_slice().iter().rev().nth(1).copied().unwrap_or(0)
+            self.inputs.ys.iter().rev().nth(1).copied().unwrap_or(0)
         }
         pub fn at(&self) -> i32 {
             graph_std::at(self.inputs.ys.as_slice(), self.inputs.i.into()).copied().unwrap_or(-1)

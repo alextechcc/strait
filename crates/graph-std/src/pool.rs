@@ -56,6 +56,11 @@ impl<T, const N: usize> PoolVec<T, N> {
         unsafe { core::slice::from_raw_parts(self.buf.as_ptr() as *const T, self.len) }
     }
 
+    /// The members in order, as a `Vec`'s `iter` gives them (and `VecList`'s).
+    pub fn iter(&self) -> core::slice::Iter<'_, T> {
+        self.as_slice().iter()
+    }
+
     /// `len`, in one step.
     pub const fn len(&self) -> usize {
         self.len
