@@ -3,7 +3,7 @@
 //! address, the event's name and what it sends), and the page and its ops read back.
 
 use graph_html::app::{App, Event, State};
-use graph_html::patch::Op;
+use graph_html::patch::{Command, Value};
 use std::path::PathBuf;
 
 fn mount() -> App {
@@ -17,14 +17,14 @@ fn run(f: impl FnOnce()) {
     f()
 }
 
-fn send(app: &mut App, target: &str, name: &str, value: Option<&str>) -> Vec<Op> {
+fn send(app: &mut App, target: &str, name: &str, value: Option<&str>) -> Vec<Command> {
     app.handle(&Event::new(target, name, value.map(str::to_string)))
         .unwrap_or_else(|e| panic!("{target} {name}: {e}"))
 }
-fn click(app: &mut App, target: &str) -> Vec<Op> {
+fn click(app: &mut App, target: &str) -> Vec<Command> {
     send(app, target, "click", None)
 }
-fn add(app: &mut App, words: &str) -> Vec<Op> {
+fn add(app: &mut App, words: &str) -> Vec<Command> {
     send(app, "new", "submit", Some(words))
 }
 
@@ -186,9 +186,9 @@ fn a_row_that_changes_is_patched_in_place() {
         add(&mut app, "two");
         // ticking a row changes its class, its box and the counter: no row is written again
         let ops = click(&mut app, "2/done");
-        assert!(ops.iter().all(|op| !matches!(op, Op::Html { .. })), "{ops:?}");
+        assert!(ops.iter().all(|c| !matches!(c, Command::Insert { html, .. } if html.contains("tm-row"))), "{ops:?}");
         assert!(
-            ops.iter().any(|op| matches!(op, Op::SetAttr { name, value, .. } if name == "class" && value.contains("tm-done"))),
+            ops.iter().any(|c| matches!(c, Command::SetAttribute { name, value: Value::Text(value), .. } if name == "class" && value.contains("tm-done"))),
             "{ops:?}"
         );
     })

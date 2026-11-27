@@ -7,7 +7,7 @@ renamed u2 (wrote a comment): changed talk, view
 selected u2: changed top, side, view
   header: <header>Signed in as <span class="user">Bob</span></header>
   header, read back by graph-html: <header>Signed in as <span class="user">Bob</span></header>
-  header, what changes in a browser: [{"op":"text","path":[1,0],"text":"Bob"}]
+  header, what changes in a browser: [{"command":"SetText","at":[{"place":0},{"place":1},{"place":0}],"text":"Bob"}]
 
 the page:
 <main><header>Signed in as <span class="user">Bob</span></header><div class="body"><aside class="profile">Profile: <span class="user">Bob</span></aside><ul class="comments"><li><span class="user">Bob</span>Nice &lt;b&gt;page&lt;/b&gt;!</li><li><span class="user">Ann</span>Thanks.</li><li><span class="user missing">u9</span>Who am I?</li></ul></div></main>

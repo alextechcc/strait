@@ -143,35 +143,35 @@ fn outputs_are_lent_by_the_struct() {
 }
 
 /// The page in a browser is changed where it changed: a part before and after a change,
-/// read back as its tree of elements (`graph_html::patch::parse`), gives the ops
+/// read back as its tree of elements (`graph_html::patch::parse`), gives the commands
 /// (`graph_html::patch::diff`).
 #[test]
-fn a_change_gives_the_ops_that_change_the_page_in_place() {
-    use graph_html::patch::{diff, parse, Dom, Op};
+fn a_change_gives_the_commands_that_change_the_page_in_place() {
+    use graph_html::patch::{diff, parse, Command, Dom, Step::Place, Value};
     let mut p = page();
     let before = parse(p.top());
-    // nothing shown changed: no ops
+    // nothing shown changed: no commands
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
     assert_eq!(diff(&before, &parse(p.top())), []);
-    // another user: one text of the header changes, and that is the one op
+    // another user: one text of the header changes, and that is the one command
     p.set_selected(String::from("u2"));
     let now = parse(p.top());
-    let ops = diff(&before, &now);
-    assert_eq!(ops, [Op::Text { path: vec![1, 0], text: "Bo".into() }]);
-    // done to the page as it was, the ops give the page as it is
-    let mut shown = Dom::of(&before);
-    shown.apply(&ops);
-    assert_eq!(shown, Dom::of(&now));
-    // a user nobody knows: the class of the `span` and its text, two ops
+    let changes = diff(&before, &now);
+    assert_eq!(changes, [Command::SetText { at: vec![Place(0), Place(1), Place(0)], text: "Bo".into() }]);
+    // carried out on the page as it was, the commands give the page as it is
+    let mut shown = Dom::page(&before);
+    shown.apply(&changes);
+    assert_eq!(shown.settled(), Dom::page(&now).settled());
+    // a user nobody knows: the class of the `span` and its text, two commands
     p.set_selected(String::from("u9"));
     let unknown = parse(p.top());
     assert_eq!(
         diff(&now, &unknown),
         [
-            Op::SetAttr { path: vec![1], name: "class".into(), value: "user missing".into() },
-            Op::Text { path: vec![1, 0], text: "u9".into() },
+            Command::SetAttribute { at: vec![Place(0), Place(1)], name: "class".into(), value: Value::Text("user missing".into()) },
+            Command::SetText { at: vec![Place(0), Place(1), Place(0)], text: "u9".into() },
         ]
     );
-    // the same page again: no ops
+    // the same page again: no commands
     assert_eq!(diff(&unknown, &unknown), []);
 }

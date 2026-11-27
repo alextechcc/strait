@@ -39,13 +39,13 @@ The server hands it to the app:
 ```rust
 async fn event(State(server): State<Server>, Form(event): Form<Event>) -> (StatusCode, String) {
     match server.with_app(move |app| app.handle(&event)).await {
-        Ok(ops) => { server.publish(ops); (StatusCode::NO_CONTENT, String::new()) }
+        Ok(changes) => { server.publish(changes); (StatusCode::NO_CONTENT, String::new()) }
         …
 ```
 
 The app finds the button's message in the page as it last drew it, gives it to the list (the
 nearest component with a contract: a row has none), keeps `(step: { was: model, message
-}).now` as the new model, draws the list again and answers the ops that change the page.
+}).now` as the new model, draws the list again and answers the commands that change the page.
 Every open browser is sent them over one server-sent event stream (`/changes`); the first
 thing a browser is sent there is the list as it is, to morph into.
 

@@ -3,7 +3,7 @@
 use super::*;
 use axum::body::Body;
 use axum::http::Request;
-use graph_html::patch::{Dom, Op};
+use graph_html::patch::{Command, Dom};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
@@ -47,10 +47,11 @@ async fn the_page_is_the_programs_and_loads_only_vendored_files() {
     // daisyUI components, written by the program
     assert!(page.contains("<div class=\"stats shadow w-full\" id=\"summary\">"), "{page}");
     assert!(page.contains("<div class=\"stat-value\">1 of 3</div>"), "{page}");
-    assert!(page.contains("<li class=\"list-row items-center\" id=\"item-3\">"), "{page}");
+    // written with its keys (`data-key`), so that the commands sent later find each row
+    assert!(page.contains("<li data-key=\"3\" class=\"list-row items-center\" id=\"item-3\">"), "{page}");
     // a button holds a message; the page shows only where it is and what it listens to
     assert!(page.contains("data-graph-key=\"board/3/toggle\" data-graph-on=\"click\""), "{page}");
-    assert!(page.contains("<form class=\"join w-full\" data-graph-key=\"board/add\" data-graph-on=\"submit\">"), "{page}");
+    assert!(page.contains("<form data-key=\"add\" class=\"join w-full\" data-graph-key=\"board/add\" data-graph-on=\"submit\">"), "{page}");
     assert!(!page.contains("onclick") && !page.contains("kind"), "{page}");
     // nothing from anywhere else, and every file it names is served
     assert!(!page.contains("http://") && !page.contains("https://"), "{page}");
@@ -68,13 +69,13 @@ async fn ticking_an_item_sends_the_texts_and_the_class_that_changed() {
     let (status, body) = event(&server, "board/3/toggle", "click", None).await;
     assert_eq!((status, body.as_str()), (StatusCode::NO_CONTENT, ""));
     let sent = next(&mut changes);
-    assert!(sent.starts_with("[{\"target\":\"html\",\"ops\":["), "{sent}");
-    // the two numbers, the box and the line through the words: four ops, nothing written again
+    assert!(sent.starts_with("[{\"target\":\"\",\"changes\":["), "{sent}");
+    // the two numbers, the box and the line through the words: four commands, nothing written again
     assert!(sent.contains("\"text\":\"0 of 3\"") && sent.contains("\"text\":\"3\""), "{sent}");
     assert!(sent.contains("\"text\":\"☑\""), "{sent}");
     assert!(sent.contains("line-through"), "{sent}");
-    assert_eq!(sent.matches("\"op\":").count(), 4, "{sent}");
-    assert!(!sent.contains("\"op\":\"replace\"") && !sent.contains("\"op\":\"html\""), "{sent}");
+    assert_eq!(sent.matches("\"command\":").count(), 4, "{sent}");
+    assert!(!sent.contains("\"command\":\"Insert\"") && !sent.contains("\"command\":\"Remove\""), "{sent}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -87,7 +88,7 @@ async fn adding_trims_and_refuses_nothing_typed() {
     let sent = next(&mut changes);
     assert!(sent.contains("\"text\":\"2 of 4\""), "{sent}");
     // one row put in, its text escaped by the program where it is written
-    assert!(sent.contains("\"op\":\"insert\""), "{sent}");
+    assert!(sent.contains("\"command\":\"Insert\""), "{sent}");
     let page = page(&server).await;
     assert!(page.contains("<span class=\"list-col-grow\">Buy &lt;milk&gt;</span>"), "{page}");
 }
@@ -99,8 +100,8 @@ async fn moving_an_item_moves_its_row_and_not_the_summary() {
     event(&server, "board/3/up", "click", None).await;
     let sent = next(&mut changes);
     // the row is moved, not written again, so a note typed into it stays
-    assert!(sent.contains("\"op\":\"move\""), "{sent}");
-    assert!(!sent.contains("\"op\":\"text\""), "{sent}");
+    assert!(sent.contains("\"command\":\"Move\""), "{sent}");
+    assert!(!sent.contains("\"command\":\"SetText\""), "{sent}");
     let page = page(&server).await;
     assert!(page.find("id=\"item-3\"").unwrap() < page.find("id=\"item-2\"").unwrap());
     // the first cannot go further up: nothing changes, nothing is sent
@@ -116,17 +117,18 @@ async fn deleting_sends_the_new_numbers() {
     let mut changes = server.changes.subscribe();
     event(&server, "board/1/delete", "click", None).await;
     let sent = next(&mut changes);
-    assert!(sent.contains("\"text\":\"1 of 2\"") && sent.contains("\"op\":\"remove\""), "{sent}");
+    assert!(sent.contains("\"text\":\"1 of 2\"") && sent.contains("\"command\":\"Remove\""), "{sent}");
     assert!(!page(&server).await.contains("item-1\""));
 }
 
-/// The ops sent, done to the page as a browser has it, give the page as the server has it.
+/// The commands sent, carried out on the page as a browser has it, give the page as the
+/// server has it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_ops_bring_a_browser_up_to_date() {
+async fn the_commands_bring_a_browser_up_to_date() {
     let server = Server::new();
     let before = server.with_app(|app| app.nodes().to_vec()).await;
-    let mut shown = Dom::of(before.as_slice());
-    let mut all: Vec<Op> = Vec::new();
+    let mut shown = Dom::page(before.as_slice());
+    let mut all: Vec<Command> = Vec::new();
     for (target, name, value) in [
         ("board/2/toggle", "click", None),
         ("board/add", "submit", Some("one more")),
@@ -142,7 +144,7 @@ async fn the_ops_bring_a_browser_up_to_date() {
     }
     shown.apply(&all);
     let now = server.with_app(|app| app.nodes().to_vec()).await;
-    assert_eq!(shown.sorted(), Dom::of(now.as_slice()).sorted());
+    assert_eq!(shown.settled(), Dom::page(now.as_slice()).settled());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -152,7 +154,7 @@ async fn watching_is_given_by_rust_and_the_list_keeps_its_model() {
     let mut changes = server.changes.subscribe();
     server.watching(1).await;
     let sent = next(&mut changes);
-    assert_eq!(sent.matches("\"op\":").count(), 1, "{sent}");
+    assert_eq!(sent.matches("\"command\":").count(), 1, "{sent}");
     assert!(sent.contains("\"text\":\"1\""), "{sent}");
     let page = page(&server).await;
     assert!(page.contains("<div class=\"stat-value\">0 of 3</div>"), "{page}");

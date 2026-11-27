@@ -1,38 +1,74 @@
 // graph-patch.js: changes a page where it changed.
 //
-// The server knows what changed between the page it sent and the page as it is now
-// (graph_html::patch::diff), and sends that as a list of ops. `GraphPatch.apply(root, ops)`
-// does them, in order. A path is the positions to follow from `root` through childNodes.
+// The page is sent commands (html.graph's `Insert`, `Remove`, `Move`, `SetText`,
+// `SetAttribute`, and for an element that leaves `FadeOut`, `AddClass`, `RemoveAfter`), and
+// `GraphPatch.apply(root, commands)` carries them out, in order. `root` is the place the
+// page is shown in. Each command's `at` is a path from there, each step naming one node among
+// its neighbours: `{"key":"3"}` the element known by that key (written `data-key="3"`, or its
+// `id` when it has no other key), `{"place":0}` the node at that place.
 //
-//   {"op":"text","path":[0,1],"text":"Bob"}                the text node at path says this
-//   {"op":"set_attr","path":[0],"name":"class","value":"user"}
-//   {"op":"remove_attr","path":[0],"name":"disabled"}
-//   {"op":"move","path":[1],"from":2,"to":0}               a child changes places (the node is moved, not made again)
-//   {"op":"insert","path":[1],"at":0,"html":"<li>…</li>"}   one new child
-//   {"op":"remove","path":[1],"at":3}
-//   {"op":"replace","path":[1,0],"html":"…"}               the node at path is another one now
-//   {"op":"html","path":[1],"html":"…"}                    all that is inside the element
+//   {"command":"Insert","at":[{"place":0},{"place":2}],"html":"<li data-key=\"3\">…</li>"}
+//                                            put in, at that place in the element at the path
+//   {"command":"Remove","at":[{"place":0},{"key":"3"}]}
+//   {"command":"Move","at":[{"place":0},{"key":"3"}],"place":0}
+//                                            the node itself moves (focus, what was typed)
+//   {"command":"SetText","at":[{"place":0},{"place":0}],"text":"2"}
+//   {"command":"SetAttribute","at":[{"place":0}],"name":"checked","value":true}
+//                                            a text, true (written alone) or false (not there)
+//   {"command":"FadeOut","at":[…],"ms":200}  fades out, then is taken out
+//   {"command":"AddClass","at":[…],"name":"leaving"}
+//   {"command":"RemoveAfter","at":[…],"ms":200}
+//
+// From the first `FadeOut` or `RemoveAfter` on, an element has left: it is still seen while
+// it goes, but no later command finds it and it holds no place, so a new element with its key
+// does not meet it (as Svelte and Vue treat an element on its way out).
 //
 // When only the new HTML is known (an htmx answer, a notebook cell worked out again),
 // `GraphPatch.morph(root, html)` changes `root` into it with idiomorph, which keeps the
 // elements whose `id`s are in both.
 //
 // With htmx on the page, an answer with the header `HX-Trigger: {"graph-patch": {"target":
-// "#id", "ops": [...]}}` is applied by the listener at the end of this file, and so is a
-// server-sent event named `graph-patch` on an EventSource opened with `GraphPatch.listen(url)`.
+// "#id", "changes": [...]}}` is carried out by the listener at the end of this file, and so is
+// a server-sent event named `graph-patch` on an EventSource opened with `GraphPatch.listen(url)`.
 (function () {
   "use strict";
 
+  // A node that counts: an element that has not left, or a text that says something.
+  function present(node) {
+    if (node.nodeType === 1) return !node.graphLeaving;
+    if (node.nodeType === 3) return node.nodeValue !== "";
+    return false;
+  }
+
+  function nodes(parent) {
+    return Array.prototype.filter.call(parent.childNodes, present);
+  }
+
+  // The node `step` names among the children of `parent`.
+  function child(parent, step) {
+    var all = nodes(parent);
+    if (step.key != null) {
+      var key = String(step.key);
+      for (var i = 0; i < all.length; i++) {
+        var n = all[i];
+        if (n.nodeType !== 1) continue;
+        var own = n.getAttribute("data-key");
+        if (own === key || (own == null && n.id === key)) return n;
+      }
+      throw new Error("graph-patch: no element known by " + JSON.stringify(key));
+    }
+    var found = all[step.place];
+    if (!found) throw new Error("graph-patch: no node at place " + step.place);
+    return found;
+  }
+
   function at(root, path) {
     var node = root;
-    for (var i = 0; i < path.length; i++) {
-      node = node.childNodes[path[i]];
-      if (!node) throw new Error("graph-patch: no node at " + JSON.stringify(path));
-    }
+    for (var i = 0; i < path.length; i++) node = child(node, path[i]);
     return node;
   }
 
-  // The one node `html` writes, made as a child of `parent` would be (so that `<tr>` or
+  // The node `html` writes, made as a child of `parent` would be (so that `<tr>` or
   // `<option>` are read as what they are).
   function one(parent, html) {
     var range = document.createRange();
@@ -44,48 +80,81 @@
   // What a person changed since the page was written is in properties, not attributes.
   var LIVE = { value: "value", checked: "checked", selected: "selected" };
 
-  function apply(root, ops) {
+  // The element has left: no later command finds it or counts it.
+  function leave(node) {
+    node.graphLeaving = true;
+    node.setAttribute("data-leaving", "");
+  }
+  function removeLater(node, ms) {
+    setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, ms);
+  }
+
+  function apply(root, commands) {
     var before = autofocused(root);
-    for (var i = 0; i < ops.length; i++) {
-      var op = ops[i];
-      var node = at(root, op.path);
-      switch (op.op) {
-        case "text":
-          node.nodeValue = op.text;
-          break;
-        case "set_attr":
-          node.setAttribute(op.name, op.value);
-          if (LIVE[op.name]) node[LIVE[op.name]] = op.name === "value" ? op.value : true;
-          break;
-        case "remove_attr":
-          node.removeAttribute(op.name);
-          if (LIVE[op.name]) node[LIVE[op.name]] = op.name === "value" ? "" : false;
-          break;
-        case "move": {
-          var moved = node.childNodes[op.from];
-          node.removeChild(moved);
-          node.insertBefore(moved, node.childNodes[op.to] || null);
+    for (var i = 0; i < commands.length; i++) {
+      var c = commands[i];
+      switch (c.command) {
+        case "Insert": {
+          var parent = at(root, c.at.slice(0, -1));
+          var place = c.at[c.at.length - 1].place;
+          parent.insertBefore(one(parent, c.html), nodes(parent)[place] || null);
           break;
         }
-        case "insert":
-          node.insertBefore(one(node, op.html), node.childNodes[op.at] || null);
+        case "Remove": {
+          var gone = at(root, c.at);
+          gone.parentNode.removeChild(gone);
           break;
-        case "remove":
-          node.removeChild(node.childNodes[op.at]);
+        }
+        case "Move": {
+          // the node itself is moved: what was typed into it goes with it, and the focus
+          // (which a browser drops from a node it moves) is given back, caret and all
+          var moved = at(root, c.at), holder = moved.parentNode;
+          var others = nodes(holder).filter(function (n) { return n !== moved; });
+          var focused = moved.contains(document.activeElement) ? document.activeElement : null;
+          var caret = focused && typeof focused.selectionStart === "number" ? [focused.selectionStart, focused.selectionEnd] : null;
+          holder.insertBefore(moved, others[c.place] || null);
+          if (focused && document.activeElement !== focused) {
+            focused.focus();
+            if (caret) try { focused.setSelectionRange(caret[0], caret[1]); } catch (e) {}
+          }
           break;
-        case "replace":
-          node.parentNode.replaceChild(one(node.parentNode, op.html), node);
+        }
+        case "SetText":
+          at(root, c.at).nodeValue = c.text;
           break;
-        case "html":
-          node.innerHTML = op.html;
+        case "SetAttribute": {
+          var el = at(root, c.at);
+          if (c.value === false) el.removeAttribute(c.name);
+          else el.setAttribute(c.name, c.value === true ? "" : c.value);
+          if (c.name === "value") el.value = typeof c.value === "string" ? c.value : "";
+          else if (LIVE[c.name]) el[LIVE[c.name]] = c.value !== false;
           break;
+        }
+        case "AddClass":
+          at(root, c.at).classList.add(c.name);
+          break;
+        case "FadeOut": {
+          var fading = at(root, c.at);
+          leave(fading);
+          fading.style.transition = "opacity " + c.ms + "ms";
+          fading.getBoundingClientRect();  // the opacity it starts from
+          fading.style.opacity = "0";
+          removeLater(fading, c.ms);
+          break;
+        }
+        case "RemoveAfter": {
+          var going = at(root, c.at);
+          leave(going);
+          removeLater(going, c.ms);
+          break;
+        }
         default:
-          throw new Error("graph-patch: no op called " + op.op);
+          throw new Error("graph-patch: no command called " + c.command);
       }
     }
     // htmx reads the attributes of what is new
-    if (window.htmx && ops.length) window.htmx.process(root);
-    if (ops.length) focusNew(root, before);
+    if (window.htmx && commands.length) window.htmx.process(root);
+    if (commands.length) focusNew(root, before);
   }
 
   function morph(root, html) {
@@ -96,14 +165,15 @@
     window.Idiomorph.morph(root, html, { morphStyle: "outerHTML" });
   }
 
-  // One message: `{ "target": "#id", "ops": [...] }`, or `{ "target": "#id", "html": "…" }`.
-  // If an op has nowhere to go (the page is not the one the server thinks it is), the page
-  // is loaded again.
+  // One message: `{ "target": "#id", "changes": [...] }`, or `{ "target": "#id", "html": "…" }`.
+  // The target `""` is the document itself (a page that is the whole `html` element). If a
+  // command has nowhere to go (the page is not the one the server thinks it is), the page is
+  // loaded again.
   function receive(message) {
-    var root = document.querySelector(message.target);
+    var root = message.target ? document.querySelector(message.target) : document;
     if (!root) return;
     try {
-      if (message.ops) apply(root, message.ops);
+      if (message.changes) apply(root, message.changes);
       else if (message.html != null) morph(root, message.html);
     } catch (error) {
       console.error(error);
@@ -132,7 +202,7 @@
   // `target` (the address), `name` (the event: click, dblclick, input, change, submit,
   // keydown, focusout) and `value`: for input, change and focusout the element's value; for
   // submit the value of the form's first input, select or textarea; for keydown the key
-  // (`Enter`, `Escape`, `a`). The answer is not read: what changed arrives as ops, over
+  // (`Enter`, `Escape`, `a`). The answer is not read: what changed arrives as commands, over
   // `listen`. A submit is not sent the browser's way, and its form is emptied. Events are
   // sent one at a time, in the order they happened, so a box left before a click is saved
   // before the click is read.

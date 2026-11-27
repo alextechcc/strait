@@ -7,7 +7,7 @@
 //!
 //! 1. hold the page in a `graph_html::App`, which keeps the list's model;
 //! 2. hand each event a browser sends (`/event`) to the app;
-//! 3. send every open browser the ops that change its page, and no more.
+//! 3. send every open browser the commands that change its page, and no more.
 //!
 //! Run it with `cargo run -p htmx-demo` and open <http://127.0.0.1:8123> in two windows.
 
@@ -59,26 +59,27 @@ impl Server {
         tokio::task::spawn_blocking(move || app.call(f)).await.expect("the app answers")
     }
 
-    /// Tells every browser what changed: the ops, from the page's root element.
-    fn publish(&self, ops: Vec<graph_html::patch::Op>) {
-        if !ops.is_empty() {
+    /// Tells every browser what changed: the commands, from the document (the place the
+    /// page, its `html` element, is shown in: the target `""`).
+    fn publish(&self, changes: Vec<graph_html::patch::Command>) {
+        if !changes.is_empty() {
             // (no browser listening is not an error)
-            let _ = self.changes.send(MessagesJson(&[Message { target: "html".into(), change: graph_html::patch::Change::Ops(ops) }]).to_string());
+            let _ = self.changes.send(MessagesJson(&[Message { target: String::new(), change: graph_html::patch::Change::Commands(changes) }]).to_string());
         }
     }
 
     /// How many browsers are watching, given to the page.
     async fn watching(&self, by: i32) {
         let watching = self.watching.clone();
-        let ops = self
+        let changes = self
             .with_app(move |app| {
                 // counted on the app's thread, so the counts arrive in order
                 let now = watching.fetch_add(by, Ordering::SeqCst) + by;
                 app.give("watching", &now.to_string())
             })
             .await;
-        match ops {
-            Ok(ops) => self.publish(ops),
+        match changes {
+            Ok(changes) => self.publish(changes),
             Err(e) => eprintln!("{e}"),
         }
     }
@@ -97,7 +98,8 @@ fn router(server: Server) -> Router {
 
 /// The whole page, as the program draws it with the model as it is.
 async fn page(State(server): State<Server>) -> Html<String> {
-    Html(format!("<!doctype html>{}", server.with_app(|app| app.html()).await))
+    // written with its keys, so that the commands sent later find them
+    Html(format!("<!doctype html>{}", server.with_app(|app| graph_html::patch::ForBrowser(app.nodes()).to_string()).await))
 }
 
 /// A click, a form sent, a box typed into: `graph-patch.js` posts the element's address,
@@ -105,8 +107,8 @@ async fn page(State(server): State<Server>) -> Html<String> {
 /// change reaches this browser the way it reaches every other one, over `/changes`.
 async fn event(State(server): State<Server>, Form(event): Form<Event>) -> (StatusCode, String) {
     match server.with_app(move |app| app.handle(&event)).await {
-        Ok(ops) => {
-            server.publish(ops);
+        Ok(changes) => {
+            server.publish(changes);
             (StatusCode::NO_CONTENT, String::new())
         }
         Err(e @ (AppError::NoTarget(_) | AppError::NoHandler { .. })) => (StatusCode::NOT_FOUND, e.to_string()),

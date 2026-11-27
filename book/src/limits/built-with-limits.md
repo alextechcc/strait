@@ -72,3 +72,7 @@ What is built, and how far it goes.
   lists are kept in fixed pools.
 - **The REPL** writes what is left of a value not known as the expression typed, with known
   names in it not replaced by their values.
+- **`Diff` is given no page as `[]`.** `Diff: { from: Shown | [], to: Shown }`: written with
+  the prelude's `Empty` (`Shown | Empty`), a page given as `from` is not taken apart ("more
+  `in` parts when walking a set of lists"), so the empty list is written as the value `[]`,
+  which is the same set.

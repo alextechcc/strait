@@ -6,7 +6,7 @@ graph::graph! {
     include "examples/components/card.graph";
 }
 
-use graph_html::patch::{diff, parse, Dom, Node, Op, Rendered};
+use graph_html::patch::{diff, parse, Command, Dom, Node, Rendered, Step, Value};
 
 fn card() -> ProfileCard {
     ProfileCard::new(ProfileCardInputs { name: "Ann <ann@example.com>".into(), unread: Unread::new(3).unwrap(), online: true })
@@ -39,24 +39,26 @@ fn the_card_is_known_by_its_id() {
 }
 
 #[test]
-fn a_change_gives_the_ops_that_change_the_card_in_place() {
+fn a_change_gives_the_commands_that_change_the_card_in_place() {
     let mut c = card();
     let before = parse(c.view());
+    // the card is known by its `id`; inside it, each node by its place
+    let at = |places: &[u32]| [Step::Key("profile".into())].into_iter().chain(places.iter().map(|&p| Step::Place(p))).collect::<Vec<_>>();
     // one number: one text
     c.set_unread(Unread::new(4).unwrap());
     let now = parse(c.view());
-    let ops = diff(&before, &now);
-    assert_eq!(ops, [Op::Text { path: vec![0, 2, 1, 0], text: "4".into() }]);
-    let mut shown = Dom::of(&before);
-    shown.apply(&ops);
-    assert_eq!(shown, Dom::of(&now));
+    let changes = diff(&before, &now);
+    assert_eq!(changes, [Command::SetText { at: at(&[0, 2, 1, 0]), text: "4".into() }]);
+    let mut shown = Dom::page(&before);
+    shown.apply(&changes);
+    assert_eq!(shown.settled(), Dom::page(&now).settled());
     // a class that arrives and the words beside it: an attribute and a text
     c.set_online(false);
     assert_eq!(
         diff(&now, &parse(c.view())),
         [
-            Op::SetAttr { path: vec![0, 3], name: "class".into(), value: "badge badge-ghost".into() },
-            Op::Text { path: vec![0, 3, 0], text: "away".into() },
+            Command::SetAttribute { at: at(&[0, 3]), name: "class".into(), value: Value::Text("badge badge-ghost".into()) },
+            Command::SetText { at: at(&[0, 3, 0]), text: "away".into() },
         ]
     );
 }
