@@ -5624,19 +5624,19 @@ program without a page. (b) A library widens the postlude's passes (question 47'
 **Recommendation: (a) now, (b) once question 47 is decided**, with the checker of the passes'
 output (DESIGN_OPTIMIZER.md section 3) guarding what a library's pass may say.
 
-## 113. Refining a struct's `optim` from another file (raised 2026-11-27 with question 79's memoize)
+## 113. Refining a struct's `build` from another file (raised 2026-11-27 with question 79's memoize)
 
 **What it is.** The designer: "write your whole app, and then later, refine your types to
 include these memoize as a profile driven optimizer would emit". Statements about one name
-in one file combine, so in the app's own file `App.optim.memoize: Memoize;` (the path form,
-being built on branch `top-conditions`) or `App: { optim: { memoize: Memoize } };` refines
+in one file combine, so in the app's own file `App.build.memoize: Memoize;` (the path form,
+being built on branch `top-conditions`) or `App: { build: { memoize: Memoize } };` refines
 `App`. From another file it does not: a statement about an included name makes a new name
 that hides it there (book, "Where a name is looked for").
 
 ```graph
 // tuning.graph, written by a profiler
 include "app.graph";
-App.optim.memoize: Memoize;   // today: a new App, hiding app.graph's, in tuning.graph only
+App.build.memoize: Memoize;   // today: a new App, hiding app.graph's, in tuning.graph only
 ```
 
 **What other languages do.** GCC/Clang `-fprofile-use` read a profile file beside the code;
@@ -5657,8 +5657,8 @@ generated `OnceCell`s do), and answers kept across many values of one definition
 their givens (a memo table: `fib: { n, value: … }` asked for many `n`).
 
 ```graph
-App: { …, optim: { memoize: Memoize } };                    // each field of the one App, kept
-fib: { n: Nat, value: …, optim: { memoize: LRU: { capacity: 1000 } } };   // the last 1000 n
+App: { …, build: { memoize: Memoize } };                    // each field of the one App, kept
+fib: { n: Nat, value: …, build: { memoize: LRU: { capacity: 1000 } } };   // the last 1000 n
 ```
 
 **What other languages do.** Python's `functools.lru_cache(maxsize=…)` and `cache`; Leptos
@@ -5672,17 +5672,17 @@ table, `MemoTable`.
 **Recommendation: (a)**, `capacity` and `Int: > 0` (no new `PositiveInt`). Built: `Memoize`
 and `Recompute` for structs Rust runs; `LRU` needs a table the generator does not make yet.
 
-## 115. A struct's `optim` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `optim` is the designer's, the same day)
+## 115. A struct's `build` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `build` (first `optim`) is the designer's, the same day)
 
-**What it is.** Every implementation setting is a field of one struct, a struct's `optim`
+**What it is.** Every implementation setting is a field of one struct, a struct's `build`
 (the designer: "maybe they're all in a 'optim' substruct so they're easier to sequester in
-one place"). A struct that writes `optim` has it as a field: `for k: v in s`, `data`, `repr`
-and a closed struct (`Only`) meet it. And a program may already have a field called `optim`
+one place", then "yes build is good"). A struct that writes `build` has it as a field: `for k: v in s`, `data`, `repr`
+and a closed struct (`Only`) meet it. And a program may already have a field called `build`
 meaning something else.
 
 ```graph
-App: { n: Int32, double: n * 2, optim: { memoize: Recompute } };
-[k for k: _ in App]          // ["double", "n", "optim"]
+App: { n: Int32, double: n * 2, build: { memoize: Recompute } };
+[k for k: _ in App]          // ["double", "n", "build"]
 ```
 
 **What other languages do.** Annotations and attributes (Java, C#, Rust) live beside the
@@ -5690,13 +5690,13 @@ fields, never among them; Python decorators wrap the function, not its data.
 
 **Options.** (a) A field like any other in the language; kept out of the Rust outputs
 through the postlude's `properties` list (built), and out of `data` and `repr` by those
-prelude definitions reading the same list (as they read `notation`); an `optim` that is not
+prelude definitions reading the same list (as they read `notation`); an `build` that is not
 a struct of known settings is an error naming the field. (b) Out of walks too: a walk skips
 it (a special case in `for`). (c) Said outside the braces (`build: { App: { … } }`): no
 field at all, but not "refine your types".
 
 **Recommendation: (a)**: no special case in the language; a struct Rust runs cannot have a
-data field called `optim` (one name taken, not one per setting). Built: out of the Rust
+data field called `build` (one name taken, not one per setting). Built: out of the Rust
 outputs. Not built: `data`/`repr`, and the error (today a `memoize` that is not a `Keeping`
 is taken as unsaid).
 
@@ -5708,7 +5708,7 @@ strategy (tasks, parallel walks, SIMD) that the Rust generator follows.
 
 ```graph
 App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
-App.optim.parallel: Parallel;     // or Sequential; left alone, the pass chooses
+App.build.parallel: Parallel;     // or Sequential; left alone, the pass chooses
 ```
 
 **What other languages do.** Rayon makes the choice explicit (`par_iter`) and adaptive
@@ -5717,7 +5717,7 @@ what is computed from how; Futhark and Halide choose parallel schedules in the c
 Halide's schedule written apart from the algorithm, as `run` would be; OpenMP pragmas are
 properties beside the loop.
 
-**Options.** (a) `optim: { parallel: Parallel | Sequential }` per struct, un-narrowed meaning the pass
+**Options.** (a) `build: { parallel: Parallel | Sequential }` per struct, un-narrowed meaning the pass
 chooses, with a size threshold per pass (`passes: { parallel: { at_least: 10000 } }`).
 (b) Only explicit: nothing runs in parallel unless a struct says `Parallel`. (c) Only the
 pass: no setting.
@@ -5727,3 +5727,27 @@ warn, `W-FLOAT-ORDER`); (ii) always allow it.
 **Recommendation: (a) with (i)**: the same shape as `memoize`, nothing tiny split, and the
 sequential form stays the meaning that every build agrees with, but where a struct accepts
 otherwise.
+
+## 117. `build` on a set that is not a struct (raised 2026-11-27 with `export` going into `build`)
+
+**What it is.** With `export` gone, the Rust type that keeps a set's values is a `build`
+setting (`build.store`). A struct has fields, so `App.build.store: …` narrows it. A set of
+lists or numbers has none: `Window: [UInt16; <= 8]` narrowed by `{ build: … }` is a list
+narrowed by a struct, which is empty.
+
+```graph
+Window: [UInt16; <= 8];
+Window.build.store: Rust: { path: "graph_std::PoolVec<u16, 8>" };   // today: export Window = …;
+```
+
+**What other languages do.** Rust's `#[repr]` and type aliases are said beside any type;
+Haskell's `newtype` deriving and `SPECIALIZE` pragmas are said beside the definition, never
+as a field of its values.
+
+**Options.** (a) A per-file table: a path at the top of a file whose first name is not a
+struct is said about that file's `build: { Window: { store: … } }`; the postlude reads it as
+it reads a struct's `build`. One spelling for both kinds; one more name per file. (b) Only
+structs have `build`; a list or number set that needs a store is wrapped in a struct. (c)
+Keep `export X = path;` for stores only.
+
+**Recommendation: (a)**: the same line for every set, and `export` can go entirely.

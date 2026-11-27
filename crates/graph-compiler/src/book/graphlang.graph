@@ -1182,25 +1182,25 @@ include "main.graph" as main;
 
 // ======================================================================== the postlude
 
-// ---- implementation settings: what a struct may say about how it is made, never what it
-// means, each a field of its `optim` (`App: { …, optim: { memoize: Recompute } }`), written
-// beside the definition or later, as a profiler would (`App: { optim: { memoize: Memoize } };`).
-// Left alone, a setting is its whole set, and the postlude's pass for it chooses.
+// ---- build settings: what a struct may say about how it is made, never what it means, each
+// a field of its `build` (`App: { …, build: { memoize: Recompute } }`), written beside the
+// definition or later, as a profiler would (`App: { build: { memoize: Memoize } };`). Left
+// alone, a setting is its whole set, and the postlude's pass for it chooses.
 
 /// A struct's fields, each kept once worked out, until a given it reads changes.
 Memoize: id;
 /// A struct's fields, each worked out again at each read.
 Recompute: id;
-/// How a struct keeps its fields once worked out: its `optim.memoize`.
+/// How a struct keeps its fields once worked out: its `build.memoize`.
 Keeping: Memoize | Recompute;
 
 /// What the code generator reads: the passes' choices for the program (`main`). Each pass is
 /// a struct the generator narrows with what it asks about and reads `value` of.
 postlude: {
-    /// The fields said to the compiler, not to Rust: a struct's `optim`, which holds its
+    /// The fields said to the compiler, not to Rust: a struct's `build`, which holds its
     /// implementation settings, is not one of its outputs.
-    properties: ["optim"],
-    /// How the steps of a struct Rust runs are kept, given the struct's settings (its `optim`;
+    properties: ["build"],
+    /// How the steps of a struct Rust runs are kept, given the struct's settings (its `build`;
     /// `{}` when it writes none), for each kind of step the Rust generator tells apart:
     /// `few`, a few operations on a value Rust passes by value (a number, a Bool, an id);
     /// `more`, more work on such a value (a walk of a list, a text made); `lent`, a value Rust
@@ -1208,9 +1208,9 @@ postlude: {
     /// `memoize`, when it says one, is the choice; else this pass chooses: a cell costs
     /// about as much as a few operations, so those are worked out again.
     keeping: {
-        optim: {},
-        asked: match "memoize" is in [k for k: _ in optim] {
-            true  => match optim.memoize { k: Keeping => k, _ => None },
+        build: {},
+        asked: match "memoize" is in [k for k: _ in build] {
+            true  => match build.memoize { k: Keeping => k, _ => None },
             false => None,
         },
         value: {

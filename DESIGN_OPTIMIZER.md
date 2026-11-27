@@ -1,7 +1,7 @@
 # The optimizer, written in the language
 
 Written 2026-11-27 for the designer. What is built is marked **Built**; everything else is a
-proposal. Open points are questions 110 to 116 in `OPEN_QUESTIONS.md`.
+proposal. Open points are questions 110 to 117 in `OPEN_QUESTIONS.md`.
 
 ## 1. Where this is going
 
@@ -25,7 +25,7 @@ written in the language itself, then emits code for what is left.
 
 **The principle: every decision is a setting you may narrow later.** Each choice a pass
 makes (keep a step or work it out again, parallel or sequential, where rayon goes, a
-threshold, an int width, an enum's layout) is a setting in a struct's `optim`: un-narrowed by default,
+threshold, an int width, an enum's layout) is a setting in a struct's `build`: un-narrowed by default,
 which means the pass chooses, and narrowed by refining the struct, in plain graphlang, in a
 file of its own, never touching the program's definitions. A profiler writes the same kind
 of file. The program says what things are; the tuning file says how they are made; the
@@ -40,15 +40,15 @@ export Report;
 export Search;
 
 // tuning.graph: how it is made, by hand or by a profiler
-Report.optim.memoize:  Memoize;        // keep each step
-Report.optim.parallel: Parallel;       // walk the rows in parallel
-Search.optim.memoize:  Recompute;      // cheap, asked often: no cells
-Search.optim.parallel: Sequential;     // and no threads
+Report.build.memoize:  Memoize;        // keep each step
+Report.build.parallel: Parallel;       // walk the rows in parallel
+Search.build.memoize:  Recompute;      // cheap, asked often: no cells
+Search.build.parallel: Sequential;     // and no threads
 passes.parallel.at_least: 5000;        // the parallel pass's threshold
 ```
 
-A path at the top of a file narrows its names as braces do: `Report.optim.memoize: Memoize;`
-is `Report: { optim: { memoize: Memoize } };` (decided by the designer; it lands with the
+A path at the top of a file narrows its names as braces do: `Report.build.memoize: Memoize;`
+is `Report: { build: { memoize: Memoize } };` (decided by the designer; it lands with the
 branch `top-conditions`, being built now). Until then, the braces form says the same.
 
 How the tuning file reaches the program's definitions is question 113: recommended, the root
@@ -64,8 +64,8 @@ Words used below:
 | postlude | the library part that reads the program and says how it is to be made |
 | pass | a struct in the postlude that reads the program as data and gives choices |
 | choice | data the generator obeys, such as "keep this step in a cell" |
-| setting | a field of a struct's `optim` that says how it is made, never what it means (`optim: { memoize: … }`) |
-| `optim` | the one field of a struct that holds its settings, so they sit in one place |
+| setting | a field of a struct's `build` that says how it is made, never what it means (`build: { memoize: … }`) |
+| `build` | the one field of a struct that holds its settings, so they sit in one place |
 | fact | something the compiler knows and a pass reads (a step's ops, whether Rust passes a value by value) |
 
 ## 2. One root file: `graphlang.graph`
@@ -82,8 +82,8 @@ Memoize: id;
 Recompute: id;
 Keeping: Memoize | Recompute;
 postlude: {
-    properties: ["optim"],
-    keeping:    { optim: {}, …, value: { few: …, more: …, lent: … } },
+    properties: ["build"],
+    keeping:    { build: {}, …, value: { few: …, more: …, lent: … } },
 };
 ```
 
@@ -127,7 +127,7 @@ A pass is a struct of the postlude. The generator narrows it with what it asks a
 reads its `value`, as a program narrows any computation:
 
 ```graph
-(postlude.keeping: { optim: main.App.optim }).value   // { few: Memoize, more: Memoize, lent: Memoize }
+(postlude.keeping: { build: main.App.build }).value   // { few: Memoize, more: Memoize, lent: Memoize }
 ```
 
 - **What it reads.** Today: the program through `main` (walked with `for k: v in main`, read
@@ -136,6 +136,10 @@ reads its `value`, as a program narrows any computation:
   `fields`, `conditions`, `rules`) and the program's syntax as data (stage 7 of the syntax
   plan: `Program`, `Unit`, `Step`), which let a pass see a definition's parts and rewrite
   them, not only choose.
+  A pass must not work out the program's values to read its shape: found while building,
+  `get` on a struct walks values, and a program with an endless list (`squares: [n * n for
+  n in 0..]`) then has no answer. A pass reads names (`[k for k: _ in s]`), small settings
+  it is given (`build`), and `graph`, which works nothing out.
 - **What it writes.** Choices, as plain values: per struct, per field path, or per kind of
   step. The generator obeys them and decides nothing a pass could decide. A choice the Rust
   cannot honour (a recomputed text cannot be lent) is the pass's to avoid: its rule says so
@@ -146,12 +150,12 @@ reads its `value`, as a program narrows any computation:
   Not built.
 - **Order and modes.** A pass's input is the program and the earlier passes' output, so the
   order is what each reads, not a list position: a pass that removes fields reads the
-  program; one that chooses cells reads what is left. The mode (question 79's decision C:
+  program; one that chooses cells reads what is left. The mode (decided 2026-11-25, syntax question C:
   `CompilerMode: Debug | Release; mode: CompilerMode;`, `mode: Release;` in main) is read by
   each pass that cares: `Debug` keeps the generated Rust close to the program (no inlining,
   every step named), `Release` takes every pass. Not built.
 - **Choosing a policy.** Two levels, both plain graphlang:
-  - **Settings.** A struct narrows a setting in its `optim` to choose for itself; un-narrowed,
+  - **Settings.** A struct narrows a setting in its `build` to choose for itself; un-narrowed,
     the setting is its whole set and the pass chooses (section 5). This is how a user, or a
     profiler, refines a finished program without changing what it means.
   - **Switching a pass.** `passes: { keep: false }` in main, read by the postlude through
@@ -177,7 +181,7 @@ A pass may change what the Rust costs, never what it gives. For each pass:
 - **Targets**: where a pass changes the default Rust, its target in
   `crates/graph-codegen/tests/targets/` is written first.
 
-## 5. The first setting: `optim: { memoize }`
+## 5. The first setting: `build: { memoize }`
 
 The designer (OPEN_QUESTIONS 79): "a property on all structs for users customizing elements
 of the emitted implementation. The first to consider is memoization. `memoize: Memoize |
@@ -190,13 +194,13 @@ App: { n: Int32, m: Int32, double: n * 2, label: f"{n} items" };
 export App;
 
 // later, from a profiler or by hand (the path form, with `top-conditions`):
-App.optim.memoize: Memoize;
+App.build.memoize: Memoize;
 ```
 
 **Built** (Memoize and Recompute, for structs Rust runs):
 
 - `Memoize`, `Recompute` and `Keeping` in the postlude part; `postlude.keeping` reads the
-  struct's own `memoize` (the generator gives it the struct's `optim`, `main.App.optim`, or
+  struct's own `memoize` (the generator gives it the struct's `build`, `main.App.build`, or
   `{}` when the struct writes none; the program's values are never walked), and when it
   says none, chooses: a few
   operations on a value Rust passes by value are worked out again (a cell costs about what it
@@ -204,19 +208,19 @@ App.optim.memoize: Memoize;
 - The lowering asks the pass once per struct Rust runs (`lower.rs`, `postlude_keeping`) and
   hands the generator a `Keeping`; the generator (`lazy.rs`) works out each step's kind (its
   facts) and does what the choice for that kind says.
-- `postlude.properties` lists `optim`: a struct's `optim` is said to the compiler, so it is
+- `postlude.properties` lists `build`: a struct's `build` is said to the compiler, so it is
   not an output in Rust (no `App::OPTIM` constant, no getter).
 - Left to the pass, the Rust is what it was before: the rule moved, it did not change.
 
 The designer's points to settle, with the answers taken here:
 
 - **Not narrowed means the compiler chooses.** Built so: an un-narrowed `memoize` is not given
-  a value; the pass reads that `optim` has no field of that name and chooses. No default.
+  a value; the pass reads that `build` has no field of that name and chooses. No default.
 - **Refining later, as plain graphlang.** Statements about one name in one file combine, so
-  `App: { optim: { memoize: Memoize } };` anywhere in main refines `App`. From another file it needs
+  `App: { build: { memoize: Memoize } };` anywhere in main refines `App`. From another file it needs
   question 47's rule (a file adding a piece to an included definition): today a statement
   about an included name makes a new name. **Recommendation:** a tuning file is the one that
-  includes the app (`include "app.graph"; App: { optim: … };` does not refine; it hides),
+  includes the app (`include "app.graph"; App: { build: … };` does not refine; it hides),
   so take question 47's widening rule, or let `main.graph` include `tuning.graph` after the
   app as pieces of the same file. (Question 113.)
 - **Meaning never changes.** Tested: three builds of one program agree.
@@ -228,28 +232,66 @@ The designer's points to settle, with the answers taken here:
   wanted, is a fourth member (`MemoTable`). Name `capacity` rather than `depth` (what LRU
   caches say, and `depth` reads as recursion depth); `Int: > 0` rather than a new
   `PositiveInt`. (Question 114.)
-- **One place: `optim`** (the designer: "maybe they're all in a 'optim' substruct so they're
-  easier to sequester in one place"). Every implementation setting, `memoize` now and
+- **One place: `build`** (the designer: "maybe they're all in a 'optim' substruct so they're
+  easier to sequester in one place", then "yes build is good"). Every implementation setting, `memoize` now and
   `parallel`, thresholds and representation later, is a field of one struct, a struct's
-  `optim`: `fib: { optim: { memoize: LRU: { capacity: 1000 }, parallel: Sequential } };`.
-  - **Rust outputs**: `postlude.properties` is `["optim"]`, so the lowering leaves `optim` out
+  `build`: `fib: { build: { memoize: LRU: { capacity: 1000 }, parallel: Sequential } };`.
+  - **Rust outputs**: `postlude.properties` is `["build"]`, so the lowering leaves `build` out
     of the struct's inputs and outputs (built: no constant, no getter, nothing in
-    `…Outputs`). The pass is given the struct's `optim` (`{}` when it writes none) and walks
+    `…Outputs`). The pass is given the struct's `build` (`{}` when it writes none) and walks
     only that small struct, never the program's values.
-  - **Walks, `data`, `repr`**: a struct that writes `optim` has it as a field, so
+  - **Walks, `data`, `repr`**: a struct that writes `build` has it as a field, so
     `for k: v in s`, `data`, `repr` and the derives meet it. **Recommendation:** leave it so
     in the language (no special case in `for`; `Only` allows it, since the struct writes
     it), and let `data` and `repr`, which are written in the prelude, leave out the
     postlude's `properties` by reading that list, as they read `notation` today. Not built.
-  - **A user's own field `optim`**: in a struct Rust runs it is read as settings. The postlude
+  - **A user's own field `build`**: in a struct Rust runs it is read as settings. The postlude
     refuses one that is not a struct of known settings, with an error naming the field and
-    saying `optim` is the compiler's (not built: today a `memoize` that is not a `Keeping` is
+    saying `build` is the compiler's (not built: today a `memoize` that is not a `Keeping` is
     taken as unsaid). A program that wants a data field of that name renames it: one name
     taken, not one per setting (question 115).
 - **Steps inside a struct.** `memoize` is per struct; the pass's choice is per kind of step.
-  A field that wants its own choice is a struct of its own (`speed: Quantity: { …, optim: {
-  memoize: Memoize } }`). Per-field settings (`optim: { fields: { total: { memoize:
+  A field that wants its own choice is a struct of its own (`speed: Quantity: { …, build: {
+  memoize: Memoize } }`). Per-field settings (`build: { fields: { total: { memoize:
   Recompute } } }`) are possible later.
+
+### What the postlude reads from `build`, and `export` going
+
+The designer (2026-11-27): the settings group is `build`, and the `export` keyword goes:
+whether Rust sees a struct is a setting, and so is the Rust type that keeps a set's values.
+Nothing is visible to Rust unless a program says so. A program on events needs none of it
+(its inputs and outside things make `App`, `In` and `Out`).
+
+| Today | With `build` | Read by |
+| --- | --- | --- |
+| `export trip;` | `trip.build.rust: Visible;` | `postlude.rust` |
+| `export App: { … };` | `App: { …, build: { rust: Visible } };` | `postlude.rust` |
+| `export Window = graph_std::PoolVec<u16, 8>;` | `Window.build.store: Rust: { path: "graph_std::PoolVec<u16, 8>" };` | `postlude.store` |
+| (the pass chooses) | `App.build.memoize: Memoize;` | `postlude.keeping` (built) |
+| (nothing) | `App.build.parallel: Sequential;` | `postlude.parallel` (section 6) |
+
+Every pass has the shape `postlude.keeping` has (built): the lowering gives it the struct's
+`build` (`main.App.build`, or `{}` when it writes none) and reads its `value`. It never walks
+the program's values, so a program with an endless list is safe. So removing `export` is
+mechanical:
+
+1. Add `Visible`, `Hidden`, `Rust: { path: Str }` to the postlude part, and
+   `postlude.rust: { build: {}, value: … }` (`Visible` when said, else `Hidden`) and
+   `postlude.store: { build: {}, value: … }` (the path when said, else `None`: the
+   compiler's own choice of store).
+2. In the lowering, the set `exported` (today the `export` lines' names, `lower.rs`) is the
+   names of `main` whose `postlude.rust` is `Visible`; the stores named by `export X = path`
+   are those whose `postlude.store` gives a path. Nothing downstream changes: the generator
+   already reads `exported` and the stores.
+3. The parser keeps reading `export` for one round, as the two lines it stands for, with a
+   warning and a fix (`W-EXPORT`: "write `trip.build.rust: Visible;`"); then it goes, and
+   the book's Rust chapter says `build`.
+
+A set that is not a struct (`Window: [UInt16; <= 8]`, `Int32`) has no fields, so
+`Window.build.store` cannot narrow it as it narrows a struct. Recommended: a path at the top
+of a file that names a field of a set that is not a struct is said about the name's `build`
+in the file (one table per file, `build: { Window: { store: … } }`, read by the postlude as it
+reads a struct's), so the spelling is the same for both (question 117).
 
 ## 6. Configuring passes, and an execution strategy
 
@@ -259,7 +301,7 @@ parallel independent calculations, and able to spit out an execution strategy so
 **Configuration is plain graphlang**, at three levels, each read by the passes through
 `main` as `memoize` is:
 
-- **per definition**: a setting in the struct's `optim` (`memoize`, and `parallel` below);
+- **per definition**: a setting in the struct's `build` (`memoize`, and `parallel` below);
 - **per pass**: `passes: { keep: { window: 100 }, inline: false };` in main, one field per
   pass, each the pass's own settings (an un-narrowed setting is the pass's choice);
 - **per mode**: a pass reads `mode` and picks its defaults from it (`Debug`: nothing
@@ -284,7 +326,7 @@ steps (`v.graph`: each step's `reads`) are the dependency graph, so a pass can f
 
 ```graph
 App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
-App: { optim: { parallel: Parallel } };   // or Sequential; left alone, the pass chooses
+App: { build: { parallel: Parallel } };   // or Sequential; left alone, the pass chooses
 
 // what the pass gives for App (sketch)
 { steps: [
@@ -294,7 +336,7 @@ App: { optim: { parallel: Parallel } };   // or Sequential; left alone, the pass
 ] }
 ```
 
-- **The setting.** `optim: { parallel: Parallel | Sequential }` on a struct, beside
+- **The setting.** `build: { parallel: Parallel | Sequential }` on a struct, beside
   `memoize`; un-narrowed, the pass chooses. `Parallel` says "where
   the work is independent and big enough", never "change what it means".
 - **Cost thresholds.** Parallel work costs a task's start (microseconds) and its memory
@@ -319,7 +361,7 @@ App: { optim: { parallel: Parallel } };   // or Sequential; left alone, the pass
     what tasks share must be `Send`/`Sync` (the generated types are plain data, so they are;
     a store named with `export X = path;` that is not makes the pass choose sequential, with
     a warning); `join` costs a task's start, so tiny work stays sequential (the threshold
-    above, or the struct's `optim.parallel`); and a build for a target without threads (`no_std`, the
+    above, or the struct's `build.parallel`); and a build for a target without threads (`no_std`, the
     book's sensor chapter; wasm without threads) gets the sequential code, whatever the
     strategy says: the target is a fact the pass reads.
   - A few operations over a fixed-size array of numbers stay a plain loop, which Rust's
