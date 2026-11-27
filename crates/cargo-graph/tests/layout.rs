@@ -1,4 +1,6 @@
-//! Every example program and every ```` ```graph ```` block of the book is laid out by the
+//! Every example program, every code cell of an example notebook (`.notebook`, whose
+//! program beside it is generated and not checked again) and every ```` ```graph ```` block
+//! of the book is laid out by the
 //! language's one layout (book: Style; `graph_syntax::format`, which `cargo graph fmt`
 //! applies), and laying out never changes what a program means:
 //!
@@ -28,17 +30,23 @@ fn files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The example programs: `examples/` at the root, each crate's `examples/`, and the boards
-/// of the demo.
-fn example_programs() -> Vec<PathBuf> {
+/// The example files of a kind (`graph`, `notebook`): `examples/` at the root, each crate's
+/// `examples/`, and the boards of the demo. A program generated from a notebook is left out:
+/// its notebook is checked.
+fn example_files(ext: &str) -> Vec<PathBuf> {
     let r = root();
     let mut out = Vec::new();
-    files(&r.join("examples"), "graph", &mut out);
+    files(&r.join("examples"), ext, &mut out);
     for c in ["graph-web", "graph"] {
-        files(&r.join("crates").join(c).join("examples"), "graph", &mut out);
+        files(&r.join("crates").join(c).join("examples"), ext, &mut out);
     }
-    files(&r.join("crates/htmx-demo/src"), "graph", &mut out);
+    files(&r.join("crates/htmx-demo/src"), ext, &mut out);
+    out.retain(|p| !p.with_extension("notebook").is_file() || ext == "notebook");
     out
+}
+
+fn example_programs() -> Vec<PathBuf> {
+    example_files("graph")
 }
 
 /// The ```graph blocks of the book that read as programs, each with where it is.
@@ -157,12 +165,50 @@ fn check(what: &str, text: &str, bad: &mut Vec<String>) {
 fn every_example_is_laid_out_and_keeps_its_meaning() {
     let mut bad = Vec::new();
     let all = example_programs();
-    assert!(all.len() > 30, "{} examples", all.len());
+    assert!(all.len() >= 15, "{} examples", all.len());
     for f in all {
         let text = std::fs::read_to_string(&f).unwrap();
         check(&f.display().to_string(), &text, &mut bad);
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A notebook is laid out a block of code at a time (`graph_syntax::notebook::format`, which
+/// `cargo graph fmt` applies to a `.notebook`): each code cell as it is typed, its last
+/// declaration with or without its `;`, and its REPL commands (`:type x`) left as they are.
+#[test]
+fn every_notebook_is_laid_out_a_cell_at_a_time() {
+    let mut bad = Vec::new();
+    let all = example_files("notebook");
+    assert!(all.len() >= 18, "{} notebooks", all.len());
+    let mut shown = 0;
+    for f in all {
+        let text = std::fs::read_to_string(&f).unwrap();
+        match graph_syntax::notebook::format(&text) {
+            Ok(laid) if laid == text => {}
+            Ok(_) => bad.push(format!("{}: not laid out (`cargo graph fmt` it)", f.display())),
+            Err(e) => bad.push(format!("{}: {e}", f.display())),
+        }
+        for (k, cell) in graph_syntax::notebook::cells(&text).iter().enumerate() {
+            if cell.markdown || cell.text.lines().any(|l| l.trim_start().starts_with(':')) {
+                continue;
+            }
+            let body = format!("{}\n", cell.text);
+            shown += usize::from(!graph_syntax::notebook::program(&body).eq(&body));
+            check(&format!("{} cell {}", f.display(), k + 1), &body, &mut bad);
+        }
+    }
+    // cells that show their value (no `;`) are among those checked
+    assert!(shown > 50, "{shown} cells show their value");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A cell typed badly is laid out as the notebook keeps it, its `;` (or its lack) as it was.
+#[test]
+fn a_cell_without_its_semicolon_is_laid_out() {
+    let nb = "//! # Prose\n\nkitchen:{w:3,\n  h:4}\n\nRoom: {  w: Int32 };\n";
+    let laid = graph_syntax::notebook::format(nb).unwrap();
+    assert_eq!(laid, "//! # Prose\n\nkitchen: { w: 3, h: 4 }\n\nRoom: { w: Int32 };\n");
 }
 
 #[test]

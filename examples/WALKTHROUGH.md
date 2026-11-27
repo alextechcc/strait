@@ -35,7 +35,7 @@ Everything is run from the root of the repository. There are three ways to try a
 **The REPL in a terminal.** It loads a file and then answers questions about it:
 
 ```
-cargo run -q -p cargo-graph -- repl examples/tour/01_hello.graph
+cargo run -q -p cargo-graph -- repl examples/tour/01_hello.notebook
 ```
 
 The first run builds the compiler, which takes a minute. Then you get a `>` prompt. Type a
@@ -45,7 +45,7 @@ That command is long. `cargo install --path crates/cargo-graph` installs the too
 after that the same thing is written the way the examples write it:
 
 ```
-cargo graph repl examples/tour/01_hello.graph
+cargo graph repl examples/tour/01_hello.notebook
 ```
 
 The tool has four commands:
@@ -77,18 +77,20 @@ statement.
 **From Rust.** Steps 10 and 11 and the larger examples are run by Rust:
 `cargo run -p graph --example tour_rust`, and so on. Each is explained where it comes up.
 
-**How to read a tour file.** Each file is written to be read from top to bottom, as a
-notebook: `//!` lines are its prose (Markdown: a title, an introduction, then a heading for
-each new thing), and between them come the statements, a few at a time; in the notebook
-each group shows the value of its last statement. A code block in the prose is an example
-to try. Where a result matters, a second statement about the same name pins it
+**How to read a tour file.** Each step is a notebook (`.notebook`), written to be read from
+top to bottom: `//!` lines are its prose (Markdown: a title, an introduction, then a heading
+for each new thing), and between them come its code cells, a few statements each, written
+as you would type them. A cell whose last statement has no `;` shows its value; one that
+ends with `;` shows nothing. A code block in the prose is an example to try. The program
+each notebook stands for is beside it (`01_hello.graph`, every statement ended with `;`),
+written by `cargo graph program` for the tools and for Rust's `graph!`. Where a result matters, a second statement about the same name pins it
 (`whole: 1;`): both hold, so if the first were anything else the file would not build.
 
 ## The tour
 
 ### 1. Names
 
-[`tour/01_hello.graph`](tour/01_hello.graph)
+[`tour/01_hello.notebook`](tour/01_hello.notebook)
 
 A program is a list of statements. Each is `name: something;` and says what the name is.
 
@@ -99,7 +101,7 @@ twice:    answer * 2;
 ```
 
 ```
-$ cargo graph repl examples/tour/01_hello.graph
+$ cargo graph repl examples/tour/01_hello.notebook
 > greeting
 "hello"
 > twice
@@ -119,7 +121,7 @@ whole: third * 3;
 ```
 
 ```
-$ cargo graph repl examples/tour/01_hello.graph
+$ cargo graph repl examples/tour/01_hello.notebook
 > third
 1 / 3
 > whole
@@ -134,7 +136,7 @@ you can always tell the two kinds apart.
 
 ### 2. A name is a set
 
-[`tour/02_narrowing.graph`](tour/02_narrowing.graph)
+[`tour/02_narrowing.notebook`](tour/02_narrowing.notebook)
 
 This is the idea the whole language is made of.
 
@@ -154,7 +156,7 @@ Small: 1 | 2 | 3;           // one of these three
 `x is Set` asks whether a value is in a set:
 
 ```
-$ cargo graph repl examples/tour/02_narrowing.graph
+$ cargo graph repl examples/tour/02_narrowing.notebook
 > 19 is Teen
 true
 > 20 is Teen
@@ -177,7 +179,7 @@ a: 3;                       // and 3
 ```
 
 ```
-$ cargo graph repl examples/tour/02_narrowing.graph
+$ cargo graph repl examples/tour/02_narrowing.notebook
 > a
 3
 ```
@@ -190,7 +192,7 @@ age: Adult;
 ```
 
 ```
-$ cargo graph repl examples/tour/02_narrowing.graph
+$ cargo graph repl examples/tour/02_narrowing.notebook
 > age
 Int: >= 18
 > age + 1
@@ -201,7 +203,7 @@ A set may be empty. No number is both an `Int8` (-128 to 127) and above 200. The
 written `never`. Asking about it is fine:
 
 ```
-$ cargo graph repl examples/tour/02_narrowing.graph
+$ cargo graph repl examples/tour/02_narrowing.notebook
 > (Int8: > 200)
 never
 > 5 is (Int8: > 200)
@@ -214,7 +216,7 @@ language's whole error checking: a mistake is a name left with nothing it could 
 
 ### 3. Structs: how anything is worked out
 
-[`tour/03_structs.graph`](tour/03_structs.graph)
+[`tour/03_structs.notebook`](tour/03_structs.notebook)
 
 A struct is values by name, in braces. `.` reads a field.
 
@@ -244,7 +246,7 @@ kitchen: Room: { w: 3, h: 4 };
 about it is known, its area too:
 
 ```
-$ cargo graph repl examples/tour/03_structs.graph
+$ cargo graph repl examples/tour/03_structs.notebook
 > kitchen
 { area: 12, h: 4, w: 3 }
 > kitchen.area
@@ -269,7 +271,7 @@ hall: wide: { h: 2 };
 ```
 
 ```
-$ cargo graph repl examples/tour/03_structs.graph
+$ cargo graph repl examples/tour/03_structs.notebook
 > hall.area
 20
 > :left wide
@@ -292,7 +294,7 @@ bigger: { ..kitchen, w: 5 };
 ```
 
 ```
-$ cargo graph repl examples/tour/03_structs.graph
+$ cargo graph repl examples/tour/03_structs.notebook
 > bigger
 { area: 20, h: 4, w: 5 }
 ```
@@ -308,7 +310,7 @@ job:     paint: { wall: kitchen };
 ```
 
 ```
-$ cargo graph repl examples/tour/03_structs.graph
+$ cargo graph repl examples/tour/03_structs.notebook
 > kitchen is HasArea
 true
 > point is HasArea
@@ -322,7 +324,7 @@ false
 
 ### 4. Lists
 
-[`tour/04_lists.graph`](tour/04_lists.graph)
+[`tour/04_lists.notebook`](tour/04_lists.notebook)
 
 A list is values in order, in brackets.
 
@@ -335,7 +337,7 @@ zeros:  [0; 3];             // `[items; n]`: the items written out n times
 ```
 
 ```
-$ cargo graph repl examples/tour/04_lists.graph
+$ cargo graph repl examples/tour/04_lists.notebook
 > xs[1]
 1
 > xs.len
@@ -366,7 +368,7 @@ names the pieces:
 ```
 
 ```
-$ cargo graph repl examples/tour/04_lists.graph
+$ cargo graph repl examples/tour/04_lists.notebook
 > head
 1
 > middle
@@ -387,7 +389,7 @@ Framed: [Str, ..Ints, Bool];        // a text, then any Ints, then a Bool
 ```
 
 ```
-$ cargo graph repl examples/tour/04_lists.graph
+$ cargo graph repl examples/tour/04_lists.notebook
 > [1, 2] is Ints
 true
 > ["a", 1, "b", 2] is Rows
@@ -404,7 +406,7 @@ The same notation answers questions other languages have special words for. "Is 
 above 0?" is "is the list in the set of lists whose members are all above 0?":
 
 ```
-$ cargo graph repl examples/tour/04_lists.graph
+$ cargo graph repl examples/tour/04_lists.notebook
 > xs is [> 0; _]
 true
 > xs is [.._, > 2, .._]
@@ -422,7 +424,7 @@ Prime: in primes;
 ```
 
 ```
-$ cargo graph repl examples/tour/04_lists.graph
+$ cargo graph repl examples/tour/04_lists.notebook
 > 7 is Prime
 true
 > 4 is Prime
@@ -431,7 +433,7 @@ false
 
 ### 5. Walking a list
 
-[`tour/05_for.graph`](tour/05_for.graph)
+[`tour/05_for.notebook`](tour/05_for.notebook)
 
 `[e for p in xs]` walks the list `xs` and writes `e` for each member. Read
 `[x * 2 for x in xs]` as "`x * 2`, for each `x` in `xs`".
@@ -445,7 +447,7 @@ squares: [i * i for i in 1..=4];        // walk a range to do something 4 times
 ```
 
 ```
-$ cargo graph repl examples/tour/05_for.graph
+$ cargo graph repl examples/tour/05_for.notebook
 > doubled
 [6, 2, 4]
 > big
@@ -470,7 +472,7 @@ grid:  [[x, y] for x in 0..2, y in 0..2];
 ```
 
 ```
-$ cargo graph repl examples/tour/05_for.graph
+$ cargo graph repl examples/tour/05_for.notebook
 > words
 ["one", "two"]
 > grid
@@ -487,7 +489,7 @@ total:  [x * x for x in xs].sum;
 ```
 
 ```
-$ cargo graph repl examples/tour/05_for.graph
+$ cargo graph repl examples/tour/05_for.notebook
 > names.sorted.enumerated
 [[0, "ann"], [1, "bo"], [2, "cy"]]
 > ranked
@@ -504,7 +506,7 @@ place: { n: i for [i, n] in names.sorted.enumerated };
 ```
 
 ```
-$ cargo graph repl examples/tour/05_for.graph
+$ cargo graph repl examples/tour/05_for.notebook
 > place
 { ann: 0, bo: 1, cy: 2 }
 > place.bo
@@ -513,7 +515,7 @@ $ cargo graph repl examples/tour/05_for.graph
 
 ### 6. Choosing with match
 
-[`tour/06_match.graph`](tour/06_match.graph)
+[`tour/06_match.notebook`](tour/06_match.notebook)
 
 `match` finds out which set a value is in, and gives a result for each.
 
@@ -530,7 +532,7 @@ sign: { n: Int32,
 `sign` is a struct in the manner of step 3: give it `n`, read `word`.
 
 ```
-$ cargo graph repl examples/tour/06_match.graph
+$ cargo graph repl examples/tour/06_match.notebook
 > (sign: { n: 7 }).word
 "positive"
 > (sign: { n: -5 }).word
@@ -559,7 +561,7 @@ clamp: { n: Int32,
 ```
 
 ```
-$ cargo graph repl examples/tour/06_match.graph
+$ cargo graph repl examples/tour/06_match.notebook
 > (clamp: { n: 5 }).value
 5
 > (clamp: { n: 300 }).value
@@ -583,7 +585,7 @@ half: { n: Int,
 ```
 
 ```
-$ cargo graph repl examples/tour/06_match.graph
+$ cargo graph repl examples/tour/06_match.notebook
 > (half: { n: 10 }).value
 5
 > (half: { n: 7 }).value
@@ -592,7 +594,7 @@ Odd
 
 ### 7. Repeating
 
-[`tour/07_self.graph`](tour/07_self.graph)
+[`tour/07_self.notebook`](tour/07_self.notebook)
 
 There are no loops. A statement may mention the name it is about, and that is the one way
 anything is repeated. Such a name holds whatever can be built in finitely many steps,
@@ -609,7 +611,7 @@ Read it as: a list in `Ints` is empty, or it is an `Int32` followed by a list th
 two, and so on: every list of numbers. It is the set step 4 wrote as `[Int32; _]`.
 
 ```
-$ cargo graph repl examples/tour/07_self.graph
+$ cargo graph repl examples/tour/07_self.notebook
 > [1, 2] is Ints
 true
 > [1, "two"] is Ints
@@ -625,7 +627,7 @@ facts: [1, ..[facts[n - 1] * n for n in 1..=9]];
 The first member is 1. Each one after it is the member before it, times its position.
 
 ```
-$ cargo graph repl examples/tour/07_self.graph
+$ cargo graph repl examples/tour/07_self.notebook
 > facts
 [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880]
 ```
@@ -639,7 +641,7 @@ total: sums[xs.len];
 ```
 
 ```
-$ cargo graph repl examples/tour/07_self.graph
+$ cargo graph repl examples/tour/07_self.notebook
 > sums
 [0, 3, 4, 6]
 > total
@@ -658,7 +660,7 @@ fact: { n: Nat,
 ```
 
 ```
-$ cargo graph repl examples/tour/07_self.graph
+$ cargo graph repl examples/tour/07_self.notebook
 > (fact: { n: 5 }).value
 120
 > (fact: { n: 10 }).value
@@ -671,7 +673,7 @@ search.
 
 ### 8. Operators are fields
 
-[`tour/08_operators.graph`](tour/08_operators.graph)
+[`tour/08_operators.notebook`](tour/08_operators.notebook)
 
 `a + b` reads a field named `add` from the two values. Numbers have that field already. A
 struct of yours gets `+` by having an `add` field, and nothing more is needed. (`-` reads
@@ -698,7 +700,7 @@ q: Vec2: { x: 10, y: 20 };
 ```
 
 ```
-$ cargo graph repl examples/tour/08_operators.graph
+$ cargo graph repl examples/tour/08_operators.notebook
 > p + q
 { x: 11, y: 22 }
 > p + q + q
@@ -717,7 +719,7 @@ library does that; see [Units](#units).
 
 ### 9. Texts
 
-[`tour/09_texts.graph`](tour/09_texts.graph)
+[`tour/09_texts.notebook`](tour/09_texts.notebook)
 
 `f"…"` is a text with holes. Each `{…}` is replaced by the value written in it. After a `:`
 in a hole comes how to write the value, as in Rust's `format!`.
@@ -732,7 +734,7 @@ tea:  Item: { name: "tea", qty: 2 };
 ```
 
 ```
-$ cargo graph repl examples/tour/09_texts.graph
+$ cargo graph repl examples/tour/09_texts.notebook
 > label
 "3 of 12"
 > share
@@ -751,7 +753,7 @@ Word: Str: r"[a-z]+";
 ```
 
 ```
-$ cargo graph repl examples/tour/09_texts.graph
+$ cargo graph repl examples/tour/09_texts.notebook
 > "ada" is Word
 true
 > "Ada" is Word
@@ -768,14 +770,14 @@ card: Html: t"<p>{n} of <b>{total}</b></p>";
 ```
 
 ```
-$ cargo graph repl examples/tour/09_texts.graph
+$ cargo graph repl examples/tour/09_texts.notebook
 > card.html
 "<p>3 of <b>12</b></p>"
 ```
 
 ### 10. Rust
 
-[`tour/10_rust.graph`](tour/10_rust.graph), run by
+[`tour/10_rust.notebook`](tour/10_rust.notebook), run by
 [`crates/graph/examples/tour_rust.rs`](../crates/graph/examples/tour_rust.rs)
 
 So far the REPL gave the fields. In a real program Rust does. A program is written inside
@@ -851,11 +853,11 @@ that `next.count` is in `0..=99` whenever the kept `count` is.
 The counter started at 95. Three clicks made it 98; four more took it past 99 and round to 2.
 
 The same file still loads in the REPL, where you give the fields with `:` as always. And
-`cargo graph expand examples/tour/10_rust.graph` prints the Rust that the compiler writes,
+`cargo graph expand examples/tour/10_rust.notebook` prints the Rust that the compiler writes,
 if you want to see `Scale` and `Counter` themselves.
 
 ```
-$ cargo graph repl examples/tour/10_rust.graph
+$ cargo graph repl examples/tour/10_rust.notebook
 > (scale: { a: 1.5.float, b: 1.float }).double
 3.float
 > (counter: { clicks: [5, 6], count: 99 }).next.count
@@ -864,7 +866,7 @@ $ cargo graph repl examples/tour/10_rust.graph
 
 ### 11. A library
 
-[`tour/11_units.graph`](tour/11_units.graph)
+[`tour/11_units.notebook`](tour/11_units.notebook)
 
 `include "file";` makes another file's names usable. The file included here is a library
 for units of measure, written in the language with nothing but what steps 1 to 9 showed.
@@ -881,7 +883,7 @@ whole: trip + walk;
 ```
 
 ```
-$ cargo graph repl examples/tour/11_units.graph
+$ cargo graph repl examples/tour/11_units.notebook
 > speed.amount
 50
 > speed.unit.short_name
@@ -1112,7 +1114,7 @@ run by [`reactive_page.rs`](../crates/graph/examples/reactive_page.rs) (book: [C
 A web page built by a program: a header, a sidebar and a list of comments, each showing user
 names looked up in a table of users.
 
-Start smaller. [`crates/graph-web/examples/plain_page.graph`](../crates/graph-web/examples/plain_page.graph)
+Start smaller. [`crates/graph-web/examples/plain_page.notebook`](../crates/graph-web/examples/plain_page.notebook)
 is a page with two inputs, and it is the best one to play with: in the web REPL, choose
 **Plain reactive HTML** in Examples, and type into the page.
 

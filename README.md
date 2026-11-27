@@ -76,7 +76,7 @@ nothing through every example below in plain words, with what each one prints.
 To try a program, load it into the REPL and ask about its names:
 
 ```
-cargo run -q -p cargo-graph -- repl examples/tour/01_hello.graph
+cargo run -q -p cargo-graph -- repl examples/tour/01_hello.notebook
 ```
 
 After `cargo install --path crates/cargo-graph` the same is `cargo graph repl <file>`, which
@@ -85,25 +85,28 @@ when it builds), `cargo graph expand <file>` the Rust written for its exports, a
 `cargo graph dot <file>` a Graphviz picture of each exported struct. In a browser, the web
 REPL (below) has every example in its Examples menu.
 
-Start with **the tour**, [`examples/tour/`](examples/tour/): eleven small programs, one idea
+Start with **the tour**, [`examples/tour/`](examples/tour/): eleven small notebooks, one idea
 each, each building on the one before.
 
 | File | The idea | Book |
 | --- | --- | --- |
-| [`01_hello.graph`](examples/tour/01_hello.graph) | names; statements have no order; exact numbers | 1, 2 |
-| [`02_narrowing.graph`](examples/tour/02_narrowing.graph) | a name is a set; `:` narrows; `:`, `\|`, `is`, `never` | 2, 3 |
-| [`03_structs.graph`](examples/tour/03_structs.graph) | structs; a computed field; giving fields with `:`; `..` | 3, 4 |
-| [`04_lists.graph`](examples/tour/04_lists.graph) | lists, ranges, `[items; n]`, taking apart, sets of lists, `in` | 4 |
-| [`05_for.graph`](examples/tour/05_for.graph) | walking a list with `for`; `sorted`, `enumerated`, `sum` | 7, 10 |
-| [`06_match.graph`](examples/tour/06_match.graph) | `match`; narrowing with an arm; a tag for what went wrong | 5 |
-| [`07_self.graph`](examples/tour/07_self.graph) | names that mention themselves: the one way to repeat | 8 |
-| [`08_operators.graph`](examples/tour/08_operators.graph) | `+` reads the field `add` | 9 |
-| [`09_texts.graph`](examples/tour/09_texts.graph) | `f"…"`, regexes as sets, `t"…"` and `Html` | 2, 10 |
-| [`10_rust.graph`](examples/tour/10_rust.graph) | `export`; inputs, outputs and `update`; `next` and `^` | 12 |
-| [`11_units.graph`](examples/tour/11_units.graph) | `include`; the units library at work | 11, 12 |
+| [`01_hello.notebook`](examples/tour/01_hello.notebook) | names; statements have no order; exact numbers | 1, 2 |
+| [`02_narrowing.notebook`](examples/tour/02_narrowing.notebook) | a name is a set; `:` narrows; `:`, `\|`, `is`, `never` | 2, 3 |
+| [`03_structs.notebook`](examples/tour/03_structs.notebook) | structs; a computed field; giving fields with `:`; `..` | 3, 4 |
+| [`04_lists.notebook`](examples/tour/04_lists.notebook) | lists, ranges, `[items; n]`, taking apart, sets of lists, `in` | 4 |
+| [`05_for.notebook`](examples/tour/05_for.notebook) | walking a list with `for`; `sorted`, `enumerated`, `sum` | 7, 10 |
+| [`06_match.notebook`](examples/tour/06_match.notebook) | `match`; narrowing with an arm; a tag for what went wrong | 5 |
+| [`07_self.notebook`](examples/tour/07_self.notebook) | names that mention themselves: the one way to repeat | 8 |
+| [`08_operators.notebook`](examples/tour/08_operators.notebook) | `+` reads the field `add` | 9 |
+| [`09_texts.notebook`](examples/tour/09_texts.notebook) | `f"…"`, regexes as sets, `t"…"` and `Html` | 2, 10 |
+| [`10_rust.notebook`](examples/tour/10_rust.notebook) | `export`; inputs, outputs and `update`; `next` and `^` | 12 |
+| [`11_units.notebook`](examples/tour/11_units.notebook) | `include`; the units library at work | 11, 12 |
 
-Each file is a literate notebook: `//!` prose between small groups of statements, each
-group showing the value of its last statement, and examples to try in the prose. Step 10 is also run
+Each is stored as a notebook (`.notebook`, the format of `crates/graph-syntax/src/notebook.rs`):
+`//!` prose between code cells written as typed, and examples to try in the prose. A cell
+shows the value of its last declaration when it has no `;`. The program each notebook stands
+for is beside it (`01_hello.graph`), written by `cargo graph program` for the tools that read
+programs; edit the notebook, not the program. Step 10 is also run
 from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 
 - `cargo run -p graph --example units_book` runs `pace` from the book's units case study
@@ -124,7 +127,7 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
   name and count controls in the page to update its outputs. `page` and Runtime show
   ordinary values. Cell edits also run automatically after a short pause. The fixed
   template avoids the larger component tree of the reactive page example. Source:
-  `crates/graph-web/examples/plain_page.graph`. Each compile runs in a child process
+  `crates/graph-web/examples/plain_page.notebook`. Each compile runs in a child process
   with memory and time limits; `include` is refused there.
   Its **Assistant** panel asks a local model (llama.cpp in Docker, `deploy/llm/`) for
   changes to the cells, which you accept or reject; set `NEWLANG_LLM_KEY_FILE` to the

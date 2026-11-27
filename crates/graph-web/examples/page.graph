@@ -1,0 +1,132 @@
+// Generated from `page.notebook` by `cargo graph program`: edit the notebook, not this file.
+//! # A reactive page
+//!
+//! A page built by a program (book section 15): users, their comments, and the user being
+//! looked at go in; the page's HTML comes out. The page is made of small parts, each a
+//! struct with a `view`, and one of them, a user's name, needs the database of users,
+//! which is given once near the top and never passed down by hand. Turn **Runtime** on and
+//! give the inputs (`users` as ids with their names, `comments` as rows, `selected` chosen
+//! from the users' ids): the page is worked out again. The book's own version, which Rust runs, is
+//! `crates/graph/examples/reactive_page`.
+//!
+//! ## The inputs
+//!
+//! Each says what it is, no more and no less. A user's id is a `UserId`; the users are a
+//! struct whose fields are the ids, each holding that user's name, and a struct has each
+//! field once, so no id can be there twice.
+//!
+//! A comment's author and the user looked at are not any `UserId`: each is one of the ids
+//! there are. `[id for id: _ in users]` walks the users and keeps each name, so it is the list
+//! of their ids, and `in` that list is the set of its members (book: library, "A set that
+//! depends on an input"). The set is known once `users` is given, and changes with it: an
+//! id nobody has is refused, naming the id and the set, and the editors offer the ids there
+//! are.
+
+/// A user's id: `u` and digits.
+UserId: Str: r"u[0-9]+";
+/// A user's name: not empty.
+UserName: Str: != "";
+/// Every user: a name by id (a field per id, so each id once).
+users: { id: name for [id, name] in [[UserId, UserName]; _] }: {};
+/// Each comment: its author, one of the users' ids, and the words.
+comments: [{ author: in [id for id: _ in users], words: Str }; _];
+/// The user being looked at: one of the users' ids.
+selected: in [id for id: _ in users];
+
+//! ## HTML values
+//!
+//! The HTML library (`crates/graph-html/html.graph`, in a tab of its own): an element is a
+//! struct (`span`, `li`, `main`), its attributes are its fields and what is inside it is its
+//! `body`. Every element is `Html`, and its `html` is its text, made from what is inside it.
+
+include "../../graph-html/html.graph";
+
+//! ## The component
+//!
+//! A user's name, looked up in the database by id. `db` is given once, near the top of the
+//! page; `user_id` is given where the name is shown. A `Component` is an `Html` written
+//! as its `view`, so it goes wherever an element goes. `get` may find nothing, so an id
+//! nobody has is shown as it is, marked missing (here every id shown is one of the users'
+//! ids, but the component does not know where its `user_id` comes from).
+
+/// A user's name, by id, from `db`.
+UserProfile: Component: {
+    db:      {},
+    user_id: Str,
+    user:    (get: { from: db, at: user_id }).value,
+    shown:   match user { Missing => user_id, name => name },
+    class:   match user { Missing => "user missing", _ => "user" },
+    view:    span: { class, body: shown },
+};
+
+//! ## The layers
+//!
+//! None of them mentions the database: each is given `show_user`, the component with its
+//! database already given, and gives it only a `user_id`.
+
+/// The top of the page: who is signed in.
+banner: Component: {
+    show_user: UserProfile,
+    current:   Str,
+    view:      header: { body: ["Signed in as ", show_user: { user_id: current }] },
+};
+
+/// The side of the page: whose profile this is.
+sidebar: Component: {
+    show_user: UserProfile,
+    current:   Str,
+    view: aside: {
+        class: "profile",
+        body:  ["Profile: ", show_user: { user_id: current }],
+    },
+};
+
+/// One comment: its author's name and the words.
+comment: Component: {
+    show_user: UserProfile,
+    author:    Str,
+    words:     Str,
+    view:      li: { body: [show_user: { user_id: author }, words] },
+};
+
+//! Each comment is written out where it is made, and the list holds the finished text (a
+//! list of components as long as a list not known yet is not built: book/src/limits):
+
+/// Every comment, in a list.
+comment_list: Component: {
+    show_user: UserProfile,
+    items:     [{ author: UserId, words: Str }; _],
+    each: [
+        (comment: { show_user, author: one.author, words: one.words }).html
+        for one in items
+    ],
+    written: (join: { parts: each, by: "" }).text,
+    view: ul: { class: "comments", body: { content_type: "text/html", html: written } },
+};
+
+//! ## The page
+//!
+//! Made from the inputs. The database is given once, to `profile`, which then waits only
+//! for a `user_id`; each part is written out as an `Html`, and the whole page holds them.
+
+page: {
+    // the database, given once: `profile` now waits only for a `user_id`
+    profile: UserProfile: { db: users },
+
+    // the parts, each given the component as it is
+    top:  banner: { show_user: profile, current: selected },
+    side: sidebar: { show_user: profile, current: selected },
+    talk: comment_list: { show_user: profile, items: comments },
+
+    // the whole page: an element holding the parts; its `html` is the page written out,
+    // each part written once
+    view: main: { body: [top, div: { class: "body", body: [side, talk] }] },
+};
+
+export Page: { html: page.view };
+
+//! ## What it shows
+//!
+//! The finished page, once Runtime is given the inputs.
+
+shown: page.view;

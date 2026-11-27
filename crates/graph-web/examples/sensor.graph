@@ -1,0 +1,135 @@
+// Generated from `sensor.notebook` by `cargo graph program`: edit the notebook, not this file.
+//! # A sensor
+//!
+//! Raw counts in, a pressure out, smoothed, with an event when it crosses a limit (book
+//! section 14). At each settle the sensor is given up to eight raw counts and what it kept
+//! from the settle before; it gives the pressure, the events, and what to keep for the
+//! next. Give the inputs at their cell, or step it in the **Application** tab. The book's
+//! own version, which Rust runs, is `crates/graph/examples/sensor`.
+//!
+//! ## The inputs
+//!
+//! What the sensor is given at each settle.
+
+samples: [UInt16; <= 8];  // up to eight raw counts
+avg:     Float64;         // the smoothed pressure kept from the settle before, kPa
+last:    Float64;         // the pressure at the settle before
+alarm:   Bool;            // whether the pressure was above the limit
+
+//! ## The units it needs
+//!
+//! Built on the units library (`units.graph`, in a tab of its own, tour step 11).
+
+include "../../graph/examples/units/units.graph";
+
+//! Volts and pascals, made the way the units library makes the others: dimensions, then
+//! the quantities of those dimensions, then a unit of each.
+
+voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
+pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
+sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };  // volts per unit of pressure
+
+Voltage:     Quantity: { dims: voltage_dims };
+Pressure:    Quantity: { dims: pressure_dims };
+Sensitivity: Quantity: { dims: sensitivity_dims };
+
+volt:         { dims: voltage_dims, scale: 1, offset: 0, short_name: "V" };
+kilopascal:   { dims: pressure_dims, scale: 1000, offset: 0, short_name: "kPa" };
+volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
+
+Volts:      Voltage: { unit: volt };
+VoltPerKpa: Sensitivity: { unit: volt_per_kpa };
+
+//! ## The hardware, known
+//!
+//! A 12-bit converter with a 3.3 V reference: one count is this many volts.
+
+volts_per_count: 3.3 / 4096;
+
+//! Each channel's calibration: counts to take off, and a gain to correct by.
+
+/// How one channel's counts are corrected.
+Calibration: { offset: Int, gain: Rational };
+calibration: [{ offset: 12, gain: 1.0021 }, { offset: -7, gain: 0.9987 }];
+
+//! The pressure sensor: 0.2 V at zero, then 0.03 V for each kPa.
+
+sensor_zero: Volts: { amount: 0.2 };
+sensitivity: VoltPerKpa: { amount: 0.03 };
+
+//! ## One channel
+//!
+//! From a count to volts to a pressure, each step a quantity, so the units are checked
+//! along the way.
+
+/// One channel: a calibration and a count in, a pressure out.
+channel: {
+    cal:      Calibration,
+    count:    Float64,
+    volts:    Volts: { amount: (count - cal.offset) * (cal.gain * volts_per_count) },
+    pressure: Pressure: ((volts - sensor_zero) / sensitivity),
+};
+
+//! For example, a count of 500 on the first channel is a pressure, whatever unit the
+//! division left it in:
+//!
+//! ```
+//! (channel: { cal: calibration[0], count: 500.float }).pressure is Pressure
+//! ```
+//!
+//! ## What is kept small
+//!
+//! Up to eight raw samples a settle, and up to two events. (The book's version also tells
+//! Rust to keep these in fixed pools, with no heap; a notebook needs no such thing.)
+
+Window: [UInt16; <= 8];
+
+/// Something worth telling: how serious, and what.
+Event:  { level: Str, message: Str };
+Events: [Event; <= 2];
+
+limit: 80.float;
+
+//! ## The sensor
+//!
+//! The pressure is the average of the samples on the first channel, smoothed toward the one
+//! kept; an event is made once per crossing of the limit, only when `high` differs from what
+//! was kept. It is exported: Rust (the **Application** tab) steps it, keeping what `next`
+//! says. It lists the fields it keeps, since `next` names its own fields; the samples it
+//! reads are an input of it without being listed.
+
+export Sensor: {
+    avg,
+    last,
+    alarm,  // kept: `next` gives them again
+    pressure: (channel: {
+        cal:   calibration[0],
+        count: samples.sum.float / samples.len.float,
+    }).pressure.amount,  // kPa
+
+    smooth: avg + (pressure - avg) * 0.25,
+    rate:   pressure - last,
+    high:   smooth > limit,
+
+    // once per crossing: only when `high` differs from what was kept
+    events: Events: match [high, alarm] {
+        [true, false] => [Event: {
+            level:   "warn",
+            message: f"pressure {smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+        }],
+        [false, true] => [Event: {
+            level:   "info",
+            message: "pressure is back below the limit",
+        }],
+        _ => [],
+    },
+
+    // what the settle after keeps (`avg`, `last` and `alarm` above, given again)
+    next: { avg: smooth, last: pressure, alarm: high },
+};
+
+//! ## What it shows
+//!
+//! The events of this settle, once Runtime is given the inputs.
+
+events: Sensor.events;

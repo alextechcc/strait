@@ -1,3 +1,4 @@
+// Generated from `06_match.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Tour 6 of 11: `match`
 //!
 //! `match` finds out which set a value is in. Each arm is a set and a result. The arms are

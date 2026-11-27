@@ -1,5 +1,5 @@
 //! What the reactive page costs in the evaluator, when everything is known: the notebook's
-//! page (`page_notebook.graph`) or the book's (`crates/graph/examples/reactive_page/
+//! page (`page.graph`) or the book's (`crates/graph/examples/reactive_page/
 //! page.graph`), given three users and two comments, one of them 166 characters long, asked
 //! for `page.view` (the page's top element, shown as its `html`). Prints the time and the
 //! peak memory of the process.

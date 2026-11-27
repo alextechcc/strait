@@ -26,24 +26,24 @@ include "../../graph/examples/units/units.graph";
 
 voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
 pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
-sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };  // volts per unit of pressure
+sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 }  // volts per unit of pressure
 
 Voltage:     Quantity: { dims: voltage_dims };
 Pressure:    Quantity: { dims: pressure_dims };
-Sensitivity: Quantity: { dims: sensitivity_dims };
+Sensitivity: Quantity: { dims: sensitivity_dims }
 
 volt:         { dims: voltage_dims, scale: 1, offset: 0, short_name: "V" };
 kilopascal:   { dims: pressure_dims, scale: 1000, offset: 0, short_name: "kPa" };
-volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
+volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" }
 
 Volts:      Voltage: { unit: volt };
-VoltPerKpa: Sensitivity: { unit: volt_per_kpa };
+VoltPerKpa: Sensitivity: { unit: volt_per_kpa }
 
 //! ## The hardware, known
 //!
 //! A 12-bit converter with a 3.3 V reference: one count is this many volts.
 
-volts_per_count: 3.3 / 4096;
+volts_per_count: 3.3 / 4096
 
 //! Each channel's calibration: counts to take off, and a gain to correct by.
 
@@ -81,13 +81,13 @@ channel: {
 //! Up to eight raw samples a settle, and up to two events. (The book's version also tells
 //! Rust to keep these in fixed pools, with no heap; a notebook needs no such thing.)
 
-Window: [UInt16; <= 8];
+Window: [UInt16; <= 8]
 
 /// Something worth telling: how serious, and what.
 Event:  { level: Str, message: Str };
-Events: [Event; <= 2];
+Events: [Event; <= 2]
 
-limit: 80.float;
+limit: 80.float
 
 //! ## The sensor
 //!
@@ -131,4 +131,4 @@ export Sensor: {
 //!
 //! The events of this settle, once Runtime is given the inputs.
 
-events: Sensor.events;
+events: Sensor.events

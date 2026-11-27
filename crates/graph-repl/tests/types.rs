@@ -2,7 +2,7 @@
 use graph_repl::repl::Repl;
 
 fn parser() -> Repl {
-    let source = include_str!("../../graph-web/examples/error_sets.repl");
+    let source = include_str!("../../graph-web/examples/error_sets.graph");
     let source = source.lines()
         .filter(|line| !line.trim_start().starts_with(':'))
         .collect::<Vec<_>>().join("\n");

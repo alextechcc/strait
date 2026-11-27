@@ -220,7 +220,7 @@ fn a_name_in_a_texts_hole_is_read() {
 #[test]
 fn the_sensors_kept_inputs_and_what_each_output_reads() {
     let app = app();
-    let program = include_str!("../examples/sensor_notebook.graph").replace("include \"../../graph/examples/units/units.graph\";", "include \"units.graph\";");
+    let program = include_str!("../examples/sensor.graph").replace("include \"../../graph/examples/units/units.graph\";", "include \"units.graph\";");
     let mut sid = notebook(&app, &program);
     let f = flow(&app, &mut sid, json!([]));
     for kept in ["avg", "last", "alarm"] {

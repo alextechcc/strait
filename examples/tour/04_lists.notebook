@@ -1,0 +1,101 @@
+//! # Tour 4 of 11: lists
+//!
+//! A list is values in order, written in brackets. Like any value, a list can be read,
+//! built from other lists, taken apart, and asked which sets it is in. (Book: section 4.)
+//!
+//! ## Reading a list
+//!
+//! `xs[i]` is the member at position `i`, and positions count from 0. `len` is how many
+//! members there are.
+
+xs:     [3, 1, 2];
+second: xs[1];
+count:  xs.len
+
+//! A list has more fields of its own (the library, section 10):
+//!
+//! ```
+//! xs[..2]
+//! xs.sorted
+//! xs.sum
+//! xs.max
+//! ```
+//!
+//! ## Building a list
+//!
+//! `..` before a list puts its members there.
+
+longer: [0, ..xs, 9]
+
+//! A range is a set of whole numbers: `0..3` stops before 3, `1..=3` includes it, and
+//! `0..` has no end. Whole numbers have an order, so a `for` (step 5) walks a range from its
+//! least member up, and that makes a list of them.
+
+upto: [i for i in 0..3];
+days: [d for d in 1..=7]
+
+//! A list walked from `0..` has no end: it is worked out as it is read, and only the part
+//! that is read is kept.
+
+squares: [n * n for n in 0..];
+first4:  squares[..4]
+
+//! ```
+//! squares[10]
+//! ```
+//!
+//! `[items; n]` is the members before `;` written out `n` times.
+
+zeros: [0; 3];
+beat:  ["tick", "tock"; 2]
+
+//! ## Taking a list apart
+//!
+//! The left of `:` may be shaped like the value, to take it apart and name the pieces.
+
+[head, ..middle, last]: [1, 2, 3, 4]
+
+//! ```
+//! head
+//! middle
+//! last
+//! ```
+//!
+//! ## Sets of lists
+//!
+//! A set of lists is written the same way, with sets where the members go. `_` is
+//! "anything", so as a count it means "any number of times".
+
+/// A text, then a number.
+Pair: [Str, Int32];
+/// Any number of `Int32`s.
+Ints: [Int32; _];
+/// A text and a number, again and again.
+Rows: [Str, Int32; _];
+/// One to five texts.
+Hand: [Str; 1..=5];
+/// A text, then any `Ints`, then a `Bool`.
+Framed: [Str, ..Ints, Bool]
+
+//! ```
+//! ["a", 1] is Pair
+//! [1, 2] is Ints
+//! ["a", 1, "b", 2] is Rows
+//! ["a", 1, "b"] is Rows
+//! [] is Hand
+//! ["n", 1, 2, true] is Framed
+//! xs is [> 0; _]
+//! xs is [.._, > 2, .._]
+//! ```
+//!
+//! ## A set made from a list
+//!
+//! `in` makes a set from a list: its members.
+
+primes: [2, 3, 5, 7];
+Prime:  in primes  // the same set as 2 | 3 | 5 | 7
+
+//! ```
+//! 7 is Prime
+//! 4 is Prime
+//! ```

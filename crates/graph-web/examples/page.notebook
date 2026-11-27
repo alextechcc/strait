@@ -30,7 +30,7 @@ users: { id: name for [id, name] in [[UserId, UserName]; _] }: {};
 /// Each comment: its author, one of the users' ids, and the words.
 comments: [{ author: in [id for id: _ in users], words: Str }; _];
 /// The user being looked at: one of the users' ids.
-selected: in [id for id: _ in users];
+selected: in [id for id: _ in users]
 
 //! ## HTML values
 //!
@@ -128,4 +128,4 @@ export Page: { html: page.view };
 //!
 //! The finished page, once Runtime is given the inputs.
 
-shown: page.view;
+shown: page.view

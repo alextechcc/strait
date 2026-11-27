@@ -1,3 +1,4 @@
+// Generated from `04_lists.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Tour 4 of 11: lists
 //!
 //! A list is values in order, written in brackets. Like any value, a list can be read,
@@ -43,7 +44,7 @@ first4:  squares[..4];
 //! ```
 //! squares[10]
 //! ```
-
+//!
 //! `[items; n]` is the members before `;` written out `n` times.
 
 zeros: [0; 3];

@@ -6,10 +6,15 @@
 //!     cargo graph repl [file]...     the REPL of book section 13, with the files loaded
 //!     cargo graph fmt [--check] <file>...
 //!                                    lays out each program (book: Style); in a `.md` file,
-//!                                    each ```graph block that is a program
+//!                                    each ```graph block that is a program; in a notebook,
+//!                                    each block of code
+//!     cargo graph program [--check] <file.notebook>...
+//!                                    writes the program each notebook stands for beside it
+//!                                    (`x.notebook` gives `x.graph`)
 //!
-//! A `.rs` file is searched for `graph! { … }`; any other file is one program. Both are read
-//! in the book's notation.
+//! A `.rs` file is searched for `graph! { … }`; a notebook (`.notebook`,
+//! `graph_syntax::notebook`) is the program it stands for; any other file is one program. All
+//! are read in the book's notation.
 
 use graph_compiler::graph::plan;
 use graph_compiler::*;
@@ -44,7 +49,7 @@ fn repl(files: &[String]) {
     let mut texts = Vec::new();
     for f in files {
         match std::fs::read_to_string(f) {
-            Ok(t) => texts.push((f.clone(), t)),
+            Ok(t) => texts.push((f.clone(), program_of(f, t))),
             Err(e) => {
                 eprintln!("{f}: {e}");
                 std::process::exit(1);
@@ -252,10 +257,13 @@ fn main() {
     if cmd == "fmt" {
         std::process::exit(fmt(&args[1..]));
     }
+    if cmd == "program" {
+        std::process::exit(programs(&args[1..]));
+    }
     let mut failed = false;
     for file in &args[1..] {
         let text = match std::fs::read_to_string(file) {
-            Ok(t) => t,
+            Ok(t) => program_of(file, t),
             Err(e) => {
                 eprintln!("{file}: {e}");
                 failed = true;
@@ -348,7 +356,13 @@ fn fmt(args: &[String]) -> i32 {
                 continue;
             }
         };
-        let out = if file.ends_with(".md") { fmt_markdown(&text) } else { fmt_program(&text) };
+        let out = if file.ends_with(".md") {
+            fmt_markdown(&text)
+        } else if file.ends_with(".notebook") {
+            graph_syntax::notebook::format(&text)
+        } else {
+            fmt_program(&text)
+        };
         let out = match out {
             Ok(o) => o,
             Err(why) => {
@@ -365,6 +379,54 @@ fn fmt(args: &[String]) -> i32 {
                 eprintln!("{file}: {e}");
                 code = 1;
             }
+        }
+    }
+    code
+}
+
+/// The program a file's text stands for: a notebook's program (`graph_syntax::notebook`),
+/// any other file's text as it is.
+fn program_of(file: &str, text: String) -> String {
+    if file.ends_with(".notebook") {
+        graph_syntax::notebook::program(&text)
+    } else {
+        text
+    }
+}
+
+/// `cargo graph program [--check] <file.notebook>...`: the program each notebook stands for,
+/// written beside it (`x.notebook` gives `x.graph`) for the tools that read programs. With
+/// `--check` nothing is written: the programs that are not up to date are named, and the
+/// exit code is 1.
+fn programs(args: &[String]) -> i32 {
+    let check = args.iter().any(|a| a == "--check");
+    let mut code = 0;
+    for file in args.iter().filter(|a| *a != "--check") {
+        let Some(stem) = file.strip_suffix(".notebook") else {
+            eprintln!("{file}: not a notebook (`.notebook`)");
+            code = 1;
+            continue;
+        };
+        let text = match std::fs::read_to_string(file) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("{file}: {e}");
+                code = 1;
+                continue;
+            }
+        };
+        let name = Path::new(file).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let out = graph_syntax::notebook::program_file(&name, &text);
+        let target = format!("{stem}.graph");
+        if std::fs::read_to_string(&target).ok().as_deref() == Some(out.as_str()) {
+            continue;
+        }
+        if check {
+            println!("{target}");
+            code = 1;
+        } else if let Err(e) = std::fs::write(&target, &out) {
+            eprintln!("{target}: {e}");
+            code = 1;
         }
     }
     code

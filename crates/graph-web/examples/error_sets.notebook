@@ -8,22 +8,11 @@
 /// Every error has a kind; individual errors add their own details.
 Error: { kind: Str };
 /// Empty input carries a description of what was expected.
-EmptyInput: Error: {
-    kind:     "empty",
-    expected: Str,
-};
+EmptyInput: Error: { kind: "empty", expected: Str };
 /// A non-integer carries the offending text.
-NotInteger: Error: {
-    kind: "not_integer",
-    text: Str,
-};
+NotInteger: Error: { kind: "not_integer", text: Str };
 /// An integer outside the port range carries its value and the allowed bounds.
-OutOfRange: Error: {
-    kind:    "out_of_range",
-    number:  Int64,
-    minimum: 0,
-    maximum: 65535,
-};
+OutOfRange: Error: { kind: "out_of_range", number: Int64, minimum: 0, maximum: 65535 };
 /// Other library errors that this parser never produces.
 Timeout:      Error: { kind: "timeout", service: Str };
 AccessDenied: Error: { kind: "denied", resource: Str };
@@ -42,7 +31,7 @@ ErrorSet: EmptyInput | NotInteger | OutOfRange | Timeout | AccessDenied;
 parse_port: {
     text: Str,
     value: match text {
-        ""     => EmptyInput: { expected: "a port number" },
+        "" => EmptyInput: { expected: "a port number" },
         input_ => match input_.int {
             port_: UInt16 => port_,
             NotANumber    => NotInteger: { text: input_ },
@@ -60,10 +49,7 @@ parse_port: {
 
 port_text: Str;
 
-export PortParser: {
-    port_text,
-    result: (parse_port: { text: port_text }).value,
-};
+export PortParser: { port_text, result: (parse_port: { text: port_text }).value };
 
 //! ## Print the inferred result type
 //!
@@ -83,10 +69,7 @@ export PortParser: {
 //! Reuse the named shapes and narrow only the expected description for empty input.
 //! The payload fields come from those shapes; the parser's result set is still inferred.
 
-ExpectedErrors:
-    (EmptyInput: { expected: "a port number" })
-  | NotInteger
-  | OutOfRange;
+ExpectedErrors: (EmptyInput: { expected: "a port number" }) | NotInteger | OutOfRange;
 
 //! Both assertions must report `ok`. They inspect the inferred types without
 //! annotating or narrowing the parser. Extra or missing cases, wrong payload types,
@@ -101,27 +84,27 @@ ExpectedErrors:
 //! A valid input produces a number:
 
 good: (parse_port: { text: "8080" }).value;
-good: 8080;
+good: 8080
 
 //! Empty input carries what was expected:
 
 empty_input: (parse_port: { text: "" }).value;
-empty_input: EmptyInput: { expected: "a port number" };
+empty_input: EmptyInput: { expected: "a port number" }
 
 //! A non-integer carries the original text:
 
 bad_text: (parse_port: { text: "hello" }).value;
-bad_text: NotInteger: { text: "hello" };
+bad_text: NotInteger: { text: "hello" }
 
 //! An integer above the range carries the rejected number and both bounds:
 
 too_large: (parse_port: { text: "70000" }).value;
-too_large: OutOfRange: { number: 70000 };
+too_large: OutOfRange: { number: 70000 }
 
 //! An integer below the range has the same error shape with a different payload:
 
 negative: (parse_port: { text: "-1" }).value;
-negative: OutOfRange: { number: -1 };
+negative: OutOfRange: { number: -1 }
 
 //! ## Handle one error; the remaining set shrinks
 //!

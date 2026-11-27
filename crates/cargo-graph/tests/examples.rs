@@ -5,9 +5,10 @@
 //! - a refused example (`REFUSED`, below: a file, its error's code and the line) does not
 //!   build, with that code, at that line;
 //! - any other program builds, and `lint` says nothing;
-//! - a file that ends with a question rather than a statement (a notebook's cells, as the
-//!   web REPL types them) is loaded into the REPL, and each question is answered without an
-//!   error.
+//! - a file that ends with a question rather than a statement is loaded into the REPL, and
+//!   each question is answered without an error;
+//! - and the program written beside each notebook (`x.notebook` gives `x.graph`, which the
+//!   tools read) is the one the notebook stands for (`cargo graph program --check`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,12 +40,16 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("examples/refused/two_ways.graph", "E-PATTERN", 18),
     // not built yet: the users, a map given by pairs whose ids are `UserId`s (a regex) and
     // names `UserName`s, would be tested entry by entry at the door (book/src/limits)
-    ("crates/graph-web/examples/page_notebook.graph", "E-UNSUPPORTED", 125),
+    ("crates/graph-web/examples/page.graph", "E-UNSUPPORTED", 126),
     // not built yet: a page that keeps state (a `Reducer`) has no Rust form; this flips
     // when it does (book/src/limits)
-    ("crates/graph-web/examples/todomvc.graph", "E-UNSUPPORTED", 438),
+    ("crates/graph-web/examples/todomvc.graph", "E-UNSUPPORTED", 439),
     ("examples/refused/unknown_name.graph", "E-NAME", 15),
 ];
+
+/// The examples that build with warnings they are there to show: each file and the code of
+/// every warning it has. (The parser's error set names errors it never produces.)
+const WARNED: &[(&str, &str)] = &[("crates/graph-web/examples/error_sets.graph", "W-UNUSED")];
 
 fn examples() -> Vec<PathBuf> {
     let r = root();
@@ -133,6 +138,11 @@ fn every_example_program_does_what_it_shows() {
                 assert!(!a.starts_with("error"), "{name}: `{q}`: {a}");
                 assert!(!a.is_empty(), "{name}: `{q}` has an answer");
             }
+        } else if let Some((_, code)) = WARNED.iter().find(|(file, _)| *file == name) {
+            let (ok, out) = lint(f);
+            let warnings: Vec<&str> = out.lines().filter(|l| l.starts_with("warning[") || l.starts_with("error[")).collect();
+            assert!(ok && !warnings.is_empty(), "{name} should build with warnings:\n{out}");
+            assert!(warnings.iter().all(|w| w.starts_with(&format!("warning[{code}]"))), "{name}: only {code}:\n{out}");
         } else {
             let (ok, out) = lint(f);
             assert!(
@@ -142,6 +152,41 @@ fn every_example_program_does_what_it_shows() {
         }
     }
     assert_eq!(seen_refused, REFUSED.len(), "every refused example was found");
+}
+
+/// Every notebook among the examples, and the program beside it (`cargo graph program`)
+/// up to date.
+#[test]
+fn every_notebook_has_its_program_beside_it() {
+    let r = root();
+    let mut notebooks = Vec::new();
+    for dir in [r.join("examples"), r.join("crates/graph-web/examples")] {
+        for e in std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()) {
+            let p = e.path();
+            if p.is_dir() {
+                for e in std::fs::read_dir(&p).unwrap().filter_map(|e| e.ok()) {
+                    if e.path().extension().is_some_and(|x| x == "notebook") {
+                        notebooks.push(e.path());
+                    }
+                }
+            } else if p.extension().is_some_and(|x| x == "notebook") {
+                notebooks.push(p);
+            }
+        }
+    }
+    assert!(notebooks.len() >= 18, "{notebooks:?}");
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-graph"))
+        .arg("program")
+        .arg("--check")
+        .args(&notebooks)
+        .output()
+        .expect("cargo-graph runs");
+    assert!(
+        out.status.success(),
+        "not up to date (run `cargo graph program` on the notebooks):\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]

@@ -132,14 +132,15 @@ given last. The inputs are the program's own whether or not the runner builds. T
 and a desktop, every example with every input given: `tests/browser/waiting.mjs`.
 A statement written
 last without its `;` is still a statement: the notebook puts the `;` back (`.graph` files
-end every statement with `;`). Tests: `tests/shown.rs`.
+end every statement with `;`). That `;` is the whole rule: a cell typed, a cell of an
+example and a cell copied from the Book pane show their value exactly when their last
+declaration has none (OPEN_QUESTIONS 91). Tests: `tests/shown.rs`.
 
-**A large value starts folded.** A value of more than 12 lines laid out (or 800
-characters), such as a component or a struct of many fields, is shown as its outline, its
-kind and the names of its fields (`banner: { current, show_user, view, … } ▸ 10 lines`),
-opened by a click on it or the cell's ▸ (`outlineOf` in `page.html`). Nothing in the program
-says what a cell shows: the examples once kept a `;` with a `// quiet` comment after it to
-show nothing, which is gone (OPEN_QUESTIONS 91).
+**A long value starts collapsed.** What shows is decided by the `;` alone; how it is drawn
+is the page's. A value of more than 12 lines laid out (or 800 characters), such as a struct
+of many fields, is drawn as its outline, its kind and the names of its fields
+(`banner: { current, show_user, view, … } ▸ 10 lines`), opened by a click on it or the
+cell's ▸ (`outlineOf` in `page.html`), as Jupyter collapses a long output.
 
 **Laying out a cell.** A code cell's **⋯ › Lay out the code** (Alt+Shift+F) lays its text
 out by the language's one layout (book: Style; `graph_syntax::format`, the same as
@@ -494,24 +495,28 @@ result), when they are texts that say something the view does not. One view alon
 tabs. The layout is the page's own (`prettyHtml`, `prettyValue`, `hlHtml`): it adds or takes
 away only whitespace that means nothing. Tested by `tests/browser/outputs.mjs`.
 
-The **Examples** menu opens an example as a literate notebook (`examples::example_notebook`):
-a run of `//!` lines (the file's doc comment, which the program means the same without) is a
-Markdown cell, and runs parted only by empty lines are one cell; every other block is a code
-cell as written, its `///` doc comments on the statements they document (the Docs pane and
-hover show them) and its `//` comments kept. A code cell shows the value of its last
-statement: the loader writes that statement without its `;`, which the notebook reads as the
-same statement, shown (not after `tag`, `include`, `export` or `extern`). `/api/example`
+The **Examples** menu opens an example stored as a notebook (`.notebook`; the format is
+`graph_syntax::notebook`'s, and `examples::example_notebook` reads it): a run of `//!` lines
+is a Markdown cell, and runs parted only by empty lines are one cell; every other block is a
+code cell exactly as a reader types it, its `///` doc comments on the statements they
+document (the Docs pane and hover show them) and its `//` comments kept. The author decides
+per cell what shows, by leaving off or keeping the `;` of its last declaration; the loader
+changes nothing. The program a notebook stands for (each cell's last `;` put back, REPL
+commands made comments, line for line) is written beside it as `x.graph` by
+`cargo graph program`, for the tools that read programs (`cargo graph lint`, the tests, Rust's
+`graph!`); `cargo-graph`'s `tests/examples.rs` checks it is up to date. `/api/example`
 gives the cells as the file writes them (`cells`, the prose as `//!` lines) and as the
 notebook does (`notebook`, `{ code }` or `{ code, type: "markdown" }`). `tests/examples.rs`
 checks that every comment is kept and every cell builds; a result an example pins is pinned
 by a second statement about the same name (`whole: 1;`), which does not build when wrong.
 Tests of the inputs: `tests/inputs.rs`, and in a browser `tests/browser/application.mjs`.
 
-**A parser: inferred error sets and type assertions** (`examples/error_sets.repl`) shows
+**A parser: inferred error sets and type assertions** (`examples/error_sets.graph`) shows
 three distinct parsing failures, prints the inferred result and error sets with `:type`,
 and checks the exact alternatives with `:assert-type expression = expected_set`. The
 assertions inspect the compiler's inferred sets without narrowing the parser's result.
-The example selects which named results to show; definition cells keep plain semicolons.
+Its notebook (`examples/error_sets.notebook`) shows the results by leaving their `;` off;
+the definitions keep theirs.
 
 ## The Visualizer panel
 

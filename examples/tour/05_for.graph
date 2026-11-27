@@ -1,3 +1,4 @@
+// Generated from `05_for.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Tour 5 of 11: walking a list with `for`
 //!
 //! `[e for p in xs]` walks the list `xs` and writes `e` for each member. What stands

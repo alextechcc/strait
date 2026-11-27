@@ -1,0 +1,40 @@
+//! # A thermostat
+//!
+//! A small application: a temperature, a mode and a level in; whether the heating (or the
+//! cooling) is on, and how hard, out. It is exported, so Rust can run it, and the
+//! **Application** tab shows it as an application: its inputs to give, its outputs to read.
+//!
+//! ## What it is given
+//!
+//! Three inputs: names written as a set and nothing more. Each has its control under this
+//! cell, and the same control in the Application tab.
+
+tag Heat;
+tag Cool;
+tag Off;
+Mode: Heat | Cool | Off
+
+celsius: Float64;  // the room, °C
+mode:    Mode;
+level:   in 1..=5;  // how hard to work, 1 to 5
+
+//! ## The thermostat
+//!
+//! An exported struct lists the fields Rust reads. Its inputs are what those fields read
+//! that nothing decides: here `celsius`, `mode` and `level`, without being listed.
+
+export Thermostat: {
+    fahrenheit: celsius * 1.8 + 32.0,
+    on: match mode {
+        Heat => celsius < 20.0,
+        Cool => celsius > 25.0,
+        Off  => false,
+    },
+    power: match on { true => level * 20, false => 0 },  // percent
+};
+
+//! ## What it shows
+//!
+//! Whether it is on, once the inputs are given.
+
+heating: Thermostat.on

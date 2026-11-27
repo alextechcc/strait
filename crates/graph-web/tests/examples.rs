@@ -88,7 +88,10 @@ fn examples_are_literate_notebooks_whose_cells_build() {
 #[test]
 fn parser_type_assertions_detect_missing_and_additional_errors() {
     let app = App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"));
-    let source = EXAMPLES.iter().find(|ex| ex.id == "error-sets").unwrap().source;
+    // the notebook as one cell: its program, the REPL's commands kept
+    let notebook = EXAMPLES.iter().find(|ex| ex.id == "error-sets").unwrap().source;
+    let source = graph_syntax::notebook::program(notebook).replace("\n// :", "\n:");
+    let source = source.as_str();
     let check = |source: &str| -> Value {
         let r = app.handle(&Request {
             method: "POST".into(),
@@ -132,8 +135,8 @@ fn parser_type_assertions_detect_missing_and_additional_errors() {
 
     // Updating the expected sets restores all checks, without changing the parser's type.
     let expect_timeout = |source: &str| source.replacen(
-        "  | OutOfRange;",
-        "  | OutOfRange\n  | (Timeout: { service: \"settings\" });",
+        "| NotInteger | OutOfRange;",
+        "| NotInteger | OutOfRange | (Timeout: { service: \"settings\" });",
         1,
     ).replace(
         "ExpectedRemainingErrors: NotInteger | OutOfRange;",
@@ -149,7 +152,7 @@ fn parser_type_assertions_detect_missing_and_additional_errors() {
     assert_eq!(r["results"][0]["error"], true, "{r}");
 
     // Matching discriminators alone is insufficient: a wrong payload type is rejected.
-    let wrong_payload = source.replacen("  | OutOfRange;", "  | { ..OutOfRange, number: Str };", 1);
+    let wrong_payload = source.replacen("| NotInteger | OutOfRange;", "| NotInteger | { ..OutOfRange, number: Str };", 1);
     assert_ne!(wrong_payload, source);
     let r = check(&wrong_payload);
     assert_eq!(r["results"][0]["error"], true, "{r}");

@@ -1,3 +1,4 @@
+// Generated from `03_structs.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Tour 3 of 11: structs
 //!
 //! A struct is values by name, written in braces. Its fields are statements, like those of

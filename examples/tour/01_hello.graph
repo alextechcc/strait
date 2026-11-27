@@ -1,3 +1,4 @@
+// Generated from `01_hello.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Tour 1 of 11: names
 //!
 //! A program is a list of statements, each `name: something;`, and each says what a name
@@ -5,9 +6,10 @@
 //! hold at once, so they may come in any order and mention each other. This first step
 //! writes a few names and looks at what they are. (Book: sections 1 and 2.)
 //!
-//! Each code cell shows the value of its last statement. Reading a file in a terminal
-//! instead, `cargo graph repl examples/tour/01_hello.graph` loads it: type a name, such as
-//! `twice`, and press Enter; `:defs` lists every name, and Ctrl-D leaves.
+//! A code cell shows the value of its last statement when that statement has no `;` after
+//! it (`answer: 42` shows 42), and nothing when it has one (`answer: 42;`). Reading a file in
+//! a terminal instead, `cargo graph repl examples/tour/01_hello.notebook` loads it: type a
+//! name, such as `twice`, and press Enter; `:defs` lists every name, and Ctrl-D leaves.
 //!
 //! ## A name and its value
 //!

@@ -1,3 +1,4 @@
+// Generated from `02_narrowing.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Tour 2 of 11: sets, and narrowing
 //!
 //! Every name stands for a set: the values it could be. `:` narrows the name to the set

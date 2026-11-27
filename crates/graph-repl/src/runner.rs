@@ -343,7 +343,7 @@ mod forms {
     /// them): it fits Steps, and the Steps cell is Rust.
     #[test]
     fn the_sensor_keeps_three_fields_and_fits_steps() {
-        let src = by_name(include_str!("../../graph-web/examples/sensor_notebook.graph"));
+        let src = by_name(include_str!("../../graph-web/examples/sensor.graph"));
         let r = runner_rust(&src, Files::Given(FILES)).unwrap();
         assert_eq!(r.facts.kept_of("Sensor"), ["alarm", "avg", "last"]);
         assert!(fit(&r, Kind::Steps) && !fit(&r, Kind::Messages), "{:?}", r.kinds);

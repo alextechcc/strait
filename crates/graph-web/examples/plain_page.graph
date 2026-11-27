@@ -1,3 +1,4 @@
+// Generated from `plain_page.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Plain reactive HTML
 //!
 //! A small page that reacts: type a name or a count into the page, and what follows from

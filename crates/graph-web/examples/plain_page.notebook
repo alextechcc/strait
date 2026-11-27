@@ -1,0 +1,53 @@
+//! # Plain reactive HTML
+//!
+//! A small page that reacts: type a name or a count into the page, and what follows from
+//! them is worked out again. The page is a value like any other, an `Html` (tour step 9),
+//! made from two names the program is given. Turn **Runtime** on: each input gets an editor
+//! at the end of its line, and the last cell shows the page.
+//!
+//! ## The inputs
+//!
+//! `name` and `count` are sets and nothing more, and the page reads them, so they are its
+//! inputs, without being listed anywhere. A text in a hole of an `Html` is escaped, so the name a visitor typed is shown as
+//! the words it is.
+
+/// The visitor's name, as they typed it.
+name: Str;
+/// How many: zero or more.
+count: Int32: >= 0;
+
+//! ## The page
+//!
+//! Each part of the page is an `Html`: a part in a hole of another is put in as it is, and a
+//! text in a hole is escaped (`<b>` becomes `&lt;b&gt;` and shows as typed). A form control
+//! whose `name` is `name` or `count` edits that input.
+
+page: {
+    name,
+    count,  // the page reads the two inputs above
+    shown_name: match name { "" => "World", _ => name },
+    twice:      count * 2,
+    title:      match name { "" => "Hello, World!", _ => f"Hello, {name}!" },
+
+    heading:   Html: t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
+    name_box:  Html: t"<label>Name <input name=\"name\" value=\"{name}\" placeholder=\"World\"></label>",
+    count_box: Html: t"<label>Count <input name=\"count\" type=\"number\" min=\"0\" step=\"1\" value=\"{count}\"></label>",
+    results:   Html: t"<p>Count: <output id=\"count\">{count}</output></p><p>Twice: <output id=\"twice\">{twice}</output></p>",
+
+    html: Html: t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
+};
+
+//! ## What it shows
+//!
+//! The finished page. Until the inputs are given it waits for them; with Runtime on, give a
+//! name and a count and it is shown as a page.
+
+view: page.html
+
+//! ## The application
+//!
+//! Exported, the page is an application: what a host of it wants is the page and its title.
+//! Its inputs are the two names they read, so the **Application** tab has the two inputs,
+//! the page and its title.
+
+export Greeting: { html: page.html, title: page.title };
