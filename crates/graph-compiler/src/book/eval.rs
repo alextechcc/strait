@@ -318,6 +318,9 @@ pub struct Ev {
     pub uses: Option<HashMap<(usize, usize), super::definition::Noted>>,
     /// The program's `extern` items, by name (`externs.rs`).
     pub externs: HashMap<String, super::externs::Item>,
+    /// Values a host gives by name, found when nothing in the program or the language has
+    /// the name: the ids of the event runtime's log (`events.rs`), which no text can write.
+    pub given: HashMap<String, V>,
     /// (first term, end, statement, its file): terms first..end were made while the
     /// statement was worked out, innermost first (`left.rs`, section 13).
     pub origins: Vec<(usize, usize, Rc<ast::Statement>, super::left::InFile)>,
@@ -483,6 +486,7 @@ impl Ev {
             call_texts: HashMap::new(),
             uses: None,
             externs: HashMap::new(),
+            given: HashMap::new(),
             origins: Vec::new(),
             maybe: String::new(),
             checking: Vec::new(),
@@ -1058,14 +1062,22 @@ impl Ev {
     /// The id made by a bare `id` at this place (`Name: id;` or inside a statement): one
     /// per place it is written, so on a definition it is a kind, shared by every value of it.
     pub fn tag_value(&mut self, span: Span, name: &str) -> Value {
+        self.tag_value_in(span, name, false)
+    }
+
+    /// `tag_value`, for an `id` written in the library (`lib`) or in a program's own text:
+    /// the two are kept apart, as a place in the library's text and one at the same line and
+    /// column of a program's are different places.
+    pub fn tag_value_in(&mut self, span: Span, name: &str, lib: bool) -> Value {
         let s = span.start();
+        let line = if lib { usize::MAX / 2 + s.line } else { s.line };
         // The place is the position; the name is part of the key as well, since the
         // statements of an included file read from text inside `graph!` all carry the
         // position of the macro (see `include.rs`).
         let named = name
             .bytes()
             .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-        let key = (s.line, s.column ^ named.wrapping_shl(20), None);
+        let key = (line, s.column ^ named.wrapping_shl(20), None);
         if let Some(v) = self.made_tags.get(&key) {
             return v.clone();
         }
@@ -1157,12 +1169,20 @@ impl Ev {
         p
     }
 
+    /// A place named by its path from a statement (`shopping`, `app → todos`) is told
+    /// apart by that path, so the same place has the same key in every compile of the
+    /// program (the event runtime compiles it again for each event, and its ids must stay
+    /// the same things); a place with no name of its own (`_`) by a number.
     pub fn new_place(&mut self, name: String) -> Rc<Place> {
-        self.next_place += 1;
-        Rc::new(Place {
-            key: self.next_place,
-            name,
-        })
+        let key = if name.starts_with('_') {
+            self.next_place += 1;
+            self.next_place
+        } else {
+            // a hash of the path, with the top bit set so that it is never a number above
+            name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+                | (1 << 63)
+        };
+        Rc::new(Place { key, name })
     }
 
     /// Gives a struct value the place `name` when it has none yet.
@@ -1291,6 +1311,10 @@ impl Ev {
         }
         if let Some(v) = self.builtin(&name.name) {
             return Ok(v);
+        }
+        // a value the host gave by name (the event runtime's ids, `events.rs`)
+        if let Some(v) = self.given.get(&name.name) {
+            return Ok(v.clone());
         }
         // a Rust function or a Rust type named with `extern` (section 12; `externs.rs`)
         if let Some(v) = self.extern_name(&name.name, name.span)? {
@@ -1689,7 +1713,10 @@ impl Ev {
             }
             K::Any => Ok(V::Any),
             K::Never => Ok(V::Never),
-            K::Id { shown, .. } => Ok(V::Val(self.tag_value(e.span, shown.as_deref().unwrap_or("id")))),
+            K::Id { shown, .. } => {
+                let lib = in_library(env);
+                Ok(V::Val(self.tag_value_in(e.span, shown.as_deref().unwrap_or("id"), lib)))
+            }
             // a field name as a value: its text (OPEN_QUESTIONS 8)
             K::FieldName(n) => Ok(super::forc::field_name_value(&n.name)),
             K::Field { base, name } => {

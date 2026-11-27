@@ -1,0 +1,981 @@
+//! The event runtime over the evaluator (book, "State"; `DESIGN_EVENTS.md`): Rust creates the
+//! app once, then hands it one event at a time, and the app answers with the events it sends
+//! to things outside the program.
+//!
+//! ```ignore
+//! let (mut app, first) = App::new(src)?;           // hands in `Start`
+//! let out = app.handle("OnClick: { to: panel }")?;  // one event, and what it caused
+//! ```
+//!
+//! What the runtime does is only what the library (`events.graph`) cannot say: it keeps the
+//! log, `events`, and gives it to the program; it delivers each event, by appending it; and it
+//! runs `Watch`es. Who hears an event is the library's `Receiver`, worked out by the
+//! evaluator; what a sender sends is its `events_out`, worked out by the evaluator.
+//!
+//! # A run
+//!
+//! A handed-in event is appended to the log. Then each event of the log not yet handled is
+//! handled in turn: every `Sender` whose `events_in` gained it sends its `events_out`, appended
+//! after it, senders in the order each is first reached (statements in written order, and
+//! within one, depth first). So all answers to one event come before any answer to those
+//! answers. When none is left, every `Watch` compares its value with what it last saw, and
+//! each that changed sends `on_change: { old, new }` to the thing that declared it (in the
+//! order the watches were reached); those are handled the same way, until nothing changes.
+//! Past the limit for one handed-in event, the run stops with an error naming the event.
+//!
+//! # What a step sees
+//!
+//! Handling the event at place `k` of the log works the program out with the log as it was up
+//! to and including that event (`program_at(k + 1)`): every other thing is as it was with
+//! everything earlier in the log done. The program is compiled again for each such log: what
+//! the evaluator worked out for one log is not reused for another, and the ids the program
+//! makes (`Id`s, which no text can write) are carried from one compile to the next, so a thing
+//! is the same thing in all of them.
+//!
+//! # Where listeners are
+//!
+//! The things that may hear an event are found by walking the program's values from its
+//! statements, in written order, through fields and list members. A statement another
+//! statement narrows (`counter: Counter: { id }` narrows `Counter`) is a definition, not a
+//! thing, and is not walked. The walk does not enter:
+//!
+//! - a struct whose `id` was made elsewhere: an event (its kind's id), or a thing that lives at
+//!   its own place and is found there (a counter shown in a page's body);
+//! - a copy of a value it is inside (`before`, `states`): a copy keeps its place.
+//!
+//! What it reaches made with `Receiver`, `Sender` or `Watch` is live.
+
+use super::eval::{Ev, IdKey, Source, R};
+use super::include::Files;
+use super::val::{Piece, StructV, V};
+use super::BookProgram;
+use crate::value::{Rat, TagDef, Value};
+use crate::Error;
+use graph_syntax::book as ast;
+use proc_macro2::Span;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+/// How many events one handed-in event may cause before the run stops (`App::set_limit`).
+pub const DEFAULT_LIMIT: usize = 500;
+
+/// A value carried by an event, as plain data: what the log keeps between compiles.
+#[derive(Clone)]
+pub enum Data {
+    Num(Rat),
+    F64(f64),
+    F32(f32),
+    Text(Rc<str>),
+    /// An id (a thing's, a kind's, or one of the library's: `None`, `true`).
+    Id(Value),
+    List(Vec<Data>),
+    /// A struct's fields, in the order written.
+    Struct(Vec<(String, Data)>),
+}
+
+impl PartialEq for Data {
+    fn eq(&self, o: &Data) -> bool {
+        match (self, o) {
+            (Data::Num(a), Data::Num(b)) => a == b,
+            (Data::F64(a), Data::F64(b)) => a.to_bits() == b.to_bits(),
+            (Data::F32(a), Data::F32(b)) => a.to_bits() == b.to_bits(),
+            (Data::Text(a), Data::Text(b)) => a == b,
+            (Data::Id(a), Data::Id(b)) => a == b,
+            (Data::List(a), Data::List(b)) => a == b,
+            (Data::Struct(a), Data::Struct(b)) => {
+                // two structs with the same fields are one value, whatever order they were written in
+                a.len() == b.len() && a.iter().all(|(n, x)| b.iter().any(|(m, y)| n == m && x == y))
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Data {
+    /// The field `name` of a struct.
+    pub fn field(&self, name: &str) -> Option<&Data> {
+        match self {
+            Data::Struct(fs) => fs.iter().find(|(n, _)| n == name).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+    /// The name an id is shown by (`front_door`, `shopping → rows → 0`, `Read`).
+    pub fn id_name(&self) -> Option<String> {
+        match self {
+            Data::Id(Value::Tag(t, _)) => Some(t.name.clone()),
+            _ => None,
+        }
+    }
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Data::Text(s) => Some(s),
+            _ => None,
+        }
+    }
+    /// The kind of an event: the name its `id` is shown by.
+    pub fn kind(&self) -> Option<String> {
+        self.field("id").and_then(Data::id_name)
+    }
+    fn bool(&self) -> Option<bool> {
+        match self {
+            Data::Id(Value::Tag(t, None)) if t.id == 0 => Some(true),
+            Data::Id(Value::Tag(t, None)) if t.id == 1 => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The value written so that a program can read it back, each id as a name the host gives
+    /// (`given`), since no text can write an id.
+    fn source(&self, given: &mut HashMap<String, V>) -> R<String> {
+        Ok(match self {
+            Data::Num(r) => {
+                if r.is_integer() {
+                    format!("({})", r.numer())
+                } else {
+                    format!("({} / {})", r.numer(), r.denom())
+                }
+            }
+            Data::F64(_) | Data::F32(_) => {
+                let v = match self {
+                    Data::F64(f) => Value::F64(*f),
+                    Data::F32(f) => Value::F32(*f),
+                    _ => unreachable!(),
+                };
+                format!("({})", super::show::fmt_value(&v))
+            }
+            Data::Text(s) => super::show::fmt_value(&Value::Str(s.clone())),
+            Data::Id(v) => match self.bool() {
+                Some(b) => b.to_string(),
+                None => {
+                    let Value::Tag(t, None) = v else {
+                        return Err(Error::new("E-EVENTS", Span::call_site(), "an event holds an old-style tag with a payload".to_string()));
+                    };
+                    let name = format!("__id_{}", t.id);
+                    given.insert(name.clone(), V::Val(v.clone()));
+                    name
+                }
+            },
+            Data::List(xs) => {
+                let parts: R<Vec<String>> = xs.iter().map(|x| x.source(given)).collect();
+                format!("[{}]", parts?.join(", "))
+            }
+            Data::Struct(fs) => {
+                if fs.is_empty() {
+                    return Ok("{}".to_string());
+                }
+                let mut parts = Vec::new();
+                for (n, x) in fs {
+                    if !n.chars().all(|c| c.is_alphanumeric() || c == '_') || n.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                        return Err(Error::new(
+                            "E-EVENTS",
+                            Span::call_site(),
+                            format!("an event holds a struct with a field `{n}`, which the runtime cannot write back yet"),
+                        ));
+                    }
+                    parts.push(format!("{n}: {}", x.source(given)?));
+                }
+                format!("{{ {} }}", parts.join(", "))
+            }
+        })
+    }
+}
+
+impl fmt::Display for Data {
+    /// As the language shows it, each id by its name.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Data::Num(r) => write!(f, "{}", super::show::fmt_rat(r)),
+            Data::F64(x) => write!(f, "{}", super::show::fmt_value(&Value::F64(*x))),
+            Data::F32(x) => write!(f, "{}", super::show::fmt_value(&Value::F32(*x))),
+            Data::Text(s) => write!(f, "{s:?}"),
+            Data::Id(Value::Tag(t, _)) => write!(f, "{}", t.name),
+            Data::Id(_) => write!(f, "?"),
+            Data::List(xs) => {
+                write!(f, "[")?;
+                for (i, x) in xs.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{x}")?;
+                }
+                write!(f, "]")
+            }
+            Data::Struct(fs) => {
+                if fs.is_empty() {
+                    return write!(f, "{{}}");
+                }
+                write!(f, "{{ ")?;
+                for (i, (n, x)) in fs.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{n}: {x}")?;
+                }
+                write!(f, " }}")
+            }
+        }
+    }
+}
+
+/// Where an event goes.
+#[derive(Clone, PartialEq)]
+enum To {
+    /// A thing, by its id.
+    Thing(Value),
+    /// A channel.
+    Topic(Rc<str>),
+}
+
+/// One event of the log.
+#[derive(Clone)]
+struct Entry {
+    /// Who sent it: its id, or `None` for what the host handed in and what the runtime sends
+    /// for a watch.
+    from: Option<Value>,
+    event: Data,
+    to: To,
+    /// Whether it is for the host: addressed to a thing no live receiver is.
+    outside: bool,
+}
+
+/// An event the program sent to a thing outside it, for the host to carry out.
+#[derive(Clone)]
+pub struct Sent {
+    /// The id of who sent it, when it has one: a reply goes back there (`App::reply`).
+    pub from: Option<Data>,
+    /// The event, with its `to`.
+    pub event: Data,
+}
+
+impl Sent {
+    /// The kind of the event (`Read`, `Patch`).
+    pub fn kind(&self) -> String {
+        self.event.kind().unwrap_or_default()
+    }
+    /// A field of the event.
+    pub fn field(&self, name: &str) -> Option<&Data> {
+        self.event.field(name)
+    }
+    /// The name of the thing it is addressed to (`files`, `browser`, a client's id).
+    pub fn to(&self) -> String {
+        match self.event.field("to") {
+            Some(d) => address_name(d),
+            None => String::new(),
+        }
+    }
+}
+
+fn address_name(d: &Data) -> String {
+    match d {
+        Data::Struct(_) => d.field("id").map(|i| i.to_string()).unwrap_or_default(),
+        other => other.to_string(),
+    }
+}
+
+/// An event written as the design writes it: `Read: { to: files, path: "a.txt" }`.
+fn event_text(e: &Data) -> String {
+    let kind = e.kind().unwrap_or_else(|| "?".into());
+    let mut parts = Vec::new();
+    if let Some(t) = e.field("to") {
+        parts.push(format!("to: {}", address_name(t)));
+    }
+    if let Data::Struct(fs) = e {
+        for (n, x) in fs {
+            if n != "id" && n != "to" {
+                parts.push(format!("{n}: {x}"));
+            }
+        }
+    }
+    if parts.is_empty() {
+        kind
+    } else {
+        format!("{kind}: {{ {} }}", parts.join(", "))
+    }
+}
+
+impl fmt::Display for Sent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", event_text(&self.event))
+    }
+}
+
+impl fmt::Debug for Sent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self}")
+    }
+}
+
+/// The ids the program made, carried from one compile to the next.
+#[derive(Clone, Default)]
+struct Ids {
+    tags: Vec<Rc<TagDef>>,
+    made: HashMap<IdKey, Value>,
+}
+
+/// A program running on events: the log so far and what the runtime remembers.
+pub struct App {
+    source: String,
+    dir: Option<PathBuf>,
+    files: Files,
+    /// The names of the statements other statements narrow: definitions, not things.
+    kinds: HashSet<String>,
+    ids: Ids,
+    log: Vec<Entry>,
+    /// How many events each live receiver had heard at the last event handled.
+    heard: HashMap<String, usize>,
+    /// What each watch last saw.
+    watched: HashMap<String, Data>,
+    limit: usize,
+    /// The program compiled for the log up to a length.
+    at: Option<(usize, BookProgram)>,
+}
+
+/// A thing the walk found.
+struct Live {
+    /// Its id's name when it has one, else its path from the statement.
+    key: String,
+    value: V,
+    id: Option<Value>,
+    receiver: bool,
+    sender: bool,
+}
+
+/// A watch the walk found, with the thing that declared it.
+struct LiveWatch {
+    key: String,
+    watch: V,
+    thing: Option<Value>,
+    /// The statement it is in, for the error when there is no thing.
+    statement: String,
+}
+
+const MAX_WALK_DEPTH: usize = 200;
+
+fn sp() -> Span {
+    Span::call_site()
+}
+
+fn events_error(message: String) -> Error {
+    Error::new("E-EVENTS", sp(), message)
+}
+
+impl App {
+    /// Starts the program written in `source`: it is compiled, and `Start` is handed in, to
+    /// the channel `"start"`. Gives the app and what the program sent at launch.
+    pub fn new(source: &str) -> Result<(App, Vec<Sent>), Error> {
+        App::with_files(source, None, Files::Read)
+    }
+
+    /// `new`, with the program's `include`s read relative to `dir`, from `files`.
+    pub fn with_files(source: &str, dir: Option<PathBuf>, files: Files) -> Result<(App, Vec<Sent>), Error> {
+        let parsed = ast::parse_program_str(source)?;
+        let mut kinds = HashSet::new();
+        narrowed_names(&parsed.items, &mut kinds);
+        let mut app = App {
+            source: source.to_string(),
+            dir,
+            files,
+            kinds,
+            ids: Ids::default(),
+            log: Vec::new(),
+            heard: HashMap::new(),
+            watched: HashMap::new(),
+            limit: DEFAULT_LIMIT,
+            at: None,
+        };
+        // the program with nothing in the log: whatever does not build is found here
+        app.program_at(0)?;
+        let out = app.hand_in("Start: { to: \"start\" }", &[])?;
+        Ok((app, out))
+    }
+
+    /// The most events one handed-in event may cause (each answer, and each watch's event).
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
+    }
+
+    /// Hands in one event, written as the program would write it (`OnClick: { to: panel }`,
+    /// read where the program's names are), and handles everything it causes. Gives the events
+    /// sent to things outside the program, in the order sent.
+    pub fn handle(&mut self, event: &str) -> Result<Vec<Sent>, Error> {
+        self.hand_in(event, &[])
+    }
+
+    /// Hands in the answer to an event the program sent (`sent`): `event` goes to whoever sent
+    /// it (its `from`), and reads the request as `request` (`ReadCompleted: { request,
+    /// contents: "…" }`).
+    pub fn reply(&mut self, sent: &Sent, event: &str) -> Result<Vec<Sent>, Error> {
+        let Some(from) = &sent.from else {
+            return Err(events_error(format!("`{sent}` was sent by nothing with an id, so nothing can be answered")));
+        };
+        let text = format!("({event}): {{ to: __reply_to }}");
+        self.hand_in(&text, &[("__reply_to", from.clone()), ("request", sent.event.clone())])
+    }
+
+    /// The value of a name of the program, or a path of fields (`counter.count`), after every
+    /// event so far, written as the language writes it.
+    pub fn show(&mut self, path: &str) -> Result<String, Error> {
+        let n = self.log.len();
+        self.program_at(n)?;
+        let p = &self.at.as_ref().unwrap().1;
+        p.show(path)
+    }
+
+    /// The log: each event, oldest first, as `from → event`.
+    pub fn log(&self) -> Vec<String> {
+        self.log
+            .iter()
+            .map(|e| {
+                let from = match &e.from {
+                    Some(Value::Tag(t, _)) => t.name.clone(),
+                    _ => "host".to_string(),
+                };
+                format!("{from} → {}", event_text(&e.event))
+            })
+            .collect()
+    }
+
+    /// How many events are in the log.
+    pub fn log_len(&self) -> usize {
+        self.log.len()
+    }
+
+    // ------------------------------------------------------------------ a run
+
+    fn hand_in(&mut self, event: &str, given: &[(&str, Data)]) -> Result<Vec<Sent>, Error> {
+        let n = self.log.len();
+        self.program_at(n)?;
+        let entry = {
+            let p = &self.at.as_ref().unwrap().1;
+            let mut g = HashMap::new();
+            let mut bound = Vec::new();
+            for (name, d) in given {
+                let text = d.source(&mut g)?;
+                bound.push((name.to_string(), text));
+            }
+            let lets: Vec<String> = bound.iter().map(|(n, t)| format!("{n}: {t}")).collect();
+            p.ev.borrow_mut().given.extend(g);
+            // the names given are read as fields of braces around the event
+            let text = if lets.is_empty() {
+                event.to_string()
+            } else {
+                format!("{{ {}, __event: {event} }}.__event", lets.join(", "))
+            };
+            let h = p.eval_expr(&text, &[])?;
+            p.request(|ev| entry_of(ev, h.0.clone(), None, &format!("`{event}`")))?
+        };
+        let start = self.log.len();
+        self.log.push(entry);
+        let what = event.to_string();
+        self.drain(start, start, &what)?;
+        // the watches, until nothing changes
+        loop {
+            let k = self.log.len();
+            if !self.watches()? {
+                break;
+            }
+            self.drain(k, start, &what)?;
+        }
+        Ok(self.log[start..]
+            .iter()
+            .filter(|e| e.outside)
+            .map(|e| Sent {
+                from: e.from.clone().map(Data::Id),
+                event: e.event.clone(),
+            })
+            .collect())
+    }
+
+    /// Handles each event of the log from `k` on, in turn, appending what each causes.
+    fn drain(&mut self, mut k: usize, start: usize, what: &str) -> R<()> {
+        while k < self.log.len() {
+            if self.log.len() - start > self.limit {
+                return Err(self.too_many(start, what));
+            }
+            self.step(k)?;
+            k += 1;
+        }
+        Ok(())
+    }
+
+    fn too_many(&self, start: usize, what: &str) -> Error {
+        let last: Vec<String> = self.log[self.log.len().saturating_sub(3)..].iter().map(|e| event_text(&e.event)).collect();
+        Error::new(
+            "E-EVENTS-LIMIT",
+            sp(),
+            format!(
+                "the event handed in as `{what}` caused more than {} events: a cascade that does not end (the last were {})",
+                self.limit,
+                last.join(", ")
+            ),
+        )
+        .with_because(format!("{} events were appended to the log for it", self.log.len() - start))
+        .with_help("an event that answers itself, or two things that answer each other, without a case that sends nothing")
+    }
+
+    /// Handles the event at `k`: each sender whose `events_in` gained it sends its
+    /// `events_out`, appended to the log after everything already there.
+    fn step(&mut self, k: usize) -> R<()> {
+        self.program_at(k + 1)?;
+        let (p_len, p) = self.at.take().unwrap();
+        let mut heard = std::mem::take(&mut self.heard);
+        let entry = self.log[k].clone();
+        let kinds = &self.kinds;
+        let r = p.request(|ev| -> R<(Vec<Entry>, bool)> {
+            let (live, _) = walk(ev, kinds)?;
+            let mut sent = Vec::new();
+            let mut inside = false;
+            for l in &live {
+                if let (Some(id), To::Thing(to)) = (&l.id, &entry.to) {
+                    if l.receiver && id == to {
+                        inside = true;
+                    }
+                }
+                if !l.receiver {
+                    continue;
+                }
+                let ein = ev.get_field(l.value.clone(), "events_in", sp())?;
+                let len = list_len(ev, &ein)?;
+                let before = heard.insert(l.key.clone(), len);
+                let gained = match before {
+                    Some(b) => len > b,
+                    // a receiver first met: it gained this event when its newest is this one
+                    None => len > 0 && {
+                        let last = ev.index(ein.clone(), num(len - 1), sp())?;
+                        data_of(ev, last, 0)? == entry.event
+                    },
+                };
+                if !gained || !l.sender {
+                    continue;
+                }
+                let out = ev.get_field(l.value.clone(), "events_out", sp())?;
+                let n = list_len(ev, &out)?;
+                for i in 0..n {
+                    let e = ev.index(out.clone(), num(i), sp())?;
+                    sent.push(entry_of(ev, e, l.id.clone(), &format!("`{}`'s `events_out`", l.key))?);
+                }
+            }
+            Ok((sent, inside))
+        });
+        self.at = Some((p_len, p));
+        self.heard = heard;
+        let (sent, inside) = r?;
+        self.log[k].outside = matches!(self.log[k].to, To::Thing(_)) && !inside;
+        self.log.extend(sent);
+        Ok(())
+    }
+
+    /// Compares each watch's value with what it last saw; appends `on_change: { old, new }`
+    /// for each that changed. Whether any did.
+    fn watches(&mut self) -> R<bool> {
+        let n = self.log.len();
+        self.program_at(n)?;
+        let (p_len, p) = self.at.take().unwrap();
+        let r = (|| -> R<Vec<Entry>> {
+            let found = p.request(|ev| walk(ev, &self.kinds).map(|(_, w)| w))?;
+            let mut out = Vec::new();
+            for w in found {
+                let (value, now) = p.request(|ev| {
+                    let v = ev.get_field(w.watch.clone(), "value", sp())?;
+                    let d = data_of(ev, v.clone(), 0)?;
+                    Ok((v, d))
+                })?;
+                let old = self.watched.get(&w.key);
+                if old == Some(&now) {
+                    continue;
+                }
+                let Some(thing) = w.thing.clone() else {
+                    return Err(events_error(format!(
+                        "the watch `{}` sends what changed to the thing that declared it, and `{}` has no id: give it `{{ id }}`",
+                        w.key, w.statement
+                    )));
+                };
+                let mut g = HashMap::new();
+                let old_text = match old {
+                    Some(d) => d.source(&mut g)?,
+                    None => "None".to_string(),
+                };
+                p.ev.borrow_mut().given.extend(g);
+                let text = format!("{{ old: {old_text}, e: (w.on_change): {{ old: ^old, new: new, to: {{ id: to }} }} }}.e");
+                let h = p.eval_expr(
+                    &text,
+                    &[
+                        ("w", &super::data::Handle(w.watch.clone())),
+                        ("new", &super::data::Handle(value)),
+                        ("to", &super::data::Handle(V::Val(thing.clone()))),
+                    ],
+                )?;
+                let entry = p.request(|ev| entry_of(ev, h.0.clone(), None, &format!("the watch `{}`", w.key)))?;
+                self.watched.insert(w.key.clone(), now);
+                out.push(entry);
+            }
+            Ok(out)
+        })();
+        self.at = Some((p_len, p));
+        let out = r?;
+        let any = !out.is_empty();
+        self.log.extend(out);
+        Ok(any)
+    }
+
+    // ------------------------------------------------------------------ the program at a log
+
+    /// The program compiled with the log's first `n` events as `events`.
+    fn program_at(&mut self, n: usize) -> R<()> {
+        if matches!(&self.at, Some((m, _)) if *m == n) {
+            return Ok(());
+        }
+        // the ids the program made since it was compiled are kept for the next compile
+        if let Some((_, p)) = self.at.take() {
+            let ev = p.ev.borrow();
+            self.ids = Ids {
+                tags: ev.cx.tags.clone(),
+                made: ev.made_tags.clone(),
+            };
+        }
+        let mut given = HashMap::new();
+        let mut entries = Vec::new();
+        for e in &self.log[..n] {
+            // read in the library's scope, where `None` is the library's
+            let from = match &e.from {
+                Some(v) => Data::Id(v.clone()).source(&mut given)?,
+                None => "None".to_string(),
+            };
+            entries.push(format!("{{ from: {from}, event: {} }}", e.event.source(&mut given)?));
+        }
+        let stmt_text = format!("events: [{}];", entries.join(", "));
+        let stmt = ast::parse_program_str(&stmt_text)?;
+        let Some(ast::Item::Statement(stmt)) = stmt.items.into_iter().next() else {
+            return Err(events_error("the log could not be written as a statement".into()));
+        };
+        let program = ast::parse_program_str(&self.source)?;
+        let ids = self.ids.clone();
+        let mut bp = super::externs::compile_with_externs_then(program, self.dir.as_deref(), self.files, false, move |ev| {
+            if !ids.tags.is_empty() {
+                if ev.cx.tags.len() > 2 || !ev.made_tags.is_empty() {
+                    return Err(events_error("the program made ids before the log was given".into()));
+                }
+                ev.cx.tags = ids.tags;
+                ev.made_tags = ids.made;
+            }
+            ev.given.extend(given);
+            let Some(&i) = ev.lib_by_name.get("events") else {
+                return Err(events_error("the library has no `events`".into()));
+            };
+            let def = Rc::get_mut(&mut ev.defs[i]).ok_or_else(|| events_error("the log is read before it is given".into()))?;
+            def.sources.push(Source::Stmt(Rc::new(stmt)));
+            Ok(())
+        })?;
+        bp.source = self.source.clone();
+        self.at = Some((n, bp));
+        Ok(())
+    }
+}
+
+/// The number `n`, as a value.
+fn num(n: usize) -> V {
+    V::Val(Value::Num(Rat::from_integer(n.into())))
+}
+
+/// How many members a list has.
+fn list_len(ev: &mut Ev, v: &V) -> R<usize> {
+    let len = ev.get_field(v.clone(), "len", sp())?;
+    let len = ev.need(len, sp())?;
+    match &len {
+        V::Val(Value::Num(n)) if n.is_integer() => Ok(n.to_integer().try_into().unwrap_or(0)),
+        _ => Err(events_error("a list of events whose length is not known".into())),
+    }
+}
+
+/// The event `v`, sent by `from`, as an entry of the log.
+fn entry_of(ev: &mut Ev, v: V, from: Option<Value>, what: &str) -> R<Entry> {
+    let v = match v {
+        V::Struct(_) => v,
+        other => ev.need(other, sp())?,
+    };
+    let V::Struct(sv) = &v else {
+        return Err(events_error(format!("{what} sends something that is not an event: an event is a struct with the id of its kind (`Increment: {{ id }}`)")));
+    };
+    if !sv.has("id") {
+        return Err(events_error(format!("{what} sends a struct with no `id`: an event carries the id of its kind (`Increment: {{ id }}`)")));
+    }
+    let mut event = data_of(ev, v.clone(), 0)?;
+    let to = match event.field("to") {
+        Some(Data::Text(t)) => To::Topic(t.clone()),
+        Some(Data::Id(i)) => To::Thing(i.clone()),
+        Some(d @ Data::Struct(_)) => match d.field("id") {
+            Some(Data::Id(i)) => To::Thing(i.clone()),
+            _ => return Err(events_error(format!("{what} sends an event whose `to` is not an address (a thing, an id or a channel)"))),
+        },
+        Some(_) => return Err(events_error(format!("{what} sends an event whose `to` is not an address (a thing, an id or a channel)"))),
+        // no `to`: back to its sender
+        None => match &from {
+            Some(id) => {
+                if let Data::Struct(fs) = &mut event {
+                    fs.push(("to".into(), Data::Struct(vec![("id".into(), Data::Id(id.clone()))])));
+                }
+                To::Thing(id.clone())
+            }
+            None => {
+                return Err(events_error(format!(
+                    "{what} sends `{}` with no `to`, which goes back to the sender, and the sender has no id: give it `{{ id }}`, or give the event a `to`",
+                    event_text(&event)
+                )))
+            }
+        },
+    };
+    Ok(Entry { from, event, to, outside: false })
+}
+
+/// The value as plain data: every field worked out. A field `to` that holds a thing is kept as
+/// its address (`{ id }`): an address is all an event needs of where it goes.
+fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
+    if depth > 64 {
+        return Err(events_error("an event holds a value too deep to keep in the log".into()));
+    }
+    let v = match v {
+        V::Struct(_) => v,
+        other => ev.need(other, sp())?,
+    };
+    Ok(match &v {
+        V::Val(Value::Num(r)) => Data::Num(r.clone()),
+        V::Val(Value::F64(f)) => Data::F64(*f),
+        V::Val(Value::F32(f)) => Data::F32(*f),
+        V::Val(Value::Str(s)) => Data::Text(s.clone()),
+        V::Val(t @ Value::Tag(..)) => Data::Id(t.clone()),
+        V::Struct(sv) => {
+            let mut fs = Vec::new();
+            for f in field_order(sv) {
+                let x = ev.get_field(v.clone(), &f, sp())?;
+                let d = if f == "to" { address_of(ev, x, depth)? } else { data_of(ev, x, depth + 1)? };
+                fs.push((f, d));
+            }
+            Data::Struct(fs)
+        }
+        V::List(_) | V::Gen(..) => {
+            let n = list_len(ev, &v)?;
+            let mut xs = Vec::with_capacity(n);
+            for i in 0..n {
+                let x = ev.index(v.clone(), num(i), sp())?;
+                xs.push(data_of(ev, x, depth + 1)?);
+            }
+            Data::List(xs)
+        }
+        other => {
+            let shown = ev.set_text(other, 0);
+            return Err(events_error(format!("an event holds a value not known yet (`{shown}`): an event in the log is plain data")));
+        }
+    })
+}
+
+/// An address: a thing kept as `{ id }`, an id or a channel as it is.
+fn address_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
+    if let V::Struct(sv) = &v {
+        if sv.has("id") {
+            let id = ev.get_field(v.clone(), "id", sp())?;
+            let id = ev.need(id, sp())?;
+            if let V::Val(t @ Value::Tag(..)) = id {
+                return Ok(Data::Struct(vec![("id".into(), Data::Id(t))]));
+            }
+        }
+    }
+    data_of(ev, v, depth + 1)
+}
+
+/// A struct's fields in the order its pieces write them.
+fn field_order(sv: &StructV) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let all = sv.fields();
+    for p in &sv.pieces {
+        match p {
+            Piece::Lit { lit, skip, .. } => {
+                for st in &lit.stmts {
+                    if let ast::Left::Pattern(pat) = &st.left {
+                        for n in pat.names() {
+                            if !skip.contains(&n.name) && all.contains(&n.name) && !out.contains(&n.name) {
+                                out.push(n.name.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            Piece::Given { name, .. } | Piece::Provided { name, .. } => {
+                if all.contains(name) && !out.contains(name) {
+                    out.push(name.clone());
+                }
+            }
+            Piece::Rule(_) => {}
+        }
+    }
+    for f in all {
+        if !out.contains(&f) {
+            out.push(f);
+        }
+    }
+    out
+}
+
+/// The names a statement of `items` narrows: the operands of a `:` written in an expression
+/// (`Counter` in `counter: Counter: { id }`, `Door` in `(Door: { … }).state`).
+fn narrowed_names(items: &[ast::Item], out: &mut HashSet<String>) {
+    for it in items {
+        match it {
+            ast::Item::Statement(st) => st.each_expr(&mut |e| {
+                if let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &e.kind {
+                    for side in [left, right] {
+                        if let ast::ExprKind::Name(n) = &side.kind {
+                            out.insert(n.name.clone());
+                        }
+                    }
+                }
+            }),
+            ast::Item::Scope(sc) => narrowed_names(&sc.items, out),
+            _ => {}
+        }
+    }
+}
+
+/// The key of the struct literal a library definition is written with (`Receiver`).
+fn library_literal(ev: &Ev, name: &str) -> Option<usize> {
+    let &i = ev.lib_by_name.get(name)?;
+    for s in &ev.defs[i].sources {
+        let (Source::Stmt(st) | Source::Pat(st)) = s;
+        let mut found = None;
+        st.right.each(&mut |e| {
+            if found.is_none() {
+                if let ast::ExprKind::Struct { .. } = &e.kind {
+                    found = Some(e as *const ast::Expr as usize);
+                }
+            }
+        });
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+fn made_with(sv: &StructV, key: Option<usize>) -> bool {
+    let Some(key) = key else { return false };
+    sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key))
+}
+
+struct Walker<'a> {
+    kinds: &'a HashSet<String>,
+    receiver: Option<usize>,
+    sender: Option<usize>,
+    watch: Option<usize>,
+    live: Vec<Live>,
+    watches: Vec<LiveWatch>,
+    seen: HashSet<String>,
+}
+
+/// The live things of the program, in the order first reached, and its watches.
+fn walk(ev: &mut Ev, kinds: &HashSet<String>) -> R<(Vec<Live>, Vec<LiveWatch>)> {
+    let mut w = Walker {
+        kinds,
+        receiver: library_literal(ev, "Receiver"),
+        sender: library_literal(ev, "Sender"),
+        watch: library_literal(ev, "Watch"),
+        live: Vec::new(),
+        watches: Vec::new(),
+        seen: HashSet::new(),
+    };
+    let mut done = HashSet::new();
+    for i in 0..ev.n_user {
+        let name = ev.defs[i].name.clone();
+        if w.kinds.contains(&name) || !done.insert(name.clone()) {
+            continue;
+        }
+        let Ok(v) = ev.name_value(i) else { continue };
+        let mut holders = Vec::new();
+        w.value(ev, v, &name, &name, &mut holders, None, 0)?;
+    }
+    Ok((w.live, w.watches))
+}
+
+impl Walker<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn value(&mut self, ev: &mut Ev, v: V, path: &str, stmt: &str, holders: &mut Vec<u64>, thing: Option<Value>, depth: usize) -> R<()> {
+        if depth > MAX_WALK_DEPTH {
+            return Ok(());
+        }
+        let v = match v {
+            V::Struct(_) => v,
+            other => match ev.need(other, sp()) {
+                Ok(v) => v,
+                Err(_) => return Ok(()),
+            },
+        };
+        match &v {
+            V::Struct(sv) => {
+                let mut thing = thing;
+                let mut own = None;
+                if sv.has("id") {
+                    let id = match ev.get_field(v.clone(), "id", sp()).and_then(|x| ev.need(x, sp())) {
+                        Ok(x) => x,
+                        Err(_) => return Ok(()),
+                    };
+                    match id {
+                        // an id made under this statement: a thing that lives here
+                        V::Val(t @ Value::Tag(..)) if id_root(&t) == stmt => own = Some(t),
+                        // an event, a thing that lives elsewhere, or a kind's id not given
+                        _ => return Ok(()),
+                    }
+                }
+                let place = sv.place.borrow().as_ref().map(|p| p.key);
+                if let Some(p) = place {
+                    // a copy of a value it is inside (`before`, `states`)
+                    if holders.contains(&p) {
+                        return Ok(());
+                    }
+                }
+                let key = match &own {
+                    Some(Value::Tag(t, _)) => t.name.clone(),
+                    _ => path.to_string(),
+                };
+                if own.is_some() {
+                    thing = own.clone();
+                }
+                let receiver = made_with(sv, self.receiver);
+                let sender = made_with(sv, self.sender);
+                if (receiver || sender) && self.seen.insert(key.clone()) {
+                    self.live.push(Live { key: key.clone(), value: v.clone(), id: own.clone(), receiver, sender });
+                }
+                if made_with(sv, self.watch) {
+                    self.watches.push(LiveWatch { key: path.to_string(), watch: v.clone(), thing: thing.clone(), statement: stmt.to_string() });
+                }
+                if let Some(p) = place {
+                    holders.push(p);
+                }
+                for f in field_order(sv) {
+                    let Ok(x) = ev.get_field(v.clone(), &f, sp()) else { continue };
+                    self.value(ev, x, &format!("{path}.{f}"), stmt, holders, thing.clone(), depth + 1)?;
+                }
+                if place.is_some() {
+                    holders.pop();
+                }
+            }
+            V::List(_) | V::Gen(..) => {
+                let Ok(n) = list_len(ev, &v) else { return Ok(()) };
+                for i in 0..n {
+                    let Ok(x) = ev.index(v.clone(), num(i), sp()) else { continue };
+                    self.value(ev, x, &format!("{path}[{i}]"), stmt, holders, thing.clone(), depth + 1)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// The statement an id was made under: the first step of its path (`shopping` of
+/// `shopping → rows → 0`).
+fn id_root(t: &Value) -> String {
+    match t {
+        Value::Tag(d, _) => d.name.split(" → ").next().unwrap_or("").to_string(),
+        _ => String::new(),
+    }
+}

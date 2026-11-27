@@ -200,6 +200,18 @@ pub(crate) fn compile_with_externs(
     files: super::include::Files,
     noting_uses: bool,
 ) -> Result<super::BookProgram, super::Error> {
+    compile_with_externs_then(program, dir, files, noting_uses, |_| Ok(()))
+}
+
+/// `compile_with_externs`, with `then` run on the evaluator after the program's items are
+/// registered and before any name is worked out (the event runtime gives the log there).
+pub(crate) fn compile_with_externs_then(
+    program: ast::Program,
+    dir: Option<&std::path::Path>,
+    files: super::include::Files,
+    noting_uses: bool,
+    then: impl FnOnce(&mut Ev) -> R<()>,
+) -> Result<super::BookProgram, super::Error> {
     let (program, exports) = split_exports(program)?;
     let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
     let doc = program.doc;
@@ -216,7 +228,8 @@ pub(crate) fn compile_with_externs(
             ev.uses = Some(Default::default());
         }
         ev.note_exports(&exports);
-        register(ev, &fns, &tys)
+        register(ev, &fns, &tys)?;
+        then(ev)
     })
 }
 
