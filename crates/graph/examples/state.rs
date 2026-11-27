@@ -1,7 +1,7 @@
 //! A counter with "+1" and "reset", once for each way `graph-html` keeps state
 //! (`examples/state/*.graph`): its own fields, its own model, one model for the page, and a
 //! log of events. Each is mounted in a `graph_html::App` and clicked +1, +1, reset, +1, as a
-//! browser would click it; the page is printed after each click, with the ops a browser is
+//! browser would click it; the page is printed after each click, with the commands a browser is
 //! sent.
 //!
 //!     cargo run -p graph --example state
@@ -10,7 +10,7 @@
 //! that `graph!` generated, with no evaluator, and agrees with the runtime.
 
 use graph_html::app::{App, Event};
-use graph_html::patch::OpsJson;
+use graph_html::patch::CommandsJson;
 use std::fmt::Write;
 use std::path::PathBuf;
 
@@ -37,8 +37,8 @@ pub fn run() -> String {
         writeln!(out, "== {style}").unwrap();
         writeln!(out, "  page:    {}", app.html()).unwrap();
         for click in ["a/inc", "a/inc", "a/reset", "a/inc"] {
-            let ops = app.handle(&Event::click(click)).unwrap_or_else(|e| panic!("{style}: {e}"));
-            writeln!(out, "  {click:<8} {}", OpsJson(&ops)).unwrap();
+            let changes = app.handle(&Event::click(click)).unwrap_or_else(|e| panic!("{style}: {e}"));
+            writeln!(out, "  {click:<8} {}", CommandsJson(&changes)).unwrap();
         }
         writeln!(out, "  page:    {}", app.html()).unwrap();
         let kept = if style == "reducer_global" { "" } else { "a" };

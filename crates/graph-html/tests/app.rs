@@ -2,7 +2,7 @@
 //! `crates/graph/examples/state`, one for each contract, clicked as a browser clicks them.
 
 use graph_html::app::{App, AppError, Event, State};
-use graph_html::patch::{Dom, Op};
+use graph_html::patch::{Command, Dom};
 use std::path::PathBuf;
 
 fn example(name: &str) -> PathBuf {
@@ -29,7 +29,7 @@ fn shown(app: &App, at: &str) -> String {
     before[span + 6..].split('<').next().unwrap().to_string()
 }
 
-fn click(app: &mut App, at: &str) -> Vec<Op> {
+fn click(app: &mut App, at: &str) -> Vec<Command> {
     app.handle(&Event::click(at)).unwrap_or_else(|e| panic!("{at}: {e}"))
 }
 
@@ -74,15 +74,15 @@ fn each_counter_keeps_its_own_state_by_key() {
 }
 
 #[test]
-fn a_click_answers_the_ops_that_change_the_page_and_they_do() {
+fn a_click_answers_the_commands_that_change_the_page_and_they_do() {
     let mut app = mount("reducer_local");
     let before = app.render();
     let ops = click(&mut app, "a/inc");
-    assert_eq!(ops, vec![Op::Text { path: vec![0, 0, 0], text: "1".into() }]);
-    // the ops turn the page as it was into the page as it is
-    let mut dom = Dom::of(&before.nodes);
+    assert!(matches!(&ops[..], [Command::SetText { text, .. }] if text == "1"), "{ops:?}");
+    // the commands turn the page as it was into the page as it is
+    let mut dom = Dom::page(&before.nodes);
     dom.apply(&ops);
-    assert_eq!(dom.sorted(), Dom::of(app.nodes()).sorted());
+    assert_eq!(dom.settled(), Dom::page(app.nodes()).settled());
     // a handler is not written out; the element says where it is and what it listens to
     assert!(before.html.contains("<button data-graph-key=\"a/inc\" data-graph-on=\"click\">+1</button>"), "{}", before.html);
     assert!(!before.html.contains("onclick"));
@@ -249,7 +249,7 @@ page: { title: Str, view: div: { body: [h1: { body: title }, counter: { key: "c"
     let mut app = App::with_inputs(&src, None, "page", &[("title", "\"Hi\"")]).unwrap();
     clicks(&mut app, "c", &["inc"]);
     let ops = app.give("title", "\"Hello\"").unwrap();
-    assert_eq!(ops, vec![Op::Text { path: vec![0, 0], text: "Hello".into() }]);
+    assert!(matches!(&ops[..], [Command::SetText { text, .. }] if text == "Hello"), "{ops:?}");
     assert_eq!(shown(&app, "c"), "1");
 }
 

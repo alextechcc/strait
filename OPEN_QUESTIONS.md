@@ -5033,3 +5033,76 @@ asked for.
 
 **On hold:** the change asked for on 2026-11-27 (an un-narrowed field holds its set, `match`
 by containment). Nothing was changed in the evaluator or the book.
+
+---
+
+## 96. The page's commands: choices made while building them (raised 2026-11-27; built as recommended, for the designer to confirm)
+
+**What it is.** DESIGN_EVENTS.md decides that the page is changed by commands (`Insert`,
+`Remove`, `Move`, `SetText`, `SetAttribute`, and for an element that leaves `FadeOut`,
+`AddClass`, `RemoveAfter`), that each part of a view asks for its own, that `Diff` over `Html`
+is their meaning, and that an element's `on_removed` says how it leaves. Building them
+(`html.graph`, "changing the page in place"; book page `page/changing-the-page-in-place.md`)
+needed answers the design does not give. Each was built as recommended below; none is hard
+to change.
+
+**A. How `at` is written.** The design says a command names its element "by its key among
+its neighbours, else its id, else its place".
+- Options: (1) a path from the place the page is shown in, each step `{ key: k }` or
+  `{ place: n }` (an `id` is a key); (2) a path of places only, as `graph_html::patch` had;
+  (3) a key that names an element in the whole page.
+- Other languages: React and Vue keep keys per parent (option 1's meaning); morphdom and
+  idiomorph find elements by `id` in the whole page (3).
+- Consequences: (2) cannot say "the row keyed 3" and breaks when a leaving row still holds a
+  place; (3) needs keys unique in the whole page, which the book does not ask.
+- **Recommendation, built: (1)**, `Path: [{ key: _ } | { place: Nat }; _]`.
+
+**B. How a browser finds a key.** `key` is not written out (book, HTML as values), so a
+browser cannot find `{ key: 3 }` in the page as `html` writes it.
+- Options: (1) the host writes what it sends a browser with keys, `data-key="3"`
+  (`graph_html::patch::ForBrowser`), and only there; (2) write every key into `html`;
+  (3) the host turns each key into a place before sending.
+- Consequences: (2) changes the `html` of every keyed element, which many programs and tests
+  read; (3) needs the host to keep a copy of the browser's page, leaving elements included.
+- **Recommendation, built: (1).** `graph_html::patch::parse` reads `data-key` back as the key.
+
+**C. `Move`'s field.** `to` is where an event goes (DESIGN_EVENTS.md), so a `Move` cannot say
+`to: 2`. **Built:** `Move: { at, place }`, the place it takes among its neighbours.
+
+**D. The name of `html.graph`'s own `Event: { name, value }`** (what an element sends back),
+which the design's `Event` replaces. **Built:** `Interaction: { name: Str, value: Str }`
+(nothing read it). The Rust runtime's `graph_html::app::Event` is unchanged.
+
+**E. Which removals read `on_removed`.** The design names it for a keyed list's removed rows.
+- Options: (1) every element that leaves, in `Diff` and in a keyed list; (2) keyed rows only.
+- Other languages: Svelte's `out:` transitions and Vue's `<Transition>` run whenever an
+  element leaves, keyed or not.
+- **Recommendation, built: (1)**, so `Diff` and the parts give the same commands for a keyed
+  list. An element put in again because the finished HTML inside it changed is not leaving,
+  and is taken out with `Remove`. Rust's `graph_html::patch::diff` does not read hooks.
+
+**F. A hook that never takes the element out** (`on_removed: AddClass: { name: "x" }`). It
+is a `Command`, so it builds; the element then stays, and the page is no longer its view.
+- Options: (1) allow it, as a program may want an element kept (greyed out) until the next
+  page; (2) require a hook to end with `Remove`, `FadeOut` or `RemoveAfter`.
+- **Recommendation, built: (1)**; (2) is a condition on `Hook` if wanted.
+
+**G. What a part asks for the first time** (`old` is `None`). **Built:** nothing: the page's
+first `Insert` (`Diff` from `[]`) puts every part in. The `Watch` that sends that first
+`Insert` is for the runtime to place (it cannot be a watch on the whole `view`, which would
+send a whole-page `Diff` on every change).
+
+**H. `ListChanges.moved`.** "Those still there whose position changed" could be every member
+whose index moved (removing the first row moves all the others), or the fewest moves (the
+members off a longest increasing run, as Vue 3 and Inferno do), or what a walk from the
+front moves (`graph_html::patch` before, React's simple case).
+- **Built: the walk from the front**: where the kept members of `old` and `new` first differ,
+  `new`'s member is moved there. One move for "the last first", n - 1 for a reversal. The
+  fewest moves can replace it later without changing any command's meaning.
+
+**I. A keyed list's rows.** The design watches "its keys". To put a new row in, its view is
+needed too, so `keyed_changes` takes the two `OrderedMap`s (`old`, `new`), and the rows are
+shown with their keys by `keyed_rows` (`ul: { body: (keyed_rows: { rows }).shown }`), so the
+page and the commands name each row the same way. Case 8 of the design writes
+`[r for r: { removed: false } in rows.values]`, which loses the keys; written with
+`keyed_rows` over the rows kept, it keeps them.

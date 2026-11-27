@@ -27,8 +27,9 @@
 // same tree of elements: it keeps it, and finds what changed between two of them
 // (`graph_html::patch`), so a page in a browser is changed where it changed, not replaced.
 
-/// What the page sends back: the name an element gave its event, and the element's value.
-Event: { name: Str, value: Str };
+/// What an element of the page sends back: the name of the browser's event (`"click"`,
+/// `"input"`) and the element's value.
+Interaction: { name: Str, value: Str };
 
 // ---- elements --------------------------------------------------------------------------
 // One struct for each element of HTML. Give it fields with `:`:
@@ -46,7 +47,9 @@ Event: { name: Str, value: Str };
 // - An attribute that is `true` is written alone (`disabled`), one that is `false` is left
 //   out, and a number is written as it is.
 // - `key` is not written out: it is what the element is known by among its neighbours when
-//   the page changes (`graph_html::patch`), else its `id`, else its place.
+//   the page changes (below, "changing the page in place"), else its `id`, else its place.
+// - `on_removed` is not written out either: it is the command (or list of commands) the page
+//   is sent when the element leaves, `Remove` when it has none (below).
 //
 // An element is a text of HTML with holes (an `Html`): its tags, with holes for its name, its
 // attributes and what is inside it. `e` names the element being defined, with every field it is
@@ -62,12 +65,15 @@ Element: e: Html: { element: Str,
         [inside for "body": inside in e],
         element,
     ],
+    // an `on_removed` it is given is a command or a list of them
+    (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
 VoidElement: e: Html: { element: Str,
     text: "<{}{}>",
     with: [element, (attrs_of: { of: e }).attrs],
+    (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
 // the document
@@ -182,8 +188,9 @@ Void: in [
 ];
 
 /// The fields of an element that are not attributes: those `Element` itself is written with
-/// (its own and `Html`'s, read by walking it), what is inside it, and its `key`.
-NotAttr: in [..[field for field: _ in Element], "body", "key"];
+/// (its own and `Html`'s, read by walking it), what is inside it, its `key` and its
+/// `on_removed`.
+NotAttr: in [..[field for field: _ in Element], "body", "key", "on_removed"];
 
 /// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 /// element that is there into the new one, keeping what did not change (and so the caret, the
@@ -216,10 +223,32 @@ attr_value: { field: Str, of: _,
 };
 
 /// The attributes of an element (`of`): its fields but for `NotAttr`, in the order of their
-/// names: each a text of HTML, ` name="value"` (the value escaped where it is put in), or
-/// ` name` alone for `true`. A field holding something no attribute can be (a struct, a tag,
-/// a list: an `onclick` that holds a message, below) is not written out; the runtime that
-/// keeps state reads it.
+/// names, each `[name, value]`: the name as HTML writes it (`attr_name`), the value a text
+/// (a number written as `f"{…}"` writes it) or `true` for one written alone. One that is
+/// `false` is left out, and so is a field holding something no attribute can be (a struct,
+/// a tag, a list: an `onclick` that holds a message, below); the runtime that keeps state
+/// reads it.
+attributes_of: { of: {},
+    pairs: [
+        pair
+        for field: given in of,
+        // a name that is not an attribute gives nothing, and its value is not read
+        pair in match field is NotAttr {
+            true  => [],
+            false => match (attr_value: { field, of: given }).value {
+                true            => [[(attr_name: { of: field }).name, true]],
+                false           => [],
+                words: Str      => [[(attr_name: { of: field }).name, words]],
+                number: Numeric => [[(attr_name: { of: field }).name, f"{number}"]],
+                _               => [],
+            },
+        }
+    ],
+};
+
+/// The attributes of an element (`of`) as texts of HTML: ` name="value"` (the value escaped
+/// where it is put in), or ` name` alone for `true`; the same as `attributes_of`, written
+/// out.
 attrs_of: { of: {},
     attrs: [
         attr
@@ -242,6 +271,425 @@ attrs_of: { of: {},
             },
         }
     ],
+};
+
+// ---- changing the page in place --------------------------------------------------------
+// A page in a browser is not sent again when it changes: it is sent commands, which change
+// it where it changed (book/src/page/changing-the-page-in-place.md). The commands are the
+// page's interface with the host: a `Patch` carries a list of them to the browser, which
+// carries them out in order (`graph-patch.js`). Each says where it acts (`at`): a path from
+// the place the page is shown in down to one node, each step naming the node among its
+// neighbours by the element's `key`, else its `id`, else its place.
+//
+// What the commands mean is `Diff`: the commands that turn one page into another. Each part
+// of a page that can change asks for its own commands instead (`text_changes`,
+// `attribute_change`, `keyed_changes`), so that a click on a counter is one `SetText`, and
+// a row that leaves can fade out; `crates/graph-html/tests/commands.rs` checks that a
+// page's parts give the same page as `Diff`.
+
+/// Where a command acts: the steps from the place the page is shown in down to one node,
+/// each naming it among its neighbours: `{ key: k }` an element known by its `key` (else
+/// its `id`), `{ place: n }` a node by its place among them (0 the first). The page is the
+/// first step: `[{ place: 0 }]` is a page with no `key`, `[{ place: 0 }, { place: 1 }]` its
+/// second node.
+Path: [{ key: _ } | { place: Nat }; _];
+
+/// `html` (an element, a text or any `Html`) is put in: `at` is the path of the element it
+/// goes in, then the place it takes there.
+Insert:       { tag, at: Path, html: Str | Shown };
+/// The node at `at` is taken out.
+Remove:       { tag, at: Path };
+/// The element at `at` is taken out and put back at `place` among its neighbours: the node
+/// itself moves, with what was typed into it, its focus and its scrolling.
+Move:         { tag, at: Path, place: Nat };
+/// The text at `at` now says `text`.
+SetText:      { tag, at: Path, text: Str };
+/// The element at `at` has the attribute `name` (as HTML writes it: `hx-post`) with this
+/// value: a text, `true` (written alone) or `false` (not there).
+SetAttribute: { tag, at: Path, name: Str, value: Str | Bool };
+// What an element does as it leaves (`on_removed`). From the first `FadeOut` or
+// `RemoveAfter` on, the element has left: it is still seen while it goes, but no later
+// command finds it and it holds no place, so a new element with its key does not meet it.
+/// The element fades out over `ms` milliseconds, then is taken out.
+FadeOut:      { tag, at: Path, ms: Nat };
+/// The element is given the class `name`: for a leaving element, written before
+/// `RemoveAfter`, a transition of its own.
+AddClass:     { tag, at: Path, name: Str };
+/// The element is taken out after `ms` milliseconds.
+RemoveAfter:  { tag, at: Path, ms: Nat };
+
+/// Any `Html` as a `body` reads it: that it is HTML, and its text. (Not all of `Html`, whose
+/// `html` is worked out from what it is made of.)
+Shown: { content_type: "text/html", html: Str };
+
+/// Every command the page is sent.
+Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass | RemoveAfter;
+/// What an element's `on_removed` holds: a command, or a list of them carried out in order.
+/// Its `at` is the element's, filled in when it leaves.
+///
+/// ```
+/// row: li: { key: 3, on_removed: FadeOut: { ms: 200 }, body: "milk" };
+/// (removal: { node: row, at: [{ place: 0 }, { key: 3 }] }).changes
+/// ```
+Hook: Command | [Command; _];
+/// Commands for the browser, carried out together, in order. (Sent `to: browser`.)
+Patch: { tag, changes: [Command; _] };
+
+/// What is shown for a member of a `body`: a component its `view` (and so on down),
+/// anything else itself.
+shown_of: { of: _, shown: match of {
+    part: { view: Shown } => (shown_of: { of: part.view }).shown,
+    other                => other,
+} };
+
+/// The nodes something a `body` holds is in a browser, in order: an element (a component
+/// as its view), a text, or finished HTML (`Html: t"…"`). Texts side by side are one text,
+/// an empty text is none, and a number is its text.
+///
+/// ```
+/// (nodes_of: { of: ["Hello ", "Ann", "", br, 3] }).nodes.len
+/// ```
+nodes_of: { of: _, nodes: match of {
+    ""                   => [],
+    words: Str           => [words],
+    number: Numeric      => [f"{number}"],
+    many: List           => (joined_texts: {
+        parts: [node for one in many, node in (nodes_of: { of: one }).nodes],
+    }).nodes,
+    part: { view: Shown } => (nodes_of: { of: part.view }).nodes,
+    other                => [other],
+} };
+
+/// Texts side by side made one.
+joined_texts: { parts: List, nodes: match parts {
+    []                                      => [],
+    [words: Str, more_words: Str, ..later] => (joined_texts: {
+        parts: [f"{words}{more_words}", ..later],
+    }).nodes,
+    [one, ..later]                          => [one, ..(joined_texts: { parts: later }).nodes],
+} };
+
+/// What is inside an element, as nodes.
+inside_of: { of: {}, nodes: (nodes_of: { of: [inside for "body": inside in ^of] }).nodes };
+
+/// What an element is known by among its neighbours: its `key`, else its `id`, else `None`.
+known_by: { of: _, value: match of {
+    { key: by_key } => by_key,
+    { id: by_id }   => by_id,
+    _               => None,
+} };
+
+/// The step that names `node` at `place` among its neighbours: by what it is known by,
+/// else by its place.
+step_to: { node: _, place: Nat, step: match node {
+    { element: Str } => match (known_by: { of: node }).value {
+        None  => { place },
+        known => { key: known },
+    },
+    _ => { place },
+} };
+
+/// Whether two nodes are the same element: of the same kind and known by the same thing
+/// (two with nothing to be known by are the same if they are of the same kind).
+same_element: { old: _, new: _, value: match [old, new] {
+    [was: { element: Str }, now: { element: Str }] => match was.element == now.element {
+        false => false,
+        true  => match [(known_by: { of: old }).value, (known_by: { of: new }).value] {
+            [None, None] => true,
+            [None, _]    => false,
+            [_, None]    => false,
+            [one, other] => one is in [other],
+        },
+    },
+    _ => false,
+} };
+
+/// The commands that take the node at `at` out: an element's `on_removed`, else `Remove`.
+removal: { node: _, at: Path, changes: match node {
+    { on_removed: many: List } => [{ ..one, at } for one in many],
+    { on_removed: one }        => [{ ..one, at }],
+    _                          => [Remove: { at }],
+} };
+
+/// The `SetAttribute`s that turn the attributes `old` into `new` (each `[name, value]`, as
+/// `attributes_of` gives them) on the element at `at`: each of `new` that `old` has not as
+/// it is, then each name of `old` that `new` has not, set to `false`.
+attribute_changes: { at: Path, old: [[Str, Str | Bool]; _], new: [[Str, Str | Bool]; _],
+    names: [name for [name, _] in new],
+    changes: [
+        ..[change for [attribute, written] in new, change in match [attribute, written] is in old {
+            true  => [],
+            false => [SetAttribute: { at, name: attribute, value: written }],
+        }],
+        ..[change for [gone, _] in old, change in match gone is in names {
+            true  => [],
+            false => [SetAttribute: { at, name: gone, value: false }],
+        }],
+    ],
+};
+
+/// The commands that turn the element `old` into `new`, the same element, at `at` (place
+/// `place` in the element at `parent`): its attributes, then what is inside it. With
+/// finished HTML inside either, what is inside it is not known, so when it changed the
+/// element is put in again.
+element_changes: { old: {}, new: {}, at: Path, parent: Path, place: Nat,
+    was: (inside_of: { of: old }).nodes,
+    now: (inside_of: { of: new }).nodes,
+    finished: [one for one in [..was, ..now], keep in match one {
+        Str              => [],
+        { element: Str } => [],
+        _                => [one],
+    }],
+    old_pairs: (attributes_of: { of: old }).pairs,
+    new_pairs: (attributes_of: { of: new }).pairs,
+    attributes: (attribute_changes: { at, old: old_pairs, new: new_pairs }).changes,
+    changes: match finished {
+        [] => [..attributes, ..(children_changes: { at, cur: was, want: now, start: 0 }).changes],
+        _  => match (html_part: { of: was }).html == (html_part: { of: now }).html {
+            true  => attributes,
+            false => [Remove: { at }, Insert: { at: [..parent, { place }], html: new }],
+        },
+    },
+};
+
+/// The commands that turn the nodes `cur` into the nodes `want` inside the element at `at`
+/// (`[]`: the place the page is shown in), the first of them at place `start`. Each element
+/// known by a key that no node of `want` is, is taken out first; then `walk_children`.
+children_changes: { at: Path, cur: List, want: List, start: Nat,
+    gone: [one for one in cur, keep in match (wanted_nowhere: { node: one, want }).value {
+        true  => [one],
+        false => [],
+    }],
+    kept: [one for one in cur, keep in match (wanted_nowhere: { node: one, want }).value {
+        true  => [],
+        false => [one],
+    }],
+    changes: [
+        ..[change for one in gone, change in (removal: {
+            node: one,
+            at:   [..^at, (step_to: { node: one, place: 0 }).step],
+        }).changes],
+        ..(walk_children: { at, cur: kept, want, start }).changes,
+    ],
+};
+
+/// A walk from the front, as `graph_html::patch::diff` walks: the node wanted here is the
+/// one there, or moved here (an element known by its key), or put in (in place of the one
+/// there, when there are no fewer than are wanted and that one is not known by a key);
+/// what is left over at the end is taken out.
+walk_children: { at: Path, cur: List, want: List, start: Nat, changes: match [cur, want] {
+    [_, []] => [
+        change
+        for [back, gone] in cur.reversed.enumerated,
+        change in (removal: {
+            node: gone,
+            at:   [..^at, (step_to: { node: gone, place: start + cur.len - 1 - back }).step],
+        }).changes
+    ],
+    [_, [wanted, ..later]] => (next_child: { at, cur, wanted, later, start }).changes,
+} };
+
+/// Whether `node` is an element known by a key that no node of `want` is.
+wanted_nowhere: { node: _, want: List, value: match (keyed: { node }).value {
+    true  => [one for one in want, keep in match (same_element: { old: node, new: one }).value {
+        true  => [one],
+        false => [],
+    }].len == 0,
+    false => false,
+} };
+
+/// Whether `node` is an element known by a key (or an `id`).
+keyed: { node: _, value: match node {
+    { element: Str } => match (known_by: { of: node }).value { None => false, _ => true },
+    _                     => false,
+} };
+
+/// The element of `cur` that is the same as `node`, with its place, as `[[place, element]]`
+/// (`[]` when there is none): with a key, the first that is; with none, the first of `cur`
+/// if it is.
+found_in: { cur: List, node: _, found: match (known_by: { of: node }).value {
+    None => match cur {
+        [here, .._] => match (same_element: { old: here, new: node }).value {
+            true  => [[0, here]],
+            false => [],
+        },
+        _ => [],
+    },
+    _ => match [
+        keep
+        for [spot, one] in cur.enumerated,
+        keep in match (same_element: { old: one, new: node }).value { true => [[spot, one]], false => [] }
+    ] {
+        [first_found, .._] => [first_found],
+        _                  => [],
+    },
+} };
+
+/// The node `wanted` first, then `later` (`walk_children`, one step).
+next_child: { at: Path, cur: List, wanted: _, later: List, start: Nat,
+    changes: match wanted {
+        words: Str => match cur {
+            [was: Str, ..more] => [
+                ..match was == words {
+                    true  => [],
+                    false => [SetText: { at: [..^at, { place: start }], text: words }],
+                },
+                ..(walk_children: { at, cur: more, want: later, start: ^start + 1 }).changes,
+            ],
+            _ => (put_in: { at, cur, wanted, later, start }).changes,
+        },
+        { element: Str } => match (found_in: { cur, node: wanted }).found {
+            [[spot, kept_element]] => [
+                ..match spot {
+                    0 => [],
+                    _ => [Move: { at: [..^at, (step_to: { node: wanted, place: start }).step], place: start }],
+                },
+                ..(element_changes: {
+                    old:    kept_element,
+                    new:    wanted,
+                    at:     [..^at, (step_to: { node: wanted, place: start }).step],
+                    parent: ^at,
+                    place:  start,
+                }).changes,
+                ..(walk_children: {
+                    at,
+                    cur:   [other for [n, other] in ^cur.enumerated, keep in match n == spot {
+                        true  => [],
+                        false => [other],
+                    }],
+                    want:  later,
+                    start: ^start + 1,
+                }).changes,
+            ],
+            _ => (put_in: { at, cur, wanted, later, start }).changes,
+        },
+        _ => (put_in: { at, cur, wanted, later, start }).changes,
+    },
+};
+
+/// The node `wanted` is not there: it is put in, in place of the node there when there are
+/// no fewer nodes than are wanted and that one is not known by a key.
+put_in: { at: Path, cur: List, wanted: _, later: List, start: Nat,
+    put:     Insert: { at: [..^at, { place: start }], html: wanted },
+    changes: match [cur, cur.len > later.len] {
+        [[here, ..more], true] => match (keyed: { node: here }).value {
+            false => [
+                ..(removal: { node: here, at: [..^at, { place: start }] }).changes,
+                put,
+                ..(walk_children: { at, cur: more, want: later, start: ^start + 1 }).changes,
+            ],
+            _ => [put, ..(walk_children: { at, cur, want: later, start: ^start + 1 }).changes],
+        },
+        _ => [put, ..(walk_children: { at, cur, want: later, start: ^start + 1 }).changes],
+    },
+};
+
+/// The commands that turn the page `from` into the page `to`: what the page's commands
+/// mean. From `[]` (no page), one `Insert` of the whole page.
+///
+/// ```
+/// (Diff: { from: [], to: p: { body: "Hi" } }).changes
+/// (Diff: { from: p: { body: "Hi" }, to: p: { body: "Bye" } }).changes
+/// ```
+Diff: { from: Shown | [], to: Shown,
+    changes: (children_changes: {
+        at:    [],
+        cur:   (nodes_of: { of: from }).nodes,
+        want:  (nodes_of: { of: to }).nodes,
+        start: 0,
+    }).changes,
+};
+
+// ---- the commands of each part ---------------------------------------------------------
+// Each part of a view that can change asks for its own commands, given its value before
+// (`old`, `None` the first time, when the page's first `Insert` has put it in) and now
+// (`new`), and where it is (`at`).
+
+/// A text of the page (one text node: texts side by side are one) at `at`: `SetText`, or
+/// putting it in or taking it out when it was or is now empty (an empty text is no node).
+///
+/// ```
+/// (text_changes: { at: [{ place: 0 }, { place: 0 }], old: "1", new: "2" }).changes
+/// ```
+text_changes: { at: Path, old: Str | None, new: Str, changes: match old {
+    None => [],
+    was  => match was == new {
+        true  => [],
+        false => match [was, new] {
+            ["", _] => [Insert: { at, html: new }],
+            [_, ""] => [Remove: { at }],
+            _       => [SetText: { at, text: new }],
+        },
+    },
+} };
+
+/// The attribute of the element at `at` given by its field `field` (`checked`, `hx_post`):
+/// one `SetAttribute` when what HTML writes of it changed.
+///
+/// ```
+/// (attribute_change: { at: [{ place: 0 }], field: "checked", old: false, new: true }).changes
+/// ```
+attribute_change: { at: Path, field: Str, old: _, new: _,
+    name: (attr_name: { of: field }).name,
+    written: (attribute_value: { field, of: new }).value,
+    changes: match old {
+        None => [],
+        was  => match (attribute_value: { field, of: was }).value == written {
+            true  => [],
+            false => [SetAttribute: { at, name, value: written }],
+        },
+    },
+};
+
+/// What HTML writes of the field `field` holding `of`: a text, `true` (written alone) or
+/// `false` (not written), as `attributes_of` writes it.
+attribute_value: { field: Str, of: _,
+    pairs: (attributes_of: { of: { name: given for [name, given] in [[field, ^of]] } }).pairs,
+    value: match pairs { [] => false, [[_, written], .._] => written },
+};
+
+/// What `keyed_changes` reads of an `OrderedMap`: its keys, and its values by key.
+Keyed: { keys: List, at: {} };
+
+/// An element of a keyed list as it is shown: what `of` shows (`shown_of`), with `key`.
+keyed_row: { key: _, of: _, shown: { ..(shown_of: { of }).shown, key } };
+/// The rows of an `OrderedMap` as they are shown, each known by its key in the map:
+/// `ul: { body: (keyed_rows: { rows }).shown }`.
+keyed_rows: { rows: { pairs: [[_, _]; _] }, shown: [(keyed_row: { key: k, of: v }).shown for [k, v] in rows.pairs] };
+
+/// A keyed list of rows that changed: the rows inside the element at `at`, after `before`
+/// other nodes, `old` and `new` `OrderedMap`s of what each row shows by its key (shown with
+/// `keyed_rows`). From `ListChanges` of the keys: each row that is gone leaves by its
+/// `on_removed`, each moved row is moved, each new one is put in. A row that stays and
+/// changed inside asks for its own commands.
+///
+/// ```
+/// before: OrderedMap: { pairs: [[1, li: { body: "milk" }], [2, li: { body: "eggs" }]] };
+/// after:  OrderedMap: { pairs: [[2, li: { body: "eggs" }], [3, li: { body: "tea" }]] };
+/// (keyed_changes: { at: [{ place: 0 }], before: 0, old: before, new: after }).changes
+/// ```
+keyed_changes: { at: Path, before: Nat, old: Keyed | None, new: Keyed,
+    old_keys: match old { None => new.keys, was => was.keys },
+    new_keys: new.keys,
+    changed: ListChanges: { old: old_keys, new: new_keys },
+    kept: [k for k in new_keys, keep in match k is in changed.added { true => [], false => [k] }],
+    changes: match old {
+        None => [],
+        was  => [
+            ..[change for gone in changed.removed, change in (removal: {
+                node: (keyed_row: { key: gone, of: was.at[gone] }).shown,
+                at:   [..^at, { key: gone }],
+            }).changes],
+            ..[
+                Move: { at: [..^at, { key: moved }], place: before + [n for [n, == moved] in kept.enumerated][0] }
+                for moved in changed.moved
+            ],
+            ..[
+                Insert: { at: [..^at, { place: before + n }], html: (keyed_row: { key: k, of: new.at[k] }).shown }
+                for [n, k] in new.keys.enumerated, keep in match k is in changed.added { true => [k], false => [] }
+            ],
+        ],
+    },
 };
 
 // ---- a whole document ------------------------------------------------------------------

@@ -5,12 +5,12 @@
 //! program, or any expression), draws it, and on each event finds the element's handler in
 //! the page as it was last drawn, gives it to the nearest component around the element whose
 //! contract takes it, keeps that component's new state, draws that component again and
-//! answers with the [`Op`]s that change the page in a browser.
+//! answers with the [`Command`]s that change the page in a browser.
 //!
 //! ```ignore
 //! let mut app = App::new(include_str!("counter.graph"), "page")?;
 //! let first = app.render()?;                         // the page: its HTML and its nodes
-//! let ops = app.handle(&Event::click("a/inc"))?;     // what changed, for graph-patch.js
+//! let changes = app.handle(&Event::click("a/inc"))?; // what changed, for graph-patch.js
 //! ```
 //!
 //! # What is kept, and by whom
@@ -49,7 +49,7 @@
 //! a page whose parts all have a Rust form could be drawn by code `graph!` generates
 //! instead, with the same [`App`] calls (`README.md`, "Two ways to work a page out").
 
-use crate::patch::{self, diff, Op, Rendered};
+use crate::patch::{self, diff, Command, Rendered};
 use graph_compiler::book::data::{Handle, Look};
 use graph_compiler::book::include::Files;
 use graph_compiler::book::BookProgram;
@@ -290,7 +290,7 @@ impl App {
     /// Gives the page itself a field (`literal` is a value as the language writes it,
     /// `"3"`, `"\"Ann\""`), as Rust gives an input: the page is drawn again, each component
     /// keeping its state. Answers what changed.
-    pub fn give(&mut self, field: &str, literal: &str) -> R<Vec<Op>> {
+    pub fn give(&mut self, field: &str, literal: &str) -> R<Vec<Command>> {
         let was = self.given.insert(field.to_string(), literal.to_string());
         match self.draw_page() {
             Ok(()) => Ok(self.changes()),
@@ -356,9 +356,9 @@ impl App {
 
     /// Handles one event: finds the element and its handler in the page as last drawn, gives
     /// the handler to the nearest component around it whose contract takes it, draws that
-    /// component again, and answers the ops that turn the page as it was into the page as it
+    /// component again, and answers the commands that turn the page as it was into the page as it
     /// is. When no component takes it, nothing changes and the error says why each refused.
-    pub fn handle(&mut self, event: &Event) -> R<Vec<Op>> {
+    pub fn handle(&mut self, event: &Event) -> R<Vec<Command>> {
         // what is worked out for this event is let go of after it: the page drawn is kept as
         // nodes, and the values it was drawn from are not held by themselves
         let mark = self.program.mark();
@@ -367,7 +367,7 @@ impl App {
         r
     }
 
-    fn handle_event(&mut self, event: &Event) -> R<Vec<Op>> {
+    fn handle_event(&mut self, event: &Event) -> R<Vec<Command>> {
         let (owner, handler) = self.find(event)?;
         let (handler, sent) = self.with_value(handler, event)?;
         let mut refusals = Vec::new();
@@ -397,13 +397,13 @@ impl App {
 
     /// A component that keeps its messages (`Reducer` with `keep_messages: true`) forgets
     /// the last one, and its model is worked out again from `start` with those left.
-    pub fn undo(&mut self, path: &str) -> R<Vec<Op>> {
+    pub fn undo(&mut self, path: &str) -> R<Vec<Command>> {
         self.refold(path, true)
     }
 
     /// The model of a component that keeps its messages, worked out again from `start`
     /// with all of them (`run`), as a check or after its program changed.
-    pub fn replay(&mut self, path: &str) -> R<Vec<Op>> {
+    pub fn replay(&mut self, path: &str) -> R<Vec<Command>> {
         self.refold(path, false)
     }
 
@@ -470,12 +470,12 @@ impl App {
         self.program.terms_made() > FRESH_AFTER_TERMS || self.program.exprs_kept() > FRESH_AFTER_EXPRS
     }
 
-    /// The ops from the page last answered to the page now.
-    fn changes(&mut self) -> Vec<Op> {
+    /// The commands from the page last answered to the page now.
+    fn changes(&mut self) -> Vec<Command> {
         let now = self.tree(&[]);
-        let ops = diff(self.drawn.as_slice(), now.as_slice());
+        let changes = diff(self.drawn.as_slice(), now.as_slice());
         self.drawn = now;
-        ops
+        changes
     }
 
     /// The tree of the component at `path`, each component inside it drawn as it is now.
@@ -810,7 +810,7 @@ impl App {
         }
     }
 
-    fn refold(&mut self, path: &str, drop_last: bool) -> R<Vec<Op>> {
+    fn refold(&mut self, path: &str, drop_last: bool) -> R<Vec<Command>> {
         let p = split_path(path);
         let (placed, messages) = match self.comps.get(&p) {
             Some(Comp { placed, state: Some(State::Reducer { messages: Some(ms), .. }), .. }) => (placed.clone(), ms.clone()),
@@ -868,10 +868,10 @@ fn state_fields(s: &State) -> Vec<String> {
 }
 
 /// The fields of an element that are not attributes: `html.graph`'s `NotAttr`.
-const NOT_ATTR: &[&str] = &["element", "body", "key", "content_type", "text", "with", "html", "display"];
+pub(crate) const NOT_ATTR: &[&str] = &["element", "body", "key", "on_removed", "content_type", "text", "with", "html", "display"];
 
 /// `html.graph`'s `attr_name`: `_` is `-`, and a `_` at the end is left out.
-fn attr_name(field: &str) -> String {
+pub(crate) fn attr_name(field: &str) -> String {
     let dashed = field.replace('_', "-");
     match field.ends_with('_') {
         true => dashed[..dashed.len() - 1].to_string(),

@@ -7,18 +7,21 @@
 //!
 //! - [`patch`]: reads such trees. [`patch::Rendered`] writes one straight into a formatter,
 //!   [`patch::parse`] reads an element's `html` back as its tree, and [`patch::diff`] finds
-//!   what changed between two of them, as a short list of [`patch::Op`]s (set this text, set
-//!   this attribute, move, insert or remove this child), so a page in a browser is changed
-//!   where it changed, and an element known by its `key` or `id` is moved, not rewritten.
+//!   what changed between two of them, as a short list of [`patch::Command`]s, `html.graph`'s
+//!   commands (set this text, set this attribute, move, insert or remove this child), so a
+//!   page in a browser is changed where it changed, and an element known by its `key` or
+//!   `id` is moved, not rewritten. [`commands`] reads the commands a program works out (a
+//!   `Patch`'s `changes`) as the same [`patch::Command`]s.
 //! - [`assets`]: the files a page needs, vendored (no CDN): daisyUI's styles, Tailwind's
-//!   browser build, htmx, idiomorph, and `graph-patch.js`, which applies the ops in a
-//!   browser.
+//!   browser build, htmx, idiomorph, and `graph-patch.js`, which carries out the commands
+//!   in a browser.
 //! - [`app`]: the runtime that keeps state. [`App`] mounts a page whose components narrow
 //!   with `html.graph`'s contracts (`Fields`, `Reducer`, `EventLog`), keeps each one's state
-//!   by its key, and answers an event with the ops that change the page.
+//!   by its key, and answers an event with the commands that change the page.
 
 pub mod app;
 pub mod assets;
+pub mod commands;
 pub mod patch;
 
 pub use app::{App, AppError, AppThread, Event as AppEvent, Render, State};

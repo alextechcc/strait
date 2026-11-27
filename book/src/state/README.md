@@ -21,7 +21,7 @@ remembering.
 ```rust
 let mut app = graph_html::App::new(source, "page")?; // the program, and what to show
 let first = app.render();                           // the page's html and its tree of elements
-let ops = app.handle(&event)?;                      // a click: what changes on the page
+let changes = app.handle(&event)?;                  // a click: the commands that change the page
 ```
 
 The browser sends each click back with the element's key, and the host finds what that

@@ -34,7 +34,8 @@ br:   VoidElement: { element: "br" };
   inside an element or the value of an attribute, so a name a user typed is safe wherever
   it is put. An `Html` is put in as it is, so nothing is escaped twice.
 - **`key` says which element this is** among its neighbours when the page changes ([Changing the page in place](changing-the-page-in-place.md)).
-  It is not written out.
+  It is not written out, and neither is `on_removed`, what the element is sent when it
+  leaves the page (`Remove` when it has none).
 
 ## Every element is `Html`
 
@@ -89,9 +90,10 @@ Element: e: Html: {
         [inside for "body": inside in e],
         element,
     ],
+    (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
-NotAttr: in [..[field for field: _ in Element], "body", "key"];
+NotAttr: in [..[field for field: _ in Element], "body", "key", "on_removed"];
 ```
 
 (An element with nothing inside, such as `br`, is a `VoidElement`: `"<{}{}>"`, its name and its
@@ -103,7 +105,7 @@ it was given later ([Naming the value being defined](../names/naming-the-value.m
 the names, and a value only where it is used, so the element's own `with` and `html`, which
 are being worked out, are passed over by name and never read. Which names are not attributes
 is not a list kept by hand: `NotAttr` is the fields `Element` itself is written with (its
-own and `Html`'s), and `body` and `key`. A field somebody added is an attribute. Each attribute is
+own and `Html`'s), and `body`, `key` and `on_removed`. A field somebody added is an attribute. Each attribute is
 an `Html` too, ` name="value"`, its value escaped where it is put in its hole. `esc` is four
 `replace`s, written once in the library; it is the only place a text is escaped.
 
