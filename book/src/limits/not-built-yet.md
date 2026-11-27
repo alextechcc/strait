@@ -8,12 +8,11 @@ is left out of the Rust items.
 
 - **The `App` of a program on events, the rest** ([In Rust](../state/in-rust.md)): `graph!`
   writes the `App` of the counter, the panel and its log, the doors, the form, the file
-  viewer, the timed door, the HTTP endpoint, the filter and the alarm. Not yet: things made
-  while the program runs (the rows of a list that grows by events, an `OrderedMap` of
-  `Receiver`s), the page (`BrowserPage`'s watches over a view), one event that sends several
-  events inside the program when each answers again (a run-time queue), events that may
-  answer each other without end (the limit as a Rust error), and watches whose events change
-  what the watches read.
+  viewer, the timed door, the HTTP endpoint, the filter, the alarm and the todo list, with a
+  run-time queue and its limit where events answer events. Not yet: the page
+  (`BrowserPage`'s watches over a view, and its commands as `graph_html::patch::Command`s),
+  and things made while the program runs that send, listen to a channel, watch or are
+  `Machine`s.
 - **Watching only what can change, and forgetting a row that left** ([The outside
   world](../state/the-outside-world.md)): `BrowserPage` watches every text, attribute and
   keyed list of its view, where the compiler could say which of them can change at all; and

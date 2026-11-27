@@ -5,7 +5,7 @@
 //! `graph_std`.
 
 pub use graph_macros::graph;
-pub use graph_runtime::{Graph, GraphError, Map, Refusal, Site, Trap, Vector};
+pub use graph_runtime::{Cascade, Graph, GraphError, Map, Refusal, Site, Stop, Trap, Vector, EVENT_LIMIT};
 pub use graph_std;
 
 /// The library's definitions (book section 10), one Rust item for each name, documented with

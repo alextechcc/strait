@@ -735,7 +735,7 @@ fn events_counter_against_its_target() {
             // the panel's `Increment` is a direct update of the count
             "In::OnClick { to: To::Panel } => { self.counter_count += 1; }",
             "counter_count: i64,",
-            "shown_watch: Option<i64>,",
+            "shown_watch: i64,",
             "out.push(Out::Show { count: new });",
         ],
     );
@@ -836,7 +836,7 @@ const EVENTS_PANEL: f64 = 0.94;
 const EVENTS_FORM: f64 = 1.15;
 const EVENTS_VIEWER: f64 = 0.87;
 const EVENTS_TIMER: f64 = 1.07;
-const EVENTS_HTTP: f64 = 0.96;
+const EVENTS_HTTP: f64 = 0.89;
 const EVENTS_FILTER: f64 = 0.78;
 const EVENTS_ALARM: f64 = 0.83;
 const EVENTS_TODOS: f64 = 0.84;

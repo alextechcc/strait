@@ -795,11 +795,43 @@ struct Lowering<'a> {
     stack: RefCell<Vec<(usize, usize)>>,
     /// The fields being worked out, innermost last: what a kept form is named for.
     fields_at: RefCell<Vec<(usize, String)>>,
+    /// Events sent inside go through a run-time queue (`handle` runs until it is empty).
+    queued: StdCell<bool>,
 }
 
 const KEEP: &str = "E-APP-KEEP";
 /// Raised where a thing made while running reads what it was made from (`adds[n]`).
 const MADE: &str = "E-APP-MADE";
+/// Raised where events delivered inline would not be handled in the log's order: the program
+/// is written again with a run-time queue.
+const QUEUE: &str = "E-APP-QUEUE";
+
+/// What delivering one event inline does.
+#[derive(Clone, Copy, Default)]
+struct Flow {
+    /// It reaches a thing inside (its hearers are updated).
+    inner: bool,
+    /// It goes outside.
+    out: bool,
+    /// Handling it sends events inside, or outside.
+    sub_in: bool,
+    sub_out: bool,
+    /// Its fields read what the program keeps.
+    reads: bool,
+    /// Handling it changes what the program keeps.
+    writes: bool,
+}
+
+impl Flow {
+    fn join(&mut self, o: Flow) {
+        self.inner |= o.inner;
+        self.out |= o.out;
+        self.sub_in |= o.sub_in;
+        self.sub_out |= o.sub_out;
+        self.reads |= o.reads;
+        self.writes |= o.writes;
+    }
+}
 
 impl<'a> Lowering<'a> {
     fn new(m: Model<'a>) -> Lowering<'a> {
@@ -818,6 +850,7 @@ impl<'a> Lowering<'a> {
             befores: RefCell::new(BTreeSet::new()),
             stack: RefCell::new(Vec::new()),
             fields_at: RefCell::new(Vec::new()),
+            queued: StdCell::new(false),
         }
     }
 
@@ -3442,23 +3475,33 @@ impl<'a> Lowering<'a> {
         Ok(if fs.is_empty() { quote!(#en::#v) } else { quote!(#en::#v { #(#fs),* }) })
     }
 
-    /// Hands `e` (sent by `from`) to where it goes, as Rust.
-    fn deliver(&self, e: &SV<'a>, from: Option<usize>, at: Span, inner: &mut bool) -> R<TokenStream> {
+    /// Hands `e` (sent by `from`) to where it goes, as Rust; `flow` says what that does (for
+    /// `sequence`). Inline, an event to a thing inside is its hearers' updates and then what
+    /// they send, delivered the same way; with a run-time queue (`queued`), an event a thing
+    /// sends to a thing inside is put at the end of the queue, as the log would hold it.
+    fn deliver(&self, e: &SV<'a>, from: Option<usize>, at: Span, flow: &mut Flow) -> R<TokenStream> {
         let SV::Event(ev) = e else {
             if let SV::Kind(k) = e {
-                return self.deliver(&SV::Event(Rc::new(EventV { kind: *k, fields: Vec::new(), to: None })), from, at, inner);
+                return self.deliver(&SV::Event(Rc::new(EventV { kind: *k, fields: Vec::new(), to: None })), from, at, flow);
             }
             return not_built(at, "sending something that is not an event of a known kind");
         };
         let to = match &ev.to {
             Some(t) => t.clone(),
             None => match from {
-                Some(f) if self.m.things[f].id => SV::Thing(f),
+                Some(f) if self.m.things[f].id => match self.m.things[f].coll {
+                    Some(_) => return not_built(at, "an event with no `to` sent by a thing made while running"),
+                    None => SV::Thing(f),
+                },
                 _ => return not_built(at, "an event with no `to`, sent by a thing with no id"),
             },
         };
+        // its fields read what the program keeps: worked out where it is delivered inline
+        flow.reads = self.event_fields(ev, at).map(|fs| fs.iter().any(|t| mentions(t, "self") || mentions(t, "row"))).unwrap_or(true);
+        let queue = self.queued.get() && from.is_some();
         match &to {
             SV::Outside(o) => {
+                flow.out = true;
                 self.note_out(ev.kind, Some(*o), from, false);
                 let v = format_ident!("{}", camel(self.m.kinds[ev.kind].name));
                 let mut fs = self.event_fields(ev, at)?;
@@ -3471,13 +3514,16 @@ impl<'a> Lowering<'a> {
             SV::Rust(r) if r.ty == Ty::Id => {
                 // an id chosen at run time: a receiver of the program, or out
                 self.note_out(ev.kind, None, from, true);
+                flow.out = true;
                 let mut arms = Vec::new();
                 for (i, t) in self.m.things.iter().enumerate() {
-                    if !t.id || !t.receiver {
+                    if !t.id || !t.receiver || t.coll.is_some() {
                         continue;
                     }
                     let e2 = SV::Event(Rc::new(EventV { kind: ev.kind, fields: ev.fields.clone(), to: Some(SV::Thing(i)) }));
-                    let code = self.deliver(&e2, from, at, inner)?;
+                    let mut f2 = Flow::default();
+                    let code = self.deliver(&e2, from, at, &mut f2)?;
+                    flow.join(f2);
                     let tv = format_ident!("{}", camel(t.name));
                     arms.push(quote!(Id::#tv => { #code }));
                 }
@@ -3500,28 +3546,55 @@ impl<'a> Lowering<'a> {
                     }
                     return Ok(quote!());
                 }
+                if queue {
+                    flow.inner = true;
+                    flow.writes = true;
+                    let to_ts = match &to {
+                        SV::Thing(t) => {
+                            let tv = format_ident!("{}", camel(self.m.things[*t].name));
+                            quote!(To::#tv)
+                        }
+                        SV::Text(s) => {
+                            let s = s.to_string();
+                            quote!(To::Topic(String::from(#s)))
+                        }
+                        _ => unreachable!(),
+                    };
+                    return self.enqueue(ev, to_ts, at);
+                }
                 for &h in &hs {
                     if self.stack.borrow().contains(&(ev.kind, h)) {
-                        return not_built(at, "events that may answer each other without end (a run-time queue with a limit)");
+                        // events that may answer each other without end
+                        return Err(Error::new(QUEUE, at, "a run-time queue"));
                     }
                 }
-                *inner = true;
+                flow.inner = true;
                 let mut code = Vec::new();
                 let mut sends = Vec::new();
+                let mut said: Vec<Flow> = Vec::new();
                 for &h in &hs {
                     self.stack.borrow_mut().push((ev.kind, h));
                     let r = (|| -> R<()> {
                         if self.m.things[h].sender && self.answers(h, e)? {
                             let m = Moment::Heard { thing: h, event: e.clone(), send: true };
                             let out = self.thing_field(h, "events_out", at, &m)?;
-                            sends.push(self.send_all(&out, h, at)?);
+                            let (c, f) = self.send_all(&out, h, at)?;
+                            sends.push(c);
+                            said.push(f);
                         }
-                        code.extend(self.updates(h, e, at)?);
+                        let u = self.updates(h, e, at)?;
+                        flow.writes |= !u.is_empty();
+                        code.extend(u);
                         Ok(())
                     })();
                     self.stack.borrow_mut().pop();
                     r?;
                 }
+                // what each hearer sends, one after another in the log
+                let all = self.sequence(&said, at)?;
+                flow.sub_in |= all.inner || all.sub_in;
+                flow.sub_out |= all.out || all.sub_out;
+                flow.writes |= all.writes;
                 code.extend(sends);
                 Ok(quote!(#(#code)*))
             }
@@ -3532,11 +3605,19 @@ impl<'a> Lowering<'a> {
                 if self.m.things[r].sender {
                     return not_built(at, format!("things made while running that send (`{}`)", self.m.things[r].name));
                 }
+                if queue {
+                    flow.inner = true;
+                    flow.writes = true;
+                    let tv = format_ident!("{}", camel(self.m.things[r].name));
+                    let key = &**key;
+                    return self.enqueue(ev, quote!(To::#tv(#key)), at);
+                }
                 let code = self.updates(r, e, at)?;
                 if code.is_empty() {
                     return Ok(quote!());
                 }
-                *inner = true;
+                flow.inner = true;
+                flow.writes = true;
                 let field = format_ident!("{}_{}", self.m.things[co.owner].name, co.field);
                 let key = &**key;
                 Ok(quote!(if let Some(row) = self.#field.get_mut(#key) { #(#code)* }))
@@ -3544,6 +3625,40 @@ impl<'a> Lowering<'a> {
             SV::NoneV => not_built(at, "an event whose `to` is `None`"),
             _ => not_built(at, "an event whose `to` is chosen as the program runs"),
         }
+    }
+
+    /// `ev` put at the end of the run-time queue, to `to`: an `In`, as Rust would hand it in.
+    fn enqueue(&self, ev: &EventV<'a>, to: TokenStream, at: Span) -> R<TokenStream> {
+        if !self.m.kinds[ev.kind].user {
+            return not_built(at, format!("the library's `{}` sent inside the program with a run-time queue", self.m.kinds[ev.kind].name));
+        }
+        let v = format_ident!("{}", camel(self.m.kinds[ev.kind].name));
+        let fs = self.event_fields(ev, at)?;
+        Ok(quote!(queue.push_back(In::#v { to: #to #(, #fs)* });))
+    }
+
+    /// Events sent one after another, each with what delivering it inline does: inline is
+    /// what the log does (each answer after every event already there) only when no event's
+    /// own answers would come before a later event's handling. Otherwise the program needs a
+    /// run-time queue. What they do, together.
+    fn sequence(&self, items: &[Flow], at: Span) -> R<Flow> {
+        if !self.queued.get() {
+            for (i, a) in items.iter().enumerate() {
+                for b in &items[i + 1..] {
+                    // an answer inside before a later event; an answer outside before a later
+                    // event outside; a later event worked out after an earlier one changed
+                    // what it reads
+                    if a.sub_in || a.sub_out && b.out || (a.inner || a.sub_in) && b.reads && b.inner {
+                        return Err(Error::new(QUEUE, at, "a run-time queue"));
+                    }
+                }
+            }
+        }
+        let mut all = Flow::default();
+        for f in items {
+            all.join(*f);
+        }
+        Ok(all)
     }
 
     /// Whether sender `t` answers `e` when it hears it: whether its `handled` (the library's
@@ -3573,34 +3688,31 @@ impl<'a> Lowering<'a> {
                 continue;
             }
             let out = self.thing_field(t, "events_out", sp(), &Moment::Init)?;
-            code.push(self.send_all(&out, t, sp())?);
+            code.push(self.send_all(&out, t, sp())?.0);
         }
         Ok(quote!(#(#code)*))
     }
 
-    /// Delivers each event of a list sent by `from`, in order.
-    fn send_all(&self, v: &SV<'a>, from: usize, at: Span) -> R<TokenStream> {
+    /// Delivers each event of a list sent by `from`, in order; what they do, together.
+    fn send_all(&self, v: &SV<'a>, from: usize, at: Span) -> R<(TokenStream, Flow)> {
         match v {
             SV::List(xs) => {
                 let mut code = Vec::new();
-                let mut inside = 0;
+                let mut flows = Vec::new();
                 for x in xs.iter() {
-                    let mut inner = false;
-                    let c = self.deliver(x, Some(from), at, &mut inner)?;
-                    if inside > 0 && inner {
-                        return not_built(at, "a list of events sent inside the program after one that itself sends inside (a run-time queue)");
-                    }
-                    if inner {
-                        inside += 1;
-                    }
-                    code.push(c);
+                    let mut f = Flow::default();
+                    code.push(self.deliver(x, Some(from), at, &mut f)?);
+                    flows.push(f);
                 }
-                Ok(quote!(#(#code)*))
+                let all = self.sequence(&flows, at)?;
+                Ok((quote!(#(#code)*), all))
             }
             SV::Cases(c) => {
                 let mut arms = Vec::new();
+                let mut all = Flow::default();
                 for (p, g, x) in &c.arms {
-                    let body = self.send_all(x, from, at)?;
+                    let (body, f) = self.send_all(x, from, at)?;
+                    all.join(f);
                     let g = g.as_ref().map(|g| quote!(if #g));
                     if body.is_empty() {
                         arms.push(quote!(#p #g => {}));
@@ -3609,7 +3721,7 @@ impl<'a> Lowering<'a> {
                     }
                 }
                 if c.arms.iter().all(|(_, _, x)| matches!(x, SV::List(l) if l.is_empty())) {
-                    return Ok(quote!());
+                    return Ok((quote!(), all));
                 }
                 let s = &c.scrut;
                 // a match on a Bool that sends on one side: an `if`
@@ -3618,13 +3730,13 @@ impl<'a> Lowering<'a> {
                     let empty: Vec<bool> = c.arms.iter().map(|(_, _, x)| matches!(x, SV::List(l) if l.is_empty())).collect();
                     if let (["true", "false"] | ["false", "true"], [true, false] | [false, true]) = (pats.iter().map(String::as_str).collect::<Vec<_>>().as_slice(), empty.as_slice()) {
                         let i = usize::from(empty[0]);
-                        let body = self.send_all(&c.arms[i].2, from, at)?;
-                        return Ok(if pats[i] == "true" { quote!(if #s { #body }) } else { quote!(if !#s { #body }) });
+                        let (body, _) = self.send_all(&c.arms[i].2, from, at)?;
+                        return Ok((if pats[i] == "true" { quote!(if #s { #body }) } else { quote!(if !#s { #body }) }, all));
                     }
                 }
-                Ok(quote!(match #s { #(#arms)* }))
+                Ok((quote!(match #s { #(#arms)* }), all))
             }
-            SV::NoneV => Ok(quote!()),
+            SV::NoneV => Ok((quote!(), Flow::default())),
             _ => not_built(at, "events sent as a list not known when compiling"),
         }
     }
@@ -3696,10 +3808,9 @@ impl<'a> Lowering<'a> {
             for &k in &kinds {
                 self.befores.borrow_mut().clear();
                 let e = self.handed_in(k, target)?;
-                let mut inner = false;
                 // twice: the first finds whether `before` is read while sending
-                let _ = self.deliver(&e, None, sp(), &mut inner)?;
-                let code = self.deliver(&e, None, sp(), &mut inner)?;
+                let _ = self.deliver(&e, None, sp(), &mut Flow::default())?;
+                let code = self.deliver(&e, None, sp(), &mut Flow::default())?;
                 if code.is_empty() {
                     continue;
                 }
@@ -3739,8 +3850,18 @@ impl<'a> Lowering<'a> {
             })
             .collect();
         // the watches
-        let mut watches = Vec::new();
-        let mut watch_fields = Vec::new();
+        struct W<'a> {
+            name: Ident,
+            ty: Ty,
+            now: TokenStream,
+            body: TokenStream,
+            uses_old: bool,
+            first: SV<'a>,
+            ev_first: SV<'a>,
+            doc: String,
+        }
+        let mut found: Vec<W<'a>> = Vec::new();
+        let mut flows = Vec::new();
         for (t, thing) in self.m.things.iter().enumerate() {
             for f in self.field_names(&thing.obj) {
                 let Some(d) = self.field_def(&thing.obj, &f) else { continue };
@@ -3753,6 +3874,7 @@ impl<'a> Lowering<'a> {
                 let w = self.eval_def(&d, &Moment::Init)?;
                 let SV::Obj(wo) = w else { continue };
                 let value = self.obj_field(&wo, "value", sp(), &Moment::Now)?;
+                let first = self.obj_field(&wo, "value", sp(), &Moment::Init)?;
                 let on_change = self.obj_field(&wo, "on_change", sp(), &Moment::Init)?;
                 let SV::Kind(kind) = on_change else {
                     return not_built(sp(), format!("the watch `{}.{f}`, whose `on_change` is not a kind of event", thing.name));
@@ -3767,27 +3889,82 @@ impl<'a> Lowering<'a> {
                 let ty = self.ty_of_value(&value, sp())?;
                 let now = self.to_rust(&value, &ty, sp())?;
                 let name = format_ident!("{}_{}", thing.name, f);
-                let tyt = self.ty_tokens(&ty);
-                watch_fields.push((name.clone(), quote!(Option<#tyt>), format!("`{}.{f}`: the value it last saw", thing.name)));
                 let ev = SV::Event(Rc::new(EventV {
                     kind,
                     fields: self.kind_order(kind, vec![("old".into(), SV::rust(quote!(old), Ty::Opt(Box::new(ty.clone())))), ("new".into(), SV::place(quote!(new), ty.clone()))]),
                     to: Some(SV::Thing(t)),
                 }));
-                let mut inner = false;
-                let body = self.deliver(&ev, None, sp(), &mut inner)?;
+                let mut flow = Flow::default();
+                let body = self.deliver(&ev, None, sp(), &mut flow)?;
+                // a watch's event that changes what the program keeps: the watches look again
+                // until nothing changes, which the run-time queue's loop does
+                if flow.writes && !self.queued.get() {
+                    return Err(Error::new(QUEUE, sp(), "a run-time queue"));
+                }
+                flows.push(flow);
+                // its first look, at the start: from `None` to the value then
+                let ev_first = SV::Event(Rc::new(EventV {
+                    kind,
+                    fields: self.kind_order(kind, vec![("old".into(), SV::NoneV), ("new".into(), first.clone())]),
+                    to: Some(SV::Thing(t)),
+                }));
                 let uses_old = mentions(&body, "old");
-                let copy = self.is_copy(&ty);
-                let (cmp, keep) = if copy {
-                    (quote!(self.#name != Some(new)), quote!(Some(new)))
-                } else {
-                    (quote!(self.#name.as_ref() != Some(&new)), quote!(Some(new.clone())))
-                };
-                let store = if uses_old {
-                    quote!(let old = ::core::mem::replace(&mut self.#name, #keep);)
-                } else {
-                    quote!(self.#name = #keep;)
-                };
+                found.push(W { name, ty, now, body, uses_old, first, ev_first, doc: format!("`{}.{f}`", thing.name) });
+            }
+        }
+        // the watches' events, one after another in the log
+        self.sequence(&flows, sp())?;
+        let start = self.start()?;
+        // where every watch's first look is known when compiling (its value then is, nothing
+        // is sent before it and no event reads `old`), what it remembers is a plain value:
+        // its start, and the first look's events are sent by `new`
+        let plain = !self.queued.get() && start.is_empty() && found.iter().all(|w| w.first.is_static() && !w.uses_old);
+        let mut watches = Vec::new();
+        let mut looks = Vec::new();
+        let mut watch_fields = Vec::new();
+        let mut first_look = Vec::new();
+        for (i, w) in found.iter().enumerate() {
+            let (name, now, body) = (&w.name, &w.now, &w.body);
+            let tyt = self.ty_tokens(&w.ty);
+            let copy = self.is_copy(&w.ty);
+            if plain {
+                let init = self.to_rust(&w.first, &w.ty, sp())?;
+                watch_fields.push((name.clone(), tyt, format!("{}: the value it last saw", w.doc), init));
+                first_look.push(self.deliver(&w.ev_first, None, sp(), &mut Flow::default())?);
+                let keep = if copy { quote!(new) } else { quote!(new.clone()) };
+                watches.push(quote! {
+                    let new = #now;
+                    if self.#name != new {
+                        self.#name = #keep;
+                        #body
+                    }
+                });
+                continue;
+            }
+            watch_fields.push((name.clone(), quote!(Option<#tyt>), format!("{}: the value it last saw", w.doc), quote!(None)));
+            let (cmp, keep) = if copy {
+                (quote!(self.#name != Some(new)), quote!(Some(new)))
+            } else {
+                (quote!(self.#name.as_ref() != Some(&new)), quote!(Some(new.clone())))
+            };
+            let store = if w.uses_old {
+                quote!(let old = ::core::mem::replace(&mut self.#name, #keep);)
+            } else {
+                quote!(self.#name = #keep;)
+            };
+            if self.queued.get() {
+                // every watch looks before any of their events is handled
+                let wv = format_ident!("w{}", i);
+                looks.push(quote!(let #wv = #now;));
+                watches.push(quote! {
+                    let new = #wv;
+                    if #cmp {
+                        #store
+                        changed += 1;
+                        #body
+                    }
+                });
+            } else {
                 watches.push(quote! {
                     let new = #now;
                     if #cmp {
@@ -3795,19 +3972,18 @@ impl<'a> Lowering<'a> {
                         #body
                     }
                 });
-                if mentions(&body, "self") {
-                    return not_built(sp(), format!("the watch `{}.{f}`, whose event changes what the program keeps (watches run again until nothing changes)", thing.name));
-                }
             }
         }
+        let watches = if self.queued.get() && !watches.is_empty() { vec![quote!(#(#looks)* let mut changed = 0; #(#watches)* changed)] } else { watches };
+        // (the first look's code runs in `new`, on the app being made)
+        let first_look = as_app(quote!(#(#first_look)*));
         // the states' steps
         let mut steps = Vec::new();
         let ns = self.states.borrow().len();
         for s in 0..ns {
             steps.push(self.state_items(s)?);
         }
-        let start = self.start()?;
-        Ok(Pass { arms, watches, watch_fields, steps, start })
+        Ok(Pass { arms, watches, watch_fields, steps, start, first_look, plain })
     }
 
     fn is_watch(&self, d: &FDef<'a>) -> bool {
@@ -4067,8 +4243,15 @@ impl<'a> Lowering<'a> {
                 eprintln!("kept {} of {}: {:?}", c.name, self.m.things[c.thing].name, c.ty);
             }
         }
-        // until nothing new is kept
-        let mut pass = self.pass()?;
+        // until nothing new is kept; with a run-time queue where inline is not the log's order
+        let run = || match self.pass() {
+            Err(e) if e.code == QUEUE && !self.queued.get() => {
+                self.queued.set(true);
+                self.pass()
+            }
+            r => r,
+        };
+        let mut pass = run()?;
         let shape = |l: &Lowering<'a>| {
             (
                 l.kept.borrow().len(),
@@ -4078,7 +4261,7 @@ impl<'a> Lowering<'a> {
         };
         for _ in 0..8 {
             let before = shape(self);
-            pass = self.pass()?;
+            pass = run()?;
             if before == shape(self) {
                 break;
             }
@@ -4258,10 +4441,10 @@ impl<'a> Lowering<'a> {
             };
             inits.push(quote!(#n: #init));
         }
-        for (n, ty, doc) in &pass.watch_fields {
+        for (n, ty, doc, init) in &pass.watch_fields {
             let doc = format!(" {doc}");
             fields.push(quote!(#[doc = #doc] #n: #ty));
-            inits.push(quote!(#n: None));
+            inits.push(quote!(#n: #init));
         }
         // a state that may have no value: once it has none, every event is refused
         let mut refusals = Vec::new();
@@ -4282,6 +4465,10 @@ impl<'a> Lowering<'a> {
             fields.push(quote!(#[doc = " The refusal every event gets once a value has none."] refused: Option<::graph_runtime::Refusal>));
             inits.push(quote!(refused: None));
         }
+        if self.queued.get() {
+            fields.push(quote!(#[doc = " How many events one handed-in event may cause (`set_limit`)."] limit: usize));
+            inits.push(quote!(limit: ::graph_runtime::EVENT_LIMIT));
+        }
         let app_struct = if fields.is_empty() {
             quote!(#[derive(Clone, Debug)] pub struct App;)
         } else {
@@ -4289,58 +4476,187 @@ impl<'a> Lowering<'a> {
         };
         let make = if fields.is_empty() { quote!(Self) } else { quote!(Self { #(#inits),* }) };
         let has_watches = !pass.watches.is_empty();
+        let has_start = !pass.start.is_empty();
+        let queued = self.queued.get();
         let pushes = |ts: &TokenStream| mentions(ts, "out");
         let arms = &pass.arms;
         let arms_push = arms.iter().any(pushes);
-        let handle_body = {
-            let call = if has_watches { quote!(self.watches(&mut out);) } else { quote!() };
-            let m = if arms.is_empty() {
-                quote!(let _ = event;)
-            } else {
-                quote!(match event { #(#arms)* _ => {} })
-            };
-            let body = if arms_push || has_watches {
-                quote!(let mut out = Vec::new(); #m #call)
-            } else {
-                quote!(#m)
-            };
-            let out = if arms_push || has_watches { quote!(out) } else { quote!(Vec::new()) };
-            if fallible {
-                quote!(if let Some(r) = self.refused { return Err(r); } #body Ok(#out))
-            } else {
-                quote!(#body #out)
-            }
-        };
-        let handle_ret = if fallible { quote!(Result<Vec<Out>, ::graph_runtime::Refusal>) } else { quote!(Vec<Out>) };
-        let has_start = !pass.start.is_empty();
-        let new_body = if has_watches || has_start {
-            let s = if has_start { quote!(app.start(&mut out);) } else { quote!() };
-            let w = if has_watches { quote!(app.watches(&mut out);) } else { quote!() };
-            quote!(let mut app = #make; let mut out = Vec::new(); #s #w (app, out))
-        } else {
-            quote!((#make, Vec::new()))
-        };
-        let start_fn = if has_start {
-            let st = &pass.start;
-            quote! {
-                /// At the start: what the senders send for what they handle before any event.
-                fn start(&mut self, out: &mut Vec<Out>) {
-                    #st
+        let (handle_ret, new_body, handle_body, start_fn, watches_fn, run_fn) = if queued {
+            // a run-time queue: each event handled in the log's order, its answers after every
+            // event already there, the watches looking again until nothing changes
+            let q = quote!(::std::collections::VecDeque<In>);
+            let err = if fallible { quote!(::graph_runtime::Stop) } else { quote!(::graph_runtime::Cascade) };
+            let run_ok = if fallible { quote!(Ok(())) } else { quote!() };
+            let run_ret = if fallible { quote!(-> Result<(), ::graph_runtime::Refusal>) } else { quote!() };
+            let try_ = if fallible { quote!(?) } else { quote!() };
+            let m = if arms.is_empty() { quote!(let _ = event;) } else { quote!(match event { #(#arms)* _ => {} }) };
+            // (a parameter nothing here reads is named `_`)
+            let used = |ts: &[TokenStream], n: &str| if ts.iter().any(|t| mentions(t, n)) { format_ident!("{}", n) } else { format_ident!("_{}", n) };
+            let (rq, ro) = (used(arms, "queue"), used(arms, "out"));
+            let run_fn = quote! {
+                /// Handles one event: what each thing that hears it keeps, then what each sends,
+                /// to the end of the queue (or out).
+                fn run(&mut self, event: In, #rq: &mut #q, #ro: &mut Vec<Out>) #run_ret {
+                    #m
+                    #run_ok
                 }
-            }
-        } else {
-            quote!()
-        };
-        let watches_fn = if has_watches {
-            let w = &pass.watches;
-            quote! {
-                /// After the run: each watch sends its event when its value changed.
-                fn watches(&mut self, out: &mut Vec<Out>) {
-                    #(#w)*
+            };
+            let (yes, no, drain_ret) = if fallible {
+                (quote!(Ok(true)), quote!(Ok(false)), quote!(Result<bool, ::graph_runtime::Refusal>))
+            } else {
+                (quote!(true), quote!(false), quote!(bool))
+            };
+            let each = quote! {
+                while let Some(e) = queue.pop_front() {
+                    handled += 1;
+                    self.run(e, queue, out)#try_;
+                    if handled + queue.len() + out.len() > self.limit {
+                        return #no;
+                    }
                 }
-            }
+            };
+            let body = if has_watches {
+                quote! {
+                    loop {
+                        #each
+                        let changed = self.watches(queue, out);
+                        if changed == 0 {
+                            return #yes;
+                        }
+                        handled += changed;
+                        if handled + queue.len() + out.len() > self.limit {
+                            return #no;
+                        }
+                    }
+                }
+            } else {
+                quote!(#each #yes)
+            };
+            let drain = quote! {
+                /// Handles the queue, and the watches, until nothing more happens; `false` once the
+                /// events handled and sent go past the limit.
+                fn drain(&mut self, queue: &mut #q, out: &mut Vec<Out>, mut handled: usize) -> #drain_ret {
+                    #body
+                }
+                /// How many events one handed-in event may cause before `handle` stops.
+                pub fn set_limit(&mut self, limit: usize) {
+                    self.limit = limit;
+                }
+            };
+            let refused = if fallible { quote!(if let Some(r) = self.refused { return Err(r.into()); }) } else { quote!() };
+            let drained = if fallible { quote!(self.drain(&mut queue, &mut out, 0)?) } else { quote!(self.drain(&mut queue, &mut out, 0)) };
+            let into = if fallible { quote!(.into()) } else { quote!() };
+            let handle_body = quote! {
+                #refused
+                let handed = event.clone();
+                let mut out = Vec::new();
+                let mut queue = ::std::collections::VecDeque::from([event]);
+                if #drained {
+                    Ok(out)
+                } else {
+                    Err(::graph_runtime::Cascade { event: format!("{handed:?}"), limit: self.limit }#into)
+                }
+            };
+            let s = if has_start { quote!(app.start(&mut queue, &mut out);) } else { quote!() };
+            let done_ok = if fallible { quote!(!matches!(done, Ok(false))) } else { quote!(done) };
+            let new_body = quote! {
+                let mut app = #make;
+                let mut out = Vec::new();
+                let mut queue = ::std::collections::VecDeque::new();
+                #s
+                // (at the start, a cascade past the limit is a bug in the program)
+                let done = app.drain(&mut queue, &mut out, 0);
+                assert!(#done_ok, "the start caused more than {} events: a cascade that does not end", app.limit);
+                (app, out)
+            };
+            let start_fn = if has_start {
+                let st = &pass.start;
+                quote! {
+                    /// At the start: what the senders send for what they handle before any event.
+                    fn start(&mut self, queue: &mut #q, out: &mut Vec<Out>) {
+                        #st
+                    }
+                }
+            } else {
+                quote!()
+            };
+            let watches_fn = if has_watches {
+                let w = &pass.watches;
+                let (wq, wo) = (used(w, "queue"), used(w, "out"));
+                quote! {
+                    /// After a run: each watch looks, then sends its event when its value changed;
+                    /// how many did.
+                    fn watches(&mut self, #wq: &mut #q, #wo: &mut Vec<Out>) -> usize {
+                        #(#w)*
+                    }
+                }
+            } else {
+                quote!()
+            };
+            (quote!(Result<Vec<Out>, #err>), new_body, handle_body, start_fn, quote!(#watches_fn #drain), run_fn)
         } else {
-            quote!()
+            let handle_body = {
+                let call = if has_watches { quote!(self.watches(&mut out);) } else { quote!() };
+                let m = if arms.is_empty() {
+                    quote!(let _ = event;)
+                } else {
+                    quote!(match event { #(#arms)* _ => {} })
+                };
+                let body = if arms_push || has_watches {
+                    quote!(let mut out = Vec::new(); #m #call)
+                } else {
+                    quote!(#m)
+                };
+                let out = if arms_push || has_watches { quote!(out) } else { quote!(Vec::new()) };
+                if fallible {
+                    quote!(if let Some(r) = self.refused { return Err(r); } #body Ok(#out))
+                } else {
+                    quote!(#body #out)
+                }
+            };
+            let handle_ret = if fallible { quote!(Result<Vec<Out>, ::graph_runtime::Refusal>) } else { quote!(Vec<Out>) };
+            let new_body = if pass.plain {
+                // the first look, known when compiling
+                let fl = &pass.first_look;
+                if fl.is_empty() {
+                    quote!((#make, Vec::new()))
+                } else if mentions(fl, "app") {
+                    quote!(let mut app = #make; let mut out = Vec::new(); #fl (app, out))
+                } else if let Some(sent) = pushed_only(fl) {
+                    quote!((#make, vec![#(#sent),*]))
+                } else {
+                    quote!(let mut out = Vec::new(); #fl (#make, out))
+                }
+            } else if has_watches || has_start {
+                let s = if has_start { quote!(app.start(&mut out);) } else { quote!() };
+                let w = if has_watches { quote!(app.watches(&mut out);) } else { quote!() };
+                quote!(let mut app = #make; let mut out = Vec::new(); #s #w (app, out))
+            } else {
+                quote!((#make, Vec::new()))
+            };
+            let start_fn = if has_start {
+                let st = &pass.start;
+                quote! {
+                    /// At the start: what the senders send for what they handle before any event.
+                    fn start(&mut self, out: &mut Vec<Out>) {
+                        #st
+                    }
+                }
+            } else {
+                quote!()
+            };
+            let watches_fn = if has_watches {
+                let w = &pass.watches;
+                quote! {
+                    /// After the run: each watch sends its event when its value changed.
+                    fn watches(&mut self, out: &mut Vec<Out>) {
+                        #(#w)*
+                    }
+                }
+            } else {
+                quote!()
+            };
+            (handle_ret, new_body, handle_body, start_fn, watches_fn, quote!())
         };
         let steps = &pass.steps;
         let out = quote! {
@@ -4381,6 +4697,7 @@ impl<'a> Lowering<'a> {
 
                 #start_fn
                 #watches_fn
+                #run_fn
             }
         };
         Ok(out)
@@ -4417,10 +4734,47 @@ fn describe(v: &SV<'_>) -> &'static str {
 struct Pass {
     arms: Vec<TokenStream>,
     watches: Vec<TokenStream>,
-    watch_fields: Vec<(Ident, TokenStream, String)>,
+    watch_fields: Vec<(Ident, TokenStream, String, TokenStream)>,
     steps: Vec<TokenStream>,
     /// What the senders send at the start, before the watches' first look.
     start: TokenStream,
+    /// The watches' first look, where it is known when compiling (`plain`): `app`'s.
+    first_look: TokenStream,
+    /// The watches remember plain values, not `Option`s.
+    plain: bool,
+}
+
+/// The events of code that only pushes to `out` (`out.push(a); out.push(b);`), in order.
+fn pushed_only(ts: &TokenStream) -> Option<Vec<TokenStream>> {
+    let toks: Vec<TokenTree> = ts.clone().into_iter().collect();
+    let mut out = Vec::new();
+    for st in toks.split(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == ';')) {
+        match st {
+            [] => {}
+            [TokenTree::Ident(o), TokenTree::Punct(dot), TokenTree::Ident(push), TokenTree::Group(g)]
+                if o == "out" && dot.as_char() == '.' && push == "push" && g.delimiter() == proc_macro2::Delimiter::Parenthesis =>
+            {
+                out.push(g.stream())
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// `self` written as `app`: code of `&mut self` run in `new` on the app being made.
+fn as_app(ts: TokenStream) -> TokenStream {
+    ts.into_iter()
+        .map(|t| match t {
+            TokenTree::Ident(i) if i == "self" => TokenTree::Ident(Ident::new("app", i.span())),
+            TokenTree::Group(g) => {
+                let mut n = TokGroup::new(g.delimiter(), as_app(g.stream()));
+                n.set_span(g.span());
+                TokenTree::Group(n)
+            }
+            other => other,
+        })
+        .collect()
 }
 
 /// Whether the identifier `name` is written in `ts`.
