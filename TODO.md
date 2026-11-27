@@ -142,17 +142,20 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   `crates/graph-codegen/tests/targets/events/page.rs` shows. The tab shows the generated Rust for
   TodoMVC and the other page examples, and the page it shows is driven by what that Rust sends.
   The refusal text naming `Receiver`/`Sender` goes.
-- **See every message.** The tab lists each event sent in and each event that came back, in
-  order, paired run by run, readable at a glance.
-- **The HTML updates live** from the generated program's page commands as events are sent.
-- **One level less nesting:** no `App` card inside the Application card; the application's
-  sections sit directly in the tab.
-- **The Events pane** (designer, same day; agent `events-pane` building it): a picker of the event
-  kinds the app listens to with a generated form for their fields; **Send**, never "hand in"; the
-  log always open, two columns (sent | emitted), one row per settle, newest on top, new rows
-  sliding in smoothly, effectively unbounded.
+- **Done (events-pane):** see every message, one level less nesting, the Events pane. The tab
+  has a top bar (what the program is, the chooser of what runs it), then the Events pane: a
+  picker of the kinds the app takes, a form made from the picked kind's shape, **Send** (Enter);
+  the page itself, live, for a page on events (both copies kept the same); the log, always
+  open, two columns (Sent | Emitted), a row a settle, newest on top, sliding in. The pane is
+  driven by a source (`rustSource`: the runner's `In`/`Out`; `pageSource`: `/api/flow`'s
+  `events`, from `graph_codegen::hearing`, and the page's answers), so moving the hosts onto the
+  new runtime changes the source, not the pane.
+- **The HTML updates live from the generated program's page commands**: still to do with the
+  move above (today the page a cell shows is driven by the language's runtime; the Rust
+  source's rows have no page commands yet: `rustSource` puts what goes to `browser` in `page`
+  once the Rust sends them).
 - **Designed well:** review the tab as a whole for clarity (layout, labels, what is shown
-  first), with the browser suites updated to match.
+  first), with the browser suites updated to match (partly done with the Events pane).
 
 ## Traps met while writing the event examples (ev-review, 2026-11-27)
 
