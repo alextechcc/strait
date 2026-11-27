@@ -627,6 +627,7 @@ impl VisitMut for Tidy {
     fn visit_block_mut(&mut self, b: &mut syn::Block) {
         visit_mut::visit_block_mut(self, b);
         drop_rebindings(b);
+        drop_unread_tests(b);
     }
 
     fn visit_expr_mut(&mut self, e: &mut Expr) {
@@ -1144,6 +1145,61 @@ fn drop_rebindings(b: &mut syn::Block) {
             Subst(&names, &args).visit_stmt_mut(s);
         }
         b.stmts.remove(k);
+    }
+}
+
+/// `let n: bool = { matches!(…) };` that nothing after it reads: a test worked out for an arm
+/// a `match` took over (which alternative a value is), with nothing to do.
+fn drop_unread_tests(b: &mut syn::Block) {
+    fn is_test(e: &Expr) -> bool {
+        match e {
+            Expr::Macro(m) => m.mac.path.is_ident("matches"),
+            Expr::Block(bl) => {
+                bl.block.stmts.len() == 1
+                    && match &bl.block.stmts[0] {
+                        syn::Stmt::Expr(e, None) => is_test(e),
+                        syn::Stmt::Macro(m) => m.mac.path.is_ident("matches"),
+                        _ => false,
+                    }
+            }
+            Expr::Paren(p) => is_test(&p.expr),
+            _ => false,
+        }
+    }
+    fn mentions(ts: TokenStream, n: &str) -> bool {
+        ts.into_iter().any(|t| match t {
+            proc_macro2::TokenTree::Ident(i) => i == n,
+            proc_macro2::TokenTree::Group(g) => mentions(g.stream(), n),
+            _ => false,
+        })
+    }
+    let mut k = 0;
+    while k < b.stmts.len() {
+        let unread = match &b.stmts[k] {
+            syn::Stmt::Local(l) if l.attrs.is_empty() => {
+                let id = match &l.pat {
+                    syn::Pat::Ident(pi) => Some(&pi.ident),
+                    syn::Pat::Type(pt) => match &*pt.pat {
+                        syn::Pat::Ident(pi) => Some(&pi.ident),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                match (id, &l.init) {
+                    (Some(id), Some(init)) if init.diverge.is_none() && is_test(&init.expr) => {
+                        let n = id.to_string();
+                        !b.stmts[k + 1..].iter().any(|s| mentions(s.to_token_stream(), &n))
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        };
+        if unread {
+            b.stmts.remove(k);
+        } else {
+            k += 1;
+        }
     }
 }
 

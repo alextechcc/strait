@@ -534,6 +534,13 @@ impl Ev {
                         }
                     }
                 }
+                // `tag Name: S;` is short for `Name: S: { brand: here };`
+                ast::Item::Tag(t) if t.of.is_some() => self.add_source_in(
+                    &t.name.name,
+                    Source::Stmt(Rc::new(t.statement())),
+                    t.name.span,
+                    scope,
+                ),
                 ast::Item::Tag(t) => {
                     self.add_source_in(&t.name.name, Source::Tag(t.name.span), t.span, scope)
                 }
@@ -900,7 +907,7 @@ impl Ev {
         for s in &def.sources {
             let v = match s {
                 // `metres: here;` makes a value known by the name it is given
-                Source::Stmt(st) if matches!(st.right.kind, ast::ExprKind::Here) => {
+                Source::Stmt(st) if matches!(st.right.kind, ast::ExprKind::Here(_)) => {
                     V::Val(self.here_value(st.right.span, &def.name))
                 }
                 Source::Stmt(st) => self.eval_def(&st.right, &file, &group)?,
@@ -1594,7 +1601,7 @@ impl Ev {
             }
             K::Any => Ok(V::Any),
             K::Never => Ok(V::Never),
-            K::Here => Ok(V::Val(self.here_value(e.span, "here"))),
+            K::Here(shown) => Ok(V::Val(self.here_value(e.span, shown.as_deref().unwrap_or("here")))),
             // a field name as a value: its text (OPEN_QUESTIONS 8)
             K::FieldName(n) => Ok(super::forc::field_name_value(&n.name)),
             K::Field { base, name } => {

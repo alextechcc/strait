@@ -1620,6 +1620,51 @@ impl Gen<'_> {
     pub(crate) fn alt_test(&self, c: TermId) -> Option<(TermId, usize)> {
         match &self.cx.terms[c as usize] {
             Term::TagIs(x, TagKey::Alt(i)) if self.enum_store(*x).is_some() => Some((*x, *i)),
+            // a test made of such questions about one value that holds for exactly one of its
+            // alternatives (`k: OnKey` after an arm for `OnClick`): that alternative's arm
+            Term::Select(..) => {
+                let x = self.alt_subject(c)?;
+                let (_, vars) = self.enum_store(x)?;
+                let mut one = None;
+                for i in 0..vars.len() {
+                    if self.alt_truth(c, x, i)? {
+                        if one.is_some() {
+                            return None;
+                        }
+                        one = Some(i);
+                    }
+                }
+                Some((x, one?))
+            }
+            _ => None,
+        }
+    }
+
+    /// The value the first question of which alternative it is in `c` asks about.
+    fn alt_subject(&self, c: TermId) -> Option<TermId> {
+        match &self.cx.terms[c as usize] {
+            Term::TagIs(y, TagKey::Alt(_)) => Some(*y),
+            Term::Select(p, q, r) => self
+                .alt_subject(*p)
+                .or_else(|| self.alt_subject(*q))
+                .or_else(|| self.alt_subject(*r)),
+            _ => None,
+        }
+    }
+
+    /// Whether the test `c` holds of `x` when it is alternative `i`; `None` when the test
+    /// asks anything else.
+    fn alt_truth(&self, c: TermId, x: TermId, i: usize) -> Option<bool> {
+        match &self.cx.terms[c as usize] {
+            Term::TagIs(y, TagKey::Alt(j)) if *y == x => Some(i == *j),
+            Term::Const(v) => self.cx.as_bool(v),
+            Term::Select(p, q, r) => {
+                if self.alt_truth(*p, x, i)? {
+                    self.alt_truth(*q, x, i)
+                } else {
+                    self.alt_truth(*r, x, i)
+                }
+            }
             _ => None,
         }
     }

@@ -771,7 +771,7 @@ fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>)
         | K::Bool(_)
         | K::Any
         | K::Never
-        | K::Here
+        | K::Here(_)
         | K::Subject
         | K::FieldName(_) => {}
         K::Section(x) => f(x, free),

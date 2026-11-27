@@ -9334,6 +9334,16 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
     }
     // after the structs: generating them may meet tags nobody named
     let mut tags = g.type_decls()?;
+    // the brand of `tag Name: S;` is a tag shown as `Name`, and `Name` is also the set: the
+    // brand is a constant of the set's values, never kept, so the set's Rust type has the name
+    let defined: BTreeSet<&String> = keyed
+        .iter()
+        .flat_map(|(k, _)| match k {
+            book::ItemKey::Defines(ds) => ds.iter().collect::<Vec<_>>(),
+            book::ItemKey::Value(v) => vec![v],
+        })
+        .collect();
+    tags.retain(|(k, _)| !matches!(k, book::ItemKey::Defines(ds) if ds.iter().any(|d| defined.contains(d))));
     tags.extend(keyed);
     let keyed = tags;
     // what is written: the exported items, then every type that is exported or named by

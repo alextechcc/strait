@@ -1426,7 +1426,7 @@ fn mentions_in(e: &ast::Expr, names: &dyn Fn(&str) -> bool, nested: u32) -> bool
         | K::Bool(_)
         | K::Any
         | K::Never
-        | K::Here
+        | K::Here(_)
         | K::Subject
         | K::FieldName(_) => false,
         K::Section(x) => m(x),

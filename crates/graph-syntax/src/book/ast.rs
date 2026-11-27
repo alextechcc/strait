@@ -98,9 +98,68 @@ pub struct Name {
 #[derive(Debug, Clone)]
 pub struct Tag {
     pub name: Name,
+    /// `tag Name: S;`: the set written after `:`, as written. `None` for `tag Name;`.
+    pub of: Option<Expr>,
     pub span: Span,
     /// The `///` lines just before it (section 2, "Doc comments").
     pub doc: Option<String>,
+}
+
+/// The field that holds the brand of `tag Name: S;`.
+pub const BRAND: &str = "brand";
+
+impl Tag {
+    /// The statement the tag is short for (book, "Sameness and brands"): `Name: here;` for
+    /// `tag Name;`, and `Name: S: { brand: here };` for `tag Name: S;`. The `here` is shown
+    /// as `Name`.
+    pub fn statement(&self) -> Statement {
+        let at = self.name.span;
+        let here = Expr {
+            kind: ExprKind::Here(Some(self.name.name.clone())),
+            span: at,
+        };
+        let right = match &self.of {
+            None => here,
+            Some(of) => {
+                let brand = Name {
+                    name: BRAND.to_string(),
+                    span: at,
+                };
+                let braces = Expr {
+                    kind: ExprKind::Struct {
+                        entries: vec![Entry::Statement(Statement {
+                            left: Left::Pattern(Pattern {
+                                kind: PatternKind::Name(brand),
+                                span: at,
+                            }),
+                            right: here,
+                            span: at,
+                            doc: None,
+                        })],
+                    },
+                    span: at,
+                };
+                Expr {
+                    kind: ExprKind::Binary {
+                        op: BinOp::Both,
+                        op_span: at,
+                        left: Box::new(of.clone()),
+                        right: Box::new(braces),
+                    },
+                    span: of.span,
+                }
+            }
+        };
+        Statement {
+            left: Left::Pattern(Pattern {
+                kind: PatternKind::Name(self.name.clone()),
+                span: at,
+            }),
+            right,
+            span: self.span,
+            doc: self.doc.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -342,8 +401,9 @@ pub enum ExprKind {
     Any,
     /// `never`: the set with nothing in it.
     Never,
-    /// `here`: the expression whose definition is the place it is written.
-    Here,
+    /// `here`: the expression whose definition is the place it is written. The text is the
+    /// name it is shown by, when the parser wrote it for `tag Name: S;` (`Name`).
+    Here(Option<String>),
     /// `.x` on its own: a field name as a value.
     FieldName(Name),
     /// `base.name`. The field name may be any word, `type` included.
@@ -540,7 +600,7 @@ impl Expr {
             | ExprKind::Outer { .. }
             | ExprKind::Any
             | ExprKind::Never
-            | ExprKind::Here
+            | ExprKind::Here(_)
             | ExprKind::Subject
             | ExprKind::FieldName(_) => {}
             ExprKind::Section(e) => e.each(f),

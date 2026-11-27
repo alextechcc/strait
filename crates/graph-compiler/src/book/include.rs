@@ -269,19 +269,9 @@ fn load(
                 for it in inner {
                     match it {
                         ast::Item::Statement(st) => entries.push(ast::Entry::Statement(st)),
-                        // `tag Name;` is short for `Name: here;`
-                        ast::Item::Tag(t) => entries.push(ast::Entry::Statement(ast::Statement {
-                            left: ast::Left::Pattern(ast::Pattern {
-                                kind: ast::PatternKind::Name(t.name.clone()),
-                                span: t.name.span,
-                            }),
-                            right: ast::Expr {
-                                kind: ast::ExprKind::Here,
-                                span: t.name.span,
-                            },
-                            span: t.span,
-                            doc: t.doc.clone(),
-                        })),
+                        // `tag Name;` is short for `Name: here;`, and `tag Name: S;` for
+                        // `Name: S: { brand: here };`
+                        ast::Item::Tag(t) => entries.push(ast::Entry::Statement(t.statement())),
                         sc @ ast::Item::Scope(_) => scope_items.push(sc),
                         other => hoisted.push(other),
                     }
