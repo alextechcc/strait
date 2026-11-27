@@ -373,3 +373,21 @@ mod events_alarm;
 
 #[path = "targets/events_page.rs"]
 mod events_page;
+
+#[path = "targets/order.rs"]
+mod order;
+
+#[path = "targets/port_parser.rs"]
+mod port_parser;
+
+#[path = "targets/trip.rs"]
+mod trip;
+
+#[path = "targets/events_todomvc.rs"]
+mod events_todomvc;
+
+#[path = "targets/events_board.rs"]
+mod events_board;
+
+#[path = "targets/events_watching.rs"]
+mod events_watching;

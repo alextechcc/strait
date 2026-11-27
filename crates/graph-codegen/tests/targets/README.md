@@ -910,3 +910,186 @@ What is left, by general cause (input for round 5):
   reference to a reference.
 - **`view` as `format!`** where the target concatenates its parts into one `String` of known
   length (`[…].concat()`): the same lines, one allocation more.
+
+## Round 5 (2026-11-27): programs people write
+
+Six programs with no target, chosen to cover what the targets did not: an export taking every
+kind of input a form has, a text read as a number with its errors as data, units converted
+while the program runs, TodoMVC's model, the htmx board's model (an `OrderedMap` keyed by a
+list the program keeps, with `id[k]`), and a `When` and a `Watch` shown on a page. Each target
+holds its program as `PROGRAM` and checks itself against the evaluator in its `mod scenarios`:
+for a struct, every output and every refusal over a set of inputs (the inputs given to the
+evaluator as a second statement about each name); for a program on events, every event's
+outputs and every value the program shows.
+
+Lines as `targets_compare` counts them, the `PROGRAM` constant left out; "generated" is
+`cargo run -p cargo-graph --example pretty` on the program (with the units library included
+for `trip`), or the first thing it refuses.
+
+| target | program | why this one | generated | target |
+| --- | --- | --- | ---: | ---: |
+| `order.rs` | the web REPL's `inputs.graph`, `Order` | a form: `Int32: > 0`, a regex, `Str \| None`, a choice of ids, a choice of structs, a map whose keys arrive, `[Item; <= 4]`; `f"…"`, a sum of lookups | 299 | 225 |
+| `port_parser.rs` | the web REPL's `error_sets.graph`, `PortParser` | a text read as a number, what is wrong with it given back as data (CLAUDE.md, "Inputs from Rust") | 153 | 92 |
+| `trip.rs` | tour 11's `trip + walk`, `walk < trip`, `convert`, with the amounts from Rust | units of one dimension added, compared and converted at run time (an offset too: °C to K) | 169 | 134 |
+| `events_todomvc.rs` | `todomvc.graph`'s `TodoMvc` without its page | a `Machine` whose state is a list (six steps), `[…][-1] ?? "all"`, `match […][-1] { e: K => e.f, _ => Nobody }`, a parity read by a `match`, `before.left` | refused: `I32` where `Tags(0)` is wanted (`edited`) | 127 |
+| `events_board.rs` | `board.graph`'s board without its page | an `OrderedMap` keyed by a list a `Machine` keeps, `id[k]`, a struct that names itself (`moved`), `keep in` (a filter as a flat map), channels, `[…][-1] ?? 0` | refused: `trim` of a `Str` (in the `Machine`'s step) | 76 |
+| `events_watching.rs` | `examples/events/04_watching.graph` with its page | a `When` and a `Watch` on one kept value, `c.old ?? "nothing"` in a text, a page whose parts mix texts and elements | refused: the set of `at` (the page) | 125 |
+
+**`order.rs`.** Each input is of its set's type, so `Order` tests nothing (`Number(i32)`,
+`Code(String)`, `Items(VecList<Item>)` testing its length and each `qty` in one pass, `Option`,
+two `enum`s, `Prices = HashMap<String, i32>`); `count` is a `u8`, `pieces` a `u64`, `cost` an
+`i128`; cells for `label`, `slip` and `cost` only. What the generator writes beyond it, by
+general cause:
+
+- **Types nothing needs**: a `struct Small;` and `struct Large;` for ids that are only
+  alternatives of `Size`.
+- **A regex run as a regex** (`graph_runtime::text::matches(&v.clone(), &"[A-Z]{3}")`): a regex
+  of a fixed number of ASCII classes is a slice pattern over the bytes, `matches!(v.as_bytes(),
+  [b'A'..=b'Z', b'A'..=b'Z', b'A'..=b'Z'])`.
+- **Widths not taken from the bounds the sets give**: `count: i32` where the list's set says
+  `0..=4` (a `u8`); `pieces: i128` where at most four `1..=i32::MAX` sum to a `u64`.
+- **`match xs { [] => 0, xs => xs.sum }` as a length test, a collected `Vector`, then a second
+  walk**: the empty arm gives the sum's identity, so it is `xs.sum`, one walk
+  (`.map(…).sum()`); and `each` makes `let name = x.name.to_string();` it never reads, and reads
+  the price with `is_none()` then `expect(…).clone()` where it is `.copied().unwrap_or(0)`.
+- **Cells for what costs nothing**: `pieces` (a walk of at most four: a list whose set bounds
+  its length by a small number is a few operations to walk) and `post` (one of four known
+  texts, made a `String`, where it is a `&'static str` from a `match` on the tuple `(size,
+  rush)`; the nested `match` also binds `let s450: bool = { rush };`).
+- **An alternative's field read by matching again**: `area` calls `s354()`, which matches the
+  shape again with `unreachable!`, where the arm's binding is read (`Shape::Circle(c) => c.r *
+  c.r * 3.14159`).
+- **Clones to borrow**: `(*note).clone().is_none()`, then `.clone().expect(…)`, where the
+  `Option` is matched by reference.
+- **The map input is `graph_runtime::Map`** (persistent) where a `HashMap` does (rule 12), with no
+  `Prices` alias for the set the program names; `Item` derives `Default` though `qty: 0` is not
+  in its set (rule 9); `Circle::KIND`, `Square::KIND` are not written (rule 6).
+- A bug, not a cause: with the example's last line, `label: Order.label;`, the generator writes
+  `pub type Label = Code;` (the file's `label` taken for `code`'s set); the target's program
+  leaves the line out.
+
+**`port_parser.rs`.** One `enum PortParserResult { UInt16(u16), EmptyInput(…), NotInteger(…),
+OutOfRange(…) }` in one cell; `"".is_empty()` first, then `text.parse::<i64>()` and
+`u16::try_from`; each error a struct of its unknown fields with its known ones as associated
+`const`s. What the generator writes beyond it:
+
+- **Types for sets no value Rust reads can be in**: `Timeout`, `AccessDenied` and `ErrorSet`.
+- **A choice built in a wider `enum` and converted** (`ErrorSet::NotInteger(…)` then a `match`
+  into `ParsePortResult`, `unreachable!` for `Timeout` and `AccessDenied`): a value is built in
+  the `enum` of the set it ends in.
+- **`.int` as a step with a cell and an `enum` of its own** (`ParsePortValue { Value(i64),
+  NotANumber }`), matched twice: a step only the result reads is a local of its work (loop 3's
+  rule 6), and a value or a tag is the `Result` the parse gives, matched once; a number tested
+  for a Rust type's range is `T::try_from`.
+- **Clones and comparisons**: `parse_int(&self.inputs.port_text.clone())`, `&text == ""`.
+- **Naming**: the result's `enum` is `ParsePortResult` (named for the struct the value is made
+  in) where the conventions name it for the export's field, `PortParserResult` (as `OneX`); no
+  `KIND`, `MINIMUM`, `MAXIMUM`.
+
+**`trip.rs`.** The library's arithmetic with the units' numbers folded in: `whole` is
+`distance + (walk + 0.0) / DISTANCE_UNIT_SCALE`, `longer` is `walk < distance *
+DISTANCE_UNIT_SCALE`, `in_kelvin` is `outside + OUTSIDE_UNIT_OFFSET`. What the generator writes
+beyond it:
+
+- **Known numbers in float arithmetic not folded**: `(walk * 1.0 + 0.0 - 0.0) / 1000.0`,
+  `(outside * 1.0 + 273.15 - 0.0) / 1.0`. `* 1.0`, `/ 1.0` and `- 0.0` are the identity for
+  every float and go; `+ 0.0` is not (`-0.0 + 0.0` is `0.0`: the test checks it, and the
+  evaluator writes `0.float` where `walk / 1000.0` would give `-0.float`), so it stays where a
+  `-0.0` can reach an output and goes where it cannot (`longer`: `a - b < 0.0` is `a < b` for
+  every pair of floats). The numbers are `const`s named by the path to them (rule 6).
+- **The output struct is named `Kilometres`** (the set `distance` was) where `pace` names it
+  `Quantity`; the doc comments of `Dims` and `Unit` are the library's `/** … */`.
+
+**`events_todomvc.rs`.** The state is one `Vec<Todo>` stepped in place (push, flip, `retain`,
+rename), `steps.len - 1` a counter, `filter` a `Filter` `enum` set by `ShowOnly`, `edited` an
+`Option<i32>`, the theme a `bool` flipped. The generator refuses `edited` (an `Int32` or the
+id `Nobody`: an `Option`), and refuses a kind whose field is of the set `Filter` (a closed
+choice of texts as a field of an event: an `enum`). Without those two it writes an `App` that
+keeps only the theme, as an `i64` count, and drops the todos: no event sent out reads them.
+What it needs, by general cause:
+
+- **A `Machine` whose state is a list**, each arm a change in place: `[..before.xs, x]` a push,
+  `[match one.f == k { true => { ..one, g: … }, false => one } for one in before.xs]` a change of
+  the matching members, `[one for one: cond in before.xs]` a `retain`, `before` itself nothing;
+  `before.left` (a field worked out from the state before) read before the change.
+- **`steps.len - 1`** as a counter of the steps taken.
+- **`[x.f for x: K in events_in][-1] ?? d`** as a value set by each `K` (rule 11 for a list made
+  by a `for`), and **`match [e for e: A | B | (C: {…}) in events_in][-1] { a: A => a.f, _ =>
+  Id }`** as an `Option` set by `A` and cleared by the others.
+- **`match [x for x: K in events_in].len % 2 { 0 => a, _ => b }`** as rule 14's flipped `bool`
+  (today rule 14 is built for `… == 1` only).
+- **What a program on events shows, with nothing sent out**: the target keeps it, as
+  `events_todos.rs` does, and the test reads it; nothing public reads it yet. A host of a
+  program with no page (this one) needs getters: a question for the designer.
+
+**`events_board.rs`.** The `OrderedMap` `items`, keyed by the `Machine`'s `order`, is one
+`Vec<Item>` in the keys' order, each item holding its key (`order` is not kept apart); `Up` is
+`position` then `swap`, `Delete` a `retain`, `Add` a push of a row made once with the trimmed
+words (`said[k]` is not kept: the first three are borrowed `const` texts in a `Cow`); a row is
+`To::BoardItem(k)`, found by its key. The generator refuses `trim` of a text in the
+`Machine`'s step, and without it `before` as a whole arm of a `Machine` whose state has two
+fields. What it needs, by general cause:
+
+- **A `Machine` whose state is a struct of a list and a number**, `before` as an arm, `[k for k in
+  before.order, keep in match k == w { true => [], false => [k] }]` (a flat map that keeps or
+  drops each member: a `retain`), a struct that names itself over the list (`moved`: a walk in
+  place).
+- **An `OrderedMap` keyed by a list a `Machine` keeps, each value made from its key with `id[k]`**:
+  one `Vec` of the values in the keys' order (rule 16 is built for keys `0..n` only), a value
+  made once when its key is added, a receiver chosen at run time found by its key.
+- **`[w.now for w: Watching in events_in][-1] ?? 0`** on a receiver with no id that only a
+  channel reaches.
+- Found in the evaluator: an event to a key with no value (`board.items.at[0]` after `Delete`)
+  is refused (`E-NO-FIELD`), where the Rust drops it as heard by nobody; the test hands in no
+  such event.
+
+**`events_watching.rs`.** The temperature is one `i64`; the `When` and the `Watch` remember
+nothing of their own (the value before the run, a local, is what both last saw); `changes`'
+text is kept as the text; `new()` sends the first page and the watch's first `Changed` as two
+`const` commands; each part that changed is one `Patch`, in the page's order. The generator
+refuses the page (`the set of at`), as for `events_page`. What it needs, by general cause:
+
+- **The page** (`events_page`'s list: `parts_of`, `Diff`, `text_changes`, `Command`), here with
+  a `p` whose members mix a text and elements (each its own part) and two `p`s of one text
+  (`InsideChanged` parts, a text that comes and goes).
+- **A watch on a value the program keeps has no memory**: its last look is the value before the
+  run; a `When`'s condition before is the condition of it (rule 17 keeps a field per watch).
+- **The first look's events at `Start`** worked out when compiling (`"was nothing, now 20"`), sent
+  as constants after the first page.
+- Found in the evaluator: with `html.graph`'s text written before the program (as
+  `events_page.rs`' test does) rather than included, the page does not hear its parts' first
+  `InsideChanged` at `Start`: it is sent to the host. The test includes the file.
+
+### What the generator needs for them, by priority
+
+1. **A `Machine` whose state is a list, or a struct of several fields** (`todomvc`, `board`):
+   each arm a change in place (push, `retain`, change of the matching members, a walk that
+   swaps), `before` as a whole arm, a field of the state before read before the change, text
+   fields (`trim`) in a step, `steps.len - 1` a counter. Two of the six programs, and the shape
+   of every list a page edits.
+2. **Values read off the newest events** (`todomvc`, `board`): `[x.f for x: K in events_in][-1]
+   ?? d`, `match [e for e: A | B in events_in][-1] { … _ => Id }` as an `Option`, a parity read
+   by a `match`, a closed choice of texts as an event's field (`enum Filter`).
+3. **An `OrderedMap` keyed by a kept list, with `id[k]`** (`board`): one `Vec` of values in key
+   order, each holding its key.
+4. **The page** (`watching`, and `events_page`), with watches on kept values remembering nothing
+   and the first look's events as constants.
+5. **Pay only for the types a value can be in** (`order`, `port_parser`): no `struct` per id that
+   is only an alternative, no type for a set no value Rust reads is in, no wider `enum` to
+   convert from, no `enum` for a step's value or a tag where a `Result`/`Option` is matched
+   once.
+6. **Widths from the bounds the sets give** (`order`): a list's length bounded by its set, a sum
+   bounded by its length and its members.
+7. **Fold known numbers into float arithmetic as IEEE does** (`trip`): drop `* 1.0`, `/ 1.0`,
+   `- 0.0`; keep `+ 0.0` where a `-0.0` reaches an output; `a - b < 0.0` is `a < b`; the numbers
+   named `const`s.
+8. **Walks and reads** (`order`): `match xs { [] => 0, xs => xs.sum }` is one sum; an arm's
+   binding is read for its alternative's fields; a walk of a list bounded by a small number, and
+   a choice of known texts on two inputs (`&'static str` from a `match` on the tuple), have no
+   cell; a fixed-length ASCII regex is a slice pattern; no clone to borrow.
+9. **Names and small items**: a map input is a `HashMap` with its set's alias; a result `enum` is
+   named for the export's field; a units output struct is `Quantity`; known fields per
+   alternative are associated `const`s; no `Default` where the default is not in the set.
+
+Not decided here, for the designer: how a host reads what a program on events shows when
+nothing sends it out (the event targets keep it in private fields that only their tests read).
