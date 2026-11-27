@@ -60,6 +60,12 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
   directly) and able to emit an **execution strategy**: which parts run in parallel, which in
   sequence, on what (threads, tasks, SIMD), as data the Rust generator follows. Configurable
   like the rest (e.g. a struct's setting saying parallel / sequential / let the pass choose).
+- **Rayon is the executor** (designer): `par_iter` for a `for` over a list, `rayon::join` for
+  independent fields; the strategy is where those go and whether the crate uses rayon at all.
+- **Fully controllable, separately from the core definitions** (designer): every choice a pass
+  makes (memoize, parallel or not, where, thresholds) can be overridden by refining the struct
+  in another file later, as plain graphlang, without touching the program's definitions; a
+  profiler's output is the same kind of file.
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
