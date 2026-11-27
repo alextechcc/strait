@@ -5091,7 +5091,7 @@ case into a build error with a fix.
 
 ---
 
-## 96. A struct pattern's field whose own pattern names nothing: is the field named? (built 2026-11-27 with the answer below; yours to confirm)
+## 97. A struct pattern's field whose own pattern names nothing: is the field named? (built 2026-11-27 with the answer below; yours to confirm)
 
 **What it is.** The events design (`DESIGN_EVENTS.md`) writes a `Machine`'s step as one
 statement inside braces whose left is a struct pattern:

@@ -2547,7 +2547,7 @@ stages, each with the workspace's tests.
   `crates/graph-codegen/tests/targets/positions.rs` (generated 122 lines against 72, ceiling
   1.7: the generator keeps each getter that reads a list in a `OnceCell`, which the target does
   not); Rust against the evaluator in `crates/graph/tests/positions_rust.rs`.
-- **Taking apart inside braces** (OPEN_QUESTIONS 96): a struct pattern's field whose own
+- **Taking apart inside braces** (OPEN_QUESTIONS 97): a struct pattern's field whose own
   pattern names nothing is named as the field (`{ target: Int32 }`), on the left of a
   statement always, in an arm only where the name is new; on the left of a statement a name
   read from outside the scope (`Int32`, a file name seen from braces) is a test. The left is
