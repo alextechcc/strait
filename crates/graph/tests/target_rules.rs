@@ -107,41 +107,10 @@ fn rule2_an_input_proven_at_the_door_is_read_as_its_narrow_type() {
 
 // ---------------------------------------------------------------- rule 6
 
-mod smooth {
-    graph::graph! {
-        smooth: { x: Float64, avg: Float64, out: avg + (x - avg) * 0.5, next: { avg: out } };
-        export smooth;
-    }
-}
-
-#[test]
-fn rule6_a_kept_field_is_kept_once_as_an_input() {
-    let code = expand(
-        "smooth: { x: Float64, avg: Float64, out: avg + (x - avg) * 0.5, next: { avg: out } };
-         export smooth;",
-    );
-    // the kept `avg` is one of the inputs; `next.avg` is the output `out`, worked out when
-    // read, not copied into a field of its own
-    let fields = fields(&code, "Smooth");
-    assert!(fields.contains("inputs : SmoothInputs"), "{fields}");
-    assert!(!fields.contains(": f64"), "{fields}");
-    no_bookkeeping(fields);
-    let mut g = smooth::Smooth::new(smooth::SmoothInputs { x: 4.0, avg: 0.0 });
-    // the kept value is what Rust gave; the getter `avg` is `next.avg`
-    assert_eq!(g.inputs().avg, 0.0);
-    assert_eq!((g.out(), g.avg()), (2.0, 2.0));
-    // the next instant takes `next`
-    g.step();
-    assert_eq!(g.inputs().avg, 2.0);
-    assert_eq!(g.out(), 3.0);
-    g.step();
-    assert_eq!(g.out(), 3.5);
-}
-
 mod acc {
     graph::graph! {
         acc: { step: Int32, total: Int64, grown: total + step,
-               next: { total: Int64: match grown { t: Int64 => t, _ => 0 } } };
+               kept: Int64: match grown { t: Int64 => t, _ => 0 } };
         export acc;
         room: { w: Int32, h: Int32, left: w % h };
         export room;
@@ -152,22 +121,18 @@ mod acc {
 fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
     let code = expand(
         "acc: { step: Int32, total: Int64, grown: total + step,
-                next: { total: Int64: match grown { t: Int64 => t, _ => 0 } } };
+                kept: Int64: match grown { t: Int64 => t, _ => 0 } };
          export acc;",
     );
     assert!(
         code.contains("self . inputs . total . checked_add (self . inputs . step as i64)"),
         "{code}"
     );
-    let mut g = acc::Acc::new(acc::AccInputs {
-        step: 1,
-        total: i64::MAX - 1,
-    });
-    assert_eq!(g.total(), i64::MAX);
-    g.step();
-    assert_eq!(g.inputs().total, i64::MAX);
+    let mut g = acc::Acc::new(acc::AccInputs { step: 1, total: i64::MAX - 1 });
+    assert_eq!(g.kept(), i64::MAX);
     // `i64::MAX + 1` is not an `Int64`: the `match` gives 0
-    assert_eq!(g.total(), 0);
+    g.set_total(i64::MAX);
+    assert_eq!(g.kept(), 0);
 }
 
 #[test]

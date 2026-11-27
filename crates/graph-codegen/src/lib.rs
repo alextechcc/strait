@@ -1410,47 +1410,6 @@ impl<'c> Gen<'c> {
         self.coerce(e, &from, to)
     }
 
-    /// A whole number converted to a narrower Rust integer type (an `as`) must be proven to
-    /// fit it: by its set, or by what the prover knows of it. One that may not fit is a value
-    /// that may be outside the set it is needed in, and the program does not build.
-    fn check_narrowing(&mut self, t: TermId, from: &Repr, to: &Repr) -> G<()> {
-        let (Repr::Int(_), Repr::Int(it)) = (from, to) else {
-            return Ok(());
-        };
-        if !Self::narrows(from, to) {
-            return Ok(());
-        }
-        let (bits, signed) = int_bits(*it);
-        let want = graph_compiler::facts::sized_iv(bits, signed);
-        let have = self.cx.interval(t, false);
-        let inside = match (&have.lo, &have.hi, &want.lo, &want.hi) {
-            (Some(l), Some(h), Some(wl), Some(wh)) => l >= wl && h <= wh,
-            _ => false,
-        };
-        if inside {
-            return Ok(());
-        }
-        Err(Error::new("E-NEVER", self.span, format!(
-                "a value that may be outside `{}` is used where a `{}` is needed (its set is `{}`): narrow it with a `match`, or use `wrap` or `saturate`",
-                it.sized_name(),
-                it.sized_name(),
-                self.cx.term_desc[t as usize]
-            )))
-    }
-
-    /// Whether some value of `from` is not a value of `to` (both Rust integer types).
-    fn narrows(from: &Repr, to: &Repr) -> bool {
-        let (Repr::Int(a), Repr::Int(b)) = (from, to) else {
-            return false;
-        };
-        let (fa, fb) = (int_bits(*a), int_bits(*b));
-        let (ia, ib) = (
-            graph_compiler::facts::sized_iv(fa.0, fa.1),
-            graph_compiler::facts::sized_iv(fb.0, fb.1),
-        );
-        !(ia.lo >= ib.lo && ia.hi <= ib.hi)
-    }
-
     fn tag_test(&mut self, e: TokenStream, r: &Repr, key: TagKey) -> G<TokenStream> {
         let id = match key {
             TagKey::User(id) => Some(id),
@@ -3868,29 +3827,10 @@ impl<'c> Gen<'c> {
             }
             format_ident!("{}", n)
         };
-        // (a kept field's output is named as the field: what the struct keeps of it is
-        // `kept_…`, so that a getter returns the field of its own name)
-        self.port_fields = ge
-            .ports
-            .iter()
-            .map(|p| {
-                let out = ge.outputs.iter().any(|o| o.name == p.name);
-                if p.kind == PortKind::Kept && out {
-                    fresh(format!("kept_{}", p.name))
-                } else {
-                    fresh(p.name.clone())
-                }
-            })
-            .collect();
+        self.port_fields = ge.ports.iter().map(|p| fresh(p.name.clone())).collect();
         self.names.slot_names.clear();
         for (o, out) in ge.outputs.iter().enumerate() {
             if !self.names.slot_names.contains_key(&roots[o]) {
-                // the output of a kept field is its `next`
-                let kept = ge
-                    .ports
-                    .iter()
-                    .any(|p| p.kind == PortKind::Kept && p.name == out.name);
-                let _ = kept;
                 let n = fresh(out.name.clone());
                 self.names.slot_names.insert(roots[o], n);
             }
@@ -3922,16 +3862,7 @@ impl<'c> Gen<'c> {
             changed.push(c);
         }
         let flags: Vec<Ident> = changed_of.values().cloned().collect();
-        let kept_next: Vec<Option<Ident>> = ge
-            .ports
-            .iter()
-            .map(|p| (p.kind == PortKind::Kept).then(|| fresh(format!("next_{}", p.name))))
-            .collect();
         let stale_f = fresh("stale".to_string());
-        let carry_f = fresh("carry".to_string());
-        let mut carry_used = false;
-        let mut carry_checks: Vec<TokenStream> = Vec::new();
-        let mut carry_takes: Vec<(TokenStream, TokenStream, TokenStream)> = Vec::new();
         // `new` works everything out and a slot always holds its value, unless settling can
         // stop (a template instance that demands itself): then `settle` works it out
         let has_tpl = self.uses_templates(&roots);
@@ -4028,7 +3959,6 @@ impl<'c> Gen<'c> {
         let mut input_fields = Vec::new();
         let mut methods = Vec::new();
         let mut snapshot = Vec::new();
-        let mut finish = Vec::new();
         let mut stale_checks = Vec::new();
         let mut new_checks = Vec::new();
         // an input a door test proves is not 0, and that only that test reads at the door: a
@@ -4044,7 +3974,7 @@ impl<'c> Gen<'c> {
                     .enumerate()
                     .all(|(k2, c)| k2 == k || !c.1.contains(&i))
                     && !ge.doors.iter().any(|d| d.0 == i);
-                if !alone || ge.ports[i].kind != PortKind::Value || !self.tests_nonzero(*tpl) {
+                if !alone || !self.tests_nonzero(*tpl) {
                     continue;
                 }
                 let Ok(Repr::Int(it)) = self.cx.repr_of(&ge.ports[i].ty, ge.ports[i].span) else {
@@ -4690,7 +4620,7 @@ impl<'c> Gen<'c> {
                 // kept as itself costs no more than what is worked out from it)
                 let copy =
                     diag(self.cx.repr_of(&port.ty, port.span)).is_ok_and(|r| self.is_copy(&r));
-                if port.kind != PortKind::Value || copy || cond_fns.iter().any(|c| c.1.contains(&i))
+                if copy || cond_fns.iter().any(|c| c.1.contains(&i))
                 {
                     continue;
                 }
@@ -4749,9 +4679,7 @@ impl<'c> Gen<'c> {
                 // also reads another input reads this one where it is kept)
                 let copy =
                     diag(self.cx.repr_of(&port.ty, port.span)).is_ok_and(|r| self.is_copy(&r));
-                if port.kind != PortKind::Value
-                    || cond_fns.iter().any(|c| c.1.contains(&i) && c.1.len() > 1)
-                {
+                if cond_fns.iter().any(|c| c.1.contains(&i) && c.1.len() > 1) {
                     continue;
                 }
                 let readers_of: Vec<TermId> = p
@@ -4968,7 +4896,6 @@ impl<'c> Gen<'c> {
 
         let mut put_parts: Vec<PutParts> = Vec::new();
         // a kept field given anew by `update`: what it does, by port
-        let mut kept_puts: Vec<(usize, TokenStream)> = Vec::new();
         for (i, port) in ge.ports.iter().enumerate() {
             let pf = self.port_fields[i].clone();
             let user = Ident::new(&port.name, port.span);
@@ -5064,8 +4991,7 @@ impl<'c> Gen<'c> {
                     }
                 });
             }
-            match port.kind {
-                PortKind::Value => {
+            {
                     let setter = Ident::new(&format!("set_{}", port.name), port.span);
                     // the conditions that read this input, on the value being set
                     let mut cond_tests = Vec::new();
@@ -5289,105 +5215,6 @@ impl<'c> Gen<'c> {
                         });
                     }
                 }
-                PortKind::Kept
-                    if eager && {
-                        let oi = ge.outputs.iter().position(|o| o.name == port.name).unwrap();
-                        out_reprs[oi] == pr && !self.slot_opt.contains(&roots[oi])
-                    } =>
-                {
-                    // given by Rust with the inputs (book section 12); after each settle it is
-                    // what `next` said, which is an output already kept: read there once a
-                    // settle has carried it (`carry`), not kept twice
-                    let oi = ge.outputs.iter().position(|o| o.name == port.name).unwrap();
-                    let slot = self.names.slot_names[&roots[oi]].clone();
-                    if !carry_used {
-                        carry_used = true;
-                        fields.push(quote!(#carry_f: bool));
-                        inits.push(quote!(#carry_f: false));
-                        finish.push(quote!(self.#carry_f = true;));
-                    }
-                    methods.push(if self.is_copy(&pr) {
-                        quote! {
-                            /// This kept field's value at the next settle.
-                            pub const fn #user(&self) -> #pt {
-                                if self.#carry_f { self.#slot } else { self.#pf }
-                            }
-                        }
-                    } else {
-                        quote! {
-                            /// This kept field's value at the next settle.
-                            pub const fn #user(&self) -> &#pt {
-                                if self.#carry_f { &self.#slot } else { &self.#pf }
-                            }
-                        }
-                    });
-                    let differs = self.differs_tokens(&pr, quote!(self.#slot), quote!(self.#pf))?;
-                    let take = if self.is_copy(&pr) {
-                        quote!(self.#slot)
-                    } else {
-                        quote!(self.#slot.clone())
-                    };
-                    // given anew by `update`: what the next settle reads
-                    kept_puts.push((i, quote! {
-                        self.#pf = v;
-                        self.#carry_f = false;
-                        #(#marks)*
-                    }));
-                    carry_takes.push((
-                        differs.clone(),
-                        quote!(self.#pf = #take;),
-                        quote!(#(#marks)*),
-                    ));
-                    carry_checks.push(differs);
-                }
-                PortKind::Kept => {
-                    // given by Rust with the inputs (book section 12); after each settle it is
-                    // what `next` said, from the next settle on
-                    let nf = kept_next[i].clone().unwrap();
-                    fields.push(quote!(#nf: #pt));
-                    // the first settle does not advance it: `next` starts as the given value
-                    let copy = self.is_copy(&pr);
-                    inits.push(match (eager, copy) {
-                        (true, true) => quote!(#nf: #pf),
-                        (true, false) => quote!(#nf: #pf.clone()),
-                        (false, _) => quote!(#nf: inputs.#user),
-                    });
-                    methods.push(if copy {
-                        quote! {
-                            /// This kept field's value at the next settle.
-                            pub const fn #user(&self) -> #pt {
-                                self.#nf
-                            }
-                        }
-                    } else {
-                        quote! {
-                            /// This kept field's value at the next settle.
-                            pub const fn #user(&self) -> &#pt {
-                                &self.#nf
-                            }
-                        }
-                    });
-                    let differs = self.differs_tokens(&pr, quote!(self.#nf), quote!(self.#pf))?;
-                    let take = if copy {
-                        quote!(self.#nf)
-                    } else {
-                        quote!(self.#nf.clone())
-                    };
-                    kept_puts.push((i, quote!(self.#nf = v;)));
-                    snapshot.push(quote! {
-                        if #differs {
-                            self.#pf = #take;
-                            #(#marks)*
-                        }
-                    });
-                    stale_checks.push(differs);
-                    let oi = ge.outputs.iter().position(|o| o.name == port.name).unwrap();
-                    let read = self.slot_read(roots[oi], &cx);
-                    self.check_narrowing(roots[oi], &out_reprs[oi], &pr)?;
-                    let conv = self.coerce(read, &out_reprs[oi], &pr)?;
-                    finish.push(quote!(self.#nf = #conv;));
-                }
-            }
         }
 
         // the setters: one `fn` each, or, where it tests something, the setter and the
@@ -5946,11 +5773,7 @@ impl<'c> Gen<'c> {
             let copy = self.is_copy(&pr);
             all_copy_inputs &= copy;
             let (pf, user) = (self.port_fields[i].clone(), Ident::new(&port.name, port.span));
-            let mut read = match port.kind {
-                PortKind::Kept => quote!(self.#user()),
-                PortKind::Value if self.nonzero.contains_key(&i) => quote!(self.#pf.get()),
-                PortKind::Value => quote!(self.#pf),
-            };
+            let mut read = if self.nonzero.contains_key(&i) { quote!(self.#pf.get()) } else { quote!(self.#pf) };
             if !copy {
                 read = quote!(#read.clone());
             }
@@ -5971,14 +5794,7 @@ impl<'c> Gen<'c> {
             } else {
                 quote!(inputs.#user)
             };
-            if let Some((_, body)) = kept_puts.iter().find(|k| k.0 == i) {
-                update_calls.push((i, quote! {
-                    {
-                        let v = #inner;
-                        #body
-                    }
-                }));
-            } else if let Some(put) = put_names.get(&i) {
+            if let Some(put) = put_names.get(&i) {
                 let arg = if self.nonzero.contains_key(&i) { quote!(#pf) } else { inner };
                 update_calls.push((i, quote!(self.#put(#arg);)));
             } else if let Some(pp) = put_parts.iter().find(|p| p.port == i) {
@@ -6012,7 +5828,7 @@ impl<'c> Gen<'c> {
             .chain(ge.doors.iter().filter(|d| !no_door.contains(&d.0)).map(|d| d.0))
             .collect();
         let one_tested = match tested.iter().collect::<Vec<_>>().as_slice() {
-            [i] if put_names.contains_key(i) && !kept_puts.iter().any(|k| k.0 == **i) && !door_memo => Some(**i),
+            [i] if put_names.contains_key(i) && !door_memo => Some(**i),
             _ => None,
         };
         let (checks_in_update, update_calls) = match one_tested {
@@ -6100,76 +5916,13 @@ impl<'c> Gen<'c> {
         if !eager {
             stale_checks.insert(0, quote!(!self.ok));
         }
-        let mut carry_fn = quote!();
-        let kept_prim = ge
-            .ports
-            .iter()
-            .filter(|p| p.kind == PortKind::Kept)
-            .all(|p| {
-                matches!(
-                    self.cx.repr_of(&p.ty, p.span),
-                    Ok(Repr::Bool | Repr::F64 | Repr::F32 | Repr::Int(_))
-                )
-            });
-        let carry_differs = fresh("carry_differs".to_string());
-        // each kept field takes its `next`; when they mark the same, in one test
-        let same_marks = carry_takes
-            .windows(2)
-            .all(|w| w[0].2.to_string() == w[1].2.to_string());
-        if same_marks && carry_takes.len() > 1 {
-            let (ds, ts, ms): (Vec<_>, Vec<_>, Vec<_>) = carry_takes.iter().cloned().fold(
-                (Vec::new(), Vec::new(), Vec::new()),
-                |(mut a, mut b, mut c), (d, t, m)| {
-                    a.push(d);
-                    b.push(t);
-                    c.push(m);
-                    (a, b, c)
-                },
-            );
-            let m = &ms[0];
-            snapshot.insert(
-                0,
-                quote! {
-                    if self.#carry_differs() {
-                        #(#ts)*
-                        #m
-                    }
-                },
-            );
-            // (`const` where the kept fields are numbers and Bools)
-            let kc = if kept_prim { quote!(const) } else { quote!() };
-            carry_fn = quote! {
-                /// Whether a settle has carried the kept fields and their `next` differs.
-                #kc fn #carry_differs(&self) -> bool {
-                    self.#carry_f && (#(#ds)||*)
-                }
-            };
-        } else {
-            for (k, (d, t, m)) in carry_takes.iter().enumerate() {
-                snapshot.insert(
-                    k,
-                    quote! {
-                        if self.#carry_f && #d {
-                            #t
-                            #m
-                        }
-                    },
-                );
-            }
-        }
-        if !carry_fn.is_empty() {
-            stale_checks.push(quote!(self.#carry_differs()));
-        } else if !carry_checks.is_empty() {
-            // a kept field's `next` differs from it, once a settle has carried it
-            stale_checks.push(quote!((self.#carry_f && (#(#carry_checks)||*))));
-        }
         let stale_any = if stale_checks.is_empty() {
             quote!(false)
         } else {
             quote!(#(#stale_checks)||*)
         };
         // reading fields and comparing them is `const`
-        let stale_const = if const_ok || reads_fields_only(&stale_any, kept_prim) {
+        let stale_const = if const_ok || reads_fields_only(&stale_any, true) {
             quote!(const)
         } else {
             quote!()
@@ -6202,7 +5955,6 @@ impl<'c> Gen<'c> {
             #memo_reset
             #(#snapshot)*
             #(#node_code)*
-            #(#finish)*
             #ok_true
         };
         let fallible = self.can_trap(&roots);
@@ -6338,7 +6090,6 @@ impl<'c> Gen<'c> {
                 #memo_methods
                 #update_fns
                 #(#methods)*
-                #carry_fn
                 /// Would `settle` do any work?
                 pub #stale_const fn #m_is_stale(&self) -> bool {
                     #stale_any

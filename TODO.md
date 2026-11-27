@@ -70,28 +70,27 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   the lowering to work out `html.graph`'s `parts_of`, `Diff`, `text_changes` and
   `attribute_change`, and `Command` as `graph_html::patch::Command`); things made while
   running that send, listen to a channel, watch or are `Machine`s; a watched value that is
-  also the watch's memory (rule 17's single field). The old state model (kept fields with
-  `next`, `settle`, the runner's Steps/Messages) is still there, now used only by: the
-  generated-Rust runner cell's `Kind::Steps` and `Kind::Messages` (`graph_codegen::runner`,
-  its targets `tests/targets/runners/steps.rs` and `messages.rs`), the web REPL's runner
-  (`crates/graph-web/src/runner.rs`, `build.rs` bundling graph-runtime, `page.html`'s
-  Application-tab controls, `tests/runner.rs`, `tests/flow.rs`), graph-repl's runner tests,
-  the prelude's `run` (read by Messages), the sensor example (`crates/graph/examples/sensor`,
-  `crates/graph/tests/sensor.rs`, `crates/graph-web/examples/sensor.*`, the book's
-  `book/src/sensor` chapter) with the `monitor.rs` and `scale_counter.rs` targets, and
-  `examples/tour/10_rust.graph`. To do: hand-write event targets for the monitor and the
-  scale counter, convert the sensor example and the tour, replace the two runner kinds with
-  running the program's generated event `App`, then remove `next`'s lowering, the `settle`
-  arm and graph-runtime's cells.
+  also the watch's memory (rule 17's single field). The old state model is gone (ev-rustapp-3): no kept fields or
+  `next`, no Steps or Messages runner; the sensor, the tour's Rust step and the web sensor are
+  on events. Left for the generator, against the targets: a `Machine` stepping on one kind
+  takes that kind's fields (`events_monitor.rs`, `scale_counter.rs`, 1.62 and 1.07); a
+  watch whose first look sends nothing remembers a plain value even when `old` is read
+  (`events_monitor`, `events_mirror`); a cascade known when compiling with no cycle worked
+  out when compiling, breadth first, with no run-time queue (`events_order.rs`, 2.11); the
+  watches
+  looking again handled in place (`events_mirror.rs`). Exact whole-number arithmetic outside
+  a `checked_…` `match` (`Int64 + Int64` is an `i64` today).
 - **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
   list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
   still to do, the compiler saying which parts can change (so the others are not watched);
   the runtime forgetting the watches of a row that left (OPEN_QUESTIONS 99, 5c); the hosts switching to
   it (`graph-html`'s `App` with `Fields`, `Reducer`, `EventLog` still runs the REPL's and the
   demo's pages; `live.js` to apply `Patch`es with `GraphPatch.apply`).
-- **The runners on events:** cargo-graph's runner, the web REPL's runner, `htmx-demo` and
-  `graph-runtime` still give inputs and read outputs (and kept fields with `next`); each is
-  to hand events in and carry out what comes out.
+- **The runners on events:** the notebook's runner (Application tab) runs a program's
+  generated `App` (Events); cargo-graph, the web REPL's pages and `htmx-demo` hand events to
+  the evaluator's runtime. Left: the lint says the `to` of an event sent and the `id` of a
+  thing nothing addresses are read by nothing (`W-UNUSED`, `examples.rs`' `WARNED`); a
+  statement whose value holds `Sender`s (a tried machine's `states`) is walked as live.
 - **What a step sees, for a machine that reads other things** (OPEN_QUESTIONS 99, point 8):
   its earlier states are worked out with every other thing as it is now.
 - **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps

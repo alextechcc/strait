@@ -13,7 +13,7 @@ pub mod value;
 
 // what the code generator reads of the compiler's context
 pub use cx::{
-    err, Cx, EachKind, Edge, Error, Fact, Op, Port, PortKind, Stop, TagKey, Template, Term, R,
+    err, Cx, EachKind, Edge, Error, Fact, Op, Port, Stop, TagKey, Template, Term, R,
 };
 pub use source::Source;
 pub use value::*;

@@ -5,9 +5,8 @@ What is not built because the book leaves a question open.
 - **Fields that hold a set** (`number_type` of [Copying](../set-operations/copying.md):, `NumberKind`, `Rectangle`,
   `FloatRect`, `box_area`; `scaled` of [Compile time and run time](../compile-and-run-time/README.md)), and the `into` of `wrap` and `saturate`
   ([The library](../library/README.md)): whether `[Rational, Float32, Float64]` holds three sets or three numbers.
-  `wrap` and `saturate` are not in the library, so the `counter` of [Structs Rust runs](../rust/structs-rust-runs.md) does not build.
-- **Kept fields whose sum is an `Int`, a list input reset at each step, and sources**
-  read with `get` ([Rust](../rust/README.md)): the mechanism of kept fields is built; sources are not.
+  `wrap` and `saturate` are not in the library.
+- **Sources** read with `get` ([Rust](../rust/README.md)): not built.
 - **Equality of sets** other than named sets and sets of exact numbers (those are equal when they hold the same numbers).
 - **The sum of an empty list** (`[].sum`): refused while compiling, 0 as the program runs, until
   this is decided.

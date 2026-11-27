@@ -93,7 +93,7 @@ fn shorthand_in_a_pattern_names_the_field() {
 
 #[test]
 fn counter_with_caret_count() {
-    // section 12: inside `next`, `count` is `next.count`; `^count` is the kept `count`
+    // inside the braces of `next`, `count` is `next.count`; `^count` is the `count` outside
     let counter = "counter: { count: Int32, step: Int8,
     next: { count: Int32: match ^count + step { s: Int32 => s, _ => 0 } },
     big:  next.count > 5 };\n";

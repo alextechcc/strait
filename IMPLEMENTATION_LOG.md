@@ -3080,3 +3080,57 @@ right (the book: a field reading its own name reads itself); the place was wrong
 braces) and `W-COPY-HIDES` (a name read beside `..x` that is a copied field, with a name of the
 same spelling outside that is not the same field). Either is added as a step of why to an
 error the compile ends with ("perhaps line 280: …").
+## 2026-11-27 — The old state model retired (ev-rustapp-3)
+
+- **The sensor on events** (`crates/graph/examples/sensor/sensor.graph`, `sensor.rs`, the
+  book's sensor chapter, `crates/graph-web/examples/sensor.notebook`): Rust hands in
+  `Samples: { counts: Window }` to `"adc"`; `Monitor: Machine: Sender` steps on it (`{ pressure,
+  smooth, rate }: match event { Init => …, s: Samples => match s.counts { [] => before, counts
+  => … } }`) and sends `Measured` to `display`; `alarm` watches `monitor.smooth > limit` and
+  sends `Log` to `console` at each crossing. An empty window changes nothing (the program says
+  what it means). `sensor.out` is unchanged. `tests/sensor.rs` hands the same windows to the
+  generated `App` and to the evaluator.
+- **The tour's Rust step** (`examples/tour/10_rust.notebook`): `scale` stays a struct Rust
+  runs; the counter is a `Machine` that sends `Shown` to `screen` (`tour_rust.rs` hands it
+  clicks). A machine is tried with a history in parentheses (`try_count`), not as a statement
+  (a statement whose value is a `Sender` is a live thing and sends at `Start`).
+- **The event generator** (`app.rs`), general rules: a library operator of struct values
+  (`a - b` reads the field `sub` of the side that has it, given `left` and `right`); a struct
+  narrowed by a struct worked out (its pieces and given fields) and a copy with fields over it
+  (`{ ..a, amount: … }`); copies inside a piece (`{ ..no_dims, m: 2 }`); a program's struct
+  whose every field is given is a value, not a set; a struct made by narrowing a definition
+  is in it; the library's number sets tested by Rust type; a list of a set the program gives
+  a store (`export Window = graph_std::PoolVec<u16, 8>;`) is that store, its `sum` (exact, in
+  the narrowest unsigned type) and `len`, `.float`; `[]` over a run-time list is `is_empty()`;
+  a test of an `Option` against a value is `Some(…)`; an exact number meeting a float is a
+  float; `match a + b { t: Int64 => t, _ => d }` is `a.checked_add(b)`; the fields taken apart
+  from one `match` are one state, kept together when any reads `before`, the step one `match`
+  with a `let` for a field the others read; operands parenthesised by precedence; a
+  guard-only `match` is an `if`; the kind's own fields hide outer names inside an event's
+  braces (`Total: { total }` is `total: ^total`).
+- **Removed:** kept fields (`next`'s lowering in `lower.rs`, `PortKind::Kept`, the
+  `step()`/`carry` code of `lazy.rs` and `lib.rs`, the kept-field door checks; `next` is no
+  longer a reserved field); the runner kinds Steps and Messages (`graph_codegen::runner`:
+  `Facts` is now read from the expansion, `Kind::Events` runs the program's `App`;
+  `targets/runners/steps.rs`, `messages.rs`, `plain_cells.rs`); `/api/run`'s `next` and the
+  flow's `kept`/`kept_by`; the Application tab's Steps controls (the Messages composer is now
+  the Events composer: an `In`, Send, Undo, replay to here, Reset; a program on events gets an
+  `App` section of its own). The `settle` arm of `impl_graph!` stays: it is the eager lowering
+  of structs that may trap (template recursion), not the state model; `worked_out` and
+  `Graph::cells` stay for the plain cell's `ran`.
+- **Targets** (generated/target lines, ratio): `events_monitor.rs` 131/81 (1.62),
+  `scale_counter.rs` 117/110 (1.06), `events_order.rs` 105/50 (2.10), `events_rally.rs` 86/60
+  (1.43; the generator now writes no queue at `Start` when nothing sends or watches there), `events_mirror.rs` 142/71 (2.00); `thermostat_ui.rs` without kept fields 143/144.
+  `monitor.rs` is gone.
+- **Tests** (after merging codegen-loop-4 and ev-fix-2): graph 382, graph-compiler 751,
+  graph-codegen 133 (targets 113), graph-web 183, graph-html 58, graph-repl 42, cargo-graph 49,
+  graph-std 41, graph-syntax 40, graph-ui 13, htmx-demo 7, graph-runtime 2: all pass (`work_without_end_stops_with_e_too_big` alone).
+  Browser suites against a server of this branch: application 134, examples 208, waiting
+  426, events 19, regressions 24, none failing. The Application tab runs only the `App` of a
+  program on events (the tour's `scale` beside it is run by the plain cell, picked by hand).
+- **Left** (TODO.md, "State and events"): a list with no store the program gives
+  (`[UInt16; <= 8]` alone) is not built in an `In`; the generator against the queue targets (a cascade
+  known when compiling worked out breadth first with no queue; watches looking again in place), a `Machine` on one kind taking that
+  kind's fields, a watch whose first look sends nothing kept as a plain value when `old` is
+  read; the lint's `W-UNUSED` on the `to` of an event sent and the `id` of a thing nothing
+  addresses (`examples.rs`' `WARNED`).

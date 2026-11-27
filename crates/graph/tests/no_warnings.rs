@@ -46,5 +46,7 @@ fn generated_code_has_no_warnings() {
     let q = two::P::new(two::PInputs { v: 1 });
     assert_eq!(q.out(), 2);
     assert_eq!(units::Pace::SPEED_UNIT.short_name, "km/h");
-    assert_eq!(sensor::Monitor::SENSOR_CAL.offset, 12);
+    // (the sensor is a program on events: its `App`)
+    let (mut app, _) = sensor::App::new();
+    assert_eq!(app.handle(sensor::In::Samples { to: sensor::To::Topic("adc".into()), counts: Default::default() }).len(), 1);
 }

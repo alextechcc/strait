@@ -25,8 +25,7 @@ These names are **reserved**: no struct of yours may have a field called `min`,
 `abs` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `neg` `eq`
 `cmp`, and `repr` and `display`, are the exception that is not one: any struct may give
 them, which is what [Operators](../operators/README.md) is for.
-`first`, `rest` and `len` are what make a struct a list, and `next` belongs to Rust
-([Rust](../rust/README.md)).
+`first`, `rest` and `len` are what make a struct a list.
 
 `type` is not among them: it is a field name like any other, and the prelude's rule
 ([Rules](../for/rules.md), "The default module's rule") says it is `true`. A struct type

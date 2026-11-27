@@ -1,7 +1,9 @@
-//! The sensor pipeline example (`examples/sensor/sensor.graph`): its run, what does not
-//! build, and that everything known when compiling is folded.
+//! The sensor example (`examples/sensor/sensor.graph`) on events: the generated `App` and the
+//! evaluator's runtime are handed the same windows and send the same, event by event; what
+//! does not build; and that everything known when compiling is folded.
 
-use graph::graph_std::{ListStore, ListView, PoolVec};
+use graph::graph_std::{ListStore, PoolVec};
+use graph_compiler::book::events::{App as Evaluated, Sent};
 
 mod sensor {
     graph::graph! {
@@ -11,8 +13,30 @@ mod sensor {
 
 use sensor::*;
 
-fn window(xs: &[u16]) -> PoolVec<u16, 8> {
+fn window(xs: &[u16]) -> Window {
     PoolVec::from_members(xs.iter().copied())
+}
+
+/// What the app sent, as the evaluator writes it.
+fn texts(out: &[Out]) -> Vec<String> {
+    out.iter()
+        .map(|o| match o {
+            Out::Measured { pressure, smooth, rate } => format!(
+                "Measured: {{ to: display, pressure: {pressure}.float, smooth: {smooth}.float, rate: {rate}.float }}"
+            ),
+            Out::Log { level, message } => format!("Log: {{ to: console, level: {level:?}, message: {message:?} }}"),
+        })
+        .collect()
+}
+
+fn evaluated(out: &[Sent]) -> Vec<String> {
+    out.iter().map(|s| s.to_string()).collect()
+}
+
+fn evaluator() -> (Evaluated, Vec<Sent>) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/sensor");
+    let source = std::fs::read_to_string(dir.join("sensor.graph")).unwrap();
+    Evaluated::with_files(&source, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The pressure the program gives for a mean count, worked out here by hand: calibration of
@@ -22,90 +46,72 @@ fn by_hand(mean: f64) -> f64 {
     (volts - 0.2) / 0.03
 }
 
+/// The Rust and the evaluator agree, window by window: the same pressures, smoothed the same,
+/// and the same log lines at the same windows; an empty window changes nothing.
 #[test]
-fn the_pressure_follows_the_counts() {
-    let s = Monitor::new(MonitorInputs {
-        samples: window(&[2730, 2734, 2729]),
-        avg: 50.0,
-        last: 50.0,
-        alarm: false,
-    });
-    let mean = (2730.0 + 2734.0 + 2729.0) / 3.0;
-    assert!(
-        (s.p() - by_hand(mean)).abs() < 1e-9,
-        "{} {}",
-        s.p(),
-        by_hand(mean)
-    );
-    // smoothing: a quarter of the way from what was kept
-    assert!((s.smooth() - (50.0 + (s.p() - 50.0) * 0.25)).abs() < 1e-9);
-    assert!((s.rate() - (s.p() - 50.0)).abs() < 1e-9);
-    assert!(s.events().view().is_empty());
+fn the_app_and_the_evaluator_send_the_same() {
+    let (mut ev, first) = evaluator();
+    let (mut app, start) = App::new();
+    assert_eq!(texts(&start), evaluated(&first));
+    let windows: [&[u16]; 14] = [
+        &[2110, 2114, 2109],
+        &[2112, 2108],
+        &[3900, 3910, 3895, 3905],
+        &[],
+        &[3905, 3900],
+        &[3910],
+        &[3902, 3899, 3904],
+        &[3900],
+        &[1500, 1490],
+        &[4095, 4095, 4095, 4095, 4095, 4095, 4095, 4095],
+        &[0],
+        &[1495],
+        &[1500, 1505, 1498],
+        &[1497],
+    ];
+    let mut logs = 0;
+    for w in windows {
+        let text = format!("Samples: {{ to: \"adc\", counts: {w:?} }}");
+        let a = texts(&app.handle(In::Samples { to: To::Topic("adc".into()), counts: window(w) }));
+        let b = evaluated(&ev.handle(&text).unwrap_or_else(|e| panic!("{text}: {e}")));
+        assert_eq!(a, b, "{text}");
+        logs += a.iter().filter(|t| t.starts_with("Log")).count();
+    }
+    assert_eq!(logs, 4);
+    // a window on another channel is heard by nobody
+    let a = app.handle(In::Samples { to: To::Topic("other".into()), counts: window(&[1]) });
+    let b = ev.handle("Samples: { to: \"other\", counts: [1] }").unwrap();
+    assert!(a.is_empty() && b.is_empty());
 }
 
 #[test]
-fn events_are_emitted_once_per_crossing() {
-    let mut g = Monitor::new(MonitorInputs {
-        samples: window(&[2730]),
-        avg: 50.0,
-        last: 50.0,
-        alarm: false,
-    });
+fn the_pressure_follows_the_counts() {
+    let (mut app, _) = App::new();
+    let out = app.handle(In::Samples { to: To::Topic("adc".into()), counts: window(&[2730, 2734, 2729]) });
+    let [Out::Measured { pressure, smooth, rate }] = out.as_slice() else { panic!("{out:?}") };
+    let p = by_hand((2730.0 + 2734.0 + 2729.0) / 3.0);
+    assert!((pressure - p).abs() < 1e-9, "{pressure} {p}");
+    // smoothing: a quarter of the way from where it starts, 50 kPa
+    assert!((smooth - (50.0 + (p - 50.0) * 0.25)).abs() < 1e-9);
+    assert!((rate - (p - 50.0)).abs() < 1e-9);
+}
+
+#[test]
+fn a_log_line_once_per_crossing() {
+    let (mut app, start) = App::new();
+    assert!(start.is_empty());
     let mut log = Vec::new();
-    for (i, r) in [
-        &[2730u16][..],
-        &[4095, 4095],
-        &[4095],
-        &[4095],
-        &[4095],
-        &[4095],
-        &[1000],
-        &[1000],
-        &[1000],
-        &[1000],
-        &[1000],
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if i > 0 {
-            g.step();
-        }
-        g.set_samples(window(r));
-        for e in g.events().view().iter() {
-            log.push((e.level.to_string(), e.message.to_string()));
+    for w in [&[2730u16][..], &[4095, 4095], &[4095], &[4095], &[4095], &[4095], &[1000], &[1000], &[1000], &[1000], &[1000]] {
+        for o in app.handle(In::Samples { to: To::Topic("adc".into()), counts: window(w) }) {
+            if let Out::Log { level, message } = o {
+                log.push((level.to_string(), message.to_string()));
+            }
         }
     }
     assert_eq!(log.len(), 2, "{log:?}");
     assert_eq!(log[0].0, "warn");
-    assert!(
-        log[0].1.starts_with("pressure ") && log[0].1.ends_with("kPa is above 80 kPa"),
-        "{log:?}"
-    );
-    assert_eq!(
-        log[1],
-        (
-            "info".to_string(),
-            "pressure is back below the limit".to_string()
-        )
-    );
-}
-
-#[test]
-fn the_kept_fields_carry_over() {
-    let mut g = Monitor::new(MonitorInputs {
-        samples: window(&[3000]),
-        avg: 0.0,
-        last: 0.0,
-        alarm: false,
-    });
-    let p0 = g.p();
-    g.step();
-    g.set_samples(window(&[3000]));
-    // the next instant sees the first one's pressure as `last`: no change
-    assert!(g.rate().abs() < 1e-9);
-    assert!(g.p() == p0);
-    assert!(g.inputs().last == p0);
+    assert!(log[0].1.starts_with("pressure ") && log[0].1.ends_with("kPa is above 80 kPa"), "{log:?}");
+    assert_eq!(log[1], ("info".to_string(), "pressure is back below the limit".to_string()));
 }
 
 // ---------------------------------------------------------------- does not build
@@ -155,42 +161,12 @@ fn a_pressure_that_is_volts_does_not_build() {
 
 // ---------------------------------------------------------------- folded
 
-fn constant_steps(src: &str) -> Vec<String> {
-    let src = src.to_string();
-    std::thread::Builder::new()
-        .stack_size(256 << 20)
-        .spawn(move || {
-            let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
-            let _ = std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"));
-            graph_codegen::constant_steps(ts).expect("builds")
-        })
-        .unwrap()
-        .join()
-        .unwrap()
-}
-
-#[test]
-fn no_run_time_step_reads_only_constants() {
-    assert_eq!(constant_steps(&with_sensor("")), Vec::<String>::new());
-}
-
 #[test]
 fn the_calibration_is_folded_into_one_constant() {
     let code = expand(&with_sensor(""));
     // channel 0's gain times the volts per count, worked out when compiling
     use graph_compiler::value::{rat, rat_to_f64};
-    let k = rat_to_f64(&(rat(10021) / rat(10000) * rat(33) / rat(10) / rat(4096)));
-    // (written as Rust spells a long literal: in digit groups)
-    let (int, frac) = format!("{k}")
-        .split_once('.')
-        .map(|(a, b)| (a.to_string(), b.to_string()))
-        .unwrap();
-    let frac: String = frac
-        .chars()
-        .enumerate()
-        .flat_map(|(i, c)| (i > 0 && i % 3 == 0).then_some('_').into_iter().chain([c]))
-        .collect();
-    let k = format!("{int}.{frac}");
+    let k = format!("{}", rat_to_f64(&(rat(10021) / rat(10000) * rat(33) / rat(10) / rat(4096))));
     assert!(code.contains(&k), "no `{k}` in the code");
     // and nothing about units is left: no operator field, no scale division
     assert!(!code.contains("NotMine"));

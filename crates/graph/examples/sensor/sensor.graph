@@ -1,6 +1,8 @@
-// A sensor: raw counts from Rust in, a pressure out, smoothed, with an event when it crosses a
-// limit (book/src/sensor). Run it: `cargo run -p graph --example sensor` (sensor.rs; output in
-// sensor.out). In plain words: examples/WALKTHROUGH.md, "A sensor". Built on the units library:
+// A sensor: windows of raw counts handed in by Rust, a pressure sent out, smoothed, with a log
+// line when it crosses a limit (book/src/sensor). Run it: `cargo run -p graph --example sensor`
+// (sensor.rs; output in sensor.out), or `cargo graph run` on this file with lines like
+// `Samples: { to: "adc", counts: [2110, 2114] }`. In plain words: examples/WALKTHROUGH.md,
+// "A sensor". Built on the units library:
 
 include "../units/units.graph";
 
@@ -46,48 +48,69 @@ channel: {
 
 // ---------------------------------------------------------------- what is kept small
 
-// up to eight raw samples a settle, and up to two events, in fixed pools: no heap
+// up to eight raw samples a step, in a fixed pool: no heap
 Window: [UInt16; <= 8];
 export Window = graph_std::PoolVec<u16, 8>;
 
-Event:  { level: Str, message: Str };
-Events: [Event; <= 2];
-export Events = graph_std::PoolVec<Event, 2>;
+// ---------------------------------------------------------------- the events
+
+// what Rust hands in at each step, to the channel "adc": the raw counts read since the last
+Samples: { id, counts: Window };
+// what the program sends out: each step's pressures, and a log line at each crossing
+Measured: { id, pressure: Float64, smooth: Float64, rate: Float64 };
+Log:      { id, level: Str, message: Str };
+// the things outside they go to
+display: Entity: { id };
+console: Entity: { id };
 
 limit: 80.float;
 
 // ---------------------------------------------------------------- the monitor
 
-monitor: {
-    samples: Window,
-    sensor: channel: {
-        cal:   calibration[0],
-        count: samples.sum.float / samples.len.float,
+// the pressure of the newest window, smoothed, and how fast it changes; it starts at 50 kPa
+Monitor: Machine: Sender: {
+    on: [Samples],
+    { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
+        Init => { pressure: 50.float, smooth: 50.float, rate: 0.float },
+        s: Samples => match s.counts {
+            // an empty window changes nothing
+            [] => before,
+            counts => {
+                pressure: (channel: {
+                    cal:   calibration[0],
+                    count: counts.sum.float / counts.len.float,
+                }).pressure.amount,
+                smooth: before.smooth + (pressure - before.smooth) * 0.25,
+                rate:   pressure - before.pressure,
+            },
+        },
     },
+    events_out: match event {
+        _: Samples => [Measured: { to: display, pressure, smooth, rate }],
+        _          => [],
+    },
+};
+monitor: Monitor: Receiver: { listens_to: ["adc"] };
 
-    avg:   Float64,  // kept: the smoothed pressure, kPa
-    last:  Float64,  // kept: the pressure at the settle before
-    alarm: Bool,     // kept: whether the pressure is above the limit
-
-    p:      sensor.pressure.amount,
-    smooth: avg + (p - avg) * 0.25,
-    rate:   p - last,
-    high:   smooth > limit,
-
-    // once per crossing: only when `high` differs from what was kept
-    events: Events: match [high, alarm] {
-        [true, false] => [Event: {
-            level:   "warn",
-            message: f"pressure {smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-        }],
-        [false, true] => [Event: {
-            level:   "info",
-            message: "pressure is back below the limit",
-        }],
+// once per crossing: the runtime watches whether the smoothed pressure is above the limit
+HighChanged: { id, old: Bool | None, new: Bool };
+alarm: Receiver: Sender: {
+    id,
+    watch: Watch: { value: monitor.smooth > limit, on_change: HighChanged },
+    events_out: match events_in[-1] {
+        c: HighChanged => match [c.old, c.new] {
+            [false, true] => [Log: {
+                to:      console,
+                level:   "warn",
+                message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+            }],
+            [true, false] => [Log: {
+                to:      console,
+                level:   "info",
+                message: "pressure is back below the limit",
+            }],
+            _ => [],
+        },
         _ => [],
     },
-
-    next: { avg: smooth, last: p, alarm: high },
 };
-
-export monitor;

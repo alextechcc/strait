@@ -12,9 +12,7 @@
 //! them and `update` changes several at once. Every output of both is a few machine
 //! operations on the inputs (`clicks.len` is a stored length), cheaper than the test of a
 //! cell, so neither struct has a cell: each getter works its output out when read, and
-//! `update` has nothing to forget. `acc`'s `total` is kept: `step()` moves to the next
-//! instant, where `total` is what `next.total` is now (the output `total`); `update`
-//! changing it sets it, as if given anew.
+//! `update` has nothing to forget.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Heat: id; Cool: id; Off: id;
@@ -29,7 +27,7 @@ thermostat: {
 };
 export thermostat;
 acc: { clicks: [Int32; _], step: Int32, total: Int64, grown: total + clicks.len * step,
-       next: { total: Int64: match grown { t: Int64 => t, _ => 0 } }, big: next.total > 5 };
+       fitted: Int64: match grown { t: Int64 => t, _ => 0 }, big: fitted > 5 };
 export acc;
 "#;
 
@@ -130,9 +128,9 @@ mod acc {
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ::graph_ui::Interface)]
     pub struct AccOutputs {
-        pub total: i64,
-        pub big: bool,
         pub grown: i128,
+        pub fitted: i64,
+        pub big: bool,
     }
     impl Acc {
         /// Nothing to test: each input is of its set's type.
@@ -140,13 +138,11 @@ mod acc {
         pub const fn new(inputs: AccInputs) -> Self {
             Self { inputs }
         }
-        /// The inputs the outputs are worked out from: `total` is the kept value of this
-        /// instant.
+        /// The inputs the outputs are worked out from.
         pub const fn inputs(&self) -> &AccInputs {
             &self.inputs
         }
-        /// Changes the inputs at once; a `total` changed here is the kept value, as if given
-        /// anew (nothing is kept to forget, nothing can be refused).
+        /// Changes the inputs at once (nothing is kept to forget, nothing can be refused).
         pub fn update(&mut self, f: impl FnOnce(&mut AccInputs)) {
             f(&mut self.inputs);
         }
@@ -159,28 +155,27 @@ mod acc {
         pub fn set_step(&mut self, v: i32) {
             self.update(|i| i.step = v);
         }
-        /// The next instant: the kept `total` becomes what `next.total` is now.
-        pub fn step(&mut self) {
-            self.inputs.total = self.total();
+        /// `update(|i| i.total = v)`.
+        pub fn set_total(&mut self, v: i64) {
+            self.update(|i| i.total = v);
         }
         /// `total + clicks.len * step`, exact in an `i128`: not worth a cell.
         pub fn grown(&self) -> i128 {
             let AccInputs { total, clicks, step } = &self.inputs;
             i128::from(*total) + clicks.len() as i128 * i128::from(*step)
         }
-        /// `next.total`: `grown` when it is an `Int64`, else 0 (what the next instant's
-        /// `total` is).
-        pub fn total(&self) -> i64 {
+        /// `grown` when it is an `Int64`, else 0.
+        pub fn fitted(&self) -> i64 {
             i64::try_from(self.grown()).unwrap_or(0)
         }
-        /// `next.total > 5`.
+        /// `fitted > 5`.
         pub fn big(&self) -> bool {
-            self.total() > 5
+            self.fitted() > 5
         }
         /// The outputs by value.
         #[must_use]
         pub fn to_outputs(&self) -> AccOutputs {
-            AccOutputs { total: self.total(), big: self.big(), grown: self.grown() }
+            AccOutputs { grown: self.grown(), fitted: self.fitted(), big: self.big() }
         }
     }
     ::graph_runtime::impl_graph!(Acc, AccInputs, AccOutputs, Infallible, ok);
@@ -227,19 +222,15 @@ mod scenarios {
         });
         assert_eq!(*g.inputs(), ThermostatInputs { target: 18.0, celsius: 18.0, mode: Mode::Cool });
         assert!(!g.on());
-        // the kept `total`: what `next.total` says, at the next instant; given anew, read now
         let mut a = Acc::new(AccInputs { total: 0, clicks: vec![1, 2].into(), step: 1 });
-        assert_eq!(a.total(), 2);
-        a.step();
-        assert_eq!(a.inputs().total, 2);
-        assert_eq!(a.total(), 4);
+        assert_eq!(a.fitted(), 2);
         a.update(|i| {
             i.total = 10;
             i.step = 3;
         });
-        assert_eq!(a.total(), 16);
+        assert_eq!(a.fitted(), 16);
         // out of `Int64`: 0
         a.update(|i| i.total = i64::MAX);
-        assert_eq!((a.grown(), a.total(), a.big()), (i64::MAX as i128 + 6, 0, false));
+        assert_eq!((a.grown(), a.fitted(), a.big()), (i64::MAX as i128 + 6, 0, false));
     }
 }

@@ -181,7 +181,7 @@ pub const EXAMPLES: &[Example] = &[
     },
     Example {
         id: "sensor",
-        title: "A sensor (section 14)",
+        title: "A sensor (on events)",
         source: SENSOR,
         dir: "crates/graph-web/examples",
     },
@@ -586,14 +586,14 @@ mod tests {
         assert!(hello.iter().any(|c| !c.markdown && c.code.ends_with("answer: 42")));
     }
 
-    /// The sensor's first code cell declares its inputs and ends with `alarm: Bool;`: kept,
-    /// it shows nothing (its input's control is there).
+    /// The sensor's first code cell declares its window and ends with `;`: kept, it shows
+    /// nothing.
     #[test]
     fn a_cell_of_inputs_keeps_its_semicolon() {
         let cells = example_notebook("sensor").unwrap();
-        let decl = cells.iter().find(|c| !c.markdown && c.code.contains("alarm:")).unwrap();
-        assert!(decl.code.contains("alarm:   Bool;"), "{}", decl.code);
-        assert!(crate::values::defined_names(&decl.code).contains(&"alarm".to_string()));
+        let decl = cells.iter().find(|c| !c.markdown && c.code.contains("Window:")).unwrap();
+        assert!(decl.code.contains("Window: [UInt16; <= 8];"), "{}", decl.code);
+        assert!(crate::values::defined_names(&decl.code).contains(&"Window".to_string()));
         assert_eq!(crate::values::defined_names("a: 1;\nb: Bool  // shown"), ["a", "b"]);
     }
 }

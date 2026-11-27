@@ -456,11 +456,11 @@ fn field_editor(set: &str, shape: &S, default: Option<(String, bool)>, shown: bo
 }
 
 /// A struct Rust runs, as lowering says it (`graph_compiler`'s `RunnerInfo`): what it is
-/// given (path, kind, kept) and what it gives.
+/// given (path, kind) and what it gives.
 struct Runner {
     name: String,
     rust_name: String,
-    inputs: Vec<(Vec<String>, String, bool)>,
+    inputs: Vec<(Vec<String>, String)>,
     outputs: Vec<Vec<String>>,
 }
 
@@ -902,11 +902,6 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
             .and_then(|t| crate::ui::shape_value(&shape, &t))
             .or_else(|| serde_json::from_str(&graph_codegen::runner::start_of(&ui).to_string()).ok())
             .map(|v| json!([v]));
-        let kept_by: Vec<String> = runners
-            .iter()
-            .filter(|r| r.inputs.iter().any(|(p, _, kept)| *kept && input_of(&r.name, p).as_ref() == Some(name)))
-            .map(|r| r.name.clone())
-            .collect();
         let cell = cells.iter().rev().find(|c| defined_names(&c.code).contains(name)).map(|c| c.id.clone());
         out_inputs.push(json!({
             "path": name,
@@ -916,8 +911,6 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
             "value": given_value.map(|v| json!([v])),
             // (the value taken, as the language writes it)
             "text": taken.iter().find(|(p, ..)| p == name).map(|(_, t, _)| t.clone()),
-            "kept": !kept_by.is_empty(),
-            "kept_by": kept_by,
             "cell": cell,
             "from": marks.from.values().flatten().fold(Vec::<String>::new(), |mut a, n| { if !a.contains(n) { a.push(n.clone()); } a }),
             "options": options,
@@ -932,14 +925,14 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
         let ins: Vec<Value> = r
             .inputs
             .iter()
-            .map(|(path, kind, kept)| {
+            .map(|(path, kind)| {
                 let input = input_of(&r.name, path);
                 if let Some(top) = &input {
                     if !taken_by_some.contains(top) {
                         taken_by_some.push(top.clone());
                     }
                 }
-                let mut x = json!({ "path": path.join("."), "kind": kind, "kept": kept, "input": input });
+                let mut x = json!({ "path": path.join("."), "kind": kind, "input": input });
                 // a field of its own that `run` takes (a Messages runner's `was`): its set
                 // as the program says it, and the editor that set gives
                 if input.is_none() {

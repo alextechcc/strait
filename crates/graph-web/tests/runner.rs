@@ -171,20 +171,18 @@ fn a_run_works_out_only_what_changed_and_a_refused_one_changes_nothing() {
     assert_eq!(out["output"]["Ok"]["p"], json!({ "a": "n is 1", "b": "m is 5" }), "{out}");
     assert!(ran(&out).is_empty(), "{out}");
 
-    // Steps: a refused step is not taken either
-    let program = "acc: { inc: Int32, total: Int64, inc <= 10: true, grown: total + inc,\n  next: { total: Int64: match grown { t: Int64 => t, _ => 0 } } };";
+    // a program on events: the Events cell keeps its `App` and hands it one event a run
+    let program = "Add: { id, n: Int32 };\nTotal: { id, total: Int64 };\nscreen: Entity: { id };\nAcc: Machine: Sender: { on: [Add], { total: Int64 }: match event { Init => { total: 0 }, a: Add => { total: match before.total + a.n { t: Int64 => t, _ => 0 } } }, events_out: [Total: { to: screen, total }] };\nacc: Acc: Receiver: { id };";
     let mut sid = notebook(&app, program);
-    let r = runner(&app, &mut sid, &[("kind", "Steps")]);
-    assert_eq!(r["kind"], "Steps", "{r}");
+    let r = runner(&app, &mut sid, &[]);
+    assert_eq!(r["kind"], "Events", "{r}");
     assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
-    assert!(r["cell"].as_str().unwrap().contains("next.step();"), "{}", r["cell"]);
-    let step = |sid: &mut Option<String>, inc: i32| runner(&app, sid, &[("run", &json!({ "inc": inc, "total": 0 }).to_string())])["run"].clone();
-    let total = |out: &Value| out["output"]["Ok"]["acc"]["total"].clone();
-    assert_eq!(total(&step(&mut sid, 1)), 1);
-    assert_eq!(total(&step(&mut sid, 1)), 2);
-    let out = step(&mut sid, 11);
-    assert!(out["output"]["Err"].is_string(), "{out}");
-    assert_eq!(total(&step(&mut sid, 1)), 3, "the refused step was not taken");
+    assert!(r["cell"].as_str().unwrap().contains("program.handle(event)"), "{}", r["cell"]);
+    let add = |sid: &mut Option<String>, n: i32| runner(&app, sid, &[("run", &json!({ "event": { "Add": { "to": "Acc", "n": n } } }).to_string())])["run"].clone();
+    let totals = |out: &Value| -> Vec<Value> { out["output"]["Ok"].as_array().unwrap_or_else(|| panic!("{out}")).iter().map(|o| o["Total"]["total"].clone()).collect() };
+    // the first run hands in `Start` first: what it sent comes before the event's answer
+    assert_eq!(totals(&add(&mut sid, 2)), [json!(0), json!(2)]);
+    assert_eq!(totals(&add(&mut sid, 3)), [json!(5)]);
 }
 
 const OWN: &str = r#"use graph_runtime::Graph;

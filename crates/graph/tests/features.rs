@@ -27,50 +27,6 @@ fn makes_rust(src: &str, name: &str) {
     assert!(!code.contains(&format!("`{name}`: E-")), "{code}");
 }
 
-// ---------------------------------------------------------------- kept fields and events
-
-/// Was `counter` with `Events` and `Kept`; now section 12's `counter`: a list input of what
-/// happened since the instant before, and a kept field named in `next`.
-const COUNTER: &str = "main: {
-    clicks: [Int32; _],
-    step:   Int32,
-    count:  Int64,
-    total:  count + clicks.len * step,
-    next:   { count: (wrap: { n: total, into: Int64 }).value },
-    big:    next.count > 5,
-};";
-
-#[test]
-#[ignore = "OPEN_QUESTIONS #11: `total` is an `Int`, and whether `clicks` is reset at each step; and #1 (`wrap`'s `into`)"]
-fn events_and_kept_state() {
-    makes_rust(COUNTER, "main");
-    // Run: `Main::new(MainInputs { step: 2, count: 0 })`; two clicks give
-    // count 4; the next step has no clicks and keeps 4 with `big` false; one click of 7
-    // makes `big` true and `count` 6.
-}
-
-mod kept {
-    // a kept field without a list input: `count` is what `next.count` was at the instant
-    // before (book_rust.rs has the same shape; here it carries a count of steps)
-    graph::graph! {
-        main: { step: Int32, count: Int64, grown: count + step,
-                next: { count: Int64: match grown { t: Int64 => t, _ => 0 } },
-                big: next.count > 5 };
-        export main;
-    }
-}
-
-#[test]
-fn kept_state_is_what_next_said() {
-    let mut g = kept::Main::new(kept::MainInputs { step: 2, count: 0 });
-    assert_eq!(g.count(), 2);
-    g.step();
-    assert_eq!((g.inputs().count, g.count()), (2, 4));
-    g.step();
-    assert_eq!(g.count(), 6);
-    assert!(g.big());
-}
-
 // ---------------------------------------------------------------- sources
 
 /// Was a `Source` with `Pending`; now a source is a field with no fields known, read with

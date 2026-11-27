@@ -27,9 +27,9 @@
 //   pick; the user picked taken away, the pick is marked refused and keeps its value;
 // - an export's inputs are those it lists and those its fields read (`Out: { total: n + m }`
 //   takes n and m);
-// - the sensor is kept by steps: Step, ×10, the step in the header, the last steps in a
-//   fold-out, the kept inputs marked "↺ kept" and read-only after the first step, Reset;
-// - the counter is kept by messages: Send, its output `now`, Undo, replay to here;
+// - the sensor is a program on events: its `App` in a section of its own, an event composed
+//   and sent (a window to the channel "adc"), what it sent listed, the count of events in the
+//   header, Undo, replay to here, Reset;
 // - the Rust is under a closed curtain, read-only; Edit makes it Custom; picking a kind puts
 //   it aside (and it can be restored); "Back to the generated Rust";
 // - TodoMVC's page, an output of its export, can be clicked in the tab;
@@ -50,7 +50,6 @@ const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
 
 const THERMO = 'Heat: id; Cool: id; Off: id;\nMode: Heat | Cool | Off;\ncelsius: Float64;\nmode: Mode;\nlevel: in 1..=5;\nexport Thermostat: { celsius, mode, level,\n    fahrenheit: celsius * 1.8 + 32.0,\n    on: match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },\n    boost: level * 10 };\n';
-const COUNTER = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
 
 async function open(viewport, scheme, phone) {
   const ctx = await browser.newContext({ viewport, colorScheme: scheme, hasTouch: phone });
@@ -208,48 +207,34 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await toApp();
   check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["n","m"]', 240000), `${label}: an export's inputs are those its fields read too (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
 
-  // ---- Steps: the sensor
+  // ---- Events: the sensor
   await toNotebook();
   await page.selectOption("#examples", "sensor");
-  check(await until(async () => /Sensor · steps/.test(await page.textContent("#rnstrip")), 240000), `${label}: the sensor is kept by steps (${await page.textContent("#rnstrip")})`);
-  await toApp();
-  check(await until(async () => await tabRow("avg").locator(".ap-kept").count() === 1 && await tabRow("samples").locator(".ap-kept").count() === 0), `${label}: a kept input is marked "↺ kept"`);
-  check(/next/.test(await tabRow("avg").locator(".ap-kept").getAttribute("title")), `${label}: explained in a tooltip`);
-  check(await page.locator("#apexports .ap-out").evaluateAll(rs => rs.map(r => r.dataset.o).join()) === "pressure,smooth,rate,high,events", `${label}: its outputs, no library plumbing (${await page.locator("#apexports .ap-out").evaluateAll(rs => rs.map(r => r.dataset.o).join())})`);
-  await tabRow("samples").locator(".vrow.vnew input.vnum").fill("1200"); await tabRow("samples").locator('.vrow[data-k="0"] input.vnum').press("Enter");
-  check(await until(async () => !(await page.locator("#rpstep").isDisabled()), 240000), `${label}: Step can be taken once the Rust is built`);
-  await page.click("#rpstep");
-  check(await until(async () => /step 1\b/.test(await page.textContent("#apexports .ap-sub"))), `${label}: Step takes a step, said in the header`);
-  check(await tabRow("avg").locator("input").first().isDisabled() && /now/.test(await tabRow("avg").locator(".inmeta").innerText()), `${label}: a kept input is read-only after the first step, showing what it is now (${await tabRow("avg").locator(".inmeta").innerText()})`);
-  check(!/null/.test(await tabRow("avg").locator(".inmeta").innerText()), `${label}: what it is now is a value`);
-  await page.click("#rpstep10");
-  check(await until(async () => /Sensor · steps · step 11/.test((await page.locator("#apexports .ap-h").innerText()).replace(/\s+/g, " "))), `${label}: ×10 takes ten (${await page.locator("#apexports .ap-h").innerText()})`);
-  check(await until(async () => /^\d+(\.\d+)?$/.test(await outV("Sensor", "smooth"))), `${label}: the outputs are what the last step gave (${await outV("Sensor", "smooth")})`);
-  check(await page.locator("#apmore").evaluate(d => !d.hidden && d.compareDocumentPosition(document.querySelector("#apexports .ap-outs")) === Node.DOCUMENT_POSITION_PRECEDING), `${label}: the last steps are in a fold-out under the outputs`);
-  await page.locator("#apmore").evaluate(d => { d.open = true; });
-  check(await page.locator("#apmore .rp-table tbody tr").count() === 11, `${label}: with a row for each step`);
-  if (!phone) {
-    check(await cellRow("alarm").count() === 1, `${label}: the sensor's alarm has its control at the cell that declares it`);
-  }
-  await page.click("#rpsreset");
-  check(await until(async () => /no step yet/.test(await page.textContent("#apexports .ap-sub")) && !(await tabRow("avg").locator("input").first().isDisabled())), `${label}: Reset starts again, the kept inputs editable`);
-
-  // ---- Messages: the counter
-  await toNotebook();
-  await page.click("#reset"); await page.waitForTimeout(800);
-  await program(COUNTER);
-  check(await until(async () => /step · messages/.test(await page.textContent("#rnstrip")), 240000), `${label}: the counter is kept by messages (${await page.textContent("#rnstrip")})`);
+  check(await until(async () => /events · 0 handed in/.test(await page.textContent("#rnstrip")), 240000), `${label}: the sensor is run on events (${await page.textContent("#rnstrip")})`);
   await toApp();
   check(await until(async () => !(await page.locator("#rpsend").isDisabled()), 240000), `${label}: Send can be used once the Rust is built`);
-  for (let k = 0; k < 3; k++) { await page.locator("#apbar .rp-composer select").selectOption({ label: "Inc" }); await page.click("#rpsend"); await until(async () => await page.locator("#rplog li button").count() === k + 1); }
-  check(await cellRow("Count").count() === 0 && await tabRow("Count").count() === 0, `${label}: the set Count is no input`);
-  check(await until(async () => /Count/.test(await tabRow("was").locator(".ap-set").textContent()) && await tabRow("was").locator("input.vnum").first().getAttribute("max") === "999"), `${label}: was has the editor of its set, Count`);
-  check(await until(async () => await outV("step", "now") === "3"), `${label}: three messages: now is 3 (${await outV("step", "now")})`);
-  await page.click("#rpundo");
-  check(await until(async () => await outV("step", "now") === "2" && await page.locator("#rplog li button").count() === 2), `${label}: Undo (${await outV("step", "now")})`);
+  const composer = page.locator("#apbar .rp-composer");
+  await composer.locator("select").first().selectOption({ label: "Samples" });
+  await page.waitForTimeout(300);
+  const to = composer.locator("select").nth(1);
+  if (await to.count()) await to.selectOption({ label: "Topic" });
+  await page.waitForTimeout(300);
+  const topic = composer.locator("input:not(.vnum)").first();
+  if (await topic.count()) { await topic.fill("adc"); await topic.press("Tab"); }
+  const add = composer.locator(".vrow.vnew input.vnum").first();
+  if (await add.count()) { await add.fill("4095"); await add.press("Enter"); }
+  await page.waitForTimeout(300);
+  for (let k = 0; k < 7; k++) { await page.click("#rpsend"); await until(async () => await page.locator("#rplog li").count() === k + 1); }
+  check(await until(async () => /events · 7 handed in/.test((await page.locator("#apexports .ap-h").first().innerText()).replace(/\s+/g, " "))), `${label}: each event handed in, counted in the header (${await page.locator("#apexports .ap-h").first().innerText()})`);
   await page.locator("#apmore").evaluate(d => { d.open = true; });
+  const log = await page.locator("#rplog").innerText();
+  check(/→ Measured, Log/.test(log), `${label}: what each event sent is listed by kind, the crossing's log line among them (${log.slice(0, 300)})`);
+  await page.click("#rpundo");
+  check(await until(async () => await page.locator("#rplog li").count() === 6), `${label}: Undo`);
   await page.locator('#rplog button[data-replay="0"]').click();
-  check(await until(async () => await outV("step", "now") === "1" && await page.locator("#rplog li button").count() === 1), `${label}: replay to here (${await outV("step", "now")})`);
+  check(await until(async () => await page.locator("#rplog li").count() === 1), `${label}: replay to here`);
+  await page.click("#rpmreset");
+  check(await until(async () => await page.locator("#rplog li").count() === 0), `${label}: Reset`);
 
   // ---- Edit: Custom, put aside, brought back, and the generated Rust again
   await page.click("#rprustsum");
@@ -258,13 +243,13 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await page.locator("#rnta .cm-content").evaluate(t => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
   await page.keyboard.type("\n// mine\n");
   await page.waitForTimeout(1500);
-  await page.selectOption("#rpkind", "Messages");
-  check(await until(async () => /generated: Messages/.test(await page.textContent("#rprustsum")) && /restore/.test(await page.locator('#rpkind option[value="custom"]').textContent())), `${label}: picking a kind puts it aside, to restore`);
+  await page.selectOption("#rpkind", "Events");
+  check(await until(async () => /generated: Events/.test(await page.textContent("#rprustsum")) && /restore/.test(await page.locator('#rpkind option[value="custom"]').textContent())), `${label}: picking a kind puts it aside, to restore`);
   await page.selectOption("#rpkind", "custom");
   check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && (await page.locator("#rnta .cm-content").evaluate(t => t.value)).includes("// mine")), `${label}: and it is brought back as it was`);
   await page.click("#rndefault");
-  check(await until(async () => /generated: Messages/.test(await page.textContent("#rprustsum"))), `${label}: "Back to the generated Rust"`);
-  check(await page.locator("#rprust").evaluate(d => d.open) && await rustHoldsNoValues(), `${label}: the Rust section, open, holds no input control and no output value (the counter's was, its now)`);
+  check(await until(async () => /generated: Events/.test(await page.textContent("#rprustsum"))), `${label}: "Back to the generated Rust"`);
+  check(await page.locator("#rprust").evaluate(d => d.open) && await rustHoldsNoValues(), `${label}: the Rust section, open, holds no input control and no output value`);
 
   // ---- a parameter of the runner that is no input of the program: a row of its own,
   // labelled the runner's, never under the Rust's curtain
@@ -290,7 +275,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await page.fill("#apeventtext", 'NewTodo: { to: todomvc, value: "Milk" }');
   await page.click("#apeventform button[type=submit]");
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event handed in from the tab changes the page in its cell");
-  check(await until(async () => /NewTodo/.test(await page.locator("#apeventlist").innerText()) && /browser: Insert/.test(await page.locator("#apeventlist").innerText()), 5000), `todomvc: the event is listed with what it sent (${await page.locator("#apeventlist").innerText()})`);
+  check(await until(async () => /NewTodo/.test(await page.locator("#apeventlist").innerText()) && /browser: .*Insert/.test(await page.locator("#apeventlist").innerText()), 5000), `todomvc: the event is listed with what it sent (${await page.locator("#apeventlist").innerText()})`);
   check(/NewTodo/.test(await page.locator("#apeventlog").textContent()), "todomvc: and it is in the log");
   check(errors.length === 0, `todomvc: nothing throws ${JSON.stringify(errors)}`);
   await ctx.close();
@@ -311,11 +296,9 @@ if (shots) for (const [label, viewport] of [["desktop", { width: 1600, height: 1
       await until(async () => /65\.3/.test(await page.locator('#apexports .ap-out[data-o="fahrenheit"]').innerText()), 60000);
     }
     if (ex === "sensor") {
-      await page.locator('#apexports .row.inp[data-p="samples"] .vrow.vnew input.vnum').fill("1200");
-      await page.locator('#apexports .row.inp[data-p="samples"] .vrow[data-k="0"] input.vnum').press("Enter");
-      await until(async () => !(await page.locator("#rpstep").isDisabled()), 240000);
-      await page.click("#rpstep10");
-      await until(async () => /step 10/.test(await page.textContent("#apexports .ap-sub")), 60000);
+      await until(async () => !(await page.locator("#rpsend").isDisabled()), 240000);
+      await page.click("#rpsend");
+      await until(async () => await page.locator("#rplog li").count() === 1, 60000);
     }
     if (ex === "todomvc") await until(async () => await page.locator("#apevents").isVisible(), 240000);
     await page.waitForTimeout(1500);
