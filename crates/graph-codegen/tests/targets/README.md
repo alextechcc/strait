@@ -438,3 +438,103 @@ no attribute that changes until it does); `events_in is [.._, Delete, .._]` is r
 (E-PATTERN, "fits the list in 2 ways") once a row has two `Delete`s, though the pattern
 names nothing. Not covered: keyed lists on the page (`keyed_changes` is not watched yet), and
 events nobody takes (`Unhandled`, an open question): the targets drop them.
+
+## Codegen loop 1 (2026-11-27): the general waste, measured over every target
+
+`targets_compare` now checks every target that has a program (it covered 15 of 27): `price`,
+`listed_struct`, `file_inputs`, `overlap`, `members`, `picks`, `typed`, `span`, `unique`,
+`thermostat_ui` and `counter` were added, each with the program its doc writes (a target
+that keeps its scenarios in `mod scenarios` is counted up to it). A `FORBIDDEN` pattern the
+target itself writes is allowed for that target (`use super::` where two structs share a
+type, `fn condition` in `unique`); one the generator still writes against its target is in
+`KNOWN_GAPS`, with why. `TARGETS_DUMP=dir` writes each program's generated Rust there.
+
+Generated lines against the target, before and after (ratio):
+
+| target | before | after |
+| --- | ---: | ---: |
+| `ordered_map` | 207/90 (2.30) | 157/90 (1.74) |
+| `fields_by_name` | 146/82 (1.78) | 133/82 (1.62) |
+| `positions` | 122/72 (1.69) | 73/72 (1.01) |
+| `unique` | 261/160 (1.63) | 197/160 (1.23) |
+| `members` | 343/219 (1.57) | 283/219 (1.29) |
+| `picks` | 213/137 (1.55) | 165/137 (1.20) |
+| `lists` | 330/232 (1.42) | 285/232 (1.23) |
+| `sets` | 52/38 (1.37) | 52/38 (1.37) |
+| `choices` | 342/258 (1.33) | 281/258 (1.09) |
+| `clamp` | 254/191 (1.33) | 227/191 (1.19) |
+| `page` | 282/212 (1.33) | 235/212 (1.11) |
+| `span` | 62/47 (1.32) | 53/47 (1.13) |
+| `thermostat_ui` | 177/144 (1.23) | 146/144 (1.01) |
+| `typed` | 148/124 (1.19) | 139/124 (1.12) |
+| `counter` | 97/83 (1.17) | 80/83 (0.96) |
+| `shares` | 189/168 (1.12) | 189/168 (1.12) |
+| `scale_counter` | 111/102 (1.09) | 111/102 (1.09) |
+| `listed_struct` | 63/58 (1.09) | 63/58 (1.09) |
+| `file_inputs` | 50/48 (1.04) | 50/48 (1.04) |
+| `overlap` | 119/117 (1.02) | 119/117 (1.02) |
+| `price` | 84/83 (1.01) | 84/83 (1.01) |
+| `card`, `pace`, `monitor`, `step_run`, `tagged` | 1.00, 1.00, 0.99, 0.97, 0.68 | 1.00, 1.00, 1.00, 0.97, 0.68 |
+
+The general rules changed (each with a test in `crates/graph/tests/target_rules.rs` or
+`graph-codegen`'s `tidy` tests):
+
+1. **A cell is for what costs, whatever it reads** (`lazy.rs`, `constant_time`): a step with no
+   cell is one that takes a few operations whatever its inputs hold. A list's length, one
+   member at a position (`first()`, `get(k)`), a text's length, a choice's alternative, a
+   comparison with a known value are a few operations; a walk (`for`, a comparison of two
+   lists or texts), a lookup in a map (hashing), and a text or list made are not. Before, any
+   step that read an input that is not `Copy` had a cell (`count: comments.len`, `ys[0] ??
+   0`, `on: match mode {…}`). Took 49 lines out of `positions`, and cells out of `members`,
+   `unique`, `choices`, `lists`, `thermostat_ui`, `counter`, `picks`.
+2. **A step nothing reads is not written** (`live_steps`): what Rust reads (outputs, kept
+   fields' next values), then each step the work of a step read names, as written; a step
+   the terms name but the Rust that works out its readers does not (the copy of
+   `ordered_map`'s pairs, `[[_, _]; _]` narrowing `items`) has no cell, no getter, no `fn`.
+   A private `fn` of a module nothing names is not written either (`tidy::drop_unused_fns`).
+3. **A struct's conditions with no cell to forget** (`lazy.rs`, `anew`): `new` tests them
+   where it makes the struct (no `check`), `update` is `let mut next = …; f(&mut next); *self
+   = Self::new(next)?;`. A condition the generator cannot name for what it tests (no set
+   names it, unlike `int8`), one expression called once with places for arguments, is written
+   where it is tested (`if !inputs.ids.as_slice().contains(&inputs.sel)`; `tidy`,
+   `IN_PLACE`).
+4. **A list walked where it is kept** (`Term::Each`): no `match coll { items => … }` when the
+   list is not made there, and a captured value that is a place is read where it is, not
+   bound first (`let cap = p1;`).
+5. **A member of a list made by a `for` is the `for`'s body on the member of the list it
+   walks** (`graph-compiler`, `Cx::index_term`, `position_term`, and the length test of
+   `[x, .._]` through `len_term`): `menu.values` is never made to read its first member
+   (`self.inputs.menu_pairs.as_slice()[0].1`).
+6. **An output that is an input as given is lent from the inputs** (`shown: selected` is
+   `&self.inputs.selected`), and **a step that only reads** (a field of an input, a list's
+   length) is written where it is read, not as a private getter (`fn s72(&self) -> i32`).
+7. **Tidying that did not happen**: `(&x).len()` kept its borrow (an earlier arm of the
+   tidy's `match` caught `len`/`iter`/`as_slice` first), `(&x).f` and `(&x.clone()).f` are
+   `x.f`; a program whose field is named `type` was not tidied at all (the keyword was made
+   raw after the tidy, so the file did not read as Rust); `{ let found = m.get(k);
+   found.is_some() }` is `m.get(k).is_some()`; `is_unique` is two statements, not four
+   `__`-named ones; a `Copy` member is copied, not `.clone()`d; a text compared with a known
+   one is compared with the literal (`x == "x"`, not `x == &String::from("x")`).
+
+What is left, by general cause (input for the next round):
+
+- **`Refusal::new(…)` laid out one argument a line** by `prettyplease` where the targets
+  write two lines: most of `sets` (1.37), `span`, `typed`, `clamp`, `members`. Formatting,
+  not work.
+- **A captured list converted to the loop body's run-time type** (`members`' `Thread`, the
+  one `KNOWN_GAPS` entry): the body takes `&graph_runtime::Vector<i32>`, so the condition
+  first copies the `VecList` into one. The body's parameter should be a slice.
+- **A list made by a `for` that becomes an output is made as a run-time `Vector` and then
+  copied into the output's `VecList`** (`ordered_map`'s `names`); a `for`'s list is pushed
+  into a persistent `Vector` one member at a time where `iter().map(…).collect()` would do.
+- **Two passes where one does** (`ordered_map`: "a key with two values" tested in a pass of
+  its own before the map is made, the map a persistent `graph_runtime::Map` built by
+  `insert` where the target makes a `HashMap` and answers `None` in the same pass).
+- **A struct output made only of reads** (`fields_by_name`'s `flat`): kept in a cell and lent,
+  as OPEN_QUESTIONS 78/80 decided for every struct output (`library.rs`' `again.value` is
+  lent); the target returns it by value with no cell. The two disagree: either the target
+  or the rule needs the designer.
+- `fields_by_name`'s set type `K` keeps `into_inner` and a `test` `fn` where the target writes
+  one `matches!`; `lists`' `ends` writes the `match` on both ends as guarded reads where the
+  target writes a slice pattern (`[a, m @ .., b]`).
+||||||| cdbe759
