@@ -1,6 +1,6 @@
 # Events In, Events Out: the design to build
 
-Approved by the designer, 2026-11-27. The published page is "Events In, Events Out" (claude.ai artifact N9DHpx7DDJNESw8fgkX3EP); this file is its source. Where this file and the book differ, this file is the newer decision; the book is to be updated to match.
+Approved by the designer, 2026-11-27. The published page is "Events In, Events Out" (claude.ai artifact N9DHpx7DDJNESw8fgkX3EP); this file is its source. Where this file and the book differ, this file is the newer decision; the book is to be updated to match. Section 9 is a proposal, not yet built.
 
   Events In, Events Out
   The whole interface between a newlang app and Rust, and the names for everything inside it. The world is the stateful place; the program describes what should change.
@@ -12,7 +12,7 @@ Approved by the designer, 2026-11-27. The published page is "Events In, Events O
     events_out is what the newest event sends: a list, so any number of events or none. A sender sends each time its events_in gains an event; launch is the event Start.
     Watching values: the program never says when; it declares values (view, Watch), and after each handed-in event the runtime sends what changed. When sends once a condition becomes true (case 12). The page asks for commands per part, with hooks like on_removed (decided; section 4, "The page").
     What a step sees: the program as it was just after the event before its own in the log, so a step may read anything (decided; section 5).
-  Nothing here has run in the compiler yet.
+    Proposed (section 9): events in as a map keyed by address, events out collected into the same shape, and a Machine's fold written as base cases on its history ([], [_], [.._, r: Reading]) in place of Init.
 
 ## 0. The shape
 
@@ -744,3 +744,109 @@ differently from a computed one would be a special-case rule. The book warns abo
   a definition over every shorter history. The compiler routes each event by its `to` (a
   generated `match`) and keeps only each step's last value ("The history doesn't grow",
   above).
+
+## 9. Proposal: events in as a map, events out collected, folds over the history
+
+Three changes the designer asked to have written up (2026-11-27). The third is decided in
+part: `Init` goes, replaced by base cases on the history. None is built yet.
+
+### Events in: a map keyed by address
+
+The log becomes a map from each address (a thing's id, or a channel) to the events sent there,
+oldest first, each carrying its place in the whole log:
+
+```graph
+events: OrderedMap: { … };            // key: an id or a channel → [{ place: Nat, event: Event }; _]
+
+Counter: Receiver: { count: (events.at[id] ?? []).len };
+```
+
+A receiver reads its own key, and the keys it listens to. Reading two keys merges them back
+into log order by `place`, written once in the library:
+
+```graph
+Receiver: r: {
+    listens_to: [Address; _],
+    events_in:  (InLogOrder: { lists: [events.at[k] ?? [] for k in [r.id, ..listens_to]] }).events,
+};
+```
+
+**What it replaces.** There is no "find who listens and deliver it": a channel's listeners are
+whoever reads its key. Section 4's listener lists, decided as option (d), become "a reader
+reads its keys"; the compiler still knows which readers read which key, so an event sent to
+`k` only steps the readers of `k`.
+
+### Events out: collected into the same shape
+
+Nothing can append to a shared map, and nothing needs to: each sender still says only what it
+sends (`events_out`). `graphlang.graph` collects every live sender's `events_out` for an event,
+grouped by `to`, into the same shape as the input, and the log is a fold written in the
+library:
+
+```text
+log after event n = log before ++ [the handed-in event] ++ (each live sender's events_out for it, by key)
+```
+
+"Every live sender" is the list of the program's things that the compiler already makes (the
+same list as before, used for collecting instead of delivering). The other option, a parent
+listing its children's outputs as Elm's `Cmd.batch` does, would be wiring in every program.
+
+### Folds over the history: a base case per depth (replaces `Init`)
+
+A `Machine`'s state is a **left fold** over its events: each state follows from the one before
+and the newest event (Haskell's `foldl`, Elm's `List.foldl`, JavaScript's `reduce`). It is
+written by taking the newest event off the end of the history with a list pattern, and
+`before` is the fold over the history without it. Each depth of history the step needs gets
+its own base case, so several states with too little information to go on can each say what
+they are:
+
+```graph
+ExpFilter: Machine: {
+    on: [Reading], smoothing: Numeric, initial: Numeric,
+    { value: Numeric }: match events_in {
+        []                => { value: initial },
+        [.._, r: Reading] => { value: before.value * smoothing + r.value * (1 - smoothing) },
+    },
+};
+
+Thermostat: Machine: {
+    on: [Reading, SetTarget],
+    { target: Int32, temperature: Int32 }: match events_in {
+        []                  => { target: 20, temperature: 20 },
+        [.._, t: SetTarget] => { ..before, target: t.value },
+        [.._, r: Reading]   => { ..before, temperature: r.value },
+    },
+    heating: temperature < target,
+};
+
+Rate: Machine: {
+    on: [Reading],
+    { rate: Numeric }: match events_in {
+        [] | [_]                      => { rate: 0 },        // fewer than two readings: no rate yet
+        [.._, a: Reading, b: Reading] => { rate: b.value - a.value },
+    },
+};
+
+Door: Machine: {
+    on: [Push, Lock, Unlock],
+    { state: Closed | Open | Locked }: match [before.state, events_in] {
+        [_, []]                 => { state: Closed },
+        [Closed, [.._, Push]]   => { state: Open },
+        [Open,   [.._, Push]]   => { state: Closed },
+        [Closed, [.._, Lock]]   => { state: Locked },
+        [Locked, [.._, Unlock]] => { state: Closed },
+        _                       => before,
+    },
+};
+```
+
+**What it changes.**
+- `Init` and `event` go: `[]` is the start, and the pattern names the newest event (`r`, `t`).
+- An arm that matches `[]` has no `before`; reading it there does not build.
+- **The deepest pattern says how much history is kept.** `[.._, a, b]` keeps two readings;
+  `before` keeps one state. "Keep only what readers need" can be read off the code.
+- `states` and `before` stay as they are; `steps` is `events_in` narrowed to `on`.
+
+**What it needs built.** List patterns matched from the end on a history that grows while the
+program runs (`[.._, a, b]`; TODO.md lists this as not built), and the compiler reading the
+deepest such pattern as how much to keep.
