@@ -184,7 +184,8 @@ impl Ev {
         if let V::Res(t, set) = &src {
             if let Some(member) = self.res_member_set(set) {
                 let t = *t;
-                return self.for_residual(f, env, t, member, span);
+                let set = (**set).clone();
+                return self.for_residual(f, env, t, member, Some(set), span);
             }
         }
         if !is_list_value(&src) {

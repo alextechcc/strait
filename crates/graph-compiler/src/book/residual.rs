@@ -369,6 +369,7 @@ impl Ev {
         env: &Env,
         xs: TermId,
         member: V,
+        list_set: Option<V>,
         span: Span,
     ) -> R<V> {
         if let Some(d) = self.deferred_maps.get(&xs).cloned() {
@@ -501,7 +502,20 @@ impl Ev {
         let d = Rc::new(Desc::VecT(vec![], Some(rd)));
         let t = self.cx.term(Term::Each(EachKind::Map, mtpl, args), d);
         let m = self.top_ref(body);
-        self.res_list(t, m)
+        let made = self.res_list(t, m)?;
+        // (round 5) a walk that keeps every member is as long as its list: what the list's
+        // set says of `len` (`[Item; <= 4]`) holds of it too (a sum of it is bounded so)
+        let lens = match (&keep_fit, &list_set) {
+            (Fit::Yes, Some(s)) => self.len_parts(s),
+            _ => vec![],
+        };
+        if lens.is_empty() {
+            return Ok(made);
+        }
+        let V::Res(_, every) = &made else { return Ok(made) };
+        let mut parts = vec![(**every).clone()];
+        parts.extend(lens);
+        Ok(V::Res(t, Rc::new(V::Inter(Rc::new(parts)))))
     }
 
     /// What a kept walk (`DeferredMap`) makes of a member not known: its body, for a member

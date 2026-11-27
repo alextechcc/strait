@@ -229,6 +229,8 @@ impl<'c> Gen<'c> {
         let mut methods: Vec<TokenStream> = Vec::new();
         let mut step_body = Vec::new();
         let mut celled: BTreeSet<TermId> = BTreeSet::new();
+        // (round 5) the steps that are one of some known texts, lent as `&'static str`
+        let mut static_steps: BTreeSet<TermId> = BTreeSet::new();
         // a step one other step reads, and nothing else: a local of that step's own work
         let readers = |t: &TermId| -> Vec<TermId> { p.order.iter().copied().filter(|x| p.reads_slots[x].contains(t)).collect() };
         // a step that only reads (a field of an input, an input at another type): no step,
@@ -315,6 +317,41 @@ impl<'c> Gen<'c> {
             let lets = std::mem::take(&mut self.out.clause_lets);
             bodies.push((t, slot, tr, ty, quote!(#(#lets)* #e)));
         }
+        // (round 5) a step one other step reads, at one place of its work, and only there:
+        // written at that place (a guarded step too, worked out only where its reader
+        // needs it); when it is cheap, or its reader reads no input it does not
+        let mut placed: BTreeSet<TermId> = BTreeSet::new();
+        for t in p.order.clone() {
+            let rs = readers(&t);
+            if rs.len() != 1
+                || rs[0] == t
+                || hosted.contains(&t)
+                || read_only.contains(&t)
+                || displayed.contains(&t)
+                || public.contains_key(&t)
+                || inline.contains(&t)
+                || in_struct.contains(&t)
+                || read_elsewhere_but_steps(&ge, &roots, &t)
+                || self.maps.option_live.contains(&t)
+                // (a hosted step it reads is a local of the reader's work too: the reader reads it)
+                || p.reads_slots[&t].iter().any(|x| (hosted.contains(x) && !p.reads_slots[&rs[0]].contains(x)) || displayed.contains(x))
+                || !(self.is_cheap(t, &p) || inputs_of(rs[0]) == inputs_of(t))
+            {
+                continue;
+            }
+            let copy = self.repr(t).is_ok_and(|r| self.is_copy(&r));
+            let slot = self.names.slot_names[&t].to_string();
+            let Some(ri) = bodies.iter().position(|b| b.0 == rs[0]) else { continue };
+            let Some(ti) = bodies.iter().position(|b| b.0 == t) else { continue };
+            let (_, _, _, ty, work) = bodies[ti].clone();
+            // (a cell's getter lends what it keeps: the value in place is lent too)
+            let value = if copy { quote!({ let v: #ty = { #work }; v }) } else { quote!(&{ let v: #ty = { #work }; v }) };
+            if let Some(b) = read_in_place(&bodies[ri].4, &slot, copy, &value) {
+                bodies[ri].4 = b;
+                placed.insert(t);
+            }
+        }
+        let _ = &placed;
         // the steps something reads: what Rust reads (an output, a kept field's next value),
         // then each step the work of a step read names; a step nothing reads is not written
         // (the program may name a value its outputs are worked out without)
@@ -406,6 +443,7 @@ impl<'c> Gen<'c> {
             // one of some known texts, chosen in a few operations: the text itself, a `&'static
             // str` lent at each read (nothing made, no cell)
             if tr == Repr::Str && self.is_static_text(t) && constant_time(self, t, &p) {
+                static_steps.insert(t);
                 let st = use_locals(self.static_text(t, &cx)?.expect("a known text"), &local_copy);
                 let clause = std::mem::take(&mut self.out.clause_lets);
                 methods.push(quote! {
@@ -489,6 +527,7 @@ impl<'c> Gen<'c> {
         let mut out_fields = Vec::new();
         let mut out_inits = Vec::new();
         let mut struct_cells: Vec<(Ident, Vec<TermId>)> = Vec::new();
+        let mut held: Vec<(String, Ident, Vec<Ident>, BTreeSet<String>)> = Vec::new();
         let mut types: Vec<(String, TokenStream)> = Vec::new();
         for l in &ge.listed {
             let osp = self.src.output(ge.span, &l.name);
@@ -538,6 +577,13 @@ impl<'c> Gen<'c> {
                         });
                         continue;
                     }
+                    // (round 5) one of some known texts is given out as it is lent, a `&'static
+                    // str`: nothing is made of it
+                    if static_steps.contains(&root) && public.get(&root) == Some(&g) {
+                        out_fields.push(quote!(pub #g: &'static str));
+                        out_inits.push(quote!(#g: self.#g()));
+                        continue;
+                    }
                     out_fields.push(quote!(pub #g: #ty));
                     out_inits.push(match (copy, r == Repr::Str) {
                         (true, _) => quote!(#g: self.#g()),
@@ -576,6 +622,33 @@ impl<'c> Gen<'c> {
                     let value = view_reads_to_getters(value, &self.names.slot_names, &inline_exprs);
                     let mut leaves = Vec::new();
                     whole_leaves(&l.shape, &mut Vec::new(), &mut |o, _| leaves.push(roots[o]));
+                    // (round 5) a step the struct holds as a field, read by other work too: read
+                    // there off the struct's cell (`self.whole().amount`), worked out once,
+                    // when what the struct holds is a few operations on numbers
+                    let mut paths: Vec<(TermId, Vec<Ident>)> = Vec::new();
+                    whole_leaves(&l.shape, &mut Vec::new(), &mut |o, path| paths.push((roots[o], path.to_vec())));
+                    if paths.iter().all(|(t, _)| {
+                        p.slots.contains(t) && self.repr(*t).is_ok_and(|r| self.is_copy(&r)) && self.is_cheap(*t, &p)
+                    }) {
+                        // (the steps the struct is made of, which may not read it back)
+                        let mut deps: BTreeSet<String> = BTreeSet::new();
+                        let mut stack: Vec<TermId> = paths.iter().map(|x| x.0).collect();
+                        let mut seen = BTreeSet::new();
+                        while let Some(x) = stack.pop() {
+                            if seen.insert(x) {
+                                if let Some(n) = self.names.slot_names.get(&x) {
+                                    deps.insert(n.to_string());
+                                }
+                                stack.extend(p.reads_slots[&x].iter().copied());
+                            }
+                        }
+                        for (t, path) in &paths {
+                            if public.contains_key(t) {
+                                continue;
+                            }
+                            held.push((self.names.slot_names[t].to_string(), g.clone(), path.clone(), deps.clone()));
+                        }
+                    }
                     // (a field of the struct, beside the getter of the same name)
                     let cell = g.clone();
                     fields.push(quote!(#cell: ::core::cell::OnceCell<#ty>));
@@ -594,6 +667,21 @@ impl<'c> Gen<'c> {
             }
         }
         self.out.types = types;
+        // (round 5) the reads of a step a struct output's cell holds, in other work: off the cell
+        for (slot, getter, path, deps) in &held {
+            for m in methods.iter_mut() {
+                // (compared without spaces: inside the compiler, tokens print without them)
+                let s: String = m.to_string().chars().filter(|c| !c.is_whitespace()).collect();
+                // (not in the struct's own getter, nor a step it is made of)
+                if s.contains(&format!("self.{getter}.get_or_init"))
+                    || s.contains(&format!("fn{slot}("))
+                    || deps.iter().any(|d| s.contains(&format!("fn{d}(")))
+                {
+                    continue;
+                }
+                *m = read_held(m.clone(), slot, &quote!(self.#getter() #(.#path)*));
+            }
+        }
         // the outputs known when compiling: constants, read with getters too
         let mut known_consts = Vec::new();
         for k in self.out.known.clone() {
@@ -1367,6 +1455,8 @@ fn constant_time(g: &mut Gen, t: TermId, p: &Plan) -> bool {
                     _ => false,
                 }
             }
+            // (round 5) a choice of known texts made on the way: nothing is made
+            Term::Select(..) if g.is_static_text(x) => true,
             // a value made on the way is a few operations when it is flat
             _ => x == t || flat_at(g, x),
         };
@@ -1533,4 +1623,94 @@ fn called_fns(ts: TokenStream, out: &mut BTreeSet<String>) {
             _ => {}
         }
     }
+}
+
+/// (round 5) `work` with its one read of the step `slot` (`self.slot()`) replaced by the
+/// step's `value` (lent, as the getter lends it, when it is not `Copy`): `None` when it is
+/// read more than once.
+fn read_in_place(work: &TokenStream, slot: &str, copy: bool, value: &TokenStream) -> Option<TokenStream> {
+    use proc_macro2::{Delimiter, TokenTree as T};
+    fn count(ts: &TokenStream, slot: &str, copy: bool, lent_only: &mut bool) -> usize {
+        let v: Vec<T> = ts.clone().into_iter().collect();
+        let mut n = 0;
+        for i in 0..v.len() {
+            if let T::Group(g) = &v[i] {
+                n += count(&g.stream(), slot, copy, lent_only);
+            }
+            if is_read(&v, i, slot) {
+                n += 1;
+                let lent = i > 0 && matches!(&v[i - 1], T::Punct(p) if p.as_char() == '&');
+                if !copy && !lent {
+                    *lent_only = false;
+                }
+            }
+        }
+        n
+    }
+    fn is_read(v: &[T], i: usize, slot: &str) -> bool {
+        matches!(
+            (v.get(i), v.get(i + 1), v.get(i + 2), v.get(i + 3)),
+            (Some(T::Ident(s)), Some(T::Punct(d)), Some(T::Ident(f)), Some(T::Group(g)))
+                if s == "self" && d.as_char() == '.' && f == slot
+                    && g.delimiter() == Delimiter::Parenthesis && g.stream().is_empty()
+        )
+    }
+    fn replace(ts: TokenStream, slot: &str, value: &TokenStream) -> TokenStream {
+        let v: Vec<T> = ts.into_iter().collect();
+        let mut out = TokenStream::new();
+        let mut i = 0;
+        while i < v.len() {
+            if is_read(&v, i, slot) {
+                out.extend(std::iter::once(T::Group(proc_macro2::Group::new(Delimiter::Parenthesis, value.clone()))));
+                i += 4;
+                continue;
+            }
+            match &v[i] {
+                T::Group(g) => {
+                    let mut ng = proc_macro2::Group::new(g.delimiter(), replace(g.stream(), slot, value));
+                    ng.set_span(g.span());
+                    out.extend(std::iter::once(T::Group(ng)));
+                }
+                t => out.extend(std::iter::once(t.clone())),
+            }
+            i += 1;
+        }
+        out
+    }
+    let mut lent_only = true;
+    if count(work, slot, copy, &mut lent_only) != 1 {
+        return None;
+    }
+    Some(replace(work.clone(), slot, value))
+}
+
+/// (round 5) `ts` with each read of the step `slot` (`self.slot()`) read as `with`.
+fn read_held(ts: TokenStream, slot: &str, with: &TokenStream) -> TokenStream {
+    use proc_macro2::{Delimiter, TokenTree as T};
+    let v: Vec<T> = ts.into_iter().collect();
+    let mut out = TokenStream::new();
+    let mut i = 0;
+    while i < v.len() {
+        let read = matches!(
+            (v.get(i), v.get(i + 1), v.get(i + 2), v.get(i + 3)),
+            (Some(T::Ident(s)), Some(T::Punct(d)), Some(T::Ident(f)), Some(T::Group(g)))
+                if s == "self" && d.as_char() == '.' && f == slot
+                    && g.delimiter() == Delimiter::Parenthesis && g.stream().is_empty()
+        );
+        if read {
+            out.extend(std::iter::once(T::Group(proc_macro2::Group::new(Delimiter::Parenthesis, with.clone()))));
+            i += 4;
+            continue;
+        }
+        match &v[i] {
+            T::Group(g) => {
+                let mut ng = proc_macro2::Group::new(g.delimiter(), read_held(g.stream(), slot, with));
+                ng.set_span(g.span());
+                out.extend(std::iter::once(T::Group(ng)));
+            }
+            t => out.extend(std::iter::once(t.clone())),
+        }
+        i += 1;
+    }
+    out
 }

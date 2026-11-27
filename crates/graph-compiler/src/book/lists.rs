@@ -1212,7 +1212,7 @@ impl Ev {
                     return unsupported(span, "a part of this list at positions not known when compiling");
                 };
                 let member = self.res_member_set(set).unwrap_or(V::Any);
-                let r = self.for_residual(f.get(), &env, *t, member, span)?;
+                let r = self.for_residual(f.get(), &env, *t, member, None, span)?;
                 if *off == 0 {
                     return Ok(r);
                 }

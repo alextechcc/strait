@@ -825,3 +825,200 @@ fn a_step_no_field_names_is_written_where_it_is_read() {
     s.update(|i| i.message = unnamed::StepMessage::Reset);
     assert_eq!(s.now().get(), 0);
 }
+
+// ---------------------------------------------------------------- codegen loop 5
+
+fn squeezed(code: &str) -> String {
+    code.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+const PORT_PARSER: &str = r#"
+    Error: { kind: Str };
+    EmptyInput: Error: { kind: "empty", expected: Str };
+    NotInteger: Error: { kind: "not_integer", text: Str };
+    OutOfRange: Error: { kind: "out_of_range", number: Int64, minimum: 0, maximum: 65535 };
+    Timeout:      Error: { kind: "timeout", service: Str };
+    AccessDenied: Error: { kind: "denied", resource: Str };
+    ErrorSet: EmptyInput | NotInteger | OutOfRange | Timeout | AccessDenied;
+    parse_port: {
+        text: Str,
+        value: match text {
+            "" => EmptyInput: { expected: "a port number" },
+            input_ => match input_.int {
+                port_: UInt16 => port_,
+                NotANumber    => NotInteger: { text: input_ },
+                outside_      => OutOfRange: { number: outside_ },
+            },
+        },
+    };
+    port_text: Str;
+    export PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+"#;
+
+mod port_parser {
+    graph::graph! {
+        Error: { kind: Str };
+        EmptyInput: Error: { kind: "empty", expected: Str };
+        NotInteger: Error: { kind: "not_integer", text: Str };
+        OutOfRange: Error: { kind: "out_of_range", number: Int64, minimum: 0, maximum: 65535 };
+        Timeout:      Error: { kind: "timeout", service: Str };
+        AccessDenied: Error: { kind: "denied", resource: Str };
+        ErrorSet: EmptyInput | NotInteger | OutOfRange | Timeout | AccessDenied;
+        parse_port: {
+            text: Str,
+            value: match text {
+                "" => EmptyInput: { expected: "a port number" },
+                input_ => match input_.int {
+                    port_: UInt16 => port_,
+                    NotANumber    => NotInteger: { text: input_ },
+                    outside_      => OutOfRange: { number: outside_ },
+                },
+            },
+        };
+        port_text: Str;
+        export PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+    }
+}
+
+/// (codegen loop 5) Only the types a value can be in are written: no `Timeout`,
+/// `AccessDenied` or `ErrorSet` (no value Rust reads is one), no wider `enum` built then
+/// converted, and `.int` matched once where it is read (no cell, no `enum` of its own). The
+/// result is named for the export's field (`PortParserResult`), and a field every value of
+/// an alternative has is its associated `const` (`KIND`, `MINIMUM`, `MAXIMUM`).
+#[test]
+fn only_the_types_a_value_can_be_in() {
+    let code = expand(PORT_PARSER);
+    // (the code, not Rust tooling's navigation, which names every name of the program)
+    let code = code[..code.find("const _ : () =").unwrap_or(code.len())].to_string();
+    for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue", "OnceCell < ParsePort"] {
+        assert!(!code.contains(gone), "{gone}: {code}");
+    }
+    let s = squeezed(&code);
+    assert!(s.contains("pubenumPortParserResult{"), "{code}");
+    assert!(s.contains("pubconstKIND:&'staticstr=\"out_of_range\";"), "{code}");
+    assert!(s.contains("pubconstMAXIMUM:"), "{code}");
+    assert!(s.contains("cells[result]"), "{code}");
+    use port_parser::*;
+    let mut g = PortParser::new(PortParserInputs { port_text: "8080".into() });
+    assert_eq!(g.result(), &PortParserResult::UInt16(8080));
+    g.set_port_text("");
+    assert!(matches!(g.result(), PortParserResult::EmptyInput(e) if e.expected == "a port number"));
+    g.set_port_text("x");
+    assert!(matches!(g.result(), PortParserResult::NotInteger(e) if e.text == "x"));
+    g.set_port_text("70000");
+    assert_eq!(g.result(), &PortParserResult::OutOfRange(OutOfRange { number: 70000 }));
+    assert_eq!((EmptyInput::KIND, OutOfRange::KIND), ("empty", "out_of_range"));
+}
+
+const SHOP: &str = r#"
+    Small: id;
+    Large: id;
+    Item:   { name: Str, qty: Int32: >= 1 };
+    Circle: { kind: "circle", r: Float64 };
+    Square: { kind: "square", side: Float64 };
+    size:  Small | Large;
+    shape: Circle | Square;
+    rush:  Bool;
+    items: [Item; <= 4];
+    export Shop: {
+        pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
+        area: match shape { c: Circle => c.r * c.r * 3.0, s: Square => s.side * s.side },
+        post: match size {
+            Large => match rush { true => "freight, express", false => "freight" },
+            Small => match rush { true => "post, express", false => "post" },
+        },
+    };
+"#;
+
+mod shop {
+    graph::graph! {
+        Small: id;
+        Large: id;
+        Item:   { name: Str, qty: Int32: >= 1 };
+        Circle: { kind: "circle", r: Float64 };
+        Square: { kind: "square", side: Float64 };
+        size:  Small | Large;
+        shape: Circle | Square;
+        rush:  Bool;
+        items: [Item; <= 4];
+        export Shop: {
+            pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
+            area: match shape { c: Circle => c.r * c.r * 3.0, s: Square => s.side * s.side },
+            post: match size {
+                Large => match rush { true => "freight, express", false => "freight" },
+                Small => match rush { true => "post, express", false => "post" },
+            },
+        };
+    }
+}
+
+/// (codegen loop 5) No `struct` for an id that is only an alternative (`Small`, `Large`);
+/// no `Default` where the default is not in the set (`qty: >= 1`); a field known per
+/// alternative an associated `const` (`Circle::KIND`). `match xs { [] => 0, xs => xs.sum }`
+/// is one sum (nothing collected), its width from the list's length (`<= 4`: an `i64`, not
+/// an `i128`); an alternative's field read off the arm's binding; one of some known texts
+/// chosen on two inputs a `&'static str` from one `match` on the pair, with no cell.
+#[test]
+fn types_widths_walks_and_reads() {
+    let code = expand(SHOP);
+    let code = code[..code.find("const _ : () =").unwrap_or(code.len())].to_string();
+    let s = squeezed(&code);
+    assert!(!s.contains("pubstructSmall;"), "{code}");
+    assert!(!s.contains("pubstructLarge;"), "{code}");
+    assert!(s.contains("pubconstKIND:&'staticstr=\"circle\";"), "{code}");
+    let item = &s[s.find("pubstructItem{").unwrap() - 60..s.find("pubstructItem{").unwrap()];
+    assert!(!item.contains("Default"), "{item}");
+    assert!(!s.contains("collect"), "{code}");
+    assert!(!s.contains("unreachable"), "{code}");
+    assert!(s.contains("pubpieces:i64"), "{code}");
+    assert!(s.contains("pubpost:&'staticstr"), "{code}");
+    assert!(s.contains("(Size::Large,true)=>\"freight,express\"") || s.contains("(Size::Large,true)=>\"freight,express\""), "{code}");
+    assert!(!s.contains("post:::core::cell::OnceCell"), "{code}");
+    use graph::graph_std::VecList;
+    use shop::*;
+    let item = |q| Item { name: "tea".into(), qty: q };
+    let items = |qs: &[i32]| VecList::from_vec(qs.iter().map(|q| item(*q)).collect());
+    let mut g = Shop::new(ShopInputs {
+        size: Size::Large,
+        shape: Shape::Circle(Circle { r: 2.0 }),
+        rush: true,
+        items: Items::new(items(&[2, 3])).unwrap(),
+    });
+    assert_eq!(g.pieces(), 5);
+    assert_eq!(g.area(), 12.0);
+    assert_eq!(g.post(), "freight, express");
+    g.update(|i| {
+        i.size = Size::Small;
+        i.rush = false;
+        i.shape = Shape::Square(Square { side: 3.0 });
+        i.items = Items::new(items(&[])).unwrap();
+    });
+    assert_eq!((g.pieces(), g.area(), g.post()), (0, 9.0, "post"));
+    assert!(Items::new(items(&[1, 0])).is_err());
+    assert_eq!(Circle::KIND, "circle");
+}
+
+mod floats {
+    graph::graph! {
+        export Floats: { a: Float64, b: Float64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };
+    }
+}
+
+/// (codegen loop 5) Known numbers in float arithmetic folded as IEEE does: `* 1.0`, `/ 1.0`
+/// and `- 0.0` go, `+ 0.0` stays where a `-0.0` reaches an output (it makes it `0.0`), and
+/// goes in a comparison; `a - b < 0.0` is `a < b`.
+#[test]
+fn float_arithmetic_folds_as_ieee_does() {
+    let code = expand(
+        "export Floats: { a: Float64, b: Float64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };",
+    );
+    let s = squeezed(&code);
+    assert!(s.contains("self.inputs.a+0.0"), "{code}");
+    assert!(s.contains("self.inputs.a<self.inputs.b*2.0"), "{code}");
+    assert!(!s.contains("*1.0") && !s.contains("/1.0") && !s.contains("-0.0"), "{code}");
+    let g = floats::Floats::new(floats::FloatsInputs { a: -0.0, b: 1.0 });
+    assert!(g.shifted().is_sign_positive());
+    assert!(g.below());
+    let g = floats::Floats::new(floats::FloatsInputs { a: f64::INFINITY, b: f64::INFINITY });
+    assert!(!g.below());
+}
