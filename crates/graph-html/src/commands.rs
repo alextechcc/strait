@@ -117,16 +117,16 @@ fn walk(program: &BookProgram, h: &Handle, key: Option<String>, out: &mut Vec<No
             }
         }
         Look::Struct(fields) if fields.iter().any(|f| f == "element") => out.push(element(program, h, &fields, key)?),
-        // a keyed list (`keyed_rows`): its rows, each with its key
-        Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
-            walk(program, &field(program, h, "shown")?, None, out)?
-        }
         Look::Struct(fields) if fields.iter().any(|f| f == "view") => {
             let key = match key {
                 Some(k) => Some(k),
                 None => known(program, h, "key")?,
             };
             walk(program, &field(program, h, "view")?, key, out)?
+        }
+        // a keyed list (`keyed_rows`, no component): its rows, each with its key
+        Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
+            walk(program, &field(program, h, "shown")?, None, out)?
         }
         Look::Struct(fields) if fields.iter().any(|f| f == "html") => match look(program, &field(program, h, "html")?)? {
             Look::Text(t) => out.push(Node::Raw(Cow::Owned(t))),

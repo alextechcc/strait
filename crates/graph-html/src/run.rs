@@ -239,12 +239,6 @@ fn items(p: &BookProgram, h: &Handle, path: &str, thing: &Option<String>, key: O
             let thing = if has_id(p, h)? { Some(path.to_string()) } else { thing.clone() };
             out.push(Item::El { h: h.clone(), path: path.to_string(), thing, key });
         }
-        // a keyed list (`keyed_rows`): its rows
-        Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
-            if let Some(shown) = field(p, h, "shown")? {
-                items(p, &shown, &format!("{path}.shown"), thing, None, out)?;
-            }
-        }
         Look::Struct(fields) if fields.iter().any(|f| f == "view") => {
             let thing = if has_id(p, h)? { Some(path.to_string()) } else { thing.clone() };
             let key = match key {
@@ -253,6 +247,12 @@ fn items(p: &BookProgram, h: &Handle, path: &str, thing: &Option<String>, key: O
             };
             if let Some(view) = field(p, h, "view")? {
                 items(p, &view, &format!("{path}.view"), &thing, key, out)?;
+            }
+        }
+        // a keyed list (`keyed_rows`, no component): its rows
+        Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
+            if let Some(shown) = field(p, h, "shown")? {
+                items(p, &shown, &format!("{path}.shown"), thing, None, out)?;
             }
         }
         Look::Struct(fields) if fields.iter().any(|f| f == "html") => out.push(Item::Other),
