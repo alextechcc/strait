@@ -1098,3 +1098,100 @@ refuses the page (`the set of at`), as for `events_page`. What it needs, by gene
 
 Not decided here, for the designer: how a host reads what a program on events shows when
 nothing sends it out (the event targets keep it in private fields that only their tests read).
+
+## The event generator, round 4 (ev-rustapp-4, 2026-11-27)
+
+General rules built in `app.rs`, none about a program or a name:
+
+- **The log's order worked out when compiling, breadth first.** Handing an event in is a queue
+  kept while compiling: each event's hearers are updated, what they send goes at the end of
+  that queue, and the next one is handled, so every answer to one event comes after every
+  event already sent. Where what is sent is chosen at run time (a `match`), the rest of the
+  queue is handled inside each arm. A run-time queue is needed only where an event is caused
+  by one of its own kind to the same hearer (events that may answer each other without end),
+  or where an event's fields read what the program keeps and an update is written between
+  its sending and its handling. `events_order` has no queue and a `handle` that cannot fail.
+- **Watches that look again, in place.** All watches look before any event of theirs is
+  handled; each watch's event (and what it causes) is handled before the next watch's when
+  nothing one causes deeper in the log meets what a later one does (reads what it writes,
+  writes what it reads, or is sent out too: depths are compared). Where a watch's event
+  changes what a watch reads, the watches look again until a look changes nothing: a `loop`
+  in `watches`, which ends when no watch's event leads back to itself (a cycle among the
+  watches is a run-time queue with the limit). `events_mirror` has no queue.
+- **A run-time queue with nothing to drain at the start** is `handle`'s own loop (no `run`,
+  no `drain`): `events_rally`.
+- **A watch's memory is a plain value** wherever its first look is known when compiling
+  (values that are literals count, so `50.0 > 80.0` is folded), also when its event reads
+  `old` (`let old = Some(mem::replace(…))`); `new()` handles the first look's events, then
+  lets the watches look again when those changed what they read.
+- **A `Machine` that steps on one kind takes that kind's fields** (`step(self, counts:
+  &Window)`, `acc_step(total, step)`): no `enum` of what it steps on; fields that are not
+  `Copy` lent (a text as `&str`); a step of one field that is no method names the value
+  before by the field (`total`) unless an event has a field of that name.
+- **What a thing does with an event both handed in and sent by its own watch** is written
+  once, a method named for the thing (`fn alarm(&self, old, new, out)`), when it is more than
+  one statement.
+- **Whole numbers are exact.** Each value worked out at run time has a range: its Rust type's,
+  narrowed by the arm a test chose (`match n > 0 { true => … }`: `n >= 1` there; `> 127 =>`),
+  by the operation that made it, and for a state's field by its start and its steps (worked
+  out again until they stop growing, then its type's: `(before.count + c.n) % 100` keeps the
+  count in 0..=99). `+ - *` whose result's range is an `Int64` is Rust's
+  operation; otherwise `checked_…`, and where it has none the value has none: in a step, the
+  step returns `None` (the state's sticky refusal), elsewhere the handled event is refused
+  (`ok_or(ADDER_EVENTS_OUT_NONE)?`, `handle` a `Result`). A whole number put in a narrower
+  set (`Int32`) is `as` where its range fits, else `i32::try_from(…)` with the same refusal.
+  A count of events, and a list's length, is taken to be at most 2^62 (more events than a
+  program is ever handed, as `+= 1` on an `i64` count always assumed), so that a count plus
+  or minus a few is an `Int64`.
+- **A list of a set the program names and gives no store**, at most `n` long, is a pool of
+  `n` (`Window: [UInt16; <= 8]` alone is `pub type Window = ::graph_std::PoolVec<u16,
+  WINDOW_LEN>`); with no bound, a `Vec`. The web sensor no longer exports a store.
+- **TodoMVC's model** (`events_todomvc`): a struct the program defines by its fields' sets is
+  a generated struct (`Todo`); `[X; _]` a `Vec`; a closed choice of texts (`Filter: in […]`) an
+  `enum` with `as_str`, written as its variant where a text is compared or given; a value that
+  is a `T` or one id (`edit.which` or `Nobody`) an `Option<T>`, the id `None`; `match
+  h.len % 2 { 0 => …, _ => … }` the flipped `bool` (rule 14 read by a `match`); a member that
+  fits a history by a test made as the program runs (`EditKey: { value: "Escape" }`) updates
+  what is kept under that test; a kept value's type is that of its value as an event arrives
+  (`Filter`, not the start's `Str`). A `Machine` whose state is a list steps by walks of it:
+  `[..before.todos, x]` moves the list and pushes, `[f(one) for one in before.todos]` is
+  `into_iter().map(…)`, `[one for one: P in …]` a `filter`, a struct pattern or section
+  (`.number != k`) over members a test of their fields; a copy of a member with fields over
+  it (`{ ..one, done: … }`) Rust's struct update; `before.left` (worked out from the state
+  before, not kept) a `let` at the step's start; `steps.len` a count the state keeps; a state
+  that is not `Copy` is moved into its step (`mem::take`) and back.
+
+| target | before | after |
+| --- | ---: | ---: |
+| `events_order.rs` | 2.10 | 0.92 |
+| `events_mirror.rs` | 2.00 | 1.14 |
+| `events_rally.rs` | 1.43 | 1.10 |
+| `events_monitor.rs` | 1.62 | 1.33 |
+| `events_todomvc.rs` | refused | 1.24 |
+| `scale_counter.rs` | 1.06 | 0.99 |
+| `events_door.rs` | 0.98 | 0.99 |
+| `events_filter.rs` | 0.77 | 0.65 |
+| `events_alarm.rs` | 0.82 | 0.76 |
+| `events_form.rs` | 0.98 | 0.83 |
+| `events_board.rs` | refused | refused |
+| `events_watching.rs`, `events_page.rs` | refused | refused |
+
+(The others did not change by more than a line.) What is left, by general cause:
+
+- **TodoMVC's steps in place**: the generator moves the list through the step and walks it
+  (`into_iter().filter(…).collect()`, which Rust does in place, and `push` on the moved
+  list) where the target changes `self.todos` with `retain` and `iter_mut`; the target has
+  no `steps` in the state but a counter beside it, and reads the step's events once
+  (`match event` per kind with one `step` call) where the generator writes one arm per kind
+  calling one method. The step's `let left = …` is worked out for every event, where the
+  target works it out for `ToggleAll` alone.
+- **The board** (`events_board.rs`, refused): `moved`, a struct that names itself, walked
+  over a list worked out at run time (a recursive definition: a Rust `fn` of its own, or the
+  target's `position` and `swap`); `keep in` (a `for` of two parts over a run-time list, a
+  filter); an `OrderedMap` keyed by a kept list with `id[k]`.
+- **The page** (`events_page.rs`, `events_watching.rs`): not started; it needs the lowering to
+  work out `html.graph`'s `parts_of`, `Diff`, `text_changes` and `attribute_change`.
+- **`Out`'s texts** are `String` where the target lends known ones (`Cow<'static, str>`), and
+  `events_monitor`'s `Measured` reads the state's fields one by one where the target takes
+  the state apart once.
+
