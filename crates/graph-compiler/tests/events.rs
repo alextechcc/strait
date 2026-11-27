@@ -319,12 +319,11 @@ StartTimer: { id, every_ms: Int64 };
 StopTimer:  { id };
 
 TimedDoor: Door: Receiver: Sender: {
-    // a sender answers every event it hears: a `Tick` is not a step, so only the newest
-    // event, when it is one it steps on, starts or stops the timer
-    events_out: match [events_in[-1] is (in on), before.state, state] {
-        [true, Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
-        [true, Open, Closed] => [StopTimer: { to: clock }],
-        _                    => [],
+    // a `Machine` sends for each step: a `Tick` it hears is not one, and sends nothing
+    events_out: match [before.state, state] {
+        [Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
+        [Open, Closed] => [StopTimer: { to: clock }],
+        _              => [],
     },
 };
 garage: TimedDoor: { id };
@@ -334,10 +333,40 @@ garage: TimedDoor: { id };
 fn case_10_a_timer_that_runs_only_while_a_door_is_open() {
     let mut a = app(TIMED);
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
+    // not a step: nothing is sent, though `before.state` and `state` still differ
+    assert!(handle(&mut a, "Tick: { to: garage }").is_empty());
     assert!(handle(&mut a, "Tick: { to: garage }").is_empty());
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);
+    assert!(handle(&mut a, "Tick: { to: garage }").is_empty());
     assert!(handle(&mut a, "Lock: { to: garage }").is_empty());
     assert!(handle(&mut a, "Push: { to: garage }").is_empty());
+}
+
+#[test]
+fn a_machine_that_sends_answers_each_step_and_init_first() {
+    let src = r#"
+Go: { id }; Noise: { id }; Hello: { id }; Went: { id, n: Int32 };
+Stepper: Machine: Receiver: Sender: {
+    on: [Go],
+    { n: Int32 }: match event { Init => { n: 0 }, _: Go => { n: before.n + 1 } },
+    events_out: match event {
+        Init  => [Hello: { to: outside }],
+        _: Go => [Went: { to: outside, n }],
+    },
+};
+outside: Entity: { id };
+stepper: Stepper: { id };
+"#;
+    let (mut a, first) = App::new(src).unwrap_or_else(|e| panic!("{e}"));
+    // `Init` is its first step, taken when the program starts
+    let first: Vec<String> = first.iter().map(|s| s.to_string()).collect();
+    assert_eq!(first, vec!["Hello: { to: outside }"]);
+    assert_eq!(handle(&mut a, "Go: { to: stepper }"), vec!["Went: { to: outside, n: 1 }"]);
+    // heard, but not a step: not answered
+    assert!(handle(&mut a, "Noise: { to: stepper }").is_empty());
+    assert_eq!(handle(&mut a, "Go: { to: stepper }"), vec!["Went: { to: outside, n: 2 }"]);
+    assert_eq!(show(&mut a, "stepper.handled.len"), "3");
+    assert_eq!(show(&mut a, "stepper.events_in.len"), "3");
 }
 
 // ------------------------------------------------------------------ 12. an alarm

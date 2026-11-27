@@ -80,13 +80,14 @@ start ([Lists](../data/lists.md)).
 ## Sending
 
 ```graph
-Sender: { events_out: [Event; _] };
+Sender: s: { events_out: [Event; _], handled: (Handling: { of: s }).handled };
 ```
 
-A sender sends `events_out`, the events caused by the newest one in `events_in`, each time
-`events_in` gains an event. It is written for the newest event only: a `match` on
-`events_in[-1]`. However often `events_out` is worked out, it is sent once, for the event that
-caused it.
+A sender sends `events_out`, the events caused by the newest event it handles, each time it
+handles one. What it handles (`handled`) is every event it receives (`events_in`), or for a
+machine its steps ([Machines](machines.md)). It is written for the newest event only: a
+`match` on `events_in[-1]`. However often `events_out` is worked out, it is sent once, for the
+event that caused it.
 
 A panel that turns clicks into `Increment`s for a counter:
 

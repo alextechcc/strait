@@ -155,8 +155,10 @@ mod scenarios {
             In::Toggle { to: To::TodosRow(0) },
             In::Add { to: To::TodosRow(2), title: "x".into() },
             In::Toggle { to: To::Todos },
-            // (a second `Delete` to one row is left out: the evaluator refuses
-            // `events_in is [.._, Delete, .._]` when it fits two ways, E-PATTERN)
+            In::Delete { to: To::TodosRow(2) },
+            // a second `Delete` to one row: still deleted (`Delete` is read, so the pattern
+            // makes no name, and fitting in two ways is not ambiguous)
+            In::Delete { to: To::TodosRow(0) },
             In::Delete { to: To::TodosRow(2) },
             In::Add { to: To::Topic("all".into()), title: "y".into() },
         ];

@@ -69,8 +69,9 @@ address.
 A page is a thing too: it is sent to `browser`, as commands that change the page in place
 ([Changing the page in place](../page/changing-the-page-in-place.md)). `html.graph` gives
 `BrowserPage`: it sends the whole page when the program starts, and after that each part of
-it that can change asks for its own commands, through a `Watch` of its own on each text and each
-attribute. Nobody writes those watches: `BrowserPage` finds the parts in its `view`.
+it that can change asks for its own commands, through a `Watch` of its own on each text, each
+attribute and each keyed list. Nobody writes those watches: `BrowserPage` finds the parts in
+its `view`.
 
 ```graph
 include "html.graph";
@@ -89,6 +90,40 @@ App::new()                   → [Patch: { to: browser, changes: [Insert: { …,
 app.handle(Clicked → clicks) → [Patch: { to: browser, changes: [SetText: { …, text: "1 clicks" }] }]
 ```
 
-A thing shown on the page is a `Component`: it is shown as its `view`. A keyed list of rows,
-which `keyed_changes` moves and removes by key, is not watched as one part yet ([Not built
-yet](../limits/not-built-yet.md)): its rows' texts and attributes are, by their places.
+A thing shown on the page is a `Component`: it is shown as its `view`. A keyed list of rows
+is written as a member of a `body`, `ul: { body: keyed_rows: { rows } }`, and watched as one
+part: a row added is one `Insert`, by its place, of the row with its key; a row gone leaves by
+its `on_removed`; a moved row is moved. The texts and attributes inside each row are watched by
+the row's key, so a row put in or taken out changes nothing about the others:
+
+```graph
+Add:    { id, title: Str };
+Delete: { id };
+Row: Receiver: Component: {
+    title:   Str,
+    deleted: events_in is [.._, Delete, .._],
+    view: li: {
+        on_removed: FadeOut: { ms: 200 },
+        body:       [span: { body: title }, button: { onclick: Delete, body: "x" }],
+    },
+};
+Todos: Receiver: Component: {
+    adds: [added for added: Add in events_in],
+    rows: OrderedMap: { pairs: [
+        [n, Row: { id: id[n], title: adds[n].title }]
+        for n in 0..adds.len
+    ] },
+    kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
+    view: ul: { body: keyed_rows: { rows: kept } },
+};
+todos:      Todos: { id };
+todos_page: BrowserPage: { id, view: div: { body: [todos] } };
+```
+
+```text
+app.handle(Add → todos)     → [Patch: { to: browser, changes: [Insert: { at: [{ place: 0 }, { place: 0 }, { place: 0 }], html: "<li data-key=\"0\">…</li>" }] }]
+app.handle(Delete → row 0)  → [Patch: { to: browser, changes: [FadeOut: { at: [{ place: 0 }, { place: 0 }, { key: 0 }], ms: 200 }] }]
+```
+
+(`added`, not `a`: with `html.graph` included, `a` is its link element, and a name something
+says something about is read in a pattern, [Taking apart](../data/taking-apart.md).)

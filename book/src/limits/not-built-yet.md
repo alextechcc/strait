@@ -10,11 +10,12 @@ is left out of the Rust items.
   the runtime the REPL and the tests use hands events in and gets them out, and two Rust
   targets are written by hand (a counter with a panel, two doors), but `graph!` does not write
   an `App` yet.
-- **A page's keyed lists, watched as one part** ([The outside world](../state/the-outside-world.md)):
-  `BrowserPage` watches each text and attribute of its view by its place; a list of rows that
-  `keyed_changes` would move and remove by key needs the compiler to say where such a list
-  is. Until then a row added or taken out shifts the places of the parts after it. The
-  REPL's and the web demo's pages still run on `graph-html`'s earlier runtime.
+- **Watching only what can change, and forgetting a row that left** ([The outside
+  world](../state/the-outside-world.md)): `BrowserPage` watches every text, attribute and
+  keyed list of its view, where the compiler could say which of them can change at all; and
+  the runtime keeps what each watch last saw even after the row it was in left, so a key used
+  again meets its old row's memory. The REPL's and the web demo's pages still run on
+  `graph-html`'s earlier runtime.
 - **What a step sees, for a machine that reads another thing** ([Machines](../state/machines.md)):
   its earlier states (`before`, `states`) are worked out with every other thing as it is now,
   not as it was at that step. A machine that reads only its own events is exact.

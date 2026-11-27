@@ -24,7 +24,7 @@ TodoPage: { title: Str, rows: { pairs: [[_, _]; _] }, left: Nat,
     view: div: { body: [
         h1: { body: title },
         span: { class: "count", body: count },
-        ul: { body: (keyed_rows: { rows }).shown },
+        ul: { body: keyed_rows: { rows } },
     ] },
 };
 "#;
