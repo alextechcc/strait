@@ -19,7 +19,7 @@ const tab = t => page.locator("#work .dv-tab", { hasText: t }).first();
 const groupOf = async t => tab(t).evaluate(el => [...document.querySelectorAll("#work .dv-groupview")].indexOf(el.closest(".dv-groupview")));
 const leftovers = () => page.evaluate(() => document.querySelectorAll(".dv-drop-target-anchor:not([style*='display: none']), .dv-drop-target-overlay, [class*='ghost']").length);
 check((await groups()) === 2, `the default layout: the notebook and the side tabs (${await groups()} groups)`);
-check(await tab("Rust: Types").evaluate(el => el.classList.contains("dv-active-tab")), "Rust: Types is the side's tab in front");
+check(await tab("Application").evaluate(el => el.classList.contains("dv-active-tab")), "Application is the side's tab in front");
 // Docs to the bottom edge of the notebook's group
 const nb = page.locator("#work .dv-groupview").first();
 const box = await nb.boundingBox();
@@ -52,7 +52,7 @@ await tab("Notebook").click(); await page.waitForTimeout(200);
 check((await groups()) === before && (await groupOf("Graph")) === (await groupOf("Notebook")), `the layout is kept over a reload (${await groups()} groups)`);
 check(await page.locator(".cell .cm-content").first().isVisible(), "the notebook still works");
 // a layout that cannot be read gives the default
-await page.evaluate(() => localStorage.setItem("graph.dockview.v1", JSON.stringify({ grid: "broken" })));
+await page.evaluate(() => localStorage.setItem("graph.dockview.v2", JSON.stringify({ grid: "broken" })));
 await page.reload(); await page.waitForSelector(".cell .cm-content", { state:"attached" }); await page.waitForTimeout(800);
 check((await groups()) === 2, "a broken saved layout gives the default one");
 await page.selectOption("#panels", "-reset"); await page.waitForTimeout(300);
