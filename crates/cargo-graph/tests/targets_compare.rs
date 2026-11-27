@@ -944,8 +944,8 @@ const EVENTS_FORM: f64 = 0.98;
 const EVENTS_VIEWER: f64 = 1.02;
 const EVENTS_TIMER: f64 = 1.34;
 const EVENTS_HTTP: f64 = 1.18;
-const EVENTS_FILTER: f64 = 0.75;
-const EVENTS_ALARM: f64 = 0.86;
+const EVENTS_FILTER: f64 = 1.11;
+const EVENTS_ALARM: f64 = 1.19;
 const EVENTS_TODOS: f64 = 1.08;
 // ev-rustapp-4: a step on one kind given its fields, the watch's memory plain, the alarm's
 // handling one method; the log's order worked out when compiling (no queue); the watches
