@@ -439,7 +439,7 @@ no attribute that changes until it does); `events_in is [.._, Delete, .._]` is r
 names nothing. Not covered: keyed lists on the page (`keyed_changes` is not watched yet), and
 events nobody takes (`Unhandled`, an open question): the targets drop them.
 
-### The generator against these rules (ev-rustapp, 2026-11-27)
+### The generator against these rules (ev-rustapp, then ev-rustapp-2, 2026-11-27)
 
 `crates/graph-codegen/src/app.rs` writes the `App`; `crates/graph/tests/events_rust.rs` runs
 each program through `graph!` and the evaluator's runtime side by side, and
@@ -454,29 +454,42 @@ ratio under a ceiling:
 | `events_form.rs` | 47 | 41 | 1.15 |
 | `events_viewer.rs` | 63 | 73 | 0.86 |
 | `events_timer.rs` | 109 | 102 | 1.07 |
-| `events_http.rs` | 43 | 45 | 0.96 |
+| `events_http.rs` | 40 | 45 | 0.89 |
 | `events_filter.rs` | 71 | 92 | 0.77 |
 | `events_alarm.rs` | 114 | 139 | 0.82 |
-| `events_todos.rs` | — | — | not built |
+| `events_todos.rs` | 54 | 65 | 0.83 |
 | `events_page.rs` | — | — | not built |
 
-Rules 1–4 and 7, 8, 10–13, 15, 18, 19 are built as written, with these differences:
+Rules 1–5, 7–16, 18, 19 are built as written (round 2: rule 5 with things outside written as
+`Entity`, OPEN_QUESTIONS 99.9; rules 9 and 16, things made while running; rule 14, a parity
+as a flipped `bool`), with these differences:
 
-- Rule 5: `Id` also has a variant per kind. `client: { id }` and `Tick: { id }` are written
-  alike; telling a thing from a kind by its spelling would be a rule over names, so each is
-  both a kind (`In::Client`) and an id (`Id::Client`).
-- Rule 14: `[t for t: Toggle in events_in].len % 2 == 1` keeps the count and works the
-  parity out where it is read (a `bool` flipped is not built).
-- Rule 17: a watch keeps an `Option` always (the plain value when the first look is in `new`
-  is not built), and a watched value is kept beside the program's value.
+- Rule 17: a watch's memory is a plain value when every watch's first look is known when
+  compiling (its start is, nothing is sent before it, no event reads `old`), and `new()`
+  sends the first look's events; else an `Option` (the door, whose `DoorMoved` reads `old`).
+  The counter's target keeps an `Option`; the generator, following the rule, does not. A
+  watched value read by nothing else is still kept beside the program's value (the single
+  field is not built).
 - Rule 20: `Numeric` is the library type `graph_std::Numeric` (`plus`, `minus`, `times`,
   `cmp_ratio`), not an `enum` written per program; arithmetic is `Option`, the step of a
   state that may have none returns `Option`, and `handle` then returns `Result` and refuses
   from the first `None` on (`refused`).
-- Rule 6 (`Result` only where a value can have none) holds; the per-event limit as an error
-  (events that answer each other) is not built: such a program does not build yet.
-- Rules 9 (a receiver chosen by key) and 16 (`OrderedMap` as a `Vec`), the page (18's page
-  parts) and rule 17's single field are not built: `events_todos` and `events_page`.
+- Rule 6 holds, and also: where inline delivery would not give the log's order (an answer
+  inside before a later event, an answer outside before a later event outside, a later
+  event's fields read after an earlier one changed them, events that answer each other, a
+  watch's event that changes what is kept), the program gets a run-time queue (`handle`,
+  `drain`, `run`; answers to things inside pushed as `In`s; the watches looking again until
+  nothing changes) and `handle` returns `Result<Vec<Out>, graph_runtime::Cascade>`, the
+  limit (`graph_runtime::EVENT_LIMIT`, 500, as the evaluator's) set with `set_limit`
+  (`graph_runtime::Stop` when a value can also have none). `events_rust.rs`'s `order`,
+  `rally` and `mirror` check it against the evaluator; no target is written for it yet.
+- Things made while running are built for receivers that keep counts, parities, "one has
+  arrived", values worked out from what they were made from; not for ones that send, listen
+  to a channel, watch or are `Machine`s.
+- The page (18's page parts, `events_page`) is not built: it needs the lowering to work out
+  `html.graph`'s `parts_of`, `Diff`, `text_changes` and `attribute_change` (struct walks,
+  `for` of several parts, `.enumerated`, list patterns with a rest, `Html` written out with
+  run-time holes) and `Command` as `graph_html::patch::Command`.
 - Every `(kind, to)` is its own arm, identical arms joined with `|`; a `Machine` that sends
   repeats its send per kind it steps on (the timer), where the target steps once on a
   `DoorEvent` and sends once.

@@ -61,16 +61,28 @@ Built in the evaluator (2026-11-27): the library (`events.graph`: `Receiver`, `S
 (`graph_compiler::book::events::App`: `new`, `handle`, `reply`), cases 1 to 10 and 12.
 Points found while building it: OPEN_QUESTIONS 99. Still to do:
 
-- **The generator writes the `App`** (`crates/graph-codegen/src/app.rs`, 2026-11-27): built
-  for nine of the eleven targets (`crates/graph-codegen/tests/targets/README.md`, "The
-  generator against these rules"). Still to do: things made while the program runs (rows of
-  an `OrderedMap` keyed by `n`, `To::TodosRow(n)`, `events_todos.rs`), the page
-  (`events_page.rs`), a run-time queue for one event that sends several events inside the
-  program that answer again, the per-event limit as a Rust error, watches that run again
-  until nothing changes, a `bool` flipped for a parity, a watch whose first look is in `new`
-  kept as a plain value. The old state model (kept fields with `next`, `settle`, the
-  runner's Steps/Messages) is still there: the sensor example and its target, the web's
-  examples and the runners still use it.
+- **The generator writes the `App`** (`crates/graph-codegen/src/app.rs`): built for ten of
+  the eleven targets (`crates/graph-codegen/tests/targets/README.md`, "The generator against
+  these rules"), with things made while the program runs (todos), a run-time queue with the
+  per-event limit as `graph_runtime::Cascade`, watches that look again until nothing changes,
+  a parity as a flipped `bool`, a watch's memory a plain value where its first look is known
+  when compiling. Still to do: the page (`events_page.rs`: `BrowserPage`'s parts, which needs
+  the lowering to work out `html.graph`'s `parts_of`, `Diff`, `text_changes` and
+  `attribute_change`, and `Command` as `graph_html::patch::Command`); things made while
+  running that send, listen to a channel, watch or are `Machine`s; a watched value that is
+  also the watch's memory (rule 17's single field). The old state model (kept fields with
+  `next`, `settle`, the runner's Steps/Messages) is still there, now used only by: the
+  generated-Rust runner cell's `Kind::Steps` and `Kind::Messages` (`graph_codegen::runner`,
+  its targets `tests/targets/runners/steps.rs` and `messages.rs`), the web REPL's runner
+  (`crates/graph-web/src/runner.rs`, `build.rs` bundling graph-runtime, `page.html`'s
+  Application-tab controls, `tests/runner.rs`, `tests/flow.rs`), graph-repl's runner tests,
+  the prelude's `run` (read by Messages), the sensor example (`crates/graph/examples/sensor`,
+  `crates/graph/tests/sensor.rs`, `crates/graph-web/examples/sensor.*`, the book's
+  `book/src/sensor` chapter) with the `monitor.rs` and `scale_counter.rs` targets, and
+  `examples/tour/10_rust.graph`. To do: hand-write event targets for the monitor and the
+  scale counter, convert the sensor example and the tour, replace the two runner kinds with
+  running the program's generated event `App`, then remove `next`'s lowering, the `settle`
+  arm and graph-runtime's cells.
 - **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
   list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
   still to do, the compiler saying which parts can change (so the others are not watched);
