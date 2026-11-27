@@ -12,7 +12,7 @@ Approved by the designer, 2026-11-27. The published page is "Events In, Events O
     events_out is what the newest event sends: a list, so any number of events or none. A sender sends each time its events_in gains an event; launch is the event Start.
     Watching values: the program never says when; it declares values (view, Watch), and after each handed-in event the runtime sends what changed. When sends once a condition becomes true (case 12). The page asks for commands per part, with hooks like on_removed (decided; section 4, "The page").
     What a step sees: the program as it was just after the event before its own in the log, so a step may read anything (decided; section 5).
-    Proposed (section 9): events heard by indexing a map keyed by address; a fold written as a recursion with base cases using self (so Machine and Init go); Watch as library code over a "run done" event; Sender and a one-field Receiver stay.
+    Proposed (section 9): events heard by indexing a map keyed by address; a fold written as a recursion with base cases using self (so Machine and Init go); Watch as library code over a "run done" event; only Sender stays (your own mail is events.at[self]).
 
 ## 0. The shape
 
@@ -748,12 +748,13 @@ differently from a computed one would be a special-case rule. The book warns abo
 ## 9. Proposal: events by indexing, folds as recursion, `self`
 
 Changes the designer asked to have written up (2026-11-27). `Init` goes (decided); `self`
-comes back (decided). None is built yet. What is left of the event pieces:
+comes back (decided). None is built yet. What is left of the event pieces: `Sender`, and `Watch`/`When` as library code. Everything
+else is plain indexing and recursion.
 
 | Piece | Kept? | Why |
 | --- | --- | --- |
 | hearing (`listens_to`, delivery) | **goes** | hearing is reading a key of the events map |
-| `Receiver` | **one field** | your own mail: a kind cannot name its own key otherwise |
+| `Receiver` | **goes** | your own mail is one more key: `events.at[self]` |
 | `Sender` | **kept** | the declaration "what I send goes out"; collecting every field called `events_out` would be a rule about spelling |
 | `Machine` | **goes** | a fold is a recursion with base cases, written plainly with `self` |
 | `Watch`, `When` | **library code** | a fold over the runtime's "run done" events, plus a `Sender` |
@@ -784,20 +785,18 @@ room: ExpFilter: { events_in: [r for r: Reading in events.at["sensor"] ?? []], s
 ```
 
 A thing that wants only some kinds picks them with a comprehension where it reads the list.
-**Your own mail** is the one piece of `Receiver` left, because a kind is written once and
-used for many things, and each needs the events sent to *it*:
+**Your own mail is one more key**: the map's keys are addresses, compared by identity, so a
+thing reads what was sent to it as `events.at[self]`. No piece is needed for it:
 
 ```graph
-Receiver: self: { events_in: events.at[self.id] ?? [] };
-
-Counter: Receiver: { count: events_in.len };
+Counter: self: { count: (events.at[self] ?? []).len };
 counter: Counter: { id };
 ```
 
-A thing that reads both its own mail and a channel (rare) merges the two lists back into log
-order by `place`: `(InLogOrder: { lists: [a, b] }).events`. Section 4's listener lists go; the
-compiler still knows which readers read which key, so an event sent to `k` only steps the
-readers of `k`.
+A thing that reads both its own mail and a channel merges the two lists back into log order
+by `place`: `(InLogOrder: { lists: [events.at[self] ?? [], events.at["all"] ?? []] }).events`.
+Section 4's listener lists go; the compiler still knows which readers read which key, so an
+event sent to `k` only steps the readers of `k`.
 
 ### Folds: a recursion with base cases
 
@@ -819,7 +818,8 @@ ExpFilter: self: { events_in: [Reading; _], smoothing: Numeric, initial: Numeric
     },
 };
 
-Thermostat: self: Receiver: {
+Thermostat: self: {
+    events_in: events.at[self] ?? [],
     { target: Int32, temperature: Int32 }: match events_in {
         []                     => { target: 20, temperature: 20 },
         [..rest, s: SetTarget] => { ..{ ..self, events_in: rest }, target: s.value },
@@ -834,7 +834,8 @@ Rate: { events_in: [Reading; _], rate: match events_in {
     [.._, a, b] => b.value - a.value,
 } };
 
-Door: self: Receiver: {
+Door: self: {
+    events_in: events.at[self] ?? [],
     { state: Closed | Open | Locked }: match events_in {
         []          => { state: Closed },
         [..rest, e] => match [{ ..self, events_in: rest }.state, e] {
@@ -888,9 +889,9 @@ of watches work as now. `When` stays a library name on top of it.
 
 - `self` as the named value (built), and the one scoping rule above if the library is to give
   it without `self:` in each definition.
-- Maps keyed by ids (today a map's keys must be texts or whole numbers; `E-NOT-PAIR`,
-  question 94 is near it): a map takes any value with `==` as a key, or an id gives a text key
-  (its path).
+- Maps keyed by addresses (today a map's keys must be texts or whole numbers; `E-NOT-PAIR`,
+  question 94 is near it): a thing is a key by its identity (its id), a channel by its text, so
+  `events.at[self]` and `events.at["all"]` both read.
 - List patterns matched from the end on a list that grows while the program runs (`[..rest, p]`,
   `[.._, a, b]`; TODO.md lists this as not built), and recognising the recursion as a fold.
 - `InLogOrder` and `Watch` in the library; the runtime's `RunDone`.
