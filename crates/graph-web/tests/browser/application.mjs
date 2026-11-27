@@ -219,7 +219,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await page.locator("#apexports .ap-x", { hasText: /^\s*App\b/ }).count() === 0 && await page.locator("#apevents").isVisible(), `${label}: the Events pane sits directly in the tab, no App section`);
   check(await page.locator("#apnone").isHidden(), `${label}: a program on events does not lead with "exports nothing"`);
   check(await until(async () => !(await page.locator("#evsend").isDisabled()), 240000), `${label}: Send can be used once the Rust is built`);
-  check((await page.locator("#evsend").innerText()).trim() === "Send" && !/hand/i.test(await page.locator("#apevents").innerText()), `${label}: the button is Send, and nothing says "hand in"`);
+  check((await page.locator("#evsend").innerText()).trim() === "Send" && !/\bhand(ed|s)? in\b|\bhand it\b/i.test(await page.locator("#apevents").innerText()), `${label}: the button is Send, and nothing says "hand in"`);
   const kinds = await page.locator("#evkinds .ev-kind").allInnerTexts();
   check(kinds.join() === "Samples,Measured,Log,HighChanged", `${label}: the picker lists the kinds of event the app takes (${kinds})`);
   await page.locator("#evkinds .ev-kind", { hasText: "Samples" }).click();
@@ -302,7 +302,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await row.locator(".ev-page").click();
   check(/Insert/.test(await row.locator(".ev-more").innerText()), "todomvc: the page's commands in detail, on demand");
   // a todo typed in the page is a row too, on top
-  const box = cellFrame().locator("#new-todo, input.new-todo").first();
+  const box = cellFrame().locator(".tm-new").first();
   await box.fill("Eggs"); await box.press("Enter");
   check(await until(async () => await page.locator("#evlog .ev-row").count() === 2 && /Eggs/.test(await page.locator("#evlog .ev-row").first().innerText()), 30000), `todomvc: a todo added in the page is the newest row (${await page.locator("#evlog .ev-row").first().innerText().catch(() => "")})`);
   await value.fill("Bread"); await page.click("#evsend");

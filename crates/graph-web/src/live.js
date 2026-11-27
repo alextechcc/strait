@@ -57,7 +57,7 @@
       settle(doc);
       window.GraphPatch.focusNew(doc, before);
     }
-    if (window.graphPages) window.graphPages.kept(id, answer.html, answer.state, answer);
+    if (window.graphPages) window.graphPages.kept(id, answer.html, answer.state, answer, frame);
     var t = answer.timers || {};
     (t.stop || []).forEach(function (k) { stopTimer(id, String(k)); });
     (t.start || []).forEach(function (s) { startTimer(frame, id, s.timer, s.every_ms); });

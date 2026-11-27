@@ -275,6 +275,10 @@
   .ev-send.busy { cursor:progress; opacity:.75; }
   .ev-why { font-size:12.5px; min-width:0; overflow-wrap:anywhere; }
   .ev-why.bad { color:var(--warn); }
+  .ev-pagewrap { border:1px solid var(--line); border-radius:10px; background:var(--card); padding:8px 10px 10px; min-width:0; }
+  .ev-pagehead { display:flex; flex-wrap:wrap; gap:2px 10px; align-items:baseline; font-size:13px; font-weight:600; margin-bottom:2px; }
+  .ev-pagehead .note { font-weight:400; font-size:12px; }
+  .ev-page-box { max-height:min(55vh, 560px); overflow:auto; }
   .ev-log { position:relative; max-height:min(70vh, 760px); overflow:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:10px; background:var(--card); min-width:0; }
   .ev-head, .ev-rowin { display:grid; grid-template-columns:2.4em minmax(0, 1fr) minmax(0, 1fr) auto; column-gap:12px; align-items:start; }
   .ev-head { position:sticky; top:0; z-index:1; padding:6px 10px; background:color-mix(in srgb, var(--accent) 7%, var(--card)); border-bottom:1px solid var(--line); font-size:11.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
@@ -295,7 +299,7 @@
   .ev-k { font-weight:650; }
   .ev-to { color:var(--muted); }
   .ev-fs { display:inline; }
-  .ev-f { display:inline-block; margin-left:10px; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
+  .ev-f { display:inline-block; margin-left:6px; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
   .ev-fn { color:var(--muted); font-size:12px; }
   .ev-fv { font-size:12.5px; }
   .ev-rawline { font-size:12.5px; }
@@ -790,6 +794,7 @@
         <div class="ev-fields" id="evfields"></div>
         <div class="ev-go"><button type="button" id="evsend" class="ev-send">Send</button><span class="note ev-why" id="evwhy" role="status" aria-live="polite"></span></div>
       </div>
+      <div class="ev-pagewrap" id="evpagewrap" hidden><div class="ev-pagehead"><span>The page</span><span class="note">as the events leave it: click it as in its cell</span></div><div class="pagebox ev-page-box" id="evpage"></div></div>
       <div class="ev-log" id="evlogbox" role="region" aria-label="the events sent, newest first, each with what the app emitted for it">
         <div class="ev-head" aria-hidden="true"><span></span><span>Sent</span><span>Emitted</span></div>
         <ol id="evlog" class="ev-rows"></ol>
@@ -2605,15 +2610,20 @@ window.graphPages = { shown(id, html, state) {
   // a page on events changed in place (its commands carried out on the frame): the result
   // keeps its new HTML and log, and its other views are drawn again; the frame is not
   // touched (a row fading out is still in it)
-  kept(id, html, state, answer) {
+  kept(id, html, state, answer, frame) {
     const r = results[id]; if (!r) return;
+    // (the page is shown in its cell and in the Events pane: the one clicked was changed by
+    // the commands, the other is brought to the same page)
+    const from = frame?.closest?.(".pagebox"); if (from) from.latestHtml = html;
     if (answer?.event) (evSeen[id] ||= []).push({ event:answer.event, shown:answer.shown, caused:answer.caused, changes:answer.changes, sent:answer.sent });
-    drawEvents(); drawStrip();
     r.html = html; if (r.bundle) r.bundle["text/html"] = html;
     if (state != null) r.state = state;
+    drawEvents(); drawStrip();
     const out = cellDiv(id)?.querySelector(".out"), box = out?.querySelector(".pagebox");
     if (!out || !box) return;
     box.latestHtml = html;
+    const cf = box.querySelector("iframe.page");
+    if (cf && cf !== frame) morphPage(cf, html, true);
     outputViews(id, out, r, { box, plain:null, rich:null, kind:null, folded:false, flash:false });
   } };
 // Makes `from` look like `to`, keeping the nodes that stay: children are matched by `id`,
@@ -3725,11 +3735,10 @@ function rustSource(r) {
       if (res.run.output && "Err" in res.run.output) return "the app refused it: " + res.run.output.Err;
       return null;
     },
-    rows: () => runner.msgs.map(m => ({
-      sent: rustEvent(ui, m.msg, defs),
-      emitted: (Array.isArray(m.out) ? m.out : []).map(o => rustEvent(outUi, o, defs)),
-      page: [], raw: [JSON.stringify(m.msg), ...(Array.isArray(m.out) ? m.out.map(o => "→ " + JSON.stringify(o)) : [])],
-    })),
+    rows: () => runner.msgs.map(m => {
+      const sent = rustEvent(ui, m.msg, defs), emitted = (Array.isArray(m.out) ? m.out : []).map(o => rustEvent(outUi, o, defs));
+      return { sent, emitted, page: [], raw: [sent.raw, ...emitted.map(e => "→ " + e.raw)] };
+    }),
     undo: () => replayTo(runner.msgs.length - 2), replay: k => replayTo(k), reset: () => resetRunner(),
   };
 }
@@ -3739,7 +3748,8 @@ function pageSource(cell) {
   return {
     key: "page:" + cell + ":" + JSON.stringify(evs ?? null), defs:{}, kinds,
     ready: kinds.length ? "" : flow.data ? "the program writes no kind of event to send" : "reading the program…",
-    what: "the page in its cell, run by the language's own runtime: clicks in it are listed here too",
+    what: "run by the language's own runtime; clicks in the page are sent too",
+    page: () => cell,
     async send(k, v) {
       const kd = kinds[k];
       const parts = kd.ui.fields.map(([f, u]) => `${f}: ${srcOf(u, v?.[f])}`);
@@ -3828,7 +3838,7 @@ function splitTop(t) {
 }
 function evHtml(e) {
   if (!e.kind) return `<span class="ev-ev"><span class="ev-rawline mono">${esc(evShort(e.raw, 90))}</span></span>`;
-  const fs = e.fields.map(([n, v]) => `<span class="ev-f">${n ? `<span class="ev-fn">${esc(n)}</span> ` : ""}<span class="ev-fv mono">${hl(evShort(v))}</span></span>`).join("");
+  const fs = e.fields.map(([n, v]) => ` <span class="ev-f">${n ? `<span class="ev-fn">${esc(n)}</span> ` : ""}<span class="ev-fv mono">${hl(evShort(v))}</span></span>`).join("");
   return `<span class="ev-ev"><b class="ev-k">${esc(e.kind)}</b>${e.to ? ` <span class="ev-to" title="where it goes">→ ${esc(evShort(e.to, 40))}</span>` : ""}${fs ? `<span class="ev-fs">${fs}</span>` : ""}</span>`;
 }
 // the page's commands of a settle, counted by kind in the order met (`page: 1 Remove, 3 Insert`)
@@ -3964,6 +3974,14 @@ function drawEvents() {
   $("evempty").hidden = !!rows.length;
   $("evempty").textContent = src.kinds.length ? "Nothing sent yet: pick a kind of event above, give its fields and Send it" + (src.key.startsWith("page:") ? ", or click the page in its cell." : ".") : "Nothing sent yet.";
   $("evsub").textContent = `${rows.length} sent · ${src.what}`;
+  // the page the events change, here too (the page in its cell is the same page)
+  const wrap = $("evpagewrap"), pbox = $("evpage"), cell = src.page?.();
+  wrap.hidden = !cell;
+  if (cell) {
+    const html = results[cell]?.html;
+    if (pbox.dataset.pageId !== cell) { pbox.replaceChildren(); pbox.latestHtml = null; pbox.dataset.pageId = cell; }
+    if (html != null && pbox.latestHtml !== html) showPage(pbox, html);
+  }
   evButtons();
 }
 function drawApp() {

@@ -14,7 +14,8 @@
 //   opacity going to 0) before it is taken out;
 // - the page's buttons look like buttons, and a click says at once that it is on its way;
 // - the Application tab's Events pane lists each settle, newest first, by kind and target,
-//   offers the kinds the program writes, and sends one (Add, to the todos);
+//   offers the kinds the program writes, and sends one (Add, to the todos); its copy of the
+//   page follows, and a click in it reaches the page in the cell too;
 // - the page's Graph view is the log of events; nothing throws.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -128,6 +129,11 @@ await page.locator('#evfields .vfield[data-f="value"] input').first().fill("brea
 await page.click("#evsend");
 check(await until(async () => await frame().locator("#rows li").count() === 2 && /bread/.test(await frame().locator("#rows").innerText())), "an Add sent from the pane adds a row to the page in its cell");
 check(await until(async () => /Add/.test(await rows.first().locator(".ev-sent").innerText()) && /bread/.test(await rows.first().locator(".ev-sent").innerText())), "and is the newest row");
+// the page is in the pane too: it follows, and a click in it counts in both
+const pane = page.frameLocator("#evpage iframe.page");
+check(await until(async () => /bread/.test(await pane.locator("#rows").innerText())), "the page in the Events pane follows the events too");
+await pane.locator("#count").click();
+check(await until(async () => (await frame().locator("#count").innerText()) === "2 clicks" && (await pane.locator("#count").innerText()) === "2 clicks"), "a click in the pane's page counts, and both pages show it");
 
 // the Graph view is the log
 const cell = page.locator("#cells .cell:has(iframe.page)").last();
