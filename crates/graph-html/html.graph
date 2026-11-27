@@ -226,7 +226,7 @@ attr_value: { field: Str, of: _,
 /// names, each `[name, value]`: the name as HTML writes it (`attr_name`), the value a text
 /// (a number written as `f"{…}"` writes it) or `true` for one written alone. One that is
 /// `false` is left out, and so is a field holding something no attribute can be (a struct,
-/// a tag, a list: an `onclick` that holds a message, below); the runtime that keeps state
+/// an id, a list: an `onclick` that holds a message, below); the runtime that keeps state
 /// reads it.
 attributes_of: { of: {},
     pairs: [
@@ -296,27 +296,27 @@ Path: [{ key: _ } | { place: Nat }; _];
 
 /// `html` (an element, a text or any `Html`) is put in: `at` is the path of the element it
 /// goes in, then the place it takes there.
-Insert:       { tag, at: Path, html: Str | Shown };
+Insert:       { id, at: Path, html: Str | Shown };
 /// The node at `at` is taken out.
-Remove:       { tag, at: Path };
+Remove:       { id, at: Path };
 /// The element at `at` is taken out and put back at `place` among its neighbours: the node
 /// itself moves, with what was typed into it, its focus and its scrolling.
-Move:         { tag, at: Path, place: Nat };
+Move:         { id, at: Path, place: Nat };
 /// The text at `at` now says `text`.
-SetText:      { tag, at: Path, text: Str };
+SetText:      { id, at: Path, text: Str };
 /// The element at `at` has the attribute `name` (as HTML writes it: `hx-post`) with this
 /// value: a text, `true` (written alone) or `false` (not there).
-SetAttribute: { tag, at: Path, name: Str, value: Str | Bool };
+SetAttribute: { id, at: Path, name: Str, value: Str | Bool };
 // What an element does as it leaves (`on_removed`). From the first `FadeOut` or
 // `RemoveAfter` on, the element has left: it is still seen while it goes, but no later
 // command finds it and it holds no place, so a new element with its key does not meet it.
 /// The element fades out over `ms` milliseconds, then is taken out.
-FadeOut:      { tag, at: Path, ms: Nat };
+FadeOut:      { id, at: Path, ms: Nat };
 /// The element is given the class `name`: for a leaving element, written before
 /// `RemoveAfter`, a transition of its own.
-AddClass:     { tag, at: Path, name: Str };
+AddClass:     { id, at: Path, name: Str };
 /// The element is taken out after `ms` milliseconds.
-RemoveAfter:  { tag, at: Path, ms: Nat };
+RemoveAfter:  { id, at: Path, ms: Nat };
 
 /// Any `Html` as a `body` reads it: that it is HTML, and its text. (Not all of `Html`, whose
 /// `html` is worked out from what it is made of.)
@@ -333,7 +333,7 @@ Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass | 
 /// ```
 Hook: Command | [Command; _];
 /// Commands for the browser, carried out together, in order. (Sent `to: browser`.)
-Patch: { tag, changes: [Command; _] };
+Patch: { id, changes: [Command; _] };
 
 /// What is shown for a member of a `body`: a component its `view` (and so on down),
 /// anything else itself.
@@ -1059,7 +1059,7 @@ checkbox: Component: {
 
 /// A window over the page. It is opened by `id`: `onclick: "the_id.showModal()"` on a
 /// button; its own "Close" button closes it.
-modal: Component: {
+modal: m: Component: {
     id: "modal", title: "", body: [], actions: [], class: "", attrs: {},
     inside: div: { class: (classes: { base: "modal-box", more: [^class] }).text, body: [
         ..match title {
@@ -1072,7 +1072,9 @@ modal: Component: {
             form: { method: "dialog", body: button: { class: "btn", body: "Close" } },
         ] },
     ] },
-    view: dialog: attrs: { id, class: "modal", body: inside },
+    // `id` is a word of the language (a value unique to where it is written), so the
+    // field `id` is read through the value's own name
+    view: dialog: attrs: { id: m.id, class: "modal", body: inside },
 };
 
 /// One number with what it is and a note under it; `stats` is several side by side.

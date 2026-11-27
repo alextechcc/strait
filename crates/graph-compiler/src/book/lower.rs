@@ -736,7 +736,7 @@ impl Lower<'_> {
                         value: x.clone(),
                         span,
                     }),
-                    _ => self.note(&name, span, "a tag has no Rust item of its own yet"),
+                    _ => self.note(&name, span, "an id has no Rust item of its own yet"),
                 },
                 V::Struct(sv) if !store_defs.contains(&i) => {
                     let sv = sv.clone();
@@ -4016,7 +4016,7 @@ impl Lower<'_> {
                 }
                 // a struct of the file an exported struct reads, with a field nothing
                 // decides: an input it does not list
-                // a set of maps of the file (`users: { id: name for [id, name] in … }: {}`,
+                // a set of maps of the file (`users: { who: name for [who, name] in … }: {}`,
                 // its value a symbol of its own): the value of that name, wherever it is
                 // read, so the input of that name when the struct has one
                 if let Some(n) = self.ev.map_set_name(t) {
@@ -4574,7 +4574,7 @@ impl Lower<'_> {
             {
                 name = format!("{name}{}", self.stores.len());
             }
-            let tags = tags.iter().map(|t| (t.name.clone(), t.id)).collect();
+            let tags = tags.iter().map(|t| (t.rust_name(), t.id)).collect();
             self.new_store(name, nspan, StoreKind::Choice { values, tags }, None)
         };
         self.choice_stores.insert(key, s);

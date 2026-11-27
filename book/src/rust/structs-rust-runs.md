@@ -28,7 +28,7 @@ field is to Rust follows from the struct itself:
   kept until an input it reads changes. A field that holds a struct is one output, a Rust
   struct named by its definition, of the fields of it worked out as the program runs:
   `pace`'s `speed` is a `Quantity` of its `amount`, lent (`fn speed(&self) -> &Quantity`); a
-  text is lent as a `&str`, a number, a Bool or a tag given by value. Its known fields are
+  text is lent as a `&str`, a number, a Bool or an id given by value. Its known fields are
   constants of the struct that runs it (`Pace::SPEED_UNIT`), read with getters too, and a
   field Rust gave is not given back. What no listed field needs is not worked out: to read
   only `speed.amount`, list `amount: speed.amount` instead of `speed`.
@@ -127,7 +127,7 @@ assert_eq!(g.width(), 10);
 
 A refusal is a `graph_runtime::Refusal`: the set or struct that refuses (`Span`), the inputs
 the failing test reads (`lo, hi`), why (`` `lo <= hi: true` does not hold ``), and where the
-test is written. An output that is a value or one of some tags is an `enum`.
+test is written. An output that is a value or one of some ids is an `enum`.
 
 A struct whose steps may stop at a failure as the program runs (a recursion) is the one
 case still worked out at once: its `settle` works out every output and returns a `Result`.

@@ -67,13 +67,11 @@ pub fn command(program: &BookProgram, c: &Handle) -> R<Command> {
     })
 }
 
-/// Which command a struct is: the kind its `tag` names.
+/// Which command a struct is: the kind its `id` names.
 fn kind(program: &BookProgram, c: &Handle) -> R<String> {
-    for name in ["tag", "id"] {
-        if let Some(t) = program.field_of(c, name).map_err(|e| e.to_string())? {
-            if let Look::Tag(t) = look(program, &t)? {
-                return Ok(t);
-            }
+    if let Some(id) = program.field_of(c, "id").map_err(|e| e.to_string())? {
+        if let Look::Tag(kind) = look(program, &id)? {
+            return Ok(kind);
         }
     }
     Err("a command is a struct of one of `html.graph`'s kinds".into())
@@ -91,7 +89,7 @@ fn path(program: &BookProgram, at: &Handle) -> R<Vec<Step>> {
                 return match look(program, &k)? {
                     Look::Text(t) | Look::Number(t) => Ok(Step::Key(t)),
                     Look::Tag(t) => Ok(Step::Key(t)),
-                    _ => Err("a step's `key` is a text, a number or a tag".into()),
+                    _ => Err("a step's `key` is a text, a number or an id".into()),
                 };
             }
             match look(program, &field(program, s, "place")?)? {

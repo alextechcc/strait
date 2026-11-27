@@ -52,7 +52,7 @@ fn endless_list_of_int32s_is_in_ints() {
 }
 
 const TREE: &str = "\
-Leaf: tag;
+Leaf: id;
 Tree: Leaf | { left: Tree, right: Tree };
 ";
 

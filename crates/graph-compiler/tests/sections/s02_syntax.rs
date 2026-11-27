@@ -345,9 +345,11 @@ fn reserved_words_cannot_be_names() {
     }
     // `type` is a name like any other
     shows("type: 3;", "type", "3");
-    // `tag` is a value; on the left of `:` it is the field `tag`, read with `.tag`
-    shows("t: { tag: 3 };\nx: t.tag;", "x", "3");
-    shows("t: { tag };\nx: t.tag == t.tag;", "x", "true");
+    // `id` is a value; on the left of `:` it is the field `id`, read with `.id`
+    shows("t: { id: 3 };\nx: t.id;", "x", "3");
+    shows("t: { id };\nx: t.id == t.id;", "x", "true");
+    // `tag` is a name like any other
+    shows("tag: 3;", "tag", "3");
 }
 
 #[test]

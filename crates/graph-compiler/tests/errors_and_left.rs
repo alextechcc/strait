@@ -142,7 +142,7 @@ fn s18_1_fib_in_a_sized_set_runs() {
 /// dimension that must agree, checked while compiling.
 fn units(dim: &str) -> String {
     format!(
-        "Length: tag; Time: tag;
+        "Length: id; Time: id;
          Unit:     {{ scale: Rational: > 0, dim: Length | Time }};
          Quantity: {{ value: Float64, unit: Unit }};
          km: Unit: {{ scale: 1000, dim: Length }};
@@ -249,7 +249,7 @@ fn s18_5_wrap_into_a_sized_set() {
 #[test]
 fn s18_6_an_input_with_a_condition_is_tested_at_the_door() {
     let c = ok("Percent: Int32: >= 0: <= 100;
-        High: tag; Low: tag;
+        High: id; Low: id;
         Grade: High | Low;
         grader: { p: Percent, value: Grade: match p >= 50 { true => High, _ => Low } };");
     // (the struct is `grader`: a struct `grade` would be the Rust type `Grade`, the name of
@@ -529,7 +529,7 @@ fn a_name_said_twice_in_a_pattern_is_one_value() {
 #[test]
 fn arms_that_cover_every_case_are_enough() {
     let src = "f: { b: Bool, w: match b { true => 1, false => 2 } };\n\
-               Fast: tag; Slow: tag; Mode: Fast | Slow; g: { m: Mode, w: match m { Fast => 1, Slow => 2 } };\n\
+               Fast: id; Slow: id; Mode: Fast | Slow; g: { m: Mode, w: match m { Fast => 1, Slow => 2 } };\n\
                h: { v: Int32 | Str, w: match v { Int32 => 1, Str => 2 } };\n";
     assert_eq!(show(&format!("{src}r: (f: {{ b: false }}).w;"), "r"), "2");
     assert_eq!(show(&format!("{src}r: (g: {{ m: Slow }}).w;"), "r"), "2");
@@ -583,7 +583,7 @@ fn equality_on_a_value_of_several_kinds_is_split_by_kind() {
         "true"
     );
     assert_eq!(refused(src, "o"), None);
-    let src = "A: tag; o: { a: Int32 | A, e: a == A };\n";
+    let src = "A: id; o: { a: Int32 | A, e: a == A };\n";
     assert_eq!(show(&format!("{src}r: (o: {{ a: A }}).e;"), "r"), "true");
     assert_eq!(show(&format!("{src}r: (o: {{ a: 4 }}).e;"), "r"), "false");
 }
@@ -608,7 +608,7 @@ fn a_bound_asks_only_about_values_with_cmp_at_compile_time_and_run_time_alike() 
 
 #[test]
 fn the_library_tags_and_operator_fields_are_written_in_the_library() {
-    // `None: tag;` … and `number_operators` in prelude.graph
+    // `None: id;` … and `number_operators` in prelude.graph
     assert_eq!(show("x: Missing;", "x"), "Missing");
     assert_eq!(show("x: (2.mul: { left: 2, right: 3 }).value;", "x"), "6");
     assert_eq!(

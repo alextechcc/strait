@@ -164,7 +164,7 @@ fn defs_lists_the_names_defined() {
         "scale: { a: Float64, double: a * 2.0 };",
         "n: 3;",
         "age: 30;",
-        "Red: tag;",
+        "Red: id;",
     ] {
         assert_eq!(r.line(l), "", "{l}");
     }
@@ -172,7 +172,7 @@ fn defs_lists_the_names_defined() {
     // Rust runs marked
     assert_eq!(
         r.line(":defs"),
-        "typed:\n  Adult: Int: >= 18\n  age: 30\n  scale: { a: Float64, double: a * 2.float }   (Rust runs it)\n  n: 3\n  Red: a tag"
+        "typed:\n  Adult: Int: >= 18\n  age: 30\n  scale: { a: Float64, double: a * 2.float }   (Rust runs it)\n  n: 3\n  Red: an id"
     );
     // by prefix
     assert_eq!(r.line(":defs a"), "typed:\n  age: 30");
@@ -223,7 +223,7 @@ fn defs_library_lists_the_library() {
         "  get: ",
         "  same: ",
         "  join: ",
-        "tags:\n  None: ",
+        "ids:\n  None: ",
         "  Missing: ",
         "fields of a number:\n  abs: ",
         "fields of a text:\n",

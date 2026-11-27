@@ -245,7 +245,7 @@ pub fn default_cell_with(runs: &[Runs], extras: &[Extra], decls: &str) -> String
 mod tests {
     use super::*;
 
-    const PROGRAM: &str = "Red: tag; Green: tag;\nn: Int32: > 0;\nname: Str;\ncolor: Red | Green;\ntags: [Str; <= 3];\np: { n, name, color, tags, twice: n * 2, greeting: f\"hi {name}\", count: tags.len, red: color is Red };\nq: { n, shade: color, warm: shade is Red, big: n > 10 };\nItem: { name: Str };\n";
+    const PROGRAM: &str = "Red: id; Green: id;\nn: Int32: > 0;\nname: Str;\ncolor: Red | Green;\ntags: [Str; <= 3];\np: { n, name, color, tags, twice: n * 2, greeting: f\"hi {name}\", count: tags.len, red: color is Red };\nq: { n, shade: color, warm: shade is Red, big: n > 10 };\nItem: { name: Str };\n";
 
     #[test]
     fn a_program_with_no_export_exports_the_structs_rust_runs() {
@@ -358,7 +358,7 @@ mod forms {
     /// The counter's `update`, exported on its own, has a Rust form and fits Messages.
     #[test]
     fn the_counter_update_fits_messages() {
-        let src = "Count: 0..=999;\nInc: tag;\nReset: tag;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+        let src = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
         let r = runner_rust(src, Files::Refused).unwrap();
         assert_eq!(r.facts.updates, ["step"]);
         assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);

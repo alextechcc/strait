@@ -649,7 +649,7 @@ impl Repl {
         let mut structs = false;
         for (name, line, tag, file) in names {
             let (answer, is_struct) = match &p {
-                _ if tag => ("a tag".to_string(), false),
+                _ if tag => ("an id".to_string(), false),
                 Ok(p) => self.short_answer(p, &items, &src, &name),
                 Err(e) => (error_text(e), false),
             };
@@ -869,7 +869,7 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
             ("display", "`true` or `false`"),
         ],
     ),
-    ("fields of a tag", &[("repr", "its name")]),
+    ("fields of an id", &[("repr", "its name")]),
     (
         "fields of a set made from a list",
         &[
@@ -908,9 +908,9 @@ fn library_defs() -> Vec<Def> {
     for it in &items {
         match it {
             ast::Item::Statement(st) if st.tag_name().is_some() => tags.push(Def {
-                group: "tags".into(),
+                group: "ids".into(),
                 name: st.tag_name().unwrap().name.clone(),
-                answer: "a tag: a value equal only to itself".into(),
+                answer: "an id: a value unique to where it is written".into(),
                 runs: false,
             }),
             ast::Item::Statement(st) => {
@@ -1214,7 +1214,7 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
 // ---------------------------------------------------------------- completion
 
 /// The sets that come with the language (section 2), for completion.
-const BUILTIN_SETS: &[&str] = &["Rational", "Float64", "Float32", "Str", "Tag"];
+const BUILTIN_SETS: &[&str] = &["Rational", "Float64", "Float32", "Str", "Id"];
 
 /// The REPL's commands, for completion.
 const COMMANDS: &[&str] = &[
@@ -1383,7 +1383,7 @@ impl Repl {
             }
         }
         for d in library_defs() {
-            if matches!(d.group.as_str(), "lists" | "structs" | "tags") {
+            if matches!(d.group.as_str(), "lists" | "structs" | "ids") {
                 names.push(d.name);
             }
         }

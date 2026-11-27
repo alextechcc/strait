@@ -4,7 +4,7 @@
 //! ```text
 //! Pick:   { ids: [Int32; _], sel: in ids, twice: sel * 2 };
 //! Viewer: {
-//!     users:    { id: Str for id in Str },
+//!     users:    { who: Str for who in Str },
 //!     selected: in [k for k: _ in users],
 //!     comments: [{ author: in [k for k: _ in users], words: Str }; _],
 //!     shown:    selected,

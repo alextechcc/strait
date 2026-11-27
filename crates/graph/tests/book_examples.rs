@@ -338,7 +338,7 @@ fn s4_structs_are_types_and_interfaces() {
 
 #[test]
 fn s4_brands() {
-    let src = "metres: tag;\nfeet:   tag;\n\
+    let src = "metres: id;\nfeet:   id;\n\
                Metres: { unit: metres, value: Float64 };\n\
                Feet:   { unit: feet,   value: Float64 };\n";
     builds(src);
@@ -349,6 +349,82 @@ fn s4_brands() {
         ),
         "ok",
     );
+}
+
+// ---------------------------------------------------------------- Structs: Identity
+
+const KINDS_AND_THINGS: &str = "\
+OnClick:    { id, x: Int32 };  // on a definition: one id, shared by every OnClick
+clicked:    OnClick: { x: 1 };
+again:      OnClick: { x: 2 };
+one_kind:   clicked.id == again.id;  // true: both are OnClicks
+Door:       { open: Bool };
+front_door: Door: { id, open: false };  // on a value: one thing
+back_door:  Door: { id, open: false };
+two_doors:  front_door.id == back_door.id;  // false
+";
+
+const TODOS: &str = "\
+Row: { id: Id, text: Str };
+Todos: { adds: [Str; _], rows: [Row: { id: id[n], text: adds[n] } for n in 0..adds.len] };
+shopping: Todos: { id, adds: [\"milk\", \"eggs\"] };
+";
+
+#[test]
+fn identity_kinds_and_things() {
+    let src = KINDS_AND_THINGS;
+    shows(src, "one_kind", "true");
+    shows(src, "two_doors", "false");
+    shows(src, "clicked", "{ id: OnClick, x: 1 }");
+    shows(&format!("{src}x: front_door.id;"), "x", "front_door");
+    shows(&format!("{src}x: front_door is Entity;"), "x", "true");
+    shows(&format!("{src}x: clicked is Entity;"), "x", "true");
+    shows("Increment: { id };", "Increment", "{ id: Increment }");
+    does_not_build("T: { id }: { id };\nt: T;");
+}
+
+#[test]
+fn identity_keys_in_a_for() {
+    let src = format!(
+        "{TODOS}first: shopping.rows[0].id;                         // shopping → rows → 0\n\
+         apart: shopping.rows[0].id == shopping.rows[1].id;  // false\n"
+    );
+    shows(&src, "first", "shopping → rows → 0");
+    shows(&src, "apart", "false");
+    rejected("Row:  { id: Id, n: Int32 };\nrows: [Row: { id, n } for n in 0..3];");
+}
+
+#[test]
+fn identity_is_a_path() {
+    let src = format!(
+        "{TODOS}chores: Todos: {{ id, adds: [\"sweep\"] }};\n\
+         two_rows: shopping.rows[0].id == chores.rows[0].id;  // false\n"
+    );
+    shows(&src, "two_rows", "false");
+    shows(&format!("{src}x: chores.rows[0].id;"), "x", "chores → rows → 0");
+}
+
+#[test]
+fn identity_a_copy_keeps_its_ids() {
+    let src = format!(
+        "{TODOS}more: {{ ..shopping, adds: [\"milk\", \"eggs\", \"tea\"] }};\n\
+         one_list: more.id == shopping.id;                 // true: the same list\n\
+         one_row: more.rows[0].id == shopping.rows[0].id;  // true: the same row\n"
+    );
+    shows(&src, "one_list", "true");
+    shows(&src, "one_row", "true");
+}
+
+#[test]
+fn identity_is_not_equality() {
+    let src = "Door: { open: Bool };\n\
+               front_door: Door: { id, open: false };\n\
+               opened: { ..front_door, open: true };\n\
+               one_door: opened.id == front_door.id;                    // true: the same door\n\
+               one_value: (same: { a: opened, b: front_door }).value;  // false: it is open now\n";
+    shows(src, "one_door", "true");
+    shows(src, "one_value", "false");
+    does_not_build(&format!("{KINDS_AND_THINGS}x: front_door.id < back_door.id;"));
 }
 
 // ---------------------------------------------------------------- 5. Match
@@ -416,7 +492,7 @@ kind: match c {
     Circle => \"circle\",
     Square => \"square\",
 };                                  // \"circle\"
-Odd: tag;
+Odd: id;
 half: { n: Int, value: match n % 2 {
     0 => (n / 2).floor,
     _ => Odd,
@@ -425,7 +501,7 @@ quarter: { of: Int, value: match (half: { n: of }).value {
     Odd => Odd,
     h   => (half: { n: h }).value,
 } };
-NoArea: tag;
+NoArea: id;
 area_of: { thing: _, area: match thing {
     s: HasArea => s.area,
     _           => NoArea,
@@ -653,7 +729,7 @@ fn s8_sets_that_can_be_listed() {
 
 #[test]
 fn s8_names_that_mention_themselves() {
-    let src = "Leaf: tag;\nInts: [] | [Int32, ..Ints];\nTree: Leaf | { left: Tree, right: Tree };\n\
+    let src = "Leaf: id;\nInts: [] | [Int32, ..Ints];\nTree: Leaf | { left: Tree, right: Tree };\n\
                powers: [1, ..[powers[i] * 2 for i in 0..63]];     // 1, 2, 4, 8, … 64 members\n\
                tenth:  powers[10];                                // 1024\n\
                facts:  [1, ..[facts[n - 1] * n for n in 1..10]];  // 1, 1, 2, 6, 24, 120, …\n\

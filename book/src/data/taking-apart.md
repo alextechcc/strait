@@ -32,7 +32,7 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 something about it: a statement of the file or of an included file, a name of the library
 or of the language (`Str`, `Int`, `None`, `Missing`), a field of the braces around, a name an
 outer arm or `for` made. Then the pattern means that name's value, as a set, and the part
-looked at must be in it: the pattern `Str` fits a text, `Odd` fits the tag `Odd`, and with
+looked at must be in it: the pattern `Str` fits a text, `Odd` fits the id `Odd`, and with
 `limit: 10;` in the file, `match n { limit => … }` asks whether `n` is 10. Otherwise the
 name is *new*: it is the part, narrowed by whatever else the pattern says about it. `n:
 Int` is a new `n` that is in `Int`; it says of the part what the statement `n: Int` says of
@@ -70,7 +70,7 @@ where it does not fit.
 
 The compiler also warns where a name is read that may well have been meant as a new one:
 
-- an arm that is only a new name, which the arm never reads, one slip from a tag or a set in scope, is most likely that name misspelt:
+- an arm that is only a new name, which the arm never reads, one slip from an id or a set in scope, is most likely that name misspelt:
 
   ```text
   warning[W-PATTERN-NEW-NAME]: this makes a new name `Missign`, which fits anything: nothing in scope is called `Missign`
@@ -86,14 +86,14 @@ The compiler also warns where a name is read that may well have been meant as a 
   ```
 
 - a name of the file itself whose value is one value: a number, a text, a list, a struct with
-  nothing left to give, or the name being defined. A pattern reads a set or a tag (`None`,
+  nothing left to give, or the name being defined. A pattern reads a set or an id (`None`,
   `Int32`, `Small: Int: < 10`, `Point: { x: Int32 }`) to test against it, so those are meant;
   one value is most often a name that was added later, or the name being written:
 
   ```text
   xs: [name for name in [1, 2]];
   name: xs.len;
-  warning[W-PATTERN-READS]: `name` here tests against `name` of this file, which is one value, not a set or a tag
+  warning[W-PATTERN-READS]: `name` here tests against `name` of this file, which is one value, not a set or an id
     = help: …; to name the part, choose a name nothing else has (`name_`, say); to test against the value on purpose, write `== name`
   ```
 

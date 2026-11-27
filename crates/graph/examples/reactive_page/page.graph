@@ -71,7 +71,7 @@ page: {
     selected: Str,              // the id of the user being looked at
 
     // the database, given once: `profile` now waits only for a `user_id`
-    profile: UserProfile: { db: match ({ id: name for [id, name] in users }) {
+    profile: UserProfile: { db: match ({ who: name for [who, name] in users }) {
         NotUnique => {},  // an id given twice: nobody is known
         found     => found,
     } },

@@ -9,8 +9,8 @@ is not kept anywhere; it is read off the history each time.
 
 ```graph
 include "html.graph";
-Inc:   tag;
-Reset: tag;
+Inc:   id;
+Reset: id;
 
 counter: EventLog: {
     events: [Inc | Reset; _],
@@ -117,7 +117,7 @@ Take the clicks left +1, right +1, left +1, left reset, right +1:
 Rows are made by `Add` events, and a row is done when it was toggled an odd number of times:
 
 ```graph
-Add:  tag;
+Add:  id;
 Item: Add | { toggle: Nat };
 
 todos: EventLog: {
@@ -125,30 +125,30 @@ todos: EventLog: {
     rows:   [n for [n, Add] in events.enumerated],  // a row is known by its Add
     view: div: { body: [
         button: { body: "add", onclick: Add },
-        ul:     { body: [row: { id: n, events } for n in rows] },
+        ul:     { body: [row: { n, events } for n in rows] },
     ] },
 };
 
 row: {
-    id:     Nat,
+    n:      Nat,
     events: [Item; _],
-    flips:  [e for e: { toggle: id } in events].len,  // this row's toggles
+    flips:  [e for e: { toggle: n } in events].len,  // this row's toggles
     done:   flips % 2 == 1,  // odd: the remainder after halving is 1
     view: li: {
-        key: id,
+        key: n,
         body: [
-            f"task {id}",
+            f"task {n}",
             button: {
                 body:    match done { true => "undo", false => "done" },
-                onclick: { toggle: id },
+                onclick: { toggle: n },
             },
         ],
     },
 };
 ```
 
-`e: { toggle: id }` keeps an event that is a toggle of this row: what follows `:` in a
-pattern is a set, written as anywhere else, so `id` there is the row's own `id`. A toggle for
+`e: { toggle: n }` keeps an event that is a toggle of this row: what follows `:` in a
+pattern is a set, written as anywhere else, so `n` there is the row's own `n`. A toggle for
 a row that is not there is simply never counted.
 
 ## The cost

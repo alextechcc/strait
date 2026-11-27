@@ -85,10 +85,10 @@ fn an_exact_number_beyond_128_bits_that_is_not_whole() {
 #[test]
 fn a_tag() {
     expect(
-        "Fast: tag;\nexport Fast;",
+        "Fast: id;\nexport Fast;",
         "E-UNSUPPORTED",
         (1, 0),
-        &["`Fast` is exported", "a tag has no Rust item of its own yet"],
+        &["`Fast` is exported", "an id has no Rust item of its own yet"],
     );
 }
 
@@ -249,7 +249,7 @@ fn a_field_in_a_list_another_input_gives_is_a_condition_rust_tests() {
     // the list's members, the map's names, a range's ends (`door_checks.rs` runs the first two)
     for src in [
         "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };\nexport Pick;",
-        "V: { users: { id: Str for id in Str }, selected: in [k for k: _ in users], shown: selected };\nexport V;",
+        "V: { users: { who: Str for who in Str }, selected: in [k for k: _ in users], shown: selected };\nexport V;",
         "B: { n: UInt8, i: in 0..n, j: i + 1 };\nexport B;",
     ] {
         assert_eq!(refusal(src), None, "{src}");
@@ -290,14 +290,14 @@ fn an_input_named_add_runs() {
     assert_eq!(s.b(), 42);
 }
 
-/// `Tag` (book, "Sameness and brands"): a tag known when compiling leaves nothing behind; a
-/// value known only as the program runs to be some tag, and no more, has no Rust form yet.
+/// `Id` (book, "Identity"): an id known when compiling leaves nothing behind; a value known
+/// only as the program runs to be some id, and no more, has no Rust form yet.
 #[test]
-fn a_value_of_tag() {
-    let known = "Name: { tag, name: Str };\n\
-                 export f: { n: Str, v: Name: { name: n }, k: v.tag is Tag, same: v.tag == Name.tag };";
+fn a_value_of_id() {
+    let known = "Name: { id, name: Str };\n\
+                 export f: { n: Str, v: Name: { name: n }, k: v.id is Id, same: v.id == Name.id };";
     assert_eq!(refused(known), None, "{known}");
-    let (code, message, _) = refused("export f: { t: Tag, ok: t == t };").expect("refused");
+    let (code, message, _) = refused("export f: { t: Id, ok: t == t };").expect("refused");
     assert_eq!(code, "E-UNSUPPORTED", "{message}");
-    assert!(message.contains("`Tag`"), "{message}");
+    assert!(message.contains("`Id`"), "{message}");
 }

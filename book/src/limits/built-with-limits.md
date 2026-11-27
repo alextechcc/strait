@@ -2,13 +2,13 @@
 
 What is built, and how far it goes.
 
-- **Doc comments** are kept on statements, tags and the fields of a struct written in
+- **Doc comments** are kept on statements, ids and the fields of a struct written in
   braces; one before an `extern`, `export` or `include` line, or anywhere else, is a plain
   comment. `//!` documents the file wherever in it it is written. In an example, a question
   that is checked is one line.
 
 - **The check that `match` arms are apart is as strong as the prover**, which handles
-  ranges, comparisons, lengths, shapes, literals, tags, regexes and sets of lists (the last
+  ranges, comparisons, lengths, shapes, literals, ids, regexes and sets of lists (the last
   two exactly, with automata).
   Arms it cannot tell apart are refused even when they are in fact apart, and regexes with
   `\b` or look-around cannot be told apart at all.

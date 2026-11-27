@@ -395,11 +395,11 @@ impl<'c> Gen<'c> {
     }
 
     fn tag_ident(&self, k: usize) -> Ident {
-        Ident::new(&self.cx.tags[k].name, self.cx.tags[k].span)
+        Ident::new(&self.cx.tags[k].rust_name(), self.cx.tags[k].span)
     }
 
     fn tag_path(&self, k: usize) -> TokenStream {
-        Ident::new(&self.cx.tags[k].name, self.cx.tags[k].span).into_token_stream()
+        self.tag_ident(k).into_token_stream()
     }
 
     fn ty(&self, r: &Repr) -> TokenStream {
@@ -8839,7 +8839,7 @@ impl<'c> Gen<'c> {
         false
     }
 
-    /// A unit struct for each tag the program names (`Odd: tag;`), the Rust type of its value.
+    /// A unit struct for each tag the program names (`Odd: id;`), the Rust type of its value.
     fn type_decls(&mut self) -> G<Vec<(book::ItemKey, TokenStream)>> {
         let mut out = Vec::new();
         for k in 0..self.cx.tags.len() {
@@ -10073,3 +10073,4 @@ fn rename_ident(ts: TokenStream, from: &str, to: Option<&Ident>) -> TokenStream 
         })
         .collect()
 }
+

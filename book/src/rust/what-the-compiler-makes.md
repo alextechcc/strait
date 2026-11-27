@@ -24,9 +24,9 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
 | `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
 | `T \| None` | `Option<T>` |
-| `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each tag |
+| `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each id |
 | a `Template`, such as an `Html` | its `value`, a `String` |
-| a choice of tags, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
+| a choice of ids, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
 | an exported set of many values of one Rust type narrower than it, like `Count: in 0..=99` or `level: Int32: >= 0` | a type of its own, named for the set, that only its `new` makes (`pub struct Count(i32);`, `Count::new(v) -> Result<Count, Refusal>`); another name of the same set is an alias (`pub type Age = Count;`) |
 | an exported set that is all of its Rust type, like `Byte: in 0..=255` | the type, named: `pub type Byte = u8;`, and no test |
 | a choice of structs with a field that tells them apart, like `Step` ([Compile time and run time](../compile-and-run-time/README.md)) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
@@ -34,14 +34,14 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 A choice of values whose Rust types differ is an `enum` with a variant for each kind of value,
 named for its type (`Int32(i32)`, `Float64(f64)`, `Str(String)`, `Bool(bool)`, a struct's
 name, a list's for its members, `Empty` for the list of none, `[]`), and a variant for each
-tag, as a programmer would write it.
+id, as a programmer would write it.
 An output can mix a success value with error structs: `UInt16 | EmptyInput | NotInteger`
 keeps a number or one of those records. Its inferred enum includes only the alternatives
 the output can produce, even when a shared error set names more errors.
 The variants come in one order, whatever order the set is written in: numbers, Bools, texts,
-lists (by their members), values of stores, then the tags.
+lists (by their members), values of stores, then the ids.
 Values whose Rust types join into one are one kind: `Int8 | Int32` is an `i32`, and one kind
-of value with some tags keeps its one variant `Value(T)` (`enum { Value(i32), Fast, Slow }`).
+of value with some ids keeps its one variant `Value(T)` (`enum { Value(i32), Fast, Slow }`).
 It is named after the program's name for a set of that Rust form (`Cell: Int32 | Str;` is
 `enum Cell`), else after where it is (`OneX` for the field `x` of `one`), and it is `Copy`,
 `Eq` and `Hash` when each variant's type is. A `match` on such a value is a Rust `match` on

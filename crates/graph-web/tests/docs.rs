@@ -196,7 +196,7 @@ fn the_library_grouped_as_types_and_operations() {
     for t in ["format", "join", "split", "same", "get", "insert", "order"] {
         assert_eq!(group(t), "operation", "{t}");
     }
-    assert_eq!(group("None"), "tag");
+    assert_eq!(group("None"), "id");
 }
 
 #[test]

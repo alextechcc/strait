@@ -15,8 +15,8 @@ include "../../../graph-html/html.graph";
 //! A count for each side, `a` and `b`; a message says which side, and what to do.
 
 Count:   0..=999;
-Inc:     tag;
-Reset:   tag;
+Inc:     id;
+Reset:   id;
 Side:    in ["a", "b"];
 Message: { side: Side, says: Inc | Reset };
 Model:   { a: Count, b: Count };

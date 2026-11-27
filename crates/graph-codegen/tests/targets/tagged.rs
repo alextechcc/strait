@@ -1,9 +1,9 @@
-//! Target for structs with a tag of their own, `{ tag }` (book, "Sameness and brands"):
+//! Target for structs with an id of their own, `{ id }` (book, "Sameness and brands"):
 //!
 //! ```text
-//! OnClick: { tag, target: Str };
-//! OnFocus: { tag, target: Str };
-//! OnKey:   { tag, target: Str, key: Str };
+//! OnClick: { id, target: Str };
+//! OnFocus: { id, target: Str };
+//! OnKey:   { id, target: Str, key: Str };
 //! Ev: OnClick | OnFocus | OnKey;
 //! export word: { e: Ev, value: match e {
 //!     OnClick  => "click",
@@ -14,12 +14,12 @@
 //! export aim: { c: OnClick, target: c.target };
 //! ```
 //!
-//! `{ tag }` is `{ tag: tag }`: the field `tag` is one value for every `OnClick`, so it is a
-//! constant of the struct and is not stored: a tagged struct alone is a plain struct of its
-//! other fields, and nothing is written for the tag (no unit struct). A choice of tagged
-//! structs is an `enum` with one variant per tagged struct, named as it, holding it: `OnClick`
-//! and `OnFocus` have the same fields and stay two variants, since their tags differ. The
-//! variant *is* the tag.
+//! `{ id }` is `{ id: id }`: the field `id` is one value for every `OnClick` (a kind), so it
+//! is a constant of the struct and is not stored: such a struct alone is a plain struct of
+//! its other fields, and nothing is written for the id (no unit struct). A choice of structs
+//! with ids of their own is an `enum` with one variant per struct, named as it, holding it:
+//! `OnClick` and `OnFocus` have the same fields and stay two variants, since their ids differ.
+//! The variant *is* the id.
 //!
 //! The `match` is one Rust `match`: the arm `k: OnKey` binds the alternative, and `k.key` is
 //! its field.
@@ -136,7 +136,7 @@ mod aim {
         pub target: String,
     }
 
-    /// A tagged struct alone: the plain struct of its fields, the tag not kept.
+    /// A struct with an id alone: the plain struct of its fields, the id not kept.
     #[derive(Clone, Debug)]
     pub struct Aim {
         inputs: AimInputs,

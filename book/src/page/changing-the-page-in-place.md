@@ -37,17 +37,17 @@ The library's own lines (a test checks that `html.graph` has each of them as wri
 ```graph
 Path: [{ key: _ } | { place: Nat }; _];
 
-Insert:       { tag, at: Path, html: Str | Shown };
-Remove:       { tag, at: Path };
-Move:         { tag, at: Path, place: Nat };
-SetText:      { tag, at: Path, text: Str };
-SetAttribute: { tag, at: Path, name: Str, value: Str | Bool };
-FadeOut:      { tag, at: Path, ms: Nat };
-AddClass:     { tag, at: Path, name: Str };
-RemoveAfter:  { tag, at: Path, ms: Nat };
+Insert:       { id, at: Path, html: Str | Shown };
+Remove:       { id, at: Path };
+Move:         { id, at: Path, place: Nat };
+SetText:      { id, at: Path, text: Str };
+SetAttribute: { id, at: Path, name: Str, value: Str | Bool };
+FadeOut:      { id, at: Path, ms: Nat };
+AddClass:     { id, at: Path, name: Str };
+RemoveAfter:  { id, at: Path, ms: Nat };
 
 Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass | RemoveAfter;
-Patch: { tag, changes: [Command; _] };
+Patch: { id, changes: [Command; _] };
 ```
 
 `Insert` puts in an element, a text or any `Html` (`Shown` is what a `body` reads of one):

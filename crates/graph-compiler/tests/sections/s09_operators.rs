@@ -237,7 +237,7 @@ fn values_that_have_eq_already() {
     shows("r: true == true;", "r", "true");
     shows("r: [1, 2] == [1, 2];", "r", "true");
     shows("r: [1, 2] == [1, 3];", "r", "false");
-    shows("Leaf: tag;\nr: Leaf == Leaf;", "r", "true");
+    shows("Leaf: id;\nr: Leaf == Leaf;", "r", "true");
     shows("r: Int32 == Int32;", "r", "true");
     shows("r: Int32 == Int8;", "r", "false");
 }
@@ -252,7 +252,7 @@ fn values_that_have_cmp_already() {
 
 #[test]
 fn tags_have_no_order() {
-    does_not_build("Leaf: tag;\nr: Leaf < Leaf;");
+    does_not_build("Leaf: id;\nr: Leaf < Leaf;");
 }
 
 #[test]

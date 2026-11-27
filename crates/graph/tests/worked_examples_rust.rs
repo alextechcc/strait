@@ -160,7 +160,7 @@ fn s18_2() {
 
 mod units {
     graph::graph! {
-        Length: tag;
+        Length: id;
         Unit: { scale: Rational: > 0, dim: Length };
         Quantity: { value: Float64, unit: Unit };
         km: Unit: { scale: 1000, dim: Length };
@@ -252,7 +252,7 @@ mod grader {
     // would be the Rust type `Grade`, the name of the set of tags)
     graph::graph! {
         Percent: Int32: >= 0: <= 100;
-        High: tag; Low: tag;
+        High: id; Low: id;
         Grade: High | Low;
         grader: { p: Percent, value: Grade: match p >= 50 { true => High, _ => Low } };
         export Grade;

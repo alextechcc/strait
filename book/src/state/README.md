@@ -39,8 +39,8 @@ They are the same counter each time. Each page of this chapter starts from these
 
 ```graph
 Count: 0..=999;  // the number kept: 0 to 999
-Inc:   tag;
-Reset: tag;  // the two things a button can ask for
+Inc:   id;
+Reset: id;  // the two things a button can ask for
 ```
 
 Rust keeps the number in a fixed size, so it needs a largest value; this counter stops at
@@ -78,7 +78,7 @@ count:  events.len - since;  // how many came after the last reset
 the host.
 
 A handler that holds a text, `onclick: "dialog.showModal()"`, is still a plain HTML attribute
-run by the browser. Only a handler that holds data (a struct, a tag or a list) goes to the
+run by the browser. Only a handler that holds data (a struct, an id or a list) goes to the
 host.
 
 ## Testing a run

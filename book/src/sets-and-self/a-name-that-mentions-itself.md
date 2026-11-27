@@ -11,7 +11,7 @@ what its statement gives without mentioning the name, then build again from that
 on. Every value reached this way is in the set, and nothing else is.
 
 ```graph
-Leaf: tag;
+Leaf: id;
 Ints: [] | [Int32, ..Ints];
 Tree: Leaf | { left: Tree, right: Tree };
 ```
@@ -81,6 +81,6 @@ When what it is given is known, the compiler works it out, and does not build if
 finish. When what it is given arrives while the program runs, the compiler must see that it
 ends: each time the struct combines with itself, it is given a part of a value it was given
 (a member, a `rest`, a field) or a whole number that is smaller and has a lower bound. A
-search that might not end is given a number of steps it may take, and a tag for running
+search that might not end is given a number of steps it may take, and an id for running
 out. Repeating without end is Rust's part: Rust reads a struct's outputs as often as it likes
 ([Rust](../rust/README.md)).

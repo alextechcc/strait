@@ -113,7 +113,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
 
   // ---- the list editor: an empty row last to type into, Enter, Backspace, Alt+↑/↓, the
   // limit, paste, a table for a list of structs, chips for a list of a few choices
-  await page.locator(".cell .cm-content").first().fill("Small: tag;\nLarge: tag;\nnums: [Int32; <= 4];\nwords: [Str; _];\nitems: [{ name: Str, qty: Int32: >= 1 }; <= 3];\nsizes: [Small | Large; <= 3];\nf\"{nums.len} {words.len} {items.len} {sizes.len}\"");
+  await page.locator(".cell .cm-content").first().fill("Small: id;\nLarge: id;\nnums: [Int32; <= 4];\nwords: [Str; _];\nitems: [{ name: Str, qty: Int32: >= 1 }; <= 3];\nsizes: [Small | Large; <= 3];\nf\"{nums.len} {words.len} {items.len} {sizes.len}\"");
   await settle(page); await settle(page); await page.waitForTimeout(1500);
   const lrow = p => page.locator(`#cells .row.inp[data-p="${p}"]`);
   const members = p => lrow(p).locator(".vrow:not(.vnew)");

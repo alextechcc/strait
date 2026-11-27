@@ -20,7 +20,7 @@ Ints: [] | [Int32, ..Ints];
 //!
 //! A set of trees: a leaf, or two trees side by side.
 
-Leaf:  tag;
+Leaf:  id;
 Tree:  Leaf | { left: Tree, right: Tree };
 small: { left: Leaf, right: { left: Leaf, right: Leaf } };
 fits:  small is Tree;

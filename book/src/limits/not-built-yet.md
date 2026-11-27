@@ -75,10 +75,20 @@ is left out of the Rust items.
   (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
   are built.
 - **A store of your own for a set of maps** (a `for` in braces over a set of lists).
-- **A value known only as the program runs to be in `Tag`, and no more** ([Sameness and
-  brands](../structs/sameness-and-brands.md)), such as a field `tag: Tag` given by Rust: it
-  has no Rust form and is refused (`E-UNSUPPORTED`). A tag known when compiling leaves
-  nothing behind, and one of a few tags the program names (`Inc | Reset`) is an `enum`.
+- **A value known only as the program runs to be in `Id`, and no more**
+  ([Identity](../structs/identity.md)), such as a field `id: Id` given by Rust, or an
+  `id[k]` whose key `k` arrives while the program runs: it has no Rust form and is refused
+  (`E-UNSUPPORTED`). An id known when compiling leaves nothing behind, and one of a few ids
+  the program names (`Inc | Reset`) is an `enum`. Ids that live in the running program (the
+  rows of a list that grows by events) wait for the events runtime.
+- **The duplicate-key check for `id[k]`**: two members of one list given the same key are
+  one thing ([Identity](../structs/identity.md)), and a program where that can happen is to
+  be refused when the keys are known, or to give `NotUnique` when they arrive. Not built
+  yet: today the two members simply share the id.
+- **Ids kept by copies, in a list inside a list.** An `id[k]` written in the member of a
+  list that is itself a member of a list (a row's own rows) is unique, but a copy of the
+  outer struct (`{ ..m, … }`) gives those inner ids anew rather than keeping them. One
+  level of lists keeps them ([Identity](../structs/identity.md)).
 - **`starts_with`, `ends_with` and `contains` with a `this` that arrives while the program
   runs** ([The library](../library/README.md)). A `this` known when compiling, asked of a text that arrives, is built:
   it is Rust's method of that name.

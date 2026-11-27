@@ -24,7 +24,7 @@ br:   VoidElement: { element: "br" };
 - **`body` is what is inside**: a text, a number, an `Html` (an element, a component
   ([The component](the-component.md)), or a text of HTML), or a list of these. A list is written as any
   list is, so a list of rows is a walk: `ul: { body: [li: { body: w } for w in words] }`.
-  Anything else in a `body` (a `Bool`, a tag, a struct that is not `Html`) does not build.
+  Anything else in a `body` (a `Bool`, an id, a struct that is not `Html`) does not build.
 - **Every other field is an attribute.** Its name is the attribute's with `_` for `-`, so
   `hx_post` is `hx-post` and `data_id` is `data-id`. A `_` at the end is left out, for the
   names the language or the library keeps: `type_` (a struct's `type` is its check), `for_`, `min_`, `max_`. An attribute that is
@@ -75,7 +75,7 @@ html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
 ```
 
 A hole is filled as HTML fills it: a text escaped, a number written, an `Html` put in as its
-`html` (read by `html_text`, which a `Bool`, a tag or a struct of another `content_type`
+`html` (read by `html_text`, which a `Bool`, an id or a struct of another `content_type`
 does not fit, so such a value in a hole or a `body` does not build), a list each of its
 members side by side. An element is such a text with holes: its
 tags, with holes for its name, its attributes and what is inside it.

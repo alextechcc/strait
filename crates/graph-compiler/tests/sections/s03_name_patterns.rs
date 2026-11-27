@@ -97,7 +97,7 @@ fn a_name_something_says_something_about_is_read() {
     shows("x: match [2, 3] { [a, b] => match b { a => \"same\", _ => \"other\" } };", "x", "\"other\"");
     // a set of the library and a tag
     shows("x: match \"s\" { Str => 1, _ => 0 };", "x", "1");
-    shows("Odd: tag;\nx: match Odd { Odd => 1, _ => 0 };", "x", "1");
+    shows("Odd: id;\nx: match Odd { Odd => 1, _ => 0 };", "x", "1");
     // in a `for`: a name of the file chooses the members
     shows("want: 2;\nx: [1 for want in [1, 2, 2]];", "x", "[1, 1]");
     // in `is`
@@ -182,7 +182,7 @@ fn a_name_of_the_file_that_is_one_value_read_in_a_pattern_says_so() {
     );
     // a set or a tag of the file is what a pattern tests against: no warning
     for src in [
-        "Off: tag;\nx: match 3 { Off => 1, _ => 0 };",
+        "Off: id;\nx: match 3 { Off => 1, _ => 0 };",
         "Small: Int: < 10;\nx: match 3 { Small => 1, _ => 0 };",
         "Point: { x: Int32 };\nx: match 3 { Point => 1, _ => 0 };",
         "Words: [Str; _];\nx: match 3 { Words => 1, _ => 0 };",
@@ -234,7 +234,7 @@ fn a_pattern_that_can_never_match_does_not_build() {
 
 #[test]
 fn a_new_name_one_slip_from_a_name_in_scope_is_a_warning() {
-    let p = program("Missing: tag;\nx: match 3 { Missign => 1 };");
+    let p = program("Missing: id;\nx: match 3 { Missign => 1 };");
     let w = p.warnings();
     let found = w.iter().find(|w| w.code == "W-PATTERN-NEW-NAME").expect("warned");
     assert!(found.message.contains("`Missign`"), "{}", found.message);
@@ -246,7 +246,7 @@ fn a_new_name_one_slip_from_a_name_in_scope_is_a_warning() {
     let p = program("words: [\"a\"];\nx: match 3 { word => 1 };");
     assert!(p.warnings().is_empty(), "{:?}", p.warnings());
     // a new name the arm reads is meant (`name` beside the library's `Same`)
-    let p = program("Missing: tag;\nu: Str | Missing;\nx: { v: u, w: match v { Missing => \"\", name => name } };");
+    let p = program("Missing: id;\nu: Str | Missing;\nx: { v: u, w: match v { Missing => \"\", name => name } };");
     assert!(p.warnings().is_empty(), "{:?}", p.warnings());
     // a new name near nothing is the usual thing
     let p = program("x: match 3 { n => n };");

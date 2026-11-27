@@ -30,7 +30,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("not", "`not b`: the other Bool. `and`, `or` and `not` are for Bools (sections 2 and 9)."),
     ("true", "One of the two Bools, `true` and `false` (section 2)."),
     ("false", "One of the two Bools, `true` and `false` (section 2)."),
-    ("tag", "`tag` is a value equal only to itself, made where it is written: `Name: tag;`, and `{ tag }` for a struct with a tag of its own. Two uses of it are two different values, never equal (section 4)."),
+    ("id", "`id` is a value unique to where it is written: `Name: id;`, and `{ id }` for a struct with an id of its own. On a definition it is a kind, shared by every value of it; on an instance, one thing. Inside a `for`, `id[k]` gives one per key `k`. Two places it is written are two different values, never equal (book, \"Identity\")."),
     ("never", "`never`: the set with nothing in it. A name whose set is `never` has no value (section 3)."),
     ("include", "`include \"file\";` makes a file's names usable here; a file is a scope of its own (sections 3 and 12). The web REPL reads no files."),
     ("as", "`include \"file\" as name;`: the file's statements become one struct of that name (section 12)."),
