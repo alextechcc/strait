@@ -309,3 +309,10 @@ mod events_board;
 
 #[path = "targets/events_watching.rs"]
 mod events_watching;
+
+// ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `On`,
+// `Series`, `When`/`Watch`, the keep policy): `targets/events/`, README "Targets for the new
+// design". They replace the `events_*` targets above that are marked so there.
+
+#[path = "targets/events/counter.rs"]
+mod ev_counter;
