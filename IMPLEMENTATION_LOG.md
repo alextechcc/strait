@@ -3220,3 +3220,45 @@ grew by tens of MB an event. Now the runtime keeps one evaluator for the whole r
   (`todos.graph`) are slow and large. "What a step sees" for a machine's kept field that reads
   another thing is still as compiling again gives (after the run). TODO.md, "The history
   doesn't grow".
+
+## 2026-11-27 — The event generator, round 4 (ev-rustapp-4)
+
+- **The log's order when compiling** (`app.rs`, `drain`/`enqueue_sends`): an event handed in
+  is a queue kept while compiling, handled breadth first; a `match` choosing what is sent
+  takes the rest of the queue into each arm. A run-time queue only for events that may
+  answer each other without end (an event caused by one of its own kind to the same
+  hearer) or an event whose fields read what an update written since its sending changed.
+  A run-time queue with nothing at the start is `handle`'s own loop.
+- **Watches look again in place**: all look, then each event in turn where nothing one
+  causes deeper in the log meets what a later one does (depths compared); a `loop` while a
+  watch's event changes what a watch reads, provided no watch leads back to itself.
+- **Rule 17**: plain memories also when `old` is read; literal values count as known
+  (`50.0 > 80.0` folded); `new()` looks again after the first look's events.
+- **A `Machine` on one kind** takes that kind's fields; a free step's value before is named
+  for its field. A thing's handling of an event that is both handed in and its own watch's,
+  when more than one statement, is one method.
+- **Exact whole numbers**: ranges from types, from the arm a test chose, from operations,
+  and for a state's field from its start and its steps (worked out again until they stop
+  growing, then its type's: the tour's `(before.count + c.n) % 100` stays in 0..=99, so its
+  sum is Rust's own); `checked_…` where the range is no `Int64`, `try_from` where a narrower
+  set does not hold it; in a step the step has no value (sticky), elsewhere the event is
+  refused (`…_NONE` refusals, `handle` a `Result`). A count of events (and a list's length)
+  is taken to be at most 2^62. `events_rust.rs`' `arithmetic`.
+- **A bounded list set with no store** is a pool (`PoolVec<u16, WINDOW_LEN>`); the web sensor
+  dropped its `export Window` line. `events_rust.rs`' `pool`, `targets_compare`'s
+  `a_bounded_list_with_no_store_is_a_pool`.
+- **TodoMVC's model**: structs the program defines by their fields' sets, `[X; _]`
+  as `Vec`, closed choices of texts as `enum`s, a value or one id as an `Option`, a parity
+  read by a `match`, updates under a member's run-time test, kept values typed by their
+  value as an event arrives; a `Machine` whose state is a list (walks over run-time lists:
+  `filter`, `map`, push of a spread; struct updates of members; `before.<derived>` a `let`;
+  `steps.len` a kept count; the state moved into its step with `mem::take`); a step that may
+  have no value one method each arm calls with `?`. `events_rust.rs`' `todomvc`.
+- `cargo run -p cargo-graph --example pretty` reads text (so `f"…"`) and a target's `PROGRAM`.
+- **After merging ev-speed**: `Machine.before` is now a copy over `(Arrived: { events:
+  ^events_in, on }).before`; the generator recognises it by meaning (`enumerated`, the
+  position of a history's newest member, a history cut there: the value one step earlier,
+  stepping on that history's members; in a step, histories that gain a member for exactly
+  the state's events have its event as their newest). TodoMVC's step is changes in place
+  (`push`, `retain`, `for one in &mut …`): 1.51 by codegen loop 5's counting.
+||||||| 701e71b

@@ -10,11 +10,10 @@
 //!
 //! ## The window
 //!
-//! Up to eight raw counts: what the sensor reads between two steps, kept in Rust in a fixed
-//! pool of eight.
+//! Up to eight raw counts: what the sensor reads between two steps. In Rust a list of at most
+//! eight is kept in a fixed pool of eight: no heap.
 
 Window: [UInt16; <= 8];
-export Window = graph_std::PoolVec<u16, 8>;
 
 //! ## The units it needs
 //!

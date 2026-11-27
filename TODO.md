@@ -75,14 +75,15 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   running that send, listen to a channel, watch or are `Machine`s; a watched value that is
   also the watch's memory (rule 17's single field). The old state model is gone (ev-rustapp-3): no kept fields or
   `next`, no Steps or Messages runner; the sensor, the tour's Rust step and the web sensor are
-  on events. Left for the generator, against the targets: a `Machine` stepping on one kind
-  takes that kind's fields (`events_monitor.rs`, `scale_counter.rs`, 1.62 and 1.07); a
-  watch whose first look sends nothing remembers a plain value even when `old` is read
-  (`events_monitor`, `events_mirror`); a cascade known when compiling with no cycle worked
-  out when compiling, breadth first, with no run-time queue (`events_order.rs`, 2.11); the
-  watches
-  looking again handled in place (`events_mirror.rs`). Exact whole-number arithmetic outside
-  a `checked_…` `match` (`Int64 + Int64` is an `i64` today).
+  on events. Done in ev-rustapp-4: the log's order worked out when compiling (breadth first,
+  no run-time queue unless events may answer each other without end), watches looking again
+  in place, a `Machine` on one kind taking its fields, plain watch memories when `old` is
+  read, exact whole-number arithmetic (ranges; checked operations that refuse), a bounded
+  list set with no store a pool, and TodoMVC's model (a `Machine` whose state is a list).
+  Left for the generator, against the targets: the htmx board (`events_board.rs`: a struct
+  that names itself, `moved`, walked over a run-time list; `keep in`, a `for` of two parts;
+  an `OrderedMap` keyed by a kept list with `id[k]`); the page (`events_page.rs`, `events_watching.rs`); getters for what a
+  program on events shows when nothing sends it out (a question for the designer).
 - **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
   list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
   still to do, the compiler saying which parts can change (so the others are not watched);
