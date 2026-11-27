@@ -361,3 +361,6 @@ mod events_todos;
 
 #[path = "targets/events_http.rs"]
 mod events_http;
+
+#[path = "targets/events_timer.rs"]
+mod events_timer;
