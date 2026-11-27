@@ -1,7 +1,7 @@
 # The optimizer, written in the language
 
 Written 2026-11-27 for the designer. What is built is marked **Built**; everything else is a
-proposal. Open points are at the end, and as questions 110 to 115 in `OPEN_QUESTIONS.md`.
+proposal. Open points are questions 110 to 116 in `OPEN_QUESTIONS.md`.
 
 ## 1. Where this is going
 
@@ -22,6 +22,33 @@ written in the language itself, then emits code for what is left.
   the existing generator (`crates/graph-codegen`) is the Rust emitter. A lowering is kept
   general only where that costs the Rust nothing. JavaScript (the browser side of a page)
   is a reasonable second emitter; nothing here is shaped for it beyond that.
+
+**The principle: every decision is a property you may narrow later.** Each choice a pass
+makes (keep a step or work it out again, parallel or sequential, where rayon goes, a
+threshold, an int width, an enum's layout) is a property of a struct: un-narrowed by default,
+which means the pass chooses, and narrowed by refining the struct, in plain graphlang, in a
+file of its own, never touching the program's definitions. A profiler writes the same kind
+of file. The program says what things are; the tuning file says how they are made; the
+tests check both builds agree.
+
+```graph
+// app.graph: what the program means, untouched
+Report: { rows: [Row; _], scores: [(score: { of: r }).value for r in rows],
+          total: scores.sum, title: f"{rows.len} rows" };
+Search: { query: Str, names: [Str; _], found: [n for n: == query in names].len };
+export Report;
+export Search;
+
+// tuning.graph: how it is made, by hand or by a profiler
+Report: { memoize: Memoize, run: Parallel };      // keep each step; walk rows in parallel
+Search: { memoize: Recompute, run: Sequential };   // cheap, called often: no cells, no threads
+passes: { parallel: { at_least: 5000 } };           // the parallel pass's threshold
+```
+
+How the tuning file reaches the program's definitions is question 113: recommended, the root
+reads `tuning.graph` as more statements of the program's own file, so its statements about
+`Report` are pieces of `Report`. Built so far: `memoize` (section 5), said in the program's
+file.
 
 Words used below:
 
@@ -49,7 +76,7 @@ Recompute: id;
 Keeping: Memoize | Recompute;
 postlude: {
     properties: ["memoize"],
-    keeping:    { of: Str, …, value: { few: …, more: …, lent: … } },
+    keeping:    { of: {}, …, value: { few: …, more: …, lent: … } },
 };
 ```
 
@@ -93,7 +120,7 @@ A pass is a struct of the postlude. The generator narrows it with what it asks a
 reads its `value`, as a program narrows any computation:
 
 ```graph
-(postlude.keeping: { of: "App" }).value   // { few: Recompute, more: Memoize, lent: Memoize }
+(postlude.keeping: { of: main.App }).value   // { few: Recompute, more: Memoize, lent: Memoize }
 ```
 
 - **What it reads.** Today: the program through `main` (walked with `for k: v in main`, read
@@ -162,7 +189,8 @@ App: { memoize: Memoize };
 **Built** (Memoize and Recompute, for structs Rust runs):
 
 - `Memoize`, `Recompute` and `Keeping` in the postlude part; `postlude.keeping` reads the
-  struct's own `memoize` through `main` (`get`), and when it says none, chooses: a few
+  struct's own `memoize` (the generator gives it `main.App`; it walks only the struct's
+  names, so none of its values is worked out), and when it says none, chooses: a few
   operations on a value Rust passes by value are worked out again (a cell costs about what it
   saves), more work is kept, a lent value (text, list, struct) is kept to be lent.
 - The lowering asks the pass once per struct Rust runs (`lower.rs`, `postlude_keeping`) and
@@ -175,7 +203,7 @@ App: { memoize: Memoize };
 The designer's points to settle, with the answers taken here:
 
 - **Not narrowed means the compiler chooses.** Built so: an un-narrowed `memoize` is not given
-  a value; the pass reads that it is missing (`get` gives `Missing`) and chooses. No default.
+  a value; the pass reads that the struct has no field of that name and chooses. No default.
 - **Refining later, as plain graphlang.** Statements about one name in one file combine, so
   `App: { memoize: Memoize };` anywhere in main refines `App`. From another file it needs
   question 47's rule (a file adding a piece to an included definition): today a statement
@@ -202,7 +230,95 @@ The designer's points to settle, with the answers taken here:
   A field that wants its own choice is a struct of its own (`speed: Quantity: { …, memoize:
   Memoize }`). Per-field narrowing (`memoize: { total: Recompute }`) is possible later.
 
-## 6. Candidate passes, in order of value
+## 6. Configuring passes, and an execution strategy
+
+The designer: "the optimizer passes should probably be able to be configured and cognizant of
+parallel independent calculations, and able to spit out an execution strategy somehow."
+
+**Configuration is plain graphlang**, at three levels, each read by the passes through
+`main` as `memoize` is:
+
+- **per definition**: a property the struct narrows (`memoize`, and `run` below);
+- **per pass**: `passes: { keep: { window: 100 }, inline: false };` in main, one field per
+  pass, each the pass's own settings (an un-narrowed setting is the pass's choice);
+- **per mode**: a pass reads `mode` and picks its defaults from it (`Debug`: nothing
+  parallel, nothing inlined, every step named; `Release`: every pass).
+
+A profiler's output is the same statements written by a program (question 113).
+
+**Independent work is visible.** The language has no order: two fields that do not read each
+other, directly or through others, may be worked out in either order or at once. The residual
+steps (`v.graph`: each step's `reads`) are the dependency graph, so a pass can find:
+
+- **independent fields** of one struct (`a: heavy(xs)`, `b: heavy(ys)`, neither reads the
+  other): two tasks;
+- **a walk whose members do not read each other** (`[f(x) for x in xs]`, a filter, a sum):
+  a parallel map or reduce (each member's work reads only its member), or a SIMD loop when
+  the work is a few operations on numbers;
+- **a fold** (`Series`, a list that reads its own earlier members): sequential, unless its
+  step is associative (a sum, a max: the prelude's laws say so, `holds`), then a parallel
+  reduce.
+
+**The strategy is data** the generator obeys, like `memoize`'s choices:
+
+```graph
+App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
+App: { run: Parallel };            // or Sequential; left alone, the pass chooses
+
+// what the pass gives for App (sketch)
+{ steps: [
+    { at: ["a"], on: Task },       // a and b at once (rayon::join)
+    { at: ["b"], on: Task },
+    { at: ["a", "of"], on: Items }, // inside a: a parallel map over xs (par_iter)
+] }
+```
+
+- **The setting.** `run: Parallel | Sequential` on a struct, a property like `memoize`
+  (listed in `postlude.properties`); un-narrowed, the pass chooses. `Parallel` says "where
+  the work is independent and big enough", never "change what it means".
+- **Cost thresholds.** Parallel work costs a task's start (microseconds) and its memory
+  traffic; a pass that splits tiny work makes the program slower. The pass takes a step to
+  a task only when the facts say it is big: a walk of a list that arrives (its length not
+  known, or known above a bound, `passes: { parallel: { at_least: 10000 } }`), a step that
+  walks or recurses; never a few operations on numbers. A list known to be short (`[T; <=
+  64]`) stays sequential. The bound is a setting of the pass, the facts (how much a step
+  walks) come from the compiler.
+- **Rayon is the executor** (the designer: "could just use rust's rayon"). The strategy is
+  only where rayon's two tools go, and whether the crate uses rayon at all:
+  - a `for` over a list whose members' work is independent: `par_iter().map(…).collect()`,
+    `par_iter().filter(…)`, `par_iter().sum()` for a reduce the laws say is associative;
+  - independent fields or steps: `rayon::join(|| a(), || b())` (more than two: nested joins
+    or `rayon::scope`).
+  - rayon is an optional feature of `graph-std` (`parallel`), turned on only for a program
+    whose strategy uses it: a program with nothing parallel has no rayon in its build
+    (pay for what you use).
+  - Constraints the generator keeps: a step kept in a cell (`memoize`) that tasks on two
+    threads read is a `OnceLock`, not a `OnceCell` (which is not `Sync`), so a struct that
+    runs anything in parallel is `Sync` and pays for it, and one that does not pays nothing;
+    what tasks share must be `Send`/`Sync` (the generated types are plain data, so they are;
+    a store named with `export X = path;` that is not makes the pass choose sequential, with
+    a warning); `join` costs a task's start, so tiny work stays sequential (the threshold
+    above, or the struct's `run`); and a build for a target without threads (`no_std`, the
+    book's sensor chapter; wasm without threads) gets the sequential code, whatever the
+    strategy says: the target is a fact the pass reads.
+  - A few operations over a fixed-size array of numbers stay a plain loop, which Rust's
+    auto-vectoriser takes (SIMD without a crate).
+- **Events.** A run handles one event to the end before the next (DESIGN_EVENTS, "A run");
+  inside a run, the watches and pieces that answer one event may be independent, but their
+  order is the log's order, so a parallel run must merge what they send in that order. Not
+  before the single-thread runtime is done.
+- **Tests.** The sequential form is the meaning. Each program built with `run: Sequential`
+  and with `run: Parallel` gives the same outputs, the same refusals and the same events in
+  the same order; a float sum in parallel is the one place where the two may differ (the
+  order of additions), so a parallel reduce of floats is chosen only for a reduce the
+  prelude's laws say is associative for that type (whole numbers, not `Float64`), unless the
+  struct narrows `run: Parallel` itself, which then accepts the difference (a warning,
+  `W-FLOAT-ORDER`, says so).
+
+Not built: all of section 6. It needs the residual steps with paths (section 8, step 5) to
+name what runs where; `run` and the thresholds can be added as `memoize` was.
+
+## 7. Candidate passes, in order of value
 
 | Pass | What it does | Where it belongs |
 | --- | --- | --- |
@@ -213,11 +329,12 @@ The designer's points to settle, with the answers taken here:
 | inlining | a step one reader reads is worked out in it (`lazy.rs`: hosted, placed) | the language, as a choice per step, once steps have paths |
 | representation | int widths, `Ratio` sizes, `Cow`, enums | facts in Rust (ranges, Rust types); a pass may choose between forms the facts allow |
 | folds | a `Series` kept as one running value; a scan keeps its last member | the language, by pattern on the program as data (TODO, "an optimizer pass for plain comprehensions") |
+| execution strategy (section 6) | independent fields as tasks, parallel walks, SIMD | the language, from the dependency graph and cost facts |
 
-## 7. The road
+## 8. The road
 
 What can be written in the language **now**: choices over named things (structs, fields)
-from `main` and `get`, over residual steps from `v.graph`, and over facts the generator hands
+from `main` (`get`, and walks by name), over residual steps from `v.graph`, and over facts the generator hands
 in (built: `memoize`). The keep policy can be written now in the same way, the generator
 handing it each reader's facts (deepest pattern, deepest `history` read, a whole walk).
 
@@ -231,10 +348,10 @@ the generator reading a residual program instead of terms.
 
 Order: (1) the keep policy as a pass, on this pattern; (2) the mode and pass switches;
 (3) warnings from passes; (4) sets as data; (5) the program's steps as data, with the checker;
-(6) dead fields and inlining moved from `plan()` and `lazy.rs` into passes; (7) lowering to a
-small form the Rust emitter reads.
+(6) dead fields and inlining moved from `plan()` and `lazy.rs` into passes; (7) the execution
+strategy (section 6); (8) lowering to a small form the Rust emitter reads.
 
-## 8. What other compilers do
+## 9. What other compilers do
 
 - **GHC**: Core-to-Core passes (simplifier, specialisation, worker/wrapper) over a small typed
   core; users add `RULES` pragmas (rewrite `map f . map g` to `map (f . g)`) and `INLINE`

@@ -459,7 +459,11 @@ fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
 /// The postlude's choice of how the steps of the struct the program calls `name` are kept
 /// (`postlude.keeping`, `graphlang.graph`): the generator obeys it.
 fn postlude_keeping(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Keeping, Error> {
-    let v = postlude_value(ev, &format!("(postlude.keeping: {{ of: {name:?} }}).value"))?;
+    // the struct as the program's `main` holds it; one of an included file is not a field of
+    // `main`, and says nothing yet
+    let own = ev.defs[..ev.n_user].iter().any(|d| !d.lib && d.scope == 0 && d.name == name);
+    let of = if own { format!("main.{name}") } else { "{}".to_string() };
+    let v = postlude_value(ev, &format!("(postlude.keeping: {{ of: {of} }}).value"))?;
     let V::Struct(sv) = &v else {
         return Err(Error::new("E-POSTLUDE", span, format!("`postlude.keeping` of `{name}` is not a struct")));
     };

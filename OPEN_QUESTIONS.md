@@ -5694,3 +5694,31 @@ special case in `for`). (c) Said outside the braces (question 79's option (d), `
 **Recommendation: (a)**: no special case in the language; a struct Rust runs cannot have a
 data field called `memoize`. The error for a `memoize` that is not a `Keeping` is not built
 (today it is taken as unsaid).
+
+## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6)
+
+**What it is.** The language has no order, so fields that do not read each other, and the
+members of a walk, may be worked out at once. A pass can find them and give an execution
+strategy (tasks, parallel walks, SIMD) that the Rust generator follows.
+
+```graph
+App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
+App: { run: Parallel };     // or Sequential; left alone, the pass chooses
+```
+
+**What other languages do.** Rayon makes the choice explicit (`par_iter`) and adaptive
+(work stealing splits only when it pays); Haskell's `par`/`pseq` and strategies separate
+what is computed from how; Futhark and Halide choose parallel schedules in the compiler, with
+Halide's schedule written apart from the algorithm, as `run` would be; OpenMP pragmas are
+properties beside the loop.
+
+**Options.** (a) `run: Parallel | Sequential` per struct, un-narrowed meaning the pass
+chooses, with a size threshold per pass (`passes: { parallel: { at_least: 10000 } }`).
+(b) Only explicit: nothing runs in parallel unless a struct says `Parallel`. (c) Only the
+pass: no setting.
+And for floats: (i) never reorder a float reduce unless the struct says `Parallel` (then
+warn, `W-FLOAT-ORDER`); (ii) always allow it.
+
+**Recommendation: (a) with (i)**: the same shape as `memoize`, nothing tiny split, and the
+sequential form stays the meaning that every build agrees with, but where a struct accepts
+otherwise.

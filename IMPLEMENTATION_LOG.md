@@ -3319,8 +3319,8 @@ Design: `DESIGN_OPTIMIZER.md`; questions 110 to 115.
   `load_main`, `NameDef::in_program`), so `main.x` is the program's very value of `x` and
   nothing is worked out twice. The postlude's parts are fields of one struct, `postlude`.
   New names every program sees: `main`, `postlude`, `Memoize`, `Recompute`, `Keeping`.
-- **The first pass: `memoize`.** `postlude.keeping` reads a struct's `memoize` through `main`
-  (`get`) and, when it says none, chooses for each kind of step the generator tells apart:
+- **The first pass: `memoize`.** `postlude.keeping` is given the struct as `main` holds it
+  (`main.App`), reads its `memoize` (walking only its names, so no value is worked out) and, when it says none, chooses for each kind of step the generator tells apart:
   a few operations on a value Rust passes by value `Recompute`, more work `Memoize`, a lent
   value `Memoize`. The lowering asks it once per struct Rust runs (`lower.rs`,
   `postlude_keeping`) and hands the generator `GraphExport::keeping`; `lazy.rs` writes a cell
