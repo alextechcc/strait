@@ -1170,13 +1170,17 @@ General rules built in `app.rs`, none about a program or a name:
 | `events_todomvc.rs` | refused | 1.24 |
 | `scale_counter.rs` | 1.06 | 0.99 |
 | `events_door.rs` | 0.98 | 0.99 |
+| `events_timer.rs` | 1.07 | 1.01 |
 | `events_filter.rs` | 0.77 | 0.65 |
 | `events_alarm.rs` | 0.82 | 0.76 |
 | `events_form.rs` | 0.98 | 0.83 |
+| `events_counter.rs`, `_panel`, `_viewer` | 0.80, 0.84, 0.80 | 0.78, 0.80, 0.77 |
 | `events_board.rs` | refused | refused |
 | `events_watching.rs`, `events_page.rs` | refused | refused |
 
-(The others did not change by more than a line.) What is left, by general cause:
+(An arm of one statement is written alone, `=> self.n += 1,`, and `xs.push(a); xs.push(b)` is
+`xs.extend([a, b])`; the others did not change by more than a line.) What is left, by
+general cause:
 
 - **TodoMVC's steps in place**: the generator moves the list through the step and walks it
   (`into_iter().filter(…).collect()`, which Rust does in place, and `push` on the moved
