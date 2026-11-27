@@ -727,6 +727,53 @@ error[E-NEVER]: `xs` has no value: asking for its first member never ends, since
   = help: write its first member before the rest: `ones: [1, ..ones]`
 
 
+## range where any rest was meant (warning)
+
+low: 3;
+x: match [5, 9] { [low..] => 1, _ => 0 };
+
+warning[W-RANGE-MEMBER]: `low..` here is one member, in the range from `low` up, not `low` and the rest of the list
+ --> program.graph:2:20
+  |
+2 | x: match [5, 9] { [low..] => 1, _ => 0 };
+  |                    ^^^^^
+  = because: `..` straight after a member is a range: `[e..]` is a list of one member, at least `e`
+  = help: for the first member and any rest, write a comma: `low, ..`; for one member in the range, `_: low..`
+
+
+## range where any rest was meant, its start not defined
+
+x: match [5, 9] { [e..] => e, _ => 0 };
+
+error[E-NAME]: nothing called `e` is here
+ --> program.graph:1:20
+  |
+1 | x: match [5, 9] { [e..] => e, _ => 0 };
+  |                    ^
+  = because: `e..` here is one member, in the range from `e` up, not `e` and the rest of the list (W-RANGE-MEMBER)
+  = help: for the first member and any rest, write a comma: `e, ..`; for one member in the range, `_: e..`
+
+
+## warning silenced by a comment
+
+low: 3;
+x: match [5] { [low..] => 1, _ => 0 };  // silence: W-RANGE-MEMBER
+
+
+
+
+## silence comment that silences nothing (warning)
+
+a: 1;  // silence: W-RANGE-MEMBR
+
+warning[W-SILENCE-UNUSED]: `W-RANGE-MEMBR` is not a warning the compiler gives
+ --> program.graph:1:5
+  |
+1 | a: 1;  // silence: W-RANGE-MEMBR
+  |     ^
+  = help: did you mean `W-RANGE-MEMBER`?
+
+
 ## for over a number
 
 a: [x for x in 3];

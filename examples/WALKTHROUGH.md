@@ -410,7 +410,7 @@ above 0?" is "is the list in the set of lists whose members are all above 0?":
 $ cargo graph repl examples/tour/04_lists.notebook
 > xs is [> 0; _]
 true
-> xs is [.._, > 2, .._]
+> xs is [.., > 2, ..]
 true
 ```
 

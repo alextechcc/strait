@@ -60,7 +60,7 @@ till: {
     item:  Str,
     menu:  OrderedMap: { pairs: items },
     count: menu.values.len,
-    first: match menu.values { [v, .._] => v, [] => 0 },
+    first: match menu.values { [v, ..] => v, [] => 0 },
     price: match menu.at {
         NotUnique => -2,
         found => match (get: { from: found, at: item }).value { Missing => -1, c => c },

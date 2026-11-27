@@ -44,6 +44,7 @@ The rest of the list notation is short for something about `first` and `rest`:
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
 | `[0, ..xs, 9, ..ys]` | the members of each in turn ([Walking with for](../for/README.md)) |
 | `[p, ..more]` as a pattern | `Cons: { first: p, rest: more }` |
+| `[p, ..]`, `[.., p, ..]` | `..` with nothing after it is any list, `.._`: `p` and any rest; some member that fits `p` ([below](#any-rest)) |
 | `[0; 4]` | `0` written out 4 times: `[0, 0, 0, 0]` |
 | `[p, q; n]` | `p, q` written out `n` times over; `[p, q; 0]` is `[]` |
 | `[p, q; _]` | the set `R` of `R: [] \| [p, q, ..R];` ([Sets, and names that mention themselves](../sets-and-self/README.md)), without a name |
@@ -59,6 +60,29 @@ of lists, anywhere in the brackets: `[Str, ..Ints, Bool]` is a text, then any li
 which is something else ([Ranges](ranges.md)).
 
 A list whose length and members are fixed is what other languages call a tuple.
+
+## Any rest
+
+A `..` with nothing after it, before a comma or the closing bracket, is any list: it is
+`.._`, written short. In a pattern it takes the rest and names nothing:
+
+```graph
+newest: match [7, 8, 9] { [e, ..] => e, [] => 0 };        // 7: the first, and any rest
+step:   match [7, 8, 9] { [b, a, ..] => b - a, _ => 0 };  // -1: the first two
+ends:   match [7, 8, 9] { [a, .., b] => a + b, _ => 0 };  // 16: the first and the last
+some:   [5, 0, 6] is [.., 0, ..];                         // true: some member is 0
+Named:  [Str, ..];                                        // lists starting with a text
+```
+
+`[b, a, ..]` fits a list of two members or more, as Haskell's `b : a : _` and Rust's
+`[b, a, ..]` do. A `..` written on both sides of a member, `[.., 0, ..]`, fits a list with
+that member anywhere in it ([Again and again](again-and-again.md)).
+
+**`[e..]` is not `[e, ..]`.** With no comma, `..` straight after a member is a range
+([Ranges](ranges.md)): `[e..]` is a list of *one* member, at least `e`. In a pattern that is
+seldom what is meant, so the compiler warns about it and gives the comma
+(`W-RANGE-MEMBER`, [Warnings](../left/when-a-program-does-not-build.md#warnings)). One
+member in the range is written `[_: e..]`, which it does not warn about.
 
 ## Positions from the end, and past the ends
 
@@ -120,7 +144,7 @@ with no end has no answer, so it does not build.
 | `xs[a..]` | works, with no end | `rest`, `a` times |
 | `[f for x in xs]`, `[a, b, ..xs]` | works, with no end | member `i` is worked out from `xs[i]` |
 | `match xs { [h, ..t] => … }` | works | an arm `[]` is never taken |
-| `[.._, last]`, `[a, b]` as patterns | do not fit | they ask for an end |
+| `[.., last]`, `[a, b]` as patterns | do not fit | they ask for an end |
 | `xs.len`, `sum`, `min`, `max`, `sorted`, `reversed`, `enumerated`, `is_unique` | refused | they read to the end |
 | `xs == ys`, `xs < ys` | refused | "equal" is never reached |
 | `xs is [T; _]`, `xs is List`, any set of lists | refused | every set of lists holds lists that end |

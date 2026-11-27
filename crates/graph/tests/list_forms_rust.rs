@@ -333,3 +333,41 @@ fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
     assert_eq!(g.walked().as_slice(), &[10, 14]);
     assert_eq!(g.later().iter().cloned().collect::<Vec<_>>(), [(1, 6), (2, 7)]);
 }
+
+// ---------------------------------------------------------------- a bare `..`: any rest
+
+mod bare_rest {
+    graph::graph! {
+        bare: {
+            xs: [Int32; _],
+            newest: match xs { [e, ..] => e, [] => 0 },
+            step: match xs { [b, a, ..] => b - a, _ => 0 },
+            has_zero: xs is [.., 0, ..],
+            ends: match xs { [a, .., b] => a + b, _ => 0 },
+        };
+        export bare;
+        written: {
+            xs: [Int32; _],
+            newest: match xs { [e, .._] => e, [] => 0 },
+            step: match xs { [b, a, .._] => b - a, _ => 0 },
+            has_zero: xs is [.._, 0, .._],
+            ends: match xs { [a, .._, b] => a + b, _ => 0 },
+        };
+        export written;
+    }
+}
+
+#[test]
+fn a_bare_rest_is_any_rest_in_rust_too() {
+    use bare_rest::*;
+    for xs in [vec![], vec![4], vec![7, 3], vec![5, 0, 9, 2]] {
+        let mut b = Bare::new(BareInputs { xs: VecList::from_vec(xs.clone()) });
+        let mut w = Written::new(WrittenInputs { xs: VecList::from_vec(xs.clone()) });
+        assert_eq!(b.newest(), w.newest(), "{xs:?}");
+        assert_eq!(b.step(), w.step(), "{xs:?}");
+        assert_eq!(b.has_zero(), w.has_zero(), "{xs:?}");
+        assert_eq!(b.ends(), w.ends(), "{xs:?}");
+    }
+    let mut b = Bare::new(BareInputs { xs: VecList::from_vec(vec![7, 3, 0]) });
+    assert_eq!((b.newest(), b.step(), b.has_zero(), b.ends()), (7, 4, true, 7));
+}

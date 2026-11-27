@@ -307,7 +307,7 @@ fn main() {
             parent
         };
         let sources: Vec<graph_compiler::Source<'_>> = if file.ends_with(".rs") {
-            us.into_iter().map(graph_compiler::Source::tokens).collect()
+            us.into_iter().map(|u| graph_compiler::Source::tokens(u).with_text(&text)).collect()
         } else {
             vec![graph_compiler::Source::text(&text)]
         };

@@ -24,6 +24,25 @@ pub struct Program {
     pub items: Vec<Item>,
     /// The file's doc comment: its `//!` lines (section 2, "Doc comments"), Markdown.
     pub doc: Option<String>,
+    /// The `// silence: W-…` comments of its text and of the files it includes (book: When a
+    /// program does not build, "Silencing a warning").
+    pub silences: Vec<Silence>,
+}
+
+/// A `// silence: W-…` comment: the warnings the compiler is not to give for the line it
+/// ends.
+#[derive(Debug, Clone)]
+pub struct Silence {
+    /// The ids it names, as written.
+    pub ids: Vec<String>,
+    /// The line it is on (1-based), in the text `at` is in.
+    pub line: usize,
+    /// The last token of the line, the place told of the comment: a warning is silenced when
+    /// its place starts on this line of this token's text. For a comment on a line of its own
+    /// (`alone`), the next token.
+    pub at: Span,
+    /// Whether it is on a line with no code: it then silences nothing.
+    pub alone: bool,
 }
 
 impl Program {

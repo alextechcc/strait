@@ -3261,4 +3261,30 @@ grew by tens of MB an event. Now the runtime keeps one evaluator for the whole r
   stepping on that history's members; in a step, histories that gain a member for exactly
   the state's events have its event as their newest). TodoMVC's step is changes in place
   (`push`, `retain`, `for one in &mut …`): 1.51 by codegen loop 5's counting.
-||||||| 701e71b
+
+## 2026-11-27 — A bare `..` in list patterns, and `// silence:` (branch `nd-syntax`)
+
+From DESIGN_EVENTS, "Work this design implies".
+
+- **`..` with nothing after it is any rest**: before `,`, `;` or the closing bracket the parser
+  reads `..` as `.._` (`[e, ..]`, `[b, a, ..]`, `[.., Delete, ..]`, `[..]`), so the evaluator
+  and the generator see the tree they saw before; the tree is written back bare. An open range
+  (`e..`) now spans both dots.
+- **`W-RANGE-MEMBER`**: `[e..]` in a pattern (a list of one member, at least `e`) is warned
+  about, read from the program as written (`book/lints.rs`), with the comma as its help and
+  fix; `[_: e..]` says one member in the range and is not warned about. Where `e` is not
+  defined, the error inside it carries the same help.
+- **`// silence: W-…`**: the parser keeps the comments that end a line (`Program::silences`,
+  `graph-syntax/src/book/silence.rs`: the text after a line's last token), included files'
+  too; `BookProgram::warnings` drops the warnings each names on its line
+  (`graph-compiler/src/book/silence.rs`) and adds `W-SILENCE-UNUSED` for an id that is no
+  warning (with the nearest), an error's id, one not given on that line, a comment naming
+  nothing, and one on a line of its own. `silence::WARNINGS` lists every warning; a test checks
+  every `"W-…"` the compiler writes is in it. `cargo graph lint` reads them in `.graph` files
+  and in `graph!` of `.rs` files (`Source::with_text`); the REPL keeps the comment with its
+  line and tells a line's warnings under it (it told none before); the notebook keeps the
+  comment in its statements and tells each cell's warnings in its output.
+- Book: Lists ("Any rest"), Taking apart, Again and again, the warnings page (a table of the
+  warnings, `W-RANGE-MEMBER`, "Silencing a warning", both checked by
+  `s13_the_errors_the_page_prints`), Basic syntax, Doc comments, A REPL; `.._` is `..` in
+  the book, the examples, the prelude and `html.graph`.

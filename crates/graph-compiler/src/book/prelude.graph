@@ -1110,7 +1110,7 @@ same: { a: _, b: _, value: match [a, b] {
 /// ```
 get: { from: {}, at: _, value: match [p for == at: p in from] {
     []        => Missing,
-    [v, .._]  => v,
+    [v, ..]  => v,
 } };
 
 // `wrap` and `saturate` wait for OPEN_QUESTIONS 1 (what `into: Int32` holds).
