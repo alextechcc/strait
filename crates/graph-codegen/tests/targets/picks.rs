@@ -112,6 +112,7 @@ mod pick {
 
 mod viewer {
     use super::{Cow, Refusal};
+    use std::collections::HashMap;
 
     /// A member of `comments`.
     #[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
@@ -123,7 +124,7 @@ mod viewer {
     pub struct ViewerInputs {
         pub comments: graph_std::VecList<Comment>,
         pub selected: String,
-        pub users: graph_runtime::Map<String, String>,
+        pub users: HashMap<String, String>,
     }
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub struct ViewerOutputs {
@@ -209,8 +210,7 @@ mod viewer {
         /// # Errors
         ///
         /// [`Self::CONDITION_4_4`], [`Self::CONDITION_5_17`]; the struct keeps the old `users`.
-        pub fn set_users(&mut self, v: impl Into<graph_runtime::Map<String, String>>) -> Result<(), Refusal> {
-            let v = v.into();
+        pub fn set_users(&mut self, v: HashMap<String, String>) -> Result<(), Refusal> {
             self.update(|i| i.users = v)
         }
         /// `selected`, read where it is kept.
@@ -234,7 +234,7 @@ fn ids(xs: &[i32]) -> graph_std::VecList<i32> {
     graph_std::VecList::from_vec(xs.to_vec())
 }
 
-fn users(names: &[(&str, &str)]) -> graph_runtime::Map<String, String> {
+fn users(names: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
     names.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect()
 }
 

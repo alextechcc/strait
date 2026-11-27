@@ -76,9 +76,9 @@ impl OutOfRange {
     /// `kind`, the same for every `OutOfRange`.
     pub const KIND: &'static str = "out_of_range";
     /// `minimum`, the same for every `OutOfRange`.
-    pub const MINIMUM: u16 = 0;
+    pub const MINIMUM: i32 = 0;
     /// `maximum`, the same for every `OutOfRange`.
-    pub const MAXIMUM: u16 = 65535;
+    pub const MAXIMUM: i32 = 65535;
 }
 
 pub use port_parser::{PortParser, PortParserInputs, PortParserOutputs, PortParserResult};

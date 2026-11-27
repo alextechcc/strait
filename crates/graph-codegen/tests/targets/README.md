@@ -227,7 +227,7 @@ hold a value without running a getter (what a runner reports as a run's work,
 14. **`!Sync`.** `OnceCell` makes the struct `!Sync` (it is `Send` when its values are); a `Sync`
     variant would use `std::sync::OnceLock` per step, the same code.
 
-## Conventions (codegen loop 4, 2026-11-27)
+## Conventions (codegen loops 4 and 6, 2026-11-27)
 
 Where the targets disagreed, one way was chosen, every target was edited to it, and the
 generator follows it:
@@ -258,6 +258,36 @@ generator follows it:
    `free_step`) takes a store it only walks, counts or reads as a slice as `&[T]`; `tidy`'s
    `slice_params` does the same for any other private `fn` of a module that takes
    `&VecList<T>` or `&PoolVec<T, N>` and is only called by name.
+
+Codegen loop 6 (2026-11-27) added three more:
+
+4. **An integer the program works out, or knows, is the narrowest of `i32`, `i64` and `i128`
+   that holds every value of its set**; a narrower or unsigned type only where the program
+   names one (`Int8: n` is an `i8`, a member `UInt16` a `u16`, `Byte: in 0..=255` a `u8`), and
+   inside a step's work rule 8's narrowest exact type (the window's `u16`s summed in a `u32`).
+   `order`'s `count` (`0..=4`) is an `i32`, `pieces` an `i64`; `port_parser`'s `MINIMUM` and
+   `MAXIMUM` (`0`, `65535`) are `i32`s; `typed`'s `width`, `counter`'s `Count(i32)` stay. Why:
+   what Rust reads is used in more arithmetic by the code that reads it, where a `u8` or `u16`
+   overflows at a small number and an unsigned difference wraps below zero; `i32` is Rust's
+   default integer, so the reader's code needs no casts; the steps are the ones rule 8 and the
+   book's `Ratio<i32>`/`Ratio<i64>`/`Ratio<i128>` already use; and a value no cell keeps costs
+   nothing more for being an `i32`. The set's bounds still choose among the three (`pieces` is
+   no `i128`), and a type the program names is the type it names.
+5. **A map Rust gives is Rust's `HashMap`, named as the program names its set** (`pub type
+   Prices = HashMap<String, i32>;`; a set the program does not name is the type itself: `users:
+   HashMap<String, String>`), and its setter takes it as it is (no `impl Into<…>`).
+   `fields_by_name` and `picks` lost `graph_runtime::Map`. Why: it is the map every Rust caller
+   already has, so the API names no type of the runtime crate; looking a key up is a hash, not
+   a walk down a tree of `Arc`s; and what `graph_runtime::Map` adds (a persistent shape, an
+   identity of the whole map) is for the evaluator, which no generated struct reads (rule 5:
+   no hashing of values). (A program that walks a map Rust gives, in key order as the
+   language walks one, would get a `BTreeMap`: no target has one yet.)
+6. **A choice of structs delegates a field every alternative has (`Step::kind()`) when the
+   program exports the choice by name, or when the expansion reads that field of it**; a choice
+   that is only the type of an input (`order`'s `Shape`) has none. Why: `export Step;` says
+   the choice's fields are its API, as `run`'s `step.result` reads one; Rust that builds a
+   `Shape` to give it in can `match` it, and a public method nothing asks for is code to keep
+   for nobody (pay for what you use).
 
 ## Where the items go
 
