@@ -3091,7 +3091,14 @@ browser suite `event_examples.mjs` all passed.
   `scale_counter.rs` 117/110 (1.06), `events_order.rs` 105/50 (2.10), `events_rally.rs` 86/60
   (1.43; the generator now writes no queue at `Start` when nothing sends or watches there), `events_mirror.rs` 142/71 (2.00); `thermostat_ui.rs` without kept fields 143/144.
   `monitor.rs` is gone.
-- **Left** (TODO.md, "State and events"): the generator against the queue targets (a cascade
+- **Tests:** graph 379, graph-compiler 744, graph-codegen 121 (targets 103), graph-web 183,
+  graph-html 58, graph-repl 42, cargo-graph 49, graph-std 41, graph-syntax 40, graph-ui 13,
+  htmx-demo 7, graph-runtime 2: all pass (`work_without_end_stops_with_e_too_big` alone).
+  Browser suites against a server of this branch: application 134, examples 208, waiting
+  426, events 19, regressions 24, none failing. The Application tab runs only the `App` of a
+  program on events (the tour's `scale` beside it is run by the plain cell, picked by hand).
+- **Left** (TODO.md, "State and events"): a list with no store the program gives
+  (`[UInt16; <= 8]` alone) is not built in an `In`; the generator against the queue targets (a cascade
   known when compiling worked out breadth first with no queue; watches looking again in place), a `Machine` on one kind taking that
   kind's fields, a watch whose first look sends nothing kept as a plain value when `old` is
   read; the lint's `W-UNUSED` on the `to` of an event sent and the `id` of a thing nothing

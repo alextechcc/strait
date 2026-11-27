@@ -35,7 +35,6 @@ const fills = {
   narrowing: [["type", "age", 0, "20"]],
   room: [["type", "h", 0, "3"]],
   match: [["type", "n", 0, "5"]],
-  rust: [["type", "a", 0, "2"], ["type", "b", 0, "3"], ["type", "count", 0, "4"], ["add", "clicks"]],
   units: [["type", "distance_amount", 0, "100"], ["type", "taken_amount", 0, "9.58"]],
   "plain-page": [["type", "count", 0, "3"], ["type", "name", 0, "Ann"]],
   // (`selected` is one of the users' ids: picked among them once they are given)
