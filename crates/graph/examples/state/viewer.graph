@@ -16,8 +16,6 @@ Viewer: Receiver: Sender: Component: {
         o: Open => [Read: { to: files, path: o.value }],
         _       => [],
     },
-    // (`cargo graph lint` says the arms after the first are never taken: they are, each for
-    // its own kind of event; OPEN_QUESTIONS 100, I)
     shown: match events_in[-1] {
         o: Open          => f"loading {o.value}",
         r: ReadCompleted => r.contents,

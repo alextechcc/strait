@@ -1456,6 +1456,14 @@ impl Ev {
                 if cur.is_never() {
                     return Ok(V::Never);
                 }
+                // a struct set left is still a value not known: seen through the set (a view),
+                // it would be a struct with only the fields the set names, though a struct set
+                // is open (OPEN_QUESTIONS 49), and an arm below asking for a kind with more
+                // fields would be said not to fit (`r: ReadCompleted` after `None`)
+                let of_structs = |x: &V| matches!(x, V::Struct(_));
+                if of_structs(&cur) || matches!(&cur, V::Union(xs) if xs.iter().any(of_structs)) {
+                    return Ok(V::Res(*t, Rc::new(cur)));
+                }
                 self.res_in(*t, cur)
             }
             V::Choice(c, a, b) => {

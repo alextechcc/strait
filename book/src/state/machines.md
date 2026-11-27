@@ -103,11 +103,28 @@ ones (`heating`) is written plainly, and is never copied. After a `SetTarget` of
 `Measured` of 19, `hall.heating` is `true`, `hall.before.target` is 22 and
 `hall.states[0].target` is 20.
 
-**Reading the value before inside the copy.** Inside `{ ..before, … }` the copy's fields are
-names, and `before` is one of them: the copy's own `before`, two events back. So a field
-written beside `..before` that reads the value before writes `^before`, the name one scope
-out ([Taking apart](../data/taking-apart.md)): `{ ..before, total: ^before.total + p.amount }`.
-An arm that gives every kept field needs no copy: `{ total: before.total + p.amount }`.
+**Reading the value before inside the copy.** Inside `{ ..before, … }` the copied fields are
+names, but the name written after `..` keeps the meaning it has outside the braces
+([Copying](../set-operations/copying.md)): `before` there is still the value before, so a
+fold is written as it reads:
+
+```graph
+Paid: { id, amount: Int };
+
+Till: Machine: {
+    on: [Paid],
+    { total: Int, count: Int }: match event {
+        Init    => { total: 0, count: 0 },
+        p: Paid => { ..before, total: before.total + p.amount, count: before.count + 1 },
+    },
+};
+
+paid_in: (Till: { events_in: [Paid: { amount: 3 }, Paid: { amount: 4 }] }).total;
+paid_in: 7;
+```
+
+The other copied fields are names there too: `count` alone, beside `..before`, would be
+`before.count`. Writing `before.count` says so.
 
 ## A filter
 

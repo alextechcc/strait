@@ -523,6 +523,17 @@ pub struct Arm {
 }
 
 impl Expr {
+    /// The name a path starts at: `a` of `a`, `a.b`, `a[0]` and `^a`. Inside `{ ..from, … }`
+    /// this name keeps the meaning it has outside the braces (OPEN_QUESTIONS 101): a copied
+    /// field of the same spelling is not a name there.
+    pub fn root_name(&self) -> Option<&Name> {
+        match &self.kind {
+            ExprKind::Name(n) | ExprKind::Outer { name: n, .. } => Some(n),
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => base.root_name(),
+            _ => None,
+        }
+    }
+
     /// Every expression written in this one, itself first, then those inside it in order
     /// (in patterns too: a set a pattern names is an expression).
     pub fn each(&self, f: &mut dyn FnMut(&Expr)) {

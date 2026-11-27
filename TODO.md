@@ -109,33 +109,14 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
 ## Traps met while writing the event examples (ev-review, 2026-11-27)
 
 Each is a place where a program that reads right means something else, or is refused far
-from the mistake. Each has a recommended fix; none was changed in the compiler.
+from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 
-- **`{ ..before, x: … before … }` reads the copy's own `before`.** Inside braces with
-  `..before`, the copied fields are names, and a `Machine`'s `before` has a field `before`: so
-  `{ ..before, total: before.total + p.amount }` (the design's own fold, section 5) reads the
-  value two events back, and is `None` on the second step (`+` on `None`: E-NO-FIELD). As
-  built, write `^before` there (`{ ..before, total: ^before.total + p.amount }`), or give every
-  kept field (`{ total: before.total + p.amount }`), as the book's Machines page and TodoMVC
-  do. *Recommended:* (1) now, a warning when a statement written beside `..x` reads `x` and
-  `x` is one of the copied fields ("`before` here is the copy's own `before`; write `^before`
-  for the value copied"); (2) for the designer (an open question to write): whether the name
-  after `..` keeps its outer meaning in its own braces, which would make the design's
-  spelling work as written.
-- **A field that reads a name its own braces make.** `todo_row: { todo: one, editing:
-  editing == one.number }` reads the row's `editing`, not the list's (OPEN_QUESTIONS 100, G),
-  and the error is `E-NARROW` inside the prelude's `Html.html` (`format`'s `with`), reported
-  at line 845 of the *program's* file, which has 400 lines. *Recommended:* the warning
-  OPEN_QUESTIONS 100 G proposes (`x: … x …` where an outer `x` is in scope); and an error
-  inside an included file or the prelude names that file and line, with the program's
-  statement that led there.
-- **`W-ARM-NEVER` on arms over kinds of events** (OPEN_QUESTIONS 100, I1), met again in
-  `examples/events/05_outside` (listed in cargo-graph's `WARNED`). With the log not known, the
-  value is `{ id: Id, to: … } | None`; `excluded` (book/matching.rs) takes the first kind's
-  pattern off it and gives back a set that prints the same, against which the second kind's
-  pattern walks to `No` in one of the places the `match` is worked out. *Recommended:* `minus`
-  of a struct pattern that names fields the set does not have returns the set unchanged (the
-  difference cannot be written), and a test with two kinds of event over `events_in[-1]`.
+- **Done (ev-fix-2):** `{ ..before, x: … before … }` now reads the value copied (OPEN_QUESTIONS
+  101, decided (b)); a field that reads its own name with a name of that spelling outside
+  warns (`W-READS-ITSELF`), and an error met in the library or an included file is told at
+  the program's place that led there; the false `W-ARM-NEVER` over kinds of events is gone (a
+  value not known, seen through an open struct set, may have more fields); a name read beside
+  `..x` that is a copied field hiding an outer name warns (`W-COPY-HIDES`).
 - **What a step sees, as built** (book, A run; Not built yet): what a sender sends is worked
   out with the log up to its event, as the design says; every other field after the whole
   run. A `Machine` whose kept field reads another thing (`{ count_seen: counter.count }`)

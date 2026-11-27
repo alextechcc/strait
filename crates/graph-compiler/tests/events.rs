@@ -143,6 +143,44 @@ fn case_4_doors_step_on_their_own_events() {
     assert_eq!(show(&mut a, "front_door.before.id == front_door.id"), "true");
 }
 
+// ------------------------------------------------------------------ a fold, written plainly
+
+// DESIGN_EVENTS.md, section 5: each step copies the value before and reads it by name inside
+// the copy (OPEN_QUESTIONS 101: `before` after `..` keeps its outer meaning in the braces)
+const TILL: &str = r#"
+Paid: { id, amount: Int };
+Refund: { id };
+Till: Machine: {
+    on: [Paid, Refund],
+    { total: Int, count: Int }: match event {
+        Init      => { total: 0, count: 0 },
+        p: Paid   => { ..before, total: before.total + p.amount, count: before.count + 1 },
+        _: Refund => { ..before, total: 0 },
+    },
+};
+till: Till: Receiver: { id };
+"#;
+
+#[test]
+fn a_fold_copies_the_value_before_and_reads_it_by_name() {
+    let given = "(Till: { events_in: [Paid: { amount: 3 }, Paid: { amount: 4 }, Paid: { amount: 5 }] })";
+    assert_eq!(value(TILL, &format!("{given}.total")), "12");
+    assert_eq!(value(TILL, &format!("{given}.count")), "3");
+    assert_eq!(value(TILL, &format!("{given}.before.total")), "7");
+    // a field the arm does not write is copied
+    let refunded = "(Till: { events_in: [Paid: { amount: 3 }, Refund, Paid: { amount: 4 }] })";
+    assert_eq!(value(TILL, &format!("{refunded}.total")), "4");
+    assert_eq!(value(TILL, &format!("{refunded}.count")), "2");
+    let mut a = app(TILL);
+    assert_eq!(show(&mut a, "till.total"), "0");
+    for amount in [2, 3, 4] {
+        handle(&mut a, &format!("Paid: {{ to: till, amount: {amount} }}"));
+    }
+    assert_eq!(show(&mut a, "till.total"), "9");
+    assert_eq!(show(&mut a, "till.count"), "3");
+    assert_eq!(show(&mut a, "till.states[1].total"), "2");
+}
+
 // ------------------------------------------------------------------ 5. an exponential filter
 
 const FILTER: &str = r#"
@@ -475,3 +513,4 @@ loop_: Receiver: Sender: { id, events_out: [Ping] };
     assert_eq!(e.code, "E-EVENTS-LIMIT", "{e}");
     assert!(e.message.contains("Ping: { to: loop_ }"), "{e}");
 }
+

@@ -121,8 +121,8 @@ Machine: m: {
     on:        [Event; _],
     steps:     [Init, ..[e for e: (in on) in events_in]],
     event:     steps[-1],
-    // (inside the copy's braces every field of the machine is a name, so the only name read
-    // there is `^steps`, the machine's own, which the copy's `steps` hides)
+    // (`steps` inside the copy's braces is the field they write, so the machine's own is
+    // `^steps`)
     before:    match steps { [_] => None, _ => { ..m, steps: ^steps[0..^steps.len - 1] } },
     states:    [..(before.states ?? []), m],
 };

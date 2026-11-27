@@ -17,6 +17,25 @@ What is copied are the fields' statements, so a computed field follows the new v
 This is also how a default is written: copy a struct that has every field, and replace
 the ones that differ.
 
+## Names inside the copy's braces
+
+The fields `..` copies are names in its braces, as the fields written there are: in
+`{ ..defaults, label: f"{size}" }`, `size` is the copied `size`. One name is not: the name
+written after `..` keeps the meaning it has outside the braces, everywhere in them. So the
+value copied can be read beside the copy, as in Rust's `Point { x: p.x + 1, ..p }` or
+JavaScript's `{ ...p, x: p.x + 1 }`:
+
+```graph
+node:  { node: 1, n: 10 };
+moved: { ..node, n: node.n + 1 };  // n 11: `node` is the value copied
+inner: moved.node;                 // 1: the copied field is still a field of the result
+```
+
+For a path, `..a.b`, the name is its first, `a`. A field the braces write of that spelling
+is a name there, as any field written is. This is what lets a `Machine`'s step be written
+`{ ..before, total: before.total + p.amount }` ([Machines](../state/machines.md)), though the
+value before has a field `before` of its own.
+
 `..` copies every statement of the braces, conditions included. In a copied statement,
 the names of the copied struct's fields mean the fields of the new struct; any other name
 means what it meant where it was written. `{ ..Span, lo: 9, hi: 2 }` is `never` (`Span` is
