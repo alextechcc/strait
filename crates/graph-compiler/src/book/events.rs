@@ -327,9 +327,16 @@ pub struct App {
     log: Vec<Entry>,
     /// How many events each live sender had handled (its `handled`) at the last event.
     heard: HashMap<String, usize>,
-    /// What each watch last saw.
-    watched: HashMap<String, Data>,
+    /// What each watch last saw, and the value it was (a value the same as it now, as the
+    /// evaluator keeps one, is not looked at again).
+    watched: HashMap<String, (Data, V)>,
     limit: usize,
+    /// Whether the program is compiled again for each log (the runtime as first built, kept
+    /// to check the other against: `App::recompiling`), rather than kept, the log growing in
+    /// it (`vol.rs`).
+    recompile: bool,
+    /// Each event of the log as a value of the kept program, as far as it was given.
+    values: Vec<V>,
     /// The program compiled for the log up to a length, and the length up to which it is the
     /// program still (the events after it heard by no live receiver).
     at: Option<(usize, BookProgram)>,
@@ -407,6 +414,7 @@ struct LiveWatch {
 
 const MAX_WALK_DEPTH: usize = 200;
 
+
 fn sp() -> Span {
     Span::call_site()
 }
@@ -424,6 +432,18 @@ impl App {
 
     /// `new`, with the program's `include`s read relative to `dir`, from `files`.
     pub fn with_files(source: &str, dir: Option<PathBuf>, files: Files) -> Result<(App, Vec<Sent>), Error> {
+        App::start(source, dir, files, false)
+    }
+
+    /// `with_files`, the program compiled again for each event with the log so far: the
+    /// runtime as first built, which works everything out again each time. What it gives is
+    /// what the kept program must give (the tests compare the two); it is slow, and its
+    /// memory grows with the log.
+    pub fn recompiling(source: &str, dir: Option<PathBuf>, files: Files) -> Result<(App, Vec<Sent>), Error> {
+        App::start(source, dir, files, true)
+    }
+
+    fn start(source: &str, dir: Option<PathBuf>, files: Files, recompile: bool) -> Result<(App, Vec<Sent>), Error> {
         let parsed = ast::parse_program_str(source)?;
         let mut kinds = HashSet::new();
         narrowed_names(&parsed.items, &mut kinds);
@@ -441,6 +461,8 @@ impl App {
             valid_to: 0,
             hearing: None,
             live_names: HashSet::new(),
+            recompile,
+            values: Vec::new(),
         };
         // the program with nothing in the log: whatever does not build is found here
         app.program_at(0)?;
@@ -572,6 +594,22 @@ impl App {
         self.log.push(entry);
         let what = event.to_string();
         self.drain(start, start, &what)?;
+        if !self.recompile {
+            if let Some((_, p)) = &self.at {
+                let (kinds, live_names) = (&self.kinds, &self.live_names);
+                p.request(|ev| {
+                    let (live, _) = walk(ev, kinds, live_names)?;
+                    let_go_of_history(ev, &live);
+                    Ok(())
+                })?;
+                let mut ev = p.ev.borrow_mut();
+                ev.vol_let_go();
+                // what the runtime holds of the program's values: the log, what the watches saw
+                let mut roots = self.values.clone();
+                roots.extend(self.watched.values().map(|(_, v)| v.clone()));
+                ev.vol_collect(&roots);
+            }
+        }
         // the watches, until nothing changes
         loop {
             let k = self.log.len();
@@ -699,13 +737,22 @@ impl App {
             let found = p.request(|ev| walk(ev, &self.kinds, &self.live_names).map(|(_, w)| w))?;
             let mut out = Vec::new();
             for w in found {
+                let kept = self.watched.get(&w.key).map(|(_, v)| v.clone());
                 let (value, now) = p.request(|ev| {
                     let v = ev.get_field(w.watch.clone(), "value", sp())?;
+                    // the value it saw last, kept by the evaluator as it was: nothing to compare
+                    if let Some(k) = &kept {
+                        if ev.same_kept(k, &v, 0) {
+                            return Ok((v, None));
+                        }
+                    }
                     let d = data_of(ev, v.clone(), 0)?;
-                    Ok((v, d))
+                    Ok((v, Some(d)))
                 })?;
-                let old = self.watched.get(&w.key);
+                let Some(now) = now else { continue };
+                let old = self.watched.get(&w.key).map(|(d, _)| d);
                 if old == Some(&now) {
+                    self.watched.insert(w.key.clone(), (now, value));
                     continue;
                 }
                 let Some(thing) = w.thing.clone() else {
@@ -725,12 +772,12 @@ impl App {
                     &text,
                     &[
                         ("__w", &super::data::Handle(w.watch.clone())),
-                        ("__new", &super::data::Handle(value)),
+                        ("__new", &super::data::Handle(value.clone())),
                         ("__to", &super::data::Handle(V::Val(thing.clone()))),
                     ],
                 )?;
                 let entry = p.request(|ev| entry_of(ev, h.0.clone(), None, &format!("the watch `{}`", w.key)))?;
-                self.watched.insert(w.key.clone(), now);
+                self.watched.insert(w.key.clone(), (now, value));
                 out.push(entry);
             }
             Ok(out)
@@ -744,12 +791,34 @@ impl App {
 
     // ------------------------------------------------------------------ the program at a log
 
-    /// The program compiled with the log's first `n` events as `events`.
+    /// The program with the log's first `n` events as `events`.
     fn program_at(&mut self, n: usize) -> R<()> {
         // the program worked out for `m` events is the one for `n` when no live receiver can
         // hear the events between (`step`)
         if matches!(&self.at, Some((m, _)) if *m <= n && n <= self.valid_to) {
             return Ok(());
+        }
+        if !self.recompile {
+            if let Some((m, p)) = &mut self.at {
+                if *m > n {
+                    return Err(events_error("the log is never given shorter than it was".into()));
+                }
+                // the kept program, given the longer log: a new round (`vol.rs`)
+                let (log, values) = (&self.log, &mut self.values);
+                p.request(|ev| {
+                    while values.len() < n {
+                        let e = &log[values.len()];
+                        let v = entry_value(ev, e);
+                        values.push(v);
+                    }
+                    set_log(ev, &values[..n]);
+                    Ok(())
+                })?;
+                *m = n;
+                self.valid_to = n;
+                self.hearing = None;
+                return Ok(());
+            }
         }
         // the ids the program made since it was compiled are kept for the next compile
         if let Some((_, p)) = self.at.take() {
@@ -779,7 +848,19 @@ impl App {
         // the program was checked with an empty log (`App::new`): a later log changes only
         // the values that follow from it, worked out as they are read
         let checks = if n == 0 { super::Checks::All } else { super::Checks::None };
+        let kept = !self.recompile;
         let mut bp = super::externs::compile_with_externs_then(program, self.dir.as_deref(), self.files, false, checks, move |ev| {
+            if kept {
+                // the program kept for the whole run, the log growing in it (`vol.rs`); empty
+                // to begin with
+                let Some(&i) = ev.lib_by_name.get("events") else {
+                    return Err(events_error("the library has no `events`".into()));
+                };
+                ev.vol_start(i);
+                let empty = V::List(Rc::new(super::val::ListV { items: Vec::new(), tail: None }));
+                *ev.defs[i].state.borrow_mut() = super::eval::DefState::Done(empty);
+                return Ok(());
+            }
             if !ids.tags.is_empty() {
                 if ev.cx.tags.len() > 2 || !ev.made_tags.is_empty() {
                     return Err(events_error("the program made ids before the log was given".into()));
@@ -800,6 +881,82 @@ impl App {
         self.valid_to = n;
         self.hearing = None;
         Ok(())
+    }
+}
+
+/// A machine's states before the one just before its newest (`before.before` and earlier)
+/// are no longer kept worked out: `states` still holds them, and a field of one read is
+/// worked out again (from its kept `steps`). (The kept program, `vol.rs`: what a step reads is `before`.)
+fn let_go_of_history(ev: &mut Ev, live: &[Live]) {
+    let Some(machine) = library_literal(ev, "Machine") else { return };
+    let held = |sv: &Rc<StructV>, f: &str| -> Option<Rc<StructV>> {
+        match sv.memo.borrow().get(f) {
+            Some(super::val::Slot::Done(V::Struct(b))) => Some(b.twin.borrow().clone().unwrap_or_else(|| b.clone())),
+            _ => None,
+        }
+    };
+    for l in live {
+        let V::Struct(sv) = &l.value else { continue };
+        let sv = sv.twin.borrow().clone().unwrap_or_else(|| sv.clone());
+        if !made_with(&sv, Some(machine)) {
+            continue;
+        }
+        let Some(b) = held(&sv, "before") else { continue };
+        if let Some(c) = held(&b, "before") {
+            // its fields but what it was given (whether it has a value stays known, so a list
+            // of states holding it is not worked out again)
+            let mut memo = std::mem::take(&mut *c.memo.borrow_mut());
+            for f in c.key_given.borrow().iter() {
+                if let Some(v) = memo.remove(f) {
+                    c.memo.borrow_mut().insert(f.clone(), v);
+                }
+            }
+            drop(memo);
+        }
+    }
+}
+
+/// The library's `events` given the log `values` (`vol.rs`: a new round).
+fn set_log(ev: &mut Ev, values: &[V]) {
+    // (the list seen as its members, which a name read from another statement gives as it is:
+    // a list written out would be given as new values of each of its members, each read)
+    let list = Rc::new(super::val::ListV { items: values.to_vec(), tail: None });
+    let seen = super::lists::new_gen(super::val::GenKind::Of { list });
+    ev.vol_give_log(V::Gen(seen, 0));
+}
+
+/// An event of the log as a value: `{ from, event }`, each field given as plain data.
+fn entry_value(ev: &mut Ev, e: &Entry) -> V {
+    let from = match &e.from {
+        Some(v) => V::Val(v.clone()),
+        None => ev.none_value(),
+    };
+    let event = value_of_data(ev, &e.event);
+    struct_of(ev, vec![("from".into(), from), ("event".into(), event)])
+}
+
+/// A struct of given fields.
+fn struct_of(ev: &mut Ev, fields: Vec<(String, V)>) -> V {
+    let pieces = fields.into_iter().map(|(name, val)| Piece::Given { name, val }).collect();
+    V::Struct(StructV::new(pieces, None, &ev.made))
+}
+
+/// Plain data as a value.
+fn value_of_data(ev: &mut Ev, d: &Data) -> V {
+    match d {
+        Data::Num(r) => V::Val(Value::Num(r.clone())),
+        Data::F64(x) => V::Val(Value::F64(*x)),
+        Data::F32(x) => V::Val(Value::F32(*x)),
+        Data::Text(t) => V::Val(Value::Str(t.clone())),
+        Data::Id(v) => V::Val(v.clone()),
+        Data::List(xs) => {
+            let items = xs.iter().map(|x| value_of_data(ev, x)).collect();
+            V::List(Rc::new(super::val::ListV { items, tail: None }))
+        }
+        Data::Struct(fs) => {
+            let fields = fs.iter().map(|(n, x)| (n.clone(), value_of_data(ev, x))).collect();
+            struct_of(ev, fields)
+        }
     }
 }
 

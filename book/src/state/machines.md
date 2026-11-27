@@ -29,9 +29,12 @@ It is a fold written as a list's `len` is:
   written with a set holds one member of it, not the set: open question 95, [Waiting on an
   open question](../limits/waiting-on-an-open-question.md)).
 - `steps` is `Init`, then each event of `events_in` of a kind in `on`; `event` is the newest.
-- `before` is this value worked out again without its newest step, as a list's `rest` is the
-  list without its first member, and `None` at `Init`. A copy keeps its ids, so `before` is
-  the same thing as the value, one event ago.
+- `before` is this value as it was when its newest step's event arrived: a copy of it given
+  the events it had received before that one (the library's `Arrived`), so it is worked out
+  again without its newest step, as a list's `rest` is the list without its first member,
+  and is `None` at `Init`. A copy keeps its ids, so `before` is the same thing as the value,
+  one event ago; and it holds what the value held then (`before.events_in` is what had
+  arrived by then), so the same `before` is the same value however many events come later.
 - `states` is every value it has had, oldest first: `states[-1]` is the value itself,
   `states[0]` the value after `Init`, and `before` is `states[-2]`.
 

@@ -3134,6 +3134,92 @@ error the compile ends with ("perhaps line 280: …").
   kind's fields, a watch whose first look sends nothing kept as a plain value when `old` is
   read; the lint's `W-UNUSED` on the `to` of an event sent and the `id` of a thing nothing
   addresses (`examples.rs`' `WARNED`).
+## One program kept for a run on events (2026-11-27, branch `ev-speed`)
+
+The evaluator's event runtime compiled the program again for each event of the log, with
+the whole log so far: TodoMVC took seconds an event, growing with the log, and its memory
+grew by tens of MB an event. Now the runtime keeps one evaluator for the whole run
+(`graph-compiler/src/book/vol.rs`, `events.rs`), and a step costs what the event changed.
+
+- **Rounds.** The library's `events` is a name the runtime gives a value: each time the log
+  grows, a new value, a *round*. The names whose definitions lead to `events` (the program's
+  things, the definitions of receivers, `Vol::reset`) are worked out again from nothing the
+  first time each is read in a round, as a compile with that log would; every other name, and
+  every value already made, is never changed. So a round gives every value the compile with
+  that log gives.
+- **What makes a round cheap: twins across rounds.** A struct made again from the same
+  definition and the same given values is the struct made before, with what it has worked
+  out (`twins.rs`). Kept across rounds, a part of a page whose words did not change is the
+  part of the round before, its HTML written. A definition that mentions a name worked out
+  again each round is keyed by that name's value now (`Part::Name`): page's `{ view: todomvc }`
+  is the same struct while `todomvc` is. A struct whose own fields read the log itself (a
+  receiver's `events_in`, `StructV::root_fields`) is taken as its twin only when those fields,
+  worked out again now, are what it holds (`twin_still`): a thing that heard nothing new is the
+  thing it was, with everything worked out of it.
+- **More values keyed, while a log is followed** (each only where a program is kept for a
+  run, `vol_on`): a definition `A: { … }` whose braces read `A`'s fields (`TodoMvc: Machine:
+  { … steps … before … }`) is known by its place in the source, as one that reads none: those
+  names are the value's own fields, not the place's (`place_has_any`); a copy (`{ ..m, x }`)
+  and a piece a copy took (`{ ..row, key }`) are known by the values of their fields, as the
+  values they copy are; a list a definition gives (an element's `with`) is part of the key; a
+  struct with no key (a kind still waiting for its fields, `NewTodo` as a handler) is known by
+  its pieces (`VKey::Shape`), so an element holding it is keyed too; and a copy leaves out a
+  piece every field of which it replaces, so a copy of a copy (`before.before`) is no bigger
+  than the first. Without these, TodoMVC's statement, its states and most of its page were
+  made again from nothing in every round.
+- **A walk of a list that only grew** (`walk_again`, `forc.rs`): a `for` worked out whole
+  keeps what it walked and made, by the `for` and the places of the structs around it. The
+  next walk there, when the structs around are the same values (the same statement in
+  another round is made of the same pieces) and the list begins with what the last one
+  walked, starts from its members. A walk whose members read anything that follows from the
+  log (`read_log`, recorded for each memo) is not kept. So `events_in` costs the events the
+  log gained, not its length.
+- **`before` is the value one step back** (library, `events.graph`): `Machine.before` is now
+  `{ ..m, events_in: (Arrived: { events: ^events_in, on }).before }`, the machine given what
+  it had received when its newest step's event arrived (it was given its `steps` cut short,
+  with `events_in` all of them). The same `before` is then the same value whatever came later:
+  it is the twin of the round before's, its fields worked out, so a step works out one step,
+  not the history. (`before.events_in` changed meaning to what had arrived by then, as the
+  design says "the value the event arrived to".) With the old form the copy's `events_in`
+  reads the log, so the state one step back is a new value each round: kept as before (only
+  its `events_in` given again, `refresh`), a TodoMVC step still cost 340 ms at the 60th event
+  and grew with the square of the log. **The generator of Rust does not lower the new form
+  yet**: it recognises `before` as `{ ..m, h: ^h[0..^h.len - 1] }`, and the programs of
+  `crates/graph/tests/events_rust.rs` with a machine fail with `E-UNSUPPORTED: the field
+  `enumerated` of a thing's history` (that test also fails on `DoorEvent`, from before).
+- **Memory.** Watches compare what they kept by identity first (`same_kept`), then as data. The
+  runtime lets go after each handed-in event: twins kept only for the work they save and not
+  met for 8 events, the record of structs made (its weak references held their memory), a
+  machine's states two steps back and older (their fields but `events_in`; `states` still
+  holds them), and a collector (`vol_collect`) that empties the memos of structs nothing reaches, which cycles
+  through scopes otherwise kept for ever (run when as much again was made as was alive).
+- **The oracle:** `App::recompiling` is the runtime as first built (a compile per log).
+  `crates/graph-compiler/tests/events.rs` (`the_kept_program_agrees_with_compiling_again_for_each_case`)
+  and `crates/graph-html/tests/kept_agrees.rs` (TodoMVC's first 15 events, the state examples)
+  hand both the same events and compare what is sent, the log and values read after each.
+- **Measured** (release; `cargo run --release -p graph-html --example ev_bench -- <program> <n>`,
+  each event handed in as the web REPL does, then the page's HTML and the log):
+
+  | | before (recompiled each event) | after (kept) |
+  | --- | --- | --- |
+  | TodoMVC start | 2.26 s, 226 MB | 0.46 s, 174 MB |
+  | TodoMVC events | 0.29 s at the first, 6.9 s at the 25th (+0.25 s an event), +22 MB an event (768 MB at 25) | 27 ms at the 20th, 34 ms at the 100th, 67 ms at the 200th (mean 60 ms, worst 174 ms); 867 MB at 200 (+3.5 MB an event) |
+  | counter (two machines) | 348 ms mean over 30, 842 ms at the 30th, 263 MB | 37 ms mean over 200, 72 ms at the 200th, 199 MB |
+  | todos (rows that are things) | 587 ms mean over 30, 247 MB | 316 ms mean over 40, 1.5 s at worst, 560 MB |
+
+  Debug (graph-compiler at opt-level 2), before: TodoMVC start 3.6 s, events 2.0 s mean over
+  10; counter 209 ms, todos 496 ms mean over 15. After: TodoMVC start 1.3 s, 38 ms mean over 30
+  (197 MB); counter 28 ms mean over 30; todos 83 ms mean over 15.
+- **Browser suites** against a release `graph-web` in a 2 GB scope: todomvc (72 checks),
+  outputs, application, events, pages, cells, commands, startup and event_examples all pass.
+  `application.mjs` looked for `browser: Insert` first; TodoMVC's first todo now takes its
+  placeholder out first (`Remove, 3 Insert`), and the check accepts any order.
+- **Left:** a step still costs the machine's history in walks, linearly (a new state is a new
+  value with every field worked out: TodoMVC's `filter`, `edited`, `theme` over its
+  `events_in`), and memory grows a few MB an event (the log, the states). Rows that are things
+  (`todos.graph`) are slow and large. "What a step sees" for a machine's kept field that reads
+  another thing is still as compiling again gives (after the run). TODO.md, "The history
+  doesn't grow".
 
 ## 2026-11-27 — The event generator, round 4 (ev-rustapp-4)
 
@@ -3169,3 +3255,4 @@ error the compile ends with ("perhaps line 280: …").
   `steps.len` a kept count; the state moved into its step with `mem::take`); a step that may
   have no value one method each arm calls with `?`. `events_rust.rs`' `todomvc`.
 - `cargo run -p cargo-graph --example pretty` reads text (so `f"…"`) and a target's `PROGRAM`.
+||||||| 701e71b
