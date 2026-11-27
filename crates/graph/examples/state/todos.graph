@@ -3,7 +3,7 @@
 //! Each row is a thing of its own (its id is made in a `for`, from the row's key), so a
 //! click on a row's button goes to that row. The page shows the rows not deleted, by their
 //! keys: a row added is one `Insert`, a row deleted fades out (its `on_removed`). (Book:
-//! State, "Receivers and senders"; "Changing the page in place".)
+//! State, "Things in a list" and "The page"; "Changing the page in place".)
 //!
 //! ## The HTML library
 

@@ -403,8 +403,8 @@ export List = graph_std::VecList<_>;
 //
 //     (run: { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now   // 1
 //
-// A host that keeps a state between clicks (the HTML library's `Reducer`) does the same,
-// one message at a time; `run` is how a run of clicks is tested, worked out when compiling.
+// (A program on events keeps a state with a `Machine` instead, book "State"; `run` is read
+// by the web REPL's Messages runner until that runner runs a program's events.)
 run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
     states: [start, ..[(update: { was: states[at], message: messages[at] }).now for at in 0..messages.len]],
     now: states[messages.len] };
