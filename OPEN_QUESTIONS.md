@@ -4898,3 +4898,138 @@ not written.
 "code a program could have written"), keeps an ordered map of any values usable by position
 when its keys are not names, and is the book's existing reading of a set with an empty member.
 Nothing is on hold for it: `OrderedMap` is built and used narrowed.
+
+---
+
+## 95. A field nothing narrows: one member not known yet, or the set itself? (raised 2026-11-27)
+
+**What it is.** A field written with a set, and narrowed by nothing more:
+
+```graph
+T:          { body: Str | None, out: match body { b: Str => b, _ => "" } };
+given:      T: { body: "milk" };   // given.out is "milk": both readings agree
+none_given: T: {};                 // none_given.out: "" or "not known yet"?
+```
+
+The designer said (2026-11-27): "`None | Body` is saying the value is the set of values None,
+and also Body. Then `: Body` is constraining it to only contain the set of values specified by
+Body. There is no such thing as 'not specified yet'." Read that way, `none_given.body` *is* the
+set `Str | None`, and a `match` takes the first arm whose pattern holds the whole set: `Str |
+None` is not inside `Str`, so the arm `_` is taken and `none_given.out` is `""`. The motivating
+use is `html.graph`'s `Element`: it could declare `body: Body | None`, and `li: {}` would be
+written `<li></li>` through `match e.body { b: Body => …, _ => [] }`.
+
+The book, and the evaluator that follows it, read the same text the other way:
+
+- **Reading 1 (the book today): one member, not known yet.** `body` is *some* text or `None`;
+  which one is not said. `none_given.out` is "that text, or `""`": what is left is the `match`
+  itself (the REPL shows `match (body is Str) { true => body, false => "" }`, and `:type` gives
+  `Str | ""`). Giving more (`T: { body: "milk" }`) makes it `"milk"`, a member of that set.
+- **Reading 2 (the designer's sentence): the set itself.** `body` holds `Str | None` as its
+  value, nothing is ever given later, and a `match` chooses by containment. `none_given.out` is
+  `""`.
+
+They agree on everything known and on every arm that holds the whole set or none of it. They
+differ on a `match` (and `is`, `==`) whose value is wider than one arm but not apart from it.
+
+**Where the book says reading 1** (decided pages, not wording):
+
+1. Types and interfaces: "`p: Point` says `p` is some `Point`, not known yet".
+2. Given and computed fields: "Think of one value of the struct at a time: in it, each field
+   holds one value." `T: { a: Int32, b: a, c: a - b }` has `c` always 0, because `b` is the one
+   `Int32` that `a` holds.
+3. Copying: `number_type: Numeric` "would say it holds a number"; to hold a set a field is
+   written `in [Rational, Float32, Float64]` or `== Float64`. Question 93 (2026-11-26) repeats
+   it: "a field cannot hold a set today … `events_in_kind: OnClick | OnKey` … the field is
+   narrowed instead, to one value", and proposes `Type` as the way for a field to hold one.
+4. What arrives while the program runs: "A value that is not known yet is not special. It is
+   simply wide." For `clamp`'s `match n`: "When it is not [known], the test happens as the
+   program runs." Compile time and run time: "When the program runs, every set that is used is
+   one value."
+5. Match: the book's first example, `sign: { n: Int32, word: match n { 0 => "zero", > 0 =>
+   "positive", _ => "negative" } }`, is a three-way choice; under reading 2 `sign.word` is
+   `"negative"`. Question 46: the arms must cover "everything the value is known to be", a
+   rule about each member.
+6. A REPL: `age: Adult;` then `age + 1` is "not known yet: what is left is shown", and the
+   later statement `age: 30` makes it 31.
+7. Seeing what is left, Running is giving more: what is left of a struct not given its inputs
+   is the program that waits for them, and "give `pace` its inputs and what is left is smaller
+   again".
+8. Structs Rust runs: an exported struct's inputs are "what nothing decides that the struct
+   reads", *including* a name of the file (`n: Int32;`) and a field of another struct of the
+   file (`bar: { k: Int32, a: k * 2 }` gives the input `bar_k`). So the un-narrowed fields of
+   structs that are not exported are exactly what becomes Rust's inputs.
+9. Values that may be missing: `ids: [Int32; _]; // given later` and `pick: in ids`, "a member
+   of whatever list `ids` will be".
+
+**What reading 2 changes, beyond wording.**
+
+- **Narrowing stops being "saying more".** Narrowing and question 49: what is after `:` refines
+  what is before it, and the result lies inside it. Under reading 2, `T.out` is `""` and
+  `given.out` is `"milk"`, so `given` is not inside `T`: a field declared `t: T` refuses `given`
+  when it checks `out`, unless computed fields stop being part of what a struct type says.
+  "Running is giving more" also stops holding: giving an input can change an answer, not only
+  narrow it. (This is the non-monotone if-then-else of Prolog on a variable not yet bound.)
+- **Two meanings for one definition.** A struct Rust runs must keep reading 1 for its inputs,
+  or `clamp`'s value would be fixed at `-128` when compiling. So whether a field is "the set"
+  or "one member, given later" would depend on whether an exported struct reads it (point 8),
+  and the REPL's `sign.word` (`"negative"`) would not be what is left of `sign` for Rust (a
+  three-way branch). That is a rule about who uses a definition, which CLAUDE.md's "no
+  special-case rules" weighs against.
+- **Arithmetic on a set.** With `a` holding the set `Int32`, `a - b` (with `b: a`) is either
+  every difference of two `Int32`s (so `c` is no longer 0) or the evaluator remembers that `b`
+  is `a`'s one value, which is reading 1 again.
+- **A `match` that covers every member may have no arm.** `match body { b: Str => b, None =>
+  "" }` covers `Str | None`, but neither arm holds the whole set, so on `T` with nothing given
+  it has no value (`E-MATCH`). Every such `match` needs a last `_` for the definition alone to
+  have one.
+
+**What other languages do.**
+- **Every typed language with parameters** (Rust, Haskell, TypeScript at run time): `x:
+  Option<String>` is one value not known until it is given. Reading 1.
+- **CUE**: a field left `string | null` is *incomplete*: comparing it, or an `if` on it, is not
+  decided, and exporting it is an error. CUE never takes the "else" of an undecided test. It
+  does have **defaults**: `body: *null | string` means `null` unless something narrows it;
+  unified with `"milk"` the default is dropped. That is the `li: {}` behaviour, marked where it
+  is wanted.
+- **TypeScript's conditional types** have both readings, at the type level: `T extends string
+  ? A : B` is taken member by member over a union (reading 1, "distributive"), and `[T] extends
+  [string] ? A : B` asks whether the whole union is inside `string` (reading 2).
+- **Prolog**: `( X == a -> P ; Q )` with `X` unbound takes `Q`, and binding `X` to `a` later
+  does not revisit it: the classic source of answers that change when more is known. Mercury
+  forbids it through modes.
+
+**Options.**
+
+- **(A) Keep reading 1.** Nothing changes. `html.graph` keeps writing an element's inside by
+  walking it (`[inside for "body": inside in e]`): a struct says only what is known, so `li:
+  {}` has no `body` and is written `<li></li>` (checked: it is, today). Declaring `body: Body |
+  None` on `Element` would make `li: {}` wait for its body (checked: `(li2: {}).html` on such
+  an element does not build today, `E-NEVER`).
+- **(B) Reading 2 inside the program, reading 1 for what Rust gives.** A field nothing narrows
+  holds its set; a `match` chooses by containment; only the inputs of a struct Rust runs (and
+  the names of the file it reads, point 8) are values given later. Rewrites points 1 to 9 of the
+  book, question 46, what is left, the REPL page, and the evaluator's core (a field given as a
+  set is today made "one member" in one place, `make_member` in `book/eval.rs`; the residual
+  layer and every struct Rust runs are built on it). Large, and it brings the consequences
+  above.
+- **(C) Reading 1, plus a usual value that any narrowing replaces** (CUE's default). Something
+  written in the definition says which member the field holds when nothing narrows it, e.g.
+  `body: Body | None` with `None` marked as usual. `li: {}` is then a value (`<li></li>`), `li:
+  { body: "x" }` narrows the field and the usual value drops, and a struct as a type (to check
+  against, to narrow, for Rust) keeps reading 1, so `:` stays "saying more" and Rust's inputs
+  are unchanged. How it is written (a prelude struct, a pattern, a mark) would be its own
+  question; question 64's usual values (copied with `..`) do not cover it, because a field
+  written beside `..` must be in the same braces, and `li: { body: "x" }` narrows a `li` that
+  already holds `body: None`, which leaves nothing.
+
+**Recommendation: (A) now, and (C) if the walk in `html.graph` is not wanted.** Reading 1 is
+what makes `:` one operation (narrowing that can only say more), what lets the compiler and the
+running program agree (static = dynamic), and what decides Rust's inputs without a rule about
+who reads a definition. Reading 2 trades all three for not writing a default, and its effect
+(answers that change when more is given) would reach every `match` on every field nothing
+narrows, not only the fields that want it. (C) gives the `li: {}` behaviour exactly where it is
+asked for.
+
+**On hold:** the change asked for on 2026-11-27 (an un-narrowed field holds its set, `match`
+by containment). Nothing was changed in the evaluator or the book.

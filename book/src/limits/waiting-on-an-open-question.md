@@ -25,3 +25,6 @@ What is not built because the book leaves a question open.
   OPEN_QUESTIONS 94): a map made from pairs whose keys may be anything is refused, so the
   definition written in a program does not build, and `OrderedMap` alone has no value. Every
   `OrderedMap` given its pairs is built.
+- **A field nothing narrows holding its set** (OPEN_QUESTIONS 95): whether `body: Str | None`
+  with nothing more said is one text or `None` not known yet (as the book says now, and as
+  is built), or the set `Str | None` itself, chosen between by a `match` by containment.

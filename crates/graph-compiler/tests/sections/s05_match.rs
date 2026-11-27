@@ -330,3 +330,73 @@ fn field_of_anything_cannot_be_read() {
     // "thing.area would not" build.
     does_not_build("bad: { thing: _, area: thing.area };");
 }
+
+// ---------------------------------------------------------------------------------------
+// A field nothing narrows (OPEN_QUESTIONS #95): one member not known yet (the book now), or
+// the set itself, chosen between by containment (the designer's sentence of 2026-11-27)
+// ---------------------------------------------------------------------------------------
+
+const OPTIONAL_BODY: &str = "\
+T:          { body: Str | None, out: match body { b: Str => b, _ => \"\" } };
+given:      T: { body: \"milk\" };
+none_given: T: {};
+";
+
+/// The book now: a field written with a set holds one member of it, not known yet, so a
+/// `match` on it is left for when it is known, and its set is what each arm may give.
+#[test]
+fn a_field_nothing_narrows_is_one_member_not_known_yet() {
+    shows(OPTIONAL_BODY, "given.out", "\"milk\"");
+    assert_eq!(type_of(OPTIONAL_BODY, "none_given.out"), "Str | \"\"");
+}
+
+/// The designer's reading (OPEN_QUESTIONS #95, option B): the field holds its set, and the
+/// first arm that holds the whole set is taken.
+#[test]
+#[ignore = "OPEN_QUESTIONS #95: a field nothing narrows holds its set, and `match` chooses by containment"]
+fn a_field_nothing_narrows_holds_its_set() {
+    shows(OPTIONAL_BODY, "given.out", "\"milk\"");
+    shows(OPTIONAL_BODY, "none_given.out", "\"\"");
+    // a union of several sets: no arm holds all of it but the last
+    shows(
+        "U: { v: Int32 | Str | None, w: match v { Int32 => \"n\", Str => \"s\", _ => \"other\" } };\n\
+         u: U: {};",
+        "u.w",
+        "\"other\"",
+    );
+    // an arm that holds the whole set, first or after a narrower one
+    shows(
+        "A: { v: Str | None, w: match v { Str | None => \"all\", Str => \"s\", _ => \"\" } };\n\
+         a: A: {};",
+        "a.w",
+        "\"all\"",
+    );
+    shows(
+        "A: { v: Str | None, w: match v { Str => \"s\", Str | None => \"all\", _ => \"\" } };\n\
+         a: A: {};",
+        "a.w",
+        "\"all\"",
+    );
+    // a struct pattern holds a set of structs only when it holds every one of them
+    shows(
+        "P: { p: { x: Int32 } | None, w: match p { { x: Int32 } => \"point\", _ => \"none\" } };\n\
+         q: P: {};\n\
+         r: P: { p: { x: 3 } };",
+        "q.w",
+        "\"none\"",
+    );
+    // narrowing, then matching
+    shows(
+        "N: { v: Str | None, w: match v { b: Str => b, _ => \"\" } };\n\
+         n: N: { v: Str };\n\
+         m: n: { v: \"tea\" };",
+        "m.w",
+        "\"tea\"",
+    );
+    shows(
+        "N: { v: Str | None, w: match v { b: Str => b, _ => \"\" } };\n\
+         n: N: { v: Str };",
+        "n.w",
+        "Str",
+    );
+}
