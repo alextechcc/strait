@@ -804,6 +804,18 @@ struct uses (no syntax, but a hidden rule); (3) keep the book as written. Recomm
 
 ---
 
+## Decided 2026-11-27: a condition at the top of a file narrows, as one in braces does
+
+Today a statement whose left side is not a name (a condition, book "Conditions") narrows the
+names it mentions inside braces (`Span: { lo: Int32, hi: Int32, lo <= hi: true }`), but at the
+top of a file it is only checked: `fib.optim: { memoize: true };` fails with `E-NEVER` ("the
+compiler cannot see that the condition … holds") instead of narrowing `fib`. A file is a struct,
+so **a top-level condition narrows its names as one in braces does** (the designer: "add it
+yes"). `fib.optim.memoize: LRU: { depth: 1000 };` then means `fib: { optim: { memoize: LRU: {
+depth: 1000 } } };`, which is what a tuning file wants (CUE `fib: optim: memoize: …`, TOML and
+Nix dotted keys). A condition that leaves nothing is still `E-NEVER`. Being built (agent
+`top-conditions`).
+
 ## Decided 2026-11-27: two copies in one pair of braces must agree
 
 `{ ..a, ..b }`, where `a` and `b` both give a field: both hold, as two pieces of one definition
@@ -4019,6 +4031,11 @@ optimizer agent, DESIGN_OPTIMIZER.md):
   the Rust outputs, and a user's own field called `memoize` must not be misread; say how.
 - **Names:** `depth` is the designer's; LRU caches usually say `capacity`. `PositiveInt` is not
   in the prelude yet (`Int: > 0`).
+- **Grouped (designer, same day):** "maybe they're all in a 'optim' substruct so they're easier to
+  sequester in one place": every implementation setting sits under one field, `optim`
+  (`fib: { optim: { memoize: LRU: { depth: 1000 }, parallel: Sequential } };`), which is
+  option (c) above: one name to leave out of walks, `data`, `repr` and the Rust outputs, and
+  one name a user's own field could collide with.
 
 ## 80. The Rust API of a struct Rust runs: sets as types, one type per set, inputs changed together, outputs lent (decided 2026-11-24, built; `settle` replaced by question 81)
 

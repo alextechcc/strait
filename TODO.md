@@ -51,6 +51,22 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
   applies to every struct today is written on the include instead, so it is visible;
   (3) targets differ by the libraries `main.graph` includes (`html.graph`), not by the root.
 
+## Optimizer passes in the language (design: DESIGN_OPTIMIZER.md, agent `opt-passes`)
+
+- **Configurable:** passes are chosen and tuned by the program (per mode, per definition), as
+  plain graphlang, like the `memoize` property (OPEN_QUESTIONS 79).
+- **Parallel work** (designer, 2026-11-27): passes should be aware of calculations that are
+  independent of each other (no order between them, which a language with no order shows
+  directly) and able to emit an **execution strategy**: which parts run in parallel, which in
+  sequence, on what (threads, tasks, SIMD), as data the Rust generator follows. Configurable
+  like the rest (e.g. a struct's setting saying parallel / sequential / let the pass choose).
+- **Rayon is the executor** (designer): `par_iter` for a `for` over a list, `rayon::join` for
+  independent fields; the strategy is where those go and whether the crate uses rayon at all.
+- **Fully controllable, separately from the core definitions** (designer): every choice a pass
+  makes (memoize, parallel or not, where, thresholds) can be overridden by refining the struct
+  in another file later, as plain graphlang, without touching the program's definitions; a
+  profiler's output is the same kind of file.
+
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
 - **`Machine.on` as a set** (`on: Push | Lock | Unlock`) instead of a list: blocked on question 95.
@@ -131,6 +147,10 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
 - **The HTML updates live** from the generated program's page commands as events are sent.
 - **One level less nesting:** no `App` card inside the Application card; the application's
   sections sit directly in the tab.
+- **The Events pane** (designer, same day; agent `events-pane` building it): a picker of the event
+  kinds the app listens to with a generated form for their fields; **Send**, never "hand in"; the
+  log always open, two columns (sent | emitted), one row per settle, newest on top, new rows
+  sliding in smoothly, effectively unbounded.
 - **Designed well:** review the tab as a whole for clarity (layout, labels, what is shown
   first), with the browser suites updated to match.
 
