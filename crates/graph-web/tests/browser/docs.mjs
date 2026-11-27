@@ -112,7 +112,7 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   check((await page.inputValue("#docsq")) === "" && /^Cons|^text_operators|^format/.test(await page.locator("#docsbody .doc-def").first().innerText()), "back leaves the search");
 
   // the notebook's own names: in the groups, and in the library's backlinks
-  await page.locator(".cell .cm-content").first().fill("/// A room.\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nP: { x: Int32, ..by_fields };\nT: text_operators: { };");
+  await page.locator(".cell .cm-content").first().fill("/// A room.\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nP: EqualByFields: { x: Int32 };\nT: text_operators: { };");
   await settle(page, 2500);
   await page.selectOption("#docsfile", "notebook"); await settle(page, 1200);
   const nb = await page.locator("#docsbody .docside").innerText();
@@ -123,9 +123,9 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   await page.selectOption("#docsfile", "library"); await settle(page, 1200);
   await go(page, "text_operators");
   check(await link(page, ".doc-rel", "T").count() > 0, "text_operators lists the notebook's T, which narrows by it");
-  await go(page, "by_fields");
-  check(await link(page, ".doc-rel", "P").count() > 0, "by_fields lists the notebook's P, which copies it in");
-  await shot(page, "by-fields-notebook-light");
+  await go(page, "EqualByFields");
+  check(await link(page, ".doc-rel", "P").count() > 0, "EqualByFields lists the notebook's P, which narrows by it");
+  await shot(page, "equal-by-fields-notebook-light");
 
   // the item under the cursor: a cell clicked shows its items
   await page.locator(".cell .cm-content").first().click(); await settle(page, 1200);

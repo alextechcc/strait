@@ -72,7 +72,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `display` `suffix` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), the
   holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. The library's
   `data` gives the pairs a `for` walks that are data:
-  `(data: { of: s }).value`. `same` and `by_fields` compare data, and the view writes it.
+  `(data: { of: s }).value`. `same`, `EqualByFields` and `OrderedByFields` compare data, and the view writes it.
 - `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`.
 - `sorted` puts the members in the order their `cmp` gives ([Operators](../operators/README.md)). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,
@@ -92,7 +92,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   ```
 - `is_unique` is `true` when no two members are equal: each member is compared with `==` to
   the members after it, so the members need an `eq` (a struct of yours compares field by
-  field once it copies in `..by_fields`). It is how a list is said to hold no repeat, as a
+  field once it is narrowed by `EqualByFields`). It is how a list is said to hold no repeat, as a
   condition of the struct that holds it ([Conditions](../set-operations/conditions.md)):
 
   ```graph

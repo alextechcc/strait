@@ -21,10 +21,12 @@
 //!   part of a union, or uses it as a field's set or in a pattern) or narrows another set.
 //! - **Interface**: a type that says which operations its values have, and nothing about
 //!   their data: a struct all of whose fields are operations (`text_operators`,
-//!   `by_fields`), a union with a struct of operator fields (`Add: Numeric | { add:
+//!   `EqualByFields`), a union with a struct of operator fields (`Add: Numeric | { add:
 //!   Operator }`), a struct with a field to give that holds an operation
 //!   (`Equivalence`'s `has: { x: _, value: _ }`), and a set that narrows an interface and
-//!   still has fields to give (`Ring: Semiring: AbelianGroup`).
+//!   still has fields to give (`Ring: Semiring: AbelianGroup`), unless that interface has
+//!   only operators to give and the set adds data (`P: EqualByFields: { x: Int32 }` is a
+//!   type).
 //! - **Operation**: a struct you narrow with `:` to work something out: it has fields to
 //!   give and fields worked out from them (`join`'s `text` from `parts` and `by`; `format`'s
 //!   `value`, which the compiler works out), nothing uses it as a set, and it does not say
@@ -131,7 +133,7 @@ pub struct Item {
     pub about: Option<&'static str>,
     /// The names it narrows by (`Nat: Int: >= 0` narrows by `Int`).
     pub narrows: Vec<usize>,
-    /// The names it copies in (`{ ..by_fields }`).
+    /// The names it copies in (`{ ..Room, depth: Int32 }` copies `Room`).
     pub copies: Vec<usize>,
     /// The parts of the union it is (`List: Empty | Cons`).
     pub unites: Vec<usize>,
@@ -801,7 +803,17 @@ impl<'a> Outliner<'a> {
                 slot |= is_slot;
             }
         }
-        if slot || narrows_interface {
+        // narrowing an interface keeps a struct one, unless the interface has nothing to
+        // give but operators and the struct adds data to give: then it is a type of values
+        // that have those operators (`P: EqualByFields: { x: Int32 }`), where a structure
+        // (`AddMonoid: AddSemigroup: { zero: _ }`) stays one
+        let own_data = own.iter().any(|f| f.role == Role::Open && !is_operator_field(&f.name));
+        let only_operators = parents
+            .iter()
+            .zip(&parent_groups)
+            .filter(|(_, g)| **g == Group::Interface)
+            .all(|(j, _)| self.open(*j).iter().all(|f| is_operator_field(f)));
+        if slot || (narrows_interface && !(own_data && only_operators)) {
             return Group::Interface;
         }
         Group::Type
@@ -956,7 +968,7 @@ mod tests {
         for t in ["Int", "Nat", "Int32", "Numeric", "Bool", "List", "Cons", "Empty", "Str", "Operator"] {
             assert_eq!(g(t), Group::Type, "{t}");
         }
-        for t in ["text_operators", "number_operators", "by_fields", "Add", "PartialEq", "Equivalence", "Ring", "OrderedField"] {
+        for t in ["text_operators", "number_operators", "Equatable", "EqualByFields", "OrderedByFields", "Add", "PartialEq", "Equivalence", "Ring", "OrderedField"] {
             assert_eq!(g(t), Group::Interface, "{t}");
         }
         for t in ["join", "split", "format", "same", "get", "order", "insert", "run", "replace"] {
@@ -992,12 +1004,14 @@ mod tests {
 
     #[test]
     fn a_programs_names_among_the_librarys() {
-        let src = "P: { x: Int32, y: Int32, ..by_fields };\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nT: text_operators: { };\nlen_of: { of: Str, n: of.len };\n";
+        let src = "P: EqualByFields: { x: Int32, y: Int32 };\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nBox: { ..Room, d: Int32 };\nT: text_operators: { };\nlen_of: { of: Str, n: of.len };\n";
         let o = outline(src, Files::Refused).unwrap();
         let p = o.find("P", &File::Program).unwrap();
-        let by = o.find("by_fields", &File::Library).unwrap();
-        assert_eq!(o.items[p].copies, vec![by]);
+        let by = o.find("EqualByFields", &File::Library).unwrap();
+        assert_eq!(o.items[p].narrows, vec![by]);
         assert_eq!(o.items[p].group, Group::Type);
+        let room = o.find("Room", &File::Program).unwrap();
+        assert_eq!(item(&o, "Box").copies, vec![room]);
         assert_eq!(item(&o, "Room").group, Group::Type, "kitchen narrows by it");
         assert_eq!(item(&o, "kitchen").group, Group::Value);
         assert_eq!(item(&o, "len_of").group, Group::Operation);

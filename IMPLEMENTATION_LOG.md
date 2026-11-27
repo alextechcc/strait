@@ -2444,3 +2444,5 @@ stages, each with the workspace's tests.
   after arms covering every value), in every place the `match` is worked out on a set.
 - The Rust is an ordered `match` (`4.. => 2, 1.. => 1, _ => 0`); open `Circle | Square`
   builds with no telling-apart field.
+
+## `by_fields` split into `Equatable`, `EqualByFields` and `OrderedByFields`, narrowed by with `:` (2026-11-26, branch `equal-by-fields`, OPEN_QUESTIONS 93)

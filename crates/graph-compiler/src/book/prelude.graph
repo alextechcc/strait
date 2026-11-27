@@ -1,9 +1,9 @@
 //! The library: what every program has without including anything (book section 10).
 //!
 //! Lists (`sum`, `sorted`, `zip`, …), texts (`split`, `join`, `replace`, …), comparing
-//! (`same`, `order`, `by_fields`), `format`, `Template` and `Html`, and the tags `None`,
-//! `Missing` and the others. Each is a struct: give it its fields with `:` and read the one
-//! it works out.
+//! (`same`, `order`, `EqualByFields`, `OrderedByFields`), `format`, `Template` and `Html`,
+//! and the tags `None`, `Missing` and the others. Each is a struct: give it its fields with
+//! `:` and read the one it works out.
 //!
 //! ```
 //! (join: { parts: ["a", "b", "c"], by: "-" }).text
@@ -882,20 +882,40 @@ data: { of: {},
     value: [[k, w] for (k: in names): w in of],
 };
 
-// Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
-// a `for` walks them.
-/// Copied into a struct with `..by_fields`: `==` and `<` that compare its data fields one by
-/// one, in the order a `for` walks them.
+// An `eq` whose answer is a Bool, and nothing about how it is worked out: the set to narrow
+// by where `==` is wanted.
+/// A struct that has `eq`, so may be a side of `==` and `!=`, however `eq` works. Narrow by
+/// it to say a struct is compared; `EqualByFields` is one way to say how.
 ///
 /// ```
-/// P: { x: Int32, y: Int32, ..by_fields };
-/// (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 })
+/// P: EqualByFields: { x: Int32 };
+/// (P: { x: 1 }) is Equatable
 /// ```
-by_fields: {
-    eq:  { left: _, right: _, value: match [left, right] {
+Equatable: { eq: { left: _, right: _, value: Bool } };
+
+// `eq` that compares the data fields one by one, in the order a `for` walks them.
+/// `==` that compares a struct's data fields one by one, in the order a `for` walks them.
+///
+/// ```
+/// P: EqualByFields: { x: Int32, y: Int32 };
+/// (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 })
+/// ```
+EqualByFields: Equatable: {
+    eq: { left: _, right: _, value: match [left, right] {
         [a: {}, b: {}] => (data: { of: a }).value == (data: { of: b }).value,
         _                => never,
     } },
+};
+
+// And `cmp`, which compares the data fields the same way.
+/// `==` and `<` that compare a struct's data fields one by one, in the order a `for` walks
+/// them: the first field that differs decides.
+///
+/// ```
+/// P: OrderedByFields: { x: Int32, y: Int32 };
+/// (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 })
+/// ```
+OrderedByFields: EqualByFields: {
     cmp: { left: _, right: _, value: match [left, right] {
         // inside `order`'s braces `a` is its own field, so the arm's `a` is `^a`
         [a: {}, b: {}] => (order: { a: (data: { of: ^a }).value, b: (data: { of: ^b }).value }).value,

@@ -13,12 +13,16 @@ Comparisons are read from fields in the same way, and combined the same way.
 
 Numbers, text, Bools, lists, tags and sets have `eq` already. Numbers, text, Bools and
 lists have `cmp`. A struct has neither until it gives them, so two structs cannot be
-compared until one says how. The library's `by_fields` gives both, comparing the data
-fields one by one in the order a `for` walks them ([The library](../library/README.md)), for a struct that copies it in:
+compared until one says how. The library's `EqualByFields` gives `eq`, comparing the data
+fields one by one in the order a `for` walks them, and `OrderedByFields` gives `cmp` as well
+([The library](../library/README.md)). A struct narrowed by one has them:
 
 ```graph
-Point: { ..by_fields, x: Int32, y: Int32 };
+Point: OrderedByFields: { x: Int32, y: Int32 };
 ```
+
+Both are narrowed by `Equatable`, the structs that have `eq`, however it works. A struct
+that writes its own `eq` can be narrowed by it too.
 
 `and`, `or` and `not` are for Bools.
 

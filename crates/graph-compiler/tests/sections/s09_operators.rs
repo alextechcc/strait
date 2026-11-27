@@ -1,6 +1,6 @@
 //! Conformance tests for the book's chapter Operators (`book/src/operators`, old section 9): operators and comparisons read from
 //! fields (`add` `sub` `mul` `div` `rem`, `eq`, `cmp`), the two sides put together with `|`, and
-//! `by_fields`.
+//! `EqualByFields` and `OrderedByFields`.
 //!
 //! One test per claim the book makes about what a program gives or that it does not build.
 //! Nothing is built yet, so every test is ignored with the feature it waits for; a test
@@ -262,8 +262,8 @@ fn structs_cannot_be_compared_until_one_says_how() {
 }
 
 #[test]
-fn by_fields_compares_field_by_field() {
-    let p = "Point: { ..by_fields, x: Int32, y: Int32 };\n\
+fn ordered_by_fields_compares_field_by_field() {
+    let p = "Point: OrderedByFields: { x: Int32, y: Int32 };\n\
              a: Point: { x: 1, y: 5 };\nb: Point: { x: 2, y: 0 };\nc: Point: { x: 1, y: 5 };\n";
     shows(&format!("{p}r: a == c;"), "r", "true");
     shows(&format!("{p}r: a == b;"), "r", "false");

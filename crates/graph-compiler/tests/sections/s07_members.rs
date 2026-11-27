@@ -101,13 +101,13 @@ fn data_leaves_out_notation_fields() {
         "v",
         "[\"items\", \"members\"]",
     );
-    // `same` and `by_fields` compare the data
+    // `same` and `OrderedByFields` compare the data
     shows(
         &format!("{q}v: (same: {{ a: q, b: {{ x: 1, y: 2 }} }}).value;"),
         "v",
         "true",
     );
-    let p = "P: { ..by_fields, x: Int32, y: Int32 };\n";
+    let p = "P: OrderedByFields: { x: Int32, y: Int32 };\n";
     shows(
         &format!("{p}v: (P: {{ x: 1, y: 2 }}) == (P: {{ x: 1, y: 2 }});"),
         "v",

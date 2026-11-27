@@ -19,7 +19,9 @@ second name.
 | `same` | `a`, `b` | `value`: whether they are the same, data field by data field |
 | `zip` | `left`, `right` (lists) | `value`: `[[x, y], …]`, the members side by side, as long as the shorter |
 | `data` | `of` (a struct) | `value`: the `[name, value]` pairs of `of` that are data |
-| `by_fields` | (copied in with `..`) | `eq` and `cmp` that compare the data fields one by one, in the order a `for` walks them |
+| `EqualByFields` | nothing: a struct is narrowed by it, `P: EqualByFields: { x: Int32 }` | `eq`, so `==`, that compares the data fields one by one, in the order a `for` walks them |
+| `OrderedByFields` | nothing, as `EqualByFields` | `eq` and `cmp`, so `==` and `<`, that compare the data fields the same way |
+| `Equatable` | nothing: it is the set to narrow by where `==` is wanted | `eq`, however it works |
 | `get` | `from` (a struct), `at` (a field name) | `value`: that field, or the tag `Missing` |
 
 ```graph

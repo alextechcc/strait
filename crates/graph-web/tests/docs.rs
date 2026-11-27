@@ -190,7 +190,7 @@ fn the_library_grouped_as_types_and_operations() {
     for t in ["Int32", "Nat", "Numeric", "Str", "Bool", "List", "Template", "Html"] {
         assert_eq!(group(t), "type", "{t}");
     }
-    for t in ["text_operators", "by_fields", "Add", "PartialOrd", "Ring"] {
+    for t in ["text_operators", "Equatable", "EqualByFields", "OrderedByFields", "Add", "PartialOrd", "Ring"] {
         assert_eq!(group(t), "interface", "{t}");
     }
     for t in ["format", "join", "split", "same", "get", "insert", "order"] {

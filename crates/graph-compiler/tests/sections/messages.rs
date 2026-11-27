@@ -134,7 +134,7 @@ fn a_missing_field_is_hinted_once() {
 fn an_operator_a_kind_of_value_does_not_have() {
     says("a: \"x\" + \"y\";", &["`+` cannot work on `\"x\"`, a text", "the field `add`", "f\"{a}{b}\""]);
     says("xs: [1]; a: xs + xs;", &["a list", "`[..xs, ..ys]`"]);
-    says("p: { x: 1 }; a: p == p;", &["`eq`", "`..by_fields`"]);
+    says("p: { x: 1 }; a: p == p;", &["`eq`", "`EqualByFields`"]);
 }
 
 // ---------------------------------------------------------------- why a value is empty

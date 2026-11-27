@@ -387,8 +387,8 @@ fn same_compares_field_by_field() {
 }
 
 #[test]
-fn by_fields_gives_eq_and_cmp() {
-    let p = "Point: { ..by_fields, x: Int32, y: Int32 };\n";
+fn ordered_by_fields_gives_eq_and_cmp() {
+    let p = "Point: OrderedByFields: { x: Int32, y: Int32 };\n";
     shows(
         &format!("{p}x: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 2 }});"),
         "x",

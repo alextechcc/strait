@@ -4781,17 +4781,16 @@ it. The question it opens:
   descriptions that are field-for-field the same may be meant as different types: `tag A:
   { x: Int32 }` and `tag B: { x: Int32 }` differ only by their brands, and a description
   that leaves the brand out would call them equal.
-- So `==` on `Type` must be decided: equality of form (what `..by_fields` would give), of
+- So `==` on `Type` must be decided: equality of form (what `EqualByFields` gives), of
   values (undecidable in general), or of identity (each written definition is its own
   type, as a brand is). Each makes a different language: by form, renaming a field changes
   the type; by identity, two programs that write the same struct do not share it.
 - Related, met in the same discussion: `tag Name: Str;` does not build, because a text is not
   a struct and cannot carry a `brand` field; a branded text needs a wrapper (`{ name: Str }`).
   A `Type` holding the brand alongside the description would allow a branded `Str` without
-  one. And the prelude's `by_fields` is badly named for what it gives (`==` and `<`); a
-  split into `Equatable` (has `==`, however it works), `EqualByFields` and
-  `OrderedByFields`, used with `:` rather than `..`, was proposed. `:` already works:
-  `Name: by_fields: { … }` gives `==`.
+  one. The prelude's `by_fields` was split, as decided, into `Equatable` (has `==`, however
+  it works), `EqualByFields` and `OrderedByFields`, used with `:` rather than `..`; it is
+  built.
 
 **Recommendation: (b), redefining `.type`, is the designer's call.** It gives one name for
 what a set is, matching how operators are reached, and the condition becomes the part of

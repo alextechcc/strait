@@ -258,10 +258,10 @@ an offset is a point, and only differences of temperatures add.
 
 ## A type of your own
 
-`Vec2` with `+`, `-`, a minus sign and a number times a vector, and `==` from `by_fields`:
+`Vec2` with `+`, `-`, a minus sign and a number times a vector, and `==` from `EqualByFields`:
 
 ```graph
-Vec2: { x: Rational, y: Rational, ..by_fields };
+Vec2: EqualByFields: { x: Rational, y: Rational };
 Vec2: {
     add: {
         left:  _,

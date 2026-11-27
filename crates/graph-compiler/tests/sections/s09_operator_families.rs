@@ -6,9 +6,9 @@
 
 use crate::support::*;
 
-/// A vector with `+`, `-`, a minus sign, a number times it, and `==` from `by_fields`.
+/// A vector with `+`, `-`, a minus sign, a number times it, and `==` from `EqualByFields`.
 const VEC2: &str = "\
-Vec2: { x: Rational, y: Rational, ..by_fields };
+Vec2: EqualByFields: { x: Rational, y: Rational };
 Vec2: {
     add: { left: _, right: _,
         value: match [left, right] {
@@ -76,7 +76,9 @@ fn a_text_a_bool_and_a_list_compare_and_do_not_add() {
 
 #[test]
 fn a_struct_is_in_the_sets_of_the_operators_it_gives() {
-    holds(&format!("{VEC2}ok: p is (Add: Sub: Mul: Neg: PartialEq: PartialOrd);"), "ok");
+    holds(&format!("{VEC2}ok: p is (Add: Sub: Mul: Neg: PartialEq);"), "ok");
+    // `EqualByFields` gives `eq` and no `cmp`
+    shows(&format!("{VEC2}ok: p is PartialOrd;"), "ok", "false");
     shows(&format!("{VEC2}ok: p is Div;"), "ok", "false");
     shows(&format!("{VEC2}ok: p is Rem;"), "ok", "false");
     // the set of all such vectors is in them too

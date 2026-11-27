@@ -602,7 +602,7 @@ error[E-NO-FIELD]: `==` cannot work on `{ x: 1 }`, a struct, since it is not kno
 2 | a: p == p;
   |    ^^^^^^
   = because: `==` reads the field `eq` of its sides, and both must be known to have it (section 9)
-  = help: a struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same: { a, b }).value` (sections 9 and 10)
+  = help: a struct has no `eq` until it gives one: narrow it with the library's `EqualByFields`, or ask `(same: { a, b }).value` (sections 9 and 10)
 
 
 ## match with no arm for a value

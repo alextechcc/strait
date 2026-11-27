@@ -176,9 +176,9 @@ impl Ev {
             (Side::Text, "mul") => ". A text written out several times is `(join: { parts: [s; 3], by: \"\" }).text` (section 10)",
             (Side::List, "add") => ". Two lists one after the other are `[..xs, ..ys]` (section 4)",
             (Side::Bool, "add" | "mul") => ". Bools are combined with `and`, `or` and `not` (section 2)",
-            (Side::Fields, "eq") => ". A struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same: { a, b }).value` (sections 9 and 10)",
+            (Side::Fields, "eq") => ". A struct has no `eq` until it gives one: narrow it with the library's `EqualByFields`, or ask `(same: { a, b }).value` (sections 9 and 10)",
             (Side::Fields, "neg") => ". A struct has no `neg` until it gives one, `neg: { of: _, value: … }` (section 9)",
-            (Side::Fields, "cmp") => ". A struct has no `cmp` until it gives one: copy the library's in with `..by_fields` (section 9)",
+            (Side::Fields, "cmp") => ". A struct has no `cmp` until it gives one: narrow it with the library's `OrderedByFields` (section 9)",
             _ => "",
         };
         let sym = match name {

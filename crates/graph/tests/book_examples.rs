@@ -715,9 +715,9 @@ fn s9_literals() {
 }
 
 #[test]
-fn s9_by_fields() {
-    // OPEN_QUESTIONS 7, decided: `by_fields` compares the data fields
-    let src = "Point: { ..by_fields, x: Int32, y: Int32 };\n";
+fn s9_ordered_by_fields() {
+    // OPEN_QUESTIONS 7, decided: `OrderedByFields` compares the data fields
+    let src = "Point: OrderedByFields: { x: Int32, y: Int32 };\n";
     builds(src);
     holds(
         &format!("{src}ok: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 2 }});"),
