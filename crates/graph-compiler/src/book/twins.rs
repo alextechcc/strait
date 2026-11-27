@@ -115,6 +115,19 @@ pub struct SKey {
     values: Vec<VKey>,
 }
 
+impl SKey {
+    /// How many values the key is made of, counting each inside a list.
+    pub fn size(&self) -> usize {
+        fn n(k: &VKey) -> usize {
+            match k {
+                VKey::List(xs, t) => 1 + xs.iter().map(n).sum::<usize>() + t.as_ref().map_or(0, |t| n(t)),
+                _ => 1,
+            }
+        }
+        self.parts.len() + self.values.iter().map(n).sum::<usize>()
+    }
+}
+
 /// The longest list a key is made of member by member (longer lists are their own value: a
 /// key costs as much to make as the list is long).
 const KEY_LIST_MAX: usize = 4096;
@@ -133,10 +146,6 @@ impl Ev {
         // worked out too: what was worked out of it is worked out of the twin, `vol.rs`)
         let worked = sv.state.borrow().is_some() && !self.vol_on();
         if sv.keyed.get() || worked || sv.inst.get().is_some() || matches!(&*sv.state.borrow(), Some(Slot::Busy)) {
-            if !sv.keyed.get() && std::env::var("TWIN_DEBUG").is_ok() {
-                let lines: Vec<usize> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).collect();
-                eprintln!("twin skipped: state {} inst {} lines {lines:?}", sv.state.borrow().is_some(), sv.inst.get().is_some());
-            }
             return Ok(sv);
         }
         sv.keyed.set(true);
@@ -159,12 +168,7 @@ impl Ev {
             let busy = matches!(&*t.state.borrow(), Some(Slot::Busy))
                 || t.memo.borrow().values().any(|s| matches!(s, Slot::Busy));
             let still = !busy && (!self.vol_on() || self.twin_still(&t, span));
-            if std::env::var("TWIN_DEBUG").is_ok() && t.root_fields.borrow().is_some() {
-                let lines: Vec<usize> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).collect();
-                eprintln!("twin with log fields: still {still} lines {lines:?}");
-            }
             if still {
-                super::events::trace_count("twin.hit", 1);
                 let t = t.clone();
                 *sv.twin.borrow_mut() = Some(t.clone());
                 return Ok(t);
@@ -174,10 +178,10 @@ impl Ev {
             }
             // (no longer the value: the one made now takes its place)
         }
-        super::events::trace_count("twin.miss", 1);
-        if std::env::var("TWIN_DEBUG").is_ok() && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.line > 1000 && lit.line < 1320)) {
-            let lines: Vec<usize> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).collect();
-            eprintln!("twin miss lines {lines:?} parts {:?}", key.parts);
+        if super::eval::PROFILING.with(|p| p.get()) {
+            let lines: Vec<String> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line.to_string()), _ => None }).collect();
+            let k = format!("MISS {}", lines.join(","));
+            super::eval::PROF.with(|m| *m.borrow_mut().entry(k).or_insert(0) += 1);
         }
         let held = if key.values.iter().any(VKey::by_address) {
             Held::Weakly(Rc::downgrade(&sv))
@@ -215,7 +219,10 @@ impl Ev {
                         // (a copy, `{ ..m, steps: s }`, is the pieces it copied, each a piece
                         // of this value, and the fields it gives: kept so for a log's rounds)
                         && (lit.copies.is_empty() || self.vol_on())
-                        && !*copied
+                        // (a piece a copy took from a value, `{ ..row, key }`: its fields are
+                        // the copy's, worked out where the piece was written, and known by
+                        // their values as the value's are)
+                        && (!*copied || self.vol_on())
                         && lit.stmts.iter().all(|st| {
                             matches!(
                                 &st.left,

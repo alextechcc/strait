@@ -45,8 +45,10 @@ fn program(which: &str) -> (PathBuf, Box<dyn Fn(usize) -> String>) {
             root().join("crates/graph-web/examples/todomvc.graph"),
             // two added, the first toggled, then both destroyed: the list stays short
             Box::new(|i| {
+                // (a todo's number is the number of the step that added it: each event here
+                // is a step)
                 let k = i / 5;
-                let (a, b) = (2 * k + 1, 2 * k + 2);
+                let (a, b) = (5 * k + 1, 5 * k + 2);
                 match i % 5 {
                     0 => format!("NewTodo: {{ to: todomvc, value: \"todo {a}\" }}"),
                     1 => format!("NewTodo: {{ to: todomvc, value: \"todo {b}\" }}"),
@@ -84,6 +86,10 @@ fn main() {
     let mut times = Vec::new();
     for i in 0..n {
         let e = event(i);
+        if i == n / 2 {
+            // (the profile is of the second half)
+            let _ = graph_compiler::book::events::profile_take();
+        }
         let t = Instant::now();
         let out = run.handle(&e).unwrap_or_else(|err| panic!("event {i} `{e}`: {err}"));
         let t_handle = t.elapsed().as_secs_f64() * 1e3;
@@ -108,7 +114,11 @@ fn main() {
         }
     }
     if std::env::var("GRAPH_PROFILE").is_ok() {
-        for (k, n) in graph_compiler::book::events::profile_take().into_iter().take(40) {
+        let all = graph_compiler::book::events::profile_take();
+        for (k, n) in all.iter().filter(|(k, _)| !k.starts_with("MISS")).take(40) {
+            println!("   prof {n:>9} {k}");
+        }
+        for (k, n) in all.iter().filter(|(k, _)| k.starts_with("MISS")).take(40) {
             println!("   prof {n:>9} {k}");
         }
     }

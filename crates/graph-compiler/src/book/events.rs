@@ -601,7 +601,18 @@ impl App {
         self.drain(start, start, &what)?;
         if !self.recompile {
             if let Some((_, p)) = &self.at {
-                p.ev.borrow_mut().vol_let_go();
+                let (kinds, live_names) = (&self.kinds, &self.live_names);
+                p.request(|ev| {
+                    let (live, _) = walk(ev, kinds, live_names)?;
+                    let_go_of_history(ev, &live);
+                    Ok(())
+                })?;
+                let mut ev = p.ev.borrow_mut();
+                ev.vol_let_go();
+                // what the runtime holds of the program's values: the log, what the watches saw
+                let mut roots = self.values.clone();
+                roots.extend(self.watched.values().map(|(_, v)| v.clone()));
+                ev.vol_collect(&roots);
             }
         }
         if std::env::var("TRACE").is_ok() {
@@ -904,10 +915,62 @@ impl App {
     }
 }
 
+/// A machine's states before the one just before its newest (`before.before` and earlier)
+/// are no longer kept worked out: `states` still holds them, and a field of one read is
+/// worked out again. (The kept program, `vol.rs`: what a step reads is `before`.)
+fn let_go_of_history(ev: &mut Ev, live: &[Live]) {
+    let Some(machine) = library_literal(ev, "Machine") else { return };
+    let held = |sv: &Rc<StructV>, f: &str| -> Option<Rc<StructV>> {
+        match sv.memo.borrow().get(f) {
+            Some(super::val::Slot::Done(V::Struct(b))) => Some(b.twin.borrow().clone().unwrap_or_else(|| b.clone())),
+            _ => None,
+        }
+    };
+    for l in live {
+        let V::Struct(sv) = &l.value else { continue };
+        let sv = sv.twin.borrow().clone().unwrap_or_else(|| sv.clone());
+        if !made_with(&sv, Some(machine)) {
+            continue;
+        }
+        let Some(b) = held(&sv, "before") else { continue };
+        if let Some(c) = held(&b, "before") {
+            // its fields but what it received (whether it has a value stays known, so a list
+            // of states holding it is not worked out again); and those of the value it was
+            // copied from, a state of an earlier round, which its scope holds
+            let mut olds = vec![c.clone()];
+            for p in &c.pieces {
+                if let Piece::Lit { env, copied: false, .. } = p {
+                    let mut cur = Some(env);
+                    while let Some(e) = cur {
+                        if let super::val::Frame::Struct { this, .. } = &e.frame {
+                            if !Rc::ptr_eq(this, &sv) && !Rc::ptr_eq(this, &b) {
+                                olds.push(this.clone());
+                            }
+                        }
+                        cur = e.parent.as_ref();
+                    }
+                }
+            }
+            for o in olds {
+                let mut memo = std::mem::take(&mut *o.memo.borrow_mut());
+                let kept = memo.remove("events_in");
+                if let Some(k) = kept {
+                    o.memo.borrow_mut().insert("events_in".to_string(), k);
+                }
+                o.root_fields.borrow_mut().take();
+                drop(memo);
+            }
+        }
+    }
+}
+
 /// The library's `events` given the log `values` (`vol.rs`: a new round).
 fn set_log(ev: &mut Ev, values: &[V]) {
-    let list = V::List(Rc::new(super::val::ListV { items: values.to_vec(), tail: None }));
-    ev.vol_give_log(list);
+    // (the list seen as its members, which a name read from another statement gives as it is:
+    // a list written out would be given as new values of each of its members, each read)
+    let list = Rc::new(super::val::ListV { items: values.to_vec(), tail: None });
+    let seen = super::lists::new_gen(super::val::GenKind::Of { list });
+    ev.vol_give_log(V::Gen(seen, 0));
 }
 
 /// An event of the log as a value: `{ from, event }`, each field given as plain data.

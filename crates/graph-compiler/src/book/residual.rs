@@ -34,6 +34,15 @@ pub struct DeferredMap {
     member: V,
 }
 
+impl DeferredMap {
+    pub(crate) fn env(&self) -> &Env {
+        &self.env
+    }
+    pub(crate) fn member(&self) -> &V {
+        &self.member
+    }
+}
+
 impl Ev {
     /// The term a value is at run time. A value that may be empty, or a set of many values,
     /// has none.

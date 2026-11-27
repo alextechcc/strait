@@ -432,6 +432,13 @@ impl Made {
         v.len()
     }
 
+    /// The struct values made here that are alive and not in `marked` (by address).
+    pub fn unmarked(&self, marked: &std::collections::HashSet<usize>) -> Vec<Rc<StructV>> {
+        let mut v = self.0.borrow_mut();
+        v.retain(|(_, w)| w.strong_count() > 0);
+        v.iter().filter_map(|(_, w)| w.upgrade()).filter(|s| !marked.contains(&(Rc::as_ptr(s) as usize))).collect()
+    }
+
     /// How many struct values have been made here (alive or not) since the record was last
     /// let go of: cheap to ask.
     pub fn recorded(&self) -> usize {

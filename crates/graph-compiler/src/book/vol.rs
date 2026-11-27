@@ -66,6 +66,8 @@ pub struct Vol {
     /// the next (a value of the round before is looked for among the twins of one made now,
     /// which needs it alive).
     pub graveyard: Vec<V>,
+    /// How many struct values were alive after the last collection (`vol_collect`).
+    pub alive_after: usize,
     /// For each memo being worked out, innermost last: whether it read anything that follows
     /// from the log, and whether it read the log itself.
     pub stack: Vec<(bool, bool)>,
@@ -293,11 +295,23 @@ impl Ev {
         const ROUNDS_KEPT: u64 = 8;
         self.round += 1;
         let round = self.round;
+        // (one held elsewhere too, a value the program still has, is kept)
         self.twins.retain(|_, h| match h {
-            Held::Kept(_, _, used) => used.get() + ROUNDS_KEPT >= round,
+            Held::Kept(s, _, used) => used.get() + ROUNDS_KEPT >= round || std::rc::Rc::strong_count(s) > 1,
             Held::Weakly(w) => w.strong_count() > 0,
         });
-        self.made.alive();
+        if std::env::var("TRACE").is_ok() {
+            let alive = self.made.alive();
+            super::events::trace_count("lg.alive", alive);
+            super::events::trace_count("lg.twins", self.twins.len());
+            super::events::trace_count("lg.twinkeys", self.twins.keys().map(|k| k.size()).sum());
+            super::events::trace_count("lg.walks", self.vol.walks.values().map(|ws| ws.iter().map(|w| w.items.len() + w.made.len()).sum::<usize>()).sum());
+            super::events::trace_count("lg.terms", self.cx.terms.len());
+            super::events::trace_count("lg.listviews", self.list_views.len());
+            super::events::trace_count("lg.strict", self.strict_memo.len() + self.open_memo.len());
+            super::events::trace_count("lg.warnings", self.warnings.len());
+            super::events::trace_count("lg.made_tags", self.made_tags.len());
+        }
     }
 
     /// Where a walk of `items` by the `for` `f` written at `env` starts, and what it has made
@@ -436,4 +450,220 @@ fn structs_around(env: &Env) -> Vec<std::rc::Rc<StructV>> {
         cur = e.parent.as_ref();
     }
     out
+}
+
+/// What the evaluator still uses, found from what it holds (`Ev::vol_collect`): every struct,
+/// list and scope reachable from its names, its caches and what the runtime holds.
+#[derive(Default)]
+struct Marks {
+    structs: HashSet<usize>,
+    others: HashSet<usize>,
+    todo: Vec<V>,
+    envs: Vec<Env>,
+}
+
+impl Marks {
+    fn value(&mut self, v: &V) {
+        self.todo.push(v.clone());
+    }
+
+    fn env(&mut self, e: &Env) {
+        self.envs.push(e.clone());
+    }
+
+    fn run(&mut self) {
+        loop {
+            if let Some(v) = self.todo.pop() {
+                self.visit(&v);
+                continue;
+            }
+            if let Some(e) = self.envs.pop() {
+                let mut cur = Some(e);
+                while let Some(n) = cur {
+                    if !self.others.insert(std::rc::Rc::as_ptr(&n) as usize) {
+                        break;
+                    }
+                    match &n.frame {
+                        Frame::Struct { this, .. } => self.todo.push(V::Struct(this.clone())),
+                        Frame::Local(m) => self.todo.extend(m.values().cloned()),
+                        Frame::Member { of, .. } => self.todo.push(V::Struct(of.clone())),
+                        _ => {}
+                    }
+                    cur = n.parent.clone();
+                }
+                continue;
+            }
+            break;
+        }
+    }
+
+    fn visit(&mut self, v: &V) {
+        match v {
+            V::Struct(sv) => {
+                if !self.structs.insert(std::rc::Rc::as_ptr(sv) as usize) {
+                    return;
+                }
+                for p in &sv.pieces {
+                    match p {
+                        Piece::Lit { env, .. } => self.env(env),
+                        Piece::Given { val, .. } => self.value(val),
+                        Piece::Rule(r) => self.env(&r.env),
+                        Piece::Provided { .. } => {}
+                    }
+                }
+                for s in sv.memo.borrow().values() {
+                    if let Slot::Done(x) = s {
+                        self.value(x);
+                    }
+                }
+                if let Some(Slot::Done(x)) = &*sv.state.borrow() {
+                    self.value(x);
+                }
+                if let Some(t) = &*sv.twin.borrow() {
+                    self.todo.push(V::Struct(t.clone()));
+                }
+            }
+            V::List(l) => {
+                if !self.others.insert(std::rc::Rc::as_ptr(l) as usize) {
+                    return;
+                }
+                self.todo.extend(l.items.iter().cloned());
+                if let Some(t) = &l.tail {
+                    self.value(t);
+                }
+            }
+            V::Gen(g, _) => {
+                if !self.others.insert(std::rc::Rc::as_ptr(g) as usize) {
+                    return;
+                }
+                self.todo.extend(g.memo.borrow().iter().cloned());
+                match &g.kind {
+                    GenKind::For { env, source, .. } => {
+                        self.env(env);
+                        self.value(source);
+                    }
+                    GenKind::Of { list } => self.todo.push(V::List(list.clone())),
+                    GenKind::Count { .. } => {}
+                }
+            }
+            V::Res(_, x) | V::Guarded(_, x) | V::Cmp(_, x) => self.value(x),
+            V::Choice(_, a, b) => {
+                self.value(a);
+                self.value(b);
+            }
+            V::Union(xs) | V::Inter(xs) => self.todo.extend(xs.iter().cloned()),
+            V::Rec(fs) => self.todo.extend(fs.iter().map(|(_, x)| x.clone())),
+            V::Listed(l) => {
+                self.value(&l.list);
+                self.value(&l.members);
+            }
+            V::ListSet(l) => {
+                self.value(&l.source);
+                self.value(&l.member);
+            }
+            V::Map(m) => {
+                self.value(&m.key);
+                self.value(&m.value);
+                self.todo.extend(m.known.iter().map(|(_, x)| x.clone()));
+            }
+            V::Sect(s) => self.env(&s.env),
+            V::Seq(s) => {
+                for p in &s.parts {
+                    match p {
+                        SeqPart::One(x) | SeqPart::Many(x) => self.value(x),
+                        SeqPart::Rep { group, count } => {
+                            self.value(group);
+                            self.value(count);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Ev {
+    /// Lets go of the struct values the evaluator no longer uses (`vol_let_go`). A struct's
+    /// memo can hold a value whose scope holds the struct again, so such values are never
+    /// freed by being let go of: those reachable from nothing the evaluator or the runtime
+    /// holds (`roots`) have their memos emptied, which frees them. (A memo only saves work:
+    /// a value still held somewhere unseen works its fields out again.)
+    pub fn vol_collect(&mut self, roots: &[V]) {
+        // (looked at only when what was made since the last time is as much again as what
+        // was alive then: the work is in proportion to what was made)
+        let made = self.made.recorded();
+        if made < 2 * self.vol.alive_after + 20_000 {
+            return;
+        }
+        let mut m = Marks::default();
+        for d in &self.defs {
+            if let DefState::Done(v) = &*d.state.borrow() {
+                m.value(v);
+            }
+        }
+        for h in self.twins.values() {
+            if let super::twins::Held::Kept(s, keep, _) = h {
+                m.value(&V::Struct(s.clone()));
+                for v in keep {
+                    m.value(v);
+                }
+            }
+        }
+        for v in &self.vol.graveyard {
+            m.value(v);
+        }
+        for ws in self.vol.walks.values() {
+            for w in ws {
+                for s in &w.around {
+                    m.value(&V::Struct(s.clone()));
+                }
+                for v in &w.items {
+                    m.value(v);
+                }
+                for p in &w.made {
+                    match p {
+                        SeqPart::One(x) | SeqPart::Many(x) => m.value(x),
+                        SeqPart::Rep { group, count } => {
+                            m.value(group);
+                            m.value(count);
+                        }
+                    }
+                }
+            }
+        }
+        for (binds, _) in self.pat_memo.values() {
+            for (_, v) in binds {
+                m.value(v);
+            }
+        }
+        for v in self.given.values() {
+            m.value(v);
+        }
+        for v in self.alt_sets.values() {
+            m.value(v);
+        }
+        for (l, _) in self.of_gens.values() {
+            m.value(&V::List(l.clone()));
+        }
+        for l in self.arrays.values() {
+            m.value(&V::List(l.clone()));
+        }
+        for d in self.deferred_maps.values() {
+            m.env(d.env());
+            m.value(d.member());
+        }
+        for v in roots {
+            m.value(v);
+        }
+        for e in &self.scope_envs {
+            m.env(e);
+        }
+        m.env(&self.file.clone());
+        m.env(&self.lib_env.clone());
+        m.run();
+        let gone = self.made.unmarked(&m.structs);
+        forget(gone);
+        self.vol.alive_after = self.made.alive();
+    }
 }
