@@ -228,11 +228,11 @@ fn s4_lists_and_taking_apart() {
 #[test]
 fn s4_positions_from_the_end() {
     let a = "xs:     [5, 6, 7];\n\
-             last:   xs[-1];       // 7\n\
-             before: xs[-2];       // 6\n\
-             none:   xs[3];        // None: past the end\n\
-             far:    xs[-4];       // None: past the start\n\
-             first:  [][0] ?? 0;   // 0: an empty list has no member\n";
+             last:   xs[-1];      // 7\n\
+             before: xs[-2];      // 6\n\
+             none:   xs[3];       // None: past the end\n\
+             far:    xs[-4];      // None: past the start\n\
+             first:  [][0] ?? 0;  // 0: an empty list has no member\n";
     shows(a, "last", "7");
     shows(a, "before", "6");
     shows(a, "none", "None");
@@ -267,8 +267,8 @@ fn s10_values_that_may_be_missing_otherwise() {
     let src = "user:  { name: \"ann\", address: None };\n\
                city:  user.address.city ?? \"unknown\";  // \"unknown\"\n\
                xs:    [3, 1, 2];\n\
-               last:  xs[-1] ?? 0;                     // 2\n\
-               fifth: xs[4] ?? 0;                      // 0\n";
+               last:  xs[-1] ?? 0;  // 2\n\
+               fifth: xs[4] ?? 0;   // 0\n";
     shows(src, "city", "\"unknown\"");
     shows(src, "last", "2");
     shows(src, "fifth", "0");

@@ -20,8 +20,8 @@ worked out only where it is read. A position past the end of a list is `None` to
 user:  { name: "ann", address: None };
 city:  user.address.city ?? "unknown";  // "unknown"
 xs:    [3, 1, 2];
-last:  xs[-1] ?? 0;                     // 2
-fifth: xs[4] ?? 0;                      // 0
+last:  xs[-1] ?? 0;  // 2
+fifth: xs[4] ?? 0;   // 0
 ```
 
 `??` is looser than `or` and tighter than `|`: `x.n ?? 0 + 1` is `x.n ?? (0 + 1)`. In Rust,

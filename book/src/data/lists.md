@@ -66,11 +66,11 @@ Any position below 0 counts from the end, as in Python, whether it is written or
 
 ```graph
 xs:     [5, 6, 7];
-last:   xs[-1];       // 7
-before: xs[-2];       // 6
-none:   xs[3];        // None: past the end
-far:    xs[-4];       // None: past the start
-first:  [][0] ?? 0;   // 0: an empty list has no member
+last:   xs[-1];      // 7
+before: xs[-2];      // 6
+none:   xs[3];       // None: past the end
+far:    xs[-4];      // None: past the start
+first:  [][0] ?? 0;  // 0: an empty list has no member
 ```
 
 A position is the member there or `None`, so a position worked out as the program runs
