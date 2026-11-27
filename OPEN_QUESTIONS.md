@@ -4767,6 +4767,32 @@ compiling) is closest to (b) for unions (`.Union.fields`); C++26 reflection (`^^
 none (derive macros read tokens); TypeScript reads types while checking only (`keyof`);
 Python and Java reflect while running.
 
+**A set of descriptions, `Type`, and where structural equality stops being type
+equality** (raised by the designer 2026-11-26, while designing events; for later). If
+`.type` is a value, the descriptions form a set of their own, `Type`, and a field can hold
+one. That would undo a dead end met while designing events: a field cannot hold a set
+today, so a handler cannot say `topic_filter: == id` or `events_in_kind: OnClick | OnKey`
+and have it mean a set (the field is narrowed instead, to one value). With `Type`, a field
+`kind: Type` holds a description, and `match e { k.set => … }`, or some such, would read
+it. The question it opens:
+
+- Descriptions are data, and data is compared by its fields. But two sets that are the same
+  set may have different descriptions (`> 0` and `>= 1`; `A | B` and `B | A`), and two
+  descriptions that are field-for-field the same may be meant as different types: `tag A:
+  { x: Int32 }` and `tag B: { x: Int32 }` differ only by their brands, and a description
+  that leaves the brand out would call them equal.
+- So `==` on `Type` must be decided: equality of form (what `..by_fields` would give), of
+  values (undecidable in general), or of identity (each written definition is its own
+  type, as a brand is). Each makes a different language: by form, renaming a field changes
+  the type; by identity, two programs that write the same struct do not share it.
+- Related, met in the same discussion: `tag Name: Str;` does not build, because a text is not
+  a struct and cannot carry a `brand` field; a branded text needs a wrapper (`{ name: Str }`).
+  A `Type` holding the brand alongside the description would allow a branded `Str` without
+  one. And the prelude's `by_fields` is badly named for what it gives (`==` and `<`); a
+  split into `Equatable` (has `==`, however it works), `EqualByFields` and
+  `OrderedByFields`, used with `:` rather than `..`, was proposed. `:` already works:
+  `Name: by_fields: { … }` gives `==`.
+
 **Recommendation: (b), redefining `.type`, is the designer's call.** It gives one name for
 what a set is, matching how operators are reached, and the condition becomes the part of
 the description it always was. If the cost of rewriting every `type: <predicate>` is too
