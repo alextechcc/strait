@@ -191,8 +191,9 @@ pub(crate) fn shape_value(s: &S, text: &str) -> Option<Value> {
         S::Bool => t.parse::<bool>().ok().map(Value::Bool),
         S::Str { .. } => text_of(t).map(Value::String),
         S::Number { .. } => {
-            // `(2.5).float`, `2.5.float32`, `3`
-            let n = t.strip_suffix(".float32").or_else(|| t.strip_suffix(".float")).unwrap_or(t);
+            // `2.5f64`, `2.5f32`, `(2.5).f64`, `3`
+            let n = t.strip_suffix("f32").or_else(|| t.strip_suffix("f64")).unwrap_or(t);
+            let n = n.strip_suffix('.').unwrap_or(n);
             let n = n.strip_prefix('(').and_then(|x| x.strip_suffix(')')).unwrap_or(n);
             crate::values::plain_number(n)?;
             // beyond what a browser's numbers keep, the digits are a text

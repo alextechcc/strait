@@ -18,12 +18,12 @@ there:  (mirror: { p: { x: 1, y: 2 } }).flipped;  // { x: 2, y: 1 }
 everything with an `area`, given or computed:
 
 ```graph
-HasArea: { area: Float64 };
-Circle:  { r: Float64, area: r * r * 3.0 };
-Square:  { side: Float64, area: side * side };
+HasArea: { area: F64 };
+Circle:  { r: F64, area: r * r * 3.0 };
+Square:  { side: F64, area: side * side };
 measure: { shape: HasArea, twice: shape.area * 2.0 };
 
-m1: (measure: { shape: Circle: { r: 1.float } }).twice;  // 6.0
+m1: (measure: { shape: Circle: { r: 1f64 } }).twice;  // 6f64
 ```
 
 There are no methods. `area` is a field computed from its neighbours; a definition that

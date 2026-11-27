@@ -208,7 +208,7 @@ fn a_match_that_says_never_has_no_value_for_the_rest() {
 /// condition `from.dim == u.dim` (section 3).
 const KM_TO_M: &str = "Length: id;
 Unit: { scale: Rational: > 0, dim: Length };
-Quantity: { value: Float64, unit: Unit };
+Quantity: { value: F64, unit: Unit };
 km: Unit: { scale: 1000, dim: Length };
 m:  Unit: { scale: 1, dim: Length };
 to: { q: Quantity, u: Unit,
@@ -216,7 +216,7 @@ to: { q: Quantity, u: Unit,
       from.dim == u.dim: true,
       factor: from.scale / u.scale,
       value: Quantity: { value: q.value * factor, unit: u } };
-km_to_m: { d: Float64, value: (to: { q: Quantity: { value: d, unit: km }, u: m }).value.value };
+km_to_m: { d: F64, value: (to: { q: Quantity: { value: d, unit: km }, u: m }).value.value };
 export km_to_m;";
 
 #[test]
@@ -348,7 +348,7 @@ fn events_are_tested_at_the_door() {
 mod generic {
     use graph::Graph;
     graph::graph! {
-        area: { a: Float64, b: Float64, value: a * b };
+        area: { a: F64, b: F64, value: a * b };
         export area;
     }
     /// Any graph can be driven through the trait.
@@ -572,7 +572,7 @@ fn format_sign_and_zero_padding() {
 #[test]
 fn format_at_run_time() {
     makes_rust(
-        "report: { name: Str, n: Int32, x: Float64, ok: Bool,
+        "report: { name: Str, n: Int32, x: F64, ok: Bool,
             line:  (format: { text: \"{} has {:03} items at {:.2} ({}), {}\", with: [name, n, x, \"each\", ok] }).value,
             plain: (format: { text: \"{} {}\", with: [x, 1.5] }).value,
             again: (format: { text: \"{0}{0}\", with: [n] }).value,

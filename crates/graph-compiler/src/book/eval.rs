@@ -269,6 +269,12 @@ pub struct Ev {
     pub list_fits: HashMap<(usize, usize, Vec<usize>), (Weakly, Fit)>,
     /// The library's names, each to its definition (whether or not the program hides it).
     pub lib_by_name: HashMap<String, usize>,
+    /// The structs the prelude writes for `F64` and `F32`, as written (`floats.rs`).
+    pub float_defs: [Option<V>; 2],
+    /// The library definition being worked out as written rather than in its fast form.
+    pub float_writing: Option<String>,
+    /// Each known float seen as its struct, by its kind and bits (`floats.rs`).
+    pub float_views: HashMap<(super::floats::FKind, u64), Rc<StructV>>,
     /// The library's scope.
     pub lib_env: Env,
     /// A list value seen with the fields the library's `List` writes (`sum`, `sorted`, …),
@@ -472,6 +478,9 @@ impl Ev {
             n_user: 0,
             list_fits: HashMap::new(),
             lib_by_name: HashMap::new(),
+            float_defs: [None, None],
+            float_writing: None,
+            float_views: HashMap::new(),
             lib_env: Rc::new(EnvNode {
                 frame: Frame::Library,
                 parent: None,
@@ -913,7 +922,14 @@ impl Ev {
         }
     }
 
-    fn compute_def(&mut self, def: &NameDef) -> R<V> {
+    pub(super) fn compute_def(&mut self, def: &NameDef) -> R<V> {
+        // a struct of the library whose store is one of Rust's floats (`export F64 = f64;`) is
+        // kept as that float, its fields read from what is written (`floats.rs`)
+        if def.lib && self.float_writing.as_deref() != Some(def.name.as_str()) {
+            if let Some(k) = super::floats::float_store(&def.name) {
+                return Ok(V::Ty(Rc::new(k.desc())));
+            }
+        }
         let group = Rc::new(Group::default());
         let mut acc = V::Any;
         // the library's statements are seen from the library's own scope
@@ -1387,9 +1403,9 @@ impl Ev {
             }
             "i8" | "i16" | "i32" | "i64" => Some("the whole numbers of a size are `Int8`, `Int16`, `Int32` and `Int64`"),
             "u8" | "u16" | "u32" | "u64" => Some("the whole numbers of a size from zero up are `UInt8`, `UInt16`, `UInt32` and `UInt64`"),
-            "float" | "Float" | "double" | "Double" | "f64" => Some("the floats are `Float64` and `Float32`"),
-            "f32" => Some("the floats are `Float32` and `Float64`"),
-            "number" | "Number" | "Num" | "num" => Some("any number is `Numeric`, and the exact ones are `Rational`"),
+            "float" | "Float" | "double" | "Double" | "f64" | "Float64Value" => Some("Rust's `f64` is `F64` (and `f32` is `F32`); the numbers an `f64` holds, exactly, are the set `Float64`"),
+            "f32" => Some("Rust's `f32` is `F32`; the numbers an `f32` holds are the set `Float32`"),
+            "Numeric" | "Num" | "num" | "number" => Some("any number is `Number` (every number is exact); a number or one of Rust's floats is `Number | F64`"),
             "Any" | "any" | "Unknown" | "unknown" | "Object" | "object" => Some("anything is written `_`, and every struct `{}`"),
             "Never" | "Void" | "void" | "Bottom" => Some("the empty set is written `never`"),
             "Option" | "Maybe" | "Some" | "Just" => {
@@ -1435,7 +1451,7 @@ impl Ev {
         }
         names.extend(self.lib_by_name.keys().cloned());
         names.extend(
-            ["Rational", "Float32", "Float64", "Str", "Id"]
+            ["Number", "Str", "Id"]
             .iter()
             .map(|n| n.to_string()),
         );
@@ -1533,13 +1549,11 @@ impl Ev {
     }
 
     /// The sets that come with the language (section 2): the leaves no statement can write.
-    /// Every other named set (`Int`, `Nat`, `Int32`, `Numeric`, `Bool`) is written in the
+    /// Every other named set (`Rational`, `Int`, `Int32`, `Float64`, `F64`, `Bool`) is written in the
     /// prelude (`prelude.graph`).
     pub fn builtin(&mut self, name: &str) -> Option<V> {
         Some(match name {
-            "Rational" => V::Ty(range(None, None, false)),
-            "Float64" => V::Ty(Rc::new(Desc::F64)),
-            "Float32" => V::Ty(Rc::new(Desc::F32)),
+            "Number" => V::Ty(range(None, None, false)),
             "Str" => V::Ty(Rc::new(Desc::Str)),
             "Id" => V::Ty(Rc::new(Desc::Tags)),
             // the library's tags (section 10), kept in `opfields.rs`
@@ -3258,6 +3272,14 @@ impl Ev {
     }
 
     fn get_field_inner(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // a set of floats (`F64`): its field is that of its struct, as the prelude writes it,
+        // with what it holds not known (`floats.rs`)
+        if let V::Ty(_) = &v {
+            if let Some(k) = super::floats::set_fkind(&v) {
+                let def = self.float_def(k)?;
+                return self.get_field(def, name, span);
+            }
+        }
         // a list with a member that is a set (`[UInt16; 3]`) is a set of lists: its field is
         // that of a list of it not known yet, as for any other set (below)
         if matches!(v, V::List(_)) && !super::lists::is_list_value(&v) {

@@ -24,8 +24,15 @@ What is built, and how far it goes.
 - **Sets of exact numbers are exact; sets of floats are not yet.** A set of exact numbers is
   kept in one form (intervals and a step of remainders), and `:`, `|`, "inside" and "apart"
   on it are exact, except that a step needing more than 4096 remainders (`% 99991 == 0` with
-  `% 99989 == 1`) is kept as its two parts, which the compiler then sees no further into. A
-  float set's bound (`Float64: > 0`) is kept beside the set, as before.
+  `% 99989 == 1`) is kept as its two parts, which the compiler then sees no further into.
+- **`Float64`, `Float32`, `Dyadic` and `Decimal`** (sets of exact numbers written with a
+  number's `binary` or `decimal`) are worked out for numbers known when compiling; a number
+  of one of them that arrives from Rust has no Rust form yet (an `F64` is what a program
+  takes for Rust's `f64`). An `F64` that arrives is tested against what a set says it holds
+  (`F64: { holds: (Float64: >= -273.15) | MinusZero }`, `match f.holds { NotANumber => … }`)
+  where that set is the four values that are not numbers and bounds on the number; the
+  number it holds is compared as the program runs, but exact arithmetic on it is not built
+  (take the `F64` itself).
 - **Exact numbers that are not whole, in Rust**, are a `Ratio` where the compiler can bound
   their numerators and denominators through `+`, `-`, `*`, `/`, negation, `abs` and `match`,
   and a `BigRational` elsewhere: a value read from a struct's field, kept across steps, or
@@ -33,7 +40,7 @@ What is built, and how far it goes.
   even when it is in fact small. The bound is the largest any term of the same set needs, so
   one wide term widens the others of that set. A known one whose numerator or denominator
   needs more than 128 bits is refused at `export` (a `BigRational` cannot be made in `const`
-  code). `.float`, `floor`, `ceil` and `%` of such a number as the program runs are not built
+  code). `.f64`, `floor`, `ceil` and `%` of such a number as the program runs are not built
   yet beyond a whole number over a whole number.
 - **A test with its subject left out** (`% 2 == 0`, `.len <= 80`) is reasoned about only in
   the shapes [Patterns](../getting-started/patterns.md) lists; `.len` bounds above 4096 are

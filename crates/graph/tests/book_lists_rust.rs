@@ -296,7 +296,7 @@ fn for_with_several_in_parts_over_lists_from_rust() {
 
 mod quotient {
     graph::graph! {
-        q: { a: Int32, b: Int32: > 0, f: (a / b).floor, c: (a / b).ceil, x: (a / b).float };
+        q: { a: Int32, b: Int32: > 0, f: (a / b).floor, c: (a / b).ceil, x: (a / b).f64 };
         export q;
     }
 }

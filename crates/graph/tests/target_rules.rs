@@ -43,7 +43,7 @@ mod mean {
     graph::graph! {
         Window: [UInt16; <= 8];
         export Window = graph_std::PoolVec<u16, 8>;
-        mean: { samples: Window, k: Float64, m: samples.sum.float / samples.len.float, out: m * k };
+        mean: { samples: Window, k: F64, m: samples.sum.f64 / samples.len.f64, out: m * k };
         export mean;
     }
 }
@@ -51,7 +51,7 @@ mod mean {
 const MEAN: &str = r#"
     Window: [UInt16; <= 8];
     export Window = graph_std::PoolVec<u16, 8>;
-    mean: { samples: Window, k: Float64, m: samples.sum.float / samples.len.float, out: m * k };
+    mean: { samples: Window, k: F64, m: samples.sum.f64 / samples.len.f64, out: m * k };
     export mean;
 "#;
 
@@ -224,7 +224,7 @@ mod defaults {
     graph::graph! {
         Point: { x: Int32, y: Int32 };
         Label: { at: Point, text: Str };
-        d: { p: Point, l: Label, xs: [Int32; _], n: Float64, total: xs.len + p.x + l.at.y, half: n / 2.0 };
+        d: { p: Point, l: Label, xs: [Int32; _], n: F64, total: xs.len + p.x + l.at.y, half: n / 2.0 };
         export d;
         export Point;
         export Label;
@@ -879,8 +879,8 @@ const SHOP: &str = r#"
     Small: id;
     Large: id;
     Item:   { name: Str, qty: Int32: >= 1 };
-    Circle: { kind: "circle", r: Float64 };
-    Square: { kind: "square", side: Float64 };
+    Circle: { kind: "circle", r: F64 };
+    Square: { kind: "square", side: F64 };
     size:  Small | Large;
     shape: Circle | Square;
     rush:  Bool;
@@ -900,8 +900,8 @@ mod shop {
         Small: id;
         Large: id;
         Item:   { name: Str, qty: Int32: >= 1 };
-        Circle: { kind: "circle", r: Float64 };
-        Square: { kind: "square", side: Float64 };
+        Circle: { kind: "circle", r: F64 };
+        Square: { kind: "square", side: F64 };
         size:  Small | Large;
         shape: Circle | Square;
         rush:  Bool;
@@ -965,7 +965,7 @@ fn types_widths_walks_and_reads() {
 
 mod floats {
     graph::graph! {
-        export Floats: { a: Float64, b: Float64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };
+        export Floats: { a: F64, b: F64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };
     }
 }
 
@@ -975,7 +975,7 @@ mod floats {
 #[test]
 fn float_arithmetic_folds_as_ieee_does() {
     let code = expand(
-        "export Floats: { a: Float64, b: Float64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };",
+        "export Floats: { a: F64, b: F64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };",
     );
     let s = squeezed(&code);
     assert!(s.contains("self.inputs.a+0.0"), "{code}");

@@ -12,7 +12,7 @@ use graph::graph_std::{FromKnown, Known, Store};
 
 mod scale {
     graph::graph! {
-        scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+        scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
         export scale;
     }
 }
@@ -38,7 +38,7 @@ mod consts {
         answer:   42;
         greeting: "hello";
         big:      answer > 40;
-        half:     1.float / 2.float;
+        half:     1f64 / 2f64;
         ratio:    1 / 3;              // exact and not whole: a `const` `Ratio<i32>`
         export answer;
         export ratio;
@@ -257,8 +257,8 @@ fn units_with(extra: &str) -> String {
 #[test]
 fn pace_is_one_f64_division() {
     let code = expand(&units_with(
-        "pace: { distance: Kilometres: { amount: Float64 },
-                 taken:    Hours: { amount: Float64 },
+        "pace: { distance: Kilometres: { amount: F64 },
+                 taken:    Hours: { amount: F64 },
                  speed:    distance / taken };",
     ));
     assert!(!code.contains("compile_error"), "{code}");
@@ -305,7 +305,7 @@ fn _uses<K: Known, S: FromKnown<K> + Store>() {}
 
 mod nested {
     graph::graph! {
-        trip: { leg: { km: Float64, note: "by road" }, hours: Float64,
+        trip: { leg: { km: F64, note: "by road" }, hours: F64,
                 speed: { per_hour: leg.km / hours, unit: "km/h" } };
         export trip;
     }
@@ -325,7 +325,7 @@ fn a_given_struct_gives_its_fields_and_a_computed_struct_its_fields_not_known() 
 
 #[test]
 fn navigation_mirrors_the_scopes() {
-    let code = expand("scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };");
+    let code = expand("scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };");
     let nav = &code[code.find("mod __graph_navigation").expect(&code)..];
     assert!(nav.contains("let scale = ()"), "{nav}");
     assert!(nav.contains("let a = ()"), "{nav}");
@@ -387,10 +387,10 @@ pub fn token_id(t: &Token) -> i32 {
 
 mod rust_items {
     graph::graph! {
-        extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
+        extern hypot: fn (F64, F64) => F64 = crate::hypot;
         extern Token = crate::Token;
         extern token_id: fn (Token) => Int32 = crate::token_id;
-        tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
+        tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value };
         held: { t: Token, same: t, id: (token_id: { of: [t] }).value };
         export held;
         export tri;
@@ -554,7 +554,7 @@ fn an_input_that_is_one_of_some_known_structs_is_an_enum() {
 
 mod doors {
     graph::graph! {
-        Celsius: Float64: >= -273.15;
+        Celsius: F64: >= -273.15;
         warm:    { t: Celsius, twice: t * 2.0 };
         P:       { x: Int32: > 0, y: Int32 };
         pt:      { p: P, s: p.x + p.y };
@@ -754,7 +754,7 @@ mod units_in {
         Dims: { m: Int32, s: Int32 };
         m:    { dims: Dims: { m: 1, s: 0 }, scale: 1 };
         km:   { dims: Dims: { m: 1, s: 0 }, scale: 1000 };
-        dist: { unit: in [m, km], amount: Float64, metres: amount * unit.scale.float };
+        dist: { unit: in [m, km], amount: F64, metres: amount * unit.scale.f64 };
         few:  { k: in [1, 2, 5], twice: k * 2 };
         export dist;
     }
@@ -822,8 +822,8 @@ fn a_struct_store_keeps_texts() {
 
 mod lib_running {
     graph::graph! {
-        nums: { t: Str, x: Float64,
-                f: Float64: match t.float { v: Float64 => v, _ => -1.float },
+        nums: { t: Str, x: F64,
+                f: F64: match t.f64 { v: F64 => v, _ => -1f64 },
                 down: x.floor, near: x.round,
                 shown: (format: { text: "{:?} and {:?}", with: [x, t] }).value };
         export nums;
@@ -840,7 +840,7 @@ fn library_fields_of_values_from_rust() {
     assert_eq!(g.f(), 2.5);
     assert_eq!(g.down(), -2.0);
     assert_eq!(g.near(), -2.0);
-    assert_eq!(g.shown(), "-1.5.float and \"2.5\"");
+    assert_eq!(g.shown(), "-1.5f64 and \"2.5\"");
     g.set_t("two".to_string());
     assert_eq!(g.f(), -1.0);
 }
@@ -922,7 +922,7 @@ const STEP_RUN: &str = r#"
     Step: Inc | Dbl;
     run:  { step: Step, out: step.result };
 "#;
-const SCALE: &str = "scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };";
+const SCALE: &str = "scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };";
 const ACC: &str = "acc: { step: Int32, total: Int64, grown: total + step,
     kept: Int64: match grown { t: Int64 => t, _ => 0 }, big: kept > 5 };";
 
@@ -938,8 +938,8 @@ fn no_run_time_step_reads_only_constants() {
 #[test]
 fn pace_has_no_run_time_step_over_constants() {
     let src = units_with(
-        "pace: { distance: Kilometres: { amount: Float64 },
-                 taken:    Hours: { amount: Float64 },
+        "pace: { distance: Kilometres: { amount: F64 },
+                 taken:    Hours: { amount: F64 },
                  speed:    distance / taken };",
     );
     assert_eq!(constant_steps(&src), Vec::<String>::new());
@@ -1048,7 +1048,7 @@ mod review1 {
     graph::graph! {
         c:    { n: Int32, w: n < 5 / 2, le: n <= 5 / 2, ge: n >= 5 / 2, ng: n > -5 / 2,
                 arm: match n { _: < 5 / 2 => 1, _ => 0 } };
-        mix:  { a: Int32, f: Float64, le: a <= f, lt: a < f, gt: f < a };
+        mix:  { a: Int32, f: F64, le: a <= f, lt: a < f, gt: f < a };
         remq: { a: Int32, b: Int32, s: match b { 0 => -99, _ => Int32: match a % b { m: Int32 => m, _ => -1 } } };
         divq: { a: Int32, b: Int32: > 0, q: (a / b).floor };
         export c;
@@ -1104,8 +1104,8 @@ fn remainder_and_quotient_never_overflow() {
 #[test]
 fn pace_expansion_is_only_what_the_program_does() {
     let code = expand(&units_with(
-        "pace: { distance: Kilometres: { amount: Float64 },
-                 taken:    Hours: { amount: Float64 },
+        "pace: { distance: Kilometres: { amount: F64 },
+                 taken:    Hours: { amount: F64 },
                  speed:    distance / taken };",
     ));
     let start = code.find("pub struct Pace ").expect(&code);

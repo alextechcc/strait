@@ -68,58 +68,79 @@ fn exact_arithmetic_does_not_overflow() {
 }
 
 #[test]
-fn float_set_holds_no_plain_number() {
-    // "Float64: 1.5 leaves nothing."
-    fails("x: Float64: 1.5;", "x");
+fn float_sets_are_sets_of_numbers() {
+    // "No set of numbers ever rounds": `Float64` is the numbers an f64 holds.
+    shows("x: Float64: 1.5;", "x", "1.5");
+    fails("x: Float64: 0.1;", "x");
+    holds("ok: 0.5 is Float32 and 0.5 is Rational;", "ok");
+    holds("ok: not (0.1 is Float64) and 0.1 is Decimal;", "ok");
+    // its arithmetic is exact: 2^53 + 1 is a number, though no f64 holds it
+    holds("big: (power: { of: 2, n: 53 }).value;\nok: big is Float64 and not (big + 1 is Float64);", "ok");
+    // the largest member is f64::MAX, the smallest above 0 the smallest subnormal
+    holds("m: ((power: { of: 2, n: 53 }).value - 1) * (power: { of: 2, n: 971 }).value;\nok: m is Float64 and not (m * 2 is Float64);", "ok");
+    holds("ok: (power: { of: 2, n: -1074 }).value is Float64 and not ((power: { of: 2, n: -1075 }).value is Float64);", "ok");
 }
 
 #[test]
-fn float_of_a_number_is_a_float64() {
-    holds(
-        "x: 1.5.float;\nok: match x { _: Float64 => true, _ => false };",
-        "ok",
-    );
+fn f64_of_a_number_is_its_nearest_f64() {
+    holds("x: 1.5.f64;\nok: match x { _: F64 => true, _ => false };", "ok");
+    shows("x: 1.5.f64;", "x", "1.5f64");
+    shows("x: 0.1f64;", "x", "0.1f64");
+    shows("x: (1 / 3).f64;", "x", "0.3333333333333333f64");
+    shows("x: (1 / 3).f32;", "x", "0.33333334f32");
+    // 1.5 is in Float64; one third is not, and a comparison is exact
+    holds("ok: 1.5.f64 == 1.5;", "ok");
+    holds("ok: (1 / 3).f64 != 1 / 3;", "ok");
 }
 
 #[test]
-fn float_is_the_nearest_float64() {
-    // 1.5 is a Float64 exactly; one third is not, and an exact number compared with a
-    // float is compared exactly.
-    holds("ok: 1.5.float == 1.5;", "ok");
-    holds("ok: (1 / 3).float != 1 / 3;", "ok");
+fn an_f64_is_no_number() {
+    // an F64 is a struct of the prelude, not a member of any set of numbers
+    holds("ok: not (1.5f64 is Number) and 1.5f64 is F64;", "ok");
+    shows("x: 0.1f64.holds;", "x", "0.1000000000000000055511151231257827021181583404541015625");
 }
 
 #[test]
-fn float32_is_a_float32() {
-    holds(
-        "x: (1 / 3).float32;\nok: match x { _: Float32 => true, _ => false };",
-        "ok",
-    );
+fn exact_number_meeting_f64_becomes_its_nearest_f64() {
+    holds("x: 1.5f64 + 1;\nok: match x { _: F64 => true, _ => false };", "ok");
+    holds("x: 1.5f64 + 1;\nok: x == 2.5;", "ok");
+    holds("x: 1.5f32 * 2;\nok: match x { _: F32 => true, _ => false };", "ok");
+    // two roundings, as Rust's `x * 0.1`: 0.1 becomes 0.1f64 first
+    shows("x: 3f64 * 0.1;", "x", "0.30000000000000004f64");
 }
 
 #[test]
-fn exact_number_meeting_float_becomes_that_float() {
-    holds(
-        "x: 1.5.float + 1;\nok: match x { _: Float64 => true, _ => false };",
-        "ok",
-    );
-    holds("x: 1.5.float + 1;\nok: x == 2.5;", "ok");
-    holds(
-        "x: 1.5.float32 * 2;\nok: match x { _: Float32 => true, _ => false };",
-        "ok",
-    );
+fn f64_arithmetic_rounds_as_ieee() {
+    shows("x: 0.1f64 + 0.2f64;", "x", "0.30000000000000004f64");
+    shows("x: 0.1f32 + 0.2f32;", "x", "0.3f32");
+    // ties to even: 2^53 + 1 is halfway, and goes to 2^53
+    shows("x: 9007199254740992f64 + 1f64;", "x", "9007199254740992f64");
+    // `-0f64` is the literal `-0`, which is 0; the zero with the sign is `-(0f64)`
+    shows("x: -0f64;", "x", "0f64");
+    shows("x: -(0f64);", "x", "-(0f64)");
+    shows("x: (0f64 * -1).holds;", "x", "MinusZero");
 }
 
 #[test]
-fn float32_and_float64_do_not_meet() {
-    fails("x: 1.float32 + 1.float;", "x");
+fn an_f32_meeting_an_f64_becomes_an_f64() {
+    shows("x: 1.5f32 + 1.5f64;", "x", "3f64");
+    holds("ok: 0.1f32 == 0.1f32.f64;", "ok");
+    // an F32 and an F64 compare exactly
+    holds("ok: 0.1f32 != 0.1f64;", "ok");
 }
 
 #[test]
 fn comparing_exact_with_float_is_exact() {
-    // 0.1 is not a Float64, so the nearest float is not exactly one tenth.
-    shows("x: 0.1.float == 0.1;", "x", "false");
-    shows("x: 0.5.float == 0.5;", "x", "true");
+    // 0.1 is not in Float64, so the nearest F64 is not exactly one tenth.
+    shows("x: 0.1f64 == 0.1;", "x", "false");
+    shows("x: 0.5f64 == 0.5;", "x", "true");
+    shows("x: 0.1f64 > 0.1;", "x", "true");
+}
+
+#[test]
+fn a_match_on_an_f64_reads_what_it_holds() {
+    shows("w: match 0f64.holds { 0 => \"zero\", _ => \"other\" };", "w", "\"zero\"");
+    shows("w: match (0f64 / 0f64).holds { NotANumber => \"nan\", _ => \"other\" };", "w", "\"nan\"");
 }
 
 #[test]
@@ -154,9 +175,12 @@ fn exact_division_with_divisor_known_not_zero() {
 
 #[test]
 fn float_division_by_zero_does_what_rust_does() {
-    holds("x: 1.float / 0.float;\nok: x > 1000000.float;", "ok");
+    holds("x: 1f64 / 0f64;\nok: x > 1000000f64;", "ok");
+    shows("x: (1f64 / 0f64).holds;", "x", "Infinity");
+    shows("x: (-1f64 / 0f64).holds;", "x", "MinusInfinity");
+    shows("x: 1f64 / -(0f64);", "x", "(F64: { holds: MinusInfinity })");
     // 0.0 / 0.0 is not a number, which is not equal to itself.
-    holds("n: 0.float / 0.float;\nok: n != n;", "ok");
+    holds("n: 0f64 / 0f64;\nok: n != n;", "ok");
 }
 
 #[test]
@@ -205,9 +229,9 @@ fn rational_int_nat() {
 }
 
 #[test]
-fn numeric_str_bool_sets() {
-    holds("x: Numeric: 1.5.float;\nok: x == 1.5;", "ok");
-    shows("x: Numeric: 7;", "x", "7");
+fn number_str_bool_sets() {
+    holds("x: (Number | F64): 1.5f64;\nok: x == 1.5;", "ok");
+    shows("x: Number: 7;", "x", "7");
     fails(r#"x: Str: 3;"#, "x");
     shows("x: Bool: true;", "x", "true");
     fails("x: Bool: 1;", "x");

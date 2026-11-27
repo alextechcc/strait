@@ -3261,4 +3261,58 @@ grew by tens of MB an event. Now the runtime keeps one evaluator for the whole r
   stepping on that history's members; in a step, histories that gain a member for exactly
   the state's events have its event as their newest). TodoMVC's step is changes in place
   (`push`, `retain`, `for one in &mut …`): 1.51 by codegen loop 5's counting.
-||||||| 701e71b
+
+## 2026-11-27 — Numbers, stage 1 (numbers-1): the tower up to `Rational`, `F64` and `F32`
+
+NUMBERS_PROPOSAL.md's stage 1, as the designer decided it (question 53; the choices made while
+building are question 102).
+
+- **The leaf is `Number`**; `Float64` and `Float32` stop being leaves. The prelude writes
+  `Rational: Number`, `Int`, the sized integers, `Dyadic`, `Decimal`, `Cents`, `Places`,
+  `BinaryFloats` with `binary64`, `binary32`, `binary16`, `bfloat16`, and `Float64`,
+  `Float32`, `Float16`, `BFloat16` as the sets of numbers each format holds (a number's
+  `binary` read against the format's digits and exponents). No set of numbers rounds.
+- **A number's `binary`, `decimal`, `f64` and `f32` are written in the prelude**
+  (`binary_of`, `decimal_of`, `number_f64`, `number_f32`, each a struct of its own whose
+  `value` the field is, so that one with no value leaves no other empty): `binary` by the continued fraction and
+  powers by squaring; `nearest` (IEEE's rounding, ties to even, overflow to `Infinity`,
+  `MinusZero` for a negative that rounds to 0) by a `floor_log` that squares its base.
+  `power`, `valuation`, `denominator`, `round` (to a `Places`, `ToEven` or `AwayFromZero`).
+- **`F64` and `F32` are prelude structs**: an id, `holds` (a member of `Float64`, or
+  `MinusZero`, `Infinity`, `MinusInfinity`, `NotANumber`), the eight operators (one struct,
+  `float_operators`, for both kinds, so an `F32` beside an `F64` has one answer), `abs`,
+  `floor`, `ceil`, `round`, `f64`, `f32`, `display` (the shortest decimal that reads back, as
+  Rust's `{}`: a binary search over the number of digits, the nearer of the two decimals
+  around the value) and `repr` (`0.1f64`). IEEE's `+ - * / %` are written as "the exact
+  answer, put to the nearest member" with the table for the four values that are not
+  numbers (`ieee_add`, `ieee_mul`, `ieee_div`, `ieee_rem`, `ieee_eq`, `ieee_cmp`, …). The
+  literal makers `f64` and `f32` (`0.2f64`). `export F64 = f64; export F32 = f32;` replace
+  the old `Float64`/`Float32` lines. `Numeric` is gone; `number_operators` and the families
+  read `Number`; `same` compares two floats by what they hold.
+- **The evaluator** keeps an `F64` as an `f64` (the store line says so; `floats.rs`): the
+  name `F64` is `Desc::F64`, a known one is `Value::F64`, and every field of one is read from
+  the struct the prelude writes, given what it holds (`float_view`, kept per value);
+  `F64: { holds: 0.5 }` is the `f64` again. A float that arrives while the program runs is
+  answered by the run-time step that agrees with the written operator (Rust's own), now
+  with an `F32` beside an `F64` widened and an exact number known when compiling turned by
+  its written `f64`. What an `F64` that arrives holds is tested as the program runs where
+  the set is the four values and bounds (`holds_test`). The native `f64` arithmetic of known
+  floats, `rat_to_f64` for `.float` and Rust's `{}` for their `display` are gone from the
+  evaluator.
+- **Agreement tests** (`library_tests.rs`): `floats_agree_with_rust` (every pair of 41
+  values, zeros, infinities, NaN, subnormals, `f64::MAX`, ties and bit patterns, for `+`
+  and `*`, a third of the pairs for `-`, `/`, `%`, with `==`, `<`, `<=`, `-x` and
+  `display`), `f32_agrees_with_rust` (`F32`'s operators and `F32` beside `F64`) and
+  `numbers_to_floats_agree_with_rust` (`.f64`, `.f32` of whole numbers against Rust's `as`,
+  and of fractions against the rounded literal).
+- **Generated Rust**: `F64` → `f64`, `F32` → `f32` as before; `graph_std::Numeric` and
+  targets README rule 20 are gone; `events_filter` and `events_alarm` (targets and
+  `events_rust.rs`) are plain `f64` with a `handle` that cannot fail. The events generator
+  (`app.rs`) reads `F64`, `Number`, `Rational`, `20f64`, rounds a known constant once
+  (`rat_to_f64`), and keeps a run-time exact number as a `BigRational` (no `Numeric`).
+  graph-std's `num-rational` is behind the features `rational` and `bigrational`, off by
+  default, passed on by the `graph` crate; generated code naming `Ratio` names
+  `graph_std::RationalFeature` too, and the web runner switches on what its code names.
+- **Migrated**: the prelude, `html.graph`, `notebook.graph`, the units library, the sensor
+  and pace examples, the tour, WALKTHROUGH, README, DESIGN_EVENTS' filter, the book's pages
+  (the numbers page rewritten for the tower), the tests of every crate, the codegen targets.

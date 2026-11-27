@@ -530,9 +530,11 @@ impl Num {
             Num::Ratio(n, d) => (n, d),
         }
     }
+    /// The `f64` nearest it, ties to even (the prelude's `nearest`): rounded once, from the
+    /// exact fraction.
     fn f(self) -> f64 {
         let (n, d) = self.parts();
-        n as f64 / d as f64
+        graph_compiler::value::rat_to_f64(&graph_compiler::value::Rat::new(n.into(), d.into()))
     }
 }
 
@@ -558,9 +560,8 @@ enum Ty {
     Vec(Box<Ty>),
     /// An id: of a thing the program names, or one the host made (`Id`).
     Id,
-    /// The library's `Numeric`: an exact number or a float of either kind
-    /// (`graph_std::Numeric`).
-    Numeric,
+    /// An exact number that may not be whole (`Number`, `Rational`): a `BigRational`.
+    Exact,
     /// What a thing made while running keeps, by collection: a generated struct.
     Row(usize),
     /// Whole numbers that are never negative, as Rust keeps a `UInt16` and the sum of a few.
@@ -770,7 +771,7 @@ struct State<'a> {
     kinds: Vec<usize>,
     ty_name: Ident,
     event_name: Ident,
-    /// Its step may have no value (`Numeric` arithmetic): `Option`.
+    /// Its step may have no value: `Option`.
     fallible: bool,
     /// Its start, where it is no `const` (written in `App::new`).
     init: Option<TokenStream>,
@@ -1424,7 +1425,7 @@ impl<'a> Lowering<'a> {
             SV::NoneV => Ok(SV::NoneV),
             SV::Unknown(w) => Ok(SV::Unknown(w)),
             SV::Made => Err(Error::new(MADE, at, "made")),
-            SV::Num(n) if name == "float" => Ok(SV::rust(Literal::f64_unsuffixed(n.f()).into_token_stream(), Ty::F64)),
+            SV::Num(n) if name == "f64" => Ok(SV::rust(Literal::f64_unsuffixed(n.f()).into_token_stream(), Ty::F64)),
             SV::List(xs) => match name {
                 "len" => Ok(SV::Num(Num::Int(xs.len() as i128))),
                 _ => not_built(at, format!("the field `{name}` of a list")),
@@ -1480,16 +1481,16 @@ impl<'a> Lowering<'a> {
                     let ts = &r.ts;
                     Ok(SV::rust(quote!(#ts.as_slice().iter().copied().map(u32::from).sum::<u32>()), Ty::U32))
                 }
-                // `.float`: the nearest `Float64`, exact for these
-                (Ty::I32 | Ty::U16 | Ty::U32, "float") => {
+                // `.f64`: the nearest `F64`, exact for these
+                (Ty::I32 | Ty::U16 | Ty::U32, "f64") => {
                     let ts = &r.ts;
                     Ok(SV::rust(quote!(f64::from(#ts)), Ty::F64))
                 }
-                (Ty::I64 | Ty::Usize, "float") => {
+                (Ty::I64 | Ty::Usize, "f64") => {
                     let ts = &r.ts;
                     Ok(SV::rust(quote!(#ts as f64), Ty::F64))
                 }
-                (Ty::F64, "float") => Ok(v.clone()),
+                (Ty::F64, "f64") => Ok(v.clone()),
                 (Ty::Str, "len") => {
                     let ts = &r.ts;
                     Ok(SV::rust(quote!(#ts.chars().count() as i64), Ty::I64))
@@ -2054,6 +2055,11 @@ impl<'a> Lowering<'a> {
         match &e.kind {
             K::Number(n) => match (Num::parse(&n.text), &n.suffix) {
                 (Some(x), None) => Ok(SV::Num(x)),
+                // `20f64`: the library's maker `f64`, the `F64` nearest the number (rounded
+                // when compiling, as the prelude's `nearest` does)
+                (Some(x), Some(s)) if s.name == "f64" && matches!(self.m.defs("f64", false), Some((_, true))) => {
+                    Ok(SV::rust(Literal::f64_unsuffixed(x.f()).into_token_stream(), Ty::F64))
+                }
                 _ => not_built(e.span, format!("the number `{}`", n.written())),
             },
             K::Text(t) => Ok(SV::Text(Rc::from(t.as_str()))),
@@ -2439,8 +2445,8 @@ impl<'a> Lowering<'a> {
                     (Ok(x), Ok(y)) if x == y && !a.is_static() && !b.is_static() => x,
                     _ => self.common_ty(&a, &b, e.span)?,
                 };
-                if ty == Ty::Numeric {
-                    return self.numeric_compare(c, &a, &b, e.span);
+                if ty == Ty::Exact {
+                    return self.exact_compare(c, &a, &b, e.span);
                 }
                 let x = operand(&self.to_rust(&a, &ty, left.span)?, 8, false);
                 let y = operand(&self.to_rust(&b, &ty, right.span)?, 8, true);
@@ -2456,17 +2462,15 @@ impl<'a> Lowering<'a> {
                 }
                 let x = self.to_rust(&a, &ty, left.span)?;
                 let y = self.to_rust(&b, &ty, right.span)?;
-                if ty == Ty::Numeric {
-                    // `None` where a `Float32` meets a `Float64`: the value has none
-                    let m = match op {
-                        B::Add => quote!(plus),
-                        B::Sub => quote!(minus),
-                        B::Mul => quote!(times),
-                        _ => return not_built(e.span, "a division of numbers of the library's `Numeric`"),
+                if ty == Ty::Exact {
+                    // exact: `BigRational`'s own operators (`/` may divide by zero: not yet)
+                    let o = match op {
+                        B::Add => quote!(+),
+                        B::Sub => quote!(-),
+                        B::Mul => quote!(*),
+                        _ => return not_built(e.span, "a division of exact numbers worked out at run time"),
                     };
-                    self.fallible.set(true);
-                    self.fallible_why.borrow_mut().insert("a `Float32` met a `Float64`");
-                    return Ok(SV::rust(quote!(#x.#m(#y)?), ty));
+                    return Ok(SV::rust(quote!((#x #o #y)), ty));
                 }
                 let p = if matches!(op, B::Add | B::Sub) { 9 } else { 10 };
                 // whole numbers are exact: Rust's operation where the operands' ranges say the
@@ -2653,31 +2657,13 @@ impl<'a> Lowering<'a> {
         Ok(Some(if odd == (c == ast::Compare::Eq) { v.clone() } else { SV::rust(quote!(!#ts), Ty::Bool) }))
     }
 
-    /// `a op b` where one of the two is a `Numeric` worked out at run time and the other an
-    /// exact number known when compiling: compared exactly, a NaN comparing as nothing.
-    fn numeric_compare(&self, c: ast::Compare, a: &SV<'a>, b: &SV<'a>, at: Span) -> R<SV<'a>> {
-        use ast::Compare as C;
-        let (x, k, c) = match (a, b) {
-            (SV::Num(k), x) => (x, *k, match c { C::Lt => C::Gt, C::Le => C::Ge, C::Gt => C::Lt, C::Ge => C::Le, o => o }),
-            (x, SV::Num(k)) => (x, *k, c),
-            _ => return not_built(at, "a comparison of two numbers of the library's `Numeric` worked out at run time"),
-        };
-        let xs = match x {
-            SV::Rust(r) => r.ts.clone(),
-            other => self.to_rust(other, &Ty::Numeric, at)?,
-        };
-        let (n, d) = k.parts();
-        let (n, d) = (Literal::i128_unsuffixed(n), Literal::i128_unsuffixed(d));
-        let o = quote!(::core::cmp::Ordering);
-        let pat = match c {
-            C::Eq => quote!(Some(#o::Equal)),
-            C::Lt => quote!(Some(#o::Less)),
-            C::Le => quote!(Some(#o::Less | #o::Equal)),
-            C::Gt => quote!(Some(#o::Greater)),
-            C::Ge => quote!(Some(#o::Greater | #o::Equal)),
-            C::Ne => return Ok(SV::rust(quote!(!matches!(#xs.cmp_ratio(#n, #d), Some(#o::Equal))), Ty::Bool)),
-        };
-        Ok(SV::rust(quote!(matches!(#xs.cmp_ratio(#n, #d), #pat)), Ty::Bool))
+    /// `a op b` where one of the two is an exact number worked out at run time (a
+    /// `BigRational`) and the other one known when compiling: compared exactly.
+    fn exact_compare(&self, c: ast::Compare, a: &SV<'a>, b: &SV<'a>, at: Span) -> R<SV<'a>> {
+        let xa = self.to_rust(a, &Ty::Exact, at)?;
+        let xb = self.to_rust(b, &Ty::Exact, at)?;
+        let o = compare_op(c);
+        Ok(SV::rust(quote!((#xa #o #xb)), Ty::Bool))
     }
 
     /// The Rust type two operands are worked out in.
@@ -2690,7 +2676,10 @@ impl<'a> Lowering<'a> {
             _ => {}
         }
         Ok(match (ta, tb) {
-            (Some(Ty::Numeric), _) | (_, Some(Ty::Numeric)) => Ty::Numeric,
+            (Some(Ty::Exact), Some(Ty::F64)) | (Some(Ty::F64), Some(Ty::Exact)) => {
+                return not_built(at, "an exact number worked out at run time meeting an `F64`")
+            }
+            (Some(Ty::Exact), _) | (_, Some(Ty::Exact)) => Ty::Exact,
             (Some(Ty::F64), _) | (_, Some(Ty::F64)) => Ty::F64,
             (Some(Ty::Str), _) | (_, Some(Ty::Str)) => Ty::Str,
             (Some(Ty::I32), Some(Ty::I32)) => Ty::I64,
@@ -3725,11 +3714,13 @@ impl<'a> Lowering<'a> {
                 ("Event", SV::Rust(r)) if matches!(r.ty, Ty::Steps(_) | Ty::Event(_)) => yes(),
                 ("Event", _) => no(),
                 // the library's sets of numbers, by the Rust type a number is kept in
-                ("Numeric" | "Rational" | "Float64" | "Int" | "Int64" | "Int32", SV::Obj(_) | SV::Text(_) | SV::Bool(_) | SV::NoneV | SV::Event(_) | SV::List(_)) => no(),
-                ("Numeric", SV::Num(_)) | ("Rational", SV::Num(_)) | ("Int", SV::Num(Num::Int(_))) => yes(),
-                ("Float64", SV::Num(_)) => no(),
-                ("Numeric" | "Float64", SV::Rust(r)) if r.ty == Ty::F64 => yes(),
-                ("Rational" | "Int" | "Int64" | "Int32", SV::Rust(r)) if r.ty == Ty::F64 => no(),
+                ("Number" | "Rational" | "F64" | "Int" | "Int64" | "Int32", SV::Obj(_) | SV::Text(_) | SV::Bool(_) | SV::NoneV | SV::Event(_) | SV::List(_)) => no(),
+                ("Number" | "Rational", SV::Num(_)) | ("Int", SV::Num(Num::Int(_))) => yes(),
+                // an exact number is no `F64`, and an `F64` no number (NUMBERS_PROPOSAL 1.6)
+                ("F64", SV::Num(_)) => no(),
+                ("F64", SV::Rust(r)) if r.ty == Ty::F64 => yes(),
+                ("Number" | "Rational" | "Int" | "Int64" | "Int32", SV::Rust(r)) if r.ty == Ty::F64 => no(),
+                ("Number" | "Rational", SV::Rust(r)) if r.ty == Ty::Exact => yes(),
                 _ => not_built(at, format!("a test against the library's `{name}`")),
             },
             (SV::Event(e), SV::Kind(k)) => if e.kind == *k { yes() } else { no() },
@@ -3779,7 +3770,7 @@ impl<'a> Lowering<'a> {
             (SV::Text(a), SV::Text(b)) => if a == b { yes() } else { no() },
             // a struct made by narrowing a definition is in it
             (SV::Obj(x), SV::Obj(set)) if set.given.is_empty() && set.pieces.iter().all(|p| x.pieces.iter().any(|q| key(q.lit) == key(p.lit))) => yes(),
-            (SV::Rust(r), SV::Obj(_)) if matches!(r.ty, Ty::F64 | Ty::I32 | Ty::I64 | Ty::Bool | Ty::Str | Ty::Numeric) => no(),
+            (SV::Rust(r), SV::Obj(_)) if matches!(r.ty, Ty::F64 | Ty::I32 | Ty::I64 | Ty::Bool | Ty::Str | Ty::Exact) => no(),
             (SV::Num(_) | SV::Text(_) | SV::Bool(_) | SV::NoneV, SV::Obj(_)) => no(),
             (SV::Rust(r), SV::Text(t)) if matches!(r.ty, Ty::Texts(_)) => {
                 let Ty::Texts(i) = r.ty else { unreachable!() };
@@ -3881,8 +3872,8 @@ impl<'a> Lowering<'a> {
                     "Int" | "Int64" => Some(Ty::I64),
                     "Int32" => Some(Ty::I32),
                     "UInt16" => Some(Ty::U16),
-                    "Float64" => Some(Ty::F64),
-                    "Numeric" => Some(Ty::Numeric),
+                    "F64" => Some(Ty::F64),
+                    "Number" | "Rational" => Some(Ty::Exact),
                     "Str" => Some(Ty::Str),
                     "Bool" => Some(Ty::Bool),
                     "Id" => Some(Ty::Id),
@@ -4035,7 +4026,7 @@ impl<'a> Lowering<'a> {
     fn ty_of_value(&self, v: &SV<'a>, at: Span) -> R<Ty> {
         Ok(match v {
             SV::Num(Num::Int(_)) => Ty::I64,
-            SV::Num(Num::Ratio(..)) => Ty::Numeric,
+            SV::Num(Num::Ratio(..)) => Ty::Exact,
             SV::Text(_) => Ty::Str,
             SV::Bool(_) => Ty::Bool,
             SV::Rust(r) => r.ty.clone(),
@@ -4114,7 +4105,7 @@ impl<'a> Lowering<'a> {
                 quote!(#n)
             }
             Ty::KindId => quote!(Kind),
-            Ty::Numeric => quote!(::graph_std::Numeric),
+            Ty::Exact => quote!(::graph_std::BigRational),
             Ty::Id => {
                 self.id_enum.set(true);
                 quote!(Id)
@@ -4160,7 +4151,7 @@ impl<'a> Lowering<'a> {
 
     fn is_copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Vec(_) | Ty::Event(_) | Ty::Numeric | Ty::Row(_) | Ty::Store(..) => false,
+            Ty::Str | Ty::Vec(_) | Ty::Event(_) | Ty::Exact | Ty::Row(_) | Ty::Store(..) => false,
             Ty::Opt(x) => self.is_copy(x),
             Ty::State(s) => self.states.borrow()[*s].fields.iter().all(|(_, t)| self.is_copy(t)),
             Ty::Plain(p) => self.plains.borrow()[*p].fields.iter().all(|(_, t)| self.is_copy(t)),
@@ -4215,10 +4206,10 @@ impl<'a> Lowering<'a> {
                 let f = n.f();
                 Ok(Literal::f64_unsuffixed(f).into_token_stream())
             }
-            (SV::Num(n), Ty::Numeric) => {
+            (SV::Num(n), Ty::Exact) => {
                 let (a, b) = n.parts();
                 let (a, b) = (Literal::i128_unsuffixed(a), Literal::i128_unsuffixed(b));
-                Ok(quote!(::graph_std::Numeric::ratio(#a, #b)))
+                Ok(quote!(::graph_std::BigRational::new(::graph_std::BigInt::from(#a), ::graph_std::BigInt::from(#b))))
             }
             (SV::Text(s), Ty::Str) => {
                 if s.is_empty() {
@@ -4358,7 +4349,7 @@ impl<'a> Lowering<'a> {
     }
 }
 
-/// A set written for a field: an expression, or a name a pattern says (`{ value: Numeric }`).
+/// A set written for a field: an expression, or a name a pattern says (`{ value: F64 }`).
 #[derive(Clone, Copy)]
 enum SetSrc<'a> {
     Expr(&'a ast::Expr),

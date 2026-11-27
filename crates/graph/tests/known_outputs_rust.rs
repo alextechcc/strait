@@ -229,8 +229,8 @@ mod units {
 
 fn pace_src() -> String {
     format!(
-        "{}\npace: {{ distance: Kilometres: {{ amount: Float64 }}, taken: Hours: {{ amount: Float64 }}, speed: distance / taken }};\n\
-         run: pace: {{ distance: Kilometres: {{ amount: 10.0.float }}, taken: Hours: {{ amount: 0.5.float }} }};",
+        "{}\npace: {{ distance: Kilometres: {{ amount: F64 }}, taken: Hours: {{ amount: F64 }}, speed: distance / taken }};\n\
+         run: pace: {{ distance: Kilometres: {{ amount: 10.0f64 }}, taken: Hours: {{ amount: 0.5f64 }} }};",
         support::units()
     )
 }
@@ -251,7 +251,7 @@ fn every_known_struct_of_pace_is_the_evaluators() {
     check_dims(&src, "run.taken.dims", Pace::TAKEN_DIMS);
     // read like the other outputs, through a getter of the struct
     let g = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
-    assert_eq!(format!("{}.float", g.speed().amount), evaluated(&src, "run.speed.amount"));
+    assert_eq!(format!("{}.f64", g.speed().amount), evaluated(&src, "run.speed.amount"));
     assert_eq!(
         (g.speed_unit(), g.speed_dims(), g.distance_unit(), g.distance_dims(), g.taken_unit(), g.taken_dims()),
         (Pace::SPEED_UNIT, Pace::SPEED_DIMS, Pace::DISTANCE_UNIT, Pace::DISTANCE_DIMS, Pace::TAKEN_UNIT, Pace::TAKEN_DIMS)

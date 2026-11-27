@@ -29,6 +29,7 @@ extern crate alloc;
 
 mod list;
 pub mod exact;
+#[cfg(feature = "rational")]
 pub mod ratio;
 mod pool;
 mod scalar;
@@ -47,9 +48,10 @@ pub mod check;
 #[cfg(feature = "alloc")]
 pub mod text;
 
-pub use ratio::Ratio;
-#[cfg(feature = "alloc")]
-pub use ratio::{BigInt, BigRational, Numeric};
+#[cfg(feature = "rational")]
+pub use ratio::{Ratio, RationalFeature};
+#[cfg(feature = "bigrational")]
+pub use ratio::{BigInt, BigRational, BigRationalFeature};
 
 pub use list::{ListIter, ListParts, ListStore, ListView, Slice, SliceView};
 pub use pool::PoolVec;

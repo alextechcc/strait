@@ -1645,8 +1645,8 @@ impl Lower<'_> {
                     Given::Scalar(d) => {
                         use crate::graph::Repr;
                         match self.ev.cx.repr_of(d, span) {
-                            Ok(Repr::F64) => "Float64".to_string(),
-                            Ok(Repr::F32) => "Float32".to_string(),
+                            Ok(Repr::F64) => "F64".to_string(),
+                            Ok(Repr::F32) => "F32".to_string(),
                             Ok(Repr::Bool) => "Bool".to_string(),
                             Ok(Repr::Str) => "Str".to_string(),
                             Ok(Repr::Int(t)) => t.sized_name().to_string(),
@@ -4638,14 +4638,14 @@ impl Lower<'_> {
     }
 
     /// The name of a variant that holds values of this Rust type: the program's name for the
-    /// type (`Int32`, `Float64`, `Str`, `Bool`, a struct's name), a list's for its members.
+    /// type (`Int32`, `F64`, `Str`, `Bool`, a struct's name), a list's for its members.
     fn variant_name(&self, r: &crate::graph::Repr) -> String {
         use crate::graph::Repr;
         match r {
             Repr::Int(t) => t.sized_name().to_string(),
             Repr::Ratio(_) | Repr::BigRatio => "Rational".into(),
-            Repr::F64 => "Float64".into(),
-            Repr::F32 => "Float32".into(),
+            Repr::F64 => "F64".into(),
+            Repr::F32 => "F32".into(),
             Repr::Bool => "Bool".into(),
             Repr::Str => "Str".into(),
             Repr::Unit(k) => self.ev.cx.tags[*k].name.clone(),
@@ -5931,7 +5931,7 @@ mod tests {
     #[test]
     fn scale_lowers() {
         match crate::Source::text(
-            "scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };",
+            "scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };",
         )
         .lower()
         {

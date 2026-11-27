@@ -317,7 +317,7 @@ fn sorted_of_members_not_known_keeps_the_length() {
     // known members are still sorted while compiling
     shows("t: [3, 1, 2].sorted;", "t", "[1, 2, 3]");
     // a float may not be a number: two members could be `Unordered`
-    fails("w: [Float64; 3];\nt: w.sorted;", "t");
+    fails("w: [F64; 3];\nt: w.sorted;", "t");
 }
 
 // The bounds of `sum` of a list not known come from the members' set and the set of `len`:

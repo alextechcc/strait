@@ -16,7 +16,7 @@
 #![allow(unused_imports)]
 
 /// The program this is the target of.
-pub const PROGRAM: &str = r#"scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+pub const PROGRAM: &str = r#"scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
 export scale;
 
 Add: { id, step: Int32 };

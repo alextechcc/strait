@@ -25,6 +25,10 @@
 //! struct output (`whole`, a `Quantity` of its amount) has a cell and is lent, and the three
 //! numbers are worked out at each read.
 
+/// Exact numbers are graph-std's `rational` feature: named, so that a crate
+/// without it is told which to switch on.
+const _: graph_std::RationalFeature = graph_std::RationalFeature;
+
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
@@ -32,9 +36,9 @@ pub use trip::{Dims, Quantity, Trip, TripInputs, TripOutputs, Unit};
 
 /// The program this is the target of, after the units library.
 pub const PROGRAM: &str = r#"trip: {
-    distance:  Kilometres: { amount: Float64 },
-    walk:      Metres: { amount: Float64 },
-    outside:   DegreesC: { amount: Float64 },
+    distance:  Kilometres: { amount: F64 },
+    walk:      Metres: { amount: F64 },
+    outside:   DegreesC: { amount: F64 },
     whole:     distance + walk,
     longer:    walk < distance,
     in_metres: (convert: { from: whole, to: metre }).value.amount,
@@ -235,7 +239,7 @@ mod scenarios {
     /// literal written as operations.
     fn written(f: f64) -> String {
         if f == 0.0 && f.is_sign_negative() {
-            "-(0.float)".into()
+            "-(0f64)".into()
         } else if f.is_nan() || f.is_infinite() {
             repr_f64(f)
         } else if f < 0.0 {

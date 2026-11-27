@@ -47,7 +47,7 @@ mode:  "fast" | "slow" | "off";
 color: Red | Green | Blue;
 n:     in 0..=9;
 ok:    Bool;
-scale: Float64;
+scale: F64;
 big:   Int32: > 0;
 tags:  [Str; <= 3];
 maybe: Int32 | None;
@@ -127,7 +127,7 @@ fn each_input_gets_the_editor_its_set_describes() {
     let scale = shape("scale");
     assert_eq!(scale["kind"], "number");
     assert_eq!(scale["whole"], false);
-    assert_eq!(scale["float"], "Float64");
+    assert_eq!(scale["float"], "F64");
     let big = shape("big");
     assert_eq!(big["kind"], "number");
     assert_eq!(big["whole"], true);
@@ -191,7 +191,7 @@ fn an_input_is_a_name_that_is_a_set_and_that_the_program_takes() {
         // used only as sets: as a field's set, with `:`, in `|`, as a list's members, in a
         // pattern; these are definitions
         ("1", "Mode: \"fast\" | \"slow\";\nItem: { name: Str };\nRoom: { w: Int32, h: Int32, area: w * h };"),
-        ("2", "Circle: { r: Float64 };\nSquare: { side: Float64 };\nTeen: in 13..=19;"),
+        ("2", "Circle: { r: F64 };\nSquare: { side: F64 };\nTeen: in 13..=19;"),
         // taken: given whole to a field of a value of the program, or read by a computation
         ("3", "qty: in 1..=9;\nlabel: Str;\nunused: Str;"),
         ("4", "p: { items: [Item; <= 3], shape: Circle | Square, kid: 15 is Teen, qty, label, twice: qty * 2 };"),
@@ -256,9 +256,9 @@ fn a_text_typed_into_a_str_input_is_that_text() {
     assert!(why.starts_with("E-"), "the compiler's words: {why}");
     assert_eq!(t["given"], json!([["code", "\"ABC\""]]));
     // a float typed as a number is given as a float
-    let t = tree(&app, &mut sid, json!([["scale", "2.5", "Float64"]]));
+    let t = tree(&app, &mut sid, json!([["scale", "2.5", "F64"]]));
     assert!(t["refused"].is_null(), "{t}");
-    assert_eq!(value_of(&t, "scale"), "2.5.float");
+    assert_eq!(value_of(&t, "scale"), "2.5f64");
 }
 
 #[test]
@@ -336,19 +336,19 @@ fn a_number_typed_as_a_number_box_takes_it_is_written_as_the_language_writes_it(
     let app = app();
     let mut sid = session(&app);
     for (typed, value) in [
-        ("1e3", "1000.float"),
-        (".5", "0.5.float"),
-        ("-.5", "-0.5.float"),
-        ("5.", "5.float"),
-        ("2.50", "2.5.float"),
-        ("1.5e-3", "0.0015.float"),
+        ("1e3", "1000f64"),
+        (".5", "0.5f64"),
+        ("-.5", "-0.5f64"),
+        ("5.", "5f64"),
+        ("2.50", "2.5f64"),
+        ("1.5e-3", "0.0015f64"),
     ] {
-        let t = tree(&app, &mut sid, json!([["scale", typed, "Float64"]]));
+        let t = tree(&app, &mut sid, json!([["scale", typed, "F64"]]));
         assert!(t["refused"].is_null(), "{typed}: {}", t["refused"]);
         assert_eq!(value_of(&t, "scale"), value, "{typed}");
     }
     for typed in ["NaN", "inf", "1e999", "abc"] {
-        let t = tree(&app, &mut sid, json!([["scale", typed, "Float64"]]));
+        let t = tree(&app, &mut sid, json!([["scale", typed, "F64"]]));
         assert!(t["refused"].is_string(), "{typed} is no number: {t}");
     }
 }
@@ -465,7 +465,7 @@ fn each_input_has_its_editor_as_a_ui_schema() {
     assert_eq!(ui("big")["kind"], "int");
     assert_eq!(ui("big")["min"], "1");
     assert_eq!(ui("big")["max"], "2147483647");
-    assert_eq!(ui("scale"), json!({ "kind": "float", "type": "Float64" }));
+    assert_eq!(ui("scale"), json!({ "kind": "float", "type": "F64" }));
     assert_eq!(ui("ok"), json!({ "kind": "bool" }));
     assert_eq!(ui("maybe")["kind"], "option");
     assert_eq!(ui("maybe")["some"]["kind"], "int");
@@ -503,7 +503,7 @@ fn a_value_from_an_editor_is_written_in_the_language() {
     assert_eq!(g("color"), "Green");
     assert_eq!(g("n"), "4");
     assert_eq!(g("ok"), "true");
-    assert_eq!(g("scale"), "(2.5).float");
+    assert_eq!(g("scale"), "(2.5).f64");
     assert_eq!(g("big"), "12");
     assert_eq!(g("tags"), "[\"a\", \"b \\\"c\\\"\"]");
     assert_eq!(g("maybe"), "7");
@@ -533,7 +533,7 @@ fn a_value_an_editor_cannot_write_or_the_program_refuses_is_not_taken() {
     let mut sid = session(&app);
     // the language writes no infinity: the value before it stands
     let t = tree(&app, &mut sid, json!([["scale", 1.5, "ui"], ["scale", "inf", "ui"]]));
-    assert_eq!(t["inputs"]["scale"]["given"], "(1.5).float");
+    assert_eq!(t["inputs"]["scale"]["given"], "(1.5).f64");
     assert!(t["refused"].as_str().unwrap().contains("no NaN and no infinity"), "{}", t["refused"]);
     // not one of the values
     let t = tree(&app, &mut sid, json!([["mode", "warp", "ui"]]));
@@ -547,7 +547,7 @@ fn a_value_an_editor_cannot_write_or_the_program_refuses_is_not_taken() {
     assert_eq!(t["inputs"]["code"]["given"], Value::Null);
     assert!(t["refused"].is_string());
     // a value given another way (a page's form, written in the language) is shown by the editor
-    let t = tree(&app, &mut sid, json!([["name", "a\"b", "Str"], ["scale", "2.5", "Float64"], ["n", "3", "value"], ["mode", "\"off\"", "value"]]));
+    let t = tree(&app, &mut sid, json!([["name", "a\"b", "Str"], ["scale", "2.5", "F64"], ["n", "3", "value"], ["mode", "\"off\"", "value"]]));
     assert_eq!(t["inputs"]["name"]["value"], json!(["a\"b"]));
     assert_eq!(t["inputs"]["scale"]["value"], json!([2.5]));
     assert_eq!(t["inputs"]["n"]["value"], json!([3]));
@@ -587,7 +587,7 @@ fn structs_choices_maps_and_lists_of_structs_from_their_editors() {
         ]),
     );
     assert_eq!(t["refused"], Value::Null, "{}", t["refused"]);
-    assert_eq!(t["inputs"]["shape"]["given"], "Square: { kind: \"square\", side: (2).float }");
+    assert_eq!(t["inputs"]["shape"]["given"], "Square: { kind: \"square\", side: (2).f64 }");
     assert_eq!(t["inputs"]["note"]["given"], "\"fragile\"");
     assert_eq!(
         t["inputs"]["items"]["given"],

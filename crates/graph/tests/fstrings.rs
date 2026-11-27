@@ -92,11 +92,11 @@ fn rusts_whole_spec() {
         "\"0xff FF 0b00000101 10\""
     );
     assert_eq!(
-        f("f\"{a * 617:e} {a * 625:.1e} {0.5.float:E}\""),
+        f("f\"{a * 617:e} {a * 625:.1e} {0.5f64:E}\""),
         "\"1.234e3 1.2e3 5E-1\""
     );
     assert_eq!(
-        f("f\"{b:*^9.3}|{true:>6}|{0.5.float:+.2}\""),
+        f("f\"{b:*^9.3}|{true:>6}|{0.5f64:+.2}\""),
         "\"***thr***|  true|+0.50\""
     );
     assert_eq!(
@@ -152,7 +152,7 @@ fn values_from_rust_make_the_same_rust() {
         ),
     ] {
         let prog = |e: &str| {
-            format!("w: 6;\ns: {{ n: Int32, name: Str, x: Float64, r: {e} }};\nexport s;")
+            format!("w: 6;\ns: {{ n: Int32, name: Str, x: F64, r: {e} }};\nexport s;")
         };
         let (a, b) = (expand(&prog(short)), expand(&prog(long)));
         assert!(!a.contains("compile_error"), "{a}");
@@ -194,7 +194,7 @@ fn expand(src: &str) -> String {
 #[test]
 fn a_run_time_f_text_is_one_format() {
     let code = expand(
-        "label: { n: Int32, name: Str, x: Float64, line: f\"<b>{name}</b> {n:>4} {x:.1} {n * 2}\" };\nexport label;",
+        "label: { n: Int32, name: Str, x: F64, line: f\"<b>{name}</b> {n:>4} {x:.1} {n * 2}\" };\nexport label;",
     );
     assert!(!code.contains("compile_error"), "{code}");
     assert_eq!(code.matches("format !").count(), 1, "{code}");

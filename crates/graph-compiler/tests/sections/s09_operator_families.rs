@@ -60,8 +60,8 @@ fn a_number_is_in_every_operator_set() {
     holds(&format!("ok: 3 is ({all});"), "ok");
     holds(&format!("ok: 2.5 is ({all});"), "ok");
     // a float has the operators too: it is the laws it does not keep
-    holds(&format!("ok: 2.5.float is ({all});"), "ok");
-    holds(&format!("ok: 2.5.float32 is ({all});"), "ok");
+    holds(&format!("ok: 2.5f64 is ({all});"), "ok");
+    holds(&format!("ok: 2.5f32 is ({all});"), "ok");
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn a_minus_sign_reads_neg() {
     // a number's `neg` is provided, as its other operators are
     shows("x: 5;\nr: -x;", "r", "-5");
     shows("r: (3.neg: { of: 3 }).value;", "r", "-3");
-    shows("r: -(2.5.float);", "r", "-2.5.float");
+    shows("r: -(2.5f64);", "r", "-2.5f64");
     // a struct has none until it gives one, whatever its `mul` says
     let scaled = "S: { n: Rational, mul: { left: _, right: _, value: match [left, right] {
     [a: S, k: Rational] => S: { n: a.n * k },
@@ -148,7 +148,7 @@ fn a_law_is_tried_on_three_values() {
     holds(&l("div_inverse", "7", "2", "0"), "r");
     // asked only where the right side is not zero
     holds(&l("div_inverse", "7", "0", "0"), "r");
-    shows(&l("add_associative", "0.1.float", "0.2.float", "0.3.float"), "r", "false");
+    shows(&l("add_associative", "0.1f64", "0.2f64", "0.3f64"), "r", "false");
     // a name that is no law does not hold
     shows(&l("add_asociative", "1", "2", "3"), "r", "false");
 }
@@ -202,8 +202,8 @@ fn what_a_set_is_not_is_the_laws_it_breaks() {
 #[test]
 fn a_float_is_in_no_family() {
     let floats = "floats: OrderedField: {
-    has: { x: _, value: x is Float64 }, zero: 0.float, one: 1.float,
-    samples: [0.1.float, 0.2.float, 0.3.float],
+    has: { x: _, value: x is F64 }, zero: 0f64, one: 1f64,
+    samples: [0.1f64, 0.2f64, 0.3f64],
 };\n";
     shows(
         &format!("{floats}r: (holds: {{ of: floats }}).broken;"),
@@ -211,8 +211,8 @@ fn a_float_is_in_no_family() {
         r#"["add_associative", "distributive", "mul_associative"]"#,
     );
     // the float that is not a number is not equal to itself
-    let nan = "nan: 0.float / 0.float;
-floats: Equivalence: { has: { x: _, value: x is Float64 }, samples: [nan, 1.float] };\n";
+    let nan = "nan: 0f64 / 0f64;
+floats: Equivalence: { has: { x: _, value: x is F64 }, samples: [nan, 1f64] };\n";
     shows(&format!("{nan}r: (holds: {{ of: floats }}).broken;"), "r", r#"["eq_reflexive"]"#);
 }
 

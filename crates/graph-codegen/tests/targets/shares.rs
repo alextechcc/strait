@@ -30,6 +30,10 @@
 //! `Ratio`'s arithmetic and comparisons are not `const`, so the getters that work with them
 //! are plain `fn`s.
 
+/// Exact numbers are graph-std's `bigrational` feature: named, so that a crate
+/// without it is told which to switch on.
+const _: graph_std::BigRationalFeature = graph_std::BigRationalFeature;
+
 #![allow(unused_imports)]
 
 use graph_runtime::Refusal;

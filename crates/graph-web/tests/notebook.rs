@@ -254,7 +254,7 @@ fn the_runtime_tree_gives_inputs_and_recomputes() {
     let app = app();
     let mut sid = None;
     run(&app, &mut sid, &[
-        ("1", "a: Float64;\nn: Int32: > 2;\non: Bool;\nlabel: Str;"),
+        ("1", "a: F64;\nn: Int32: > 2;\non: Bool;\nlabel: Str;"),
         ("2", "scale: { a, n, on, label, double: a * 2.0, more: n + 1 };\nk: 5;"),
     ]);
     let t = tree(&app, &mut sid, json!([]));
@@ -265,7 +265,7 @@ fn the_runtime_tree_gives_inputs_and_recomputes() {
     // could start (Rust's Default when it is in the set, else the least member), but none
     // is started: what follows from them is a set too
     let input = |t: &Value, p: &str| root(t, p)["input"].clone();
-    assert_eq!(input(&t, "a")["start"], "0.float");
+    assert_eq!(input(&t, "a")["start"], "0f64");
     assert_eq!(input(&t, "a")["rust_default"], true);
     assert_eq!(input(&t, "n")["start"], "3");
     assert_eq!(input(&t, "n")["rust_default"], false);
@@ -279,10 +279,10 @@ fn the_runtime_tree_gives_inputs_and_recomputes() {
     let t = tree(
         &app,
         &mut sid,
-        json!([["a", "2.5", "Float64"], ["n", "10", "Int32"]]),
+        json!([["a", "2.5", "F64"], ["n", "10", "Int32"]]),
     );
     let s = root(&t, "scale");
-    assert_eq!(find(s, "scale.double").unwrap()["text"], "5.float");
+    assert_eq!(find(s, "scale.double").unwrap()["text"], "5f64");
     assert_eq!(find(s, "scale.more").unwrap()["text"], "11");
     assert_eq!(input(&t, "n")["given"], "10");
     // a value outside the set is not taken
@@ -413,7 +413,7 @@ fn steps_carry_the_path_of_what_they_compute() {
         &mut sid,
         &[(
             "1",
-            "pace: { km: Float64, minutes: Float64, per_km: minutes / km };",
+            "pace: { km: F64, minutes: F64, per_km: minutes / km };",
         )],
     );
     let r = req(&app, &mut sid, "GET", "/api/steps?name=pace", &[]);
@@ -426,7 +426,7 @@ fn steps_carry_the_path_of_what_they_compute() {
     assert!(paths.contains(&"pace.per_km".to_string()), "{r}");
     assert!(paths.contains(&"pace.km".to_string()), "{r}");
     // each path is a node of the Runtime tree
-    run(&app, &mut sid, &[("1", "pace: { km: Float64, minutes: Float64, per_km: minutes / km, nested: { twice: per_km * 2.0 } };")]);
+    run(&app, &mut sid, &[("1", "pace: { km: F64, minutes: F64, per_km: minutes / km, nested: { twice: per_km * 2.0 } };")]);
     let t = tree(&app, &mut sid, json!([]));
     // a field of a struct is not an input: one nothing decides is not known
     assert!(t["inputs"].as_object().unwrap().is_empty(), "{t}");
@@ -435,7 +435,7 @@ fn steps_carry_the_path_of_what_they_compute() {
     }
 }
 
-const FORM: &str = "Small: id;\nLarge: id;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
+const FORM: &str = "Small: id;\nLarge: id;\nCircle: { r: F64 };\nSquare: { side: F64 };\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
 
 /// `FORM` with a map and a set held as data among its fields.
 fn form_with_maps() -> String {
@@ -536,7 +536,7 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
     );
     assert_eq!(
         t["inputs"]["shape"]["start"],
-        "Circle: { kind: \"circle\", r: 0.float }"
+        "Circle: { kind: \"circle\", r: 0f64 }"
     );
     // the choice editor writes the field with the one picked
     let t = tree(
@@ -544,7 +544,7 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
         &mut sid,
         json!([[
             "shape",
-            "Square: { kind: \"square\", side: 2.0.float }",
+            "Square: { kind: \"square\", side: 2.0f64 }",
             "value"
         ]]),
     );
@@ -558,9 +558,9 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
         find(picked, "shape.kind").unwrap()["text"],
         "\"square\""
     );
-    assert_eq!(find(picked, "shape.side").unwrap()["text"], "2.float");
+    assert_eq!(find(picked, "shape.side").unwrap()["text"], "2f64");
     // the order reads the one picked: a square's area
-    assert_eq!(find(root(&t, "Order"), "Order.area").unwrap()["text"], "4.float");
+    assert_eq!(find(root(&t, "Order"), "Order.area").unwrap()["text"], "4f64");
 }
 
 #[test]
@@ -620,7 +620,7 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
         &mut sid,
         json!([[
             "prices",
-            "{ k: v for [k, v] in [[\"tea\", 2.5.float]] }",
+            "{ k: v for [k, v] in [[\"tea\", 2.5f64]] }",
             "value"
         ]]),
     );

@@ -163,12 +163,12 @@ fn text_len_lower_chars() {
 fn text_int_and_float() {
     shows("x: \"42\".int;", "x", "42");
     holds("ok: \"x\".int == NotANumber;", "ok");
-    holds("ok: \"1.5\".float == 1.5;", "ok");
+    holds("ok: \"1.5\".f64 == 1.5;", "ok");
     holds(
-        "ok: match \"1.5\".float { _: Float64 => true, _ => false };",
+        "ok: match \"1.5\".f64 { _: F64 => true, _ => false };",
         "ok",
     );
-    holds("ok: \"x\".float == NotANumber;", "ok");
+    holds("ok: \"x\".f64 == NotANumber;", "ok");
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn fields_of_a_struct_with_computed_fields() {
 #[test]
 fn library_field_names_are_reserved() {
     for f in [
-        "round", "graph", "min", "abs", "sum", "trim", "float",
+        "round", "graph", "min", "abs", "sum", "trim", "f64",
     ] {
         rejected(&format!("s: {{ {f}: 1 }};"));
     }
@@ -560,10 +560,10 @@ fn in_keys_is_the_set_of_names() {
 
 #[test]
 fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
-    let src = "s: { incoming: [[Str, Float64]; _],\n     rates: { k: v for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0.float, m => match (get: { from: m, at: \"usd\" }).value { Missing => 0.0.float, x => x } } };\n";
+    let src = "s: { incoming: [[Str, F64]; _],\n     rates: { k: v for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0f64, m => match (get: { from: m, at: \"usd\" }).value { Missing => 0.0f64, x => x } } };\n";
     let t = type_of(src, "s.rates");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
-    assert_eq!(type_of(src, "s.use"), "0.float | Float64");
+    assert_eq!(type_of(src, "s.use"), "0f64 | F64");
 }
 
 #[test]
@@ -603,7 +603,7 @@ fn the_number_sets_are_written_in_the_prelude_with_their_rust_forms() {
     // the leaves are the language's; the rest are prelude patterns
     holds("ok: (Rational: % 1 == 0) == Int;", "ok");
     holds("ok: (Int: >= 0) == Nat;", "ok");
-    shows("x: 1.5 is Numeric;", "x", "true");
+    shows("x: 1.5 is (Number | F64);", "x", "true");
     shows("x: true is Bool;", "x", "true");
     // a program may name its own `Int`, which hides the prelude's in that program only
     shows("Int: 3;\nx: Int + 1;", "x", "4");

@@ -14,20 +14,24 @@
 //! | --- | --- |
 //! | a text's `trim` `upper` `lower` | case and white space are tables of characters; and a text is not a struct, so a written field could not name the text it belongs to |
 //! | a text's `chars` | it is how a text is seen as a list at all |
-//! | a text's `int` `float` | not moved yet: the prelude's `numeral` now reads digits in the language (it makes every number written out, book "Literals"), but `int` must also give `NotANumber` for any other text and `float` must round, so writing them with it is left for later |
+//! | a text's `int` `f64` | not moved yet: the prelude's `numeral` now reads digits in the language (it makes every number written out, book "Literals"), but `int` must also give `NotANumber` for any other text and `float` must round, so writing them with it is left for later |
 //! | `repr`, `display` of numbers, texts, Bools; `repr` of tags | writing a number or a tag as text needs text made from it, which only `format!` does |
 //! | `format` | Rust's `format!`: text built from values |
 //! | `fields` of a struct | the language has no way to list the fields of a value |
 //! | `graph` | what the compiler knows about a value |
 //! | a Rust function's `value` (`extern`) | it is Rust |
 //!
-//! A number's fields (`abs` `floor` `ceil` `round` `float` `float32` and the operator fields)
-//! are in `ops.rs` and `opfields.rs`.
+//! A number's fields `abs` `floor` `ceil` `round` and the operator fields are in `ops.rs` and
+//! `opfields.rs`; its `binary`, `decimal`, `f64` and `f32` are written in the prelude
+//! (`binary_of`, `decimal_of`, `number_f64`, `number_f32`), and every field of a float
+//! (`F64`, `F32`, `float_abs`, …) is too (`floats.rs`).
 //!
 //! Run-time steps answer written fields of values that arrive while the program runs, as
 //! the generated Rust does (`str::split`, an iterator's sum, a sort), and tests check that
 //! they agree with the written definitions (`library_tests.rs`): `split`, `join`, `replace`,
-//! `same`, `get`, `starts_with`, `ends_with`, `contains`, `sum`, `sorted`. Known values are
+//! `same`, `get`, `starts_with`, `ends_with`, `contains`, `sum`, `sorted`, and IEEE 754's
+//! operations of a float that arrives (`ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`,
+//! `float_text`, `float_repr`: Rust's own `f64` operators and `format!`, `floats.rs`). Known values are
 //! worked out from the written definitions, with two exceptions still answered here, which
 //! OPEN_QUESTIONS 68 is about: a known list's `len` (the `Vec`'s length) and its `sum`,
 //! `min`, `max`, `reversed` and `sorted` (`store_list_field`: the written ones go one
@@ -71,7 +75,7 @@ pub(crate) fn library_program() -> Result<Rc<ast::Program>, graph_syntax::Error>
 /// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
 /// are not here.
 pub const RESERVED_FIELDS: &[&str] = &[
-    "graph", "abs", "floor", "ceil", "round", "float", "float32", "sum", "min", "max",
+    "graph", "abs", "floor", "ceil", "round", "f64", "f32", "sum", "min", "max",
     "sorted", "reversed", "trim", "upper", "lower", "chars", "int",
 ];
 
@@ -89,8 +93,15 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
     (
         "number",
         &[
-            "abs", "floor", "ceil", "round", "float", "float32", "repr", "display", "add", "sub",
-            "mul", "div", "rem", "neg", "eq", "cmp",
+            "abs", "floor", "ceil", "round", "binary", "decimal", "f64", "f32", "repr", "display",
+            "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp",
+        ],
+    ),
+    (
+        "float",
+        &[
+            "holds", "abs", "floor", "ceil", "round", "f64", "f32", "repr", "display", "add",
+            "sub", "mul", "div", "rem", "neg", "eq", "cmp",
         ],
     ),
     (
@@ -115,7 +126,7 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
     (
         "text",
         &[
-            "len", "trim", "upper", "lower", "chars", "int", "float", "repr", "display", "eq",
+            "len", "trim", "upper", "lower", "chars", "int", "f64", "repr", "display", "eq",
             "cmp",
         ],
     ),
@@ -135,6 +146,22 @@ pub const OPERATOR_FIELDS: &[(&str, &str, &[&str])] = &[
     ("bool", "bool_operators", &["eq", "cmp"]),
     ("list", "list_operators", &["eq", "cmp"]),
     ("id", "id_operators", &["eq"]),
+];
+
+/// The fields of a value of a kind written in the library, beyond its operators, each by the
+/// library struct whose `value` it is, given the value as `of`: a number's `binary` is
+/// `(binary_of: { of: x }).value` (`floats.rs`). By kind, field and struct.
+pub const OWN_FIELDS: &[(&str, &str, &str)] = &[
+    ("number", "binary", "binary_of"),
+    ("number", "decimal", "decimal_of"),
+    ("number", "f64", "number_f64"),
+    ("number", "f32", "number_f32"),
+    ("float", "abs", "float_abs"),
+    ("float", "floor", "float_floor"),
+    ("float", "ceil", "float_ceil"),
+    ("float", "round", "float_round"),
+    ("float", "f64", "float_f64"),
+    ("float", "f32", "float_f32"),
 ];
 
 /// The library struct whose field `field` a value of kind `kind` has as its operator field
@@ -159,9 +186,27 @@ pub enum ProvidedOp {
     Get,
     /// The `value` of `starts_with`, `ends_with` and `contains`: where `this` is, by `At`.
     TextTest(At),
+    /// The `value` of `ieee`: IEEE 754's `+ - * / %` of what two floats hold. Written in
+    /// the prelude; for floats that arrive while the program runs, Rust's own operator
+    /// (`floats.rs`, `ieee_step`).
+    Ieee,
+    /// The `value` of `ieee_eq`, `ieee_cmp` and `ieee_neg`, and the `text` of `float_text`
+    /// and `float_repr`: written in the prelude; for a float that arrives, Rust's own `==`,
+    /// `partial_cmp`, `-` and `format!` (`floats.rs`, `float_step`).
+    FloatStep(FloatStep),
     /// The `value` of a Rust function named with `extern` (section 12): the function applied
     /// to `of`, as the program runs (`externs.rs`).
     Extern(usize),
+}
+
+/// Which of the float steps a provided field is (`ProvidedOp::FloatStep`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatStep {
+    Eq,
+    Cmp,
+    Neg,
+    Display,
+    Repr,
 }
 
 /// Where `starts_with`, `ends_with` and `contains` look for `this` in `text`.
@@ -184,6 +229,12 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "starts_with" => &[("value", ProvidedOp::TextTest(At::Start))],
         "ends_with" => &[("value", ProvidedOp::TextTest(At::End))],
         "contains" => &[("value", ProvidedOp::TextTest(At::Anywhere))],
+        "ieee" => &[("value", ProvidedOp::Ieee)],
+        "ieee_eq" => &[("value", ProvidedOp::FloatStep(FloatStep::Eq))],
+        "ieee_cmp" => &[("value", ProvidedOp::FloatStep(FloatStep::Cmp))],
+        "ieee_neg" => &[("value", ProvidedOp::FloatStep(FloatStep::Neg))],
+        "float_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Display))],
+        "float_repr" => &[("text", ProvidedOp::FloatStep(FloatStep::Repr))],
         _ => &[],
     }
 }
@@ -296,6 +347,27 @@ impl Ev {
                     _ => self.bool_set(),
                 }
             }
+            ProvidedOp::Ieee => {
+                let (op, a, b, to) = (get(self, "op")?, get(self, "a")?, get(self, "b")?, get(self, "to")?);
+                if self.known(&a) && self.known(&b) {
+                    return Ok(None);
+                }
+                return self.ieee_step(&op, &a, &b, &to, span).map(Some);
+            }
+            ProvidedOp::FloatStep(which) => {
+                let names: &[&str] = match which {
+                    FloatStep::Eq | FloatStep::Cmp => &["a", "b"],
+                    _ => &["of"],
+                };
+                let mut vals = Vec::new();
+                for n in names {
+                    vals.push(get(self, n)?);
+                }
+                if vals.iter().all(|v| self.known(v)) {
+                    return Ok(None);
+                }
+                return self.float_step(which, &vals, span).map(Some);
+            }
             ProvidedOp::TextTest(at) => {
                 let (t, a) = (get(self, "text")?, get(self, "this")?);
                 if self.known(&t) && self.known(&a) {
@@ -367,7 +439,8 @@ impl Ev {
             other => other.clone(),
         };
         match &v {
-            V::Val(Value::Num(_) | Value::F64(_) | Value::F32(_)) => ("number", vec![]),
+            V::Val(Value::Num(_)) => ("number", vec![]),
+            V::Val(Value::F64(_) | Value::F32(_)) => ("float", vec![]),
             V::Val(Value::Str(_)) => ("text", vec![]),
             V::Val(x) if self.cx.as_bool(x).is_some() => ("bool", vec![]),
             V::Val(_) => ("id", vec![]),
@@ -680,7 +753,7 @@ impl Ev {
                 Some(n) => V::Val(Value::int(n)),
                 None => V::Val(self.library_tag("NotANumber").expect("a library tag")),
             },
-            "float" => match graph_std::text::parse_float(s).ok_or(()) {
+            "f64" => match graph_std::text::parse_float(s).ok_or(()) {
                 Ok(f) => V::Val(Value::F64(f)),
                 Err(_) => V::Val(self.library_tag("NotANumber").expect("a library tag")),
             },
@@ -1062,6 +1135,8 @@ impl Ev {
     /// known when compiling.
     pub fn repr_text(&mut self, v: &V, span: Span) -> R<Option<String>> {
         match v {
+            // a float's `repr` is written in the prelude (`F64`)
+            V::Val(x) if super::floats::value_fkind(x).is_some() => self.float_text_field(x, "repr", span),
             // the field `repr` of a number, text or Bool: written whole
             V::Val(x) => Ok(Some(super::show::fmt_value(x))),
             _ => self.debug_text(v, false, span),
@@ -1096,8 +1171,7 @@ impl Ev {
         match v {
             V::Val(Value::Str(s)) => Ok(Some(s.to_string())),
             V::Val(Value::Num(r)) => Ok(Some(super::show::fmt_rat(r))),
-            V::Val(Value::F64(f)) => Ok(Some(format!("{f}"))),
-            V::Val(Value::F32(f)) => Ok(Some(format!("{f}"))),
+            V::Val(x @ (Value::F64(_) | Value::F32(_))) => self.float_text_field(x, "display", span),
             V::Val(x) if self.cx.as_bool(x).is_some() => {
                 Ok(Some(format!("{}", self.cx.as_bool(x).unwrap())))
             }
@@ -1109,6 +1183,12 @@ impl Ev {
             V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
             _ => Ok(None),
         }
+    }
+
+    /// A known float's `repr` or `display`, as its struct writes it (`F64` in the prelude).
+    fn float_text_field(&mut self, x: &Value, name: &str, span: Span) -> R<Option<String>> {
+        let v = self.float_field(x, name, span)?;
+        Ok(known_text(&v))
     }
 
     /// A struct's own `repr` or `display`: the text it gives.
@@ -1508,10 +1588,10 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         }
         ("text", "toint" | "parse" | "parseint" | "tonumber" | "number" | "integer") => "the number a text spells is its field `int` or `float`, which is the number or the id `NotANumber` (section 10)",
         ("text", "isempty" | "empty") => "whether a text is empty is `s == \"\"`, or `s.len == 0`",
-        ("number", "tofloat" | "asfloat" | "f64" | "double") => "the `Float64` nearest a number is its field `float`, and the `Float32` its `float32` (section 2)",
+        ("number", "tofloat" | "asfloat" | "float" | "double" | "float32") => "the `F64` nearest a number (Rust's `f64`) is its field `f64`, and the `F32` its `f32` (section 2)",
         ("number", "int" | "toint" | "trunc" | "truncate" | "integer") => "a number is made whole by `floor`, `ceil` or `round` (section 10)",
         ("number", "sqrt" | "pow" | "exp" | "ln" | "log" | "sin" | "cos" | "tan") => {
-            "the library has no such field: a number has `abs`, `floor`, `ceil`, `round`, `float` and `float32` (section 10). A Rust function can be named with `extern` (section 12)"
+            "the library has no such field: a number has `abs`, `floor`, `ceil`, `round`, `binary`, `decimal`, `f64` and `f32` (section 10). A Rust function can be named with `extern` (section 12)"
         }
         ("number", "neg" | "negate") => "the number with the other sign is `-x`",
         ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for k: _ in s]` (section 10)",

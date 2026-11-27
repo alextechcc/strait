@@ -15,7 +15,7 @@ Cool: id;
 Off:  id;
 Mode: Heat | Cool | Off;
 
-celsius: Float64;  // the room, °C
+celsius: F64;  // the room, °C
 mode:    Mode;
 level:   in 1..=5;  // how hard to work, 1 to 5
 

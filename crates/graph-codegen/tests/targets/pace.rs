@@ -19,6 +19,10 @@
 //! other outputs. A constant adds nothing to a `Pace` and is not copied into `PaceOutputs`.
 //! A value equal to a part of one written before is named (`dims: Self::SPEED_DIMS`).
 
+/// Exact numbers are graph-std's `rational` feature: named, so that a crate
+/// without it is told which to switch on.
+const _: graph_std::RationalFeature = graph_std::RationalFeature;
+
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 

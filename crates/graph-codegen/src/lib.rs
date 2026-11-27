@@ -19,7 +19,7 @@ pub mod runner;
 mod tidy;
 use post::*;
 
-pub use book::{expand, library_anchors};
+pub use book::{expand, library_anchors, std_features};
 pub use graph_compiler::Source;
 
 /// Whether the Rust written carries the items only Rust tooling reads (go-to-definition,

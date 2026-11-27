@@ -12,7 +12,7 @@ Dims:    { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
 no_dims: Dims: { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0 };
 
 Unit:     { dims: Dims, scale: Rational: > 0, offset: Rational, short_name: Str };
-Quantity: { unit: Unit, dims: unit.dims, amount: Rational | Float64 };
+Quantity: { unit: Unit, dims: unit.dims, amount: Number | F64 };
 ```
 
 `Dims` holds the power of each SI base unit: a speed is `m` to the 1 and `s` to the -1.

@@ -25,8 +25,8 @@ pub fn token_id(t: &Token) -> i32 {
 
 mod one {
     graph::graph! {
-        extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
-        tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
+        extern hypot: fn (F64, F64) => F64 = crate::hypot;
+        tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value };
         export tri;
     }
 }
@@ -43,9 +43,9 @@ mod two {
 mod three {
     // the same Rust function under another name, beside one of its own
     graph::graph! {
-        extern length: fn (Float64, Float64) => Float64 = crate::hypot;
+        extern length: fn (F64, F64) => F64 = crate::hypot;
         extern twice: fn (Int32) => Int32 = crate::twice;
-        both: { x: Int32, f: Float64, y: (twice: { of: [x] }).value, d: (length: { of: [f, f] }).value };
+        both: { x: Int32, f: F64, y: (twice: { of: [x] }).value, d: (length: { of: [f, f] }).value };
         export both;
     }
 }
@@ -70,9 +70,9 @@ mod five {
 
 mod six {
     graph::graph! {
-        extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
+        extern hypot: fn (F64, F64) => F64 = crate::hypot;
         extern Token = crate::Token;
-        tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
+        tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value };
         kept: { t: Token, same: t };
         export tri;
         export kept;
@@ -131,7 +131,7 @@ fn an_error_leaves_nothing_behind() {
     std::fs::copy(here.join("../../Cargo.lock"), krate.join("Cargo.lock")).unwrap();
     let program = |body: &str| {
         format!(
-            "graph::graph! {{\n extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;\n \
+            "graph::graph! {{\n extern hypot: fn (F64, F64) => F64 = crate::hypot;\n \
              extern Token = crate::Token;\n {body}\n}}"
         )
     };
@@ -141,7 +141,7 @@ fn an_error_leaves_nothing_behind() {
          pub struct Token;\n\
          mod a {{ {} }}\nmod b {{ {} }}\nmod c {{ {} }}\nmod d {{ {} }}\nmod e {{ {} }}\n",
         program("odd: Int8: > 200; export odd;"),
-        program("tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value }; export tri;"),
+        program("tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value }; export tri;"),
         program("kept: { t: Token, same: t }; export kept;"),
         // an error of another code, at a token inside a statement
         program("box: { w: 1, reversed: 2 }; export box;"),

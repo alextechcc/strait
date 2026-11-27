@@ -311,8 +311,7 @@ The parser reads them as three ranks, `not` tightest, then `and`, then `or`. Ple
 - `[].sum`: 0, or does it need a list not known to be empty?
 - the order of Bools and of texts for `cmp`; lists of different lengths (`[1, 2] < [1, 2, 0]`);
 - "alphabetical" order in `fields` with capital letters (section 11's `Dims` has `A` and `K`);
-- may a `Float32` be compared with a `Float64`? (Section 2 only says they do not meet in
-  arithmetic.)
+- ~~may a `Float32` be compared with a `Float64`?~~ Yes, exactly (question 53, 2026-11-27).
 - `%` of exact numbers that are not whole (`1.5 % 1`): section 2 says `%` is "the remainder of
   two whole numbers".
 
@@ -571,7 +570,8 @@ derives is built; whether combining is allowed for structs you did not write is 
 
 - `(1 / 3).display`: built as the language writes it, `1 / 3`. Should `display` (text for
   people) give a decimal instead (`0.333…`, to what precision?), or refuse?
-- A float's `display` is Rust's (`2.5`); its `repr` is the language's (`2.5.float`).
+- A float's `display` is Rust's (`2.5`, the shortest decimal that reads back, written in the
+  prelude); its `repr` is the language's (`2.5f64`). (Settled with question 53.)
 - A struct that gives `repr` is written with its own text inside a list's `repr`. A `repr` or
   `display` field that is empty or not a text is refused where the text is needed.
 
@@ -1598,43 +1598,31 @@ Today the second is stopped by an accident: a `Unit` holds a `Rational` and `Int
 
 ---
 
-## 53. Numbers: when does an exact number become a float, and may `==` be true of two values no set holds both of?
+## 53. Numbers: when does an exact number become a float, and may `==` be true of two values no set holds both of? (decided 2026-11-27: NUMBERS_PROPOSAL stage 1, built)
 
-**What this is about.** There are two kinds of number (section 2). An exact number is a fraction and never rounds. A float is a `Float32` or `Float64` and rounds as Rust's do. "A plain number is never a float, so a float set holds no plain numbers: `Float64 & 1.5` leaves nothing." Three rules connect the two kinds, and they do not agree with each other:
+**Decided by the designer (NUMBERS_PROPOSAL.md, option D), built the same day.** The three
+rules that disagreed are gone, because a float is no longer a kind of number:
 
-1. In arithmetic, "the exact number becomes a float of that kind first": `x * 2.0` works on a float `x`.
-2. "Comparing an exact number with a float compares the two exactly": `0.0.float == 0` is `true`.
-3. As sets they are apart: a float is never in `0`, and an exact number never in `Float64`.
+- **No set of numbers rounds.** `Number` is the one leaf (every number is exact); `Rational`,
+  `Int`, the sized integers, `Dyadic`, `Decimal`, `Cents` and `Float64`/`Float32` are patterns
+  over it. `Float64` is the set of numbers an `f64` holds: `1.5 is Float64` is `true`,
+  `Float64: 0.1` leaves nothing, and arithmetic on its members is exact.
+- **Rust's `f64` is a value, `F64`**: a prelude struct that `holds` a member of `Float64` or one
+  of `MinusZero`, `Infinity`, `MinusInfinity`, `NotANumber`, with IEEE 754's operators written
+  in the prelude ("the exact answer, put to the nearest member, ties to even"). `F32` likewise.
+- **An exact number meeting an `F64` becomes its nearest `F64` first** (`x * 0.2`), known or
+  not: an `i: Int64` that arrives is rounded by the same written arm (option (b)'s "only known
+  numbers convert" is superseded: it made a rule depend on what the compiler knows, and with
+  `F64` a struct the conversion is a visible arm of the prelude, not a hidden rule). A program
+  that wants the conversion refused narrows the number first (`Int64: >= -2^53: <= 2^53`).
+- **An `F32` meeting an `F64` becomes an `F64`** (exactly: `Float32` is inside `Float64`).
+- **Comparisons are exact**: `0.1f64 == 0.1` is `false`; an `F64` and a number compare as the
+  numbers they are, NaN equal to nothing.
+- `match f { 0 => … }` on an `F64` never fits (an `F64` is a struct, not a number); a program
+  matches `f.holds`.
 
-```
-g: { f: Float64, word: match f { 0 => "zero", _ => "other" } };
-w: (g & { f: 0.0.float }).word;        // "other", although f == 0 is true
-h: { i: Int64, f: Float64, s: i + f }; // builds: i is rounded to a float without a word
-k: 1.5.float32 + 1.5.float;            // does not build: these two "do not meet"
-```
-
-- `w`: rule 2 says the float zero equals 0; rule 3 says it is not in the set `0`. So `f == 0` and `f is 0` give different answers, and the arm `0` can never be taken, silently. Section 1 says a value is a set of one; here two things are equal without being the same value.
-- `h`: an `Int64` above 2^53 cannot be written exactly as a `Float64`. Rule 1 rounds it with no sign in the program. Rule 1 was written for `2.0`, a number written out; it also applies to every exact value that arrives.
-- `k`: turning a `Float32` into a `Float64` loses nothing, and is refused; turning an `Int64` into a `Float64` can lose digits, and is silent. The strictness is the wrong way round.
-
-**What other languages do.**
-- **Rust, Elm, Haskell, OCaml, F#**: no number ever changes kind silently. A number *written out* takes the kind its place needs (`2.0` is an `f64` beside an `f64`); a value never does: `i as f64`, `toFloat i`. OCaml even has separate operators (`+.`).
-- **C, Java, Python, JavaScript**: values are promoted silently (`int + double`). The classic source of lost precision and of `==` surprises.
-- **CUE**: `int` and `float` are separate; a number written out fits either; `1 & 1.0` is an error.
-- **Ada**: no mixing at all without a written conversion; range types are checked.
-- **Zig**: a number known when compiling (`comptime_int`, `comptime_float`) becomes any kind that can hold it exactly, and it is an error if it cannot; a value at run time never converts silently. This is the nearest to what this language already has: an exact, sizeless number when compiling.
-
-**Options.**
-- **(a) Keep the three rules.** Convenient; keeps `w`, `h` and `k` as they are.
-- **(b) Only a known exact number becomes a float.** A number written out, or anything exact worked out when compiling (`volts_per_count`, `1 / 3`), becomes the nearest float when it meets one, as now. An exact value that *arrives* (`i: Int64`) does not: write `i.float`. `Float32` meeting `Float64`: the `Float32` becomes a `Float64` (nothing is lost), or stays refused; either is consistent. For patterns: a number written out as a pattern for a float means that float, so the arm `0` fits the float zero, by the same rule that makes `f * 2.0` work; and `f is 0` agrees with `f == 0`.
-- **(c) Nothing converts.** `f * 2.0` is refused; write `f * 2.0.float`. Consistent and unbearable: every constant in section 14's sensor would need `.float`.
-- **(d) Floats are exact numbers** (each finite float is a fraction; `Float64` is a subset of `Rational`). Then `Float64 & 1.5` is 1.5 and equality is sameness, but `a + b` must then mean rounding or not depending on a kind the value no longer carries. This is why every language above keeps them apart.
-
-**Recommended: (b).** It is one rule in place of three: *a known exact number stands for the nearest float wherever a float is needed; nothing else changes kind without `.float` or `.float32`.* It keeps every example of the book that multiplies by a constant, removes the silent rounding of `h`, makes `==` and `is` agree, and matches Zig, the one language with the same "exact when compiling" numbers. Whichever is chosen, an arm that can never be taken because of the value's kind (`0` against a `Float64` under today's rules) should be refused, as an empty value is; today it builds.
-
-Related, already open: question 28 (an output that is an `Int`), question 11 (`%` of negatives), question 17 (`round` of a half, `%` of fractions).
-
-**On hold:** nothing built; (b) refuses programs that build today (`i + f`), so earlier is cheaper.
+So `w` is `match f.holds { 0 => "zero", _ => "other" }` (`"zero"` for `0f64`), `h` is an `F64`
+by the written arm, and `k` (`1.5f32 + 1.5f64`) is `3f64`.
 
 ---
 
@@ -5517,3 +5505,85 @@ Book: Copying ("Names inside the copy's braces"), Where a name is looked for, Ma
 generator (`graph-codegen`'s `app.rs`) follows the same rule. Tests: `s03_narrowing`
 (`a_copied_field_is_a_name_in_the_braces`, `the_name_after_dots_keeps_its_outer_meaning`),
 `events.rs` (`a_fold_copies_the_value_before_and_reads_it_by_name`).
+
+---
+
+## 102. Numbers, stage 1: choices made while building the tower (raised 2026-11-27; built as below, for the designer to confirm)
+
+**What it is.** NUMBERS_PROPOSAL.md's stage 1 (question 53, decided) was built: `Number` is
+the one leaf, the sets of numbers are prelude patterns, and `F64`/`F32` are prelude structs
+whose operators are IEEE 754's, written in the prelude. Building it needed a few choices the
+proposal's sketches did not make. Each is small; each is listed with what was chosen.
+
+1. **`to:`, not `in:`.** The proposal writes `(nearest: { of: x, in: binary64 })`. `in` is a
+   word of the language (`in xs`), so a field cannot be named `in`. Built: `to:`
+   (`(nearest: { of: x, to: binary64 }).value`, `(ieee_add: { a, b, to })`). Other
+   languages: Python's `round(x, ndigits)`, Rust's `x as f32` name the target, not a set.
+   Alternative: `format:` (but `format` is a library struct). Recommendation: keep `to:`.
+2. **`Float64` is written out, not read from a field.** The proposal writes `Float64:
+   binary64.numbers;` with `numbers` a field of `BinaryFloats`. A field written with a set,
+   and narrowed by nothing, is *one member not known yet* (question 95, reading 1), so
+   `binary64.numbers` would be one unknown number, not the set. Built: `BinaryFloats` keeps
+   the three parameters and `top`, `most`, `shown`; `Float64` is written directly as
+   `Dyadic: .binary is { significand: > -binary64.most: < binary64.most, exponent: >=
+   binary64.lowest }: > -binary64.top: < binary64.top;`, and `Float32`, `Float16`,
+   `BFloat16` likewise. `Places` likewise holds only `places` and `scale`; `Cents` is
+   written `Rational: * 100 % 1 == 0`. If question 95 is decided for reading 2, the
+   proposal's form works as written.
+3. **`round`** is `(round: { of: x, to: Places: { places: 2 }, ties: ToEven }).value` (the
+   proposal writes `to: Cents`, a set, which a field cannot hold, point 2), with the ids
+   `ToEven` and `AwayFromZero`. A number's own `round` field (half away from zero) is
+   unchanged.
+4. **How the evaluator keeps an `F64`.** As `F64`'s store line says (`export F64 = f64;`),
+   the evaluator keeps a known `F64` as an `f64` and one that arrives as a term of Rust's
+   `f64`: the name `F64` is that set, and a field of one is read from the struct the prelude
+   writes, given what it holds. A known `F64`'s operators, `display`, `repr`, `abs`, `f32`,
+   … are worked out as written (`ieee_add`, `nearest`, `float_text`); `F64: { holds: 0.5 }`
+   is kept as the `f64` again. A float that arrives is answered by a run-time step, Rust's
+   own `f64` operator, as `split` of a text that arrives is: `library_tests.rs`
+   (`floats_agree_with_rust`, `f32_agrees_with_rust`, `numbers_to_floats_agree_with_rust`)
+   checks the written operators against Rust's on zeros, infinities, NaN, subnormals, ties
+   and bit patterns. The written structs whose answer is such a step are the library's
+   provided part, as `split` is (`ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`, `float_text`,
+   `float_repr`): worked out as written when what they are given is known, Rust's own when
+   it arrives. Nothing about this depends on the name `F64`: it is the store line.
+5. **`binary`, `decimal`, `f64` and `f32` of a number are written in the prelude**
+   (`x.f64` is `(number_f64: { of: x }).value`, `x.binary` `(binary_of: { of: x }).value`):
+   question 68's option (a) for these four fields only, as the operators already are
+   (`number_operators`). Each field is a struct of its own, not one `number_fields` with
+   four fields: a struct's data fields are all worked out where it is needed (book, "A
+   struct with an empty field is empty"), so `binary` of a third, which has no value, would
+   leave `f64` of a third empty too. A float's `abs`, `floor`, `ceil`, `round`, `f64` and
+   `f32` are the same (`float_abs`, …), and its struct `F64` has only `id`, `holds` and the
+   notation (operators, `display`, `repr`), for the same reason. `abs`,
+   `floor`, `ceil`, `round` stay the compiler's (question 68 is still open for them).
+   `binary` finds the denominator by the continued fraction (Euclid), and the powers of two
+   and five by squaring, so its cost grows with the logarithm of the exponent.
+6. **What an `F64` that arrives holds** is tested as the program runs where the set is the
+   four values that are not numbers and bounds on the number (`F64: { holds: (Float64: >=
+   -273.15) | MinusZero }`, `match f.holds { NotANumber => … }`): NaN is the float not equal
+   to itself, `MinusZero` the zero whose reciprocal is below 0. Exact arithmetic on the
+   number it holds is refused ("not built"): its Rust form would be an exact fraction made
+   from the `f64`. `F64: >= -273.15` says the same as the `holds` form more shortly (NaN
+   compares with nothing), and is what the book's `Celsius` uses.
+7. **A number of `Float64` that arrives from Rust** (`x: Float64` exported) has no Rust form
+   yet; the proposal's row "an `f64` with a door test for finiteness, exact arithmetic" is
+   left for later. Programs take `F64` for Rust's `f64`.
+8. **`same` of two floats** compares what they hold: `NotANumber` is the same as itself, and
+   `MinusZero` is not the same as `0` (sameness, not `==`).
+9. **Pay for what you use.** graph-std's `num-rational` is behind the features `rational`
+   (`Ratio`) and `bigrational` (`BigRational`, `BigInt`), off by default; the `graph` crate
+   passes them on. Generated code that names a `Ratio` also names
+   `graph_std::RationalFeature` (or `BigRationalFeature`), so a crate without the feature is
+   told which to switch on; the web REPL's runner switches on what its generated code names
+   (`graph_codegen::std_features`).
+10. **New names every program sees**: `Number` (the leaf), `F64`, `F32`, `Float16`,
+    `BFloat16`, `Dyadic`, `Decimal`, `Cents`, `Places`, `BinaryFloats`, `binary64` …,
+    `MinusZero`, `Infinity`, `MinusInfinity`, `ToEven`, `AwayFromZero`, `power`, `nearest`,
+    `round`, `f64`, `f32`, and the helpers (`ieee_*`, `float_*`, `floor_log*`, `valuation*`,
+    `denominator*`, `binary_*`, `decimal_*`, `shortest*`). A program's own name of the same
+    spelling hides the library's, as before.
+
+**Not built (stage 2 and later):** algebraic numbers, quadratic fields, Gaussian rationals,
+`sqrt`, π, e, `sin`, `C64`, `Interval`, `F64Interval`, `Decimal`'s Rust form
+(`rust_decimal`), the `Places` Rust form (an integer of hundredths), `Float64` from Rust (7).

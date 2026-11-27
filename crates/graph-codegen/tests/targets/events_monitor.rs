@@ -156,7 +156,7 @@ mod scenarios {
         out.iter()
             .map(|o| match o {
                 Out::Measured { pressure, smooth, rate } => format!(
-                    "Measured: {{ to: display, pressure: {pressure}.float, smooth: {smooth}.float, rate: {rate}.float }}"
+                    "Measured: {{ to: display, pressure: {pressure}.f64, smooth: {smooth}.f64, rate: {rate}.f64 }}"
                 ),
                 Out::Log { level, message } => format!("Log: {{ to: console, level: {level:?}, message: {message:?} }}"),
             })

@@ -18,7 +18,7 @@ Html: {
     html: (format: {
         text,
         with: [
-            match one { number: Numeric => number, _ => (html_part: { of: one }).html }
+            match one { number: Number | F64 | F32 => number, _ => (html_part: { of: one }).html }
             for one in ^with
         ],
     }).value,

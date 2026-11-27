@@ -51,7 +51,7 @@ Html: {
     html: (format: {
         text,
         with: [
-            match one { number: Numeric => number, _ => (html_part: { of: one }).html }
+            match one { number: Number | F64 | F32 => number, _ => (html_part: { of: one }).html }
             for one in ^with
         ],
     }).value,
@@ -62,7 +62,7 @@ html_part: {
     of: _,
     html: Str: match of {
         words: Str      => (esc: { of: words }).html,
-        number: Numeric => f"{number}",
+        number: Number | F64 | F32 => f"{number}",
         many: List => (join: {
             parts: [(html_part: { of: one }).html for one in many],
             by:    "",

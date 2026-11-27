@@ -18,8 +18,8 @@ Large: id;
 Item: { name: Str, qty: Int32: >= 1 };
 
 /// A shape: a circle or a square, told apart by `kind`.
-Circle: { kind: "circle", r: Float64 };
-Square: { kind: "square", side: Float64 };
+Circle: { kind: "circle", r: F64 };
+Square: { kind: "square", side: F64 };
 
 /// Prices by name: a struct whose fields are written by a walk (tour step 5).
 Prices: { k: v for [k, v] in [[Str, Int32]; _] };

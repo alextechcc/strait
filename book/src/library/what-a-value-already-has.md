@@ -7,9 +7,10 @@ Something computed from one value alone is a field of that value:
 | On | Fields |
 | --- | --- |
 | any value | `graph` |
-| a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
+| a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
+| an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` (all written in the prelude) |
 | a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
-| a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
+| a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display` |
 | a Bool | `repr` `display` |
 | an id | `eq` `repr` |
 | a struct | nothing: `for k: v in s` walks its fields ([Walking with for](../for/structs.md)) |

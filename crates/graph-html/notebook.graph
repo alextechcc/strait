@@ -81,9 +81,9 @@ json: { of: _,
         flag: Bool      => f"{flag}",
         exact: Rational => match exact {
             whole: Int => f"{whole}",
-            _           => f"{exact.float}",
+            _           => f"{exact.f64}",
         },
-        real: (Float64 | Float32) => f"{real}",
+        real: (F64 | F32) => f"{real}",
         members: List   => (json_list: { members }).text,
         rest => match rest {
             record: {} => (json_struct: { of: record }).text,
