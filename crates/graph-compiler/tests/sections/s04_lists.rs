@@ -113,6 +113,20 @@ fn a_pattern_that_names_things_fits_in_one_way_only() {
     holds("ok: [1, 2, 3] is [.._, .._];", "ok");
 }
 
+#[test]
+fn a_name_the_pattern_reads_makes_no_name_so_any_one_way_is_enough() {
+    // `Delete` is read (a name of the file): a test, not a name made. A list with two
+    // `Delete`s fits in two ways, and asking whether it fits is not ambiguous.
+    let kinds = "Delete: { id };\nToggle: { id };\n";
+    holds(&format!("{kinds}ok: [Delete, Toggle, Delete] is [.._, Delete, .._];"), "ok");
+    shows(&format!("{kinds}x: [Toggle, Toggle] is [.._, Delete, .._];"), "x", "false");
+    shows(&format!("{kinds}x: match [Delete, Delete] {{ [.._, Delete, .._] => 1, _ => 0 }};"), "x", "1");
+    // a pattern that does make a name still fits in one way only
+    does_not_build(&format!("{kinds}x: match [Delete, Toggle, Delete] {{ [.._, d: Delete, .._] => 1, _ => 0 }};"));
+    // a field whose pattern names nothing is named as the field: that is a name made
+    does_not_build("x: match [{ n: 1 }, { n: 2 }] { [.._, { n: Int32 }, .._] => n, _ => 0 };");
+}
+
 // ---------------------------------------------------------------- vary or uniform
 
 #[test]

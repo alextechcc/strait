@@ -2785,3 +2785,51 @@ stages, each with the workspace's tests.
   refused as "`the test: true`"; a loop body with a `let` kept as a `fn` (`ids.contains(&c.user)`
   in the target); a filter then a map as two loops with a `Vector` between; steps named by
   their term (`s215`); `fields_by_name`'s `flat` cell (and its `same_0`), for the designer.
+## Event fixes: matching, per-step sending, keyed lists on the page (2026-11-27, branch `ev-fix`)
+
+- **`a: AttributeChanged` never matched on the page.** Not a fault in matching: with
+  `html.graph` in scope, `a` is its link element, and a name something in scope says something
+  about is read in a pattern (Taking apart). The arm asked "in `a` and in `AttributeChanged`",
+  which no event is; the two are open structs whose meet is not empty, so `E-PATTERN-NEVER`
+  could not refuse it, and inside `html.graph` `a` is a set of its own file, which
+  `W-PATTERN-READS` did not warn about. Fixed: the arm is `changed: AttributeChanged`; and
+  `W-PATTERN-READS` now also warns about a name before `:` in a pattern that is read because a
+  file has it (`lint_read_before_set` in `matching.rs`): written so, it looks as if it names
+  the part, and it names nothing. To test against both on purpose: `_: a: S`.
+- **`events_in is [.._, Delete, .._]` refused with two `Delete`s.** `walk_seq` decided whether
+  a pattern makes names from its spelling (`Pattern::names`), which counts `Delete`, a name
+  that is read. It now walks the parts with `never` and asks whether any name was made, so a
+  name that is read makes none (and a field whose pattern names nothing, which is named, counts).
+- **A `Machine` with a field `n` had no `states`.** `states: [{ ..m, steps: ^steps[0..n] } for n
+  in …]` read the copy's field `n` inside the copy's braces (every field copied is a name
+  there). Now `before` is the copy, written as a list's `rest`: `match steps { [_] => None, _ =>
+  { ..m, steps: ^steps[0..^steps.len - 1] } }`, and `states: [..(before.states ?? []), m]`; the
+  only name read inside the copy's braces is `^steps`. (`^n` could not be used: the check that
+  `^` hides something sees only the names written in the braces, not those copied. A helper
+  struct holding `m` as a field was tried: a value with no value then made the helper have
+  none, and the error blamed `states` as "worked out from itself".)
+- **A `Machine` that is a `Sender` answers its steps.** `Sender` has `handled: (Handling: { of:
+  s }).handled`: a machine's `steps`, else `events_in`. The runtime sends `events_out` each time
+  `handled` gains a member (it read `events_in` before); a sender first met answers its newest
+  when it is the event being handled or one no one sent (`Init`), so a machine's `Init` step
+  sends at `Start`. Case 10 no longer tests `events_in[-1] is (in on)`.
+- **Keyed lists on the page.** `keyed_rows` is an `Html` with a kind id, written as a member of
+  a `body` (`ul: { body: keyed_rows: { rows } }`); `nodes_of` (and `graph_html::commands::nodes`)
+  show it as its rows. `BrowserPage` finds it (`inside_members`, `members_of`, `members_parts`)
+  and makes one part per list (`keyed_parts`): a `Watch` on its rows as shown (`pairs`,
+  `[key, row]`) that sends `KeyedChanged { at, before, old, new }`, answered with
+  `keyed_changes`, and the parts of each row in a struct keyed by the row's key, so the
+  runtime's memory of a row's watches follows the row. OPEN_QUESTIONS 99, 5c.
+- **Found along the way:** a program that includes `html.graph` shares its file scope, so a
+  pattern name in `html.graph` that a program also defines is read, not made. A first version
+  of `keyed_rows` walked `[row for [_, row] in pairs]`, and a test program's own `row` made it
+  a test against that struct (`E-NOT-LIST` far away, in `attrs_of`). The names are now
+  `shown_row`, `row_key`, `row_name`; the hazard is OPEN_QUESTIONS 75's, for every pattern of
+  an included file.
+- **Tests:** `s04_lists::a_name_the_pattern_reads_makes_no_name_so_any_one_way_is_enough`,
+  `s03_name_patterns::a_name_before_a_colon_that_is_read_says_so`, `events.rs`
+  (`a_machine_that_sends_answers_each_step_and_init_first`, case 10 with ticks),
+  `page_events.rs` (an attribute that changes; a todo list on the page carried out on a
+  `patch::Dom`; no `W-PATTERN-READS` from the libraries). Targets: `events_page.rs` has
+  `disabled: count >= 3` (one `SetAttribute`), `events_timer.rs` drops the step test,
+  `events_todos.rs` sends a second `Delete`.

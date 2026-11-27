@@ -5220,8 +5220,8 @@ front moves (`graph_html::patch` before, React's simple case).
 
 **I. A keyed list's rows.** The design watches "its keys". To put a new row in, its view is
 needed too, so `keyed_changes` takes the two `OrderedMap`s (`old`, `new`), and the rows are
-shown with their keys by `keyed_rows` (`ul: { body: (keyed_rows: { rows }).shown }`), so the
-page and the commands name each row the same way. Case 8 of the design writes
+shown with their keys by `keyed_rows` (`ul: { body: keyed_rows: { rows } }`, so the page
+can find the list: question 99, 5c), so the page and the commands name each row the same way. Case 8 of the design writes
 `[r for r: { removed: false } in rows.values]`, which loses the keys; written with
 `keyed_rows` over the rows kept, it keeps them.
 
@@ -5252,14 +5252,21 @@ an event against it. Built: `on: [Push, Lock, Unlock]`, and `steps` keeps `e: (i
 Under reading 2 of question 95 the design's spelling would work as written. *Recommendation:*
 settle question 95 first; until then the list.
 
-**4. A machine that sends answers every event, not only its steps.** Case 10's `TimedDoor`
-sends on `[before.state, state]`; a `Tick` it hears is not a step, so `before` and `state`
-are still those of the last `Push`, and the timer would be asked for again on each tick.
-Built: case 10 tests that the newest event is a step, `match [events_in[-1] is (in on),
-before.state, state]`. *Other options:* (a) give `Machine` a field `stepped: events_in[-1] is
-(in on)`; (b) make a `Machine`'s `events_out` be read only on its steps (a rule about which
-events a sender answers, against "a sender sends each time its `events_in` gains an event").
-*Recommendation:* (a) if it comes up again; it is one line of library.
+**4. A machine that sends answers its steps, not every event it hears** (changed
+2026-11-27). Case 10's `TimedDoor` sends on `[before.state, state]`; a `Tick` it hears is not
+a step, so `before` and `state` are still those of the last `Push`, and the timer would be
+asked for again on each tick. First built with case 10 testing that the newest event is a
+step (`match [events_in[-1] is (in on), before.state, state]`). *Built now:* a sender answers
+the events it handles, its field `handled`, worked out in the library (`Handling`, beside
+`Hearing`): a `Machine`'s `steps` (`Init`, then each event that fits `on`), else every event
+it receives (`events_in`). The runtime sends `events_out` each time `handled` gains a member,
+so case 10 is written as the design writes it. `Init` is a step too: a machine that sends
+answers it where it begins (at `Start` for a statement), since a sender first met answers its
+newest member when that is the event being handled or one no one sent. *Other options:* (a) a
+field `stepped: events_in[-1] is (in on)` the program tests; (b) a rule in the runtime about
+machines (`steps` read instead of `events_in` because the thing is a `Machine`), which is the
+special case the library's `Handling` replaces. The design's sentence "a sender sends each
+time its `events_in` gains an event" becomes "each time it handles one".
 
 **5. A watch sends to a thing, so the thing needs an id.** "Sends `on_change` to the thing
 that declared this watch" has to be an address, and an address is an id: the nearest value
@@ -5279,10 +5286,27 @@ without the compiler's help: `BrowserPage` lists every text and attribute of its
 as that text, so a text that comes and goes is `Insert`ed or `Remove`d. The whole page goes
 out on `Start` (and `Connected`, sent to the channel `"connected"`), as `(Diff: { from: [],
 to: view }).changes`. Watching every part costs a look at each per event; the compiler's
-list would keep only those that can change. A keyed list (`keyed_changes`) is not watched as
-one part yet: its rows' parts are watched by place, so a row added or removed shifts the
-watches after it (`not-built-yet`). A thing shown in a `body` is a `Component` (shown as its
-`view`), as `html.graph` already had it: the design's case 11 writes plain things there.
+list would keep only those that can change. A thing shown in a `body` is a `Component` (shown
+as its `view`), as `html.graph` already had it: the design's case 11 writes plain things there.
+
+**5c. A keyed list on the page** (built 2026-11-27). A keyed list is written as a member of a
+`body`, `ul: { body: keyed_rows: { rows } }` (it was `(keyed_rows: { rows }).shown`, which
+leaves only the rows, and the page could not tell they were one list). `keyed_rows` is an
+`Html` with a kind id of its own; in a `body` it is its rows (`nodes_of`), and `BrowserPage`
+finds it (`members_of`, `members_parts`) and puts one `Watch` on it, whose value is its rows
+as shown, each `[key, row]` (`pairs`), and which asks `keyed_changes { at, before, old, new }`
+(`before`: how many nodes come before the rows in their element). So a todo added is one
+`Insert` by place, of the row with its key, and a row deleted leaves by its `on_removed`. The
+parts inside each row are watched by its key (`keyed_parts`'s `rows`, a struct with one field
+per key), so a row put in or taken out moves no other row's watches. *Choices:* (1) the
+watched value is the rows as shown, not the `OrderedMap` of things itself: the commands need
+only what each row shows (a gone row's `on_removed`, a new row's HTML), and the things
+(receivers with their whole history) would be copied into the log on each change; (2) a key
+used again after its row left meets the memory its old row's watches left (the runtime
+forgets nothing): its parts would ask for commands against the old row, after the list's
+`Insert` put the new row in. Keys made from a count (`id[n]`) are never used again.
+*Recommendation:* keep both; (2) wants the runtime to forget a watch that is not reached,
+which is a rule to decide with "the history doesn't grow".
 
 **6. What is live: a definition is not.** "The places listeners can sit are the live values,
 reached from the statements." Read literally, a definition whose fields are all known

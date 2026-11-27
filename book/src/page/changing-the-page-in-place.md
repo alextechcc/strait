@@ -147,9 +147,11 @@ rows_changed: (keyed_changes: {
 //  Insert: { at: [{ place: 0 }, { place: 2 }], html: li: { key: 4, body: "jam" } }]
 ```
 
-A keyed list's rows are shown with their keys: `ul: { body: (keyed_rows: { rows }).shown }`
-gives each row the key it has in the map, so the page and the commands name each row the
-same way. `before` is how many other nodes come before the rows in their element. A row that
+A keyed list's rows are shown with their keys: `ul: { body: keyed_rows: { rows } }` gives each
+row the key it has in the map, so the page and the commands name each row the same way. In a
+`body` a `keyed_rows` is its rows, side by side; on a page that runs on events
+(`BrowserPage`, [The outside world](../state/the-outside-world.md)) it is one part, watched
+whole, which asks `keyed_changes`. `before` is how many other nodes come before the rows in their element. A row that
 stays and changed inside asks for its own commands, as any other part does. The first time a
 part is asked, `old` is `None` and it asks for nothing: the page's first `Insert` put it in.
 

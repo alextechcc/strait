@@ -15,7 +15,8 @@
 //! # A run
 //!
 //! A handed-in event is appended to the log. Then each event of the log not yet handled is
-//! handled in turn: every `Sender` whose `events_in` gained it sends its `events_out`, appended
+//! handled in turn: every `Sender` whose `handled` gained it (the events it receives, or a
+//! `Machine`'s steps, `events.graph`'s `Handling`) sends its `events_out`, appended
 //! after it, senders in the order each is first reached (statements in written order, and
 //! within one, depth first). So all answers to one event come before any answer to those
 //! answers. When none is left, every `Watch` compares its value with what it last saw, and
@@ -323,7 +324,7 @@ pub struct App {
     kinds: HashSet<String>,
     ids: Ids,
     log: Vec<Entry>,
-    /// How many events each live receiver had heard at the last event handled.
+    /// How many events each live sender had handled (its `handled`) at the last event.
     heard: HashMap<String, usize>,
     /// What each watch last saw.
     watched: HashMap<String, Data>,
@@ -534,14 +535,16 @@ impl App {
         .with_help("an event that answers itself, or two things that answer each other, without a case that sends nothing")
     }
 
-    /// Handles the event at `k`: each sender whose `events_in` gained it sends its
-    /// `events_out`, appended to the log after everything already there.
+    /// Handles the event at `k`: each sender whose `handled` (what it answers: the events it
+    /// receives, or a `Machine`'s steps) gained a member sends its `events_out`, appended to
+    /// the log after everything already there.
     fn step(&mut self, k: usize) -> R<()> {
         self.program_at(k + 1)?;
         let (p_len, p) = self.at.take().unwrap();
         let mut heard = std::mem::take(&mut self.heard);
         let entry = self.log[k].clone();
         let kinds = &self.kinds;
+        let log = &self.log[..=k];
         let r = p.request(|ev| -> R<(Vec<Entry>, bool)> {
             let (live, _) = walk(ev, kinds)?;
             let mut sent = Vec::new();
@@ -552,21 +555,25 @@ impl App {
                         inside = true;
                     }
                 }
-                if !l.receiver {
+                if !l.sender {
                     continue;
                 }
-                let ein = ev.get_field(l.value.clone(), "events_in", sp())?;
-                let len = list_len(ev, &ein)?;
+                let handled = ev.get_field(l.value.clone(), "handled", sp())?;
+                let len = list_len(ev, &handled)?;
                 let before = heard.insert(l.key.clone(), len);
                 let gained = match before {
                     Some(b) => len > b,
-                    // a receiver first met: it gained this event when its newest is this one
+                    // a sender first met (at the start, or made by this event): it answers its
+                    // newest when that is this event, or one no one sent (a `Machine`'s `Init`,
+                    // its first step, taken where it begins); what it heard from before it was
+                    // there is not answered
                     None => len > 0 && {
-                        let last = ev.index(ein.clone(), num(len - 1), sp())?;
-                        data_of(ev, last, 0)? == entry.event
+                        let last = ev.index(handled.clone(), num(len - 1), sp())?;
+                        let last = data_of(ev, last, 0)?;
+                        last == entry.event || !log.iter().any(|e| e.event == last)
                     },
                 };
-                if !gained || !l.sender {
+                if !gained {
                     continue;
                 }
                 let out = ev.get_field(l.value.clone(), "events_out", sp())?;
