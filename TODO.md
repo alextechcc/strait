@@ -199,6 +199,10 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 
 ## Library and compiler gaps found along the way
 
+- **A list that contains itself is not refused** (found 2026-11-27): `xs: [..xs, 1];` builds, and
+  the REPL answers `xs.len, where xs: [..xs, 1]`; no list is one longer than itself, so it should
+  be `E-NEVER` (book: Sets and self, "What can go wrong").
+
 - `.sum` of a list that may be empty should be 0. Today it is refused.
 - Lists have no `.last`.
 - `[.._, v]` is not built for lists whose length is known only as the program runs.
