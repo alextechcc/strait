@@ -933,6 +933,7 @@ for `trip`), or the first thing it refuses.
 | `trip.rs` | tour 11's `trip + walk`, `walk < trip`, `convert`, with the amounts from Rust | units of one dimension added, compared and converted at run time (an offset too: °C to K) | 169 | 134 |
 | `events_todomvc.rs` | `todomvc.graph`'s `TodoMvc` without its page | a `Machine` whose state is a list (six steps), `[…][-1] ?? "all"`, `match […][-1] { e: K => e.f, _ => Nobody }`, a parity read by a `match`, `before.left` | refused: `I32` where `Tags(0)` is wanted (`edited`) | 127 |
 | `events_board.rs` | `board.graph`'s board without its page | an `OrderedMap` keyed by a list a `Machine` keeps, `id[k]`, a struct that names itself (`moved`), `keep in` (a filter as a flat map), channels, `[…][-1] ?? 0` | refused: `trim` of a `Str` (in the `Machine`'s step) | 76 |
+| `events_watching.rs` | `examples/events/04_watching.graph` with its page | a `When` and a `Watch` on one kept value, `c.old ?? "nothing"` in a text, a page whose parts mix texts and elements | refused: the set of `at` (the page) | 125 |
 
 **`order.rs`.** Each input is of its set's type, so `Order` tests nothing (`Number(i32)`,
 `Code(String)`, `Items(VecList<Item>)` testing its length and each `qty` in one pass, `Option`,
@@ -1041,3 +1042,54 @@ fields. What it needs, by general cause:
 - Found in the evaluator: an event to a key with no value (`board.items.at[0]` after `Delete`)
   is refused (`E-NO-FIELD`), where the Rust drops it as heard by nobody; the test hands in no
   such event.
+
+**`events_watching.rs`.** The temperature is one `i64`; the `When` and the `Watch` remember
+nothing of their own (the value before the run, a local, is what both last saw); `changes`'
+text is kept as the text; `new()` sends the first page and the watch's first `Changed` as two
+`const` commands; each part that changed is one `Patch`, in the page's order. The generator
+refuses the page (`the set of at`), as for `events_page`. What it needs, by general cause:
+
+- **The page** (`events_page`'s list: `parts_of`, `Diff`, `text_changes`, `Command`), here with
+  a `p` whose members mix a text and elements (each its own part) and two `p`s of one text
+  (`InsideChanged` parts, a text that comes and goes).
+- **A watch on a value the program keeps has no memory**: its last look is the value before the
+  run; a `When`'s condition before is the condition of it (rule 17 keeps a field per watch).
+- **The first look's events at `Start`** worked out when compiling (`"was nothing, now 20"`), sent
+  as constants after the first page.
+- Found in the evaluator: with `html.graph`'s text written before the program (as
+  `events_page.rs`' test does) rather than included, the page does not hear its parts' first
+  `InsideChanged` at `Start`: it is sent to the host. The test includes the file.
+
+### What the generator needs for them, by priority
+
+1. **A `Machine` whose state is a list, or a struct of several fields** (`todomvc`, `board`):
+   each arm a change in place (push, `retain`, change of the matching members, a walk that
+   swaps), `before` as a whole arm, a field of the state before read before the change, text
+   fields (`trim`) in a step, `steps.len - 1` a counter. Two of the six programs, and the shape
+   of every list a page edits.
+2. **Values read off the newest events** (`todomvc`, `board`): `[x.f for x: K in events_in][-1]
+   ?? d`, `match [e for e: A | B in events_in][-1] { … _ => Id }` as an `Option`, a parity read
+   by a `match`, a closed choice of texts as an event's field (`enum Filter`).
+3. **An `OrderedMap` keyed by a kept list, with `id[k]`** (`board`): one `Vec` of values in key
+   order, each holding its key.
+4. **The page** (`watching`, and `events_page`), with watches on kept values remembering nothing
+   and the first look's events as constants.
+5. **Pay only for the types a value can be in** (`order`, `port_parser`): no `struct` per id that
+   is only an alternative, no type for a set no value Rust reads is in, no wider `enum` to
+   convert from, no `enum` for a step's value or a tag where a `Result`/`Option` is matched
+   once.
+6. **Widths from the bounds the sets give** (`order`): a list's length bounded by its set, a sum
+   bounded by its length and its members.
+7. **Fold known numbers into float arithmetic as IEEE does** (`trip`): drop `* 1.0`, `/ 1.0`,
+   `- 0.0`; keep `+ 0.0` where a `-0.0` reaches an output; `a - b < 0.0` is `a < b`; the numbers
+   named `const`s.
+8. **Walks and reads** (`order`): `match xs { [] => 0, xs => xs.sum }` is one sum; an arm's
+   binding is read for its alternative's fields; a walk of a list bounded by a small number, and
+   a choice of known texts on two inputs (`&'static str` from a `match` on the tuple), have no
+   cell; a fixed-length ASCII regex is a slice pattern; no clone to borrow.
+9. **Names and small items**: a map input is a `HashMap` with its set's alias; a result `enum` is
+   named for the export's field; a units output struct is `Quantity`; known fields per
+   alternative are associated `const`s; no `Default` where the default is not in the set.
+
+Not decided here, for the designer: how a host reads what a program on events shows when
+nothing sends it out (the event targets keep it in private fields that only their tests read).

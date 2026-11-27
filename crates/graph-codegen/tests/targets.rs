@@ -388,3 +388,6 @@ mod events_todomvc;
 
 #[path = "targets/events_board.rs"]
 mod events_board;
+
+#[path = "targets/events_watching.rs"]
+mod events_watching;
