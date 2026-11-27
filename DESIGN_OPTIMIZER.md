@@ -23,9 +23,9 @@ written in the language itself, then emits code for what is left.
   general only where that costs the Rust nothing. JavaScript (the browser side of a page)
   is a reasonable second emitter; nothing here is shaped for it beyond that.
 
-**The principle: every decision is a property you may narrow later.** Each choice a pass
+**The principle: every decision is a setting you may narrow later.** Each choice a pass
 makes (keep a step or work it out again, parallel or sequential, where rayon goes, a
-threshold, an int width, an enum's layout) is a property of a struct: un-narrowed by default,
+threshold, an int width, an enum's layout) is a setting in a struct's `optim`: un-narrowed by default,
 which means the pass chooses, and narrowed by refining the struct, in plain graphlang, in a
 file of its own, never touching the program's definitions. A profiler writes the same kind
 of file. The program says what things are; the tuning file says how they are made; the
@@ -40,10 +40,16 @@ export Report;
 export Search;
 
 // tuning.graph: how it is made, by hand or by a profiler
-Report: { memoize: Memoize, run: Parallel };      // keep each step; walk rows in parallel
-Search: { memoize: Recompute, run: Sequential };   // cheap, called often: no cells, no threads
-passes: { parallel: { at_least: 5000 } };           // the parallel pass's threshold
+Report.optim.memoize:  Memoize;        // keep each step
+Report.optim.parallel: Parallel;       // walk the rows in parallel
+Search.optim.memoize:  Recompute;      // cheap, asked often: no cells
+Search.optim.parallel: Sequential;     // and no threads
+passes.parallel.at_least: 5000;        // the parallel pass's threshold
 ```
+
+A path at the top of a file narrows its names as braces do: `Report.optim.memoize: Memoize;`
+is `Report: { optim: { memoize: Memoize } };` (decided by the designer; it lands with the
+branch `top-conditions`, being built now). Until then, the braces form says the same.
 
 How the tuning file reaches the program's definitions is question 113: recommended, the root
 reads `tuning.graph` as more statements of the program's own file, so its statements about
@@ -58,7 +64,8 @@ Words used below:
 | postlude | the library part that reads the program and says how it is to be made |
 | pass | a struct in the postlude that reads the program as data and gives choices |
 | choice | data the generator obeys, such as "keep this step in a cell" |
-| property | a field a struct may narrow to say how it is made, never what it means (`memoize`) |
+| setting | a field of a struct's `optim` that says how it is made, never what it means (`optim: { memoize: … }`) |
+| `optim` | the one field of a struct that holds its settings, so they sit in one place |
 | fact | something the compiler knows and a pass reads (a step's ops, whether Rust passes a value by value) |
 
 ## 2. One root file: `graphlang.graph`
@@ -75,8 +82,8 @@ Memoize: id;
 Recompute: id;
 Keeping: Memoize | Recompute;
 postlude: {
-    properties: ["memoize"],
-    keeping:    { of: {}, …, value: { few: …, more: …, lent: … } },
+    properties: ["optim"],
+    keeping:    { optim: {}, …, value: { few: …, more: …, lent: … } },
 };
 ```
 
@@ -120,7 +127,7 @@ A pass is a struct of the postlude. The generator narrows it with what it asks a
 reads its `value`, as a program narrows any computation:
 
 ```graph
-(postlude.keeping: { of: main.App }).value   // { few: Recompute, more: Memoize, lent: Memoize }
+(postlude.keeping: { optim: main.App.optim }).value   // { few: Memoize, more: Memoize, lent: Memoize }
 ```
 
 - **What it reads.** Today: the program through `main` (walked with `for k: v in main`, read
@@ -144,8 +151,8 @@ reads its `value`, as a program narrows any computation:
   each pass that cares: `Debug` keeps the generated Rust close to the program (no inlining,
   every step named), `Release` takes every pass. Not built.
 - **Choosing a policy.** Two levels, both plain graphlang:
-  - **Properties.** A struct narrows a property to choose for itself; un-narrowed, the
-    property is its whole set and the pass chooses (section 5). This is how a user, or a
+  - **Settings.** A struct narrows a setting in its `optim` to choose for itself; un-narrowed,
+    the setting is its whole set and the pass chooses (section 5). This is how a user, or a
     profiler, refines a finished program without changing what it means.
   - **Switching a pass.** `passes: { keep: false }` in main, read by the postlude through
     `main` with `get`, as it reads `mode` (syntax question G, option 1, taken). Adding a
@@ -170,7 +177,7 @@ A pass may change what the Rust costs, never what it gives. For each pass:
 - **Targets**: where a pass changes the default Rust, its target in
   `crates/graph-codegen/tests/targets/` is written first.
 
-## 5. The first property: `memoize`
+## 5. The first setting: `optim: { memoize }`
 
 The designer (OPEN_QUESTIONS 79): "a property on all structs for users customizing elements
 of the emitted implementation. The first to consider is memoization. `memoize: Memoize |
@@ -182,33 +189,34 @@ emit, regular, easily read graphlang."
 App: { n: Int32, m: Int32, double: n * 2, label: f"{n} items" };
 export App;
 
-// later, from a profiler or by hand:
-App: { memoize: Memoize };
+// later, from a profiler or by hand (the path form, with `top-conditions`):
+App.optim.memoize: Memoize;
 ```
 
 **Built** (Memoize and Recompute, for structs Rust runs):
 
 - `Memoize`, `Recompute` and `Keeping` in the postlude part; `postlude.keeping` reads the
-  struct's own `memoize` (the generator gives it `main.App`; it walks only the struct's
-  names, so none of its values is worked out), and when it says none, chooses: a few
+  struct's own `memoize` (the generator gives it the struct's `optim`, `main.App.optim`, or
+  `{}` when the struct writes none; the program's values are never walked), and when it
+  says none, chooses: a few
   operations on a value Rust passes by value are worked out again (a cell costs about what it
   saves), more work is kept, a lent value (text, list, struct) is kept to be lent.
 - The lowering asks the pass once per struct Rust runs (`lower.rs`, `postlude_keeping`) and
   hands the generator a `Keeping`; the generator (`lazy.rs`) works out each step's kind (its
   facts) and does what the choice for that kind says.
-- `postlude.properties` lists `memoize`: a struct's `memoize` is said to the compiler, so it is
-  not an output in Rust (no `App::MEMOIZE` constant, no getter).
+- `postlude.properties` lists `optim`: a struct's `optim` is said to the compiler, so it is
+  not an output in Rust (no `App::OPTIM` constant, no getter).
 - Left to the pass, the Rust is what it was before: the rule moved, it did not change.
 
 The designer's points to settle, with the answers taken here:
 
 - **Not narrowed means the compiler chooses.** Built so: an un-narrowed `memoize` is not given
-  a value; the pass reads that the struct has no field of that name and chooses. No default.
+  a value; the pass reads that `optim` has no field of that name and chooses. No default.
 - **Refining later, as plain graphlang.** Statements about one name in one file combine, so
-  `App: { memoize: Memoize };` anywhere in main refines `App`. From another file it needs
+  `App: { optim: { memoize: Memoize } };` anywhere in main refines `App`. From another file it needs
   question 47's rule (a file adding a piece to an included definition): today a statement
   about an included name makes a new name. **Recommendation:** a tuning file is the one that
-  includes the app (`include "app.graph"; App: { memoize: … };` does not refine; it hides),
+  includes the app (`include "app.graph"; App: { optim: … };` does not refine; it hides),
   so take question 47's widening rule, or let `main.graph` include `tuning.graph` after the
   app as pieces of the same file. (Question 113.)
 - **Meaning never changes.** Tested: three builds of one program agree.
@@ -220,15 +228,28 @@ The designer's points to settle, with the answers taken here:
   wanted, is a fourth member (`MemoTable`). Name `capacity` rather than `depth` (what LRU
   caches say, and `depth` reads as recursion depth); `Int: > 0` rather than a new
   `PositiveInt`. (Question 114.)
-- **Walks and user fields.** A struct that writes `memoize` has it as a field: a walk, `data`
-  and `repr` meet it. **Recommendation:** accept it in the language (it is a field the user
-  wrote, and `Only` must allow it), and keep it out of the Rust outputs only, through
-  `postlude.properties` (built). A user who wants a data field named `memoize` cannot have
-  one in a struct Rust runs; the postlude refuses a `memoize` that is not a `Keeping` with an
-  error naming the field (not built: today it is taken as unsaid). (Question 115.)
+- **One place: `optim`** (the designer: "maybe they're all in a 'optim' substruct so they're
+  easier to sequester in one place"). Every implementation setting, `memoize` now and
+  `parallel`, thresholds and representation later, is a field of one struct, a struct's
+  `optim`: `fib: { optim: { memoize: LRU: { capacity: 1000 }, parallel: Sequential } };`.
+  - **Rust outputs**: `postlude.properties` is `["optim"]`, so the lowering leaves `optim` out
+    of the struct's inputs and outputs (built: no constant, no getter, nothing in
+    `…Outputs`). The pass is given the struct's `optim` (`{}` when it writes none) and walks
+    only that small struct, never the program's values.
+  - **Walks, `data`, `repr`**: a struct that writes `optim` has it as a field, so
+    `for k: v in s`, `data`, `repr` and the derives meet it. **Recommendation:** leave it so
+    in the language (no special case in `for`; `Only` allows it, since the struct writes
+    it), and let `data` and `repr`, which are written in the prelude, leave out the
+    postlude's `properties` by reading that list, as they read `notation` today. Not built.
+  - **A user's own field `optim`**: in a struct Rust runs it is read as settings. The postlude
+    refuses one that is not a struct of known settings, with an error naming the field and
+    saying `optim` is the compiler's (not built: today a `memoize` that is not a `Keeping` is
+    taken as unsaid). A program that wants a data field of that name renames it: one name
+    taken, not one per setting (question 115).
 - **Steps inside a struct.** `memoize` is per struct; the pass's choice is per kind of step.
-  A field that wants its own choice is a struct of its own (`speed: Quantity: { …, memoize:
-  Memoize }`). Per-field narrowing (`memoize: { total: Recompute }`) is possible later.
+  A field that wants its own choice is a struct of its own (`speed: Quantity: { …, optim: {
+  memoize: Memoize } }`). Per-field settings (`optim: { fields: { total: { memoize:
+  Recompute } } }`) are possible later.
 
 ## 6. Configuring passes, and an execution strategy
 
@@ -238,7 +259,7 @@ parallel independent calculations, and able to spit out an execution strategy so
 **Configuration is plain graphlang**, at three levels, each read by the passes through
 `main` as `memoize` is:
 
-- **per definition**: a property the struct narrows (`memoize`, and `run` below);
+- **per definition**: a setting in the struct's `optim` (`memoize`, and `parallel` below);
 - **per pass**: `passes: { keep: { window: 100 }, inline: false };` in main, one field per
   pass, each the pass's own settings (an un-narrowed setting is the pass's choice);
 - **per mode**: a pass reads `mode` and picks its defaults from it (`Debug`: nothing
@@ -263,7 +284,7 @@ steps (`v.graph`: each step's `reads`) are the dependency graph, so a pass can f
 
 ```graph
 App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
-App: { run: Parallel };            // or Sequential; left alone, the pass chooses
+App: { optim: { parallel: Parallel } };   // or Sequential; left alone, the pass chooses
 
 // what the pass gives for App (sketch)
 { steps: [
@@ -273,8 +294,8 @@ App: { run: Parallel };            // or Sequential; left alone, the pass choose
 ] }
 ```
 
-- **The setting.** `run: Parallel | Sequential` on a struct, a property like `memoize`
-  (listed in `postlude.properties`); un-narrowed, the pass chooses. `Parallel` says "where
+- **The setting.** `optim: { parallel: Parallel | Sequential }` on a struct, beside
+  `memoize`; un-narrowed, the pass chooses. `Parallel` says "where
   the work is independent and big enough", never "change what it means".
 - **Cost thresholds.** Parallel work costs a task's start (microseconds) and its memory
   traffic; a pass that splits tiny work makes the program slower. The pass takes a step to
@@ -298,7 +319,7 @@ App: { run: Parallel };            // or Sequential; left alone, the pass choose
     what tasks share must be `Send`/`Sync` (the generated types are plain data, so they are;
     a store named with `export X = path;` that is not makes the pass choose sequential, with
     a warning); `join` costs a task's start, so tiny work stays sequential (the threshold
-    above, or the struct's `run`); and a build for a target without threads (`no_std`, the
+    above, or the struct's `optim.parallel`); and a build for a target without threads (`no_std`, the
     book's sensor chapter; wasm without threads) gets the sequential code, whatever the
     strategy says: the target is a fact the pass reads.
   - A few operations over a fixed-size array of numbers stay a plain loop, which Rust's
@@ -307,16 +328,16 @@ App: { run: Parallel };            // or Sequential; left alone, the pass choose
   inside a run, the watches and pieces that answer one event may be independent, but their
   order is the log's order, so a parallel run must merge what they send in that order. Not
   before the single-thread runtime is done.
-- **Tests.** The sequential form is the meaning. Each program built with `run: Sequential`
-  and with `run: Parallel` gives the same outputs, the same refusals and the same events in
+- **Tests.** The sequential form is the meaning. Each program built with `parallel: Sequential`
+  and with `parallel: Parallel` gives the same outputs, the same refusals and the same events in
   the same order; a float sum in parallel is the one place where the two may differ (the
   order of additions), so a parallel reduce of floats is chosen only for a reduce the
   prelude's laws say is associative for that type (whole numbers, not `Float64`), unless the
-  struct narrows `run: Parallel` itself, which then accepts the difference (a warning,
+  struct narrows `parallel: Parallel` itself, which then accepts the difference (a warning,
   `W-FLOAT-ORDER`, says so).
 
 Not built: all of section 6. It needs the residual steps with paths (section 8, step 5) to
-name what runs where; `run` and the thresholds can be added as `memoize` was.
+name what runs where; `parallel` and the thresholds can be added as `memoize` was.
 
 ## 7. Candidate passes, in order of value
 

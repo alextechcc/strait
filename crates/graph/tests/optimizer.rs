@@ -1,6 +1,7 @@
 //! The postlude's first pass (`DESIGN_OPTIMIZER.md`, `graphlang.graph`): how the steps of a
-//! struct Rust runs are kept, `memoize`. Its choices on small programs, the Rust each choice
-//! makes, and the three builds of one program agreeing on every output.
+//! struct Rust runs are kept, a struct's `optim: { memoize: … }`. Its choices on small
+//! programs, the Rust each choice makes, and the three builds of one program agreeing on
+//! every output.
 
 use graph_compiler::{Export, Keep, Keeping};
 
@@ -66,15 +67,15 @@ fn left_alone_the_pass_chooses_a_cell_for_work_and_none_for_a_few_operations() {
 #[test]
 fn a_struct_that_says_memoize_is_kept_whole() {
     let all = Keeping { few: Keep::Memoize, more: Keep::Memoize, lent: Keep::Memoize };
-    assert_eq!(keeping(&program(", memoize: Memoize")), all);
+    assert_eq!(keeping(&program(", optim: { memoize: Memoize }")), all);
     // said in a statement of its own, as a profiler would add it
-    assert_eq!(keeping(&format!("{}App: {{ memoize: Memoize }};\n", program(""))), all);
+    assert_eq!(keeping(&format!("{}App: {{ optim: {{ memoize: Memoize }} }};\n", program(""))), all);
 }
 
 #[test]
 fn a_struct_that_says_recompute_keeps_only_what_rust_lends() {
     assert_eq!(
-        keeping(&program(", memoize: Recompute")),
+        keeping(&program(", optim: { memoize: Recompute }")),
         Keeping { few: Keep::Recompute, more: Keep::Recompute, lent: Keep::Memoize }
     );
 }
@@ -87,23 +88,23 @@ fn the_choice_is_the_rust_each_step_is_written_as() {
     assert_eq!(f.matches("OnceCell").count(), 2, "{f}");
     assert!(f.contains("label") && f.contains("all"), "{f}");
     // `Memoize`: a cell for every step
-    let code = expand(&program(", memoize: Memoize"));
+    let code = expand(&program(", optim: { memoize: Memoize }"));
     let f = app_fields(&code);
     assert_eq!(f.matches("OnceCell").count(), 5, "{f}");
     // `Recompute`: only the text, which Rust lends
-    let code = expand(&program(", memoize: Recompute"));
+    let code = expand(&program(", optim: { memoize: Recompute }"));
     let f = app_fields(&code);
     assert_eq!(f.matches("OnceCell").count(), 1, "{f}");
     assert!(f.contains("label"), "{f}");
 }
 
 #[test]
-fn memoize_is_said_to_the_compiler_and_is_no_output() {
-    let code = expand(&program(", memoize: Memoize"));
-    assert!(!code.contains("MEMOIZE") && !code.contains("fn memoize"), "{code}");
+fn optim_is_said_to_the_compiler_and_is_no_output() {
+    let code = expand(&program(", optim: { memoize: Memoize }"));
+    assert!(!code.contains("OPTIM") && !code.contains("fn optim"), "{code}");
     let outputs = &code[code.find("pub struct AppOutputs {").unwrap()..];
     let outputs = &outputs[..outputs.find('}').unwrap()];
-    assert!(!outputs.contains("memoize"), "{outputs}");
+    assert!(!outputs.contains("optim"), "{outputs}");
 }
 
 mod left {
@@ -117,7 +118,7 @@ mod left {
 mod memo {
     graph::graph! {
         App: { n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m,
-               big: total > 10, label: f "{n} items", all: xs.sum, memoize: Memoize };
+               big: total > 10, label: f "{n} items", all: xs.sum, optim: { memoize: Memoize } };
         export App;
     }
 }
@@ -126,7 +127,7 @@ mod again {
     graph::graph! {
         App: { n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m,
                big: total > 10, label: f "{n} items", all: xs.sum };
-        App: { memoize: Recompute };
+        App: { optim: { memoize: Recompute } };
         export App;
     }
 }

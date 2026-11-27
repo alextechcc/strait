@@ -30,8 +30,8 @@ include "main.graph" as main;
 twice. The **postlude** reads the program through `main` and says how it is to be made, as
 data the Rust generator obeys. Its parts are fields of one struct, `postlude`, so a program
 sees two names from it, `main` and `postlude`, and its own name of either spelling hides the
-library's. The first part is the choice of how a struct Rust runs keeps its steps, a
-struct's `memoize` ([What the compiler makes](../rust/what-the-compiler-makes.md)). The three
+library's. The first part is the choice of how a struct Rust runs keeps its steps, which a
+struct may make itself in its `optim` ([What the compiler makes](../rust/what-the-compiler-makes.md)). The three
 parts are one library: none comes before another, and the postlude is worked out only when
 the generator reads it.
 

@@ -5624,27 +5624,28 @@ program without a page. (b) A library widens the postlude's passes (question 47'
 **Recommendation: (a) now, (b) once question 47 is decided**, with the checker of the passes'
 output (DESIGN_OPTIMIZER.md section 3) guarding what a library's pass may say.
 
-## 113. Refining a struct's `memoize` from another file (raised 2026-11-27 with question 79's memoize)
+## 113. Refining a struct's `optim` from another file (raised 2026-11-27 with question 79's memoize)
 
 **What it is.** The designer: "write your whole app, and then later, refine your types to
 include these memoize as a profile driven optimizer would emit". Statements about one name
-in one file combine, so in the app's own file `App: { memoize: Memoize };` refines `App`.
-From another file it does not: a statement about an included name makes a new name that hides
-it there (book, "Where a name is looked for").
+in one file combine, so in the app's own file `App.optim.memoize: Memoize;` (the path form,
+being built on branch `top-conditions`) or `App: { optim: { memoize: Memoize } };` refines
+`App`. From another file it does not: a statement about an included name makes a new name
+that hides it there (book, "Where a name is looked for").
 
 ```graph
 // tuning.graph, written by a profiler
 include "app.graph";
-App: { memoize: Memoize };   // today: a new App, hiding app.graph's, in tuning.graph only
+App.optim.memoize: Memoize;   // today: a new App, hiding app.graph's, in tuning.graph only
 ```
 
 **What other languages do.** GCC/Clang `-fprofile-use` read a profile file beside the code;
-Rust's PGO likewise; Java's JIT decides at run time; C# `[MethodImpl]` attributes are in the
-code.
+Rust's PGO likewise; Halide writes a schedule apart from the algorithm; C# `[MethodImpl]`
+attributes are in the code.
 
 **Options.** (a) Tuning lines go in the app's own file. (b) Question 47's widening rule lets
-a file add a piece to an included definition (`App: ^App: { memoize: … }`). (c) A tuning file
-is read as more statements of `main.graph` (the root includes it with the program).
+a file add a piece to an included definition. (c) A tuning file is read as more statements
+of `main.graph` (the root includes it with the program).
 
 **Recommendation: (c)** for the profiler's file (it is the program's own tuning: no new
 scope rule), and (b) if question 47 is decided that way.
@@ -5656,8 +5657,8 @@ generated `OnceCell`s do), and answers kept across many values of one definition
 their givens (a memo table: `fib: { n, value: … }` asked for many `n`).
 
 ```graph
-App: { …, memoize: Memoize };                   // each field of the one App, kept
-fib: { n: Nat, value: …, memoize: LRU: { capacity: 1000 } };   // answers for the last 1000 n
+App: { …, optim: { memoize: Memoize } };                    // each field of the one App, kept
+fib: { n: Nat, value: …, optim: { memoize: LRU: { capacity: 1000 } } };   // the last 1000 n
 ```
 
 **What other languages do.** Python's `functools.lru_cache(maxsize=…)` and `cache`; Leptos
@@ -5671,29 +5672,33 @@ table, `MemoTable`.
 **Recommendation: (a)**, `capacity` and `Int: > 0` (no new `PositiveInt`). Built: `Memoize`
 and `Recompute` for structs Rust runs; `LRU` needs a table the generator does not make yet.
 
-## 115. A struct's `memoize` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize)
+## 115. A struct's `optim` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `optim` is the designer's, the same day)
 
-**What it is.** A struct that writes `memoize: Recompute` has it as a field: `for k: v in s`,
-`data`, `repr` and a closed struct (`Only`) meet it. And a program may already have a field
-called `memoize` meaning something else.
+**What it is.** Every implementation setting is a field of one struct, a struct's `optim`
+(the designer: "maybe they're all in a 'optim' substruct so they're easier to sequester in
+one place"). A struct that writes `optim` has it as a field: `for k: v in s`, `data`, `repr`
+and a closed struct (`Only`) meet it. And a program may already have a field called `optim`
+meaning something else.
 
 ```graph
-App: { n: Int32, double: n * 2, memoize: Recompute };
-[k for k: _ in App]          // ["double", "memoize", "n"]
+App: { n: Int32, double: n * 2, optim: { memoize: Recompute } };
+[k for k: _ in App]          // ["double", "n", "optim"]
 ```
 
 **What other languages do.** Annotations and attributes (Java, C#, Rust) live beside the
 fields, never among them; Python decorators wrap the function, not its data.
 
-**Options.** (a) A field like any other in the language; kept out of the Rust outputs only,
-through the postlude's `properties` list (built); a `memoize` that is not a `Keeping` is an
-error naming the field. (b) Out of walks too: a walk skips the postlude's properties (a
-special case in `for`). (c) Said outside the braces (question 79's option (d), `build: { App:
-{ memoize: … } }`): no field at all, but not "refine your types" as the designer put it.
+**Options.** (a) A field like any other in the language; kept out of the Rust outputs
+through the postlude's `properties` list (built), and out of `data` and `repr` by those
+prelude definitions reading the same list (as they read `notation`); an `optim` that is not
+a struct of known settings is an error naming the field. (b) Out of walks too: a walk skips
+it (a special case in `for`). (c) Said outside the braces (`build: { App: { … } }`): no
+field at all, but not "refine your types".
 
 **Recommendation: (a)**: no special case in the language; a struct Rust runs cannot have a
-data field called `memoize`. The error for a `memoize` that is not a `Keeping` is not built
-(today it is taken as unsaid).
+data field called `optim` (one name taken, not one per setting). Built: out of the Rust
+outputs. Not built: `data`/`repr`, and the error (today a `memoize` that is not a `Keeping`
+is taken as unsaid).
 
 ## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6)
 
@@ -5703,7 +5708,7 @@ strategy (tasks, parallel walks, SIMD) that the Rust generator follows.
 
 ```graph
 App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
-App: { run: Parallel };     // or Sequential; left alone, the pass chooses
+App.optim.parallel: Parallel;     // or Sequential; left alone, the pass chooses
 ```
 
 **What other languages do.** Rayon makes the choice explicit (`par_iter`) and adaptive
@@ -5712,7 +5717,7 @@ what is computed from how; Futhark and Halide choose parallel schedules in the c
 Halide's schedule written apart from the algorithm, as `run` would be; OpenMP pragmas are
 properties beside the loop.
 
-**Options.** (a) `run: Parallel | Sequential` per struct, un-narrowed meaning the pass
+**Options.** (a) `optim: { parallel: Parallel | Sequential }` per struct, un-narrowed meaning the pass
 chooses, with a size threshold per pass (`passes: { parallel: { at_least: 10000 } }`).
 (b) Only explicit: nothing runs in parallel unless a struct says `Parallel`. (c) Only the
 pass: no setting.

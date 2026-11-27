@@ -444,6 +444,17 @@ fn postlude_value(ev: &mut Ev, expr: &str) -> Result<V, Error> {
     r
 }
 
+/// Whether the program's own struct `name` writes a field `optim` (its names only: none of its
+/// values is worked out).
+fn writes_optim(ev: &mut Ev, name: &str) -> bool {
+    let own = ev.defs[..ev.n_user].iter().any(|d| !d.lib && d.scope == 0 && d.name == name);
+    let Some(i) = ev.by_name.get(name).copied().filter(|_| own) else { return false };
+    let saved = ev.save();
+    let r = ev.name_value(i);
+    ev.restore(saved);
+    matches!(r, Ok(V::Struct(sv)) if sv.has("optim"))
+}
+
 /// The implementation properties the postlude names (`postlude.properties`).
 fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
     let v = postlude_value(ev, "postlude.properties")?;
@@ -459,11 +470,11 @@ fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
 /// The postlude's choice of how the steps of the struct the program calls `name` are kept
 /// (`postlude.keeping`, `graphlang.graph`): the generator obeys it.
 fn postlude_keeping(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Keeping, Error> {
-    // the struct as the program's `main` holds it; one of an included file is not a field of
-    // `main`, and says nothing yet
-    let own = ev.defs[..ev.n_user].iter().any(|d| !d.lib && d.scope == 0 && d.name == name);
-    let of = if own { format!("main.{name}") } else { "{}".to_string() };
-    let v = postlude_value(ev, &format!("(postlude.keeping: {{ of: {of} }}).value"))?;
+    // the struct's settings, its `optim`, as the program's `main` holds it; a struct that
+    // writes none (or one of an included file, not a field of `main`) leaves every choice
+    // to the pass
+    let optim = if writes_optim(ev, name) { format!("main.{name}.optim") } else { "{}".to_string() };
+    let v = postlude_value(ev, &format!("(postlude.keeping: {{ optim: {optim} }}).value"))?;
     let V::Struct(sv) = &v else {
         return Err(Error::new("E-POSTLUDE", span, format!("`postlude.keeping` of `{name}` is not a struct")));
     };

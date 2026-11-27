@@ -1182,35 +1182,35 @@ include "main.graph" as main;
 
 // ======================================================================== the postlude
 
-// ---- implementation properties: what a struct may say about how it is made, never what it
-// means. A struct says one by narrowing it (`App: { …, memoize: Recompute }`), or another file
-// does, as a profiler would (`App: { memoize: Memoize };`). Left alone, a property is its whole
-// set, and the postlude's pass for it chooses.
+// ---- implementation settings: what a struct may say about how it is made, never what it
+// means, each a field of its `optim` (`App: { …, optim: { memoize: Recompute } }`), written
+// beside the definition or later, as a profiler would (`App: { optim: { memoize: Memoize } };`).
+// Left alone, a setting is its whole set, and the postlude's pass for it chooses.
 
 /// A struct's fields, each kept once worked out, until a given it reads changes.
 Memoize: id;
 /// A struct's fields, each worked out again at each read.
 Recompute: id;
-/// How a struct keeps its fields once worked out: its `memoize`.
+/// How a struct keeps its fields once worked out: its `optim.memoize`.
 Keeping: Memoize | Recompute;
 
 /// What the code generator reads: the passes' choices for the program (`main`). Each pass is
 /// a struct the generator narrows with what it asks about and reads `value` of.
 postlude: {
-    /// The names of the implementation properties: a field of one of these names is said to
-    /// the compiler, and is not one of the struct's outputs in Rust.
-    properties: ["memoize"],
-    /// How the steps of a struct Rust runs (`of`, one of `main`'s) are kept, for each kind of
-    /// step the Rust generator tells apart: `few`, a few operations on a value Rust passes
-    /// by value (a number, a Bool, an id); `more`, more work on such a value (a walk of a
-    /// list, a text made); `lent`, a value Rust lends (a text, a list, a struct), which must be
-    /// kept to be lent. The struct's own `memoize`, when it says one, is the choice; else this
-    /// pass chooses: a cell costs about as much as a few operations, so those are worked out
-    /// again. Only the names of `of` are walked: none of its values is worked out.
+    /// The fields said to the compiler, not to Rust: a struct's `optim`, which holds its
+    /// implementation settings, is not one of its outputs.
+    properties: ["optim"],
+    /// How the steps of a struct Rust runs are kept, given the struct's settings (its `optim`;
+    /// `{}` when it writes none), for each kind of step the Rust generator tells apart:
+    /// `few`, a few operations on a value Rust passes by value (a number, a Bool, an id);
+    /// `more`, more work on such a value (a walk of a list, a text made); `lent`, a value Rust
+    /// lends (a text, a list, a struct), which must be kept to be lent. The struct's own
+    /// `memoize`, when it says one, is the choice; else this pass chooses: a cell costs
+    /// about as much as a few operations, so those are worked out again.
     keeping: {
-        of:    {},
-        asked: match "memoize" is in [k for k: _ in of] {
-            true  => match of.memoize { k: Keeping => k, _ => None },
+        optim: {},
+        asked: match "memoize" is in [k for k: _ in optim] {
+            true  => match optim.memoize { k: Keeping => k, _ => None },
             false => None,
         },
         value: {

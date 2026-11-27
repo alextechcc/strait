@@ -3319,18 +3319,19 @@ Design: `DESIGN_OPTIMIZER.md`; questions 110 to 115.
   `load_main`, `NameDef::in_program`), so `main.x` is the program's very value of `x` and
   nothing is worked out twice. The postlude's parts are fields of one struct, `postlude`.
   New names every program sees: `main`, `postlude`, `Memoize`, `Recompute`, `Keeping`.
-- **The first pass: `memoize`.** `postlude.keeping` is given the struct as `main` holds it
-  (`main.App`), reads its `memoize` (walking only its names, so no value is worked out) and, when it says none, chooses for each kind of step the generator tells apart:
+- **The first pass: `memoize`**, a struct's setting in its `optim` (`App: { optim: { memoize:
+  Memoize } }`, the designer's one place for every setting). `postlude.keeping` is given the
+  struct's `optim` as `main` holds it (`main.App.optim`, or `{}`), reads its `memoize` and, when it says none, chooses for each kind of step the generator tells apart:
   a few operations on a value Rust passes by value `Recompute`, more work `Memoize`, a lent
   value `Memoize`. The lowering asks it once per struct Rust runs (`lower.rs`,
   `postlude_keeping`) and hands the generator `GraphExport::keeping`; `lazy.rs` writes a cell
   or a plain getter as it says. The rule moved from Rust into the language unchanged, so
-  the Rust of a struct that says nothing is what it was. `postlude.properties` (`["memoize"]`)
-  keeps a struct's `memoize` out of its Rust outputs.
+  the Rust of a struct that says nothing is what it was. `postlude.properties` (`["optim"]`)
+  keeps a struct's `optim` out of its Rust outputs.
 - Tests: `crates/graph/tests/optimizer.rs` (the pass's choices on small programs; the cells
-  each choice makes; `memoize` no output; three builds of one program agreeing as its inputs
-  change). Book: The prelude (the root file), What the compiler makes (`memoize`), Structs
+  each choice makes; `optim` no output; three builds of one program agreeing as its inputs
+  change). Book: The prelude (the root file), What the compiler makes (`optim`), Structs
   Rust runs.
-- Not built: `LRU` (a memo table across values), the error for a `memoize` that is not a
-  `Keeping`, warnings from passes, the mode and pass switches, structs written by
+- Not built: `LRU` (a memo table across values), the error for an `optim` that is not a struct of
+  known settings, warnings from passes, the mode and pass switches, structs written by
   `graph_pass` (those that may trap or call templates keep their cells as before).
