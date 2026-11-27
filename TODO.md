@@ -39,54 +39,45 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
 … what the postlude would read (question 79's export and mode data) …
 ```
 
-- The event system is in it from the start: `Entity`, `Topic`, `EventHandler`,
-  `EntityEventHandler`, `EventEmitter`, `Stateful` (one step, run over the history), the
-  collector, and `In`/`Out` for the Rust interface. One file for now; split later into
-  builtin modules it includes (`types.graph`, `events.graph`, …).
+- The event system is in it from the start (built as `events.graph`, read after the
+  prelude as one library: `Receiver`, `Sender`, `Watch`, `When`, `Machine`, the log), and
+  `In`/`Out` for the Rust interface. One file for now; split later into builtin modules it
+  includes (`types.graph`, `events.graph`, …).
 - No stages: the language has no order, so "before" and "after" were never real.
-- The library can read the program: `EventHandler`, the collector and `program` are names in
+- The library can read the program: `Receiver`, the collector and `program` are names in
   one file.
 - To settle while building: (1) `main.graph` sees the names around it, so reading `sent`
   from the app needs a lint (or a scope it cannot reach); (2) the `Sound` rule the compiler
   applies to every struct today is written on the include instead, so it is visible;
   (3) targets differ by the libraries `main.graph` includes (`html.graph`), not by the root.
 
-## State and events (design page: "Events In, Events Out"; building paused by the designer)
+## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
-- **`Machine`**: `last`, the list of the value's earlier versions, newest first (`last[1]` is
-  the value before its own newest event). Replaces `Stateful`. Needs `Self`.
+Built in the evaluator (2026-11-27): the library (`events.graph`: `Receiver`, `Sender`,
+`Watch`, `When`, `Machine`, the log, the outside world's entities) and the runtime
+(`graph_compiler::book::events::App`: `new`, `handle`, `reply`), cases 1 to 10 and 12.
+Points found while building it: OPEN_QUESTIONS 98. Still to do:
+
+- **The generator writes the `App`.** Hand-written targets exist
+  (`crates/graph-codegen/tests/targets/events_counter.rs`, `events_door.rs`): one `enum In`
+  and one `enum Out`, state kept in place, an event whose receiver is known when compiling a
+  direct update. The generator does not write them: no `App` is lowered from a program yet.
+- **The page (case 11):** `Page` in `html.graph` watching `view`, with the per-part commands
+  of `ev-page`; until then `graph-html`'s `App` (`Fields`, `Reducer`, `EventLog`) runs pages.
+- **The runners on events:** cargo-graph's runner, the web REPL's runner, `htmx-demo` and
+  `graph-runtime` still give inputs and read outputs (and kept fields with `next`); each is
+  to hand events in and carry out what comes out.
+- **What a step sees, for a machine that reads other things** (OPEN_QUESTIONS 98, point 8):
+  its earlier states are worked out with every other thing as it is now.
 - **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps
-  only what its readers still need, and drops an event once every reader has stepped past it.
-  - Each library construct states how it steps, in the language, next to its definition:
-    `Stateful` keeps its last step; `.len`, `.sum`, `.any`, `.max` keep one running value.
-    A test checks each stepping form agrees with the plain definition.
-  - An optimizer pass, run once the program is known (like a postlude), handles plain
-    comprehensions: a scan (`values[i]` reads only `values[i - 1]`) keeps its last member; a
-    filter or translation is a new stream stepped the same way; a window
-    (`events_in[n - 5..n]`) keeps a buffer; `events_in[3]` keeps that one event. Written in
-    the language once the program can be read as a value; until then the same rules live in
-    the evaluator and the generator, behind the same tests.
-  - Anything else (a reverse, a sort) keeps the whole history, with a warning naming the
-    field.
-  - Recording a log for replay is the host's choice, with snapshots of the running values.
-- **Events in, events out** (design page: "Events In, Events Out"): `App::new()` and
-  `App::handle(event)` each return the events for the host to carry out; one generated
-  `enum In`, one `enum Out`. Configuration and time are events.
-- **The page as a diff**, written in `html.graph`: the first page is the diff from `Empty`,
-  then only what changed, compared only for entities that heard the event.
-- **I/O as events**: a request out (`Read`), a reply in (`ReadCompleted`, `ReadFailed`).
-- **Subscriptions**: a field worked out from current state that says what the host should
-  keep running ("a tick every second while the door is open"); its changes go out as `Start`
-  and `Stop`.
-- **The collector's `deep`**: a walk of the program that gives each value with its path.
-- **Events whose receiver is known when compiling are not events in the generated Rust.**
-  A self-addressed event, or one to a constant target (`panel` → `counter`), becomes a direct
-  update of the receiver's state inside `handle` (`self.counter.count += 1`): no event value,
-  no queue, no log entry. Allowed where nothing else queued for the same handed-in event
-  reads or changes what the inlined step touches (the compiler knows who reads what);
-  elsewhere a real queue stays. Targets chosen while running (`r.conn`, a row by key) skip
-  the log and go straight to a `match` on the receiver. Hand-write the target first (the
-  panel and counter).
+  only what its readers still need. The evaluator's runtime keeps the whole log and compiles
+  the program again for each event (fine for the REPL and tests, slow for long runs); the
+  generated Rust keeps only the running values (the targets show it).
+  - Each library construct states how it steps, in the language, next to its definition.
+  - An optimizer pass for plain comprehensions (a scan keeps its last member, a window a
+    buffer), written in the language once the program can be read as a value.
+- **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
+  design's open questions.
 - **Library helpers over the history**: the latest value, changes only, count since the last
   reset.
 

@@ -1789,8 +1789,11 @@ settle a step) is as built.
 
 ## Decided 2026-11-26: events in, events out (supersedes questions 45, 55 and 56)
 
-Decided with the designer on paper; **building it is paused** until the designer lifts the
-pause. The full design, with twelve worked cases, is the design page "Events In, Events Out".
+Decided with the designer on paper. The full design, with twelve worked cases, is the design
+page "Events In, Events Out" (`DESIGN_EVENTS.md`, approved 2026-11-27, which supersedes the
+names below: `Receiver` for `Listener` and `Recipient`, `Machine` with `before` and `states`
+for `last`). **Built 2026-11-27** in the evaluator (`book/events.rs`, the library's
+`events.graph`); points found while building it are question 98.
 
 - **The whole interface to Rust is events in, events out.** `App::new()` hands in the event
   `Start`; `app.handle(e)` hands in one event and returns the events addressed to the outside
@@ -5149,3 +5152,70 @@ statements and a file's statements are read; `arm_field_named` in `walk`). Tests
 apart](book/src/data/taking-apart.md). Not done: the REPL's and the editor's lists of the names
 a statement makes still read the left as written (`Int32` among them for `{ x: Int32 }: p;`).
 
+
+## 98. Events: points found while building the runtime (raised 2026-11-27; built with the answers below, yours to confirm)
+
+**What it is.** Building `DESIGN_EVENTS.md` in the evaluator (`book/events.rs`, the library's
+`events.graph`) needed answers the design does not give, or gives in a way the language as
+built does not read. Each was answered as below so the twelve cases run; each is a choice the
+designer may change.
+
+**1. An id is an address.** Case 9 replies `Reply: { to: r.conn }`, where `conn: Id`. With
+`Address: Entity | Topic` that `to` is neither, and `Sender`'s `events_out` refuses it. Built:
+`Address: Entity | Topic | Id`, and `Receiver` hears an event whose `to` is its own id written
+bare. The host's replies use the same: an answer to `from` is `to: <that id>`.
+*Other options:* make the host wrap ids in `{ id }` (an `Entity` with nothing else), and write
+case 9 as `to: { id: r.conn }`. *Recommendation:* keep it; "an id is an address" is one more
+line in the library and no rule.
+
+**2. `Sender` says nothing of `events_in`.** The design writes `Sender: { events_in: [Event;
+_], events_out: … }` and `Panel: Receiver: Sender: { … }`. Since `:` is directional (question
+49), `Sender`'s `[Event; _]` comes after `Receiver`'s worked-out list and is wider, which is
+refused (`E-NARROW`). Built: `Sender: { events_out: [Event; _] }`. *Other option:* write
+`Sender: Receiver:`, which reads backwards. *Recommendation:* keep it.
+
+**3. `on` is a list of kinds.** A `Machine`'s `on: Push | Lock | Unlock` is, as the language is
+built (question 95, reading 1), one member of that set not known yet, so `e: on` cannot test
+an event against it. Built: `on: [Push, Lock, Unlock]`, and `steps` keeps `e: (in on)`.
+Under reading 2 of question 95 the design's spelling would work as written. *Recommendation:*
+settle question 95 first; until then the list.
+
+**4. A machine that sends answers every event, not only its steps.** Case 10's `TimedDoor`
+sends on `[before.state, state]`; a `Tick` it hears is not a step, so `before` and `state`
+are still those of the last `Push`, and the timer would be asked for again on each tick.
+Built: case 10 tests that the newest event is a step, `match [events_in[-1] is (in on),
+before.state, state]`. *Other options:* (a) give `Machine` a field `stepped: events_in[-1] is
+(in on)`; (b) make a `Machine`'s `events_out` be read only on its steps (a rule about which
+events a sender answers, against "a sender sends each time its `events_in` gains an event").
+*Recommendation:* (a) if it comes up again; it is one line of library.
+
+**5. A watch sends to a thing, so the thing needs an id.** "Sends `on_change` to the thing
+that declared this watch" has to be an address, and an address is an id: the nearest value
+around the watch with an id of its own. Case 11's `page: Page: { view: … }` has none, so its
+watch has nowhere to send (`E-EVENTS`, "give it `{ id }`"); case 12's `door_log` sends to
+`log`, which has no id (case 3 says nothing can address it). Built: the error, and the cases
+written with an id (`page: Page: { id, … }`) or a channel (`door_log` sends to `"doors"`).
+*Recommendation:* keep it; a page is a thing.
+
+**6. What is live: a definition is not.** "The places listeners can sit are the live values,
+reached from the statements." Read literally, a definition whose fields are all known
+(`Counter: Receiver: { count: events_in.len }`) is a value reached from a statement, and a
+kind that listens to a channel would hear it as a phantom thing. Built: a statement another
+statement narrows (`counter: Counter: { id }` narrows `Counter`; `(Door: { … })` narrows
+`Door`) is a definition and is not walked. *Other option:* only values with an id of their
+own are live (but `log` and `room` have none). *Recommendation:* keep it.
+
+**7. Where Rust's events go.** An event goes out (is returned by `handle`) when its `to` is an
+id no live receiver has: `files`, `clock`, `browser`, `pager`, a client. An event to a channel
+nobody hears is dropped (the design's "Events nobody takes" is still open; the proposal there,
+`Unhandled`, is not built).
+
+**8. What a step sees, for a machine that reads other things.** The evaluator compiles the
+program again for each event, with the log up to that event, so a step's newest arm sees every
+other thing as the design says. But `before` is `states[-2]`, the definition worked out again
+over a shorter history *with every other thing as it is now*: a machine whose step reads
+another thing (`settings.target`) sees, in its earlier states, today's target. The design says
+so too ("needs the program as it was at an event"); the runtime would have to keep each
+machine's earlier states itself. Not built; machines that read only their own events (every
+case) are exact. *Recommendation:* the "program at an event" of the design's last section,
+when the program can be read as a value.

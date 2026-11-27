@@ -2560,3 +2560,43 @@ stages, each with the workspace's tests.
   the list that writes its first member on its own), Taking apart ("Taking apart inside
   braces"), Values that may be missing (`??`), Said with what is there, Values by key in order,
   Not built yet.
+
+## The event runtime and the events library (2026-11-27, branch `ev-runtime`, `DESIGN_EVENTS.md` sections 0, 1, 2, 4 and 5)
+
+- **The library, in the language:** `crates/graph-compiler/src/book/events.graph`, read after
+  `prelude.graph` as one library (`LIBRARY_SOURCE` is the two). `Event`, `Topic`, `Address`
+  (`Entity | Topic | Id`), the log `events`, `Hearing` (what a receiver hears: its own id and
+  `listens_to`, `[]` unless given, read with a `match`), `Receiver`, `Sender`
+  (`events_out` only), `Watch`, `ConditionChanged`, `When`, `Init`, `Machine` (`on` a list of
+  kinds; `states` copies the value with `^steps[0..n]`), `files`, `clock`, `browser`,
+  `Connected`, `Start`. OPEN_QUESTIONS 98 records the choices the design did not make.
+- **The runtime:** `graph_compiler::book::events::App` (`new`, `with_files`, `handle`,
+  `reply`, `show`, `log`, `set_limit`). It keeps the log as plain data and compiles the program
+  again for each event it handles, with the log up to that event given to the library's
+  `events` (a second statement about the library's name, added before any name is worked
+  out). The ids the program makes are carried from one compile to the next (`Ev::cx.tags` and
+  `made_tags`, and a place named by its path keeps its key: `new_place`), so a thing is the
+  same thing in every compile; the log writes an id as a name the host gives (`Ev::given`),
+  since no text writes one. A step: the live values are walked from the statements (a
+  statement another narrows is a definition and is skipped; a struct whose id was made
+  elsewhere, or a copy of what it is in, is not entered); each `Receiver` whose
+  `events_in` grew since the last step heard the event, and each such `Sender` sends its
+  `events_out`, appended with `from`. After the queue drains, every `Watch` compares its value
+  with what it last saw and sends `on_change: { old, new }` to the thing around it, until
+  nothing changes. What goes to an id no live receiver has is returned. A cascade past the
+  limit (500 by default) is `E-EVENTS-LIMIT`, naming the event handed in.
+- **Evaluator changes:** an `id` written in the library is kept apart from one at the same
+  line and column of a program (`tag_value_in`); a `for` whose pattern `e: set` cannot be
+  compared with a member not known yet makes the list of the members that may fit
+  (`forc.rs`); a part of a list whose length is not known when compiling is "not built", not
+  an error (`lists.rs`).
+- **Tests:** `crates/graph-compiler/tests/events.rs` (cases 1 to 10 and 12, the door's and the
+  filter's checks, the run's order, no `to`, the limit); `the_state_chapter_runs` in
+  `crates/graph/tests/book_examples.rs`. Hand-written Rust targets
+  `crates/graph-codegen/tests/targets/events_counter.rs` and `events_door.rs`, each checked
+  against the runtime event by event. The generator does not write them yet.
+- **Book:** the State chapter rewritten for events in, events out (Receivers and senders,
+  Machines, Watching values, The outside world, In Rust); the old pages (Fields, Reducers,
+  The event log, Choosing) are gone with the model they described. `graph-html`'s `App` with
+  its `Fields`, `Reducer` and `EventLog` contracts still runs pages until the page is wired to
+  `Watch`.
