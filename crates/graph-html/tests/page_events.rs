@@ -1,4 +1,4 @@
-//! The page on events (DESIGN_EVENTS.md, case 11): `Page` watches its `view`, and after each
+//! The page on events (DESIGN_EVENTS.md, case 11): `BrowserPage` watches its `view`, and after each
 //! event handed in that changed it, sends the browser a `Patch` of the commands that turn the
 //! page it showed into the one it shows now. Each `Patch` is carried out on a page
 //! (`graph_html::patch::Dom`), and the page after it is the program's `view`.
@@ -32,7 +32,7 @@ Viewer: Receiver: Sender: Component: {
     } },
 };
 viewer: Viewer: { id };
-page: Page: { id, view: div: { body: [counter, panel, viewer] } };
+page: BrowserPage: { id, view: div: { body: [counter, panel, viewer] } };
 "#;
 
 /// The page as the program shows it now.

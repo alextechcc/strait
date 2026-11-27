@@ -663,10 +663,11 @@ inside_parts: {
     },
 };
 
-/// A page: sent whole to the browser at the start (`Start`) and when one connects
+/// A page shown in a browser (not `Page`: a program's own `page` is named `Page` in Rust):
+/// sent whole to the browser at the start (`Start`) and when one connects
 /// (`Connected`), then each of its parts asks for its own commands as it changes. A page is
-/// a thing (`page: Page: { id, view: … }`): what its parts' watches see is sent to it.
-Page: Receiver: Sender: {
+/// a thing (`page: BrowserPage: { id, view: … }`): what its parts' watches see is sent to it.
+BrowserPage: Receiver: Sender: {
     listens_to: ["start", "connected"],
     view:       Shown,
     parts:      (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,

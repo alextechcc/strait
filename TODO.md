@@ -62,8 +62,11 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   (`crates/graph-codegen/tests/targets/events_counter.rs`, `events_door.rs`): one `enum In`
   and one `enum Out`, state kept in place, an event whose receiver is known when compiling a
   direct update. The generator does not write them: no `App` is lowered from a program yet.
-- **The page (case 11):** `Page` in `html.graph` watching `view`, with the per-part commands
-  of `ev-page`; until then `graph-html`'s `App` (`Fields`, `Reducer`, `EventLog`) runs pages.
+- **The page (case 11)**, built with a `Watch` per text and attribute: still to do, the
+  compiler saying which parts can change (so the others are not watched) and where keyed
+  lists are (a `Watch` on the `OrderedMap` asking `keyed_changes`); the hosts switching to
+  it (`graph-html`'s `App` with `Fields`, `Reducer`, `EventLog` still runs the REPL's and the
+  demo's pages; `live.js` to apply `Patch`es with `GraphPatch.apply`).
 - **The runners on events:** cargo-graph's runner, the web REPL's runner, `htmx-demo` and
   `graph-runtime` still give inputs and read outputs (and kept fields with `next`); each is
   to hand events in and carry out what comes out.

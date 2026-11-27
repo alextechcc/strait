@@ -68,9 +68,9 @@ address.
 
 A page is a thing too: it is sent to `browser`, as commands that change the page in place
 ([Changing the page in place](../page/changing-the-page-in-place.md)). `html.graph` gives
-`Page`: it sends the whole page when the program starts, and after that each part of it that
-can change asks for its own commands, through a `Watch` of its own on each text and each
-attribute. Nobody writes those watches: `Page` finds the parts in its `view`.
+`BrowserPage`: it sends the whole page when the program starts, and after that each part of
+it that can change asks for its own commands, through a `Watch` of its own on each text and each
+attribute. Nobody writes those watches: `BrowserPage` finds the parts in its `view`.
 
 ```graph
 include "html.graph";
@@ -81,7 +81,7 @@ Clicks: Receiver: Component: {
     view:  button: { onclick: Clicked, body: f"{count} clicks" },
 };
 clicks: Clicks: { id };
-page:   Page: { id, view: div: { body: [h1: { body: "Clicks" }, clicks] } };
+page:   BrowserPage: { id, view: div: { body: [h1: { body: "Clicks" }, clicks] } };
 ```
 
 ```text

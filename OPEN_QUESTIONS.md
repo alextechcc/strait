@@ -5266,8 +5266,23 @@ that declared this watch" has to be an address, and an address is an id: the nea
 around the watch with an id of its own. Case 11's `page: Page: { view: … }` has none, so its
 watch has nowhere to send (`E-EVENTS`, "give it `{ id }`"); case 12's `door_log` sends to
 `log`, which has no id (case 3 says nothing can address it). Built: the error, and the cases
-written with an id (`page: Page: { id, … }`) or a channel (`door_log` sends to `"doors"`).
+written with an id (`page: BrowserPage: { id, … }`) or a channel (`door_log` sends to `"doors"`).
 *Recommendation:* keep it; a page is a thing.
+
+**5b. How the page finds its parts.** The design's `Page` is `BrowserPage` in `html.graph`:
+many programs have a `page` whose Rust type is `Page`, and a definition named `Page` in a file
+they include would take that name (the generator then names theirs `page`). The design gives each changing part of a view its own
+`Watch`, with "the compiler tells `html.graph` where the parts that can change are". Built
+without the compiler's help: `BrowserPage` lists every text and attribute of its `view`
+(`parts_of`, `node_parts`, `inside_parts` in `html.graph`), each a `Watch` that asks for
+`text_changes` or `attribute_change`; an element whose inside is one text or none is watched
+as that text, so a text that comes and goes is `Insert`ed or `Remove`d. The whole page goes
+out on `Start` (and `Connected`, sent to the channel `"connected"`), as `(Diff: { from: [],
+to: view }).changes`. Watching every part costs a look at each per event; the compiler's
+list would keep only those that can change. A keyed list (`keyed_changes`) is not watched as
+one part yet: its rows' parts are watched by place, so a row added or removed shifts the
+watches after it (`not-built-yet`). A thing shown in a `body` is a `Component` (shown as its
+`view`), as `html.graph` already had it: the design's case 11 writes plain things there.
 
 **6. What is live: a definition is not.** "The places listeners can sit are the live values,
 reached from the statements." Read literally, a definition whose fields are all known

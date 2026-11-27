@@ -11,7 +11,7 @@ is left out of the Rust items.
   targets are written by hand (a counter with a panel, two doors), but `graph!` does not write
   an `App` yet.
 - **A page's keyed lists, watched as one part** ([The outside world](../state/the-outside-world.md)):
-  `Page` watches each text and attribute of its view by its place; a list of rows that
+  `BrowserPage` watches each text and attribute of its view by its place; a list of rows that
   `keyed_changes` would move and remove by key needs the compiler to say where such a list
   is. Until then a row added or taken out shifts the places of the parts after it. The
   REPL's and the web demo's pages still run on `graph-html`'s earlier runtime.

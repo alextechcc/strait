@@ -2657,3 +2657,11 @@ stages, each with the workspace's tests.
   its `Fields`, `Reducer` and `EventLog` contracts still runs pages until the page is wired to
   `Watch`.
 ||||||| e5082d4
+- **The page (case 11):** `BrowserPage` in `html.graph` (the design's `Page`: a program's own `page` is named `Page` in Rust, and a definition of that name in an included file takes it) (after `ev-page`'s commands were merged): the
+  whole page on `Start` and `Connected` as `Diff` from no page, then a `Watch` per text and
+  attribute of the view (`parts_of`), each asking `text_changes` or `attribute_change`.
+  `crates/graph-html/tests/page_events.rs` carries every `Patch` out on a `patch::Dom` and
+  checks the page is the program's `view` after each event (a click is one `SetText`).
+  `App::program` and `App::value_of` give a host the program and an event's data as values.
+  Fields an event's value has but nothing gave (an element's attributes not written) are left
+  out of its data.
