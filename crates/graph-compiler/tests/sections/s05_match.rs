@@ -246,7 +246,7 @@ fn book_circle_and_square_example_is_refused() {
 // Failures are values
 
 pub(crate) const HALF: &str = "\
-tag Odd;
+Odd: tag;
 half: { n: Int, value: match n % 2 {
     0 => (n / 2).floor,
     _ => Odd,
@@ -293,7 +293,7 @@ fn quarter_matches_the_failure() {
 const AREA_OF: &str = "\
 HasArea: { area: Float64 };
 Circle:  { r: Float64, area: r * r * 3.0 };
-tag NoArea;
+NoArea: tag;
 area_of: { thing: _, area: match thing {
     s: HasArea => s.area,
     _           => NoArea,

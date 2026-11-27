@@ -214,26 +214,27 @@ fn taking_apart() {
 }
 
 #[test]
-fn here_and_tags() {
-    assert_eq!(show("metres: here;", "metres"), "metres");
-    assert_eq!(show("tag Odd;\nx: Odd;", "x"), "Odd");
-    assert_eq!(show("a: here;\nb: here;\nx: a == b;", "x"), "false");
+fn tags() {
+    assert_eq!(show("metres: tag;", "metres"), "metres");
+    assert_eq!(show("Odd: tag;\nx: Odd;", "x"), "Odd");
+    assert_eq!(show("a: tag;\nb: tag;\nx: a == b;", "x"), "false");
+    assert_eq!(show("a: tag;\nx: a == a;", "x"), "true");
 }
 
-/// `tag Name: S;` is short for `Name: S: { brand: here };` (book, "Sameness and brands").
+/// `{ tag }` is `{ tag: tag }`: a struct with a tag of its own (book, "Sameness and brands").
 #[test]
 fn tagged_structs() {
-    let ev = "tag OnClick: { target: Str };\ntag OnFocus: { target: Str };\n\
-              tag OnKey: { target: Str, key: Str };\nEv: OnClick | OnFocus | OnKey;\n\
+    let ev = "OnClick: { tag, target: Str };\nOnFocus: { tag, target: Str };\n\
+              OnKey: { tag, target: Str, key: Str };\nEv: OnClick | OnFocus | OnKey;\n\
               word: { e: Ev, value: match e {\n\
                   OnClick => \"click\",\n\
                   k: OnKey => f\"key {k.key}\",\n\
                   _ => \"other\",\n\
               } };\nclicked: OnClick: { target: \"panel\" };\n";
     let run = |x: &str| show(&format!("{ev}x: {x};"), "x");
-    // the brand comes from narrowing by the tag, shown by the tag's name
-    assert_eq!(run("clicked"), "{ brand: OnClick, target: \"panel\" }");
-    assert_eq!(run("clicked.brand"), "OnClick");
+    // the tag comes from narrowing by the set, shown by the set's name
+    assert_eq!(run("clicked"), "{ tag: OnClick, target: \"panel\" }");
+    assert_eq!(run("clicked.tag"), "OnClick");
     // `match` picks the arm, and the arm `k: OnKey` reads `k`'s own field
     assert_eq!(run("(word: { e: clicked }).value"), "\"click\"");
     assert_eq!(run("(word: { e: OnKey: { target: \"a\", key: \"x\" } }).value"), "\"key x\"");
@@ -242,22 +243,56 @@ fn tagged_structs() {
     assert_eq!(run("(OnFocus: { target: \"a\" }) is OnClick"), "false");
     assert_eq!(run("clicked is OnFocus"), "false");
     assert_eq!(build_error(&format!("{ev}both: OnClick: OnFocus: {{ target: \"a\" }};")), "E-NARROW");
-    // a plain struct is not a tagged one; one that says the brand is
+    // a plain struct is not a tagged one; one that says the tag is
     assert_eq!(run("{ target: \"panel\" } is OnClick"), "false");
-    assert_eq!(run("{ brand: OnClick.brand, target: \"panel\" } is OnClick"), "true");
+    assert_eq!(run("{ tag: OnClick.tag, target: \"panel\" } is OnClick"), "true");
+    // two values of one tagged set have `==` tags; two sets' tags are not `==`
+    assert_eq!(run("clicked.tag == (OnClick: { target: \"b\" }).tag"), "true");
+    assert_eq!(run("clicked.tag == (OnFocus: { target: \"panel\" }).tag"), "false");
+    assert_eq!(run("clicked.tag != OnFocus.tag"), "true");
     // the union keeps three alternatives
     assert_eq!(
         ty(ev, "Ev"),
-        "{ brand: OnClick, target: Str } | { brand: OnFocus, target: Str } | { brand: OnKey, key: Str, target: Str }"
+        "{ tag: OnClick, target: Str } | { tag: OnFocus, target: Str } | { key: Str, tag: OnKey, target: Str }"
     );
-    // a set of the program's own after `:`, and a bare tag beside them, unchanged
+    // any set narrowed by `{ tag }`
     assert_eq!(
-        show("User: { name: Str };\ntag Admin: User;\na: Admin: { name: \"x\" };\nok: a is User;", "ok"),
+        show("User: { name: Str };\nAdmin: User: { tag };\na: Admin: { name: \"x\" };\nok: a is User;", "ok"),
         "true"
     );
-    assert_eq!(show("tag Odd;\nx: Odd;", "x"), "Odd");
-    // a field `brand` of the set's own that the brand does not fit: the usual narrowing error
-    assert_eq!(build_error("tag T: { brand: Str };\nt: T: {};"), "E-NARROW");
+    // the set's own field `tag` that the tag does not fit: the usual narrowing error
+    assert_eq!(build_error("T: { tag: Str }: { tag };\nt: T: {};"), "E-NARROW");
+}
+
+/// `Tag`: every value the expression `tag` makes, of any definition (book, "Sameness and
+/// brands"). `{ tag }` is a struct's own tag; `{ tag: Tag }` is any struct with a tag.
+#[test]
+fn the_set_of_every_tag() {
+    let src = "Name: { tag, name: Str };\nOther: { tag, name: Str };\n";
+    let run = |x: &str| show(&format!("{src}x: {x};"), "x");
+    assert_eq!(run("({ tag: Name.tag, name: \"x\" }) is { tag: Tag }"), "true");
+    assert_eq!(run("{ name: \"x\" } is { tag: Tag }"), "false");
+    assert_eq!(run("3 is Tag"), "false");
+    assert_eq!(run("\"a\" is Tag"), "false");
+    assert_eq!(run("None is Tag"), "true");
+    // a Bool is not made by `tag`
+    assert_eq!(run("true is Tag"), "false");
+    assert_eq!(run("(Name: { name: \"a\" }).tag is Tag"), "true");
+    // an arm `{ tag: Tag }`
+    let arm = |v: &str| run(&format!("match {v} {{ {{ tag: Tag }} => \"tagged\", _ => \"plain\" }}"));
+    assert_eq!(arm("(Other: { name: \"b\" })"), "\"tagged\"");
+    assert_eq!(arm("({ name: \"b\" })"), "\"plain\"");
+    // the kinds of a list of values
+    assert_eq!(
+        run("[e.tag for e: { tag: Tag } in [Name: { name: \"a\" }, { name: \"c\" }, Other: { name: \"b\" }]]"),
+        "[Name, Other]"
+    );
+    // a tag's `==`, and its `eq` read by name (`tag_operators` in the prelude)
+    assert_eq!(run("Name.tag == Name.tag"), "true");
+    assert_eq!(run("Name.tag == Other.tag"), "false");
+    assert_eq!(run("Name.tag == 3"), "false");
+    assert_eq!(run("(None.eq: { left: None, right: None }).value"), "true");
+    assert_eq!(run("None is PartialEq"), "true");
 }
 
 #[test]
@@ -289,7 +324,7 @@ fn sets_that_mention_themselves() {
         ),
         "false"
     );
-    let tree = "tag Leaf;\nTree: Leaf | { left: Tree, right: Tree };\n";
+    let tree = "Leaf: tag;\nTree: Leaf | { left: Tree, right: Tree };\n";
     let t = |v: &str| {
         show(
             &format!("{tree}t: {v};\nok: match t {{ _: Tree => true, _ => false }};"),
@@ -384,7 +419,7 @@ fn a_set_of_texts_compares_as_a_text_does() {
         assert_eq!(show(&format!("{src}\nv: (t: {{ x: \"a\" }}).eq;"), "v"), "true", "{set}");
     }
     // and a value of a set of tags as a tag does
-    assert_eq!(ty("tag N; tag M;\nt: { x: in [N, M], v: x == N };", "t.v"), "true | false");
+    assert_eq!(ty("N: tag; M: tag;\nt: { x: in [N, M], v: x == N };", "t.v"), "true | false");
 }
 
 #[test]

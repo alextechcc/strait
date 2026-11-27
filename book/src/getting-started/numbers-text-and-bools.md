@@ -37,8 +37,9 @@ and no statement can write them:
 | `Rational` | the exact numbers |
 | `Float32`, `Float64` | floats |
 | `Str` | text |
+| `Tag` | every tag: a value `tag` makes, equal only to itself ([Sameness and brands](../structs/sameness-and-brands.md)) |
 
-Tags (`here`, `tag None;`) and structs are the other kinds of value. Every other named set
+Tags (`None: tag;`) and structs are the other kinds of value. Every other named set
 is written in the [prelude](../library/prelude.md) as a [pattern](patterns.md):
 
 | Set | Written as | Rust form |

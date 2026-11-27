@@ -18,8 +18,8 @@ use std::path::PathBuf;
 // struct Rust runs (book section 12), so a host could keep the model itself.
 graph::graph! {
     Count: in 0..=999;
-    tag Inc;
-    tag Reset;
+    Inc: tag;
+    Reset: tag;
     step: { was: Count, message: Inc | Reset,
             now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };
     export step;

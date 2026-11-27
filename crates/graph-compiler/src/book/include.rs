@@ -8,10 +8,9 @@
 //! about one of them makes a new name, which hides the included one there only. A file
 //! included again is the same scope. `include "file" as geo;` makes the file's statements one
 //! struct named `geo`, so `geo.area` is its `area`: each statement of the file becomes a
-//! statement in its braces, and `tag Name;` (short for `Name: here;`) becomes that statement;
-//! the struct is written in a scope of its own, so it does not see the including file's
-//! names either. `extern` and `export` items of a file name Rust items, so they stay items of
-//! the program, whichever form includes the file.
+//! statement in its braces; the struct is written in a scope of its own, so it does not see
+//! the including file's names either. `extern` and `export` items of a file name Rust items,
+//! so they stay items of the program, whichever form includes the file.
 //!
 //! Where a file is looked for: a file named by the program is relative to the crate being
 //! built (`CARGO_MANIFEST_DIR`, as the earlier pipeline did), or to the directory the
@@ -269,9 +268,6 @@ fn load(
                 for it in inner {
                     match it {
                         ast::Item::Statement(st) => entries.push(ast::Entry::Statement(st)),
-                        // `tag Name;` is short for `Name: here;`, and `tag Name: S;` for
-                        // `Name: S: { brand: here };`
-                        ast::Item::Tag(t) => entries.push(ast::Entry::Statement(t.statement())),
                         sc @ ast::Item::Scope(_) => scope_items.push(sc),
                         other => hoisted.push(other),
                     }

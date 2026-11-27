@@ -435,7 +435,7 @@ fn steps_carry_the_path_of_what_they_compute() {
     }
 }
 
-const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
+const FORM: &str = "Small: tag;\nLarge: tag;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
 
 /// `FORM` with a map and a set held as data among its fields.
 fn form_with_maps() -> String {

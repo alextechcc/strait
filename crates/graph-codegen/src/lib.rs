@@ -8831,7 +8831,7 @@ impl<'c> Gen<'c> {
         false
     }
 
-    /// A unit struct for each tag the program names (`tag Odd;`), the Rust type of its value.
+    /// A unit struct for each tag the program names (`Odd: tag;`), the Rust type of its value.
     fn type_decls(&mut self) -> G<Vec<(book::ItemKey, TokenStream)>> {
         let mut out = Vec::new();
         for k in 0..self.cx.tags.len() {
@@ -9334,8 +9334,9 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
     }
     // after the structs: generating them may meet tags nobody named
     let mut tags = g.type_decls()?;
-    // the brand of `tag Name: S;` is a tag shown as `Name`, and `Name` is also the set: the
-    // brand is a constant of the set's values, never kept, so the set's Rust type has the name
+    // the tag of `Name: { tag, … }` is shown as `Name` (the statement it is written in), and
+    // `Name` is also the set: the tag is a constant of the set's values, never kept, so the
+    // set's Rust type has the name
     let defined: BTreeSet<&String> = keyed
         .iter()
         .flat_map(|(k, _)| match k {

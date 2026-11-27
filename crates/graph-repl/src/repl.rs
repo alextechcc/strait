@@ -311,7 +311,6 @@ impl Repl {
                             ast::Item::Statement(st) => {
                                 st.left.as_name().is_some_and(|n| n.name == rest)
                             }
-                            ast::Item::Tag(t) => t.name.name == rest,
                             _ => false,
                         })
                     })
@@ -610,10 +609,9 @@ impl Repl {
             for it in items {
                 let (n, tag) = match it {
                     ast::Item::Statement(st) => match st.left.as_name() {
-                        Some(n) => (n, false),
+                        Some(n) => (n, st.tag_name().is_some()),
                         None => continue,
                     },
-                    ast::Item::Tag(t) => (&t.name, true),
                     ast::Item::ExternRustFn(e) => (&e.name, false),
                     ast::Item::ExternType(e) => (&e.name, false),
                     ast::Item::Scope(sc) => {
@@ -909,9 +907,9 @@ fn library_defs() -> Vec<Def> {
     let (mut lists, mut structs, mut tags) = (Vec::new(), Vec::new(), Vec::new());
     for it in &items {
         match it {
-            ast::Item::Tag(t) => tags.push(Def {
+            ast::Item::Statement(st) if st.tag_name().is_some() => tags.push(Def {
                 group: "tags".into(),
-                name: t.name.name.clone(),
+                name: st.tag_name().unwrap().name.clone(),
                 answer: "a tag: a value equal only to itself".into(),
                 runs: false,
             }),
@@ -1078,7 +1076,6 @@ pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, Stri
     for i in &parsed.items {
         let n = match i {
             Item::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
-            Item::Tag(t) => Some(t.name.name.clone()),
             _ => None,
         };
         if let Some(n) = n {
@@ -1217,7 +1214,7 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
 // ---------------------------------------------------------------- completion
 
 /// The sets that come with the language (section 2), for completion.
-const BUILTIN_SETS: &[&str] = &["Rational", "Float64", "Float32", "Str"];
+const BUILTIN_SETS: &[&str] = &["Rational", "Float64", "Float32", "Str", "Tag"];
 
 /// The REPL's commands, for completion.
 const COMMANDS: &[&str] = &[
@@ -1380,7 +1377,6 @@ impl Repl {
                         }
                     }
                 }
-                ast::Item::Tag(t) => names.push(t.name.name.clone()),
                 ast::Item::ExternRustFn(e) => names.push(e.name.name.clone()),
                 ast::Item::ExternType(e) => names.push(e.name.name.clone()),
                 _ => {}

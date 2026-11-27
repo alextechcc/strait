@@ -418,7 +418,7 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
         | K::Bool(_)
         | K::Any
         | K::Never
-        | K::Here(_)
+        | K::Tag(_)
         | K::Subject
         | K::FieldName(_) => {}
         K::Section(x) => outward(x, bound),

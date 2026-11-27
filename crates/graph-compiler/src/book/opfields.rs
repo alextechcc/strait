@@ -24,7 +24,7 @@ use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::rc::Rc;
 
-/// Whether a name is one of the library's tags (`tag None;` … in `prelude.graph`).
+/// Whether a name is one of the library's tags (`None: tag;` … in `prelude.graph`).
 pub fn is_library_tag(name: &str) -> bool {
     thread_local! {
         static NAMES: Vec<String> = match graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE) {
@@ -32,7 +32,7 @@ pub fn is_library_tag(name: &str) -> bool {
                 .items
                 .iter()
                 .filter_map(|i| match i {
-                    graph_syntax::book::Item::Tag(t) => Some(t.name.name.clone()),
+                    graph_syntax::book::Item::Statement(s) => s.tag_name().map(|n| n.name.clone()),
                     _ => None,
                 })
                 .collect(),
@@ -77,7 +77,7 @@ fn arith_field(op: ast::BinOp) -> &'static str {
 impl Ev {
     // ------------------------------------------------------------------ library tags
 
-    /// One of the library's tags (`tag None;` … in `prelude.graph`), by name.
+    /// One of the library's tags (`None: tag;` … in `prelude.graph`), by name.
     pub fn library_tag(&mut self, name: &str) -> Option<Value> {
         let i = *self.lib_by_name.get(name)?;
         match self.name_value(i) {
@@ -94,14 +94,14 @@ impl Ev {
             .bytes()
             .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
         let key = (usize::MAX, named);
-        if let Some(v) = self.here.get(&key) {
+        if let Some(v) = self.made_tags.get(&key) {
             return v.clone();
         }
         let t = self
             .cx
             .new_tag(name, false, false, false, Span::call_site());
         let v = Value::Tag(t, None);
-        self.here.insert(key, v.clone());
+        self.made_tags.insert(key, v.clone());
         v
     }
 
@@ -996,21 +996,12 @@ impl Ev {
             Side::Text => "text",
             Side::Bool => "bool",
             Side::List => "list",
+            Side::Tag => "tag",
             _ => "",
         };
         let set = match super::library::OPERATOR_FIELDS.iter().find(|(k, _, _)| *k == kind) {
             Some((_, home, _)) => *home,
-            None => {
-                // a tag's `eq` (a tag is equal only to itself, section 4) has no set to be
-                // written with: the language has no name for "any tag"
-                if side == Side::Tag && name == "eq" {
-                    return unsupported(
-                        span,
-                        &format!("reading the field `.{name}` of a tag by name"),
-                    );
-                }
-                return self.no_op_field(v, side, name, span);
-            }
+            None => return self.no_op_field(v, side, name, span),
         };
         let Some(i) = self.lib_by_name.get(set).copied() else {
             return err("E-INTERNAL", span, format!("the library has no `{set}`"));
@@ -1047,6 +1038,7 @@ impl Ev {
                     | crate::value::Desc::F64
                     | crate::value::Desc::F32 => Side::Number,
                     crate::value::Desc::Str => Side::Text,
+                    crate::value::Desc::Tags => Side::Tag,
                     _ => Side::Unknown,
                 },
                 _ => Side::Unknown,
@@ -1198,6 +1190,7 @@ fn structural_set(s: &V) -> bool {
 fn all_tags(s: &V) -> bool {
     match s {
         V::Val(Value::Tag(..)) => true,
+        V::Ty(d) => matches!(**d, crate::value::Desc::Tags),
         V::Union(xs) => xs.iter().all(all_tags),
         V::Inter(xs) => xs.iter().any(all_tags),
         V::Listed(l) => all_tags(&l.members),

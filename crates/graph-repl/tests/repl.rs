@@ -164,7 +164,7 @@ fn defs_lists_the_names_defined() {
         "scale: { a: Float64, double: a * 2.0 };",
         "n: 3;",
         "age: 30;",
-        "tag Red;",
+        "Red: tag;",
     ] {
         assert_eq!(r.line(l), "", "{l}");
     }

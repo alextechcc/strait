@@ -83,10 +83,11 @@ fn a_struct_is_in_the_sets_of_the_operators_it_gives() {
     shows(&format!("{VEC2}ok: p is Rem;"), "ok", "false");
     // the set of all such vectors is in them too
     holds(&format!("{VEC2}ok: Vec2 is Add;"), "ok");
-    // a struct has no `eq` and no `cmp` until it gives them, and a tag is in no set
+    // a struct has no `eq` and no `cmp` until it gives them; a tag has `eq` and no `cmp`
     shows("ok: ({ x: 1 }) is PartialEq;", "ok", "false");
     shows("ok: ({ x: 1 }) is PartialOrd;", "ok", "false");
-    shows("ok: None is PartialEq;", "ok", "false");
+    shows("ok: None is PartialEq;", "ok", "true");
+    shows("ok: None is PartialOrd;", "ok", "false");
 }
 
 #[test]

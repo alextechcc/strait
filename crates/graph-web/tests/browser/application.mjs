@@ -49,8 +49,8 @@ let failed = 0;
 const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) failed++; };
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
 
-const THERMO = 'tag Heat; tag Cool; tag Off;\nMode: Heat | Cool | Off;\ncelsius: Float64;\nmode: Mode;\nlevel: in 1..=5;\nexport Thermostat: { celsius, mode, level,\n    fahrenheit: celsius * 1.8 + 32.0,\n    on: match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },\n    boost: level * 10 };\n';
-const COUNTER = "Count: 0..=999;\ntag Inc;\ntag Reset;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+const THERMO = 'Heat: tag; Cool: tag; Off: tag;\nMode: Heat | Cool | Off;\ncelsius: Float64;\nmode: Mode;\nlevel: in 1..=5;\nexport Thermostat: { celsius, mode, level,\n    fahrenheit: celsius * 1.8 + 32.0,\n    on: match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },\n    boost: level * 10 };\n';
+const COUNTER = "Count: 0..=999;\nInc: tag;\nReset: tag;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
 
 async function open(viewport, scheme, phone) {
   const ctx = await browser.newContext({ viewport, colorScheme: scheme, hasTouch: phone });

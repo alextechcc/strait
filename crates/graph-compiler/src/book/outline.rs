@@ -13,7 +13,7 @@
 //!
 //! Each name is put in one group by what its definition says, never by how it is spelt:
 //!
-//! - **Tag**: `tag Name;`, a value equal only to itself.
+//! - **Tag**: `Name: tag;`, a value equal only to itself.
 //! - **Type**: a set of values. A definition with no struct in it that is a set (a pattern
 //!   such as `Int: Rational: % 1 == 0`, a union `Bool: true | false`, `in [...]`,
 //!   `[Step; _]`), and a struct that still has fields to give (`Event: { name: Str, value:
@@ -55,6 +55,7 @@ pub const LANGUAGE_SETS: &[(&str, &str, &str)] = &[
     ("Float64", "number", "The 64-bit floating-point numbers, as Rust's `f64`. A plain number is never a float: `2.5.float` is the `Float64` nearest `2.5`."),
     ("Float32", "number", "The 32-bit floating-point numbers, as Rust's `f32`: `2.5.float32`."),
     ("Str", "text", "The texts. Narrow it with a regex: `Str: r\"[a-z]+\"`."),
+    ("Tag", "tag", "Every value the expression `tag` makes, of any definition: `{ tag: Tag }` is any struct with a tag of its own."),
 ];
 
 /// The fields that back the operators and comparisons (section 9): `NOTATION` but `repr`
@@ -362,7 +363,7 @@ impl<'a> Outliner<'a> {
             let mut p = Parts::default();
             for s in &d.sources {
                 match s {
-                    Source::Tag(_) => p.is_tag = true,
+                    Source::Stmt(st) if st.tag_name().is_some() => p.is_tag = true,
                     Source::Pat(_) => p.by_pattern = true,
                     Source::Stmt(st) => {
                         let vn = self.ev.value_name(&st.right, &env);
@@ -861,7 +862,6 @@ impl<'a> Outliner<'a> {
                 .iter()
                 .map(|s| match s {
                     Source::Stmt(st) | Source::Pat(st) => st.span.start().line,
-                    Source::Tag(sp) => sp.start().line,
                 })
                 .min()
                 .unwrap_or(0);

@@ -15,8 +15,8 @@ include "../../../graph-html/html.graph";
 //! The count is worked out from the list each time: where the resets are, where the last
 //! one is, and how many events came after it.
 
-tag Inc;
-tag Reset;
+Inc:   tag;
+Reset: tag;
 
 counter: EventLog: {
     events: [Inc | Reset; _],

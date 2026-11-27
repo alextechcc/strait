@@ -253,6 +253,7 @@ fn kmask(v: &V) -> u16 {
             Desc::F64 => M_F64,
             Desc::F32 => M_F32,
             Desc::Str => M_STR,
+            Desc::Tags => M_TAG,
             _ => M_ALL,
         },
         V::Cmp(op, x) => {
@@ -1168,6 +1169,23 @@ impl Ev {
                 Desc::F64 => self.cx.term(Term::TagIs(t, TagKey::F64), b),
                 Desc::F32 => self.cx.term(Term::TagIs(t, TagKey::F32), b),
                 Desc::Str => self.cx.term(Term::TagIs(t, TagKey::Str), b),
+                // one of the tags the value may be, that `tag` made
+                Desc::Tags => {
+                    let vd = self.to_desc(vs);
+                    let Some(keys) = crate::types::tag_set(&vd) else {
+                        return super::eval::unsupported(span, "this test as the program runs");
+                    };
+                    let mut acc = self.cx.const_bool(false);
+                    for k in keys {
+                        if let TagKey::User(id) = k {
+                            if !self.cx.tags[id].is_bool() {
+                                let is = self.cx.term(Term::TagIs(t, TagKey::User(id)), b.clone());
+                                acc = self.cx.or_term(acc, is);
+                            }
+                        }
+                    }
+                    acc
+                }
                 _ => return super::eval::unsupported(span, "this test as the program runs"),
             },
             Sect(sec) => {
@@ -1946,7 +1964,7 @@ impl Ev {
                 }
                 Ok(false)
             }
-            (Ty(a), Ty(b)) => Ok(a == b),
+            (Ty(a), Ty(b)) => Ok(a == b || desc_in_desc(a, b)),
             (Cmp(o1, x), Cmp(o2, y)) => {
                 Ok(o1 == o2 && matches!((&**x, &**y), (Val(p), Val(q)) if same_value(p, q)))
             }
@@ -1999,7 +2017,7 @@ pub fn exact_part(v: &V) -> Option<NumSet> {
         V::Ty(d) => match &**d {
             Desc::Range { lo, hi, whole } => Some(NumSet::range(lo.clone(), hi.clone(), *whole)),
             Desc::Rational => Some(NumSet::all()),
-            Desc::F64 | Desc::F32 | Desc::Str => Some(NumSet::empty()),
+            Desc::F64 | Desc::F32 | Desc::Str | Desc::Tags => Some(NumSet::empty()),
             _ => None,
         },
         V::Cmp(op, x) => match &**x {
@@ -2082,6 +2100,17 @@ fn ns_to_range(n: &NS) -> V {
     V::Ty(range(lo, hi, n.whole))
 }
 
+/// Whether every member of `inner` is in `outer`, where that is seen without working
+/// anything out: the tags of a definition are in `Tag`.
+fn desc_in_desc(inner: &Desc, outer: &Desc) -> bool {
+    match inner {
+        Desc::Single(x) => value_in_desc(x, outer),
+        Desc::Tag(k, None) => value_in_desc(&Value::Tag(k.clone(), None), outer),
+        Desc::Union(ms) => ms.iter().all(|m| desc_in_desc(m, outer)),
+        _ => false,
+    }
+}
+
 /// Whether a known scalar is in a set written by a descriptor.
 pub fn value_in_desc(x: &Value, d: &Desc) -> bool {
     match (x, d) {
@@ -2094,6 +2123,7 @@ pub fn value_in_desc(x: &Value, d: &Desc) -> bool {
         (Value::F64(_), Desc::F64) => true,
         (Value::F32(_), Desc::F32) => true,
         (Value::Str(_), Desc::Str) => true,
+        (Value::Tag(k, None), Desc::Tags) => !k.is_bool(),
         _ => false,
     }
 }

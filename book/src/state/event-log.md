@@ -9,8 +9,8 @@ is not kept anywhere; it is read off the history each time.
 
 ```graph
 include "html.graph";
-tag Inc;
-tag Reset;
+Inc:   tag;
+Reset: tag;
 
 counter: EventLog: {
     events: [Inc | Reset; _],
@@ -117,7 +117,7 @@ Take the clicks left +1, right +1, left +1, left reset, right +1:
 Rows are made by `Add` events, and a row is done when it was toggled an odd number of times:
 
 ```graph
-tag Add;
+Add:  tag;
 Item: Add | { toggle: Nat };
 
 todos: EventLog: {

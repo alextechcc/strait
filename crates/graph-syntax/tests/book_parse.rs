@@ -510,13 +510,13 @@ fn left_sides() {
 #[test]
 fn items() {
     let p = prog(
-        "tag Leaf;\ninclude \"geo.graph\";\ninclude \"geo.graph\" as geo;\nextern List = graph_std::VecList;\nextern Readings = firmware::PoolVec<Reading, 64>;\nextern Thing;\nextern hypot: fn (Float64, Float64) => Float64 = libm::hypot;\nextern clock: fn () => Int64;\n",
+        "Leaf: tag;\ninclude \"geo.graph\";\ninclude \"geo.graph\" as geo;\nextern List = graph_std::VecList;\nextern Readings = firmware::PoolVec<Reading, 64>;\nextern Thing;\nextern hypot: fn (Float64, Float64) => Float64 = libm::hypot;\nextern clock: fn () => Int64;\n",
     );
     let shown: Vec<String> = p.items.iter().map(|i| i.to_string()).collect();
     assert_eq!(
         shown,
         [
-            "tag Leaf;",
+            "Leaf: tag;",
             "include \"geo.graph\";",
             "include \"geo.graph\" as geo;",
             "extern List = graph_std :: VecList;",
@@ -744,7 +744,7 @@ Room: {
 //// four slashes: a plain comment
 plain: 1;
 /// A tag of its own.
-tag Closed;
+Closed: tag;
 sizes: [
     /// a doc comment inside a list documents nothing, and changes nothing
     1, 2,
@@ -785,14 +785,7 @@ fn doc_comments_attach_to_the_statement_or_field_after_them() {
     let plain = p.statements().nth(1).unwrap();
     assert_eq!(plain.left.to_string(), "plain");
     assert_eq!(plain.doc, None, "`////` is a plain comment");
-    let tag = p
-        .items
-        .iter()
-        .find_map(|i| match i {
-            Item::Tag(t) => Some(t),
-            _ => None,
-        })
-        .unwrap();
+    let tag = p.statements().find(|s| s.tag_name().is_some()).unwrap();
     assert_eq!(tag.doc.as_deref(), Some("A tag of its own."));
 }
 
@@ -861,21 +854,47 @@ fn an_export_may_be_written_with_its_definition() {
     assert!(parse_error("export App: { a: 1 }").contains("`;`"));
 }
 
-/// `tag Name: S;` keeps `S` as written, and is short for `Name: S: { brand: here };`.
+/// `tag` is a value equal only to itself, given to a name as any value is; `{ tag }` is the
+/// field `tag` with such a value (book, "Sameness and brands").
 #[test]
-fn a_tag_on_a_struct() {
-    let p = prog("tag OnKey: { target: Str, key: Str };\ntag Odd;");
-    let tags: Vec<&Tag> = p
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            Item::Tag(t) => Some(t),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(p.items[0].to_string(), "tag OnKey: { target: Str, key: Str };");
-    assert_eq!(p.items[1].to_string(), "tag Odd;");
-    assert_eq!(tags[0].statement().to_string(), "OnKey: ({ target: Str, key: Str }: { brand: here })");
-    assert!(tags[1].of.is_none());
-    assert_eq!(tags[1].statement().to_string(), "Odd: here");
+fn tag_is_a_value_and_a_field() {
+    let p = prog("Odd: tag;\nOnKey: { tag, target: Str, key: Str };\nShout: Str: { tag };");
+    assert_eq!(p.items[0].to_string(), "Odd: tag;");
+    assert_eq!(p.statements().next().unwrap().tag_name().unwrap().name, "Odd");
+    // `{ tag }` is `{ tag: tag }`, by the ordinary shorthand
+    assert_eq!(p.items[1].to_string(), "OnKey: { tag: tag, target: Str, key: Str };");
+    assert_eq!(p.items[2].to_string(), "Shout: (Str: { tag: tag });");
+    // the field may be written out, read with `.`, and named in a pattern
+    assert_eq!(stmt("k: { tag: Str };").to_string(), "k: { tag: Str }");
+    assert_eq!(stmt("k: e.tag;").to_string(), "k: e.tag");
+    let arm = stmt("k: match e { { tag: t } => t, _ => 0 };");
+    assert!(arm.to_string().contains("{ tag: t }"), "{arm}");
+    // a `tag` is shown by the name of the outermost statement it is written in
+    let shown = |src: &str| {
+        let mut out = Vec::new();
+        for s in prog(src).statements() {
+            s.each_expr(&mut |e| {
+                if let ExprKind::Tag(n) = &e.kind {
+                    out.push(n.clone());
+                }
+            });
+        }
+        out
+    };
+    assert_eq!(shown("Odd: tag;"), [Some("Odd".to_string())]);
+    assert_eq!(shown("OnKey: { tag, key: Str };"), [Some("OnKey".to_string())]);
+    assert_eq!(shown("[a, b]: [tag, tag];"), [None, None]);
+}
+
+/// The old statements `tag Name;` and `tag Name: S;` say what is written instead.
+#[test]
+fn tag_statements_are_gone() {
+    let help = |src: &str| match parse_program_str(src) {
+        Ok(p) => panic!("{src:?} parses, as {p}"),
+        Err(e) => e.help.unwrap_or_default(),
+    };
+    assert_eq!(help("tag Odd;"), "write `Odd: tag;`");
+    assert_eq!(help("tag OnKey: { target: Str };"), "write `OnKey: { tag, target: Str };`");
+    assert_eq!(help("tag Admin: User;"), "write `Admin: User: { tag };`");
+    assert!(parse_error("tag Odd;").contains("`tag Name` is not a statement"));
 }

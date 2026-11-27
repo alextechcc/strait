@@ -151,7 +151,6 @@ fn names_of(stmt: &str) -> Vec<String> {
                         ast::Left::Pattern(p) => p.names().into_iter().map(|n| n.name.clone()).collect(),
                         ast::Left::Condition(_) => vec![],
                     },
-                    ast::Item::Tag(t) => vec![t.name.name.clone()],
                     _ => vec![],
                 })
                 .collect()
@@ -255,7 +254,6 @@ fn about(stmt: &str, name: &str) -> bool {
     ast::parse_program_str(stmt).is_ok_and(|p| {
         p.items.iter().any(|i| match i {
             ast::Item::Statement(st) => st.left.as_name().is_some_and(|n| n.name == name),
-            ast::Item::Tag(t) => t.name.name == name,
             _ => false,
         })
     })

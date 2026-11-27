@@ -29,7 +29,7 @@ Id:     Int32: >= 1;
 Todo:   { id: Id, title: Str, done: Bool };
 Filter: in ["all", "active", "completed"];
 Theme:  in ["light", "dark"];
-tag Nobody;
+Nobody: tag;
 
 Model: { todos: [Todo; _], next: Id, filter: Filter, editing: Id | Nobody, theme: Theme }
 

@@ -39,6 +39,14 @@ pub struct TagDef {
     pub span: Span,
 }
 
+impl TagDef {
+    /// Whether it is `true` or `false`, the two tags `Cx::new` makes first: a Bool is not made
+    /// by the expression `tag`, so it is not in `Tag`.
+    pub fn is_bool(&self) -> bool {
+        self.id < 2
+    }
+}
+
 impl fmt::Debug for TagDef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.name)
@@ -119,6 +127,9 @@ pub enum Desc {
     F64,
     F32,
     Str,
+    /// Every value the expression `tag` makes: the set `Tag` (book, "Sameness and brands").
+    /// Not the Bools.
+    Tags,
     Keyword,
     Any,
     Never,
@@ -262,6 +273,7 @@ impl Desc {
             Desc::F32 => 2,
             Desc::Str => 3,
             Desc::Keyword => 4,
+            Desc::Tags => 5,
             Desc::Any => 7,
             Desc::Never => 8,
             Desc::Site => 9,
@@ -413,6 +425,7 @@ impl fmt::Display for Desc {
             Desc::F32 => write!(f, "Float32"),
             Desc::Str => write!(f, "Str"),
             Desc::Keyword => write!(f, "Keyword"),
+            Desc::Tags => write!(f, "Tag"),
             Desc::Any => write!(f, "any"),
             Desc::Never => write!(f, "never"),
             Desc::Site => write!(f, "Site"),

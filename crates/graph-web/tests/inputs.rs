@@ -41,7 +41,7 @@ fn req(app: &App, sid: &mut Option<String>, method: &str, path: &str, body: &str
     serde_json::from_str(&r.body).expect("json")
 }
 
-const PROGRAM: &str = r#"tag Red; tag Green; tag Blue;
+const PROGRAM: &str = r#"Red: tag; Green: tag; Blue: tag;
 name:  Str;
 mode:  "fast" | "slow" | "off";
 color: Red | Green | Blue;

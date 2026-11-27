@@ -237,9 +237,6 @@ pub fn split_exports(
                         out.insert(n.name.clone());
                     }
                 }
-                ast::Item::Tag(t) => {
-                    out.insert(t.name.name.clone());
-                }
                 ast::Item::Scope(sc) => names(&sc.items, out),
                 _ => {}
             }

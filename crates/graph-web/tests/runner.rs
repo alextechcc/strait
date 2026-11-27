@@ -47,7 +47,7 @@ fn runner(app: &App, sid: &mut Option<String>, fields: &[(&str, &str)]) -> Value
     req(app, sid, "POST", "/api/runner", &body.join("&"))
 }
 
-const PROGRAM: &str = "tag Red; tag Green;\nn: Int32: > 0;\nname: Str;\ncolor: Red | Green;\ntags: [Str; <= 3];\np: { n, name, color, tags, twice: n * 2, greeting: f\"hi {name}\", count: tags.len, warm: color is Red };";
+const PROGRAM: &str = "Red: tag; Green: tag;\nn: Int32: > 0;\nname: Str;\ncolor: Red | Green;\ntags: [Str; <= 3];\np: { n, name, color, tags, twice: n * 2, greeting: f\"hi {name}\", count: tags.len, warm: color is Red };";
 
 #[test]
 fn without_bubblewrap_nothing_is_run() {

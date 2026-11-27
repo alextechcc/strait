@@ -57,7 +57,7 @@ fn arms_over_a_list_not_known_yet_must_cover_every_list() {
 #[test]
 fn every_list_of_a_set_of_lists_is_a_list() {
     // `List: [T; _]` is `[T; _]`: its members keep their set, so a walk of it can add
-    let src = "tag Inc; tag Reset;\n\
+    let src = "Inc: tag; Reset: tag;\n\
                counter: { events: List: [Inc | Reset; _],\n\
                  resets: [at for [at, Reset] in events.enumerated],\n\
                  plus: [at + 1 for at in resets] };\n\
@@ -70,7 +70,7 @@ fn every_list_of_a_set_of_lists_is_a_list() {
 #[test]
 fn a_filter_narrowed_by_a_field_around_it() {
     // what follows `:` in a pattern is a set, so `id` is the row's own
-    let src = "tag Add;\nItem: Add | { toggle: Nat };\n\
+    let src = "Add: tag;\nItem: Add | { toggle: Nat };\n\
                row: { id: Nat, events: [Item; _], flips: [e for e: { toggle: id } in events].len };\n\
                a: (row: { id: 1, events: [Add, { toggle: 1 }, { toggle: 0 }, { toggle: 1 }] }).flips;";
     builds(src);
@@ -80,7 +80,7 @@ fn a_filter_narrowed_by_a_field_around_it() {
 #[test]
 fn a_caret_with_nothing_hidden_says_which_name_to_write() {
     let e = source(
-        "tag Add;\nItem: Add | { toggle: Nat };\n\
+        "Add: tag;\nItem: Add | { toggle: Nat };\n\
          row: { id: Nat, events: [Item; _], flips: [e for e: { toggle: ^id } in events].len };",
     )
     .evaluate()

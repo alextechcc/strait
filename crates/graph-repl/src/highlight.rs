@@ -10,8 +10,8 @@ const COMMENT: &str = "\x1b[2m";
 const END: &str = "\x1b[0m";
 
 const WORDS: &[&str] = &[
-    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "tag", "here",
-    "as", "never", "true", "false",
+    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "tag", "as",
+    "never", "true", "false",
 ];
 
 /// The line with ANSI colours.

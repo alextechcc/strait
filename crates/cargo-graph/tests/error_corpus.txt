@@ -101,6 +101,30 @@ error[E-SYNTAX]: `match` is a word of the language and cannot be a name
   | ^^^^^
 
 
+## tag written as a statement
+
+tag Odd;
+
+error[E-SYNTAX]: `tag Name` is not a statement: `tag` is a value equal only to itself, given to a name as any value is, and `{ tag }` gives a struct a tag of its own
+ --> program.graph:1:1
+  |
+1 | tag Odd;
+  | ^^^^^^^
+  = help: write `Odd: tag;`
+
+
+## tag on a struct written as a statement
+
+tag OnClick: { target: Str };
+
+error[E-SYNTAX]: `tag Name` is not a statement: `tag` is a value equal only to itself, given to a name as any value is, and `{ tag }` gives a struct a tag of its own
+ --> program.graph:1:1
+  |
+1 | tag OnClick: { target: Str };
+  | ^^^^^^^^^^^
+  = help: write `OnClick: { tag, target: Str };`
+
+
 ## bad escape
 
 a: "\q";
@@ -747,7 +771,7 @@ error[E-SYNTAX]: a `for` in braces writes a field for each member, `name: value`
 
 ## misspelt tag in a pattern
 
-tag Missing;
+Missing: tag;
 found: Int32 | Missing;
 x: { f: found, v: match f { Missign => 0, n: Int32 => n } };
 

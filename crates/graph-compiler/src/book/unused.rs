@@ -155,13 +155,12 @@ impl Ev {
                 continue;
             }
             for s in &d.sources {
-                if let super::eval::Source::Stmt(st) | super::eval::Source::Pat(st) = s {
-                    st.each_expr(&mut |e: &ast::Expr| {
-                        if matches!(e.kind, ast::ExprKind::Struct { .. }) {
-                            owner.insert(e as *const ast::Expr as usize, i);
-                        }
-                    });
-                }
+                let (super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) = s;
+                st.each_expr(&mut |e: &ast::Expr| {
+                    if matches!(e.kind, ast::ExprKind::Struct { .. }) {
+                        owner.insert(e as *const ast::Expr as usize, i);
+                    }
+                });
             }
         }
         let mut seen: HashSet<(usize, String)> = HashSet::new();

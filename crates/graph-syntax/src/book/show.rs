@@ -19,7 +19,7 @@ impl Display for Expr {
             }
             ExprKind::Any => f.write_str("_"),
             ExprKind::Never => f.write_str("never"),
-            ExprKind::Here(_) => f.write_str("here"),
+            ExprKind::Tag(_) => f.write_str("tag"),
             ExprKind::FieldName(n) => write!(f, ".{}", n.name),
             ExprKind::Field { base, name } => write!(f, "{base}.{}", name.name),
             ExprKind::Index { base, index } => write!(f, "{base}[{index}]"),
@@ -193,10 +193,6 @@ impl Display for Item {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Item::Statement(s) => write!(f, "{s};"),
-            Item::Tag(t) => match &t.of {
-                None => write!(f, "tag {};", t.name.name),
-                Some(of) => write!(f, "tag {}: {of};", t.name.name),
-            },
             Item::Include(i) => {
                 write!(f, "include {:?}", i.file)?;
                 if let Some(n) = &i.as_name {
