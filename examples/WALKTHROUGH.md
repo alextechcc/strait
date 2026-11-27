@@ -20,6 +20,7 @@ gentle way in: it shows each idea working before the book defines it.
   9. [Texts](#9-texts)
   10. [Rust](#10-rust)
   11. [A library](#11-a-library)
+- [Programs on events](#programs-on-events): six small pages, [`examples/events/`](events/)
 - [The larger examples](#the-larger-examples)
   - [Units](#units)
   - [A sensor](#a-sensor)
@@ -902,6 +903,47 @@ Kilometres divided by hours came out as 50 km/h. Kilometres plus metres came out
 kilometres. A length plus a time has no value at all, so a program that adds them does not
 build. Nobody wrote a rule for km/h: the library's `div` worked out the unit. The next
 section opens the library and shows how.
+
+## Programs on events
+
+A program that runs on events never changes: what grows is what it has been told. Each click,
+file read or tick of a clock arrives as an **event**, and the program is worked out again
+from every event so far. The book's chapter "State: events in, events out" is the full
+account; these six notebooks show one piece each, and each ends with a page to click. Open
+them from the web REPL's Examples menu ("Events 1" to "Events 6"), or run one in a terminal,
+where each line typed is an event handed in:
+
+| Notebook | The piece |
+| --- | --- |
+| [`01_receivers`](events/01_receivers.notebook) | `Receiver`: a counter hears its own mail, and a channel (`listens_to`) |
+| [`02_senders`](events/02_senders.notebook) | `Sender`: one event to another thing, several back to the sender |
+| [`03_machines`](events/03_machines.notebook) | `Machine`: a thermostat with two kept fields, `Init`, `before` and `states` |
+| [`04_watching`](events/04_watching.notebook) | `Watch` and `When`: the runtime watches a value and sends what changed |
+| [`05_outside`](events/05_outside.notebook) | a file read and its answer, a timer while a door is open |
+| [`06_lists`](events/06_lists.notebook) | rows that are things (`id[n]`), an `OrderedMap`, a row that fades out |
+
+```
+$ cargo graph run examples/events/02_senders.notebook
+Pressed: { to: bonus }
+Pressed: { to: bell }
+:show score.points
+1
+:show bell.dings
+2
+:log
+…
+host → Pressed: { to: bonus }
+bonus → Point: { to: score }
+…
+host → Pressed: { to: bell }
+bell → Ding: { to: bell }
+bell → Ding: { to: bell }
+…
+```
+
+(The page's commands, printed after each event, and the page's own watches in the log are
+left out above.) A press on `bonus` sends the score one `Point`; a press on the bell sends the
+bell itself two `Ding`s, since an event with no `to` goes back to its sender.
 
 ## The larger examples
 

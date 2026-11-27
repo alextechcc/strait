@@ -51,6 +51,7 @@ const WARNED: &[(&str, &str)] = &[
     // not shown on purpose: the arms over kinds of events are said never to be taken, and are
     // (OPEN_QUESTIONS 100, I); this flips when the warning is right
     ("crates/graph/examples/state/viewer.graph", "W-ARM-NEVER"),
+    ("examples/events/05_outside.graph", "W-ARM-NEVER"),
 ];
 
 fn examples() -> Vec<PathBuf> {
