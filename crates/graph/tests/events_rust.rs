@@ -241,6 +241,81 @@ program! { form {
     }
 }
 
+program! { todos {
+    Add: { id, title: Str };
+    Toggle: { id };
+    Delete: { id };
+
+    Row: Receiver: {
+        title:   Str,
+        done:    [t for t: Toggle in events_in].len % 2 == 1,
+        deleted: events_in is [.._, Delete, .._],
+    };
+    Todos: Receiver: {
+        adds: [a for a: Add in events_in],
+        rows: OrderedMap: { pairs: [[n, Row: { id: id[n], title: adds[n].title }] for n in 0..adds.len] },
+        shown: [r.title for r: { deleted: false } in rows.values],
+    };
+    todos: Todos: { id };
+}
+    fn to_text(to: &To) -> String {
+        match to {
+            To::Todos => "todos".into(),
+            To::TodosRow(n) => format!("todos.rows.at[{n}]"),
+            To::Topic(t) => format!("{t:?}"),
+        }
+    }
+
+    fn text(e: &In) -> String {
+        match e {
+            In::Add { to, title } => format!("Add: {{ to: {}, title: {title:?} }}", to_text(to)),
+            In::Toggle { to } => format!("Toggle: {{ to: {} }}", to_text(to)),
+            In::Delete { to } => format!("Delete: {{ to: {} }}", to_text(to)),
+        }
+    }
+
+    #[test]
+    fn the_app_and_the_evaluator_agree() {
+        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, start) = App::new();
+        assert!(first.is_empty() && start.is_empty());
+        let script = [
+            In::Add { to: To::Todos, title: "milk".into() },
+            In::Add { to: To::Todos, title: "eggs".into() },
+            In::Add { to: To::Todos, title: "tea".into() },
+            In::Toggle { to: To::TodosRow(1) },
+            In::Delete { to: To::TodosRow(0) },
+            In::Add { to: To::Todos, title: "jam".into() },
+            In::Toggle { to: To::TodosRow(3) },
+            In::Toggle { to: To::TodosRow(3) },
+            In::Toggle { to: To::TodosRow(0) },
+            In::Add { to: To::TodosRow(2), title: "x".into() },
+            In::Toggle { to: To::Todos },
+            In::Delete { to: To::TodosRow(2) },
+            In::Delete { to: To::TodosRow(0) },
+            In::Delete { to: To::TodosRow(2) },
+            In::Add { to: To::Topic("all".into()), title: "y".into() },
+        ];
+        for rust in script {
+            let t = text(&rust);
+            assert!(app.handle(rust).is_empty());
+            assert!(ev.handle(&t).unwrap_or_else(|e| panic!("{t}: {e}")).is_empty());
+            // `todos.shown`, worked out from the rows as the program says
+            let shown: Vec<String> = app.todos_rows.iter().filter(|r| !r.deleted).map(|r| format!("{:?}", r.title)).collect();
+            assert_eq!(format!("[{}]", shown.join(", ")), ev.show("todos.shown").unwrap(), "{t}");
+            assert_eq!(app.todos_rows.len().to_string(), ev.show("todos.rows.values.len").unwrap(), "{t}");
+            for (n, row) in app.todos_rows.iter().enumerate() {
+                assert_eq!(row.done.to_string(), ev.show(&format!("todos.rows.at[{n}].done")).unwrap(), "{t}: row {n}");
+                assert_eq!(row.deleted.to_string(), ev.show(&format!("todos.rows.at[{n}].deleted")).unwrap(), "{t}: row {n}");
+                assert_eq!(format!("{:?}", row.title), ev.show(&format!("todos.rows.values[{n}].title")).unwrap(), "{t}: row {n}");
+            }
+        }
+        assert_eq!(app.todos_rows.len(), 4);
+        // a key with no row: nobody hears it (the evaluator cannot write such an address)
+        assert!(app.handle(In::Toggle { to: To::TodosRow(9) }).is_empty());
+    }
+}
+
 program! { timer {
     Push: { id }; Lock: { id }; Unlock: { id };
     Closed: id; Open: id; Locked: id;

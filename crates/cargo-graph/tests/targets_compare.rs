@@ -813,6 +813,22 @@ fn events_alarm_against_its_target() {
     );
 }
 
+#[test]
+fn events_todos_against_its_target() {
+    check_app(
+        "events_todos",
+        EVENTS_TODOS,
+        &[
+            // things made while running: a `Vec` by key, each what it keeps
+            "TodosRow(usize)",
+            "todos_rows: Vec<Row>,",
+            "self.todos_rows.push(Row { title, done: false, deleted: false",
+            "if let Some(row) = self.todos_rows.get_mut(n) { row.done = !row.done; }",
+            "if let Some(row) = self.todos_rows.get_mut(n) { row.deleted = true; }",
+        ],
+    );
+}
+
 // The ceilings of the programs on events: where the generator is, each the ratio rounded up.
 const EVENTS_COUNTER: f64 = 0.88;
 const EVENTS_DOOR: f64 = 0.99;
@@ -823,6 +839,7 @@ const EVENTS_TIMER: f64 = 1.07;
 const EVENTS_HTTP: f64 = 0.96;
 const EVENTS_FILTER: f64 = 0.78;
 const EVENTS_ALARM: f64 = 0.83;
+const EVENTS_TODOS: f64 = 0.84;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it

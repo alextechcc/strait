@@ -79,8 +79,53 @@ pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
     if model.things.is_empty() {
         return Ok(None);
     }
+    // the things made while running: found in the fields of the things made at statements
     let l = Lowering::new(model);
+    let found = l.discover()?;
+    let Lowering { m: mut model, .. } = l;
+    for f in found {
+        let owner_name = model.things[f.owner].name;
+        let name: &str = Box::leak(format!("{owner_name}_{}", snake(&f.def)).into_boxed_str());
+        let lits: Vec<usize> = f.obj.pieces.iter().map(|p| key(p.lit)).collect();
+        let t = model.things.len();
+        f.obj.thing.set(Some(t));
+        let c = model.colls.len();
+        model.things.push(Thing {
+            name,
+            span: model.things[f.owner].span,
+            obj: f.obj.clone(),
+            id: f.obj.pieces.iter().any(|p| own_id(p.lit)),
+            receiver: lits.contains(&model.receiver),
+            sender: lits.contains(&model.sender),
+            coll: Some(c),
+        });
+        model.colls.push(Coll { owner: f.owner, field: f.field, def: f.def, hist: f.hist, path: f.path, thing: t });
+    }
+    let l = Lowering::new(model);
+    for c in 0..l.m.colls.len() {
+        let co = &l.m.colls[c];
+        let name = format_ident!("{}_{}", l.m.things[co.owner].name, co.field);
+        l.kept.borrow_mut().push(Kept {
+            thing: co.owner,
+            key: (co.hist.key, "#coll".into()),
+            name,
+            ty: Ty::Vec(Box::new(Ty::Row(c))),
+            init: SV::list(Vec::new()),
+            what: What::Coll(c),
+            doc: format!("`{}.{}`: the things made while running, by key", l.m.things[co.owner].name, co.field),
+        });
+    }
     l.write().map(Some)
+}
+
+/// Things made while running, as `Lowering::discover` finds them.
+struct Found<'a> {
+    owner: usize,
+    field: String,
+    def: String,
+    hist: Rc<Hist<'a>>,
+    path: Vec<usize>,
+    obj: Rc<Obj<'a>>,
 }
 
 // ---------------------------------------------------------------- the program as written
@@ -104,6 +149,26 @@ struct Thing<'a> {
     id: bool,
     receiver: bool,
     sender: bool,
+    /// Made while the program runs, a member of this collection (`todos.rows`), else made at
+    /// its statement.
+    coll: Option<usize>,
+}
+
+/// Things made while the program runs: the members of a list grown from a history (`[[n,
+/// Row: { id: id[n], … }] for n in 0..adds.len]`), each a thing with an id per key.
+struct Coll<'a> {
+    /// The thing whose field holds them.
+    owner: usize,
+    /// That field (`rows`): the `Vec` is named for it.
+    field: String,
+    /// The definition the things are made with (`Row`): the struct of what each keeps.
+    def: String,
+    /// The grown list: a member is made each time it gains one.
+    hist: Rc<Hist<'a>>,
+    /// Where the thing is in a member (`[n, row]`: at 1).
+    path: Vec<usize>,
+    /// The thing.
+    thing: usize,
 }
 
 struct Model<'a> {
@@ -122,6 +187,7 @@ struct Model<'a> {
     thing_of: HashMap<&'a str, usize>,
     outside: Vec<&'a str>,
     outside_of: HashMap<&'a str, usize>,
+    colls: Vec<Coll<'a>>,
     /// The name a literal gives the value it is a piece of (`m` of `Machine: m: { … }`),
     /// read only inside that literal.
     piece_self: RefCell<HashMap<usize, String>>,
@@ -158,7 +224,13 @@ fn own_id(lit: &ast::Expr) -> bool {
     let ast::ExprKind::Struct { entries } = &lit.kind else { return false };
     entries.iter().any(|en| match en {
         ast::Entry::Statement(st) => {
-            st.left.as_name().is_some_and(|n| n.name == "id") && matches!(st.right.kind, ast::ExprKind::Id { .. })
+            st.left.as_name().is_some_and(|n| n.name == "id")
+                && match &st.right.kind {
+                    ast::ExprKind::Id { .. } => true,
+                    // `id[k]`: one per key
+                    ast::ExprKind::Index { base, .. } => matches!(base.kind, ast::ExprKind::Id { .. }),
+                    _ => false,
+                }
         }
         _ => false,
     })
@@ -204,6 +276,7 @@ impl<'a> Model<'a> {
             thing_of: HashMap::new(),
             outside: Vec::new(),
             outside_of: HashMap::new(),
+            colls: Vec::new(),
             piece_self: RefCell::new(HashMap::new()),
         };
         // the names other statements narrow: definitions, not things
@@ -247,7 +320,7 @@ impl<'a> Model<'a> {
                         given: Vec::new(),
                     });
                     m.thing_of.insert(name, m.things.len());
-                    m.things.push(Thing { name, span: st.span, obj, id: own, receiver, sender });
+                    m.things.push(Thing { name, span: st.span, obj, id: own, receiver, sender, coll: None });
                 } else if own && entity {
                     m.outside_of.insert(name, m.outside.len());
                     m.outside.push(name);
@@ -473,6 +546,8 @@ enum Ty {
     /// The library's `Numeric`: an exact number or a float of either kind
     /// (`graph_std::Numeric`).
     Numeric,
+    /// What a thing made while running keeps, by collection: a generated struct.
+    Row(usize),
 }
 
 /// A value worked out at run time: Rust tokens and their type.
@@ -501,12 +576,31 @@ struct Cases<'a> {
 /// (`stages`) and by members written before it (`prefix`).
 struct Hist<'a> {
     owner: usize,
-    /// Each `for` over it: the pattern a member must fit, and what it becomes.
-    stages: Vec<(&'a ast::Pattern, Option<&'a ast::Expr>, Env<'a>)>,
+    /// Each `for` over it, in turn: what a member becomes.
+    stages: Vec<Stage<'a>>,
     /// Members before every member of the history, already through `stages`.
     prefix: Vec<SV<'a>>,
     /// The expression that made it: one history, however often it is read.
     key: usize,
+}
+
+/// One `for` a history's members go through.
+#[derive(Clone)]
+enum Stage<'a> {
+    /// `[body for p in h]`: a member that fits `p` becomes `body` (itself when there is none).
+    Fit(&'a ast::Pattern, Option<&'a ast::Expr>, Env<'a>),
+    /// `[body for n in 0..h.len]`: a member of `h` (key `base`) arriving makes `body` with `n`
+    /// its position, so `h[n]` is that member.
+    At { name: &'a str, body: &'a ast::Expr, env: Env<'a>, base: usize, owner: usize },
+}
+
+/// `n` of `[body for n in 0..h.len]`: the position of a member of `h`, which `h[n]` reads.
+struct AtV<'a> {
+    /// The history it is a position in (its key, its owner).
+    base: usize,
+    owner: usize,
+    /// The member of it there.
+    member: SV<'a>,
 }
 
 /// A state's value at run time, `self` in its `step` or the value before a step.
@@ -535,6 +629,13 @@ enum SV<'a> {
     Hist(Rc<Hist<'a>>),
     /// A history without its newest member (`h[0..h.len - 1]`).
     Shorter(Rc<Hist<'a>>),
+    /// A position in a history (`n` of `[… for n in 0..h.len]`).
+    At(Rc<AtV<'a>>),
+    /// The member of a history at the position a thing made while running was made at, read
+    /// where it is not known: what reads it is worked out when the thing is made, and kept.
+    Made,
+    /// A thing made while running, chosen by its key (Rust, at run time).
+    Row(usize, Rc<TokenStream>),
     State(Rc<StateV<'a>>),
     /// A library name that is a set (`Int`, `Str`, `Event`).
     Set(&'a str),
@@ -552,7 +653,7 @@ impl<'a> SV<'a> {
         SV::Rust(Rc::new(RustV { ts, ty, place: true }))
     }
     fn is_static(&self) -> bool {
-        !matches!(self, SV::Rust(_) | SV::Cases(_) | SV::State(_))
+        !matches!(self, SV::Rust(_) | SV::Cases(_) | SV::State(_) | SV::Row(..))
     }
     fn list(v: Vec<SV<'a>>) -> SV<'a> {
         SV::List(Rc::new(v))
@@ -577,12 +678,19 @@ enum Moment<'a> {
 
 enum What<'a> {
     Count(Rc<Hist<'a>>),
+    /// Whether the history has an odd number of members: flipped by each.
+    Odd(Rc<Hist<'a>>),
     Any(Rc<Hist<'a>>, &'a ast::Pattern, Env<'a>),
     List(Rc<Hist<'a>>),
     /// A field worked out again each time the history gains a member.
     Field(String, Rc<Hist<'a>>),
     /// The thing's state.
     State(usize),
+    /// A field of a thing made while running that reads what it was made from: set when it
+    /// is made.
+    Made(String),
+    /// The things made while running of a collection, each what it keeps.
+    Coll(usize),
 }
 
 struct Kept<'a> {
@@ -684,9 +792,13 @@ struct Lowering<'a> {
     befores: RefCell<BTreeSet<usize>>,
     /// The deliveries being written, to find cycles: (kind, thing).
     stack: RefCell<Vec<(usize, usize)>>,
+    /// The fields being worked out, innermost last: what a kept form is named for.
+    fields_at: RefCell<Vec<(usize, String)>>,
 }
 
 const KEEP: &str = "E-APP-KEEP";
+/// Raised where a thing made while running reads what it was made from (`adds[n]`).
+const MADE: &str = "E-APP-MADE";
 
 impl<'a> Lowering<'a> {
     fn new(m: Model<'a>) -> Lowering<'a> {
@@ -704,7 +816,17 @@ impl<'a> Lowering<'a> {
             fallible: StdCell::new(false),
             befores: RefCell::new(BTreeSet::new()),
             stack: RefCell::new(Vec::new()),
+            fields_at: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Where what is kept as `k` is: a field of the app, or of the thing made while running
+    /// being handled (`row`).
+    fn kept_place(&self, k: usize) -> TokenStream {
+        let kept = self.kept.borrow();
+        let c = &kept[k];
+        let n = &c.name;
+        if self.m.things[c.thing].coll.is_some() { quote!(row.#n) } else { quote!(self.#n) }
     }
 
     // ------------------------------------------------------------ names
@@ -889,6 +1011,22 @@ impl<'a> Lowering<'a> {
                 }
             }
         }
+        // the set said in a piece before the one that gives the value (`Row: { title: Str }`,
+        // narrowed by `{ title: adds[n].title }`)
+        if found.is_some() && set.is_none() {
+            'sets: for p in o.pieces.iter().rev() {
+                for en in p.entries.iter().rev() {
+                    let ast::Entry::Statement(st) = en else { continue };
+                    if let ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) = &st.left {
+                        let env = self.piece_env(p, o);
+                        if n.name == name && self.set_only(&st.right, &env) {
+                            set = Some((SetSrc::Expr(&st.right), env));
+                            break 'sets;
+                        }
+                    }
+                }
+            }
+        }
         found.map(|f| f.with_set(set))
     }
 
@@ -971,6 +1109,7 @@ impl<'a> Lowering<'a> {
             }
             SV::NoneV => Ok(SV::NoneV),
             SV::Unknown(w) => Ok(SV::Unknown(w)),
+            SV::Made => Err(Error::new(MADE, at, "made")),
             SV::List(xs) => match name {
                 "len" => Ok(SV::Num(Num::Int(xs.len() as i128))),
                 _ => not_built(at, format!("the field `{name}` of a list")),
@@ -1080,11 +1219,24 @@ impl<'a> Lowering<'a> {
         let Some(d) = self.field_def(&obj, name) else {
             return Ok(SV::NoneV);
         };
+        self.fields_at.borrow_mut().push((t, name.to_string()));
+        let r = self.thing_field_def(t, name, &d, at, m);
+        self.fields_at.borrow_mut().pop();
+        r
+    }
+
+    fn thing_field_def(&self, t: usize, name: &str, d: &FDef<'a>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        let d = d.clone();
         if matches!(m, Moment::Init | Moment::Step { .. }) || matches!(m, Moment::Heard { thing, send: false, .. } if *thing == t) {
             return self.eval_def(&d, m);
         }
         match self.eval_def(&d, m) {
             Ok(v) => Ok(v),
+            // a thing made while running reads what it was made from: kept, set when made
+            Err(e) if e.code == MADE && self.m.things[t].coll.is_some() => {
+                let k = self.keep_made(t, name, &d, at)?;
+                Ok(self.read_kept(k, name, m))
+            }
             // (a field of the library's, such as `before`, is read through: what reads it
             // is kept)
             Err(e) if e.code == KEEP && !d.piece().is_some_and(|p| p.lib) => {
@@ -1105,28 +1257,49 @@ impl<'a> Lowering<'a> {
         let kept = self.kept.borrow();
         let c = &kept[k];
         if let Moment::Init = m {
-            if let What::State(s) = &c.what {
-                // the state's start, as a value
-                let _ = s;
-                return c.init.clone();
-            }
             return c.init.clone();
         }
-        let n = &c.name;
-        match &c.what {
-            What::State(s) => {
+        let ty = c.ty.clone();
+        let what_state = if let What::State(s) = &c.what { Some(*s) } else { None };
+        drop(kept);
+        let place = self.kept_place(k);
+        match what_state {
+            Some(s) => {
                 let states = self.states.borrow();
-                let st = &states[*s];
+                let st = &states[s];
                 let ty = st.fields.iter().find(|(f, _)| f == field).map(|(_, t)| t.clone()).unwrap_or(Ty::Bool);
                 if st.fields.len() == 1 {
-                    SV::place(quote!(self.#n), ty)
+                    SV::place(place, ty)
                 } else {
                     let f = field_ident(field);
-                    SV::place(quote!(self.#n.#f), ty)
+                    SV::place(quote!(#place.#f), ty)
                 }
             }
-            _ => SV::place(quote!(self.#n), c.ty.clone()),
+            None => SV::place(place, ty),
         }
+    }
+
+    /// Keeps a field of a thing made while running that reads what it was made from: its type
+    /// is the set it is written with, or that of its value when it is made.
+    fn keep_made(&self, t: usize, name: &str, d: &FDef<'a>, at: Span) -> R<usize> {
+        if let Some(k) = self.kept_for(t, &(0, name.to_string())) {
+            return Ok(k);
+        }
+        let ty = match d.set() {
+            Some((e, env)) => self.ty_of_src(e, &env, self.m.things[t].name, name)?,
+            None => return not_built(at, format!("`{name}` of a thing made while running, which says no set")),
+        };
+        let mut kept = self.kept.borrow_mut();
+        kept.push(Kept {
+            thing: t,
+            key: (0, name.to_string()),
+            name: field_ident(name),
+            ty,
+            init: SV::Unknown("set when it is made"),
+            what: What::Made(name.to_string()),
+            doc: format!("`{name}`: as it was made"),
+        });
+        Ok(kept.len() - 1)
     }
 
     /// Keeps a field that reads the newest member of `hist` (or the value before it).
@@ -1201,11 +1374,12 @@ impl<'a> Lowering<'a> {
             Some((e, env)) => self.ty_of_src(*e, env, thing_name, name)?,
             None => self.ty_of_value(&init, at)?,
         };
+        let made = self.m.things[t].coll.is_some();
         let mut kept = self.kept.borrow_mut();
         kept.push(Kept {
             thing: t,
             key: (0, name.to_string()),
-            name: format_ident!("{}_{}", thing_name, name),
+            name: if made { field_ident(name) } else { format_ident!("{}_{}", thing_name, name) },
             ty,
             init,
             what: What::Field(name.to_string(), hist),
@@ -1223,10 +1397,24 @@ impl<'a> Lowering<'a> {
         }
         let _ = at;
         let thing_name = self.m.things[t].name;
-        let n = self.kept.borrow().iter().filter(|c| c.thing == t).count();
-        let name = format_ident!("{}_{}", thing_name, if n == 0 { form.to_string() } else { format!("{form}_{n}") });
+        // named for the field it is kept for, when it is that field's (`count: events_in.len`)
+        let field = self.fields_at.borrow().last().filter(|(x, _)| *x == t).map(|(_, f)| f.clone());
+        let taken = |n: &str| self.kept.borrow().iter().any(|c| c.thing == t && c.name == n);
+        let base = field.unwrap_or_else(|| form.to_string());
+        let mut word = base.clone();
+        let mut i = 1;
+        while taken(&if self.m.things[t].coll.is_some() { word.clone() } else { format!("{thing_name}_{word}") }) {
+            word = format!("{base}_{i}");
+            i += 1;
+        }
+        let name = if self.m.things[t].coll.is_some() { field_ident(&word) } else { format_ident!("{}_{}", thing_name, word) };
+        let doc = match (self.m.things[t].coll.is_some(), base == form) {
+            (_, true) => format!("`{thing_name}`: {form}"),
+            (true, false) => format!("`{base}`"),
+            (false, false) => format!("`{thing_name}.{base}`"),
+        };
         let mut kept = self.kept.borrow_mut();
-        kept.push(Kept { thing: t, key: k, name, ty, init, what: what(), doc: format!("`{thing_name}`: {form}") });
+        kept.push(Kept { thing: t, key: k, name, ty, init, what: what(), doc });
         let i = kept.len() - 1;
         drop(kept);
         Ok(self.read_kept(i, form, &Moment::Now))
@@ -1249,15 +1437,21 @@ impl<'a> Lowering<'a> {
     /// What `e` becomes as a member of `h`, if it fits.
     fn member(&self, h: &Hist<'a>, e: &SV<'a>, m: &Moment<'a>) -> R<Option<SV<'a>>> {
         let mut v = e.clone();
-        for (p, body, env) in &h.stages {
-            match self.pat(&v, p, env, m)? {
-                PatR::No => return Ok(None),
-                PatR::Yes(binds) => {
-                    if let Some(b) = body {
-                        v = self.eval(b, &env.locals(binds), m)?;
+        for st in &h.stages {
+            match st {
+                Stage::Fit(p, body, env) => match self.pat(&v, p, env, m)? {
+                    PatR::No => return Ok(None),
+                    PatR::Yes(binds) => {
+                        if let Some(b) = body {
+                            v = self.eval(b, &env.locals(binds), m)?;
+                        }
                     }
+                    PatR::Rust { .. } => return not_built(p.span, "a history whose members are chosen as the program runs"),
+                },
+                Stage::At { name, body, env, base, owner } => {
+                    let at = SV::At(Rc::new(AtV { base: *base, owner: *owner, member: v }));
+                    v = self.eval(body, &env.locals(vec![(name.to_string(), at)]), m)?;
                 }
-                PatR::Rust { .. } => return not_built(p.span, "a history whose members are chosen as the program runs"),
             }
         }
         Ok(Some(v))
@@ -1593,6 +1787,9 @@ impl<'a> Lowering<'a> {
             }
             _ => {}
         }
+        if let Some(v) = self.parity(op, left, right, env, m)? {
+            return Ok(v);
+        }
         let a = self.eval(left, env, m)?;
         if op == B::Otherwise {
             return match &a {
@@ -1689,6 +1886,32 @@ impl<'a> Lowering<'a> {
             }
             _ => not_built(e.span, format!("the operator `{}`", op.text())),
         }
+    }
+
+    /// `h.len % 2 == r` over a history (`r` 0 or 1): whether it has an odd number of members,
+    /// kept as one `bool` flipped by each member, not as a count.
+    fn parity(&self, op: ast::BinOp, left: &'a ast::Expr, right: &'a ast::Expr, env: &Env<'a>, m: &Moment<'a>) -> R<Option<SV<'a>>> {
+        let ast::BinOp::Compare(c @ (ast::Compare::Eq | ast::Compare::Ne)) = op else { return Ok(None) };
+        if matches!(m, Moment::Init | Moment::Step { .. }) {
+            return Ok(None);
+        }
+        let ast::ExprKind::Binary { op: ast::BinOp::Rem, left: l, right: two, .. } = &left.kind else { return Ok(None) };
+        let ast::ExprKind::Field { base, name } = &l.kind else { return Ok(None) };
+        if name.name != "len" || !matches!(self.eval(two, env, m)?, SV::Num(Num::Int(2))) {
+            return Ok(None);
+        }
+        let odd = match self.eval(right, env, m)? {
+            SV::Num(Num::Int(1)) => true,
+            SV::Num(Num::Int(0)) => false,
+            _ => return Ok(None),
+        };
+        let SV::Hist(h) = self.eval(base, env, m)? else { return Ok(None) };
+        let init = SV::Bool(h.prefix.len() % 2 == 1);
+        let hh = h.clone();
+        let v = self.keep_form(&h, "odd", move || What::Odd(hh), Ty::Bool, init, left.span)?;
+        let SV::Rust(r) = &v else { return Ok(Some(v)) };
+        let ts = &r.ts;
+        Ok(Some(if odd == (c == ast::Compare::Eq) { v.clone() } else { SV::rust(quote!(!#ts), Ty::Bool) }))
     }
 
     /// `a op b` where one of the two is a `Numeric` worked out at run time and the other an
@@ -1899,6 +2122,23 @@ impl<'a> Lowering<'a> {
             return not_built(e.span, "a `for` of several parts, or over a struct's fields");
         }
         let c = &f.clauses[0];
+        // `[body for n in 0..h.len]`: one member per member of `h`, made as it arrives
+        if let (ast::ExprKind::Range { from, to: Some(to) }, ast::PatternKind::Name(n)) = (&c.list.kind, &c.pattern.kind) {
+            if let ast::ExprKind::Field { base, name } = &to.kind {
+                if name.name == "len" && c.member.is_none() && matches!(self.eval(from, env, m)?, SV::Num(Num::Int(0))) {
+                    if let SV::Hist(h) = self.eval(base, env, m)? {
+                        let mut prefix = Vec::new();
+                        for x in &h.prefix {
+                            let at = SV::At(Rc::new(AtV { base: h.key, owner: h.owner, member: x.clone() }));
+                            prefix.push(self.eval(&f.body, &env.locals(vec![(n.name.clone(), at)]), m)?);
+                        }
+                        let mut stages = h.stages.clone();
+                        stages.push(Stage::At { name: n.name.as_str(), body: &f.body, env: env.clone(), base: h.key, owner: h.owner });
+                        return Ok(SV::Hist(Rc::new(Hist { owner: h.owner, stages, prefix, key: key(e) })));
+                    }
+                }
+            }
+        }
         let list = self.eval(&c.list, env, m)?;
         // over a list, `x: P in xs` is the member narrowed
         let cpat: &'a ast::Pattern = c.member.as_ref().unwrap_or(&c.pattern);
@@ -1921,7 +2161,7 @@ impl<'a> Lowering<'a> {
                     }
                 }
                 let mut stages = h.stages.clone();
-                stages.push((cpat, body, env.clone()));
+                stages.push(Stage::Fit(cpat, body, env.clone()));
                 Ok(SV::Hist(Rc::new(Hist { owner: h.owner, stages, prefix, key: key(e) })))
             }
             SV::List(xs) => {
@@ -1992,6 +2232,14 @@ impl<'a> Lowering<'a> {
     }
 
     fn index(&self, b: &SV<'a>, i: &SV<'a>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        match (b, i) {
+            // `h[n]` at the position a member of `h` arrived at: that member
+            (SV::Hist(h), SV::At(a)) if a.base == h.key && a.owner == h.owner => return Ok(a.member.clone()),
+            // `id[k]`: an id per key
+            (SV::NewId, _) => return Ok(SV::NewId),
+            (SV::Made, _) => return Err(Error::new(MADE, at, "made")),
+            _ => {}
+        }
         let SV::Num(Num::Int(i)) = i else { return not_built(at, "a position worked out as the program runs") };
         let i = *i;
         match b {
@@ -2562,12 +2810,16 @@ impl<'a> Lowering<'a> {
                 let x = self.ty_tokens(x);
                 quote!(Vec<#x>)
             }
+            Ty::Row(c) => {
+                let n = format_ident!("{}", camel(&self.m.colls[*c].def));
+                quote!(#n)
+            }
         }
     }
 
     fn is_copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Vec(_) | Ty::Event(_) | Ty::Numeric => false,
+            Ty::Str | Ty::Vec(_) | Ty::Event(_) | Ty::Numeric | Ty::Row(_) => false,
             Ty::Opt(x) => self.is_copy(x),
             Ty::State(s) => self.states.borrow()[*s].fields.iter().all(|(_, t)| self.is_copy(t)),
             _ => true,
@@ -2748,6 +3000,7 @@ enum SetSrc<'a> {
 }
 
 /// What `field_def` finds, with the set its field is written with, if one is.
+#[derive(Clone)]
 enum FDef<'a> {
     Expr { expr: &'a ast::Expr, env: Env<'a>, piece: Piece<'a>, set: Option<(SetSrc<'a>, Env<'a>)> },
     /// A field taken apart from a value: `{ state: … }: match …`.
@@ -2971,6 +3224,8 @@ fn field_ident(name: &str) -> Ident {
 enum Target {
     Thing(usize),
     Topic(String),
+    /// A thing made while running, of this collection, by its key.
+    Row(usize),
 }
 
 impl<'a> Lowering<'a> {
@@ -2992,6 +3247,9 @@ impl<'a> Lowering<'a> {
                 SV::NoneV => false,
                 _ => return not_built(sp(), format!("`{}.listens_to` not known when compiling", t.name)),
             };
+            if listens && t.coll.is_some() {
+                return not_built(sp(), format!("things made while running (`{}`) that listen to a channel or a thing", t.name));
+            }
             if own || listens {
                 out.push(i);
             }
@@ -3021,53 +3279,63 @@ impl<'a> Lowering<'a> {
 
     /// What `t` keeps changes when it hears `e`: the updates, in the order kept.
     fn updates(&self, t: usize, e: &SV<'a>, at: Span) -> R<Vec<TokenStream>> {
+        enum F<'a> {
+            Count,
+            Odd,
+            Any(&'a ast::Pattern, Env<'a>),
+            List,
+            Field(String),
+            State(usize),
+            Coll(usize),
+        }
         let mut out = Vec::new();
         let n = self.kept.borrow().len();
         for k in 0..n {
-            let (thing, name) = {
-                let kept = self.kept.borrow();
-                (kept[k].thing, kept[k].name.clone())
-            };
-            if thing != t {
+            if self.kept.borrow()[k].thing != t {
                 continue;
             }
+            let name = self.kept_place(k);
             let m = Moment::Heard { thing: t, event: e.clone(), send: false };
-            let what = {
+            let (form, h) = {
                 let kept = self.kept.borrow();
                 match &kept[k].what {
-                    What::Count(h) => (0, h.clone(), None, None),
-                    What::Any(h, p, env) => (1, h.clone(), Some((*p, env.clone())), None),
-                    What::List(h) => (2, h.clone(), None, None),
-                    What::Field(f, h) => (3, h.clone(), None, Some(f.clone())),
-                    What::State(s) => (4, self.states.borrow()[*s].hist.clone(), None, Some(s.to_string())),
+                    What::Count(h) => (F::Count, h.clone()),
+                    What::Odd(h) => (F::Odd, h.clone()),
+                    What::Any(h, p, env) => (F::Any(p, env.clone()), h.clone()),
+                    What::List(h) => (F::List, h.clone()),
+                    What::Field(f, h) => (F::Field(f.clone()), h.clone()),
+                    What::State(s) => (F::State(*s), self.states.borrow()[*s].hist.clone()),
+                    What::Coll(c) => (F::Coll(*c), self.m.colls[*c].hist.clone()),
+                    What::Made(_) => continue,
                 }
             };
-            let (form, h, pe, f) = what;
             let Some(member) = self.member(&h, e, &m)? else { continue };
             match form {
-                0 => out.push(quote!(self.#name += 1;)),
-                1 => {
-                    let (p, env) = pe.unwrap();
+                F::Count => out.push(quote!(#name += 1;)),
+                F::Odd => out.push(quote!(#name = !#name;)),
+                F::Any(p, env) => {
                     if matches!(self.pat(&member, p, &env, &m)?, PatR::Yes(_)) {
-                        out.push(quote!(self.#name = true;));
+                        out.push(quote!(#name = true;));
                     }
                 }
-                2 => {
+                F::List => {
                     let ty = self.kept.borrow()[k].ty.clone();
                     let Ty::Vec(elem) = ty else { continue };
                     let x = self.to_rust(&member, &elem, at)?;
-                    out.push(quote!(self.#name.push(#x);));
+                    out.push(quote!(#name.push(#x);));
                 }
-                3 => {
-                    let f = f.unwrap();
+                F::Field(f) => {
                     let ty = self.kept.borrow()[k].ty.clone();
                     let obj = self.m.things[t].obj.clone();
                     let Some(d) = self.field_def(&obj, &f) else { continue };
                     let v = self.eval_def(&d, &m)?;
-                    out.push(self.assign(quote!(self.#name), &v, &ty, at)?);
+                    out.push(self.assign(name, &v, &ty, at)?);
                 }
-                _ => {
-                    let s: usize = f.unwrap().parse().unwrap();
+                F::Coll(c) => {
+                    let made = self.make(c, &member, &m, at)?;
+                    out.push(quote!(#name.push(#made);));
+                }
+                F::State(s) => {
                     let ev = self.as_steps(s, e, at)?;
                     let (hosted, fallible, step_fn, copy) = {
                         let states = self.states.borrow();
@@ -3076,24 +3344,68 @@ impl<'a> Lowering<'a> {
                     };
                     let keep_before = self.befores.borrow().contains(&t);
                     let now = if keep_before {
-                        out.push(if copy { quote!(let before = self.#name;) } else { quote!(let before = self.#name.clone();) });
+                        out.push(if copy { quote!(let before = #name;) } else { quote!(let before = #name.clone();) });
                         if copy { quote!(before) } else { quote!(before.clone()) }
                     } else if copy {
-                        quote!(self.#name)
+                        name.clone()
                     } else {
-                        quote!(self.#name.clone())
+                        quote!(#name.clone())
                     };
                     let call = if hosted { quote!(#now.step(#ev)) } else { quote!(#step_fn(#now, #ev)) };
                     if fallible {
                         let r = self.refusal_name(t);
-                        out.push(quote!(match #call { Some(v) => self.#name = v, None => return Err(*self.refused.insert(#r)) }));
+                        out.push(quote!(match #call { Some(v) => #name = v, None => return Err(*self.refused.insert(#r)) }));
                     } else {
-                        out.push(quote!(self.#name = #call;));
+                        out.push(quote!(#name = #call;));
                     }
                 }
             }
         }
         Ok(out)
+    }
+
+    /// A thing of collection `c` made from `member`, a new member of its grown list: what it
+    /// keeps, each at its start, and what it reads of what it was made from worked out now.
+    fn make(&self, c: usize, member: &SV<'a>, m: &Moment<'a>, at: Span) -> R<TokenStream> {
+        let (path, thing) = (self.m.colls[c].path.clone(), self.m.colls[c].thing);
+        let mut v = member.clone();
+        for i in path {
+            v = match v {
+                SV::List(xs) => xs.get(i).cloned().unwrap_or(SV::NoneV),
+                _ => return not_built(at, "a thing made while running, not where it was found"),
+            };
+        }
+        let SV::Obj(made) = v else { return not_built(at, "a thing made while running that is no struct") };
+        let mut fields = Vec::new();
+        let n = self.kept.borrow().len();
+        for k in 0..n {
+            let (kt, name, ty, init, what) = {
+                let kept = self.kept.borrow();
+                let c = &kept[k];
+                let w = if let What::Made(f) = &c.what { Some(f.clone()) } else { None };
+                (c.thing, c.name.clone(), c.ty.clone(), c.init.clone(), w)
+            };
+            if kt != thing {
+                continue;
+            }
+            let x = match what {
+                Some(f) => {
+                    let v = self.obj_field(&made, &f, at, m)?;
+                    self.to_rust(&v, &ty, at)?
+                }
+                None => match &ty {
+                    Ty::State(_) => return not_built(at, "a thing made while running that is a `Machine`"),
+                    _ => self.to_rust(&init, &ty, at)?,
+                },
+            };
+            if x.to_string() == name.to_string() || x.to_string().strip_prefix("__in_") == Some(&name.to_string()) {
+                fields.push(x);
+            } else {
+                fields.push(quote!(#name: #x));
+            }
+        }
+        let def = format_ident!("{}", camel(&self.m.colls[c].def));
+        Ok(quote!(#def { #(#fields),* }))
     }
 
     /// The refusal a thing's state gives once it has no value (`ROOM_VALUE_NONE`).
@@ -3211,6 +3523,22 @@ impl<'a> Lowering<'a> {
                 }
                 code.extend(sends);
                 Ok(quote!(#(#code)*))
+            }
+            SV::Row(c, key) => {
+                // a thing made while running, reached by its key: nobody hears a key with no thing
+                let co = &self.m.colls[*c];
+                let r = co.thing;
+                if self.m.things[r].sender {
+                    return not_built(at, format!("things made while running that send (`{}`)", self.m.things[r].name));
+                }
+                let code = self.updates(r, e, at)?;
+                if code.is_empty() {
+                    return Ok(quote!());
+                }
+                *inner = true;
+                let field = format_ident!("{}_{}", self.m.things[co.owner].name, co.field);
+                let key = &**key;
+                Ok(quote!(if let Some(row) = self.#field.get_mut(#key) { #(#code)* }))
             }
             SV::NoneV => not_built(at, "an event whose `to` is `None`"),
             _ => not_built(at, "an event whose `to` is chosen as the program runs"),
@@ -3342,6 +3670,7 @@ impl<'a> Lowering<'a> {
         let to = match target {
             Target::Thing(t) => SV::Thing(*t),
             Target::Topic(s) => SV::Text(Rc::from(s.as_str())),
+            Target::Row(c) => SV::Row(*c, Rc::new(quote!(n))),
         };
         Ok(SV::Event(Rc::new(EventV { kind, fields, to: Some(to) })))
     }
@@ -3350,7 +3679,17 @@ impl<'a> Lowering<'a> {
     fn pass(&self) -> R<Pass> {
         let mut arms: Vec<(String, TokenStream, Vec<TokenStream>)> = Vec::new();
         let topics = self.topics()?;
-        let mut targets: Vec<Target> = self.m.things.iter().enumerate().filter(|(_, t)| t.id).map(|(i, _)| Target::Thing(i)).collect();
+        let mut targets: Vec<Target> = self
+            .m
+            .things
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.id)
+            .map(|(i, t)| match t.coll {
+                Some(c) => Target::Row(c),
+                None => Target::Thing(i),
+            })
+            .collect();
         targets.extend(topics.iter().map(|s| Target::Topic(s.clone())));
         let kinds: Vec<usize> = (0..self.m.kinds.len()).filter(|k| self.m.kinds[*k].user).collect();
         for target in &targets {
@@ -3372,6 +3711,10 @@ impl<'a> Lowering<'a> {
                         quote!(To::#tv)
                     }
                     Target::Topic(_) => quote!(To::Topic(topic)),
+                    Target::Row(c) => {
+                        let tv = format_ident!("{}", camel(self.m.things[self.m.colls[*c].thing].name));
+                        quote!(To::#tv(n))
+                    }
                 };
                 let all = self.m.kinds[k].fields.len();
                 let rest = if bound.len() < all { quote!(, ..) } else { quote!() };
@@ -3403,6 +3746,9 @@ impl<'a> Lowering<'a> {
                 let Some(d) = self.field_def(&thing.obj, &f) else { continue };
                 if !self.is_watch(&d) {
                     continue;
+                }
+                if thing.coll.is_some() {
+                    return not_built(sp(), format!("a watch of things made while running (`{}`)", thing.name));
                 }
                 let w = self.eval_def(&d, &Moment::Init)?;
                 let SV::Obj(wo) = w else { continue };
@@ -3596,6 +3942,73 @@ impl<'a> Lowering<'a> {
         })
     }
 
+    /// The things made while running: in a field of a thing (or a field of a struct there), a
+    /// list grown from a history (`[… for n in 0..h.len]`) whose member holds a thing that
+    /// receives or sends. One is found per place its id is written, however many lists show
+    /// it.
+    fn discover(&self) -> R<Vec<Found<'a>>> {
+        let mut out: Vec<Found<'a>> = Vec::new();
+        let mut seen: Vec<usize> = Vec::new();
+        for t in 0..self.m.things.len() {
+            let obj = self.m.things[t].obj.clone();
+            for f in self.field_names(&obj) {
+                let Some(d) = self.field_def(&obj, &f) else { continue };
+                if d.piece().is_some_and(|p| p.lib) || matches!(f.as_str(), "events_in" | "events_out" | "listens_to" | "id") || self.is_watch(&d) {
+                    continue;
+                }
+                let Ok(v) = self.eval_def(&d, &Moment::Init) else { continue };
+                self.discover_in(t, &f, &v, 0, &mut seen, &mut out);
+            }
+        }
+        Ok(out)
+    }
+
+    fn discover_in(&self, owner: usize, field: &str, v: &SV<'a>, depth: usize, seen: &mut Vec<usize>, out: &mut Vec<Found<'a>>) {
+        if depth > 3 {
+            return;
+        }
+        match v {
+            SV::Obj(o) => {
+                for f in self.field_names(o) {
+                    if let Ok(x) = self.obj_field(o, &f, sp(), &Moment::Init) {
+                        self.discover_in(owner, field, &x, depth + 1, seen, out);
+                    }
+                }
+            }
+            SV::Hist(h) => {
+                let Some(Stage::At { name, body, env, base, owner: ho }) = h.stages.last() else { return };
+                let at = SV::At(Rc::new(AtV { base: *base, owner: *ho, member: SV::Made }));
+                let Ok(member) = self.eval(body, &env.locals(vec![(name.to_string(), at)]), &Moment::Init) else { return };
+                let found = match &member {
+                    SV::Obj(o) => Some((Vec::new(), o.clone())),
+                    SV::List(xs) => xs.iter().enumerate().find_map(|(i, x)| match x {
+                        SV::Obj(o) if self.live_obj(o) => Some((vec![i], o.clone())),
+                        _ => None,
+                    }),
+                    _ => None,
+                };
+                let Some((path, o)) = found else { return };
+                if !self.live_obj(&o) {
+                    return;
+                }
+                // one per place its id is written
+                let Some(id_lit) = o.pieces.iter().find(|p| own_id(p.lit)).map(|p| key(p.lit)) else { return };
+                if seen.contains(&id_lit) {
+                    return;
+                }
+                seen.push(id_lit);
+                let def = o.pieces.iter().rev().find_map(|p| if p.lib { None } else { p.origin }).unwrap_or(field).to_string();
+                out.push(Found { owner, field: field.to_string(), def, hist: h.clone(), path, obj: o });
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether a struct value receives or sends.
+    fn live_obj(&self, o: &Obj<'a>) -> bool {
+        o.pieces.iter().any(|p| key(p.lit) == self.m.receiver || key(p.lit) == self.m.sender)
+    }
+
     /// Every field of every thing that reads its history, kept (what the thing is).
     fn keep_all(&self) {
         for t in 0..self.m.things.len() {
@@ -3610,6 +4023,10 @@ impl<'a> Lowering<'a> {
                 match self.thing_field(t, &f, sp(), &Moment::Now) {
                     Ok(SV::Hist(h)) => {
                         // a list made from the history: kept when its members are not events
+                        // (a list of things made while running is the things themselves)
+                        if h.stages.iter().any(|s| matches!(s, Stage::At { .. })) {
+                            continue;
+                        }
                         let Some(x) = h.prefix.first().cloned().or_else(|| self.sample(&h)) else { continue };
                         if matches!(x, SV::Event(_)) {
                             continue;
@@ -3633,7 +4050,10 @@ impl<'a> Lowering<'a> {
     /// A member of a history, from its first kind.
     fn sample(&self, h: &Hist<'a>) -> Option<SV<'a>> {
         for k in 0..self.m.kinds.len() {
-            if let Ok(Some(v)) = self.member(h, &SV::Kind(k), &Moment::Init) {
+            // an event of the kind, its fields not known
+            let fields = self.m.kinds[k].fields.iter().map(|(f, _)| (f.to_string(), SV::Unknown("a probe"))).collect();
+            let e = SV::Event(Rc::new(EventV { kind: k, fields, to: None }));
+            if let Ok(Some(v)) = self.member(h, &e, &Moment::Init) {
                 return Some(v);
             }
         }
@@ -3642,6 +4062,11 @@ impl<'a> Lowering<'a> {
 
     fn write(&self) -> R<TokenStream> {
         self.keep_all();
+        if std::env::var_os("GRAPH_APP_DEBUG").is_some() {
+            for c in self.kept.borrow().iter() {
+                eprintln!("kept {} of {}: {:?}", c.name, self.m.things[c.thing].name, c.ty);
+            }
+        }
         // until nothing new is kept
         let mut pass = self.pass()?;
         let shape = |l: &Lowering<'a>| {
@@ -3665,8 +4090,17 @@ impl<'a> Lowering<'a> {
             .filter(|t| t.id)
             .map(|t| {
                 let v = format_ident!("{}", camel(t.name));
-                let doc = format!(" `{}`", t.name);
-                quote!(#[doc = #doc] #v)
+                match t.coll {
+                    Some(c) => {
+                        let co = &self.m.colls[c];
+                        let doc = format!(" `{}.{}`: the one made with key `n`", things[co.owner].name, co.field);
+                        quote!(#[doc = #doc] #v(usize))
+                    }
+                    None => {
+                        let doc = format!(" `{}`", t.name);
+                        quote!(#[doc = #doc] #v)
+                    }
+                }
             })
             .collect();
         to_vs.push(quote!(#[doc = " A channel."] Topic(String)));
@@ -3757,7 +4191,7 @@ impl<'a> Lowering<'a> {
         }
         if self.id_enum.get() {
             let mut vs: Vec<TokenStream> = Vec::new();
-            for t in self.m.things.iter().filter(|t| t.id) {
+            for t in self.m.things.iter().filter(|t| t.id && t.coll.is_none()) {
                 let v = format_ident!("{}", camel(t.name));
                 vs.push(quote!(#v));
             }
@@ -3783,7 +4217,28 @@ impl<'a> Lowering<'a> {
         // App
         let mut fields = Vec::new();
         let mut inits = Vec::new();
+        // what each thing made while running keeps: a struct per collection
+        let mut row_items = Vec::new();
+        for (ci, co) in self.m.colls.iter().enumerate() {
+            let n = format_ident!("{}", camel(&co.def));
+            let mut fs = Vec::new();
+            let mut copy = true;
+            for c in self.kept.borrow().iter().filter(|c| c.thing == co.thing) {
+                let fname = &c.name;
+                let ty = self.ty_tokens(&c.ty);
+                copy &= self.is_copy(&c.ty);
+                let doc = format!(" {}", c.doc);
+                fs.push(quote!(#[doc = #doc] pub #fname: #ty));
+            }
+            let _ = ci;
+            let derive = if copy { quote!(#[derive(Clone, Copy, Debug, PartialEq)]) } else { quote!(#[derive(Clone, Debug, PartialEq)]) };
+            let doc = format!(" A `{}`: what it keeps.", co.def);
+            row_items.push(quote!(#[doc = #doc] #derive pub struct #n { #(#fs),* }));
+        }
         for c in self.kept.borrow().iter() {
+            if self.m.things[c.thing].coll.is_some() {
+                continue;
+            }
             let n = &c.name;
             let ty = match &c.what {
                 What::State(s) => {
@@ -3895,6 +4350,7 @@ impl<'a> Lowering<'a> {
         let out = quote! {
             #(#enum_items)*
             #(#type_items)*
+            #(#row_items)*
             #(#steps)*
 
             /// The things an event can be handed to, and the channels.
@@ -3952,6 +4408,9 @@ fn describe(v: &SV<'_>) -> &'static str {
         SV::Cases(_) => "a value chosen at run time",
         SV::Hist(_) => "a history",
         SV::Shorter(_) => "a history without its newest member",
+        SV::At(_) => "a position in a history",
+        SV::Made => "what a thing was made from",
+        SV::Row(..) => "a thing made while running",
         SV::State(_) => "a state",
         SV::Set(_) => "a set",
         SV::NewId => "a new id",
