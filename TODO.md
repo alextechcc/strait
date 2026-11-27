@@ -131,6 +131,10 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
 - **The HTML updates live** from the generated program's page commands as events are sent.
 - **One level less nesting:** no `App` card inside the Application card; the application's
   sections sit directly in the tab.
+- **The Events pane** (designer, same day; agent `events-pane` building it): a picker of the event
+  kinds the app listens to with a generated form for their fields; **Send**, never "hand in"; the
+  log always open, two columns (sent | emitted), one row per settle, newest on top, new rows
+  sliding in smoothly, effectively unbounded.
 - **Designed well:** review the tab as a whole for clarity (layout, labels, what is shown
   first), with the browser suites updated to match.
 
