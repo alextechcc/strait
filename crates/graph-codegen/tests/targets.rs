@@ -325,3 +325,6 @@ mod ev_log;
 
 #[path = "targets/events/door.rs"]
 mod ev_door;
+
+#[path = "targets/events/filter.rs"]
+mod ev_filter;
