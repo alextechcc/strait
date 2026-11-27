@@ -60,8 +60,13 @@ fn an_include_is_resolved() {
     assert_eq!(status, 200);
     let text = v["text"].as_str().unwrap();
     assert!(!text.contains("{{#include"), "the include is replaced");
-    let prelude = graph_compiler::book::library::LIBRARY_SOURCE.trim_end();
-    assert!(text.contains(prelude), "the prelude's whole text is in the page");
+    // the library is the prelude and the event system, each whole on the page
+    for file in [
+        include_str!("../../graph-compiler/src/book/prelude.graph"),
+        include_str!("../../graph-compiler/src/book/events.graph"),
+    ] {
+        assert!(text.contains(file.trim()), "the library's whole text is in the page");
+    }
 }
 
 #[test]

@@ -1,0 +1,122 @@
+// ------------------------------------------------------------------ events (events.graph)
+
+// The event system (book, "State"; `DESIGN_EVENTS.md`), read with the prelude as one library.
+// Rust hands a program one event at a time and gets back the events it sends: `App::new()`
+// hands in `Start`, `app.handle(e)` any other. Everything here is written in the language;
+// the runtime does two things only: it delivers events (appending each to `events`, after the
+// event that caused it), and it runs `Watch`es (after each handed-in event, it sends what a
+// watched value changed to).
+
+// ---- what travels
+
+/// Anything that happens: a value carrying the id of its kind (`Read: { id, path: Str }`).
+/// Sent, it also says where it goes, in its `to`: `Read: { to: files, path: "a.txt" }`.
+///
+/// ```
+/// (Start: { to: "start" }) is Event
+/// ```
+Event: { id: Id };
+
+// ---- addresses
+
+/// A named channel: any text. Whoever lists it in `listens_to` hears what is sent to it.
+Topic: Str;
+/// Where an event goes: a thing (`to: counter`), the id of one (a thing the host made, such
+/// as a client, or whoever sent a request: `to: r.conn`), or a channel (`to: "all"`). A text
+/// is never a thing.
+Address: Entity | Topic | Id;
+
+/// The log: every event sent so far, oldest first, with the id of who sent it (`from`,
+/// `None` for what the host hands in). The runtime gives it; nothing but `Receiver` reads it.
+events: [{ from: Id | None, event: Event: { to: Address } }; _];
+
+// ---- receiving
+
+/// What a receiver hears: its own id, when it has one (`of` is the receiver), and each
+/// address it lists in `listens_to` (`[]` when it lists none).
+///
+/// ```
+/// (Hearing: { of: { listens_to: ["all"] } }).listens_to
+/// ```
+Hearing: {
+    of:         _,
+    listens_to: match of { { listens_to: l } => l, _ => [] },
+    ids:        [a.id for a: Entity in [of, ..listens_to]],
+};
+
+/// Receives what is sent to it, when it has an id, and to each address it lists in
+/// `listens_to` (`[Address; _]`, `[]` unless given): `events_in` is every such event, oldest
+/// first. Ids are compared (which thing), never values (`==`): a thing addressed while its
+/// count was 0 still receives once its count is 1.
+Receiver: r: { events_in: [
+    l.event
+    for l: { event: { to: { id: in (Hearing: { of: r }).ids }
+        | in (Hearing: { of: r }).ids | in (Hearing: { of: r }).listens_to } } in events
+] };
+
+// ---- sending
+
+/// Sends `events_out`, the events caused by the newest one in `events_in`, each time
+/// `events_in` gains an event. Each goes where its `to` says, after the event that caused it;
+/// one with no `to` goes back to the sender itself (which then needs `{ id }`). A reply to a
+/// request goes back to whoever sent the request (`from` in the log), so no event carries its
+/// sender's address.
+/// It says nothing of `events_in`: a sender comes after what gives it (`Receiver: Sender`),
+/// and `:` may say more of a field, never less.
+Sender: { events_out: [Event; _] };
+
+// ---- what the runtime watches
+
+/// Asks the runtime: remember `value`, and after each handed-in event, if it changed, send
+/// `on_change: { old, new }` to the thing that declared this watch (the nearest value with an
+/// id of its own around it). The first time, `old` is `None`. `on_change` is a kind of event
+/// with `old` and `new` fields.
+Watch: { value: _, on_change: Event };
+
+/// What a `When`'s watch sends: the condition before and now.
+ConditionChanged: { id, old: Bool | None, new: Bool };
+/// Sends `send` each time `condition` becomes true: a `Watch` on a `Bool`, passed on when
+/// `new` is `true`.
+When: Receiver: Sender: {
+    condition: Bool,
+    send:      Event,
+    watch:     Watch: { value: condition, on_change: ConditionChanged },
+    events_out: match events_in[-1] {
+        c: ConditionChanged => match c.new { true => [send], false => [] },
+        _                   => [],
+    },
+};
+
+// ---- its own previous value
+
+/// The first event every `Machine` steps on. Its arm gives the start, and is the only arm
+/// with no value before it.
+Init: { id };
+/// A value that follows from itself one event earlier, as a list's `len` follows from `rest`.
+/// It steps on `Init`, then on each event in `events_in` of a kind listed in `on`
+/// (`on: [Push, Lock, Unlock]`: a list of kinds, since a field written with a set holds one
+/// member of it, OPEN_QUESTIONS 95). `event` is the event
+/// being handled. `states` holds this value after each step, oldest first: `states[-1]` is
+/// this value, `states[0]` the value after `Init`, and `before` (`states[-2]`) the value the
+/// event arrived to (`None` at `Init`).
+Machine: m: {
+    events_in: [Event; _],
+    on:        [Event; _],
+    steps:     [Init, ..[e for e: (in on) in events_in]],
+    event:     steps[-1],
+    states:    [{ ..m, steps: ^steps[0..n] } for n in 1..steps.len + 1],
+    before:    states[-2],
+};
+
+// ---- the outside world: things that live outside the program, addressed like any thing
+
+/// The files of the computer the program runs on: `Read`, `Write`.
+files: Entity: { id };
+/// The clock: `StartTimer`, `StopTimer`.
+clock: Entity: { id };
+/// The browser showing the page: `Patch`.
+browser: Entity: { id };
+/// A thing the host made while running (a client, a tab, an opened file), arriving as an id.
+Connected: { id, conn: Id };
+/// Handed in by `App::new()`, to the channel `"start"`: what is sent at launch answers it.
+Start: { id };

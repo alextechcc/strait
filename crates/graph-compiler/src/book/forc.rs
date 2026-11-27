@@ -430,7 +430,22 @@ impl Ev {
                 // the pattern taken over the set of the members (`[k, v]` over `[Str, Str]`):
                 // each name is the set of what it names in a member
                 let mut binds = Vec::new();
-                let fit = self.walk(&member_value, pattern, env, &mut binds, true)?;
+                let fit = match self.walk(&member_value, pattern, env, &mut binds, true) {
+                    // `e: on`, with a set the compiler cannot compare a member with yet (a
+                    // struct set narrowed by what arrives): some members may fit, and `e` is
+                    // some member
+                    Err(e) if e.code == "E-UNSUPPORTED" => match &pattern.kind {
+                        ast::PatternKind::Within { pattern: inner, .. } => match &inner.kind {
+                            ast::PatternKind::Name(n) => {
+                                binds = vec![(n.name.clone(), member_value.clone())];
+                                Fit::Partly
+                            }
+                            _ => return Err(e),
+                        },
+                        _ => return Err(e),
+                    },
+                    other => other?,
+                };
                 if fit == Fit::No {
                     return Ok(super::lists::empty_list());
                 }
