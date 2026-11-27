@@ -72,6 +72,9 @@ mod unique;
 #[path = "targets/tagged.rs"]
 mod tagged;
 
+#[path = "targets/ordered_map.rs"]
+mod ordered_map;
+
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]
 fn derives_match_the_generator() {

@@ -91,6 +91,22 @@ The generator now gives a plain condition the inputs it reads that are not `Copy
 (`condition(&inputs.ids)`), so a check does not copy the list; `members.rs`' `Authored` and
 `Thread` are read the same way.
 
+An ordered map whose pairs arrive while the program runs (the library's `OrderedMap`,
+2026-11-27), written first:
+
+| target | program | generated | target |
+| --- | --- | ---: | ---: |
+| `ordered_map.rs` | `till`: `menu: OrderedMap: { pairs: items }` read for `keys`, `values.len`, the first value (a `match`) and `get` from `at` | 207 | 90 |
+
+The pairs are kept once, as Rust gives them (`VecList<(String, i32)>`); `at` is a `HashMap` made
+on its first read in one pass, `None` for `NotUnique`. Not an `IndexMap`: `pairs` may hold a key
+twice, which an `IndexMap` cannot keep, and reading by position needs no index. The generator now
+reads `values.len` as the pairs' length (a `for` that keeps every member is as long as its
+list). What it does not yet: it keeps a step that copies the pairs that nothing reads
+(`[[_, _]; _]` narrowing `items`), makes `keys` and `values` as run-time vectors before copying
+`keys` into a `VecList`, and tests "a key with two values" in a pass of its own before making
+the map.
+
 ## Runner cells
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),

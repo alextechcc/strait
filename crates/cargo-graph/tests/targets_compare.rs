@@ -567,6 +567,39 @@ pick: {
 export pick;
 "#;
 
+const ORDERED_MAP_FORMS: &str = r#"
+items: [[Str, Int32]; _];
+item:  Str;
+menu:  OrderedMap: { pairs: items };
+export till: {
+    names: menu.keys,
+    count: menu.values.len,
+    first: match menu.values { [v, .._] => v, [] => 0 },
+    price: match menu.at {
+        NotUnique => -2,
+        found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+    },
+};
+"#;
+
+const ORDERED_MAP: f64 = 2.31;
+
+/// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
+/// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
+#[test]
+fn ordered_map_against_its_target() {
+    check_with(
+        "ordered_map",
+        &expand(ORDERED_MAP_FORMS, None),
+        ORDERED_MAP,
+        &[
+            "pub struct TillInputs { pub menu_pairs: graph_std::VecList<(String, i32)>, pub item: String, }",
+            ".get(&self.inputs.item)",
+            "price: ::core::cell::OnceCell<i32>,",
+        ],
+    );
+}
+
 /// A field read by its name: a known name is the field, a name chosen as the program runs a
 /// `match` on the text, a map one `get`.
 #[test]

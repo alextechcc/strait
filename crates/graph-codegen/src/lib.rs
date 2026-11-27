@@ -1847,6 +1847,14 @@ impl<'c> Gen<'c> {
                     };
                     return self.coerce(read, e, &r);
                 }
+                // a list worked out as the program runs (a `for` over a list from Rust),
+                // read at a position: the read is only made where a `match` proved it there
+                if let (Some(idx), Repr::Vector(e)) = (idx, &xr) {
+                    let lit = Literal::usize_unsuffixed(idx);
+                    let at = quote!(#xe.get(#lit).expect("proven to be there"));
+                    let read = if self.is_copy(e) { quote!(*#at) } else { quote!(#at.clone()) };
+                    return self.coerce(read, e, &r);
+                }
                 let (Some(idx), Repr::Tuple(rs)) = (idx, &xr) else {
                     return bug("a field of a non-record");
                 };

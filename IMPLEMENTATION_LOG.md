@@ -2446,3 +2446,23 @@ stages, each with the workspace's tests.
   builds with no telling-apart field.
 
 ## `by_fields` split into `Equatable`, `EqualByFields` and `OrderedByFields`, narrowed by with `:` (2026-11-26, branch `equal-by-fields`, OPEN_QUESTIONS 93)
+
+## `OrderedMap`: values by key, in order (2026-11-27, branch `ordered-map`)
+
+- **Prelude:** `OrderedMap: { pairs: [[_, _]; _], keys, values, at }` as agreed; the doc
+  says what the book's rule gives for a repeated key (`NotUnique` only for two different
+  values). Book page `library/values-by-key-in-order.md`, a row in "What needs more than one
+  value".
+- **Maps whose names arrive while the program runs** were already built (round 7,
+  `book/maps.rs`, and the generated Rust); OPEN_QUESTIONS 35's note and the "Not built yet"
+  line about taking pairs apart from a Rust list were stale and are corrected, and the book
+  test `s10_maps_from_rust` is no longer ignored. Still not built: a store of your own for a
+  set of maps.
+- **Generator:** a run-time vector (a `for` over a list from Rust) read at a position a
+  `match` proved (`match [v for [_, v] in items] { [v, .._] => v, … }`) was a "field of a
+  non-record" bug; `len` of a `for` that keeps every member is the length of its list
+  (`Cx::len_term`), so `menu.values.len` reads the pairs' length.
+- **Target** `ordered_map.rs` (2.30 of it; ceiling 2.31), Rust against evaluator in
+  `crates/graph/tests/ordered_map_rust.rs`.
+- **Open:** OPEN_QUESTIONS 94: `OrderedMap` alone (and the definition written in a program)
+  is refused, because a map from pairs whose keys may be anything is `E-NOT-PAIR`.

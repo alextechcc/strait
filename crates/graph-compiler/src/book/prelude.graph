@@ -1094,3 +1094,25 @@ get: { from: {}, at: _, value: match [p for == at: p in from] {
 } };
 
 // `wrap` and `saturate` wait for OPEN_QUESTIONS 1 (what `into: Int32` holds).
+
+// ------------------------------------------------------------------ values by key, in order
+
+// A struct is walked by its names (numbers first, then alphabetical), and two structs with
+// the same fields are one value, so the order things were added in cannot be kept in one.
+// `OrderedMap` keeps it in `pairs`: the order is part of the value.
+/// Values by key, in the order they were added. `at[k]` is the value for key `k`;
+/// `values[i]` is the one added i-th. Two pairs that give one key different values make
+/// `at` `NotUnique`; a key given twice with one value is in `keys` twice and in `at` once.
+///
+/// ```
+/// rows: OrderedMap: { pairs: [[n, f"row {n}"] for n in 0..3] };
+/// rows.values[2]
+/// rows.at[1]
+/// rows.keys
+/// ```
+OrderedMap: {
+    pairs:  [[_, _]; _],
+    keys:   [k for [k, _] in pairs],
+    values: [v for [_, v] in pairs],
+    at:     { k: v for [k, v] in pairs },
+};

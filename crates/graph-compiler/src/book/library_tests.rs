@@ -208,7 +208,7 @@ fn the_names_every_program_sees_are_frozen() {
         "Int32", "Int64", "Int8", "IntegralDomain", "Lattice", "Less", "List", "Literal",
         "Missing", "Module", "Mul", "MulMonoid", "MulSemigroup", "Nat", "Neg", "None",
         "NotANumber", "NotUnique", "Numeric", "Only", "Operator", "OrderedField",
-        "OrderedByFields", "OrderedRing", "PartialEq", "PartialOrd", "PartialOrder", "Rational", "Rem", "Ring",
+        "OrderedByFields", "OrderedMap", "OrderedRing", "PartialEq", "PartialOrd", "PartialOrder", "Rational", "Rem", "Ring",
         "Same", "Semiring", "Sound", "Str", "Sub", "Tag", "Template", "TotalOrder", "UInt16",
         "UInt32", "UInt64", "UInt8", "Unordered", "VectorSpace", "bool_operators", "bools",
         "contains", "data", "ends_with", "esc", "format", "get", "holds",
