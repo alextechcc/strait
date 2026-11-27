@@ -13,7 +13,7 @@
 //!
 //! Each name is put in one group by what its definition says, never by how it is spelt:
 //!
-//! - **Tag**: `Name: tag;`, a value equal only to itself.
+//! - **Tag**: `Name: id;`, a value equal only to itself.
 //! - **Type**: a set of values. A definition with no struct in it that is a set (a pattern
 //!   such as `Int: Rational: % 1 == 0`, a union `Bool: true | false`, `in [...]`,
 //!   `[Step; _]`), and a struct that still has fields to give (`Event: { name: Str, value:
@@ -55,7 +55,7 @@ pub const LANGUAGE_SETS: &[(&str, &str, &str)] = &[
     ("Float64", "number", "The 64-bit floating-point numbers, as Rust's `f64`. A plain number is never a float: `2.5.float` is the `Float64` nearest `2.5`."),
     ("Float32", "number", "The 32-bit floating-point numbers, as Rust's `f32`: `2.5.float32`."),
     ("Str", "text", "The texts. Narrow it with a regex: `Str: r\"[a-z]+\"`."),
-    ("Tag", "tag", "Every value the expression `tag` makes, of any definition: `{ tag: Tag }` is any struct with a tag of its own."),
+    ("Id", "id", "Every value the expression `id` makes, of any definition: `{ id: Id }` is any struct with an id of its own."),
 ];
 
 /// The fields that back the operators and comparisons (section 9): `NOTATION` but `repr`
@@ -78,7 +78,7 @@ impl Group {
         match self {
             Group::Type => "type",
             Group::Interface => "interface",
-            Group::Tag => "tag",
+            Group::Tag => "id",
             Group::Operation => "operation",
             Group::Value => "value",
         }
@@ -595,7 +595,7 @@ impl<'a> Outliner<'a> {
             return None;
         }
         let k = if self.parts[i].is_tag {
-            Some("tag")
+            Some("id")
         } else {
             let others = self.parts[i].others.clone();
             let structs = self.parts[i].structs.clone();

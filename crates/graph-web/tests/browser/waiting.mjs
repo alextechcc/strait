@@ -42,7 +42,7 @@ const fills = {
   // (`selected` is one of the users' ids: picked among them once they are given)
   page: [["add", "users"], ["type", "users", 0, "u1"], ["type", "users", 1, "Ann"], ["type", "users", 2, "u2"], ["type", "users", 3, "Bob"],
     ["pick", "selected", 0, '"u1"'], ["add", "comments"], ["type", "comments", 0, "u1"], ["type", "comments", 1, "hello"]],
-  inputs: [["type", "id", 0, "5"], ["type", "code", 0, "ABC"], ["pick", "note", 0, "Some"], ["type", "note", 0, "fragile"], ["pick", "size", 0, "Large"],
+  inputs: [["type", "number", 0, "5"], ["type", "code", 0, "ABC"], ["pick", "note", 0, "Some"], ["type", "note", 0, "fragile"], ["pick", "size", 0, "Large"],
     ["pick", "shape", 0, "Square"], ["type", "shape", 0, "2"], ["add", "prices"], ["type", "prices", 0, "tea"], ["type", "prices", 1, "3"], ["tick", "rush"],
     ["add", "items"], ["type", "items", 0, "pen"], ["type", "items", 1, "2"]],
 };

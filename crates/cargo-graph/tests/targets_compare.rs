@@ -77,9 +77,9 @@ export Step;
 "#;
 
 const TAGGED: &str = r#"
-OnClick: { tag, target: Str };
-OnFocus: { tag, target: Str };
-OnKey:   { tag, target: Str, key: Str };
+OnClick: { id, target: Str };
+OnFocus: { id, target: Str };
+OnKey:   { id, target: Str, key: Str };
 Ev: OnClick | OnFocus | OnKey;
 export word: { e: Ev, value: match e {
     OnClick  => "click",
@@ -277,12 +277,12 @@ fn tagged_against_its_target() {
     // structs Rust runs share `OnClick` through `use super::`): a plain struct of its other
     // fields, and nothing for the tag
     let alone = expand(
-        "OnClick: { tag, target: Str };\nexport aim: { c: OnClick, target: c.target };",
+        "OnClick: { id, target: Str };\nexport aim: { c: OnClick, target: c.target };",
         None,
     );
     assert!(has(&alone, "pub struct OnClick { pub target: Cow<'static, str>, }"), "{alone}");
     assert!(!has(&alone, "pub struct OnClick;"), "{alone}");
-    assert!(!has(&alone, "pub tag"), "{alone}");
+    assert!(!has(&alone, "pub id"), "{alone}");
 }
 
 #[test]
@@ -421,7 +421,7 @@ fn clamp_against_its_target() {
 // one, so `choices`, `lists` and `page` were raised by those lines.
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
-// `{ tag }` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it
+// `{ id }` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it
 const TAGGED_CEILING: f64 = 1.5;
 const MONITOR: f64 = 1.15;
 const PAGE: f64 = 1.34;

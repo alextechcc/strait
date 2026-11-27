@@ -32,7 +32,7 @@ Svg:      { content_type: "image/svg+xml", value: Str };
 
 // ---- JSON ------------------------------------------------------------------------------
 // `(json: { of: v }).text` is `v` as JSON: a text, a number, a Bool, a list, or a struct
-// (its data fields, section 10, in the order of `fields`). A tag is `null`. A `_` at the end
+// (its data fields, section 10, in the order of `fields`). An id is `null`. A `_` at the end
 // of a field's name is left out, for the names the language keeps for itself (`type_`).
 // A number that is not whole is written as the float nearest to it.
 

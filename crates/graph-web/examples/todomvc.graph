@@ -24,15 +24,21 @@ include "../../graph-html/html.graph";
 //!
 //! A todo has an `id`, its words and whether it is done. The model is the todos in the
 //! order they were added, the id the next one gets, which of them are shown, the one being
-//! edited, if any, and the theme. `Nobody` is a tag: no todo is being edited.
+//! edited, if any, and the theme. `Nobody` is an id: no todo is being edited.
 
-Id:     Int32: >= 1;
-Todo:   { id: Id, title: Str, done: Bool };
+TodoId: Int32: >= 1;
+Todo:   { id: TodoId, title: Str, done: Bool };
 Filter: in ["all", "active", "completed"];
 Theme:  in ["light", "dark"];
-Nobody: tag;
+Nobody: id;
 
-Model: { todos: [Todo; _], next: Id, filter: Filter, editing: Id | Nobody, theme: Theme };
+Model: {
+    todos:   [Todo; _],
+    next:    TodoId,
+    filter:  Filter,
+    editing: TodoId | Nobody,
+    theme:   Theme,
+};
 
 //! ## The messages
 //!
@@ -40,12 +46,12 @@ Model: { todos: [Todo; _], next: Id, filter: Filter, editing: Id | Nobody, theme
 //! element sends: the words typed (a form sent, a box left) or the key pressed.
 
 NewTodo:        { kind: "new", value: Str };
-Toggle:         { kind: "toggle", id: Id };
+Toggle:         { kind: "toggle", id: TodoId };
 ToggleAll:      { kind: "toggle_all" };
-StartEdit:      { kind: "edit", id: Id };
-SaveEdit:       { kind: "save", id: Id, value: Str };
-EditKey:        { kind: "key", id: Id, value: Str };
-Destroy:        { kind: "destroy", id: Id };
+StartEdit:      { kind: "edit", id: TodoId };
+SaveEdit:       { kind: "save", id: TodoId, value: Str };
+EditKey:        { kind: "key", id: TodoId, value: Str };
+Destroy:        { kind: "destroy", id: TodoId };
 ShowOnly:       { kind: "show", filter: Filter };
 ClearCompleted: { kind: "clear" };
 SwitchTheme:    { kind: "theme" };
@@ -61,15 +67,15 @@ Message: NewTodo | Toggle | ToggleAll | StartEdit | SaveEdit | EditKey | Destroy
 //! todo is the one being edited, so a box that loses the focus after Enter or Escape
 //! changes nothing.
 
-/// The todos with the one whose id is `id` given new words (or taken out, for no words).
+/// The todos with the one whose id is `which` given new words (or taken out, for no words).
 retitled: {
     todos: [Todo; _],
-    id:    Id,
+    which: TodoId,
     words: Str,
     list: match words {
-        "" => [one for one: .id != id in todos],
+        "" => [one for one: .id != which in todos],
         _ => [
-            match one.id == id {
+            match one.id == which {
                 true  => { id: one.id, title: words, done: one.done },
                 false => one,
             }
@@ -110,14 +116,14 @@ step: {
         edit: StartEdit => { ..was, editing: edit.id },
         save: SaveEdit => match was.editing {
             Nobody => was,
-            at: Id => match at == save.id {
+            at: TodoId => match at == save.id {
                 false => was,
                 true => {
                     ..was,
                     editing: Nobody,
                     todos: (retitled: {
                         todos: was.todos,
-                        id:    at,
+                        which: at,
                         words: save.value.trim,
                     }).list,
                 },
@@ -305,7 +311,7 @@ todomvc: Reducer: {
         "completed" => [one for one: { done: true } in model.todos],
         _           => model.todos,
     },
-    editing_id: match model.editing { at: Id => at, Nobody => 0 },
+    editing_id: match model.editing { at: TodoId => at, Nobody => 0 },
 
     // the box a new todo is typed in, with "toggle all" before it and "Add" after it
     entry: form: {

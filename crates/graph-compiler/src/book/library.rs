@@ -119,7 +119,7 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
         ],
     ),
     ("bool", &["repr", "display", "eq", "cmp"]),
-    ("tag", &["repr", "eq"]),
+    ("id", &["repr", "eq"]),
     ("struct", &[]),
     ("set", &["members", "len"]),
     ("map", &["len"]),
@@ -133,7 +133,7 @@ pub const OPERATOR_FIELDS: &[(&str, &str, &[&str])] = &[
     ("text", "text_operators", &["eq", "cmp"]),
     ("bool", "bool_operators", &["eq", "cmp"]),
     ("list", "list_operators", &["eq", "cmp"]),
-    ("tag", "tag_operators", &["eq"]),
+    ("id", "id_operators", &["eq"]),
 ];
 
 /// The library struct whose field `field` a value of kind `kind` has as its operator field
@@ -369,7 +369,7 @@ impl Ev {
             V::Val(Value::Num(_) | Value::F64(_) | Value::F32(_)) => ("number", vec![]),
             V::Val(Value::Str(_)) => ("text", vec![]),
             V::Val(x) if self.cx.as_bool(x).is_some() => ("bool", vec![]),
-            V::Val(_) => ("tag", vec![]),
+            V::Val(_) => ("id", vec![]),
             V::List(_) | V::Gen(..) | V::ListSet(_) => ("list", vec![]),
             V::Listed(_) => ("set", vec![]),
             V::Map(m) => ("map", m.known.iter().map(|(k, _)| k.clone()).collect()),
@@ -1100,7 +1100,7 @@ impl Ev {
             V::Val(x) if self.cx.as_bool(x).is_some() => {
                 Ok(Some(format!("{}", self.cx.as_bool(x).unwrap())))
             }
-            V::Val(_) => err("E-NO-FIELD", span, "a tag has no `display` (only `repr`)"),
+            V::Val(_) => err("E-NO-FIELD", span, "an id has no `display` (only `repr`)"),
             V::List(_) | V::Gen(..) => {
                 err("E-NO-FIELD", span, "a list has no `display` (only `repr`)")
             }
@@ -1426,7 +1426,7 @@ fn mentions_in(e: &ast::Expr, names: &dyn Fn(&str) -> bool, nested: u32) -> bool
         | K::Bool(_)
         | K::Any
         | K::Never
-        | K::Tag(_)
+        | K::Id { .. }
         | K::Subject
         | K::FieldName(_) => false,
         K::Section(x) => m(x),
@@ -1505,7 +1505,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("text", "first" | "rest" | "head" | "tail" | "last" | "reversed" | "sorted" | "characters" | "bytes" | "codepoints") => {
             "a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)"
         }
-        ("text", "toint" | "parse" | "parseint" | "tonumber" | "number" | "integer") => "the number a text spells is its field `int` or `float`, which is the number or the tag `NotANumber` (section 10)",
+        ("text", "toint" | "parse" | "parseint" | "tonumber" | "number" | "integer") => "the number a text spells is its field `int` or `float`, which is the number or the id `NotANumber` (section 10)",
         ("text", "isempty" | "empty") => "whether a text is empty is `s == \"\"`, or `s.len == 0`",
         ("number", "tofloat" | "asfloat" | "f64" | "double") => "the `Float64` nearest a number is its field `float`, and the `Float32` its `float32` (section 2)",
         ("number", "int" | "toint" | "trunc" | "truncate" | "integer") => "a number is made whole by `floor`, `ceil` or `round` (section 10)",

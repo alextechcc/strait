@@ -320,7 +320,7 @@ fn field_names_are_part_of_a_struct() {
 
 #[test]
 fn two_uses_of_tag_are_never_equal() {
-    let src = "metres: tag;\nfeet: tag;\n";
+    let src = "metres: id;\nfeet: id;\n";
     shows(&format!("{src}ok: metres == feet;"), "ok", "false");
     shows(&format!("{src}ok: metres == metres;"), "ok", "true");
 }
@@ -328,8 +328,8 @@ fn two_uses_of_tag_are_never_equal() {
 #[test]
 fn brands_keep_structs_of_one_shape_apart() {
     let src = "\
-metres: tag;
-feet:   tag;
+metres: id;
+feet:   id;
 Metres: { unit: metres, value: Float64 };
 Feet:   { unit: feet,   value: Float64 };
 m: Metres: { value: 1.float };
@@ -352,7 +352,7 @@ m: Metres: { value: 1.float };
 
 #[test]
 fn tag_is_equal_only_to_itself() {
-    let src = "Odd: tag;\nEven: tag;\n";
+    let src = "Odd: id;\nEven: id;\n";
     shows(&format!("{src}ok: Odd == Odd;"), "ok", "true");
     shows(&format!("{src}ok: Odd == Even;"), "ok", "false");
 }

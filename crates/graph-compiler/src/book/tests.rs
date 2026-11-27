@@ -214,27 +214,27 @@ fn taking_apart() {
 }
 
 #[test]
-fn tags() {
-    assert_eq!(show("metres: tag;", "metres"), "metres");
-    assert_eq!(show("Odd: tag;\nx: Odd;", "x"), "Odd");
-    assert_eq!(show("a: tag;\nb: tag;\nx: a == b;", "x"), "false");
-    assert_eq!(show("a: tag;\nx: a == a;", "x"), "true");
+fn ids() {
+    assert_eq!(show("metres: id;", "metres"), "metres");
+    assert_eq!(show("Odd: id;\nx: Odd;", "x"), "Odd");
+    assert_eq!(show("a: id;\nb: id;\nx: a == b;", "x"), "false");
+    assert_eq!(show("a: id;\nx: a == a;", "x"), "true");
 }
 
-/// `{ tag }` is `{ tag: tag }`: a struct with a tag of its own (book, "Sameness and brands").
+/// `{ id }` is `{ id: id }`: a struct with an id of its own (book, "Identity").
 #[test]
-fn tagged_structs() {
-    let ev = "OnClick: { tag, target: Str };\nOnFocus: { tag, target: Str };\n\
-              OnKey: { tag, target: Str, key: Str };\nEv: OnClick | OnFocus | OnKey;\n\
+fn structs_with_an_id() {
+    let ev = "OnClick: { id, target: Str };\nOnFocus: { id, target: Str };\n\
+              OnKey: { id, target: Str, key: Str };\nEv: OnClick | OnFocus | OnKey;\n\
               word: { e: Ev, value: match e {\n\
                   OnClick => \"click\",\n\
                   k: OnKey => f\"key {k.key}\",\n\
                   _ => \"other\",\n\
               } };\nclicked: OnClick: { target: \"panel\" };\n";
     let run = |x: &str| show(&format!("{ev}x: {x};"), "x");
-    // the tag comes from narrowing by the set, shown by the set's name
-    assert_eq!(run("clicked"), "{ tag: OnClick, target: \"panel\" }");
-    assert_eq!(run("clicked.tag"), "OnClick");
+    // the id comes from narrowing by the set, shown by the set's name
+    assert_eq!(run("clicked"), "{ id: OnClick, target: \"panel\" }");
+    assert_eq!(run("clicked.id"), "OnClick");
     // `match` picks the arm, and the arm `k: OnKey` reads `k`'s own field
     assert_eq!(run("(word: { e: clicked }).value"), "\"click\"");
     assert_eq!(run("(word: { e: OnKey: { target: \"a\", key: \"x\" } }).value"), "\"key x\"");
@@ -243,56 +243,121 @@ fn tagged_structs() {
     assert_eq!(run("(OnFocus: { target: \"a\" }) is OnClick"), "false");
     assert_eq!(run("clicked is OnFocus"), "false");
     assert_eq!(build_error(&format!("{ev}both: OnClick: OnFocus: {{ target: \"a\" }};")), "E-NARROW");
-    // a plain struct is not a tagged one; one that says the tag is
+    // a plain struct is not one with an id; one that says the id is
     assert_eq!(run("{ target: \"panel\" } is OnClick"), "false");
-    assert_eq!(run("{ tag: OnClick.tag, target: \"panel\" } is OnClick"), "true");
-    // two values of one tagged set have `==` tags; two sets' tags are not `==`
-    assert_eq!(run("clicked.tag == (OnClick: { target: \"b\" }).tag"), "true");
-    assert_eq!(run("clicked.tag == (OnFocus: { target: \"panel\" }).tag"), "false");
-    assert_eq!(run("clicked.tag != OnFocus.tag"), "true");
+    assert_eq!(run("{ id: OnClick.id, target: \"panel\" } is OnClick"), "true");
+    // two values of one set with an id have `==` ids; two sets' ids are not `==`
+    assert_eq!(run("clicked.id == (OnClick: { target: \"b\" }).id"), "true");
+    assert_eq!(run("clicked.id == (OnFocus: { target: \"panel\" }).id"), "false");
+    assert_eq!(run("clicked.id != OnFocus.id"), "true");
     // the union keeps three alternatives
     assert_eq!(
         ty(ev, "Ev"),
-        "{ tag: OnClick, target: Str } | { tag: OnFocus, target: Str } | { key: Str, tag: OnKey, target: Str }"
+        "{ id: OnClick, target: Str } | { id: OnFocus, target: Str } | { id: OnKey, key: Str, target: Str }"
     );
-    // any set narrowed by `{ tag }`
+    // any set narrowed by `{ id }`
     assert_eq!(
-        show("User: { name: Str };\nAdmin: User: { tag };\na: Admin: { name: \"x\" };\nok: a is User;", "ok"),
+        show("User: { name: Str };\nAdmin: User: { id };\na: Admin: { name: \"x\" };\nok: a is User;", "ok"),
         "true"
     );
-    // the set's own field `tag` that the tag does not fit: the usual narrowing error
-    assert_eq!(build_error("T: { tag: Str }: { tag };\nt: T: {};"), "E-NARROW");
+    // the set's own field `id` that the id does not fit: the usual narrowing error
+    assert_eq!(build_error("T: { id: Str }: { id };\nt: T: {};"), "E-NARROW");
 }
 
-/// `Tag`: every value the expression `tag` makes, of any definition (book, "Sameness and
-/// brands"). `{ tag }` is a struct's own tag; `{ tag: Tag }` is any struct with a tag.
+/// `Id`: every value the expression `id` makes, of any definition (book, "Identity").
+/// `{ id }` is a struct's own id; `{ id: Id }` is any struct with an id.
 #[test]
-fn the_set_of_every_tag() {
-    let src = "Name: { tag, name: Str };\nOther: { tag, name: Str };\n";
+fn the_set_of_every_id() {
+    let src = "Name: { id, name: Str };\nOther: { id, name: Str };\n";
     let run = |x: &str| show(&format!("{src}x: {x};"), "x");
-    assert_eq!(run("({ tag: Name.tag, name: \"x\" }) is { tag: Tag }"), "true");
-    assert_eq!(run("{ name: \"x\" } is { tag: Tag }"), "false");
-    assert_eq!(run("3 is Tag"), "false");
-    assert_eq!(run("\"a\" is Tag"), "false");
-    assert_eq!(run("None is Tag"), "true");
-    // a Bool is not made by `tag`
-    assert_eq!(run("true is Tag"), "false");
-    assert_eq!(run("(Name: { name: \"a\" }).tag is Tag"), "true");
-    // an arm `{ tag: Tag }`
-    let arm = |v: &str| run(&format!("match {v} {{ {{ tag: Tag }} => \"tagged\", _ => \"plain\" }}"));
-    assert_eq!(arm("(Other: { name: \"b\" })"), "\"tagged\"");
+    assert_eq!(run("({ id: Name.id, name: \"x\" }) is { id: Id }"), "true");
+    assert_eq!(run("{ name: \"x\" } is { id: Id }"), "false");
+    assert_eq!(run("3 is Id"), "false");
+    assert_eq!(run("\"a\" is Id"), "false");
+    assert_eq!(run("None is Id"), "true");
+    // a Bool is not made by `id`
+    assert_eq!(run("true is Id"), "false");
+    assert_eq!(run("(Name: { name: \"a\" }).id is Id"), "true");
+    // an arm `{ id: Id }`
+    let arm = |v: &str| run(&format!("match {v} {{ {{ id: Id }} => \"kind\", _ => \"plain\" }}"));
+    assert_eq!(arm("(Other: { name: \"b\" })"), "\"kind\"");
     assert_eq!(arm("({ name: \"b\" })"), "\"plain\"");
     // the kinds of a list of values
     assert_eq!(
-        run("[e.tag for e: { tag: Tag } in [Name: { name: \"a\" }, { name: \"c\" }, Other: { name: \"b\" }]]"),
+        run("[e.id for e: { id: Id } in [Name: { name: \"a\" }, { name: \"c\" }, Other: { name: \"b\" }]]"),
         "[Name, Other]"
     );
-    // a tag's `==`, and its `eq` read by name (`tag_operators` in the prelude)
-    assert_eq!(run("Name.tag == Name.tag"), "true");
-    assert_eq!(run("Name.tag == Other.tag"), "false");
-    assert_eq!(run("Name.tag == 3"), "false");
+    // an id's `==`, and its `eq` read by name (`id_operators` in the prelude)
+    assert_eq!(run("Name.id == Name.id"), "true");
+    assert_eq!(run("Name.id == Other.id"), "false");
+    assert_eq!(run("Name.id == 3"), "false");
     assert_eq!(run("(None.eq: { left: None, right: None }).value"), "true");
     assert_eq!(run("None is PartialEq"), "true");
+}
+
+/// `id[k]`: one id per key and per place (book, "Identity"). Two lists made by one definition
+/// have different rows; a copy keeps its ids; a bare `id` in a `for` does not build.
+#[test]
+fn ids_by_key_and_place() {
+    let src = "Row: { id: Id, text: Str };\n\
+               Todos: { adds: [Str; _], rows: [Row: { id: id[n], text: adds[n] } for n in 0..adds.len] };\n\
+               shopping: Todos: { id, adds: [\"milk\", \"eggs\"] };\n\
+               chores: Todos: { id, adds: [\"sweep\", \"dust\"] };\n\
+               more: { ..shopping, adds: [\"milk\", \"eggs\", \"tea\"] };\n";
+    let run = |x: &str| show(&format!("{src}x: {x};"), "x");
+    // two lists made by one definition: different rows, though `id[n]` is written once
+    assert_eq!(run("shopping.rows[0].id == chores.rows[0].id"), "false");
+    // one list: a row per key
+    assert_eq!(run("shopping.rows[0].id == shopping.rows[1].id"), "false");
+    assert_eq!(run("shopping.rows[1].id == shopping.rows[1].id"), "true");
+    // shown by its path: the place, the field it is written in, the key
+    assert_eq!(run("shopping.rows[0].id"), "shopping → rows → 0");
+    assert_eq!(run("chores.rows[1].id"), "chores → rows → 1");
+    // a copy keeps its ids, its own and the ones its fields make
+    assert_eq!(run("more.id == shopping.id"), "true");
+    assert_eq!(run("more.rows[1].id == shopping.rows[1].id"), "true");
+    assert_eq!(run("more.rows[2].id == chores.rows[0].id"), "false");
+    // an id is in `Id`, and a struct with one is an `Entity`
+    assert_eq!(run("shopping.rows[0].id is Id"), "true");
+    assert_eq!(run("shopping.rows[0] is Entity"), "true");
+    // a key is a value: a text, a number, a Bool or an id
+    assert_eq!(
+        show("k: [{ id: id[w] } for w in [\"a\", \"b\"]];\nx: k[0].id == k[1].id;", "x"),
+        "false"
+    );
+    assert_eq!(show("k: [{ id: id[w] } for w in [\"a\", \"b\"]];\nx: k[1].id;", "x"), "k → \"b\"");
+    // two members with one key are one thing
+    assert_eq!(show("k: [{ id: id[0] } for w in [\"a\", \"b\"]];\nx: k[0].id == k[1].id;", "x"), "true");
+    // a bare `id` inside a `for` does not build
+    assert_eq!(build_error("Row: { id: Id, n: Int32 };\nrows: [Row: { id, n } for n in 0..3];"), "E-ID-KEY");
+    assert_eq!(build_error("k: [{ id: id[[1, 2]] } for w in [\"a\"]];"), "E-ID-KEY");
+}
+
+/// A struct that keeps its earlier values as copies of itself (as a `Machine` keeps
+/// `states`) is the same thing at every step, its rows the same rows.
+#[test]
+fn a_copy_of_itself_keeps_its_ids() {
+    let src = "R: { id: Id, k: Int32 };\n\
+               Counter: m: { n: Int32, rows: [R: { id: id[k], k } for k in 0..n], states: [{ ..m, n: j } for j in 0..n + 1] };\n\
+               c: Counter: { id, n: 2 };\n\
+               d: Counter: { id, n: 2 };\n";
+    let run = |x: &str| show(&format!("{src}x: {x};"), "x");
+    assert_eq!(run("c.states[1].id == c.id"), "true");
+    assert_eq!(run("c.states[1].rows[0].id == c.rows[0].id"), "true");
+    assert_eq!(run("c.states[2].rows[1].id == c.rows[1].id"), "true");
+    assert_eq!(run("d.states[2].rows[1].id == c.rows[1].id"), "false");
+}
+
+/// A key outside a `for` names one of several ids written in one place: each value of the
+/// definition has its own (book, "Identity").
+#[test]
+fn a_key_outside_a_for() {
+    let src = "Pair: { w: Int32, left: { id: id[\"left\"] }, right: { id: id[\"right\"] } };\n\
+               p: Pair: { w: 1 };\nq: Pair: { w: 2 };\n";
+    let run = |x: &str| show(&format!("{src}x: {x};"), "x");
+    assert_eq!(run("p.left.id == q.left.id"), "false");
+    assert_eq!(run("p.left.id == p.right.id"), "false");
+    assert_eq!(run("p.left.id"), "p → left → \"left\"");
 }
 
 #[test]
@@ -324,7 +389,7 @@ fn sets_that_mention_themselves() {
         ),
         "false"
     );
-    let tree = "Leaf: tag;\nTree: Leaf | { left: Tree, right: Tree };\n";
+    let tree = "Leaf: id;\nTree: Leaf | { left: Tree, right: Tree };\n";
     let t = |v: &str| {
         show(
             &format!("{tree}t: {v};\nok: match t {{ _: Tree => true, _ => false }};"),
@@ -419,7 +484,7 @@ fn a_set_of_texts_compares_as_a_text_does() {
         assert_eq!(show(&format!("{src}\nv: (t: {{ x: \"a\" }}).eq;"), "v"), "true", "{set}");
     }
     // and a value of a set of tags as a tag does
-    assert_eq!(ty("N: tag; M: tag;\nt: { x: in [N, M], v: x == N };", "t.v"), "true | false");
+    assert_eq!(ty("N: id; M: id;\nt: { x: in [N, M], v: x == N };", "t.v"), "true | false");
 }
 
 #[test]

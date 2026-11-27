@@ -13,6 +13,7 @@
     - [Given and computed fields](structs/given-and-computed-fields.md)
     - [Types and interfaces](structs/types-and-interfaces.md)
     - [Sameness and brands](structs/sameness-and-brands.md)
+    - [Identity](structs/identity.md)
 - [Operations on sets](set-operations/README.md)
     - [Narrowing](set-operations/narrowing.md)
     - [Combining](set-operations/combining.md)

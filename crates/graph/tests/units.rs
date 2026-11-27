@@ -70,7 +70,7 @@ s:  Unit: { scale: 1, dim: { length: 0, time: 1 } };
 Len: in [m, km];
 AnyUnit: in [m, km, s];
 Quantity: { value: Float64, unit: AnyUnit };
-Mismatch: tag;
+Mismatch: id;
 to: { q: Quantity, u: Unit, value: match (same: { a: q.unit.dim, b: u.dim }).value {
     true => Quantity: { value: q.value * (q.unit.scale / u.scale), unit: u },
     _    => Mismatch,

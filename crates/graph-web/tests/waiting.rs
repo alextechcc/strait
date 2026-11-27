@@ -105,9 +105,9 @@ fn a_field_spelt_like_a_name_that_follows_from_an_input_is_not_that_name() {
         &app,
         &[
             ("in", "who: Str;"),
-            ("def", "Card: { id: Str, shown: f\"<{id}>\", view: { body: shown } }"),
+            ("def", "Card: { name: Str, shown: f\"<{name}>\", view: { body: shown } }"),
             ("nested", "Wrap: { class: Str, inner: { class, n: 1 } }"),
-            ("use", "shown: (Card: { id: who }).view"),
+            ("use", "shown: (Card: { name: who }).view"),
         ],
     );
     for given in [json!([]), json!([["who", "ann", "ui"]])] {
@@ -244,15 +244,15 @@ fn the_inputs_example_says_what_is_missing_until_everything_is_given() {
     let (mut sid, cells) = example(&app, "inputs");
     let order = cells.iter().find(|(_, c)| c.starts_with("export Order:")).unwrap().0.clone();
     let label = cells.iter().find(|(_, c)| c.starts_with("label:")).unwrap().0.clone();
-    // as the pane starts: `id` and `code` at their Rust `Default`s are refused, both said
-    let start = json!([["id", 0, "ui"], ["code", "", "ui"], ["note", null, "ui"], ["size", "Small", "ui"],
+    // as the pane starts: `number` and `code` at their Rust `Default`s are refused, both said
+    let start = json!([["number", 0, "ui"], ["code", "", "ui"], ["note", null, "ui"], ["size", "Small", "ui"],
         ["shape", { "Circle": { "r": 0 } }, "ui"], ["prices", [], "ui"], ["rush", false, "ui"], ["items", [], "ui"]]);
     let t = tree(&app, &mut sid, start);
     let refused: Vec<&str> = t["refusals"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap()).collect();
-    assert_eq!(refused, ["id", "code"], "{t}");
+    assert_eq!(refused, ["number", "code"], "{t}");
     assert!(waits(&t, &label) && waits_for(&t, &label).contains(&"code".to_string()), "{t}");
     // everything given, with a row in each list
-    let all = json!([["id", 5, "ui"], ["code", "ABC", "ui"], ["note", { "some": "x" }, "ui"], ["size", "Large", "ui"],
+    let all = json!([["number", 5, "ui"], ["code", "ABC", "ui"], ["note", { "some": "x" }, "ui"], ["size", "Large", "ui"],
         ["shape", { "Square": { "side": 2 } }, "ui"], ["prices", [["tea", 3]], "ui"], ["rush", true, "ui"],
         ["items", [{ "name": "pen", "qty": 2 }], "ui"]]);
     let t = tree(&app, &mut sid, all);

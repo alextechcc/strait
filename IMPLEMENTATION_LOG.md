@@ -2466,3 +2466,54 @@ stages, each with the workspace's tests.
   `crates/graph/tests/ordered_map_rust.rs`.
 - **Open:** OPEN_QUESTIONS 94: `OrderedMap` alone (and the definition written in a program)
   is refused, because a map from pairs whose keys may be anything is `E-NOT-PAIR`.
+
+## Identity: `id` (2026-11-27, branch `ev-identity`, `DESIGN_EVENTS.md` section 3)
+
+- **One concept, `id`.** The word `tag` is renamed `id`, the set `Tag` is `Id`, `{ tag }` is
+  `{ id }` (`{ id: id }`), and the prelude's `tag_operators` is `id_operators`, everywhere:
+  parser (`RESERVED`, `ExprKind::Id { shown, field }`), evaluator, error and help texts, the
+  REPL's and the web page's word lists and groups, the prelude (`None: id;` and the others),
+  `html.graph`, examples, notebooks, tests, the error corpus and the book. `tag` is now a
+  name like any other. The old hint for `tag Name;` (a statement once) is gone with the word.
+  Internal Rust names (`Value::Tag`, `TagDef`, `graph_std::tag`) are kept: they are the
+  representation of every enumeration constant (Bools, `None`) and the Rust API.
+- **`Entity: { id: Id }`** is in the prelude (a plain definition, with a doc example). The
+  frozen list of library names has `Entity`, `Id` and `id_operators`.
+- **`id[k]`**: an `Index` whose base is `id`, worked out in `eval.rs` (`keyed_id`): one id per
+  place written, key, and place of the value it is made in (`id_anchor`: the struct whose
+  braces hold the `for` or `match` arm that gives `k`, else the braces it is written in,
+  outermost of a run of braces). Keys are numbers, texts, Bools or ids (`E-ID-KEY` for a
+  list); a key known only as the program runs is not built (`E-UNSUPPORTED`).
+- **Places** (`val.rs`, `Place`, `StructV::place`): a statement's struct is at the statement,
+  a struct read as a field of a placed struct at that field, a copy (`{ ..m, … }`, one copy)
+  at the place of what it copies, and a new value of a statement's definition (`fresh`, a
+  name read by another statement) at the statement's place. A value with none is given one of
+  its own when an `id[k]` needs it. So two lists made by one definition (`shopping: Todos: {
+  id }`, `chores: Todos: { id }`) have different rows, and a copy, such as the copies a
+  struct keeps of itself, keeps them. An `id[k]` is shown by its path, `shopping → rows → 0`.
+- **A bare `id` inside a `for` does not build** (`E-ID-KEY`, in the parser's `for_rest`): "give
+  each member a key of its own with `id[k]`". A bare `id` elsewhere is one per place written,
+  as before (OPEN_QUESTIONS 96 asks whether one nested in a definition should be).
+- **`==` on ids**: unchanged (an id equals only itself, through `id_operators`); no `cmp`.
+- **Rust:** an id known when compiling is still a constant or an `enum` variant; a variant is
+  named for its path in one word (`TagDef::rust_name`: `rows → 1` is `Rows1`), since a path is
+  not a Rust identifier. The Rust shape of kinds did not change, so no target changed beyond
+  its comments (`tagged.rs`); `tag_structs_rust.rs` checks ids by key against the evaluator.
+- **Book:** a new page, Structs, "Identity" (kinds and things, keys, paths, copies, identity
+  and equality, Rust), its examples tested in `book_examples.rs` (`identity_*`); "Sameness and
+  brands" and every page using tags speak of ids; programs in the book that used `id` as a
+  name (`[id for id: _ in users]`, a row's field `id`) use another name. "Not built yet" lists
+  the duplicate-key check, ids kept by copies two lists deep, and ids that live in the
+  running program (the events runtime).
+- **Programs changed** for `id` being a word: `html.graph`'s `modal` (`m: Component: { … m.id
+  … }`), the TodoMVC example (`Id` is `TodoId`, `retitled`'s `id` is `which`), the page
+  examples (`who`), and tests that named something `id`.
+- **OPEN_QUESTIONS:** 40 (a tag's `eq`) removed: an id's `eq` is written in the prelude over
+  `Id`. 92 notes the rename; 93's point about descriptions that differ only by a brand is
+  settled (the id is an ordinary field); 96 added.
+- **Tests** (`cargo test --workspace`, all pass): graph-syntax 40 (1 ignored), graph-compiler
+  715 (24 ignored), graph-codegen 109, graph 354 (27 ignored), cargo-graph 22, graph-repl 41,
+  graph-html 48, graph-std 42, graph-web 185 (2 ignored), graph-ui 14, graph-runtime 2,
+  htmx-demo 7. New: `book::tests::{ids_by_key_and_place, a_copy_of_itself_keeps_its_ids,
+  a_key_outside_a_for}`, `book_parse::an_id_in_a_for_has_a_key`, `book_examples::identity_*`
+  (5), `tag_structs_rust::ids_by_key_agree_with_the_evaluator`, an error-corpus entry.

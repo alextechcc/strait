@@ -1,8 +1,8 @@
 # Values that may be missing, maps and sets
 
-Tags, maps and sets held as data.
+Values that may be missing, maps and sets held as data.
 
-A value that may be missing is a set with a tag in it. The library's tags are
+A value that may be missing is a set with `None` in it. `None` is an id (`None: id;`, [Identity](../structs/identity.md)), as are the library's other answers:
 `None`, `Missing`, `NotANumber`, `Less`, `Same`, `Greater`, `Unordered` and
 `NotUnique`:
 
@@ -29,7 +29,7 @@ fifth: xs[4] ?? 0;                      // 0
 
 A **map** is a struct whose field names arrive while the program runs. It is made from
 `[name, value]` pairs with a `for` in braces, `{ k: v for [k, v] in pairs }` ([Walking with for](../for/README.md)). Pairs that arrive from Rust
-are not known to give each name one value, so the result may be the tag `NotUnique`:
+are not known to give each name one value, so the result may be `NotUnique`:
 
 ```graph
 incoming: [[Str, Float64]; _];          // given by Rust
@@ -74,8 +74,8 @@ given. The set is then the members the list has once they are:
 
 ```graph
 UserId:   Str: r"u[0-9]+";
-users:    { id: name for [id, name] in [[UserId, Str]; _] }: {};  // given later
-selected: in [id for id: _ in users];  // one of the ids there are
+users:    { who: name for [who, name] in [[UserId, Str]; _] }: {};  // given later
+selected: in [who for who: _ in users];  // one of the users there are
 ids:      [Int32; _];  // given later
 pick:     in ids;  // one of its members
 ```
@@ -83,14 +83,14 @@ pick:     in ids;  // one of its members
 Before `users` is given, `selected` is a member of the list of the users' ids, which the
 compiler knows only as a `UserId`. Once it is given, `selected` is one of them: given
 `users: { u1: "Ann", u2: "Bo" }`, `selected: "u7"` does not build, and says that `"u7"` is
-not in `in [id for id: _ in users]`. It is one rule: `in xs` is the set of the members of
+not in `in [who for who: _ in users]`. It is one rule: `in xs` is the set of the members of
 `xs`, whatever `xs` is when it is known, and the compiler before the inputs are given and the
 running program after agree on it. A set of lists used where a list is needed is some member
 of it, as any set is ([Sets, and names that mention themselves](../sets-and-self/README.md)), so
 `in ids` with `ids` not given yet is "a member of whatever list `ids` will be".
 
 `in` takes a list. A map is a struct, and its names are walked out of it with `for`:
-`in users` does not build, `in [id for id: _ in users]` is the set of its names.
+`in users` does not build, `in [who for who: _ in users]` is the set of its names.
 
 A struct Rust runs tests such a field as one of its conditions, as it tests `lo <= hi`
 ([Structs Rust runs](../rust/structs-rust-runs.md)): `new` and `update` refuse inputs whose `pick` is

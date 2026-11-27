@@ -75,8 +75,8 @@ fn an_arm_names_a_field_whose_pattern_names_nothing_when_the_name_is_new() {
 
 /// The step of the design's door, written by hand (a `Machine` gives `before` and `event`).
 const DOOR: &str = "\
-Init: tag; Push: tag; Lock: tag; Unlock: tag;
-Closed: tag; Open: tag; Locked: tag;
+Init: id; Push: id; Lock: id; Unlock: id;
+Closed: id; Open: id; Locked: id;
 Door: {
     before: { state: Closed | Open | Locked } | None,
     event:  Init | Push | Lock | Unlock,
@@ -111,7 +111,7 @@ fn a_step_takes_its_fields_apart_from_one_match() {
 #[test]
 fn a_step_copies_the_value_before_with_one_field_changed() {
     let src = "\
-Init: tag;
+Init: id;
 SetTarget: { value: Int32 };
 Thermo: {
     before: { target: Int32, temperature: Int32 } | None,

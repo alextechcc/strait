@@ -12,8 +12,8 @@
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Count: 0..=999;
-Inc: tag;
-Reset: tag;
+Inc: id;
+Reset: id;
 step: { was: Count, message: Inc | Reset,
     now: Count: match message {
         Inc   => [was + 1, 999].min,

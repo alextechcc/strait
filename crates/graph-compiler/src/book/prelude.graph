@@ -2,7 +2,7 @@
 //!
 //! Lists (`sum`, `sorted`, `zip`, …), texts (`split`, `join`, `replace`, …), comparing
 //! (`same`, `order`, `EqualByFields`, `OrderedByFields`), `format`, `Template` and `Html`,
-//! and the tags `None`, `Missing` and the others. Each is a struct: give it its fields with
+//! the ids `None`, `Missing` and the others, and `Entity`. Each is a struct: give it its fields with
 //! `:` and read the one it works out.
 //!
 //! ```
@@ -21,14 +21,15 @@
 // arrives while the program runs), the definition here is what the answer means, and a test
 // checks that the two agree.
 //
-// The library's tags (section 10): each a value equal only to itself (`Name: tag;`, section 4).
+// The library's ids (section 10): each a value unique to where it is written (`Name: id;`,
+// book, "Identity").
 /// What a value that may be missing holds when it is: `Int32 | None`.
 ///
 /// ```
 /// maybe: 3 | None;
 /// match None { None => 0, n => n + 1 }
 /// ```
-None: tag;
+None: id;
 /// `a ?? b`: `a`, or `b` where `a` is `None` (OPEN_QUESTIONS 54). It is short for narrowing
 /// this with `a` as `left` and `b` as `right`, and reading `value`, as `a + b` narrows
 /// `a.add`. A field of `None` is `None`, so `user.address.city ?? "unknown"` is the city, or
@@ -44,32 +45,41 @@ otherwise: { left: _, right: _, value: match left { None => right, v => v } };
 /// ```
 /// (get: { from: { a: 1 }, at: "b" }).value
 /// ```
-Missing: tag;
+Missing: id;
 /// What `.int` and `.float` of a text give when it does not spell a number.
 ///
 /// ```
 /// "x".int
 /// ```
-NotANumber: tag;
+NotANumber: id;
 /// What `order` (and `cmp`) give when the first value is before the second.
 ///
 /// ```
 /// (order: { a: 1, b: 2 }).value
 /// ```
-Less: tag;
+Less: id;
 /// What `order` gives for two values neither before the other.
-Same: tag;
+Same: id;
 /// What `order` gives when the first value is after the second.
-Greater: tag;
+Greater: id;
 /// What `order` gives for two values that cannot be put in order (a float that is not a
 /// number).
-Unordered: tag;
+Unordered: id;
 /// What a map made with `{ k: v for … }` is when two pairs have the same name.
 ///
 /// ```
 /// { k: v for [k, v] in [["a", 1], ["a", 2]] }
 /// ```
-NotUnique: tag;
+NotUnique: id;
+/// One particular thing: a struct with an id of its own (book, "Identity"). `{ id }` on a
+/// statement's value makes it one thing (`front_door: Door: { id }`); inside a `for`,
+/// `id[k]` makes one per key (`[Row: { id: id[n] } for n in 0..3]`). The library compares
+/// ids (`a.id == b.id`); `==` compares values.
+///
+/// ```
+/// ({ id, open: false }) is Entity
+/// ```
+Entity: { id: Id };
 //
 // A struct that combines with itself passes its own fields on with `^` and `{ name }`
 // (section 3): `insert: { x, into: ^into.rest }` gives the next `insert` this one's `x` and
@@ -230,7 +240,7 @@ export Bool = bool;
 // (OPEN_QUESTIONS 70): any member of it named `type` is `true`. So a struct type written with
 // a `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`) holds only the structs whose
 // `type` works out to `true`, at whatever depth they are written. A plain value (a number,
-// a text, a Bool, a tag) is not a struct, and is not given the rule; a struct with no `type`
+// a text, a Bool, an id) is not a struct, and is not given the rule; a struct with no `type`
 // has nothing for it to say.
 /// The default module's rule: a struct's `type` is `true`.
 ///
@@ -401,7 +411,7 @@ run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
 
 // ------------------------------------------------------------------ operator fields (section 9)
 
-// The operator fields of numbers, texts, Bools and tags: each knows two values of its kind and
+// The operator fields of numbers, texts, Bools and ids: each knows two values of its kind and
 // has no value for any other pair (`_ => never`), so that the other side may answer
 // (section 9). What the answer is (adding two numbers, comparing two texts) is provided: it
 // cannot be written in terms of anything simpler, so `x + y` here is the arithmetic itself,
@@ -430,12 +440,12 @@ list_operators: {
     eq:  { left: _, right: _, value: match [left, right] { [x: List, y: List] => x == y, _ => never } },
     cmp: { left: _, right: _, value: match [left, right] { [x: List, y: List] => (order: { a: x, b: y }).value, _ => never } },
 };
-// A tag is equal only to itself, so its `eq` knows every pair it is in.
-tag_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x: Tag, y] => x == y, [x, y: Tag] => x == y, _ => never } },
+// An id is equal only to itself, so its `eq` knows every pair it is in.
+id_operators: {
+    eq:  { left: _, right: _, value: match [left, right] { [x: Id, y] => x == y, [x, y: Id] => x == y, _ => never } },
 };
 
-// The tag `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
+// The id `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
 // them: `Unordered`).
 /// Which of two values comes first: `Less`, `Same`, `Greater`, or `Unordered`.
 ///
@@ -477,7 +487,7 @@ Operator: { left: _, right: _, value: _ };
 // A number, a text, a Bool and a list are not structs, so they do not fit `{ add: _ }`
 // (section 10); they have the fields all the same (`number_operators` and the others
 // above). So each set names them beside the structs. If every value becomes a struct, the
-// part before the last `|` goes and nothing else changes. (A tag has `eq` too.)
+// part before the last `|` goes and nothing else changes. (An id has `eq` too.)
 /// Everything that has `add`, so may be a side of `+`: numbers, and a struct that gives
 /// the field. As Rust's `Add`.
 ///
@@ -512,7 +522,7 @@ Neg: Numeric | { neg: { of: _, value: _ } };
 /// "a" is PartialEq
 /// ({ x: 1 }) is PartialEq
 /// ```
-PartialEq: Numeric | Str | Bool | Tag | List | { eq: Operator };
+PartialEq: Numeric | Str | Bool | Id | List | { eq: Operator };
 /// Everything that has `cmp`, so may be a side of `<`, `<=`, `>` and `>=`. As Rust's
 /// `PartialOrd`: `cmp` may answer `Unordered`. Where it never does is a `TotalOrder`.
 PartialOrd: Numeric | Str | Bool | List | { cmp: Operator };
@@ -840,7 +850,7 @@ Html: { content_type: "text/html", text: Str, with: List,
 
 /// What a part of HTML writes: a text escaped (`esc`), a number as `f"{…}"` writes it, an
 /// `Html` its `html`, a list each of its members side by side. Nothing else is HTML: a hole
-/// or a `body` holding a `Bool`, a tag or a struct that is not `Html` does not build.
+/// or a `body` holding a `Bool`, an id or a struct that is not `Html` does not build.
 ///
 /// ```
 /// (html_part: { of: ["a<b", 3, Html: t"<br>"] }).html  // => "a&lt;b3<br>"
@@ -1063,7 +1073,7 @@ format: { text: Str, with: List, value: Str };
 
 // `same`: whether two values are the same, field by field.
 /// Whether two values are the same: numbers, texts and Bools by `==`, lists member by
-/// member, structs by their data fields, a tag only as itself.
+/// member, structs by their data fields, an id only as itself.
 ///
 /// ```
 /// (same: { a: { x: 1 }, b: { x: 1 } }).value
@@ -1083,7 +1093,7 @@ same: { a: _, b: _, value: match [a, b] {
     },
     other => match [a, b] {
         [_: {}, _: {}] => (same: { a: (data: { of: ^a }).value, b: (data: { of: ^b }).value }).value,
-        // a tag is the same only as itself; two values of different kinds are not the same
+        // an id is the same only as itself; two values of different kinds are not the same
         pair => match a {
             _: (Numeric | Str | Bool | {}) => false,
             one => a == b,

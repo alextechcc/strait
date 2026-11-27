@@ -571,11 +571,11 @@ $ cargo graph repl examples/tour/06_match.notebook
 `m` is `n`, known to be an `Int8`, so `value` can be said to be an `Int8`.
 
 There is no special way to fail. Something that can go wrong gives a value that says so, and
-whoever uses it matches on it. Such a value is usually a tag: `Odd: tag;` makes a value that
-is equal only to itself.
+whoever uses it matches on it. Such a value is usually an id: `Odd: id;` makes a value that
+is unique to where it is written, equal only to itself.
 
 ```
-Odd: tag;
+Odd: id;
 half: { n: Int,
     value: match n % 2 {
         0 => n / 2,
@@ -1147,7 +1147,7 @@ UserProfile: Component: { db: {}, user_id: Str,
 
 `UserProfile` shows a user's name. It needs two things: the table of users, `db`, and the
 `user_id` to look up. `get` is a struct of the library: given `from` and `at`, its `value`
-is the field of that name, or the tag `Missing`.
+is the field of that name, or `Missing`.
 
 ```
 $ cargo graph repl crates/graph/examples/reactive_page/page.graph
@@ -1282,7 +1282,7 @@ For a program that builds, `lint` prints nothing.
 | `in` makes a set from a list | `in primes`, `in 0..=9` | 4 |
 | `for` changes and chooses | `[x * 2 for x: > 1 in xs]` | 5 |
 | `match` asks which set | arms in no order, covering everything | 6 |
-| Failing is a value | a tag such as `Odd`, matched by whoever uses it | 6 |
+| Failing is a value | an id such as `Odd`, matched by whoever uses it | 6 |
 | Repeating is a name that mentions itself | `Ints: [] \| [Int32, ..Ints];` | 7 |
 | Operators are fields | `a + b` reads `add` | 8 |
 | Known now or known later, one language | the compiler works out what is known; Rust gives the rest | 10 |

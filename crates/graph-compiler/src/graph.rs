@@ -236,11 +236,11 @@ impl Cx {
                 Ok(Repr::Str)
             }
             Desc::Extern(e) => Ok(Repr::Extern(e.id)),
-            // a value of `Tag` that is known only as the program runs has no form in Rust yet
+            // a value of `Id` that is known only as the program runs has no form in Rust yet
             Desc::Tags => err(
                 "E-UNSUPPORTED",
                 span,
-                "not built yet: a value of `Tag` known only as the program runs (a tag that is not known when compiling)",
+                "not built yet: a value of `Id` known only as the program runs (an id that is not known when compiling)",
             ),
             Desc::Tag(k, None) => Ok(if k.id == self.t_true.id || k.id == self.t_false.id {
                 Repr::Bool

@@ -15,6 +15,11 @@ use std::rc::Rc;
 
 pub type R<T> = Result<T, Error>;
 
+/// What an id made by the program is told apart by: where `id` is written (line, and column
+/// mixed with the name it is shown by), and for `id[k]` the key and the place it is made in
+/// (`Place::key`, 0 for none).
+pub type IdKey = (usize, usize, Option<(Value, u64)>);
+
 pub fn line_of(span: Span) -> usize {
     ast::line(span)
 }
@@ -175,8 +180,11 @@ pub struct Ev {
     /// For each chain looked at (by its place in the source): the name it gives the
     /// value being defined, when it gives one (`value_name`).
     pub value_names: HashMap<usize, Option<String>>,
-    /// The tags `tag` made, by the place it is written (`tag_value`).
-    pub made_tags: HashMap<(usize, usize), Value>,
+    /// The ids `id` and `id[k]` made, by the place each is written, and for `id[k]` the key
+    /// and the place of the struct it is made in (`tag_value`, `keyed_id`).
+    pub made_tags: HashMap<IdKey, Value>,
+    /// The number the next `Place` is told apart by.
+    pub next_place: u64,
     /// Above zero while a field is worked out: an empty set where a value is needed makes the
     /// field empty, and the error comes where the field's value is needed (section 3: "A
     /// computed field may be empty for some inputs").
@@ -423,6 +431,7 @@ impl Ev {
             quoted_memo: RefCell::new(HashMap::new()),
             value_names: HashMap::new(),
             made_tags: HashMap::new(),
+            next_place: 0,
             lenient: 0,
             walk_in_braces: false,
             rule_refusals: HashMap::new(),
@@ -870,6 +879,9 @@ impl Ev {
                     V::Lazy(j) if j == i || self.lazy_cycle(j, i) => V::Never,
                     other => other,
                 };
+                // a statement's struct is at the statement (book, "Identity")
+                let name = def.name.clone();
+                self.place_at(&v, || name);
                 *def.state.borrow_mut() = DefState::Done(v.clone());
                 Ok(v)
             }
@@ -891,7 +903,7 @@ impl Ev {
         };
         for s in &def.sources {
             let v = match s {
-                // `metres: tag;` makes a value known by the name it is given; a tag of the
+                // `metres: id;` makes a value known by the name it is given; an id of the
                 // library is kept apart from the places of the program's own text
                 // (`opfields.rs`, `lib_tag_value`)
                 Source::Stmt(st) if st.tag_name().is_some() && def.lib => {
@@ -1055,7 +1067,8 @@ impl Ev {
         }
     }
 
-    /// The tag made by `tag` at this place (`Name: tag;` or inside a statement).
+    /// The id made by a bare `id` at this place (`Name: id;` or inside a statement): one
+    /// per place it is written, so on a definition it is a kind, shared by every value of it.
     pub fn tag_value(&mut self, span: Span, name: &str) -> Value {
         let s = span.start();
         // The place is the position; the name is part of the key as well, since the
@@ -1064,7 +1077,7 @@ impl Ev {
         let named = name
             .bytes()
             .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-        let key = (s.line, s.column ^ named.wrapping_shl(20));
+        let key = (s.line, s.column ^ named.wrapping_shl(20), None);
         if let Some(v) = self.made_tags.get(&key) {
             return v.clone();
         }
@@ -1072,6 +1085,106 @@ impl Ev {
         let v = Value::Tag(t, None);
         self.made_tags.insert(key, v.clone());
         v
+    }
+
+    /// The id made by `id[k]` written at `span` with key `key` (book, "Identity"): one per
+    /// place it is written, key, and place of the struct it is made in, so that two lists
+    /// made by one definition (`shopping: Todos: { id }`, `chores: Todos: { id }`) have
+    /// different rows, and a copy (`{ ..m, … }`), which keeps its place, keeps them.
+    pub fn keyed_id(
+        &mut self,
+        span: Span,
+        shown: Option<&str>,
+        field: Option<&str>,
+        key: Value,
+        env: &Env,
+    ) -> Value {
+        let anchor = self.id_anchor(env);
+        let s = span.start();
+        let name = shown.unwrap_or("id");
+        let named = name
+            .bytes()
+            .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
+        let k = (
+            s.line,
+            s.column ^ named.wrapping_shl(20),
+            Some((key.clone(), anchor.as_ref().map_or(0, |p| p.key))),
+        );
+        if let Some(v) = self.made_tags.get(&k) {
+            return v.clone();
+        }
+        let keyed = super::show::fmt_value(&key);
+        let shown = match (&anchor, field) {
+            (Some(p), Some(f)) => format!("{} → {f} → {keyed}", p.name),
+            (Some(p), None) => format!("{} → {keyed}", p.name),
+            (None, _) => format!("{name} → {keyed}"),
+        };
+        let t = self.cx.new_tag(&shown, false, false, true, span);
+        let v = Value::Tag(t, None);
+        self.made_tags.insert(k, v.clone());
+        v
+    }
+
+    /// The place an `id[k]` is made in (book, "Identity"): the struct whose braces the `for`
+    /// (or `match` arm) that gives `k` is written in. Seen from the `id[k]`, the frames are
+    /// the struct being made for the member (`Row: { id: id[n] }`), the names the `for`
+    /// gives, then the braces it is written in, outermost of those around it with no other
+    /// names between (`Todos: { inner: { rows: … } }` is `Todos`'s). With no `for` or arm
+    /// around it, the braces it is written in, outermost likewise. `None` at the top of a
+    /// file: the statement is the place.
+    pub fn id_anchor(&mut self, env: &Env) -> Option<Rc<Place>> {
+        let mut frames = Vec::new();
+        let mut at = Some(env.clone());
+        while let Some(e) = at {
+            frames.push(e.clone());
+            at = e.parent.clone();
+        }
+        let is_local = |f: &Frame| matches!(f, Frame::Local(_) | Frame::Member { .. });
+        let start = match frames.iter().position(|e| is_local(&e.frame)) {
+            Some(i) => frames[i..]
+                .iter()
+                .position(|e| !is_local(&e.frame))
+                .map_or(frames.len(), |j| i + j),
+            None => 0,
+        };
+        let mut found = None;
+        for e in &frames[start..] {
+            match &e.frame {
+                Frame::Struct { this, .. } => found = Some(this.clone()),
+                Frame::Refined(_) => {}
+                _ => break,
+            }
+        }
+        found.map(|sv| self.place_of(&sv))
+    }
+
+    /// The place of a struct value, given one of its own when it has none yet (a member of a
+    /// list): such a place is told apart from every other, and shown `_`.
+    pub fn place_of(&mut self, sv: &Rc<StructV>) -> Rc<Place> {
+        if let Some(p) = sv.place.borrow().as_ref() {
+            return p.clone();
+        }
+        let p = self.new_place("_".to_string());
+        *sv.place.borrow_mut() = Some(p.clone());
+        p
+    }
+
+    pub fn new_place(&mut self, name: String) -> Rc<Place> {
+        self.next_place += 1;
+        Rc::new(Place {
+            key: self.next_place,
+            name,
+        })
+    }
+
+    /// Gives a struct value the place `name` when it has none yet.
+    pub fn place_at(&mut self, v: &V, name: impl FnOnce() -> String) {
+        if let V::Struct(sv) = v {
+            if sv.place.borrow().is_none() {
+                let p = self.new_place(name());
+                *sv.place.borrow_mut() = Some(p);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ lookup
@@ -1222,7 +1335,7 @@ impl Ev {
     pub fn name_hint(&self, name: &str, env: &Env) -> Option<String> {
         let other = match name {
             "null" | "nil" | "none" | "undefined" | "Nothing" | "Null" | "Nil" => {
-                Some("a value that may be missing is a set with a tag in it, `Int32 | None` (section 10)")
+                Some("a value that may be missing is a set with `None` in it, `Int32 | None` (section 10)")
             }
             "True" | "TRUE" => Some("the Bools are `true` and `false`"),
             "False" | "FALSE" => Some("the Bools are `true` and `false`"),
@@ -1239,10 +1352,10 @@ impl Ev {
             "Any" | "any" | "Unknown" | "unknown" | "Object" | "object" => Some("anything is written `_`, and every struct `{}`"),
             "Never" | "Void" | "void" | "Bottom" => Some("the empty set is written `never`"),
             "Option" | "Maybe" | "Some" | "Just" => {
-                Some("a value that may be missing is a set with a tag in it, `Int32 | None`; there is no wrapper around the value (section 10)")
+                Some("a value that may be missing is a set with `None` in it, `Int32 | None`; there is no wrapper around the value (section 10)")
             }
             "Result" | "Ok" | "Err" | "Error" | "Either" => {
-                Some("a failure is a value: give a tag of your own (`Odd: tag;`) in place of the result, and `match` on it (section 5)")
+                Some("a failure is a value: give an id of your own (`Odd: id;`) in place of the result, and `match` on it (section 5)")
             }
             "Vec" | "Array" | "array" | "list" | "Seq" => Some("a list of any number of `T`s is `[T; _]`, and any list `List` (section 4)"),
             "Map" | "HashMap" | "Dict" | "dict" | "map" => {
@@ -1281,7 +1394,7 @@ impl Ev {
         }
         names.extend(self.lib_by_name.keys().cloned());
         names.extend(
-            ["Rational", "Float32", "Float64", "Str", "Tag"]
+            ["Rational", "Float32", "Float64", "Str", "Id"]
             .iter()
             .map(|n| n.to_string()),
         );
@@ -1387,7 +1500,7 @@ impl Ev {
             "Float64" => V::Ty(Rc::new(Desc::F64)),
             "Float32" => V::Ty(Rc::new(Desc::F32)),
             "Str" => V::Ty(Rc::new(Desc::Str)),
-            "Tag" => V::Ty(Rc::new(Desc::Tags)),
+            "Id" => V::Ty(Rc::new(Desc::Tags)),
             // the library's tags (section 10), kept in `opfields.rs`
             _ => return self.library_tag(name).map(V::Val),
         })
@@ -1641,7 +1754,7 @@ impl Ev {
             }
             K::Any => Ok(V::Any),
             K::Never => Ok(V::Never),
-            K::Tag(shown) => Ok(V::Val(self.tag_value(e.span, shown.as_deref().unwrap_or("tag")))),
+            K::Id { shown, .. } => Ok(V::Val(self.tag_value(e.span, shown.as_deref().unwrap_or("id")))),
             // a field name as a value: its text (OPEN_QUESTIONS 8)
             K::FieldName(n) => Ok(super::forc::field_name_value(&n.name)),
             K::Field { base, name } => {
@@ -1668,6 +1781,27 @@ impl Ev {
                     }
                     e
                 })
+            }
+            K::Index { base, index } if matches!(base.kind, K::Id { .. }) => {
+                let K::Id { shown, field } = &base.kind else { unreachable!() };
+                let k = self.eval(index, env)?;
+                let k = match k {
+                    V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
+                    other => other,
+                };
+                match k {
+                    V::Val(k) => Ok(V::Val(self.keyed_id(base.span, shown.as_deref(), field.as_deref(), k, env))),
+                    V::Never => Ok(V::Never),
+                    V::Res(..) => unsupported(
+                        index.span,
+                        "`id[k]` with a key known only while the program runs",
+                    ),
+                    _ => err(
+                        "E-ID-KEY",
+                        index.span,
+                        "the key of `id[k]` is one value: a number, a text, a Bool or an id",
+                    ),
+                }
             }
             K::Index { base, index } => {
                 let b = self.eval(base, env)?;
@@ -2012,6 +2146,8 @@ impl Ev {
         }
         let mut pieces = Vec::new();
         let lit_rc = lit.clone();
+        // a copy keeps the place of what it copies (book, "Identity"), and so its ids
+        let mut copied_place = None;
         for c in lit_rc.copies.iter() {
             let from = self.eval(c, env)?;
             let from = match from {
@@ -2039,6 +2175,9 @@ impl Ev {
                     )
                 }
             };
+            if lit_rc.copies.len() == 1 {
+                copied_place = Some(self.place_of(&sv));
+            }
             for p in &sv.pieces {
                 match p {
                     Piece::Lit {
@@ -2107,7 +2246,9 @@ impl Ev {
                 }
             }
         }
-        Ok(V::Struct(StructV::new(pieces, None, &self.made)))
+        let made = StructV::new(pieces, None, &self.made);
+        *made.place.borrow_mut() = copied_place;
+        Ok(V::Struct(made))
     }
 
     /// The term standing for a struct not known when compiling.
@@ -2562,6 +2703,11 @@ impl Ev {
                     .entry((*c, ka, kb))
                     .or_insert_with(|| f.to_string());
             }
+        }
+        // a struct read as a field of a placed struct is at that field (book, "Identity")
+        let parent = sv.place.borrow().clone();
+        if let Some(p) = parent {
+            self.place_at(&v, || format!("{} → {f}", p.name));
         }
         sv.memo
             .borrow_mut()

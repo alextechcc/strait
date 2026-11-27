@@ -101,28 +101,17 @@ error[E-SYNTAX]: `match` is a word of the language and cannot be a name
   | ^^^^^
 
 
-## tag written as a statement
+## id with no key inside a for
 
-tag Odd;
+Row: { id: Id, n: Int32 };
+rows: [Row: { id, n } for n in 0..3];
 
-error[E-SYNTAX]: `tag Name` is not a statement: `tag` is a value equal only to itself, given to a name as any value is, and `{ tag }` gives a struct a tag of its own
- --> program.graph:1:1
+error[E-ID-KEY]: a bare `id` inside a `for` would be one id for every member: give each member a key of its own with `id[k]`
+ --> program.graph:2:15
   |
-1 | tag Odd;
-  | ^^^^^^^
-  = help: write `Odd: tag;`
-
-
-## tag on a struct written as a statement
-
-tag OnClick: { target: Str };
-
-error[E-SYNTAX]: `tag Name` is not a statement: `tag` is a value equal only to itself, given to a name as any value is, and `{ tag }` gives a struct a tag of its own
- --> program.graph:1:1
-  |
-1 | tag OnClick: { target: Str };
-  | ^^^^^^^^^^^
-  = help: write `OnClick: { tag, target: Str };`
+2 | rows: [Row: { id, n } for n in 0..3];
+  |               ^^
+  = help: write `id[k]` with a key `k` that stays with the member, such as `id[n]` in `[Row: { id: id[n] } for n in …]`
 
 
 ## bad escape
@@ -182,7 +171,7 @@ error[E-NAME]: nothing called `null` is here
   |
 1 | a: null;
   |    ^^^^
-  = help: a value that may be missing is a set with a tag in it, `Int32 | None` (section 10)
+  = help: a value that may be missing is a set with `None` in it, `Int32 | None` (section 10)
 
 
 ## self
@@ -772,9 +761,9 @@ error[E-SYNTAX]: a `for` in braces writes a field for each member, `name: value`
   |          ^^^^^^
 
 
-## misspelt tag in a pattern
+## misspelt id in a pattern
 
-Missing: tag;
+Missing: id;
 found: Int32 | Missing;
 x: { f: found, v: match f { Missign => 0, n: Int32 => n } };
 

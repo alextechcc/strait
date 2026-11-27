@@ -79,7 +79,7 @@ error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which i
 
 The rule reaches every depth because every struct written in the program holds it: a
 `Span` inside a list or inside another struct is checked where it is written. Numbers,
-texts, Bools and tags are not structs and are not given it; a struct with no `type` has
+texts, Bools and ids are not structs and are not given it; a struct with no `type` has
 nothing for it to say, and a misspelt field is still an error, since the rule is about the
 name `type` only. In Rust, a `type` that depends on an input is a test at the door: `new`
 refuses the inputs that make it `false` ([Structs Rust runs](../rust/structs-rust-runs.md)).

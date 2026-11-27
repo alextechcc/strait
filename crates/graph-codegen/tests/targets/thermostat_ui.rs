@@ -17,7 +17,7 @@
 //! changing it sets it, as if given anew.
 
 /// The program this is the target of.
-pub const PROGRAM: &str = r#"Heat: tag; Cool: tag; Off: tag;
+pub const PROGRAM: &str = r#"Heat: id; Cool: id; Off: id;
 Mode: Heat | Cool | Off;
 thermostat: {
     celsius: Float64,

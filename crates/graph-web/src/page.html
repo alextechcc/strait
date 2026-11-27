@@ -773,7 +773,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? 
 // A small tokenizer that follows the book's lexer: words, numbers (`2.5`, `2.5.float`),
 // texts and regexes, `//` comments, `^name`, punctuation. Which word is what is read from
 // where it stands: before `:` it is being defined (at the start of a statement) or a field.
-const KW = new Set("match for in is and or not export extern include tag here never true false".split(" "));
+const KW = new Set("match for in is and or not export extern include id never true false".split(" "));
 // `f"…"` and `t"…"` are texts whose holes are code: each hole's code is highlighted as code
 // (`inner`, where a quote is written `\"`), its braces and spec as punctuation.
 // In a pattern (an arm's left, between `for` and `in`) a name is read when something says
@@ -2041,7 +2041,7 @@ async function docsOutline(file) {
 // The groups the pane shows, in order: Types first (the types, then the interfaces and the
 // tags), then the operations (those behind a field of a type, then those reached only by
 // narrowing them), then the values, by what they narrow.
-const GROUP_LABEL = { type:"type", interface:"interface", tag:"tag", operation:"operation", value:"value" };
+const GROUP_LABEL = { type:"type", interface:"interface", id:"id", operation:"operation", value:"value" };
 function docGroups(items, all) {
   const out = [];
   const sub = (top, title, list) => { if (!list.length) return; let t = out.find(g => g.top === top); if (!t) out.push(t = { top, subs:[] }); t.subs.push({ title, items:list }); };
@@ -2049,7 +2049,7 @@ function docGroups(items, all) {
   const types = items.filter(it => it.group === "type").sort((a, b) => (a.line === 0 ? 0 : 1) - (b.line === 0 ? 0 : 1));
   sub("Types", "", types);
   sub("Types", "Interfaces", items.filter(it => it.group === "interface"));
-  sub("Types", "Tags", items.filter(it => it.group === "tag"));
+  sub("Types", "Ids", items.filter(it => it.group === "id"));
   sub("Operations", "Behind a field", items.filter(it => it.group === "operation" && it.behind.length));
   sub("Operations", "Operations without a field", items.filter(it => it.group === "operation" && !it.behind.length));
   const values = items.filter(it => it.group === "value"), by = new Map();

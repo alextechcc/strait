@@ -35,7 +35,7 @@ fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
 
 /// The words that belong to the language and cannot be names (section 2).
 pub const RESERVED: &[&str] = &[
-    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "tag", "as",
+    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "id", "as",
     "fn", "any", "never", "if", "then", "else", "where", "impl", "static",
 ];
 
@@ -269,9 +269,14 @@ struct Parser {
     no_brace: bool,
     /// Items read with the one just read (`export App: …;` is a statement and an export).
     pending: Vec<Item>,
-    /// Inside a statement: the name of the outermost one, by which a `tag` written in it is
+    /// Inside a statement: the name of the outermost one, by which an `id` written in it is
     /// shown (`None` when its left is not one name).
     shown: Option<Option<String>>,
+    /// Inside a field of the outermost statement: that field's name (`rows` of `Todos: {
+    /// rows: … }`), by which an `id[k]` written in it is shown.
+    top_field: Option<String>,
+    /// How many statements the cursor is inside.
+    depth: u32,
 }
 
 impl Parser {
@@ -285,6 +290,8 @@ impl Parser {
             no_brace: false,
             pending: Vec::new(),
             shown: None,
+            top_field: None,
+            depth: 0,
         };
         p.take_tokens(ts);
         p
@@ -336,6 +343,8 @@ impl Parser {
             no_brace: false,
             pending: Vec::new(),
             shown: self.shown.clone(),
+            top_field: self.top_field.clone(),
+            depth: self.depth,
         };
         p.take_tokens(ts);
         p
@@ -502,35 +511,6 @@ impl Parser {
 
     fn item(&mut self) -> R<Item> {
         let start = self.span();
-        // `tag Name;` and `tag Name: S;` were statements once: say what is written now
-        if self.is_word("tag")
-            && matches!(self.tok(1), Some(TokenTree::Ident(i))
-                if !RESERVED.contains(&i.to_string().as_str()) && !matches!(i.to_string().as_str(), "true" | "false" | "_"))
-        {
-            self.pos += 1;
-            let name = self.name("a name")?;
-            let help = if self.colon() {
-                self.pos += 1;
-                let of = self.expr()?;
-                match &of.kind {
-                    ExprKind::Struct { entries } if !entries.is_empty() => {
-                        let inner = plain(&of);
-                        let inner = inner.trim_start_matches('{').trim_start();
-                        format!("write `{}: {{ tag, {inner};`", name.name)
-                    }
-                    ExprKind::Struct { .. } => format!("write `{}: {{ tag }};`", name.name),
-                    _ => format!("write `{}: {}: {{ tag }};`", name.name, plain(&of)),
-                }
-            } else {
-                format!("write `{}: tag;`", name.name)
-            };
-            return Err(Error::new(
-                "E-SYNTAX",
-                join(start, name.span),
-                "`tag Name` is not a statement: `tag` is a value equal only to itself, given to a name as any value is, and `{ tag }` gives a struct a tag of its own",
-            )
-            .with_help(help));
-        }
         if self.eat_word("include") {
             let (file, file_span) = match self.tok(0) {
                 Some(TokenTree::Literal(l)) => {
@@ -687,7 +667,8 @@ impl Parser {
     fn statement_after(&mut self, first: Expr) -> R<Statement> {
         if self.colon() {
             self.pos += 1;
-            // a `tag` is shown by the name of the outermost statement it is written in
+            // an `id` is shown by the name of the outermost statement it is written in, and
+            // an `id[k]` by the field of it as well
             let outer = self.shown.is_none();
             if outer {
                 self.shown = Some(match &first.kind {
@@ -695,7 +676,17 @@ impl Parser {
                     _ => None,
                 });
             }
+            let field = self.top_field.clone();
+            if self.depth == 1 {
+                self.top_field = match &first.kind {
+                    ExprKind::Name(n) => Some(n.name.clone()),
+                    _ => None,
+                };
+            }
+            self.depth += 1;
             let right = self.expr();
+            self.depth -= 1;
+            self.top_field = field;
             if outer {
                 self.shown = None;
             }
@@ -1070,7 +1061,7 @@ impl Parser {
             Some(TokenTree::Group(g)) => g.delimiter() != Delimiter::Brace || !self.no_brace,
             Some(TokenTree::Ident(i)) => {
                 let s = i.to_string();
-                !RESERVED.contains(&s.as_str()) || matches!(s.as_str(), "match" | "never" | "tag")
+                !RESERVED.contains(&s.as_str()) || matches!(s.as_str(), "match" | "never" | "id")
             }
             Some(TokenTree::Punct(p)) => match p.as_char() {
                 '-' => !self.arrow(),
@@ -1307,7 +1298,10 @@ impl Parser {
                     "false" => ExprKind::Bool(false),
                     "_" => ExprKind::Any,
                     "never" => ExprKind::Never,
-                    "tag" => ExprKind::Tag(self.shown.clone().flatten()),
+                    "id" => ExprKind::Id {
+                        shown: self.shown.clone().flatten(),
+                        field: self.top_field.clone(),
+                    },
                     "match" if !(self.punct_at(1, ':') || self.punct_at(1, ';') || self.punct_at(1, ',')) => {
                         self.pos += 1;
                         return self.match_rest(span);
@@ -1467,7 +1461,7 @@ impl Parser {
                     );
                 }
                 // `{ name }`: the field `name` and the word `name` around the braces are one
-                // value, `name: ^name` (section 3); `{ tag }` is `tag: tag`
+                // value, `name: ^name` (section 3); `{ id }` is `id: id`
                 if let Some((n, right)) = pun(&e) {
                     if self.at_end() || self.punct_at(0, ',') {
                         let span = e.span;
@@ -1647,6 +1641,14 @@ impl Parser {
                     ),
                 );
             }
+        }
+        if let Some(at) = bare_id(&body) {
+            return Err(Error::new(
+                "E-ID-KEY",
+                at,
+                "a bare `id` inside a `for` would be one id for every member: give each member a key of its own with `id[k]`",
+            )
+            .with_help("write `id[k]` with a key `k` that stays with the member, such as `id[n]` in `[Row: { id: id[n] } for n in …]`"));
         }
         Ok(For {
             body: Box::new(body),
@@ -1913,30 +1915,30 @@ pub(crate) fn to_pattern(e: Expr) -> Pattern {
 }
 
 /// `{ w }` with `w` one word: the field `w`, and what the word means around the braces. A
-/// name there is the one the field hides, `^w`; the word `tag` is a word of the language,
+/// name there is the one the field hides, `^w`; the word `id` is a word of the language,
 /// which no field hides, so it is itself.
 fn pun(e: &Expr) -> Option<(Name, Expr)> {
     match &e.kind {
         ExprKind::Name(n) => Some((n.clone(), mk(ExprKind::Outer { name: n.clone(), up: 1 }, e.span))),
-        ExprKind::Tag(_) => Some((tag_field(e.span), e.clone())),
+        ExprKind::Id { .. } => Some((id_field(e.span), e.clone())),
         _ => None,
     }
 }
 
-/// The field `tag`, where a struct's own tag is kept (`{ tag }`).
-fn tag_field(span: Span) -> Name {
+/// The field `id`, where a struct's own id is kept (`{ id }`).
+fn id_field(span: Span) -> Name {
     Name {
-        name: "tag".to_string(),
+        name: "id".to_string(),
         span,
     }
 }
 
 /// The left of a statement: a pattern when it has that shape, otherwise a condition. The
-/// word `tag` there is the field `tag` (`{ tag: Str }`), as any word after `.` is a field.
+/// word `id` there is the field `id` (`{ id: Id }`), as any word after `.` is a field.
 fn left_of(e: Expr) -> Left {
-    if let ExprKind::Tag(_) = e.kind {
+    if let ExprKind::Id { .. } = e.kind {
         return Left::Pattern(Pattern {
-            kind: PatternKind::Name(tag_field(e.span)),
+            kind: PatternKind::Name(id_field(e.span)),
             span: e.span,
         });
     }
@@ -2124,4 +2126,19 @@ fn plain(e: &Expr) -> String {
         ExprKind::Field { base, name } => format!("{}.{}", plain(base), name.name),
         _ => e.to_string(),
     }
+}
+
+/// Where an `id` is written in `e` without a key (`id`, not `id[k]`): inside a `for`, one id
+/// for every member, which does not build (book, "Identity").
+fn bare_id(e: &Expr) -> Option<Span> {
+    let mut keyed: Vec<*const Expr> = Vec::new();
+    let mut bare: Vec<(*const Expr, Span)> = Vec::new();
+    e.each(&mut |x| match &x.kind {
+        ExprKind::Index { base, .. } if matches!(base.kind, ExprKind::Id { .. }) => {
+            keyed.push(&**base as *const Expr)
+        }
+        ExprKind::Id { .. } => bare.push((x as *const Expr, x.span)),
+        _ => {}
+    });
+    bare.into_iter().find(|(p, _)| !keyed.contains(p)).map(|(_, s)| s)
 }

@@ -315,7 +315,7 @@ fn the_inputs_example_takes_values_of_every_shape() {
     example(&app, &mut sid, "inputs");
     let t = tree(&app, &mut sid, json!([]));
     let input = |p: &str| t["inputs"][p].clone();
-    assert_eq!(input("id")["start"], "1");
+    assert_eq!(input("number")["start"], "1");
     assert_eq!(input("note")["start"], "None");
     assert_eq!(input("rush")["start"], "false");
     assert_eq!(input("items")["start"], "[]");
@@ -435,7 +435,7 @@ fn steps_carry_the_path_of_what_they_compute() {
     }
 }
 
-const FORM: &str = "Small: tag;\nLarge: tag;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
+const FORM: &str = "Small: id;\nLarge: id;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
 
 /// `FORM` with a map and a set held as data among its fields.
 fn form_with_maps() -> String {

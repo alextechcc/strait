@@ -204,23 +204,23 @@ fn the_names_every_program_sees_are_frozen() {
     const NAMES: &[&str] = &[
         "AbelianGroup", "Add", "AddGroup", "AddMonoid", "AddSemigroup", "Bool",
         "BooleanAlgebra", "CommutativeRing", "Cons", "Div", "Empty", "Equivalence",
-        "EqualByFields", "Equatable", "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
+        "Entity", "EqualByFields", "Equatable", "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
         "Int32", "Int64", "Int8", "IntegralDomain", "Lattice", "Less", "List", "Literal",
         "Missing", "Module", "Mul", "MulMonoid", "MulSemigroup", "Nat", "Neg", "None",
         "NotANumber", "NotUnique", "Numeric", "Only", "Operator", "OrderedField",
         "OrderedByFields", "OrderedMap", "OrderedRing", "PartialEq", "PartialOrd", "PartialOrder", "Rational", "Rem", "Ring",
-        "Same", "Semiring", "Sound", "Str", "Sub", "Tag", "Template", "TotalOrder", "UInt16",
+        "Same", "Semiring", "Sound", "Str", "Sub", "Id", "Template", "TotalOrder", "UInt16",
         "UInt32", "UInt64", "UInt8", "Unordered", "VectorSpace", "bool_operators", "bools",
         "contains", "data", "ends_with", "esc", "format", "get", "holds",
         "html_part", "html_text", "insert", "integers", "join", "law", "list_operators",
         "naturals", "notation", "number_operators", "numeral", "numeral_digit",
         "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
-        "split", "split_from", "starts_with", "tag_operators", "text_operators", "texts", "zip",
+        "split", "split_from", "starts_with", "id_operators", "text_operators", "texts", "zip",
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();
     let mut seen: Vec<String> = ev.lib_by_name.keys().cloned().collect();
-    for n in ["Rational", "Float64", "Float32", "Str", "Tag"] {
+    for n in ["Rational", "Float64", "Float32", "Str", "Id"] {
         if ev.builtin(n).is_some() && !seen.iter().any(|s| s == n) {
             seen.push(n.to_string());
         }
