@@ -5,24 +5,19 @@
 //! A program gets a **plain** cell (no kind: the notebook gives every input at each run and
 //! nothing is kept), and may fit a **kind** that keeps state from one run to the next:
 //!
-//! - [`Kind::Steps`]: an exported struct with kept fields (`next`, book: State) is made at the
-//!   first run; at each later one it moves to its next instant (`step`: each kept field
-//!   becomes what `next` said) and is given its other inputs (`targets/runners/steps.rs`).
-//! - [`Kind::Messages`]: an exported struct in the set the prelude's `run` takes as its
-//!   `update` (`{ was: _, message: _, now: _ }`) is given one message a run; its `now` is kept
-//!   as the next `was`, the model (`targets/runners/messages.rs`).
+//! - [`Kind::Events`]: a program on events (book: State, "In Rust") is its `App`, made at the
+//!   first run and handed one event a run; the answer is what it sent outside
+//!   (`targets/runners/events.rs`).
 //! - [`Kind::Page`], [`Kind::Sources`]: named, not built here yet.
 //!
-//! Which kinds fit is read from compiler facts ([`facts`]): the kept fields the compiler
-//! found, and whether a struct is in the prelude's `run.update`. Never from how a name is
-//! spelt. Each cell is written to match a hand-written target in
+//! Which kinds fit is read from the expansion ([`facts`]): whether it has an `App`. Never from
+//! how a name is spelt. Each cell is written to match a hand-written target in
 //! `tests/targets/runners/` (the tests in `tests/targets.rs`).
 //!
 //! The editors of the notebook's inputs are here too ([`editor`]): a `graph_ui::Ui` made from
 //! the compiler's description of an input's set (`InputShape`), and a Rust type whose JSON
 //! form is the one that editor writes ([`rust_type`]).
 
-use graph_compiler::book::include::Files;
 use graph_compiler::book::view::InputShape as S;
 use graph_ui::{Json, Ui};
 use proc_macro2::TokenStream;
@@ -194,10 +189,8 @@ pub struct Extra {
 /// A kind of runner: what is kept from one run to the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// Structs with kept fields, made once and stepped.
-    Steps,
-    /// A struct in the prelude's `run.update`, given one message a run, keeping its model.
-    Messages,
+    /// A program on events: its `App`, made once and handed one event a run.
+    Events,
     /// A page of the HTML library that keeps state (run by the notebook, `live.rs`).
     Page,
     /// Values a struct gets from outside as the program runs (`get`, book: Rust).
@@ -205,12 +198,11 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Page, Kind::Messages, Kind::Steps, Kind::Sources];
+    pub const ALL: [Kind; 3] = [Kind::Events, Kind::Page, Kind::Sources];
 
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Steps => "Steps",
-            Kind::Messages => "Messages",
+            Kind::Events => "Events",
             Kind::Page => "Page",
             Kind::Sources => "Sources",
         }
@@ -221,60 +213,40 @@ impl Kind {
     }
 }
 
-/// What the compiler says about the structs Rust runs that decides the kinds that fit.
+/// What the expansion says that decides the kinds that fit.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
-    /// Each struct's kept fields (a field its `next` names), by struct.
-    pub kept: Vec<(String, Vec<String>)>,
-    /// The structs in the set the prelude's `run` takes as its `update`.
-    pub updates: Vec<String>,
+    /// The program is one on events: its `App`, and whether `handle` answers with a `Result`
+    /// (a value of the program can have none, or a cascade can stop).
+    pub app: Option<AppRun>,
 }
 
-impl Facts {
-    pub fn kept_of(&self, run: &str) -> &[String] {
-        self.kept.iter().find(|(n, _)| n == run).map(|(_, k)| k.as_slice()).unwrap_or(&[])
-    }
+/// A program on events, as its expansion writes it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AppRun {
+    pub refuses: bool,
 }
 
-/// The facts of a program (with its `export` lines) about the structs Rust runs: the kept
-/// fields from the lowering, and membership in `run.update` asked of the evaluator.
-pub fn facts(program: &str, files: Files, runs: &[Runs]) -> Facts {
-    let mut out = Facts::default();
-    // each struct's name in the program, by its Rust type (its module may be named apart
-    // from it: `step_` beside an included file's `step`)
-    let mut names: Vec<(String, String)> = runs.iter().map(|r| (r.name.clone(), r.name.clone())).collect();
-    if let Ok(c) = graph_compiler::Source::text(program).files(files).lower() {
-        for info in &c.items.runners {
-            let Some(r) = runs.iter().find(|r| r.ty == info.rust_name) else { continue };
-            if let Some(n) = names.iter_mut().find(|(m, _)| *m == r.name) {
-                n.1 = info.name.clone();
-            }
-            let kept: Vec<String> = info.inputs.iter().filter(|(p, _, kept)| *kept && p.len() == 1).map(|(p, _, _)| p[0].clone()).collect();
-            // by the struct's module (`sensor`, as the cell names it) and by the program's
-            // name for it (`Sensor`)
-            if !kept.is_empty() {
-                if info.name != r.name {
-                    out.kept.push((info.name.clone(), kept.clone()));
+/// The facts of an expansion: whether it has an `App` with `new` and `handle` (a program on
+/// events, book: State, "In Rust").
+pub fn facts(file: &syn::File) -> Facts {
+    let mut app = None;
+    for it in &file.items {
+        let syn::Item::Impl(im) = it else { continue };
+        let syn::Type::Path(tp) = &*im.self_ty else { continue };
+        if !tp.path.is_ident("App") || im.trait_.is_some() {
+            continue;
+        }
+        for f in &im.items {
+            if let syn::ImplItem::Fn(m) = f {
+                if m.sig.ident == "handle" {
+                    let refuses = matches!(&m.sig.output, syn::ReturnType::Type(_, t) if quote!(#t).to_string().starts_with("Result"));
+                    app = Some(AppRun { refuses });
                 }
-                out.kept.push((r.name.clone(), kept));
             }
         }
     }
-    if runs.is_empty() {
-        return out;
-    }
-    let mut probe = program.to_string();
-    for (k, (_, name)) in names.iter().enumerate() {
-        probe.push_str(&format!("\n__runner_update_{k}: {name} is run.update;"));
-    }
-    if let Ok(p) = graph_compiler::Source::text(&probe).files(files).evaluate() {
-        for (k, (module, _)) in names.iter().enumerate() {
-            if p.show(&format!("__runner_update_{k}")).is_ok_and(|t| t == "true") {
-                out.updates.push(module.clone());
-            }
-        }
-    }
-    out
+    Facts { app }
 }
 
 /// Whether a kind fits, and why not when it does not.
@@ -284,43 +256,17 @@ pub enum Fit {
     No(String),
 }
 
-/// The struct a Messages runner gives its messages to: in `run.update`, with an input `was`
-/// and an output `now` of one Rust type.
-fn messages_run<'a>(runs: &'a [Runs], facts: &Facts) -> Result<&'a Runs, String> {
-    let mut why = "no exported struct is in the set the prelude's `run` takes as its `update` (`{ was: _, message: _, now: _ }`)".to_string();
-    for r in runs.iter().filter(|r| facts.updates.contains(&r.name)) {
-        let was = r.inputs.iter().find(|(f, _)| f == "was");
-        let now = r.outputs.iter().find(|(f, _)| f == "now");
-        match (was, now) {
-            (Some((_, a)), Some((_, b))) if a == b => return Ok(r),
-            (Some((_, a)), Some((_, b))) => why = format!("`{}`'s `now` is a `{b}` in Rust and its `was` a `{a}`: the model cannot be kept", r.name),
-            _ => why = format!("`{}` gives no `now` to keep (it is known when compiling)", r.name),
-        }
-    }
-    Err(why)
-}
-
-/// The structs a Steps runner steps: those with kept fields (each given its other inputs
-/// with `update` at each step).
-fn steps_runs<'a>(runs: &'a [Runs], facts: &Facts) -> Result<Vec<&'a Runs>, String> {
-    let kept: Vec<&Runs> = runs.iter().filter(|r| !facts.kept_of(&r.name).is_empty()).collect();
-    if kept.is_empty() {
-        return Err("no exported struct has kept fields (a `next` that names its inputs)".into());
-    }
-    Ok(kept)
-}
-
-/// Each kind, in the order the automatic choice tries them (Page, Messages, Steps, Sources),
-/// with whether it fits.
-pub fn kinds(runs: &[Runs], facts: &Facts) -> Vec<(Kind, Fit)> {
+/// Each kind, in the order the automatic choice tries them (Events, Page, Sources), with
+/// whether it fits.
+pub fn kinds(_runs: &[Runs], facts: &Facts) -> Vec<(Kind, Fit)> {
     Kind::ALL
         .into_iter()
         .map(|k| {
             let fit = match k {
+                Kind::Events if facts.app.is_some() => Fit::Fits,
+                Kind::Events => Fit::No("the program has no thing that receives or sends events (a `Receiver` or a `Sender`)".into()),
                 Kind::Page => Fit::No("a page that keeps state is run by the notebook itself; its Rust form is not built yet".into()),
                 Kind::Sources => Fit::No("not built yet".into()),
-                Kind::Messages => messages_run(runs, facts).map(|_| Fit::Fits).unwrap_or_else(Fit::No),
-                Kind::Steps => steps_runs(runs, facts).map(|_| Fit::Fits).unwrap_or_else(Fit::No),
             };
             (k, fit)
         })
@@ -330,6 +276,40 @@ pub fn kinds(runs: &[Runs], facts: &Facts) -> Vec<(Kind, Fit)> {
 /// The kind chosen when none is picked: the first that fits; `None`, the plain cell.
 pub fn auto(kinds: &[(Kind, Fit)]) -> Option<Kind> {
     kinds.iter().find(|(_, f)| *f == Fit::Fits).map(|(k, _)| *k)
+}
+
+/// The Events cell: the program's `App`, made at the first run and handed one event a run
+/// (`tests/targets/runners/events.rs`).
+fn events_cell(app: &AppRun) -> Result<String, String> {
+    let handled = if app.refuses { quote!(program.handle(event).map_err(|e| e.to_string())?) } else { quote!(program.handle(event)) };
+    let file = quote! {
+        use graph_ui::runner;
+        use notebook::{In, Out};
+
+        /// What is kept from one event to the next: the program, once the first event has come.
+        #[derive(Default)]
+        pub struct App {
+            program: Option<notebook::App>,
+        }
+
+        #[runner]
+        impl App {
+            /// `event` is handed in; the answer is what the program sent outside.
+            pub fn run(&mut self, event: In) -> Result<Vec<Out>, String> {
+                let (program, mut sent) = match &mut self.program {
+                    Some(p) => (p, Vec::new()),
+                    None => {
+                        let (p, start) = notebook::App::new();
+                        (self.program.insert(p), start)
+                    }
+                };
+                sent.extend(#handled);
+                Ok(sent)
+            }
+        }
+    };
+    let file = syn::parse2::<syn::File>(file).map_err(|e| format!("the runner cell is not Rust: {e}"))?;
+    Ok(prettyplease::unparse(&file))
 }
 
 // ---------------------------------------------------------------- the cell
@@ -378,17 +358,15 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
     }
     let passed: Vec<syn::Ident> = params[own..].iter().map(|(n, _)| ident(n)).collect();
 
-    // the structs kept, by kind
-    let stepped: Vec<&Runs> = match kind {
-        Some(Kind::Steps) => steps_runs(runs, facts)?,
-        _ => Vec::new(),
-    };
-    let model: Option<&Runs> = match kind {
-        Some(Kind::Messages) => Some(messages_run(runs, facts)?),
-        _ => None,
-    };
-    if let Some(k @ (Kind::Page | Kind::Sources)) = kind {
-        return Err(format!("the {} runner is not built yet", k.name()));
+    match kind {
+        Some(Kind::Events) => {
+            return match &facts.app {
+                Some(app) => events_cell(app),
+                None => Err("the program has no thing that receives or sends events".into()),
+            };
+        }
+        Some(k @ (Kind::Page | Kind::Sources)) => return Err(format!("the {} runner is not built yet", k.name())),
+        None => {}
     }
 
     // how often each parameter is used, so that only a use before the last clones (a
@@ -413,12 +391,7 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
 
     // the runner's own fields beside the structs: the model, what the last run worked out
     let reported: Vec<&Runs> = runs.iter().filter(|r| !r.cells.is_empty()).collect();
-    let own_fields: Vec<&str> = match (model.is_some(), !reported.is_empty()) {
-        (true, true) => vec!["model", "ran"],
-        (true, false) => vec!["model"],
-        (false, true) => vec!["ran"],
-        (false, false) => vec![],
-    };
+    let own_fields: Vec<&str> = if reported.is_empty() { vec![] } else { vec!["ran"] };
     // each struct is kept in a field of its name (unless the runner's own has it)
     let field_of = |r: &Runs| -> syn::Ident {
         if own_fields.contains(&r.name.as_str()) {
@@ -442,55 +415,26 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
         let (g, gi) = (ident(&r.ty), ident(&r.inputs_ty));
         let label = format!("{}: {{e}}", r.name);
         let refused = if r.refuses { quote!(.map_err(|e| format!(#label))?) } else { quote!() };
-        let stepped_here = stepped.iter().any(|s| s.name == r.name);
-        let kept = if stepped_here { facts.kept_of(&r.name) } else { &[] };
-        let is_model = model.is_some_and(|m| m.name == r.name);
-        // the Messages struct is given the model as its `was`
-        if is_model {
-            let n = &names[r.inputs.iter().position(|(f, _)| f == "was").expect("messages_run found it")];
-            let was_ty = &r.inputs.iter().find(|(f, _)| f == "was").expect("found").1;
-            let w = ident(n);
-            let start = if r.is_copy(was_ty) { quote!(self.model.unwrap_or(#w)) } else { quote!(self.model.clone().unwrap_or(#w)) };
-            body.push(quote!(let #w = #start;));
-        }
-        // each input once: in `new` (every one) or in `update` (those not kept)
+        // each input once: in `new` at the first run, in `update` after it
         let mut fields = Vec::new();
         let mut sets = Vec::new();
         for ((f, t), n) in r.inputs.iter().zip(names) {
             let fi = ident(f);
             let v = take(r, n, t);
             fields.push(if f == n && v.to_string() == fi.to_string() { quote!(#fi) } else { quote!(#fi: #v) });
-            if !kept.contains(f) {
-                sets.push(quote!(i.#fi = #v));
-            }
+            sets.push(quote!(i.#fi = #v));
         }
         let update = match sets.as_slice() {
             [] => None,
             [one] => Some(quote!(update(|i| #one)#refused;)),
             many => Some(quote!(update(|i| { #(#many;)* })#refused;)),
         };
-        let some_arm = match (stepped_here, r.refuses, update) {
-            // refused, the step is not taken either: it is taken on a copy
-            (true, true, Some(u)) => quote! {
-                let mut next = g.clone();
-                next.step();
-                next.#u
-                *g = next;
-                g
-            },
-            (true, _, u) => {
-                let u = u.map(|u| quote!(g.#u));
-                quote! {
-                    g.step();
-                    #u
-                    g
-                }
-            }
-            (false, _, Some(u)) => quote! {
+        let some_arm = match update {
+            Some(u) => quote! {
                 g.#u
                 g
             },
-            (false, _, None) => quote!(g),
+            None => quote!(g),
         };
         body.push(quote! {
             let #var = match &mut self.#field {
@@ -510,10 +454,6 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
             body.push(quote!(let (#var, #ran) = graph_runtime::worked_out(#var, |g| g.to_outputs());));
             let name = &r.name;
             ran_items.push(quote!((#name, #ran)));
-        }
-        if is_model {
-            let was_ty = &r.inputs.iter().find(|(f, _)| f == "was").expect("found").1;
-            body.push(if r.is_copy(was_ty) { quote!(self.model = Some(#var.now);) } else { quote!(self.model = Some(#var.now.clone());) });
         }
     }
     if !ran_items.is_empty() {
@@ -541,27 +481,16 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
     let decls: Vec<syn::Item> = syn::parse_file(decls).map(|f| f.items).unwrap_or_default();
 
     // the runner: what it keeps
-    let (each, last) = match kind {
-        Some(Kind::Steps) => ("step", "step"),
-        Some(Kind::Messages) => ("message", "message"),
-        _ => ("run", "run"),
-    };
+    let (each, last) = ("run", "run");
     let mut kept_doc = format!("What is kept from one {each} to the next: ");
-    if model.is_some() {
-        kept_doc.push_str("the model, once a message has come, and ");
-    }
     kept_doc.push_str("each exported struct, once made");
     if !reported.is_empty() {
         kept_doc.push_str(&format!(", and what the last {last} worked out"));
     }
     kept_doc.push('.');
     let app_doc = docs(&wrap(&kept_doc));
-    let skip = if model.is_some() { quote!(#[interface(skip)]) } else { quote!() };
+    let skip = quote!();
     let mut app_fields: Vec<TokenStream> = Vec::new();
-    if let Some(m) = model {
-        let t = ty(&m.inputs.iter().find(|(f, _)| f == "was").map(|(_, t)| t.as_str()).unwrap_or("()"));
-        app_fields.push(quote!(model: Option<#t>));
-    }
     for r in runs {
         let (f, t) = (field_of(r), ty(&r.ty));
         app_fields.push(quote!(#skip #f: Option<#t>));
@@ -569,7 +498,7 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
     if !reported.is_empty() {
         app_fields.push(quote!(#skip ran: graph_ui::Ran));
     }
-    let derive = if model.is_some() { quote!(#[derive(Default, Interface)]) } else { quote!(#[derive(Default)]) };
+    let derive = quote!(#[derive(Default)]);
     let app = if app_fields.is_empty() {
         let doc = docs(&["The runner keeps nothing: each run is worked out from its inputs alone.".into()]);
         quote! {
@@ -586,7 +515,7 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
             }
         }
     };
-    let attr = if model.is_some() { quote!(#[runner(state)]) } else { quote!(#[runner]) };
+    let attr = quote!(#[runner]);
     let ran_fn = if reported.is_empty() {
         quote!()
     } else {
@@ -600,31 +529,6 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
     };
     let out_doc = docs(&[format!("What a {each} gives: each exported struct's outputs.")]);
     let mut run_doc = vec!["Each parameter is an input the notebook gives.".to_string()];
-    match (kind, model) {
-        (Some(Kind::Steps), _) => {
-            let mut kept: Vec<String> = Vec::new();
-            for (r, names) in runs.iter().zip(&given) {
-                if !stepped.iter().any(|s| s.name == r.name) {
-                    continue;
-                }
-                let k = facts.kept_of(&r.name);
-                for ((f, _), n) in r.inputs.iter().zip(names) {
-                    if k.contains(f) && !kept.contains(&format!("`{n}`")) {
-                        kept.push(format!("`{n}`"));
-                    }
-                }
-            }
-            run_doc[0].push_str(&format!(" A kept one ({}) is", kept.join(", ")));
-            run_doc.push("where it starts: it is read at the first step only.".into());
-        }
-        (Some(Kind::Messages), Some(m)) => {
-            let names = &given[runs.iter().position(|r| r.name == m.name).expect("one of them")];
-            let n = &names[m.inputs.iter().position(|(f, _)| f == "was").expect("found")];
-            run_doc[0].push_str(&format!(" `{n}` is the model before the first"));
-            run_doc.push("message: it is read then only.".into());
-        }
-        _ => {}
-    }
     if runs.is_empty() {
         run_doc.push("No struct of the program has a Rust form to run yet (write `export name;` in a".into());
         run_doc.push("cell to see why). The inputs are given to the program's names all the same.".into());

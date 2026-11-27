@@ -110,6 +110,13 @@ fn s3_combining_and_copying() {
     builds(&format!("{ROOM}big: {{ ..kitchen, area: \"big\" }};"));
 }
 
+#[test]
+fn s3_names_inside_the_copys_braces() {
+    let src = "node:  { node: 1, n: 10 };\nmoved: { ..node, n: node.n + 1 };\ninner: moved.node;\n";
+    shows(src, "moved.n", "11");
+    shows(src, "inner", "1");
+}
+
 const SHAPE: &str = "\
 number_kinds: [Rational, Float32, Float64];
 NumberKind:   in number_kinds;             // one of the three sets
@@ -1573,6 +1580,8 @@ fn the_state_chapter_runs() {
     // machines: a door, a thermostat, a filter
     let (mut a, _) = start(&["state/machines.md"]);
     assert_eq!(a.show("after_lock").unwrap(), "Locked");
+    // a fold that copies the value before and reads it by name (OPEN_QUESTIONS 101)
+    assert_eq!(a.show("paid_in").unwrap(), "7");
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Lock: { to: front_door }");
     assert_eq!(a.show("front_door.state").unwrap(), "Open");

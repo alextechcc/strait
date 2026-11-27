@@ -67,7 +67,7 @@ pub(crate) fn library_program() -> Result<Rc<ast::Program>, graph_syntax::Error>
 }
 
 /// Field names no struct of a program may have (section 10: "These names are reserved").
-/// `first`, `rest` and `len` make a struct a list, `next` belongs to Rust, and the operator
+/// `first`, `rest` and `len` make a struct a list, and the operator
 /// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
 /// are not here.
 pub const RESERVED_FIELDS: &[&str] = &[

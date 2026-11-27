@@ -141,35 +141,6 @@ fn the_runtime_runs_a_struct_and_says_what_changed() {
 }
 
 #[test]
-fn kept_fields_report_what_next_says() {
-    let app = app(Limits::default());
-    let mut sid = None;
-    req(&app, &mut sid, "POST", "/api/line", &[("line", "acc: { step: Int32, total: Int64, grown: total + step, next: { total: Int64: match grown { t: Int64 => t, _ => 0 } } };")]);
-    let r = req(&app, &mut sid, "GET", "/api/runners", &[]);
-    let inputs = r["runners"][0]["inputs"].as_array().unwrap().clone();
-    assert!(inputs
-        .iter()
-        .any(|i| i["path"] == "total" && i["kept"] == true));
-    let r = req(
-        &app,
-        &mut sid,
-        "POST",
-        "/api/run",
-        &[
-            ("name", "acc"),
-            ("in.step", "2"),
-            ("kind.step", "Int32"),
-            ("in.total", "5"),
-            ("kind.total", "Int64"),
-            ("out", "grown"),
-            ("kept", "total"),
-        ],
-    );
-    assert_eq!(r["outputs"][0]["value"], "7");
-    assert_eq!(r["next"][0]["value"], "7");
-}
-
-#[test]
 fn the_steps_and_the_rust() {
     let app = app(Limits::default());
     let mut sid = None;

@@ -1,13 +1,11 @@
 //! Step 10 of the tour, run from Rust: the program is `examples/tour/10_rust.graph` at the
-//! root of the repository, and this file gives its two exported structs their inputs and
-//! reads their outputs.
+//! root of the repository, and this file gives its exported struct its inputs and reads its
+//! outputs, and hands its program on events one event at a time.
 //!
 //!     cargo run -p graph --example tour_rust
 //!
 //! What it prints is in `tour_rust.out`, beside this file; `examples/WALKTHROUGH.md`
 //! (step 10) explains it in plain words.
-
-use graph::graph_std::VecList;
 
 graph::graph! {
     include "../../examples/tour/10_rust.graph";
@@ -35,28 +33,21 @@ pub fn run() -> String {
     )
     .unwrap();
 
-    // `counter`: Rust gives the first `count`, and after that only the clicks. The first
-    // count is tested like any input: `count` is `in 0..=99`, a set narrower than `i32`, so
-    // it is a type of its own, `Count`, that only `Count::new` makes. 500 is refused there,
-    // with the reason (`Count::REFUSAL`, where `count` is said); `Counter::new` has nothing
-    // left to test.
-    let why = Count::new(500).err().map(|e| e == Count::REFUSAL);
-    writeln!(out, "a first count of 500: refused as out of range: {why:?}").unwrap();
-    // 95 is in the set. `count()` is the count after the clicks: what `next` wrote.
-    let mut counter = Counter::new(CounterInputs {
-        count: Count::new(95).expect("95 is in 0..=99"),
-        clicks: VecList::from(vec![]),
-    });
-    for (i, clicks) in [vec![1, 1, 1], vec![], vec![1, 1, 1, 1]].into_iter().enumerate() {
-        let n = clicks.len();
-        if i > 0 {
-            // the next instant: the kept `count` becomes what `next` says
-            counter.step();
-        }
-        counter.set_clicks(VecList::from(clicks));
-        let (count, big) = (counter.count(), counter.big());
-        writeln!(out, "{n} clicks: the count is now {count}, big = {big}").unwrap();
+    // `counter`: a program on events. `App::new()` hands in the start (the counter steps on
+    // `Init` and sends what it shows); each `handle` hands in one event and answers with
+    // what the program sent outside.
+    let shown = |sent: Vec<Out>| -> String {
+        sent.iter().map(|Out::Shown { count, big }| format!("count {count}, big = {big}")).collect::<Vec<_>>().join("; ")
+    };
+    let (mut app, start) = App::new();
+    writeln!(out, "at the start: {}", shown(start)).unwrap();
+    for n in [3, 50, 47, 1] {
+        let sent = app.handle(In::Click { to: To::Counter, n });
+        writeln!(out, "{n} clicks: {}", shown(sent)).unwrap();
     }
+    // a click sent to a channel nobody listens to is heard by nobody
+    let sent = app.handle(In::Click { to: To::Topic("all".into()), n: 5 });
+    writeln!(out, "5 clicks to \"all\": {} sent", sent.len()).unwrap();
     out
 }
 

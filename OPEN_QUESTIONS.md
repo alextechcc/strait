@@ -5415,7 +5415,12 @@ back; the design's `{ ..before, total: before.total + p.amount }` reads so too),
 never ends or a `for` over no list, far from the place written. *Recommendation:* a warning
 when a field's statement reads a name that the braces around it make (`x: … x …` with an
 outer `x` in scope), and for `..before` in particular, since a `Machine` step is where it is
-written most.
+written most. *Built (2026-11-27):* `..before` by question 101 (the name after `..` keeps its
+outer meaning); `W-READS-ITSELF` for `x: … x …` with an `x` outside the braces;
+`W-COPY-HIDES` for a name read beside `..x` that is a copied field while a name of that
+spelling is outside the braces (and is not the same field). An error met in the library or
+an included file is now told at the program's innermost place that led there, with "met at
+line N of …" as a step of why (it was told at the other file's line, as if the program's).
 
 **H. When the page is started again.** The web REPL keeps the events handed in, and after
 each edit starts the page afresh and hands them in again (8 s at most, the rest left out and
@@ -5431,8 +5436,11 @@ definition. *Other option:* a value with a field not known is no thing (needs th
 **I. Found, not answered here.** (1) `match events_in[-1] { r: ReadCompleted => …, f:
 ReadFailed => …, o: Open => … }` warns `W-ARM-NEVER` (the first kind's arm is said to fit
 every value the others would; case 7 of the design), though each arm is taken at run time:
-the arms' kinds differ only in the id of their kind. The state example `viewer.graph` is
-written so, and is in `cargo-graph`'s list of examples that build with a warning they show.
+the arms' kinds differ only in the id of their kind. *Fixed (2026-11-27):* taking the first
+kind's pattern off the value gave it back seen as a struct with only the fields of `{ id, to
+}`, and such a struct was said not to be in a kind with more fields. A struct set is open
+(question 49): a value not known, seen through its set, may have fields the set does not
+name, and is now compared as the value not known it is (a test as the program runs).
 (2) A page whose view shows a text of a thousand characters or more takes the evaluator past
 its budget (`E-TOO-BIG`): the prelude's `esc` (four `replace`s) costs more than the rest of
 the page on a text of two thousand (`(esc: { of: long }).html` alone is past the budget); a
@@ -5445,7 +5453,7 @@ events works its things out over a log not known (`events`), which for the demo'
 `Machine` whose order a list of things is made from) is past the budget; the program runs.
 
 
-## 101. In `{ ..before, x: … before … }`, which `before` is read? (raised 2026-11-27 while writing the event examples)
+## 101. In `{ ..before, x: … before … }`, which `before` is read? (raised 2026-11-27 while writing the event examples; decided 2026-11-27: (b), built)
 
 **What it is.** A `Machine`'s step is most often "as before, with one field changed":
 `{ ..before, x: … }`. When the new field is worked out from the value before, the design
@@ -5490,10 +5498,22 @@ wins over them.
   beside them. Breaks the book's `Room3: { ..Room, d: Int32, volume: area * d }`, whose
   `volume` reads the copied `area`.
 
-**As built now.** (a), without the warning. The book's Machines page explains `^before` and
-writes its examples so that they do not meet it (an arm that gives every kept field needs no
-copy: `{ total: before.total + p.amount }`); TodoMVC keeps one field. `TODO.md`, "Traps met
-while writing the event examples".
+**Decided (2026-11-27, by the coordinator under the designer's instruction to proceed): (b),
+built.** The name written after `..` (for a path `..a.b`, its first name `a`) means what it
+means outside the braces, everywhere in them; every other copied field is a name there as
+before, so question 64's `{ ..defaults, label: f"{size}" }` still reads the copied `size`.
+Choices made while building it:
+- A field the braces *write* of that spelling is a name there, as any written field is
+  (`{ ..x, x: 7, z: x + 1 }`: `z` is 8). The rule is about the copied field only.
+- `..^x` copies the `x` one scope further out; inside, `x` is the nearest `x` outside the
+  braces (the rule removes the copied field from the braces' names; it does not repeat `^`).
+- Copied statements are untouched: in them the copied struct's field names mean the new
+  struct's fields, as before (a `Machine`'s own `before: { ..m, … }` still works).
+- The library's `Machine` keeps `^steps` in `{ ..m, steps: ^steps[0..^steps.len - 1] }`:
+  `steps` there is the field those braces write, which the rule does not change.
 
-**Recommendation: (b)**, since a copy-and-change is how every step of a `Machine` is
-written, and (a)'s warning now in any case.
+Book: Copying ("Names inside the copy's braces"), Where a name is looked for, Machines (the
+`^before` paragraph replaced by the fold written plainly); the limits entry is gone. The event
+generator (`graph-codegen`'s `app.rs`) follows the same rule. Tests: `s03_narrowing`
+(`a_copied_field_is_a_name_in_the_braces`, `the_name_after_dots_keeps_its_outer_meaning`),
+`events.rs` (`a_fold_copies_the_value_before_and_reads_it_by_name`).

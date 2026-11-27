@@ -30,6 +30,10 @@ dev-dependencies (structure round S2).
 | `shares.rs` | `THIRD` (a `const` `Ratio<i32>`), `split` (`cents / people`, a `Ratio<i32>`), `scaled` (`Rational & >= 0`, a `BigRational` tested at the door) | 246 | 222 |
 | `counter.rs` | the counter's `update` (book, State: "Reducers"), `export step;` | — | — |
 
+(The numbers below are the history of these targets. Since ev-rustapp-3 (2026-11-27) there
+are no kept fields: `monitor.rs` is `events_monitor.rs`, the sensor as a program on events,
+and `scale_counter.rs`'s `acc` is a `Machine`; see "Event apps".)
+
 `pace.rs` and `monitor.rs` then gained their known structs (rust-gaps G2, 2026-11-24): one
 associated `const` per known struct of the plain types `Unit`, `Dims` and `Calibration`, with
 getters. Generated against target: `pace` 170 against 161, `monitor` 398 against 358 (a doc
@@ -111,16 +115,15 @@ the map.
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),
 each over one of the targets above, which the test crate includes as the module `notebook`.
-Every cell keeps each exported struct from one run to the next (made with `new` at the first
-run), gives it a run's inputs in one `update` (tested once; refused, nothing changes), reads
-its outputs through its getters, and says which cells the run filled (`ran`, when a struct
-has cells): `plain.rs` (no kind, over `thermostat_ui.rs`: no cells, no `ran`),
-`plain_cells.rs` (no kind, over `monitor.rs`: the same inputs again fill no cell),
-`steps.rs` (Steps, over `monitor.rs`: `step()`, then the window in one `update`), and
-`messages.rs` (Messages, over `counter.rs`: the message and the model in one `update`; the
-model is the runner's state, the struct beside it `#[interface(skip)]`). Each is hand-written
-first; `the_…_cell_matches_its_target` checks that the generator writes the same tokens, and
-`the_runner_cells_run` and `a_run_works_out_only_what_its_changed_inputs_reach` run them.
+The plain cell keeps each exported struct from one run to the next (made with `new` at the
+first run), gives it a run's inputs in one `update` (tested once; refused, nothing changes),
+reads its outputs through its getters, and says which cells the run filled (`ran`, when a
+struct has cells): `plain.rs` (over `thermostat_ui.rs`: no cells, no `ran`), `plain_extra.rs`
+(an input no struct takes). The one kind of runner that keeps state is Events
+(`events.rs`, over `events_monitor.rs`): a program on events is its `App`, made at the first
+run and handed one event a run; the answer is what it sent outside (at the first run, what
+`Start` sent first). Each is hand-written first; `the_…_cell_matches_its_target` checks that
+the generator writes the same tokens, and `the_runner_cells_run` runs them.
 
 Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
 line, as the generated code does: the struct, its inputs and outputs, the error type of
@@ -218,11 +221,10 @@ hold a value without running a getter (what a runner reports as a run's work,
 13. **API** (questions 80, 81). `new` (a `Result` only with conditions), `inputs()`,
     `update(|i| …)`, setters as one-line `update` shortcuts, getters on the struct (`&self`:
     numbers, Bools, ids and `Copy` set types by value, a struct, list or text lent),
-    `to_outputs()`, `step()` for kept fields. No `settle`, no view, no `…_changed()`: a reader
-    that wants to know whether an output changed compares with what it read before.
-14. **Kept fields.** The getter named as a kept field is its next value (`next.total`), the
-    kept value is `inputs().total`, and `step()` makes the one the other.
-15. **`!Sync`.** `OnceCell` makes the struct `!Sync` (it is `Send` when its values are); a `Sync`
+    `to_outputs()`. No view, no `…_changed()`: a reader that wants to know whether an output
+    changed compares with what it read before. State over time is a program on events (an
+    `App`, "Event apps" below), never a struct Rust steps.
+14. **`!Sync`.** `OnceCell` makes the struct `!Sync` (it is `Send` when its values are); a `Sync`
     variant would use `std::sync::OnceLock` per step, the same code.
 
 ## Conventions (codegen loop 4, 2026-11-27)
@@ -344,10 +346,8 @@ Each file's doc comment says what it keeps and why; in short (question 81):
 - `pace`, `price`, `listed_struct`, `overlap`: a cell for each struct output (lent); an output
   that is a cheap field of it is worked out from the inputs (`overlap`'s `twice` builds no
   text). Step counters (`#[cfg(test)]`) show one read works out only its steps.
-- `scale_counter`, `step_run`, `clamp`, `typed`, `file_inputs`, `counter`, `thermostat_ui`: no
-  cells; every output is a few operations. `acc`'s `step()` is `inputs.total = total()`.
-- `monitor`: cells for the channel (it holds the mean of the window), the smoothed pressure
-  and the events; `step()` moves `avg`, `last`, `alarm` and forgets what reads them.
+- `scale_counter`'s `scale`, `step_run`, `clamp`, `typed`, `file_inputs`, `counter`,
+  `thermostat_ui`: no cells; every output is a few operations.
 - `page`: cells for the map (ids to places in the users list), `top`, `side`, `talk`, `view`;
   `update` asks the lookups whether a new users list answers differently (rule 4).
 - `card`, `shapes`, `column`, `split`, `scaled`: one cell each for the costly step; the
@@ -393,6 +393,11 @@ it, and the values the program shows. The programs are the cases' as built
 | `events_timer.rs` | 10 | `events_out` over `before.state` and `state`: the state before kept in a local around the step, never stored; a `Machine` that sends answers its steps only (`handled` is its `steps`), so an event that is no step goes to an arm that sends nothing, and `Init` (at `Start`) sends what its `before` of `None` gives |
 | `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; `Numeric` as all three kinds of number, exact as a `BigRational`; a `handle` that fails (`Refusal`) once a value has none |
 | `events_alarm.rs` | 12 | `When` inline after the run: one remembered `bool` per `When`, compared, then `send` when it became `true`; the first look done in `new()`, so the memory is no `Option` and `new()` sends `Cooled` |
+| `events_monitor.rs` | the sensor | a `Machine` over a pool of counts (`PoolVec<u16, 8>`) lent to its step and summed where it is kept; the units folded into one literal; the step's three fields from one `match`, the pressure a `let` the others read; an empty window `before`; a `Watch` whose `old` is read kept as a plain `bool`, its first look done when compiling |
+| `scale_counter.rs` | `scale` + `acc` | a plain struct beside an `App`; `match before.total + a.step { t: Int64 => t, _ => 0 }` is `checked_add`; the step a `const fn` of the one field of the one kind it steps on |
+| `events_order.rs` | answers in the log's order | a cascade known when compiling with no cycle worked out when compiling (breadth first): `rec` hears `Note` then `Pong`, in place, no queue, a `handle` that cannot fail |
+| `events_rally.rs` | answers to each other | a run-time queue (`VecDeque<In>`) with the limit, `Cascade` past it; nothing at `Start`, so no queue there |
+| `events_mirror.rs` | watches that look again | the watches look until nothing changes, all first and then each sends, a watch's event inside handled in place; the first looks done when compiling (`new()` is the state after them and two `Show`s), the memories plain counts |
 | `events_page.rs` | 11 | the first page a `const` sent as one `Insert`, `Connected` the page written now; only parts that can change are watched, each a `const` path, the watch's memory the value itself; one `Patch` per changed part (`SetText`, or `Insert`/`Remove` of a text that becomes or stops being empty, `SetAttribute` for an attribute worked out from the count) as `graph_html::patch::Command`s |
 
 ### The rules of the lowering (what the generator implements)
@@ -1158,8 +1163,8 @@ README's table above; a target that holds its `PROGRAM` is now counted without i
 | `port_parser` | 153/92 (1.66) | 108/92 (1.17) |
 | `trip` | 169/134 (1.26) | 165/134 (1.23) |
 | `counter` | 82/83 (0.99); 82/72 (1.14) | 78/68 (1.15) |
-| `thermostat_ui` | 146/144 (1.01); 146/129 (1.13) | 140/123 (1.14) |
-| the event targets | unchanged generated code; ceilings measured again without `PROGRAM` | |
+| `thermostat_ui` | 146/144 (1.01); 146/129 (1.13) | 137/123 (1.11, after merging ev-rustapp-3's `acc`) |
+| `scale_counter`, the event targets | generated code unchanged by this loop; ceilings measured again without `PROGRAM` (`scale_counter` 117/94, 1.24) | |
 
 (`counter` and `thermostat_ui` lost their unit structs on both sides; every other target is
 unchanged.)

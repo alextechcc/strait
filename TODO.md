@@ -70,28 +70,27 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   the lowering to work out `html.graph`'s `parts_of`, `Diff`, `text_changes` and
   `attribute_change`, and `Command` as `graph_html::patch::Command`); things made while
   running that send, listen to a channel, watch or are `Machine`s; a watched value that is
-  also the watch's memory (rule 17's single field). The old state model (kept fields with
-  `next`, `settle`, the runner's Steps/Messages) is still there, now used only by: the
-  generated-Rust runner cell's `Kind::Steps` and `Kind::Messages` (`graph_codegen::runner`,
-  its targets `tests/targets/runners/steps.rs` and `messages.rs`), the web REPL's runner
-  (`crates/graph-web/src/runner.rs`, `build.rs` bundling graph-runtime, `page.html`'s
-  Application-tab controls, `tests/runner.rs`, `tests/flow.rs`), graph-repl's runner tests,
-  the prelude's `run` (read by Messages), the sensor example (`crates/graph/examples/sensor`,
-  `crates/graph/tests/sensor.rs`, `crates/graph-web/examples/sensor.*`, the book's
-  `book/src/sensor` chapter) with the `monitor.rs` and `scale_counter.rs` targets, and
-  `examples/tour/10_rust.graph`. To do: hand-write event targets for the monitor and the
-  scale counter, convert the sensor example and the tour, replace the two runner kinds with
-  running the program's generated event `App`, then remove `next`'s lowering, the `settle`
-  arm and graph-runtime's cells.
+  also the watch's memory (rule 17's single field). The old state model is gone (ev-rustapp-3): no kept fields or
+  `next`, no Steps or Messages runner; the sensor, the tour's Rust step and the web sensor are
+  on events. Left for the generator, against the targets: a `Machine` stepping on one kind
+  takes that kind's fields (`events_monitor.rs`, `scale_counter.rs`, 1.62 and 1.07); a
+  watch whose first look sends nothing remembers a plain value even when `old` is read
+  (`events_monitor`, `events_mirror`); a cascade known when compiling with no cycle worked
+  out when compiling, breadth first, with no run-time queue (`events_order.rs`, 2.11); the
+  watches
+  looking again handled in place (`events_mirror.rs`). Exact whole-number arithmetic outside
+  a `checked_…` `match` (`Int64 + Int64` is an `i64` today).
 - **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
   list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
   still to do, the compiler saying which parts can change (so the others are not watched);
   the runtime forgetting the watches of a row that left (OPEN_QUESTIONS 99, 5c); the hosts switching to
   it (`graph-html`'s `App` with `Fields`, `Reducer`, `EventLog` still runs the REPL's and the
   demo's pages; `live.js` to apply `Patch`es with `GraphPatch.apply`).
-- **The runners on events:** cargo-graph's runner, the web REPL's runner, `htmx-demo` and
-  `graph-runtime` still give inputs and read outputs (and kept fields with `next`); each is
-  to hand events in and carry out what comes out.
+- **The runners on events:** the notebook's runner (Application tab) runs a program's
+  generated `App` (Events); cargo-graph, the web REPL's pages and `htmx-demo` hand events to
+  the evaluator's runtime. Left: the lint says the `to` of an event sent and the `id` of a
+  thing nothing addresses are read by nothing (`W-UNUSED`, `examples.rs`' `WARNED`); a
+  statement whose value holds `Sender`s (a tried machine's `states`) is walked as live.
 - **What a step sees, for a machine that reads other things** (OPEN_QUESTIONS 99, point 8):
   its earlier states are worked out with every other thing as it is now.
 - **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps
@@ -109,33 +108,21 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
 ## Traps met while writing the event examples (ev-review, 2026-11-27)
 
 Each is a place where a program that reads right means something else, or is refused far
-from the mistake. Each has a recommended fix; none was changed in the compiler.
+from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 
-- **`{ ..before, x: … before … }` reads the copy's own `before`.** Inside braces with
-  `..before`, the copied fields are names, and a `Machine`'s `before` has a field `before`: so
-  `{ ..before, total: before.total + p.amount }` (the design's own fold, section 5) reads the
-  value two events back, and is `None` on the second step (`+` on `None`: E-NO-FIELD). As
-  built, write `^before` there (`{ ..before, total: ^before.total + p.amount }`), or give every
-  kept field (`{ total: before.total + p.amount }`), as the book's Machines page and TodoMVC
-  do. *Recommended:* (1) now, a warning when a statement written beside `..x` reads `x` and
-  `x` is one of the copied fields ("`before` here is the copy's own `before`; write `^before`
-  for the value copied"); (2) for the designer (an open question to write): whether the name
-  after `..` keeps its outer meaning in its own braces, which would make the design's
-  spelling work as written.
-- **A field that reads a name its own braces make.** `todo_row: { todo: one, editing:
-  editing == one.number }` reads the row's `editing`, not the list's (OPEN_QUESTIONS 100, G),
-  and the error is `E-NARROW` inside the prelude's `Html.html` (`format`'s `with`), reported
-  at line 845 of the *program's* file, which has 400 lines. *Recommended:* the warning
-  OPEN_QUESTIONS 100 G proposes (`x: … x …` where an outer `x` is in scope); and an error
-  inside an included file or the prelude names that file and line, with the program's
-  statement that led there.
-- **`W-ARM-NEVER` on arms over kinds of events** (OPEN_QUESTIONS 100, I1), met again in
-  `examples/events/05_outside` (listed in cargo-graph's `WARNED`). With the log not known, the
-  value is `{ id: Id, to: … } | None`; `excluded` (book/matching.rs) takes the first kind's
-  pattern off it and gives back a set that prints the same, against which the second kind's
-  pattern walks to `No` in one of the places the `match` is worked out. *Recommended:* `minus`
-  of a struct pattern that names fields the set does not have returns the set unchanged (the
-  difference cannot be written), and a test with two kinds of event over `events_in[-1]`.
+- **Done (ev-fix-2):** `{ ..before, x: … before … }` now reads the value copied (OPEN_QUESTIONS
+  101, decided (b)); a field that reads its own name with a name of that spelling outside
+  warns (`W-READS-ITSELF`), and an error met in the library or an included file is told at
+  the program's place that led there; the false `W-ARM-NEVER` over kinds of events is gone (a
+  value not known, seen through an open struct set, may have more fields); a name read beside
+  `..x` that is a copied field hiding an outer name warns (`W-COPY-HIDES`).
+- **A `Machine` step written as a copy costs too much on a big thing.** The htmx board's
+  `Up` arm written `{ ..before, order: … }` (OPEN_QUESTIONS 101 makes it mean what each field
+  written means) takes `htmx-demo`'s `the_commands_bring_a_browser_up_to_date` past the
+  evaluator's budget (20 000 000 steps; 22 s with each field written): the copy brings every
+  field of the board (its items, its view) into each step. *Recommended:* the evaluator's
+  cost of a copy whose fields are only read by a struct pattern (`{ order, made }: match …`),
+  not the program's spelling.
 - **What a step sees, as built** (book, A run; Not built yet): what a sender sends is worked
   out with the log up to its event, as the design says; every other field after the whole
   run. A `Machine` whose kept field reads another thing (`{ count_seen: counter.count }`)

@@ -134,6 +134,16 @@ pub(crate) fn compile_parsed_checking(
     if let Some(e) = ev.budget_error() {
         return Err(e);
     }
+    // a name that reads another than it seems (a field reading itself, a copied field hiding
+    // an outer name) often gives an error far from it: the warnings are steps of why
+    let r = r.map_err(|mut e| {
+        for w in &ev.warnings {
+            if matches!(w.code, "W-READS-ITSELF" | "W-COPY-HIDES") && w.line() != e.line() {
+                e.because.push(format!("perhaps line {}: {} ({})", w.line(), w.message, w.code));
+            }
+        }
+        e
+    });
     r?;
     Ok(BookProgram {
         ev: RefCell::new(ev),
@@ -145,6 +155,23 @@ pub(crate) fn compile_parsed_checking(
 /// What `check_names` asks of each name: that it has a value, that a list it holds ends, and
 /// that nothing in it is empty.
 fn check_one(ev: &mut Ev, i: usize, seen: &mut HashSet<Vec<usize>>) -> Result<(), Error> {
+    // an error met in another file is told at the statement of the program that led there
+    // (when no expression of the program was being worked out)
+    check_one_here(ev, i, seen).map_err(|mut e| {
+        // (a name of an included file: at the `include` that brought it in)
+        let mut at = ev.defs[i].span;
+        let mut k = ev.defs[i].scope;
+        while k != 0 && !ev.in_own_text(at) {
+            let Some(inc) = ev.scope_includes.get(&k).copied() else { break };
+            at = inc;
+            k = (0..ev.scope_uses.len()).find(|&j| ev.scope_uses[j].contains(&k)).unwrap_or(0);
+        }
+        ev.tell_in_own_text(&mut e, at);
+        e
+    })
+}
+
+fn check_one_here(ev: &mut Ev, i: usize, seen: &mut HashSet<Vec<usize>>) -> Result<(), Error> {
     let v = ev.name_value(i)?;
     // a name holds a value, so it may not be empty, whether or not anything reads it
     // (section 3)

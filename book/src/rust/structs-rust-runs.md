@@ -1,6 +1,6 @@
 # Structs Rust runs
 
-Exported structs with fields still to give, and how Rust drives them. Kept fields and `next` are here as the book has them; state over time is a program on events, whose Rust form is one `App` ([State: In Rust](../state/in-rust.md)).
+Exported structs with fields still to give, and how Rust drives them. A struct here keeps nothing from one use to the next: what it gives follows from its inputs as they are now. State over time is a program on events, whose Rust form is one `App` ([State: In Rust](../state/in-rust.md)).
 
 An exported struct with fields still to give becomes a Rust type that runs it. What each
 field is to Rust follows from the struct itself:
@@ -32,9 +32,6 @@ field is to Rust follows from the struct itself:
   constants of the struct that runs it (`Pace::SPEED_UNIT`), read with getters too, and a
   field Rust gave is not given back. What no listed field needs is not worked out: to read
   only `speed.amount`, list `amount: speed.amount` instead of `speed`.
-- **Kept fields** are the fields named in `next`: Rust gives their first value with the
-  inputs, and `step()` moves the struct to its next instant, where each is what `next` says
-  of it now.
 - **Sources** are fields with no fields known that are read with `get`: a lookup by name
   that Rust fills when asked, with `provide_…(…)`.
 
@@ -75,34 +72,12 @@ assert_eq!(g.to_outputs(), OutOutputs { a: 6, b: 9 });
 exported structs that read the same `n` are two Rust structs, each with its own `n`; a
 struct type both output, or a type of a set both read, is written once for both.
 
-`next` is a field whose own fields say what each kept field will be at the next instant:
-
-```graph
-counter: {
-    clicks: [Int32; _],  // what happened since the last instant
-    step:   Int32,
-    count:  Int64,
-    next:   { count: (wrap: { n: ^count + clicks.len * step, into: Int64 }).value },
-    big:    next.count > 5,
-};
-export counter;
-```
-
-Rust gives `count` its first value, which is tested against `count`'s set like any input.
-After that, `step()` makes it what `next.count` is, and that needs no test: a program
-builds only if `next.count` is in `count`'s set whenever `count` is. Nothing is changed in
-place: `count` is what was kept, and `next.count` is a new value. Inside the braces of
-`next`, `count` means `next.count`; `^count` is the kept `count` it hides
-([Where a name is looked for](../names/where-a-name-is-looked-for.md)). The getter `count()`
-reads `next.count`, and `inputs().count` the kept value.
-
 A source is asked for the names the program reads with `get`, and `get` gives `Missing`
 until Rust has provided that one.
 
 What a struct tests is what no single value can know: a condition over its inputs
 (`lo <= hi`), a computed field that would be empty for these inputs (`small: Int8: n`), or
-a member's set that reads another input (`user: in ids`). The first values of kept fields
-are tested with them. A struct that has any of these has a `new` that returns a `Result`,
+a member's set that reads another input (`user: in ids`). A struct that has any of these has a `new` that returns a `Result`,
 and its `update` returns one too; refused, the struct keeps what it had. One with none of
 them returns the struct, and its `update` returns nothing.
 

@@ -778,3 +778,60 @@ program! { alarm {
         }
     }
 }
+
+program! { acc {
+    scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+    export scale;
+
+    Add: { id, step: Int32 };
+    Total: { id, total: Int64, big: Bool };
+    display: Entity: { id };
+    Acc: Machine: Sender: {
+        on: [Add],
+        { total: Int64 }: match event {
+            Init   => { total: 0 },
+            a: Add => { total: match before.total + a.step { t: Int64 => t, _ => 0 } },
+        },
+        big:        total > 5,
+        events_out: [Total: { to: display, total, big }],
+    };
+    acc: Acc: Receiver: { id };
+}
+    fn texts(out: &[Out]) -> Vec<String> {
+        out.iter().map(|Out::Total { total, big }| format!("Total: {{ to: display, total: {total}, big: {big} }}")).collect()
+    }
+
+    /// The total is exact: past `Int64` it is 0, as the `match` says, from `checked_add`.
+    #[test]
+    fn the_app_and_the_evaluator_send_the_same() {
+        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, start) = App::new();
+        assert_eq!(texts(&start), evaluated(&first));
+        let script = [
+            (In::Add { to: To::Acc, step: 2 }, "Add: { to: acc, step: 2 }".to_string()),
+            (In::Add { to: To::Acc, step: 4 }, "Add: { to: acc, step: 4 }".to_string()),
+            (In::Add { to: To::Acc, step: -7 }, "Add: { to: acc, step: -7 }".to_string()),
+            (In::Add { to: To::Topic("acc".into()), step: 9 }, "Add: { to: \"acc\", step: 9 }".to_string()),
+            (In::Add { to: To::Acc, step: i32::MAX }, format!("Add: {{ to: acc, step: {} }}", i32::MAX)),
+        ];
+        for (rust, text) in script {
+            let a = texts(&app.handle(rust));
+            let b = evaluated(&ev.handle(&text).unwrap_or_else(|e| panic!("{text}: {e}")));
+            assert_eq!(a, b, "{text}");
+        }
+        // past `Int64`: 0
+        for _ in 0..3 {
+            app.acc = i64::MAX - 1;
+            assert_eq!(texts(&app.handle(In::Add { to: To::Acc, step: 5 })), vec!["Total: { to: display, total: 0, big: false }"]);
+        }
+    }
+
+    /// `scale` is a plain struct beside the app.
+    #[test]
+    fn scale_gives_what_its_inputs_say() {
+        let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
+        assert_eq!((g.double(), g.triple()), (2.0, 3.0));
+        g.set_a(4.0);
+        assert_eq!(g.to_outputs(), ScaleOutputs { double: 8.0, triple: 3.0 });
+    }
+}

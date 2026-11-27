@@ -13,8 +13,17 @@ mod pace;
 #[path = "targets/step_run.rs"]
 mod step_run;
 
-#[path = "targets/monitor.rs"]
-mod monitor;
+#[path = "targets/events_monitor.rs"]
+mod events_monitor;
+
+#[path = "targets/events_order.rs"]
+mod events_order;
+
+#[path = "targets/events_rally.rs"]
+mod events_rally;
+
+#[path = "targets/events_mirror.rs"]
+mod events_mirror;
 
 #[path = "targets/page.rs"]
 mod page;
@@ -125,17 +134,9 @@ mod runners {
         use crate::thermostat_ui as notebook;
         include!("targets/runners/plain.rs");
     }
-    pub mod steps {
-        use crate::monitor as notebook;
-        include!("targets/runners/steps.rs");
-    }
-    pub mod messages {
-        use crate::counter as notebook;
-        include!("targets/runners/messages.rs");
-    }
-    pub mod plain_cells {
-        use crate::monitor as notebook;
-        include!("targets/runners/plain_cells.rs");
+    pub mod events {
+        use crate::events_monitor as notebook;
+        include!("targets/runners/events.rs");
     }
     // (an extra input is only named: it must build with no warning)
     #[deny(warnings)]
@@ -178,125 +179,42 @@ mod runner_cells {
         assert!(two.contains("let _ = (&users, &ids);"), "{two}");
     }
 
-    /// Over a struct with cells, the plain cell says what each run worked out.
+    /// A program on events fits Events, read from its expansion: it has an `App`.
     #[test]
-    fn the_plain_cell_with_cells_matches_its_target() {
-        let r = runs(include_str!("targets/monitor.rs"));
-        assert_eq!(r[0].cells, ["sensor", "smooth", "events"]);
-        same(runner::cell(None, &r, &Facts::default(), &[], ""), include_str!("targets/runners/plain_cells.rs"));
+    fn the_events_cell_matches_its_target() {
+        let file = syn::parse_file(include_str!("targets/events_monitor.rs")).unwrap();
+        let facts = runner::facts(&file);
+        assert_eq!(facts.app, Some(runner::AppRun { refuses: false }));
+        let r = runner::runs_of(&file);
+        assert!(r.is_empty());
+        same(runner::cell(Some(Kind::Events), &r, &facts, &[], ""), include_str!("targets/runners/events.rs"));
+        assert_eq!(runner::auto(&runner::kinds(&r, &facts)), Some(Kind::Events));
+        // a program with no `App` fits no kind
+        let plain = syn::parse_file(include_str!("targets/thermostat_ui.rs")).unwrap();
+        let k = runner::kinds(&runner::runs_of(&plain), &runner::facts(&plain));
+        assert!(matches!(&k[0], (Kind::Events, Fit::No(_))));
+        assert_eq!(runner::auto(&k), None);
     }
 
-    #[test]
-    fn the_steps_cell_matches_its_target() {
-        let r = runs(include_str!("targets/monitor.rs"));
-        let facts = Facts { kept: vec![("monitor".into(), vec!["alarm".into(), "avg".into(), "last".into()])], updates: vec![] };
-        same(runner::cell(Some(Kind::Steps), &r, &facts, &[], ""), include_str!("targets/runners/steps.rs"));
-        assert_eq!(runner::auto(&runner::kinds(&r, &facts)), Some(Kind::Steps));
-    }
-
-    #[test]
-    fn the_messages_cell_matches_its_target() {
-        let r = runs(include_str!("targets/counter.rs"));
-        let facts = Facts { kept: vec![], updates: vec!["step".into()] };
-        same(runner::cell(Some(Kind::Messages), &r, &facts, &[], ""), include_str!("targets/runners/messages.rs"));
-        assert_eq!(runner::auto(&runner::kinds(&r, &facts)), Some(Kind::Messages));
-    }
-
-    /// The kinds are read from what the compiler says: `acc` keeps `total` (its `next`
-    /// names it), and the counter's `step` is in the prelude's `run.update`; `thermostat` is
-    /// neither.
-    #[test]
-    fn the_facts_come_from_the_compiler() {
-        let files = graph_compiler::book::include::Files::Refused;
-        let r = runs(include_str!("targets/thermostat_ui.rs"));
-        let f = runner::facts(crate::thermostat_ui::PROGRAM, files, &r);
-        assert_eq!(f.kept, vec![("acc".to_string(), vec!["total".to_string()])]);
-        assert!(f.updates.is_empty(), "{f:?}");
-        let k = runner::kinds(&r, &f);
-        assert_eq!(runner::auto(&k), Some(Kind::Steps));
-        assert!(matches!(&k.iter().find(|(k, _)| *k == Kind::Messages).unwrap().1, Fit::No(_)));
-        let r = runs(include_str!("targets/counter.rs"));
-        let f = runner::facts(crate::counter::PROGRAM, files, &r);
-        assert_eq!(f.updates, vec!["step".to_string()]);
-        assert!(f.kept.is_empty());
-    }
-
-    /// The runners built over the targets run: a step keeps the monitor, a message keeps the
-    /// model, and the plain cell keeps each struct, giving it each run's inputs at once.
+    /// The runners built over the targets run: the events cell keeps the program and hands it
+    /// each event, the plain cell keeps each struct, giving it each run's inputs at once.
     #[test]
     fn the_runner_cells_run() {
-        use crate::runners::{messages, plain, steps};
-        let mut app = messages::App::default();
-        let m = |msg: &str| Json::parse(&format!(r#"{{"message":"{msg}","was":5}}"#)).unwrap();
-        assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":6}}}"#);
-        assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":7}}}"#);
-        // the state is the model alone: the struct kept beside it is not shown
-        assert_eq!(app.state_json().unwrap().to_string(), r#"{"model":{"some":7}}"#);
-        app.restore_json(&Json::parse(r#"{"model":{"some":998}}"#).unwrap()).unwrap();
-        assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":999}}}"#);
-        assert_eq!(app.run_json(&m("Reset")).unwrap().to_string(), r#"{"Ok":{"step":{"now":0}}}"#);
-        // (a struct with no cell: nothing to say of what a run worked out)
+        use crate::runners::{events, plain};
+        let mut app = events::App::default();
+        let e = |counts: &str| Json::parse(&format!(r#"{{"event":{{"Samples":{{"to":{{"Topic":"adc"}},"counts":{counts}}}}}}}"#)).unwrap();
+        let first = app.run_json(&e("[2110,2114,2109]")).unwrap().to_string();
+        assert!(first.starts_with(r#"{"Ok":[{"Measured":{"pressure":49.82"#), "{first}");
+        // the program is kept: the smoothing goes on from where it was, and crosses the limit
+        let sent: String = (0..6).map(|_| app.run_json(&e("[4095]")).unwrap().to_string()).collect();
+        assert_eq!(sent.matches(r#""Log":{"level":"warn""#).count(), 1, "{sent}");
         assert_eq!(app.ran_json(), None);
-
-        let mut app = steps::App::default();
-        let s = Json::parse(r#"{"alarm":false,"avg":0,"last":0,"samples":[3000]}"#).unwrap();
-        let first = app.run_json(&s).unwrap();
-        assert_eq!(app.ran_json().unwrap().to_string(), r#"{"monitor":["sensor","smooth","events"]}"#);
-        let second = app.run_json(&s).unwrap();
-        let rate = |o: &Json| o.get("Ok").and_then(|o| o.get("monitor")).and_then(|o| o.get("rate")).cloned().unwrap();
-        assert_ne!(rate(&first), Json::Num("0".into()));
-        assert_eq!(rate(&second), Json::Num("0".into()), "the kept `last` carried over: {second}");
-        // the step moved `avg` on (the window is the same): the smoothing and the events are
-        // worked out again, the reading of the window is not
-        assert_eq!(app.ran_json().unwrap().to_string(), r#"{"monitor":["smooth","events"]}"#);
 
         let mut app = plain::App::default();
         let i = Json::parse(r#"{"target":21,"celsius":20,"mode":"Heat","total":1,"clicks":[1,2],"step":3}"#).unwrap();
         let a = app.run_json(&i).unwrap();
         assert_eq!(app.run_json(&i).unwrap(), a);
-        assert_eq!(a.to_string(), r#"{"Ok":{"thermostat":{"error":1,"fahrenheit":68,"on":true},"acc":{"total":7,"big":true,"grown":7}}}"#);
-        let i = Json::parse(r#"{"target":21,"celsius":22,"mode":"Cool","total":1,"clicks":[],"step":3}"#).unwrap();
-        assert_eq!(
-            app.run_json(&i).unwrap().to_string(),
-            r#"{"Ok":{"thermostat":{"error":-1,"fahrenheit":71.6,"on":true},"acc":{"total":1,"big":false,"grown":1}}}"#
-        );
-    }
-
-    /// The plain cell over the monitor: the same inputs again work nothing out; a new input
-    /// works out again only the cells that read it.
-    #[test]
-    fn a_run_works_out_only_what_its_changed_inputs_reach() {
-        use crate::runners::plain_cells::App;
-        let mut app = App::default();
-        let run = |app: &mut App, avg: f64, last: f64, samples: &str| {
-            let i = Json::parse(&format!(r#"{{"alarm":false,"avg":{avg},"last":{last},"samples":{samples}}}"#)).unwrap();
-            let out = app.run_json(&i).unwrap();
-            (out, app.ran_json().unwrap().to_string())
-        };
-        let (first, ran) = run(&mut app, 50.0, 50.0, "[2110,2114]");
-        assert_eq!(ran, r#"{"monitor":["sensor","smooth","events"]}"#);
-        // the same inputs: the same outputs, nothing worked out
-        let (again, ran) = run(&mut app, 50.0, 50.0, "[2110,2114]");
-        assert_eq!((again, ran.as_str()), (first.clone(), r#"{"monitor":[]}"#));
-        // `last` is read only by `rate`, which has no cell
-        let (out, ran) = run(&mut app, 50.0, 40.0, "[2110,2114]");
-        assert_eq!(ran, r#"{"monitor":[]}"#);
-        assert_ne!(out, first);
-        // `avg` reaches the smoothing and the events, not the reading of the window
-        let (_, ran) = run(&mut app, 90.0, 40.0, "[2110,2114]");
-        assert_eq!(ran, r#"{"monitor":["smooth","events"]}"#);
-        // a new window reaches every cell
-        let (_, ran) = run(&mut app, 90.0, 40.0, "[3000]");
-        assert_eq!(ran, r#"{"monitor":["sensor","smooth","events"]}"#);
-        // and the outputs are those of a struct made anew for the inputs
-        let fresh = crate::monitor::Monitor::new(crate::monitor::MonitorInputs {
-            alarm: false,
-            avg: 90.0,
-            last: 40.0,
-            samples: graph_std::PoolVec::from_array([3000u16]),
-        });
-        let (out, _) = run(&mut app, 90.0, 40.0, "[3000]");
-        assert_eq!(out.get("Ok").and_then(|o| o.get("monitor")).unwrap(), &graph_ui::Interface::to_json(&fresh.to_outputs()));
+        assert!(a.to_string().starts_with(r#"{"Ok":{"thermostat":{"error":1,"fahrenheit":68,"on":true}"#), "{a}");
     }
 
     /// The editor made from each input's set writes values the input's Rust type reads: its

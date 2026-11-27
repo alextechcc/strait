@@ -985,7 +985,7 @@ $("panels").onchange = () => {
 const runtime = true;
 // the runner and the store of the inputs (their code is further down: "the inputs, and the
 // runner")
-const runner = { timer:null, asked:0, last:null, dirty:false, chain:Promise.resolve(), steps:[], stepN:0, msgs:[], state:null, stateKey:null, out:null, playing:false, playTimer:null, compose:null, composeKey:null, door:null };
+const runner = { timer:null, asked:0, last:null, dirty:false, chain:Promise.resolve(), msgs:[], state:null, stateKey:null, out:null, playing:false, playTimer:null, compose:null, composeKey:null, door:null };
 const flow = { saved:flowSaved(), out:false, queued:false, values:{}, inputs:{}, views:{}, pending:{}, why:{}, typed:{}, touched:{}, data:null, error:null, asked:0, timer:null, tabKey:null, lit:null, hover:null };
 // The tab shown can be written in: not the prelude or a pinned Rust tab (their cells are
 // not the program's: one added there would belong to nothing).
@@ -2801,7 +2801,7 @@ function inline(n, room) {
 // the program says a wider input and takes it apart with `match`.
 //
 // The runner is the Rust that runs the notebook (`/api/runner`): a plain cell that runs at
-// each change, or a kind that keeps state (Steps, Messages), or one's own (Custom). It and
+// each change, or a kind that keeps state (Events), or one's own (Custom). It and
 // the inputs and outputs of the whole program are in the Runner tab; the notebook has a
 // one-line strip of it at the top.
 const rn = $;
@@ -3167,7 +3167,7 @@ function flowApply(f, pend = {}) {
   return added;
 }
 // run's parameters that are no input of the program (those of a Custom cell, the model a
-// Messages runner starts at): a struct's own field (`was`) has the editor of its set as the
+// runner starts at): a struct's own field (`was`) has the editor of its set as the
 // program says it (`/api/flow` gives it, `lang`); any other, its Rust type's, marked so
 function syncRust() {
   const d = runner.last?.describe; if (!d) return;
@@ -3203,9 +3203,8 @@ function syncRust() {
   });
   for (const [p, i] of Object.entries(flow.inputs)) if (i.rust && !names.has(p)) { delete flow.inputs[p]; delete flow.values[p]; }
 }
-// the parameter a Messages runner takes each message in (the prelude's `run.update` is
-// `{ was, message, now }`)
-const isMessage = name => runner.last?.kind === "Messages" && name === "message";
+// the parameter the Events runner takes each event in (the program's `In`)
+const isMessage = name => runner.last?.kind === "Events" && name === "event";
 // ---- refusals, painted on every view of the input, at the place in it they are about
 const plainWhy = w => String(w ?? "").replace(/^E-[A-Z-]+: /, "");
 function whyOf(p) {
@@ -3276,14 +3275,8 @@ function paintDecided() {
   for (const el of els) { const v = decidedValue(el.dataset.by); const t = v === undefined ? "not given" : shortJson(v, 40); const n = el.querySelector(".vdv"); if (n && n.textContent !== t) n.textContent = t; }
 }
 // ---- the runner's state, as the page keeps it
-// Steps: the steps taken (the last 20); Messages: the messages sent, each with what it gave
+// Events: the events handed in, each with what the program sent because of it
 function keptNow(p) {
-  const r = runner.last, i = flow.inputs[p]; if (!r || !i) return undefined;
-  if (r.kind === "Steps" && runner.stepN > 0 && i.kept_by?.length) {
-    for (const s of i.kept_by) { const v = outValue(runOut(s), p); if (v !== undefined) return v; }
-    return null;
-  }
-  if (r.kind === "Messages" && runner.msgs.length && i.rust && p === "was") return runner.state?.model?.some ?? runner.state?.model ?? null;
   return undefined;
 }
 // ---- the notebook's strip: what the program exports, the kind that keeps its state and how
@@ -3293,8 +3286,7 @@ function drawStrip() {
   const r = runner.last, ins = Object.values(flow.inputs).filter(i => !i.rust), n = ins.length;
   const xs = (flow.data?.exports || []).map(e => e.name);
   const parts = [xs.length ? xs.join(", ") : "exports nothing"];
-  if (r?.kind === "Steps") parts.push("steps", runner.stepN ? `step ${runner.stepN}` : "no step yet");
-  else if (r?.kind === "Messages") parts.push("messages", `${runner.msgs.length} sent`);
+  if (r?.kind === "Events") parts.push("events", `${runner.msgs.length} handed in`);
   else if (r?.kind === "custom") parts.push("your own Rust");
   parts.push(`${n} input${n === 1 ? "" : "s"}`);
   const t = xs.length ? runnerTrouble(r) : null;
@@ -3385,7 +3377,7 @@ function applyRunner(r, sent = {}) {
   }
   runner.last = r;
   // a kind changed: the state of the one before is gone
-  if (before && (before.kind !== r.kind || before.cell !== r.cell)) { stopPlaying(); if (before.kind !== r.kind) { runner.steps = []; runner.stepN = 0; runner.msgs = []; runner.state = null; runner.out = null; } }
+  if (before && (before.kind !== r.kind || before.cell !== r.cell)) { stopPlaying(); if (before.kind !== r.kind) { runner.msgs = []; runner.state = null; runner.out = null; } }
   const ta = rnEditor();
   // the generated cell follows the program; a cell of one's own is what was typed (the
   // server's copy, when nothing is being typed: a Custom cell brought back)
@@ -3420,10 +3412,11 @@ function applyRunner(r, sent = {}) {
   if (r.describe && Object.values(flow.inputs).some(i => i.rust && !(before?.describe?.inputs || []).some(x => x[0] === i.path))) again = true;
   paintRunner();
   drawSupply(); drawRunnerRust(); runnerOutput(r); drawControls(); drawApp(); drawStrip(); headerButtons();
-  // (Messages) a runner started again (a new build, a run stopped for its time) is given
-  // back the model it had
-  if (r.kind === "Messages" && runner.state && runner.msgs.length && (r.run?.restarted || (r.describe && !sent.restore && runner.stateKey !== buildKey(r) && sent.run === undefined))) {
-    runnerRun({ restore:JSON.stringify(runner.state) }, true);
+  // (Events) a runner started again (a new build, a run stopped for its time) is handed the
+  // events again, so that the program is where it was
+  if (r.kind === "Events" && runner.msgs.length && !runner.replaying && (r.run?.restarted || (r.describe && runner.stateKey !== buildKey(r) && sent.run === undefined))) {
+    runner.stateKey = buildKey(r);
+    replayTo(runner.msgs.length - 1);
   }
   return again;
 }
@@ -3448,7 +3441,7 @@ function runnerOutput(r) {
   } else if (run.panic != null) parts.push(h("pre", "mono rn-value bad", esc("run panicked: " + run.panic)));
   else if (run.error) parts.push(h("pre", "mono rn-value bad", esc((run.error.path ? run.error.path + ": " : "") + run.error.why)));
   if (run.restarted) parts.push(h("div", "note", "the Rust was started again: its state is where it starts"));
-  if (run.state != null && r.describe?.state && r.kind !== "Messages") {
+  if (run.state != null && r.describe?.state && r.kind !== "Events") {
     const d = h("details", "rn-state"); d.open = store.get("graph.runner.state", true) !== false;
     d.ontoggle = () => store.set("graph.runner.state", d.open);
     d.append(h("summary", "", "state"), h("pre", "mono rn-value", valueHtmlDiff("state", r.describe.state, run.state)));
@@ -3473,10 +3466,7 @@ function runnerOutput(r) {
 const appId = (x, o) => `app:${x}.${o}`;
 // (Rust names the outputs of an export `Name` by its field `name`)
 const snake = n => n.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-const KEPT_WHY = {
-  Steps:"↺ kept: where it starts, until the first step; after that, what next gave at the step before",
-  Messages:"↺ kept: the model where it starts, until the first message; after that, what the last message made",
-};
+const KEPT_WHY = {};
 // The exports, each with its inputs (the paths of the store, by field) and its outputs:
 // as lowering says them when the program has a Rust form (`structs`), else the inputs of
 // the program it reads (`exports[].inputs`) and the other fields it lists.
@@ -3490,7 +3480,7 @@ function appExports() {
       for (const x of s.inputs) {
         if (isMessage(x.path)) continue;
         const p = x.input ?? Object.keys(flow.inputs).find(q => flow.inputs[q].rust && (q === x.path || q === `${s.name}_${x.path}`));
-        if (p && flow.inputs[p]) ins.push({ p, field:x.path, kept:kind === "Steps" ? !!x.kept : kind === "Messages" && x.path === "was" });
+        if (p && flow.inputs[p]) ins.push({ p, field:x.path, kept:false });
       }
       // (in the program's order of its inputs)
       const order = Object.keys(flow.inputs);
@@ -3524,7 +3514,7 @@ function runOutUi(x, o) {
   const f = (ui.fields || []).find(([n]) => n === x || n === snake(x))?.[1];
   return (f?.fields || []).find(([n]) => n === o || n === o.replace(/\./g, "_"))?.[1] || null;
 }
-const keepsNow = () => { const k = runner.last?.kind; return (k === "Steps" && runner.stepN > 0) || (k === "Messages" && runner.msgs.length > 0); };
+const keepsNow = () => runner.last?.kind === "Events" && runner.msgs.length > 0;
 // Compiled values are written as language values. A choice's scalar alternatives need
 // no Rust variant wrapper; a record alternative names the set supplying its known fields.
 function compiledText(ui, v) {
@@ -3619,6 +3609,8 @@ function drawApp() {
   drawEvents();
   const box = $("apexports"); if (!box) return;
   const xs = appExports(), kind = runner.last?.kind ?? null;
+  // a program on events is its `App`: one section of its own, where events are handed in
+  if (kind === "Events") xs.unshift({ name:"App", ins:[], outs:[], events:true });
   const none = $("apnone");
   none.hidden = !!xs.length || (!flow.data && !flow.error);
   if (!xs.length) none.innerHTML = flow.error && !flow.data
@@ -3657,7 +3649,8 @@ function appSection(x, first) {
     const val = h("div", "out ap-val"); val.dataset.pageId = appId(x.name, o);
     row.append(n, val); outs.append(row);
   }
-  if (!x.outs.length) outs.append(h("div", "note", "it lists no output"));
+  if (x.events) outs.append(h("div", "note", "a program on events: hand it one event at a time below; what it sends outside is its answer"));
+  else if (!x.outs.length) outs.append(h("div", "note", "it lists no output"));
   form.append(outs); sec.append(form);
   if (first) { const more = h("details", "ap-more"); more.id = "apmore"; more.hidden = true; more.open = store.get("graph.app.more", false) === true; more.ontoggle = () => store.set("graph.app.more", more.open); sec.append(more); }
   return sec;
@@ -3695,7 +3688,7 @@ function appHeads() {
   document.querySelectorAll("#apexports .ap-x").forEach((sec, k) => {
     const x = sec.dataset.x, sub = sec.querySelector(".ap-sub"), bad = sec.querySelector(".ap-bad");
     let s = "";
-    if (k === 0) s = kind === "Steps" ? `· steps · ${runner.stepN ? "step " + runner.stepN : "no step yet"}` : kind === "Messages" ? `· messages · ${runner.msgs.length} sent` : kind === "custom" ? "· your own Rust" : "";
+    if (k === 0) s = kind === "Events" ? `· events · ${runner.msgs.length} handed in` : kind === "custom" ? "· your own Rust" : "";
     if (sub.textContent !== s) sub.textContent = s;
     let b = "", title = "", muted = false;
     const pe = typeof r?.program_error === "string" && !givenUp({ error:r.program_error }) ? r.program_error : "";
@@ -3794,14 +3787,14 @@ function drawSupply() {
   const any = kinds.some(k => k.fits) || r.kind != null || r.custom_saved;
   if (!any) { el.replaceChildren(); return; }
   const opts = [`<option value="plain">no state kept</option>`];
-  for (const k of kinds) if (k.fits || k.kind === "Steps" || k.kind === "Messages") opts.push(`<option value="${esc(k.kind)}"${k.fits ? "" : " disabled"}${k.why ? ` title="${esc(k.why)}"` : ""}>${esc(k.fits ? KIND_LABEL[k.kind] || k.kind : (KIND_LABEL[k.kind] || k.kind) + " (does not fit)")}</option>`);
+  for (const k of kinds) if (k.fits || k.kind === "Events") opts.push(`<option value="${esc(k.kind)}"${k.fits ? "" : " disabled"}${k.why ? ` title="${esc(k.why)}"` : ""}>${esc(k.fits ? KIND_LABEL[k.kind] || k.kind : (KIND_LABEL[k.kind] || k.kind) + " (does not fit)")}</option>`);
   if (r.kind === "custom") opts.push(`<option value="custom">your own Rust (Custom)</option>`);
   else if (r.custom_saved) opts.push(`<option value="custom">your own Rust (Custom, restore)</option>`);
   const html = `<select id="rpkind" aria-label="what keeps state between runs" title="what keeps state between runs">${opts.join("")}</select>`;
   if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; $("rpkind").onchange = e => pickKind(e.target.value); }
   $("rpkind").value = r.kind == null ? "plain" : r.kind;
 }
-const KIND_LABEL = { Steps:"kept by steps", Messages:"kept by messages", Page:"a page", Sources:"sources" };
+const KIND_LABEL = { Events:"events, one at a time", Page:"a page", Sources:"sources" };
 async function pickKind(k) {
   const r = runner.last;
   if (r?.kind === "custom" && k !== "custom" && !confirm(`Put your own Rust aside and take the generated one? It stays in the list to restore.`)) { drawSupply(); return; }
@@ -3842,93 +3835,51 @@ const phoneWide = () => innerWidth <= 900;
 function drawControls() {
   const bar = $("apbar"), more = $("apmore"), r = runner.last;
   const kind = r?.kind;
-  if (kind !== "Steps") stopPlaying();
   if (!bar || !more) return;
   if (bar.dataset.kind !== String(kind)) { bar.dataset.kind = String(kind); bar.replaceChildren(); more.replaceChildren(); dropViews("compose"); runner.compose = null; }
-  if (kind === "Steps") drawSteps(bar, more);
-  else if (kind === "Messages") drawMessages(bar, more, r);
+  if (kind === "Events") drawMessages(bar, more, r);
   bar.hidden = !bar.children.length;
-  more.hidden = !(kind === "Steps" && runner.steps.length) && !(kind === "Messages" && runner.msgs.length);
+  more.hidden = !(kind === "Events" && runner.msgs.length);
 }
-function drawSteps(bar, more) {
-  if (!bar.querySelector("#rpstep")) {
-    bar.innerHTML = `<button type="button" id="rpstep">Step</button><button type="button" id="rpstep10">×10</button><span class="rp-every">every <input id="rpms" class="v vnum" type="number" min="50" step="50" value="${store.get("graph.runner.ms", 500)}" aria-label="milliseconds between steps"> ms <button type="button" id="rpplay" aria-pressed="false" aria-label="step on its own">▸</button></span><button type="button" id="rpsreset" title="start again: the kept fields where they start">Reset</button>`;
-    more.innerHTML = `<summary>the last steps</summary><div class="rp-table"></div>`;
-    $("rpstep").onclick = () => doSteps(1);
-    $("rpstep10").onclick = () => doSteps(10);
-    $("rpsreset").onclick = () => resetRunner();
-    $("rpms").onchange = () => { const ms = Math.max(50, +$("rpms").value || 500); $("rpms").value = ms; store.set("graph.runner.ms", ms); if (runner.playing) { stopPlaying(); play(); } };
-    $("rpplay").onclick = () => runner.playing ? stopPlaying() : play();
-  }
-  $("rpplay").textContent = runner.playing ? "❚❚" : "▸"; $("rpplay").setAttribute("aria-pressed", String(!!runner.playing));
-  const waits = runWaits(); $("rpstep").disabled = $("rpstep10").disabled = !!waits.length || !runner.last?.build?.ok;
-  $("rpstep").title = waits.length ? "waiting for " + waits.join(", ") : "one step: the kept fields become what next gave";
-  $("rpstep10").title = "ten steps";
-  // the last 20 steps: what was given, what is kept
-  const structs = (flow.data?.structs || []).filter(s => s.inputs.some(x => x.kept));
-  const given = [...new Set(structs.flatMap(s => s.inputs.filter(x => !x.kept && x.input).map(x => x.input)))];
-  const kept = structs.flatMap(s => s.inputs.filter(x => x.kept).map(x => [s.name, x.path]));
-  const t = more.querySelector(".rp-table");
-  if (!runner.steps.length) { t.replaceChildren(); return; }
-  t.innerHTML = `<table><thead><tr><th>#</th>${given.map(g => `<th>${esc(g)}</th>`).join("")}${kept.map(([, p]) => `<th>${esc(p)} <span class="note">now</span></th>`).join("")}</tr></thead><tbody>${
-    runner.steps.slice().reverse().map(st => `<tr><td>${st.n}</td>${given.map(g => `<td class="mono">${esc(roundText(shortJson(st.given[g], 32)))}</td>`).join("")}${kept.map(([s, p]) => `<td class="mono">${esc(roundText(shortJson(outValue(runOut(s, st.out), p), 24)))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-}
-async function doSteps(n) {
-  for (let k = 0; k < n; k++) {
-    if (runWaits().length) break;
-    const given = runValues();
-    const r = await runnerRun({ run:JSON.stringify(given) }, true);
-    if (!r?.run?.ok || !r.run.output || "Err" in r.run.output) { stopPlaying(); break; }
-    runner.stepN++;
-    runner.steps.push({ n:runner.stepN, given, out:r.run.output.Ok ?? r.run.output });
-    if (runner.steps.length > 20) runner.steps.shift();
-  }
-  paintAll(); drawControls(); drawApp(); drawStrip();
-}
-function play() {
-  stopPlaying();
-  runner.playing = true;
-  const tick = async () => { if (!runner.playing) return; await doSteps(1); if (runner.playing) runner.playTimer = setTimeout(tick, Math.max(50, +($("rpms")?.value) || 500)); };
-  tick(); drawControls();
-}
-function stopPlaying() { runner.playing = false; clearTimeout(runner.playTimer); const b = $("rpplay"); if (b) { b.textContent = "▸"; b.setAttribute("aria-pressed", "false"); } }
+function stopPlaying() { runner.playing = false; clearTimeout(runner.playTimer); }
 async function resetRunner() {
-  stopPlaying();
-  runner.steps = []; runner.stepN = 0; runner.msgs = []; runner.state = null; runner.out = null;
+  runner.msgs = []; runner.state = null; runner.out = null;
   await runnerRun({ reset:"1" }, true);
   paintAll(); drawControls(); drawApp();
 }
-// Messages: a composer for the message set (its variant, then its fields), Send, Undo and
-// Reset; the messages sent in the fold-out, each with "replay to here" (reset, then each
-// again)
+// Events: a composer for the events the program takes (`In`: its variant, then its fields),
+// Send, Undo and Reset; the events handed in in the fold-out, each with what the program sent
+// and "replay to here" (reset, then each again)
 function drawMessages(bar, more, r) {
   const ui = (r.describe?.inputs || []).find(([n]) => isMessage(n))?.[1];
   if (!bar.querySelector("#rpsend")) {
-    bar.innerHTML = `<span class="rp-composer" aria-label="the message"></span><button type="button" id="rpsend">Send</button><button type="button" id="rpundo" title="take the last message back">Undo</button><button type="button" id="rpmreset" title="start again: the model where it starts">Reset</button>`;
-    more.innerHTML = `<summary>the messages sent</summary><div class="rp-log"><ol id="rplog"></ol></div>`;
+    bar.innerHTML = `<span class="rp-composer" aria-label="the event"></span><button type="button" id="rpsend">Send</button><button type="button" id="rpundo" title="take the last event back">Undo</button><button type="button" id="rpmreset" title="start again: the program as it starts">Reset</button>`;
+    more.innerHTML = `<summary>the events handed in</summary><div class="rp-log"><ol id="rplog"></ol></div>`;
     $("rpsend").onclick = () => { if (runner.compose) sendMessage(runner.compose.get()); };
     $("rpmreset").onclick = () => resetRunner();
     $("rpundo").onclick = () => replayTo(runner.msgs.length - 2);
   }
   const slot = bar.querySelector(".rp-composer"), key = JSON.stringify(ui ?? null);
-  if (!ui) { slot.innerHTML = `<span class="note">${r.build?.ok ? "it takes no message" : "waiting for the Rust to build"}</span>`; runner.compose = null; }
+  if (!ui) { slot.innerHTML = `<span class="note">${r.build?.ok ? "it takes no event" : "waiting for the Rust to build"}</span>`; runner.compose = null; }
   else if (runner.composeKey !== key || !runner.compose || !slot.contains(runner.compose.el)) {
     runner.composeKey = key;
     const ed = makeRoot(ui, () => { const bad = ed.check?.(); $("rpsend").disabled = !!bad; $("rpsend").title = bad || ""; });
-    if (ed.input) ed.input.setAttribute("aria-label", "the message");
+    if (ed.input) ed.input.setAttribute("aria-label", "the event");
     runner.compose = ed; slot.replaceChildren(ed.el);
   }
   $("rpsend").disabled = !ui || !r.build?.ok || !!runWaits().length || !!runner.compose?.check?.();
   $("rpundo").disabled = !runner.msgs.length;
   const ol = $("rplog");
-  ol.innerHTML = runner.msgs.map((m, k) => `<li><code>${esc(ui ? valueText(ui, m.msg) : JSON.stringify(m.msg))}</code> <span class="note">→ ${esc(roundText(shortJson(m.model ?? m.out, 40)))}</span> <button type="button" class="tiny" data-replay="${k}"${k === runner.msgs.length - 1 ? " disabled" : ""}>replay to here</button></li>`).join("");
+  ol.innerHTML = runner.msgs.map((m, k) => `<li><code>${esc(ui ? valueText(ui, m.msg) : JSON.stringify(m.msg))}</code> <span class="note" title="${esc(JSON.stringify(m.out))}">→ ${esc(sentText(m.out))}</span> <button type="button" class="tiny" data-replay="${k}"${k === runner.msgs.length - 1 ? " disabled" : ""}>replay to here</button></li>`).join("");
   ol.querySelectorAll("button[data-replay]").forEach(b => b.onclick = () => replayTo(+b.dataset.replay));
 }
+// what one event sent, by kind (`Measured, Log`), or nothing
+const sentText = out => Array.isArray(out) ? (out.length ? out.map(o => o && typeof o === "object" ? Object.keys(o)[0] : String(o)).join(", ") : "nothing sent") : roundText(shortJson(out, 60));
 async function sendMessage(msg) {
-  const r = await runnerRun({ run:JSON.stringify({ ...runValues(), message:msg }) }, true);
+  const r = await runnerRun({ run:JSON.stringify({ ...runValues(), event:msg }) }, true);
   if (r?.run?.ok && r.run.output && !("Err" in r.run.output)) {
-    const m = r.run.state?.model;
-    runner.msgs.push({ msg, out:r.run.output.Ok ?? r.run.output, model:m && typeof m === "object" && "some" in m ? m.some : m });
+    runner.msgs.push({ msg, out:r.run.output.Ok ?? r.run.output });
+    runner.stateKey = buildKey(r);
   }
   paintAll(); drawControls(); drawApp(); drawStrip();
   return r;
@@ -3936,8 +3887,11 @@ async function sendMessage(msg) {
 // the messages up to the k-th sent again on a runner made new (k < 0: none)
 async function replayTo(k) {
   const keep = runner.msgs.slice(0, k + 1).map(m => m.msg);
-  await resetRunner();
-  for (const m of keep) await sendMessage(m);
+  runner.replaying = true;
+  try {
+    await resetRunner();
+    for (const m of keep) await sendMessage(m);
+  } finally { runner.replaying = false; }
 }
 // ---- an input's controls at the cell that declares it; a chip at a cell that reads it
 // (a word of its text, not after a `.` and not a field being said: `x:`)
@@ -4026,7 +3980,7 @@ function flowClear() {
 function flowForget() {
   flow.saved = {}; flow.touched = {}; flow.pending = {}; flow.why = {}; flow.typed = {}; flow.values = {}; flow.inputs = {}; flow.views = {}; flow.data = null; flow.tabKey = null; flow.asked++;
   store.set("graph.flow.inputs", {});
-  stopPlaying(); runner.steps = []; runner.stepN = 0; runner.msgs = []; runner.state = null; runner.out = null; runner.last = null; runner.asked++; runner.dirty = false;
+  stopPlaying(); runner.msgs = []; runner.state = null; runner.out = null; runner.last = null; runner.asked++; runner.dirty = false;
   $("rnout")?.replaceChildren(); $("apexports")?.replaceChildren(); $("aprustins")?.replaceChildren(); appAsked = "[]";
   drawStrip(); drawControls();
 }

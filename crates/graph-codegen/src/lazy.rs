@@ -144,7 +144,6 @@ impl<'c> Gen<'c> {
         let read_elsewhere = |t: &TermId| -> bool {
             p.order.iter().any(|x| p.reads_slots[x].contains(t))
                 || ge.listed.iter().any(|l| matches!(&l.shape, graph_compiler::Shape::Out(o) if roots[*o] == *t))
-                || ge.ports.iter().any(|q| q.kind == PortKind::Kept && ge.outputs.iter().position(|o| o.name == q.name).is_some_and(|o| roots[o] == *t))
         };
         let mut leaf_count: BTreeMap<TermId, usize> = BTreeMap::new();
         for l in &ge.listed {
@@ -227,7 +226,6 @@ impl<'c> Gen<'c> {
         let mut cell_names: Vec<Ident> = Vec::new();
         let mut inits = vec![quote!(inputs)];
         let mut methods: Vec<TokenStream> = Vec::new();
-        let mut step_body = Vec::new();
         let mut celled: BTreeSet<TermId> = BTreeSet::new();
         // (round 5) the steps that are one of some known texts, lent as `&'static str`
         let mut static_steps: BTreeSet<TermId> = BTreeSet::new();
@@ -928,9 +926,6 @@ impl<'c> Gen<'c> {
         };
         // the setters: `update` of one input
         for port in &ge.ports {
-            if port.kind == PortKind::Kept {
-                continue;
-            }
             let user = Ident::new(&port.name, port.span);
             let setter = format_ident!("set_{}", port.name, span = port.span);
             let i = ge.ports.iter().position(|q| q.name == port.name).unwrap();
@@ -953,56 +948,6 @@ impl<'c> Gen<'c> {
                 pub fn #setter(&mut self, #arg) #update_ret {
                     #conv
                     self.update(|i| i.#user = v)
-                }
-            });
-        }
-        // kept fields: the next instant
-        let kept: Vec<usize> = (0..ge.ports.len()).filter(|i| ge.ports[*i].kind == PortKind::Kept).collect();
-        if !kept.is_empty() {
-            for i in &kept {
-                let port = &ge.ports[*i];
-                let user = Ident::new(&port.name, port.span);
-                let Some(oi) = ge.outputs.iter().position(|o| o.name == port.name) else {
-                    self.lazy = false;
-                    self.hosted_steps.clear();
-                    return Ok(None);
-                };
-                let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
-                self.check_narrowing(roots[oi], &out_reprs[oi], &pr)?;
-                let root = roots[oi];
-                let read = if p.slots.contains(&root) {
-                    let s = &self.names.slot_names[&root];
-                    if self.is_copy(&out_reprs[oi]) {
-                        quote!(self.#s())
-                    } else if out_reprs[oi] == Repr::Str {
-                        quote!(self.#s().to_owned())
-                    } else {
-                        quote!(self.#s().clone())
-                    }
-                } else {
-                    self.expr(root, &cx, true)?
-                };
-                let v = self.coerce(read, &out_reprs[oi], &pr)?;
-                let v = match self.port_nt.get(i) {
-                    Some(id) => quote!(#id(#v)),
-                    None => v,
-                };
-                let n = format_ident!("next_{}", port.name);
-                step_body.push((quote!(let #n = #v;), quote!(i.#user = #n;)));
-            }
-            let (lets, sets): (Vec<_>, Vec<_>) = step_body.into_iter().unzip();
-            // (what `next` gives is in each kept field's set: the compiler proved it)
-            let call = if any_check {
-                quote!(let _ = self.update(|i| { #(#sets)* });)
-            } else {
-                quote!(self.update(|i| { #(#sets)* });)
-            };
-            methods.push(quote! {
-                /// The next instant: each kept field becomes what `next` says of it now, and
-                /// what reads one that changed is forgotten.
-                pub fn step(&mut self) {
-                    #(#lets)*
-                    #call
                 }
             });
         }
@@ -1369,13 +1314,6 @@ fn live_steps(
             shape => whole_leaves(shape, &mut Vec::new(), &mut |o, _| read.push(roots[o])),
         }
     }
-    for q in &ge.ports {
-        if q.kind == PortKind::Kept {
-            if let Some(o) = ge.outputs.iter().position(|o| o.name == q.name) {
-                read.push(roots[o]);
-            }
-        }
-    }
     let mut stack: Vec<TermId> = Vec::new();
     let mut seen = BTreeSet::new();
     while let Some(x) = read.pop() {
@@ -1494,14 +1432,9 @@ fn flat(g: &mut Gen, r: &Repr, depth: usize) -> bool {
     })
 }
 
-/// Whether a step is something Rust reads (an output, or a kept field's next value), not only
-/// a step other steps read.
-fn read_elsewhere_but_steps(ge: &GraphExport, roots: &[TermId], t: &TermId) -> bool {
+/// Whether a step is something Rust reads (an output), not only a step other steps read.
+fn read_elsewhere_but_steps(_ge: &GraphExport, roots: &[TermId], t: &TermId) -> bool {
     roots.iter().any(|r| r == t)
-        || ge.ports.iter().any(|q| {
-            q.kind == PortKind::Kept
-                && ge.outputs.iter().position(|o| o.name == q.name).is_some_and(|o| roots[o] == *t)
-        })
 }
 
 /// Whether a step only reads, or makes one operation of what it reads: a field of an input

@@ -106,15 +106,6 @@ export word: { e: Ev, value: match e {
 export Ev;
 "#;
 
-const SCALE_ACC: &str = r#"
-scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
-acc:   { step: Int32, total: Int64, grown: total + step,
-         next: { total: Int64: match grown { t: Int64 => t, _ => 0 } },
-         big: next.total > 5 };
-export scale;
-export acc;
-"#;
-
 const CLAMP: &str = r#"
 clamp: { n: Int32, value: Int8: n };
 room:  { w: Int32, h: Int32, left: w % h };
@@ -326,34 +317,29 @@ fn tagged_against_its_target() {
 }
 
 #[test]
-fn monitor_against_its_target() {
-    check_with(
-        "monitor",
+fn events_monitor_against_its_target() {
+    check_code(
+        "events_monitor",
         &example("sensor", "sensor.graph"),
-        MONITOR,
+        EVENTS_MONITOR,
         &[
-            // the program's names for its pools, their sizes named constants
-            "pub type Window = graph_std::PoolVec<u16, WINDOW_LEN>;",
-            // kept fields move on with `step`, through `update`
-            "pub fn step(&mut self) {",
-            "pub const WINDOW_LEN: usize = 8;",
-            "pub type Events = graph_std::PoolVec<Event, EVENTS_LEN>;",
-            "pub samples: Window",
-            // the bound the `u32` sum relies on, checked when compiling
-            "const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);",
-            // the known event lists built when compiling
-            "const { Events::new() }",
-            "const { Events::from_array([",
-            // a type only the struct needs is in the struct's module, beside it (so `graph!`
-            // works inside a function body too), its paths short
-            "pub use monitor::*; mod monitor { use ::core::convert::Infallible; use ::std::borrow::Cow;",
-            "pub struct Event { pub level: Cow<'static, str>,",
-            // literals as Rust spells them, the program's order, format arguments inline
-            "0.000_807_355_957_031_25",
-            // a known value the program names is a constant of that name
-            "const LIMIT: f64 = 80.0;",
-            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct EventLook",
-        ],
+            APP,
+            &[
+                // the program's name for its pool, its size a named constant
+                "pub type Window = graph_std::PoolVec<u16, WINDOW_LEN>;",
+                "pub const WINDOW_LEN: usize = 8;",
+                // the window summed where it is kept, in a `u32`
+                "counts.as_slice().iter().copied().map(u32::from).sum::<u32>()",
+                // units folded: one literal for the gain times the volts per count
+                "0.00080735595703125",
+                // the pressure worked out once in the step, read by the fields after it
+                "let pressure =",
+                "smooth: self.smooth + (pressure - self.smooth) * 0.25,",
+                // an empty window changes nothing
+                "if counts.is_empty() { self } else {",
+            ],
+        ]
+        .concat(),
     );
 }
 
@@ -401,15 +387,30 @@ fn page_against_its_target() {
 }
 
 #[test]
+fn events_order_against_its_target() {
+    check_app("events_order", EVENTS_ORDER, &["rec_lines: Vec<Kind>,"]);
+}
+
+#[test]
+fn events_rally_against_its_target() {
+    check_app("events_rally", EVENTS_RALLY, &["hits_count: i64,"]);
+}
+
+#[test]
+fn events_mirror_against_its_target() {
+    check_app("events_mirror", EVENTS_MIRROR, &["b_count: i64,"]);
+}
+
+#[test]
 fn scale_counter_against_its_target() {
-    check_with(
+    check_app(
         "scale_counter",
-        &expand(SCALE_ACC, None),
         SCALE_COUNTER,
         &[
             "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs",
-            // the program's pattern name; `&&` inside `||` shown
-            "Some(t) => t,",
+            // the exact sum tested against `Int64` is Rust's checked sum
+            "match before.checked_add(step as i64) { Some(t) => t, None => 0, }",
+            "pub const fn from(&self) -> To",
         ],
     );
 }
@@ -481,10 +482,10 @@ const STEP_RUN: f64 = 0.98;
 // "Codegen loop 2"); codegen loop 3 too (README, "Codegen loop 3").
 // Codegen loop 4 (README, "Codegen loop 4"): lowered where the generator came closer.
 const TAGGED_CEILING: f64 = 0.67;
-const MONITOR: f64 = 0.98;
 const PAGE: f64 = 0.85;
 const CARD: f64 = 0.99;
-const SCALE_COUNTER: f64 = 1.09;
+// (codegen loop 5: counted without its `PROGRAM`)
+const SCALE_COUNTER: f64 = 1.25;
 const CLAMP_CEILING: f64 = 1.19;
 const LISTS: f64 = 1.14;
 const CHOICES: f64 = 1.07;
@@ -886,6 +887,10 @@ const EVENTS_HTTP: f64 = 1.18;
 const EVENTS_FILTER: f64 = 0.89;
 const EVENTS_ALARM: f64 = 0.93;
 const EVENTS_TODOS: f64 = 1.08;
+const EVENTS_MONITOR: f64 = 1.62;
+const EVENTS_ORDER: f64 = 2.23;
+const EVENTS_RALLY: f64 = 1.57;
+const EVENTS_MIRROR: f64 = 2.23;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it
@@ -1049,11 +1054,11 @@ thermostat: {
 };
 export thermostat;
 acc: { clicks: [Int32; _], step: Int32, total: Int64, grown: total + clicks.len * step,
-       next: { total: Int64: match grown { t: Int64 => t, _ => 0 } }, big: next.total > 5 };
+       fitted: Int64: match grown { t: Int64 => t, _ => 0 }, big: fitted > 5 };
 export acc;
 "#;
 // (codegen loop 5: counted without its `PROGRAM`, and without the unit structs both lost)
-const THERMOSTAT_UI: f64 = 1.14;
+const THERMOSTAT_UI: f64 = 1.12;
 
 /// (the target adds `graph_ui::Interface` to derives, a word on lines that are there anyway)
 #[test]

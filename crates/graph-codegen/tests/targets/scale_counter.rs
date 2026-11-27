@@ -1,29 +1,39 @@
-//! Targets for book section 12's `scale`, and for kept state: `acc` (the `counter`-like
-//! struct of `crates/graph/tests/book_rust.rs`; the book's own `counter` is on hold,
-//! `OPEN_QUESTIONS.md` #11).
+//! Target: `scale`, a plain struct Rust runs, and beside it `acc`, a `Machine` that adds up
+//! the steps handed to it (book: State, "Machines"; `acc` in `crates/graph/tests/events_rust.rs`).
+//! Hand-written first; the generator is to be changed to match.
 //!
-//! ```text
-//! scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
-//! acc:   { step: Int32, total: Int64, grown: total + step,
-//!          next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } },
-//!          big: next.total > 5 };
-//! ```
+//! Each output of `scale` is one machine operation on the inputs, cheaper than the test of a
+//! cell, so no output has a cell: each getter works its output out from the inputs when read
+//! (a `const fn`), and the struct is its inputs alone.
 //!
-//! Each output of both is one or two machine operations on the inputs, cheaper than the
-//! test of a cell, so no output has a cell: each getter works its output out from the
-//! inputs when read (a `const fn`), and a struct is its inputs alone. `update` then has
-//! nothing to forget.
-//!
-//! `acc`'s `total` is kept: Rust gives its first value with the inputs, and `step()` moves to
-//! the next instant, where `total` is what `next.total` is now. The output `total` is
-//! `next.total`, the value the next instant starts from; the kept value of this instant is
-//! `inputs().total`. `update` changing `total` sets it, as if given anew.
+//! `acc` keeps one `Int64`, its total, stepped by each `Add`: `before.total + a.step` is exact,
+//! and the `match` gives 0 where it is not an `Int64`, which is Rust's `checked_add` (an `i64`
+//! plus an `i32` widened). The step is a `const fn` of the total and the one field of the one
+//! kind it steps on. `big` is read only by what `acc` sends, so it is worked out there and not
+//! kept. `acc` answers its steps, `Init` among them: `new()` sends the start's total.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
+/// The program this is the target of.
+pub const PROGRAM: &str = r#"scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+export scale;
 
-pub use acc::{Acc, AccInputs, AccOutputs};
+Add: { id, step: Int32 };
+Total: { id, total: Int64, big: Bool };
+display: Entity: { id };
+Acc: Machine: Sender: {
+    on: [Add],
+    { total: Int64 }: match event {
+        Init   => { total: 0 },
+        a: Add => { total: match before.total + a.step { t: Int64 => t, _ => 0 } },
+    },
+    big:        total > 5,
+    events_out: [Total: { to: display, total, big }],
+};
+acc: Acc: Receiver: { id };
+"#;
+
 pub use scale::{Scale, ScaleInputs, ScaleOutputs};
 
 // ================================================================ scale
@@ -95,167 +105,123 @@ mod scale {
     graph_runtime::impl_graph!(Scale, ScaleInputs, ScaleOutputs, Infallible, ok);
 }
 
-// ================================================================ acc: kept state
+// ================================================================ acc: on events
 
-mod acc {
-    use core::convert::Infallible;
+/// One step of `Acc`, on an `Add` of `step`: 0 past `Int64`.
+#[must_use]
+pub const fn acc_step(total: i64, step: i32) -> i64 {
+    match total.checked_add(step as i64) {
+        Some(t) => t,
+        None => 0,
+    }
+}
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-    pub struct AccInputs {
-        pub total: i64,
-        pub step: i32,
+/// The things an event can be handed to, and the channels.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum To {
+    Acc,
+    Topic(String),
+}
+
+/// An event handed in.
+#[derive(Clone, Debug, PartialEq)]
+pub enum In {
+    Add { to: To, step: i32 },
+    Total { to: To, total: i64, big: bool },
+}
+
+/// An event the program sends outside, to `display`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Out {
+    Total { total: i64, big: bool },
+}
+
+impl Out {
+    /// Who sent it.
+    #[must_use]
+    pub const fn from(&self) -> To {
+        To::Acc
+    }
+}
+
+/// The program running: `acc`'s total.
+#[derive(Clone, Debug)]
+pub struct App {
+    acc: i64,
+}
+
+impl App {
+    /// Hands in `Start`: `acc` steps on `Init` and sends its total.
+    #[must_use]
+    pub fn new() -> (Self, Vec<Out>) {
+        (Self { acc: 0 }, vec![Out::Total { total: 0, big: false }])
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct AccOutputs {
-        pub total: i64,
-        pub big: bool,
-        pub grown: i128,
-    }
-
-    /// `acc`: its inputs, `total` the kept value of this instant. Each output is an
-    /// operation or two, worked out when read.
-    #[derive(Clone, Debug)]
-    pub struct Acc {
-        inputs: AccInputs,
-    }
-
-    impl Acc {
-        #[must_use]
-        pub const fn new(inputs: AccInputs) -> Self {
-            Self { inputs }
-        }
-
-        /// The inputs the outputs are worked out from: `total` is the kept value of this
-        /// instant.
-        pub const fn inputs(&self) -> &AccInputs {
-            &self.inputs
-        }
-
-        /// Changes the inputs at once; a `total` changed here is the kept value, as if given
-        /// anew (nothing is kept to forget, nothing can be refused).
-        pub fn update(&mut self, f: impl FnOnce(&mut AccInputs)) {
-            f(&mut self.inputs);
-        }
-
-        /// `update(|i| i.step = v)`.
-        pub fn set_step(&mut self, v: i32) {
-            self.update(|i| i.step = v);
-        }
-
-        /// The next instant: the kept `total` becomes what `next.total` is now.
-        pub const fn step(&mut self) {
-            self.inputs.total = self.total();
-        }
-
-        /// `total + step`, an `Int`: an `i64` plus an `i32` always fits an `i128`, so it is
-        /// exact.
-        pub const fn grown(&self) -> i128 {
-            self.inputs.total as i128 + self.inputs.step as i128
-        }
-
-        /// `next.total`: `grown` when it is an `Int64`, else 0 (what the next instant's
-        /// `total` is).
-        pub const fn total(&self) -> i64 {
-            match self.inputs.total.checked_add(self.inputs.step as i64) {
-                Some(t) => t,
-                None => 0,
+    /// Hands in one event, handles what it causes, and gives what was sent outside.
+    pub fn handle(&mut self, event: In) -> Vec<Out> {
+        match event {
+            In::Add { to: To::Acc, step } => {
+                self.acc = acc_step(self.acc, step);
+                vec![Out::Total { total: self.acc, big: self.acc > 5 }]
             }
-        }
-
-        /// `next.total > 5`.
-        pub const fn big(&self) -> bool {
-            self.total() > 5
-        }
-
-        /// The outputs by value.
-        #[must_use]
-        pub const fn to_outputs(&self) -> AccOutputs {
-            AccOutputs { total: self.total(), big: self.big(), grown: self.grown() }
+            _ => Vec::new(),
         }
     }
-
-    graph_runtime::impl_graph!(Acc, AccInputs, AccOutputs, Infallible, ok);
 }
 
 // ---------------------------------------------------------------- the scenarios
 
-/// `book_rust.rs`, `scale_runs_and_recomputes_only_what_changed` (the book's example).
-#[test]
-fn scale_runs_and_gives_what_its_inputs_say() {
-    let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
-    assert_eq!(g.double(), 2.0);
-    assert_eq!(g.triple(), 3.0);
-    g.set_a(4.0);
-    assert_eq!((g.double(), g.triple()), (8.0, 3.0));
-    g.set_b(5.0);
-    g.set_b(1.0);
-    assert_eq!(g.to_outputs(), ScaleOutputs { double: 8.0, triple: 3.0 });
-}
+#[cfg(test)]
+mod scenarios {
+    use super::*;
+    use graph_compiler::book::events::{App as Evaluated, Sent};
 
-/// `book_rust.rs`, `kept_fields_are_what_next_said_at_the_settle_before`.
-#[test]
-fn kept_fields_are_what_next_said_at_the_instant_before() {
-    let mut g = Acc::new(AccInputs { step: 2, total: 1 });
-    assert_eq!(g.inputs().total, 1);
-    assert_eq!(g.total(), 3); // next.total
-    assert!(!g.big());
-    g.step();
-    assert_eq!(g.inputs().total, 3);
-    assert_eq!(g.total(), 5);
-    g.step();
-    g.set_step(10);
-    assert_eq!(g.total(), 15);
-    assert!(g.big());
-}
+    #[test]
+    fn scale_runs_and_gives_what_its_inputs_say() {
+        let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
+        assert_eq!(g.double(), 2.0);
+        assert_eq!(g.triple(), 3.0);
+        g.set_a(4.0);
+        assert_eq!((g.double(), g.triple()), (8.0, 3.0));
+        g.set_b(5.0);
+        g.set_b(1.0);
+        assert_eq!(g.to_outputs(), ScaleOutputs { double: 8.0, triple: 3.0 });
+    }
 
-#[test]
-fn a_total_out_of_int64_goes_back_to_zero_and_grown_stays_exact() {
-    let mut g = Acc::new(AccInputs { step: 1, total: i64::MAX });
-    assert_eq!(g.grown(), i64::MAX as i128 + 1);
-    assert_eq!(g.total(), 0);
-    g.step();
-    assert_eq!(g.inputs().total, 0);
-    // from 0: 1, 2, ...
-    assert_eq!(g.total(), 1);
-    g.step();
-    assert_eq!(g.total(), 2);
-}
+    /// Known inputs, worked out when compiling with the same code.
+    #[test]
+    fn scale_and_a_step_run_in_const() {
+        const D: f64 = Scale::new(ScaleInputs { a: 1.5, b: 0.0 }).double();
+        const T: i64 = acc_step(acc_step(0, 4), 3);
+        assert_eq!((D, T), (3.0, 7));
+    }
 
-#[test]
-fn kept_state_is_const_capable() {
-    const AFTER_THREE: i64 = {
-        let mut g = Acc::new(AccInputs { step: 2, total: 0 });
-        g.step();
-        g.step();
-        g.total()
-    };
-    assert_eq!(AFTER_THREE, 6);
-    const DOUBLE: f64 = Scale::new(ScaleInputs { a: 2.5, b: 1.0 }).double();
-    assert_eq!(DOUBLE, 5.0);
-}
+    fn texts(out: &[Out]) -> Vec<String> {
+        out.iter().map(|Out::Total { total, big }| format!("Total: {{ to: display, total: {total}, big: {big} }}")).collect()
+    }
 
-#[test]
-fn an_update_gives_several_inputs_and_the_kept_value_anew() {
-    let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
-    g.update(|i| {
-        i.a = 0.1;
-        i.b = 0.1;
-    });
-    assert_eq!(*g.inputs(), ScaleInputs { a: 0.1, b: 0.1 });
-    assert_eq!(g.triple(), 0.1 * 3.0);
+    fn evaluated(out: &[Sent]) -> Vec<String> {
+        out.iter().map(|s| s.to_string()).collect()
+    }
 
-    let mut a = Acc::new(AccInputs { step: 2, total: 1 });
-    a.step();
-    assert_eq!(*a.inputs(), AccInputs { total: 3, step: 2 });
-    // the kept value given anew, with a new step: this instant starts from it
-    a.update(|i| {
-        i.total = 100;
-        i.step = -1;
-    });
-    assert_eq!(a.total(), 99);
-    a.step();
-    assert_eq!(a.total(), 98);
-    use graph_runtime::Graph;
-    assert_eq!(Acc::eval(AccInputs { total: 4, step: 2 }).unwrap(), AccOutputs { total: 6, big: true, grown: 6 });
+    /// The Rust and the evaluator agree, event by event, past `Int64` included.
+    #[test]
+    fn the_app_and_the_evaluator_agree() {
+        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, start) = App::new();
+        assert_eq!(texts(&start), evaluated(&first));
+        for (rust, text) in [
+            (In::Add { to: To::Acc, step: 2 }, "Add: { to: acc, step: 2 }".to_string()),
+            (In::Add { to: To::Acc, step: 4 }, "Add: { to: acc, step: 4 }".to_string()),
+            (In::Add { to: To::Acc, step: -7 }, "Add: { to: acc, step: -7 }".to_string()),
+            (In::Add { to: To::Topic("acc".into()), step: 9 }, "Add: { to: \"acc\", step: 9 }".to_string()),
+            (In::Total { to: To::Acc, total: 1, big: false }, "Total: { to: acc, total: 1, big: false }".to_string()),
+            (In::Add { to: To::Acc, step: i32::MAX }, format!("Add: {{ to: acc, step: {} }}", i32::MAX)),
+        ] {
+            let a = texts(&app.handle(rust));
+            let b = evaluated(&ev.handle(&text).unwrap_or_else(|e| panic!("{text}: {e}")));
+            assert_eq!(a, b, "{text}");
+        }
+        assert_eq!(acc_step(i64::MAX - 1, 5), 0);
+    }
 }

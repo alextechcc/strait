@@ -320,6 +320,37 @@ fn copy_is_how_a_default_is_written() {
     shows(src, "mine.size", "5");
 }
 
+// OPEN_QUESTIONS 101: the name written after `..` keeps its outer meaning in its braces;
+// every other copied field is a name there, as before (question 64)
+
+#[test]
+fn a_copied_field_is_a_name_in_the_braces() {
+    // question 64's usual values: `size` is the copied field
+    let src = "defaults: { size: \"md\" };\nb: { ..defaults, label: f\"{size}\" };";
+    shows(src, "b.label", "\"md\"");
+    // and hides a name of the same spelling outside the braces
+    let src = "size: \"xl\";\ndefaults: { size: \"md\" };\nb: { ..defaults, label: f\"{size}\" };";
+    shows(src, "b.label", "\"md\"");
+}
+
+#[test]
+fn the_name_after_dots_keeps_its_outer_meaning() {
+    // `node` has a field `node`: inside the copy, `node` is still the value copied
+    let src = "node: { node: 1, n: 10 };\nc: { ..node, n: node.n + 1 };";
+    shows(src, "c.n", "11");
+    // the copied field of that name is still a field of the result
+    shows(src, "c.node", "1");
+    // a path after `..`: its first name keeps its outer meaning
+    let src = "a: { b: { a: 5, k: 1 } };\nc: { ..a.b, k: a.b.k + 1, j: k };";
+    shows(src, "c.k", "2");
+    shows(src, "c.a", "5");
+    // `j: k` reads the field `k` these braces write
+    shows(src, "c.j", "2");
+    // a field the braces write of that spelling is a name there, as any written field is
+    let src = "x: { x: 1, y: 2 };\nc: { ..x, x: 7, z: x + 1 };";
+    shows(src, "c.z", "8");
+}
+
 #[test]
 fn what_is_said_on_the_other_side_of_ampersand_narrows_a_copied_field() {
     let origin = "origin: { x: 0, y: 0 };\n";
