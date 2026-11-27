@@ -545,21 +545,21 @@ is a history (`[Open: { path: "a.txt" }, ReadCompleted: { … }]`). A late answe
 
 **8. A todo list, rows with their own identity.**
 ```graph
-Add: { id, text: Str };   // to the list
+Add: { id, title: Str };  // to the list
 Toggle: { id };           // to a row
-Remove: { id };           // to a row
+Delete: { id };           // to a row (not `Remove`: that is the page's command)
 
 Row: Receiver: {
-    text:    Str,
+    title:   Str,
     done:    [t for t: Toggle in events_in].len % 2 == 1,
-    removed: events_in is [.._, Remove, .._],
+    deleted: events_in is [.._, Delete, .._],
     view:    li: { body: [input: { type_: "checkbox", checked: done, onclick: Toggle },
-                          text, button: { onclick: Remove, body: "×" }] },
+                          title, button: { onclick: Delete, body: "×" }] },
 };
 Todos: Receiver: {
     adds: [a for a: Add in events_in],
-    rows: OrderedMap: { pairs: [[n, Row: { id: id[n], text: adds[n].text }] for n in 0..adds.len] },
-    view: ul: { body: [r for r: { removed: false } in rows.values] },
+    rows: OrderedMap: { pairs: [[n, Row: { id: id[n], title: adds[n].title }] for n in 0..adds.len] },
+    view: ul: { body: keyed_rows: { of: rows, shown: { deleted: false } } },
 };
 todos: Todos: { id };
 
@@ -568,7 +568,10 @@ todos.rows.at[5]       // the row with key 5
 ```
 Each row is keyed by `n`, the number of its `Add`. `Add`s are only ever appended, so a row's
 number never changes; showing the rows sorted would sort `rows.values`, not `adds`, and move
-no id. The rows are in the page, so a click on a row's button goes to that row.
+no id. The rows are in the page, so a click on a row's button goes to that row. The row's
+field is `title`, not `text`: inside `li`'s braces, `text` would read the element's own field.
+`keyed_rows` (html.graph) shows the rows with their keys, so the page moves and removes rows
+by key (section 4, "The page"); its exact fields are as built.
 
 `OrderedMap` is a library type (not part of the events library): values by key, kept in the
 order they were added, as Python's `dict`, JavaScript's `Map` and Rust's `IndexMap` keep them.
