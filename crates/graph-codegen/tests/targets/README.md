@@ -354,3 +354,4 @@ it, and the values the program shows. The programs are the cases' as built
 | `events_counter.rs` | 1, 2 | a count kept as a number; the panel's `Increment` a direct update; a `Watch` sending outside |
 | `events_door.rs` | 4, 12 | a `Machine` as one state stepped by a `const fn`; a `Watch` on another thing's value |
  `events_panel.rs` | 2, 3 | who hears what is worked out when compiling: an event to the panel is heard by the log (it listens to `panel`) and answered with a direct update of the counter; `log.lines` is a `Vec<Kind>`, the one list a reader needs whole; `Out` is an empty enum |
+ `events_form.rs` | 6 | `events_in[-1].text ?? ""`: one `String` per field, set by each event, starting at the `??`'s value; three statements are three fields, not a collection |

@@ -349,3 +349,6 @@ mod events_door;
 
 #[path = "targets/events_panel.rs"]
 mod events_panel;
+
+#[path = "targets/events_form.rs"]
+mod events_form;
