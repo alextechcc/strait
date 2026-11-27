@@ -5321,4 +5321,3 @@ kinds out of `Id`; (b) a kind is a statement some pattern or `:` reads as a set 
 `Typed: { id, text: Str }` in case 6 is read by nothing, and Rust still hands it in).
 *Recommendation:* (a): `Entity` already says "one particular thing", and the examples would
 say what they mean.
-||||||| e5082d4
