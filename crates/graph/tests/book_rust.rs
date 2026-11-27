@@ -534,9 +534,9 @@ fn t_or_none_is_an_option() {
 fn an_output_that_is_one_of_some_tags_is_an_enum() {
     use maybe::*;
     let mut g = Speedy::new(SpeedyInputs { fast: true });
-    assert_eq!(*g.mode(), Mode::Fast);
+    assert_eq!(g.mode(), Mode::Fast);
     g.set_fast(false);
-    assert_eq!(*g.mode(), Mode::Slow);
+    assert_eq!(g.mode(), Mode::Slow);
 }
 
 #[test]
@@ -731,7 +731,7 @@ mod clash {
 fn a_struct_rust_runs_and_a_set_with_the_same_rust_name() {
     // `Grade` is the set's; the struct `grade` keeps its name as written
     let g = clash::grade::new(clash::gradeInputs { mark: 70 });
-    assert_eq!(*g.value(), clash::Grade::High);
+    assert_eq!(g.value(), clash::Grade::High);
 }
 
 mod succ {
