@@ -353,15 +353,15 @@ it, and the values the program shows. The programs are the cases' as built
 | --- | --- | --- |
 | `events_counter.rs` | 1, 2 | a count kept as a number; the panel's `Increment` a direct update; a `Watch` sending outside |
 | `events_door.rs` | 4, 12 | a `Machine` as one state stepped by a `const fn`; a `Watch` on another thing's value |
- `events_panel.rs` | 2, 3 | who hears what is worked out when compiling: an event to the panel is heard by the log (it listens to `panel`) and answered with a direct update of the counter; `log.lines` is a `Vec<Kind>`, the one list a reader needs whole; `Out` is an empty enum |
- `events_form.rs` | 6 | `events_in[-1].text ?? ""`: one `String` per field, set by each event, starting at the `??`'s value; three statements are three fields, not a collection |
- `events_viewer.rs` | 7 | a request out (`Out::Read`), the reply in (`In::ReadCompleted { request: Read, … }`): a kind that is a field's type is a struct; `from` known when compiling is `Out::from()`, a `const fn`; `shown` (a `match events_in[-1]` read later) kept as its value |
- `events_todos.rs` | 8 | things made at run time: an `OrderedMap` keyed `0..n` in order is a `Vec`; a row is `To::TodosRow(n)`, the receiver chosen at run time, reached by its key; `[t for t: Toggle in events_in].len % 2 == 1` a `bool` flipped, `events_in is [.._, Delete, .._]` a `bool` set |
- `events_http.rs` | 9 | a `to` chosen at run time (`r.conn`): `enum Id` (the program's named things and `Host(u64)`), a `match` on it collapsing to "out" since no receiver has an id; `App` a unit struct |
- `events_timer.rs` | 10 | `events_out` over `before.state` and `state`: the state before kept in a local around the step, never stored; `events_in[-1] is (in on)` decided by the arms of the `match` on the event |
- `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; `Numeric` as all three kinds of number, exact as a `BigRational`; a `handle` that fails (`Refusal`) once a value has none |
- `events_alarm.rs` | 12 | `When` inline after the run: one remembered `bool` per `When`, compared, then `send` when it became `true`; the first look done in `new()`, so the memory is no `Option` and `new()` sends `Cooled` |
- `events_page.rs` | 11 | the first page a `const` sent as one `Insert`, `Connected` the page written now; only parts that can change are watched, each a `const` path, the watch's memory the value itself; one `Patch` per changed part (`SetText`, or `Insert`/`Remove` of a text that becomes or stops being empty) as `graph_html::patch::Command`s |
+| `events_panel.rs` | 2, 3 | who hears what is worked out when compiling: an event to the panel is heard by the log (it listens to `panel`) and answered with a direct update of the counter; `log.lines` is a `Vec<Kind>`, the one list a reader needs whole; `Out` is an empty enum |
+| `events_form.rs` | 6 | `events_in[-1].text ?? ""`: one `String` per field, set by each event, starting at the `??`'s value; three statements are three fields, not a collection |
+| `events_viewer.rs` | 7 | a request out (`Out::Read`), the reply in (`In::ReadCompleted { request: Read, … }`): a kind that is a field's type is a struct; `from` known when compiling is `Out::from()`, a `const fn`; `shown` (a `match events_in[-1]` read later) kept as its value |
+| `events_todos.rs` | 8 | things made at run time: an `OrderedMap` keyed `0..n` in order is a `Vec`; a row is `To::TodosRow(n)`, the receiver chosen at run time, reached by its key; `[t for t: Toggle in events_in].len % 2 == 1` a `bool` flipped, `events_in is [.._, Delete, .._]` a `bool` set |
+| `events_http.rs` | 9 | a `to` chosen at run time (`r.conn`): `enum Id` (the program's named things and `Host(u64)`), a `match` on it collapsing to "out" since no receiver has an id; `App` a unit struct |
+| `events_timer.rs` | 10 | `events_out` over `before.state` and `state`: the state before kept in a local around the step, never stored; `events_in[-1] is (in on)` decided by the arms of the `match` on the event |
+| `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; `Numeric` as all three kinds of number, exact as a `BigRational`; a `handle` that fails (`Refusal`) once a value has none |
+| `events_alarm.rs` | 12 | `When` inline after the run: one remembered `bool` per `When`, compared, then `send` when it became `true`; the first look done in `new()`, so the memory is no `Option` and `new()` sends `Cooled` |
+| `events_page.rs` | 11 | the first page a `const` sent as one `Insert`, `Connected` the page written now; only parts that can change are watched, each a `const` path, the watch's memory the value itself; one `Patch` per changed part (`SetText`, or `Insert`/`Remove` of a text that becomes or stops being empty) as `graph_html::patch::Command`s |
 
 ### The rules of the lowering (what the generator implements)
 
