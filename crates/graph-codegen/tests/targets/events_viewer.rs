@@ -1,3 +1,6 @@
+//! **Replaced** by `events/viewer.rs` (the events design as rewritten 2026-11-27; README, "Targets for
+//! the new design"). Kept, on the earlier pieces, until the generator moves.
+//!
 //! Target: a file viewer that asks `files` for a file and shows the answer (DESIGN_EVENTS.md,
 //! case 7; `VIEWER` in `crates/graph-compiler/tests/events.rs`). Hand-written first; the
 //! generator is to be changed to match.

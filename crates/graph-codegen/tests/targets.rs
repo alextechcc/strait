@@ -309,3 +309,46 @@ mod events_board;
 
 #[path = "targets/events_watching.rs"]
 mod events_watching;
+
+// ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `On`,
+// `Series`, `When`/`Watch`, the keep policy): `targets/events/`, README "Targets for the new
+// design". They replace the `events_*` targets above that are marked so there.
+
+#[path = "targets/events/counter.rs"]
+mod ev_counter;
+
+#[path = "targets/events/panel.rs"]
+mod ev_panel;
+
+#[path = "targets/events/log.rs"]
+mod ev_log;
+
+#[path = "targets/events/door.rs"]
+mod ev_door;
+
+#[path = "targets/events/filter.rs"]
+mod ev_filter;
+
+#[path = "targets/events/form.rs"]
+mod ev_form;
+
+#[path = "targets/events/viewer.rs"]
+mod ev_viewer;
+
+#[path = "targets/events/todos.rs"]
+mod ev_todos;
+
+#[path = "targets/events/http.rs"]
+mod ev_http;
+
+#[path = "targets/events/timer.rs"]
+mod ev_timer;
+
+#[path = "targets/events/alarm.rs"]
+mod ev_alarm;
+
+#[path = "targets/events/router.rs"]
+mod ev_router;
+
+#[path = "targets/events/page.rs"]
+mod ev_page;

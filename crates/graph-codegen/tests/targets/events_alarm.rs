@@ -1,3 +1,6 @@
+//! **Replaced** by `events/alarm.rs` (the events design as rewritten 2026-11-27; README, "Targets for
+//! the new design"). Kept, on the earlier pieces, until the generator moves.
+//!
 //! Target: an alarm when the filtered room temperature gets too hot, two `When`s on one value
 //! (DESIGN_EVENTS.md, case 12; `ALARM` in `crates/graph-compiler/tests/events.rs`).
 //! Hand-written first; the generator is to be changed to match. (Case 12's `Watch` on any
