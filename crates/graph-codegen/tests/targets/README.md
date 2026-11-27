@@ -355,3 +355,4 @@ it, and the values the program shows. The programs are the cases' as built
 | `events_door.rs` | 4, 12 | a `Machine` as one state stepped by a `const fn`; a `Watch` on another thing's value |
  `events_panel.rs` | 2, 3 | who hears what is worked out when compiling: an event to the panel is heard by the log (it listens to `panel`) and answered with a direct update of the counter; `log.lines` is a `Vec<Kind>`, the one list a reader needs whole; `Out` is an empty enum |
  `events_form.rs` | 6 | `events_in[-1].text ?? ""`: one `String` per field, set by each event, starting at the `??`'s value; three statements are three fields, not a collection |
+ `events_viewer.rs` | 7 | a request out (`Out::Read`), the reply in (`In::ReadCompleted { request: Read, … }`): a kind that is a field's type is a struct; `from` known when compiling is `Out::from()`, a `const fn`; `shown` (a `match events_in[-1]` read later) kept as its value |

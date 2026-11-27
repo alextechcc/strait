@@ -352,3 +352,6 @@ mod events_panel;
 
 #[path = "targets/events_form.rs"]
 mod events_form;
+
+#[path = "targets/events_viewer.rs"]
+mod events_viewer;
