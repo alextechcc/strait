@@ -98,6 +98,8 @@
   .ctl button { padding:0 6px; font-size:12px; opacity:.85; }
   .ctl .fmtbtn.noted::after { content:" · " attr(data-note); color:var(--muted); }
   iframe.page { width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; margin-top:4px; min-height:60px; }
+  .pageproblem { margin-top:4px; padding:5px 9px; border:1px solid var(--warn); border-radius:6px; color:var(--warn); font-size:13px; }
+  .pageproblem[hidden] { display:none; }
   #chips { display:flex; gap:4px; flex-wrap:wrap; padding:4px 8px; }
   #chips:empty { display:none; }
   #chips button { padding:1px 8px; border-radius:12px; font-family: ui-monospace, monospace; font-size:12.5px; }
@@ -234,12 +236,90 @@
   .ap-none { padding:10px 12px; border:1px dashed var(--line); border-radius:8px; font-size:13.5px; line-height:1.5; color:var(--muted); }
   .ap-none pre { margin:6px 0 0; color:var(--fg); }
   .ap-exports { display:grid; gap:14px; min-width:0; }
-  .ap-evform { display:flex; gap:6px; margin:4px 0; }
-  .ap-evform input { flex:1; min-width:0; font-size:12.5px; padding:2px 6px; }
-  .ap-evlist { margin:4px 0; padding-left:1.6em; font-size:12.5px; max-height:16em; overflow:auto; }
-  .ap-evlist li { margin:2px 0; overflow-wrap:anywhere; }
-  .ap-evlist .ap-evsent { display:block; opacity:.75; }
-  .ap-evlog pre { font-size:12px; max-height:20em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+  /* the tab's top bar: what the program is, and what runs it */
+  .ap-top { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-width:0; padding:0 2px 8px; border-bottom:1px solid var(--line); font-size:13px; }
+  .ap-top .sp { flex:1; }
+  .ap-toptitle { color:var(--muted); min-width:0; overflow-wrap:anywhere; }
+  .ap-toptitle b { color:var(--fg); font-weight:600; }
+  .ap-top select { font-size:12.5px; padding:2px 6px; max-width:min(100%, 16em); }
+  /* the Events pane: the picker, the fields, Send; the log, newest first */
+  .ap-events { display:flex; flex-direction:column; gap:10px; min-width:0; }
+  .ev-top { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; min-width:0; }
+  .ev-top h3 { margin:0; font:600 15px/1.4 system-ui, sans-serif; }
+  .ev-top .sp { flex:1; }
+  .ev-sub { font-size:12.5px; min-width:0; }
+  .ev-quiet { background:none; border:1px solid transparent; color:var(--muted); font-size:12.5px; padding:2px 8px; border-radius:6px; }
+  .ev-quiet:hover:not(:disabled), .ev-quiet:focus-visible { color:var(--fg); border-color:var(--line); background:var(--card); }
+  .ev-quiet:disabled { opacity:.45; cursor:default; }
+  .ev-compose { display:flex; flex-direction:column; gap:10px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--card); box-shadow:var(--cellshadow); min-width:0; }
+  .ev-kinds { display:flex; flex-wrap:wrap; gap:6px; }
+  .ev-kind { position:relative; display:inline-flex; align-items:center; padding:4px 12px; border:1px solid var(--line); border-radius:999px; cursor:pointer; font-size:13px; background:var(--bg); color:var(--fg); transition:background-color .12s, border-color .12s, color .12s; user-select:none; }
+  .ev-kind input { position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; }
+  .ev-kind:hover { border-color:var(--accent); }
+  .ev-kind.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  @media (prefers-color-scheme: dark) { .ev-kind.on { color:#0d1020; } }
+  .ev-kind:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
+  .ev-fields { min-width:0; }
+  .ev-fields:empty { display:none; }
+  .ev-fields > .vstruct { margin:0; padding:0; border:0; background:none; }
+  .ev-fields input.v, .ev-fields select.v { padding:3px 7px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); max-width:100%; }
+  .ev-fields input.vtext { width:16em; max-width:60vw; }
+  .ev-fields input.vnum { width:8em; max-width:40vw; }
+  .ev-nofields { margin:0; font-size:12.5px; }
+  .ev-go { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+  .ev-send { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:5px 20px; border-radius:8px; }
+  @media (prefers-color-scheme: dark) { .ev-send { color:#0d1020; } }
+  .ev-send:hover:not(:disabled) { filter:brightness(1.08); }
+  .ev-send:active:not(:disabled) { transform:translateY(1px); }
+  .ev-send:disabled { opacity:.5; cursor:default; }
+  .ev-send.busy { cursor:progress; opacity:.75; }
+  .ev-why { font-size:12.5px; min-width:0; overflow-wrap:anywhere; }
+  .ev-why.bad { color:var(--warn); }
+  .ev-log { position:relative; max-height:min(70vh, 760px); overflow:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:10px; background:var(--card); min-width:0; }
+  .ev-head, .ev-rowin { display:grid; grid-template-columns:2.4em minmax(0, 1fr) minmax(0, 1fr) auto; column-gap:12px; align-items:start; }
+  .ev-head { position:sticky; top:0; z-index:1; padding:6px 10px; background:color-mix(in srgb, var(--accent) 7%, var(--card)); border-bottom:1px solid var(--line); font-size:11.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+  .ev-rows { list-style:none; margin:0; padding:0; }
+  .ev-row { display:grid; grid-template-rows:1fr; border-bottom:1px solid var(--line); transition:grid-template-rows .3s ease, opacity .3s ease; content-visibility:auto; contain-intrinsic-size:auto 40px; }
+  .ev-row:last-child { border-bottom:0; }
+  .ev-row.ev-enter { grid-template-rows:0fr; opacity:0; transition:none; }
+  .ev-row.ev-fresh > .ev-rowin { animation:evfresh 1.6s ease-out; }
+  @keyframes evfresh { from { background:color-mix(in srgb, var(--accent) 14%, transparent); } to { background:transparent; } }
+  @media (prefers-reduced-motion: reduce) { .ev-row { transition:none; } .ev-row.ev-fresh > .ev-rowin { animation:none; } }
+  .ev-rowin { min-height:0; overflow:hidden; padding:7px 10px; font-size:13px; line-height:1.45; }
+  .ev-row:hover > .ev-rowin { background:color-mix(in srgb, var(--accent) 4%, transparent); }
+  .ev-n { color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; padding-top:2px; }
+  .ev-lab { display:none; }
+  .ev-sent, .ev-out { min-width:0; overflow-wrap:anywhere; }
+  .ev-outs { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; }
+  .ev-ev { display:inline; }
+  .ev-k { font-weight:650; }
+  .ev-to { color:var(--muted); }
+  .ev-fs { display:inline; }
+  .ev-f { display:inline-block; margin-left:10px; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
+  .ev-fn { color:var(--muted); font-size:12px; }
+  .ev-fv { font-size:12.5px; }
+  .ev-rawline { font-size:12.5px; }
+  .ev-nothing { color:var(--muted); font-style:italic; font-size:12.5px; }
+  .ev-page { background:none; border:1px dashed var(--line); border-radius:6px; padding:0 7px; font-size:12px; color:var(--muted); }
+  .ev-page:hover, .ev-page[aria-expanded=true] { color:var(--fg); border-color:var(--accent); }
+  .ev-acts { display:flex; gap:2px; opacity:.35; transition:opacity .12s; }
+  .ev-row:hover .ev-acts, .ev-acts:focus-within, .ev-row:has([aria-expanded=true]) .ev-acts { opacity:1; }
+  @media (hover: none) { .ev-acts { opacity:.8; } }
+  .ev-acts .ev-quiet { font-size:12px; padding:0 6px; }
+  .ev-more { grid-column:2 / -1; margin-top:6px; }
+  .ev-more pre { margin:0; padding:6px 8px; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--edbg); border:1px solid var(--line); border-radius:6px; max-height:18em; overflow:auto; }
+  .ev-empty { margin:0; padding:14px 12px; font-size:13px; }
+  /* narrow: each row the event sent, and under it what it emitted */
+  @container (max-width: 560px) {
+    .ev-head { display:none; }
+    .ev-rowin { grid-template-columns:1.8em minmax(0, 1fr) auto; row-gap:3px; }
+    .ev-sent { grid-column:2; grid-row:1; }
+    .ev-acts { grid-column:3; grid-row:1; }
+    .ev-out { grid-column:2 / -1; grid-row:2; display:flex; gap:6px; }
+    .ev-out > .ev-lab { display:inline; color:var(--muted); font-size:11.5px; padding-top:1px; }
+    .ev-out > .ev-lab::after { content:" →"; }
+    .ev-more { grid-column:1 / -1; }
+  }
   .ap-x { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 12px 10px; min-width:0; box-shadow:var(--cellshadow); }
   .ap-h { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; min-width:0; padding:0 0 4px; }
   .ap-h h3 { margin:0; font:600 15px/1.4 system-ui, sans-serif; overflow-wrap:anywhere; }
@@ -251,13 +331,8 @@
   .ap-diagnostic { margin:2px 0 8px; min-width:0; }
   .ap-diagnostic summary { cursor:pointer; }
   .ap-diagnostic pre { margin:6px 0 0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--card); border:1px solid var(--line); border-radius:6px; font-size:12px; }
-  .ap-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:5px 8px; margin:2px 0 6px; border-radius:7px; background:color-mix(in srgb, var(--accent) 6%, var(--bg)); min-width:0; }
-  .ap-bar button { padding:1px 10px; font-size:12.5px; min-height:26px; }
-  .ap-bar .note { font-size:12px; }
   .rp-every { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; }
   .rp-every input { width:5em; padding:1px 4px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); }
-  .rp-composer { display:inline-flex; flex-wrap:wrap; gap:6px; min-width:0; }
-  .rp-composer select.v, .rp-composer input.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); }
   /* An export's inputs and outputs are one form: a column of names (as wide as the longest
      name, each input's set small under it) and, right beside it, the control or the value */
   .ap-form, .ap-rows { display:grid; grid-template-columns:minmax(6.5em, max-content) minmax(0, 1fr); column-gap:12px; min-width:0; }
@@ -296,15 +371,10 @@
   .ap-out .ap-wait { color:var(--muted); font-size:12px; }
   .ap-out .out.rn-chg { animation:flash 1.2s; }
   .ap-lit { background:var(--sel); box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
-  .ap-more { margin-top:8px; font-size:12.5px; }
-  .ap-more > summary { cursor:pointer; color:var(--muted); }
-  .ap-more[open] > summary { color:var(--fg); }
   .rp-table { overflow:auto; max-height:16em; margin-top:4px; }
   .rp-table table { border-collapse:collapse; font-size:12.5px; }
   .rp-table th, .rp-table td { border-bottom:1px solid var(--line); padding:2px 10px 2px 0; text-align:left; white-space:nowrap; }
   .rp-table th { color:var(--muted); font-weight:600; }
-  .rp-log ol { margin:4px 0; padding-left:2em; font-size:12.5px; }
-  .rp-log li { margin:2px 0; overflow-wrap:anywhere; }
   .rp-rust { border-top:1px solid var(--line); padding-top:6px; }
   .rp-rust > summary { cursor:pointer; font-size:13px; color:var(--muted); padding:2px 0; }
   .rp-rust[open] > summary { color:var(--fg); }
@@ -709,14 +779,23 @@
 
 <template id="t-application"><div class="pane apppane" data-id="application">
   <div class="body" id="apbody">
+    <header class="ap-top" id="aptop"><span class="ap-toptitle" id="aptoptitle">…</span><span class="sp"></span><span id="apkind" class="ap-kindslot"></span></header>
     <div id="rpworking" class="note rp-working" role="status" hidden></div>
     <div class="note rp-note" id="rpnote" hidden></div>
     <div id="apnone" class="ap-none" hidden></div>
-    <section id="apevents" class="ap-x ap-events" hidden><header class="ap-h"><h3>Events</h3><span class="ap-sub note">the page on events of the notebook: each event handed in, what it sent, and the log (run by the language's runtime: the Rust below has no events yet)</span></header>
-      <form id="apeventform" class="ap-evform"><input id="apeventtext" class="mono" placeholder="an event, as the program writes it: Clicked: { to: counter }" aria-label="an event to hand in" autocomplete="off" spellcheck="false"><button type="submit">Hand in</button></form>
-      <div id="apeventerr" class="note bad" role="status"></div>
-      <ol id="apeventlist" class="ap-evlist" aria-label="the events handed in"></ol>
-      <details class="ap-evlog"><summary>the log: every event so far</summary><pre id="apeventlog" class="mono"></pre></details></section>
+    <section id="apevents" class="ap-events" hidden aria-labelledby="evtitle">
+      <header class="ev-top"><h3 id="evtitle">Events</h3><span class="note ev-sub" id="evsub"></span><span class="sp"></span><button type="button" id="evundo" class="ev-quiet" title="take the last event back: the app as it was before it">Undo</button><button type="button" id="evreset" class="ev-quiet" title="start again: the app as it starts, nothing sent">Reset</button></header>
+      <div class="ev-compose" id="evcompose">
+        <div class="ev-kinds" id="evkinds" role="radiogroup" aria-label="the kind of event to send"></div>
+        <div class="ev-fields" id="evfields"></div>
+        <div class="ev-go"><button type="button" id="evsend" class="ev-send">Send</button><span class="note ev-why" id="evwhy" role="status" aria-live="polite"></span></div>
+      </div>
+      <div class="ev-log" id="evlogbox" role="region" aria-label="the events sent, newest first, each with what the app emitted for it">
+        <div class="ev-head" aria-hidden="true"><span></span><span>Sent</span><span>Emitted</span></div>
+        <ol id="evlog" class="ev-rows"></ol>
+        <p class="note ev-empty" id="evempty">Nothing sent yet.</p>
+      </div>
+    </section>
     <div id="apexports" class="ap-exports" aria-label="what the program exports"></div>
     <section id="aprunner" class="ap-x ap-runner" hidden><header class="ap-h"><h3>The runner also takes</h3><span class="ap-sub note">parameters of the Rust that runs the program that are no input of the program</span></header>
       <div class="ap-form"><div id="aprustins" class="ap-rows ap-ins" aria-label="what the runner takes that the program does not"></div></div></section>
@@ -1461,7 +1540,27 @@ function outputViews(id, out, r, o) {
 // reloaded; a script the page itself carries runs when the frame is first drawn), and a plot loads Vega,
 // Vega-Lite and vega-embed the first time one is shown.
 const graphOutputs = window.graphOutputs = window.graphOutputs || { renderers:{}, order:[], htmlHead:"" };
-if (!graphOutputs.htmlHead) graphOutputs.htmlHead = '<link rel="stylesheet" href="/assets/daisyui.css"><script src="/assets/tailwind-browser.js"><\/script>';
+// A page's elements that carry no class of their own look like what they are (a button a
+// button, a box a box, a list a list), whatever Tailwind's reset takes away: a small sheet in
+// the `base` layer, so that any class the page gives (Tailwind's, daisyUI's, its own) wins.
+// A control waiting for the program's answer (`data-graph-busy`, live.js) says so.
+const PAGE_BASE = `<style>@layer base {
+  body { margin:10px 12px; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:#1d2330; }
+  body :is(button, input[type=button], input[type=submit], input[type=reset]):not([class]) { font:inherit; font-size:14px; line-height:1.3; color:#1d2330; background:linear-gradient(#fff, #eef1f5); border:1px solid #b9c1ce; border-radius:7px; padding:5px 13px; margin:3px 6px 3px 0; cursor:pointer; box-shadow:0 1px 1px rgb(20 30 60 / .08); transition:background-color .12s, border-color .12s, transform .06s; }
+  body :is(button, input[type=button], input[type=submit], input[type=reset]):not([class]):hover { border-color:#3b5bdb; background:linear-gradient(#fff, #e7ecff); }
+  body :is(button, input[type=button], input[type=submit], input[type=reset]):not([class]):active { transform:translateY(1px); background:#dfe6ff; box-shadow:none; }
+  body :is(button, input, select, textarea, a, [tabindex]):focus-visible { outline:2px solid #3b5bdb; outline-offset:2px; }
+  body :is(input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset]), select, textarea):not([class]) { font:inherit; font-size:14px; color:#1d2330; background:#fff; border:1px solid #b9c1ce; border-radius:6px; padding:4px 8px; margin:3px 6px 3px 0; }
+  body :is(input[type=checkbox], input[type=radio]):not([class]) { appearance:auto; width:16px; height:16px; margin:3px 6px 3px 0; vertical-align:middle; accent-color:#3b5bdb; cursor:pointer; }
+  body a:not([class]) { color:#3b5bdb; text-decoration:underline; }
+  body :is(ul, ol):not([class]) { list-style:revert; padding-left:1.4em; margin:6px 0; }
+  body :is(h1, h2, h3, h4):not([class]) { font-weight:650; margin:10px 0 6px; line-height:1.25; }
+  body h1:not([class]) { font-size:1.6em; } body h2:not([class]) { font-size:1.3em; } body h3:not([class]) { font-size:1.1em; }
+  body :is(p, form, section, li):not([class]) { margin:4px 0; }
+  body :is(div, section, form, p, li, ul, ol, label, span) + :is(div, section, form, p, ul, ol):not([class]) { margin-top:6px; }
+  body [data-graph-busy] { cursor:progress; opacity:.65; }
+}</style>`;
+if (!graphOutputs.htmlHead) graphOutputs.htmlHead = PAGE_BASE + '<link rel="stylesheet" href="/assets/daisyui.css"><script src="/assets/tailwind-browser.js"><\/script>';
 const asText = d => Array.isArray(d) ? d.join("") : String(d);
 let vegaLoading = null;
 function loadVega() {
@@ -2508,8 +2607,8 @@ window.graphPages = { shown(id, html, state) {
   // touched (a row fading out is still in it)
   kept(id, html, state, answer) {
     const r = results[id]; if (!r) return;
-    if (answer?.event) (evSeen[id] ||= []).push({ event:answer.event, changes:answer.changes, sent:answer.sent });
-    drawEvents();
+    if (answer?.event) (evSeen[id] ||= []).push({ event:answer.event, shown:answer.shown, caused:answer.caused, changes:answer.changes, sent:answer.sent });
+    drawEvents(); drawStrip();
     r.html = html; if (r.bundle) r.bundle["text/html"] = html;
     if (state != null) r.state = state;
     const out = cellDiv(id)?.querySelector(".out"), box = out?.querySelector(".pagebox");
@@ -3275,7 +3374,7 @@ function paintDecided() {
   for (const el of els) { const v = decidedValue(el.dataset.by); const t = v === undefined ? "not given" : shortJson(v, 40); const n = el.querySelector(".vdv"); if (n && n.textContent !== t) n.textContent = t; }
 }
 // ---- the runner's state, as the page keeps it
-// Events: the events handed in, each with what the program sent because of it
+// Events: the events sent, each with what the program emitted for it
 function keptNow(p) {
   return undefined;
 }
@@ -3285,8 +3384,10 @@ function drawStrip() {
   const el = $("rnstrip"), box = $("runnerbox"); if (!el) return;
   const r = runner.last, ins = Object.values(flow.inputs).filter(i => !i.rust), n = ins.length;
   const xs = (flow.data?.exports || []).map(e => e.name);
-  const parts = [xs.length ? xs.join(", ") : "exports nothing"];
-  if (r?.kind === "Events") parts.push("events", `${runner.msgs.length} handed in`);
+  // (a program on events is that first: what it exports, if anything, after)
+  const live = liveCell(), sent = r?.kind === "Events" ? runner.msgs.length : live ? (evSeen[live] || []).length : null;
+  const parts = [xs.length ? xs.join(", ") : sent != null ? "on events" : "exports nothing"];
+  if (sent != null) { if (xs.length) parts.push("events"); parts.push(`${sent} sent`); }
   else if (r?.kind === "custom") parts.push("your own Rust");
   parts.push(`${n} input${n === 1 ? "" : "s"}`);
   const t = xs.length ? runnerTrouble(r) : null;
@@ -3576,45 +3677,303 @@ function roundNum(t) {
   return s;
 }
 const roundText = t => String(t).replace(/(?<![\w."])-?\d+\.\d{4,}(?:e[-+]?\d+)?(?!\w|\.\d)/g, roundNum);
-// ---- the page on events of the notebook (the last cell that shows one): each event handed
-// in since this page was loaded, with what it sent, and the log; an event can be handed in
-// as the program writes it
+// ---- the Events pane: the kinds of event the app listens to, one picked and its fields
+// given (an editor made from the kind's shape), and Send; under it the log, newest first, one
+// row a settle: the event sent in (left) and everything the app emitted for it (right).
+// What can be sent and what each settle gave come from a source, so that what runs the
+// program changes the data, not the pane:
+// - the Rust that runs it (a runner of kind Events): its `In`, one value a Send
+//   (`app.handle(event)`), and the `Out`s each answers;
+// - the page on events a cell shows (the language's own runtime): the kinds of event the
+//   program writes (`/api/flow`'s `events`), sent as the program writes them.
+// A source: { key, what, kinds: [{ name, ui, start }], defs, ready (why it cannot be sent
+// now, or ""), send(k, value) (an error's text, or null), rows() (each settle, oldest first:
+// { sent, emitted, page, raw }), and undo, replay(k), reset where it can }. An event of a
+// row: { kind, to, fields: [[name, text]], raw } (`kind` null: shown as it is written).
 const evSeen = {};
 const liveCell = () => cells.map(c => c.id).filter(id => results[id]?.live).pop() || null;
-function drawEvents() {
-  const sec = $("apevents"); if (!sec) return;
-  const id = liveCell(); sec.hidden = !id; if (!id) return;
-  const seen = evSeen[id] || [];
-  const kinds = cs => { const n = {}; for (const c of cs || []) n[c.command] = (n[c.command] || 0) + 1; return Object.entries(n).map(([k, v]) => v > 1 ? `${v} ${k}` : k).join(", "); };
-  $("apeventlist").innerHTML = seen.length ? seen.map(e => `<li><code>${hl(e.event || "")}</code>`
-    + `<span class="ap-evsent">→ ${[...(e.changes?.length ? [`browser: ${esc(kinds(e.changes))}`] : []), ...(e.sent || []).map(esc)].join("; ") || "nothing sent outside"}</span></li>`).join("")
-    : `<li class="note">nothing handed in yet: click the page in its cell, or hand an event in here</li>`;
-  $("apeventlog").textContent = results[id]?.state || "";
-  const form = $("apeventform");
-  if (!form.graphBound) {
-    form.graphBound = true;
-    form.onsubmit = async e => {
-      e.preventDefault();
-      const cell = liveCell(), text = $("apeventtext").value.trim(); if (!cell || !text) return;
-      const a = await api("POST", "/api/page_event", { cell, handle: text }).catch(err => ({ error: err.message }));
-      $("apeventerr").textContent = a.error ? "not handed in: " + a.error : "";
-      if (a.error) return;
+const ev = { src:null, key:null, k:0, eds:{}, picked:{}, shown:0, busy:false, open:new Set() };
+const evReduced = matchMedia("(prefers-reduced-motion: reduce)");
+function evSource() {
+  const r = runner.last;
+  if (r?.kind === "Events") return rustSource(r);
+  const cell = liveCell();
+  return cell ? pageSource(cell) : null;
+}
+// the item type of what a run answers (`Result<Vec<Out>, String>`: `Out`)
+function outItemUi(u) {
+  if (u?.kind === "enum" && u.name === "Result") u = u.variants.find(v => v[0] === "Ok")?.[1];
+  return u?.kind === "list" ? u.item : u;
+}
+function rustSource(r) {
+  const ui = (r.describe?.inputs || []).find(([n]) => isMessage(n))?.[1];
+  const ready = !r.build?.ok ? (runnerTrouble(r)?.bad ? "the Rust does not build: see Rust below" : "waiting for the Rust to build…")
+    : !ui ? "this app takes no event"
+    : runWaits().length ? `give ${runWaits().join(", ")} first` : "";
+  const defs = ui ? collectDefs(ui) : {}, outUi = outItemUi(r.describe?.output);
+  Object.assign(defs, collectDefs(outUi));
+  const kinds = !ui ? [] : ui.kind === "enum" ? ui.variants.map(([name, body]) => ({ name, ui: body.kind === "unit" ? null : body }))
+    : [{ name: ui.name || "event", ui, whole:true }];
+  return {
+    key: "rust:" + JSON.stringify(ui ?? null), defs, kinds, ready,
+    what: "run by the generated Rust: each Send is one app.handle(event)",
+    async send(k, v) {
+      const kd = kinds[k], msg = kd.whole ? v : kd.ui ? { [kd.name]: v } : kd.name;
+      const res = await sendMessage(msg);
+      if (!res) return "the runner did not answer";
+      if (!res.run?.ok) return res.run?.refusal?.why || res.run?.error || res.run?.panic || (typeof res.program_error === "string" ? res.program_error : "") || "the Rust did not run";
+      if (res.run.output && "Err" in res.run.output) return "the app refused it: " + res.run.output.Err;
+      return null;
+    },
+    rows: () => runner.msgs.map(m => ({
+      sent: rustEvent(ui, m.msg, defs),
+      emitted: (Array.isArray(m.out) ? m.out : []).map(o => rustEvent(outUi, o, defs)),
+      page: [], raw: [JSON.stringify(m.msg), ...(Array.isArray(m.out) ? m.out.map(o => "→ " + JSON.stringify(o)) : [])],
+    })),
+    undo: () => replayTo(runner.msgs.length - 2), replay: k => replayTo(k), reset: () => resetRunner(),
+  };
+}
+function pageSource(cell) {
+  const evs = flow.data?.events;
+  const kinds = (evs?.kinds || []).map(k => ({ name:k.name, start:k.start, ui:{ kind:"struct", name:"", fields:[["to", evs.to], ...k.fields] } }));
+  return {
+    key: "page:" + cell + ":" + JSON.stringify(evs ?? null), defs:{}, kinds,
+    ready: kinds.length ? "" : flow.data ? "the program writes no kind of event to send" : "reading the program…",
+    what: "the page in its cell, run by the language's own runtime: clicks in it are listed here too",
+    async send(k, v) {
+      const kd = kinds[k];
+      const parts = kd.ui.fields.map(([f, u]) => `${f}: ${srcOf(u, v?.[f])}`);
+      const text = `${kd.name}: { ${parts.join(", ")} }`;
+      const a = await api("POST", "/api/page_event", { cell, handle:text }).catch(err => ({ error:err.message }));
+      if (a.error) return a.error;
       const frame = cellDiv(cell)?.querySelector("iframe.page");
       if (frame && window.graphLive) window.graphLive.answered(frame, cell, a);
       else window.graphPages.kept(cell, a.html, a.state, a);
-    };
+      return null;
+    },
+    rows: () => (evSeen[cell] || []).map(a => ({
+      sent: textEvent(a.shown || a.event), emitted: (a.sent || []).map(textEvent), page: a.changes || [],
+      raw: [a.event, ...(a.caused || [])],
+    })),
+  };
+}
+// a value of an editor written as the program writes it (an event sent to the language's
+// runtime): a variant with a value is that value (a set's member, not a wrapper)
+function srcOf(u, v) {
+  if (u?.kind === "ref") u = uiDefs[u.name] || u;
+  switch (u?.kind) {
+    case "str": case "char": return JSON.stringify(String(v ?? ""));
+    case "bool": return v ? "true" : "false";
+    case "int": case "float": case "ratio": return String(v);
+    case "list": case "set": case "tuple": return "[" + (v || []).map((x, k) => srcOf(u.kind === "tuple" ? u.items[k] : u.item, x)).join(", ") + "]";
+    case "map": return "{ " + (v || []).map(([a, b]) => `${srcOf(u.key, a)}: ${srcOf(u.value, b)}`).join(", ") + " }";
+    case "struct": return "{ " + u.fields.map(([f, x]) => `${f}: ${srcOf(x, v?.[f])}`).join(", ") + " }";
+    case "option": return v == null ? "{}" : srcOf(u.some, v.some);
+    case "enum": { if (typeof v === "string") return v; const n = Object.keys(v ?? {})[0]; const b = u.variants.find(x => x[0] === n)?.[1]; return b ? srcOf(b, v[n]) : String(n); }
+    case "oneof": return shown(u.of, v);
+    default: return String(v ?? "");
   }
+}
+// one line, short (the whole of it in the row's details)
+const evShort = (t, n = 64) => { t = roundText(String(t).replace(/\s*\n\s*/g, " ")); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+// a value of a Rust type as a row shows it: a variant with a value is shown by its value
+function rustShort(u, v) {
+  if (u?.kind === "ref") u = uiDefs[u.name] || u;
+  if (u?.kind === "enum" && v && typeof v === "object") { const n = Object.keys(v)[0], b = u.variants.find(x => x[0] === n)?.[1]; if (b) return rustShort(b, v[n]); }
+  return valueText(u, v);
+}
+function rustEvent(u, v, defs) {
+  uiDefs = defs;
+  if (u?.kind === "ref") u = defs[u.name] || u;
+  let kind = u?.name || null, body = u, val = v;
+  if (u?.kind === "enum") {
+    kind = typeof v === "string" ? v : Object.keys(v ?? {})[0];
+    body = u.variants.find(x => x[0] === kind)?.[1]; val = typeof v === "string" ? null : v[kind];
+  }
+  const raw = u ? valueText(u, v) : JSON.stringify(v);
+  if (!kind) return { kind:null, raw, fields:[] };
+  let to = null, fields = [];
+  if (body?.kind === "struct") for (const [f, fu] of body.fields) { const t = rustShort(fu, val?.[f]); if (f === "to") to = t; else fields.push([f, t]); }
+  else if (body && body.kind !== "unit") fields.push(["", rustShort(body, val)]);
+  return { kind, to, fields, raw };
+}
+// an event as the language writes it (`counter → Notice: { to: log, text: "hi" }`): who sent
+// it, its kind, where it goes and its other fields, each as written
+function textEvent(t) {
+  const raw = String(t ?? "");
+  let rest = raw, from = null;
+  const head = rest.split(":")[0], at = head.lastIndexOf(" → ");
+  if (at > 0 && !/[{"(\[]/.test(head.slice(0, at))) { from = head.slice(0, at); rest = rest.slice(at + 3); }
+  const m = /^([A-Za-z_]\w*)\s*(?::\s*\{([\s\S]*)\}\s*)?$/.exec(rest.trim());
+  if (!m) return { kind:null, raw, fields:[] };
+  const fields = splitTop(m[2] || "").map(p => { const c = p.indexOf(":"); return c > 0 && /^\s*\w+\s*$/.test(p.slice(0, c)) ? [p.slice(0, c).trim(), p.slice(c + 1).trim()] : ["", p.trim()]; });
+  const ti = fields.findIndex(f => f[0] === "to");
+  const to = ti >= 0 ? fields.splice(ti, 1)[0][1] : null;
+  return { kind:m[1], to, from, fields, raw };
+}
+// a list written `a, b: [c, d], "e, f"` cut at its own commas
+function splitTop(t) {
+  const out = []; let depth = 0, q = false, cur = "";
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { cur += c; if (c === "\\") { cur += t[++i] ?? ""; } else if (c === '"') q = false; continue; }
+    if (c === '"') q = true;
+    else if ("[{(".includes(c)) depth++;
+    else if ("]})".includes(c)) depth--;
+    else if (c === "," && depth === 0) { if (cur.trim()) out.push(cur); cur = ""; continue; }
+    cur += c;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+function evHtml(e) {
+  if (!e.kind) return `<span class="ev-ev"><span class="ev-rawline mono">${esc(evShort(e.raw, 90))}</span></span>`;
+  const fs = e.fields.map(([n, v]) => `<span class="ev-f">${n ? `<span class="ev-fn">${esc(n)}</span> ` : ""}<span class="ev-fv mono">${hl(evShort(v))}</span></span>`).join("");
+  return `<span class="ev-ev"><b class="ev-k">${esc(e.kind)}</b>${e.to ? ` <span class="ev-to" title="where it goes">→ ${esc(evShort(e.to, 40))}</span>` : ""}${fs ? `<span class="ev-fs">${fs}</span>` : ""}</span>`;
+}
+// the page's commands of a settle, counted by kind in the order met (`page: 1 Remove, 3 Insert`)
+function pageSummary(cmds) {
+  const n = new Map(); for (const c of cmds) n.set(c.command, (n.get(c.command) || 0) + 1);
+  return "page: " + [...n].map(([k, v]) => `${v} ${k}`).join(", ");
+}
+function evRow(row, k, src) {
+  const li = h("li", "ev-row"); li.dataset.k = k;
+  const inner = h("div", "ev-rowin");
+  const emitted = row.emitted.map(e => `<li>${evHtml(e)}</li>`).join("");
+  const page = row.page.length ? `<li><button type="button" class="ev-page" aria-expanded="false" title="the commands the page was sent: show them">${esc(pageSummary(row.page))}</button></li>` : "";
+  inner.innerHTML = `<span class="ev-n" title="settle ${k + 1}">${k + 1}</span>`
+    + `<div class="ev-sent"><span class="ev-lab" aria-hidden="true">Sent</span>${evHtml(row.sent)}</div>`
+    + `<div class="ev-out"><span class="ev-lab" aria-hidden="true">Emitted</span>${emitted || page ? `<ul class="ev-outs">${emitted}${page}</ul>` : `<span class="ev-nothing">nothing</span>`}</div>`
+    + `<div class="ev-acts">${src.replay ? `<button type="button" class="ev-quiet ev-replay" title="go back to just after this event: the app started again and every event up to this one sent again">replay to here</button>` : ""}<button type="button" class="ev-quiet ev-more-b" aria-expanded="false" title="the events as written, and everything this settle logged" aria-label="details of settle ${k + 1}">⋯</button></div>`
+    + `<div class="ev-more" hidden></div>`;
+  li.append(inner);
+  const more = inner.querySelector(".ev-more");
+  const toggle = () => {
+    const open = more.hidden;
+    if (open && !more.firstChild) {
+      const lines = [...row.raw.filter(x => x != null && x !== "").map(x => esc(String(x)))];
+      if (row.page.length) lines.push(...row.page.map(c => esc(`page: ${c.command}${c.at ? " at " + JSON.stringify(c.at) : ""}${c.html ? " " + evShort(c.html, 140) : c.text != null ? " " + JSON.stringify(c.text) : ""}`)));
+      more.innerHTML = `<pre class="mono">${lines.join("\n")}</pre>`;
+    }
+    more.hidden = !open;
+    inner.querySelectorAll("[aria-expanded]").forEach(b => b.setAttribute("aria-expanded", String(open)));
+    if (open) ev.open.add(k); else ev.open.delete(k);
+  };
+  inner.querySelector(".ev-more-b").onclick = toggle;
+  const pb = inner.querySelector(".ev-page"); if (pb) pb.onclick = toggle;
+  const rb = inner.querySelector(".ev-replay"); if (rb) rb.onclick = () => evDo(() => src.replay(k));
+  if (ev.open.has(k)) toggle();
+  return li;
+}
+async function evDo(f) {
+  if (ev.busy) return;
+  ev.busy = true; evButtons();
+  try { await f(); } finally { ev.busy = false; drawEvents(); }
+}
+function evButtons() {
+  const src = ev.src, ed = ev.ed, n = src ? src.rows().length : 0;
+  const why = !src ? "" : src.ready || (src.kinds.length ? ed?.check?.() || "" : "");
+  const send = $("evsend");
+  send.disabled = ev.busy || !src || !src.kinds.length || !!why;
+  send.classList.toggle("busy", ev.busy && !runner.replaying);
+  if (!ev.err) { const w = $("evwhy"); w.textContent = ev.busy ? "sending…" : why; w.classList.remove("bad"); }
+  $("evundo").hidden = !src?.undo; $("evreset").hidden = !src?.reset;
+  $("evundo").disabled = ev.busy || !n; $("evreset").disabled = ev.busy || !n;
+}
+// the editor of a kind's fields, made once a source and kind (what was typed stays when
+// another kind is picked and this one again)
+function evEditor(src, k) {
+  const id = src.key + "#" + k;
+  if (ev.eds[id] !== undefined) return ev.eds[id];
+  const kd = src.kinds[k];
+  if (!kd.ui) return ev.eds[id] = null;
+  const saved = uiDefs; uiDefs = { ...src.defs, ...collectDefs(kd.ui) };
+  const ed = make(kd.ui, () => { ev.err = null; evButtons(); });
+  if (kd.start && Object.keys(kd.start).length) ed.set({ ...startOf(kd.ui), ...kd.start });
+  uiDefs = saved;
+  return ev.eds[id] = ed;
+}
+function evPick(k) {
+  const src = ev.src; if (!src || !src.kinds[k]) return;
+  ev.k = k; ev.picked[src.key.split(":")[0]] = src.kinds[k].name; ev.err = null;
+  store.set("graph.events.kind", src.kinds[k].name);
+  $("evkinds").querySelectorAll("input").forEach(r => { r.checked = +r.value === k; r.closest("label").classList.toggle("on", r.checked); });
+  const ed = ev.ed = evEditor(src, k), slot = $("evfields");
+  if (ed) slot.replaceChildren(ed.el);
+  else slot.innerHTML = `<p class="note ev-nofields">${esc(src.kinds[k].name)} has no fields: Send sends it as it is.</p>`;
+  evButtons();
+}
+async function evSend() {
+  const src = ev.src; if (!src || ev.busy) return;
+  const ed = ev.ed, bad = src.ready || ed?.check?.();
+  if (bad) { ev.err = null; evButtons(); return; }
+  ev.busy = true; ev.err = null; evButtons();
+  let err = null;
+  try { err = await src.send(ev.k, ed ? ed.get() : null); } catch (e) { err = e.message; }
+  ev.busy = false;
+  ev.err = err ? "Not sent: " + plainWhy(String(err)) : null;
+  const w = $("evwhy"); w.textContent = ev.err || ""; w.classList.toggle("bad", !!ev.err);
+  drawEvents();
+}
+function drawEvents() {
+  const sec = $("apevents"); if (!sec) return;
+  const src = ev.src = evSource();
+  sec.hidden = !src;
+  if (!sec.graphBound) {
+    sec.graphBound = true;
+    $("evsend").onclick = () => evSend();
+    $("evundo").onclick = () => evDo(() => ev.src.undo());
+    $("evreset").onclick = () => evDo(() => ev.src.reset());
+    $("evkinds").onchange = e => { if (e.target.name === "evkind") evPick(+e.target.value); };
+    // Enter sends (in a list's row, Enter goes to the next row; Ctrl+Enter sends from anywhere)
+    $("evcompose").addEventListener("keydown", e => {
+      if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.altKey) return;
+      const t = e.target, hard = e.ctrlKey || e.metaKey;
+      if (!hard && (e.defaultPrevented || t.tagName === "TEXTAREA" || t.tagName === "BUTTON")) return;
+      e.preventDefault();
+      if (t.tagName === "INPUT" && t.type !== "radio") t.dispatchEvent(new Event("change", { bubbles:true }));
+      evSend();
+    });
+  }
+  if (!src) { ev.key = null; return; }
+  // a source new (another program, another kind of runner): its kinds, the one picked before
+  if (ev.key !== src.key) {
+    ev.key = src.key; ev.err = null; $("evwhy").textContent = "";
+    const box = $("evkinds"); box.replaceChildren();
+    src.kinds.forEach((kd, k) => {
+      const lab = h("label", "ev-kind"), r = h("input");
+      r.type = "radio"; r.name = "evkind"; r.value = String(k);
+      lab.append(r, h("span", "mono", esc(kd.name))); box.append(lab);
+    });
+    box.hidden = !src.kinds.length;
+    const want = ev.picked[src.key.split(":")[0]] ?? store.get("graph.events.kind", null);
+    const k = Math.max(0, src.kinds.findIndex(kd => kd.name === want));
+    if (src.kinds.length) evPick(k); else { ev.ed = null; $("evfields").replaceChildren(); }
+    $("evlog").replaceChildren(); ev.shown = 0; ev.open.clear();
+  }
+  // the log: rows added since it was drawn come in at the top; anything else, drawn again
+  const rows = src.rows(), ol = $("evlog");
+  if (rows.length < ev.shown) { ol.replaceChildren(); ev.shown = 0; ev.open.clear(); }
+  const animate = ev.shown > 0 && !runner.replaying && !evReduced.matches;
+  for (let k = ev.shown; k < rows.length; k++) {
+    const li = evRow(rows[k], k, src);
+    ol.prepend(li);
+    if (animate) { li.classList.add("ev-enter"); void li.offsetHeight; li.classList.remove("ev-enter"); li.classList.add("ev-fresh"); }
+  }
+  ev.shown = rows.length;
+  $("evempty").hidden = !!rows.length;
+  $("evempty").textContent = src.kinds.length ? "Nothing sent yet: pick a kind of event above, give its fields and Send it" + (src.key.startsWith("page:") ? ", or click the page in its cell." : ".") : "Nothing sent yet.";
+  $("evsub").textContent = `${rows.length} sent · ${src.what}`;
+  evButtons();
 }
 function drawApp() {
   drawEvents();
   const box = $("apexports"); if (!box) return;
   const xs = appExports(), kind = runner.last?.kind ?? null;
-  // a program on events is its `App`: one section of its own, where events are handed in
-  // (also with one's own Rust made from it: the section holds the chooser to go back)
-  const eventsFit = (runner.last?.kinds || []).some(k => k.kind === "Events" && k.fits);
-  if (kind === "Events" || (kind === "custom" && eventsFit)) xs.unshift({ name:"App", ins:[], outs:[], events:true });
+  // (a program on events is its Events pane, above: no section of its own; the chooser of
+  // what runs it is in the tab's top bar)
   const none = $("apnone");
-  none.hidden = !!xs.length || (!flow.data && !flow.error);
+  none.hidden = !!xs.length || (!flow.data && !flow.error) || !!ev.src;
   if (!xs.length) none.innerHTML = flow.error && !flow.data
     ? esc("What the program exports cannot be worked out now: " + plainWhy(flow.error))
     : `This program exports nothing. Export a struct to see it here as an application: its inputs to give, its outputs to read. For example:<pre class="mono">${hl("export App: { n, total: … };")}</pre>`;
@@ -3627,7 +3986,16 @@ function drawApp() {
     $("aprunner").hidden = !rustOnly.length;
     drawControls(); drawSupply();
   }
-  appHeads(); appValues(); lightOutput(flow.hover || flow.lit);
+  appHeads(); appValues(); lightOutput(flow.hover || flow.lit); drawTop();
+}
+// the tab's top bar: what the program is (on events, what it exports), beside the chooser of
+// what runs it
+function drawTop() {
+  const t = $("aptoptitle"); if (!t) return;
+  const xs = appExports(), src = ev.src, names = xs.map(x => esc(x.name)).join(", ");
+  const html = src ? `<b>A program on events</b>${xs.length ? " · exports " + names : ""}`
+    : xs.length ? `<b>Exports</b> ${names}` : flow.data ? `<b>Exports nothing</b>` : "…";
+  if (t.innerHTML !== html) t.innerHTML = html;
 }
 function appSection(x, first) {
   const sec = h("section", "ap-x"); sec.dataset.x = x.name;
@@ -3635,12 +4003,10 @@ function appSection(x, first) {
   const nb = h("button", "ap-n ap-title", esc(x.name)); nb.type = "button"; nb.title = "go to it in its cell"; nb.onclick = () => goToName(x.name);
   title.append(nb);
   head.append(title, h("span", "ap-sub note"), h("span", "sp"));
-  if (first) { const k = h("span", "ap-kindslot"); k.id = "apkind"; head.append(k); }
   sec.append(head);
   const diagnostic = h("details", "ap-diagnostic"); diagnostic.hidden = true;
   diagnostic.append(h("summary", "ap-bad"), h("pre", "mono"));
   sec.append(diagnostic);
-  if (first) { const bar = h("div", "ap-bar"); bar.id = "apbar"; bar.hidden = true; sec.append(bar); }
   // the inputs and the outputs, one form: the names in a column, each control or value beside its name
   const form = h("div", "ap-form");
   if (x.ins.length) { const ins = h("div", "ap-rows ap-ins"); ins.setAttribute("aria-label", "its inputs"); for (const i of x.ins) ins.append(appInput(x, i)); form.append(ins); }
@@ -3651,10 +4017,8 @@ function appSection(x, first) {
     const val = h("div", "out ap-val"); val.dataset.pageId = appId(x.name, o);
     row.append(n, val); outs.append(row);
   }
-  if (x.events) outs.append(h("div", "note", "a program on events: hand it one event at a time below; what it sends outside is its answer"));
-  else if (!x.outs.length) outs.append(h("div", "note", "it lists no output"));
+  if (!x.outs.length) outs.append(h("div", "note", "it lists no output"));
   form.append(outs); sec.append(form);
-  if (first) { const more = h("details", "ap-more"); more.id = "apmore"; more.hidden = true; more.open = store.get("graph.app.more", false) === true; more.ontoggle = () => store.set("graph.app.more", more.open); sec.append(more); }
   return sec;
 }
 // an input: its name (to its cell), its set, kept or not, its editor
@@ -3690,7 +4054,7 @@ function appHeads() {
   document.querySelectorAll("#apexports .ap-x").forEach((sec, k) => {
     const x = sec.dataset.x, sub = sec.querySelector(".ap-sub"), bad = sec.querySelector(".ap-bad");
     let s = "";
-    if (k === 0) s = kind === "Events" ? `· events · ${runner.msgs.length} handed in` : kind === "custom" ? "· your own Rust" : "";
+    if (k === 0) s = kind === "custom" ? "· your own Rust" : "";
     if (sub.textContent !== s) sub.textContent = s;
     let b = "", title = "", muted = false;
     const pe = typeof r?.program_error === "string" && !givenUp({ error:r.program_error }) ? r.program_error : "";
@@ -3816,7 +4180,8 @@ function drawRunnerRust() {
   // no Rust form: no Rust to show, and the curtain says why, as the compiler says it (what
   // the notebook shows meanwhile is the evaluator's answer)
   const none = !!r.default && !r.cell && typeof r.program_error === "string";
-  $("rprustsum").textContent = none ? "Rust: none yet, " + (/^E-UNSUPPORTED/.test(r.program_error) ? "a construct lowering does not build yet" : "the program has no Rust form") + " (the values here are the evaluator's)"
+  $("rprustsum").textContent = none && liveCell() ? "Rust: not generated yet for a page on events (the Events pane runs it on the language's own runtime)"
+    : none ? "Rust: none yet, " + (/^E-UNSUPPORTED/.test(r.program_error) ? "a construct lowering does not build yet" : "the program has no Rust form") + " (the values here are the evaluator's)"
     : !r.default ? "Rust (your own: Custom)" : r.kind ? `Rust (generated: ${r.kind})` : "Rust (generated)";
   $("rned").hidden = none;
   $("rnedit").hidden = !r.default;
@@ -3838,48 +4203,14 @@ function outValue(v, path) {
   return path.split(".").reduce((x, k) => x?.[k], v);
 }
 const phoneWide = () => innerWidth <= 900;
-// ---- the controls of a kind, in a bar under the first export's header; what was done
-// (the steps, the messages sent) in a fold-out under its outputs
-function drawControls() {
-  const bar = $("apbar"), more = $("apmore"), r = runner.last;
-  const kind = r?.kind;
-  if (!bar || !more) return;
-  if (bar.dataset.kind !== String(kind)) { bar.dataset.kind = String(kind); bar.replaceChildren(); more.replaceChildren(); dropViews("compose"); runner.compose = null; }
-  if (kind === "Events") drawMessages(bar, more, r);
-  bar.hidden = !bar.children.length;
-  more.hidden = !(kind === "Events" && runner.msgs.length);
-}
+// (what a kind of runner shows besides the inputs and outputs: a program on events is its
+// Events pane)
+function drawControls() { drawEvents(); }
 function stopPlaying() { runner.playing = false; clearTimeout(runner.playTimer); }
 async function resetRunner() {
   runner.msgs = []; runner.state = null; runner.out = null;
   await runnerRun({ reset:"1" }, true);
   paintAll(); drawControls(); drawApp();
-}
-// Events: a composer for the events the program takes (`In`: its variant, then its fields),
-// Send, Undo and Reset; the events handed in in the fold-out, each with what the program sent
-// and "replay to here" (reset, then each again)
-function drawMessages(bar, more, r) {
-  const ui = (r.describe?.inputs || []).find(([n]) => isMessage(n))?.[1];
-  if (!bar.querySelector("#rpsend")) {
-    bar.innerHTML = `<span class="rp-composer" aria-label="the event"></span><button type="button" id="rpsend">Send</button><button type="button" id="rpundo" title="take the last event back">Undo</button><button type="button" id="rpmreset" title="start again: the program as it starts">Reset</button>`;
-    more.innerHTML = `<summary>the events handed in</summary><div class="rp-log"><ol id="rplog"></ol></div>`;
-    $("rpsend").onclick = () => { if (runner.compose) sendMessage(runner.compose.get()); };
-    $("rpmreset").onclick = () => resetRunner();
-    $("rpundo").onclick = () => replayTo(runner.msgs.length - 2);
-  }
-  const slot = bar.querySelector(".rp-composer"), key = JSON.stringify(ui ?? null);
-  if (!ui) { slot.innerHTML = `<span class="note">${r.build?.ok ? "it takes no event" : "waiting for the Rust to build"}</span>`; runner.compose = null; }
-  else if (runner.composeKey !== key || !runner.compose || !slot.contains(runner.compose.el)) {
-    runner.composeKey = key;
-    const ed = makeRoot(ui, () => { const bad = ed.check?.(); $("rpsend").disabled = !!bad; $("rpsend").title = bad || ""; });
-    if (ed.input) ed.input.setAttribute("aria-label", "the event");
-    runner.compose = ed; slot.replaceChildren(ed.el);
-  }
-  $("rpsend").disabled = !ui || !r.build?.ok || !!runWaits().length || !!runner.compose?.check?.();
-  $("rpundo").disabled = !runner.msgs.length;
-  const ol = $("rplog");
-  ol.innerHTML = runner.msgs.map((m, k) => `<li><code>${esc(ui ? valueText(ui, m.msg) : JSON.stringify(m.msg))}</code> <span class="note" title="${esc(JSON.stringify(m.out))}">→ ${esc(sentText(m.out))}</span> <button type="button" class="tiny" data-replay="${k}"${k === runner.msgs.length - 1 ? " disabled" : ""}>replay to here</button></li>`).join("");
-  ol.querySelectorAll("button[data-replay]").forEach(b => b.onclick = () => replayTo(+b.dataset.replay));
 }
 // what one event sent, by kind (`Measured, Log`), or nothing
 const sentText = out => Array.isArray(out) ? (out.length ? out.map(o => o && typeof o === "object" ? Object.keys(o)[0] : String(o)).join(", ") : "nothing sent") : roundText(shortJson(out, 60));

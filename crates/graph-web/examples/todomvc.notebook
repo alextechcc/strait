@@ -389,7 +389,7 @@ check: [{ number: 6, title: "Read", done: false }]
 //! ## The page
 //!
 //! The list is a thing (it has an id of its own), and the page shows it. Click it: each
-//! click hands an event in, the list takes its next step, and the page is sent what changed.
+//! click sends the program an event, the list takes its next step, and the page is sent what changed.
 
 todomvc: TodoMvc: Receiver: { id };
 
