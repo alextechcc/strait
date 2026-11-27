@@ -328,3 +328,6 @@ mod ev_door;
 
 #[path = "targets/events/filter.rs"]
 mod ev_filter;
+
+#[path = "targets/events/form.rs"]
+mod ev_form;
