@@ -2942,3 +2942,13 @@ stages, each with the workspace's tests.
   `set_limit`. `graph_runtime::Stop` when a program can also refuse.
 - **OPEN_QUESTIONS 99.9 (a):** things outside are `Entity`s (`client: Entity: { id }`); kinds
   are no `Id` variants.
+- **Rule 17:** where every watch's first look is known when compiling (its start is, nothing
+  is sent before it, no event reads `old`), each watch remembers a plain value and `new()`
+  sends the first look's events (`(Self { … }, vec![Out::Cooled])`).
+- **Tests:** `events_rust.rs` 15 (todos, `order`, `rally` with the limit and `set_limit`,
+  `mirror`: watches looking again); `targets_compare` `events_todos`; after the merge of
+  ev-hosts, the page target writes a handler alone (`<button onclick>`) and the filter's and
+  alarm's targets the evaluator's E-NEVER naming the empty field.
+- **Left:** the page (`events_page.rs`), things made while running that send, listen, watch
+  or are `Machine`s, rule 17's single field, and the old state model (TODO.md, "State and
+  events").

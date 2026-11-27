@@ -71,8 +71,18 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   `attribute_change`, and `Command` as `graph_html::patch::Command`); things made while
   running that send, listen to a channel, watch or are `Machine`s; a watched value that is
   also the watch's memory (rule 17's single field). The old state model (kept fields with
-  `next`, `settle`, the runner's Steps/Messages) is still there: the sensor example and its
-  target, the web's examples and the runners still use it.
+  `next`, `settle`, the runner's Steps/Messages) is still there, now used only by: the
+  generated-Rust runner cell's `Kind::Steps` and `Kind::Messages` (`graph_codegen::runner`,
+  its targets `tests/targets/runners/steps.rs` and `messages.rs`), the web REPL's runner
+  (`crates/graph-web/src/runner.rs`, `build.rs` bundling graph-runtime, `page.html`'s
+  Application-tab controls, `tests/runner.rs`, `tests/flow.rs`), graph-repl's runner tests,
+  the prelude's `run` (read by Messages), the sensor example (`crates/graph/examples/sensor`,
+  `crates/graph/tests/sensor.rs`, `crates/graph-web/examples/sensor.*`, the book's
+  `book/src/sensor` chapter) with the `monitor.rs` and `scale_counter.rs` targets, and
+  `examples/tour/10_rust.graph`. To do: hand-write event targets for the monitor and the
+  scale counter, convert the sensor example and the tour, replace the two runner kinds with
+  running the program's generated event `App`, then remove `next`'s lowering, the `settle`
+  arm and graph-runtime's cells.
 - **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
   list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
   still to do, the compiler saying which parts can change (so the others are not watched);
