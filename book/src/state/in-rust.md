@@ -1,22 +1,91 @@
 # In Rust
 
-A program on events becomes one Rust type, `App`, with `App::new()` and
+`graph!` writes a program on events as one Rust type, `App`, with `App::new()` and
 `app.handle(e)`, one `enum In` of what can be handed in and one `enum Out` of what is sent
-outside. It keeps only what its readers need, updated in place:
+outside. Rust never reads the program's fields: it hands events in and carries out what comes
+out.
 
-- a count (`events_in.len`) keeps a number, stepped by one;
-- a field read only through `events_in[-1]` keeps nothing;
-- a `Machine` keeps its state, and steps it with the definition's `match`;
-- a watch keeps the value it last saw.
+```rust
+let (mut app, sent) = App::new();                            // hands in `Start`
+let sent = app.handle(In::OnClick { to: To::Panel });        // one event, and what it caused
+```
 
-An event whose receiver is known when compiling is not a value at run time: the panel's
-`Increment: { to: counter }` is a direct update of the count inside `handle`, and a door's
-`Push` is a call of its step. For the counter and panel of [Receivers and
-senders](receivers-and-senders.md), with a watch that shows the count outside:
+## The interface
+
+- **`To`** names where an event can be handed: one variant per thing with an id of its own
+  (`counter: Counter: { id }` is `To::Counter`), and `Topic(String)` for a channel. Things
+  outside (`files`, `clock`, an `Entity` that receives nothing) are not in it.
+- **`In`** has one variant per kind of event the program declares, its fields after
+  `to: To`.
+- **`Out`** has one variant per kind that reaches a thing outside: no `to` when where it goes
+  is known when compiling (`Show { count }` to `display`), `to: Id` when it is chosen as the
+  program runs (`Reply { to: Id, … }`). Where every kind sent out has one sender with an id,
+  `Out::from` says who sent it, for the host to answer there.
+- **`Id`**, when a field holds one, has a variant per statement with an id of its own, and
+  `Host(u64)` for those the host makes (a connection).
+- **`handle`** returns `Vec<Out>`; it returns `Result<Vec<Out>, Refusal>` when a value the
+  program keeps can come to have none (a `Float32` meeting a `Float64` in `Numeric`
+  arithmetic), and from then on refuses every event, since every value is a fold over every
+  event so far.
+
+## What it keeps
+
+Only what its readers need, updated in place. How a field reads its history (`events_in`, a
+list that only grows at its end, and the lists `for` and `[a, ..h]` make from it) says what it
+keeps:
+
+| The field | What `App` keeps |
+| --- | --- |
+| `events_in.len`, `[t for t: Toggle in events_in].len` | a count, `+= 1` |
+| `events_in is [.._, Delete, .._]` | a `bool`, set by the first |
+| `[e.id for e in events_in]`: a list read whole whose members are not events | a `Vec`, pushed |
+| `events_in[-1].text ?? ""`, `match events_in[-1] { … }` | the field's value, worked out again when an event arrives |
+| a field that reads its value one event earlier (a `Machine`'s `before`) | the thing's state, stepped |
+| a field read only by `events_out` through `events_in[-1]` | nothing |
+| a `Watch` | the value it last saw (`Option`) |
+
+A `Machine`'s state is a type with a start and a step, shared by every thing made from one
+definition: for the doors of [Machines](machines.md),
+
+```rust
+pub enum DoorState { Closed, Open, Locked }
+pub enum DoorEvent { Push, Lock, Unlock }
+
+impl DoorState {
+    pub const INIT: Self = DoorState::Closed;                // `Init`'s arm
+    pub const fn step(self, event: DoorEvent) -> Self {      // the definition's `match`
+        match (self, event) {
+            (DoorState::Closed, DoorEvent::Push) => DoorState::Open,
+            (DoorState::Open, DoorEvent::Push) => DoorState::Closed,
+            (DoorState::Closed, DoorEvent::Lock) => DoorState::Locked,
+            (DoorState::Locked, DoorEvent::Unlock) => DoorState::Closed,
+            _ => self,
+        }
+    }
+}
+```
+
+Arms of a `match` that cannot fit what is known when compiling are left out (`[_, Init]`
+never fits a step after the first). A state of one `Numeric` is stepped by a free function
+(`exp_filter_step`), whose arithmetic keeps exact numbers exact (`graph_std::Numeric`). The
+instance's parameters known when compiling (`smoothing: 0.2`) are folded into the step.
+
+## Events whose receiver is known
+
+An event whose receiver is known when compiling is not a value at run time: handing it to a
+thing is the thing's updates, written in place, and what the thing sends in answer
+(`events_out`, with `events_in[-1]` the event just heard) is delivered the same way, after
+them. For the counter and panel of [Receivers and senders](receivers-and-senders.md), with a
+watch that shows the count outside:
 
 ```rust
 pub enum To { Counter, Panel, Shown, Topic(String) }
-pub enum In { OnClick { to: To }, Increment { to: To }, /* … */ }
+pub enum In {
+    OnClick { to: To },
+    Increment { to: To },
+    CountChanged { to: To, old: Option<i64>, new: i64 },
+    Show { to: To, count: i64 },
+}
 pub enum Out { Show { count: i64 } }
 
 pub struct App { counter_count: i64, shown_watch: Option<i64> }
@@ -25,22 +94,38 @@ impl App {
     pub fn handle(&mut self, event: In) -> Vec<Out> {
         let mut out = Vec::new();
         match event {
-            In::OnClick { to: To::Counter } | In::Increment { to: To::Counter } /* … */ => {
-                self.counter_count += 1
-            }
-            // the panel answers a click with `Increment: { to: counter }`
-            In::OnClick { to: To::Panel } => self.counter_count += 1,
+            // the counter hears what is sent to it; the panel answers a click with
+            // `Increment: { to: counter }`
+            In::OnClick { to: To::Counter }
+            | In::Increment { to: To::Counter }
+            | In::CountChanged { to: To::Counter, .. }
+            | In::Show { to: To::Counter, .. }
+            | In::OnClick { to: To::Panel } => self.counter_count += 1,
+            In::CountChanged { to: To::Shown, new, .. } => out.push(Out::Show { count: new }),
             _ => {}
         }
-        if self.shown_watch != Some(self.counter_count) {
-            self.shown_watch = Some(self.counter_count);
-            out.push(Out::Show { count: self.counter_count });
-        }
+        self.watches(&mut out);
         out
+    }
+
+    /// After the run: each watch sends its event when its value changed.
+    fn watches(&mut self, out: &mut Vec<Out>) {
+        let new = self.counter_count;
+        if self.shown_watch != Some(new) {
+            self.shown_watch = Some(new);
+            out.push(Out::Show { count: new });
+        }
     }
 }
 ```
 
-These are hand-written targets (`crates/graph-codegen/tests/targets/events_counter.rs` and
-`events_door.rs`), each checked event by event against the runtime the REPL uses; the
-generator does not write them yet ([Not built yet](../limits/not-built-yet.md)).
+A door's `Push` is a call of its step; a `TimedDoor` that sends on its state keeps the state
+before the step in a local (`let before = self.garage;`), never stored. A reply to an id that
+arrived in a request (`to: r.conn`) is a `match` on the id: an arm per receiver among the ids,
+the rest out.
+
+The hand-written targets (`crates/graph-codegen/tests/targets/events_*.rs`) are what this is
+measured against, and every program is checked event by event against the runtime the REPL
+uses (`crates/graph/tests/events_rust.rs`). What is not built yet is in [Not built
+yet](../limits/not-built-yet.md): things made while the program runs (the rows of a list that
+grows by events), the page, and a run-time queue for events that answer each other.

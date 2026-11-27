@@ -6,10 +6,14 @@ What a program exports by its own `export` line and that needs one of these does
 the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
 is left out of the Rust items.
 
-- **The `App` of a program on events, written by the generator** ([In Rust](../state/in-rust.md)):
-  the runtime the REPL and the tests use hands events in and gets them out, and two Rust
-  targets are written by hand (a counter with a panel, two doors), but `graph!` does not write
-  an `App` yet.
+- **The `App` of a program on events, the rest** ([In Rust](../state/in-rust.md)): `graph!`
+  writes the `App` of the counter, the panel and its log, the doors, the form, the file
+  viewer, the timed door, the HTTP endpoint, the filter and the alarm. Not yet: things made
+  while the program runs (the rows of a list that grows by events, an `OrderedMap` of
+  `Receiver`s), the page (`BrowserPage`'s watches over a view), one event that sends several
+  events inside the program when each answers again (a run-time queue), events that may
+  answer each other without end (the limit as a Rust error), and watches whose events change
+  what the watches read.
 - **A page's keyed lists, watched as one part** ([The outside world](../state/the-outside-world.md)):
   `BrowserPage` watches each text and attribute of its view by its place; a list of rows that
   `keyed_changes` would move and remove by key needs the compiler to say where such a list

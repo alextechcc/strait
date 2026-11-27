@@ -1,0 +1,3907 @@
+//! A program on events, written as Rust (book: State, "In Rust"; `DESIGN_EVENTS.md`): one
+//! `App` that Rust makes with `App::new()` and hands one event at a time with
+//! `app.handle(e)`, an `enum In` of what can be handed in, an `enum Out` of what is sent to
+//! things outside the program, and what each thing keeps, updated in place.
+//!
+//! The rules it follows, none of them about a particular program or name:
+//!
+//! - **What is live.** The things are the program's statements made with the library's
+//!   `Receiver` or `Sender` (the runtime's two primitives, found as the runtime finds them:
+//!   by their literal in the library) that no other statement narrows. A statement with an
+//!   id of its own that is no thing is a kind of event (`In`), unless it is an `Entity`: then
+//!   it is a thing outside, and what is sent to it is an `Out`. `Topic`s are texts.
+//! - **What a thing keeps** follows from how each of its fields reads its history
+//!   (`events_in`, a list that only grows at its end, and lists made from it by `for` and
+//!   `[a, ..h]`):
+//!   - `h.len` is a count, stepped by one when `h` gains a member;
+//!   - `h is [.._, P, .._]` is a `bool`, set when a member that fits `P` arrives;
+//!   - a list made from the history whose members are not events is a `Vec`, pushed;
+//!   - a field that reads `h[-1]` (the newest member) is kept as its own value, worked out
+//!     again when `h` gains a member;
+//!   - a field that reads the value it had one member earlier (`s[-2]`, where `s` is the list
+//!     of the value itself worked out over each start of `h`: `[{ ..m, h: ^h[0..n] } for n in
+//!     1..h.len + 1]`) is kept too, and the fields doing so make the thing's state: a type
+//!     with a `const INIT` (worked out with `h` at its start) and a `step` (the fields worked
+//!     out from the state before and the newest member), shared by every thing made from the
+//!     same definition;
+//!   - everything else is worked out where it is read.
+//! - **Events whose receiver is known when compiling are not values at run time**: handing an
+//!   event to a thing is its updates written in place, and what it sends (its `events_out`,
+//!   with `events_in[-1]` the event just heard) is delivered the same way, after them; what
+//!   goes to a thing outside is pushed to `out`. Arms of a `match` that cannot fit what is
+//!   known when compiling are left out.
+//! - **Watches** keep the value they last saw (`Option`), compared after each handed-in event;
+//!   a change is the watch's event, delivered to the thing that declared it.
+
+use graph_compiler::Error;
+use graph_syntax::book as ast;
+use proc_macro2::{Group as TokGroup, Ident, Literal, Span, TokenStream, TokenTree};
+use quote::{format_ident, quote};
+use std::cell::{Cell as StdCell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+type R<T> = Result<T, Error>;
+
+fn not_built<T>(at: Span, what: impl Into<String>) -> R<T> {
+    if std::env::var_os("GRAPH_APP_TRACE").is_some() {
+        eprintln!("{}", std::backtrace::Backtrace::force_capture());
+    }
+    Err(Error::new(
+        "E-UNSUPPORTED",
+        at,
+        format!("not built yet in the Rust of a program on events: {}", what.into()),
+    ))
+}
+
+fn sp() -> Span {
+    Span::call_site()
+}
+
+/// The `App` of a program on events, or `None` when the program has no thing that receives or
+/// sends.
+pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
+    let lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
+    // a statement that leaves a field said only by its set is a definition, not a thing
+    // (`BrowserPage: Receiver: Sender: { view: Html, … }`)
+    let mut not_things = HashSet::new();
+    {
+        let l = Lowering::new(Model::new(program, &lib, &HashSet::new())?);
+        for t in &l.m.things {
+            let obj = t.obj.clone();
+            if !l.field_names(&obj).iter().all(|f| l.field_def(&obj, f).is_some()) {
+                not_things.insert(t.name.to_string());
+            }
+        }
+    }
+    let model = Model::new(program, &lib, &not_things)?;
+    if model.things.is_empty() {
+        return Ok(None);
+    }
+    let l = Lowering::new(model);
+    l.write().map(Some)
+}
+
+// ---------------------------------------------------------------- the program as written
+
+/// A kind of event: a statement with an id of its own that is no thing.
+struct KindDef<'a> {
+    name: &'a str,
+    /// Written in the program (not the library): one variant of `In`.
+    user: bool,
+    /// Its fields other than `id`, with the set each is written with.
+    fields: Vec<(&'a str, &'a ast::Expr)>,
+}
+
+/// A live thing: a statement made with `Receiver` or `Sender`.
+struct Thing<'a> {
+    name: &'a str,
+    /// Where its statement is written.
+    span: Span,
+    obj: Rc<Obj<'a>>,
+    /// It has an id of its own (`{ id }`): it can be addressed.
+    id: bool,
+    receiver: bool,
+    sender: bool,
+}
+
+struct Model<'a> {
+    user: HashMap<&'a str, Vec<&'a ast::Statement>>,
+    lib: HashMap<&'a str, Vec<&'a ast::Statement>>,
+    /// The library's literals the runtime knows: `Receiver`, `Sender`, `Watch`, `Entity`.
+    receiver: usize,
+    sender: usize,
+    watch: usize,
+    entity: usize,
+    kinds: Vec<KindDef<'a>>,
+    kind_of: HashMap<&'a str, usize>,
+    tags: Vec<&'a str>,
+    tag_of: HashMap<&'a str, usize>,
+    things: Vec<Thing<'a>>,
+    thing_of: HashMap<&'a str, usize>,
+    outside: Vec<&'a str>,
+    outside_of: HashMap<&'a str, usize>,
+    /// The name a literal gives the value it is a piece of (`m` of `Machine: m: { … }`),
+    /// read only inside that literal.
+    piece_self: RefCell<HashMap<usize, String>>,
+}
+
+fn key(e: &ast::Expr) -> usize {
+    e as *const ast::Expr as usize
+}
+
+/// The statements of a program, those of the files it includes after its own.
+fn statements<'a>(items: &'a [ast::Item], out: &mut Vec<&'a ast::Statement>) {
+    for it in items {
+        match it {
+            ast::Item::Statement(s) => out.push(s),
+            ast::Item::Scope(sc) => statements(&sc.items, out),
+            _ => {}
+        }
+    }
+}
+
+/// The first struct literal written at the top of a definition (`Receiver: r: { … }`).
+fn first_literal(e: &ast::Expr) -> Option<&ast::Expr> {
+    match &e.kind {
+        ast::ExprKind::Struct { .. } => Some(e),
+        ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
+            first_literal(left).or_else(|| first_literal(right))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a literal writes an id of its own: `{ id }`, `{ id: id }`.
+fn own_id(lit: &ast::Expr) -> bool {
+    let ast::ExprKind::Struct { entries } = &lit.kind else { return false };
+    entries.iter().any(|en| match en {
+        ast::Entry::Statement(st) => {
+            st.left.as_name().is_some_and(|n| n.name == "id") && matches!(st.right.kind, ast::ExprKind::Id { .. })
+        }
+        _ => false,
+    })
+}
+
+impl<'a> Model<'a> {
+    fn new(program: &'a ast::Program, lib: &'a ast::Program, not_things: &HashSet<String>) -> R<Model<'a>> {
+        let mut order = Vec::new();
+        statements(&program.items, &mut order);
+        let mut lib_order = Vec::new();
+        statements(&lib.items, &mut lib_order);
+        let mut user: HashMap<&str, Vec<&ast::Statement>> = HashMap::new();
+        for st in &order {
+            if let Some(n) = st.left.as_name() {
+                user.entry(n.name.as_str()).or_default().push(st);
+            }
+        }
+        let mut libm: HashMap<&str, Vec<&ast::Statement>> = HashMap::new();
+        for st in &lib_order {
+            if let Some(n) = st.left.as_name() {
+                libm.entry(n.name.as_str()).or_default().push(st);
+            }
+        }
+        let lit_of = |name: &str| -> usize {
+            libm.get(name)
+                .and_then(|v| v.iter().find_map(|st| first_literal(&st.right)))
+                .map(key)
+                .unwrap_or(0)
+        };
+        let (receiver, sender, watch, entity) = (lit_of("Receiver"), lit_of("Sender"), lit_of("Watch"), lit_of("Entity"));
+        let mut m = Model {
+            user,
+            lib: libm,
+            receiver,
+            sender,
+            watch,
+            entity,
+            kinds: Vec::new(),
+            kind_of: HashMap::new(),
+            tags: Vec::new(),
+            tag_of: HashMap::new(),
+            things: Vec::new(),
+            thing_of: HashMap::new(),
+            outside: Vec::new(),
+            outside_of: HashMap::new(),
+            piece_self: RefCell::new(HashMap::new()),
+        };
+        // the names other statements narrow: definitions, not things
+        let mut narrowed = HashSet::new();
+        for st in &order {
+            narrowed_in(&st.right, &mut narrowed);
+        }
+        for (stmts, is_lib) in [(&order, false), (&lib_order, true)] {
+            for st in stmts.iter() {
+                let Some(n) = st.left.as_name() else { continue };
+                let name = n.name.as_str();
+                if is_lib && m.user.contains_key(name) {
+                    continue;
+                }
+                if m.tag_of.contains_key(name) || m.kind_of.contains_key(name) || m.thing_of.contains_key(name) || m.outside_of.contains_key(name) {
+                    continue;
+                }
+                if matches!(st.right.kind, ast::ExprKind::Id { .. }) {
+                    m.tag_of.insert(name, m.tags.len());
+                    m.tags.push(name);
+                    continue;
+                }
+                let mut lits = Vec::new();
+                m.literals_named(&st.right, is_lib, Some(name), &mut lits, 0);
+                if lits.is_empty() {
+                    continue;
+                }
+                let own = first_literal(&st.right).is_some_and(own_id)
+                    || lits.iter().any(|(l, origin, _)| *origin == Some(name) && own_id(l));
+                let live = lits.iter().any(|(l, _, _)| key(l) == m.receiver || key(l) == m.sender);
+                let entity = lits.iter().any(|(l, _, _)| key(l) == m.entity);
+                if live {
+                    if is_lib || narrowed.contains(name) || not_things.contains(name) {
+                        continue;
+                    }
+                    let receiver = lits.iter().any(|(l, _, _)| key(l) == m.receiver);
+                    let sender = lits.iter().any(|(l, _, _)| key(l) == m.sender);
+                    let obj = Rc::new(Obj {
+                        pieces: lits.iter().map(|(l, origin, lib)| Piece::of(l, *origin, *lib)).collect(),
+                        thing: StdCell::new(Some(m.things.len())),
+                        given: Vec::new(),
+                    });
+                    m.thing_of.insert(name, m.things.len());
+                    m.things.push(Thing { name, span: st.span, obj, id: own, receiver, sender });
+                } else if own && entity {
+                    m.outside_of.insert(name, m.outside.len());
+                    m.outside.push(name);
+                } else if own {
+                    let mut fields = Vec::new();
+                    for (l, origin, _) in &lits {
+                        if *origin != Some(name) {
+                            continue;
+                        }
+                        let ast::ExprKind::Struct { entries } = &l.kind else { continue };
+                        for en in entries {
+                            if let ast::Entry::Statement(fs) = en {
+                                if let Some(f) = fs.left.as_name() {
+                                    if f.name != "id" && !fields.iter().any(|(x, _)| *x == f.name) {
+                                        fields.push((f.name.as_str(), &fs.right));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    m.kind_of.insert(name, m.kinds.len());
+                    m.kinds.push(KindDef { name, user: !is_lib, fields });
+                }
+            }
+        }
+        Ok(m)
+    }
+
+    /// The statements of a name: the program's, else the library's.
+    fn defs(&self, name: &str, lib_only: bool) -> Option<(Vec<&'a ast::Statement>, bool)> {
+        if !lib_only {
+            if let Some(v) = self.user.get(name) {
+                return Some((v.clone(), false));
+            }
+        }
+        self.lib.get(name).map(|v| (v.clone(), true))
+    }
+
+    /// The struct literals a definition is made of, in order (`Door: Machine: { … }` is
+    /// `Machine`'s literal, then `Door`'s), each with the statement it is written in.
+    fn literals(&self, e: &'a ast::Expr, lib: bool, out: &mut Vec<(&'a ast::Expr, Option<&'a str>, bool)>, depth: usize) {
+        self.literals_named(e, lib, None, out, depth)
+    }
+
+    fn literals_named(&self, e: &'a ast::Expr, lib: bool, origin: Option<&'a str>, out: &mut Vec<(&'a ast::Expr, Option<&'a str>, bool)>, depth: usize) {
+        if depth > 32 {
+            return;
+        }
+        match &e.kind {
+            ast::ExprKind::Struct { .. } => out.push((e, origin, lib)),
+            ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
+                // `m: { … }`: a name that names nothing names the value being defined
+                if let ast::ExprKind::Name(n) = &left.kind {
+                    if self.defs(&n.name, lib).is_none() {
+                        let from = out.len();
+                        self.literals_named(right, lib, origin, out, depth + 1);
+                        let mut ps = self.piece_self.borrow_mut();
+                        for (l, _, _) in &out[from..] {
+                            ps.entry(key(l)).or_insert_with(|| n.name.clone());
+                        }
+                        return;
+                    }
+                }
+                self.literals_named(left, lib, origin, out, depth + 1);
+                self.literals_named(right, lib, origin, out, depth + 1);
+            }
+            ast::ExprKind::Name(n) => {
+                if let Some((sts, is_lib)) = self.defs(&n.name, lib) {
+                    for st in sts {
+                        if first_literal(&st.right).is_some() || matches!(st.right.kind, ast::ExprKind::Name(_) | ast::ExprKind::Binary { op: ast::BinOp::Both, .. }) {
+                            let name = st.left.as_name().map(|x| x.name.as_str());
+                            self.literals_named(&st.right, is_lib, name, out, depth + 1);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The names written in `e` as operands of `:`.
+fn narrowed_in(e: &ast::Expr, out: &mut HashSet<String>) {
+    e.each(&mut |x| {
+        if let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &x.kind {
+            for side in [left, right] {
+                if let ast::ExprKind::Name(n) = &side.kind {
+                    out.insert(n.name.clone());
+                }
+            }
+        }
+    });
+}
+
+// ---------------------------------------------------------------- values while compiling
+
+#[derive(Clone)]
+struct Piece<'a> {
+    lit: &'a ast::Expr,
+    entries: &'a [ast::Entry],
+    env: Env<'a>,
+    /// The statement the literal is written in (`Door`), by which a state is named.
+    origin: Option<&'a str>,
+    lib: bool,
+}
+
+impl<'a> Piece<'a> {
+    fn of(lit: &'a ast::Expr, origin: Option<&'a str>, lib: bool) -> Piece<'a> {
+        let ast::ExprKind::Struct { entries } = &lit.kind else { unreachable!("a literal") };
+        Piece { lit, entries, env: if lib { Env::lib() } else { Env::default() }, origin, lib }
+    }
+}
+
+/// A struct value: its pieces, and the names it is known by inside them.
+struct Obj<'a> {
+    pieces: Vec<Piece<'a>>,
+    /// The live thing it is, if any.
+    thing: StdCell<Option<usize>>,
+    /// Fields given as values (by a copy, `{ ..x, … }`), after the pieces.
+    given: Vec<(String, SV<'a>)>,
+}
+
+#[derive(Clone, Default)]
+struct Env<'a>(Option<Rc<Frame<'a>>>);
+
+struct Frame<'a> {
+    kind: FrameKind<'a>,
+    up: Env<'a>,
+}
+
+enum FrameKind<'a> {
+    /// The library's scope: below it, only the library's names.
+    Lib,
+    Locals(Vec<(String, SV<'a>)>),
+    Obj(Rc<Obj<'a>>),
+}
+
+impl<'a> Env<'a> {
+    fn lib() -> Env<'a> {
+        Env(Some(Rc::new(Frame { kind: FrameKind::Lib, up: Env(None) })))
+    }
+    fn push(&self, kind: FrameKind<'a>) -> Env<'a> {
+        Env(Some(Rc::new(Frame { kind, up: self.clone() })))
+    }
+    fn locals(&self, binds: Vec<(String, SV<'a>)>) -> Env<'a> {
+        if binds.is_empty() {
+            self.clone()
+        } else {
+            self.push(FrameKind::Locals(binds))
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Num {
+    Int(i128),
+    /// An exact number that is not whole: numerator and denominator (`> 1`), in lowest terms.
+    Ratio(i128, i128),
+}
+
+fn gcd(a: i128, b: i128) -> i128 {
+    if b == 0 { a.abs() } else { gcd(b, a % b) }
+}
+
+impl Num {
+    fn parse(text: &str) -> Option<Num> {
+        let t: String = text.chars().filter(|c| *c != '_').collect();
+        if t.contains(['e', 'E']) {
+            return None;
+        }
+        match t.split_once('.') {
+            None => t.parse().ok().map(Num::Int),
+            Some((a, b)) => {
+                let d = 10i128.checked_pow(b.len() as u32)?;
+                let neg = a.starts_with('-');
+                let whole: i128 = a.trim_start_matches('-').parse().unwrap_or(0);
+                let frac: i128 = if b.is_empty() { 0 } else { b.parse().ok()? };
+                let n = whole.checked_mul(d)?.checked_add(frac)?;
+                Some(Num::of(if neg { -n } else { n }, d))
+            }
+        }
+    }
+    /// `n / d`, in lowest terms.
+    fn of(n: i128, d: i128) -> Num {
+        let g = gcd(n, d).max(1);
+        let (n, d) = if d < 0 { (-n / g, -d / g) } else { (n / g, d / g) };
+        if d == 1 { Num::Int(n) } else { Num::Ratio(n, d) }
+    }
+    fn parts(self) -> (i128, i128) {
+        match self {
+            Num::Int(i) => (i, 1),
+            Num::Ratio(n, d) => (n, d),
+        }
+    }
+    fn f(self) -> f64 {
+        let (n, d) = self.parts();
+        n as f64 / d as f64
+    }
+}
+
+/// The Rust type of a value worked out at run time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Ty {
+    I32,
+    I64,
+    F64,
+    Bool,
+    Str,
+    /// One of some ids the program names (`Closed | Open | Locked`): a generated `enum`.
+    Tags(usize),
+    Opt(Box<Ty>),
+    /// An event of one kind, kept whole (`request: Read`): a generated struct.
+    Event(usize),
+    /// One of the kinds a state steps on (`DoorEvent`), by state.
+    Steps(usize),
+    /// A state of several fields, by state.
+    State(usize),
+    /// The kind of an event (`e.id`).
+    KindId,
+    Vec(Box<Ty>),
+    /// An id: of a thing the program names, or one the host made (`Id`).
+    Id,
+    /// The library's `Numeric`: an exact number or a float of either kind
+    /// (`graph_std::Numeric`).
+    Numeric,
+}
+
+/// A value worked out at run time: Rust tokens and their type.
+struct RustV {
+    ts: TokenStream,
+    ty: Ty,
+    /// A place (`self.x`): copied or cloned where a value is wanted.
+    place: bool,
+}
+
+/// An event whose kind is known when compiling.
+struct EventV<'a> {
+    kind: usize,
+    fields: Vec<(String, SV<'a>)>,
+    to: Option<SV<'a>>,
+}
+
+/// A value chosen at run time by a `match`: the scrutinee, and per arm its pattern, guard and
+/// value.
+struct Cases<'a> {
+    scrut: TokenStream,
+    arms: Vec<(TokenStream, Option<TokenStream>, SV<'a>)>,
+}
+
+/// A list that only grows at its end: a thing's `events_in`, or a list made from one by `for`
+/// (`stages`) and by members written before it (`prefix`).
+struct Hist<'a> {
+    owner: usize,
+    /// Each `for` over it: the pattern a member must fit, and what it becomes.
+    stages: Vec<(&'a ast::Pattern, Option<&'a ast::Expr>, Env<'a>)>,
+    /// Members before every member of the history, already through `stages`.
+    prefix: Vec<SV<'a>>,
+    /// The expression that made it: one history, however often it is read.
+    key: usize,
+}
+
+/// A state's value at run time, `self` in its `step` or the value before a step.
+struct StateV<'a> {
+    ts: TokenStream,
+    state: usize,
+    /// Fields written over it (`{ ..before, x: … }`).
+    over: Vec<(String, SV<'a>)>,
+}
+
+#[derive(Clone)]
+enum SV<'a> {
+    Num(Num),
+    Text(Rc<str>),
+    Bool(bool),
+    NoneV,
+    Tag(usize),
+    Kind(usize),
+    Outside(usize),
+    Thing(usize),
+    List(Rc<Vec<SV<'a>>>),
+    Obj(Rc<Obj<'a>>),
+    Event(Rc<EventV<'a>>),
+    Rust(Rc<RustV>),
+    Cases(Rc<Cases<'a>>),
+    Hist(Rc<Hist<'a>>),
+    /// The list of a value worked out over each start of one of its histories.
+    Scan(Rc<Obj<'a>>, String),
+    State(Rc<StateV<'a>>),
+    /// A library name that is a set (`Int`, `Str`, `Event`).
+    Set(&'a str),
+    /// `id`, being made.
+    NewId,
+    /// A value the Rust cannot have here (why): an error only where it is used.
+    Unknown(&'static str),
+}
+
+impl<'a> SV<'a> {
+    fn rust(ts: TokenStream, ty: Ty) -> SV<'a> {
+        SV::Rust(Rc::new(RustV { ts, ty, place: false }))
+    }
+    fn place(ts: TokenStream, ty: Ty) -> SV<'a> {
+        SV::Rust(Rc::new(RustV { ts, ty, place: true }))
+    }
+    fn is_static(&self) -> bool {
+        !matches!(self, SV::Rust(_) | SV::Cases(_) | SV::State(_))
+    }
+    fn list(v: Vec<SV<'a>>) -> SV<'a> {
+        SV::List(Rc::new(v))
+    }
+}
+
+/// The moment a value is worked out for.
+#[derive(Clone)]
+enum Moment<'a> {
+    /// Before any event: each history at its start.
+    Init,
+    /// Now, from what the things keep.
+    Now,
+    /// `thing` has just heard `event`: working out what it keeps (`Update`) or what it sends
+    /// (`Send`, after the updates).
+    Heard { thing: usize, event: SV<'a>, send: bool },
+    /// In the `step` of a state: `self` the state before, `event` the event stepped on.
+    Step { state: usize, event: SV<'a> },
+}
+
+// ---------------------------------------------------------------- what the program keeps
+
+enum What<'a> {
+    Count(Rc<Hist<'a>>),
+    Any(Rc<Hist<'a>>, &'a ast::Pattern, Env<'a>),
+    List(Rc<Hist<'a>>),
+    /// A field worked out again each time the history gains a member.
+    Field(String, Rc<Hist<'a>>),
+    /// The thing's state.
+    State(usize),
+}
+
+struct Kept<'a> {
+    thing: usize,
+    /// What it is kept for: a field, or an expression inside one.
+    key: (usize, String),
+    name: Ident,
+    ty: Ty,
+    init: SV<'a>,
+    what: What<'a>,
+    doc: String,
+}
+
+/// A state: the fields a definition's things keep that read their own earlier value.
+struct State<'a> {
+    /// The definition that writes the fields (`Door`).
+    def: String,
+    fields: Vec<(String, Ty)>,
+    /// The history it steps on.
+    hist: Rc<Hist<'a>>,
+    things: Vec<usize>,
+    /// The kinds it steps on.
+    kinds: Vec<usize>,
+    ty_name: Ident,
+    event_name: Ident,
+    /// Its step may have no value (`Numeric` arithmetic): `Option`.
+    fallible: bool,
+    /// Its start, where it is no `const` (written in `App::new`).
+    init: Option<TokenStream>,
+}
+
+impl State<'_> {
+    /// Its value is a type the expansion makes (an `enum` of ids, a struct of several
+    /// fields): the start is a `const INIT` and the step a `fn step` of it; else they are
+    /// free (`{def}_step`).
+    fn hosted(&self) -> bool {
+        self.fields.len() != 1 || matches!(self.fields[0].1, Ty::Tags(_))
+    }
+    fn step_fn(&self) -> Ident {
+        format_ident!("{}_step", snake(&self.def))
+    }
+}
+
+fn snake(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c.is_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A generated `enum` of ids.
+struct TagEnum {
+    name: Ident,
+    tags: Vec<usize>,
+}
+
+/// One variant of `Out`: a kind sent to a thing outside, by whom.
+struct OutV {
+    kind: usize,
+    /// The thing outside, when every one of its kind goes there.
+    to: Option<usize>,
+    /// Who sends it, when known: one thing with an id.
+    from: Vec<Option<usize>>,
+    /// Where it goes is chosen at run time: it carries `to: Id`.
+    dynamic: bool,
+}
+
+/// What stops the evaluation of a field so that it is kept: it reads the newest member of a
+/// history (or the value before), which only a kept value remembers.
+struct NeedsKeeping<'a> {
+    hist: Rc<Hist<'a>>,
+}
+
+struct Lowering<'a> {
+    m: Model<'a>,
+    kept: RefCell<Vec<Kept<'a>>>,
+    states: RefCell<Vec<State<'a>>>,
+    enums: RefCell<Vec<TagEnum>>,
+    /// Kinds used as a Rust type (a field `request: Read`): a struct each.
+    event_types: RefCell<BTreeSet<usize>>,
+    kind_enum: StdCell<bool>,
+    id_enum: StdCell<bool>,
+    outs: RefCell<Vec<OutV>>,
+    /// Set when a field's evaluation needs keeping.
+    signal: RefCell<Option<NeedsKeeping<'a>>>,
+    /// Set when `before` is read (in `Init`: a value that reads its own earlier value).
+    before_read: StdCell<bool>,
+    /// Set when Rust is written that may have no value (`?`).
+    fallible: StdCell<bool>,
+    /// The things whose state before the event is read while sending (`let before = …`).
+    befores: RefCell<BTreeSet<usize>>,
+    /// The deliveries being written, to find cycles: (kind, thing).
+    stack: RefCell<Vec<(usize, usize)>>,
+}
+
+const KEEP: &str = "E-APP-KEEP";
+
+impl<'a> Lowering<'a> {
+    fn new(m: Model<'a>) -> Lowering<'a> {
+        Lowering {
+            m,
+            kept: RefCell::new(Vec::new()),
+            states: RefCell::new(Vec::new()),
+            enums: RefCell::new(Vec::new()),
+            event_types: RefCell::new(BTreeSet::new()),
+            kind_enum: StdCell::new(false),
+            id_enum: StdCell::new(false),
+            outs: RefCell::new(Vec::new()),
+            signal: RefCell::new(None),
+            before_read: StdCell::new(false),
+            fallible: StdCell::new(false),
+            befores: RefCell::new(BTreeSet::new()),
+            stack: RefCell::new(Vec::new()),
+        }
+    }
+
+    // ------------------------------------------------------------ names
+
+    fn lookup(&self, name: &str, env: &Env<'a>, at: Span, m: &Moment<'a>, skip_obj: u32) -> R<SV<'a>> {
+        let mut cur = env.0.clone();
+        let mut lib = false;
+        let mut skip = skip_obj;
+        while let Some(f) = cur {
+            match &f.kind {
+                FrameKind::Lib => {
+                    lib = true;
+                    break;
+                }
+                FrameKind::Locals(binds) => {
+                    if let Some((_, v)) = binds.iter().rev().find(|(n, _)| n == name) {
+                        return Ok(v.clone());
+                    }
+                }
+                FrameKind::Obj(o) => {
+                    if self.has_field(o, name) {
+                        if skip > 0 {
+                            skip -= 1;
+                        } else {
+                            return self.field(&self.obj_value(o), name, at, m);
+                        }
+                    }
+                }
+            }
+            cur = f.up.0.clone();
+        }
+        self.top(name, lib, at, m)
+    }
+
+    /// Whether a name written in a pattern names something already (then the pattern tests
+    /// the value against it) or is a new name for the value.
+    fn names_something(&self, name: &str, env: &Env<'a>) -> bool {
+        let mut cur = env.0.clone();
+        let mut lib = false;
+        while let Some(f) = cur {
+            match &f.kind {
+                FrameKind::Lib => {
+                    lib = true;
+                    break;
+                }
+                FrameKind::Locals(binds) => {
+                    if binds.iter().any(|(n, _)| n == name) {
+                        return true;
+                    }
+                }
+                FrameKind::Obj(o) => {
+                    if self.has_field(o, name) {
+                        return true;
+                    }
+                }
+            }
+            cur = f.up.0.clone();
+        }
+        self.m.defs(name, lib).is_some()
+    }
+
+    fn obj_value(&self, o: &Rc<Obj<'a>>) -> SV<'a> {
+        match o.thing.get() {
+            Some(t) => SV::Thing(t),
+            None => SV::Obj(o.clone()),
+        }
+    }
+
+    /// A name of the program or the library, as a value.
+    fn top(&self, name: &str, lib: bool, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        let Some((sts, is_lib)) = self.m.defs(name, lib) else {
+            return not_built(at, format!("the name `{name}`, which names nothing the program on events can read"));
+        };
+        if is_lib {
+            match name {
+                "None" => return Ok(SV::NoneV),
+                "true" => return Ok(SV::Bool(true)),
+                "false" => return Ok(SV::Bool(false)),
+                _ => {}
+            }
+        }
+        if let Some(&i) = self.m.tag_of.get(name) {
+            return Ok(SV::Tag(i));
+        }
+        if let Some(&i) = self.m.kind_of.get(name) {
+            return Ok(SV::Kind(i));
+        }
+        if let Some(&i) = self.m.thing_of.get(name) {
+            return Ok(SV::Thing(i));
+        }
+        if let Some(&i) = self.m.outside_of.get(name) {
+            return Ok(SV::Outside(i));
+        }
+        let st = sts[0];
+        if first_literal(&st.right).is_some() {
+            let mut lits = Vec::new();
+            self.m.literals(&st.right, is_lib, &mut lits, 0);
+            return Ok(SV::Obj(Rc::new(Obj {
+                pieces: lits.iter().map(|(l, o, lb)| Piece::of(l, *o, *lb)).collect(),
+                thing: StdCell::new(None),
+                given: Vec::new(),
+            })));
+        }
+        if is_lib {
+            return Ok(SV::Set(st.left.as_name().map(|n| n.name.as_str()).unwrap_or("")));
+        }
+        self.eval(&st.right, &Env::default(), m)
+    }
+
+    // ------------------------------------------------------------ fields
+
+    fn has_field(&self, o: &Obj<'a>, name: &str) -> bool {
+        o.given.iter().any(|(n, _)| n == name)
+            || o.pieces.iter().any(|p| {
+                p.entries.iter().any(|en| match en {
+                    ast::Entry::Statement(st) => left_names(&st.left).contains(&name),
+                    ast::Entry::Copy { .. } => false,
+                })
+            })
+    }
+
+    /// The fields of a struct value, in the order written.
+    fn field_names(&self, o: &Obj<'a>) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for p in &o.pieces {
+            for en in p.entries {
+                if let ast::Entry::Statement(st) = en {
+                    for n in left_names(&st.left) {
+                        if !out.iter().any(|x| x == n) {
+                            out.push(n.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        for (n, _) in &o.given {
+            if !out.contains(n) {
+                out.push(n.clone());
+            }
+        }
+        out
+    }
+
+    /// Where a field of a struct value is said: the last piece that gives it a value (one
+    /// that only says its set gives the set).
+    fn field_def(&self, o: &Rc<Obj<'a>>, name: &str) -> Option<FDef<'a>> {
+        if let Some((_, v)) = o.given.iter().rev().find(|(n, _)| n == name) {
+            return Some(FDef::Given(v.clone()));
+        }
+        let mut set: Option<(SetSrc<'a>, Env<'a>)> = None;
+        let mut found = None;
+        'pieces: for p in o.pieces.iter().rev() {
+            for en in p.entries.iter().rev() {
+                let ast::Entry::Statement(st) = en else { continue };
+                let env = self.piece_env(p, o);
+                match &st.left {
+                    ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) if n.name == name => {
+                        if self.set_only(&st.right, &env) {
+                            if set.is_none() {
+                                set = Some((SetSrc::Expr(&st.right), env));
+                            }
+                            continue;
+                        }
+                        found = Some(FDef::Expr { expr: &st.right, env, piece: p.clone(), set: None });
+                        break 'pieces;
+                    }
+                    ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Struct { fields }, .. }) => {
+                        if let Some(fp) = fields.iter().find(|f| f.field.name == name) {
+                            if set.is_none() {
+                                set = match &fp.pattern.kind {
+                                    ast::PatternKind::Test(e) => Some((SetSrc::Expr(e), env.clone())),
+                                    ast::PatternKind::Within { set, .. } => Some((SetSrc::Expr(set), env.clone())),
+                                    ast::PatternKind::Name(n) if self.names_something(&n.name, &env) => Some((SetSrc::Name(n), env.clone())),
+                                    _ => None,
+                                };
+                            }
+                            found = Some(FDef::Part { expr: &st.right, field: fp.field.name.clone(), env, piece: p.clone(), set: None });
+                            break 'pieces;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found.map(|f| f.with_set(set))
+    }
+
+    /// Where a piece's statements are read: the fields of the whole value, and the name the
+    /// piece gives it.
+    fn piece_env(&self, p: &Piece<'a>, o: &Rc<Obj<'a>>) -> Env<'a> {
+        let env = p.env.push(FrameKind::Obj(o.clone()));
+        match self.m.piece_self.borrow().get(&key(p.lit)) {
+            Some(n) => env.locals(vec![(n.clone(), self.obj_value(o))]),
+            None => env,
+        }
+    }
+
+    /// Whether an expression only says a set (`[Event; _]`, `_`, `Str`, `Address`): a field
+    /// written so is given its value elsewhere.
+    fn set_only(&self, e: &ast::Expr, env: &Env<'a>) -> bool {
+        // a name of a local or a field is a value
+        if let ast::ExprKind::Name(n) = &e.kind {
+            let mut cur = env.0.clone();
+            while let Some(f) = cur {
+                match &f.kind {
+                    FrameKind::Lib => break,
+                    FrameKind::Locals(binds) if binds.iter().any(|(x, _)| *x == n.name) => return false,
+                    FrameKind::Obj(o) if self.has_field(o, &n.name) => return false,
+                    _ => {}
+                }
+                cur = f.up.0.clone();
+            }
+        }
+        self.set_only_at(e, env_is_lib(env), 0)
+    }
+
+    fn set_only_at(&self, e: &ast::Expr, lib: bool, depth: usize) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        match &e.kind {
+            ast::ExprKind::Any => true,
+            ast::ExprKind::Repeat { count, .. } => matches!(count.kind, ast::ExprKind::Any),
+            ast::ExprKind::Binary { op: ast::BinOp::Either, left, right, .. } => {
+                self.set_only_at(left, lib, depth + 1) && self.set_only_at(right, lib, depth + 1)
+            }
+            ast::ExprKind::Name(n) => {
+                let name = n.name.as_str();
+                if self.m.outside_of.contains_key(name) || self.m.kind_of.contains_key(name) || self.m.thing_of.contains_key(name) || self.m.tag_of.contains_key(name) {
+                    return false;
+                }
+                match self.m.defs(name, lib) {
+                    Some((sts, true)) => !matches!(name, "None" | "true" | "false") && !sts.iter().any(|s| matches!(s.right.kind, ast::ExprKind::Id { .. })),
+                    // a name of the program that says a set (`Shown: Html | …`)
+                    // (or a struct the program defines: any value of it)
+                    Some((sts, false)) => sts.iter().all(|s| first_literal(&s.right).is_some() || self.set_only_at(&s.right, false, depth + 1)),
+                    // the language's own sets (`Str`, `Id`)
+                    None => true,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// The field `name` of a value, at moment `m`.
+    fn field(&self, v: &SV<'a>, name: &str, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        match v {
+            SV::Thing(t) => self.thing_field(*t, name, at, m),
+            SV::Obj(o) => self.obj_field(o, name, at, m),
+            SV::Event(e) => {
+                if name == "id" {
+                    return Ok(SV::Kind(e.kind));
+                }
+                if name == "to" {
+                    return Ok(e.to.clone().unwrap_or(SV::NoneV));
+                }
+                Ok(e.fields.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()).unwrap_or(SV::NoneV))
+            }
+            SV::Kind(k) => {
+                if name == "id" {
+                    return Ok(SV::Kind(*k));
+                }
+                Ok(SV::NoneV)
+            }
+            SV::NoneV => Ok(SV::NoneV),
+            SV::Unknown(w) => Ok(SV::Unknown(w)),
+            SV::List(xs) => match name {
+                "len" => Ok(SV::Num(Num::Int(xs.len() as i128))),
+                _ => not_built(at, format!("the field `{name}` of a list")),
+            },
+            SV::Hist(h) => match name {
+                "len" => self.count(h, at, m),
+                _ => not_built(at, format!("the field `{name}` of a thing's history")),
+            },
+            SV::State(s) => self.state_field(s, name, at),
+            SV::Cases(c) => {
+                let mut arms = Vec::new();
+                for (p, g, x) in &c.arms {
+                    arms.push((p.clone(), g.clone(), self.field(x, name, at, m)?));
+                }
+                Ok(SV::Cases(Rc::new(Cases { scrut: c.scrut.clone(), arms })))
+            }
+            SV::Rust(r) => match (&r.ty, name) {
+                (Ty::Event(k), f) => {
+                    let ty = self.kind_field_ty(*k, f, at)?;
+                    let fi = field_ident(f);
+                    let ts = &r.ts;
+                    Ok(SV::place(quote!(#ts.#fi), ty))
+                }
+                (Ty::Vec(_), "len") => {
+                    let ts = &r.ts;
+                    Ok(SV::rust(quote!(#ts.len() as i64), Ty::I64))
+                }
+                (Ty::Str, "len") => {
+                    let ts = &r.ts;
+                    Ok(SV::rust(quote!(#ts.chars().count() as i64), Ty::I64))
+                }
+                _ => not_built(at, format!("the field `{name}` of a value of Rust type {:?}", r.ty)),
+            },
+            _ => not_built(at, format!("the field `{name}` of this value")),
+        }
+    }
+
+    fn obj_field(&self, o: &Rc<Obj<'a>>, name: &str, _at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        match self.field_def(o, name) {
+            Some(d) => self.eval_def(&d, m),
+            None => Ok(SV::NoneV),
+        }
+    }
+
+    fn eval_def(&self, d: &FDef<'a>, m: &Moment<'a>) -> R<SV<'a>> {
+        match d {
+            FDef::Given(v) => Ok(v.clone()),
+            FDef::Expr { expr, env, .. } => self.eval(expr, env, m),
+            FDef::Part { expr, field, env, .. } => {
+                let v = self.eval(expr, env, m)?;
+                self.field(&v, field, expr.span, m)
+            }
+        }
+    }
+
+    /// A state of one field, nothing written over it, as that field's value.
+    fn state_as_value(&self, v: &SV<'a>) -> Option<SV<'a>> {
+        let SV::State(s) = v else { return None };
+        let states = self.states.borrow();
+        let st = &states[s.state];
+        if st.fields.len() != 1 || !s.over.is_empty() {
+            return None;
+        }
+        Some(SV::rust(s.ts.clone(), st.fields[0].1.clone()))
+    }
+
+    fn state_field(&self, s: &StateV<'a>, name: &str, at: Span) -> R<SV<'a>> {
+        if let Some((_, v)) = s.over.iter().find(|(n, _)| n == name) {
+            return Ok(v.clone());
+        }
+        let states = self.states.borrow();
+        let st = &states[s.state];
+        let Some((_, ty)) = st.fields.iter().find(|(n, _)| n == name) else {
+            return not_built(at, format!("`{name}` of a state that keeps no such field"));
+        };
+        let ts = &s.ts;
+        if st.fields.len() == 1 {
+            Ok(SV::rust(ts.clone(), ty.clone()))
+        } else {
+            let f = field_ident(name);
+            Ok(SV::rust(quote!(#ts.#f), ty.clone()))
+        }
+    }
+
+    /// A field of a live thing: what it keeps, or worked out from what it keeps.
+    fn thing_field(&self, t: usize, name: &str, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        let thing = &self.m.things[t];
+        let obj = thing.obj.clone();
+        // the history: the runtime's delivery
+        if name == "events_in" && thing.receiver {
+            if let Some(FDef::Expr { piece, expr, .. }) = self.field_def(&obj, name) {
+                if key(piece.lit) == self.m.receiver {
+                    return Ok(SV::Hist(Rc::new(Hist { owner: t, stages: Vec::new(), prefix: Vec::new(), key: key(expr) })));
+                }
+            }
+        }
+        if name == "listens_to" && self.field_def(&obj, name).is_none() {
+            return Ok(SV::list(Vec::new()));
+        }
+        // a state's field, in its step: worked out again
+        let in_step = matches!(m, Moment::Step { .. });
+        if let Some(k) = self.kept_for(t, &(0, name.to_string())) {
+            if !in_step || !matches!(self.kept.borrow()[k].what, What::State(_)) {
+                return Ok(self.read_kept(k, name, m));
+            }
+        }
+        let Some(d) = self.field_def(&obj, name) else {
+            return Ok(SV::NoneV);
+        };
+        if matches!(m, Moment::Init | Moment::Step { .. }) || matches!(m, Moment::Heard { thing, send: false, .. } if *thing == t) {
+            return self.eval_def(&d, m);
+        }
+        match self.eval_def(&d, m) {
+            Ok(v) => Ok(v),
+            // (a field of the library's, such as `before`, is read through: what reads it
+            // is kept)
+            Err(e) if e.code == KEEP && !d.piece().is_some_and(|p| p.lib) => {
+                let Some(sig) = self.signal.borrow_mut().take() else { return Err(e) };
+                let k = self.keep_field(t, name, &d, sig.hist, at)?;
+                Ok(self.read_kept(k, name, m))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn kept_for(&self, t: usize, k: &(usize, String)) -> Option<usize> {
+        self.kept.borrow().iter().position(|c| c.thing == t && (c.key == *k || matches!(&c.what, What::State(s) if k.0 == 0 && self.states.borrow()[*s].fields.iter().any(|(n, _)| *n == k.1))))
+    }
+
+    /// What a kept value reads as at moment `m`.
+    fn read_kept(&self, k: usize, field: &str, m: &Moment<'a>) -> SV<'a> {
+        let kept = self.kept.borrow();
+        let c = &kept[k];
+        if let Moment::Init = m {
+            if let What::State(s) = &c.what {
+                // the state's start, as a value
+                let _ = s;
+                return c.init.clone();
+            }
+            return c.init.clone();
+        }
+        let n = &c.name;
+        match &c.what {
+            What::State(s) => {
+                let states = self.states.borrow();
+                let st = &states[*s];
+                let ty = st.fields.iter().find(|(f, _)| f == field).map(|(_, t)| t.clone()).unwrap_or(Ty::Bool);
+                if st.fields.len() == 1 {
+                    SV::place(quote!(self.#n), ty)
+                } else {
+                    let f = field_ident(field);
+                    SV::place(quote!(self.#n.#f), ty)
+                }
+            }
+            _ => SV::place(quote!(self.#n), c.ty.clone()),
+        }
+    }
+
+    /// Keeps a field that reads the newest member of `hist` (or the value before it).
+    fn keep_field(&self, t: usize, name: &str, d: &FDef<'a>, hist: Rc<Hist<'a>>, at: Span) -> R<usize> {
+        if hist.owner != t {
+            return not_built(at, format!("`{name}` reads the newest event of another thing"));
+        }
+        self.before_read.set(false);
+        let init = self.eval_def(d, &Moment::Init)?;
+        // and as one member arrives (its fields not known): whether `before` is read then
+        if let Some(&k) = self.kinds_of(&hist).first() {
+            let fields = self.m.kinds[k].fields.iter().map(|(f, _)| (f.to_string(), SV::Unknown("a probe"))).collect();
+            let e = SV::Event(Rc::new(EventV { kind: k, fields, to: None }));
+            let _ = self.eval_def(d, &Moment::Heard { thing: t, event: e, send: false });
+        }
+        let reads_before = self.before_read.get();
+        let set = d.set();
+        let thing_name = self.m.things[t].name;
+        if reads_before {
+            let def = d.origin().unwrap_or(thing_name).to_string();
+            let ty = match &set {
+                Some((e, env)) => self.ty_of_src(*e, env, &def, name)?,
+                None => self.ty_of_value(&init, at)?,
+            };
+            // the state of this definition over this history
+            let s = {
+                let mut states = self.states.borrow_mut();
+                match states.iter().position(|s| s.def == def && s.hist.key == hist.key) {
+                    Some(s) => s,
+                    None => {
+                        let kinds = self.kinds_of(&hist);
+                        states.push(State {
+                            def: def.clone(),
+                            fields: Vec::new(),
+                            hist: hist.clone(),
+                            things: Vec::new(),
+                            kinds,
+                            ty_name: format_ident!("{}State", camel(&def)),
+                            event_name: format_ident!("{}Event", camel(&def)),
+                            fallible: false,
+                            init: None,
+                        });
+                        states.len() - 1
+                    }
+                }
+            };
+            {
+                let mut states = self.states.borrow_mut();
+                if !states[s].fields.iter().any(|(n, _)| n == name) {
+                    states[s].fields.push((name.to_string(), ty.clone()));
+                }
+                if !states[s].things.contains(&t) {
+                    states[s].things.push(t);
+                }
+            }
+            if let Some(k) = self.kept.borrow().iter().position(|c| c.thing == t && matches!(c.what, What::State(x) if x == s)) {
+                return Ok(k);
+            }
+            let mut kept = self.kept.borrow_mut();
+            kept.push(Kept {
+                thing: t,
+                key: (hist.key, "#state".into()),
+                name: field_ident(thing_name),
+                ty: Ty::State(s),
+                init,
+                what: What::State(s),
+                doc: format!("`{thing_name}`: its state"),
+            });
+            return Ok(kept.len() - 1);
+        }
+        let ty = match &set {
+            Some((e, env)) => self.ty_of_src(*e, env, thing_name, name)?,
+            None => self.ty_of_value(&init, at)?,
+        };
+        let mut kept = self.kept.borrow_mut();
+        kept.push(Kept {
+            thing: t,
+            key: (0, name.to_string()),
+            name: format_ident!("{}_{}", thing_name, name),
+            ty,
+            init,
+            what: What::Field(name.to_string(), hist),
+            doc: format!("`{thing_name}.{name}`"),
+        });
+        Ok(kept.len() - 1)
+    }
+
+    /// Something kept for an expression over a history (a count, "one has arrived", a list).
+    fn keep_form(&self, h: &Rc<Hist<'a>>, form: &str, what: impl FnOnce() -> What<'a>, ty: Ty, init: SV<'a>, at: Span) -> R<SV<'a>> {
+        let t = h.owner;
+        let k = (h.key, form.to_string());
+        if let Some(i) = self.kept_for(t, &k) {
+            return Ok(self.read_kept(i, form, &Moment::Now));
+        }
+        let _ = at;
+        let thing_name = self.m.things[t].name;
+        let n = self.kept.borrow().iter().filter(|c| c.thing == t).count();
+        let name = format_ident!("{}_{}", thing_name, if n == 0 { form.to_string() } else { format!("{form}_{n}") });
+        let mut kept = self.kept.borrow_mut();
+        kept.push(Kept { thing: t, key: k, name, ty, init, what: what(), doc: format!("`{thing_name}`: {form}") });
+        let i = kept.len() - 1;
+        drop(kept);
+        Ok(self.read_kept(i, form, &Moment::Now))
+    }
+
+    fn count(&self, h: &Rc<Hist<'a>>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        match m {
+            Moment::Init => Ok(SV::Num(Num::Int(h.prefix.len() as i128))),
+            Moment::Step { .. } => not_built(at, "a count read in a machine's step"),
+            _ => {
+                let init = SV::Num(Num::Int(h.prefix.len() as i128));
+                let hh = h.clone();
+                self.keep_form(h, "count", move || What::Count(hh), Ty::I64, init, at)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ histories
+
+    /// What `e` becomes as a member of `h`, if it fits.
+    fn member(&self, h: &Hist<'a>, e: &SV<'a>, m: &Moment<'a>) -> R<Option<SV<'a>>> {
+        let mut v = e.clone();
+        for (p, body, env) in &h.stages {
+            match self.pat(&v, p, env, m)? {
+                PatR::No => return Ok(None),
+                PatR::Yes(binds) => {
+                    if let Some(b) = body {
+                        v = self.eval(b, &env.locals(binds), m)?;
+                    }
+                }
+                PatR::Rust { .. } => return not_built(p.span, "a history whose members are chosen as the program runs"),
+            }
+        }
+        Ok(Some(v))
+    }
+
+    /// The kinds of event a history gains a member for.
+    fn kinds_of(&self, h: &Hist<'a>) -> Vec<usize> {
+        let mut out = Vec::new();
+        for k in 0..self.m.kinds.len() {
+            if !self.m.kinds[k].user {
+                continue;
+            }
+            let e = SV::Kind(k);
+            match self.member(h, &e, &Moment::Init) {
+                Ok(Some(_)) => out.push(k),
+                Ok(None) => {}
+                Err(err) => {
+                    if std::env::var_os("GRAPH_APP_DEBUG").is_some() {
+                        eprintln!("kinds_of {}: {}", self.m.kinds[k].name, err.message);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn newest(&self, h: &Rc<Hist<'a>>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        match m {
+            Moment::Init => Ok(h.prefix.last().cloned().unwrap_or(SV::NoneV)),
+            Moment::Heard { thing, event, .. } if *thing == h.owner => match self.member(h, event, m)? {
+                Some(v) => Ok(v),
+                None => not_built(at, "the newest member of a history the event just heard is not part of"),
+            },
+            Moment::Step { state, event } => {
+                if self.states.borrow()[*state].hist.key == h.key {
+                    Ok(event.clone())
+                } else {
+                    not_built(at, "a machine's step that reads the newest member of another history")
+                }
+            }
+            _ => {
+                *self.signal.borrow_mut() = Some(NeedsKeeping { hist: h.clone() });
+                Err(Error::new(KEEP, at, "kept"))
+            }
+        }
+    }
+
+    /// `before`: the value one member of `over` earlier.
+    fn before(&self, o: &Rc<Obj<'a>>, over: &str, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        let h = match self.field(&self.obj_value(o), over, at, &Moment::Init)? {
+            SV::Hist(h) => h,
+            _ => return not_built(at, format!("`before` over `{over}`, which is not a history")),
+        };
+        match m {
+            Moment::Init => {
+                self.before_read.set(true);
+                Ok(SV::NoneV)
+            }
+            Moment::Step { state, .. } => {
+                let ts = if self.states.borrow()[*state].hosted() { quote!(self) } else { quote!(before) };
+                Ok(SV::State(Rc::new(StateV { ts, state: *state, over: Vec::new() })))
+            }
+            Moment::Heard { thing, send: false, .. } if Some(*thing) == o.thing.get() => {
+                self.before_read.set(true);
+                Ok(SV::Unknown("`before` while what is kept is worked out"))
+            }
+            Moment::Heard { thing, event, send: true } if Some(*thing) == o.thing.get() => {
+                let fits = self.member(&h, event, m)?.is_some();
+                if !fits {
+                    return Ok(SV::Unknown("`before` read for an event the machine does not step on"));
+                }
+                let Some(s) = self.states.borrow().iter().position(|s| s.hist.key == h.key && s.things.contains(thing)) else {
+                    return not_built(at, "`before` of a thing that keeps no state");
+                };
+                self.befores.borrow_mut().insert(*thing);
+                Ok(SV::State(Rc::new(StateV { ts: quote!(before), state: s, over: Vec::new() })))
+            }
+            _ => {
+                *self.signal.borrow_mut() = Some(NeedsKeeping { hist: h });
+                Err(Error::new(KEEP, at, "kept"))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ expressions
+
+    fn eval(&self, e: &'a ast::Expr, env: &Env<'a>, m: &Moment<'a>) -> R<SV<'a>> {
+        use ast::ExprKind as K;
+        match &e.kind {
+            K::Number(n) => match (Num::parse(&n.text), &n.suffix) {
+                (Some(x), None) => Ok(SV::Num(x)),
+                _ => not_built(e.span, format!("the number `{}`", n.written())),
+            },
+            K::Text(t) => Ok(SV::Text(Rc::from(t.as_str()))),
+            K::Bool(b) => Ok(SV::Bool(*b)),
+            K::Name(n) => self.lookup(&n.name, env, e.span, m, 0),
+            K::Outer { name, up } => self.lookup(&name.name, env, e.span, m, *up),
+            K::Id { .. } => Ok(SV::NewId),
+            K::Field { base, name } => {
+                if name.name == "value" {
+                    if let Some(v) = self.format(base, env, m)? {
+                        return Ok(v);
+                    }
+                }
+                let b = self.eval(base, env, m)?;
+                self.field(&b, &name.name, e.span, m)
+            }
+            K::Index { base, index } => {
+                let b = self.eval(base, env, m)?;
+                let i = self.eval(index, env, m)?;
+                self.index(&b, &i, e.span, m)
+            }
+            K::Neg(x) => {
+                let v = self.eval(x, env, m)?;
+                match v {
+                    SV::Num(Num::Int(i)) => Ok(SV::Num(Num::Int(-i))),
+                    SV::Num(Num::Ratio(n, d)) => Ok(SV::Num(Num::Ratio(-n, d))),
+                    other => {
+                        let (ts, ty) = self.rust_num(&other, e.span)?;
+                        Ok(SV::rust(quote!(-#ts), ty))
+                    }
+                }
+            }
+            K::Not(x) => {
+                let v = self.eval(x, env, m)?;
+                match v {
+                    SV::Bool(b) => Ok(SV::Bool(!b)),
+                    other => {
+                        let ts = self.to_rust(&other, &Ty::Bool, e.span)?;
+                        Ok(SV::rust(quote!(!#ts), Ty::Bool))
+                    }
+                }
+            }
+            K::Binary { op, left, right, .. } => self.binary(e, *op, left, right, env, m),
+            K::Is { value, pattern } => {
+                let v = self.eval(value, env, m)?;
+                if let SV::Hist(h) = &v {
+                    return self.any(h, pattern, env, e.span, m);
+                }
+                match self.pat(&v, pattern, env, m)? {
+                    PatR::No => Ok(SV::Bool(false)),
+                    PatR::Yes(_) => Ok(SV::Bool(true)),
+                    PatR::Rust { pat, guard, .. } => {
+                        let s = self.scrutinee(&v, e.span)?;
+                        let g = guard.map(|g| quote!(if #g));
+                        Ok(SV::rust(quote!(matches!(#s, #pat #g)), Ty::Bool))
+                    }
+                }
+            }
+            K::List { items, rest } => {
+                let mut out = Vec::new();
+                for x in items {
+                    out.push(self.eval(x, env, m)?);
+                }
+                if let Some(r) = rest {
+                    match self.eval(r, env, m)? {
+                        SV::List(xs) => out.extend(xs.iter().cloned()),
+                        SV::Hist(h) => return Ok(self.prefixed(&h, out, key(e))),
+                        _ => return not_built(r.span, "a list's rest that is not known when compiling"),
+                    }
+                }
+                Ok(SV::list(out))
+            }
+            K::Concat { parts, .. } => {
+                let mut out = Vec::new();
+                let mut hist = None;
+                for p in parts {
+                    match p {
+                        ast::Part::One(x) => {
+                            if hist.is_some() {
+                                return not_built(x.span, "a member after a history");
+                            }
+                            out.push(self.eval(x, env, m)?)
+                        }
+                        ast::Part::Spread(x) => match self.eval(x, env, m)? {
+                            SV::List(xs) => {
+                                if hist.is_some() {
+                                    return not_built(x.span, "members after a history");
+                                }
+                                out.extend(xs.iter().cloned())
+                            }
+                            SV::Hist(h) => {
+                                if hist.is_some() {
+                                    return not_built(x.span, "two histories in one list");
+                                }
+                                hist = Some(h)
+                            }
+                            _ => return not_built(x.span, "a part of a list not known when compiling"),
+                        },
+                    }
+                }
+                match hist {
+                    Some(h) => Ok(self.prefixed(&h, out, key(e))),
+                    None => Ok(SV::list(out)),
+                }
+            }
+            K::Struct { entries } => self.literal(e, entries, env, m),
+            K::ListFor(f) => self.list_for(e, f, env, m),
+            K::Match { subject, arms } => self.eval_match(subject, arms, env, m),
+            K::Range { from, to } => {
+                let a = self.eval(from, env, m)?;
+                let b = match to {
+                    Some(t) => self.eval(t, env, m)?,
+                    None => return not_built(e.span, "a range with no end"),
+                };
+                match (a, b) {
+                    (SV::Num(Num::Int(a)), SV::Num(Num::Int(b))) => Ok(SV::list((a..b).map(|i| SV::Num(Num::Int(i))).collect())),
+                    _ => not_built(e.span, "a range whose ends are not known when compiling"),
+                }
+            }
+            K::In(x) => {
+                // `in xs` as a value: the set of the members, kept as the list
+                self.eval(x, env, m)
+            }
+            _ => not_built(e.span, "this expression"),
+        }
+    }
+
+    /// `(format: { text, with }).value`: Rust's `format!`.
+    fn format(&self, base: &'a ast::Expr, env: &Env<'a>, m: &Moment<'a>) -> R<Option<SV<'a>>> {
+        let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &base.kind else { return Ok(None) };
+        let ast::ExprKind::Name(n) = &left.kind else { return Ok(None) };
+        if n.name != "format" || !matches!(self.m.defs("format", env_is_lib(env)), Some((_, true))) {
+            return Ok(None);
+        }
+        let ast::ExprKind::Struct { entries } = &right.kind else { return Ok(None) };
+        let mut text = None;
+        let mut with = None;
+        for en in entries {
+            if let ast::Entry::Statement(st) = en {
+                match st.left.as_name().map(|n| n.name.as_str()) {
+                    Some("text") => text = Some(&st.right),
+                    Some("with") => with = Some(&st.right),
+                    _ => {}
+                }
+            }
+        }
+        let (Some(text), Some(with)) = (text, with) else { return Ok(None) };
+        let ast::ExprKind::Text(t) = &text.kind else { return not_built(text.span, "a format whose text is worked out") };
+        let ast::ExprKind::List { items, rest: None } = &with.kind else { return not_built(with.span, "a format's values not written as a list") };
+        let mut args = Vec::new();
+        let mut all_known = true;
+        for x in items {
+            let v = self.eval(x, env, m)?;
+            all_known &= matches!(v, SV::Text(_) | SV::Num(Num::Int(_)));
+            args.push(v);
+        }
+        if all_known && !t.contains(':') {
+            let mut out = String::new();
+            let mut it = args.iter();
+            let mut chars = t.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '{' && chars.peek() == Some(&'}') {
+                    chars.next();
+                    match it.next() {
+                        Some(SV::Text(s)) => out.push_str(s),
+                        Some(SV::Num(Num::Int(i))) => out.push_str(&i.to_string()),
+                        _ => {}
+                    }
+                } else if (c == '{' || c == '}') && chars.peek() == Some(&c) {
+                    chars.next();
+                    out.push(c);
+                } else {
+                    out.push(c);
+                }
+            }
+            return Ok(Some(SV::Text(Rc::from(out.as_str()))));
+        }
+        // each value put in its hole, a plain name written inside it
+        let mut fmt = String::new();
+        let mut rest_args = Vec::new();
+        let mut it = args.iter();
+        let mut chars = t.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '{' && chars.peek() != Some(&'{') {
+                let mut spec = String::new();
+                for d in chars.by_ref() {
+                    if d == '}' {
+                        break;
+                    }
+                    spec.push(d);
+                }
+                let Some(a) = it.next() else { return not_built(text.span, "a format with more holes than values") };
+                let r = self.text_arg(a, text.span)?;
+                match (&r, spec.is_empty() || spec.starts_with(':')) {
+                    (Arg::Ident(i), true) => fmt.push_str(&format!("{{{i}{spec}}}")),
+                    (Arg::Lit(s), true) if spec.is_empty() => fmt.push_str(&s.replace('{', "{{").replace('}', "}}")),
+                    _ => {
+                        fmt.push_str(&format!("{{{spec}}}"));
+                        rest_args.push(r.tokens());
+                    }
+                }
+            } else if c == '{' {
+                chars.next();
+                fmt.push_str("{{");
+            } else if c == '}' && chars.peek() == Some(&'}') {
+                chars.next();
+                fmt.push_str("}}");
+            } else {
+                fmt.push(c);
+            }
+        }
+        Ok(Some(SV::rust(quote!(format!(#fmt #(, #rest_args)*)), Ty::Str)))
+    }
+
+    /// A value put in a hole of a format: a plain name is written inside the hole.
+    fn text_arg(&self, v: &SV<'a>, at: Span) -> R<Arg> {
+        match v {
+            SV::Text(s) => Ok(Arg::Lit(s.to_string())),
+            SV::Num(Num::Int(i)) => Ok(Arg::Lit(i.to_string())),
+            SV::Rust(r) => {
+                let s = r.ts.to_string();
+                if s.chars().all(|c| c.is_alphanumeric() || c == '_') && !s.is_empty() {
+                    Ok(Arg::Ident(s))
+                } else {
+                    Ok(Arg::Expr(r.ts.clone()))
+                }
+            }
+            other => {
+                let ty = self.ty_of_value(other, at)?;
+                Ok(Arg::Expr(self.to_rust(other, &ty, at)?))
+            }
+        }
+    }
+
+    fn binary(&self, e: &'a ast::Expr, op: ast::BinOp, left: &'a ast::Expr, right: &'a ast::Expr, env: &Env<'a>, m: &Moment<'a>) -> R<SV<'a>> {
+        use ast::BinOp as B;
+        match op {
+            B::Both => return self.narrow(e, env, m),
+            B::Either => {
+                return not_built(e.span, "a set used as a value (`A | B`)");
+            }
+            _ => {}
+        }
+        let a = self.eval(left, env, m)?;
+        if op == B::Otherwise {
+            return match &a {
+                SV::NoneV => self.eval(right, env, m),
+                SV::Rust(r) => match &r.ty {
+                    Ty::Opt(inner) => {
+                        let inner = (**inner).clone();
+                        let b = self.eval(right, env, m)?;
+                        let bt = self.to_rust(&b, &inner, right.span)?;
+                        let at = &r.ts;
+                        Ok(SV::rust(quote!(#at.unwrap_or(#bt)), inner))
+                    }
+                    _ => Ok(a.clone()),
+                },
+                SV::Cases(_) => not_built(e.span, "`??` after a value chosen as the program runs"),
+                _ => Ok(a.clone()),
+            };
+        }
+        if matches!(op, B::And | B::Or) {
+            if let SV::Bool(x) = a {
+                return match (op, x) {
+                    (B::And, false) => Ok(SV::Bool(false)),
+                    (B::Or, true) => Ok(SV::Bool(true)),
+                    _ => self.eval(right, env, m),
+                };
+            }
+        }
+        let b = self.eval(right, env, m)?;
+        match (op, &a, &b) {
+            (B::Compare(c), x, y) if x.is_static() && y.is_static() => {
+                if let Some(r) = static_compare(c, x, y) {
+                    return Ok(SV::Bool(r));
+                }
+            }
+            (_, SV::Num(x), SV::Num(y)) => {
+                if let Some(v) = static_arith(op, *x, *y) {
+                    return Ok(SV::Num(v));
+                }
+            }
+            (B::And | B::Or, _, SV::Bool(y)) => {
+                return Ok(match (op, y) {
+                    (B::And, true) | (B::Or, false) => a.clone(),
+                    (B::And, false) => SV::Bool(false),
+                    _ => SV::Bool(true),
+                });
+            }
+            _ => {}
+        }
+        match op {
+            B::And | B::Or => {
+                let x = self.to_rust(&a, &Ty::Bool, left.span)?;
+                let y = self.to_rust(&b, &Ty::Bool, right.span)?;
+                Ok(SV::rust(if op == B::And { quote!(#x && #y) } else { quote!(#x || #y) }, Ty::Bool))
+            }
+            B::Compare(c) => {
+                let ty = self.common_ty(&a, &b, e.span)?;
+                if ty == Ty::Numeric {
+                    return self.numeric_compare(c, &a, &b, e.span);
+                }
+                let x = self.to_rust(&a, &ty, left.span)?;
+                let y = self.to_rust(&b, &ty, right.span)?;
+                let o = compare_op(c);
+                Ok(SV::rust(quote!(#x #o #y), Ty::Bool))
+            }
+            B::Add | B::Sub | B::Mul | B::Div | B::Rem => {
+                let ty = self.common_ty(&a, &b, e.span)?;
+                if matches!(ty, Ty::Str) && op == B::Add {
+                    let x = self.to_rust(&a, &Ty::Str, left.span)?;
+                    let y = self.borrowed(&b, right.span)?;
+                    return Ok(SV::rust(quote!(#x + #y), Ty::Str));
+                }
+                let x = self.to_rust(&a, &ty, left.span)?;
+                let y = self.to_rust(&b, &ty, right.span)?;
+                if ty == Ty::Numeric {
+                    // `None` where a `Float32` meets a `Float64`: the value has none
+                    let m = match op {
+                        B::Add => quote!(plus),
+                        B::Sub => quote!(minus),
+                        B::Mul => quote!(times),
+                        _ => return not_built(e.span, "a division of numbers of the library's `Numeric`"),
+                    };
+                    self.fallible.set(true);
+                    return Ok(SV::rust(quote!(#x.#m(#y)?), ty));
+                }
+                let ts = match op {
+                    B::Add => quote!(#x + #y),
+                    B::Sub => quote!(#x - #y),
+                    B::Mul => quote!(#x * #y),
+                    B::Div if ty == Ty::F64 => quote!(#x / #y),
+                    B::Rem if ty != Ty::F64 => quote!(#x.rem_euclid(#y)),
+                    _ => return not_built(e.span, "a division of whole numbers"),
+                };
+                Ok(SV::rust(ts, ty))
+            }
+            _ => not_built(e.span, format!("the operator `{}`", op.text())),
+        }
+    }
+
+    /// `a op b` where one of the two is a `Numeric` worked out at run time and the other an
+    /// exact number known when compiling: compared exactly, a NaN comparing as nothing.
+    fn numeric_compare(&self, c: ast::Compare, a: &SV<'a>, b: &SV<'a>, at: Span) -> R<SV<'a>> {
+        use ast::Compare as C;
+        let (x, k, c) = match (a, b) {
+            (SV::Num(k), x) => (x, *k, match c { C::Lt => C::Gt, C::Le => C::Ge, C::Gt => C::Lt, C::Ge => C::Le, o => o }),
+            (x, SV::Num(k)) => (x, *k, c),
+            _ => return not_built(at, "a comparison of two numbers of the library's `Numeric` worked out at run time"),
+        };
+        let xs = match x {
+            SV::Rust(r) => r.ts.clone(),
+            other => self.to_rust(other, &Ty::Numeric, at)?,
+        };
+        let (n, d) = k.parts();
+        let (n, d) = (Literal::i128_unsuffixed(n), Literal::i128_unsuffixed(d));
+        let o = quote!(::core::cmp::Ordering);
+        let pat = match c {
+            C::Eq => quote!(Some(#o::Equal)),
+            C::Lt => quote!(Some(#o::Less)),
+            C::Le => quote!(Some(#o::Less | #o::Equal)),
+            C::Gt => quote!(Some(#o::Greater)),
+            C::Ge => quote!(Some(#o::Greater | #o::Equal)),
+            C::Ne => return Ok(SV::rust(quote!(!matches!(#xs.cmp_ratio(#n, #d), Some(#o::Equal))), Ty::Bool)),
+        };
+        Ok(SV::rust(quote!(matches!(#xs.cmp_ratio(#n, #d), #pat)), Ty::Bool))
+    }
+
+    /// The Rust type two operands are worked out in.
+    fn common_ty(&self, a: &SV<'a>, b: &SV<'a>, at: Span) -> R<Ty> {
+        let ta = self.ty_of_value(a, at).ok();
+        let tb = self.ty_of_value(b, at).ok();
+        Ok(match (ta, tb) {
+            (Some(Ty::Numeric), _) | (_, Some(Ty::Numeric)) => Ty::Numeric,
+            (Some(Ty::F64), _) | (_, Some(Ty::F64)) => Ty::F64,
+            (Some(Ty::Str), _) | (_, Some(Ty::Str)) => Ty::Str,
+            (Some(Ty::I32), Some(Ty::I32)) => Ty::I64,
+            (Some(t), None) | (None, Some(t)) => t,
+            (Some(Ty::I64 | Ty::I32), Some(Ty::I64 | Ty::I32)) => Ty::I64,
+            (Some(t), Some(u)) if t == u => t,
+            (Some(Ty::Opt(t)), Some(u)) | (Some(u), Some(Ty::Opt(t))) if *t == u => Ty::Opt(t),
+            (Some(t), Some(_)) => t,
+            (None, None) => return not_built(at, "an operation on two values whose types are not known"),
+        })
+    }
+
+    fn rust_num(&self, v: &SV<'a>, at: Span) -> R<(TokenStream, Ty)> {
+        let ty = self.ty_of_value(v, at)?;
+        Ok((self.to_rust(v, &ty, at)?, ty))
+    }
+
+    /// `A: { … }`: an event of a kind, a value of a definition.
+    fn narrow(&self, e: &'a ast::Expr, env: &Env<'a>, m: &Moment<'a>) -> R<SV<'a>> {
+        // the leftmost operand
+        let mut ops = Vec::new();
+        flatten_both(e, &mut ops);
+        let first = self.eval(ops[0], env, m)?;
+        match first {
+            SV::Kind(k) => {
+                let mut fields: Vec<(String, SV<'a>)> = Vec::new();
+                let mut to = None;
+                for x in &ops[1..] {
+                    let ast::ExprKind::Struct { entries } = &x.kind else {
+                        return not_built(x.span, "an event narrowed by something other than braces");
+                    };
+                    for en in entries {
+                        match en {
+                            ast::Entry::Statement(st) => {
+                                let Some(n) = st.left.as_name() else { continue };
+                                let v = self.eval(&st.right, env, m)?;
+                                if n.name == "to" {
+                                    to = Some(v);
+                                } else if n.name != "id" {
+                                    fields.retain(|(f, _)| *f != n.name);
+                                    fields.push((n.name.clone(), v));
+                                }
+                            }
+                            ast::Entry::Copy { span, .. } => return not_built(*span, "a copy inside an event narrowed by its kind"),
+                        }
+                    }
+                }
+                Ok(SV::Event(Rc::new(EventV { kind: k, fields: self.kind_order(k, fields), to })))
+            }
+            _ => {
+                let mut lits = Vec::new();
+                for x in &ops {
+                    self.m.literals(x, env_is_lib(env), &mut lits, 0);
+                }
+                let mut pieces = Vec::new();
+                for (l, origin, lib) in lits {
+                    let mut p = Piece::of(l, origin, lib);
+                    if origin.is_none() {
+                        p.env = env.clone();
+                    }
+                    pieces.push(p);
+                }
+                Ok(SV::Obj(Rc::new(Obj { pieces, thing: StdCell::new(None), given: Vec::new() })))
+            }
+        }
+    }
+
+    /// An event's fields in the order its kind writes them.
+    fn kind_order(&self, k: usize, mut fields: Vec<(String, SV<'a>)>) -> Vec<(String, SV<'a>)> {
+        let mut out = Vec::new();
+        for (f, _) in &self.m.kinds[k].fields {
+            if let Some(i) = fields.iter().position(|(n, _)| n == f) {
+                out.push(fields.remove(i));
+            }
+        }
+        out.extend(fields);
+        out
+    }
+
+    /// `{ … }`: a copy of an event or of a state with fields written over it, or a struct.
+    fn literal(&self, e: &'a ast::Expr, entries: &'a [ast::Entry], env: &Env<'a>, m: &Moment<'a>) -> R<SV<'a>> {
+        let copy = entries.iter().find_map(|en| match en {
+            ast::Entry::Copy { from, .. } => Some(from),
+            _ => None,
+        });
+        if let Some(from) = copy {
+            let base = self.eval(from, env, m)?;
+            let mut over = Vec::new();
+            let mut to = None;
+            for en in entries {
+                if let ast::Entry::Statement(st) = en {
+                    let Some(n) = st.left.as_name() else { continue };
+                    let v = self.eval(&st.right, env, m)?;
+                    if n.name == "to" {
+                        to = Some(v);
+                    } else {
+                        over.push((n.name.clone(), v));
+                    }
+                }
+            }
+            return match base {
+                SV::Event(ev) => {
+                    let mut fields = ev.fields.clone();
+                    for (n, v) in over {
+                        match fields.iter_mut().find(|(f, _)| *f == n) {
+                            Some(slot) => slot.1 = v,
+                            None => fields.push((n, v)),
+                        }
+                    }
+                    Ok(SV::Event(Rc::new(EventV { kind: ev.kind, fields, to: to.or_else(|| ev.to.clone()) })))
+                }
+                SV::State(s) => {
+                    let mut o = s.over.clone();
+                    o.extend(over);
+                    Ok(SV::State(Rc::new(StateV { ts: s.ts.clone(), state: s.state, over: o })))
+                }
+                SV::NoneV => not_built(e.span, "a copy of `None`"),
+                _ => not_built(e.span, "a copy of this value"),
+            };
+        }
+        let piece = Piece { lit: e, entries, env: env.clone(), origin: None, lib: env_is_lib(env) };
+        Ok(SV::Obj(Rc::new(Obj { pieces: vec![piece], thing: StdCell::new(None), given: Vec::new() })))
+    }
+
+    fn prefixed(&self, h: &Rc<Hist<'a>>, first: Vec<SV<'a>>, k: usize) -> SV<'a> {
+        let mut prefix = first;
+        prefix.extend(h.prefix.iter().cloned());
+        SV::Hist(Rc::new(Hist { owner: h.owner, stages: h.stages.clone(), prefix, key: k }))
+    }
+
+    fn list_for(&self, e: &'a ast::Expr, f: &'a ast::For, env: &Env<'a>, m: &Moment<'a>) -> R<SV<'a>> {
+        if f.fields || f.clauses.len() != 1 {
+            return not_built(e.span, "a `for` of several parts, or over a struct's fields");
+        }
+        let c = &f.clauses[0];
+        if let Some(s) = self.scan(f, env, m)? {
+            return Ok(s);
+        }
+        let list = self.eval(&c.list, env, m)?;
+        // over a list, `x: P in xs` is the member narrowed
+        let cpat: &'a ast::Pattern = c.member.as_ref().unwrap_or(&c.pattern);
+        let body = match (&f.body.kind, &cpat.kind) {
+            (ast::ExprKind::Name(b), ast::PatternKind::Name(p)) if b.name == p.name => None,
+            (ast::ExprKind::Name(b), ast::PatternKind::Within { pattern, .. }) if matches!(&pattern.kind, ast::PatternKind::Name(p) if p.name == b.name) => None,
+            _ => Some(&*f.body),
+        };
+        match list {
+            SV::Hist(h) => {
+                let mut prefix = Vec::new();
+                for x in &h.prefix {
+                    match self.pat(x, cpat, env, m)? {
+                        PatR::Yes(b) => prefix.push(match body {
+                            Some(bd) => self.eval(bd, &env.locals(b), m)?,
+                            None => x.clone(),
+                        }),
+                        PatR::No => {}
+                        PatR::Rust { .. } => return not_built(c.span, "a member chosen as the program runs"),
+                    }
+                }
+                let mut stages = h.stages.clone();
+                stages.push((cpat, body, env.clone()));
+                Ok(SV::Hist(Rc::new(Hist { owner: h.owner, stages, prefix, key: key(e) })))
+            }
+            SV::List(xs) => {
+                let mut out = Vec::new();
+                for x in xs.iter() {
+                    match self.pat(x, cpat, env, m)? {
+                        PatR::Yes(b) => out.push(match body {
+                            Some(bd) => self.eval(bd, &env.locals(b), m)?,
+                            None => x.clone(),
+                        }),
+                        PatR::No => {}
+                        PatR::Rust { .. } => return not_built(c.span, "a member chosen as the program runs"),
+                    }
+                }
+                Ok(SV::list(out))
+            }
+            _ => not_built(c.list.span, "a `for` over a list not known when compiling"),
+        }
+    }
+
+    /// `[{ ..m, h: ^h[0..n] } for n in 1..h.len + 1]`: the value itself worked out over each
+    /// start of its history `h`.
+    fn scan(&self, f: &'a ast::For, env: &Env<'a>, _m: &Moment<'a>) -> R<Option<SV<'a>>> {
+        let c = &f.clauses[0];
+        let ast::PatternKind::Name(n) = &c.pattern.kind else { return Ok(None) };
+        let ast::ExprKind::Struct { entries } = &f.body.kind else { return Ok(None) };
+        let ast::ExprKind::Range { from, to: Some(to) } = &c.list.kind else { return Ok(None) };
+        if !matches!(&from.kind, ast::ExprKind::Number(x) if x.text == "1") {
+            return Ok(None);
+        }
+        let mut copied = None;
+        let mut over = None;
+        for en in entries {
+            match en {
+                ast::Entry::Copy { from, .. } => {
+                    if let ast::ExprKind::Name(s) = &from.kind {
+                        copied = Some(s.name.as_str());
+                    }
+                }
+                ast::Entry::Statement(st) => {
+                    let Some(field) = st.left.as_name() else { return Ok(None) };
+                    let ast::ExprKind::Slice { base, from: sf, to: Some(st_to) } = &st.right.kind else { return Ok(None) };
+                    let ok_base = matches!(&base.kind, ast::ExprKind::Outer { name, up: 1 } if name.name == field.name);
+                    let ok_from = sf.as_ref().is_none_or(|x| matches!(&x.kind, ast::ExprKind::Number(z) if z.text == "0"));
+                    let ok_to = matches!(&st_to.kind, ast::ExprKind::Name(x) if x.name == n.name);
+                    if !(ok_base && ok_from && ok_to) || over.is_some() {
+                        return Ok(None);
+                    }
+                    over = Some(field.name.as_str());
+                }
+            }
+        }
+        let (Some(copied), Some(over)) = (copied, over) else { return Ok(None) };
+        // the end is `h.len + 1`
+        let ast::ExprKind::Binary { op: ast::BinOp::Add, left, right, .. } = &to.kind else { return Ok(None) };
+        let ok_end = matches!(&left.kind, ast::ExprKind::Field { base, name } if name.name == "len" && matches!(&base.kind, ast::ExprKind::Name(b) if b.name == over))
+            && matches!(&right.kind, ast::ExprKind::Number(z) if z.text == "1");
+        if !ok_end {
+            return Ok(None);
+        }
+        // the value copied is the value being defined
+        let mut cur = env.0.clone();
+        while let Some(fr) = cur {
+            if let FrameKind::Locals(binds) = &fr.kind {
+                if let Some((_, v)) = binds.iter().rev().find(|(n, _)| n == copied) {
+                    return Ok(match v {
+                        SV::Thing(t) => Some(SV::Scan(self.m.things[*t].obj.clone(), over.to_string())),
+                        SV::Obj(o) => Some(SV::Scan(o.clone(), over.to_string())),
+                        _ => None,
+                    });
+                }
+            }
+            cur = fr.up.0.clone();
+        }
+        Ok(None)
+    }
+
+    fn index(&self, b: &SV<'a>, i: &SV<'a>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        let SV::Num(Num::Int(i)) = i else { return not_built(at, "a position worked out as the program runs") };
+        let i = *i;
+        match b {
+            SV::Hist(h) => {
+                if i == -1 {
+                    self.newest(h, at, m)
+                } else {
+                    not_built(at, "a member of a history other than the newest")
+                }
+            }
+            SV::Scan(o, over) => match i {
+                -1 => Ok(self.obj_value(o)),
+                -2 => self.before(o, over, at, m),
+                _ => not_built(at, "a value more than one event back"),
+            },
+            SV::List(xs) => {
+                let n = xs.len() as i128;
+                let j = if i < 0 { n + i } else { i };
+                Ok(if (0..n).contains(&j) { xs[j as usize].clone() } else { SV::NoneV })
+            }
+            SV::NoneV => Ok(SV::NoneV),
+            _ => not_built(at, "a position of this value"),
+        }
+    }
+
+    /// `h is [.._, P, .._]`: whether a member fitting `P` has arrived.
+    fn any(&self, h: &Rc<Hist<'a>>, p: &'a ast::Pattern, env: &Env<'a>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        let ast::PatternKind::Seq { parts } = &p.kind else { return not_built(at, "a test of a whole history") };
+        let one = match parts.as_slice() {
+            [ast::Part::Spread(a), ast::Part::One(x), ast::Part::Spread(b)]
+                if matches!(a.kind, ast::PatternKind::Any) && matches!(b.kind, ast::PatternKind::Any) =>
+            {
+                x
+            }
+            _ => return not_built(at, "a test of a history other than `[.._, P, .._]`"),
+        };
+        let mut init = false;
+        for x in &h.prefix {
+            if matches!(self.pat(x, one, env, m)?, PatR::Yes(_)) {
+                init = true;
+            }
+        }
+        match m {
+            Moment::Init => Ok(SV::Bool(init)),
+            Moment::Step { .. } => not_built(at, "a test of a history in a machine's step"),
+            _ => {
+                let hh = h.clone();
+                let env2 = env.clone();
+                self.keep_form(h, "any", move || What::Any(hh, one, env2), Ty::Bool, SV::Bool(init), at)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ match and patterns
+
+    fn eval_match(&self, subject: &'a ast::Expr, arms: &'a [ast::Arm], env: &Env<'a>, m: &Moment<'a>) -> R<SV<'a>> {
+        let s = self.eval(subject, env, m)?;
+        let mut out: Vec<(TokenStream, Option<TokenStream>, SV<'a>)> = Vec::new();
+        for arm in arms {
+            match self.pat(&s, &arm.pattern, env, m)? {
+                PatR::No => {}
+                PatR::Yes(binds) => {
+                    let v = self.eval(&arm.result, &env.locals(binds), m)?;
+                    if out.is_empty() {
+                        return Ok(v);
+                    }
+                    out.push((quote!(_), None, v));
+                    break;
+                }
+                PatR::Rust { pat, guard, binds } => {
+                    let v = self.eval(&arm.result, &env.locals(binds), m)?;
+                    out.push((pat, guard, v));
+                }
+            }
+        }
+        if out.is_empty() {
+            return not_built(subject.span, "a `match` none of whose arms fits");
+        }
+        let scrut = self.scrutinee(&s, subject.span)?;
+        Ok(SV::Cases(Rc::new(Cases { scrut, arms: out })))
+    }
+
+    /// The Rust a value is matched on: its parts worked out at run time, a tuple of several.
+    fn scrutinee(&self, s: &SV<'a>, at: Span) -> R<TokenStream> {
+        let parts = match s {
+            SV::List(xs) => xs.iter().filter(|x| !x.is_static()).cloned().collect::<Vec<_>>(),
+            other => vec![other.clone()],
+        };
+        let mut ts = Vec::new();
+        for p in &parts {
+            ts.push(match p {
+                SV::Rust(r) => r.ts.clone(),
+                SV::State(st) if st.over.is_empty() => st.ts.clone(),
+                other => {
+                    let ty = self.ty_of_value(other, at)?;
+                    self.to_rust(other, &ty, at)?
+                }
+            });
+        }
+        Ok(if ts.len() == 1 { ts.remove(0) } else { quote!((#(#ts),*)) })
+    }
+
+    fn pat(&self, v: &SV<'a>, p: &'a ast::Pattern, env: &Env<'a>, m: &Moment<'a>) -> R<PatR<'a>> {
+        use ast::PatternKind as P;
+        if let Some(r) = self.state_as_value(v) {
+            return self.pat(&r, p, env, m);
+        }
+        match &p.kind {
+            P::Any => Ok(if v.is_static() { PatR::Yes(Vec::new()) } else { PatR::rust(quote!(_)) }),
+            P::Name(n) if self.names_something(&n.name, env) => {
+                let s = self.lookup(&n.name, env, p.span, m, 0)?;
+                self.is_value(v, &s, p.span)
+            }
+            P::Name(n) => Ok(if v.is_static() {
+                PatR::Yes(vec![(n.name.clone(), v.clone())])
+            } else {
+                PatR::Rust { pat: quote!(_), guard: None, binds: vec![(n.name.clone(), v.clone())] }
+            }),
+            P::Within { pattern, set } => {
+                // a binding of an event chosen at run time: the variant with its fields
+                if let (SV::Rust(r), P::Name(n)) = (v, &pattern.kind) {
+                    if let Ty::Steps(s) = r.ty {
+                        if let SV::Kind(k) = self.eval(set, env, m)? {
+                            return self.steps_variant(s, k, Some(&n.name));
+                        }
+                    }
+                }
+                let a = self.test(v, set, env, m)?;
+                let b = self.pat(v, pattern, env, m)?;
+                Ok(a.and(b))
+            }
+            P::Test(e) => self.test(v, e, env, m),
+            P::List { items, rest } => {
+                let SV::List(xs) = v else {
+                    return Ok(if v.is_static() { PatR::No } else { return not_built(p.span, "a list pattern over a list worked out as the program runs") });
+                };
+                if rest.is_none() && xs.len() != items.len() || xs.len() < items.len() {
+                    return Ok(PatR::No);
+                }
+                if rest.is_some() {
+                    return not_built(p.span, "a list pattern with a rest");
+                }
+                let mut binds = Vec::new();
+                let mut pats = Vec::new();
+                let mut guards = Vec::new();
+                for (x, ip) in xs.iter().zip(items) {
+                    match self.pat(x, ip, env, m)? {
+                        PatR::No => return Ok(PatR::No),
+                        PatR::Yes(b) => {
+                            binds.extend(b);
+                            if !x.is_static() {
+                                pats.push(quote!(_));
+                            }
+                        }
+                        PatR::Rust { pat, guard, binds: b } => {
+                            binds.extend(b);
+                            pats.push(pat);
+                            guards.extend(guard);
+                        }
+                    }
+                }
+                if xs.iter().all(SV::is_static) {
+                    return Ok(PatR::Yes(binds));
+                }
+                let pat = if pats.len() == 1 { pats.remove(0) } else { quote!((#(#pats),*)) };
+                let guard = if guards.is_empty() { None } else { Some(quote!(#(#guards)&&*)) };
+                Ok(PatR::Rust { pat, guard, binds })
+            }
+            P::Struct { fields } => {
+                let mut out = PatR::Yes(Vec::new());
+                for fp in fields {
+                    let x = self.field(v, &fp.field.name, fp.span, m)?;
+                    let r = self.pat(&x, &fp.pattern, env, m)?;
+                    if !x.is_static() && matches!(r, PatR::Rust { .. }) {
+                        return not_built(fp.span, "a struct pattern over a field worked out as the program runs");
+                    }
+                    out = out.and(r);
+                }
+                Ok(out)
+            }
+            P::Seq { .. } => not_built(p.span, "a pattern with `..` before its end"),
+        }
+    }
+
+    /// The variant of a state's events for kind `k`, its fields bound, as a pattern.
+    fn steps_variant(&self, s: usize, k: usize, bind: Option<&str>) -> R<PatR<'a>> {
+        let states = self.states.borrow();
+        let st = &states[s];
+        if !st.kinds.contains(&k) {
+            return Ok(PatR::No);
+        }
+        let en = &st.event_name;
+        let kd = &self.m.kinds[k];
+        let v = format_ident!("{}", camel(kd.name));
+        let mut fields = Vec::new();
+        let mut evf = Vec::new();
+        for (f, _) in &kd.fields {
+            let ty = self.kind_field_ty(k, f, sp())?;
+            let fi = field_ident(f);
+            fields.push(quote!(#fi));
+            evf.push((f.to_string(), SV::rust(quote!(#fi), ty)));
+        }
+        let pat = if fields.is_empty() { quote!(#en::#v) } else { quote!(#en::#v { #(#fields),* }) };
+        let binds = match bind {
+            Some(b) => vec![(b.to_string(), SV::Event(Rc::new(EventV { kind: k, fields: evf, to: None })))],
+            None => Vec::new(),
+        };
+        Ok(PatR::Rust { pat, guard: None, binds })
+    }
+
+    /// Whether `v` is in the set `e` says.
+    fn test(&self, v: &SV<'a>, e: &'a ast::Expr, env: &Env<'a>, m: &Moment<'a>) -> R<PatR<'a>> {
+        use ast::ExprKind as K;
+        match &e.kind {
+            K::Binary { op: ast::BinOp::Either, left, right, .. } => {
+                let a = self.test(v, left, env, m)?;
+                let b = self.test(v, right, env, m)?;
+                Ok(a.or(b))
+            }
+            K::In(xs) => {
+                let list = self.eval(xs, env, m)?;
+                let SV::List(xs) = list else { return not_built(e.span, "`in` a list not known when compiling") };
+                let mut out = PatR::No;
+                for x in xs.iter() {
+                    let r = self.is_value(v, x, e.span)?;
+                    out = out.or(r);
+                }
+                Ok(out)
+            }
+            K::Bound { op, value, .. } => {
+                let b = self.eval(value, env, m)?;
+                if v.is_static() && b.is_static() {
+                    return Ok(match static_compare(*op, v, &b) {
+                        Some(true) => PatR::Yes(Vec::new()),
+                        Some(false) => PatR::No,
+                        None => return not_built(e.span, "a comparison of these values"),
+                    });
+                }
+                let ty = self.common_ty(v, &b, e.span)?;
+                let x = self.to_rust(v, &ty, e.span)?;
+                let y = self.to_rust(&b, &ty, e.span)?;
+                let o = compare_op(*op);
+                Ok(PatR::Rust { pat: quote!(_), guard: Some(quote!(#x #o #y)), binds: Vec::new() })
+            }
+            K::Struct { .. } => {
+                // a struct as a set: each field it says
+                let ast::ExprKind::Struct { entries } = &e.kind else { unreachable!() };
+                let mut out = PatR::Yes(Vec::new());
+                for en in entries {
+                    if let ast::Entry::Statement(st) = en {
+                        let Some(n) = st.left.as_name() else { continue };
+                        let x = self.field(v, &n.name, st.span, m)?;
+                        let r = self.test(&x, &st.right, env, m)?;
+                        out = out.and(r);
+                    }
+                }
+                Ok(out)
+            }
+            _ => {
+                let s = self.eval(e, env, m)?;
+                self.is_value(v, &s, e.span)
+            }
+        }
+    }
+
+    /// Whether `v` is the value (or in the set) `s`.
+    fn is_value(&self, v: &SV<'a>, s: &SV<'a>, at: Span) -> R<PatR<'a>> {
+        let yes = || Ok(PatR::Yes(Vec::new()));
+        let no = || Ok(PatR::No);
+        match (v, s) {
+            (SV::Unknown(why), _) => not_built(at, *why),
+            (_, SV::Set(name)) => match (*name, v) {
+                ("Event", SV::Event(_) | SV::Kind(_)) => yes(),
+                ("Event", SV::Rust(r)) if matches!(r.ty, Ty::Steps(_) | Ty::Event(_)) => yes(),
+                ("Event", _) => no(),
+                _ => not_built(at, format!("a test against the library's `{name}`")),
+            },
+            (SV::Event(e), SV::Kind(k)) => if e.kind == *k { yes() } else { no() },
+            (SV::Kind(a), SV::Kind(b)) => if a == b { yes() } else { no() },
+            (SV::Rust(r), SV::Kind(k)) => match r.ty {
+                Ty::Steps(s) => self.steps_variant(s, *k, None),
+                Ty::KindId => {
+                    self.kind_enum.set(true);
+                    let v = format_ident!("{}", camel(self.m.kinds[*k].name));
+                    Ok(PatR::rust(quote!(Kind::#v)))
+                }
+                _ => no(),
+            },
+            (_, SV::Kind(_)) => no(),
+            (SV::Tag(a), SV::Tag(b)) => if a == b { yes() } else { no() },
+            (SV::Rust(r), SV::Tag(t)) => self.tag_pat(&r.ty, *t),
+            (_, SV::Tag(_)) => no(),
+            (SV::NoneV, SV::NoneV) => yes(),
+            (SV::Rust(r), SV::NoneV) => match r.ty {
+                Ty::Opt(_) => Ok(PatR::rust(quote!(None))),
+                _ => no(),
+            },
+            (_, SV::NoneV) => no(),
+            (SV::Bool(a), SV::Bool(b)) => if a == b { yes() } else { no() },
+            (SV::Rust(r), SV::Bool(b)) if r.ty == Ty::Bool => Ok(PatR::rust(if *b { quote!(true) } else { quote!(false) })),
+            (SV::Num(a), SV::Num(b)) => if a.f() == b.f() { yes() } else { no() },
+            (SV::Rust(r), SV::Num(n)) if matches!(r.ty, Ty::I32 | Ty::I64) => {
+                let Num::Int(i) = n else { return no() };
+                let l = Literal::i128_unsuffixed(*i);
+                Ok(PatR::rust(quote!(#l)))
+            }
+            (SV::Text(a), SV::Text(b)) => if a == b { yes() } else { no() },
+            (SV::Rust(r), SV::Text(t)) if r.ty == Ty::Str => {
+                let ts = &r.ts;
+                let t = t.to_string();
+                Ok(PatR::Rust { pat: quote!(_), guard: Some(quote!(#ts == #t)), binds: Vec::new() })
+            }
+            (SV::Thing(a), SV::Thing(b)) => if a == b { yes() } else { no() },
+            (SV::Outside(a), SV::Outside(b)) => if a == b { yes() } else { no() },
+            (SV::Cases(_), _) => not_built(at, "a test of a value chosen as the program runs"),
+            _ => {
+                if v.is_static() && s.is_static() {
+                    no()
+                } else {
+                    not_built(at, "a test of this value")
+                }
+            }
+        }
+    }
+
+    fn tag_pat(&self, ty: &Ty, t: usize) -> R<PatR<'a>> {
+        match ty {
+            Ty::Tags(e) => {
+                let enums = self.enums.borrow();
+                if !enums[*e].tags.contains(&t) {
+                    return Ok(PatR::No);
+                }
+                let n = &enums[*e].name;
+                let v = format_ident!("{}", self.m.tags[t]);
+                Ok(PatR::rust(quote!(#n::#v)))
+            }
+            Ty::Opt(inner) => match self.tag_pat(inner, t)? {
+                PatR::Rust { pat, .. } => Ok(PatR::rust(quote!(Some(#pat)))),
+                other => Ok(other),
+            },
+            _ => Ok(PatR::No),
+        }
+    }
+
+    // ------------------------------------------------------------ types
+
+    /// The Rust type of a set written for a field (`Int | None`, `Closed | Open | Locked`);
+    /// a new `enum` of ids is named for where it is first written (`Door` and `state`:
+    /// `DoorState`).
+    fn ty_of_set(&self, e: &'a ast::Expr, env: &Env<'a>, place: &str, field: &str) -> R<Ty> {
+        let mut alts = Vec::new();
+        flatten_either(e, &mut alts);
+        let mut names = Vec::new();
+        for a in alts {
+            match &a.kind {
+                ast::ExprKind::Name(n) => names.push(n),
+                _ => return not_built(a.span, format!("the set of `{field}` in Rust")),
+            }
+        }
+        self.ty_of_names(&names, e.span, env, place, field)
+    }
+
+    fn ty_of_src(&self, src: SetSrc<'a>, env: &Env<'a>, place: &str, field: &str) -> R<Ty> {
+        match src {
+            SetSrc::Expr(e) => self.ty_of_set(e, env, place, field),
+            SetSrc::Name(n) => self.ty_of_names(&[n], n.span, env, place, field),
+        }
+    }
+
+    /// The Rust type of a set written as names joined by `|`.
+    fn ty_of_names(&self, alts: &[&ast::Name], at: Span, env: &Env<'a>, place: &str, field: &str) -> R<Ty> {
+        let mut none = false;
+        let mut tags = Vec::new();
+        let mut others = Vec::new();
+        for n in alts {
+            {
+                let lib = env_is_lib(env);
+                if n.name == "None" && matches!(self.m.defs("None", lib), Some((_, true))) {
+                    none = true;
+                    continue;
+                }
+                if let Some(&t) = self.m.tag_of.get(n.name.as_str()) {
+                    tags.push(t);
+                    continue;
+                }
+                let ty = match n.name.as_str() {
+                    "Int" | "Int64" => Some(Ty::I64),
+                    "Int32" => Some(Ty::I32),
+                    "Float64" => Some(Ty::F64),
+                    "Numeric" => Some(Ty::Numeric),
+                    "Str" => Some(Ty::Str),
+                    "Bool" => Some(Ty::Bool),
+                    "Id" => Some(Ty::Id),
+                    _ => None,
+                };
+                if let Some(t) = ty {
+                    if matches!(self.m.defs(&n.name, lib), Some((_, true)) | None) {
+                        others.push(t);
+                        continue;
+                    }
+                }
+                if let Some(&k) = self.m.kind_of.get(n.name.as_str()) {
+                    self.event_types.borrow_mut().insert(k);
+                    others.push(Ty::Event(k));
+                    continue;
+                }
+            }
+            return not_built(n.span, format!("the set of `{field}` in Rust"));
+        }
+        let base = match (tags.is_empty(), others.len()) {
+            (false, 0) => Ty::Tags(self.tag_enum(tags, place, field)),
+            (true, 1) => others.remove(0),
+            _ => return not_built(at, format!("the set of `{field}` in Rust: a choice of values of different kinds")),
+        };
+        Ok(if none { Ty::Opt(Box::new(base)) } else { base })
+    }
+
+    fn tag_enum(&self, mut tags: Vec<usize>, place: &str, field: &str) -> usize {
+        let mut enums = self.enums.borrow_mut();
+        let mut sorted = tags.clone();
+        sorted.sort();
+        if let Some(i) = enums.iter().position(|x| {
+            let mut s = x.tags.clone();
+            s.sort();
+            s == sorted
+        }) {
+            return i;
+        }
+        tags.dedup();
+        enums.push(TagEnum { name: format_ident!("{}{}", camel(place), camel(field)), tags });
+        enums.len() - 1
+    }
+
+    fn kind_field_ty(&self, k: usize, f: &str, at: Span) -> R<Ty> {
+        let kd = &self.m.kinds[k];
+        let Some((_, set)) = kd.fields.iter().find(|(n, _)| *n == f) else {
+            return not_built(at, format!("`{f}` of `{}`, which has no such field", kd.name));
+        };
+        let env = if kd.user { Env::default() } else { Env::lib() };
+        self.ty_of_set(set, &env, kd.name, f)
+    }
+
+    /// The Rust type of a value.
+    fn ty_of_value(&self, v: &SV<'a>, at: Span) -> R<Ty> {
+        Ok(match v {
+            SV::Num(Num::Int(_)) => Ty::I64,
+            SV::Num(Num::Ratio(..)) => Ty::Numeric,
+            SV::Text(_) => Ty::Str,
+            SV::Bool(_) => Ty::Bool,
+            SV::Rust(r) => r.ty.clone(),
+            SV::Kind(_) => {
+                self.kind_enum.set(true);
+                Ty::KindId
+            }
+            SV::Tag(t) => Ty::Tags(self.tag_enum(vec![*t], self.m.tags[*t], "")),
+            SV::State(s) => {
+                let states = self.states.borrow();
+                let st = &states[s.state];
+                if st.fields.len() == 1 { st.fields[0].1.clone() } else { Ty::State(s.state) }
+            }
+            SV::Cases(c) => {
+                let mut found = None;
+                for (_, _, x) in &c.arms {
+                    if let Ok(t) = self.ty_of_value(x, at) {
+                        if matches!(x, SV::Rust(_)) || found.is_none() {
+                            found = Some(t);
+                        }
+                    }
+                }
+                match found {
+                    Some(t) => t,
+                    None => return not_built(at, "the type of a value chosen as the program runs"),
+                }
+            }
+            SV::Hist(h) => {
+                let elem = match h.prefix.first() {
+                    Some(x) => self.ty_of_value(x, at)?,
+                    None => return not_built(at, "the type of a history's members"),
+                };
+                Ty::Vec(Box::new(elem))
+            }
+            other => return not_built(at, format!("the Rust type of {}", describe(other))),
+        })
+    }
+
+    fn ty_tokens(&self, t: &Ty) -> TokenStream {
+        match t {
+            Ty::I32 => quote!(i32),
+            Ty::I64 => quote!(i64),
+            Ty::F64 => quote!(f64),
+            Ty::Bool => quote!(bool),
+            Ty::Str => quote!(String),
+            Ty::Tags(e) => {
+                let n = &self.enums.borrow()[*e].name;
+                quote!(#n)
+            }
+            Ty::Opt(x) => {
+                let x = self.ty_tokens(x);
+                quote!(Option<#x>)
+            }
+            Ty::Event(k) => {
+                let n = format_ident!("{}", camel(self.m.kinds[*k].name));
+                quote!(#n)
+            }
+            Ty::Steps(s) => {
+                let n = &self.states.borrow()[*s].event_name;
+                quote!(#n)
+            }
+            Ty::State(s) => {
+                let n = &self.states.borrow()[*s].ty_name;
+                quote!(#n)
+            }
+            Ty::KindId => quote!(Kind),
+            Ty::Numeric => quote!(::graph_std::Numeric),
+            Ty::Id => {
+                self.id_enum.set(true);
+                quote!(Id)
+            }
+            Ty::Vec(x) => {
+                let x = self.ty_tokens(x);
+                quote!(Vec<#x>)
+            }
+        }
+    }
+
+    fn is_copy(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Str | Ty::Vec(_) | Ty::Event(_) | Ty::Numeric => false,
+            Ty::Opt(x) => self.is_copy(x),
+            Ty::State(s) => self.states.borrow()[*s].fields.iter().all(|(_, t)| self.is_copy(t)),
+            _ => true,
+        }
+    }
+
+    /// `v` as an owned Rust value of type `ty`.
+    fn to_rust(&self, v: &SV<'a>, ty: &Ty, at: Span) -> R<TokenStream> {
+        match (v, ty) {
+            (SV::Rust(r), t) => {
+                let ts = &r.ts;
+                let own = if r.place && !self.is_copy(&r.ty) { quote!(#ts.clone()) } else { ts.clone() };
+                if r.ty == *t {
+                    return Ok(own);
+                }
+                match (&r.ty, t) {
+                    (x, Ty::Opt(inner)) if **inner == *x => Ok(quote!(Some(#own))),
+                    (Ty::I32, Ty::I64) => Ok(quote!(i64::from(#own))),
+                    (Ty::I32 | Ty::I64, Ty::F64) => Ok(quote!(#own as f64)),
+                    (Ty::Tags(a), Ty::Tags(b)) if a == b => Ok(own),
+                    _ => not_built(at, format!("a value of Rust type {:?} where {:?} is wanted", r.ty, t)),
+                }
+            }
+            (SV::Num(n), Ty::I32 | Ty::I64) => match n {
+                Num::Int(i) => Ok(Literal::i128_unsuffixed(*i).into_token_stream()),
+                Num::Ratio(..) => not_built(at, "a number that is not whole where a whole number is wanted"),
+            },
+            (SV::Num(n), Ty::F64) => {
+                let f = n.f();
+                Ok(Literal::f64_unsuffixed(f).into_token_stream())
+            }
+            (SV::Num(n), Ty::Numeric) => {
+                let (a, b) = n.parts();
+                let (a, b) = (Literal::i128_unsuffixed(a), Literal::i128_unsuffixed(b));
+                Ok(quote!(::graph_std::Numeric::ratio(#a, #b)))
+            }
+            (SV::Text(s), Ty::Str) => {
+                if s.is_empty() {
+                    Ok(quote!(String::new()))
+                } else {
+                    let s = s.to_string();
+                    Ok(quote!(String::from(#s)))
+                }
+            }
+            (SV::Bool(b), Ty::Bool) => Ok(if *b { quote!(true) } else { quote!(false) }),
+            (SV::NoneV, Ty::Opt(_)) => Ok(quote!(None)),
+            (x, Ty::Opt(inner)) if !matches!(x, SV::Cases(_)) => {
+                let i = self.to_rust(x, inner, at)?;
+                Ok(quote!(Some(#i)))
+            }
+            (SV::Tag(t), Ty::Tags(e)) => {
+                let enums = self.enums.borrow();
+                if !enums[*e].tags.contains(t) {
+                    return not_built(at, format!("`{}` where one of other ids is wanted", self.m.tags[*t]));
+                }
+                let n = &enums[*e].name;
+                let v = format_ident!("{}", self.m.tags[*t]);
+                Ok(quote!(#n::#v))
+            }
+            (SV::Thing(_) | SV::Outside(_) | SV::Kind(_), Ty::Id) => Ok(self.id_of(v)),
+            (SV::Kind(k), Ty::KindId) => {
+                self.kind_enum.set(true);
+                let v = format_ident!("{}", camel(self.m.kinds[*k].name));
+                Ok(quote!(Kind::#v))
+            }
+            (SV::Event(e), Ty::Event(k)) if e.kind == *k => {
+                let n = format_ident!("{}", camel(self.m.kinds[*k].name));
+                let fs = self.event_fields(e, at)?;
+                Ok(quote!(#n { #(#fs),* }))
+            }
+            (SV::State(s), t) => {
+                let states = self.states.borrow();
+                let st = &states[s.state];
+                if st.fields.len() == 1 {
+                    let (f, fty) = st.fields[0].clone();
+                    drop(states);
+                    match s.over.iter().find(|(n, _)| *n == f) {
+                        Some((_, x)) => self.to_rust(x, t, at),
+                        None => {
+                            let _ = fty;
+                            Ok(s.ts.clone())
+                        }
+                    }
+                } else {
+                    let n = st.ty_name.clone();
+                    let fields = st.fields.clone();
+                    drop(states);
+                    let mut fs = Vec::new();
+                    for (f, fty) in &fields {
+                        if let Some((_, x)) = s.over.iter().find(|(n, _)| n == f) {
+                            let fi = field_ident(f);
+                            let xv = self.to_rust(x, fty, at)?;
+                            fs.push(quote!(#fi: #xv));
+                        }
+                    }
+                    let base = &s.ts;
+                    if fs.is_empty() {
+                        Ok(base.clone())
+                    } else {
+                        Ok(quote!(#n { #(#fs,)* ..#base }))
+                    }
+                }
+            }
+            (SV::Obj(o), t) => {
+                // a struct literal standing for a state: its fields
+                let st = match t {
+                    Ty::State(s) => Some(*s),
+                    _ => None,
+                };
+                let _ = st;
+                let _ = o;
+                not_built(at, "a struct where a value is wanted")
+            }
+            (SV::Cases(c), t) => {
+                let mut arms = Vec::new();
+                for (p, g, x) in &c.arms {
+                    let xv = self.to_rust(x, t, at)?;
+                    let g = g.as_ref().map(|g| quote!(if #g));
+                    arms.push(quote!(#p #g => #xv,));
+                }
+                let s = &c.scrut;
+                Ok(quote!(match #s { #(#arms)* }))
+            }
+            (SV::List(xs), Ty::Vec(elem)) => {
+                let mut items = Vec::new();
+                for x in xs.iter() {
+                    items.push(self.to_rust(x, elem, at)?);
+                }
+                if items.is_empty() {
+                    Ok(quote!(Vec::new()))
+                } else {
+                    Ok(quote!(vec![#(#items),*]))
+                }
+            }
+            _ => not_built(at, format!("{} as Rust {:?}", describe(v), ty)),
+        }
+    }
+
+    /// `v` lent: a text as `&str`.
+    fn borrowed(&self, v: &SV<'a>, at: Span) -> R<TokenStream> {
+        match v {
+            SV::Text(s) => {
+                let s = s.to_string();
+                Ok(quote!(#s))
+            }
+            SV::Rust(r) => {
+                let ts = &r.ts;
+                Ok(quote!(&#ts))
+            }
+            other => self.to_rust(other, &Ty::Str, at),
+        }
+    }
+
+    fn event_fields(&self, e: &EventV<'a>, at: Span) -> R<Vec<TokenStream>> {
+        let mut out = Vec::new();
+        for (f, _) in &self.m.kinds[e.kind].fields {
+            let ty = self.kind_field_ty(e.kind, f, at)?;
+            let v = e.fields.iter().find(|(n, _)| n == f).map(|(_, v)| v.clone()).unwrap_or(SV::NoneV);
+            let fi = field_ident(f);
+            let x = self.to_rust(&v, &ty, at)?;
+            let xs = x.to_string();
+            if xs == fi.to_string() || xs.strip_prefix("__in_") == Some(f) {
+                // (a field of the handed-in event keeps its placeholder, named as the field)
+                out.push(x);
+            } else {
+                out.push(quote!(#fi: #x));
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// A set written for a field: an expression, or a name a pattern says (`{ value: Numeric }`).
+#[derive(Clone, Copy)]
+enum SetSrc<'a> {
+    Expr(&'a ast::Expr),
+    Name(&'a ast::Name),
+}
+
+/// What `field_def` finds, with the set its field is written with, if one is.
+enum FDef<'a> {
+    Expr { expr: &'a ast::Expr, env: Env<'a>, piece: Piece<'a>, set: Option<(SetSrc<'a>, Env<'a>)> },
+    /// A field taken apart from a value: `{ state: … }: match …`.
+    Part { expr: &'a ast::Expr, field: String, env: Env<'a>, piece: Piece<'a>, set: Option<(SetSrc<'a>, Env<'a>)> },
+    Given(SV<'a>),
+}
+
+impl<'a> FDef<'a> {
+    fn with_set(mut self, s: Option<(SetSrc<'a>, Env<'a>)>) -> FDef<'a> {
+        match &mut self {
+            FDef::Expr { set, .. } | FDef::Part { set, .. } => {
+                if set.is_none() {
+                    *set = s;
+                }
+            }
+            FDef::Given(_) => {}
+        }
+        self
+    }
+    fn piece(&self) -> Option<&Piece<'a>> {
+        match self {
+            FDef::Expr { piece, .. } | FDef::Part { piece, .. } => Some(piece),
+            FDef::Given(_) => None,
+        }
+    }
+    fn origin(&self) -> Option<&'a str> {
+        self.piece().and_then(|p| p.origin)
+    }
+    fn set(&self) -> Option<(SetSrc<'a>, Env<'a>)> {
+        match self {
+            FDef::Expr { set, .. } | FDef::Part { set, .. } => set.clone(),
+            FDef::Given(_) => None,
+        }
+    }
+}
+
+enum Arg {
+    Ident(String),
+    Lit(String),
+    Expr(TokenStream),
+}
+
+impl Arg {
+    fn tokens(&self) -> TokenStream {
+        match self {
+            Arg::Ident(i) => {
+                let i = Ident::new(i, sp());
+                quote!(#i)
+            }
+            Arg::Lit(s) => quote!(#s),
+            Arg::Expr(t) => t.clone(),
+        }
+    }
+}
+
+/// What a pattern says of a value: it cannot fit, it fits (binding these names), or it is
+/// tested at run time (a Rust pattern over the value's run-time parts, and a guard).
+enum PatR<'a> {
+    No,
+    Yes(Vec<(String, SV<'a>)>),
+    Rust { pat: TokenStream, guard: Option<TokenStream>, binds: Vec<(String, SV<'a>)> },
+}
+
+impl<'a> PatR<'a> {
+    fn rust(pat: TokenStream) -> PatR<'a> {
+        PatR::Rust { pat, guard: None, binds: Vec::new() }
+    }
+    fn and(self, o: PatR<'a>) -> PatR<'a> {
+        match (self, o) {
+            (PatR::No, _) | (_, PatR::No) => PatR::No,
+            (PatR::Yes(mut a), PatR::Yes(b)) => {
+                a.extend(b);
+                PatR::Yes(a)
+            }
+            (PatR::Yes(a), PatR::Rust { pat, guard, mut binds }) | (PatR::Rust { pat, guard, mut binds }, PatR::Yes(a)) => {
+                binds.extend(a);
+                PatR::Rust { pat, guard, binds }
+            }
+            (PatR::Rust { pat: p1, guard: g1, binds: mut b1 }, PatR::Rust { pat: p2, guard: g2, binds: b2 }) => {
+                b1.extend(b2);
+                let underscore = |p: &TokenStream| p.to_string() == "_";
+                let pat = if underscore(&p1) { p2 } else { p1 };
+                let guard = match (g1, g2) {
+                    (Some(a), Some(b)) => Some(quote!(#a && #b)),
+                    (a, b) => a.or(b),
+                };
+                PatR::Rust { pat, guard, binds: b1 }
+            }
+        }
+    }
+    fn or(self, o: PatR<'a>) -> PatR<'a> {
+        match (self, o) {
+            (PatR::Yes(_), _) | (_, PatR::Yes(_)) => PatR::Yes(Vec::new()),
+            (PatR::No, x) | (x, PatR::No) => x,
+            (PatR::Rust { pat: p1, guard: None, .. }, PatR::Rust { pat: p2, guard: None, .. }) => PatR::rust(quote!(#p1 | #p2)),
+            (PatR::Rust { pat: p1, guard: g1, .. }, PatR::Rust { pat: p2, guard: g2, .. }) => {
+                let g1 = g1.unwrap_or(quote!(true));
+                let g2 = g2.unwrap_or(quote!(true));
+                let _ = (p1, p2);
+                PatR::Rust { pat: quote!(_), guard: Some(quote!((#g1) || (#g2))), binds: Vec::new() }
+            }
+        }
+    }
+}
+
+use quote::ToTokens;
+
+fn flatten_both<'a>(e: &'a ast::Expr, out: &mut Vec<&'a ast::Expr>) {
+    match &e.kind {
+        ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
+            flatten_both(left, out);
+            flatten_both(right, out);
+        }
+        _ => out.push(e),
+    }
+}
+
+fn flatten_either<'a>(e: &'a ast::Expr, out: &mut Vec<&'a ast::Expr>) {
+    match &e.kind {
+        ast::ExprKind::Binary { op: ast::BinOp::Either, left, right, .. } => {
+            flatten_either(left, out);
+            flatten_either(right, out);
+        }
+        _ => out.push(e),
+    }
+}
+
+fn left_names<'a>(l: &'a ast::Left) -> Vec<&'a str> {
+    match l {
+        ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) => vec![n.name.as_str()],
+        ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Struct { fields }, .. }) => fields.iter().map(|f| f.field.name.as_str()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn env_is_lib(env: &Env<'_>) -> bool {
+    let mut cur = env.0.clone();
+    while let Some(f) = cur {
+        if let FrameKind::Lib = f.kind {
+            return true;
+        }
+        cur = f.up.0.clone();
+    }
+    false
+}
+
+fn static_compare(c: ast::Compare, a: &SV<'_>, b: &SV<'_>) -> Option<bool> {
+    use ast::Compare as C;
+    let eq = match (a, b) {
+        (SV::Num(x), SV::Num(y)) => {
+            let (x, y) = (x.f(), y.f());
+            return Some(match c {
+                C::Eq => x == y,
+                C::Ne => x != y,
+                C::Lt => x < y,
+                C::Le => x <= y,
+                C::Gt => x > y,
+                C::Ge => x >= y,
+            });
+        }
+        (SV::Text(x), SV::Text(y)) => x == y,
+        (SV::Bool(x), SV::Bool(y)) => x == y,
+        (SV::Tag(x), SV::Tag(y)) => x == y,
+        (SV::Kind(x), SV::Kind(y)) => x == y,
+        (SV::NoneV, SV::NoneV) => true,
+        (SV::Thing(x), SV::Thing(y)) => x == y,
+        _ => return None,
+    };
+    match c {
+        C::Eq => Some(eq),
+        C::Ne => Some(!eq),
+        _ => None,
+    }
+}
+
+fn static_arith(op: ast::BinOp, a: Num, b: Num) -> Option<Num> {
+    use ast::BinOp as B;
+    let ((an, ad), (bn, bd)) = (a.parts(), b.parts());
+    Some(match op {
+        B::Add => Num::of(an.checked_mul(bd)?.checked_add(bn.checked_mul(ad)?)?, ad.checked_mul(bd)?),
+        B::Sub => Num::of(an.checked_mul(bd)?.checked_sub(bn.checked_mul(ad)?)?, ad.checked_mul(bd)?),
+        B::Mul => Num::of(an.checked_mul(bn)?, ad.checked_mul(bd)?),
+        B::Div if bn != 0 && (ad != 1 || bd != 1) => Num::of(an.checked_mul(bd)?, ad.checked_mul(bn)?),
+        B::Rem if ad == 1 && bd == 1 && bn != 0 => Num::Int(an.rem_euclid(bn)),
+        _ => return None,
+    })
+}
+
+fn compare_op(c: ast::Compare) -> TokenStream {
+    use ast::Compare as C;
+    match c {
+        C::Eq => quote!(==),
+        C::Ne => quote!(!=),
+        C::Lt => quote!(<),
+        C::Le => quote!(<=),
+        C::Gt => quote!(>),
+        C::Ge => quote!(>=),
+    }
+}
+
+fn camel(s: &str) -> String {
+    graph_compiler::book::lower::upper_camel(s)
+}
+
+const KEYWORDS: &[&str] = &[
+    "as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "async", "await", "dyn", "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "gen",
+];
+
+fn field_ident(name: &str) -> Ident {
+    if KEYWORDS.contains(&name) {
+        Ident::new_raw(name, sp())
+    } else {
+        Ident::new(name, sp())
+    }
+}
+
+// ---------------------------------------------------------------- writing the Rust
+
+/// Where a handed-in event is addressed: a thing, or a channel someone listens to.
+#[derive(Clone)]
+enum Target {
+    Thing(usize),
+    Topic(String),
+}
+
+impl<'a> Lowering<'a> {
+    /// The things that hear what is sent to `to`, in the order written.
+    fn hearers(&self, to: &SV<'a>) -> R<Vec<usize>> {
+        let mut out = Vec::new();
+        for (i, t) in self.m.things.iter().enumerate() {
+            if !t.receiver {
+                continue;
+            }
+            let own = matches!(to, SV::Thing(x) if *x == i) && t.id;
+            let listens = match self.thing_field(i, "listens_to", sp(), &Moment::Init)? {
+                SV::List(xs) => xs.iter().any(|x| match (x, to) {
+                    (SV::Text(a), SV::Text(b)) => a == b,
+                    (SV::Thing(a), SV::Thing(b)) => a == b,
+                    (SV::Outside(a), SV::Outside(b)) => a == b,
+                    _ => false,
+                }),
+                SV::NoneV => false,
+                _ => return not_built(sp(), format!("`{}.listens_to` not known when compiling", t.name)),
+            };
+            if own || listens {
+                out.push(i);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The channels some thing listens to.
+    fn topics(&self) -> R<Vec<String>> {
+        let mut out = Vec::new();
+        for (i, t) in self.m.things.iter().enumerate() {
+            if !t.receiver {
+                continue;
+            }
+            if let SV::List(xs) = self.thing_field(i, "listens_to", sp(), &Moment::Init)? {
+                for x in xs.iter() {
+                    if let SV::Text(s) = x {
+                        if !out.contains(&s.to_string()) {
+                            out.push(s.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// What `t` keeps changes when it hears `e`: the updates, in the order kept.
+    fn updates(&self, t: usize, e: &SV<'a>, at: Span) -> R<Vec<TokenStream>> {
+        let mut out = Vec::new();
+        let n = self.kept.borrow().len();
+        for k in 0..n {
+            let (thing, name) = {
+                let kept = self.kept.borrow();
+                (kept[k].thing, kept[k].name.clone())
+            };
+            if thing != t {
+                continue;
+            }
+            let m = Moment::Heard { thing: t, event: e.clone(), send: false };
+            let what = {
+                let kept = self.kept.borrow();
+                match &kept[k].what {
+                    What::Count(h) => (0, h.clone(), None, None),
+                    What::Any(h, p, env) => (1, h.clone(), Some((*p, env.clone())), None),
+                    What::List(h) => (2, h.clone(), None, None),
+                    What::Field(f, h) => (3, h.clone(), None, Some(f.clone())),
+                    What::State(s) => (4, self.states.borrow()[*s].hist.clone(), None, Some(s.to_string())),
+                }
+            };
+            let (form, h, pe, f) = what;
+            let Some(member) = self.member(&h, e, &m)? else { continue };
+            match form {
+                0 => out.push(quote!(self.#name += 1;)),
+                1 => {
+                    let (p, env) = pe.unwrap();
+                    if matches!(self.pat(&member, p, &env, &m)?, PatR::Yes(_)) {
+                        out.push(quote!(self.#name = true;));
+                    }
+                }
+                2 => {
+                    let ty = self.kept.borrow()[k].ty.clone();
+                    let Ty::Vec(elem) = ty else { continue };
+                    let x = self.to_rust(&member, &elem, at)?;
+                    out.push(quote!(self.#name.push(#x);));
+                }
+                3 => {
+                    let f = f.unwrap();
+                    let ty = self.kept.borrow()[k].ty.clone();
+                    let obj = self.m.things[t].obj.clone();
+                    let Some(d) = self.field_def(&obj, &f) else { continue };
+                    let v = self.eval_def(&d, &m)?;
+                    out.push(self.assign(quote!(self.#name), &v, &ty, at)?);
+                }
+                _ => {
+                    let s: usize = f.unwrap().parse().unwrap();
+                    let ev = self.as_steps(s, e, at)?;
+                    let (hosted, fallible, step_fn, copy) = {
+                        let states = self.states.borrow();
+                        let st = &states[s];
+                        (st.hosted(), st.fallible, st.step_fn(), st.fields.iter().all(|(_, t)| self.is_copy(t)))
+                    };
+                    let keep_before = self.befores.borrow().contains(&t);
+                    let now = if keep_before {
+                        out.push(if copy { quote!(let before = self.#name;) } else { quote!(let before = self.#name.clone();) });
+                        if copy { quote!(before) } else { quote!(before.clone()) }
+                    } else if copy {
+                        quote!(self.#name)
+                    } else {
+                        quote!(self.#name.clone())
+                    };
+                    let call = if hosted { quote!(#now.step(#ev)) } else { quote!(#step_fn(#now, #ev)) };
+                    if fallible {
+                        let r = self.refusal_name(t);
+                        out.push(quote!(match #call { Some(v) => self.#name = v, None => return Err(*self.refused.insert(#r)) }));
+                    } else {
+                        out.push(quote!(self.#name = #call;));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The refusal a thing's state gives once it has no value (`ROOM_VALUE_NONE`).
+    fn refusal_name(&self, t: usize) -> Ident {
+        let thing = self.m.things[t].name;
+        let fields = self.states.borrow().iter().find(|s| s.things.contains(&t)).map(|s| s.fields.iter().map(|(f, _)| f.clone()).collect::<Vec<_>>()).unwrap_or_default();
+        let what = if fields.len() == 1 { format!("{thing}_{}", fields[0]) } else { thing.to_string() };
+        format_ident!("{}_NONE", what.to_uppercase())
+    }
+
+    /// `place = v`, as Rust: a text set to `""` is cleared.
+    fn assign(&self, place: TokenStream, v: &SV<'a>, ty: &Ty, at: Span) -> R<TokenStream> {
+        if let (SV::Text(s), Ty::Str) = (v, ty) {
+            if s.is_empty() {
+                return Ok(quote!(#place.clear();));
+            }
+        }
+        let x = self.to_rust(v, ty, at)?;
+        Ok(quote!(#place = #x;))
+    }
+
+    /// An event of known kind as a value of a state's events.
+    fn as_steps(&self, s: usize, e: &SV<'a>, at: Span) -> R<TokenStream> {
+        let SV::Event(ev) = e else {
+            if let SV::Kind(k) = e {
+                return self.as_steps(s, &SV::Event(Rc::new(EventV { kind: *k, fields: Vec::new(), to: None })), at);
+            }
+            return not_built(at, "a step on an event not known when compiling");
+        };
+        let en = self.states.borrow()[s].event_name.clone();
+        let v = format_ident!("{}", camel(self.m.kinds[ev.kind].name));
+        let fs = self.event_fields(ev, at)?;
+        Ok(if fs.is_empty() { quote!(#en::#v) } else { quote!(#en::#v { #(#fs),* }) })
+    }
+
+    /// Hands `e` (sent by `from`) to where it goes, as Rust.
+    fn deliver(&self, e: &SV<'a>, from: Option<usize>, at: Span, inner: &mut bool) -> R<TokenStream> {
+        let SV::Event(ev) = e else {
+            if let SV::Kind(k) = e {
+                return self.deliver(&SV::Event(Rc::new(EventV { kind: *k, fields: Vec::new(), to: None })), from, at, inner);
+            }
+            return not_built(at, "sending something that is not an event of a known kind");
+        };
+        let to = match &ev.to {
+            Some(t) => t.clone(),
+            None => match from {
+                Some(f) if self.m.things[f].id => SV::Thing(f),
+                _ => return not_built(at, "an event with no `to`, sent by a thing with no id"),
+            },
+        };
+        match &to {
+            SV::Outside(o) => {
+                self.note_out(ev.kind, Some(*o), from, false);
+                let v = format_ident!("{}", camel(self.m.kinds[ev.kind].name));
+                let mut fs = self.event_fields(ev, at)?;
+                if self.outs.borrow().iter().any(|x| x.kind == ev.kind && x.dynamic) {
+                    let id = self.id_of(&to);
+                    fs.insert(0, quote!(to: #id));
+                }
+                Ok(if fs.is_empty() { quote!(out.push(Out::#v);) } else { quote!(out.push(Out::#v { #(#fs),* });) })
+            }
+            SV::Rust(r) if r.ty == Ty::Id => {
+                // an id chosen at run time: a receiver of the program, or out
+                self.note_out(ev.kind, None, from, true);
+                let mut arms = Vec::new();
+                for (i, t) in self.m.things.iter().enumerate() {
+                    if !t.id || !t.receiver {
+                        continue;
+                    }
+                    let e2 = SV::Event(Rc::new(EventV { kind: ev.kind, fields: ev.fields.clone(), to: Some(SV::Thing(i)) }));
+                    let code = self.deliver(&e2, from, at, inner)?;
+                    let tv = format_ident!("{}", camel(t.name));
+                    arms.push(quote!(Id::#tv => { #code }));
+                }
+                let v = format_ident!("{}", camel(self.m.kinds[ev.kind].name));
+                let fs = self.event_fields(ev, at)?;
+                let ts = &r.ts;
+                self.id_enum.set(true);
+                if arms.is_empty() {
+                    return Ok(quote!(out.push(Out::#v { to: #ts #(, #fs)* });));
+                }
+                Ok(quote!(match #ts { #(#arms)* to => out.push(Out::#v { to #(, #fs)* }), }))
+            }
+            SV::Thing(_) | SV::Text(_) => {
+                let hs = self.hearers(&to)?;
+                if hs.is_empty() {
+                    if let SV::Thing(t) = &to {
+                        if !self.m.things[*t].receiver {
+                            return not_built(at, "an event to a thing that does not receive");
+                        }
+                    }
+                    return Ok(quote!());
+                }
+                for &h in &hs {
+                    if self.stack.borrow().contains(&(ev.kind, h)) {
+                        return not_built(at, "events that may answer each other without end (a run-time queue with a limit)");
+                    }
+                }
+                *inner = true;
+                let mut code = Vec::new();
+                let mut sends = Vec::new();
+                for &h in &hs {
+                    self.stack.borrow_mut().push((ev.kind, h));
+                    let r = (|| -> R<()> {
+                        if self.m.things[h].sender {
+                            let m = Moment::Heard { thing: h, event: e.clone(), send: true };
+                            let out = self.thing_field(h, "events_out", at, &m)?;
+                            sends.push(self.send_all(&out, h, at)?);
+                        }
+                        code.extend(self.updates(h, e, at)?);
+                        Ok(())
+                    })();
+                    self.stack.borrow_mut().pop();
+                    r?;
+                }
+                code.extend(sends);
+                Ok(quote!(#(#code)*))
+            }
+            SV::NoneV => not_built(at, "an event whose `to` is `None`"),
+            _ => not_built(at, "an event whose `to` is chosen as the program runs"),
+        }
+    }
+
+    /// Delivers each event of a list sent by `from`, in order.
+    fn send_all(&self, v: &SV<'a>, from: usize, at: Span) -> R<TokenStream> {
+        match v {
+            SV::List(xs) => {
+                let mut code = Vec::new();
+                let mut inside = 0;
+                for x in xs.iter() {
+                    let mut inner = false;
+                    let c = self.deliver(x, Some(from), at, &mut inner)?;
+                    if inside > 0 && inner {
+                        return not_built(at, "a list of events sent inside the program after one that itself sends inside (a run-time queue)");
+                    }
+                    if inner {
+                        inside += 1;
+                    }
+                    code.push(c);
+                }
+                Ok(quote!(#(#code)*))
+            }
+            SV::Cases(c) => {
+                let mut arms = Vec::new();
+                for (p, g, x) in &c.arms {
+                    let body = self.send_all(x, from, at)?;
+                    let g = g.as_ref().map(|g| quote!(if #g));
+                    if body.is_empty() {
+                        arms.push(quote!(#p #g => {}));
+                    } else {
+                        arms.push(quote!(#p #g => { #body }));
+                    }
+                }
+                if c.arms.iter().all(|(_, _, x)| matches!(x, SV::List(l) if l.is_empty())) {
+                    return Ok(quote!());
+                }
+                let s = &c.scrut;
+                // a match on a Bool that sends on one side: an `if`
+                if c.arms.len() == 2 && c.arms.iter().all(|(_, g, _)| g.is_none()) {
+                    let pats: Vec<String> = c.arms.iter().map(|(p, _, _)| p.to_string()).collect();
+                    let empty: Vec<bool> = c.arms.iter().map(|(_, _, x)| matches!(x, SV::List(l) if l.is_empty())).collect();
+                    if let (["true", "false"] | ["false", "true"], [true, false] | [false, true]) = (pats.iter().map(String::as_str).collect::<Vec<_>>().as_slice(), empty.as_slice()) {
+                        let i = usize::from(empty[0]);
+                        let body = self.send_all(&c.arms[i].2, from, at)?;
+                        return Ok(if pats[i] == "true" { quote!(if #s { #body }) } else { quote!(if !#s { #body }) });
+                    }
+                }
+                Ok(quote!(match #s { #(#arms)* }))
+            }
+            SV::NoneV => Ok(quote!()),
+            _ => not_built(at, "events sent as a list not known when compiling"),
+        }
+    }
+
+    fn note_out(&self, kind: usize, to: Option<usize>, from: Option<usize>, dynamic: bool) {
+        let mut outs = self.outs.borrow_mut();
+        let from = from.filter(|f| self.m.things[*f].id);
+        match outs.iter_mut().find(|o| o.kind == kind) {
+            Some(o) => {
+                if o.to != to {
+                    o.to = None;
+                    o.dynamic = true;
+                }
+                o.dynamic |= dynamic;
+                if !o.from.contains(&from) {
+                    o.from.push(from);
+                }
+            }
+            None => outs.push(OutV { kind, to, from: vec![from], dynamic }),
+        }
+    }
+
+    /// The `Id` of a thing the program names.
+    fn id_of(&self, v: &SV<'a>) -> TokenStream {
+        self.id_enum.set(true);
+        let name = match v {
+            SV::Thing(t) => self.m.things[*t].name,
+            SV::Outside(o) => self.m.outside[*o],
+            SV::Kind(k) => self.m.kinds[*k].name,
+            _ => "",
+        };
+        let n = format_ident!("{}", camel(name));
+        quote!(Id::#n)
+    }
+
+    /// An event of `kind` handed in to `target`, its fields bound by name.
+    fn handed_in(&self, kind: usize, target: &Target) -> R<SV<'a>> {
+        let mut fields = Vec::new();
+        for (f, _) in &self.m.kinds[kind].fields {
+            let ty = self.kind_field_ty(kind, f, sp())?;
+            let fi = format_ident!("__in_{}", f);
+            fields.push((f.to_string(), SV::rust(quote!(#fi), ty)));
+        }
+        let to = match target {
+            Target::Thing(t) => SV::Thing(*t),
+            Target::Topic(s) => SV::Text(Rc::from(s.as_str())),
+        };
+        Ok(SV::Event(Rc::new(EventV { kind, fields, to: Some(to) })))
+    }
+
+    /// The arms of `handle`, the watches and the states' steps, once.
+    fn pass(&self) -> R<Pass> {
+        let mut arms: Vec<(String, TokenStream, Vec<TokenStream>)> = Vec::new();
+        let topics = self.topics()?;
+        let mut targets: Vec<Target> = self.m.things.iter().enumerate().filter(|(_, t)| t.id).map(|(i, _)| Target::Thing(i)).collect();
+        targets.extend(topics.iter().map(|s| Target::Topic(s.clone())));
+        let kinds: Vec<usize> = (0..self.m.kinds.len()).filter(|k| self.m.kinds[*k].user).collect();
+        for target in &targets {
+            for &k in &kinds {
+                self.befores.borrow_mut().clear();
+                let e = self.handed_in(k, target)?;
+                let mut inner = false;
+                // twice: the first finds whether `before` is read while sending
+                let _ = self.deliver(&e, None, sp(), &mut inner)?;
+                let code = self.deliver(&e, None, sp(), &mut inner)?;
+                if code.is_empty() {
+                    continue;
+                }
+                let (code, bound) = bind_inputs(code);
+                let v = format_ident!("{}", camel(self.m.kinds[k].name));
+                let to_pat = match target {
+                    Target::Thing(t) => {
+                        let tv = format_ident!("{}", camel(self.m.things[*t].name));
+                        quote!(To::#tv)
+                    }
+                    Target::Topic(_) => quote!(To::Topic(topic)),
+                };
+                let all = self.m.kinds[k].fields.len();
+                let rest = if bound.len() < all { quote!(, ..) } else { quote!() };
+                let bound_ids: Vec<Ident> = bound.iter().map(|b| field_ident(b)).collect();
+                let pat = quote!(In::#v { to: #to_pat #(, #bound_ids)* #rest });
+                let guard = match target {
+                    Target::Topic(s) => quote!(if topic == #s),
+                    _ => quote!(),
+                };
+                let key = format!("{code}{guard}");
+                match arms.iter_mut().find(|(c, _, _)| *c == key) {
+                    Some((_, _, pats)) if guard.is_empty() => pats.push(pat),
+                    _ => arms.push((key, quote!(#guard => { #code }), vec![pat])),
+                }
+            }
+        }
+        let arms: Vec<TokenStream> = arms
+            .into_iter()
+            .map(|(_, rest, pats)| {
+                let body = rest;
+                quote!(#(#pats)|* #body)
+            })
+            .collect();
+        // the watches
+        let mut watches = Vec::new();
+        let mut watch_fields = Vec::new();
+        for (t, thing) in self.m.things.iter().enumerate() {
+            for f in self.field_names(&thing.obj) {
+                let Some(d) = self.field_def(&thing.obj, &f) else { continue };
+                if !self.is_watch(&d) {
+                    continue;
+                }
+                let w = self.eval_def(&d, &Moment::Init)?;
+                let SV::Obj(wo) = w else { continue };
+                let value = self.obj_field(&wo, "value", sp(), &Moment::Now)?;
+                let on_change = self.obj_field(&wo, "on_change", sp(), &Moment::Init)?;
+                let SV::Kind(kind) = on_change else {
+                    return not_built(sp(), format!("the watch `{}.{f}`, whose `on_change` is not a kind of event", thing.name));
+                };
+                if !thing.id {
+                    return Err(Error::new(
+                        "E-EVENTS",
+                        sp(),
+                        format!("the watch `{}.{f}` sends what changed to the thing that declared it, and `{}` has no id: give it `{{ id }}`", thing.name, thing.name),
+                    ));
+                }
+                let ty = self.ty_of_value(&value, sp())?;
+                let now = self.to_rust(&value, &ty, sp())?;
+                let name = format_ident!("{}_{}", thing.name, f);
+                let tyt = self.ty_tokens(&ty);
+                watch_fields.push((name.clone(), quote!(Option<#tyt>), format!("`{}.{f}`: the value it last saw", thing.name)));
+                let ev = SV::Event(Rc::new(EventV {
+                    kind,
+                    fields: self.kind_order(kind, vec![("old".into(), SV::rust(quote!(old), Ty::Opt(Box::new(ty.clone())))), ("new".into(), SV::place(quote!(new), ty.clone()))]),
+                    to: Some(SV::Thing(t)),
+                }));
+                let mut inner = false;
+                let body = self.deliver(&ev, None, sp(), &mut inner)?;
+                let uses_old = mentions(&body, "old");
+                let copy = self.is_copy(&ty);
+                let (cmp, keep) = if copy {
+                    (quote!(self.#name != Some(new)), quote!(Some(new)))
+                } else {
+                    (quote!(self.#name.as_ref() != Some(&new)), quote!(Some(new.clone())))
+                };
+                let store = if uses_old {
+                    quote!(let old = ::core::mem::replace(&mut self.#name, #keep);)
+                } else {
+                    quote!(self.#name = #keep;)
+                };
+                watches.push(quote! {
+                    let new = #now;
+                    if #cmp {
+                        #store
+                        #body
+                    }
+                });
+                if mentions(&body, "self") {
+                    return not_built(sp(), format!("the watch `{}.{f}`, whose event changes what the program keeps (watches run again until nothing changes)", thing.name));
+                }
+            }
+        }
+        // the states' steps
+        let mut steps = Vec::new();
+        let ns = self.states.borrow().len();
+        for s in 0..ns {
+            steps.push(self.state_items(s)?);
+        }
+        Ok(Pass { arms, watches, watch_fields, steps })
+    }
+
+    fn is_watch(&self, d: &FDef<'a>) -> bool {
+        let FDef::Expr { expr, env, .. } = d else { return false };
+        let mut lits = Vec::new();
+        self.m.literals(expr, env_is_lib(env), &mut lits, 0);
+        lits.iter().any(|(l, _, _)| key(l) == self.m.watch)
+    }
+
+    /// A state's type, its `INIT` and its `step`.
+    fn state_items(&self, s: usize) -> R<TokenStream> {
+        let (t0, fields, ty_name, event_name, kinds) = {
+            let states = self.states.borrow();
+            let st = &states[s];
+            (st.things[0], st.fields.clone(), st.ty_name.clone(), st.event_name.clone(), st.kinds.clone())
+        };
+        let obj = self.m.things[t0].obj.clone();
+        self.fallible.set(false);
+        let ev = SV::rust(quote!(event), Ty::Steps(s));
+        let m = Moment::Step { state: s, event: ev };
+        // the start, and one step
+        let mut init = Vec::new();
+        let mut next = Vec::new();
+        for (f, ty) in &fields {
+            let Some(d) = self.field_def(&obj, f) else { return not_built(sp(), format!("the state's field `{f}`")) };
+            let v0 = self.eval_def(&d, &Moment::Init)?;
+            if std::env::var_os("GRAPH_APP_DEBUG").is_some() {
+                eprintln!("state {f}: init {} ty {:?}", describe(&v0), ty);
+            }
+            init.push(self.to_rust(&v0, ty, sp())?);
+            let v = self.eval_def(&d, &m)?;
+            next.push(self.to_rust(&v, ty, sp())?);
+            // every thing of the state steps the same way
+            for &t in &self.states.borrow()[s].things[1..] {
+                let o = self.m.things[t].obj.clone();
+                if let Some(d2) = self.field_def(&o, f) {
+                    let v2 = self.eval_def(&d2, &m)?;
+                    if self.to_rust(&v2, ty, sp())?.to_string() != next.last().unwrap().to_string() {
+                        return not_built(sp(), format!("things of one definition whose steps differ (`{}`)", self.m.things[t].name));
+                    }
+                }
+            }
+        }
+        let variants: Vec<TokenStream> = kinds
+            .iter()
+            .map(|k| {
+                let v = format_ident!("{}", camel(self.m.kinds[*k].name));
+                let fs: Vec<TokenStream> = self.m.kinds[*k]
+                    .fields
+                    .iter()
+                    .map(|(f, _)| {
+                        let ty = self.kind_field_ty(*k, f, sp()).map(|t| self.ty_tokens(&t)).unwrap_or(quote!(()));
+                        let fi = field_ident(f);
+                        quote!(#fi: #ty)
+                    })
+                    .collect();
+                if fs.is_empty() { quote!(#v) } else { quote!(#v { #(#fs),* }) }
+            })
+            .collect();
+        let copy_ev = kinds.iter().all(|k| self.m.kinds[*k].fields.iter().all(|(f, _)| self.kind_field_ty(*k, f, sp()).is_ok_and(|t| self.is_copy(&t))));
+        let ev_derive = if copy_ev { quote!(#[derive(Clone, Copy, Debug, PartialEq)]) } else { quote!(#[derive(Clone, Debug, PartialEq)]) };
+        let def = self.states.borrow()[s].def.clone();
+        let doc_ev = format!(" The kinds a `{def}` steps on.");
+        let all_copy = fields.iter().all(|(_, t)| self.is_copy(t)) && copy_ev;
+        let fallible = self.fallible.get();
+        let hosted = self.states.borrow()[s].hosted();
+        let cnst = if all_copy && !fallible { quote!(const) } else { quote!() };
+        let (ty_item, init_v, next_v) = if fields.len() == 1 {
+            (quote!(), init.remove(0), next.remove(0))
+        } else {
+            let fs: Vec<TokenStream> = fields
+                .iter()
+                .map(|(f, t)| {
+                    let fi = field_ident(f);
+                    let tt = self.ty_tokens(t);
+                    quote!(pub #fi: #tt)
+                })
+                .collect();
+            let names: Vec<Ident> = fields.iter().map(|(f, _)| field_ident(f)).collect();
+            let derive = if fields.iter().all(|(_, t)| self.is_copy(t)) { quote!(#[derive(Clone, Copy, Debug, PartialEq)]) } else { quote!(#[derive(Clone, Debug, PartialEq)]) };
+            let doc = format!(" What a `{def}` keeps.");
+            (
+                quote!(#[doc = #doc] #derive pub struct #ty_name { #(#fs),* }),
+                quote!(#ty_name { #(#names: #init),* }),
+                quote!(#ty_name { #(#names: #next),* }),
+            )
+        };
+        let host = if fields.len() == 1 { self.ty_tokens(&fields[0].1) } else { quote!(#ty_name) };
+        let me = if hosted { quote!(Self) } else { host.clone() };
+        let (ret, next_v) = if fallible { (quote!(Option<#me>), quote!(Some(#next_v))) } else { (me, next_v) };
+        {
+            let mut states = self.states.borrow_mut();
+            states[s].fallible = fallible;
+            states[s].init = if all_copy { None } else { Some(init_v.clone()) };
+        }
+        let doc_step = " One step: the value after `event`, from the value before it.";
+        let items = if hosted {
+            let init_item = if all_copy {
+                quote!(#[doc = " The start: `Init`'s arm."] pub const INIT: Self = #init_v;)
+            } else {
+                quote!()
+            };
+            quote! {
+                impl #host {
+                    #init_item
+                    #[doc = #doc_step]
+                    #[must_use]
+                    pub #cnst fn step(self, event: #event_name) -> #ret {
+                        #next_v
+                    }
+                }
+            }
+        } else {
+            let f = self.states.borrow()[s].step_fn();
+            let doc = format!(" One step of a `{def}`: the value after `event`, from the value before it.");
+            quote! {
+                #[doc = #doc]
+                #[must_use]
+                pub #cnst fn #f(before: #host, event: #event_name) -> #ret {
+                    #next_v
+                }
+            }
+        };
+        Ok(quote! {
+            #[doc = #doc_ev]
+            #ev_derive
+            pub enum #event_name { #(#variants),* }
+
+            #ty_item
+
+            #items
+        })
+    }
+
+    /// Every field of every thing that reads its history, kept (what the thing is).
+    fn keep_all(&self) {
+        for t in 0..self.m.things.len() {
+            let obj = self.m.things[t].obj.clone();
+            for f in self.field_names(&obj) {
+                let Some(d) = self.field_def(&obj, &f) else { continue };
+                // the runtime's fields, and the library's own
+                if d.piece().is_some_and(|p| p.lib) || matches!(f.as_str(), "events_in" | "events_out" | "listens_to" | "id") || self.is_watch(&d) {
+                    continue;
+                }
+                let before = self.kept.borrow().len();
+                match self.thing_field(t, &f, sp(), &Moment::Now) {
+                    Ok(SV::Hist(h)) => {
+                        // a list made from the history: kept when its members are not events
+                        let Some(x) = h.prefix.first().cloned().or_else(|| self.sample(&h)) else { continue };
+                        if matches!(x, SV::Event(_)) {
+                            continue;
+                        }
+                        let Ok(elem) = self.ty_of_value(&x, sp()) else { continue };
+                        let hh = h.clone();
+                        let _ = self.keep_form(&h, &f, move || What::List(hh), Ty::Vec(Box::new(elem)), SV::list(Vec::new()), sp());
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        if std::env::var_os("GRAPH_APP_DEBUG").is_some() {
+                            eprintln!("keep_all {}.{f}: {}", self.m.things[t].name, e.message);
+                        }
+                        self.kept.borrow_mut().truncate(before)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A member of a history, from its first kind.
+    fn sample(&self, h: &Hist<'a>) -> Option<SV<'a>> {
+        for k in 0..self.m.kinds.len() {
+            if let Ok(Some(v)) = self.member(h, &SV::Kind(k), &Moment::Init) {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    fn write(&self) -> R<TokenStream> {
+        self.keep_all();
+        // until nothing new is kept
+        let mut pass = self.pass()?;
+        let shape = |l: &Lowering<'a>| {
+            (
+                l.kept.borrow().len(),
+                l.states.borrow().iter().map(|s| s.fields.len() + 100 * usize::from(s.fallible)).sum::<usize>(),
+                l.outs.borrow().iter().map(|o| (o.kind, o.to, o.dynamic, o.from.len())).collect::<Vec<_>>(),
+            )
+        };
+        for _ in 0..8 {
+            let before = shape(self);
+            pass = self.pass()?;
+            if before == shape(self) {
+                break;
+            }
+        }
+        let things = &self.m.things;
+        // To
+        let mut to_vs: Vec<TokenStream> = things
+            .iter()
+            .filter(|t| t.id)
+            .map(|t| {
+                let v = format_ident!("{}", camel(t.name));
+                let doc = format!(" `{}`", t.name);
+                quote!(#[doc = #doc] #v)
+            })
+            .collect();
+        to_vs.push(quote!(#[doc = " A channel."] Topic(String)));
+        // In
+        let mut in_vs = Vec::new();
+        for (k, kd) in self.m.kinds.iter().enumerate() {
+            if !kd.user {
+                continue;
+            }
+            let v = format_ident!("{}", camel(kd.name));
+            let mut fs = vec![quote!(to: To)];
+            for (f, _) in &kd.fields {
+                let ty = self.kind_field_ty(k, f, sp())?;
+                let tt = self.ty_tokens(&ty);
+                let fi = field_ident(f);
+                fs.push(quote!(#fi: #tt));
+            }
+            in_vs.push(quote!(#v { #(#fs),* }));
+        }
+        // Out
+        let mut out_vs = Vec::new();
+        let mut from_arms = Vec::new();
+        let outs = self.outs.borrow();
+        let all_from = !outs.is_empty() && outs.iter().all(|o| o.from.len() == 1 && o.from[0].is_some());
+        for o in outs.iter() {
+            let kd = &self.m.kinds[o.kind];
+            let v = format_ident!("{}", camel(kd.name));
+            let mut fs = Vec::new();
+            if o.dynamic {
+                self.id_enum.set(true);
+                fs.push(quote!(to: Id));
+            }
+            for (f, _) in &kd.fields {
+                let ty = self.kind_field_ty(o.kind, f, sp())?;
+                let tt = self.ty_tokens(&ty);
+                let fi = field_ident(f);
+                fs.push(quote!(#fi: #tt));
+            }
+            let doc = match o.to {
+                Some(x) => format!(" `{}`, to `{}`.", kd.name, self.m.outside[x]),
+                None => format!(" `{}`.", kd.name),
+            };
+            let pat = if fs.is_empty() { quote!(Out::#v) } else { quote!(Out::#v { .. }) };
+            out_vs.push(if fs.is_empty() { quote!(#[doc = #doc] #v) } else { quote!(#[doc = #doc] #v { #(#fs),* }) });
+            if all_from {
+                let f = o.from[0].unwrap();
+                let tv = format_ident!("{}", camel(things[f].name));
+                from_arms.push((pat, quote!(To::#tv)));
+            }
+        }
+        drop(outs);
+        let from_fn = if all_from {
+            let pats: Vec<TokenStream> = from_arms.iter().map(|(p, t)| quote!(#p => #t,)).collect();
+            quote! {
+                impl Out {
+                    /// Who sent it: where an answer goes.
+                    #[must_use]
+                    pub const fn from(&self) -> To {
+                        match self { #(#pats)* }
+                    }
+                }
+            }
+        } else {
+            quote!()
+        };
+        // kinds used as types
+        let mut type_items = Vec::new();
+        for &k in self.event_types.borrow().iter() {
+            let kd = &self.m.kinds[k];
+            let n = format_ident!("{}", camel(kd.name));
+            let mut fs = Vec::new();
+            for (f, _) in &kd.fields {
+                let ty = self.kind_field_ty(k, f, sp())?;
+                let tt = self.ty_tokens(&ty);
+                let fi = field_ident(f);
+                fs.push(quote!(pub #fi: #tt));
+            }
+            let doc = format!(" `{}`, as a value.", kd.name);
+            type_items.push(quote!(#[doc = #doc] #[derive(Clone, Debug, PartialEq)] pub struct #n { #(#fs),* }));
+        }
+        // the enums of ids
+        let mut enum_items = Vec::new();
+        for en in self.enums.borrow().iter() {
+            let n = &en.name;
+            let vs: Vec<Ident> = en.tags.iter().map(|t| format_ident!("{}", self.m.tags[*t])).collect();
+            let doc = format!(" {}", en.tags.iter().map(|t| format!("`{}`", self.m.tags[*t])).collect::<Vec<_>>().join(" | "));
+            enum_items.push(quote!(#[doc = #doc] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum #n { #(#vs),* }));
+        }
+        if self.id_enum.get() {
+            let mut vs: Vec<TokenStream> = Vec::new();
+            for t in self.m.things.iter().filter(|t| t.id) {
+                let v = format_ident!("{}", camel(t.name));
+                vs.push(quote!(#v));
+            }
+            // every other statement with an id of its own: a thing outside, or a kind (the two
+            // are written alike, `client: { id }`, `Tick: { id }`)
+            for o in &self.m.outside {
+                if self.m.user.contains_key(o) {
+                    let v = format_ident!("{}", camel(o));
+                    vs.push(quote!(#v));
+                }
+            }
+            for k in self.m.kinds.iter().filter(|k| k.user) {
+                let v = format_ident!("{}", camel(k.name));
+                vs.push(quote!(#v));
+            }
+            vs.push(quote!(#[doc = " One the host made while running (a connection, a tab): its own number for it."] Host(u64)));
+            enum_items.push(quote!(#[doc = " An id: of a thing the program names, or of one the host made."] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Id { #(#vs),* }));
+        }
+        if self.kind_enum.get() {
+            let vs: Vec<Ident> = self.m.kinds.iter().filter(|k| k.user).map(|k| format_ident!("{}", camel(k.name))).collect();
+            enum_items.push(quote!(#[doc = " The kinds of event: what `e.id` is."] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Kind { #(#vs),* }));
+        }
+        // App
+        let mut fields = Vec::new();
+        let mut inits = Vec::new();
+        for c in self.kept.borrow().iter() {
+            let n = &c.name;
+            let ty = match &c.what {
+                What::State(s) => {
+                    let st = &self.states.borrow()[*s];
+                    if st.fields.len() == 1 { self.ty_tokens(&st.fields[0].1) } else { let n = &st.ty_name; quote!(#n) }
+                }
+                _ => self.ty_tokens(&c.ty),
+            };
+            let doc = format!(" {}", c.doc);
+            fields.push(quote!(#[doc = #doc] #n: #ty));
+            let init = match &c.what {
+                What::State(s) => {
+                    let st = &self.states.borrow()[*s];
+                    let host = if st.fields.len() == 1 { self.ty_tokens(&st.fields[0].1) } else { let n = &st.ty_name; quote!(#n) };
+                    match &st.init {
+                        Some(i) => i.clone(),
+                        None => quote!(#host::INIT),
+                    }
+                }
+                _ => self.to_rust(&c.init, &c.ty, sp())?,
+            };
+            inits.push(quote!(#n: #init));
+        }
+        for (n, ty, doc) in &pass.watch_fields {
+            let doc = format!(" {doc}");
+            fields.push(quote!(#[doc = #doc] #n: #ty));
+            inits.push(quote!(#n: None));
+        }
+        // a state that may have no value: once it has none, every event is refused
+        let mut refusals = Vec::new();
+        let fallible = self.states.borrow().iter().any(|s| s.fallible);
+        if fallible {
+            for st in self.states.borrow().iter().filter(|s| s.fallible) {
+                for &t in &st.things {
+                    let n = self.refusal_name(t);
+                    let thing = self.m.things[t].name;
+                    let fs = st.fields.iter().map(|(f, _)| format!("`{f}`")).collect::<Vec<_>>().join(", ");
+                    let reason = format!("{fs} has no value: a `Float32` met a `Float64`");
+                    let doc = format!(" `{thing}` with no value: what `handle` gives from the event that made it so on.");
+                    let (line, col) = ast::line_col(self.m.things[t].span);
+                    let (line, col) = (line as u32, col as u32);
+                    refusals.push(quote!(#[doc = #doc] pub const #n: ::graph_runtime::Refusal = ::graph_runtime::Refusal::new(#thing, "events_in", #reason, #line, #col);));
+                }
+            }
+            fields.push(quote!(#[doc = " The refusal every event gets once a value has none."] refused: Option<::graph_runtime::Refusal>));
+            inits.push(quote!(refused: None));
+        }
+        let app_struct = if fields.is_empty() {
+            quote!(#[derive(Clone, Debug)] pub struct App;)
+        } else {
+            quote!(#[derive(Clone, Debug)] pub struct App { #(#fields),* })
+        };
+        let make = if fields.is_empty() { quote!(Self) } else { quote!(Self { #(#inits),* }) };
+        let has_watches = !pass.watches.is_empty();
+        let pushes = |ts: &TokenStream| mentions(ts, "out");
+        let arms = &pass.arms;
+        let arms_push = arms.iter().any(pushes);
+        let handle_body = {
+            let call = if has_watches { quote!(self.watches(&mut out);) } else { quote!() };
+            let m = if arms.is_empty() {
+                quote!(let _ = event;)
+            } else {
+                quote!(match event { #(#arms)* _ => {} })
+            };
+            let body = if arms_push || has_watches {
+                quote!(let mut out = Vec::new(); #m #call)
+            } else {
+                quote!(#m)
+            };
+            let out = if arms_push || has_watches { quote!(out) } else { quote!(Vec::new()) };
+            if fallible {
+                quote!(if let Some(r) = self.refused { return Err(r); } #body Ok(#out))
+            } else {
+                quote!(#body #out)
+            }
+        };
+        let handle_ret = if fallible { quote!(Result<Vec<Out>, ::graph_runtime::Refusal>) } else { quote!(Vec<Out>) };
+        let new_body = if has_watches {
+            quote!(let mut app = #make; let mut out = Vec::new(); app.watches(&mut out); (app, out))
+        } else {
+            quote!((#make, Vec::new()))
+        };
+        let watches_fn = if has_watches {
+            let w = &pass.watches;
+            quote! {
+                /// After the run: each watch sends its event when its value changed.
+                fn watches(&mut self, out: &mut Vec<Out>) {
+                    #(#w)*
+                }
+            }
+        } else {
+            quote!()
+        };
+        let steps = &pass.steps;
+        let out = quote! {
+            #(#enum_items)*
+            #(#type_items)*
+            #(#steps)*
+
+            /// The things an event can be handed to, and the channels.
+            #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+            pub enum To { #(#to_vs),* }
+
+            /// An event handed in: one variant per kind, each with where it goes.
+            #[derive(Clone, Debug, PartialEq)]
+            pub enum In { #(#in_vs),* }
+
+            /// An event the program sends outside.
+            #[derive(Clone, Debug, PartialEq)]
+            pub enum Out { #(#out_vs),* }
+
+            #from_fn
+            #(#refusals)*
+
+            /// The program running: what each thing keeps.
+            #app_struct
+
+            impl App {
+                /// Hands in `Start` and gives what was sent.
+                #[must_use]
+                pub fn new() -> (Self, Vec<Out>) {
+                    #new_body
+                }
+
+                /// Hands in one event, handles what it causes, and gives what was sent outside.
+                pub fn handle(&mut self, event: In) -> #handle_ret {
+                    #handle_body
+                }
+
+                #watches_fn
+            }
+        };
+        Ok(out)
+    }
+}
+
+fn describe(v: &SV<'_>) -> &'static str {
+    match v {
+        SV::Num(_) => "a number",
+        SV::Text(_) => "a text",
+        SV::Bool(_) => "a Bool",
+        SV::NoneV => "`None`",
+        SV::Tag(_) => "an id",
+        SV::Kind(_) => "a kind of event",
+        SV::Outside(_) => "a thing outside",
+        SV::Thing(_) => "a thing",
+        SV::List(_) => "a list",
+        SV::Obj(_) => "a struct",
+        SV::Event(_) => "an event",
+        SV::Rust(_) => "a value worked out at run time",
+        SV::Cases(_) => "a value chosen at run time",
+        SV::Hist(_) => "a history",
+        SV::Scan(..) => "a list of earlier values",
+        SV::State(_) => "a state",
+        SV::Set(_) => "a set",
+        SV::NewId => "a new id",
+        SV::Unknown(why) => why,
+    }
+}
+
+struct Pass {
+    arms: Vec<TokenStream>,
+    watches: Vec<TokenStream>,
+    watch_fields: Vec<(Ident, TokenStream, String)>,
+    steps: Vec<TokenStream>,
+}
+
+/// Whether the identifier `name` is written in `ts`.
+fn mentions(ts: &TokenStream, name: &str) -> bool {
+    ts.clone().into_iter().any(|t| match t {
+        TokenTree::Ident(i) => i == name,
+        TokenTree::Group(g) => mentions(&g.stream(), name),
+        _ => false,
+    })
+}
+
+/// The handed-in event's fields an arm reads (written `__in_f`), named `f`, each bound once:
+/// a field read more than once that is not `Copy` is cloned but for its last read.
+fn bind_inputs(ts: TokenStream) -> (TokenStream, Vec<String>) {
+    let mut found: Vec<String> = Vec::new();
+    fn collect(ts: &TokenStream, found: &mut Vec<String>) {
+        for t in ts.clone() {
+            match t {
+                TokenTree::Ident(i) => {
+                    let s = i.to_string();
+                    if let Some(f) = s.strip_prefix("__in_") {
+                        if !found.iter().any(|x| x == f) {
+                            found.push(f.to_string());
+                        }
+                    }
+                }
+                TokenTree::Group(g) => collect(&g.stream(), found),
+                TokenTree::Literal(l) => {
+                    let s = l.to_string();
+                    let mut rest = s.as_str();
+                    while let Some(i) = rest.find("{__in_") {
+                        let f: String = rest[i + 6..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                        if !found.contains(&f) {
+                            found.push(f.clone());
+                        }
+                        rest = &rest[i + 6..];
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    collect(&ts, &mut found);
+    fn rename(ts: TokenStream) -> TokenStream {
+        ts.into_iter()
+            .map(|t| match t {
+                TokenTree::Ident(i) => {
+                    let s = i.to_string();
+                    match s.strip_prefix("__in_") {
+                        Some(f) => TokenTree::Ident(field_ident(f)),
+                        None => TokenTree::Ident(i),
+                    }
+                }
+                TokenTree::Group(g) => {
+                    let mut n = TokGroup::new(g.delimiter(), rename(g.stream()));
+                    n.set_span(g.span());
+                    TokenTree::Group(n)
+                }
+                TokenTree::Literal(l) if l.to_string().contains("{__in_") => {
+                    let s = l.to_string().replace("{__in_", "{");
+                    s.parse::<Literal>().map(TokenTree::Literal).unwrap_or(TokenTree::Literal(l))
+                }
+                other => other,
+            })
+            .collect()
+    }
+    (rename(ts), found)
+}

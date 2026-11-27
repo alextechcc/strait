@@ -1,6 +1,6 @@
 # Structs Rust runs
 
-Exported structs with fields still to give, and how Rust drives them. Kept fields and `next` are here as the book has them; the [State](../state/README.md) chapter covers state over time.
+Exported structs with fields still to give, and how Rust drives them. Kept fields and `next` are here as the book has them; state over time is a program on events, whose Rust form is one `App` ([State: In Rust](../state/in-rust.md)).
 
 An exported struct with fields still to give becomes a Rust type that runs it. What each
 field is to Rust follows from the struct itself:

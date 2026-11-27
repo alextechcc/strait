@@ -9,6 +9,7 @@ use quote::{format_ident, quote, ToTokens};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+mod app;
 mod book;
 mod lazy;
 pub mod interface;
