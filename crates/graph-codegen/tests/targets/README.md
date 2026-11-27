@@ -439,6 +439,48 @@ no attribute that changes until it does); `events_in is [.._, Delete, .._]` is r
 names nothing. Not covered: keyed lists on the page (`keyed_changes` is not watched yet), and
 events nobody takes (`Unhandled`, an open question): the targets drop them.
 
+### The generator against these rules (ev-rustapp, 2026-11-27)
+
+`crates/graph-codegen/src/app.rs` writes the `App`; `crates/graph/tests/events_rust.rs` runs
+each program through `graph!` and the evaluator's runtime side by side, and
+`crates/cargo-graph/tests/targets_compare.rs` (`events_*_against_its_target`) holds each
+ratio under a ceiling:
+
+| target | generated | target | ratio |
+| --- | ---: | ---: | ---: |
+| `events_counter.rs` | 68 | 78 | 0.87 |
+| `events_door.rs` | 106 | 108 | 0.98 |
+| `events_panel.rs` | 57 | 61 | 0.93 |
+| `events_form.rs` | 47 | 41 | 1.15 |
+| `events_viewer.rs` | 63 | 73 | 0.86 |
+| `events_timer.rs` | 109 | 102 | 1.07 |
+| `events_http.rs` | 43 | 45 | 0.96 |
+| `events_filter.rs` | 71 | 92 | 0.77 |
+| `events_alarm.rs` | 114 | 139 | 0.82 |
+| `events_todos.rs` | — | — | not built |
+| `events_page.rs` | — | — | not built |
+
+Rules 1–4 and 7, 8, 10–13, 15, 18, 19 are built as written, with these differences:
+
+- Rule 5: `Id` also has a variant per kind. `client: { id }` and `Tick: { id }` are written
+  alike; telling a thing from a kind by its spelling would be a rule over names, so each is
+  both a kind (`In::Client`) and an id (`Id::Client`).
+- Rule 14: `[t for t: Toggle in events_in].len % 2 == 1` keeps the count and works the
+  parity out where it is read (a `bool` flipped is not built).
+- Rule 17: a watch keeps an `Option` always (the plain value when the first look is in `new`
+  is not built), and a watched value is kept beside the program's value.
+- Rule 20: `Numeric` is the library type `graph_std::Numeric` (`plus`, `minus`, `times`,
+  `cmp_ratio`), not an `enum` written per program; arithmetic is `Option`, the step of a
+  state that may have none returns `Option`, and `handle` then returns `Result` and refuses
+  from the first `None` on (`refused`).
+- Rule 6 (`Result` only where a value can have none) holds; the per-event limit as an error
+  (events that answer each other) is not built: such a program does not build yet.
+- Rules 9 (a receiver chosen by key) and 16 (`OrderedMap` as a `Vec`), the page (18's page
+  parts) and rule 17's single field are not built: `events_todos` and `events_page`.
+- Every `(kind, to)` is its own arm, identical arms joined with `|`; a `Machine` that sends
+  repeats its send per kind it steps on (the timer), where the target steps once on a
+  `DoorEvent` and sends once.
+
 ## Codegen loop 1 (2026-11-27): the general waste, measured over every target
 
 `targets_compare` now checks every target that has a program (it covered 15 of 27): `price`,
@@ -537,46 +579,85 @@ What is left, by general cause (input for the next round):
 - `fields_by_name`'s set type `K` keeps `into_inner` and a `test` `fn` where the target writes
   one `matches!`; `lists`' `ends` writes the `match` on both ends as guarded reads where the
   target writes a slice pattern (`[a, m @ .., b]`).
-||||||| cdbe759
 
-### The generator against these rules (ev-rustapp, 2026-11-27)
+## Codegen loop 2 (2026-11-27): the waste loop 1 left, by general cause
 
-`crates/graph-codegen/src/app.rs` writes the `App`; `crates/graph/tests/events_rust.rs` runs
-each program through `graph!` and the evaluator's runtime side by side, and
-`crates/cargo-graph/tests/targets_compare.rs` (`events_*_against_its_target`) holds each
-ratio under a ceiling:
+Generated lines against the target, before and after (ratio; targets not listed did not
+change):
 
-| target | generated | target | ratio |
-| --- | ---: | ---: | ---: |
-| `events_counter.rs` | 68 | 78 | 0.87 |
-| `events_door.rs` | 106 | 108 | 0.98 |
-| `events_panel.rs` | 57 | 61 | 0.93 |
-| `events_form.rs` | 47 | 41 | 1.15 |
-| `events_viewer.rs` | 63 | 73 | 0.86 |
-| `events_timer.rs` | 109 | 102 | 1.07 |
-| `events_http.rs` | 43 | 45 | 0.96 |
-| `events_filter.rs` | 71 | 92 | 0.77 |
-| `events_alarm.rs` | 114 | 139 | 0.82 |
-| `events_todos.rs` | — | — | not built |
-| `events_page.rs` | — | — | not built |
+| target | before | after |
+| --- | ---: | ---: |
+| `ordered_map` | 157/90 (1.74) | 125/90 (1.39) |
+| `fields_by_name` | 133/82 (1.62) | 130/85 (1.53) |
+| `members` | 283/219 (1.29) | 273/219 (1.25) |
+| `lists` | 285/232 (1.23) | 273/232 (1.18) |
+| `picks` | 165/137 (1.20) | 164/137 (1.20) |
+| `choices` | 281/258 (1.09) | 276/258 (1.07) |
+| `shares` | 189/168 (1.12) | 190/168 (1.13) |
 
-Rules 1–4 and 7, 8, 10–13, 15, 18, 19 are built as written, with these differences:
+`fields_by_name.rs` gained `K::into_inner` (82 → 85 lines): every other target with a set
+type that is not `Copy` (`choices`, `lists`, `members`, `shares`) gives its value back with
+`into_inner`, and the generator writes it for each; the target was the one without it.
+`shares` is one line longer: `Amount`'s test is now written in its `new`, as the target
+writes it, and `prettyplease` lays the `BigRational` comparison over three lines there.
 
-- Rule 5: `Id` also has a variant per kind. `client: { id }` and `Tick: { id }` are written
-  alike; telling a thing from a kind by its spelling would be a rule over names, so each is
-  both a kind (`In::Client`) and an id (`Id::Client`).
-- Rule 14: `[t for t: Toggle in events_in].len % 2 == 1` keeps the count and works the
-  parity out where it is read (a `bool` flipped is not built).
-- Rule 17: a watch keeps an `Option` always (the plain value when the first look is in `new`
-  is not built), and a watched value is kept beside the program's value.
-- Rule 20: `Numeric` is the library type `graph_std::Numeric` (`plus`, `minus`, `times`,
-  `cmp_ratio`), not an `enum` written per program; arithmetic is `Option`, the step of a
-  state that may have none returns `Option`, and `handle` then returns `Result` and refuses
-  from the first `None` on (`refused`).
-- Rule 6 (`Result` only where a value can have none) holds; the per-event limit as an error
-  (events that answer each other) is not built: such a program does not build yet.
-- Rules 9 (a receiver chosen by key) and 16 (`OrderedMap` as a `Vec`), the page (18's page
-  parts) and rule 17's single field are not built: `events_todos` and `events_page`.
-- Every `(kind, to)` is its own arm, identical arms joined with `|`; a `Machine` that sends
-  repeats its send per kind it steps on (the timer), where the target steps once on a
-  `DoorEvent` and sends once.
+The general rules (each with a test in `crates/graph/tests/target_rules.rs`, or `tidy`'s
+tests):
+
+1. **A list a loop's body reads is lent as the slice it is kept as** (`template_body`,
+   `given_kept_lists`, `slice_reads_only`): when every loop over a body gives a captured list
+   that a store keeps (`VecList`, `PoolVec`) and the body only walks it, counts it or reads it
+   at a place, the body takes `&[T]` and the loop gives `ids.as_slice()`; nothing is copied
+   into a run-time `Vector`. `Thread`'s condition is then one expression, written where it is
+   tested (no `fn condition`: the `KNOWN_GAPS` entry is gone). `members` −11.
+2. **A list a `for` makes for a store is made as the store's `Vec` at once** (`Term::Cast`
+   of a loop, `made_for_store`; `each_expr`): `VecList::from_vec(xs.iter().map(…).collect())`,
+   with no run-time vector and no cell of its own when nothing else reads it; and a list a
+   plain body makes is `iter().map(…).collect()` (`filter(…)` for a filter), not pushed one
+   member at a time. A loop body the generator cannot name (`each2`), one expression read
+   once, is written in the loop (`tidy`, `IN_PLACE`): `.map(|x| x.0.clone())`.
+   `ordered_map`'s `names` −15.
+3. **A map read only where its names are unique, and that test, are one value made in one
+   pass** (`choose_option_maps`, `option_guard`, `option_live`): `match { k: v for [k, v] in
+   xs } { NotUnique => a, m => … m … }` keeps one `Option<HashMap<K, V>>`, `None` as soon as
+   a name comes with a second value, and the choice is `match self.at() { None => a,
+   Some(map) => … }`. A map is a `HashMap` when what Rust runs only looks it up: a value the
+   program names but nothing Rust runs reads (`menu.at` read only through `match`, the
+   outputs of a struct that is not exported) is no longer a use (`Maps::live`). `ordered_map`
+   −17.
+4. **One text among some known texts is `matches!(k.as_str(), "x" | "y" | "z")`**
+   (`text_among`), however its `or`s nest, as one number in some ranges is; and **a set's
+   test of one expression is written in its `new`** for a type that is not `Copy` too (on
+   `v`, or `&v`), a `match` bound first (`let ok = match …;`, as clippy's
+   `blocks_in_conditions` asks). `fields_by_name`, `choices`, `lists`, `members`.
+5. **A choice on a list being long enough whose side reads members at known places from
+   either end is a slice pattern** (`slice_arm`, `len_offset`): `match xs.as_slice() { [at,
+   rest @ .., back] => … rest.len() …, _ => … }`; the length tests and `len - 1` are no
+   steps of their own. `lists`' `ends` −10, `ordered_map`'s `first`.
+6. **A key only asked about is `contains_key`** (no value is read at it anywhere), and a text
+   a struct keeps is looked up where it is kept (`&*c.author`, `store_text_ref`), not copied
+   into a `String` first. A `Copy` value found is `.copied()`, a known other value
+   `unwrap_or(-1)`, not `unwrap_or_else(|| -1)`. `picks`, `fields_by_name`, `ordered_map`.
+7. `prettyplease`'s layout of `Refusal::new(…)`, one argument a line: not changed. The
+   targets write the call on two lines past the width `prettyplease` keeps to; no honest
+   rule makes it write them so (a shorter call would only move the arguments elsewhere).
+
+Not changed, on purpose: `fields_by_name`'s `flat` keeps its cell and is lent (OPEN_QUESTIONS
+78/80 decided that every struct output is); the target returns it by value with no cell.
+
+What is left, by general cause (input for the next round):
+
+- **`Refusal::new(…)` laid out one argument a line** (`sets` 1.37, `span`, `typed`, `clamp`,
+  `members`): formatting only.
+- **A condition's refusal says `the test: true`** where the target says what does not hold
+  (`members`' `Thread`, `picks`' comments: "`author: in […]` does not hold for every
+  comment"): `show_test` does not describe a condition on each member of a list.
+- **A loop body with a `let` stays a `fn`** (`member_comments`: `let x = p0.user;
+  c0.iter().any(|m| *m == x)`), where the target writes `ids.contains(&c.user)` in the
+  loop: a member of a slice compared with a value is `contains`, and a `let` of a field read
+  once is the field.
+- **A filter then a map is two loops and a run-time vector between** (`[v for [_, v: > 2] in
+  pairs]`: a `Vector` of the pairs kept, then mapped): one iterator, `filter(…).map(…)`.
+- **Steps named by their term** (`s215` for `menu.at`): named for the field they are.
+- **`fields_by_name`'s `same_0`** (a `fn` comparing two `Point`s field by field, for `flat`'s
+  cell) where `Point` derives `PartialEq`: goes with the `flat` question above.

@@ -158,14 +158,7 @@ const FORBIDDEN: &[&str] = &[
 
 /// A pattern of `FORBIDDEN` a program's generated code still has, with why: each is waste
 /// the generator does not yet avoid, to take out of this list when it does.
-const KNOWN_GAPS: &[(&str, &str, &str)] = &[(
-    "members",
-    "fn condition",
-    // `Thread`'s condition reads `ids` in a loop over the comments: the loop's `fn` takes it
-    // as a run-time vector, so the condition first copies the `VecList` into one (`let`s),
-    // and a condition of statements is a `fn` of its own (codegen loop 1)
-    "the condition copies a captured list into a run-time vector first",
-)];
+const KNOWN_GAPS: &[(&str, &str, &str)] = &[];
 
 /// Patterns compared without spaces that no target has: a parenthesised `if`, `match` or
 /// cast as a whole value, `else { if`, a getter that takes the view by reference.
@@ -452,17 +445,22 @@ const STEP_RUN: f64 = 0.98;
 // `{ id }` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it.
 // Codegen loop 1 (2026-11-27): every ceiling lowered to where the generator is, the ratio
 // rounded up to 0.01 (crates/graph-codegen/tests/targets/README.md, "Codegen loop 1").
+// Codegen loop 2 (2026-11-27): lowered again where the generator came closer (README,
+// "Codegen loop 2").
 const TAGGED_CEILING: f64 = 0.69;
 const MONITOR: f64 = 1.00;
 const PAGE: f64 = 1.11;
 const CARD: f64 = 1.00;
 const SCALE_COUNTER: f64 = 1.09;
 const CLAMP_CEILING: f64 = 1.19;
-const LISTS: f64 = 1.23;
-const CHOICES: f64 = 1.09;
-const SHARES: f64 = 1.13;
+const LISTS: f64 = 1.18;
+const CHOICES: f64 = 1.07;
+// Codegen loop 2: `Amount`'s test is written in its `new`, as the target writes it (no `fn
+// test`), and `prettyplease` lays the `BigRational` comparison out over three lines there: one
+// line more than the `fn` and its call.
+const SHARES: f64 = 1.14;
 const SETS: f64 = 1.37;
-const FIELDS_BY_NAME: f64 = 1.63;
+const FIELDS_BY_NAME: f64 = 1.53;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
@@ -490,6 +488,8 @@ fn lists_against_their_target() {
             "const NEXT: [u32;",
             // (the list walked where it is kept)
             "for x in self.inputs.xs.as_slice().iter()",
+            // (codegen loop 2) both ends read by a slice pattern
+            "[at, rest @ .., back] =>",
         ],
     );
 }
@@ -613,7 +613,7 @@ export till: {
 };
 "#;
 
-const ORDERED_MAP: f64 = 1.75;
+const ORDERED_MAP: f64 = 1.39;
 
 /// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
 /// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
@@ -627,6 +627,11 @@ fn ordered_map_against_its_target() {
             "pub struct TillInputs { pub menu_pairs: graph_std::VecList<(String, i32)>, pub item: String, }",
             ".get(&self.inputs.item)",
             "price: ::core::cell::OnceCell<i32>,",
+            // (codegen loop 2) the map and whether its names are unique, made in one pass;
+            // `names` made as the output's `Vec`; the first value by a slice pattern
+            "OnceCell<Option<HashMap<String, i32>>>",
+            "graph_std::VecList::from_vec(",
+            "[at, ..] =>",
         ],
     );
 }
@@ -643,6 +648,8 @@ fn fields_by_name_against_their_target() {
             "match self.inputs.k.0.as_str() { \"x\" =>",
             "pub struct PickFlat { pub x: i32, pub z: i32, }",
             ".prices.get(&self.inputs.item)",
+            // (codegen loop 2) one text among known texts, tested in `new`
+            "if matches!(v.as_str(), \"x\" | \"y\" | \"z\")",
         ],
     );
 }
@@ -882,11 +889,12 @@ Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: co
 Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
 export Plain; export Fixed; export Authored; export Thread;
 "#;
-const MEMBERS: f64 = 1.30;
+const MEMBERS: f64 = 1.25;
 
 #[test]
 fn members_against_its_target() {
-    check_with("members", &expand(MEMBERS_FORMS, None), MEMBERS, &[]);
+    // (codegen loop 2) the body of `Thread`'s loop is lent `ids` as a slice
+    check_with("members", &expand(MEMBERS_FORMS, None), MEMBERS, &["c0: &[i32]", ".all(|x| member_comments(x, inputs.ids.as_slice()))"]);
 }
 
 const PICKS_FORMS: &str = r#"
@@ -900,7 +908,7 @@ Viewer: {
 };
 export Pick; export Viewer;
 "#;
-const PICKS: f64 = 1.21;
+const PICKS: f64 = 1.20;
 
 #[test]
 fn picks_against_its_target() {

@@ -2719,8 +2719,6 @@ stages, each with the workspace's tests.
   slice); a `for`'s list made as a persistent `Vector` then copied into the output's
   `VecList`; `ordered_map`'s two passes (the "key with two values" test, then a persistent
   `Map`) where the target makes one `HashMap` in one pass.
-||||||| cdbe759
-
 ## 2026-11-27 — The generator writes a program on events as one `App` (ev-rustapp)
 
 - **What:** `crates/graph-codegen/src/app.rs`, reached from `graph_codegen::expand` (a
@@ -2745,3 +2743,46 @@ stages, each with the workspace's tests.
   `targets_compare` `events_*` (9).
 - **Left:** `events_todos`, `events_page`, the run-time queue and limit, the old state
   model (see TODO.md).
+
+## Codegen loop 2: the waste loop 1 left (2026-11-27, branch `codegen-loop-2`)
+
+- **Measured:** `ordered_map` 1.74 → 1.39, `fields_by_name` 1.62 → 1.53, `members` 1.29 →
+  1.25, `lists` 1.23 → 1.18, `choices` 1.09 → 1.07, `picks` 1.20 → 1.20 (164 lines), `shares`
+  1.12 → 1.13 (its set's test written in `new`, laid over three lines); the ceilings in
+  `targets_compare.rs` lowered to match, and its `KNOWN_GAPS` is empty. Table and rules in
+  `crates/graph-codegen/tests/targets/README.md`, "Codegen loop 2".
+- **Rules (`graph-codegen`):**
+  - A list a loop's body reads, given by every loop as a list a store keeps and only walked,
+    counted or read at a place there, is a slice parameter (`&[i32]`), lent with
+    `as_slice()`; a place's `as_slice()` is read where it is (`let_of_place`).
+  - A list a `for` makes for a store (`Cast` of a loop to a `VecList`) is made as the store's
+    `Vec` at once (`made_for_store`), with no step of its own; a plain body's list is
+    `iter().map(…).collect()` / `filter(…)`. The loop's code moved to `each_expr`.
+  - A map read only where its names are unique, and that test, are one `Option<HashMap>`
+    made in one pass (`choose_option_maps`; the struct's cell `option_live`; the choice a
+    `match` on it). What Rust runs reads (`Maps::live`: exported structs' outputs, templates'
+    bodies) decides whether a map is only looked up, not every term (a dead `menu.at`, a
+    struct that is not exported, kept `HashMap`s from being chosen).
+  - `matches!(k.as_str(), "x" | "y")` for one text among known texts (`text_among`); a set's
+    one-expression test written in `new` for a type that is not `Copy` too, a `match` bound
+    to `ok` first; `into_inner` stays.
+  - A slice pattern for a choice on a list's length whose side reads members at known
+    places from both ends (`slice_arm`, `len_offset`), the middle's length `rest.len()`.
+  - `contains_key` for a key only asked about; a struct's text key borrowed (`&*c.author`,
+    `store_text_ref`); `.copied().unwrap_or(d)` for a `Copy` value and a known default; a
+    `Copy` value put in a map copied; a membership test of a run-time vector reads it in
+    place (no `.clone()`).
+  - `tidy`: a loop body the generator cannot name, one expression read once, is written in
+    the loop whatever it gives (`IN_PLACE` now also holds loop bodies).
+- **Target changed:** `fields_by_name.rs` gained `K::into_inner`, as every other target's set
+  type that is not `Copy` has it.
+- **Tests:** `crates/graph/tests/target_rules.rs` (`a_list_a_loop_reads_is_lent_as_a_slice`,
+  `a_list_a_for_makes_for_an_output_is_made_as_the_output`,
+  `a_map_and_whether_its_names_are_unique_are_made_in_one_pass`,
+  `a_text_among_known_texts_is_a_matches_on_the_str`, `members_at_both_ends_are_a_slice_pattern`,
+  `a_key_only_asked_about_is_contains_key`); `tidy::tests::an_unnamed_loop_body_is_written_in_the_loop`;
+  `ordered_map_rust.rs` checks the one-pass map against the evaluator.
+- **Left:** `prettyplease`'s `Refusal::new` layout; a condition over each member of a list
+  refused as "`the test: true`"; a loop body with a `let` kept as a `fn` (`ids.contains(&c.user)`
+  in the target); a filter then a map as two loops with a `Vector` between; steps named by
+  their term (`s215`); `fields_by_name`'s `flat` cell (and its `same_0`), for the designer.

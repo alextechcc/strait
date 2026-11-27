@@ -1038,7 +1038,11 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
             },
             _ => false,
         };
-        if !ret_scalar
+        let name_here = f.sig.ident.to_string();
+        let in_place_once = counts.get(&name_here) == Some(&1)
+            && matches!(f.vis, syn::Visibility::Inherited)
+            && IN_PLACE.with(|s| s.borrow().contains(&name_here));
+        if !(ret_scalar || in_place_once)
             || !f.sig.generics.params.is_empty()
             || f.sig.asyncness.is_some()
             || f.sig.unsafety.is_some()
@@ -1056,11 +1060,8 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
                 _ => break,
             }
         }
-        let name_here = f.sig.ident.to_string();
-        let called_once = counts.get(&name_here) == Some(&1)
-            && matches!(f.vis, syn::Visibility::Inherited)
-            && IN_PLACE.with(|s| s.borrow().contains(&name_here));
-        let few = ops(body).is_some_and(|n| n <= 1);
+        let called_once = in_place_once;
+        let few = ret_scalar && ops(body).is_some_and(|n| n <= 1);
         if !few && !called_once {
             continue;
         }
@@ -1184,6 +1185,13 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
 /// Whether these tokens are a value read where it is (`is_place`).
 pub(crate) fn is_place_tokens(ts: &TokenStream) -> bool {
     syn::parse2::<Expr>(ts.clone()).is_ok_and(|e| is_place(&e))
+}
+
+/// `x.as_slice()` of a place `x`: a list read where it is kept, as a slice (nothing made).
+pub(crate) fn is_slice_of_place(ts: &TokenStream) -> bool {
+    syn::parse2::<Expr>(ts.clone()).is_ok_and(|e| {
+        matches!(&e, Expr::MethodCall(m) if m.method == "as_slice" && m.args.is_empty() && is_place(&m.receiver))
+    })
 }
 
 /// `{ let x = e; tail }` where `tail` reads `x` once, outside any closure, and `e` is a
@@ -1647,5 +1655,22 @@ mod tests {
         // not one the generator said it could not name
         let out = tidied(src, &[]);
         assert!(out.contains("fn condition"), "{out}");
+    }
+
+    /// A loop's body the generator cannot name, one expression read once, is written in the
+    /// loop, whatever it gives (a text here, not only a number or a Bool).
+    #[test]
+    fn an_unnamed_loop_body_is_written_in_the_loop() {
+        let src = quote! {
+            mod m {
+                fn each2(p0: &(String, i32)) -> String { p0.0.clone() }
+                pub fn names(xs: &[(String, i32)]) -> Vec<String> { xs.iter().map(|x| each2(x)).collect() }
+            }
+        };
+        let out = tidied(src.clone(), &["each2"]);
+        assert!(!out.contains("fn each2"), "{out}");
+        assert!(out.contains(".map(|x| x.0.clone())"), "{out}");
+        let out = tidied(src, &[]);
+        assert!(out.contains("fn each2"), "{out}");
     }
 }
