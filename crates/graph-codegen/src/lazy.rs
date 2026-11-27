@@ -90,9 +90,9 @@ impl<'c> Gen<'c> {
             };
             let name = graph_compiler::book::lower::upper_camel(&set);
             let ty = self.ty(&pr);
-            let taken = self.names.newtypes.iter().any(|x| x.1 == name)
-                || self.plain_types.iter().any(|t| t.name == name)
-                || self.stores.values().any(|s| s.name == name);
+            // (the program's name for the set is the set's to take, as `newtype`'s is: the
+            // store the compiler keeps for it is written as no item of its own)
+            let taken = self.names.newtypes.iter().any(|x| x.1 == name) || self.plain_types.iter().any(|t| t.name == name);
             if taken {
                 continue;
             }

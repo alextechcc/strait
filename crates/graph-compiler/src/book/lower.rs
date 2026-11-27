@@ -1332,6 +1332,12 @@ impl Lower<'_> {
             });
         let conditions = self.runs_conditions(&name, &a)?;
         if (a.computed.is_empty() || all_known) && !conditions {
+            // (codegen loop 6) a struct of no fields whose rule lets names arrive (`Prices: {
+            // k: Int32 for k in Str }`) is a set of maps, not one known value: no constant, no
+            // plain struct of no fields (Rust names the set's maps, `pub type Prices = …`)
+            if a.given.is_empty() && sv.fields().is_empty() && sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) {
+                return Ok(());
+            }
             if a.given.is_empty() {
                 self.known_struct(&name, sv, span)?;
             }
@@ -2993,19 +2999,11 @@ impl Lower<'_> {
                 super::eval::DefState::Done(v) => v.clone(),
                 _ => continue,
             };
-            if std::env::var_os("NAMED_DEBUG").is_some() {
-                eprintln!("named_sets {}: {}", def.name, match &v { V::Struct(_) => "struct", V::Ty(_) => "ty", V::Inter(_) => "inter", V::Union(_) => "union", V::Res(..) => "res", _ => "other" });
-            }
             if matches!(v, V::Val(_) | V::Never | V::Any) {
                 continue;
             }
-            // (codegen loop 6) a struct only as a map of names that arrive (`{ k: Int32 for k
-            // in Str }`): a set of maps the program names
-            if let V::Struct(sv) = &v {
-                if !sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) {
-                    continue;
-                }
-            }
+            // (codegen loop 6) a struct whose Rust form is a map, its names arriving with it
+            // (`{ k: Int32 for k in Str }`), is a set of maps the program names
             let desc = self.ev.to_desc(&v);
             use crate::graph::Repr;
             let scalar_or_map = match self.ev.cx.repr_of(&desc, def.span) {

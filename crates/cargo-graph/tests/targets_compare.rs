@@ -508,11 +508,11 @@ const STEP_RUN: f64 = 0.98;
 // Codegen loop 4 (README, "Codegen loop 4"): lowered where the generator came closer.
 const TAGGED_CEILING: f64 = 0.67;
 const PAGE: f64 = 0.85;
-const CARD: f64 = 0.99;
+const CARD: f64 = 0.96;
 // (codegen loop 5: counted without its `PROGRAM`; ev-rustapp-4: `acc_step(total, step)`)
 const SCALE_COUNTER: f64 = 1.16;
 const CLAMP_CEILING: f64 = 1.19;
-const LISTS: f64 = 1.14;
+const LISTS: f64 = 1.09;
 const CHOICES: f64 = 1.07;
 // Codegen loop 2: `Amount`'s test is written in its `new`, as the target writes it (no `fn
 // test`), and `prettyplease` lays the `BigRational` comparison out over three lines there: one
@@ -521,7 +521,7 @@ const CHOICES: f64 = 1.07;
 // writes it (no free `fn` and its call), and `prettyplease` lays the closure over more lines.
 const SHARES: f64 = 1.15;
 const SETS: f64 = 1.37;
-const FIELDS_BY_NAME: f64 = 1.53;
+const FIELDS_BY_NAME: f64 = 1.51;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
@@ -551,6 +551,8 @@ fn lists_against_their_target() {
             "for x in self.inputs.xs.iter()",
             // (codegen loop 2) both ends read by a slice pattern
             "[at, rest @ .., back] =>",
+            // (codegen loop 6) "some member is 0" a walk that stops there
+            "self.inputs.xs.iter().any(|x| *x == 0)",
         ],
     );
 }
@@ -674,7 +676,7 @@ export till: {
 };
 "#;
 
-const ORDERED_MAP: f64 = 1.32;
+const ORDERED_MAP: f64 = 1.30;
 
 /// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
 /// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
@@ -697,6 +699,8 @@ fn ordered_map_against_its_target() {
             // the map
             "at: ::core::cell::OnceCell<Option<HashMap<String, i32>>>,",
             "Some(was) if *was != *value => return None,",
+            // (codegen loop 6) the slice walked as it is, counted with `len()`
+            "HashMap::with_capacity(menu_pairs.len()); for (key, value) in menu_pairs {",
         ],
     );
 }
@@ -1050,7 +1054,7 @@ Viewer: {
 };
 export Pick; export Viewer;
 "#;
-const PICKS: f64 = 1.14;
+const PICKS: f64 = 1.12;
 
 #[test]
 fn picks_against_its_target() {
@@ -1143,7 +1147,7 @@ export step;
 // Codegen loop 4: `now`'s steps no field names (`s41`, `s44`) are written where they are
 // read, and `prettyplease` lays the `if` over five lines (0.96 → 0.99).
 // (codegen loop 5: counted without its `PROGRAM`, and without the unit structs both lost)
-const COUNTER: f64 = 1.15;
+const COUNTER: f64 = 1.14;
 
 #[test]
 fn counter_against_its_target() {
@@ -1151,10 +1155,12 @@ fn counter_against_its_target() {
 }
 
 // ---- round 5 (2026-11-27): programs people write, each checked against the evaluator by its
-// target's scenarios
+// target's scenarios (and, since codegen loop 6, the generated code by
+// `crates/graph/tests/round5_rust.rs`). Codegen loop 6 lowered `card`, `counter`,
+// `fields_by_name`, `lists`, `order`, `picks` and `port_parser` to where the generator is.
 
-const ORDER: f64 = 1.17;
-const PORT_PARSER: f64 = 1.18;
+const ORDER: f64 = 1.09;
+const PORT_PARSER: f64 = 1.17;
 const TRIP: f64 = 1.24;
 
 /// The web REPL's `inputs` example: every kind of input a form has.
@@ -1216,6 +1222,8 @@ fn port_parser_against_its_target() {
             // work written in its cell
             "pub const MAXIMUM: i32 = 65535;",
             "match u16::try_from(x) { Ok(i) => PortParserResult::UInt16(i),",
+            "const EMPTY_INPUT: EmptyInput = EmptyInput {",
+            "PortParserResult::EmptyInput(EMPTY_INPUT)",
         ],
     );
     let code = expand_text(&event_program("port_parser"));

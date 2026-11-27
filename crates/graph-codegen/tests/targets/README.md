@@ -1272,7 +1272,12 @@ The rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen lo
    literal given to `unwrap_or`/`nth` have no suffix (`MAXIMUM: i32 = 65535`, `unwrap_or(-1)`);
    `match &&x` is `match &x`; `let it = xs.iter();` of a slice read as `it.len()` and a `for`'s
    list is the slice (`ordered_map`'s `at`); `(*value).clone()` in the `match` an
-   `is_none`/`expect` pair becomes (exact for an `Option<&T>` too: the bug above).
+   `is_none`/`expect` pair becomes (exact for an `Option<&T>` too: the bug above), and an
+   `Option` made where it is matched is matched as it is (`match m.get(k) { Some(value) =>
+   value.clone() … }`, `option_temporary`); `*x` in a format's arguments is `x`;
+   `Option::Some`/`Option::None` are `Some`/`None`; **a struct known whole, built in a `const`
+   block where it is read, is a `const` of the module named for its type** (rule 6,
+   `name_known_structs`: `port_parser`'s `EMPTY_INPUT`, as the target writes it).
 6. **A set of lists that accepts once a member of some classes has come is `any`, one that
    accepts while every member is of some classes `all`** (`lib.rs`, `dfa_any`): `lists`'
    `has_zero` (`[.._, 0, .._]`) is `xs.iter().any(|x| *x == 0)`, not an automaton's table.
@@ -1286,7 +1291,24 @@ The rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen lo
 Generated lines against the target, before and after (ratio; targets not listed did not
 change):
 
-GENERATED_TABLE
+| target | before | after |
+| --- | ---: | ---: |
+| `order` | 263/225 (1.17) | 244/225 (1.08) |
+| `lists` | 264/232 (1.14) | 252/232 (1.09) |
+| `fields_by_name` | 130/85 (1.53) | 131/87 (1.51) |
+| `card` | 99/100 (0.99) | 96/100 (0.96) |
+| `counter` | 78/68 (1.15) | 77/68 (1.13) |
+| `picks` | 156/137 (1.14) | 153/137 (1.12) |
+| `port_parser` | 108/92 (1.17) | 107/92 (1.16) |
+| `ordered_map` | 118/90 (1.31) | 117/90 (1.30) |
+| `page` | 179/212 (0.84) | 178/212 (0.84) |
+| `thermostat_ui` | 137/123 (1.11) | 136/123 (1.11) |
+| `trip` | 165/134 (1.23) | 165/134 (1.23): `Quantity`, one doc each, the same lines |
+
+(`fields_by_name`'s target gained the `Prices` alias and its `use`. `port_parser` lost
+the `fn result`, its call and the known `EmptyInput` built in place, and `prettyplease` lays
+the cell's closure over as many lines again. The event targets' numbers moved with
+ev-rustapp-4, merged in this round, not with these rules: `scale_counter` 117/94 → 109/94.)
 
 What is left, by cause (input for round 7):
 
@@ -1305,16 +1327,16 @@ What is left, by cause (input for round 7):
 - **`fields_by_name`'s `flat`** and its `same_0`: for the designer (OPEN_QUESTIONS 78/80).
 - **A map Rust gives that the program walks** would be a `BTreeMap` ("Conventions" 5); it is
   still `graph_runtime::Map` (no target walks one yet).
-- **`port_parser`**: the known `EmptyInput` built in place (`const { EmptyInput { … } }`)
-  where the target names it (`const EMPTY_INPUT`); `graph_std::text::parse_int(…)` matched as
-  `Some`/`None` where the target writes `text.parse::<i64>()` and `Ok`/`Err` (the same work and
-  lines: `parse_int` is that call).
+- **`port_parser`** (1.16): `graph_std::text::parse_int(…)` matched as `Some`/`None` where the
+  target writes `text.parse::<i64>()` and `Ok`/`Err` (the same work and lines: `parse_int` is
+  that call); the rest is the cell's closure laid out by `prettyplease`.
 - **`lists`' `alternating`** stays an automaton's table where the target flips a `bool`: an
   automaton that alternates between two classes is a flag, a rule like loop 6's `any`/`all`.
-- **`order`'s `cost`**: `match prices.get(…) { None => 0, Some(value) => q * value.clone() as
-  i64 }` where the target writes `q * prices.get(…).copied().unwrap_or(0)`: the product was
-  distributed into the arms when the program's `match` was folded (`q * 0` is `0`), and is
-  not taken back out.
+- **`order`'s `cost`** (1.08): `match prices.get(…) { None => 0, Some(value) => q *
+  value.clone() as i64 }` where the target writes `q * prices.get(…).copied().unwrap_or(0)`:
+  the product was distributed into the arms when the program's `match` was folded (`q * 0` is
+  `0`), and is not taken back out; and `.clone()` of a `&i32` where `*` reads it (`tidy` does
+  not know the type is `Copy`).
 - **Events**: the `App` (app.rs) is not passed through `tidy`, so what tidy does for a
   struct is not done there (`counts.as_slice().iter()` in `events_monitor`), and the
   structure of `handle` (`events_timer`, `events_door`, `events_mirror`, `events_order`) is the

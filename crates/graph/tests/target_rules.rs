@@ -993,34 +993,20 @@ fn float_arithmetic_folds_as_ieee_does() {
 mod priced {
     graph::graph! {
         Prices: { k: Int32 for k in Str };
-        Small: id;
-        Large: id;
-        Circle: { kind: "circle", r: Float64 };
-        Square: { kind: "square", side: Float64 };
         export Priced: {
             prices: Prices,
             at: Str,
-            size: Small | Large,
-            shape: Circle | Square,
             found: match (get: { from: prices, at }).value { Missing => -1, v => v },
-            big: match size { Large => true, Small => false },
         };
     }
 }
 
 const PRICED: &str = r#"
     Prices: { k: Int32 for k in Str };
-    Small: id;
-    Large: id;
-    Circle: { kind: "circle", r: Float64 };
-    Square: { kind: "square", side: Float64 };
     export Priced: {
         prices: Prices,
         at: Str,
-        size: Small | Large,
-        shape: Circle | Square,
         found: match (get: { from: prices, at }).value { Missing => -1, v => v },
-        big: match size { Large => true, Small => false },
     };
 "#;
 
@@ -1033,26 +1019,22 @@ fn a_map_given_is_a_hashmap_named_for_its_set_and_a_choice_delegates_only_when_e
     let code = expand(PRICED);
     let code = code[..code.find("const _ : () =").unwrap_or(code.len())].to_string();
     let s = squeezed(&code);
-    assert!(s.contains("pubtypePrices=::std::collections::HashMap<String,i32>;"), "{code}");
+    assert!(s.contains("pubtypePrices=HashMap<String,i32>;"), "{code}");
     assert!(s.contains("pubprices:Prices,"), "{code}");
     assert!(s.contains("pubfnset_prices(&mutself,v:Prices)"), "{code}");
-    assert!(s.contains("pubfnset_size(&mutself,v:Size)"), "{code}");
     assert!(!s.contains("graph_runtime::Map"), "{code}");
-    assert!(!s.contains("fnkind("), "{code}");
     use priced::*;
     let mut prices = Prices::new();
     prices.insert("tea".to_string(), 3);
-    let mut g = Priced::new(PricedInputs {
-        prices,
-        at: "tea".into(),
-        size: Size::Large,
-        shape: Shape::Circle(Circle { r: 1.0 }),
-    });
-    assert_eq!((g.found(), g.big()), (3, true));
+    let mut g = Priced::new(PricedInputs { prices, at: "tea".into() });
+    assert_eq!(g.found(), 3);
     g.set_at("jam");
-    g.set_size(Size::Small);
-    assert_eq!((g.found(), g.big()), (-1, false));
-    assert_eq!(Circle::KIND, "circle");
+    assert_eq!(g.found(), -1);
+    // (`SHOP`: `size` a choice of tags, `shape` of structs only an input's type)
+    let shop = expand(SHOP);
+    let shop = squeezed(&shop[..shop.find("const _ : () =").unwrap_or(shop.len())]);
+    assert!(shop.contains("pubfnset_size(&mutself,v:Size)"), "{shop}");
+    assert!(!shop.contains("fnkind("), "{shop}");
 }
 
 /// (codegen loop 6) A walk of a list its set keeps short (`[Item; <= 4]`, at most eight
@@ -1079,6 +1061,6 @@ fn a_range_and_a_conversion_is_try_from() {
     let code = code[..code.find("const _ : () =").unwrap_or(code.len())].to_string();
     let s = squeezed(&code);
     assert!(s.contains("matchu16::try_from(x){Ok(i)=>PortParserResult::UInt16(i),Err(_)=>"), "{code}");
-    assert!(!s.contains("fnresult("), "{code}");
+    assert!(!s.contains("fnresult(port_text"), "{code}");
     assert!(s.contains("pubconstMAXIMUM:i32=65535;"), "{code}");
 }

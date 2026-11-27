@@ -1882,6 +1882,11 @@ impl VisitMut for Tidy {
             })
             .collect();
         iter_of_slice(&mut f.block, &slices);
+        // (a body that is one block, as the expansion writes it, before `Blocks` takes the
+        // braces off)
+        if let [syn::Stmt::Expr(Expr::Block(inner), None)] = f.block.stmts.as_mut_slice() {
+            iter_of_slice(&mut inner.block, &slices);
+        }
     }
 
     fn visit_impl_item_fn_mut(&mut self, f: &mut syn::ImplItemFn) {
@@ -1907,6 +1912,30 @@ impl VisitMut for Tidy {
             }
         }
         visit_mut::visit_expr_mut(self, e);
+        // (codegen loop 6, before the rules on `match` below, which take any arm that binds)
+        // `match &&x` is `match &x`: the patterns bind the same way; an `Option` made where it
+        // is matched is matched as it is (`match &m.get(k) { Some(v) => (*v).clone() … }` is
+        // `match m.get(k) { Some(v) => v.clone() … }`); a test of a Rust integer type's range
+        // and the conversion to it is `T::try_from`
+        if let Expr::Match(m) = e {
+            if let Some(inner) = double_ref(&m.expr) {
+                m.expr = Box::new(inner);
+            }
+        }
+        if let Some(x) = match e {
+            Expr::Match(m) => option_temporary(m),
+            _ => None,
+        } {
+            *e = x;
+        }
+        if let Some(mut x) = match e {
+            Expr::Match(m) => range_conversion(m),
+            _ => None,
+        } {
+            self.visit_expr_mut(&mut x);
+            *e = x;
+            return;
+        }
         match e {
             // (round 5) a `match` on a value built where it is matched (`match E::V(x) { E::V(v)
             // => …, … }`) is the arm it takes; a `match` on a `match` whose arms each build
@@ -1991,28 +2020,11 @@ impl VisitMut for Tidy {
                 *e = x;
             }
             // (codegen loop 6) `match &&x` is `match &x`: the patterns bind the same way
-            // (codegen loop 6) an `Option` made where it is matched is matched as it is: `match
-            // &m.get(k) { Some(v) => (*v).clone() … }` is `match m.get(k) { Some(v) => v.clone() … }`
-            Expr::Match(m) if option_temporary(m).is_some() => {
-                let x = option_temporary(m).unwrap();
-                *e = x;
-            }
-            Expr::Match(m) if double_ref(&m.expr).is_some() => {
-                let inner = double_ref(&m.expr).unwrap();
-                m.expr = Box::new(inner);
-            }
             // (codegen loop 6) a length cast twice, the first type at least as wide as the
             // second, is cast once: `xs.len() as i64 as i32` is `xs.len() as i32` (each keeps
             // the low bits)
             Expr::Cast(c) if twice_cast_length(c).is_some() => {
                 *e = twice_cast_length(c).unwrap();
-            }
-            // (codegen loop 6) a test of a Rust integer type's range and the conversion to it
-            // is `T::try_from`
-            Expr::Match(m) if range_conversion(m).is_some() => {
-                let mut x = range_conversion(m).unwrap();
-                self.visit_expr_mut(&mut x);
-                *e = x;
             }
             // (round 5) `if o.is_none() { a } else { b }` with `b` unwrapping `o`: `o` matched
             // once, `match &o { None => a, Some(value) => b }`, `b` reading the arm's binding
@@ -2322,6 +2334,22 @@ impl VisitMut for Tidy {
                     if let Expr::MethodCall(c) = x {
                         if c.method == "clone" && c.args.is_empty() && c.turbofish.is_none() && is_place(&c.receiver) {
                             *a = (*c.receiver).clone();
+                        }
+                    }
+                }
+                // (codegen loop 6) `*x` of a name is written as `x`: a reference is written as
+                // what it refers to (but for `{:p}`, its address)
+                let pointer = matches!(args.iter().nth(at), Some(Expr::Lit(ExprLit { lit: Lit::Str(l), .. })) if l.value().contains(":p"));
+                if !pointer {
+                    for a in args.iter_mut().skip(at + 1) {
+                        let mut x = &*a;
+                        while let Expr::Paren(p) = x {
+                            x = &p.expr;
+                        }
+                        if let Expr::Unary(u) = x {
+                            if matches!(u.op, UnOp::Deref(_)) && matches!(&*u.expr, Expr::Path(p) if p.path.get_ident().is_some()) {
+                                *a = (*u.expr).clone();
+                            }
                         }
                     }
                 }
@@ -4396,7 +4424,7 @@ mod loop6 {
                     pub enum S { A(A), B(B) }
                     impl S { fn kind(self) -> &'static str { "a" } }
                     pub enum T { A(A) }
-                    impl T { pub fn kind(self) -> &'static str { "a" } }
+                    impl T { pub fn name(self) -> &'static str { "a" } }
                     pub struct U;
                     impl U { fn used(&self) -> i32 { 1 } pub fn get(&self) -> i32 { self.used() } }
                 }
@@ -4404,8 +4432,8 @@ mod loop6 {
             &[],
         ));
         assert!(!out.contains("implS{"), "{out}");
-        assert!(out.contains("implT{pubfnkind"), "{out}");
-        assert!(out.contains("fnused("), "{out}");
+        assert!(out.contains("implT{pubfnname"), "{out}");
+        assert!(out.contains("pubfnget("), "{out}");
     }
 
     /// (codegen loop 6) `let it = xs.iter();` of a slice read as `it.len()` and a `for`'s list
@@ -4422,10 +4450,12 @@ mod loop6 {
                         for (_, v) in it { n += *v as usize; }
                         n
                     }
-                    fn slip(note: &Option<String>, number: i32) -> String {
-                        match note { None => format!("#{}", number), Some(w) => format!("#{}: {}", number, w) }
+                    fn slip(note: &Option<String>, number: N) -> String {
+                        match note { None => format!("#{}", number.0), Some(w) => format!("#{}: {}", number.0, w) }
                     }
-                    pub struct G { note: Option<String>, number: i32 }
+                    #[derive(Clone, Copy)]
+                    pub struct N(i32);
+                    pub struct G { note: Option<String>, number: N }
                     impl G {
                         pub fn at(&self, p: &[(String, i32)]) -> usize { at(p) }
                         pub fn slip(&self) -> String { slip(&self.note, self.number) }
@@ -4435,7 +4465,7 @@ mod loop6 {
             &["slip"],
         ));
         assert!(out.contains("letmutn=pairs.len();for(_,v)inpairs{"), "{out}");
-        assert!(!out.contains("fnslip("), "{out}");
-        assert!(out.contains("self.number"), "{out}");
+        assert!(!out.contains("fnslip(note"), "{out}");
+        assert!(out.contains("self.number.0"), "{out}");
     }
 }

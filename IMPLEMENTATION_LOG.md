@@ -3261,4 +3261,25 @@ grew by tens of MB an event. Now the runtime keeps one evaluator for the whole r
   stepping on that history's members; in a step, histories that gain a member for exactly
   the state's events have its event as their newest). TodoMVC's step is changes in place
   (`push`, `retain`, `for one in &mut …`): 1.51 by codegen loop 5's counting.
-||||||| 701e71b
+
+## 2026-11-27 — Codegen loop 6 (branch `codegen-loop-6`)
+
+- **The targets agree** (`crates/graph-codegen/tests/targets/README.md`, "Conventions" 4–6):
+  an integer worked out or known is the narrowest of `i32`/`i64`/`i128` that holds its set
+  (a narrower or unsigned type only where the program names one); a map Rust gives is Rust's
+  `HashMap`, named as the program names its set, given to its setter as it is; a choice
+  delegates a field every alternative has only when it is exported by name or the field is
+  read. `order.rs`, `port_parser.rs`, `fields_by_name.rs`, `picks.rs` edited to them.
+- **The generator follows them, and the waste loop 5 left** (README, "Codegen loop 6"): map
+  inputs only looked up in are `HashMap`s (`Cx::hash_map_descs`) with the set's alias; a tag
+  choice is `Copy`; a private method nothing names is dropped; a walk of a list its set keeps
+  to at most 8 members has no cell; a step's `fn` called once with places is written in its
+  cell; `T::try_from`; `any`/`all` for automata that wait for one class; a struct output is of
+  the definition its own literals narrow (`trip`'s `whole` is a `Quantity`); a known struct in
+  a `const` block is a named `const`; the program's doc replaces the expansion's.
+- **A bug found by compiling round 5's programs** (`crates/graph/tests/round5_rust.rs`, new):
+  the generated `order` did not compile (`match &m.get(k) { Some(v) => … v.clone() as i64 }`
+  cast a `&i32`); `tidy`'s `is_none`/`expect` rewrite now clones what `expect` gave.
+- Ratios: `order` 1.17 → 1.08, `lists` 1.14 → 1.09, `fields_by_name` 1.53 → 1.51, `card` 0.99 →
+  0.96, `counter` 1.15 → 1.13, `picks` 1.14 → 1.12, `port_parser` 1.17 → 1.16, `ordered_map` 1.31
+  → 1.30.
