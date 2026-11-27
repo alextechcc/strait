@@ -379,3 +379,6 @@ mod order;
 
 #[path = "targets/port_parser.rs"]
 mod port_parser;
+
+#[path = "targets/trip.rs"]
+mod trip;

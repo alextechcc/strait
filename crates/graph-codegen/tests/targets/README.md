@@ -930,6 +930,7 @@ for `trip`), or the first thing it refuses.
 | --- | --- | --- | ---: | ---: |
 | `order.rs` | the web REPL's `inputs.graph`, `Order` | a form: `Int32: > 0`, a regex, `Str \| None`, a choice of ids, a choice of structs, a map whose keys arrive, `[Item; <= 4]`; `f"…"`, a sum of lookups | 299 | 225 |
 | `port_parser.rs` | the web REPL's `error_sets.graph`, `PortParser` | a text read as a number, what is wrong with it given back as data (CLAUDE.md, "Inputs from Rust") | 153 | 92 |
+| `trip.rs` | tour 11's `trip + walk`, `walk < trip`, `convert`, with the amounts from Rust | units of one dimension added, compared and converted at run time (an offset too: °C to K) | 169 | 134 |
 
 **`order.rs`.** Each input is of its set's type, so `Order` tests nothing (`Number(i32)`,
 `Code(String)`, `Items(VecList<Item>)` testing its length and each `qty` in one pass, `Option`,
@@ -981,3 +982,17 @@ OutOfRange(…) }` in one cell; `"".is_empty()` first, then `text.parse::<i64>()
 - **Naming**: the result's `enum` is `ParsePortResult` (named for the struct the value is made
   in) where the conventions name it for the export's field, `PortParserResult` (as `OneX`); no
   `KIND`, `MINIMUM`, `MAXIMUM`.
+
+**`trip.rs`.** The library's arithmetic with the units' numbers folded in: `whole` is
+`distance + (walk + 0.0) / DISTANCE_UNIT_SCALE`, `longer` is `walk < distance *
+DISTANCE_UNIT_SCALE`, `in_kelvin` is `outside + OUTSIDE_UNIT_OFFSET`. What the generator writes
+beyond it:
+
+- **Known numbers in float arithmetic not folded**: `(walk * 1.0 + 0.0 - 0.0) / 1000.0`,
+  `(outside * 1.0 + 273.15 - 0.0) / 1.0`. `* 1.0`, `/ 1.0` and `- 0.0` are the identity for
+  every float and go; `+ 0.0` is not (`-0.0 + 0.0` is `0.0`: the test checks it, and the
+  evaluator writes `0.float` where `walk / 1000.0` would give `-0.float`), so it stays where a
+  `-0.0` can reach an output and goes where it cannot (`longer`: `a - b < 0.0` is `a < b` for
+  every pair of floats). The numbers are `const`s named by the path to them (rule 6).
+- **The output struct is named `Kilometres`** (the set `distance` was) where `pace` names it
+  `Quantity`; the doc comments of `Dims` and `Unit` are the library's `/** … */`.
