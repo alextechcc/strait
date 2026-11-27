@@ -63,6 +63,9 @@ mod file_inputs;
 #[path = "targets/overlap.rs"]
 mod overlap;
 
+#[path = "targets/positions.rs"]
+mod positions;
+
 #[path = "targets/fields_by_name.rs"]
 mod fields_by_name;
 

@@ -1571,6 +1571,11 @@ impl<'c> Gen<'c> {
                     None => bug("a looked-up text"),
                 }
             }
+            // `a ?? b` of a value kept as an `Option`: its `unwrap_or`
+            Term::Select(c, d, v) if self.otherwise_of(c, v).is_some() => {
+                let x = self.otherwise_of(c, v).unwrap();
+                self.unwrap_or(x, d, &r, cx)
+            }
             // what a lookup found, or another value when it found nothing: one lookup, matched
             Term::Select(c, d, v)
                 if self.lookup_miss(c).is_some_and(|(m, k)| {
@@ -1797,6 +1802,8 @@ impl<'c> Gen<'c> {
                 Ok(quote!((#(#parts,)*)))
             }
             Term::Field(x, k) if self.list_store(x) => self.list_at(x, &k, &r, cx),
+            // a position that may be past either end: the member there, or `None`
+            Term::Prim(Op::At, args) => self.list_at_or_none(args[0], args[1], &r, cx),
             // a position worked out as the program runs, proven in the list
             Term::Prim(Op::Index, args) if self.list_store(args[0]) => {
                 let xr = self.repr(args[0])?;
@@ -2768,6 +2775,7 @@ impl<'c> Gen<'c> {
                 }
                 Ok(quote!(::std::format!(#text, #(#xs),*)))
             }
+            Op::At => self.list_at_or_none(a[0], a[1], r, cx),
             Op::Index => {
                 let el = match &reprs[0] {
                     Repr::Vector(e) => (**e).clone(),

@@ -504,6 +504,26 @@ pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
             guards.insert(c, merged);
         }
     }
+    // `xs[i] ?? d`: the test for `None` and the value where it is not are one read of the
+    // `Option` (`unwrap_or`), so a position read so is not kept for two
+    for t in &post {
+        if let Term::Select(c, _, v) = &cx.terms[*t as usize] {
+            if let (Term::Prim(Op::Eq, a), Term::Cast(x)) = (&cx.terms[*c as usize], &cx.terms[*v as usize]) {
+                let none = |k: TermId| matches!(&cx.terms[k as usize], Term::Const(Value::Tag(d, None)) if d.name == "None");
+                if a.len() == 2
+                    && a[0] == *x
+                    && none(a[1])
+                    && matches!(cx.terms[*x as usize], Term::Prim(Op::At, _))
+                    && uses.get(c) == Some(&1)
+                    && uses.get(v) == Some(&1)
+                {
+                    if let Some(u) = uses.get_mut(x) {
+                        *u = u.saturating_sub(1);
+                    }
+                }
+            }
+        }
+    }
     let mut slots: BTreeSet<TermId> = roots.iter().copied().collect();
     for t in &post {
         if leaves.contains(t) || is_trivial(cx, *t) {

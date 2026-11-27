@@ -46,6 +46,9 @@ pub enum Op {
     Has,
     /// A vector at a proven position.
     Index,
+    /// A vector at a position that may be past either end, counted from the end when it is
+    /// below 0 (book section 4, Lists): the member, or `None` (an `Option`).
+    At,
     /// A map at a proven key.
     MapAt,
     Push,
