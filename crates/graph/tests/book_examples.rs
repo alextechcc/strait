@@ -224,6 +224,82 @@ fn s4_lists_and_taking_apart() {
     shows(DATA, "c", "4");
 }
 
+// Lists, "Positions from the end, and past the ends": the blocks as the book writes them.
+#[test]
+fn s4_positions_from_the_end() {
+    let a = "xs:     [5, 6, 7];\n\
+             last:   xs[-1];       // 7\n\
+             before: xs[-2];       // 6\n\
+             none:   xs[3];        // None: past the end\n\
+             far:    xs[-4];       // None: past the start\n\
+             first:  [][0] ?? 0;   // 0: an empty list has no member\n";
+    shows(a, "last", "7");
+    shows(a, "before", "6");
+    shows(a, "none", "None");
+    shows(a, "far", "None");
+    shows(a, "first", "0");
+    let b = "ys:    [1, 4, 9, 16];\n\
+             facts: [1, ..[facts[n - 1] * n for n in 1..10]];  // 1, 1, 2, 6, …: n - 1 is never below 0\n\
+             diffs: [ys[i] - ys[i - 1] for i in 1..ys.len];    // [3, 5, 7]\n";
+    shows(&format!("{b}f3: facts[3];"), "f3", "6");
+    shows(b, "diffs", "[3, 5, 7]");
+    // walked from 0, the first member reads the last
+    shows(&format!("{b}d0: [ys[i] - ys[i - 1] for i in 0..ys.len][0];"), "d0", "-15");
+    blocks_are_in(&["data/lists.md"], &[a, b, DATA_LISTS_REST]);
+}
+
+/// The other blocks of the Lists page, checked elsewhere (`s4_lists_and_taking_apart`,
+/// `s8_lists_with_no_end`).
+const DATA_LISTS_REST: &str = "\
+pair:   [10, 20];        // Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } }
+empty:  [];              // Empty
+longer: [1, 2, ..pair];  // 1, 2, 10, 20
+naturals: [n for n in 0..];                // 0, 1, 2, 3, …
+squares:  [n * n for n in naturals];       // 0, 1, 4, 9, …
+first5:   squares[..5];                    // [0, 1, 4, 9, 16]: five members, kept
+ones:     [1, ..ones];                     // 1, 1, 1, …
+powers:   [1, ..[p * 2 for p in powers]];  // 1, 2, 4, 8, …
+";
+
+// Values that may be missing: `??` and fields of `None`.
+#[test]
+fn s10_values_that_may_be_missing_otherwise() {
+    let src = "user:  { name: \"ann\", address: None };\n\
+               city:  user.address.city ?? \"unknown\";  // \"unknown\"\n\
+               xs:    [3, 1, 2];\n\
+               last:  xs[-1] ?? 0;                     // 2\n\
+               fifth: xs[4] ?? 0;                      // 0\n";
+    shows(src, "city", "\"unknown\"");
+    shows(src, "last", "2");
+    shows(src, "fifth", "0");
+}
+
+// Taking apart, "Taking apart inside braces": the blocks as the book writes them.
+#[test]
+fn s4_taking_apart_inside_braces() {
+    let t = "T: { { a: Int32, b: Int32 }: { a: 1, b: 2 }, c: a + b };  // T is { a: 1, b: 2, c: 3 }\n";
+    shows(t, "T", "{ a: 1, b: 2, c: 3 }");
+    let thermo = "\
+Init:      tag;
+SetTarget: { value: Int32 };
+Thermo: {
+    before: { target: Int32, temperature: Int32 } | None,
+    event:  Init | SetTarget,
+    { target: Int32, temperature: Int32 }: match event {
+        Init         => { target: 20, temperature: 20 },
+        t: SetTarget => { ..before, target: t.value },
+    },
+    heating: temperature < target,
+};
+t0: Thermo: { before: None, event: Init };
+t1: Thermo: { before: t0, event: SetTarget: { value: 25 } };  // target 25, temperature 20
+";
+    shows(thermo, "t0.target", "20");
+    shows(thermo, "t1.target", "25");
+    shows(thermo, "t1.temperature", "20");
+    shows(thermo, "t1.heating", "true");
+}
+
 // Section 4, "Again and again": the blocks as the book writes them.
 #[test]
 fn s4_again_and_again() {
@@ -933,7 +1009,12 @@ fn s10_values_by_key_in_order() {
         shows(&format!("{at}f: run.first;"), "f", first);
     }
     does_not_build(&format!("{TILL}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, found => found[k] }} }};"));
-    does_not_build(&format!("{TILL}t: {{ e: [[Str, Int32]; _], i: Int32, v: (OrderedMap: {{ pairs: e }}).values[i] }};"));
+    // a position, known or arriving, is the value there or `None` (section 4, Lists)
+    let t = format!("{TILL}t: {{ e: [[Str, Int32]; _], i: Int32, v: (OrderedMap: {{ pairs: e }}).values[i] ?? -1 }};\n");
+    for (i, v) in [("0", "1"), ("1", "2"), ("2", "-1"), ("-1", "2"), ("-3", "-1")] {
+        shows(&format!("{t}r: (t: {{ e: [[\"a\", 1], [\"b\", 2]], i: {i} }}).v;"), "r", v);
+    }
+    shows(&format!("{TILL}r: (till: {{ items: [], item: \"tea\" }}).menu.values[0] ?? 0;"), "r", "0");
 }
 
 mod till {

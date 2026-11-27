@@ -29,7 +29,8 @@ name that cannot be written after `.`, such as `"+"`, is read the same way.
 | one of some names, `k: "x" \| "y"` | the field `k` names: `s.x` when `k` is `"x"`, … | a `match` on `k` |
 | any text, `k: Str` | the field `k` names, where `k` is known to be one `s` has | a `match` on `k` |
 
-**The field must be known to be there**, as for `s.x` and for a position of a list. Each
+**The field must be known to be there**, as for `s.x`. (A position of a list is different:
+past either end it is `None`, [Lists](lists.md).) Each
 name `k` may be is read as `.name` reads it, and each of those reads must build. So
 `s[k]` with `k: "x" | "q"` does not build when `s` has no `q`, and the error says why:
 
@@ -42,7 +43,7 @@ error[E-NO-FIELD]: nothing says `point` (a struct) has a field `q`
 ```
 
 A name that may be any text is not known to be one of the fields, so it must be narrowed
-first, with a `match`. That is how a position that may be any number is read, too:
+first, with a `match`:
 
 ```graph
 f: { k: Str, v: match k { n: ("x" | "y") => point[n], _ => 0 } };

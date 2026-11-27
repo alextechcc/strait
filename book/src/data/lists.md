@@ -30,13 +30,16 @@ Everything said about structs in [Structs](../structs/README.md) and [Operations
   `[10, _]: [_, 20]` is `[10, 20]`.
 - **Length is ordinary narrowing.** `[10, 20]: [10, 20, 30]` leaves nothing: one says
   `len` is 2 and the other 3.
-- **A position can be read only when the list is known to have it.**
+- **A position past either end is `None`.** `pair[2]` and `[][0]` are `None`, as a field of
+  `None` is ([Values that may be missing](../library/values-that-may-be-missing.md)), so
+  `xs[0] ?? 0` is the first member, or 0 for an empty list.
 
 The rest of the list notation is short for something about `first` and `rest`:
 
 | Written | Means |
 | --- | --- |
-| `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first` ([a field read by its name](reading-a-field-by-its-name.md) is the same brackets with a text) |
+| `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first`, or `None` where the list ends first ([a field read by its name](reading-a-field-by-its-name.md) is the same brackets with a text) |
+| `xs[-1]`, `xs[-2]` | counted from the end: the last member, the one before it; `xs[-k]` is `xs[xs.len - k]`, and `None` when the list is shorter than `k` |
 | `xs.len` | how many members there are: a whole number |
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
 | `[0, ..xs, 9, ..ys]` | the members of each in turn ([Walking with for](../for/README.md)) |
@@ -56,6 +59,40 @@ of lists, anywhere in the brackets: `[Str, ..Ints, Bool]` is a text, then any li
 which is something else ([Ranges](ranges.md)).
 
 A list whose length and members are fixed is what other languages call a tuple.
+
+## Positions from the end, and past the ends
+
+Any position below 0 counts from the end, as in Python, whether it is written or worked out:
+
+```graph
+xs:     [5, 6, 7];
+last:   xs[-1];       // 7
+before: xs[-2];       // 6
+none:   xs[3];        // None: past the end
+far:    xs[-4];       // None: past the start
+first:  [][0] ?? 0;   // 0: an empty list has no member
+```
+
+A position is the member there or `None`, so a position worked out as the program runs
+(`xs[i]` with `i` given by Rust) is a value or `None`, and is read with `??` or a `match`.
+
+**Watch a position worked out by subtracting.** `xs[i - 1]` reads the member before `i`, but
+at `i = 0` it is `xs[-1]`, the *last* member, not `None`. Treating a written `-1` and a
+computed one differently would be a rule about how a number was arrived at, which the
+language does not have. A list that reads its earlier members therefore writes its first
+member on its own, and walks the rest from 1 (or reads `i` steps back from `i` at least that
+far in):
+
+```graph
+ys:    [1, 4, 9, 16];
+facts: [1, ..[facts[n - 1] * n for n in 1..10]];  // 1, 1, 2, 6, …: n - 1 is never below 0
+diffs: [ys[i] - ys[i - 1] for i in 1..ys.len];    // [3, 5, 7]
+```
+
+Walked from 0, `diffs` would start with `ys[0] - ys[-1]`, `1 - 16`.
+
+In Rust a position worked out as the program runs is `xs.get(i)`: an `Option`, read where it
+is kept.
 
 ## Lists with no end
 
@@ -78,6 +115,7 @@ with no end has no answer, so it does not build.
 | Read | On a list with no end | Why |
 | --- | --- | --- |
 | `xs.first`, `xs.rest`, `xs[i]` | works | reads `i` steps |
+| `xs[-1]` | refused | it counts from the end |
 | `xs[..k]`, `xs[a..b]` | works, and ends: a `List` | this is how a part is kept |
 | `xs[a..]` | works, with no end | `rest`, `a` times |
 | `[f for x in xs]`, `[a, b, ..xs]` | works, with no end | member `i` is worked out from `xs[i]` |

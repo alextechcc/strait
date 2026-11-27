@@ -25,7 +25,7 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 | `[p, q]` | a list of exactly two | what `p` and `q` name |
 | `[p, ..more]` | a list of one or more | what `p` names, and the rest |
 | `[p, ..middle, q]` | a list of two or more, cut in one way only ([Again and again](again-and-again.md)) | what `p`, `middle` and `q` name |
-| `{ x: p, y: q }` | a struct that has `x` and `y` | what `p` and `q` name |
+| `{ x: p, y: q }` | a struct that has `x` and `y` | what `p` and `q` name; a field whose pattern names nothing is named as the field, as in `{ y }` (`{ x: Int32 }` names `x`, an `Int32`) |
 | `k: v` after `for` | a field of a struct walked: `k` its name, `v` its value ([Structs](../for/structs.md)) | what `k` and `v` name |
 
 **One rule for every name in a pattern.** A name is *read* if anything in scope says
@@ -44,7 +44,16 @@ and `in`, after `is`, and nested inside lists and structs. On the left of a stat
 pattern is in the scope the statement is a statement of, and its names are that scope's own
 names: the statement says something about them, so it narrows them. With `limit: 10;`
 beside it, `[limit, x]: pair;` also says `limit` is the first member of `pair`, and if the two
-differ, `limit` is `never`.
+differ, `limit` is `never`. A name that something *outside* the scope says something about,
+and that no statement of the scope writes on its own, is read, as in an arm: in
+`[Str, n]: ["a", 2];` the first member must be a text, and `Str` is still the library's.
+
+**A field whose pattern names nothing is named as the field.** `{ y }` names the field `y`
+as `y`; so does `{ y: Int32 }`, which also says it is an `Int32`, and `{ y: > 0 }` and
+`{ y: _ }`. A pattern that names something names that instead: `{ x: left }` names `left`.
+On the left of a statement the field is always a name of the scope. In an arm, between `for`
+and `in`, and after `is`, it is named only where the name is new: with a `x` in scope,
+`match p { { x: Int32 } => x }` reads that `x`, by the rule above.
 
 `^name` in a pattern is the value `name` already has one scope out, and makes no name:
 `{ a: Int8, b: Int32, w: a is ^b }` asks whether `a` is `b`'s value (here `a is b` does the
@@ -104,6 +113,43 @@ The compiler also warns where a name is read that may well have been meant as a 
 A value that does not fit the pattern leaves the names in it empty: `[one]: pair;` makes
 `one` `never`, because `pair` has two members. Where a value may or may not fit, use
 `match` ([Match](../match/README.md)).
+
+## Taking apart inside braces
+
+A statement in braces whose left is a pattern defines the fields its names name, each
+narrowed by what the pattern says of it:
+
+```graph
+T: { { a: Int32, b: Int32 }: { a: 1, b: 2 }, c: a + b };  // T is { a: 1, b: 2, c: 3 }
+```
+
+The right may be anything whose value has those fields, a `match` among them. That is how a
+value is worked out from the one before it, field by field: each arm is the whole value, most
+often the one before with one field changed (`{ ..before, x: … }`,
+[Copying](../set-operations/copying.md)), and the fields are taken apart from it once. Here
+the step of a thermostat, with the value before it and the event given by hand (a `Machine`
+gives both, [State](../state/README.md)):
+
+```graph
+Init:      tag;
+SetTarget: { value: Int32 };
+Thermo: {
+    before: { target: Int32, temperature: Int32 } | None,
+    event:  Init | SetTarget,
+    { target: Int32, temperature: Int32 }: match event {
+        Init         => { target: 20, temperature: 20 },
+        t: SetTarget => { ..before, target: t.value },
+    },
+    heating: temperature < target,
+};
+t0: Thermo: { before: None, event: Init };
+t1: Thermo: { before: t0, event: SetTarget: { value: 25 } };  // target 25, temperature 20
+```
+
+`target` and `temperature` are fields of `Thermo` like any other, `heating` reads them, and
+an arm that gives `before` (`_ => before`) keeps every field as it was. In Rust each field so
+taken apart is worked out on its own from the `match`, as if it had been written with a
+`match` of its own.
 
 These are the only patterns that name things. They are used in four places and mean the
 same in each: the left of a statement, the arm of a `match`, between `for` and `in`
