@@ -895,28 +895,62 @@ impl Ev {
         })
     }
 
-    /// `xs[i]` on a list not known when compiling: the position must be known to be there.
+    /// `xs[i]` on a list not known when compiling: the member at `i`, counted from the end
+    /// when `i` is below 0, or `None` where the list has no member there (section 4, Lists).
     pub fn res_index(&mut self, t: TermId, s: &V, i: &V, span: Span) -> R<V> {
+        if self.res_member_set(s).is_none() {
+            return unsupported(span, "a position of this value");
+        }
+        let zero = V::Val(Value::int(0));
+        let lt = self.cx.len_term(t);
+        let len = V::Res(lt, Rc::new(V::Ty(self.cx.term_desc[lt as usize].clone())));
+        let neg = self.compare(ast::Compare::Lt, i.clone(), zero, span)?;
+        match neg.bool_val() {
+            Some(false) => self.res_at(t, s, i, span),
+            Some(true) => {
+                let j = self.arith(ast::BinOp::Add, len, i.clone(), span)?;
+                self.res_at(t, s, &j, span)
+            }
+            None => {
+                let Some(c) = self.term_of(&neg) else {
+                    return unsupported(span, "this position");
+                };
+                let j = self.arith(ast::BinOp::Add, len, i.clone(), span)?;
+                let from_end = self.res_at(t, s, &j, span)?;
+                let from_start = self.res_at(t, s, i, span)?;
+                Ok(self.choice(c, from_end, from_start))
+            }
+        }
+    }
+
+    /// The member at position `j` counted from the start of the list `t` that arrives, or
+    /// `None` where `j` is not one of its positions.
+    fn res_at(&mut self, t: TermId, s: &V, j: &V, span: Span) -> R<V> {
         let Some(member) = self.res_member_set(s) else {
             return unsupported(span, "a position of this value");
         };
-        let it = self.materialize(i, span)?;
+        let it = self.materialize(j, span)?;
         let lt = self.cx.len_term(t);
         let b = self.cx.d_bool.clone();
         let below = self.cx.term(Term::Prim(Op::Lt, vec![it, lt]), b.clone());
         let zero = self.cx.const_term(Value::int(0));
         let from0 = self.cx.term(Term::Prim(Op::Le, vec![zero, it]), b);
         let ok = self.cx.and_term(from0, below);
-        if self.cx.prove(ok) != crate::facts::V3::Yes {
-            return err(
-                "E-NO-FIELD",
-                span,
-                "the list is not known to have a member at this position (narrow it with a `match`)",
-            );
+        let none = self.none_value();
+        match self.cx.prove(ok) {
+            crate::facts::V3::No => return Ok(none),
+            crate::facts::V3::Yes => {
+                let d = self.to_desc(&member);
+                let t1 = self.cx.term(Term::Prim(Op::Index, vec![t, it]), d);
+                return self.view(t1, member);
+            }
+            _ => {}
         }
+        // the member is read only where the position is there
         let d = self.to_desc(&member);
         let t1 = self.cx.term(Term::Prim(Op::Index, vec![t, it]), d);
-        self.view(t1, member)
+        let m = self.view(t1, member)?;
+        Ok(self.choice(ok, m, none))
     }
 
     /// The fields of a number or a text not known when compiling that the library provides

@@ -659,9 +659,9 @@ fn an_ordered_map_with_two_values_for_one_key_has_at_not_unique() {
 
 #[test]
 fn an_ordered_map_reads_only_what_is_there() {
-    // a key it does not have, or a position past the end, does not build
+    // a key it does not have does not build; a position past the end is `None`
     does_not_build(&format!("{ROWS}v: rows.at[5];"));
-    does_not_build(&format!("{ROWS}v: rows.values[3];"));
+    shows(&format!("{ROWS}v: rows.values[3];"), "v", "None");
     // its members are pairs
     fails("m: OrderedMap: { pairs: [1, 2] };", "m");
     shows("m: OrderedMap: { pairs: [] };\nv: m.at;", "v", "{}");

@@ -77,8 +77,36 @@ fn lists_of_different_lengths_leave_nothing_at_all() {
 }
 
 #[test]
-fn position_read_only_when_known_to_be_there() {
-    does_not_build(&format!("{PAIR}x: pair[2];"));
+fn a_position_past_either_end_is_none() {
+    // (decided 2026-11-27, DESIGN_EVENTS.md: was "a position can be read only when the
+    // list is known to have it")
+    shows(&format!("{PAIR}x: pair[2];"), "x", "None");
+    shows(&format!("{PAIR}x: pair[-3];"), "x", "None");
+    shows("x: [][0];", "x", "None");
+    shows("x: [1][-2];", "x", "None");
+    shows("x: [1][5];", "x", "None");
+}
+
+#[test]
+fn a_position_below_zero_counts_from_the_end() {
+    shows(&format!("{PAIR}x: pair[-1];"), "x", "20");
+    shows(&format!("{PAIR}x: pair[-2];"), "x", "10");
+    // a computed position below 0 counts from the end too: `xs[i - 1]` at `i = 0` is the
+    // last member, not `None`
+    shows("xs: [5, 6, 7];\ni: 0;\nx: xs[i - 1];", "x", "7");
+    // a list kept as members, then a list after them
+    shows("ys: [3, 4];\nxs: [1, 2, ..ys];\na: xs[-1];\nb: xs[3];\nc: xs[4];", "a", "4");
+    shows("ys: [3, 4];\nxs: [1, 2, ..ys];\nb: xs[3];", "b", "4");
+    shows("ys: [3, 4];\nxs: [1, 2, ..ys];\nc: xs[4];", "c", "None");
+    // a list written as a struct
+    shows("x: (Cons: { first: 1, rest: Empty })[1];", "x", "None");
+    shows("x: (Cons: { first: 1, rest: Empty })[-1];", "x", "1");
+}
+
+#[test]
+fn a_position_from_the_end_of_a_list_with_no_end_does_not_build() {
+    does_not_build("n: [k for k in 0..];\nx: n[-1];");
+    shows("n: [k for k in 0..];\nx: n[1000];", "x", "1000");
 }
 
 #[test]

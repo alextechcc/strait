@@ -31,7 +31,7 @@ fn any_list(n: usize, open: bool) -> V {
 impl Ev {
     /// The library's shapes a list pattern of `n` items stands for: `Empty` for `[]`,
     /// `Cons: { first: _, rest: … }` for each item, and `List` after `..`.
-    fn list_pattern_shape(&mut self, n: usize, open: bool, span: Span) -> R<Option<V>> {
+    pub(crate) fn list_pattern_shape(&mut self, n: usize, open: bool, span: Span) -> R<Option<V>> {
         let get = |ev: &mut Self, name: &str| -> R<Option<V>> {
             match ev.lib_by_name.get(name).copied() {
                 Some(i) => Ok(Some(ev.name_value(i)?)),

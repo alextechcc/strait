@@ -274,7 +274,9 @@ fn errors() {
     assert_eq!(show("add2: { a: Rational, b: Rational, value: a + b }; x: (add2: { a: 1, b: 2, c: 3 }).value;", "x"), "3");
     assert_eq!(code("v: { x: 1 }.y;"), "E-NO-FIELD");
     assert_eq!(show("v: [10, 20][1];", "v"), "20");
-    assert_eq!(code("v: [10, 20][5];"), "E-NO-FIELD");
+    // a position past either end is `None` (section 4, Lists)
+    assert_eq!(show("v: [10, 20][5];", "v"), "None");
+    assert_eq!(show("v: [10, 20][-1];", "v"), "20");
     // the arms must cover everything the value could be (section 5)
     assert_eq!(
         code("f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };"),
