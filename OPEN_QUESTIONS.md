@@ -4031,7 +4031,16 @@ optimizer agent, DESIGN_OPTIMIZER.md):
   the Rust outputs, and a user's own field called `memoize` must not be misread; say how.
 - **Names:** `depth` is the designer's; LRU caches usually say `capacity`. `PositiveInt` is not
   in the prelude yet (`Int: > 0`).
-- **Grouped (designer, same day):** "maybe they're all in a 'optim' substruct so they're easier to
+- **Decided (designer, same day): `export` goes; the group is called `build`.** "yes do this, get
+  rid of export, do visibility as a setting, and yes build is good". Every implementation setting
+  sits under one field `build` (not `optim`): `memoize`, `parallel`, the Rust type that keeps a
+  set's values (today `export Int32 = i32`), and **visibility to Rust** (today `export App`),
+  each un-narrowed by default (a pass chooses; for visibility, nothing is visible unless said),
+  narrowed in place or from a tuning file (`trip.build.rust: Visible;`). A program on events needs
+  none of it: its inputs (lists nobody narrows) and the outside things it sends to define `App`,
+  `In` and `Out`. Queued after the optimizer branch (`opt-passes`) lands `graphlang.graph`, whose
+  postlude reads `build`.
+- **Grouped (designer, same day, before the name was settled):** "maybe they're all in a 'optim' substruct so they're easier to
   sequester in one place": every implementation setting sits under one field, `optim`
   (`fib: { optim: { memoize: LRU: { depth: 1000 }, parallel: Sequential } };`), which is
   option (c) above: one name to leave out of walks, `data`, `repr` and the Rust outputs, and
