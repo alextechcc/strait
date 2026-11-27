@@ -11,7 +11,7 @@ Something computed from one value alone is a field of that value:
 | a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
 | a Bool | `repr` `display` |
-| a tag | `eq` `repr` |
+| an id | `eq` `repr` |
 | a struct | nothing: `for k: v in s` walks its fields ([Walking with for](../for/structs.md)) |
 | a set made from a list | `members` `len` |
 
@@ -35,13 +35,13 @@ computes in its `type` whether a struct is what it should be:
 their `hi`. The set a value is known
 to be in is not a field: the REPL says it when asked for the value ([A REPL](../left/a-repl.md)).
 
-Numbers, text, Bools and tags are not structs. They have the fields above, but do not fit
+Numbers, text, Bools and ids are not structs. They have the fields above, but do not fit
 a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not everything.
 
 Where these come from: a list's fields are written in the library's file, as fields of the
 two shapes of `List` (`Cons` and `Empty`), and so is every struct of the next part but
 `format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: `graph`, which is what the compiler knows about
-a value; and the fields of numbers, texts, Bools and tags and `format`, because a number or a
+a value; and the fields of numbers, texts, Bools and ids and `format`, because a number or a
 text is not a struct, so a written field would have no name for the value it belongs to
 (whether to give it one is an open question). A written definition is what its field means,
 also when the program runs: the Rust made from a program may use Rust's own `str::split` or a
@@ -52,7 +52,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `display` is a text for people to read: `"x".display` is `x`, without the quotes.
 - **Every value can be written out.** `format`'s `{:?}` writes a struct's own `repr` when it
   gives one. Otherwise it writes the value's view: numbers, texts and Bools as written in the
-  language, a tag by its name, a list as its members in brackets, and a struct as its data
+  language, an id by where it is written (`OnClick`, `shopping → rows → 0`), a list as its members in brackets, and a struct as its data
   fields in braces (below: its operators and its `repr` and `display` are left out). The view
   is shallow, so that one line stays one line: the top level is written whole, then each
   level below it, one depth at a time, as long as the whole text stays within about 160
@@ -79,7 +79,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   is matched first. Lists compare member by member. To sort by a key, sort pairs of key
   and value, and keep the values: `[p for [_, p] in [[p.y, p] for p in ps].sorted]`.
   Where two keys are the same, the values are compared too, so they need a `cmp`.
-- `int` and `float` of a text are the number it spells, or the tag `NotANumber`.
+- `int` and `float` of a text are the number it spells, or `NotANumber`.
 - `enumerated` is each member with its position, `[[0, a], [1, b], …]`: the same as
   `[[i, xs[i]] for i in 0..xs.len]`. `pairs` is each member with the one after it,
   `[[a, b], [b, c], …]`, one fewer than `len`. Each is a list, so they chain, and changing or

@@ -488,7 +488,7 @@ impl Writer<'_> {
                         .iter()
                         .find(|d| d.id == k)
                         .map(|d| d.name.clone())
-                        .unwrap_or_else(|| "a tag".into()),
+                        .unwrap_or_else(|| "an id".into()),
                     TagKey::Extern(e) => self
                         .ev
                         .cx
@@ -502,7 +502,7 @@ impl Writer<'_> {
                         None => "_".into(),
                     },
                     TagKey::Keyword => "a field name".to_string(),
-                    TagKey::Site => "a value made with `tag`".to_string(),
+                    TagKey::Site => "a value made with `id`".to_string(),
                 };
                 format!("({} is {set})", self.term(x, 9))
             }

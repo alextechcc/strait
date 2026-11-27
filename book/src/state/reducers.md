@@ -14,8 +14,8 @@ counter's is `counter.update`.
 ```graph
 include "html.graph";
 Count: 0..=999;
-Inc:   tag;
-Reset: tag;
+Inc:   id;
+Reset: id;
 
 counter: Reducer: {
     model: Count,
@@ -62,8 +62,8 @@ it on:
 
 ```graph
 Count:   0..=999;
-Inc:     tag;
-Reset:   tag;
+Inc:     id;
+Reset:   id;
 Side:    in ["a", "b"];
 Message: { side: Side, says: Inc | Reset };
 Model:   { a: Count, b: Count };

@@ -6,7 +6,7 @@ A field can be read only when the value is known to have it. An arm that fits is
 knowledge. This asks whether a value meets an interface, and the answer may be no:
 
 ```graph
-NoArea:  tag;
+NoArea:  id;
 area_of: { thing: _, area: match thing { s: HasArea => s.area, _ => NoArea } };
 ```
 

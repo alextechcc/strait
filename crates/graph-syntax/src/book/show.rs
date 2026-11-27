@@ -19,7 +19,7 @@ impl Display for Expr {
             }
             ExprKind::Any => f.write_str("_"),
             ExprKind::Never => f.write_str("never"),
-            ExprKind::Tag(_) => f.write_str("tag"),
+            ExprKind::Id { .. } => f.write_str("id"),
             ExprKind::FieldName(n) => write!(f, ".{}", n.name),
             ExprKind::Field { base, name } => write!(f, "{base}.{}", name.name),
             ExprKind::Index { base, index } => write!(f, "{base}[{index}]"),

@@ -22,7 +22,7 @@ second name.
 | `EqualByFields` | nothing: a struct is narrowed by it, `P: EqualByFields: { x: Int32 }` | `eq`, so `==`, that compares the data fields one by one, in the order a `for` walks them |
 | `OrderedByFields` | nothing, as `EqualByFields` | `eq` and `cmp`, so `==` and `<`, that compare the data fields the same way |
 | `Equatable` | nothing: it is the set to narrow by where `==` is wanted | `eq`, however it works |
-| `get` | `from` (a struct), `at` (a field name) | `value`: that field, or the tag `Missing` |
+| `get` | `from` (a struct), `at` (a field name) | `value`: that field, or `Missing` |
 | `OrderedMap` | `pairs`, a list of `[key, value]` | `keys` and `values` in the order of the pairs, and `at`, the value of each key ([Values by key, in order](values-by-key-in-order.md)) |
 
 ```graph

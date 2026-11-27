@@ -95,7 +95,7 @@ each, each building on the one before.
 | [`03_structs.notebook`](examples/tour/03_structs.notebook) | structs; a computed field; giving fields with `:`; `..` | 3, 4 |
 | [`04_lists.notebook`](examples/tour/04_lists.notebook) | lists, ranges, `[items; n]`, taking apart, sets of lists, `in` | 4 |
 | [`05_for.notebook`](examples/tour/05_for.notebook) | walking a list with `for`; `sorted`, `enumerated`, `sum` | 7, 10 |
-| [`06_match.notebook`](examples/tour/06_match.notebook) | `match`; narrowing with an arm; a tag for what went wrong | 5 |
+| [`06_match.notebook`](examples/tour/06_match.notebook) | `match`; narrowing with an arm; an id for what went wrong | 5 |
 | [`07_self.notebook`](examples/tour/07_self.notebook) | names that mention themselves: the one way to repeat | 8 |
 | [`08_operators.notebook`](examples/tour/08_operators.notebook) | `+` reads the field `add` | 9 |
 | [`09_texts.notebook`](examples/tour/09_texts.notebook) | `f"…"`, regexes as sets, `t"…"` and `Html` | 2, 10 |

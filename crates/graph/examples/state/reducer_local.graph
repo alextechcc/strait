@@ -13,11 +13,11 @@ include "../../../graph-html/html.graph";
 
 //! ## The messages, and the counter
 //!
-//! Two messages, `Inc` and `Reset`, each a tag. `update` says what each does to the count.
+//! Two messages, `Inc` and `Reset`, each an id. `update` says what each does to the count.
 
 Count: 0..=999;
-Inc:   tag;
-Reset: tag;
+Inc:   id;
+Reset: id;
 
 counter: Reducer: {
     model: Count,

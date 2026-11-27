@@ -510,13 +510,13 @@ fn left_sides() {
 #[test]
 fn items() {
     let p = prog(
-        "Leaf: tag;\ninclude \"geo.graph\";\ninclude \"geo.graph\" as geo;\nextern List = graph_std::VecList;\nextern Readings = firmware::PoolVec<Reading, 64>;\nextern Thing;\nextern hypot: fn (Float64, Float64) => Float64 = libm::hypot;\nextern clock: fn () => Int64;\n",
+        "Leaf: id;\ninclude \"geo.graph\";\ninclude \"geo.graph\" as geo;\nextern List = graph_std::VecList;\nextern Readings = firmware::PoolVec<Reading, 64>;\nextern Thing;\nextern hypot: fn (Float64, Float64) => Float64 = libm::hypot;\nextern clock: fn () => Int64;\n",
     );
     let shown: Vec<String> = p.items.iter().map(|i| i.to_string()).collect();
     assert_eq!(
         shown,
         [
-            "Leaf: tag;",
+            "Leaf: id;",
             "include \"geo.graph\";",
             "include \"geo.graph\" as geo;",
             "extern List = graph_std :: VecList;",
@@ -743,8 +743,8 @@ Room: {
 };
 //// four slashes: a plain comment
 plain: 1;
-/// A tag of its own.
-Closed: tag;
+/// An id of its own.
+Closed: id;
 sizes: [
     /// a doc comment inside a list documents nothing, and changes nothing
     1, 2,
@@ -786,7 +786,7 @@ fn doc_comments_attach_to_the_statement_or_field_after_them() {
     assert_eq!(plain.left.to_string(), "plain");
     assert_eq!(plain.doc, None, "`////` is a plain comment");
     let tag = p.statements().find(|s| s.tag_name().is_some()).unwrap();
-    assert_eq!(tag.doc.as_deref(), Some("A tag of its own."));
+    assert_eq!(tag.doc.as_deref(), Some("An id of its own."));
 }
 
 #[test]
@@ -854,47 +854,63 @@ fn an_export_may_be_written_with_its_definition() {
     assert!(parse_error("export App: { a: 1 }").contains("`;`"));
 }
 
-/// `tag` is a value equal only to itself, given to a name as any value is; `{ tag }` is the
-/// field `tag` with such a value (book, "Sameness and brands").
+/// `id` is a value unique to where it is written, given to a name as any value is; `{ id }`
+/// is the field `id` with such a value (book, "Identity").
 #[test]
-fn tag_is_a_value_and_a_field() {
-    let p = prog("Odd: tag;\nOnKey: { tag, target: Str, key: Str };\nShout: Str: { tag };");
-    assert_eq!(p.items[0].to_string(), "Odd: tag;");
+fn id_is_a_value_and_a_field() {
+    let p = prog("Odd: id;\nOnKey: { id, target: Str, key: Str };\nShout: Str: { id };");
+    assert_eq!(p.items[0].to_string(), "Odd: id;");
     assert_eq!(p.statements().next().unwrap().tag_name().unwrap().name, "Odd");
-    // `{ tag }` is `{ tag: tag }`, by the ordinary shorthand
-    assert_eq!(p.items[1].to_string(), "OnKey: { tag: tag, target: Str, key: Str };");
-    assert_eq!(p.items[2].to_string(), "Shout: (Str: { tag: tag });");
+    // `{ id }` is `{ id: id }`, by the ordinary shorthand
+    assert_eq!(p.items[1].to_string(), "OnKey: { id: id, target: Str, key: Str };");
+    assert_eq!(p.items[2].to_string(), "Shout: (Str: { id: id });");
     // the field may be written out, read with `.`, and named in a pattern
-    assert_eq!(stmt("k: { tag: Str };").to_string(), "k: { tag: Str }");
-    assert_eq!(stmt("k: e.tag;").to_string(), "k: e.tag");
-    let arm = stmt("k: match e { { tag: t } => t, _ => 0 };");
-    assert!(arm.to_string().contains("{ tag: t }"), "{arm}");
-    // a `tag` is shown by the name of the outermost statement it is written in
+    assert_eq!(stmt("k: { id: Str };").to_string(), "k: { id: Str }");
+    assert_eq!(stmt("k: e.id;").to_string(), "k: e.id");
+    let arm = stmt("k: match e { { id: t } => t, _ => 0 };");
+    assert!(arm.to_string().contains("{ id: t }"), "{arm}");
+    // an `id` is shown by the name of the outermost statement it is written in, and by
+    // the field of it it is written in
     let shown = |src: &str| {
         let mut out = Vec::new();
         for s in prog(src).statements() {
             s.each_expr(&mut |e| {
-                if let ExprKind::Tag(n) = &e.kind {
-                    out.push(n.clone());
+                if let ExprKind::Id { shown, field } = &e.kind {
+                    out.push((shown.clone(), field.clone()));
                 }
             });
         }
         out
     };
-    assert_eq!(shown("Odd: tag;"), [Some("Odd".to_string())]);
-    assert_eq!(shown("OnKey: { tag, key: Str };"), [Some("OnKey".to_string())]);
-    assert_eq!(shown("[a, b]: [tag, tag];"), [None, None]);
+    assert_eq!(shown("Odd: id;"), [(Some("Odd".to_string()), None)]);
+    assert_eq!(shown("OnKey: { id, key: Str };"), [(Some("OnKey".to_string()), None)]);
+    assert_eq!(shown("[a, b]: [id, id];"), [(None, None), (None, None)]);
+    assert_eq!(
+        shown("Todos: { n: Int32, rows: [{ id: id[k] } for k in 0..n] };"),
+        [(Some("Todos".to_string()), Some("rows".to_string()))]
+    );
 }
 
-/// The old statements `tag Name;` and `tag Name: S;` say what is written instead.
+/// `id[k]`: one id per key `k` (book, "Identity"). Inside a `for`, an `id` with no key would
+/// be one id for every member, so it does not build.
 #[test]
-fn tag_statements_are_gone() {
-    let help = |src: &str| match parse_program_str(src) {
-        Ok(p) => panic!("{src:?} parses, as {p}"),
-        Err(e) => e.help.unwrap_or_default(),
-    };
-    assert_eq!(help("tag Odd;"), "write `Odd: tag;`");
-    assert_eq!(help("tag OnKey: { target: Str };"), "write `OnKey: { tag, target: Str };`");
-    assert_eq!(help("tag Admin: User;"), "write `Admin: User: { tag };`");
-    assert!(parse_error("tag Odd;").contains("`tag Name` is not a statement"));
+fn an_id_in_a_for_has_a_key() {
+    assert_eq!(stmt("rows: [{ id: id[n] } for n in 0..3];").to_string(), "rows: [{ id: id[n] } for n in (0..3)]");
+    // `{ k: v for … }` too, and an `id[k]` anywhere in the member
+    assert!(parse_program_str("m: { k: { id: id[k] } for k in [\"a\"] };").is_ok());
+    assert!(parse_program_str("rows: [[{ id: id[n] }, id[n + 1]] for n in 0..3];").is_ok());
+    for src in [
+        "rows: [{ id } for n in 0..3];",
+        "rows: [{ id: id } for n in 0..3];",
+        "rows: [[id[n], id] for n in 0..3];",
+        "m: { k: { id } for k in [\"a\"] };",
+    ] {
+        let e = parse_program_str(src).expect_err(src);
+        assert_eq!(e.code, "E-ID-KEY", "{src}");
+        assert!(e.message.contains("give each member a key of its own with `id[k]`"), "{}", e.message);
+    }
+    // outside a `for`, a bare `id` is one per place written
+    assert!(parse_program_str("Kind: { id };\nthing: Kind: { id: id[0] };").is_ok());
+    // `tag` is a name like any other now
+    assert!(parse_program_str("tag: 3;").is_ok());
 }

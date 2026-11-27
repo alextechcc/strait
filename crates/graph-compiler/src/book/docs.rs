@@ -22,7 +22,7 @@ pub struct FileDocs {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocEntry {
     pub name: String,
-    /// `tag` for `Name: tag;`, else `name`, or `field` for a field.
+    /// `id` for `Name: id;`, else `name`, or `field` for a field.
     pub kind: &'static str,
     /// The first line (1-based) of its first statement.
     pub line: usize,
@@ -51,7 +51,7 @@ pub fn file_docs(src: &str) -> Result<FileDocs, String> {
         let (name, kind, span, doc, fields) = match it {
             ast::Item::Statement(st) => {
                 let Some(n) = st.left.as_name() else { continue };
-                let kind = if st.tag_name().is_some() { "tag" } else { "name" };
+                let kind = if st.tag_name().is_some() { "id" } else { "name" };
                 (n.name.clone(), kind, st.span, st.doc.clone(), field_docs(&st.right, &text, st.doc.is_some()))
             }
             _ => continue,
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn a_file_and_its_names() {
         let d = file_docs(
-            "//! Shapes.\n//!\n//! ```\n//! sq.area\n//! ```\n\n/// A square.\nSq: { side: Int32,\n  /// side times side\n  area: side * side };\nsq: Sq: { side: 2 };\n/// once more\nsq: Sq;\nUnit: tag;\n",
+            "//! Shapes.\n//!\n//! ```\n//! sq.area\n//! ```\n\n/// A square.\nSq: { side: Int32,\n  /// side times side\n  area: side * side };\nsq: Sq: { side: 2 };\n/// once more\nsq: Sq;\nUnit: id;\n",
         )
         .unwrap();
         assert_eq!(d.overview.as_deref(), Some("Shapes.\n\n```\nsq.area\n```"));
@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(sq.fields[1].doc.as_deref(), Some("side times side"));
         assert_eq!(d.entries[1].doc.as_deref(), Some("once more"));
         assert_eq!(d.entries[1].definition, "sq: Sq: { side: 2 };\nsq: Sq;");
-        assert_eq!(d.entries[2].kind, "tag");
+        assert_eq!(d.entries[2].kind, "id");
         assert_eq!(summary("Line one\nline two.\n\nMore."), "Line one line two.");
     }
 

@@ -73,6 +73,8 @@ Parentheses only group: `(a + b) * c`. `.` binds most tightly, then `* / %`, the
 `(a - b) - c`, and a chain `a: b: c` narrows `a` by `b`, then by `c`.
 
 These words belong to the language and cannot be names: `match` `for` `in` `is` `and`
-`or` `not` `export` `include` `extern` `tag` `as` `fn` `any` `never` `if`
-`then` `else` `where` `impl` `static`. A field may still be called `tag`: `{ tag }`,
-`{ tag: Str }` and `x.tag` ([Sameness and brands](../structs/sameness-and-brands.md)).
+`or` `not` `export` `include` `extern` `id` `as` `fn` `any` `never` `if`
+`then` `else` `where` `impl` `static`. A field may still be called `id`: `{ id }`,
+`{ id: Str }` and `x.id` ([Identity](../structs/identity.md)). Inside braces with a field
+`id`, the field is read through the value's name (`m: { id: "modal", … m.id … }`), since
+`id` alone is the word.

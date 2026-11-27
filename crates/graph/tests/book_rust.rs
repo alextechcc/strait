@@ -529,8 +529,8 @@ fn a_list_from_rust_walked_and_summed_and_a_list_given_back() {
 
 mod maybe {
     graph::graph! {
-        Fast: tag;
-        Slow: tag;
+        Fast: id;
+        Slow: id;
         Mode:   Fast | Slow;
         maybe:  { x: Int32 | None, y: Int32: match x { n: Int32 => n, _ => 0 } };
         zero:   { n: Int32, v: match n { 0 => None, m => m } };
@@ -748,8 +748,8 @@ fn an_exact_bound_is_compared_with_a_float_exactly() {
 
 mod clash {
     graph::graph! {
-        High: tag;
-        Low: tag;
+        High: id;
+        Low: id;
         Grade: High | Low;
         grade: { mark: Int32, value: match mark > 50 { true => High, _ => Low } };
         export grade;

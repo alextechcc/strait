@@ -71,7 +71,7 @@ pub enum Kind {
 /// A field the compiler works out itself (section 10, "the provided part").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provided {
-    /// What kind of value has it: `number`, `text`, `list`, `bool`, `tag`, `struct`, `set`,
+    /// What kind of value has it: `number`, `text`, `list`, `bool`, `id`, `struct`, `set`,
     /// `map` (the keys of `library::KIND_FIELDS`), or `any` for `graph`.
     pub on: String,
     /// The library struct whose field it is (`replace` for `text_after`), when it is one.
@@ -494,7 +494,7 @@ fn left_names<'a>(st: &'a ast::Statement, name: &str) -> Vec<&'a ast::Name> {
 }
 
 /// The sets of the language (section 2), which no statement writes.
-const SETS: &[&str] = &["Rational", "Float64", "Float32", "Str", "Tag"];
+const SETS: &[&str] = &["Rational", "Float64", "Float32", "Str", "Id"];
 
 /// The library's statements, read once per call.
 fn library_program() -> Vec<ast::Item> {
@@ -503,7 +503,7 @@ fn library_program() -> Vec<ast::Item> {
         .unwrap_or_default()
 }
 
-/// The places the library defines a name at (its statements, or its `tag`).
+/// The places the library defines a name at (its statements, or its `id`).
 fn library_places(items: &[ast::Item], name: &str) -> Vec<Place> {
     let mut out = Vec::new();
     for it in items {

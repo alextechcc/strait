@@ -63,7 +63,7 @@ hljs.registerLanguage("x86asm",function(){"use strict";return function(s){return
 hljs.registerLanguage("graph", function (hljs) {
   var WORDS = {
     keyword:
-      "match for in is and or not export include extern tag here as never true false",
+      "match for in is and or not export include extern id as never true false",
   };
   var NUMBER = {
     className: "number",

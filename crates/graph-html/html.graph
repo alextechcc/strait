@@ -217,7 +217,7 @@ attr_value: { field: Str, of: _,
 
 /// The attributes of an element (`of`): its fields but for `NotAttr`, in the order of their
 /// names: each a text of HTML, ` name="value"` (the value escaped where it is put in), or
-/// ` name` alone for `true`. A field holding something no attribute can be (a struct, a tag,
+/// ` name` alone for `true`. A field holding something no attribute can be (a struct, an id,
 /// a list: an `onclick` that holds a message, below) is not written out; the runtime that
 /// keeps state reads it.
 attrs_of: { of: {},
@@ -611,7 +611,7 @@ checkbox: Component: {
 
 /// A window over the page. It is opened by `id`: `onclick: "the_id.showModal()"` on a
 /// button; its own "Close" button closes it.
-modal: Component: {
+modal: m: Component: {
     id: "modal", title: "", body: [], actions: [], class: "", attrs: {},
     inside: div: { class: (classes: { base: "modal-box", more: [^class] }).text, body: [
         ..match title {
@@ -624,7 +624,9 @@ modal: Component: {
             form: { method: "dialog", body: button: { class: "btn", body: "Close" } },
         ] },
     ] },
-    view: dialog: attrs: { id, class: "modal", body: inside },
+    // `id` is a word of the language (a value unique to where it is written), so the
+    // field `id` is read through the value's own name
+    view: dialog: attrs: { id: m.id, class: "modal", body: inside },
 };
 
 /// One number with what it is and a note under it; `stats` is several side by side.

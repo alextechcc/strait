@@ -11,7 +11,7 @@ page: {
     comments: [[Str, Str]; _],
     selected: Str,
 
-    profile: UserProfile: { db: match ({ id: name for [id, name] in users }) {
+    profile: UserProfile: { db: match ({ who: name for [who, name] in users }) {
         NotUnique => {},
         found     => found,
     } },

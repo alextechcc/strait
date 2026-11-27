@@ -271,7 +271,7 @@ fn outline_value(o: &ol::Outline, cell_of: &dyn Fn(usize) -> Option<(String, usi
                 };
                 let written = it.fields.iter().find(|x| x.name == *f).map(|x| x.from);
                 // a tag's `eq`: a tag is equal only to itself (section 4)
-                let tag_eq = kind == Some("tag") && *f == "eq";
+                let tag_eq = kind == Some("id") && *f == "eq";
                 if home.is_none() && written.is_none() && !tag_eq {
                     continue;
                 }

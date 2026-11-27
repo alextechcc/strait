@@ -19,8 +19,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("semicolon in braces", "p: { x: 1; y: 2 };\n"),
     ("and written &&", "a: true && false;\n"),
     ("word the language keeps", "match: 3;\n"),
-    ("tag written as a statement", "tag Odd;\n"),
-    ("tag on a struct written as a statement", "tag OnClick: { target: Str };\n"),
+    ("id with no key inside a for", "Row: { id: Id, n: Int32 };\nrows: [Row: { id, n } for n in 0..3];\n"),
     ("bad escape", "a: \"\\q\";\n"),
     // ---------------------------------------------------------------- names
     ("misspelt name", "total: 3;\nb: totl + 1;\n"),
@@ -78,7 +77,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("for over a number", "a: [x for x in 3];\n"),
     ("struct walked as a list", "point: { x: 3, y: 4 };\nv: [p for p in point];\n"),
     ("for in braces written as a pair", "zeros: { [k, 0] for k in in [\"a\", \"b\"] };\n"),
-    ("misspelt tag in a pattern", "Missing: tag;\nfound: Int32 | Missing;\nx: { f: found, v: match f { Missign => 0, n: Int32 => n } };\n"),
+    ("misspelt id in a pattern", "Missing: id;\nfound: Int32 | Missing;\nx: { f: found, v: match f { Missign => 0, n: Int32 => n } };\n"),
     ("arm never taken", "s: { n: Int32, v: match n { Int32 => 1, other => 2 } };\n"),
     ("pattern that can never match", "number: { text: Str };\nx: match 3 { number: Numeric => number, _ => 0 };\n"),
     ("for pattern that can never match", "mode: \"fast\";\nxs: [0 for mode: Int in [1, 2]];\n"),

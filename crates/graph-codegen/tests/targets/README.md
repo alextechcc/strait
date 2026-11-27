@@ -217,7 +217,7 @@ hold a value without running a getter (what a runner reports as a run's work,
     and everything else is monomorphic.
 13. **API** (questions 80, 81). `new` (a `Result` only with conditions), `inputs()`,
     `update(|i| …)`, setters as one-line `update` shortcuts, getters on the struct (`&self`:
-    numbers, Bools, tags and `Copy` set types by value, a struct, list or text lent),
+    numbers, Bools, ids and `Copy` set types by value, a struct, list or text lent),
     `to_outputs()`, `step()` for kept fields. No `settle`, no view, no `…_changed()`: a reader
     that wants to know whether an output changed compares with what it read before.
 14. **Kept fields.** The getter named as a kept field is its next value (`next.total`), the
@@ -329,12 +329,13 @@ Each file's doc comment says what it keeps and why; in short (question 81):
   derives `Default` on `…Inputs` by rule 9, as the targets do (not on `RoomInputs` or
   `SInputs`, whose default inputs the door refuses).
 
-A tag on a struct (OPEN_QUESTIONS 92, 2026-11-26), written first:
+A struct with an id of its own (OPEN_QUESTIONS 92, 2026-11-26, `{ tag }` then; `{ id }` since
+2026-11-27), written first:
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `tagged.rs` | `OnClick: { tag, target: Str }` and two more, `Ev` their choice, `word` a `match` with `k: OnKey => f"key {k.key}"`, `aim` reading an `OnClick` alone | see `targets_compare` | — |
+| `tagged.rs` | `OnClick: { id, target: Str }` and two more, `Ev` their choice, `word` a `match` with `k: OnKey => f"key {k.key}"`, `aim` reading an `OnClick` alone | see `targets_compare` | — |
 
-The tag is not kept: each tagged struct is a plain struct of its other fields, `Ev` an
+The id is not kept: each struct with an id is a plain struct of its other fields, `Ev` an
 `enum` of them, and the `match` one Rust `match`. What the generator still writes beyond the
 target: a cell for `aim`'s `c.target` where the target lends the field.
