@@ -860,3 +860,22 @@ fn an_export_may_be_written_with_its_definition() {
     assert!(parse_error("export App: { a: };").contains("expected"));
     assert!(parse_error("export App: { a: 1 }").contains("`;`"));
 }
+
+/// `tag Name: S;` keeps `S` as written, and is short for `Name: S: { brand: here };`.
+#[test]
+fn a_tag_on_a_struct() {
+    let p = prog("tag OnKey: { target: Str, key: Str };\ntag Odd;");
+    let tags: Vec<&Tag> = p
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Tag(t) => Some(t),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(p.items[0].to_string(), "tag OnKey: { target: Str, key: Str };");
+    assert_eq!(p.items[1].to_string(), "tag Odd;");
+    assert_eq!(tags[0].statement().to_string(), "OnKey: ({ target: Str, key: Str }: { brand: here })");
+    assert!(tags[1].of.is_none());
+    assert_eq!(tags[1].statement().to_string(), "Odd: here");
+}

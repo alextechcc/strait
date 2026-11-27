@@ -500,9 +500,17 @@ impl Parser {
         let start = self.span();
         if self.eat_word("tag") {
             let name = self.name("the name of a tag")?;
-            let span = join(start, self.end_item("`tag Name`")?);
+            // `tag Name: S;`: the values of `S` that carry the brand `Name`
+            let of = if self.colon() {
+                self.pos += 1;
+                Some(self.expr()?)
+            } else {
+                None
+            };
+            let span = join(start, self.end_item("`tag Name` or `tag Name: S`")?);
             return Ok(Item::Tag(Tag {
                 name,
+                of,
                 span,
                 doc: None,
             }));
@@ -1257,7 +1265,7 @@ impl Parser {
                     "false" => ExprKind::Bool(false),
                     "_" => ExprKind::Any,
                     "never" => ExprKind::Never,
-                    "here" => ExprKind::Here,
+                    "here" => ExprKind::Here(None),
                     "match" if !(self.punct_at(1, ':') || self.punct_at(1, ';') || self.punct_at(1, ',')) => {
                         self.pos += 1;
                         return self.match_rest(span);

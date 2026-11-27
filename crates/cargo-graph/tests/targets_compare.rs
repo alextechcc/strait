@@ -76,6 +76,19 @@ export run;
 export Step;
 "#;
 
+const TAGGED: &str = r#"
+tag OnClick: { target: Str };
+tag OnFocus: { target: Str };
+tag OnKey:   { target: Str, key: Str };
+Ev: OnClick | OnFocus | OnKey;
+export word: { e: Ev, value: match e {
+    OnClick  => "click",
+    k: OnKey => f"key {k.key}",
+    _        => "other",
+} };
+export Ev;
+"#;
+
 const SCALE_ACC: &str = r#"
 scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
 acc:   { step: Int32, total: Int64, grown: total + step,
@@ -243,6 +256,36 @@ fn step_run_against_its_target() {
 }
 
 #[test]
+fn tagged_against_its_target() {
+    let code = expand(TAGGED, None);
+    check_with(
+        "tagged",
+        &code,
+        TAGGED_CEILING,
+        &[
+            // one variant per tagged struct: the same fields, two variants
+            "pub enum Ev { OnClick(OnClick), OnFocus(OnFocus), OnKey(OnKey), }",
+            // one `match`, the arm binding its alternative
+            "Ev::OnClick(",
+            "=> format!(\"key {}\", ",
+        ],
+    );
+    // nothing is written for the brand: no unit struct of the tag's name
+    assert!(!has(&code, "pub struct OnClick;"), "{code}");
+    assert!(!code.contains("unreachable!"), "{code}");
+    // a tagged struct alone (the target's `aim`, a program of its own here, since two
+    // structs Rust runs share `OnClick` through `use super::`): a plain struct of its other
+    // fields, and nothing for the brand
+    let alone = expand(
+        "tag OnClick: { target: Str };\nexport aim: { c: OnClick, target: c.target };",
+        None,
+    );
+    assert!(has(&alone, "pub struct OnClick { pub target: Cow<'static, str>, }"), "{alone}");
+    assert!(!has(&alone, "pub struct OnClick;"), "{alone}");
+    assert!(!has(&alone, "brand"), "{alone}");
+}
+
+#[test]
 fn monitor_against_its_target() {
     check_with(
         "monitor",
@@ -378,6 +421,8 @@ fn clamp_against_its_target() {
 // one, so `choices`, `lists` and `page` were raised by those lines.
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
+// `tag Name: S;` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it
+const TAGGED_CEILING: f64 = 1.5;
 const MONITOR: f64 = 1.15;
 const PAGE: f64 = 1.34;
 const CARD: f64 = 1.13;

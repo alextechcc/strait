@@ -312,3 +312,13 @@ Each file's doc comment says what it keeps and why; in short (question 81):
 - Nothing is left out any more: the generator no longer writes `__graph_notes`, and it
   derives `Default` on `…Inputs` by rule 9, as the targets do (not on `RoomInputs` or
   `SInputs`, whose default inputs the door refuses).
+
+A tag on a struct (OPEN_QUESTIONS 92, 2026-11-26), written first:
+
+| target | program | generated | target |
+| --- | --- | ---: | ---: |
+| `tagged.rs` | `tag OnClick: { target: Str }` and two more, `Ev` their choice, `word` a `match` with `k: OnKey => f"key {k.key}"`, `aim` reading an `OnClick` alone | see `targets_compare` | — |
+
+The brand is not kept: each tagged struct is a plain struct of its other fields, `Ev` an
+`enum` of them, and the `match` one Rust `match`. What the generator still writes beyond the
+target: a cell for `aim`'s `c.target` where the target lends the field.

@@ -220,6 +220,46 @@ fn here_and_tags() {
     assert_eq!(show("a: here;\nb: here;\nx: a == b;", "x"), "false");
 }
 
+/// `tag Name: S;` is short for `Name: S: { brand: here };` (book, "Sameness and brands").
+#[test]
+fn tagged_structs() {
+    let ev = "tag OnClick: { target: Str };\ntag OnFocus: { target: Str };\n\
+              tag OnKey: { target: Str, key: Str };\nEv: OnClick | OnFocus | OnKey;\n\
+              word: { e: Ev, value: match e {\n\
+                  OnClick => \"click\",\n\
+                  k: OnKey => f\"key {k.key}\",\n\
+                  _ => \"other\",\n\
+              } };\nclicked: OnClick: { target: \"panel\" };\n";
+    let run = |x: &str| show(&format!("{ev}x: {x};"), "x");
+    // the brand comes from narrowing by the tag, shown by the tag's name
+    assert_eq!(run("clicked"), "{ brand: OnClick, target: \"panel\" }");
+    assert_eq!(run("clicked.brand"), "OnClick");
+    // `match` picks the arm, and the arm `k: OnKey` reads `k`'s own field
+    assert_eq!(run("(word: { e: clicked }).value"), "\"click\"");
+    assert_eq!(run("(word: { e: OnKey: { target: \"a\", key: \"x\" } }).value"), "\"key x\"");
+    assert_eq!(run("(word: { e: OnFocus: { target: \"a\" } }).value"), "\"other\"");
+    // same-shaped alternatives stay apart: a focus is not a click, and nothing is both
+    assert_eq!(run("(OnFocus: { target: \"a\" }) is OnClick"), "false");
+    assert_eq!(run("clicked is OnFocus"), "false");
+    assert_eq!(build_error(&format!("{ev}both: OnClick: OnFocus: {{ target: \"a\" }};")), "E-NARROW");
+    // a plain struct is not a tagged one; one that says the brand is
+    assert_eq!(run("{ target: \"panel\" } is OnClick"), "false");
+    assert_eq!(run("{ brand: OnClick.brand, target: \"panel\" } is OnClick"), "true");
+    // the union keeps three alternatives
+    assert_eq!(
+        ty(ev, "Ev"),
+        "{ brand: OnClick, target: Str } | { brand: OnFocus, target: Str } | { brand: OnKey, key: Str, target: Str }"
+    );
+    // a set of the program's own after `:`, and a bare tag beside them, unchanged
+    assert_eq!(
+        show("User: { name: Str };\ntag Admin: User;\na: Admin: { name: \"x\" };\nok: a is User;", "ok"),
+        "true"
+    );
+    assert_eq!(show("tag Odd;\nx: Odd;", "x"), "Odd");
+    // a field `brand` of the set's own that the brand does not fit: the usual narrowing error
+    assert_eq!(build_error("tag T: { brand: Str };\nt: T: {};"), "E-NARROW");
+}
+
 #[test]
 fn unused_empty_set_does_not_build() {
     // section 3 (total): an empty name does not build, used or not (it was a warning)

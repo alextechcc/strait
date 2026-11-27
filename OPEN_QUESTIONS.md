@@ -4625,3 +4625,150 @@ Postlude Questions").
      Vec2, value: … }`): written up in question 47.
    - Fix the outdated `self`/`this` hint at `crates/graph-compiler/src/book/eval.rs` (around
      line 1172) to point to the provided `self` (question 72).
+
+---
+
+## 92. A tag on a struct: `tag Name: S;` (decided 2026-11-26 by the designer, built)
+
+**What it is.** `tag Inc;` makes one value equal only to itself (book, "Sameness and brands";
+question 40). Messages often come in kinds that have the same fields: a click and a focus
+each have a `target`. Written as plain structs, `{ target: Str } | { target: Str }` is one
+set, so a `match` cannot tell a click from a focus, and Rust cannot make two variants. The
+book's answer was a hand-written brand field (`Metres: { brand: metres, value: Float64 }`,
+with `metres: here`). The designer asked for the same thing in one line:
+
+```graph
+tag OnClick: { target: Str };
+tag OnFocus: { target: Str };
+tag OnKey:   { target: Str, key: Str };
+Ev: OnClick | OnFocus | OnKey;   // three sets
+word: { e: Ev, value: match e { OnClick => "click", k: OnKey => f"key {k.key}", _ => "other" } };
+clicked: OnClick: { target: "panel" };
+```
+
+**Decided: pure sugar, by the parser.** `tag Name: S;` is short for `Name: S: { brand: here
+};`, as `tag Name;` is short for `Name: here;`. The `here` is shown as `Name` (as `metres:
+here` is shown as `metres`), so `clicked` is `{ brand: OnClick, target: "panel" }`. Nothing
+else enters the core: the brand is an ordinary field and the sets stay apart because the
+brands differ.
+
+- **A value gets its brand by being narrowed by the tag** (`OnClick: { target: "panel" }`),
+  never by writing it. Writing it is allowed and means the same: `{ brand: OnClick.brand,
+  target: "x" } is OnClick` is `true`.
+- **A plain struct is not a tagged one**: `{ target: "panel" } is OnClick` is `false` (it is
+  not known to have the brand). `OnClick: OnFocus` is empty (two brands), `E-NARROW`.
+- **The field is `brand`**: `tag` is a word of the language and cannot be a field, and the
+  book's page already calls the idea a brand. A set after `:` that says something of its own
+  about `brand` meets the brand as any narrowing does: `tag T: { brand: _ }` is fine, `tag T:
+  { brand: Str }` leaves nothing (`E-NARROW` where `T` is used). No rule is added for it.
+- **Rust**: the brand is a constant of each tagged struct and is not stored. A tagged struct
+  alone is a plain struct of its other fields; a choice of tagged structs is an `enum`, as a
+  choice of structs already is, one variant per tagged struct holding it (`Ev::OnClick(OnClick)`), and
+  the `match` is one Rust `match` (target `graph-codegen/tests/targets/tagged.rs`).
+  No unit struct is written for the brand (its name is the struct's).
+
+**What was built with it.** The parser reads `tag Name: S;` (`ast::Tag::of`) and
+`Tag::statement` is the rewrite, used by the evaluator and by `include … as`; `here` carries
+the name it is shown by. The lowering now sees an arm such as `k: OnKey` after other arms
+(a test "not the first, and the third") as one alternative, so `k.key` reads that
+alternative's field, and the generator writes such a chain as one `match` (it had been a
+`match` inside an `if`, which failed on a field only one alternative has). A `let` of a
+`matches!` test nothing reads is dropped.
+
+**Other languages.** Rust and Haskell name each variant of a sum (`enum Ev { Click {
+target }, … }`); TypeScript writes a discriminant field by hand (`{ kind: "click", target
+}`), which is the hand-written brand. Here the discriminant is a field like any other, made
+by `here`.
+
+**Choice made in Rust's form:** a variant holds the tagged struct (`OnClick(OnClick)`), not
+the fields inline (`OnClick { target }`), so that `OnClick` alone and inside `Ev` are one
+Rust type and an arm `k: OnKey` binds a value of type `OnKey`; this is also the form a
+choice of untagged structs already has (`Step::Inc(Inc)`).
+
+---
+
+## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type`?
+
+**What it is.** Everything to the right of `:` is a set: `Int32`, `> 0`, `{ x: Int32 }`,
+`OnClick | OnKey`. A program can use a set (narrow by it, `match` on it) but cannot look at
+it: it cannot ask which alternatives `Ev` has, which fields `Point` writes, or which brand
+an alternative carries. The designer suggests that a set's description is data reached
+through a field, `.type`, as an operator lives in a field (`gt`, `add`; question 73):
+
+```graph
+Ev: OnClick | OnKey;
+Ev.type                 // { union: [OnClick, OnKey] }
+OnKey.type              // { fields: { brand: { set: OnKey.brand }, target: { set: Str },
+                        //             key: { set: Str } } }
+(Int32: > 0).type       // { number: { lo: 1, hi: 2147483647, whole: true } }
+```
+
+What it makes possible:
+
+- **`tagged`**: "the brands of a union", written in the language: `[a.brand for a in
+  Ev.type.union]`, so a message router or a JSON reader can list the kinds of message.
+- **Typed events**: an event bus that takes `Ev` and gives each handler only its kind, its
+  handlers' table checked against `Ev.type.union` when compiling.
+- **A typed `Machine`**: states and transitions given as sets, with the machine checking
+  that every state of `States.type.union` has a transition.
+- The helpers that now each have a trick (`Only`'s `of`, the `notation` list of `data` and
+  `by_fields`, a `repr` derive) read what a definition says instead (the same list as the
+  `shape` proposal, "Decided 2026-11-23: types as data, second part").
+
+**Two equalities.** A set can be compared in two ways, and they differ:
+
+- **As a set, by its values**: `Int32: > 0` and `Int32: >= 1` hold the same values, so they
+  are equal as sets; `{ x: Int32 } | { x: Int32 }` is `{ x: Int32 }`.
+- **As data, by its form**: their `.type`s differ (`{ lo: 1 }` from a `> 0` and from a `>=
+  1` may be normalised to the same, but `A | B` and `B | A`, or a union and the struct it
+  merges to, are different descriptions).
+
+The rule that keeps the language sound: **what `:` means never depends on the form.**
+Narrowing by `Int32: > 0` and by `Int32: >= 1` gives the same values, whatever `.type`
+says; `.type` is something a program reads, never something `:` consults. A program that
+compares `.type`s compares descriptions, and may tell apart two sets that are equal.
+
+**The collision.** Today `type` is a field with a meaning: a struct type writes its
+condition as `type: lo <= hi`, and the prelude's rule `Sound: { k: true for k in r"type" }`
+says every struct's `type` is `true` (question 70). So `Span.type` is already `true` (the
+Bool), not a description, and a struct literal `{ type: … }` is already constrained.
+
+**Options.**
+
+- **(a) A different name**, `.shape` or `.form`: `Ev.shape` is the description, `type` keeps
+  its meaning. No program changes. Cost: two words for nearby ideas ("the condition" and
+  "the description"), and `shape` was proposed as a struct to narrow (`(shape: { of: Ev
+  }).value`), not a field; as a field on every set it is the "field on every value" that
+  CLAUDE.md forbids unless written in the language (it would need a written definition, as
+  `gt` has one).
+- **(b) Redefine `.type` as the description, which includes the check.** `type` becomes a
+  struct, `{ union: … }`, `{ fields: …, holds: lo <= hi }`, and the condition a struct
+  writes today (`type: lo <= hi`) becomes one part of it (`holds`, or the `type` written in
+  braces is read as the condition part of the description). `Sound` says the description's
+  check holds rather than that a Bool is `true`. One word for "what this set is", which is
+  what "type" means in other languages. Cost: every `type: <predicate>` in the book, the
+  prelude, `html.graph` (where `type_` is already the attribute) and the examples changes,
+  and `Sound` is rewritten; a struct literal with a field named `type` is no longer free.
+- **(c) Neither: the `shape` struct of the earlier proposal**, narrowed with the set as `of`.
+  No collision and no field on every set, but longer to read than `Ev.type` and unlike how
+  operators are reached.
+
+**What must be known when compiling, for Rust.** A set is known when compiling, so its
+description is too: reading `.type` leaves nothing in the generated Rust unless a program
+keeps a description in a value that arrives while it runs (a set given by Rust), which must
+then be refused or limited to sets with a Rust form (a tag's id, an enum's variant list as a
+`const`). A recursive set (`List: Empty | Cons`) must describe its alternatives by name, not
+unfold them, so the description is finite. Comparing descriptions is comparing data,
+decidable; comparing sets by values is decided only for the kinds of fact the compiler
+reasons about (question 10).
+
+**What other languages do.** Zig's `@typeInfo(T)` (a struct describing a type, read while
+compiling) is closest to (b) for unions (`.Union.fields`); C++26 reflection (`^^T`); Rust has
+none (derive macros read tokens); TypeScript reads types while checking only (`keyof`);
+Python and Java reflect while running.
+
+**Recommendation: (b), redefining `.type`, is the designer's call.** It gives one name for
+what a set is, matching how operators are reached, and the condition becomes the part of
+the description it always was. If the cost of rewriting every `type: <predicate>` is too
+high now, (a) with `.form` keeps the door open, since the description is the same data
+under either name. Nothing is built.

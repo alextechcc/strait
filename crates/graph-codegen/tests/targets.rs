@@ -69,6 +69,9 @@ mod fields_by_name;
 #[path = "targets/unique.rs"]
 mod unique;
 
+#[path = "targets/tagged.rs"]
+mod tagged;
+
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]
 fn derives_match_the_generator() {

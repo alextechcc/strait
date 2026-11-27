@@ -4063,6 +4063,33 @@ impl Lower<'_> {
                     let nb = self.subst(sub, *b, &bb, span)?;
                     return Ok(self.ev.cx.term(Term::Select(nc, na, nb), desc));
                 }
+                // a test made of tests of which alternative one value is (`k: OnKey` after
+                // other arms: "not the first, and the third"): where it holds for exactly one
+                // alternative, that arm sees the value as that one, and so does the other arm
+                if let Some((x, n)) = self.alt_test_subject(sub, *c) {
+                    if !arms.iter().any(|(y, _)| *y == x) {
+                        let truth: Option<Vec<bool>> =
+                            (0..n).map(|i| self.alt_truth(*c, x, i)).collect();
+                        if let Some(truth) = truth {
+                            let one = |want: bool| {
+                                let v: Vec<usize> = (0..n).filter(|i| truth[*i] == want).collect();
+                                (v.len() == 1).then(|| v[0])
+                            };
+                            let nc = self.subst(sub, *c, arms, span)?;
+                            let mut aa = arms.to_vec();
+                            if let Some(i) = one(true) {
+                                aa.push((x, i));
+                            }
+                            let na = self.subst(sub, *a, &aa, span)?;
+                            let mut bb = arms.to_vec();
+                            if let Some(i) = one(false) {
+                                bb.push((x, i));
+                            }
+                            let nb = self.subst(sub, *b, &bb, span)?;
+                            return Ok(self.ev.cx.term(Term::Select(nc, na, nb), desc));
+                        }
+                    }
+                }
             }
             _ => {}
         }
@@ -5595,6 +5622,46 @@ impl Lower<'_> {
             Some(i + 1)
         } else {
             None
+        }
+    }
+
+    /// The value a test asks which alternative it is, when the test is made only of such
+    /// questions about one value kept by a choice of structs, and how many alternatives it has.
+    fn alt_test_subject(&self, sub: &Subst, c: TermId) -> Option<(TermId, usize)> {
+        fn first(terms: &[Term], c: TermId) -> Option<TermId> {
+            match &terms[c as usize] {
+                Term::TagIs(y, TagKey::Alt(_)) => Some(*y),
+                Term::Select(p, q, r) => first(terms, *p)
+                    .or_else(|| first(terms, *q))
+                    .or_else(|| first(terms, *r)),
+                _ => None,
+            }
+        }
+        let x = first(&self.ev.cx.terms, c)?;
+        let p = self.path_of(x, sub.inst)?;
+        let Given::Store(s) = sub.given.get(&p)? else {
+            return None;
+        };
+        match &self.stores[*s].kind {
+            StoreKind::Enum { alts } => Some((x, alts.len())),
+            _ => None,
+        }
+    }
+
+    /// Whether the test `c` holds of the value `x` when it is alternative `i`; `None` when
+    /// the test asks anything else.
+    fn alt_truth(&self, c: TermId, x: TermId, i: usize) -> Option<bool> {
+        match &self.ev.cx.terms[c as usize] {
+            Term::TagIs(y, TagKey::Alt(j)) if *y == x => Some(i == *j),
+            Term::Const(v) => self.ev.cx.as_bool(v),
+            Term::Select(p, q, r) => {
+                if self.alt_truth(*p, x, i)? {
+                    self.alt_truth(*q, x, i)
+                } else {
+                    self.alt_truth(*r, x, i)
+                }
+            }
+            _ => None,
         }
     }
 
