@@ -425,6 +425,47 @@ program! { mirror {
     }
 }
 
+// ---- whole numbers are exact: Rust's arithmetic where the operands' ranges say the result
+// is an `Int64`, else a checked one that refuses (the evaluator's number has no `Int64`)
+
+program! { arithmetic {
+    Add: { id, a: Int, b: Int }; Count: { id, n: Int }; Sum: { id, total: Int };
+    display: Entity: { id };
+    adder: Receiver: Sender: { id, events_out: match events_in[-1] {
+        x: Add => [Sum: { to: display, total: x.a + x.b }],
+        c: Count => match c.n > 0 { true => [Sum: { to: display, total: c.n - 1 }], false => [] },
+        _ => [],
+    } };
+}
+    fn texts(out: &[Out]) -> Vec<String> {
+        out.iter().map(|Out::Sum { total }| format!("Sum: {{ to: display, total: {total} }}")).collect()
+    }
+
+    #[test]
+    fn a_sum_past_int64_is_refused_where_the_evaluator_has_no_int64() {
+        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, _) = App::new();
+        for (rust, text) in [
+            (In::Add { to: To::Adder, a: 1, b: 2 }, "Add: { to: adder, a: 1, b: 2 }"),
+            (In::Add { to: To::Adder, a: i64::MIN, b: i64::MAX }, "Add: { to: adder, a: -9223372036854775808, b: 9223372036854775807 }"),
+            // `n > 0` chose the arm: `n - 1` is an `Int64`, Rust's own subtraction
+            (In::Count { to: To::Adder, n: i64::MAX }, "Count: { to: adder, n: 9223372036854775807 }"),
+            (In::Count { to: To::Adder, n: i64::MIN }, "Count: { to: adder, n: -9223372036854775808 }"),
+        ] {
+            let a = texts(&app.handle(rust).unwrap_or_else(|e| panic!("{text}: {e}")));
+            let b = evaluated(&ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}")));
+            assert_eq!(a, b, "{text}");
+        }
+        // past `Int64`: the evaluator's sum is exact, which no `i64` holds, so Rust refuses
+        let sent = evaluated(&ev.handle("Add: { to: adder, a: 9223372036854775807, b: 1 }").unwrap());
+        assert_eq!(sent, vec!["Sum: { to: display, total: 9223372036854775808 }"]);
+        let refused = app.handle(In::Add { to: To::Adder, a: i64::MAX, b: 1 }).unwrap_err();
+        assert_eq!((refused.set, refused.inputs), ("adder", "events_out"));
+        // and it goes on with the next event
+        assert_eq!(texts(&app.handle(In::Add { to: To::Adder, a: 2, b: 2 }).unwrap()), vec!["Sum: { to: display, total: 4 }"]);
+    }
+}
+
 program! { timer {
     Push: { id }; Lock: { id }; Unlock: { id };
     Closed: id; Open: id; Locked: id;
