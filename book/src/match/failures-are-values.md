@@ -6,7 +6,7 @@ There is no special way to fail. Something that can go wrong gives a value that 
 and whoever uses it matches. Such a value is usually a tag ([Data structures](../data/README.md)):
 
 ```graph
-tag Odd;
+Odd:  tag;
 half: { n: Int, value: match n % 2 { 0 => (n / 2).floor, _ => Odd } };
 quarter: {
     of:    Int,

@@ -564,7 +564,6 @@ impl Lower<'_> {
             Some(super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) => {
                 st.left.as_name().map_or(st.span, |n| n.span)
             }
-            Some(super::eval::Source::Tag(sp)) => *sp,
             None => Span::call_site(),
         }
     }

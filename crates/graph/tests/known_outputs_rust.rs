@@ -95,14 +95,14 @@ fn known_values_two_levels_deep() {
 // ---------------------------------------------------------------- a known tag-match result
 
 const MODE: &str = r#"
-tag Fast; tag Slow;
+Fast: tag; Slow: tag;
 Mode: { m: Fast, x: Int32, speed: match m { Fast => 10, Slow => 1 }, out: x * speed };
 P: { v: Int32, md: Mode: { x: v }, s: md.speed, o: md.out };
 "#;
 
 mod mode {
     graph::graph! {
-        tag Fast; tag Slow;
+        Fast: tag; Slow: tag;
         Mode: { m: Fast, x: Int32, speed: match m { Fast => 10, Slow => 1 }, out: x * speed };
         P: { v: Int32, md: Mode: { x: v }, s: md.speed, o: md.out };
         export P;

@@ -281,7 +281,7 @@ fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
     assert_eq!(twice["output"], "42", "{twice}");
 }
 
-const COUNTER: &str = "Count: 0..=999;\ntag Inc;\ntag Reset;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+const COUNTER: &str = "Count: 0..=999;\nInc: tag;\nReset: tag;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
 
 /// `/api/runner` names every kind with whether it fits, picks the first that fits, and
 /// gives the plain cell and each fitting kind's; a kind that does not fit says why.

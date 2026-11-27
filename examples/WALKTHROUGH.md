@@ -571,11 +571,11 @@ $ cargo graph repl examples/tour/06_match.notebook
 `m` is `n`, known to be an `Int8`, so `value` can be said to be an `Int8`.
 
 There is no special way to fail. Something that can go wrong gives a value that says so, and
-whoever uses it matches on it. Such a value is usually a tag: `tag Odd;` makes a value that
+whoever uses it matches on it. Such a value is usually a tag: `Odd: tag;` makes a value that
 is equal only to itself.
 
 ```
-tag Odd;
+Odd: tag;
 half: { n: Int,
     value: match n % 2 {
         0 => n / 2,

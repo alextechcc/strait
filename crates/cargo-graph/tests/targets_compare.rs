@@ -77,9 +77,9 @@ export Step;
 "#;
 
 const TAGGED: &str = r#"
-tag OnClick: { target: Str };
-tag OnFocus: { target: Str };
-tag OnKey:   { target: Str, key: Str };
+OnClick: { tag, target: Str };
+OnFocus: { tag, target: Str };
+OnKey:   { tag, target: Str, key: Str };
 Ev: OnClick | OnFocus | OnKey;
 export word: { e: Ev, value: match e {
     OnClick  => "click",
@@ -270,19 +270,19 @@ fn tagged_against_its_target() {
             "=> format!(\"key {}\", ",
         ],
     );
-    // nothing is written for the brand: no unit struct of the tag's name
+    // nothing is written for the tag: no unit struct of its name
     assert!(!has(&code, "pub struct OnClick;"), "{code}");
     assert!(!code.contains("unreachable!"), "{code}");
     // a tagged struct alone (the target's `aim`, a program of its own here, since two
     // structs Rust runs share `OnClick` through `use super::`): a plain struct of its other
-    // fields, and nothing for the brand
+    // fields, and nothing for the tag
     let alone = expand(
-        "tag OnClick: { target: Str };\nexport aim: { c: OnClick, target: c.target };",
+        "OnClick: { tag, target: Str };\nexport aim: { c: OnClick, target: c.target };",
         None,
     );
     assert!(has(&alone, "pub struct OnClick { pub target: Cow<'static, str>, }"), "{alone}");
     assert!(!has(&alone, "pub struct OnClick;"), "{alone}");
-    assert!(!has(&alone, "brand"), "{alone}");
+    assert!(!has(&alone, "pub tag"), "{alone}");
 }
 
 #[test]
@@ -421,7 +421,7 @@ fn clamp_against_its_target() {
 // one, so `choices`, `lists` and `page` were raised by those lines.
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
-// `tag Name: S;` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it
+// `{ tag }` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it
 const TAGGED_CEILING: f64 = 1.5;
 const MONITOR: f64 = 1.15;
 const PAGE: f64 = 1.34;

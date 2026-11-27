@@ -143,7 +143,7 @@ fn rule3_sets_that_mention_themselves_hold_finite_values() {
     shows(&format!("{ints}v: [1, 2, 3] is Ints;"), "v", "true");
     shows(&format!("{ints}v: [] is Ints;"), "v", "true");
     shows(&format!("{ints}v: [1, \"a\"] is Ints;"), "v", "false");
-    let tree = "tag Leaf;\nTree: Leaf | { left: Tree, right: Tree };\n";
+    let tree = "Leaf: tag;\nTree: Leaf | { left: Tree, right: Tree };\n";
     shows(
         &format!("{tree}v: {{ left: Leaf, right: {{ left: Leaf, right: Leaf }} }} is Tree;"),
         "v",

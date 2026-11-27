@@ -294,11 +294,6 @@ impl Finder {
         for it in items {
             match it {
                 ast::Item::Statement(st) => self.statement(st, true),
-                ast::Item::Tag(t) if self.hit(&t.name) => self.found(Target::Def {
-                    name: t.name.clone(),
-                    top: true,
-                    field: false,
-                }),
                 // `export name;` names a definition of the file
                 ast::Item::Export(e) if self.hit(&e.name) => self.found(Target::Use {
                     name: e.name.clone(),
@@ -499,7 +494,7 @@ fn left_names<'a>(st: &'a ast::Statement, name: &str) -> Vec<&'a ast::Name> {
 }
 
 /// The sets of the language (section 2), which no statement writes.
-const SETS: &[&str] = &["Rational", "Float64", "Float32", "Str"];
+const SETS: &[&str] = &["Rational", "Float64", "Float32", "Str", "Tag"];
 
 /// The library's statements, read once per call.
 fn library_program() -> Vec<ast::Item> {
@@ -518,12 +513,6 @@ fn library_places(items: &[ast::Item], name: &str) -> Vec<Place> {
                     out.push(place(File::Library, n, st.span, Some(name.to_string())));
                 }
             }
-            ast::Item::Tag(t) if t.name.name == name => out.push(place(
-                File::Library,
-                &t.name,
-                t.span,
-                Some(name.to_string()),
-            )),
             _ => {}
         }
     }
@@ -570,9 +559,6 @@ fn program_places(program: &ast::Program, name: &str) -> Vec<Place> {
                 for n in left_names(st, name) {
                     out.push(place(File::Program, n, st.span, None));
                 }
-            }
-            ast::Item::Tag(t) if t.name.name == name => {
-                out.push(place(File::Program, &t.name, t.span, None))
             }
             _ => {}
         }
@@ -756,7 +742,6 @@ impl Ev {
                     let (a, b) = (st.span.start().line, st.span.end().line);
                     (a <= line && line <= b).then(|| d.name.clone())
                 }
-                Source::Tag(_) => None,
             })
         })
     }
@@ -779,13 +764,6 @@ impl Ev {
                     for n in left_names(st, &d.name) {
                         out.push(place(file.clone(), n, st.span, of.clone()));
                     }
-                }
-                Source::Tag(sp) => {
-                    let n = ast::Name {
-                        name: d.name.clone(),
-                        span: *sp,
-                    };
-                    out.push(place(file.clone(), &n, *sp, of.clone()));
                 }
             }
         }

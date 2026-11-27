@@ -32,8 +32,6 @@ pub enum Source {
     Stmt(Rc<ast::Statement>),
     /// A pattern on the left that makes this name among others.
     Pat(Rc<ast::Statement>),
-    /// `tag Name;`
-    Tag(Span),
 }
 
 pub enum DefState {
@@ -177,7 +175,8 @@ pub struct Ev {
     /// For each chain looked at (by its place in the source): the name it gives the
     /// value being defined, when it gives one (`value_name`).
     pub value_names: HashMap<usize, Option<String>>,
-    pub here: HashMap<(usize, usize), Value>,
+    /// The tags `tag` made, by the place it is written (`tag_value`).
+    pub made_tags: HashMap<(usize, usize), Value>,
     /// Above zero while a field is worked out: an empty set where a value is needed makes the
     /// field empty, and the error comes where the field's value is needed (section 3: "A
     /// computed field may be empty for some inputs").
@@ -423,7 +422,7 @@ impl Ev {
             lit_free: RefCell::new(HashMap::new()),
             quoted_memo: RefCell::new(HashMap::new()),
             value_names: HashMap::new(),
-            here: HashMap::new(),
+            made_tags: HashMap::new(),
             lenient: 0,
             walk_in_braces: false,
             rule_refusals: HashMap::new(),
@@ -533,16 +532,6 @@ impl Ev {
                             }
                         }
                     }
-                }
-                // `tag Name: S;` is short for `Name: S: { brand: here };`
-                ast::Item::Tag(t) if t.of.is_some() => self.add_source_in(
-                    &t.name.name,
-                    Source::Stmt(Rc::new(t.statement())),
-                    t.name.span,
-                    scope,
-                ),
-                ast::Item::Tag(t) => {
-                    self.add_source_in(&t.name.name, Source::Tag(t.name.span), t.span, scope)
                 }
                 ast::Item::Scope(sc) => {
                     let k = sc.id;
@@ -674,22 +663,6 @@ impl Ev {
                 )
             })?;
         for item in &lib.items {
-            // `tag Name;` of the library (its tags, section 10)
-            if let ast::Item::Tag(t) = item {
-                let i = self.defs.len();
-                self.defs.push(Rc::new(NameDef {
-                    name: t.name.name.clone(),
-                    sources: vec![Source::Tag(t.name.span)],
-                    state: RefCell::new(DefState::Todo),
-                    used: Cell::new(false),
-                    lib: true,
-                    span: Span::call_site(),
-                    scope: 0,
-                }));
-                self.lib_by_name.insert(t.name.name.clone(), i);
-                self.by_name.entry(t.name.name.clone()).or_insert(i);
-                continue;
-            }
             if let ast::Item::Statement(s) = item {
                 if let Some(n) = s.left.as_name() {
                     let s = Rc::new(s.clone());
@@ -906,16 +879,17 @@ impl Ev {
         };
         for s in &def.sources {
             let v = match s {
-                // `metres: here;` makes a value known by the name it is given
-                Source::Stmt(st) if matches!(st.right.kind, ast::ExprKind::Here(_)) => {
-                    V::Val(self.here_value(st.right.span, &def.name))
+                // `metres: tag;` makes a value known by the name it is given; a tag of the
+                // library is kept apart from the places of the program's own text
+                // (`opfields.rs`, `lib_tag_value`)
+                Source::Stmt(st) if st.tag_name().is_some() && def.lib => {
+                    V::Val(self.lib_tag_value(&def.name))
+                }
+                Source::Stmt(st) if st.tag_name().is_some() => {
+                    V::Val(self.tag_value(st.right.span, &def.name))
                 }
                 Source::Stmt(st) => self.eval_def(&st.right, &file, &group)?,
                 Source::Pat(st) => self.pattern_piece(st, &def.name, &file, true)?,
-                // a tag of the library is kept apart from the places of the program's own
-                // text (`opfields.rs`, `lib_tag_value`)
-                Source::Tag(_) if def.lib => V::Val(self.lib_tag_value(&def.name)),
-                Source::Tag(span) => V::Val(self.here_value(*span, &def.name)),
             };
             // why the name is empty, for its error (`check_names`): one statement that is
             // empty by itself, or statements that each have a value and none together
@@ -1069,8 +1043,8 @@ impl Ev {
         }
     }
 
-    /// The tag made by `here` at this place (or by `tag Name;`).
-    pub fn here_value(&mut self, span: Span, name: &str) -> Value {
+    /// The tag made by `tag` at this place (`Name: tag;` or inside a statement).
+    pub fn tag_value(&mut self, span: Span, name: &str) -> Value {
         let s = span.start();
         // The place is the position; the name is part of the key as well, since the
         // statements of an included file read from text inside `graph!` all carry the
@@ -1079,12 +1053,12 @@ impl Ev {
             .bytes()
             .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
         let key = (s.line, s.column ^ named.wrapping_shl(20));
-        if let Some(v) = self.here.get(&key) {
+        if let Some(v) = self.made_tags.get(&key) {
             return v.clone();
         }
         let t = self.cx.new_tag(name, false, false, true, span);
         let v = Value::Tag(t, None);
-        self.here.insert(key, v.clone());
+        self.made_tags.insert(key, v.clone());
         v
     }
 
@@ -1256,7 +1230,7 @@ impl Ev {
                 Some("a value that may be missing is a set with a tag in it, `Int32 | None`; there is no wrapper around the value (section 10)")
             }
             "Result" | "Ok" | "Err" | "Error" | "Either" => {
-                Some("a failure is a value: give a tag of your own (`tag Odd;`) in place of the result, and `match` on it (section 5)")
+                Some("a failure is a value: give a tag of your own (`Odd: tag;`) in place of the result, and `match` on it (section 5)")
             }
             "Vec" | "Array" | "array" | "list" | "Seq" => Some("a list of any number of `T`s is `[T; _]`, and any list `List` (section 4)"),
             "Map" | "HashMap" | "Dict" | "dict" | "map" => {
@@ -1295,7 +1269,7 @@ impl Ev {
         }
         names.extend(self.lib_by_name.keys().cloned());
         names.extend(
-            ["Rational", "Float32", "Float64", "Str"]
+            ["Rational", "Float32", "Float64", "Str", "Tag"]
             .iter()
             .map(|n| n.to_string()),
         );
@@ -1401,6 +1375,7 @@ impl Ev {
             "Float64" => V::Ty(Rc::new(Desc::F64)),
             "Float32" => V::Ty(Rc::new(Desc::F32)),
             "Str" => V::Ty(Rc::new(Desc::Str)),
+            "Tag" => V::Ty(Rc::new(Desc::Tags)),
             // the library's tags (section 10), kept in `opfields.rs`
             _ => return self.library_tag(name).map(V::Val),
         })
@@ -1601,7 +1576,7 @@ impl Ev {
             }
             K::Any => Ok(V::Any),
             K::Never => Ok(V::Never),
-            K::Here(shown) => Ok(V::Val(self.here_value(e.span, shown.as_deref().unwrap_or("here")))),
+            K::Tag(shown) => Ok(V::Val(self.tag_value(e.span, shown.as_deref().unwrap_or("tag")))),
             // a field name as a value: its text (OPEN_QUESTIONS 8)
             K::FieldName(n) => Ok(super::forc::field_name_value(&n.name)),
             K::Field { base, name } => {
@@ -3298,7 +3273,6 @@ fn balanced(text: &str) -> bool {
 fn def_span(s: &Source) -> Span {
     match s {
         Source::Stmt(st) | Source::Pat(st) => st.span,
-        Source::Tag(sp) => *sp,
     }
 }
 

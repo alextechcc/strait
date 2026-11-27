@@ -21,46 +21,45 @@
 // arrives while the program runs), the definition here is what the answer means, and a test
 // checks that the two agree.
 //
-// The library's tags (section 10): each a value equal only to itself (`tag Name;` is short
-// for `Name: here;`, section 4).
+// The library's tags (section 10): each a value equal only to itself (`Name: tag;`, section 4).
 /// What a value that may be missing holds when it is: `Int32 | None`.
 ///
 /// ```
 /// maybe: 3 | None;
 /// match None { None => 0, n => n + 1 }
 /// ```
-tag None;
+None: tag;
 /// What `get` gives for a field that is not there.
 ///
 /// ```
 /// (get: { from: { a: 1 }, at: "b" }).value
 /// ```
-tag Missing;
+Missing: tag;
 /// What `.int` and `.float` of a text give when it does not spell a number.
 ///
 /// ```
 /// "x".int
 /// ```
-tag NotANumber;
+NotANumber: tag;
 /// What `order` (and `cmp`) give when the first value is before the second.
 ///
 /// ```
 /// (order: { a: 1, b: 2 }).value
 /// ```
-tag Less;
+Less: tag;
 /// What `order` gives for two values neither before the other.
-tag Same;
+Same: tag;
 /// What `order` gives when the first value is after the second.
-tag Greater;
+Greater: tag;
 /// What `order` gives for two values that cannot be put in order (a float that is not a
 /// number).
-tag Unordered;
+Unordered: tag;
 /// What a map made with `{ k: v for … }` is when two pairs have the same name.
 ///
 /// ```
 /// { k: v for [k, v] in [["a", 1], ["a", 2]] }
 /// ```
-tag NotUnique;
+NotUnique: tag;
 //
 // A struct that combines with itself passes its own fields on with `^` and `{ name }`
 // (section 3): `insert: { x, into: ^into.rest }` gives the next `insert` this one's `x` and
@@ -392,7 +391,7 @@ run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
 
 // ------------------------------------------------------------------ operator fields (section 9)
 
-// The operator fields of numbers, texts and Bools: each knows two values of its kind and
+// The operator fields of numbers, texts, Bools and tags: each knows two values of its kind and
 // has no value for any other pair (`_ => never`), so that the other side may answer
 // (section 9). What the answer is (adding two numbers, comparing two texts) is provided: it
 // cannot be written in terms of anything simpler, so `x + y` here is the arithmetic itself,
@@ -420,6 +419,10 @@ bool_operators: {
 list_operators: {
     eq:  { left: _, right: _, value: match [left, right] { [x: List, y: List] => x == y, _ => never } },
     cmp: { left: _, right: _, value: match [left, right] { [x: List, y: List] => (order: { a: x, b: y }).value, _ => never } },
+};
+// A tag is equal only to itself, so its `eq` knows every pair it is in.
+tag_operators: {
+    eq:  { left: _, right: _, value: match [left, right] { [x: Tag, y] => x == y, [x, y: Tag] => x == y, _ => never } },
 };
 
 // The tag `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
@@ -464,8 +467,7 @@ Operator: { left: _, right: _, value: _ };
 // A number, a text, a Bool and a list are not structs, so they do not fit `{ add: _ }`
 // (section 10); they have the fields all the same (`number_operators` and the others
 // above). So each set names them beside the structs. If every value becomes a struct, the
-// part before the last `|` goes and nothing else changes. (A tag has `eq` too, and is in
-// no set here: the language has no name for "any tag".)
+// part before the last `|` goes and nothing else changes. (A tag has `eq` too.)
 /// Everything that has `add`, so may be a side of `+`: numbers, and a struct that gives
 /// the field. As Rust's `Add`.
 ///
@@ -500,7 +502,7 @@ Neg: Numeric | { neg: { of: _, value: _ } };
 /// "a" is PartialEq
 /// ({ x: 1 }) is PartialEq
 /// ```
-PartialEq: Numeric | Str | Bool | List | { eq: Operator };
+PartialEq: Numeric | Str | Bool | Tag | List | { eq: Operator };
 /// Everything that has `cmp`, so may be a side of `<`, `<=`, `>` and `>=`. As Rust's
 /// `PartialOrd`: `cmp` may answer `Unordered`. Where it never does is a `TotalOrder`.
 PartialOrd: Numeric | Str | Bool | List | { cmp: Operator };

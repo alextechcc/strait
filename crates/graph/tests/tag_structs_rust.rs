@@ -1,13 +1,13 @@
-//! `tag Name: S;` (book: Structs, "Sameness and brands") in the Rust `graph!` writes: a choice
-//! of tagged structs is an `enum` with a variant per tagged struct, two with the same fields
-//! stay two, a `match` picks its arm, and a tagged struct alone is a plain struct. The same
-//! scenarios run on the hand-written target (`graph-codegen/tests/targets/tagged.rs`).
+//! Structs with a tag of their own, `Name: { tag, … }` (book: Structs, "Sameness and brands"),
+//! in the Rust `graph!`: a choice of tagged structs is an `enum` with a variant per tagged
+//! struct, two with the same fields stay two, a `match` picks its arm, and a tagged struct
+//! alone is a plain struct. The same scenarios run on the hand-written target (`graph-codegen/tests/targets/tagged.rs`).
 
 mod tagged {
     graph::graph! {
-        tag OnClick: { target: Str };
-        tag OnFocus: { target: Str };
-        tag OnKey:   { target: Str, key: Str };
+        OnClick: { tag, target: Str };
+        OnFocus: { tag, target: Str };
+        OnKey:   { tag, target: Str, key: Str };
         Ev: OnClick | OnFocus | OnKey;
         export word: { e: Ev, value: match e {
             OnClick  => "click",

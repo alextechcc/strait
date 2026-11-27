@@ -85,9 +85,9 @@ fn an_exact_number_beyond_128_bits_that_is_not_whole() {
 #[test]
 fn a_tag() {
     expect(
-        "tag Fast;\nexport Fast;",
+        "Fast: tag;\nexport Fast;",
         "E-UNSUPPORTED",
-        (1, 4),
+        (1, 0),
         &["`Fast` is exported", "a tag has no Rust item of its own yet"],
     );
 }
@@ -288,4 +288,16 @@ fn an_input_named_add_runs() {
     use operator_named_input::*;
     let s = S::new(SInputs { add: 41 });
     assert_eq!(s.b(), 42);
+}
+
+/// `Tag` (book, "Sameness and brands"): a tag known when compiling leaves nothing behind; a
+/// value known only as the program runs to be some tag, and no more, has no Rust form yet.
+#[test]
+fn a_value_of_tag() {
+    let known = "Name: { tag, name: Str };\n\
+                 export f: { n: Str, v: Name: { name: n }, k: v.tag is Tag, same: v.tag == Name.tag };";
+    assert_eq!(refused(known), None, "{known}");
+    let (code, message, _) = refused("export f: { t: Tag, ok: t == t };").expect("refused");
+    assert_eq!(code, "E-UNSUPPORTED", "{message}");
+    assert!(message.contains("`Tag`"), "{message}");
 }

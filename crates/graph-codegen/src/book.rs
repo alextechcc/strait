@@ -2635,7 +2635,6 @@ pub fn nav(b: &BookItems) -> TokenStream {
                     }
                 }
             }
-            ast::Item::Tag(t) => n.decl(&t.name.name, t.name.span),
             _ => {}
         }
     }
@@ -2912,10 +2911,6 @@ pub fn program_docs(p: &graph_syntax::book::Program) -> BTreeMap<String, String>
                 ast::Item::Statement(st) => match (st.left.as_name(), &st.doc) {
                     (Some(n), Some(d)) => (n.name.clone(), d),
                     _ => continue,
-                },
-                ast::Item::Tag(t) => match &t.doc {
-                    Some(d) => (t.name.name.clone(), d),
-                    None => continue,
                 },
                 ast::Item::Scope(sc) => {
                     walk(&sc.items, out);

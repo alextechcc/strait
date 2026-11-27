@@ -338,13 +338,16 @@ fn ampersand_binds_tighter_than_bar() {
 #[test]
 fn reserved_words_cannot_be_names() {
     for w in [
-        "match", "for", "in", "and", "or", "not", "include", "extern", "tag", "here", "as", "fn",
-        "any", "never", "if", "then", "else", "where", "impl", "static",
+        "match", "for", "in", "and", "or", "not", "include", "extern", "as", "fn", "any",
+        "never", "if", "then", "else", "where", "impl", "static",
     ] {
         rejected(&format!("{w}: 3;"));
     }
     // `type` is a name like any other
     shows("type: 3;", "type", "3");
+    // `tag` is a value; on the left of `:` it is the field `tag`, read with `.tag`
+    shows("t: { tag: 3 };\nx: t.tag;", "x", "3");
+    shows("t: { tag };\nx: t.tag == t.tag;", "x", "true");
 }
 
 #[test]

@@ -39,8 +39,8 @@ They are the same counter each time. Each page of this chapter starts from these
 
 ```graph
 Count: 0..=999;  // the number kept: 0 to 999
-tag Inc;
-tag Reset;  // the two things a button can ask for
+Inc:   tag;
+Reset: tag;  // the two things a button can ask for
 ```
 
 Rust keeps the number in a fixed size, so it needs a largest value; this counter stops at

@@ -4628,7 +4628,7 @@ Postlude Questions").
 
 ---
 
-## 92. A tag on a struct: `tag Name: S;` (decided 2026-11-26 by the designer, built)
+## 92. A tag on a struct: `{ tag }` (decided 2026-11-26 by the designer, built; first written `tag Name: S;`)
 
 **What it is.** `tag Inc;` makes one value equal only to itself (book, "Sameness and brands";
 question 40). Messages often come in kinds that have the same fields: a click and a focus
@@ -4684,6 +4684,20 @@ by `here`.
 the fields inline (`OnClick { target }`), so that `OnClick` alone and inside `Ev` are one
 Rust type and an arm `k: OnKey` binds a value of type `OnKey`; this is also the form a
 choice of untagged structs already has (`Step::Inc(Inc)`).
+
+**Then, the same day (the designer): `tag` is the expression, `{ tag }` the field.** `here` is
+renamed `tag`, and both statements go, one way to write each: `tag Name;` is written `Name:
+tag;`, and `tag Name: S;` is written `Name: { tag, … }` or `Name: S: { tag };`. `{ tag }` is
+`{ tag: tag }` by the ordinary shorthand (a name `{ id }` is `id: ^id`; the word `tag` is
+itself, since no field hides a word of the language), so the field is `tag`, not `brand`, and
+`tag` may be a field name (`{ tag: … }`, `x.tag`, in patterns). A `tag` is shown by the name
+of the outermost statement it is written in, so `clicked` is still shown `{ tag: OnClick,
+target: "panel" }`. The old statements are refused with a help that writes the new form. A
+set `Tag` is added beside `Str`: every value `tag` makes, of any definition (a Bool is not
+one), so `{ tag: Tag }` is any struct with a tag of its own; a tag's `eq` is written in the
+prelude (`tag_operators`), as the other kinds' are, so `a.tag == b.tag` works. In Rust, a
+value known only as the program runs to be in `Tag`, and no more, has no form yet and is
+refused.
 
 ---
 

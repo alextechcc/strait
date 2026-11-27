@@ -763,6 +763,7 @@ impl Ev {
                 | Desc::F32
                 | Desc::Str
                 | Desc::Keyword
+                | Desc::Tags
                 | Desc::Range { .. }
                 | Desc::Never => true,
                 Desc::Single(v) => !matches!(v, Value::Map(_)),

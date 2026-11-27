@@ -22,7 +22,7 @@ pub struct FileDocs {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocEntry {
     pub name: String,
-    /// `tag` for `tag Name;`, else `name`, or `field` for a field.
+    /// `tag` for `Name: tag;`, else `name`, or `field` for a field.
     pub kind: &'static str,
     /// The first line (1-based) of its first statement.
     pub line: usize,
@@ -51,9 +51,9 @@ pub fn file_docs(src: &str) -> Result<FileDocs, String> {
         let (name, kind, span, doc, fields) = match it {
             ast::Item::Statement(st) => {
                 let Some(n) = st.left.as_name() else { continue };
-                (n.name.clone(), "name", st.span, st.doc.clone(), field_docs(&st.right, &text, st.doc.is_some()))
+                let kind = if st.tag_name().is_some() { "tag" } else { "name" };
+                (n.name.clone(), kind, st.span, st.doc.clone(), field_docs(&st.right, &text, st.doc.is_some()))
             }
-            ast::Item::Tag(t) => (t.name.name.clone(), "tag", t.span, t.doc.clone(), vec![]),
             _ => continue,
         };
         let (first, last) = (span.start().line, span.end().line);
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn a_file_and_its_names() {
         let d = file_docs(
-            "//! Shapes.\n//!\n//! ```\n//! sq.area\n//! ```\n\n/// A square.\nSq: { side: Int32,\n  /// side times side\n  area: side * side };\nsq: Sq: { side: 2 };\n/// once more\nsq: Sq;\ntag Unit;\n",
+            "//! Shapes.\n//!\n//! ```\n//! sq.area\n//! ```\n\n/// A square.\nSq: { side: Int32,\n  /// side times side\n  area: side * side };\nsq: Sq: { side: 2 };\n/// once more\nsq: Sq;\nUnit: tag;\n",
         )
         .unwrap();
         assert_eq!(d.overview.as_deref(), Some("Shapes.\n\n```\nsq.area\n```"));

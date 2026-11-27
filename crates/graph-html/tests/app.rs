@@ -92,7 +92,7 @@ fn a_click_answers_the_ops_that_change_the_page_and_they_do() {
 fn a_component_whose_key_leaves_the_page_leaves_its_state() {
     let src = r#"
 Count: in 0..=999;
-tag Inc;
+Inc: tag;
 counter: Fields: { count: Count, start: { count: 0 }, view: div: { body: [
     span: { body: f"{count}" },
     button: { key: "inc", body: "+1", onclick: { count: [^count + 1, 999].min } } ] } };
@@ -147,12 +147,12 @@ page: div: { body: counter: { key: "c" } };
 #[test]
 fn a_click_nobody_takes_is_an_error_that_names_each_refusal() {
     // no contract anywhere around the element
-    let mut app = program("tag Inc;\npage: div: { body: button: { key: \"go\", onclick: Inc } };", "page");
+    let mut app = program("Inc: tag;\npage: div: { body: button: { key: \"go\", onclick: Inc } };", "page");
     let e = app.handle(&Event::click("go")).unwrap_err();
     assert!(matches!(&e, AppError::Refused { refusals, .. } if refusals.is_empty()), "{e}");
     // a message the counter's update does not take, and a page that keeps none either
     let src = r#"
-tag Inc; tag Other;
+Inc: tag; Other: tag;
 counter: Reducer: { model: Int32, start: 0,
     update: { was: Int32, message: Inc, now: match message { Inc => was + 1 } },
     view: div: { body: [span: { body: f"{model}" }, button: { key: "inc", onclick: Inc }, button: { key: "bad", onclick: Other }] } };
@@ -170,7 +170,7 @@ page: div: { body: counter: { key: "c" } };
     assert_eq!(app.state("c"), Some(&State::Reducer { model: "0".into(), messages: None }));
     // a refused message goes out to the next component that takes it
     let src = r#"
-tag Inc; tag Shout;
+Inc: tag; Shout: tag;
 inner: Reducer: { model: Int32, start: 0,
     update: { was: Int32, message: Inc, now: match message { Inc => was + 1 } },
     view: div: { body: [button: { key: "inc", onclick: Inc }, button: { key: "shout", onclick: Shout }] } };
@@ -189,7 +189,7 @@ page: Reducer: { model: Int32, start: 0,
 fn a_handler_that_waits_for_value_is_given_the_text_typed() {
     let src = r#"
 Typed: { kind: "typed", value: Str };
-tag Clear;
+Clear: tag;
 box: Fields: { draft: Str, start: { draft: "" }, view: div: { body: [
     input: { key: "in", value: draft, oninput: { value: Str, draft: value } },
     span: { body: draft.upper } ] } };
@@ -261,7 +261,7 @@ fn a_component_whose_view_is_a_match_of_two_elements() {
                    true  => p: { key: \"r\", body: \"open\" },\n\
                    false => span: { key: \"r\", body: \"shut\" },\n\
                } };\n\
-               tag Flip;\n\
+               Flip: tag;\n\
                page: Reducer: { model: Bool, start: false,\n\
                    update: { was: Bool, message: Flip, now: Bool: not was },\n\
                    view: div: { body: [row: { open: model }, button: { key: \"flip\", onclick: Flip }] } };";

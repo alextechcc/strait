@@ -40,8 +40,6 @@ impl Program {
 pub enum Item {
     /// `left: right;`
     Statement(Statement),
-    /// `tag Name;` (section 4: short for `Name: here;`).
-    Tag(Tag),
     /// `include "file";` or `include "file" as name;` (section 12).
     Include(Include),
     /// `extern Name = rust::Path;` or `extern Name;`: a Rust type the program does not define
@@ -78,7 +76,6 @@ impl Item {
     pub fn span(&self) -> Span {
         match self {
             Item::Statement(s) => s.span,
-            Item::Tag(t) => t.span,
             Item::Include(i) => i.span,
             Item::ExternType(e) => e.span,
             Item::ExternRustFn(e) => e.span,
@@ -93,73 +90,6 @@ impl Item {
 pub struct Name {
     pub name: String,
     pub span: Span,
-}
-
-#[derive(Debug, Clone)]
-pub struct Tag {
-    pub name: Name,
-    /// `tag Name: S;`: the set written after `:`, as written. `None` for `tag Name;`.
-    pub of: Option<Expr>,
-    pub span: Span,
-    /// The `///` lines just before it (section 2, "Doc comments").
-    pub doc: Option<String>,
-}
-
-/// The field that holds the brand of `tag Name: S;`.
-pub const BRAND: &str = "brand";
-
-impl Tag {
-    /// The statement the tag is short for (book, "Sameness and brands"): `Name: here;` for
-    /// `tag Name;`, and `Name: S: { brand: here };` for `tag Name: S;`. The `here` is shown
-    /// as `Name`.
-    pub fn statement(&self) -> Statement {
-        let at = self.name.span;
-        let here = Expr {
-            kind: ExprKind::Here(Some(self.name.name.clone())),
-            span: at,
-        };
-        let right = match &self.of {
-            None => here,
-            Some(of) => {
-                let brand = Name {
-                    name: BRAND.to_string(),
-                    span: at,
-                };
-                let braces = Expr {
-                    kind: ExprKind::Struct {
-                        entries: vec![Entry::Statement(Statement {
-                            left: Left::Pattern(Pattern {
-                                kind: PatternKind::Name(brand),
-                                span: at,
-                            }),
-                            right: here,
-                            span: at,
-                            doc: None,
-                        })],
-                    },
-                    span: at,
-                };
-                Expr {
-                    kind: ExprKind::Binary {
-                        op: BinOp::Both,
-                        op_span: at,
-                        left: Box::new(of.clone()),
-                        right: Box::new(braces),
-                    },
-                    span: of.span,
-                }
-            }
-        };
-        Statement {
-            left: Left::Pattern(Pattern {
-                kind: PatternKind::Name(self.name.clone()),
-                span: at,
-            }),
-            right,
-            span: self.span,
-            doc: self.doc.clone(),
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -401,9 +331,10 @@ pub enum ExprKind {
     Any,
     /// `never`: the set with nothing in it.
     Never,
-    /// `here`: the expression whose definition is the place it is written. The text is the
-    /// name it is shown by, when the parser wrote it for `tag Name: S;` (`Name`).
-    Here(Option<String>),
+    /// `tag`: the expression whose definition is the place it is written, a value equal only
+    /// to itself (book, "Sameness and brands"). The text is the name it is shown by: the name
+    /// of the outermost statement it is written in (`OnClick` in `OnClick: { tag, … }`).
+    Tag(Option<String>),
     /// `.x` on its own: a field name as a value.
     FieldName(Name),
     /// `base.name`. The field name may be any word, `type` included.
@@ -600,7 +531,7 @@ impl Expr {
             | ExprKind::Outer { .. }
             | ExprKind::Any
             | ExprKind::Never
-            | ExprKind::Here(_)
+            | ExprKind::Tag(_)
             | ExprKind::Subject
             | ExprKind::FieldName(_) => {}
             ExprKind::Section(e) => e.each(f),
@@ -682,6 +613,15 @@ impl Statement {
             Left::Condition(e) => e.each(f),
         }
         self.right.each(f);
+    }
+
+    /// The name, when the statement is `Name: tag`: it makes a value equal only to itself,
+    /// known by that name.
+    pub fn tag_name(&self) -> Option<&Name> {
+        match self.right.kind {
+            ExprKind::Tag(_) => self.left.as_name(),
+            _ => None,
+        }
     }
 }
 

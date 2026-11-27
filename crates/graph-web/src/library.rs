@@ -56,6 +56,7 @@ pub const ENTRIES: &[Entry] = &[
     e("kinds", "Float64, Float32", "", "a floating-point number", "`2.5` is a Rational; `2.5.float` is a Float64.", "2.5.float"),
     e("kinds", "Rational", "", "an exact fraction", "Number literals with a point are exact: `0.1 + 0.2` is `0.3`.", "0.1 + 0.2"),
     e("kinds", "Str", "", "a text", "Narrow it with a regex: `Str: r\"[a-z]+\"`.", "\"ada\" is r\"[a-z]+\""),
+    e("kinds", "Tag", "", "a tag", "Every value `tag` makes, of any definition: `{ tag: Tag }` is any struct with a tag of its own.", "None is Tag"),
     e("kinds", "Bool", "", "true | false", "", "3 < 4"),
     e("kinds", "a: b, a | b", "two sets", "both; either", "`:` narrows (what is in both), `|` widens (what is in either).", "7 is (Int: > 5)"),
     e("kinds", "is", "a value, a set", "true or false", "Whether the value is in the set.", "\"bo\" is Str"),
@@ -93,7 +94,7 @@ pub const ENTRIES: &[Entry] = &[
     e("sets", "{ k: v for … }", "[name, value] pairs", "a map, or NotUnique", "A struct whose names arrive while the program runs.", "{ k: v for [k, v] in [[\"a\", 1], [\"b\", 2]] }"),
     e("sets", "get", "from, at", "value", "The field of `from` named `at`, or the tag Missing.", "(get: { from: { a: 1 }, at: \"b\" }).value"),
     e("sets", "T | None", "", "a value that may be missing", "A set with a tag in it; `match` tells them apart.", "match 3 { None => 0, n => n + 1 }"),
-    e("sets", "tags", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered", "Each a value equal only to itself. Write your own with `tag Name;`.", "Missing"),
+    e("sets", "tags", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered", "Each a value equal only to itself. Write your own with `Name: tag;`.", "Missing"),
     // structs and comparing
     e("structs", "S: { … }", "a struct, fields", "a struct with more known", "Narrowing a struct gives it values: running is giving more.", "({ w: Int32, h: Int32, area: w * h }: { w: 3, h: 4 }).area"),
     e("structs", "data", "of", "value", "The pairs of `fields` that are data (no operators, repr or display).", "(data: { of: { a: 1, repr: \"x\" } }).value"),

@@ -56,7 +56,7 @@ loud: 127;
 //! There is no special way to fail. Something that can go wrong gives a value that says
 //! so, usually a tag (a value equal only to itself), and whoever uses it matches.
 
-tag Odd;
+Odd: tag;
 
 /// Half of a number, or `Odd` when it has no whole half.
 half: { n: Int, value: match n % 2 { 0 => n / 2, _ => Odd } };

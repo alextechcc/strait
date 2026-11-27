@@ -127,13 +127,13 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
 
 /// The library struct that holds the operator fields of every value of a kind (section 9,
 /// `prelude.graph`): a number's `mul` is `number_operators.mul`. By kind (a key of
-/// `KIND_FIELDS`), with the fields it holds. A tag's `eq` has no struct to be written in
-/// (the language has no name for "any tag"), so tags are not here.
+/// `KIND_FIELDS`), with the fields it holds.
 pub const OPERATOR_FIELDS: &[(&str, &str, &[&str])] = &[
     ("number", "number_operators", &["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp"]),
     ("text", "text_operators", &["eq", "cmp"]),
     ("bool", "bool_operators", &["eq", "cmp"]),
     ("list", "list_operators", &["eq", "cmp"]),
+    ("tag", "tag_operators", &["eq"]),
 ];
 
 /// The library struct whose field `field` a value of kind `kind` has as its operator field
@@ -1426,7 +1426,7 @@ fn mentions_in(e: &ast::Expr, names: &dyn Fn(&str) -> bool, nested: u32) -> bool
         | K::Bool(_)
         | K::Any
         | K::Never
-        | K::Here(_)
+        | K::Tag(_)
         | K::Subject
         | K::FieldName(_) => false,
         K::Section(x) => m(x),

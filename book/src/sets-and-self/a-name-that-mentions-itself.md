@@ -11,7 +11,7 @@ what its statement gives without mentioning the name, then build again from that
 on. Every value reached this way is in the set, and nothing else is.
 
 ```graph
-tag Leaf;
+Leaf: tag;
 Ints: [] | [Int32, ..Ints];
 Tree: Leaf | { left: Tree, right: Tree };
 ```

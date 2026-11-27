@@ -69,6 +69,10 @@ is left out of the Rust items.
   (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
   are built.
 - **A store of your own for a set of maps** (a `for` in braces over a set of lists).
+- **A value known only as the program runs to be in `Tag`, and no more** ([Sameness and
+  brands](../structs/sameness-and-brands.md)), such as a field `tag: Tag` given by Rust: it
+  has no Rust form and is refused (`E-UNSUPPORTED`). A tag known when compiling leaves
+  nothing behind, and one of a few tags the program names (`Inc | Reset`) is an `enum`.
 - **`starts_with`, `ends_with` and `contains` with a `this` that arrives while the program
   runs** ([The library](../library/README.md)). A `this` known when compiling, asked of a text that arrives, is built:
   it is Rust's method of that name.

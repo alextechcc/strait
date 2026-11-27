@@ -291,8 +291,8 @@ fn field_names_are_part_of_a_struct() {
 }
 
 #[test]
-fn two_uses_of_here_are_never_equal() {
-    let src = "metres: here;\nfeet: here;\n";
+fn two_uses_of_tag_are_never_equal() {
+    let src = "metres: tag;\nfeet: tag;\n";
     shows(&format!("{src}ok: metres == feet;"), "ok", "false");
     shows(&format!("{src}ok: metres == metres;"), "ok", "true");
 }
@@ -300,10 +300,10 @@ fn two_uses_of_here_are_never_equal() {
 #[test]
 fn brands_keep_structs_of_one_shape_apart() {
     let src = "\
-metres: here;
-feet:   here;
-Metres: { brand: metres, value: Float64 };
-Feet:   { brand: feet,   value: Float64 };
+metres: tag;
+feet:   tag;
+Metres: { unit: metres, value: Float64 };
+Feet:   { unit: feet,   value: Float64 };
 m: Metres: { value: 1.float };
 ";
     shows(
@@ -318,13 +318,13 @@ m: Metres: { value: 1.float };
     );
     fails(
         &format!("{src}both: Metres: Feet: {{ value: 1.float }};"),
-        "both.brand",
+        "both.unit",
     );
 }
 
 #[test]
 fn tag_is_equal_only_to_itself() {
-    let src = "tag Odd;\ntag Even;\n";
+    let src = "Odd: tag;\nEven: tag;\n";
     shows(&format!("{src}ok: Odd == Odd;"), "ok", "true");
     shows(&format!("{src}ok: Odd == Even;"), "ok", "false");
 }

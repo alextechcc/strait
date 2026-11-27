@@ -338,9 +338,9 @@ fn s4_structs_are_types_and_interfaces() {
 
 #[test]
 fn s4_brands() {
-    let src = "metres: here;\nfeet:   here;\n\
-               Metres: { brand: metres, value: Float64 };\n\
-               Feet:   { brand: feet,   value: Float64 };\n";
+    let src = "metres: tag;\nfeet:   tag;\n\
+               Metres: { unit: metres, value: Float64 };\n\
+               Feet:   { unit: feet,   value: Float64 };\n";
     builds(src);
     holds(&format!("{src}ok: metres != feet;"), "ok");
     holds(
@@ -416,7 +416,7 @@ kind: match c {
     Circle => \"circle\",
     Square => \"square\",
 };                                  // \"circle\"
-tag Odd;
+Odd: tag;
 half: { n: Int, value: match n % 2 {
     0 => (n / 2).floor,
     _ => Odd,
@@ -425,7 +425,7 @@ quarter: { of: Int, value: match (half: { n: of }).value {
     Odd => Odd,
     h   => (half: { n: h }).value,
 } };
-tag NoArea;
+NoArea: tag;
 area_of: { thing: _, area: match thing {
     s: HasArea => s.area,
     _           => NoArea,
@@ -653,7 +653,7 @@ fn s8_sets_that_can_be_listed() {
 
 #[test]
 fn s8_names_that_mention_themselves() {
-    let src = "tag Leaf;\nInts: [] | [Int32, ..Ints];\nTree: Leaf | { left: Tree, right: Tree };\n\
+    let src = "Leaf: tag;\nInts: [] | [Int32, ..Ints];\nTree: Leaf | { left: Tree, right: Tree };\n\
                powers: [1, ..[powers[i] * 2 for i in 0..63]];     // 1, 2, 4, 8, … 64 members\n\
                tenth:  powers[10];                                // 1024\n\
                facts:  [1, ..[facts[n - 1] * n for n in 1..10]];  // 1, 1, 2, 6, 24, 120, …\n\

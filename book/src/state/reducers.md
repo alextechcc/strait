@@ -14,8 +14,8 @@ counter's is `counter.update`.
 ```graph
 include "html.graph";
 Count: 0..=999;
-tag Inc;
-tag Reset;
+Inc:   tag;
+Reset: tag;
 
 counter: Reducer: {
     model: Count,
@@ -61,9 +61,9 @@ Then a component sends a message that says which one it is, and the page's `upda
 it on:
 
 ```graph
-Count: 0..=999;
-tag Inc;
-tag Reset;
+Count:   0..=999;
+Inc:     tag;
+Reset:   tag;
 Side:    in ["a", "b"];
 Message: { side: Side, says: Inc | Reset };
 Model:   { a: Count, b: Count };

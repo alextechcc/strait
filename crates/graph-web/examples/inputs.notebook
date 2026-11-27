@@ -10,8 +10,8 @@
 //! Two tags, and three kinds of struct. (In a REPL typed a line at a time, a name is there
 //! before it is used, so these come first.)
 
-tag Small;
-tag Large;
+Small: tag;
+Large: tag;
 
 /// A line of an order: a name and how many, at least one.
 Item: { name: Str, qty: Int32: >= 1 }

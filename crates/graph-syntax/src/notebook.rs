@@ -333,7 +333,7 @@ Room: { w: Int32, h: Int32, area: w * h };   // a struct
 // the kitchen
 kitchen: Room: { w: 3, h: 4 }
 //! ## Kinds
-tag Odd;
+Odd: tag;
 
 p: {
     x: 1,
@@ -352,7 +352,7 @@ p: {
                 code("/// A room: its width and height.\nRoom: { w: Int32, h: Int32, area: w * h };   // a struct"),
                 code("// the kitchen\nkitchen: Room: { w: 3, h: 4 }"),
                 md("## Kinds"),
-                code("tag Odd;"),
+                code("Odd: tag;"),
                 code("p: {\n    x: 1,\n\n    y: 2,\n}\n:type p"),
             ]
         );

@@ -50,6 +50,8 @@ pub fn tag_set(d: &Desc) -> Option<BTreeSet<TagKey>> {
         Desc::F32 => one(TagKey::F32),
         Desc::Str => one(TagKey::Str),
         Desc::Keyword => one(TagKey::Keyword),
+        // the tags `tag` makes are not listed: any of them
+        Desc::Tags => None,
         Desc::Site => one(TagKey::Site),
         Desc::Any => None,
         Desc::Never => Some(BTreeSet::new()),

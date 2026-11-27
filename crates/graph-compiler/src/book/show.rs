@@ -217,6 +217,7 @@ pub fn desc_text(d: &Desc) -> String {
         Desc::F64 => "Float64".into(),
         Desc::F32 => "Float32".into(),
         Desc::Str => "Str".into(),
+        Desc::Tags => "Tag".into(),
         Desc::Any => "_".into(),
         Desc::Never => "never".into(),
         other => format!("{other}"),

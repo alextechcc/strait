@@ -317,8 +317,8 @@ A tag on a struct (OPEN_QUESTIONS 92, 2026-11-26), written first:
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `tagged.rs` | `tag OnClick: { target: Str }` and two more, `Ev` their choice, `word` a `match` with `k: OnKey => f"key {k.key}"`, `aim` reading an `OnClick` alone | see `targets_compare` | — |
+| `tagged.rs` | `OnClick: { tag, target: Str }` and two more, `Ev` their choice, `word` a `match` with `k: OnKey => f"key {k.key}"`, `aim` reading an `OnClick` alone | see `targets_compare` | — |
 
-The brand is not kept: each tagged struct is a plain struct of its other fields, `Ev` an
+The tag is not kept: each tagged struct is a plain struct of its other fields, `Ev` an
 `enum` of them, and the `match` one Rust `match`. What the generator still writes beyond the
 target: a cell for `aim`'s `c.target` where the target lends the field.
