@@ -3994,6 +3994,32 @@ App: { … };` stays as a shorthand for the definition plus its `build` piece un
 postlude is written. The value of `store` needs its own form: a text naming a Rust path, or a
 prelude struct (`Rust: { path: "i32" }`) the postlude reads.
 
+### Designer, 2026-11-27: a property on every struct, read by the postlude; the first is `memoize`
+
+"I'd like the graphlang.graph to have a property on all structs for users customizing elements
+of the emitted implementation. The first to consider is memoization.
+`memoize: Memoize | Recompute | LRU {depth: PositiveInt}`" and "You can even write your whole
+app, and then later, refine your types to include these memoize as like a profile driven
+optimizer would emit, regular, easily read graphlang."
+
+So option (b) of this question, written in `graphlang.graph` as a rule every struct gets (as the
+prelude's rule gives every struct `type`), not by the compiler. To settle while designing (the
+optimizer agent, DESIGN_OPTIMIZER.md):
+- **Not narrowed means the compiler chooses.** An un-narrowed field is its whole set, so
+  `memoize` left alone is `Memoize | Recompute | LRU`, and a pass picks; narrowing it is the
+  user's (or a profiler's) choice. No default value.
+- **Refining later, as plain graphlang:** statements about one name combine, so a separate file
+  (`tuning.graph`, written by hand or by a profiler) can say `fib: { memoize: LRU: { depth: 1000 } };`
+  without touching the app.
+- **Meaning never changes,** only cost: tests check the Rust agrees under every choice.
+- **Two kinds of keeping:** a field of one value kept once worked out (today's `OnceCell`), and
+  answers kept across many values of one definition keyed by their givens (a memo table, which
+  `LRU` bounds). Which `Memoize` means, or both.
+- **The walk and user fields:** `memoize` must not show up as data in walks, `data`, `repr` or
+  the Rust outputs, and a user's own field called `memoize` must not be misread; say how.
+- **Names:** `depth` is the designer's; LRU caches usually say `capacity`. `PositiveInt` is not
+  in the prelude yet (`Int: > 0`).
+
 ## 80. The Rust API of a struct Rust runs: sets as types, one type per set, inputs changed together, outputs lent (decided 2026-11-24, built; `settle` replaced by question 81)
 
 **What it is.** Rust gives a struct its inputs and reads its outputs (question 78). How the
