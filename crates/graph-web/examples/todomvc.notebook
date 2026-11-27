@@ -6,13 +6,13 @@
 //! show all, the active or the completed ones, and clear the completed ones.
 //!
 //! The page is a program that runs on events (book, "State: events in, events out"): its
-//! elements are data (structs from the HTML library), an **event** for each thing that can
-//! happen, and `step`, what an event does to the **model**. The list is a `Machine`: its
-//! model after an event follows from its model before it. The notebook runs the program and
-//! hands it each event the page reports, so the page in the last cell can be clicked; what
-//! comes back is the commands that change the page where it changed. Its look is daisyUI's:
-//! a `card`, an `input` joined to buttons, `checkbox`es, `tabs`, a `badge`, and a `toggle`
-//! for the light and dark themes.
+//! elements are data (structs from the HTML library), and an **event** for each thing that
+//! can happen. The list of todos is a `Machine`: the todos after an event follow from the
+//! todos before it. What is shown, being edited and the theme are worked out from the
+//! newest events. The notebook runs the program and hands it each event the page reports,
+//! so the page in the last cell can be clicked; what comes back is the commands that change
+//! the page where it changed. Its look is daisyUI's: a `card`, an `input` joined to
+//! buttons, `checkbox`es, `tabs`, a `badge`, and a `toggle` for the light and dark themes.
 //!
 //! ## The HTML library
 //!
@@ -21,139 +21,37 @@
 
 include "../../graph-html/html.graph";
 
-//! ## The model
+//! ## A todo
 //!
-//! A todo has an `id`, its words and whether it is done. The model is the todos in the
-//! order they were added, the id the next one gets, which of them are shown, the one being
-//! edited, if any, and the theme. `Nobody` is an id: no todo is being edited.
+//! A todo has a number, its words and whether it is done. `Filter` is which of them are
+//! shown, and `Nobody` stands for no todo being edited.
 
-TodoId: Int32: >= 1;
-Todo:   { id: TodoId, title: Str, done: Bool };
+Todo:   { number: Int32, title: Str, done: Bool };
 Filter: in ["all", "active", "completed"];
-Theme:  in ["light", "dark"];
 Nobody: id;
-
-Model: {
-    todos:   [Todo; _],
-    next:    TodoId,
-    filter:  Filter,
-    editing: TodoId | Nobody,
-    theme:   Theme,
-}
 
 //! ## The events
 //!
-//! Each carries the id of its kind (`id`). An event with a `value: Str` waits for what the
-//! element sends: the words typed (a form sent, a box left) or the key pressed. An event a
-//! button holds goes to the nearest thing around it: the list.
+//! Each carries the id of its kind (`id`); those about one todo name it by its number
+//! (`which`). An event with a `value: Str` waits for what the element sends: the words typed
+//! (a form sent, a box left) or the key pressed. An event a button holds goes to the
+//! nearest thing around it: the list.
 
 NewTodo:        { id, value: Str };
-Toggle:         { id, which: TodoId };
+Toggle:         { id, which: Int32 };
 ToggleAll:      { id };
-StartEdit:      { id, which: TodoId };
-SaveEdit:       { id, which: TodoId, value: Str };
-EditKey:        { id, which: TodoId, value: Str };
-Destroy:        { id, which: TodoId };
+StartEdit:      { id, which: Int32 };
+SaveEdit:       { id, which: Int32, value: Str };
+EditKey:        { id, which: Int32, value: Str };
+Destroy:        { id, which: Int32 };
 ShowOnly:       { id, filter: Filter };
 ClearCompleted: { id };
 SwitchTheme:    { id }
 
-Message: NewTodo | Toggle | ToggleAll | StartEdit | SaveEdit | EditKey | Destroy
-    | ShowOnly | ClearCompleted | SwitchTheme
-
-//! ## What each event does
-//!
-//! `step` is the model as it `was`, an event (`message`), and the model `now`. `now: Model: …` makes
-//! the compiler prove that every arm gives a model. A todo's words are trimmed; empty words
-//! add nothing, and an edit left empty deletes the todo. An edit is kept only while that
-//! todo is the one being edited, so a box that loses the focus after Enter or Escape
-//! changes nothing.
-
-/// The todos with the one whose id is `which` given new words (or taken out, for no words).
-retitled: {
-    todos: [Todo; _],
-    which: TodoId,
-    words: Str,
-    list: match words {
-        "" => [one for one: .id != which in todos],
-        _ => [
-            match one.id == which {
-                true  => { id: one.id, title: words, done: one.done },
-                false => one,
-            }
-            for one in todos
-        ],
-    },
-};
-
-step: {
-    was:     Model,
-    message: Message,
-    now: Model: match message {
-        typed: NewTodo => match typed.value.trim {
-            "" => was,
-            words => {
-                ..was,
-                todos: [..was.todos, { id: was.next, title: words, done: false }],
-                next:  was.next + 1,
-            },
-        },
-        tick: Toggle => {
-            ..was,
-            todos: [
-                match one.id == tick.which {
-                    true  => { id: one.id, title: one.title, done: not one.done },
-                    false => one,
-                }
-                for one in was.todos
-            ],
-        },
-        _: ToggleAll => {
-            ..was,
-            todos: [
-                { id: one.id, title: one.title, done: not all_done }
-                for one in was.todos
-            ],
-        },
-        edit: StartEdit => { ..was, editing: edit.which },
-        save: SaveEdit => match was.editing {
-            Nobody => was,
-            at: TodoId => match at == save.which {
-                false => was,
-                true => {
-                    ..was,
-                    editing: Nobody,
-                    todos: (retitled: {
-                        todos: was.todos,
-                        which: at,
-                        words: save.value.trim,
-                    }).list,
-                },
-            },
-        },
-        key: EditKey => match key.value {
-            "Escape" => { ..was, editing: Nobody },
-            _        => was,
-        },
-        gone: Destroy  => { ..was, todos: [one for one: .id != gone.which in was.todos] },
-        show: ShowOnly => { ..was, filter: show.filter },
-        _: ClearCompleted => {
-            ..was,
-            todos: [one for one: { done: false } in was.todos],
-        },
-        _: SwitchTheme => {
-            ..was,
-            theme: match was.theme { "light" => "dark", _ => "light" },
-        },
-    },
-    // whether every todo is done (so "toggle all" undoes them all)
-    all_done: [1 for { done: false } in was.todos].len == 0,
-};
-
 //! ## One todo
 //!
 //! A row is a `Component` that is no thing: its clicks go to the list around it. Its `key` is the
-//! todo's id, so a row is known by it when the list changes. Double-click the words to edit
+//! todo's number, so a row is known by it when the list changes. Double-click the words to edit
 //! them: the row is then a form with one box, which keeps the words on Enter (the form is
 //! sent) or when it loses the focus, and forgets them on Escape.
 
@@ -161,8 +59,8 @@ todo_row: Component: {
     todo:    Todo,
     editing: Bool,
     view: li: {
-        id:  f"todo-{todo.id}",
-        key: f"{todo.id}",
+        id:  f"todo-{todo.number}",
+        key: f"{todo.number}",
         class: match editing {
             true => "list-row tm-row tm-editing",
             false => match todo.done {
@@ -174,7 +72,7 @@ todo_row: Component: {
             true => [form: {
                 key:      "edit",
                 class:    "list-col-grow",
-                onsubmit: SaveEdit: { which: todo.id },
+                onsubmit: SaveEdit: { which: todo.number },
                 body: input: {
                     key:          "box",
                     class:        "input input-primary tm-edit-box",
@@ -183,8 +81,8 @@ todo_row: Component: {
                     aria_label:   "Edit the todo",
                     autofocus:    true,
                     autocomplete: "off",
-                    onkeydown:    EditKey: { which: todo.id },
-                    onfocusout:   SaveEdit: { which: todo.id },
+                    onkeydown:    EditKey: { which: todo.number },
+                    onfocusout:   SaveEdit: { which: todo.number },
                 },
             }],
             false => [
@@ -194,7 +92,7 @@ todo_row: Component: {
                     attrs: {
                         key:        "done",
                         aria_label: "Done",
-                        onclick:    Toggle: { which: todo.id },
+                        onclick:    Toggle: { which: todo.number },
                     },
                 },
                 span: {
@@ -202,7 +100,7 @@ todo_row: Component: {
                     class:      "list-col-grow tm-title",
                     title:      "Double-click to edit",
                     body:       todo.title,
-                    ondblclick: StartEdit: { which: todo.id },
+                    ondblclick: StartEdit: { which: todo.number },
                 },
                 {
                     ..btn,
@@ -213,7 +111,7 @@ todo_row: Component: {
                     attrs: {
                         key:        "destroy",
                         aria_label: "Delete",
-                        onclick:    Destroy: { which: todo.id },
+                        onclick:    Destroy: { which: todo.number },
                     },
                 },
             ],
@@ -222,7 +120,7 @@ todo_row: Component: {
 };
 /// A row as it is drawn for one todo that is done.
 sample_row: todo_row: {
-    todo:    { id: 7, title: "Water the plants", done: true },
+    todo:    { number: 7, title: "Water the plants", done: true },
     editing: false,
 }
 
@@ -269,42 +167,74 @@ tm_style: [
     "@media (max-width: 30rem) { .tm-foot { justify-content: center; } .tm-h1 { font-size: 2.25rem; } }",
 ];
 
-//! ## The page
+//! ## The list
 //!
-//! The list is a `Machine`: it steps on each event of a kind in `on`, its `model` at `Init`
-//! the start, and after each other event what `step` makes of the model before it. The rest
-//! is worked out from the model: how many are left, which are shown, and the view. A part
-//! of the view that comes and goes has a `key` (`"empty"`, `"foot"`, `"spacer"`): the page
-//! then follows what is inside its element as one part, by key (book, "Changing the page
-//! in place").
+//! The todos are a `Machine`: at `Init` there are none, and each event of a kind in `on`
+//! gives the todos after it from the todos `before` it. A todo's number is the number of
+//! the step that added it, so no two todos have one number. Words are trimmed: empty words
+//! add nothing, and an edit left empty deletes the todo.
+//!
+//! The rest needs no earlier value of itself. Which todos are shown is the newest
+//! `ShowOnly`'s; the one being edited (`edited`) is the newest `StartEdit`'s, until it is
+//! saved or Escape is pressed; the theme is dark after an odd number of switches. A part of
+//! the view that comes and goes has a `key` (`"empty"`, `"foot"`, `"spacer"`): the page
+//! then follows what is inside its element as one part, by key (book, "Changing the page in
+//! place").
 
 TodoMvc: Machine: Component: {
-    on: [
-        NewTodo,
-        Toggle,
-        ToggleAll,
-        StartEdit,
-        SaveEdit,
-        EditKey,
-        Destroy,
-        ShowOnly,
-        ClearCompleted,
-        SwitchTheme,
-    ],
-    start: { todos: [], next: 1, filter: "all", editing: Nobody, theme: "light" },
-    { model: Model }: match event {
-        Init    => { model: start },
-        message => { model: (step: { was: before.model, message }).now },
+    on: [NewTodo, Toggle, ToggleAll, SaveEdit, Destroy, ClearCompleted],
+    { todos: [Todo; _] }: match event {
+        Init => { todos: [] },
+        typed: NewTodo => match typed.value.trim {
+            "" => before,
+            words => { todos: [
+                ..before.todos,
+                { number: steps.len - 1, title: words, done: false },
+            ] },
+        },
+        tick: Toggle => { todos: [
+            match one.number == tick.which {
+                true  => { ..one, done: not one.done },
+                false => one,
+            }
+            for one in before.todos
+        ] },
+        // all done, unless all are done already
+        _: ToggleAll => { todos: [
+            { ..one, done: before.left > 0 }
+            for one in before.todos
+        ] },
+        save: SaveEdit => { todos: match save.value.trim {
+            "" => [one for one: .number != save.which in before.todos],
+            words => [
+                match one.number == save.which {
+                    true  => { ..one, title: words },
+                    false => one,
+                }
+                for one in before.todos
+            ],
+        } },
+        gone: Destroy => { todos: [one for one: .number != gone.which in before.todos] },
+        _: ClearCompleted => { todos: [one for one: { done: false } in before.todos] },
     },
 
-    left:      [1 for { done: false } in model.todos].len,
-    completed: model.todos.len - left,
-    shown: match model.filter {
-        "active"    => [one for one: { done: false } in model.todos],
-        "completed" => [one for one: { done: true } in model.todos],
-        _           => model.todos,
+    filter: [show.filter for show: ShowOnly in events_in][-1] ?? "all",
+    edited: match [
+        e
+        for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in events_in
+    ][-1] { edit: StartEdit => edit.which, _ => Nobody },
+    theme: match [flip for flip: SwitchTheme in events_in].len % 2 {
+        0 => "light",
+        _ => "dark",
     },
-    editing_id: match model.editing { at: TodoId => at, Nobody => 0 },
+
+    left:      [1 for { done: false } in todos].len,
+    completed: todos.len - left,
+    shown: match filter {
+        "active"    => [one for one: { done: false } in todos],
+        "completed" => [one for one: { done: true } in todos],
+        _           => todos,
+    },
 
     // the box a new todo is typed in, with "toggle all" before it and "Add" after it
     entry: form: {
@@ -313,7 +243,7 @@ TodoMvc: Machine: Component: {
         onsubmit: NewTodo,
         body: [
             // ("toggle all" is there only when there are todos)
-            ..match model.todos.len {
+            ..match todos.len {
                 0 => [],
                 _ => [{
                     ..btn,
@@ -346,7 +276,7 @@ TodoMvc: Machine: Component: {
     rows: ul: {
         id:    "todo-list",
         class: "list",
-        body:  [todo_row: { todo: one, editing: one.id == editing_id } for one in shown],
+        body:  [todo_row: { todo: one, editing: edited == one.number } for one in shown],
     },
 
     counter: {
@@ -362,16 +292,12 @@ TodoMvc: Machine: Component: {
         role:  "tablist",
         class: "tabs tabs-box tabs-sm",
         body: [
-            filter_tab: { words: "All", filter: "all", open: model.filter == "all" },
-            filter_tab: {
-                words:  "Active",
-                filter: "active",
-                open:   model.filter == "active",
-            },
+            filter_tab: { words: "All", filter: "all", open: filter == "all" },
+            filter_tab: { words: "Active", filter: "active", open: filter == "active" },
             filter_tab: {
                 words:  "Completed",
                 filter: "completed",
-                open:   model.filter == "completed",
+                open:   filter == "completed",
             },
         ],
     },
@@ -394,7 +320,7 @@ TodoMvc: Machine: Component: {
             {
                 ..toggle,
                 size:    "sm",
-                checked: model.theme == "dark",
+                checked: theme == "dark",
                 attrs:   { key: "theme", aria_label: "Dark theme", onclick: SwitchTheme },
             },
             span: { body: "☾" },
@@ -404,7 +330,7 @@ TodoMvc: Machine: Component: {
     view: div: {
         id:         "todoapp",
         class:      "tm",
-        data_theme: model.theme,
+        data_theme: theme,
         body: [
             // (finished HTML, not a text: the styles need no escaping, and escaping a long
             // text is slow in the evaluator)
@@ -421,7 +347,7 @@ TodoMvc: Machine: Component: {
                 class: "tm-card",
                 body: [
                     entry,
-                    ..match model.todos.len {
+                    ..match todos.len {
                         0 => [p: {
                             key:   "empty",
                             class: "tm-empty",
@@ -444,34 +370,26 @@ TodoMvc: Machine: Component: {
 };
 
 //! The list's history by hand: three todos typed (one empty), the first ticked, the second
-//! edited, the active ones shown, one more typed, all ticked, the third unticked, and the
-//! completed ones cleared. The result is stated, so a wrong `step` does not build.
+//! edited, one more typed, all ticked, that one unticked, and the completed ones cleared.
+//! The result is stated, so a wrong step does not build.
 
 check: (TodoMvc: { events_in: [
-    NewTodo:   { value: "  Buy milk " },
-    NewTodo:   { value: "Walk the dog" },
-    NewTodo:   { value: "   " },
-    Toggle:    { which: 1 },
-    StartEdit: { which: 2 },
-    SaveEdit:  { which: 2, value: "Walk the cat" },
-    ShowOnly:  { filter: "active" },
-    NewTodo:   { value: "Read" },
+    NewTodo:  { value: "  Buy milk " },
+    NewTodo:  { value: "Walk the dog" },
+    NewTodo:  { value: "   " },
+    Toggle:   { which: 1 },
+    SaveEdit: { which: 2, value: "Walk the cat" },
+    NewTodo:  { value: "Read" },
     ToggleAll,
-    Toggle: { which: 3 },
+    Toggle: { which: 6 },
     ClearCompleted,
-] }).model;
-check: {
-    todos:   [{ id: 3, title: "Read", done: false }],
-    next:    4,
-    filter:  "active",
-    editing: Nobody,
-    theme:   "light",
-}
+] }).todos;
+check: [{ number: 6, title: "Read", done: false }]
 
 //! ## The page
 //!
 //! The list is a thing (it has an id of its own), and the page shows it. Click it: each
-//! click hands an event in, `step` makes the new model, and the page is sent what changed.
+//! click hands an event in, the list takes its next step, and the page is sent what changed.
 
 todomvc: TodoMvc: Receiver: { id };
 

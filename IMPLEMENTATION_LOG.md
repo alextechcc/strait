@@ -2997,3 +2997,54 @@ stages, each with the workspace's tests.
 - **Left:** the page (`events_page.rs`), things made while running that send, listen, watch
   or are `Machine`s, rule 17's single field, and the old state model (TODO.md, "State and
   events").
+
+## 2026-11-27 — The event examples and the book, reviewed (branch `ev-review`)
+
+A review of every example and book page about state, events, the page, identity, `??`,
+indexing from the end and `OrderedMap`, against what is built and the designer's taste
+(plain words, one idea per piece, no plumbing in user code), with an example of each piece.
+
+**The book's State chapter, one idea per page.** "Receivers and senders" and "The outside
+world" each held several ideas; the chapter is now Receivers (own mail, a channel and another
+thing, only the newest), Senders (one event or none, several back to the sender, passing an
+event on to two places, replies), Things in a list (`id[n]` rows in an `OrderedMap`),
+Machines (a door, a thermostat with two kept fields, a filter; `Init`, `before`, `states`),
+Watching values (`Watch`, `When`), A run (`App::new` and `handle`, the order of a run, what
+a step sees, a run that never ends), The outside world (a file read and its reply, a timer
+while a door is open, an HTTP client), and The page (the first page, `SetText`,
+`SetAttribute`, a keyed list whose rows leave by `on_removed`, clicks, hosts). Every example
+is run by `the_state_chapter_runs` (crates/graph/tests/book_examples.rs), which hands each
+page's program events and checks what it shows and sends, the ordering of a run included.
+
+Corrected on the way: the Machines page's fold `{ ..before, total: before.total + p.amount }`
+does not work as built (the copy's own `before` is read; OPEN_QUESTIONS 101), so the table
+gives every kept field and the page explains `^before`; "what a step sees" is built for what
+a sender sends and not for a machine's kept fields (said in Not built yet, with the test
+that shows the order for a sender); a cycle the compiler could prove endless is not refused
+when building (said so); the file viewer's event is `Load`, not `Open`, which the door's
+state already names.
+
+**Programs on events, six notebooks** (`examples/events/`, in the web REPL's Examples menu as
+"Events 1" to "Events 6", and in the walkthrough): receivers, senders, a machine, watching,
+the outside world, things in a list, each a short program ending in a page to click. A
+browser suite (`crates/graph-web/tests/browser/event_examples.mjs`) opens each and clicks it.
+
+**TodoMVC without a reducer.** Its list was a `Machine` wrapping a `step: { was, message, now
+}` over a `Model` and a `Message`; now the todos are the machine's one kept field, each arm
+reads `before`, a todo's number is the number of the step that added it (so no `next`), and
+the filter, the todo being edited and the theme follow from the newest events. The guard that
+an edit is saved only while its todo is the one edited is gone: the host already hands
+nothing in for a box no longer on the page (the test `edit_keep_cancel_and_empty_deletes`).
+The old runner's test that exported TodoMVC's `step` is removed with it.
+
+**Traps met** (TODO.md, "Traps met while writing the event examples"): the copy's `before`;
+a field that reads its own name (`editing: editing == …`) giving an `E-NARROW` inside the
+prelude reported at a line of the program's file that does not exist; `W-ARM-NEVER` on arms
+over kinds of events, met again; a machine's kept field reading another thing seeing it after
+the run; handing a client in needing `client.id`; a long file's text on a page past the
+budget. No compiler code was changed.
+
+Tests: graph-syntax `book_parse` 23 passed; graph `book_examples` 58 passed (6 ignored);
+cargo-graph all passed (the examples test lints the six notebooks' programs, `05_outside` in
+`WARNED` for `W-ARM-NEVER`); graph-web `examples` 2, `book` 5, `todomvc` 9 passed; the
+browser suite `event_examples.mjs` all passed.

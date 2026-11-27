@@ -82,7 +82,7 @@ instance's parameters known when compiling (`smoothing: 0.2`) are folded into th
 An event whose receiver is known when compiling is not a value at run time: handing it to a
 thing is the thing's updates, written in place, and what the thing sends in answer
 (`events_out`, with `events_in[-1]` the event just heard) is delivered the same way, after
-them. For the counter and panel of [Receivers and senders](receivers-and-senders.md), with a
+them. For the counter and panel of [Senders](senders.md), with a
 watch that shows the count outside:
 
 ```rust
@@ -137,7 +137,7 @@ A list grown from a history, `[… for n in 0..adds.len]`, gains a member each t
 does, and `adds[n]` there is the member that made it. When its members are things that
 receive (each with `id: id[n]`), each is made while the program runs: `App` keeps a `Vec` of
 a struct of what each keeps, named for its definition, and an event to one comes with its
-key. For the todo list of [Receivers and senders](receivers-and-senders.md):
+key. For the todo list of [Things in a list](things-in-a-list.md):
 
 ```rust
 pub struct Row { pub title: String, pub done: bool, pub deleted: bool }
