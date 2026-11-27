@@ -14,7 +14,6 @@
 //! let json = graph_html::patch::CommandsJson(&commands).to_string();
 //! ```
 
-use crate::app::{attr_name, NOT_ATTR};
 use crate::patch::{Attr, Command, ForBrowser, Node, Step, Value, VOID};
 use graph_compiler::book::data::{Handle, Look};
 use graph_compiler::book::BookProgram;
@@ -100,28 +99,34 @@ fn path(program: &BookProgram, at: &Handle) -> R<Vec<Step>> {
         .collect()
 }
 
-/// What a `body` holds, as nodes: an element (with its key), a component as its `view`, a
-/// keyed list (`keyed_rows`) as its rows, a text, a number, finished HTML, or a list of these
-/// (`html.graph`'s `nodes_of`).
+/// What a `body` holds, as nodes: an element (with its key), a component as its `view` (known
+/// by the component's `key` when it has one), a keyed list (`keyed_rows`) as its rows, a text,
+/// a number, finished HTML, or a list of these (`html.graph`'s `nodes_of`).
 pub fn nodes(program: &BookProgram, h: &Handle) -> R<Vec<Node>> {
     let mut out = Vec::new();
-    walk(program, h, &mut out)?;
+    walk(program, h, None, &mut out)?;
     Ok(out)
 }
 
-fn walk(program: &BookProgram, h: &Handle, out: &mut Vec<Node>) -> R<()> {
+fn walk(program: &BookProgram, h: &Handle, key: Option<String>, out: &mut Vec<Node>) -> R<()> {
     match look(program, h)? {
         Look::Text(t) | Look::Number(t) => out.push(Node::Text(Cow::Owned(t))),
         Look::List(items) => {
             for x in &items {
-                walk(program, x, out)?;
+                walk(program, x, None, out)?;
             }
         }
-        Look::Struct(fields) if fields.iter().any(|f| f == "element") => out.push(element(program, h, &fields)?),
-        Look::Struct(fields) if fields.iter().any(|f| f == "view") => walk(program, &field(program, h, "view")?, out)?,
-        // a keyed list (`keyed_rows`): its rows, each with its key
+        Look::Struct(fields) if fields.iter().any(|f| f == "element") => out.push(element(program, h, &fields, key)?),
+        Look::Struct(fields) if fields.iter().any(|f| f == "view") => {
+            let key = match key {
+                Some(k) => Some(k),
+                None => known(program, h, "key")?,
+            };
+            walk(program, &field(program, h, "view")?, key, out)?
+        }
+        // a keyed list (`keyed_rows`, no component): its rows, each with its key
         Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
-            walk(program, &field(program, h, "shown")?, out)?
+            walk(program, &field(program, h, "shown")?, None, out)?
         }
         Look::Struct(fields) if fields.iter().any(|f| f == "html") => match look(program, &field(program, h, "html")?)? {
             Look::Text(t) => out.push(Node::Raw(Cow::Owned(t))),
@@ -132,36 +137,53 @@ fn walk(program: &BookProgram, h: &Handle, out: &mut Vec<Node>) -> R<()> {
     Ok(())
 }
 
-fn element(program: &BookProgram, h: &Handle, fields: &[String]) -> R<Node> {
-    let text_of = |name: &str| -> R<Option<String>> {
-        Ok(match program.field_of(h, name).map_err(|e| e.to_string())? {
-            Some(v) => match look(program, &v)? {
-                Look::Text(t) | Look::Number(t) | Look::Tag(t) => Some(t),
-                _ => None,
-            },
-            None => None,
-        })
-    };
+/// The field `name` of `h` as a text, when it is a text, a number or an id.
+fn known(program: &BookProgram, h: &Handle, name: &str) -> R<Option<String>> {
+    Ok(match program.field_of(h, name).map_err(|e| e.to_string())? {
+        Some(v) => match look(program, &v)? {
+            Look::Text(t) | Look::Number(t) | Look::Tag(t) => Some(t),
+            _ => None,
+        },
+        None => None,
+    })
+}
+
+/// Whether `h` is an event: a struct with the id of its kind.
+pub(crate) fn is_event(program: &BookProgram, h: &Handle) -> R<bool> {
+    Ok(match program.field_of(h, "id").map_err(|e| e.to_string())? {
+        Some(id) => matches!(look(program, &id)?, Look::Tag(_)),
+        None => false,
+    })
+}
+
+fn element(program: &BookProgram, h: &Handle, fields: &[String], given_key: Option<String>) -> R<Node> {
+    let text_of = |name: &str| known(program, h, name);
     let kind = text_of("element")?.ok_or("an element's `element` is a text")?;
-    let key = match text_of("key")? {
+    let key = match given_key {
         Some(k) => k,
-        None => text_of("id")?.unwrap_or_default(),
+        None => match text_of("key")? {
+            Some(k) => k,
+            None => text_of("id")?.unwrap_or_default(),
+        },
     };
     let mut attrs = Vec::new();
     for f in fields {
         if NOT_ATTR.contains(&f.as_str()) {
             continue;
         }
-        match look(program, &field(program, h, f)?)? {
+        let value = field(program, h, f)?;
+        match look(program, &value)? {
             Look::Bool(true) => attrs.push(Attr::alone(attr_name(f))),
             Look::Text(t) | Look::Number(t) => attrs.push(Attr::new(attr_name(f), t)),
+            // a handler: written alone, so the browser knows the element listens
+            Look::Struct(_) if is_event(program, &value)? => attrs.push(Attr::alone(attr_name(f))),
             _ => {}
         }
     }
     let mut children = Vec::new();
     if !VOID.contains(&kind.as_str()) {
         if let Some(body) = program.field_of(h, "body").map_err(|e| e.to_string())? {
-            walk(program, &body, &mut children)?;
+            walk(program, &body, None, &mut children)?;
         }
     }
     Ok(Node::El { kind: Cow::Owned(kind), key: Cow::Owned(key), attrs, children })
@@ -173,4 +195,16 @@ fn look(program: &BookProgram, h: &Handle) -> R<Look> {
 
 fn field(program: &BookProgram, h: &Handle, name: &str) -> R<Handle> {
     program.field_of(h, name).map_err(|e| e.to_string())?.ok_or_else(|| format!("no field `{name}`"))
+}
+
+/// The fields of an element that are not attributes: `html.graph`'s `NotAttr`.
+pub(crate) const NOT_ATTR: &[&str] = &["element", "body", "key", "on_removed", "content_type", "text", "with", "html", "display"];
+
+/// `html.graph`'s `attr_name`: `_` is `-`, and a `_` at the end is left out.
+pub(crate) fn attr_name(field: &str) -> String {
+    let dashed = field.replace('_', "-");
+    match field.ends_with('_') {
+        true => dashed[..dashed.len() - 1].to_string(),
+        false => dashed,
+    }
 }

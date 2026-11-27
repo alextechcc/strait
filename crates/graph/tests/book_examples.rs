@@ -1493,6 +1493,7 @@ fn state_program(paths: &[&str]) -> String {
         })
         .collect();
     let mut out = String::new();
+    let mut included = false;
     for path in paths {
         for (info, b) in code_blocks(&page(path)) {
             if info != "graph" {
@@ -1504,8 +1505,14 @@ fn state_program(paths: &[&str]) -> String {
                 _ => false,
             });
             if !all_library {
-                // the HTML library, as `graph-html` has it
-                let b = b.replace("include \"html.graph\";", include_str!("../../graph-html/html.graph"));
+                // the HTML library, as `graph-html` has it, once
+                let b = match (b.contains("include \"html.graph\";"), included) {
+                    (true, false) => {
+                        included = true;
+                        b.replace("include \"html.graph\";", include_str!("../../graph-html/html.graph"))
+                    }
+                    _ => b.replace("include \"html.graph\";", ""),
+                };
                 out.push_str(&b);
                 out.push('\n');
             }

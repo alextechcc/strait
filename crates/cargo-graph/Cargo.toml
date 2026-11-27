@@ -2,7 +2,7 @@
 name = "cargo-graph"
 version.workspace = true
 edition.workspace = true
-description = "cargo graph: errors, pictures, the expansion of a program, and the REPL in a terminal"
+description = "cargo graph: errors, pictures, the expansion of a program, the REPL, and a program on events, in a terminal"
 
 [dependencies]
 graph-codegen.workspace = true

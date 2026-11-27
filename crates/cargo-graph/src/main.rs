@@ -4,6 +4,8 @@
 //!     cargo graph dot <file>         the graph of every struct Rust runs, as Graphviz
 //!     cargo graph expand <file>      the Rust the macro would generate
 //!     cargo graph repl [file]...     the REPL of book section 13, with the files loaded
+//!     cargo graph run <file>         a program on events: each line read is an event handed
+//!                                    in, and what it sends is printed (book: State)
 //!     cargo graph fmt [--check] <file>...
 //!                                    lays out each program (book: Style); in a `.md` file,
 //!                                    each ```graph block that is a program; in a notebook,
@@ -21,6 +23,8 @@ use graph_compiler::*;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use std::collections::BTreeSet;
 use std::path::Path;
+
+mod run;
 
 /// The programs of a `.rs` file: the inside of each `graph! { … }`.
 fn units(ts: TokenStream, out: &mut Vec<TokenStream>) {
@@ -247,7 +251,7 @@ fn main() {
         args.remove(0);
     }
     let Some(cmd) = args.first().cloned() else {
-        eprintln!("usage: cargo graph <lint|dot|expand|repl|fmt> <file>...");
+        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program> <file>...");
         std::process::exit(2);
     };
     if cmd == "repl" {
@@ -256,6 +260,9 @@ fn main() {
     }
     if cmd == "fmt" {
         std::process::exit(fmt(&args[1..]));
+    }
+    if cmd == "run" {
+        std::process::exit(run::run(&args[1..]));
     }
     if cmd == "program" {
         std::process::exit(programs(&args[1..]));

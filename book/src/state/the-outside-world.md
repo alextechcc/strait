@@ -90,7 +90,10 @@ App::new()                   → [Patch: { to: browser, changes: [Insert: { …,
 app.handle(Clicked → clicks) → [Patch: { to: browser, changes: [SetText: { …, text: "1 clicks" }] }]
 ```
 
-A thing shown on the page is a `Component`: it is shown as its `view`. A keyed list of rows
+A thing shown on the page is a `Component`: it is shown as its `view`. What is inside an
+element that holds one text, nothing, or elements each known by a key is watched as one part
+too; give elements that come and go a `key`, so that they are followed this way ([Not built
+yet](../limits/not-built-yet.md)). A keyed list of rows
 is written as a member of a `body`, `ul: { body: keyed_rows: { rows } }`, and watched as one
 part: a row added is one `Insert`, by its place, of the row with its key; a row gone leaves by
 its `on_removed`; a moved row is moved. The texts and attributes inside each row are watched by
@@ -101,7 +104,7 @@ Add:    { id, title: Str };
 Delete: { id };
 Row: Receiver: Component: {
     title:   Str,
-    deleted: events_in is [.._, Delete, .._],
+    deleted: events_in is [.._, _: Delete, .._],
     view: li: {
         on_removed: FadeOut: { ms: 200 },
         body:       [span: { body: title }, button: { onclick: Delete, body: "x" }],
@@ -127,3 +130,47 @@ app.handle(Delete → row 0)  → [Patch: { to: browser, changes: [FadeOut: { at
 
 (`added`, not `a`: with `html.graph` included, `a` is its link element, and a name something
 says something about is read in a pattern, [Taking apart](../data/taking-apart.md).)
+
+## Clicks
+
+An element's handler holds an event: `button: { onclick: Clicked }`. It is written alone in
+the HTML (`<button onclick>`), so the browser knows the element listens; the event stays in
+the program. The browser reports a click by where the element is (its path from the place
+the page is shown in), the event's name and the element's value, and the host
+(`graph_html::run`) finds the element in the page as it is now and hands its event in:
+
+- to its `to`, when it has one (`onclick: Increment: { to: counter }`);
+- else to the nearest thing around the element: a value with an id of its own (`clicks`
+  above, a row of a keyed list), or the page itself;
+- given what the element sends as `value`, when the event has a field `value` nothing gave:
+  the text typed (`oninput`, `onchange`, `onfocusout`), the first box of a form
+  (`onsubmit`), or the key pressed (`onkeydown`).
+
+```graph
+include "html.graph";
+
+Typed: { id, value: Str };
+Name: Receiver: Component: {
+    typed: events_in[-1].value ?? "",
+    view:  p: { body: [input: { oninput: Typed, value: typed }, f"Hello, {typed}"] },
+};
+```
+
+Since the host reads the handler from the page as it is when the click arrives, a click
+always means what the page now says it means; an element no longer there hands nothing in.
+
+## Hosts
+
+Three hosts run programs on events with the evaluator's runtime:
+
+- **The web REPL**: a cell whose answer is a `BrowserPage` runs its program, and its page
+  is clicked in the cell's frame. What comes back for `browser` is carried out on the frame
+  (`GraphPatch.apply`), a `Read` for `files` is answered with a file the notebook can include,
+  and a `StartTimer` for `clock` is kept by the page, which sends a `Tick` back each time it
+  fires. The page's Graph view is the log. Run again after an edit, the notebook starts the
+  page afresh and hands it the events handed in before (an event that no longer fits is left
+  out).
+- **`cargo graph run <file>`**: each line typed is an event handed in, and what it sends is
+  printed; `:log`, `:show expr` and `:tick` are the host's own.
+- **The web demo** (`crates/htmx-demo`): a page shared by every browser that has it open;
+  each browser's clicks are handed in, and every browser is sent the commands.

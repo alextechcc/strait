@@ -1,0 +1,54 @@
+//! # Two counters on events
+//!
+//! Two counters, each a thing of its own with a "+1" and a "reset" button. A counter is a
+//! `Machine`: its count after an event follows from its count before it. The page is a
+//! `BrowserPage`: it sends the whole page at the start, then what changed, one command per
+//! part. (Book: State, "Machines" and "The outside world".)
+//!
+//! ## The HTML library
+//!
+//! Elements as structs, components and the page: `crates/graph-html/html.graph`.
+
+include "../../../graph-html/html.graph";
+
+//! ## The events, and the counter
+//!
+//! A button holds the event a click sends. It has no `to`, so it goes to the nearest thing
+//! around the button: the counter it is in.
+
+Count: 0..=999;
+Inc:   { id };
+Reset: { id };
+
+Counter: Machine: Component: {
+    on: [Inc, Reset],
+    { count: Count }: match event {
+        Init     => { count: 0 },
+        _: Inc   => { count: [before.count + 1, 999].min },
+        _: Reset => { count: 0 },
+    },
+    view: div: {
+        class: "counter",
+        body: [
+            span:   { body: f"{count}" },
+            button: { body: "+1", onclick: Inc },
+            button: { body: "reset", onclick: Reset },
+        ],
+    },
+};
+
+//! ## Two counters, and the page
+//!
+//! Each counter receives what is sent to it: it has an id of its own.
+
+apples: Counter: Receiver: { id };
+pears:  Counter: Receiver: { id };
+page:   BrowserPage: { id, view: div: { id: "app", body: [apples, pears] } };
+
+//! ## A history by hand
+//!
+//! The kind holds the logic, so a test gives it a history: two "+1", a reset, one more "+1"
+//! leave 1.
+
+check: (Counter: { events_in: [Inc, Inc, Reset, Inc] }).count;
+check: 1;

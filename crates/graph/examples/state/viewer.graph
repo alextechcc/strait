@@ -1,0 +1,34 @@
+//! # A file viewer
+//!
+//! A request out and an answer back: the viewer sends `files` a `Read`, and the host answers
+//! whoever sent it with `ReadCompleted` or `ReadFailed`. Waiting is a state: the newest event
+//! is an `Open`. (Book: State, "The outside world".)
+
+include "../../../graph-html/html.graph";
+
+Open:          { id, value: Str };
+Read:          { id, path: Str };
+ReadCompleted: { id, request: Read, contents: Str };
+ReadFailed:    { id, request: Read, error: Str };
+
+Viewer: Receiver: Sender: Component: {
+    events_out: match events_in[-1] {
+        o: Open => [Read: { to: files, path: o.value }],
+        _       => [],
+    },
+    // (`cargo graph lint` says the arms after the first are never taken: they are, each for
+    // its own kind of event; OPEN_QUESTIONS 100, I)
+    shown: match events_in[-1] {
+        o: Open          => f"loading {o.value}",
+        r: ReadCompleted => r.contents,
+        f: ReadFailed    => f"could not read: {f.error}",
+        _                => "",
+    },
+    view: div: { body: [
+        form: { onsubmit: Open, body: input: { name: "path", placeholder: "a file" } },
+        pre:  { body: shown },
+    ] },
+};
+
+viewer: Viewer: { id };
+page:   BrowserPage: { id, view: viewer };

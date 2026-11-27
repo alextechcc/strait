@@ -348,8 +348,11 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
         }
         "notebook" => {
             let cells = cells_of(&job["cells"]);
-            // the pages that keep state, each with what it kept (by cell id)
-            let kept: notebook::Kept = serde_json::from_value(job["pages"].clone()).unwrap_or_default();
+            // the pages on events, each with the events handed in to it (by cell id)
+            let kept: notebook::Kept = job["pages"]
+                .as_object()
+                .map(|m| m.iter().map(|(id, h)| (id.clone(), crate::live::Handed::list(h))).collect())
+                .unwrap_or_default();
             let run = notebook::run_answering(&text("base"), cells, &kept, &strs(&job["only"]));
             Ok(json!({
                 "cells": run.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
@@ -411,8 +414,11 @@ pub(crate) fn cells_of(v: &Value) -> Vec<notebook::Cell> {
 pub(crate) fn cell_result_json(r: &notebook::CellResult) -> Value {
     let mut v = json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template, "bundle": bundle(r) });
     if let Some(l) = &r.live {
-        // (the server keeps `src` and `states`, and sends the page only `live: true`)
-        v["live"] = json!({ "root": l.root, "src": l.src, "states": l.states });
+        // (the server keeps `src` and the events handed in, and sends the page only `live: true`)
+        v["live"] = json!({
+            "root": l.root, "src": l.src, "log": l.log, "left_out": l.left_out,
+            "handed": l.handed.iter().map(crate::live::Handed::json).collect::<Vec<_>>(),
+        });
     }
     if !r.views.is_empty() {
         v["views"] = json!(r.views.iter().map(|(l, t)| json!([l, t])).collect::<Vec<_>>());

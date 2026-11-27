@@ -1,8 +1,9 @@
 //! The tree of elements: writing it out, and finding what changed between two of them.
 //!
 //! In the language a page is a tree of elements (`html.graph`): each element a struct, what
-//! is inside it its `body`. That tree is what this module compares. [`App`](crate::App)
-//! keeps the tree it walked from the program's values as [`Node`]s; any other Rust type can
+//! is inside it its `body`. That tree is what this module compares.
+//! [`commands::nodes`](crate::commands::nodes) reads it from the program's values as
+//! [`Node`]s; any other Rust type can
 //! show its tree ([`AsNode`]). A program run as Rust code `graph!` generates gives an `Html`
 //! as its finished text (its `html`); [`parse`] reads such a text back as the same tree, an
 //! element known there by its `id` (or by the key it was sent with, `data-key`).
@@ -79,7 +80,7 @@ impl Attr {
     }
 }
 
-/// A node of the tree, owned: what [`App`](crate::App) keeps of the page it drew, what
+/// A node of the tree, owned: what [`commands::nodes`](crate::commands::nodes) reads, what
 /// [`parse`] reads, and what a Rust program that builds a page itself writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Node {

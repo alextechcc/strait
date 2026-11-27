@@ -41,15 +41,17 @@ const REFUSED: &[(&str, &str, usize)] = &[
     // not built yet: the users, a map given by pairs whose ids are `UserId`s (a regex) and
     // names `UserName`s, would be tested entry by entry at the door (book/src/limits)
     ("crates/graph-web/examples/page.graph", "E-UNSUPPORTED", 126),
-    // not built yet: a page that keeps state (a `Reducer`) has no Rust form; this flips
-    // when it does (book/src/limits)
-    ("crates/graph-web/examples/todomvc.graph", "E-UNSUPPORTED", 445),
     ("examples/refused/unknown_name.graph", "E-NAME", 15),
 ];
 
 /// The examples that build with warnings they are there to show: each file and the code of
 /// every warning it has. (The parser's error set names errors it never produces.)
-const WARNED: &[(&str, &str)] = &[("crates/graph-web/examples/error_sets.graph", "W-UNUSED")];
+const WARNED: &[(&str, &str)] = &[
+    ("crates/graph-web/examples/error_sets.graph", "W-UNUSED"),
+    // not shown on purpose: the arms over kinds of events are said never to be taken, and are
+    // (OPEN_QUESTIONS 100, I); this flips when the warning is right
+    ("crates/graph/examples/state/viewer.graph", "W-ARM-NEVER"),
+];
 
 fn examples() -> Vec<PathBuf> {
     let r = root();
