@@ -56,6 +56,7 @@ const WARNED: &[(&str, &str)] = &[
     // not see the library's `Sender` and `Receiver` read them); this flips when it does
     ("crates/graph/examples/sensor/sensor.graph", "W-UNUSED"),
     ("examples/tour/10_rust.graph", "W-UNUSED"),
+    ("examples/events/05_outside.graph", "W-ARM-NEVER"),
 ];
 
 fn examples() -> Vec<PathBuf> {

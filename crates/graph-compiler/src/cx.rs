@@ -293,6 +293,10 @@ pub struct Cx {
     /// A name for a term the program reaches through a field: the first field it was read
     /// as (`db`, `class`), for the Rust local or field that holds it.
     pub term_names: std::collections::HashMap<TermId, String>,
+    /// Names of `term_names` given by a field of one of the library's definitions that the
+    /// program reads (`menu.at`): a field of the program's own that names the term later
+    /// (`written: (join: …).text`) takes their place.
+    pub weak_names: std::collections::HashSet<TermId>,
     /// Names for a choice not yet written as a term, by its condition and its two sides
     /// (`side_key_…`): the field it was given as, put on the `Select` when it is made.
     pub choice_names: std::collections::HashMap<(TermId, String, String), String>,
@@ -407,6 +411,23 @@ impl Cx {
     }
 
     /// `select(c, a, b)` with the trivial cases folded.
+    /// Names `t` by a field of the program's (`weak`: by a field of the library's that the
+    /// program reads), unless a field named it first; a weak name gives way to another.
+    pub fn name_term(&mut self, t: TermId, n: &str, weak: bool) {
+        match self.term_names.get(&t) {
+            Some(_) if !self.weak_names.contains(&t) => {}
+            Some(_) if weak => {}
+            _ => {
+                self.term_names.insert(t, n.to_string());
+                if weak {
+                    self.weak_names.insert(t);
+                } else {
+                    self.weak_names.remove(&t);
+                }
+            }
+        }
+    }
+
     pub fn select(&mut self, c: TermId, a: TermId, b: TermId, d: Rc<Desc>) -> TermId {
         if let Some(k) = self.term_const_bool(c) {
             return if k { a } else { b };

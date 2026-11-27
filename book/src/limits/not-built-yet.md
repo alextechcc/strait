@@ -13,13 +13,13 @@ is left out of the Rust items.
   (`BrowserPage`'s watches over a view, and its commands as `graph_html::patch::Command`s),
   and things made while the program runs that send, listen to a channel, watch or are
   `Machine`s.
-- **Watching only what can change, and forgetting a row that left** ([The outside
-  world](../state/the-outside-world.md)): `BrowserPage` watches every text, attribute and
+- **Watching only what can change, and forgetting a row that left** ([The
+  page](../state/the-page.md)): `BrowserPage` watches every text, attribute and
   keyed list of its view, where the compiler could say which of them can change at all; and
   the runtime keeps what each watch last saw even after the row it was in left, so a key used
   again meets its old row's memory.
-- **Elements that come and go without a key** ([The outside
-  world](../state/the-outside-world.md)): a watch is known by its place among the page's parts, so an element that
+- **Elements that come and go without a key** ([The
+  page](../state/the-page.md)): a watch is known by its place among the page's parts, so an element that
   comes and goes among neighbours that have no key (a `match` that shows a `p` or a `ul`)
   shifts the parts after it, and the browser's page is no longer the view. Until the
   compiler says where such parts are, give elements that come and go a `key`: what is inside
@@ -29,9 +29,14 @@ is left out of the Rust items.
   event of the log (only the statements whose definitions can hold a receiver, a sender or a
   watch are walked), so an event costs a few tenths of a second, more as the log grows. The
   generated `App` keeps only what it needs, updated in place.
-- **What a step sees, for a machine that reads another thing** ([Machines](../state/machines.md)):
-  its earlier states (`before`, `states`) are worked out with every other thing as it is now,
-  not as it was at that step. A machine that reads only its own events is exact.
+- **What a step sees, for a field that reads another thing** ([A run](../state/a-run.md)):
+  what a sender sends is worked out as the design says, with everything earlier in the log
+  done and nothing after it. Every other field is worked out once the run is over, with every
+  other thing as it is then: a `Machine`'s kept field that reads another thing
+  (`{ count_seen: counter.count }`) sees the count after the whole run, and its earlier
+  states (`before`, `states`) see it too. A machine that reads only its own events is exact.
+- **Refusing a run that can never end when building** ([A run](../state/a-run.md)): a thing
+  that answers itself for ever builds, and stops at the host's limit as the program runs.
 - **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as
   one of some sets of lists (`match n { 0 => [], _ => xs }` with `xs: [Int32; _] | [Str; _]`);
   walking such a value with `for`; a choice of sets of lists made of parts

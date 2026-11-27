@@ -222,6 +222,18 @@ impl<'c> Gen<'c> {
                 }
             }
         }
+        // the inputs a step reads, through the steps it reads
+        let inputs_of = |t: TermId| -> BTreeSet<usize> {
+            let mut out = BTreeSet::new();
+            let (mut stack, mut seen) = (vec![t], BTreeSet::new());
+            while let Some(x) = stack.pop() {
+                if seen.insert(x) {
+                    out.extend(p.reads_ports[&x].iter().copied());
+                    stack.extend(p.reads_slots[&x].iter().copied());
+                }
+            }
+            out
+        };
         let mut hosted: BTreeSet<TermId> = BTreeSet::new();
         for t in &p.order {
             let rs = readers(t);
@@ -234,9 +246,11 @@ impl<'c> Gen<'c> {
                 && !in_struct.contains(t)
                 && !read_elsewhere_but_steps(&ge, &roots, t)
                 && guard_is_true(&p.guards[t])
-                && self.is_cheap(*t, &p)
+                && (self.is_cheap(*t, &p) || inputs_of(rs[0]) == inputs_of(*t))
             {
-                // (a costly step keeps a cell: its reader may be worked out again alone)
+                // (a costly step keeps a cell: its reader may be worked out again alone; not
+                // when the reader reads no input the step does not, as it is then worked out
+                // again exactly when the step is)
                 hosted.insert(*t);
             }
         }
@@ -286,7 +300,16 @@ impl<'c> Gen<'c> {
                 .map(|x| {
                     let (n, ty, b) = &body_of[x];
                     let b = use_locals(b.clone(), &local_copy);
-                    quote!(let #n: #ty = { #b };)
+                    // (a block already is one: not put in another)
+                    let one_block = {
+                        let v: Vec<proc_macro2::TokenTree> = b.clone().into_iter().collect();
+                        matches!(v.as_slice(), [proc_macro2::TokenTree::Group(g)] if g.delimiter() == proc_macro2::Delimiter::Brace)
+                    };
+                    if one_block {
+                        quote!(let #n: #ty = #b;)
+                    } else {
+                        quote!(let #n: #ty = { #b };)
+                    }
                 })
                 .collect()
         };
@@ -303,8 +326,18 @@ impl<'c> Gen<'c> {
             if hosted.contains(&t) || !live.contains(&t) || read_only.contains(&t) {
                 continue;
             }
-            let pre = prelude(t);
+            let mut pre = prelude(t);
             let body = use_locals(body, &local_copy);
+            // (a hosted step the work does not name, read another way, is not worked out)
+            let mut i = pre.len();
+            while i > 0 {
+                i -= 1;
+                let n = crate::tidy::own_let_name(&pre[i]);
+                let rest: TokenStream = pre[i + 1..].iter().cloned().chain(std::iter::once(body.clone())).collect();
+                if n.is_some_and(|n| crate::ident_count(rest, &n) == 0) {
+                    pre.remove(i);
+                }
+            }
             let (lets, e) = (pre, body);
             let lets: Vec<TokenStream> = lets;
             if inline.contains(&t) {
@@ -324,6 +357,20 @@ impl<'c> Gen<'c> {
                 continue;
             }
             let vis = if public.contains_key(&t) { quote!(pub) } else { quote!() };
+            // one of some known texts, chosen in a few operations: the text itself, a `&'static
+            // str` lent at each read (nothing made, no cell)
+            if tr == Repr::Str && self.is_static_text(t) && constant_time(self, t, &p) {
+                let st = self.static_text(t, &cx)?.expect("a known text");
+                let clause = std::mem::take(&mut self.out.clause_lets);
+                methods.push(quote! {
+                    #vis fn #slot(&self) -> &'static str {
+                        #(#lets)*
+                        #(#clause)*
+                        #st
+                    }
+                });
+                continue;
+            }
             // a few operations on numbers: worked out at each read, no cell (a cell costs as
             // much as what it would save)
             if self.is_copy(&tr) && self.is_cheap(t, &p) && constant_time(self, t, &p) {
@@ -349,6 +396,8 @@ impl<'c> Gen<'c> {
             let whole = quote!(#(#lets)* #e);
             let init = match self.free_step(&whole, &ge.ports) {
                 Some((params, args, body)) if !self.is_copy(&tr) => {
+                    // (one expression no other struct makes is written in the cell, `tidy`)
+                    self.in_place_fns.insert(slot.to_string());
                     self.out.helpers.push(quote! {
                         fn #slot(#(#params),*) -> #ty {
                             #body

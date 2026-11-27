@@ -47,6 +47,16 @@ const UNITS_TOUR: &str = include_str!("../../../examples/tour/11_units.notebook"
 
 const TOUR: &str = "examples/tour";
 
+// Programs on events (`examples/events/`): one piece each, with a page to click.
+const EV_RECEIVERS: &str = include_str!("../../../examples/events/01_receivers.notebook");
+const EV_SENDERS: &str = include_str!("../../../examples/events/02_senders.notebook");
+const EV_MACHINES: &str = include_str!("../../../examples/events/03_machines.notebook");
+const EV_WATCHING: &str = include_str!("../../../examples/events/04_watching.notebook");
+const EV_OUTSIDE: &str = include_str!("../../../examples/events/05_outside.notebook");
+const EV_LISTS: &str = include_str!("../../../examples/events/06_lists.notebook");
+
+const EVENTS: &str = "examples/events";
+
 /// The examples, in the order of the menu.
 pub const EXAMPLES: &[Example] = &[
     Example {
@@ -114,6 +124,42 @@ pub const EXAMPLES: &[Example] = &[
         title: "Tour 11: a library included, the units (sections 11 and 12)",
         source: UNITS_TOUR,
         dir: TOUR,
+    },
+    Example {
+        id: "ev-receivers",
+        title: "Events 1: receivers, own mail and a channel (click it)",
+        source: EV_RECEIVERS,
+        dir: EVENTS,
+    },
+    Example {
+        id: "ev-senders",
+        title: "Events 2: senders, one event, several, back to the sender",
+        source: EV_SENDERS,
+        dir: EVENTS,
+    },
+    Example {
+        id: "ev-machines",
+        title: "Events 3: a machine, a thermostat with Init and before",
+        source: EV_MACHINES,
+        dir: EVENTS,
+    },
+    Example {
+        id: "ev-watching",
+        title: "Events 4: watching values, Watch and When",
+        source: EV_WATCHING,
+        dir: EVENTS,
+    },
+    Example {
+        id: "ev-outside",
+        title: "Events 5: the outside world, a file read and a timer",
+        source: EV_OUTSIDE,
+        dir: EVENTS,
+    },
+    Example {
+        id: "ev-lists",
+        title: "Events 6: things in a list, id[n], OrderedMap, on_removed",
+        source: EV_LISTS,
+        dir: EVENTS,
     },
     Example {
         id: "units",

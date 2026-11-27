@@ -2785,6 +2785,51 @@ stages, each with the workspace's tests.
   refused as "`the test: true`"; a loop body with a `let` kept as a `fn` (`ids.contains(&c.user)`
   in the target); a filter then a map as two loops with a `Vector` between; steps named by
   their term (`s215`); `fields_by_name`'s `flat` cell (and its `same_0`), for the designer.
+
+## Codegen loop 3: the waste loop 2 left (2026-11-27, branch `codegen-loop-3`)
+
+- **Measured:** `members` 1.25 → 1.17, `page` 1.11 → 0.97, `picks` 1.20 → 1.18, `lists` 1.18 →
+  1.16, `ordered_map` 1.39 → 1.37, `tagged` 0.68 → 0.66, `shares` 1.13 → 1.14 (layout of a
+  cell's work written in the cell); the others and the event targets unchanged. Ceilings in
+  `targets_compare.rs` lowered (`shares` raised to 1.15, why there), required patterns added.
+  Table and rules in `crates/graph-codegen/tests/targets/README.md`, "Codegen loop 3".
+- **Rules (`graph-codegen`, `graph-compiler`):**
+  - A member compared with a list's members is `contains` (graph-runtime's `Vector` has
+    `contains` too, so a list lent as a slice reads the same); one number among known
+    numbers or ranges is `matches!` (`num_among`).
+  - `tidy`: `inline_small_fns` runs until nothing changes (a small `fn` called in another
+    small `fn` is inlined once that one is), outside the struct modules too, never across a
+    module's scope, only for private `fn`s, never for a `fn` whose format string names a
+    parameter in a hole; a lone `matches!` is a `fn`'s expression and parameters are put in
+    a macro's arguments; a bare name in a macro (`cells [names]`) is no call; a `let` of a
+    field read once is the field (`let_of_field_read_once`); `x.to_string()` in a plain `{}`
+    hole is `x`.
+  - `plan` (`graph-compiler/src/graph.rs`, `walked_with`): a map or a filter read once by a
+    walk (map, filter, `all`, `sum`, `join`) that reads no input the list does not has no slot;
+    the generator writes the two as one iterator (`walk_iter`, `each_parts_over`).
+  - Names (`Cx::name_term`, `weak_names`): a field the program writes, and the library does
+    not, names the value on any struct (`written_by_program` replaces `of_library`); a library
+    field the program reads names it weakly (`menu.at` is `at`); the map a choice gives is
+    named for its field.
+  - A refusal of a condition on each member says what fails (`show_each`), for a struct's
+    condition and a set of lists.
+  - A unique map is built by `get` then `insert` (the key copied only into the map).
+  - `lazy.rs`: a step one step reads, with the same inputs, is hosted in it (no cell); a
+    choice of known texts in a few operations is a `&'static str` getter with no cell; a
+    cell's one-expression work of inputs is written in the cell (`IN_PLACE`); a hosted step
+    the work does not name is not worked out; a block is not put in another.
+- **Tests:** `crates/graph/tests/target_rules.rs` (`a_test_of_each_member_is_written_in_the_loop_and_said_in_the_refusal`,
+  `a_list_one_walk_reads_is_walked_with_it`, `a_step_is_named_for_the_field_it_is`; loop 2's
+  slice test now checks the slice read in the loop); `tidy` tests
+  (`small_fns_are_written_where_they_are_called_however_they_nest`, `a_modules_fn_is_its_own`,
+  `a_text_made_to_be_written_is_not_made`).
+- **Left:** layout (`Refusal::new`, long signatures); `fields_by_name`'s `flat` (designer);
+  targets disagree on `.iter()` vs `.as_slice().iter()` for a `VecList` and on naming a
+  member list's set type; a step `fn` takes the store where the target takes a slice; a
+  join hosted in a format is copied, not written in place; steps no field names (`page`'s
+  `s6104`/`s6115`, `counter`'s `s41`/`s44`); a sum's widening as a second `map`; the event
+  `App`'s structure (event generator).
+
 ## Event fixes: matching, per-step sending, keyed lists on the page (2026-11-27, branch `ev-fix`)
 
 - **`a: AttributeChanged` never matched on the page.** Not a fault in matching: with
@@ -2952,3 +2997,54 @@ stages, each with the workspace's tests.
 - **Left:** the page (`events_page.rs`), things made while running that send, listen, watch
   or are `Machine`s, rule 17's single field, and the old state model (TODO.md, "State and
   events").
+
+## 2026-11-27 — The event examples and the book, reviewed (branch `ev-review`)
+
+A review of every example and book page about state, events, the page, identity, `??`,
+indexing from the end and `OrderedMap`, against what is built and the designer's taste
+(plain words, one idea per piece, no plumbing in user code), with an example of each piece.
+
+**The book's State chapter, one idea per page.** "Receivers and senders" and "The outside
+world" each held several ideas; the chapter is now Receivers (own mail, a channel and another
+thing, only the newest), Senders (one event or none, several back to the sender, passing an
+event on to two places, replies), Things in a list (`id[n]` rows in an `OrderedMap`),
+Machines (a door, a thermostat with two kept fields, a filter; `Init`, `before`, `states`),
+Watching values (`Watch`, `When`), A run (`App::new` and `handle`, the order of a run, what
+a step sees, a run that never ends), The outside world (a file read and its reply, a timer
+while a door is open, an HTTP client), and The page (the first page, `SetText`,
+`SetAttribute`, a keyed list whose rows leave by `on_removed`, clicks, hosts). Every example
+is run by `the_state_chapter_runs` (crates/graph/tests/book_examples.rs), which hands each
+page's program events and checks what it shows and sends, the ordering of a run included.
+
+Corrected on the way: the Machines page's fold `{ ..before, total: before.total + p.amount }`
+does not work as built (the copy's own `before` is read; OPEN_QUESTIONS 101), so the table
+gives every kept field and the page explains `^before`; "what a step sees" is built for what
+a sender sends and not for a machine's kept fields (said in Not built yet, with the test
+that shows the order for a sender); a cycle the compiler could prove endless is not refused
+when building (said so); the file viewer's event is `Load`, not `Open`, which the door's
+state already names.
+
+**Programs on events, six notebooks** (`examples/events/`, in the web REPL's Examples menu as
+"Events 1" to "Events 6", and in the walkthrough): receivers, senders, a machine, watching,
+the outside world, things in a list, each a short program ending in a page to click. A
+browser suite (`crates/graph-web/tests/browser/event_examples.mjs`) opens each and clicks it.
+
+**TodoMVC without a reducer.** Its list was a `Machine` wrapping a `step: { was, message, now
+}` over a `Model` and a `Message`; now the todos are the machine's one kept field, each arm
+reads `before`, a todo's number is the number of the step that added it (so no `next`), and
+the filter, the todo being edited and the theme follow from the newest events. The guard that
+an edit is saved only while its todo is the one edited is gone: the host already hands
+nothing in for a box no longer on the page (the test `edit_keep_cancel_and_empty_deletes`).
+The old runner's test that exported TodoMVC's `step` is removed with it.
+
+**Traps met** (TODO.md, "Traps met while writing the event examples"): the copy's `before`;
+a field that reads its own name (`editing: editing == …`) giving an `E-NARROW` inside the
+prelude reported at a line of the program's file that does not exist; `W-ARM-NEVER` on arms
+over kinds of events, met again; a machine's kept field reading another thing seeing it after
+the run; handing a client in needing `client.id`; a long file's text on a page past the
+budget. No compiler code was changed.
+
+Tests: graph-syntax `book_parse` 23 passed; graph `book_examples` 58 passed (6 ignored);
+cargo-graph all passed (the examples test lints the six notebooks' programs, `05_outside` in
+`WARNED` for `W-ARM-NEVER`); graph-web `examples` 2, `book` 5, `todomvc` 9 passed; the
+browser suite `event_examples.mjs` all passed.

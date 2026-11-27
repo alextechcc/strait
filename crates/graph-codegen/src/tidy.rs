@@ -39,6 +39,15 @@ fn tidy_file(ts: TokenStream) -> TokenStream {
     };
     Locals.visit_file_mut(&mut f);
     Tidy.visit_file_mut(&mut f);
+    // (the items outside every struct's module: a set's test is written where it is made)
+    for _ in 0..4 {
+        if !inline_small_fns(&mut f.items) {
+            break;
+        }
+        for it in f.items.iter_mut() {
+            Tidy.visit_item_mut(it);
+        }
+    }
     SaidTypes.visit_file_mut(&mut f);
     Lossless.visit_file_mut(&mut f);
     AndInOr.visit_file_mut(&mut f);
@@ -628,7 +637,12 @@ impl VisitMut for Tidy {
     fn visit_item_mod_mut(&mut self, m: &mut syn::ItemMod) {
         visit_mut::visit_item_mod_mut(self, m);
         if let Some((_, items)) = &mut m.content {
-            if inline_small_fns(items) {
+            // (a small `fn` whose call was in another small `fn` is inlined on the next
+            // round, once that one is written where it is called)
+            for _ in 0..4 {
+                if !inline_small_fns(items) {
+                    break;
+                }
                 // (what the calls now read as, tidied where they are)
                 for it in items.iter_mut() {
                     self.visit_item_mut(it);
@@ -669,6 +683,7 @@ impl VisitMut for Tidy {
         drop_rebindings(b);
         drop_unread_tests(b);
         let_read_once(b);
+        let_of_field_read_once(b);
     }
 
     fn visit_expr_mut(&mut self, e: &mut Expr) {
@@ -854,6 +869,36 @@ impl VisitMut for Tidy {
                         }
                     }
                 }
+                // a text made to be written where every hole is a plain `{}`: written as it
+                // is (`x.to_string()` writes what `x` does)
+                let plain_holes = match args.iter().nth(at) {
+                    Some(Expr::Lit(ExprLit { lit: Lit::Str(l), .. })) => {
+                        let v = l.value();
+                        let mut ok = true;
+                        let mut it = v.chars().peekable();
+                        while let Some(c) = it.next() {
+                            if c == '{' {
+                                if it.peek() == Some(&'{') {
+                                    it.next();
+                                    continue;
+                                }
+                                let hole: String = it.by_ref().take_while(|c| *c != '}').collect();
+                                ok &= !hole.contains(':');
+                            }
+                        }
+                        ok
+                    }
+                    _ => false,
+                };
+                if plain_holes {
+                    for a in args.iter_mut().skip(at + 1) {
+                        if let Expr::MethodCall(mc) = a {
+                            if mc.method == "to_string" && mc.args.is_empty() && mc.turbofish.is_none() {
+                                *a = (*mc.receiver).clone();
+                            }
+                        }
+                    }
+                }
                 inline_names(&mut args, at);
                 m.tokens = args.into_token_stream();
             }
@@ -1003,17 +1048,17 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
     impl VisitMut for Count {
         fn visit_expr_call_mut(&mut self, c: &mut syn::ExprCall) {
             if let Expr::Path(p) = &*c.func {
-                if let Some(id) = p.path.get_ident() {
+                if let Some(id) = p.path.segments.last().map(|s| &s.ident) {
                     *self.0.entry(id.to_string()).or_default() += 1;
                 }
             }
             visit_mut::visit_expr_call_mut(self, c);
         }
         fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+            // (called in a macro: not inlined)
             let mut n = std::collections::BTreeSet::new();
-            crate::token_idents(m.tokens.clone(), &mut n);
+            called_in_macro(m.tokens.clone(), &mut n);
             for i in n {
-                // (named in a macro: not inlined)
                 *self.0.entry(i).or_default() += 2;
             }
         }
@@ -1042,15 +1087,24 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
         let in_place_once = counts.get(&name_here) == Some(&1)
             && matches!(f.vis, syn::Visibility::Inherited)
             && IN_PLACE.with(|s| s.borrow().contains(&name_here));
+        // (only the expansion's own helpers: a `fn` the program exports stays)
         if !(ret_scalar || in_place_once)
+            || !matches!(f.vis, syn::Visibility::Inherited)
             || !f.sig.generics.params.is_empty()
             || f.sig.asyncness.is_some()
             || f.sig.unsafety.is_some()
         {
             continue;
         }
-        let [syn::Stmt::Expr(body, None)] = f.block.stmts.as_slice() else {
-            continue;
+        // (a macro alone, `matches!(…)`, is a statement of its own to `syn`)
+        let as_expr;
+        let body = match f.block.stmts.as_slice() {
+            [syn::Stmt::Expr(body, None)] => body,
+            [syn::Stmt::Macro(m)] if m.semi_token.is_none() && m.attrs.is_empty() => {
+                as_expr = Expr::Macro(syn::ExprMacro { attrs: Vec::new(), mac: m.mac.clone() });
+                &as_expr
+            }
+            _ => continue,
         };
         // (a block of one expression is that expression)
         let mut body = body;
@@ -1080,6 +1134,21 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
             })
             .collect();
         let Some(params) = params else { continue };
+        // (a parameter a format string names in its holes, `{n:>4}`, is not an argument to
+        // put in its place)
+        fn named_in_text(ts: TokenStream, ps: &[String]) -> bool {
+            ts.into_iter().any(|t| match t {
+                proc_macro2::TokenTree::Literal(l) => {
+                    let s = l.to_string();
+                    ps.iter().any(|p| s.contains(&format!("{{{p}}}")) || s.contains(&format!("{{{p}:")))
+                }
+                proc_macro2::TokenTree::Group(g) => named_in_text(g.stream(), ps),
+                _ => false,
+            })
+        }
+        if named_in_text(body.to_token_stream(), &params) {
+            continue;
+        }
         let name = f.sig.ident.to_string();
         let mut inner = std::collections::BTreeSet::new();
         crate::token_idents(body.to_token_stream(), &mut inner);
@@ -1104,8 +1173,11 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
     if small.is_empty() {
         return false;
     }
-    struct Inline<'a>(&'a [(String, Vec<String>, Expr)], &'a std::collections::BTreeSet<String>);
+    struct Inline<'a>(&'a [(String, Vec<String>, Expr)], &'a std::collections::BTreeSet<String>, bool);
     impl VisitMut for Inline<'_> {
+        // (a module's names are its own: a call there is to its own `fn` of that name)
+        fn visit_item_mod_mut(&mut self, _: &mut syn::ItemMod) {}
+
         fn visit_expr_mut(&mut self, e: &mut Expr) {
             visit_mut::visit_expr_mut(self, e);
             let Expr::Call(c) = e else { return };
@@ -1127,8 +1199,12 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
                     }
                     crate::token_idents(a.to_token_stream(), &mut in_args);
                 }
+                // (the parameters are what the arguments replace)
                 let mut in_body = std::collections::BTreeSet::new();
                 crate::token_idents(body.to_token_stream(), &mut in_body);
+                for p in params {
+                    in_body.remove(p);
+                }
                 if in_args.iter().any(|n| in_body.contains(n)) {
                     return;
                 }
@@ -1137,29 +1213,32 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
             Subst(params, &args).visit_expr_mut(&mut b);
             Tidy.visit_expr_mut(&mut b);
             *e = b;
+            self.2 = true;
         }
     }
+    let mut inlined = false;
     for it in items.iter_mut() {
         if let syn::Item::Fn(f) = it {
             if small.iter().any(|s| f.sig.ident == s.0) {
                 continue;
             }
         }
-        Inline(&small, &once).visit_item_mut(it);
+        let mut v = Inline(&small, &once, false);
+        v.visit_item_mut(it);
+        inlined |= v.2;
     }
     // what nothing calls any more
     struct Calls(std::collections::BTreeSet<String>);
     impl VisitMut for Calls {
-        fn visit_expr_call_mut(&mut self, c: &mut syn::ExprCall) {
-            if let Expr::Path(p) = &*c.func {
-                if let Some(id) = p.path.get_ident() {
-                    self.0.insert(id.to_string());
-                }
+        // (a `fn` named as a value, `.map(f)`, is named too)
+        fn visit_expr_path_mut(&mut self, p: &mut syn::ExprPath) {
+            if let Some(id) = p.path.segments.last().map(|s| &s.ident) {
+                self.0.insert(id.to_string());
             }
-            visit_mut::visit_expr_call_mut(self, c);
+            visit_mut::visit_expr_path_mut(self, p);
         }
         fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
-            crate::token_idents(m.tokens.clone(), &mut self.0);
+            called_in_macro(m.tokens.clone(), &mut self.0);
         }
     }
     let mut calls = Calls(Default::default());
@@ -1179,7 +1258,33 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
         }
         _ => true,
     });
-    true
+    inlined
+}
+
+/// The names a macro's arguments call (`f(…)`): a bare name (`cells [names, at]`, the
+/// struct's cells) is not a `fn` called.
+fn called_in_macro(ts: TokenStream, out: &mut std::collections::BTreeSet<String>) {
+    use proc_macro2::{Delimiter, TokenTree};
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    for (i, t) in v.iter().enumerate() {
+        match t {
+            TokenTree::Ident(id) if matches!(v.get(i + 1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis) => {
+                out.insert(id.to_string());
+            }
+            TokenTree::Group(g) => called_in_macro(g.stream(), out),
+            _ => {}
+        }
+    }
+}
+
+/// The name `let name … = …;` binds.
+pub(crate) fn own_let_name(ts: &TokenStream) -> Option<String> {
+    use proc_macro2::TokenTree;
+    let mut it = ts.clone().into_iter();
+    match (it.next(), it.next()) {
+        (Some(TokenTree::Ident(l)), Some(TokenTree::Ident(n))) if l == "let" => Some(n.to_string()),
+        _ => None,
+    }
 }
 
 /// Whether these tokens are a value read where it is (`is_place`).
@@ -1229,6 +1334,101 @@ fn let_read_once(b: &mut syn::Block) {
     let mut t = tail.clone();
     Subst(&[name], &[(*init.expr).clone()]).visit_expr_mut(&mut t);
     b.stmts = vec![syn::Stmt::Expr(t, None)];
+}
+
+/// `{ …; let x = p.f; tail }` where `p.f` is a field of a name and `tail` reads `x` once:
+/// `tail` with the field in place of `x` (a person writes `matches!(c.user, 3 | 5)`, not a
+/// local of the field first). Read in a macro's arguments too.
+fn let_of_field_read_once(b: &mut syn::Block) {
+    loop {
+        let n = b.stmts.len();
+        if n < 2 {
+            return;
+        }
+        let (syn::Stmt::Local(l), syn::Stmt::Expr(tail, None)) = (&b.stmts[n - 2], &b.stmts[n - 1]) else {
+            return;
+        };
+        let pat = match &l.pat {
+            syn::Pat::Type(pt) => &*pt.pat,
+            p => p,
+        };
+        let (syn::Pat::Ident(pi), Some(init)) = (pat, &l.init) else { return };
+        if pi.by_ref.is_some() || pi.mutability.is_some() || init.diverge.is_some() || !l.attrs.is_empty() {
+            return;
+        }
+        fn field_chain(e: &Expr) -> bool {
+            match e {
+                Expr::Path(p) => p.path.get_ident().is_some(),
+                Expr::Field(f) => field_chain(&f.base),
+                _ => false,
+            }
+        }
+        if !matches!(&*init.expr, Expr::Field(_)) || !field_chain(&init.expr) {
+            return;
+        }
+        let name = pi.ident.to_string();
+        let tail_ts = tail.to_token_stream();
+        if read_count(tail_ts.clone(), &name) != 1 || crate::ident_count(tail_ts.clone(), &name) != 1 {
+            return;
+        }
+        // (nor when a format string names it in a hole)
+        fn in_text(ts: TokenStream, n: &str) -> bool {
+            ts.into_iter().any(|t| match t {
+                proc_macro2::TokenTree::Literal(l) => {
+                    let s = l.to_string();
+                    s.contains(&format!("{{{n}}}")) || s.contains(&format!("{{{n}:"))
+                }
+                proc_macro2::TokenTree::Group(g) => in_text(g.stream(), n),
+                _ => false,
+            })
+        }
+        if in_text(tail_ts.clone(), &name) {
+            return;
+        }
+        let with = init.expr.to_token_stream();
+        let Ok(t) = syn::parse2::<Expr>(read_as(tail_ts, &name, &with)) else { return };
+        b.stmts.truncate(n - 2);
+        b.stmts.push(syn::Stmt::Expr(t, None));
+    }
+}
+
+/// How many times a name is read in the tokens (not as a field: `x.name`).
+fn read_count(ts: TokenStream, name: &str) -> usize {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    v.iter()
+        .enumerate()
+        .map(|(i, t)| match t {
+            TokenTree::Ident(id) if id == name => {
+                usize::from(!(i > 0 && matches!(&v[i - 1], TokenTree::Punct(p) if p.as_char() == '.')))
+            }
+            TokenTree::Group(g) => read_count(g.stream(), name),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Each read of a name (not a field of that name) as `with`.
+fn read_as(ts: TokenStream, name: &str, with: &TokenStream) -> TokenStream {
+    use proc_macro2::{Group, TokenTree};
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out = Vec::new();
+    for (i, t) in v.iter().enumerate() {
+        match t {
+            TokenTree::Ident(id)
+                if id == name && !(i > 0 && matches!(&v[i - 1], TokenTree::Punct(p) if p.as_char() == '.')) =>
+            {
+                out.extend(with.clone());
+            }
+            TokenTree::Group(g) => {
+                let mut ng = Group::new(g.delimiter(), read_as(g.stream(), name, with));
+                ng.set_span(g.span());
+                out.push(TokenTree::Group(ng));
+            }
+            t => out.push(t.clone()),
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// A value read where it is: a name, a field of one, a borrow or copy of one.
@@ -1302,6 +1502,18 @@ impl VisitMut for Subst<'_> {
             }
         }
         visit_mut::visit_field_value_mut(self, f);
+    }
+
+    // (a macro's arguments are tokens: each parameter read there is its argument, in
+    // parentheses unless it is a name or a field of one)
+    fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+        let mut ts = m.tokens.clone();
+        for (n, a) in self.0.iter().zip(self.1) {
+            let simple = matches!(a, Expr::Path(_) | Expr::Field(_)) && is_place(a);
+            let with = if simple { a.to_token_stream() } else { quote::quote!((#a)) };
+            ts = read_as(ts, n, &with);
+        }
+        m.tokens = ts;
     }
 }
 
@@ -1655,6 +1867,58 @@ mod tests {
         // not one the generator said it could not name
         let out = tidied(src, &[]);
         assert!(out.contains("fn condition"), "{out}");
+    }
+
+    /// (codegen loop 3) A small `fn` called in another that is written where it is called
+    /// is written there too, on the next round; a `matches!` alone is the body's
+    /// expression, its parameter put in the macro's arguments; a field bound and read once
+    /// is read where it is; outside every module too; a bare name in a macro (`cells
+    /// [names]`) is no call.
+    #[test]
+    fn small_fns_are_written_where_they_are_called_however_they_nest() {
+        let src = quote! {
+            fn member(p0: &C) -> bool { let s9: i32 = p0.user; matches!(s9, 3 | 5) }
+            fn condition(p0: &Vec<C>) -> bool { p0.iter().all(|x| member(x)) }
+            pub fn new(inputs: I) -> bool { condition(&inputs.cs) }
+            mod m {
+                fn names(xs: &Vec<C>) -> Vec<i32> { xs.iter().map(|x| x.user).collect() }
+                pub struct S;
+                impl S { pub fn names(&self) -> Vec<i32> { names(&self.xs) } }
+                impl_graph!(S, cells [names]);
+            }
+        };
+        let out = tidied(src, &["member", "condition", "names"]);
+        assert!(out.contains("inputs.cs.iter().all(|x| matches!(x.user, 3 | 5))"), "{out}");
+        assert!(!out.contains("fn member") && !out.contains("fn condition") && !out.contains("s9"), "{out}");
+        assert!(out.contains("self.xs.iter().map(|x| x.user).collect()") && !out.contains("fn names(xs"), "{out}");
+    }
+
+    /// A `fn` outside the modules is not written in place of a module's own `fn` of the
+    /// same name.
+    #[test]
+    fn a_modules_fn_is_its_own() {
+        let out = tidied(
+            quote! {
+                fn class(p0: i32) -> i32 { p0 + 1 }
+                pub fn top(x: i32) -> i32 { class(x) }
+                mod m {
+                    fn class(p0: i32) -> i32 { p0 * 2 }
+                    pub fn inner(x: i32) -> i32 { class(x) }
+                }
+            },
+            &[],
+        );
+        assert!(out.contains("x + 1") && out.contains("x * 2"), "{out}");
+    }
+
+    /// A value made a text only to be written in a plain `{}` hole is written as it is; a
+    /// hole with a spec (`{:>4}`) keeps the text.
+    #[test]
+    fn a_text_made_to_be_written_is_not_made() {
+        let out = tidied(quote! { fn f(k: &K) -> String { format!("key {}", k.key.to_string()) } }, &[]);
+        assert!(out.contains("format!(\"key {}\", k.key)"), "{out}");
+        let out = tidied(quote! { fn f(k: &K) -> String { format!("key {:>4}", k.key.to_string()) } }, &[]);
+        assert!(out.contains("to_string"), "{out}");
     }
 
     /// A loop's body the generator cannot name, one expression read once, is written in the

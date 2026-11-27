@@ -1,0 +1,43 @@
+//! # Events 2 of 6: senders
+//!
+//! A thing that answers what it hears is a `Sender`: its `events_out` is what the newest
+//! event it heard sends, each event to the address in its `to`. It is a list, so one event,
+//! several, or none (`[]`). (Book: State, "Senders".)
+
+include "../../crates/graph-html/html.graph";
+
+//! ## One event to another thing
+//!
+//! The score counts the `Point`s it hears. A click on the button goes to the button's
+//! thing, `bonus`, which sends the score one `Point`.
+
+Point:   { id };
+Pressed: { id };
+
+score: Receiver: Component: {
+    id,
+    points: events_in.len,
+    view:   h2: { body: f"{points} points" },
+};
+
+bonus: Receiver: Sender: Component: {
+    id,
+    events_out: match events_in[-1] { _: Pressed => [Point: { to: score }], _ => [] },
+    view:       button: { onclick: Pressed, body: "+1 point" },
+};
+
+//! ## Several, back to the sender
+//!
+//! An event with no `to` goes back to the thing that sent it. Each press of the bell sends
+//! the bell itself two `Ding`s.
+
+Ding: { id };
+
+bell: Receiver: Sender: Component: {
+    id,
+    dings:      [d for d: Ding in events_in].len,
+    events_out: match events_in[-1] { _: Pressed => [Ding, Ding], _ => [] },
+    view:       button: { onclick: Pressed, body: f"ring ({dings} dings)" },
+};
+
+page: BrowserPage: { id, view: div: { body: [score, bonus, bell] } }

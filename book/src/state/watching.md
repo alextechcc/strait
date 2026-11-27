@@ -66,23 +66,4 @@ cooled:    When: { id, condition: room.value <= 30, send: Cooled: { to: pager } 
 is sent once when the reading crosses 30 and `Cooled` once when it drops back, whichever
 event moved it. Nothing here hears the sensor or redoes the filter's arithmetic.
 
-## A run
-
-The runtime does two things only: it delivers events, and it runs `Watch`es. One handed-in
-event and everything it causes is a **run**:
-
-1. The event handed in is appended to the log.
-2. Each sender whose `events_in` gained it sends its `events_out`: appended in order, after
-   everything already in the log, with `from` its id. Senders are taken in the order each is
-   first reached: statements in written order, and within one, depth first. Each appended
-   event is handled the same way in turn, so all answers to one event come before any answer
-   to those answers.
-3. When none is left, every watch compares its value with what it last saw; each that changed
-   sends its `on_change`, in the order the watches are reached, and those are handled the same
-   way, until nothing changes.
-4. What is addressed to things outside the program is what `app.handle(e)` returns, in log
-   order, each with its `from`.
-
-A cascade that never ends (a thing that answers itself for ever) stops at the host's limit
-for one handed-in event, with an error naming the event: a bug in the program, not an event
-any program handles.
+When the watches look, and in what order, is [A run](a-run.md).

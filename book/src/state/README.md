@@ -32,8 +32,8 @@ events it sends to the world outside it (a file to read, a page to patch, a clie
 answer). Rust never reads the program's fields; it only carries out what it is sent.
 
 ```rust
-let (mut app, first) = App::new();              // hands in `Start`; what was sent at launch
-let out = app.handle(In::OnClick { to: To::Counter }); // one event; what it sent outside
+let (mut app, first) = App::new();                      // hands in `Start`; what launch sent
+let out = app.handle(In::OnClick { to: To::Counter });  // one event; what it sent outside
 ```
 
 **In is everything so far, because state needs the history. Out is only what the newest
@@ -44,50 +44,32 @@ event sends, because sending only ever needs now.**
 | the piece | `Receiver` | `Sender` |
 | where | `listens_to: [Address; _]`, chosen once | `to` on each event sent, chosen each time |
 | the field | `events_in`: every event received, oldest first | `events_out`: what the newest event sends |
-| when | as each event arrives | each time it handles an event: each one received, or a machine's each step |
+| when | as each event arrives | each time it handles an event |
+
+Every piece is opted into with `:`, and each is one idea:
+
+| Piece | Adds | One idea |
+| --- | --- | --- |
+| `Entity` | `id` | which thing ([Identity](../structs/identity.md)) |
+| `Receiver` | `listens_to`, `events_in` | hears what is sent to it, and to what it listens to |
+| `Sender` | `events_out` | sends the events the newest one causes |
+| `Machine` | `on`, `event`, `before`, `states` | its value follows from the value before and one event |
+| `Watch` | `value`, `on_change` | asks the runtime to send `on_change` each time `value` changes |
+| `BrowserPage` | `view` | what is shown: it sends the browser what changed |
 
 The pages of this chapter:
 
-- [Receivers and senders](receivers-and-senders.md): events, addresses, the log, who hears
-  what, and what a thing sends back.
+- [Receivers](receivers.md): events, addresses, the log, and who hears what.
+- [Senders](senders.md): what a thing sends back, and where it goes.
+- [Things in a list](things-in-a-list.md): rows that each hear their own events.
 - [Machines](machines.md): a value that follows from itself one event earlier (a door, a
-  filter).
-- [Watching values](watching.md): what the runtime watches after each event (`Watch`,
-  `When`), and the order a run handles events in.
-- [The outside world](the-outside-world.md): files, the clock, the browser and clients, as
-  things addressed like any thing.
+  filter, a thermostat).
+- [Watching values](watching.md): `Watch` and `When`, what the runtime watches.
+- [A run](a-run.md): one event handed in and everything it causes, in order.
+- [The outside world](the-outside-world.md): files, the clock and clients, as things
+  addressed like any thing.
+- [The page](the-page.md): a page that sends the browser only what changed.
 - [In Rust](in-rust.md): the `App` the compiler makes, which keeps only what its readers need.
 
-## Testing a run
-
-A run of events is a value too, so a test is written by giving the history by hand. A
-`Machine`'s kind holds the logic and an instance opts into receiving, so the kind can be
-given its `events_in` directly:
-
-```graph
-Push:   { id };
-Lock:   { id };
-Unlock: { id };
-Closed: id;
-Open:   id;
-Locked: id;
-
-Door: Machine: {
-    on: [Push, Lock, Unlock],
-    { state: Closed | Open | Locked }: match [before.state, event] {
-        [_, Init]        => { state: Closed },
-        [Closed, Push]   => { state: Open },
-        [Open, Push]     => { state: Closed },
-        [Closed, Lock]   => { state: Locked },
-        [Locked, Unlock] => { state: Closed },
-        _                => before,
-    },
-};
-
-check: (Door: { events_in: [Push, Push, Lock] }).state;
-check: Locked;
-```
-
-Two statements about one name both hold, so `check` is the result of the run and is also
-`Locked`. If the run gives anything else, `check` is nothing, and the program does not
-build. [Machines](machines.md) explains the door.
+A run of events is a value too, so a test gives a history by hand and states the result
+([Machines](machines.md) tests a door that way).
