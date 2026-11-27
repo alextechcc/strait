@@ -48,6 +48,10 @@ impl K {
     pub const fn get(&self) -> &String {
         &self.0
     }
+    /// The value, given back.
+    pub fn into_inner(self) -> String {
+        self.0
+    }
 }
 
 /// `flat`: the fields `x` and `z` of `p`.

@@ -398,6 +398,23 @@ impl Gen<'_> {
         r: &Repr,
         cx: &Ctx,
     ) -> G<TokenStream> {
+        self.store_field_as(x, k, r, false, cx)
+    }
+
+    /// `x.k`, a text, borrowed where the struct keeps it (`&*c.author`) when it is a text
+    /// of the struct's own: for a reader that only looks at it (a key looked up).
+    pub(crate) fn store_text_ref(&mut self, x: TermId, k: &Value, cx: &Ctx) -> G<TokenStream> {
+        self.store_field_as(x, k, &Repr::Str, true, cx)
+    }
+
+    fn store_field_as(
+        &mut self,
+        x: TermId,
+        k: &Value,
+        r: &Repr,
+        borrow: bool,
+        cx: &Ctx,
+    ) -> G<TokenStream> {
         let fields = self.struct_store(x).unwrap();
         let Value::Kw(key) = k else {
             return bug("a field that is not a name");
@@ -405,6 +422,10 @@ impl Gen<'_> {
         let Some((_, fstore)) = fields.iter().find(|f| f.0 == **key) else {
             return bug("a field the store does not keep");
         };
+        if borrow && fstore.is_some() {
+            let e = self.store_field_as(x, k, r, false, cx)?;
+            return Ok(quote!(&(#e)));
+        }
         let look = self.look_of(x, cx)?;
         let f = Ident::new(key, Span::call_site());
         let gs = gs();
@@ -427,6 +448,9 @@ impl Gen<'_> {
                     let lk = self.look_ty(&info.name);
                     quote!(<#lk<'_> as #shape>::#f(&#look))
                 };
+                if *r == Repr::Str && borrow {
+                    return Ok(quote!(&*#read));
+                }
                 if *r == Repr::Str {
                     return Ok(quote!(#read.to_string()));
                 }
@@ -1178,7 +1202,7 @@ impl Gen<'_> {
     }
 
     /// The number of members a pool (`PoolVec<T, N>`) holds at most.
-    fn pool_capacity(&self, r: &Repr) -> Option<i128> {
+    pub(crate) fn pool_capacity(&self, r: &Repr) -> Option<i128> {
         let Repr::Extern(id) = r else { return None };
         self.pool_size(*id)
     }

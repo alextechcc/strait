@@ -159,6 +159,42 @@ impl<'c> Gen<'c> {
             .collect();
         let mut inline_exprs: BTreeMap<String, TokenStream> = BTreeMap::new();
 
+        // a map read only where its pairs give no name two values, and that test: one cell,
+        // `None` when a name comes with two values (`option_maps`), when every step that
+        // reads the map reads it only on that side of a choice (no step between)
+        for (m, _) in self.maps.option_maps.clone() {
+            if !p.slots.contains(&m) {
+                continue;
+            }
+            self.maps.option_live.insert(m);
+            let ok = p.order.iter().filter(|s| **s != m && p.reads_slots[s].contains(&m)).all(|s| {
+                let mut seen = BTreeSet::new();
+                let mut stack = vec![*s];
+                while let Some(t) = stack.pop() {
+                    if t == m {
+                        return false;
+                    }
+                    if !seen.insert(t) || (t != *s && p.slots.contains(&t)) {
+                        continue;
+                    }
+                    if let Term::Select(c, x, y) = self.cx.terms[t as usize] {
+                        if let Some((gm, unique_is_a)) = self.option_guard(c) {
+                            if gm == m {
+                                stack.push(c);
+                                stack.push(if unique_is_a { y } else { x });
+                                continue;
+                            }
+                        }
+                    }
+                    stack.extend(self.cx.terms[t as usize].children());
+                }
+                true
+            });
+            if !ok {
+                self.maps.option_live.remove(&m);
+            }
+        }
+
         // the steps: a cell each, worked out on first read
         self.lazy = true;
         let cx = Ctx {
@@ -211,6 +247,8 @@ impl<'c> Gen<'c> {
             let slot = self.names.slot_names[&t].clone();
             let tr = self.repr(t)?;
             let ty = self.ty(&tr);
+            // (a map made in one pass with its test: `None` when a name comes twice)
+            let ty = if self.maps.option_live.contains(&t) { quote!(::core::option::Option<#ty>) } else { ty };
             self.out.clauses.clear();
             self.maps.gets.clear();
             self.out.guards_seen.clear();
@@ -322,7 +360,15 @@ impl<'c> Gen<'c> {
                 }
                 _ => quote!(|| { #whole }),
             };
-            methods.push(if tr == Repr::Str {
+            methods.push(if self.maps.option_live.contains(&t) {
+                let inner = self.ty(&tr);
+                quote! {
+                    #doc
+                    #vis fn #slot(&self) -> ::core::option::Option<&#inner> {
+                        self.#slot.get_or_init(#init).as_ref()
+                    }
+                }
+            } else if tr == Repr::Str {
                 quote! {
                     #doc
                     #vis fn #slot(&self) -> &str {
