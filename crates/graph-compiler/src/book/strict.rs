@@ -717,14 +717,19 @@ fn place_names(env: &Env) -> BTreeSet<String> {
 
 /// Whether a place (`env`) has a name of `names`: a field of a struct around it, or a name
 /// an arm made.
-fn place_has_any(env: &Env, names: &BTreeSet<String>) -> bool {
+fn place_has_any(env: &Env, names: &BTreeSet<String>, own_refined: bool) -> bool {
     let mut cur = Some(env);
+    let mut first = true;
     while let Some(e) = cur {
         let found = match &e.frame {
             Frame::Struct { group, .. } => {
                 let g = group.names.borrow();
                 names.iter().any(|n| g.contains(n))
             }
+            // (the fields of `A` in `A: { … }`, just around the braces, are the value's own:
+            // with `own_refined`, a name of them is not of the place. Further out, they are
+            // the fields of a value around, which is a place)
+            Frame::Refined(_) if own_refined && first => false,
             Frame::Refined(r) => names.iter().any(|n| r.contains(n)),
             Frame::Local(m) => names.iter().any(|n| m.contains_key(n)),
             Frame::Member { name, .. } => names.contains(name),
@@ -733,6 +738,8 @@ fn place_has_any(env: &Env, names: &BTreeSet<String>) -> bool {
         if found {
             return true;
         }
+        // (`A: B: { … }` puts one such frame for each, side by side)
+        first = first && matches!(e.frame, Frame::Refined(_));
         cur = e.parent.as_ref();
     }
     false
@@ -743,7 +750,9 @@ impl Ev {
     /// around it, or a name an arm made.
     pub(crate) fn mentions_place(&self, lit: &Lit, env: &Env) -> bool {
         let free = self.lit_free(lit);
-        !free.is_empty() && place_has_any(env, &free)
+        // (a program kept for a run of events: `A: { … }` reading `A`'s fields is a
+        // definition still, known by its place in the source, `vol.rs`)
+        !free.is_empty() && place_has_any(env, &free, self.vol_on())
     }
 
     /// The names a literal mentions freely: not counting names made inside it (its own

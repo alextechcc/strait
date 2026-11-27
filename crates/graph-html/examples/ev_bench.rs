@@ -72,35 +72,20 @@ fn main() {
     let t = Instant::now();
     let (mut run, first) = Running::from_file(&path).unwrap_or_else(|e| panic!("{e}"));
     let html = run.page_html("page").unwrap_or_else(|e| panic!("{e}"));
-    if std::env::var("TRACE").is_ok() {
-        let tr: Vec<String> = graph_compiler::book::events::trace_take().iter().map(|(k, t, n)| format!("{k} {t:.0}/{n}")).collect();
-        println!("   {}", tr.join(", "));
-    }
     println!("start: {:.0} ms, {} outs, page {} bytes, rss {:.0} MB (before {:.0} MB)", t.elapsed().as_secs_f64() * 1e3, first.len(), html.len(), resident_mb(), m0);
     if std::env::var("LOG").is_ok() {
         for l in run.log() {
             println!("   | {}", if l.len() > 200 { &l[..200] } else { &l });
         }
     }
-    let _ = graph_compiler::book::events::profile_take();
     let mut times = Vec::new();
     for i in 0..n {
         let e = event(i);
-        if i == n / 2 {
-            // (the profile is of the second half)
-            let _ = graph_compiler::book::events::profile_take();
-        }
         let t = Instant::now();
         let out = run.handle(&e).unwrap_or_else(|err| panic!("event {i} `{e}`: {err}"));
         let t_handle = t.elapsed().as_secs_f64() * 1e3;
-        let th = Instant::now();
         let html = run.page_html("page").unwrap_or_else(|e| panic!("{e}"));
-        let t_html = th.elapsed().as_secs_f64() * 1e3;
         let log = run.log();
-        if std::env::var("TRACE").is_ok() {
-            let tr: Vec<String> = graph_compiler::book::events::trace_take().iter().map(|(k, t, n)| format!("{k} {t:.0}/{n}")).collect();
-            println!("   page_html {t_html:.0}; {}", tr.join(", "));
-        }
         let ms = t.elapsed().as_secs_f64() * 1e3;
         times.push(ms);
         let commands: usize = out.iter().map(|o| if let Out::Patch { commands, .. } = o { commands.len() } else { 0 }).sum();
@@ -111,15 +96,6 @@ fn main() {
                 log.len(),
                 resident_mb()
             );
-        }
-    }
-    if std::env::var("GRAPH_PROFILE").is_ok() {
-        let all = graph_compiler::book::events::profile_take();
-        for (k, n) in all.iter().filter(|(k, _)| !k.starts_with("MISS")).take(40) {
-            println!("   prof {n:>9} {k}");
-        }
-        for (k, n) in all.iter().filter(|(k, _)| k.starts_with("MISS")).take(40) {
-            println!("   prof {n:>9} {k}");
         }
     }
     if !times.is_empty() {

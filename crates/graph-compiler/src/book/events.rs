@@ -414,11 +414,6 @@ struct LiveWatch {
 
 const MAX_WALK_DEPTH: usize = 200;
 
-thread_local! { pub static TRACE: std::cell::RefCell<HashMap<&'static str, (f64, usize)>> = std::cell::RefCell::new(HashMap::new()); }
-pub fn trace_add(k: &'static str, t: std::time::Instant) { let d = t.elapsed().as_secs_f64()*1e3; TRACE.with(|m| { let mut m = m.borrow_mut(); let e = m.entry(k).or_insert((0.0,0)); e.0 += d; e.1 += 1; }); }
-pub fn trace_count(k: &'static str, n: usize) { TRACE.with(|m| { let mut m = m.borrow_mut(); let e = m.entry(k).or_insert((0.0,0)); e.0 += n as f64; e.1 += 1; }); }
-pub fn profile_take() -> Vec<(String, u64)> { super::eval::profile_take() }
-pub fn trace_take() -> Vec<(&'static str, f64, usize)> { TRACE.with(|m| { let mut v: Vec<_> = m.borrow_mut().drain().map(|(k,(t,n))| (k,t,n)).collect(); v.sort_by(|a,b| b.1.partial_cmp(&a.1).unwrap()); v }) }
 
 fn sp() -> Span {
     Span::call_site()
@@ -615,13 +610,6 @@ impl App {
                 ev.vol_collect(&roots);
             }
         }
-        if std::env::var("TRACE").is_ok() {
-            if let Some((_, p)) = &self.at {
-                let ev = p.ev.borrow();
-                trace_count("alive", ev.made.alive());
-                trace_count("kept_twins", ev.twins.values().filter(|h| matches!(h, super::twins::Held::Kept(..))).count());
-            }
-        }
         // the watches, until nothing changes
         loop {
             let k = self.log.len();
@@ -680,19 +668,14 @@ impl App {
                 return Ok(());
             }
         }
-        let t0 = std::time::Instant::now();
         self.program_at(k + 1)?;
-        trace_add("step.program_at", t0);
-        let t0 = std::time::Instant::now();
         let (p_len, p) = self.at.take().unwrap();
         let mut heard = std::mem::take(&mut self.heard);
         let entry = self.log[k].clone();
         let (kinds, live_names) = (&self.kinds, &self.live_names);
         let log = &self.log[..=k];
         let r = p.request(|ev| -> R<(Vec<Entry>, bool, Hearing)> {
-            let tw = std::time::Instant::now();
             let (live, _) = walk(ev, kinds, live_names)?;
-            trace_add("step.walk", tw);
             let mut sent = Vec::new();
             let mut inside = false;
             let mut hearing = Hearing::default();
@@ -735,15 +718,7 @@ impl App {
             }
             Ok((sent, inside, hearing))
         });
-        {
-            let ev = p.ev.borrow();
-            trace_count("step.steps", ev.budget.steps as usize);
-            trace_count("made", ev.made.recorded());
-            trace_count("twins", ev.twins.len());
-            trace_count("terms", ev.cx.terms.len());
-        }
         self.at = Some((p_len, p));
-        trace_add("step.eval", t0);
         self.heard = heard;
         let (sent, inside, hearing) = r?;
         self.hearing = Some(hearing);
@@ -756,15 +731,10 @@ impl App {
     /// for each that changed. Whether any did.
     fn watches(&mut self) -> R<bool> {
         let n = self.log.len();
-        let t0 = std::time::Instant::now();
         self.program_at(n)?;
-        trace_add("watches.program_at", t0);
-        let t0 = std::time::Instant::now();
         let (p_len, p) = self.at.take().unwrap();
         let r = (|| -> R<Vec<Entry>> {
-            let tw = std::time::Instant::now();
             let found = p.request(|ev| walk(ev, &self.kinds, &self.live_names).map(|(_, w)| w))?;
-            trace_add("watches.walk", tw);
             let mut out = Vec::new();
             for w in found {
                 let kept = self.watched.get(&w.key).map(|(_, v)| v.clone());
@@ -813,7 +783,6 @@ impl App {
             Ok(out)
         })();
         self.at = Some((p_len, p));
-        trace_add("watches.eval", t0);
         let out = r?;
         let any = !out.is_empty();
         self.log.extend(out);
@@ -917,7 +886,7 @@ impl App {
 
 /// A machine's states before the one just before its newest (`before.before` and earlier)
 /// are no longer kept worked out: `states` still holds them, and a field of one read is
-/// worked out again. (The kept program, `vol.rs`: what a step reads is `before`.)
+/// worked out again (from its kept `steps`). (The kept program, `vol.rs`: what a step reads is `before`.)
 fn let_go_of_history(ev: &mut Ev, live: &[Live]) {
     let Some(machine) = library_literal(ev, "Machine") else { return };
     let held = |sv: &Rc<StructV>, f: &str| -> Option<Rc<StructV>> {
@@ -934,32 +903,15 @@ fn let_go_of_history(ev: &mut Ev, live: &[Live]) {
         }
         let Some(b) = held(&sv, "before") else { continue };
         if let Some(c) = held(&b, "before") {
-            // its fields but what it received (whether it has a value stays known, so a list
-            // of states holding it is not worked out again); and those of the value it was
-            // copied from, a state of an earlier round, which its scope holds
-            let mut olds = vec![c.clone()];
-            for p in &c.pieces {
-                if let Piece::Lit { env, copied: false, .. } = p {
-                    let mut cur = Some(env);
-                    while let Some(e) = cur {
-                        if let super::val::Frame::Struct { this, .. } = &e.frame {
-                            if !Rc::ptr_eq(this, &sv) && !Rc::ptr_eq(this, &b) {
-                                olds.push(this.clone());
-                            }
-                        }
-                        cur = e.parent.as_ref();
-                    }
+            // its fields but what it was given (whether it has a value stays known, so a list
+            // of states holding it is not worked out again)
+            let mut memo = std::mem::take(&mut *c.memo.borrow_mut());
+            for f in c.key_given.borrow().iter() {
+                if let Some(v) = memo.remove(f) {
+                    c.memo.borrow_mut().insert(f.clone(), v);
                 }
             }
-            for o in olds {
-                let mut memo = std::mem::take(&mut *o.memo.borrow_mut());
-                let kept = memo.remove("events_in");
-                if let Some(k) = kept {
-                    o.memo.borrow_mut().insert("events_in".to_string(), k);
-                }
-                o.root_fields.borrow_mut().take();
-                drop(memo);
-            }
+            drop(memo);
         }
     }
 }

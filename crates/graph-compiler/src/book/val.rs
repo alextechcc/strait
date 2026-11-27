@@ -373,6 +373,10 @@ pub struct StructV {
     pub twin: RefCell<Option<Rc<StructV>>>,
     /// Whether this value has been looked for among the values needed before (`twins.rs`).
     pub keyed: Cell<bool>,
+    /// Whether it was found to have no key (`twins.rs`).
+    pub keyless: Cell<bool>,
+    /// The fields its key holds the values of (`twins.rs`): what it was given.
+    pub key_given: RefCell<Vec<String>>,
     /// The `:`s this value was made by (`A: B`, section 3, "Combining"): which of its pieces
     /// came from `A` and which from `B`. A field `A` says something about may only be
     /// narrowed by `B`; that is checked where the field is worked out (`eval.rs`,
@@ -513,6 +517,8 @@ impl StructV {
             state: RefCell::new(None),
             twin: RefCell::new(None),
             keyed: Cell::new(false),
+            keyless: Cell::new(false),
+            key_given: RefCell::new(Vec::new()),
             refines: RefCell::new(Vec::new()),
             place: RefCell::new(None),
             read_log: RefCell::new(None),

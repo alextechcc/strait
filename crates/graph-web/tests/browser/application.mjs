@@ -290,7 +290,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await page.fill("#apeventtext", 'NewTodo: { to: todomvc, value: "Milk" }');
   await page.click("#apeventform button[type=submit]");
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event handed in from the tab changes the page in its cell");
-  check(await until(async () => /NewTodo/.test(await page.locator("#apeventlist").innerText()) && /browser: Insert/.test(await page.locator("#apeventlist").innerText()), 5000), `todomvc: the event is listed with what it sent (${await page.locator("#apeventlist").innerText()})`);
+  check(await until(async () => /NewTodo/.test(await page.locator("#apeventlist").innerText()) && /browser: .*Insert/.test(await page.locator("#apeventlist").innerText()), 5000), `todomvc: the event is listed with what it sent (${await page.locator("#apeventlist").innerText()})`);
   check(/NewTodo/.test(await page.locator("#apeventlog").textContent()), "todomvc: and it is in the log");
   check(errors.length === 0, `todomvc: nothing throws ${JSON.stringify(errors)}`);
   await ctx.close();

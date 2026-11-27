@@ -342,9 +342,7 @@ fn case_10_a_timer_that_runs_only_while_a_door_is_open() {
     assert!(handle(&mut a, "Push: { to: garage }").is_empty());
 }
 
-#[test]
-fn a_machine_that_sends_answers_each_step_and_init_first() {
-    let src = r#"
+const STEPPER: &str = r#"
 Go: { id }; Noise: { id }; Hello: { id }; Went: { id, n: Int32 };
 Stepper: Machine: Receiver: Sender: {
     on: [Go],
@@ -357,6 +355,17 @@ Stepper: Machine: Receiver: Sender: {
 outside: Entity: { id };
 stepper: Stepper: { id };
 "#;
+
+const READS_OTHER: &str = r#"
+Bump: { id }; Go: { id };
+counter: Receiver: { id, count: events_in.len };
+Seen: Machine: { on: [Go], { at: Int32 }: match event { Init => { at: 0 }, _: Go => { at: counter.count } } };
+seen: Seen: Receiver: { id };
+"#;
+
+#[test]
+fn a_machine_that_sends_answers_each_step_and_init_first() {
+    let src = STEPPER;
     let (mut a, first) = App::new(src).unwrap_or_else(|e| panic!("{e}"));
     // `Init` is its first step, taken when the program starts
     let first: Vec<String> = first.iter().map(|s| s.to_string()).collect();
@@ -557,6 +566,17 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
         ALARM,
         &[H("Reading: { to: \"sensor\", value: 25 }"), H("Reading: { to: \"sensor\", value: 35 }"), H("Reading: { to: \"sensor\", value: 36 }"), H("Reading: { to: \"sensor\", value: 20 }")],
         &["room.value", "hot_alert.events_in.len"],
+    );
+    agree(
+        STEPPER,
+        &[H("Go: { to: stepper }"), H("Noise: { to: stepper }"), H("Go: { to: stepper }"), H("Go: { to: stepper }")],
+        &["stepper.n", "stepper.before.n", "stepper.states.len", "stepper.handled.len"],
+    );
+    // a step that reads another thing (as built: what compiling again gives)
+    agree(
+        READS_OTHER,
+        &[H("Bump: { to: counter }"), H("Go: { to: seen }"), H("Bump: { to: counter }"), H("Bump: { to: counter }"), H("Go: { to: seen }")],
+        &["seen.at", "seen.before.at", "counter.count"],
     );
     agree(
         &format!("{DOOR}{DOOR_LOG}"),

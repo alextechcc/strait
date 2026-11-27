@@ -413,20 +413,6 @@ impl Drop for Ev {
 
 const MAX_DEPTH: u32 = 200_000;
 
-thread_local! {
-    pub static PROFILING: Cell<bool> = Cell::new(std::env::var("GRAPH_PROFILE").is_ok());
-    pub static PROF_STACK: RefCell<Vec<String>> = RefCell::new(Vec::new());
-    pub static PROF: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
-}
-/// The steps spent in each field (by name and line), most first, and forgets them.
-pub fn profile_take() -> Vec<(String, u64)> {
-    PROF.with(|m| {
-        let mut v: Vec<(String, u64)> = m.borrow_mut().drain().collect();
-        v.sort_by(|a, b| b.1.cmp(&a.1));
-        v
-    })
-}
-
 impl Ev {
     pub fn new(program: &ast::Program) -> R<Ev> {
         let cx = Cx::new();
@@ -814,12 +800,6 @@ impl Ev {
     fn spend(&mut self, span: Span) -> R<()> {
         if let Some(e) = &self.budget.spent {
             return Err(e.clone());
-        }
-        if PROFILING.with(|p| p.get()) {
-            let top = PROF_STACK.with(|s| s.borrow().last().cloned());
-            if let Some(k) = top {
-                PROF.with(|m| *m.borrow_mut().entry(k).or_insert(0) += 1);
-            }
         }
         self.budget.steps += 1;
         let terms = self.cx.terms.len();
@@ -2250,6 +2230,12 @@ impl Ev {
                         // name keeps its meaning
                         let mut s2: BTreeSet<String> = (**skip).clone();
                         s2.extend(lit.written.iter().cloned());
+                        // (a program kept for a run of events: a piece whose every field the
+                        // copy replaces, and that says nothing else, is left out, so a copy of
+                        // a copy, `before` of `before`, is no bigger than the first, `vol.rs`)
+                        if self.vol_on() && l2.conds.is_empty() && l2.written.iter().all(|n| s2.contains(n)) {
+                            continue;
+                        }
                         pieces.push(Piece::Lit {
                             lit: l2.clone(),
                             skip: Rc::new(s2),
@@ -2644,7 +2630,9 @@ impl Ev {
                 format!("nothing says this struct has a field `{f}`"),
             );
         }
-        if self.vol.round != 0 && sv.read_log.borrow().as_ref().is_some_and(|r| r.contains(f)) {
+        // (a field the struct was given, which its key holds the value of, is what the struct
+        // is: reading it reads no log, whatever working it out read, `vol.rs`)
+        if self.vol.round != 0 && sv.read_log.borrow().as_ref().is_some_and(|r| r.contains(f)) && !sv.key_given.borrow().iter().any(|g| g == f) {
             self.vol_read();
         }
         match sv.memo.borrow().get(f) {
@@ -2699,14 +2687,6 @@ impl Ev {
         for k in &keys {
             self.active.push((*k, f.to_string()));
         }
-        let profiling = PROFILING.with(|p| p.get());
-        if profiling {
-            let line = sv.pieces.iter().find_map(|p| match p {
-                Piece::Lit { lit, skip, .. } if lit.written.contains(f) && !skip.contains(f) => Some(lit.line),
-                _ => None,
-            });
-            PROF_STACK.with(|s| s.borrow_mut().push(format!("{f}@{}", line.unwrap_or(0))));
-        }
         self.vol_push();
         let r = self.field_statements(sv, f, span, false);
         let (read_log, read_root) = self.vol_pop2();
@@ -2719,9 +2699,6 @@ impl Ev {
             if !rf.iter().any(|x| x == f) {
                 rf.push(f.to_string());
             }
-        }
-        if profiling {
-            PROF_STACK.with(|s| s.borrow_mut().pop());
         }
         for _ in &keys {
             self.active.pop();

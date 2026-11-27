@@ -25,13 +25,19 @@
 //! it from the statements.
 //!
 //! **A walk of a list that only grew.** A receiver's `events_in` walks the whole log, which
-//! grows each round. A list worked out a member at a time records whether working out its
-//! members read anything that follows from the log (`Gen::read_log`; each memo records the
-//! same of itself, `StructV::read_log`). When the same `for`, in the same place (the same
-//! statements' structs around it, by their places), walks a list that has only grown since
-//! the last list it made there, and that one's members read nothing from the log, the new
-//! list starts from the members of the last one (`seed`): they are the same values. So
-//! walking the log costs what it gained, not its length.
+//! grows each round. Each memo records whether its work read anything that follows from the
+//! log (`StructV::read_log`, `Gen::read_log`). A `for` worked out whole keeps what it walked
+//! and what it made of it (`walk_again`), by the `for` and the places of the structs around
+//! it. The next walk there, when the structs around are the same values (the same statement
+//! in another round is made of the same pieces), its members read nothing from the log, and
+//! the list begins with what the last one walked, starts from those members: they are the
+//! same values. So walking the log costs what it gained, not its length.
+//!
+//! **Letting go.** After each handed-in event the runtime lets go of what only saves work:
+//! twins not met for a few events, the record of the structs made, a machine's states two
+//! steps back (their fields), and, by a collector (`vol_collect`), the memos of structs
+//! nothing reaches (a memo's value can hold its struct again through a scope, a cycle never
+//! freed otherwise).
 
 use super::eval::{DefState, Ev};
 use super::val::*;
@@ -261,15 +267,20 @@ impl Ev {
     }
 
     /// Whether a twin `t` found by its key, made in an earlier round, is still the value: the
-    /// fields of it whose work read the log itself (a receiver's `events_in`) are worked out
-    /// again (a walk of the log goes on from where it stopped) and are what `t` holds. What
-    /// else `t` read that changes with the log, it read through those, or through names its
-    /// key holds the values of.
+    /// fields of it whose own work read the log (a receiver's `events_in`,
+    /// `StructV::root_fields`) are worked out again (a walk of the log goes on from where it
+    /// stopped). When they are what `t` holds, it is the value. When they are not, but nothing
+    /// else `t` has worked out read anything from the log (a machine's state one step back
+    /// reads its kept `steps`, not its `events_in`), it is the value still, those fields
+    /// forgotten to be worked out again. (What else `t` read that changes with the log, it read
+    /// through those, or through names its key holds the values of.)
     pub fn twin_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
         let fields: Vec<String> = match t.root_fields.borrow().as_ref() {
             Some(fs) => fs.to_vec(),
             None => return true,
         };
+        let mut now_all = Vec::new();
+        let mut changed = false;
         for f in fields {
             let held = match t.memo.borrow().get(&f) {
                 Some(Slot::Done(v)) => v.clone(),
@@ -278,9 +289,32 @@ impl Ev {
             self.vol_push();
             let now = self.field_statements(t, &f, span, false);
             self.vol_pop_alone();
-            match now {
-                Ok(now) if self.same_kept(&held, &now, 0) => {}
-                _ => return false,
+            let Ok(now) = now else { return false };
+            if !self.same_kept(&held, &now, 0) {
+                changed = true;
+            }
+            now_all.push((f, now));
+        }
+        !changed || self.refresh(t, now_all)
+    }
+
+    /// `t` given the values its fields that read the log have now (`now`), when none of its
+    /// other memos read anything from the log (but through what it was given, which its key
+    /// holds); `false` when one did. Whether it has a value stays known: a list of events
+    /// grown is one still.
+    fn refresh(&mut self, t: &std::rc::Rc<StructV>, now: Vec<(String, V)>) -> bool {
+        let roots: Vec<String> = now.iter().map(|(f, _)| f.clone()).collect();
+        let given = t.key_given.borrow().clone();
+        let reads = t.read_log.borrow();
+        let others = t.memo.borrow().keys().any(|f| !roots.contains(f) && !given.contains(f) && reads.as_ref().is_some_and(|r| r.contains(f)));
+        drop(reads);
+        if others || now.iter().any(|(_, v)| v.is_never()) {
+            return false;
+        }
+        let mut memo = t.memo.borrow_mut();
+        for (f, v) in now {
+            if let Some(Slot::Done(old)) = memo.insert(f, Slot::Done(v)) {
+                self.vol.graveyard.push(old);
             }
         }
         true
@@ -300,18 +334,6 @@ impl Ev {
             Held::Kept(s, _, used) => used.get() + ROUNDS_KEPT >= round || std::rc::Rc::strong_count(s) > 1,
             Held::Weakly(w) => w.strong_count() > 0,
         });
-        if std::env::var("TRACE").is_ok() {
-            let alive = self.made.alive();
-            super::events::trace_count("lg.alive", alive);
-            super::events::trace_count("lg.twins", self.twins.len());
-            super::events::trace_count("lg.twinkeys", self.twins.keys().map(|k| k.size()).sum());
-            super::events::trace_count("lg.walks", self.vol.walks.values().map(|ws| ws.iter().map(|w| w.items.len() + w.made.len()).sum::<usize>()).sum());
-            super::events::trace_count("lg.terms", self.cx.terms.len());
-            super::events::trace_count("lg.listviews", self.list_views.len());
-            super::events::trace_count("lg.strict", self.strict_memo.len() + self.open_memo.len());
-            super::events::trace_count("lg.warnings", self.warnings.len());
-            super::events::trace_count("lg.made_tags", self.made_tags.len());
-        }
     }
 
     /// Where a walk of `items` by the `for` `f` written at `env` starts, and what it has made
