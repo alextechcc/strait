@@ -27,6 +27,26 @@ REPL shows `match "my_counter" == topic_filter { … }`. What is left to build:
 - **Every pass shown to keep the meaning**, by tests: the generated code agrees with the
   evaluator, and a stepped app agrees with folding its history from nothing.
 
+## One root file: `graphlang.graph`
+
+Replace the prelude and the postlude with one file that wraps every program:
+
+```graph
+// graphlang.graph
+… everything the prelude has today …
+program: include "main.graph" as program_file;   // the app, as one struct
+sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s.events_out];
+… what the postlude would read (question 79's export and mode data) …
+```
+
+- No stages: the language has no order, so "before" and "after" were never real.
+- The library can read the program: `EventHandler`, the collector and `program` are names in
+  one file.
+- To settle while building: (1) `main.graph` sees the names around it, so reading `sent`
+  from the app needs a lint (or a scope it cannot reach); (2) the `Sound` rule the compiler
+  applies to every struct today is written on the include instead, so it is visible;
+  (3) targets differ by the libraries `main.graph` includes (`html.graph`), not by the root.
+
 ## State and events (design page: "Scan cycle state")
 
 - **`Stateful` as one step, run over the history**: `last`, `event_in`, `steps`, `now`.
