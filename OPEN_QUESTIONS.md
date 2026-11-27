@@ -804,6 +804,18 @@ struct uses (no syntax, but a hidden rule); (3) keep the book as written. Recomm
 
 ---
 
+## Decided 2026-11-27: a condition at the top of a file narrows, as one in braces does
+
+Today a statement whose left side is not a name (a condition, book "Conditions") narrows the
+names it mentions inside braces (`Span: { lo: Int32, hi: Int32, lo <= hi: true }`), but at the
+top of a file it is only checked: `fib.optim: { memoize: true };` fails with `E-NEVER` ("the
+compiler cannot see that the condition … holds") instead of narrowing `fib`. A file is a struct,
+so **a top-level condition narrows its names as one in braces does** (the designer: "add it
+yes"). `fib.optim.memoize: LRU: { depth: 1000 };` then means `fib: { optim: { memoize: LRU: {
+depth: 1000 } } };`, which is what a tuning file wants (CUE `fib: optim: memoize: …`, TOML and
+Nix dotted keys). A condition that leaves nothing is still `E-NEVER`. Being built (agent
+`top-conditions`).
+
 ## Decided 2026-11-27: two copies in one pair of braces must agree
 
 `{ ..a, ..b }`, where `a` and `b` both give a field: both hold, as two pieces of one definition
