@@ -24,3 +24,10 @@ This is the whole file, as the compiler reads it:
 ```graph
 {{#include ../../../crates/graph-compiler/src/book/prelude.graph}}
 ```
+
+The event system follows it, in a file of its own read with it as one library,
+`events.graph` ([State](../state/README.md)):
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/events.graph}}
+```

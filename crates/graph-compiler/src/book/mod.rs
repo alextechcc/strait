@@ -24,6 +24,7 @@ pub mod data;
 pub mod definition;
 pub mod docs;
 pub(crate) mod eval;
+pub mod events;
 pub(crate) mod explain;
 pub(crate) mod externs;
 pub(crate) mod forc;

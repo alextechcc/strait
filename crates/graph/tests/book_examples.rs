@@ -1479,37 +1479,102 @@ fn marked_blocks(path: &str, markers: &[&str]) -> Vec<String> {
     blocks
 }
 
-#[test]
-fn the_state_chapter_is_the_examples() {
-    // each example of `crates/graph/examples/state/` is the blocks of its page that hold
-    // these markers, statement for statement
-    let cases: [(&str, &[&str], &str); 4] = [
-        (
-            "state/fields.md",
-            &["counter: Fields:", "// one click"],
-            include_str!("../examples/state/fields.graph"),
-        ),
-        (
-            "state/reducers.md",
-            &["counter: Reducer:", "kept: { ..counter", "update: counter.update"],
-            include_str!("../examples/state/reducer_local.graph"),
-        ),
-        (
-            "state/reducers.md",
-            &["Model:   { a: Count", "update: page.update"],
-            include_str!("../examples/state/reducer_global.graph"),
-        ),
-        (
-            "state/event-log.md",
-            &["counter: EventLog:", "check: (counter: { events"],
-            include_str!("../examples/state/event_log.graph"),
-        ),
-    ];
-    for (path, markers, file) in cases {
-        let book: String = marked_blocks(path, markers).iter().map(|b| code(b)).collect();
-        let have = code(file);
-        assert!(book == have, "{path} and its example differ:\n {}", first_difference(&book, &have));
+/// The program a page of the State chapter makes: its `graph` blocks, in order, but for those
+/// that only repeat the library's definitions (`Receiver`, `Machine`, …), which the library
+/// already has.
+fn state_program(paths: &[&str]) -> String {
+    let lib = graph_syntax::book::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE).unwrap();
+    let lib_names: Vec<String> = lib
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            graph_syntax::book::Item::Statement(st) => st.left.as_name().map(|n| n.name.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut out = String::new();
+    for path in paths {
+        for (info, b) in code_blocks(&page(path)) {
+            if info != "graph" {
+                continue;
+            }
+            let p = graph_syntax::book::parse_program_str(&b).unwrap_or_else(|e| panic!("{path}: {e}\n{b}"));
+            let all_library = p.items.iter().all(|i| match i {
+                graph_syntax::book::Item::Statement(st) => st.left.as_name().is_some_and(|n| lib_names.contains(&n.name)),
+                _ => false,
+            });
+            if !all_library {
+                // the HTML library, as `graph-html` has it
+                let b = b.replace("include \"html.graph\";", include_str!("../../graph-html/html.graph"));
+                out.push_str(&b);
+                out.push('\n');
+            }
+        }
     }
+    out
+}
+
+#[test]
+fn the_state_chapter_runs() {
+    use graph_compiler::book::events::App;
+    let start = |paths: &[&str]| {
+        let src = state_program(paths);
+        match App::new(&src) {
+            Ok((a, out)) => (a, out.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
+            Err(e) => panic!("{paths:?}: {e}\n{src}"),
+        }
+    };
+    let handle = |a: &mut App, e: &str| -> Vec<String> {
+        a.handle(e).unwrap_or_else(|x| panic!("{e}: {x}")).iter().map(|s| s.to_string()).collect()
+    };
+    // the chapter's opening page: the counter, and a door tested by hand
+    let (mut a, _) = start(&["state/README.md"]);
+    handle(&mut a, "OnClick: { to: counter }");
+    assert_eq!(a.show("counter.count").unwrap(), "1");
+    assert_eq!(a.show("check").unwrap(), "Locked");
+    // receivers and senders
+    let (mut a, _) = start(&["state/receivers-and-senders.md"]);
+    handle(&mut a, "OnClick: { to: front_panel }");
+    handle(&mut a, "OnClick: { to: panel }");
+    handle(&mut a, "Typed: { to: email, text: \"ann@x\" }");
+    assert_eq!(a.show("counter.count").unwrap(), "1");
+    assert_eq!(a.show("log.lines").unwrap(), "[OnClick]");
+    assert_eq!(a.show("email.text").unwrap(), "\"ann@x\"");
+    assert_eq!(a.show("name.text").unwrap(), "\"\"");
+    handle(&mut a, "Add: { to: todos, title: \"milk\" }");
+    handle(&mut a, "Add: { to: todos, title: \"eggs\" }");
+    handle(&mut a, "Toggle: { to: todos.rows.at[1] }");
+    handle(&mut a, "Delete: { to: todos.rows.at[0] }");
+    assert_eq!(a.show("todos.shown").unwrap(), "[\"eggs\"]");
+    assert_eq!(a.show("todos.rows.at[1].done").unwrap(), "true");
+    // machines
+    let (mut a, _) = start(&["state/machines.md"]);
+    handle(&mut a, "Push: { to: front_door }");
+    handle(&mut a, "Lock: { to: front_door }");
+    assert_eq!(a.show("front_door.state").unwrap(), "Open");
+    assert_eq!(a.show("front_door.states[0].state").unwrap(), "Closed");
+    handle(&mut a, "Reading: { to: \"sensor\", value: 30 }");
+    assert_eq!(a.show("room.value").unwrap(), "28");
+    assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
+    assert!(handle(&mut a, "Tick: { to: garage }").is_empty());
+    assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);
+    // watching values, over the machines of the page before it
+    let (mut a, _) = start(&["state/machines.md", "state/watching.md"]);
+    assert_eq!(a.show("moves.seen").unwrap(), "[[None, Closed]]");
+    handle(&mut a, "Push: { to: front_door }");
+    handle(&mut a, "Push: { to: back_door }");
+    assert_eq!(a.show("moves.seen").unwrap(), "[[None, Closed], [Closed, Open]]");
+    assert_eq!(handle(&mut a, "Reading: { to: \"sensor\", value: 60 }"), vec!["TooHot: { to: pager }"]);
+    assert!(handle(&mut a, "Reading: { to: \"sensor\", value: 60 }").is_empty());
+    // the outside world
+    let (mut a, _) = start(&["state/the-outside-world.md"]);
+    let out = a.handle("Open: { to: viewer, path: \"a.txt\" }").unwrap();
+    assert_eq!(out.iter().map(|s| s.to_string()).collect::<Vec<_>>(), vec!["Read: { to: files, path: \"a.txt\" }"]);
+    a.reply(&out[0], "ReadCompleted: { request, contents: \"hi\" }").unwrap();
+    assert_eq!(a.show("viewer.shown").unwrap(), "\"hi\"");
+    // the page: sent whole at the start, then one `SetText` for a click
+    let click = handle(&mut a, "Clicked: { to: clicks }");
+    assert!(click.len() == 1 && click[0].contains("SetText") && click[0].contains("\"1 clicks\""), "{click:?}");
 }
 
 #[test]

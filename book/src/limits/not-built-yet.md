@@ -6,6 +6,18 @@ What a program exports by its own `export` line and that needs one of these does
 the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
 is left out of the Rust items.
 
+- **The `App` of a program on events, written by the generator** ([In Rust](../state/in-rust.md)):
+  the runtime the REPL and the tests use hands events in and gets them out, and two Rust
+  targets are written by hand (a counter with a panel, two doors), but `graph!` does not write
+  an `App` yet.
+- **A page's keyed lists, watched as one part** ([The outside world](../state/the-outside-world.md)):
+  `BrowserPage` watches each text and attribute of its view by its place; a list of rows that
+  `keyed_changes` would move and remove by key needs the compiler to say where such a list
+  is. Until then a row added or taken out shifts the places of the parts after it. The
+  REPL's and the web demo's pages still run on `graph-html`'s earlier runtime.
+- **What a step sees, for a machine that reads another thing** ([Machines](../state/machines.md)):
+  its earlier states (`before`, `states`) are worked out with every other thing as it is now,
+  not as it was at that step. A machine that reads only its own events is exact.
 - **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as
   one of some sets of lists (`match n { 0 => [], _ => xs }` with `xs: [Int32; _] | [Str; _]`);
   walking such a value with `for`; a choice of sets of lists made of parts

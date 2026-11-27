@@ -245,6 +245,7 @@ dependencies = [
  "graph-macros",
  "graph-runtime",
  "graph-std",
+ "graph-syntax",
  "proc-macro2",
 ]
 
