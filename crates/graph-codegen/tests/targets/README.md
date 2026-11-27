@@ -1255,8 +1255,22 @@ General rules built in `app.rs`, none about a program or a name:
   `into_iter().map(…)`, `[one for one: P in …]` a `filter`, a struct pattern or section
   (`.number != k`) over members a test of their fields; a copy of a member with fields over
   it (`{ ..one, done: … }`) Rust's struct update; `before.left` (worked out from the state
-  before, not kept) a `let` at the step's start; `steps.len` a count the state keeps; a state
-  that is not `Copy` is moved into its step (`mem::take`) and back.
+  before, not kept) a `let` in the arm that reads it; `steps.len` a count the state keeps; a
+  state that is not `Copy` is moved into its step (`mem::take`) and back.
+- **A step as changes in place** (`step(mut self, …)`), where each arm's new value of each
+  field is the value before (nothing), that list grown at its end (`push`), kept by a test
+  (`retain`), changed member by member (`for one in &mut self.todos { if … { one.done = …; }
+  }`, from a copy of the member with fields set), or a value that does not read the field;
+  and no field is read after an earlier one in the arm changed. Else the step makes a new
+  value.
+- **The value before, by meaning** (after ev-speed's `Machine.before`, `{ ..m, events_in:
+  (Arrived: { events: ^events_in, on }).before }`): a copy of the value itself over its
+  history cut at the position of the newest member of a history read from it (`events[0..k]`,
+  `k` of `fit[-1]`, `fit` made with `enumerated`) is the value as it was when that member
+  arrived: one step earlier, the state stepping on that history's members. In a step, a
+  history of the thing's that gains a member for exactly the events the state steps on
+  (`steps`, `fit`) has the step's event as its newest member. The older spelling (`h[0..h.len
+  - 1]`) is the same rule with the history itself.
 
 Lines as `targets_compare` counts them since codegen loop 5 (a target without its `PROGRAM`):
 
@@ -1266,7 +1280,7 @@ Lines as `targets_compare` counts them since codegen loop 5 (a target without it
 | `events_mirror.rs` | 2.23 | 1.27 |
 | `events_rally.rs` | 1.57 | 1.20 |
 | `events_monitor.rs` | 1.62 | 1.33 |
-| `events_todomvc.rs` | refused | 1.89 |
+| `events_todomvc.rs` | refused | 1.51 |
 | `scale_counter.rs` | 1.25 | 1.16 |
 | `events_timer.rs` | 1.42 | 1.34 |
 | `events_door.rs` | 1.25 | 1.26 |
@@ -1282,13 +1296,10 @@ Lines as `targets_compare` counts them since codegen loop 5 (a target without it
 `xs.extend([a, b])`; the others did not change by more than a line.) What is left, by
 general cause:
 
-- **TodoMVC's steps in place**: the generator moves the list through the step and walks it
-  (`into_iter().filter(…).collect()`, which Rust does in place, and `push` on the moved
-  list) where the target changes `self.todos` with `retain` and `iter_mut`; the target has
-  no `steps` in the state but a counter beside it, and reads the step's events once
-  (`match event` per kind with one `step` call) where the generator writes one arm per kind
-  calling one method. The step's `let left = …` is worked out for every event, where the
-  target works it out for `ToggleAll` alone.
+- **TodoMVC's step**: the target keeps the count of steps beside the list and reads each
+  step's event once (`match event` per kind with one `step` call), where the generator keeps
+  the count in the state and writes one arm per kind calling one method; the generator's
+  `TodoMvcEvent` has no counterpart in the target.
 - **The board** (`events_board.rs`, refused): `moved`, a struct that names itself, walked
   over a list worked out at run time (a recursive definition: a Rust `fn` of its own, or the
   target's `position` and `swap`); `keep in` (a `for` of two parts over a run-time list, a

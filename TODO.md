@@ -82,9 +82,7 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   list set with no store a pool, and TodoMVC's model (a `Machine` whose state is a list).
   Left for the generator, against the targets: the htmx board (`events_board.rs`: a struct
   that names itself, `moved`, walked over a run-time list; `keep in`, a `for` of two parts;
-  an `OrderedMap` keyed by a kept list with `id[k]`); TodoMVC's steps in place (`push`,
-  `retain`, a change of the matching members) where the generator moves the list through
-  `into_iter`/`collect`; the page (`events_page.rs`, `events_watching.rs`); getters for what a
+  an `OrderedMap` keyed by a kept list with `id[k]`); the page (`events_page.rs`, `events_watching.rs`); getters for what a
   program on events shows when nothing sends it out (a question for the designer).
 - **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
   list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):

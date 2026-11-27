@@ -3255,4 +3255,10 @@ grew by tens of MB an event. Now the runtime keeps one evaluator for the whole r
   `steps.len` a kept count; the state moved into its step with `mem::take`); a step that may
   have no value one method each arm calls with `?`. `events_rust.rs`' `todomvc`.
 - `cargo run -p cargo-graph --example pretty` reads text (so `f"…"`) and a target's `PROGRAM`.
+- **After merging ev-speed**: `Machine.before` is now a copy over `(Arrived: { events:
+  ^events_in, on }).before`; the generator recognises it by meaning (`enumerated`, the
+  position of a history's newest member, a history cut there: the value one step earlier,
+  stepping on that history's members; in a step, histories that gain a member for exactly
+  the state's events have its event as their newest). TodoMVC's step is changes in place
+  (`push`, `retain`, `for one in &mut …`): 1.51 by codegen loop 5's counting.
 ||||||| 701e71b
