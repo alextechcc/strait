@@ -164,6 +164,15 @@ fn s3_conditions() {
         "w",
         "5",
     );
+    // "A path narrows the name it starts at"
+    let fib = "fib: { n: Int32, optim: { memoize: Bool } };\nfib.optim.memoize: true;\n\
+               on: fib.optim.memoize;  // true\n";
+    shows(fib, "on", "true");
+    let piece = "fib: { n: Int32, optim: { memoize: Bool } };\n\
+                 fib: { optim: { memoize: true } };\non: fib.optim.memoize;\n";
+    shows(piece, "on", "true");
+    does_not_build("fib: { n: Int32, optim: { memoize: Bool } };\nfib.optim.memoize: 3;\n");
+    does_not_build("b: Int32;\nb + 1: 10;\n");
 }
 
 #[test]

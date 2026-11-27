@@ -33,7 +33,12 @@ error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which i
 
 A condition is told the same way: `used <= limit: true`, with `used` 12 and `limit` 10, gives
 ``the condition `used <= limit: true` does not hold: `used <= limit` is `12 <= 10`, which is
-false, but it needs to be in the set `true` ``.
+false, but it needs to be in the set `true` ``. One that narrows a name through a path
+([Conditions](../set-operations/conditions.md)) and leaves nothing of the field is told with
+the field's value: `r.area: 13`, with `r`'s area 12, gives ``the condition `r.area: 13` does
+not hold: `r.area` is `12`, but it needs to be in the set `13` ``. A condition at the top of
+a file that neither narrows nor can be seen to hold (`b + 1: 10` with `b` an `Int32`) gives
+``the compiler cannot see that the condition `b + 1: 10` holds``.
 
 An empty value names what left it empty: the statements about a name that have nothing in
 common, each with its line, or a value and the set it is not in; the two sides of a `:`; the

@@ -971,6 +971,25 @@ impl Ev {
                 }
             }
         }
+        // a condition of the same file that reads a path from this name narrows it, as one
+        // in braces narrows a field (book, "Conditions"); one that cannot is still checked
+        // where it is written (`check_names`)
+        if !def.lib {
+            for ci in 0..self.conds.len() {
+                if self.cond_scopes[ci] != def.scope {
+                    continue;
+                }
+                let c = self.conds[ci].clone();
+                let Some((root, fields)) = c.condition_path() else { continue };
+                if root.name != def.name {
+                    continue;
+                }
+                let x = self.eval(&c.right, &file)?;
+                if let Some(n) = self.narrow_by_path(acc.clone(), &c, &fields, x)? {
+                    acc = n;
+                }
+            }
+        }
         // the library's provided part: fields worked out from the others (section 10)
         if def.lib {
             let pf = super::library::provided_fields(&def.name);
@@ -3024,6 +3043,22 @@ impl Ev {
                 self.check_refine(sv, f, r, &said)?;
             }
         }
+        // a condition of any piece that reads a path from this field narrows it (book,
+        // "Conditions"); one that cannot is still checked as the struct's condition
+        for i in 0..sv.pieces.len() {
+            let Piece::Lit { lit, env, group, .. } = sv.pieces[i].clone() else { continue };
+            for c in &lit.conds {
+                let Some((root, fields)) = c.condition_path() else { continue };
+                if root.name != f {
+                    continue;
+                }
+                let env2 = push(&env, Frame::Struct { group: group.clone(), this: sv.clone() });
+                let x = self.eval(&c.right, &env2)?;
+                if let Some(n) = self.narrow_by_path(acc.clone(), c, &fields, x)? {
+                    acc = n;
+                }
+            }
+        }
         // the rules last: what was said of the field is then what a rule refuses
         for p in sv.pieces.clone() {
             if let Piece::Rule(r) = p {
@@ -3136,6 +3171,52 @@ impl Ev {
             return Ok(Fit::No);
         }
         self.fits(a, b, span)
+    }
+
+    /// What the condition `c`, `a.b.c: x`, leaves of `v`, the value of `a` (book,
+    /// "Conditions"): the values whose `b.c` is in `x`. Where `v` is a struct with the field
+    /// `b`, that is `v` with one more piece, `{ b: … }`, which combines with its others as
+    /// pieces of one definition do, so the field is narrowed: `{ b: { c: x } }` with `x` read
+    /// where the condition is written. `None` where the condition can only be checked (`v` a
+    /// list, a number, a value not known, or a struct without the field), which it still is.
+    /// A condition that leaves nothing of a field is told as one that does not hold.
+    pub fn narrow_by_path(&mut self, v: V, c: &ast::Statement, fields: &[&ast::Name], x: V) -> R<Option<V>> {
+        let Some((f, rest)) = fields.split_first() else {
+            return Ok(Some(x));
+        };
+        let V::Struct(sv) = &v else {
+            return Ok(None);
+        };
+        if !sv.has(&f.name) {
+            return Ok(None);
+        }
+        let field = self.get_field(v.clone(), &f.name, f.span)?;
+        let given = if rest.is_empty() {
+            if !field.is_never() && self.meet(field.clone(), x.clone(), c.span)?.is_never() {
+                let ast::Left::Condition(l) = &c.left else { unreachable!() };
+                let why = match self.short_value(&field) {
+                    Some(s) => format!(": {} is `{s}`, but it needs to be in the set {}", quoted(l), quoted(&c.right)),
+                    None => format!(": {} and {} have nothing in common", quoted(l), quoted(&c.right)),
+                };
+                return err(
+                    "E-NEVER",
+                    c.span,
+                    format!("the condition `{}` does not hold{why}", super::condition_text(c)),
+                );
+            }
+            x
+        } else {
+            match self.narrow_by_path(field, c, rest, x)? {
+                Some(n) => n,
+                None => return Ok(None),
+            }
+        };
+        let piece = V::Struct(StructV::new(
+            vec![Piece::Given { name: f.name.clone(), val: given }],
+            None,
+            &self.made,
+        ));
+        Ok(Some(self.meet(v, piece, c.span)?))
     }
 
     /// The conditions of a struct value, each worked out in its own piece's scope.

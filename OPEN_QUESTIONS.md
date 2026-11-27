@@ -804,7 +804,7 @@ struct uses (no syntax, but a hidden rule); (3) keep the book as written. Recomm
 
 ---
 
-## Decided 2026-11-27: a condition at the top of a file narrows, as one in braces does
+## Decided 2026-11-27: a condition at the top of a file narrows, as one in braces does (built)
 
 Today a statement whose left side is not a name (a condition, book "Conditions") narrows the
 names it mentions inside braces (`Span: { lo: Int32, hi: Int32, lo <= hi: true }`), but at the
@@ -813,8 +813,19 @@ compiler cannot see that the condition … holds") instead of narrowing `fib`. A
 so **a top-level condition narrows its names as one in braces does** (the designer: "add it
 yes"). `fib.optim.memoize: LRU: { depth: 1000 };` then means `fib: { optim: { memoize: LRU: {
 depth: 1000 } } };`, which is what a tuning file wants (CUE `fib: optim: memoize: …`, TOML and
-Nix dotted keys). A condition that leaves nothing is still `E-NEVER`. Being built (agent
-`top-conditions`).
+Nix dotted keys). A condition that leaves nothing is still `E-NEVER`.
+
+**Built** (branch `top-conditions`, book "Conditions"). A condition `a.b.c: X` narrows `a`,
+in braces and at the top of a file alike, where `a` is a name its own scope writes and is a
+struct with the field `b` (and `b` one with `c`): one more piece `{ b: { c: X } }`, with `X`
+read where the condition is written (`p.x: x` is the file's `x`, not a field reading
+itself). Any other condition is checked as before. Within the existing rules for files, a
+condition narrows only its own file's names: a file that includes another cannot add a
+piece to an included definition (book, "Files and Rust items"), so a separate tuning file
+that *includes* the program does not narrow it (its condition is checked, and "cannot see
+that the condition holds" while `memoize` is open), and an included file cannot see the
+names of the one including it. Tuning from a separate file therefore needs its own
+decision (question 102).
 
 ## Decided 2026-11-27: two copies in one pair of braces must agree
 
@@ -5571,3 +5582,66 @@ Book: Copying ("Names inside the copy's braces"), Where a name is looked for, Ma
 generator (`graph-codegen`'s `app.rs`) follows the same rule. Tests: `s03_narrowing`
 (`a_copied_field_is_a_name_in_the_braces`, `the_name_after_dots_keeps_its_outer_meaning`),
 `events.rs` (`a_fold_copies_the_value_before_and_reads_it_by_name`).
+
+## 102. Can a separate file narrow a definition written in another? (raised 2026-11-27 while building top-level conditions)
+
+**What it is.** A condition on a path now narrows the name it starts at, at the top of a file
+as in braces: `fib.optim.memoize: LRU: { depth: 1000 };` is the piece `fib: { optim: {
+memoize: LRU: { depth: 1000 } } };`. The reason given for it was a *tuning file*: the program
+written once, and a second file, written by hand or by a profiler, that narrows the
+implementation settings (`optim`) of its definitions without touching it. The rules for
+files do not let that second file reach the first:
+
+- `include "file";` makes the file's names usable, but "a statement here about one of its
+  names makes a new name, which hides the included one here only, so a program cannot add a
+  piece to an included definition" (book, "Files and Rust items"). A tuning file that
+  includes the program therefore cannot narrow `fib`: its condition is only checked, and
+  `fib.optim.memoize: true;` there fails with "the compiler cannot see that the condition
+  holds", since `memoize` is open in the program.
+- An included file's names are looked for in itself and the files it includes, "never in
+  the file that includes it". A program that includes its tuning file cannot let that file
+  name `fib` at all (`E-NAME`).
+
+Today tuning works only inside the file that writes the definition (or in a file that
+writes the whole definition and is included).
+
+**Example.**
+
+```graph
+// app.graph
+fib: { n: Int32, optim: { memoize: Memoize | Recompute | LRU }, value: … };
+// tuning.graph, wanted
+include "app.graph";
+fib.optim.memoize: LRU: { depth: 1000 };   // today: checked, not a piece of app's `fib`
+```
+
+**What other languages do.** CUE unifies every file of a package into one value: any file
+can add a constraint to any field (`fib: optim: memoize: …`), and order means nothing.
+Nix's module system merges option definitions from every module listed in `imports`. Rust
+has no such thing for items, but Cargo profiles (`[profile.release.package.foo]`) tune
+how a crate is built from outside it. C# `partial` classes split one definition across files
+of one assembly.
+
+**Options.**
+- **(a) Keep the rule.** Tuning is written in the file of the definition, or in a copy:
+  `TunedFib: fib: { optim: { memoize: LRU } };` and the program reads `TunedFib`. Nothing
+  changes; a profiler must edit the program or the program must name the tuned definition.
+- **(b) A file that includes another may narrow its names with conditions only.** A
+  condition is not a statement about a name and makes none, so it could add a piece to the
+  included definition, seen by every file that reads it in this program. Cost: an included
+  file's names would no longer mean the same in every program that includes it, which the
+  compiler relies on to check an included file once (`CHECKED`, `check_names`), and two
+  programs including one library could see two different `fib`s.
+- **(c) A tuning file named to the compiler, not included.** `cargo graph` (or `graph!`) is
+  given the program and its tuning files, and the tuning file's conditions are read as if
+  written in the program's file (as Cargo profiles sit outside the crate). The program's own
+  text is unchanged and means the same with or without it, except for `optim`.
+
+**Consequences.** (a) costs nothing and keeps files independent, but the stated use case
+does not work. (b) makes the use case one line but weakens "a file means the same wherever
+it is included", a rule the scope page and the checker rely on. (c) keeps that rule for
+ordinary includes and makes tuning an explicit, separate input, at the cost of a second way
+to give the compiler a file.
+
+**Recommendation: (c)** if tuning from outside is wanted soon, since `optim` is about cost,
+not meaning, and a separate input keeps every file's meaning fixed; **(a)** until then.
