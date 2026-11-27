@@ -855,7 +855,7 @@ const EVENTS_ALARM: f64 = 0.83;
 const EVENTS_TODOS: f64 = 0.84;
 const EVENTS_MONITOR: f64 = 1.62;
 const EVENTS_ORDER: f64 = 2.11;
-const EVENTS_RALLY: f64 = 1.52;
+const EVENTS_RALLY: f64 = 1.44;
 const EVENTS_MIRROR: f64 = 2.00;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each

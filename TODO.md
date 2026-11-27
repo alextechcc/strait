@@ -76,8 +76,8 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   takes that kind's fields (`events_monitor.rs`, `scale_counter.rs`, 1.62 and 1.07); a
   watch whose first look sends nothing remembers a plain value even when `old` is read
   (`events_monitor`, `events_mirror`); a cascade known when compiling with no cycle worked
-  out when compiling, breadth first, with no run-time queue (`events_order.rs`, 2.11); a
-  queue only where nothing is known (`events_rally.rs`: nothing at `Start`); the watches
+  out when compiling, breadth first, with no run-time queue (`events_order.rs`, 2.11); the
+  watches
   looking again handled in place (`events_mirror.rs`). Exact whole-number arithmetic outside
   a `checked_…` `match` (`Int64 + Int64` is an `i64` today).
 - **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed

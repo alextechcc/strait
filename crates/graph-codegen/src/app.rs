@@ -4990,7 +4990,11 @@ impl<'a> Lowering<'a> {
             };
             let s = if has_start { quote!(app.start(&mut queue, &mut out);) } else { quote!() };
             let done_ok = if fallible { quote!(!matches!(done, Ok(false))) } else { quote!(done) };
-            let new_body = quote! {
+            // nothing sends at the start and nothing is watched: nothing to handle
+            let new_body = if !has_start && !has_watches {
+                quote!((#make, Vec::new()))
+            } else {
+                quote! {
                 let mut app = #make;
                 let mut out = Vec::new();
                 let mut queue = ::std::collections::VecDeque::new();
@@ -4999,6 +5003,7 @@ impl<'a> Lowering<'a> {
                 let done = app.drain(&mut queue, &mut out, 0);
                 assert!(#done_ok, "the start caused more than {} events: a cascade that does not end", app.limit);
                 (app, out)
+                }
             };
             let start_fn = if has_start {
                 let st = &pass.start;

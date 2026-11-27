@@ -14,9 +14,6 @@ fn app() -> App {
     )
 }
 
-fn has_bwrap() -> bool {
-    std::env::var("PATH").unwrap_or_default().split(':').any(|d| std::path::Path::new(d).join("bwrap").is_file())
-}
 
 fn enc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
@@ -219,7 +216,7 @@ fn a_name_in_a_texts_hole_is_read() {
 #[test]
 fn what_each_output_reads() {
     let app = app();
-    let program = "samples: [UInt16; <= 8];\navg: Float64;\nlast: Float64;\nexport Smooth: {\n    p: samples.sum.float / samples.len.float,\n    smooth: avg + (p - avg) * 0.25,\n    rate: p - last,\n};\n";
+    let program = "samples: [UInt16; <= 8];\navg: Float64;\nlast: Float64;\nexport Smooth: {\n    avg,\n    last,\n    p: samples.sum.float / samples.len.float,\n    smooth: avg + (p - avg) * 0.25,\n    rate: p - last,\n};\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
     assert_eq!(input(&f, "samples")["ui"]["max"], 8);
@@ -276,27 +273,30 @@ fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
 
 const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
 
+const ON_EVENTS: &str = "Add: { id, n: Int32 };\nTotal: { id, total: Int64 };\nscreen: Entity: { id };\nAcc: Machine: Sender: { on: [Add], { total: Int64 }: match event { Init => { total: 0 }, a: Add => { total: match before.total + a.n { t: Int64 => t, _ => 0 } } }, events_out: [Total: { to: screen, total }] };\nacc: Acc: Receiver: { id };\n";
+
 /// `/api/runner` names every kind with whether it fits, picks the first that fits, and
 /// gives the plain cell and each fitting kind's; a kind that does not fit says why.
 #[test]
 fn the_runner_says_which_kinds_fit() {
     let app = app();
-    let mut sid = notebook(&app, COUNTER);
+    let mut sid = notebook(&app, ON_EVENTS);
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert_eq!(r["choice"], "auto");
-    assert_eq!(r["kind"], "Messages", "{r}");
+    assert_eq!(r["kind"], "Events", "{r}");
     let fits: Vec<(&str, bool)> = r["kinds"].as_array().unwrap().iter().map(|k| (k["kind"].as_str().unwrap(), k["fits"] == true)).collect();
-    assert_eq!(fits, [("Page", false), ("Messages", true), ("Steps", false), ("Sources", false)]);
-    assert!(r["cell"].as_str().unwrap().contains("#[runner(state)]"), "{r}");
-    // the plain cell keeps the struct too (each run gives it the inputs in one `update`), and
-    // shows no state
+    assert_eq!(fits, [("Events", true), ("Page", false), ("Sources", false)]);
+    assert!(r["cell"].as_str().unwrap().contains("program.handle(event)"), "{r}");
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "Page")]);
+    assert!(r["note"].as_str().unwrap().contains("Page does not fit"), "{r}");
+    // a struct with no thing that receives or sends: no kind fits, the plain cell runs it
+    let mut sid = notebook(&app, COUNTER);
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
+    assert!(r["kind"].is_null(), "{r}");
     let plain = r["plain"].as_str().unwrap();
-    assert!(plain.contains("pub struct App {") && plain.contains("g.update(|i| {") && !plain.contains("#[runner(state)]"), "{r}");
-    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "plain")]);
-    assert_eq!((r["choice"].as_str(), r["kind"].as_str()), (Some("plain"), None));
-    assert_eq!(r["cell"], r["plain"]);
-    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "Steps")]);
-    assert!(r["note"].as_str().unwrap().contains("Steps does not fit"), "{r}");
+    assert!(plain.contains("pub struct App {") && plain.contains("g.update(|i| {"), "{r}");
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "Events")]);
+    assert!(r["note"].as_str().unwrap().contains("Events does not fit"), "{r}");
     assert!(r["kind"].is_null(), "a kind that does not fit runs the plain cell: {r}");
 }
 
@@ -325,28 +325,6 @@ fn a_custom_cell_says_when_its_generated_base_changed() {
     assert_eq!((r["default"].as_bool(), r["custom_saved"].as_bool()), (Some(true), Some(true)));
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "custom")]);
     assert_eq!(r["cell"], mine.as_str());
-}
-
-/// End to end: the Messages runner keeps the model from one message to the next, shows it
-/// as its state, and takes it back after a rebuild (`restore`).
-#[test]
-fn the_messages_runner_keeps_its_model() {
-    if !has_bwrap() {
-        return;
-    }
-    let app = app();
-    let mut sid = notebook(&app, COUNTER);
-    let run = |sid: &mut Option<String>, msg: &str| post(&app, sid, "/api/runner", &[("run", &json!({ "message": msg, "was": 5 }).to_string())]);
-    let r = run(&mut sid, "Inc");
-    assert_eq!(r["build"]["ok"], true, "{}", r["build"]);
-    assert_eq!(r["run"]["output"], json!({ "Ok": { "step": { "now": 6 } } }), "{r}");
-    let r = run(&mut sid, "Inc");
-    assert_eq!(r["run"]["output"], json!({ "Ok": { "step": { "now": 7 } } }), "{r}");
-    assert_eq!(r["run"]["state"], json!({ "model": { "some": 7 } }));
-    let r = post(&app, &mut sid, "/api/runner", &[("restore", r#"{"model":{"some":41}}"#)]);
-    assert_eq!(r["run"]["state"], json!({ "model": { "some": 41 } }), "{r}");
-    let r = run(&mut sid, "Inc");
-    assert_eq!(r["run"]["output"], json!({ "Ok": { "step": { "now": 42 } } }), "{r}");
 }
 
 /// A name the program narrows something with is a set, not an input, though a field is
