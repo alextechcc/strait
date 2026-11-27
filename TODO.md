@@ -51,10 +51,10 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
   applies to every struct today is written on the include instead, so it is visible;
   (3) targets differ by the libraries `main.graph` includes (`html.graph`), not by the root.
 
-## State and events (design page: "Scan cycle state")
+## State and events (design page: "Events In, Events Out"; building paused by the designer)
 
-- **`Stateful` as one step, run over the history**: `last`, `event_in`, `steps`, `now`.
-  Needs `Self`.
+- **`Machine`**: `last`, the list of the value's earlier versions, newest first (`last[1]` is
+  the value before its own newest event). Replaces `Stateful`. Needs `Self`.
 - **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps
   only what its readers still need, and drops an event once every reader has stepped past it.
   - Each library construct states how it steps, in the language, next to its definition:
@@ -79,6 +79,14 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
   keep running ("a tick every second while the door is open"); its changes go out as `Start`
   and `Stop`.
 - **The collector's `deep`**: a walk of the program that gives each value with its path.
+- **Events whose receiver is known when compiling are not events in the generated Rust.**
+  A self-addressed event, or one to a constant target (`panel` → `counter`), becomes a direct
+  update of the receiver's state inside `handle` (`self.counter.count += 1`): no event value,
+  no queue, no log entry. Allowed where nothing else queued for the same handed-in event
+  reads or changes what the inlined step touches (the compiler knows who reads what);
+  elsewhere a real queue stays. Targets chosen while running (`r.conn`, a row by key) skip
+  the log and go straight to a `match` on the receiver. Hand-write the target first (the
+  panel and counter).
 - **Library helpers over the history**: the latest value, changes only, count since the last
   reset.
 
