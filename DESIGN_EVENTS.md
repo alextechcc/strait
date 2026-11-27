@@ -287,10 +287,10 @@ gone, so a quick re-add of the same key does not collide with it.
 
 **1. A click counter.**
 ```graph
-Counter: { steps: [OnClick; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: { steps: [OnClick | Increment; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
 counter: Counter: { id };
 ```
-The click has no `to`, so it goes to the nearest thing around the button: the counter.
+The click has no `to`, so it goes to the nearest thing around the button: the counter. (`Increment` is case 2's event.)
 
 **2. A button that counts on another counter.**
 ```graph
@@ -455,6 +455,8 @@ cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 door_log:  Watch: { value: front_door.state, on_change: DoorMoved: { to: notices } };
+notices:   [DoorMoved; _];                          // this program's topic holds door moves
+log:       { moves: notices[0..100] };
 ```
 `room.value > 30` is a plain value and knows nothing about sending; `When` watches it, as
 `onclick` asks the browser to watch a button: the program never says *when*.
