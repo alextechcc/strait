@@ -260,10 +260,10 @@ program! { timer {
     StopTimer:  { id };
 
     TimedDoor: Door: Receiver: Sender: {
-        events_out: match [events_in[-1] is (in on), before.state, state] {
-            [true, Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
-            [true, Open, Closed] => [StopTimer: { to: clock }],
-            _                    => [],
+        events_out: match [before.state, state] {
+            [Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
+            [Open, Closed] => [StopTimer: { to: clock }],
+            _              => [],
         },
     };
     garage: TimedDoor: { id };
@@ -294,7 +294,9 @@ program! { timer {
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
             (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::StartTimer { to: To::Garage, every_ms: 5 }, "StartTimer: { to: garage, every_ms: 5 }"),
+            (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
+            (In::Tick { to: To::Garage }, "Tick: { to: garage }"),
             (In::Lock { to: To::Garage }, "Lock: { to: garage }"),
             (In::Push { to: To::Garage }, "Push: { to: garage }"),
             (In::Unlock { to: To::Garage }, "Unlock: { to: garage }"),

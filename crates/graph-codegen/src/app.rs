@@ -18,17 +18,18 @@
 //!   - a list made from the history whose members are not events is a `Vec`, pushed;
 //!   - a field that reads `h[-1]` (the newest member) is kept as its own value, worked out
 //!     again when `h` gains a member;
-//!   - a field that reads the value it had one member earlier (`s[-2]`, where `s` is the list
-//!     of the value itself worked out over each start of `h`: `[{ ..m, h: ^h[0..n] } for n in
-//!     1..h.len + 1]`) is kept too, and the fields doing so make the thing's state: a type
-//!     with a `const INIT` (worked out with `h` at its start) and a `step` (the fields worked
-//!     out from the state before and the newest member), shared by every thing made from the
-//!     same definition;
+//!   - a field that reads the value it had one member earlier (a copy of the value itself
+//!     over its history without the newest member: `{ ..m, h: ^h[0..^h.len - 1] }`, which a
+//!     `match` on `h` gives only once `h` has more members than at its start) is kept too,
+//!     and the fields doing so make the thing's state: a type with a `const INIT` (worked out
+//!     with `h` at its start) and a `step` (the fields worked out from the state before and
+//!     the newest member), shared by every thing made from the same definition;
 //!   - everything else is worked out where it is read.
 //! - **Events whose receiver is known when compiling are not values at run time**: handing an
 //!   event to a thing is its updates written in place, and what it sends (its `events_out`,
-//!   with `events_in[-1]` the event just heard) is delivered the same way, after them; what
-//!   goes to a thing outside is pushed to `out`. Arms of a `match` that cannot fit what is
+//!   with `events_in[-1]` the event just heard) is delivered the same way, after them, when
+//!   its `handled` (the library's `Handling`) gains the event; what goes to a thing outside
+//!   is pushed to `out`. Arms of a `match` that cannot fit what is
 //!   known when compiling are left out.
 //! - **Watches** keep the value they last saw (`Option`), compared after each handed-in event;
 //!   a change is the watch's event, delivered to the thing that declared it.
@@ -532,8 +533,8 @@ enum SV<'a> {
     Rust(Rc<RustV>),
     Cases(Rc<Cases<'a>>),
     Hist(Rc<Hist<'a>>),
-    /// The list of a value worked out over each start of one of its histories.
-    Scan(Rc<Obj<'a>>, String),
+    /// A history without its newest member (`h[0..h.len - 1]`).
+    Shorter(Rc<Hist<'a>>),
     State(Rc<StateV<'a>>),
     /// A library name that is a set (`Int`, `Str`, `Event`).
     Set(&'a str),
@@ -1471,6 +1472,7 @@ impl<'a> Lowering<'a> {
                 // `in xs` as a value: the set of the members, kept as the list
                 self.eval(x, env, m)
             }
+            K::Slice { base, from, to } => self.slice(base, from.as_deref(), to.as_deref(), env, m, e.span),
             _ => not_built(e.span, "this expression"),
         }
     }
@@ -1809,12 +1811,35 @@ impl<'a> Lowering<'a> {
         });
         if let Some(from) = copy {
             let base = self.eval(from, env, m)?;
+            // inside the braces, every field copied is a name (`^x` the one it hides)
+            let inner = match &base {
+                SV::Thing(t) => env.push(FrameKind::Obj(self.m.things[*t].obj.clone())),
+                SV::Obj(o) => env.push(FrameKind::Obj(o.clone())),
+                SV::Event(ev) => {
+                    let mut binds: Vec<(String, SV<'a>)> = ev.fields.clone();
+                    binds.push(("id".into(), SV::Kind(ev.kind)));
+                    if let Some(t) = &ev.to {
+                        binds.push(("to".into(), t.clone()));
+                    }
+                    env.locals(binds)
+                }
+                SV::State(sv) => {
+                    let names: Vec<String> = self.states.borrow()[sv.state].fields.iter().map(|(f, _)| f.clone()).collect();
+                    let mut binds = Vec::new();
+                    for f in names {
+                        let v = self.state_field(sv, &f, e.span)?;
+                        binds.push((f, v));
+                    }
+                    env.locals(binds)
+                }
+                _ => env.clone(),
+            };
             let mut over = Vec::new();
             let mut to = None;
             for en in entries {
                 if let ast::Entry::Statement(st) = en {
                     let Some(n) = st.left.as_name() else { continue };
-                    let v = self.eval(&st.right, env, m)?;
+                    let v = self.eval(&st.right, &inner, m)?;
                     if n.name == "to" {
                         to = Some(v);
                     } else {
@@ -1838,6 +1863,23 @@ impl<'a> Lowering<'a> {
                     o.extend(over);
                     Ok(SV::State(Rc::new(StateV { ts: s.ts.clone(), state: s.state, over: o })))
                 }
+                // the value itself over its history without the newest member: the value
+                // one member earlier (`before`)
+                SV::Thing(_) | SV::Obj(_) => {
+                    let o = match &base {
+                        SV::Thing(t) => self.m.things[*t].obj.clone(),
+                        SV::Obj(o) => o.clone(),
+                        _ => unreachable!(),
+                    };
+                    if let [(f, SV::Shorter(h))] = over.as_slice() {
+                        if let SV::Hist(h0) = self.field(&base, f, e.span, &Moment::Init)? {
+                            if h0.key == h.key && h0.owner == h.owner {
+                                return self.before(&o, f, e.span, m);
+                            }
+                        }
+                    }
+                    not_built(e.span, "a copy of a struct with fields written over it")
+                }
                 SV::NoneV => not_built(e.span, "a copy of `None`"),
                 _ => not_built(e.span, "a copy of this value"),
             };
@@ -1857,9 +1899,6 @@ impl<'a> Lowering<'a> {
             return not_built(e.span, "a `for` of several parts, or over a struct's fields");
         }
         let c = &f.clauses[0];
-        if let Some(s) = self.scan(f, env, m)? {
-            return Ok(s);
-        }
         let list = self.eval(&c.list, env, m)?;
         // over a list, `x: P in xs` is the member narrowed
         let cpat: &'a ast::Pattern = c.member.as_ref().unwrap_or(&c.pattern);
@@ -1903,61 +1942,53 @@ impl<'a> Lowering<'a> {
         }
     }
 
-    /// `[{ ..m, h: ^h[0..n] } for n in 1..h.len + 1]`: the value itself worked out over each
-    /// start of its history `h`.
-    fn scan(&self, f: &'a ast::For, env: &Env<'a>, _m: &Moment<'a>) -> R<Option<SV<'a>>> {
-        let c = &f.clauses[0];
-        let ast::PatternKind::Name(n) = &c.pattern.kind else { return Ok(None) };
-        let ast::ExprKind::Struct { entries } = &f.body.kind else { return Ok(None) };
-        let ast::ExprKind::Range { from, to: Some(to) } = &c.list.kind else { return Ok(None) };
-        if !matches!(&from.kind, ast::ExprKind::Number(x) if x.text == "1") {
-            return Ok(None);
-        }
-        let mut copied = None;
-        let mut over = None;
-        for en in entries {
-            match en {
-                ast::Entry::Copy { from, .. } => {
-                    if let ast::ExprKind::Name(s) = &from.kind {
-                        copied = Some(s.name.as_str());
+    /// `xs[from..to]`. Over a list known when compiling, its part; over a history, from its
+    /// start to one before its end (`h[0..h.len - 1]`, the end worked out from the same
+    /// history), the history without its newest member.
+    fn slice(&self, base: &'a ast::Expr, from: Option<&'a ast::Expr>, to: Option<&'a ast::Expr>, env: &Env<'a>, m: &Moment<'a>, at: Span) -> R<SV<'a>> {
+        let b = self.eval(base, env, m)?;
+        let start = match from {
+            Some(x) => match self.eval(x, env, m)? {
+                SV::Num(Num::Int(i)) => i,
+                _ => return not_built(x.span, "a part of a list from a position worked out as the program runs"),
+            },
+            None => 0,
+        };
+        match &b {
+            SV::List(xs) => {
+                let n = xs.len() as i128;
+                let end = match to {
+                    Some(x) => match self.eval(x, env, m)? {
+                        SV::Num(Num::Int(i)) => i,
+                        _ => return not_built(x.span, "a part of a list to a position worked out as the program runs"),
+                    },
+                    None => n,
+                };
+                let clamp = |i: i128| if i < 0 { (n + i).max(0) } else { i.min(n) };
+                let (a, z) = (clamp(start), clamp(end));
+                Ok(SV::list(if a < z { xs[a as usize..z as usize].to_vec() } else { Vec::new() }))
+            }
+            SV::Hist(h) if start == 0 => {
+                // the end: the same history's `len`, less one
+                let Some(to) = to else { return Ok(b.clone()) };
+                let ast::ExprKind::Binary { op: ast::BinOp::Sub, left, right, .. } = &to.kind else {
+                    return not_built(to.span, "a part of a history other than all but its newest member");
+                };
+                let one = matches!(self.eval(right, env, m)?, SV::Num(Num::Int(1)));
+                let same = match &left.kind {
+                    ast::ExprKind::Field { base: lb, name } if name.name == "len" => {
+                        matches!(self.eval(lb, env, m)?, SV::Hist(h2) if h2.key == h.key && h2.owner == h.owner)
                     }
-                }
-                ast::Entry::Statement(st) => {
-                    let Some(field) = st.left.as_name() else { return Ok(None) };
-                    let ast::ExprKind::Slice { base, from: sf, to: Some(st_to) } = &st.right.kind else { return Ok(None) };
-                    let ok_base = matches!(&base.kind, ast::ExprKind::Outer { name, up: 1 } if name.name == field.name);
-                    let ok_from = sf.as_ref().is_none_or(|x| matches!(&x.kind, ast::ExprKind::Number(z) if z.text == "0"));
-                    let ok_to = matches!(&st_to.kind, ast::ExprKind::Name(x) if x.name == n.name);
-                    if !(ok_base && ok_from && ok_to) || over.is_some() {
-                        return Ok(None);
-                    }
-                    over = Some(field.name.as_str());
+                    _ => false,
+                };
+                if one && same {
+                    Ok(SV::Shorter(h.clone()))
+                } else {
+                    not_built(to.span, "a part of a history other than all but its newest member")
                 }
             }
+            _ => not_built(at, "a part of this list"),
         }
-        let (Some(copied), Some(over)) = (copied, over) else { return Ok(None) };
-        // the end is `h.len + 1`
-        let ast::ExprKind::Binary { op: ast::BinOp::Add, left, right, .. } = &to.kind else { return Ok(None) };
-        let ok_end = matches!(&left.kind, ast::ExprKind::Field { base, name } if name.name == "len" && matches!(&base.kind, ast::ExprKind::Name(b) if b.name == over))
-            && matches!(&right.kind, ast::ExprKind::Number(z) if z.text == "1");
-        if !ok_end {
-            return Ok(None);
-        }
-        // the value copied is the value being defined
-        let mut cur = env.0.clone();
-        while let Some(fr) = cur {
-            if let FrameKind::Locals(binds) = &fr.kind {
-                if let Some((_, v)) = binds.iter().rev().find(|(n, _)| n == copied) {
-                    return Ok(match v {
-                        SV::Thing(t) => Some(SV::Scan(self.m.things[*t].obj.clone(), over.to_string())),
-                        SV::Obj(o) => Some(SV::Scan(o.clone(), over.to_string())),
-                        _ => None,
-                    });
-                }
-            }
-            cur = fr.up.0.clone();
-        }
-        Ok(None)
     }
 
     fn index(&self, b: &SV<'a>, i: &SV<'a>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
@@ -1971,11 +2002,6 @@ impl<'a> Lowering<'a> {
                     not_built(at, "a member of a history other than the newest")
                 }
             }
-            SV::Scan(o, over) => match i {
-                -1 => Ok(self.obj_value(o)),
-                -2 => self.before(o, over, at, m),
-                _ => not_built(at, "a value more than one event back"),
-            },
             SV::List(xs) => {
                 let n = xs.len() as i128;
                 let j = if i < 0 { n + i } else { i };
@@ -2094,6 +2120,9 @@ impl<'a> Lowering<'a> {
             }
             P::Test(e) => self.test(v, e, env, m),
             P::List { items, rest } => {
+                if let SV::Hist(h) = v {
+                    return self.hist_len_fits(h, items.len(), rest.is_some(), items, env, p.span, m);
+                }
                 let SV::List(xs) = v else {
                     return Ok(if v.is_static() { PatR::No } else { return not_built(p.span, "a list pattern over a list worked out as the program runs") });
                 };
@@ -2132,6 +2161,18 @@ impl<'a> Lowering<'a> {
             P::Struct { fields } => {
                 let mut out = PatR::Yes(Vec::new());
                 for fp in fields {
+                    // a value with no such field does not fit
+                    let has = match v {
+                        SV::Thing(t) => Some(self.has_field(&self.m.things[*t].obj, &fp.field.name)),
+                        SV::Obj(o) => Some(self.has_field(o, &fp.field.name)),
+                        SV::Event(ev) => Some(fp.field.name == "id" || fp.field.name == "to" && ev.to.is_some() || self.m.kinds[ev.kind].fields.iter().any(|(f, _)| *f == fp.field.name)),
+                        SV::Kind(k) => Some(fp.field.name == "id" || self.m.kinds[*k].fields.iter().any(|(f, _)| *f == fp.field.name)),
+                        SV::NoneV | SV::Num(_) | SV::Text(_) | SV::Bool(_) | SV::Tag(_) | SV::List(_) | SV::Hist(_) => Some(false),
+                        _ => None,
+                    };
+                    if has == Some(false) {
+                        return Ok(PatR::No);
+                    }
                     let x = self.field(v, &fp.field.name, fp.span, m)?;
                     let r = self.pat(&x, &fp.pattern, env, m)?;
                     if !x.is_static() && matches!(r, PatR::Rust { .. }) {
@@ -2142,6 +2183,44 @@ impl<'a> Lowering<'a> {
                 Ok(out)
             }
             P::Seq { .. } => not_built(p.span, "a pattern with `..` before its end"),
+        }
+    }
+
+    /// `[p, q]` (or `[p, ..r]`) over a history: whether it has that many members, known
+    /// when compiling where the moment says how many it has at least (its members written
+    /// before it, and the newest one when it has just gained one). Where that is not enough,
+    /// what reads it is kept.
+    #[allow(clippy::too_many_arguments)]
+    fn hist_len_fits(&self, h: &Rc<Hist<'a>>, n: usize, rest: bool, items: &'a [ast::Pattern], env: &Env<'a>, at: Span, m: &Moment<'a>) -> R<PatR<'a>> {
+        let known = h.prefix.len();
+        let (least, exact) = match m {
+            Moment::Init => (known, true),
+            Moment::Heard { thing, event, .. } if *thing == h.owner && self.member(h, event, m)?.is_some() => (known + 1, false),
+            Moment::Step { state, .. } if self.states.borrow()[*state].hist.key == h.key => (known + 1, false),
+            _ => (known, false),
+        };
+        // too few members, or (with no rest) more than it can have
+        if exact && (if rest { least < n } else { least != n }) || !rest && least > n {
+            return Ok(PatR::No);
+        }
+        if exact {
+            // the members are the ones written before it: each must fit
+            let mut binds = Vec::new();
+            for (x, ip) in h.prefix.iter().zip(items) {
+                match self.pat(x, ip, env, m)? {
+                    PatR::No => return Ok(PatR::No),
+                    PatR::Yes(b) => binds.extend(b),
+                    PatR::Rust { .. } => return not_built(at, "a list pattern over a history whose members are chosen as the program runs"),
+                }
+            }
+            return Ok(PatR::Yes(binds));
+        }
+        match m {
+            Moment::Now | Moment::Heard { .. } => {
+                *self.signal.borrow_mut() = Some(NeedsKeeping { hist: h.clone() });
+                Err(Error::new(KEEP, at, "kept"))
+            }
+            _ => not_built(at, "a list pattern over a history whose length is known only as the program runs"),
         }
     }
 
@@ -3119,7 +3198,7 @@ impl<'a> Lowering<'a> {
                 for &h in &hs {
                     self.stack.borrow_mut().push((ev.kind, h));
                     let r = (|| -> R<()> {
-                        if self.m.things[h].sender {
+                        if self.m.things[h].sender && self.answers(h, e)? {
                             let m = Moment::Heard { thing: h, event: e.clone(), send: true };
                             let out = self.thing_field(h, "events_out", at, &m)?;
                             sends.push(self.send_all(&out, h, at)?);
@@ -3136,6 +3215,38 @@ impl<'a> Lowering<'a> {
             SV::NoneV => not_built(at, "an event whose `to` is `None`"),
             _ => not_built(at, "an event whose `to` is chosen as the program runs"),
         }
+    }
+
+    /// Whether sender `t` answers `e` when it hears it: whether its `handled` (the library's
+    /// `Handling`: a `Machine`'s steps, else what it receives) gains a member for it.
+    fn answers(&self, t: usize, e: &SV<'a>) -> R<bool> {
+        match self.thing_field(t, "handled", sp(), &Moment::Init)? {
+            SV::Hist(h) => {
+                let m = Moment::Heard { thing: t, event: e.clone(), send: false };
+                Ok(h.owner == t && self.member(&h, e, &m)?.is_some())
+            }
+            SV::List(_) => Ok(false),
+            SV::NoneV => Ok(true),
+            _ => not_built(sp(), format!("what `{}` answers, not known when compiling", self.m.things[t].name)),
+        }
+    }
+
+    /// What the senders send at the start: each answers the newest of what it handles when
+    /// that is there before any event (a `Machine`'s `Init`).
+    fn start(&self) -> R<TokenStream> {
+        let mut code = Vec::new();
+        for t in 0..self.m.things.len() {
+            if !self.m.things[t].sender {
+                continue;
+            }
+            let SV::Hist(h) = self.thing_field(t, "handled", sp(), &Moment::Init)? else { continue };
+            if h.prefix.is_empty() {
+                continue;
+            }
+            let out = self.thing_field(t, "events_out", sp(), &Moment::Init)?;
+            code.push(self.send_all(&out, t, sp())?);
+        }
+        Ok(quote!(#(#code)*))
     }
 
     /// Delivers each event of a list sent by `from`, in order.
@@ -3349,7 +3460,8 @@ impl<'a> Lowering<'a> {
         for s in 0..ns {
             steps.push(self.state_items(s)?);
         }
-        Ok(Pass { arms, watches, watch_fields, steps })
+        let start = self.start()?;
+        Ok(Pass { arms, watches, watch_fields, steps, start })
     }
 
     fn is_watch(&self, d: &FDef<'a>) -> bool {
@@ -3749,10 +3861,24 @@ impl<'a> Lowering<'a> {
             }
         };
         let handle_ret = if fallible { quote!(Result<Vec<Out>, ::graph_runtime::Refusal>) } else { quote!(Vec<Out>) };
-        let new_body = if has_watches {
-            quote!(let mut app = #make; let mut out = Vec::new(); app.watches(&mut out); (app, out))
+        let has_start = !pass.start.is_empty();
+        let new_body = if has_watches || has_start {
+            let s = if has_start { quote!(app.start(&mut out);) } else { quote!() };
+            let w = if has_watches { quote!(app.watches(&mut out);) } else { quote!() };
+            quote!(let mut app = #make; let mut out = Vec::new(); #s #w (app, out))
         } else {
             quote!((#make, Vec::new()))
+        };
+        let start_fn = if has_start {
+            let st = &pass.start;
+            quote! {
+                /// At the start: what the senders send for what they handle before any event.
+                fn start(&mut self, out: &mut Vec<Out>) {
+                    #st
+                }
+            }
+        } else {
+            quote!()
         };
         let watches_fn = if has_watches {
             let w = &pass.watches;
@@ -3801,6 +3927,7 @@ impl<'a> Lowering<'a> {
                     #handle_body
                 }
 
+                #start_fn
                 #watches_fn
             }
         };
@@ -3824,7 +3951,7 @@ fn describe(v: &SV<'_>) -> &'static str {
         SV::Rust(_) => "a value worked out at run time",
         SV::Cases(_) => "a value chosen at run time",
         SV::Hist(_) => "a history",
-        SV::Scan(..) => "a list of earlier values",
+        SV::Shorter(_) => "a history without its newest member",
         SV::State(_) => "a state",
         SV::Set(_) => "a set",
         SV::NewId => "a new id",
@@ -3837,6 +3964,8 @@ struct Pass {
     watches: Vec<TokenStream>,
     watch_fields: Vec<(Ident, TokenStream, String)>,
     steps: Vec<TokenStream>,
+    /// What the senders send at the start, before the watches' first look.
+    start: TokenStream,
 }
 
 /// Whether the identifier `name` is written in `ts`.
