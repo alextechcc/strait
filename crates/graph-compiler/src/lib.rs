@@ -158,6 +158,7 @@ impl Cx {
             d_bool,
             sized: vec![],
             term_names: Default::default(),
+            weak_names: Default::default(),
             choice_names: Default::default(),
             operand_names: Default::default(),
         };
