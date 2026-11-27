@@ -106,9 +106,17 @@
           break;
         }
         case "Move": {
+          // the node itself is moved: what was typed into it goes with it, and the focus
+          // (which a browser drops from a node it moves) is given back, caret and all
           var moved = at(root, c.at), holder = moved.parentNode;
-          holder.removeChild(moved);
-          holder.insertBefore(moved, nodes(holder)[c.place] || null);
+          var others = nodes(holder).filter(function (n) { return n !== moved; });
+          var focused = moved.contains(document.activeElement) ? document.activeElement : null;
+          var caret = focused && typeof focused.selectionStart === "number" ? [focused.selectionStart, focused.selectionEnd] : null;
+          holder.insertBefore(moved, others[c.place] || null);
+          if (focused && document.activeElement !== focused) {
+            focused.focus();
+            if (caret) try { focused.setSelectionRange(caret[0], caret[1]); } catch (e) {}
+          }
           break;
         }
         case "SetText":
@@ -158,10 +166,11 @@
   }
 
   // One message: `{ "target": "#id", "changes": [...] }`, or `{ "target": "#id", "html": "…" }`.
-  // If a command has nowhere to go (the page is not the one the server thinks it is), the
-  // page is loaded again.
+  // The target `""` is the document itself (a page that is the whole `html` element). If a
+  // command has nowhere to go (the page is not the one the server thinks it is), the page is
+  // loaded again.
   function receive(message) {
-    var root = document.querySelector(message.target);
+    var root = message.target ? document.querySelector(message.target) : document;
     if (!root) return;
     try {
       if (message.changes) apply(root, message.changes);

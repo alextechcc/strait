@@ -1,33 +1,33 @@
 == fields
   page:    <div id="app"><div class="counter"><span>0</span><button data-graph-key="a/inc" data-graph-on="click">+1</button><button data-graph-key="a/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="b/inc" data-graph-on="click">+1</button><button data-graph-key="b/reset" data-graph-on="click">reset</button></div></div>
-  a/inc    [{"op":"text","path":[0,0,0],"text":"1"}]
-  a/inc    [{"op":"text","path":[0,0,0],"text":"2"}]
-  a/reset  [{"op":"text","path":[0,0,0],"text":"0"}]
-  a/inc    [{"op":"text","path":[0,0,0],"text":"1"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"1"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"2"}]
+  a/reset  [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"0"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"1"}]
   page:    <div id="app"><div class="counter"><span>1</span><button data-graph-key="a/inc" data-graph-on="click">+1</button><button data-graph-key="a/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="b/inc" data-graph-on="click">+1</button><button data-graph-key="b/reset" data-graph-on="click">reset</button></div></div>
   kept:    Fields({"count": "1"})
 == reducer_local
   page:    <div id="app"><div class="counter"><span>0</span><button data-graph-key="a/inc" data-graph-on="click">+1</button><button data-graph-key="a/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="b/inc" data-graph-on="click">+1</button><button data-graph-key="b/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="k/inc" data-graph-on="click">+1</button><button data-graph-key="k/reset" data-graph-on="click">reset</button></div></div>
-  a/inc    [{"op":"text","path":[0,0,0],"text":"1"}]
-  a/inc    [{"op":"text","path":[0,0,0],"text":"2"}]
-  a/reset  [{"op":"text","path":[0,0,0],"text":"0"}]
-  a/inc    [{"op":"text","path":[0,0,0],"text":"1"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"1"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"2"}]
+  a/reset  [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"0"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"1"}]
   page:    <div id="app"><div class="counter"><span>1</span><button data-graph-key="a/inc" data-graph-on="click">+1</button><button data-graph-key="a/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="b/inc" data-graph-on="click">+1</button><button data-graph-key="b/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="k/inc" data-graph-on="click">+1</button><button data-graph-key="k/reset" data-graph-on="click">reset</button></div></div>
   kept:    Reducer { model: "1", messages: None }
 == reducer_global
   page:    <div id="app"><div class="counter"><span>0</span><button data-graph-key="a/inc" data-graph-on="click">+1</button><button data-graph-key="a/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="b/inc" data-graph-on="click">+1</button><button data-graph-key="b/reset" data-graph-on="click">reset</button></div></div>
-  a/inc    [{"op":"text","path":[0,0,0],"text":"1"}]
-  a/inc    [{"op":"text","path":[0,0,0],"text":"2"}]
-  a/reset  [{"op":"text","path":[0,0,0],"text":"0"}]
-  a/inc    [{"op":"text","path":[0,0,0],"text":"1"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"key":"a"},{"place":0},{"place":0}],"text":"1"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"key":"a"},{"place":0},{"place":0}],"text":"2"}]
+  a/reset  [{"command":"SetText","at":[{"key":"app"},{"key":"a"},{"place":0},{"place":0}],"text":"0"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"key":"a"},{"place":0},{"place":0}],"text":"1"}]
   page:    <div id="app"><div class="counter"><span>1</span><button data-graph-key="a/inc" data-graph-on="click">+1</button><button data-graph-key="a/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="b/inc" data-graph-on="click">+1</button><button data-graph-key="b/reset" data-graph-on="click">reset</button></div></div>
   kept:    Reducer { model: "{ a: 1, b: 0 }", messages: None }
 == event_log
   page:    <div id="app"><div class="counter"><span>0</span><button data-graph-key="a/inc" data-graph-on="click">+1</button><button data-graph-key="a/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="b/inc" data-graph-on="click">+1</button><button data-graph-key="b/reset" data-graph-on="click">reset</button></div></div>
-  a/inc    [{"op":"text","path":[0,0,0],"text":"1"}]
-  a/inc    [{"op":"text","path":[0,0,0],"text":"2"}]
-  a/reset  [{"op":"text","path":[0,0,0],"text":"0"}]
-  a/inc    [{"op":"text","path":[0,0,0],"text":"1"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"1"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"2"}]
+  a/reset  [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"0"}]
+  a/inc    [{"command":"SetText","at":[{"key":"app"},{"place":0},{"place":0},{"place":0}],"text":"1"}]
   page:    <div id="app"><div class="counter"><span>1</span><button data-graph-key="a/inc" data-graph-on="click">+1</button><button data-graph-key="a/reset" data-graph-on="click">reset</button></div><div class="counter"><span>0</span><button data-graph-key="b/inc" data-graph-on="click">+1</button><button data-graph-key="b/reset" data-graph-on="click">reset</button></div></div>
   kept:    Log(["Inc", "Inc", "Reset", "Inc"])
 == the same run through `step`, as Rust `graph!` generated: 1

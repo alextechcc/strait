@@ -6,7 +6,7 @@ The HTML library of the graph language and its Rust side.
   `html` is its text made from what is inside it; `Component`, `document`, the daisyUI
   components, and the three **state contracts**.
 - `src/patch.rs`: the tree of elements in Rust: written out, read back from an element's
-  `html` (`parse`), and what changed between two trees, as ops; `vendor/graph-patch.js` does
+  `html` (`parse`), and what changed between two trees, as `html.graph`'s commands; `vendor/graph-patch.js` does
   them in a browser.
 - `src/app.rs`: **`App`, the runtime that keeps state** (below).
 - `src/assets.rs`, `vendor/`: the files a page loads, vendored.
@@ -63,7 +63,7 @@ use graph_html::app::{App, Event};
 
 let mut app = App::from_file("counter.graph", "page")?;
 let page = app.render();                            // { html, nodes: the tree }
-let ops = app.handle(&Event::click("a/inc"))?;      // Vec<patch::Op>, for graph-patch.js
+let changes = app.handle(&Event::click("a/inc"))?;  // Vec<patch::Command>, for graph-patch.js
 app.give("watching", "2")?;                         // an input Rust gives the page
 app.undo("k")?; app.replay("k")?;                   // a Reducer that keeps its messages
 app.state("a");                                     // Some(State::Reducer { model: "1", .. })
@@ -76,7 +76,7 @@ App::with_program(program, source, files, "page")?; // a program already worked 
 `AppThread` holds an `App` on a thread of its own for a server whose handlers run on many
 threads (`crates/htmx-demo`). `Event` and `State` are serde values with the feature `serde`,
 for a host that sends them as JSON (the notebook). In a browser, `GraphPatch.events(url)`
-posts each event as a form, and `GraphPatch.listen(url)` applies the ops a server sends.
+posts each event as a form, and `GraphPatch.listen(url)` carries out the commands a server sends.
 
 Examples: `crates/graph/examples/state/*.graph` (one counter for each way, and one model for
 the whole page) and `crates/graph/examples/state.rs`. Tests: `tests/app.rs`.

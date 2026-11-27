@@ -323,7 +323,8 @@ RemoveAfter:  { id, at: Path, ms: Nat };
 Shown: { content_type: "text/html", html: Str };
 
 /// Every command the page is sent.
-Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass | RemoveAfter;
+Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass
+    | RemoveAfter;
 /// What an element's `on_removed` holds: a command, or a list of them carried out in order.
 /// Its `at` is the element's, filled in when it leaves.
 ///
@@ -333,7 +334,7 @@ Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass | 
 /// ```
 Hook: Command | [Command; _];
 /// Commands for the browser, carried out together, in order. (Sent `to: browser`.)
-Patch: { id, changes: [Command; _] };
+Patch:   { id, changes: [Command; _] };
 
 /// What is shown for a member of a `body`: a component its `view` (and so on down),
 /// anything else itself.

@@ -2518,7 +2518,7 @@ stages, each with the workspace's tests.
   a_key_outside_a_for}`, `book_parse::an_id_in_a_for_has_a_key`, `book_examples::identity_*`
   (5), `tag_structs_rust::ids_by_key_agree_with_the_evaluator`, an error-corpus entry.
 
-## The page's commands: `Diff`, the parts, hooks, `ListChanges` (2026-11-27, branch `ev-page`, DESIGN_EVENTS.md section 4, OPEN_QUESTIONS 96)
+## The page's commands: `Diff`, the parts, hooks, `ListChanges` (2026-11-27, branch `ev-page`, DESIGN_EVENTS.md section 4, OPEN_QUESTIONS 97)
 
 - **`html.graph`, "changing the page in place":** the commands `Insert`, `Remove`, `Move`,
   `SetText`, `SetAttribute`, `FadeOut`, `AddClass`, `RemoveAfter` (each `{ id, at, … }`), `Command` (their choice), `Hook`

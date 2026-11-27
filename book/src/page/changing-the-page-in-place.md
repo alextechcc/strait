@@ -46,8 +46,9 @@ FadeOut:      { id, at: Path, ms: Nat };
 AddClass:     { id, at: Path, name: Str };
 RemoveAfter:  { id, at: Path, ms: Nat };
 
-Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass | RemoveAfter;
-Patch: { id, changes: [Command; _] };
+Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass
+    | RemoveAfter;
+Patch:   { id, changes: [Command; _] };
 ```
 
 `Insert` puts in an element, a text or any `Html` (`Shown` is what a `body` reads of one):
@@ -67,10 +68,14 @@ is the commands that turn the page `from` into the page `to`. From `[]`, no page
 `Insert` of the whole page:
 
 ```graph
+// not in the example: what `Diff` gives
 first: (Diff: { from: [], to: p: { body: "Hi" } }).changes;
 // [Insert: { at: [{ place: 0 }], html: p: { body: "Hi" } }]
 
-clicked: (Diff: { from: button: { body: ["Clicked ", 1] }, to: button: { body: ["Clicked ", 2] } }).changes;
+clicked: (Diff: {
+    from: button: { body: ["Clicked ", 1] },
+    to:   button: { body: ["Clicked ", 2] },
+}).changes;
 // [SetText: { at: [{ place: 0 }, { place: 0 }], text: "Clicked 2" }]
 
 reordered: (Diff: {
@@ -105,15 +110,38 @@ it is (`at`):
 | a keyed list of rows (an `OrderedMap`) | `keyed_changes` | from `ListChanges` of its keys: each row gone leaves by its `on_removed`, each moved row is moved, each new one is put in |
 
 ```graph
-count_text: (text_changes: { at: [{ place: 0 }, { place: 0 }], old: "Clicked 1", new: "Clicked 2" }).changes;
+// not in the example: what the parts ask for
+count_text: (text_changes: {
+    at:  [{ place: 0 }, { place: 0 }],
+    old: "Clicked 1",
+    new: "Clicked 2",
+}).changes;
 // [SetText: { at: [{ place: 0 }, { place: 0 }], text: "Clicked 2" }]
 
-ticked: (attribute_change: { at: [{ place: 0 }], field: "checked", old: false, new: true }).changes;
+ticked: (attribute_change: {
+    at:    [{ place: 0 }],
+    field: "checked",
+    old:   false,
+    new:   true,
+}).changes;
 // [SetAttribute: { at: [{ place: 0 }], name: "checked", value: true }]
 
-was_rows: OrderedMap: { pairs: [[1, li: { body: "milk" }], [2, li: { body: "eggs" }], [3, li: { body: "tea" }]] };
-now_rows: OrderedMap: { pairs: [[3, li: { body: "tea" }], [2, li: { body: "eggs" }], [4, li: { body: "jam" }]] };
-rows_changed: (keyed_changes: { at: [{ place: 0 }], before: 0, old: was_rows, new: now_rows }).changes;
+was_rows: OrderedMap: { pairs: [
+    [1, li: { body: "milk" }],
+    [2, li: { body: "eggs" }],
+    [3, li: { body: "tea" }],
+] };
+now_rows: OrderedMap: { pairs: [
+    [3, li: { body: "tea" }],
+    [2, li: { body: "eggs" }],
+    [4, li: { body: "jam" }],
+] };
+rows_changed: (keyed_changes: {
+    at:     [{ place: 0 }],
+    before: 0,
+    old:    was_rows,
+    new:    now_rows,
+}).changes;
 // [Remove: { at: [{ place: 0 }, { key: 1 }] },
 //  Move: { at: [{ place: 0 }, { key: 3 }], place: 0 },
 //  Insert: { at: [{ place: 0 }, { place: 2 }], html: li: { key: 4, body: "jam" } }]
@@ -129,8 +157,9 @@ What changed between two lists is one library piece, `ListChanges`, shared with 
 else that follows a list (a timer for each member of a list of what should be running):
 
 ```graph
-changes: ListChanges: { old: ["a", "b", "c", "d"], new: ["d", "a", "c", "e"] };
-what_changed: [changes.added, changes.removed, changes.moved];   // [["e"], ["b"], ["d"]]
+// not in the example: the prelude's `ListChanges`
+changes:      ListChanges: { old: ["a", "b", "c", "d"], new: ["d", "a", "c", "e"] };
+what_changed: [changes.added, changes.removed, changes.moved];  // [["e"], ["b"], ["d"]]
 ```
 
 `moved` is what a walk from the front moves: where the members both lists keep first differ,
@@ -147,10 +176,18 @@ list of them carried out in order, that is sent instead when it leaves; its `at`
 with the element's own:
 
 ```graph
-plain:  li: { key: 1, body: "milk" };                                         // leaves with Remove
-fading: li: { key: 2, on_removed: FadeOut: { ms: 200 }, body: "eggs" };      // fades out
-styled: li: { key: 3, on_removed: [AddClass: { name: "fading" }, RemoveAfter: { ms: 200 }], body: "tea" };
-leaving: (Diff: { from: ul: { body: [plain, fading, styled] }, to: ul: { body: [plain] } }).changes;
+// not in the example: three rows and how each leaves
+plain:  li: { key: 1, body: "milk" };  // leaves with Remove
+fading: li: { key: 2, on_removed: FadeOut: { ms: 200 }, body: "eggs" };  // fades out
+styled: li: {
+    key:        3,
+    on_removed: [AddClass: { name: "fading" }, RemoveAfter: { ms: 200 }],
+    body:       "tea",
+};
+leaving: (Diff: {
+    from: ul: { body: [plain, fading, styled] },
+    to:   ul: { body: [plain] },
+}).changes;
 // [FadeOut: { at: [{ place: 0 }, { key: 2 }], ms: 200 },
 //  AddClass: { at: [{ place: 0 }, { key: 3 }], name: "fading" },
 //  RemoveAfter: { at: [{ place: 0 }, { key: 3 }], ms: 200 }]

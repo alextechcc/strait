@@ -217,7 +217,7 @@ fn library_has_no_helper_fields() {
         "on: at",
         "begin:",
         "original:",
-        "old:",
+        "old: this",
         "new: with",
         "left: a",
         "right: b",
