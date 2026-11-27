@@ -362,3 +362,79 @@ it, and the values the program shows. The programs are the cases' as built
  `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; `Numeric` as all three kinds of number, exact as a `BigRational`; a `handle` that fails (`Refusal`) once a value has none |
  `events_alarm.rs` | 12 | `When` inline after the run: one remembered `bool` per `When`, compared, then `send` when it became `true`; the first look done in `new()`, so the memory is no `Option` and `new()` sends `Cooled` |
  `events_page.rs` | 11 | the first page a `const` sent as one `Insert`, `Connected` the page written now; only parts that can change are watched, each a `const` path, the watch's memory the value itself; one `Patch` per changed part (`SetText`, or `Insert`/`Remove` of a text that becomes or stops being empty) as `graph_html::patch::Command`s |
+
+### The rules of the lowering (what the generator implements)
+
+Interface:
+
+1. **`To`**: one unit variant per receiver with an id made at a statement (`Counter`), one
+   tuple variant per receiver made in a keyed collection, carrying its key
+   (`TodosRow(usize)`), and `Topic(String)` always. Things outside (`files`, `clock`,
+   `browser`, an `Entity` that is no receiver: `pager`, `client`) are not in `To`: an event is
+   handed to the program, never to them.
+2. **`In`**: one variant per kind the program declares (and `Connected` where the program
+   hears it), its fields inline after `to: To`. A kind used as a field's type
+   (`request: Read`) is also a `pub struct`, and fields of that type hold it.
+3. **`Out`**: one variant per kind that can reach a thing outside. No `to` when the place is
+   known when compiling (`files`, `clock`, `pager`); `to: Id` when it is chosen at run time
+   (`Reply { to: Id, … }`). An empty `enum Out {}` when nothing goes out; `handle` keeps its
+   `Vec<Out>`.
+4. **`from`**: where every `Out` variant has one sender with an id, `Out::from(&self) -> To`
+   is a `const fn` giving it (the host answers there); nothing is stored. (A kind sent out by
+   several things, or by a thing chosen at run time, would carry `from: To` as a field.)
+   Senders with no id give none.
+5. **`Id`** (for fields of the set `Id`): one variant per thing the program names, and
+   `Host(u64)` for those the host makes while running. Kinds' ids are not in it.
+6. **`handle` fails only where the program can have no value** (here, `Numeric` arithmetic
+   where a `Float32` meets a `Float64`): then it returns `Result<Vec<Out>, Refusal>`, and keeps
+   failing, since every value is a fold over every event so far.
+
+Routing:
+
+7. **Who hears an event is worked out when compiling**: each `(kind, to)` arm runs, in log
+   order, every receiver that hears it (its own id, or an address in its `listens_to`: a
+   thing in `To`, a channel compared as text in a `To::Topic` arm).
+8. **An answer to a receiver known when compiling is a direct update** inside the arm (the
+   panel's `Increment` is `counter_count += 1`; a `Machine`'s event is a call of its step),
+   in the order the log would hold it, when nothing else that hears the same event could
+   tell the difference. An answer to a thing outside is pushed to `out`.
+9. **A receiver chosen at run time** is a `match` on the value: a key into the collection
+   (`rows.get_mut(n)`, nobody hears a key with no row), or an `Id` (an arm per receiver among
+   the ids, the rest out).
+
+State, kept only as its readers need:
+
+10. `events_in.len`: an integer, `+= 1`.
+11. `events_in[-1].f ?? d`, and a field that is a `match events_in[-1]` read after the run:
+    the value, set when an event arrives, starting at what it is for no event.
+12. A field read only by `events_out` through `events_in[-1]`: nothing.
+13. A list read whole (`[e.id for e in events_in]`): a `Vec`, pushed.
+14. `[x for x: K in events_in].len % 2 == 1`: a `bool` flipped by each `K`;
+    `events_in is [.._, K, .._]`: a `bool` set by the first `K`.
+15. A `Machine`: its fields (one `Numeric`, one `DoorState`), stepped in place; the
+    instance's parameters known when compiling are folded into the step. `before` read by
+    `events_out` is a local copy around the step, never stored.
+16. An `OrderedMap` keyed `0..n` in the order added: a `Vec` indexed by the key.
+17. A `Watch`: the value it last saw. When the first look is in `new()` (every value
+    known), it is a plain value, else an `Option`. When the watched value is read by nothing
+    else, the program's value and the watch's memory are one field: the run computes the
+    new value in a local and compares. A text `f"{n}"` of one integer is watched as the
+    integer.
+18. Watches run after the run, in the order declared (the page: the order of its parts),
+    each inline with what its `on_change` causes: `When` sends when the new value is `true`;
+    a page part sends its own `Patch`.
+
+Values and constants:
+
+19. Everything known when compiling is a literal or a `const`: `smoothing`, `every_ms`,
+    `status`, the page's first HTML, each part's path.
+20. `Numeric` is `enum Numeric { Rational(BigRational), Float32(f32), Float64(f64) }` with the
+    evaluator's rules (exact meets float: a float of that kind first; `Float32` and `Float64`
+    do not meet). A program that says `Float64` gets `f64`.
+
+What the targets found in the evaluator (2026-11-27): the page's `a: AttributeChanged` arm
+never matches the events its watches send, so no `SetAttribute` is sent (the page target has
+no attribute that changes until it does); `events_in is [.._, Delete, .._]` is refused
+(E-PATTERN, "fits the list in 2 ways") once a row has two `Delete`s, though the pattern
+names nothing. Not covered: keyed lists on the page (`keyed_changes` is not watched yet), and
+events nobody takes (`Unhandled`, an open question): the targets drop them.
