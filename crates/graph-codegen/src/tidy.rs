@@ -13,6 +13,8 @@ use syn::visit_mut::{self, VisitMut};
 use syn::{BinOp, Expr, ExprLit, Lit, Token, UnOp};
 
 thread_local! {
+    /// (round 5) The names the program exports: their items are kept whatever names them.
+    pub(crate) static ROOTS: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
     /// The `fn`s written where they are called when they are one expression called once
     /// (`inline_small_fns`): a struct's conditions the generator cannot name.
     static IN_PLACE: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
@@ -37,11 +39,21 @@ fn tidy_file(ts: TokenStream) -> TokenStream {
             return ts;
         }
     };
+    // (round 5) the types something of the expansion names, before it is tidied: only one of
+    // them, named by nothing once tidied, is dropped (a type nothing names, `…Parts` of a
+    // store Rust implements, is there for Rust code outside to name)
+    let named_before = named_types(&f.items);
     Locals.visit_file_mut(&mut f);
     Tidy.visit_file_mut(&mut f);
     // (the items outside every struct's module: a set's test is written where it is made)
     slice_params(&mut f.items);
     params_named_as_given(&mut f.items);
+    inline_assoc_once(&mut f.items);
+    for it in f.items.iter_mut() {
+        if let syn::Item::Impl(im) = it {
+            Tidy.visit_item_impl_mut(im);
+        }
+    }
     for _ in 0..4 {
         if !inline_small_fns(&mut f.items) {
             break;
@@ -50,11 +62,135 @@ fn tidy_file(ts: TokenStream) -> TokenStream {
             Tidy.visit_item_mut(it);
         }
     }
+    drop_unnamed_types(&mut f.items, &named_before);
     SaidTypes.visit_file_mut(&mut f);
     Lossless.visit_file_mut(&mut f);
     AndInOr.visit_file_mut(&mut f);
     Blocks.visit_file_mut(&mut f);
     f.into_token_stream()
+}
+
+/// (round 5) A `struct` or `enum` nothing names (but its own `impl`s), that the program does
+/// not export by name, is not written: no value Rust reads or gives is in it (a step's
+/// `enum` the work no longer builds once it matches the value where it is made). Then those
+/// only it named, and so on.
+/// The `struct`s and `enum`s of these items that another item (not their own `impl`s) names.
+fn named_types(items: &[syn::Item]) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut cands = Vec::new();
+    type_candidates(items, &mut cands);
+    let mut enums = std::collections::BTreeSet::new();
+    all_enum_names(items, &mut enums);
+    for n in cands {
+        let mut u = std::collections::BTreeSet::new();
+        uses_but(items, &n, &enums, &mut u);
+        if u.contains(&n) {
+            out.insert(n);
+        }
+    }
+    out
+}
+
+fn type_name(it: &syn::Item) -> Option<String> {
+    match it {
+        syn::Item::Struct(s) => Some(s.ident.to_string()),
+        syn::Item::Enum(e) => Some(e.ident.to_string()),
+        _ => None,
+    }
+}
+
+fn impl_of(it: &syn::Item) -> Option<String> {
+    match it {
+        syn::Item::Impl(im) => match &*im.self_ty {
+            syn::Type::Path(tp) if tp.qself.is_none() => tp.path.get_ident().map(|i| i.to_string()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn all_enum_names(items: &[syn::Item], enums: &mut std::collections::BTreeSet<String>) {
+    for it in items {
+        if let syn::Item::Mod(m) = it {
+            if let Some((_, inner)) = &m.content {
+                all_enum_names(inner, enums);
+                continue;
+            }
+        }
+        crate::enum_names(it.to_token_stream(), enums);
+    }
+}
+
+/// The names used by each item but a type's own definition and `impl`s (and what only Rust
+/// tooling reads).
+fn uses_but(items: &[syn::Item], name: &str, enums: &std::collections::BTreeSet<String>, out: &mut std::collections::BTreeSet<String>) {
+    for it in items {
+        if let syn::Item::Mod(m) = it {
+            if let Some((_, inner)) = &m.content {
+                uses_but(inner, name, enums, out);
+                continue;
+            }
+        }
+        if type_name(it).as_deref() == Some(name) || impl_of(it).as_deref() == Some(name) {
+            continue;
+        }
+        if matches!(it, syn::Item::Const(c) if c.ident == "_") {
+            continue;
+        }
+        crate::item_uses(it.to_token_stream(), enums, out);
+    }
+}
+
+fn type_candidates(items: &[syn::Item], out: &mut Vec<String>) {
+    for it in items {
+        if let syn::Item::Mod(m) = it {
+            if let Some((_, inner)) = &m.content {
+                type_candidates(inner, out);
+            }
+        }
+        if let Some(n) = type_name(it) {
+            out.push(n);
+        }
+    }
+}
+
+fn drop_unnamed_types(items: &mut Vec<syn::Item>, named_before: &std::collections::BTreeSet<String>) {
+    let roots = ROOTS.with(|r| r.borrow().clone());
+    // (only where the generator says what the program exports: else every type may be API)
+    if roots.is_empty() {
+        return;
+    }
+    loop {
+        let mut enums = std::collections::BTreeSet::new();
+        all_enum_names(items, &mut enums);
+        let mut cands = Vec::new();
+        type_candidates(items, &mut cands);
+        let dead: Vec<String> = cands
+            .into_iter()
+            .filter(|n| !roots.contains(n) && named_before.contains(n))
+            .filter(|n| {
+                let mut u = std::collections::BTreeSet::new();
+                uses_but(items, n, &enums, &mut u);
+                !u.contains(n)
+            })
+            .collect();
+        if dead.is_empty() {
+            return;
+        }
+        fn remove(items: &mut Vec<syn::Item>, dead: &[String]) {
+            items.retain(|it| {
+                !type_name(it).is_some_and(|n| dead.contains(&n)) && !impl_of(it).is_some_and(|n| dead.contains(&n))
+            });
+            for it in items.iter_mut() {
+                if let syn::Item::Mod(m) = it {
+                    if let Some((_, inner)) = &mut m.content {
+                        remove(inner, dead);
+                    }
+                }
+            }
+        }
+        remove(items, &dead);
+    }
 }
 
 /// The expansion's own locals (`__v`, `__x`, `__found0`) named as a person names them: a
@@ -650,6 +786,626 @@ fn widened_map(m: &syn::ExprMethodCall) -> Option<Expr> {
     Some(Expr::MethodCall(call))
 }
 
+/// A float literal's value (`1.0`, `1f64`, `0.0f64`), not a whole number's.
+fn float_lit(e: &Expr) -> Option<f64> {
+    let mut e = e;
+    while let Expr::Paren(p) = e {
+        e = &p.expr;
+    }
+    match e {
+        Expr::Lit(ExprLit { lit: Lit::Float(f), .. }) => f.base10_parse::<f64>().ok(),
+        Expr::Lit(ExprLit { lit: Lit::Int(i), .. }) if matches!(i.suffix(), "f32" | "f64") => {
+            i.base10_parse::<f64>().ok()
+        }
+        _ => None,
+    }
+}
+
+fn is_comparison(op: &BinOp) -> bool {
+    matches!(op, BinOp::Lt(_) | BinOp::Le(_) | BinOp::Gt(_) | BinOp::Ge(_) | BinOp::Eq(_) | BinOp::Ne(_))
+}
+
+/// `x * 1.0`, `1.0 * x`, `x / 1.0` or `x - 0.0`: `x`, which they are for every float.
+fn float_identity(b: &syn::ExprBinary) -> Option<Expr> {
+    let one = |e: &Expr| float_lit(e) == Some(1.0);
+    let zero = |e: &Expr| float_lit(e).is_some_and(|f| f == 0.0 && f.is_sign_positive());
+    match b.op {
+        BinOp::Mul(_) if one(&b.right) => Some((*b.left).clone()),
+        BinOp::Mul(_) if one(&b.left) => Some((*b.right).clone()),
+        BinOp::Div(_) if one(&b.right) => Some((*b.left).clone()),
+        BinOp::Sub(_) if zero(&b.right) => Some((*b.left).clone()),
+        _ => None,
+    }
+}
+
+/// An operand whose zero's sign nothing sees (a comparison's): each `+ 0.0` in it goes, down
+/// through sums, differences, products and a quotient's dividend (whose zeros change only
+/// the sign of a zero), never into a divisor (`1.0 / -0.0` is `-inf`).
+fn unsigned_zero(e: &mut Expr) {
+    if let Expr::Paren(p) = e {
+        let inner = (*p.expr).clone();
+        *e = inner;
+    }
+    if let Expr::Binary(b) = e {
+        let zero = |e: &Expr| float_lit(e).is_some_and(|f| f == 0.0);
+        if matches!(b.op, BinOp::Add(_)) && zero(&b.right) {
+            let x = (*b.left).clone();
+            *e = x;
+            return unsigned_zero(e);
+        }
+        if matches!(b.op, BinOp::Add(_)) && zero(&b.left) {
+            let x = (*b.right).clone();
+            *e = x;
+            return unsigned_zero(e);
+        }
+        match b.op {
+            BinOp::Add(_) | BinOp::Sub(_) | BinOp::Mul(_) => {
+                unsigned_zero(&mut b.left);
+                unsigned_zero(&mut b.right);
+            }
+            BinOp::Div(_) => unsigned_zero(&mut b.left),
+            _ => {}
+        }
+    }
+}
+
+/// `match &x { E::V(l) => l, _ => unreachable!(…) }`: `x`, `E::V` (as text) and `l`.
+fn alternative_read(e: &Expr) -> Option<(&Expr, String, String)> {
+    let mut e = e;
+    while let Expr::Paren(p) = e {
+        e = &p.expr;
+    }
+    let Expr::Match(m) = e else { return None };
+    let [a, b] = m.arms.as_slice() else { return None };
+    let syn::Pat::TupleStruct(t) = &a.pat else { return None };
+    let [syn::Pat::Ident(l)] = t.elems.iter().collect::<Vec<_>>().as_slice() else { return None };
+    if a.guard.is_some() || !matches!(&*a.body, Expr::Path(p) if p.path.is_ident(&l.ident)) {
+        return None;
+    }
+    if !matches!(&b.pat, syn::Pat::Wild(_)) || !matches!(&*b.body, Expr::Macro(mc) if mc.mac.path.is_ident("unreachable")) {
+        return None;
+    }
+    let (x, _) = scrutinee(&m.expr);
+    Some((x, t.path.to_token_stream().to_string(), l.ident.to_string()))
+}
+
+/// An arm `E::V(c)` with no guard: `E::V` (as text) and `c`.
+fn arm_binding(a: &syn::Arm) -> Option<(String, syn::Ident)> {
+    let syn::Pat::TupleStruct(t) = &a.pat else { return None };
+    let [syn::Pat::Ident(c)] = t.elems.iter().collect::<Vec<_>>().as_slice() else { return None };
+    if a.guard.is_some() || c.subpat.is_some() {
+        return None;
+    }
+    Some((t.path.to_token_stream().to_string(), c.ident.clone()))
+}
+
+/// The reads of `x` as the alternative `E::V` again, in the arm that binds it, as its binding.
+struct ArmReads<'a> {
+    of: &'a str,
+    path: &'a str,
+    bind: &'a syn::Ident,
+}
+
+impl VisitMut for ArmReads<'_> {
+    fn visit_expr_mut(&mut self, e: &mut Expr) {
+        if let Some((x, path, _)) = alternative_read(e) {
+            if x.to_token_stream().to_string() == self.of && path == self.path {
+                let b = self.bind;
+                *e = syn::parse_quote!(#b);
+                return;
+            }
+        }
+        visit_mut::visit_expr_mut(self, e);
+    }
+}
+
+/// `if matches!(x, P) { a } else { b }` with `a` and `b` each an `if`, `P` binding nothing:
+/// `match x { P => a, _ => b }` (`x` without a copy made to be matched).
+fn alternative_if(i: &syn::ExprIf) -> Option<Expr> {
+    let Expr::Macro(m) = &*i.cond else { return None };
+    if !m.mac.path.is_ident("matches") {
+        return None;
+    }
+    let (x, pat) = m
+        .mac
+        .parse_body_with(|input: syn::parse::ParseStream| {
+            let e: Expr = input.parse()?;
+            let _: Token![,] = input.parse()?;
+            let p = syn::Pat::parse_multi_with_leading_vert(input)?;
+            let _: Option<Token![,]> = input.parse()?;
+            Ok((e, p))
+        })
+        .ok()?;
+    if !matches!(pat, syn::Pat::Path(_)) {
+        return None;
+    }
+    let x = match &x {
+        Expr::MethodCall(c) if c.method == "clone" && c.args.is_empty() && is_place(&c.receiver) => (*c.receiver).clone(),
+        x if is_place(x) => x.clone(),
+        _ => return None,
+    };
+    let (_, els) = i.else_branch.as_ref()?;
+    let a = Expr::Block(syn::ExprBlock { attrs: vec![], label: None, block: i.then_branch.clone() });
+    let is_if = |e: &Expr| {
+        let mut e = e;
+        while let Expr::Block(b) = e {
+            match b.block.stmts.as_slice() {
+                [syn::Stmt::Expr(inner, None)] => e = inner,
+                _ => return false,
+            }
+        }
+        matches!(e, Expr::If(_))
+    };
+    if !(is_if(&a) && is_if(els)) {
+        return None;
+    }
+    Some(syn::parse_quote!(match #x { #pat => #a, _ => #els }))
+}
+
+/// `matches!(xs.len() as T, 0..=n)`: `xs.len() <= n`.
+fn length_at_most(m: &syn::Macro) -> Option<Expr> {
+    let (x, pat) = m
+        .parse_body_with(|input: syn::parse::ParseStream| {
+            let e: Expr = input.parse()?;
+            let _: Token![,] = input.parse()?;
+            let p = syn::Pat::parse_multi_with_leading_vert(input)?;
+            let _: Option<Token![,]> = input.parse()?;
+            Ok((e, p))
+        })
+        .ok()?;
+    let mut len = &x;
+    while let Expr::Cast(c) = len {
+        len = &c.expr;
+    }
+    if !matches!(len, Expr::MethodCall(m) if m.method == "len" && m.args.is_empty()) {
+        return None;
+    }
+    let syn::Pat::Range(r) = pat else { return None };
+    if !matches!(r.limits, syn::RangeLimits::Closed(_)) {
+        return None;
+    }
+    let lo = r.start.as_deref().and_then(lit_of);
+    let hi = r.end.as_deref()?;
+    if !matches!(lo, Some(Lit::Int(l)) if l.base10_digits() == "0") || !matches!(lit_of(hi), Some(Lit::Int(_))) {
+        return None;
+    }
+    let len = len.clone();
+    let Lit::Int(h) = lit_of(hi)? else { return None };
+    let h = syn::LitInt::new(h.base10_digits(), h.span());
+    Some(syn::parse_quote!(#len <= #h))
+}
+
+/// The list a walk starts from (`xs` of `xs.iter()….sum()`), as text.
+fn walked(e: &Expr) -> Option<String> {
+    let mut e = e;
+    loop {
+        match e {
+            Expr::MethodCall(m) if m.method == "iter" && m.args.is_empty() => {
+                return Some(m.receiver.to_token_stream().to_string());
+            }
+            Expr::MethodCall(m) if matches!(m.method.to_string().as_str(), "map" | "copied" | "cloned" | "filter") => e = &m.receiver,
+            Expr::Paren(p) => e = &p.expr,
+            _ => return None,
+        }
+    }
+}
+
+/// `if xs.len() <= 0 { 0 } else { xs.iter()….sum() }` (or `== 0`, `is_empty()`): the sum.
+fn empty_or_sum(i: &syn::ExprIf) -> Option<Expr> {
+    let (_, els) = i.else_branch.as_ref()?;
+    let one = |b: &syn::Block| -> Option<Expr> {
+        match b.stmts.as_slice() {
+            [syn::Stmt::Expr(e, None)] => Some(e.clone()),
+            _ => None,
+        }
+    };
+    let zero = one(&i.then_branch)?;
+    if !matches!(lit_of(&zero), Some(Lit::Int(l)) if l.base10_digits() == "0") {
+        return None;
+    }
+    let sum = match &**els {
+        Expr::Block(b) => one(&b.block)?,
+        _ => return None,
+    };
+    let Expr::MethodCall(m) = &sum else { return None };
+    if m.method != "sum" || !m.args.is_empty() {
+        return None;
+    }
+    let xs = walked(&m.receiver)?;
+    // the test: the list is empty
+    let mut c = &*i.cond;
+    while let Expr::Paren(p) = c {
+        c = &p.expr;
+    }
+    let len_of = |e: &Expr| -> Option<String> {
+        let mut e = e;
+        loop {
+            match e {
+                Expr::Cast(c) => e = &c.expr,
+                Expr::Paren(p) => e = &p.expr,
+                Expr::MethodCall(m) if m.method == "len" && m.args.is_empty() => {
+                    return Some(m.receiver.to_token_stream().to_string())
+                }
+                _ => return None,
+            }
+        }
+    };
+    let tested = match c {
+        Expr::Binary(b) if matches!(b.op, BinOp::Le(_) | BinOp::Eq(_)) && matches!(lit_of(&b.right), Some(Lit::Int(l)) if l.base10_digits() == "0") => len_of(&b.left)?,
+        Expr::MethodCall(m) if m.method == "is_empty" && m.args.is_empty() => m.receiver.to_token_stream().to_string(),
+        _ => return None,
+    };
+    (tested == xs).then_some(sum)
+}
+
+/// `….collect::<C>().iter().map(|v| f(*v))`: `….map(|v| f(v))`, when `v` is only read as
+/// `*v`.
+fn collected_walk(m: &syn::ExprMethodCall) -> Option<Expr> {
+    let Expr::MethodCall(it) = &*m.receiver else { return None };
+    if it.method != "iter" || !it.args.is_empty() {
+        return None;
+    }
+    let Expr::MethodCall(col) = &*it.receiver else { return None };
+    if col.method != "collect" || !col.args.is_empty() {
+        return None;
+    }
+    let [Expr::Closure(c)] = m.args.iter().collect::<Vec<_>>().as_slice() else { return None };
+    let [syn::Pat::Ident(v)] = c.inputs.iter().collect::<Vec<_>>().as_slice() else { return None };
+    struct Derefs<'a>(&'a syn::Ident, bool);
+    impl VisitMut for Derefs<'_> {
+        fn visit_expr_mut(&mut self, e: &mut Expr) {
+            if let Expr::Unary(u) = e {
+                if matches!(u.op, UnOp::Deref(_)) && matches!(&*u.expr, Expr::Path(p) if p.path.is_ident(self.0)) {
+                    let x = (*u.expr).clone();
+                    *e = x;
+                    return;
+                }
+            }
+            if matches!(e, Expr::Path(p) if p.path.is_ident(self.0)) {
+                self.1 = false;
+            }
+            visit_mut::visit_expr_mut(self, e);
+        }
+    }
+    let mut body = (*c.body).clone();
+    let mut d = Derefs(&v.ident, true);
+    d.visit_expr_mut(&mut body);
+    if !d.1 {
+        return None;
+    }
+    let mut closure = c.clone();
+    closure.body = Box::new(body);
+    let mut call = m.clone();
+    call.receiver = col.receiver.clone();
+    call.args = std::iter::once(Expr::Closure(closure)).collect();
+    Some(Expr::MethodCall(call))
+}
+
+/// `if b { x } else { y }`, its block left out: `b`, `x` and `y`.
+fn if_else(e: &Expr) -> Option<(&Expr, &syn::Block, &Expr)> {
+    let mut e = e;
+    while let Expr::Block(b) = e {
+        match b.block.stmts.as_slice() {
+            [syn::Stmt::Expr(inner, None)] if b.attrs.is_empty() && b.label.is_none() => e = inner,
+            _ => return None,
+        }
+    }
+    let Expr::If(i) = e else { return None };
+    let (_, els) = i.else_branch.as_ref()?;
+    if matches!(&**els, Expr::If(_)) {
+        return None;
+    }
+    Some((&i.cond, &i.then_branch, els))
+}
+
+/// `match a { A => if b { x } else { y }, … }`, every arm's `if` on one place `b` and no
+/// arm binding a name: `match (a, b) { (A, true) => x, (A, false) => y, … }`.
+fn paired_match(m: &syn::ExprMatch) -> Option<Expr> {
+    if !m.attrs.is_empty() || m.arms.len() < 2 {
+        return None;
+    }
+    let mut b: Option<String> = None;
+    let mut arms = Vec::new();
+    let mut ifs = 0;
+    for a in &m.arms {
+        if a.guard.is_some() {
+            return None;
+        }
+        // (a pattern that binds no name: `b` reads nothing of it)
+        let binds = {
+            let mut names = std::collections::BTreeSet::new();
+            idents_in(a.pat.to_token_stream(), &mut names, true);
+            !matches!(&a.pat, syn::Pat::Path(_) | syn::Pat::Wild(_)) && !names.is_empty() && !matches!(&a.pat, syn::Pat::TupleStruct(t) if t.elems.iter().all(|e| matches!(e, syn::Pat::Wild(_))))
+        };
+        if binds {
+            return None;
+        }
+        let pat = &a.pat;
+        match if_else(&a.body) {
+            Some((c, x, y)) if is_place(c) => {
+                let ct = c.to_token_stream().to_string();
+                if b.as_ref().is_some_and(|b| *b != ct) {
+                    return None;
+                }
+                b = Some(ct);
+                ifs += 1;
+                let x = match x.stmts.as_slice() {
+                    [syn::Stmt::Expr(one, None)] => one.clone(),
+                    _ => Expr::Block(syn::ExprBlock { attrs: vec![], label: None, block: x.clone() }),
+                };
+                let y = match y {
+                    Expr::Block(b) if b.attrs.is_empty() && b.label.is_none() => match b.block.stmts.as_slice() {
+                        [syn::Stmt::Expr(one, None)] => one.clone(),
+                        _ => y.clone(),
+                    },
+                    other => other.clone(),
+                };
+                arms.push(quote!((#pat, true) => #x,));
+                arms.push(quote!((#pat, false) => #y,));
+            }
+            _ => {
+                let body = &a.body;
+                arms.push(quote!((#pat, _) => #body,));
+            }
+        }
+    }
+    if ifs < 2 {
+        return None;
+    }
+    let b: Expr = syn::parse_str(&b?).ok()?;
+    // (a place is lent to the pair, not moved into it)
+    let s = match &*m.expr {
+        x if is_place(x) && !matches!(x, Expr::Reference(_)) => quote!(&#x),
+        x => quote!(#x),
+    };
+    syn::parse2(quote!(match (#s, #b) { #(#arms)* })).ok()
+}
+
+/// What a `match` matches, its parentheses left out, and whether it is lent (`&e`).
+fn scrutinee(e: &Expr) -> (&Expr, bool) {
+    let mut e = e;
+    let mut lent = false;
+    loop {
+        match e {
+            Expr::Paren(p) => e = &p.expr,
+            Expr::Group(g) => e = &g.expr,
+            Expr::Reference(r) if r.mutability.is_none() => {
+                lent = true;
+                e = &r.expr;
+            }
+            Expr::Block(b) if b.attrs.is_empty() && b.label.is_none() => match b.block.stmts.as_slice() {
+                [syn::Stmt::Expr(inner, None)] => e = inner,
+                _ => return (e, lent),
+            },
+            _ => return (e, lent),
+        }
+    }
+}
+
+/// A value built by a constructor some arm names (`E::V(x)`, or `E::V`): its path and its
+/// fields.
+fn built<'a>(e: &'a Expr, arms: &[syn::Arm]) -> Option<(&'a syn::Path, Vec<&'a Expr>)> {
+    let (path, args) = match e {
+        Expr::Call(c) => match &*c.func {
+            Expr::Path(p) if p.qself.is_none() => (&p.path, c.args.iter().collect()),
+            _ => return None,
+        },
+        Expr::Path(p) if p.qself.is_none() => (&p.path, vec![]),
+        _ => return None,
+    };
+    if path.segments.len() < 2 {
+        return None;
+    }
+    // (a constructor only: a pattern names it)
+    let named = arms.iter().any(|a| match &a.pat {
+        syn::Pat::TupleStruct(t) => t.qself.is_none() && path_eq(&t.path, path),
+        syn::Pat::Path(p) => p.qself.is_none() && path_eq(&p.path, path),
+        _ => false,
+    });
+    named.then_some((path, args))
+}
+
+fn path_eq(a: &syn::Path, b: &syn::Path) -> bool {
+    a.to_token_stream().to_string() == b.to_token_stream().to_string()
+}
+
+/// Whether two paths name alternatives of one `enum` (all but their last segment the same).
+fn same_enum(a: &syn::Path, b: &syn::Path) -> bool {
+    let n = a.segments.len();
+    n >= 2 && b.segments.len() == n && a.segments.iter().take(n - 1).zip(b.segments.iter()).all(|(x, y)| x.to_token_stream().to_string() == y.to_token_stream().to_string())
+}
+
+/// `match E::V(x) { … }` as the arm it takes (with its binding a `let`), or as a `match` on
+/// `x` of the arms of `V` when they have guards.
+fn matched_in_place(m: &syn::ExprMatch) -> Option<Expr> {
+    if !m.attrs.is_empty() {
+        return None;
+    }
+    let (e, lent) = scrutinee(&m.expr);
+    let (path, args) = built(e, &m.arms)?;
+    let amp = if lent { quote!(&) } else { quote!() };
+    // the arms that may take it, in order, up to one that takes it whatever it holds
+    let mut taking: Vec<(Vec<syn::Pat>, Option<Expr>, Expr)> = Vec::new();
+    for a in &m.arms {
+        let guard = a.guard.as_ref().map(|g| (*g.1).clone());
+        let pats: Vec<syn::Pat> = match &a.pat {
+            syn::Pat::TupleStruct(t) if t.qself.is_none() && path_eq(&t.path, path) => {
+                if t.elems.len() != args.len() {
+                    return None;
+                }
+                t.elems.iter().cloned().collect()
+            }
+            syn::Pat::Path(p) if p.qself.is_none() && path_eq(&p.path, path) && args.is_empty() => vec![],
+            syn::Pat::TupleStruct(t) if t.qself.is_none() && same_enum(&t.path, path) => continue,
+            syn::Pat::Path(p) if p.qself.is_none() && same_enum(&p.path, path) => continue,
+            syn::Pat::Struct(t) if t.qself.is_none() && same_enum(&t.path, path) && !path_eq(&t.path, path) => continue,
+            syn::Pat::Wild(_) if args.len() == 1 => vec![syn::Pat::Wild(syn::PatWild { attrs: vec![], underscore_token: Default::default() })],
+            syn::Pat::Wild(_) if args.is_empty() => vec![],
+            _ => return None,
+        };
+        // (a field's pattern a name or `_`: anything it holds)
+        if !pats.iter().all(|p| matches!(p, syn::Pat::Wild(_)) || matches!(p, syn::Pat::Ident(i) if i.subpat.is_none() && i.by_ref.is_none())) {
+            return None;
+        }
+        let last = guard.is_none();
+        taking.push((pats, guard, (*a.body).clone()));
+        if last {
+            break;
+        }
+    }
+    if taking.last().is_none_or(|t| t.1.is_some()) {
+        return None;
+    }
+    if taking.len() == 1 {
+        let (pats, _, body) = taking.pop().unwrap();
+        let lets: Vec<TokenStream> = pats
+            .iter()
+            .zip(&args)
+            .filter_map(|(p, a)| match p {
+                syn::Pat::Ident(i) => {
+                    let n = &i.ident;
+                    let m = &i.mutability;
+                    Some(quote!(let #m #n = #amp #a;))
+                }
+                _ => None,
+            })
+            .collect();
+        if lets.is_empty() {
+            return Some(body);
+        }
+        return syn::parse2(quote!({ #(#lets)* #body })).ok();
+    }
+    // with guards: a `match` on its one field
+    let [arg] = args.as_slice() else { return None };
+    let arms: Vec<TokenStream> = taking
+        .iter()
+        .map(|(pats, g, b)| {
+            let p = &pats[0];
+            match g {
+                Some(g) => quote!(#p if #g => #b,),
+                None => quote!(#p => #b,),
+            }
+        })
+        .collect();
+    syn::parse2(quote!(match #amp #arg { #(#arms)* })).ok()
+}
+
+/// `match (match s { p => E::V(x), … }) { … }` as `match s { p => match E::V(x) { … }, … }`,
+/// when each arm's value is built where it is matched, so that each inner `match` is the arm
+/// it takes.
+fn match_of_match(m: &syn::ExprMatch) -> Option<Expr> {
+    if !m.attrs.is_empty() {
+        return None;
+    }
+    let (e, lent) = scrutinee(&m.expr);
+    let Expr::Match(inner) = e else { return None };
+    let amp = if lent { quote!(&) } else { quote!() };
+    let outer_arms = &m.arms;
+    let mut arms = Vec::new();
+    for a in &inner.arms {
+        let body = &a.body;
+        let (b, _) = scrutinee(body);
+        let nested: syn::ExprMatch = syn::parse2(quote!(match #amp #b { #(#outer_arms)* })).ok()?;
+        matched_in_place(&nested)?;
+        let pat = &a.pat;
+        let guard = a.guard.as_ref().map(|g| {
+            let g = &g.1;
+            quote!(if #g)
+        });
+        arms.push(quote!(#pat #guard => #nested,));
+    }
+    let s = &inner.expr;
+    syn::parse2(quote!(match #s { #(#arms)* })).ok()
+}
+
+/// `&x.clone()`.
+fn lent_clone(e: &Expr) -> bool {
+    matches!(e, Expr::Reference(r) if r.mutability.is_none()
+        && matches!(&*r.expr, Expr::MethodCall(c) if c.method == "clone" && c.args.is_empty() && c.turbofish.is_none()))
+}
+
+fn unclone_lent(e: &mut Expr) {
+    if !lent_clone(e) {
+        return;
+    }
+    if let Expr::Reference(r) = e {
+        if let Expr::MethodCall(c) = &*r.expr {
+            let recv = (*c.receiver).clone();
+            r.expr = Box::new(recv);
+        }
+    }
+}
+
+/// An `Option` as the expansion reads it, without the copies and dereferences around it
+/// (`(*note).clone()` is `note`), as text.
+fn option_place(e: &Expr) -> Option<String> {
+    let mut e = e;
+    loop {
+        match e {
+            Expr::Paren(p) => e = &p.expr,
+            Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => e = &u.expr,
+            Expr::MethodCall(c) if c.method == "clone" && c.args.is_empty() => e = &c.receiver,
+            _ => break,
+        }
+    }
+    is_place(e).then(|| e.to_token_stream().to_string())
+}
+
+/// The unwraps of one `Option` (`o.expect(…)`, `o.clone().unwrap()`) in an expression,
+/// each read as the arm's binding.
+struct Unwraps<'a> {
+    of: &'a str,
+    with: Expr,
+    found: usize,
+}
+
+impl VisitMut for Unwraps<'_> {
+    fn visit_expr_mut(&mut self, e: &mut Expr) {
+        if let Expr::MethodCall(c) = e {
+            if matches!(c.method.to_string().as_str(), "expect" | "unwrap") && option_place(&c.receiver).as_deref() == Some(self.of) {
+                self.found += 1;
+                *e = self.with.clone();
+                return;
+            }
+        }
+        visit_mut::visit_expr_mut(self, e);
+    }
+
+    fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+        if let Ok(mut args) = m.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) {
+            for a in args.iter_mut() {
+                self.visit_expr_mut(a);
+            }
+            m.tokens = args.into_token_stream();
+        }
+    }
+}
+
+/// `if o.is_none() { a } else { b }` (or `is_some` and the arms the other way), `b` unwrapping
+/// `o`: `match &o { None => a, Some(value) => b }`.
+fn option_tested(i: &syn::ExprIf) -> Option<Expr> {
+    let Expr::MethodCall(c) = &*i.cond else { return None };
+    let none = match c.method.to_string().as_str() {
+        "is_none" => true,
+        "is_some" => false,
+        _ => return None,
+    };
+    if !c.args.is_empty() {
+        return None;
+    }
+    let of = option_place(&c.receiver)?;
+    let (_, els) = i.else_branch.as_ref()?;
+    let then = Expr::Block(syn::ExprBlock { attrs: vec![], label: None, block: i.then_branch.clone() });
+    let (mut some, other) = if none { ((**els).clone(), then) } else { (then, (**els).clone()) };
+    let mut u = Unwraps { of: &of, with: syn::parse_quote!(value.clone()), found: 0 };
+    u.visit_expr_mut(&mut some);
+    if u.found == 0 {
+        return None;
+    }
+    let place: Expr = syn::parse_str(&of).ok()?;
+    Some(syn::parse_quote!(match &#place { None => #other, Some(value) => #some }))
+}
+
 /// A method that reads its receiver by reference, so that `(&x).m()` is `x.m()`.
 const BORROWING: &[&str] = &[
     "as_slice",
@@ -684,6 +1440,12 @@ impl VisitMut for Tidy {
                     if inline_private_steps(im) {
                         self.visit_item_impl_mut(im);
                     }
+                }
+            }
+            inline_assoc_once(items);
+            for it in items.iter_mut() {
+                if let syn::Item::Impl(im) = it {
+                    self.visit_item_impl_mut(im);
                 }
             }
             drop_unused_fns(items);
@@ -735,6 +1497,79 @@ impl VisitMut for Tidy {
         }
         visit_mut::visit_expr_mut(self, e);
         match e {
+            // (round 5) a `match` on a value built where it is matched (`match E::V(x) { E::V(v)
+            // => …, … }`) is the arm it takes; a `match` on a `match` whose arms each build
+            // a value is a `match` in each arm, each the arm it takes: a value is built in the
+            // `enum` it ends in, never in another to convert from
+            // (round 5) a `match` each of whose arms is `if b { x } else { y }` on one Bool
+            // `b`: one `match` on the pair, `(A, true) => x`
+            // (round 5) in the arm `E::V(c)` of `match x`, `match &x { E::V(l) => l, _ =>
+            // unreachable!() }` is `c`: the arm's binding is read, never matched again
+            Expr::Match(m) if m.arms.iter().any(|a| arm_binding(a).is_some()) => {
+                let (x, _) = scrutinee(&m.expr);
+                let x = x.to_token_stream().to_string();
+                for a in m.arms.iter_mut() {
+                    if let Some((path, bind)) = arm_binding(a) {
+                        ArmReads { of: &x, path: &path, bind: &bind }.visit_expr_mut(&mut a.body);
+                    }
+                }
+                if let Some(x) = paired_match(m) {
+                    *e = x;
+                } else if let Some(mut x) = matched_in_place(m).or_else(|| match_of_match(m)) {
+                    self.visit_expr_mut(&mut x);
+                    *e = x;
+                }
+            }
+            Expr::Match(m) if paired_match(m).is_some() => {
+                let x = paired_match(m).unwrap();
+                *e = x;
+            }
+            Expr::Match(m) if matched_in_place(m).is_some() || match_of_match(m).is_some() => {
+                let mut x = match matched_in_place(m) {
+                    Some(x) => x,
+                    None => match_of_match(m).unwrap(),
+                };
+                self.visit_expr_mut(&mut x);
+                *e = x;
+            }
+            // (round 5) `if matches!(x, P) { if b … } else { if b … }`, a choice by which
+            // alternative `x` is in each branch of which another choice is made: a `match` on
+            // `x` (which the pair rule makes one `match` on both)
+            Expr::If(i) if alternative_if(i).is_some() => {
+                let mut x = alternative_if(i).unwrap();
+                self.visit_expr_mut(&mut x);
+                *e = x;
+            }
+            // (round 5) `if c { e } else { false }` is `c && e`
+            Expr::If(i)
+                if matches!(i.else_branch.as_ref().map(|x| &*x.1), Some(Expr::Block(b)) if matches!(b.block.stmts.as_slice(), [syn::Stmt::Expr(Expr::Lit(ExprLit { lit: Lit::Bool(f), .. }), None)] if !f.value))
+                    && matches!(i.then_branch.stmts.as_slice(), [syn::Stmt::Expr(_, None)]) =>
+            {
+                let c = (*i.cond).clone();
+                let syn::Stmt::Expr(x, None) = &i.then_branch.stmts[0] else { unreachable!() };
+                let x = x.clone();
+                *e = syn::parse_quote!((#c) && (#x));
+                self.visit_expr_mut(e);
+            }
+            // (round 5) `matches!(xs.len() as T, 0..=n)` is `xs.len() <= n`: a length is never
+            // below 0
+            Expr::Macro(m) if m.mac.path.is_ident("matches") && length_at_most(&m.mac).is_some() => {
+                let x = length_at_most(&m.mac).unwrap();
+                *e = x;
+            }
+            // (round 5) `if xs.len() <= 0 { 0 } else { xs.iter()….sum() }` is the sum: the
+            // empty sum is 0
+            Expr::If(i) if empty_or_sum(i).is_some() => {
+                let x = empty_or_sum(i).unwrap();
+                *e = x;
+            }
+            // (round 5) `if o.is_none() { a } else { b }` with `b` unwrapping `o`: `o` matched
+            // once, `match &o { None => a, Some(value) => b }`, `b` reading the arm's binding
+            Expr::If(i) if option_tested(i).is_some() => {
+                let mut x = option_tested(i).unwrap();
+                self.visit_expr_mut(&mut x);
+                *e = x;
+            }
             // `else { if … }` is `else if …`
             Expr::If(i) => {
                 if let Some((_, els)) = &mut i.else_branch {
@@ -792,9 +1627,17 @@ impl VisitMut for Tidy {
             Expr::MethodCall(m)
                 if matches!(
                     m.method.to_string().as_str(),
-                    "len" | "is_empty" | "chars" | "as_slice" | "as_str" | "iter" | "bytes"
+                    "len" | "is_empty" | "chars" | "as_slice" | "as_str" | "iter" | "bytes" | "as_bytes" | "is_none" | "is_some"
                 ) =>
             {
+                // `(*x).is_none()` is `x.is_none()`: a method call looks through the reference
+                if let Expr::Paren(p) = &*m.receiver {
+                    if let Expr::Unary(u) = &*p.expr {
+                        if matches!(u.op, UnOp::Deref(_)) && is_place(&u.expr) {
+                            m.receiver = u.expr.clone();
+                        }
+                    }
+                }
                 if let Expr::MethodCall(inner) = &*m.receiver {
                     if inner.method == "clone" && inner.args.is_empty() && inner.turbofish.is_none()
                     {
@@ -814,6 +1657,26 @@ impl VisitMut for Tidy {
                     }
                 }
                 unborrow_receiver(m);
+            }
+            // (round 5) `….collect::<C>().iter().map(|v| f(*v))` is `….map(|v| f(v))`: nothing
+            // collected to be walked once
+            Expr::MethodCall(m) if m.method == "map" && collected_walk(m).is_some() => {
+                let x = collected_walk(m).unwrap();
+                *e = x;
+                if let Expr::MethodCall(m) = e {
+                    if let Some(fused) = widened_map(m) {
+                        *e = fused;
+                    }
+                }
+            }
+            // `x.clone().clone()` is `x.clone()`
+            Expr::MethodCall(m)
+                if m.method == "clone"
+                    && m.args.is_empty()
+                    && matches!(&*m.receiver, Expr::MethodCall(i) if i.method == "clone" && i.args.is_empty()) =>
+            {
+                let inner = (*m.receiver).clone();
+                *e = inner;
             }
             // `….map(|x| e).map(|v| v as T)` is `….map(|x| (e) as T)`: one walk, the value
             // widened where it is made
@@ -844,7 +1707,59 @@ impl VisitMut for Tidy {
                 let inner = (*p.expr).clone();
                 *e = inner;
             }
+            // (round 5) float arithmetic with a known number folded as IEEE does: `x * 1.0`,
+            // `x / 1.0` and `x - 0.0` are `x` for every float; `x + 0.0` is not (it makes
+            // `-0.0` `0.0`) and stays where the sign of a zero can reach the value
+            Expr::Binary(b) if float_identity(b).is_some() => {
+                let x = float_identity(b).unwrap();
+                *e = x;
+            }
+            // `x == ""` is `x.is_empty()`
+            Expr::Binary(b)
+                if matches!(b.op, BinOp::Eq(_) | BinOp::Ne(_))
+                    && matches!(&*b.right, Expr::Lit(ExprLit { lit: Lit::Str(l), .. }) if l.value().is_empty()) =>
+            {
+                let (x, _) = scrutinee(&b.left);
+                let x = match x {
+                    Expr::Path(_) | Expr::Field(_) | Expr::MethodCall(_) | Expr::Call(_) => x.clone(),
+                    x => Expr::Paren(syn::ExprParen { attrs: vec![], paren_token: Default::default(), expr: Box::new(x.clone()) }),
+                };
+                *e = if matches!(b.op, BinOp::Eq(_)) {
+                    syn::parse_quote!(#x.is_empty())
+                } else {
+                    syn::parse_quote!(!#x.is_empty())
+                };
+                self.visit_expr_mut(e);
+            }
+            // `f(&x.clone())` is `f(&x)`: no copy made to be lent
+            Expr::Call(c) if c.args.iter().any(lent_clone) => {
+                for a in c.args.iter_mut() {
+                    unclone_lent(a);
+                }
+            }
             Expr::Binary(b) => {
+                if is_comparison(&b.op) && (float_lit(&b.right).is_some() || float_lit(&b.left).is_some()) {
+                    // `a - b < 0.0` is `a < b` for every pair of floats (and `> 0.0` likewise):
+                    // a difference of two floats is zero only when they are equal, and NaN where
+                    // either is NaN or both are the same infinity, as `<` is false there
+                    if matches!(b.op, BinOp::Lt(_) | BinOp::Gt(_)) && float_lit(&b.right) == Some(0.0) {
+                        let mut left = &*b.left;
+                        while let Expr::Paren(p) = left {
+                            left = &p.expr;
+                        }
+                        if let Expr::Binary(d) = left {
+                            if matches!(d.op, BinOp::Sub(_)) {
+                                let (x, y) = ((*d.left).clone(), (*d.right).clone());
+                                b.left = Box::new(x);
+                                b.right = Box::new(y);
+                            }
+                        }
+                    }
+                    // a comparison does not see the sign of a zero: `+ 0.0` in its operands goes
+                    for side in [&mut b.left, &mut b.right] {
+                        unsigned_zero(side);
+                    }
+                }
                 let (l, r) = (lit_of(&b.left).is_some(), lit_of(&b.right).is_some());
                 // the literal (or named constant) on the right, as the program writes it
                 let named = |e: &Expr| {
@@ -935,11 +1850,23 @@ impl VisitMut for Tidy {
                 for a in args.iter_mut() {
                     self.visit_expr_mut(a);
                 }
-                // a format argument is read by reference already
+                // a format argument is read by reference already (and needs no copy of its own)
                 for a in args.iter_mut().skip(at + 1) {
                     if let Expr::Reference(r) = a {
                         if r.mutability.is_none() {
                             *a = (*r.expr).clone();
+                        }
+                    }
+                    let mut x = &*a;
+                    while let Expr::Block(b) = x {
+                        match b.block.stmts.as_slice() {
+                            [syn::Stmt::Expr(inner, None)] if b.attrs.is_empty() && b.label.is_none() => x = inner,
+                            _ => break,
+                        }
+                    }
+                    if let Expr::MethodCall(c) = x {
+                        if c.method == "clone" && c.args.is_empty() && c.turbofish.is_none() && is_place(&c.receiver) {
+                            *a = (*c.receiver).clone();
                         }
                     }
                 }
@@ -1081,6 +2008,11 @@ fn tail_literals(out: &syn::ReturnType, b: &mut syn::Block) {
 /// How many operations an expression makes, where it is a plain one (`None` for a choice,
 /// a block, a closure, a macro, anything else).
 fn ops(e: &Expr) -> Option<usize> {
+    // (round 5) an alternative's value read by matching again, `match &x { E::V(l) => l, _ =>
+    // unreachable!(…) }`, is a read of `x` (the arm it is read in binds it: `arm_reads`)
+    if let Some((x, _, _)) = alternative_read(e) {
+        return ops(x);
+    }
     Some(match e {
         Expr::Lit(_) | Expr::Path(_) => 0,
         Expr::Field(f) => ops(&f.base)?,
@@ -1188,6 +2120,112 @@ fn inline_private_steps(im: &mut syn::ItemImpl) -> bool {
     let gone: std::collections::BTreeSet<&str> = inline.iter().map(|s| s.0.as_str()).collect();
     im.items.retain(|it| !matches!(it, syn::ImplItem::Fn(f) if gone.contains(f.sig.ident.to_string().as_str())));
     v.1
+}
+
+/// (round 5) A private associated `fn` of one expression (`fn test(x: &T) -> bool { … }`),
+/// called once (`Self::test(&v)`), each parameter read once and given a place: written where
+/// it is called, as a person writes a test only one `new` makes.
+fn inline_assoc_once(items: &mut [syn::Item]) {
+    // the calls `Self::f(…)` and `T::f(…)` of every item, by `f`
+    struct Calls(std::collections::BTreeMap<String, usize>);
+    impl VisitMut for Calls {
+        fn visit_expr_call_mut(&mut self, c: &mut syn::ExprCall) {
+            if let Expr::Path(p) = &*c.func {
+                if p.path.segments.len() == 2 {
+                    *self.0.entry(p.path.segments[1].ident.to_string()).or_default() += 1;
+                }
+            }
+            visit_mut::visit_expr_call_mut(self, c);
+        }
+        fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+            let mut n = std::collections::BTreeSet::new();
+            crate::token_idents(m.tokens.clone(), &mut n);
+            for i in n {
+                *self.0.entry(i).or_default() += 2;
+            }
+        }
+    }
+    let mut calls = Calls(Default::default());
+    for it in items.iter() {
+        calls.visit_item_mut(&mut it.clone());
+    }
+    for it in items.iter_mut() {
+        let syn::Item::Impl(im) = it else { continue };
+        if im.trait_.is_some() {
+            continue;
+        }
+        let mut small: Vec<(String, Vec<String>, Expr)> = Vec::new();
+        for ii in &im.items {
+            let syn::ImplItem::Fn(f) = ii else { continue };
+            let name = f.sig.ident.to_string();
+            if !matches!(f.vis, syn::Visibility::Inherited)
+                || calls.0.get(&name) != Some(&1)
+                || !f.sig.generics.params.is_empty()
+                || f.sig.inputs.iter().any(|a| matches!(a, syn::FnArg::Receiver(_)))
+            {
+                continue;
+            }
+            let [syn::Stmt::Expr(body, None)] = f.block.stmts.as_slice() else { continue };
+            let params: Option<Vec<String>> = f
+                .sig
+                .inputs
+                .iter()
+                .map(|a| match a {
+                    syn::FnArg::Typed(t) => match &*t.pat {
+                        syn::Pat::Ident(pi) if pi.by_ref.is_none() && pi.mutability.is_none() => Some(pi.ident.to_string()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect();
+            let Some(params) = params else { continue };
+            let mut inner = std::collections::BTreeSet::new();
+            crate::token_idents(body.to_token_stream(), &mut inner);
+            if inner.contains(&name) || inner.contains("let") || inner.contains("return") {
+                continue;
+            }
+            small.push((name, params, body.clone()));
+        }
+        for (name, params, body) in small {
+            struct One<'a>(&'a str, &'a [String], &'a Expr, bool);
+            impl VisitMut for One<'_> {
+                fn visit_expr_mut(&mut self, e: &mut Expr) {
+                    visit_mut::visit_expr_mut(self, e);
+                    let Expr::Call(c) = e else { return };
+                    let Expr::Path(p) = &*c.func else { return };
+                    if p.path.segments.len() != 2 || p.path.segments[0].ident != "Self" || p.path.segments[1].ident != self.0 {
+                        return;
+                    }
+                    let args: Vec<Expr> = c.args.iter().cloned().collect();
+                    if args.len() != self.1.len() || !args.iter().all(is_place) {
+                        return;
+                    }
+                    // (the arguments' names are not the body's own)
+                    let mut in_args = std::collections::BTreeSet::new();
+                    for a in &args {
+                        crate::token_idents(a.to_token_stream(), &mut in_args);
+                    }
+                    let mut in_body = std::collections::BTreeSet::new();
+                    crate::token_idents(self.2.to_token_stream(), &mut in_body);
+                    for p in self.1 {
+                        in_body.remove(p);
+                    }
+                    if in_args.iter().any(|n| in_body.contains(n)) {
+                        return;
+                    }
+                    let mut b = self.2.clone();
+                    Subst(self.1, &args).visit_expr_mut(&mut b);
+                    *e = Expr::Paren(syn::ExprParen { attrs: vec![], paren_token: Default::default(), expr: Box::new(b) });
+                    self.3 = true;
+                }
+            }
+            let mut v = One(&name, &params, &body, false);
+            v.visit_item_impl_mut(im);
+            if v.3 {
+                im.items.retain(|ii| !matches!(ii, syn::ImplItem::Fn(f) if f.sig.ident == name));
+            }
+        }
+    }
 }
 
 /// A parameter of a private `fn` that every call gives the same named value (`inputs.ids`,
@@ -2052,6 +3090,21 @@ impl VisitMut for Subst<'_> {
     }
 }
 
+/// The first field of a place `self.a.b…` (`a`), when it is one.
+fn self_rooted(e: &Expr) -> Option<String> {
+    let mut e = e;
+    let mut first = None;
+    while let Expr::Field(f) = e {
+        if let syn::Member::Named(m) = &f.member {
+            first = Some(m.to_string());
+        } else {
+            return None;
+        }
+        e = &f.base;
+    }
+    matches!(e, Expr::Path(p) if p.path.is_ident("self")).then_some(first).flatten()
+}
+
 /// `let n = v;` followed by reads of `n` as reads of `v` (a setter's input, named as the
 /// program names it only to be read): where nothing after it binds or sets either name, or
 /// names one in a macro.
@@ -2089,6 +3142,13 @@ fn drop_rebindings(b: &mut syn::Block) {
                                 unreachable!()
                             };
                             Some((pi.ident.to_string(), format!("self.{m}")))
+                        }
+                        // (round 5) `let n = self.inputs.rush;`: a copy of a field of one, too
+                        Expr::Field(_) if is_place(value) && self_rooted(value).is_some() => {
+                            let first = self_rooted(value).unwrap();
+                            let text = value.to_token_stream().to_string().replace(' ', "");
+                            let _ = first;
+                            Some((pi.ident.to_string(), text))
                         }
                         _ => None,
                     }
@@ -2128,6 +3188,11 @@ fn drop_rebindings(b: &mut syn::Block) {
 fn drop_unread_tests(b: &mut syn::Block) {
     fn is_test(e: &Expr) -> bool {
         match e {
+            // (round 5) and a copy of a place made into a value nothing reads (`let name =
+            // x.name.to_string();`)
+            Expr::MethodCall(m) if matches!(m.method.to_string().as_str(), "to_string" | "clone" | "to_owned") && m.args.is_empty() => {
+                is_place(&m.receiver)
+            }
             Expr::Macro(m) => m.mac.path.is_ident("matches"),
             Expr::Block(bl) => {
                 bl.block.stmts.len() == 1
@@ -2163,7 +3228,15 @@ fn drop_unread_tests(b: &mut syn::Block) {
                 match (id, &l.init) {
                     (Some(id), Some(init)) if init.diverge.is_none() && is_test(&init.expr) => {
                         let n = id.to_string();
-                        !b.stmts[k + 1..].iter().any(|s| mentions(s.to_token_stream(), &n))
+                        // (a field of that name, `x.name`, is no read of it)
+                        let _ = mentions;
+                        !b.stmts[k + 1..].iter().any(|s| {
+                            let t = s.to_token_stream();
+                            read_count(t.clone(), &n) > 0 || {
+                                let text = t.to_string();
+                                text.contains(&format!("{{{n}}}")) || text.contains(&format!("{{{n}:"))
+                            }
+                        })
                     }
                     _ => false,
                 }
@@ -2552,5 +3625,139 @@ mod loop4 {
         }
         assert!(out.contains("x.iter().all(|y| *y >= 1) && x.len() <= 3"), "{out}");
         assert!(out.contains("if m.get(k).is_none()"), "{out}");
+    }
+}
+
+#[cfg(test)]
+mod loop5 {
+    use super::tidy;
+    use proc_macro2::TokenStream;
+    use quote::quote;
+
+    fn tidied(ts: TokenStream) -> String {
+        let f = syn::parse2::<syn::File>(tidy(ts, &Default::default())).unwrap();
+        prettyplease::unparse(&f)
+    }
+
+    fn squeezed(s: &str) -> String {
+        s.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    /// (codegen loop 5) Known numbers folded into float arithmetic as IEEE does: `* 1.0`, `/
+    /// 1.0` and `- 0.0` go; `+ 0.0` stays where the sign of a zero reaches the value, goes in
+    /// a comparison's operands (never in a divisor); `a - b < 0.0` is `a < b`.
+    #[test]
+    fn float_arithmetic_folds_as_ieee_does() {
+        let out = squeezed(&tidied(quote! {
+            mod m {
+                pub fn whole(d: f64, w: f64) -> f64 { d + (w * 1.0 + 0.0 - 0.0) / 1000.0 }
+                pub fn kelvin(c: f64) -> f64 { (c * 1.0 + 273.15 - 0.0) / 1.0 }
+                pub fn longer(w: f64, d: f64) -> bool { w - (d * 1000.0 + 0.0 - 0.0) / 1.0 < 0.0 }
+                pub fn ratio(a: f64, b: f64) -> bool { a / (b + 0.0) < 1.0 }
+            }
+        }));
+        assert!(out.contains("d+(w+0.0)/1000.0"), "{out}");
+        assert!(out.contains("c+273.15"), "{out}");
+        assert!(out.contains("w<d*1000.0"), "{out}");
+        assert!(out.contains("a/(b+0.0)<1.0"), "{out}");
+    }
+
+    /// (codegen loop 5) A value is built in the `enum` it ends in: a `match` on a value built
+    /// where it is matched is the arm it takes, and a `match` on a `match` of such values is
+    /// one `match`.
+    #[test]
+    fn a_value_is_built_in_the_enum_it_ends_in() {
+        let out = tidied(quote! {
+            mod m {
+                pub fn r(o: Option<i64>) -> R {
+                    match (match o { Some(x) => W::A(x), None => W::B }) {
+                        W::A(v) => R::A(v),
+                        W::B => R::B,
+                        W::C(_) => unreachable!("excluded"),
+                    }
+                }
+                pub fn g(o: Option<i64>) -> R {
+                    match &(match o { Some(x) => W::A(x), None => W::B }) {
+                        W::A(i) if *i >= 0 => R::A(*i),
+                        W::B => R::B,
+                        W::A(i) => R::C(*i),
+                    }
+                }
+            }
+        });
+        assert!(!out.contains("W::"), "{out}");
+        assert!(!out.contains("unreachable"), "{out}");
+        let s = squeezed(&out);
+        assert!(s.contains("Some(x)=>R::A(x)"), "{out}");
+        assert!(s.contains("iif*i>=0=>R::A(*i)"), "{out}");
+    }
+
+    /// (codegen loop 5) An `Option` tested and then unwrapped is matched once; a choice of
+    /// known texts on two values is one `match` on the pair.
+    #[test]
+    fn an_option_is_matched_once_and_two_choices_are_one_match() {
+        let out = tidied(quote! {
+            mod m {
+                pub fn slip(note: &Option<String>, n: i32) -> String {
+                    if (*note).clone().is_none() { format!("#{}", n) } else { format!("#{}: {}", n, { (*note).clone().expect("proven") }) }
+                }
+                pub fn post(size: &Size, rush: bool) -> &'static str {
+                    match &*size {
+                        Size::Large => if rush { "freight, express" } else { "freight" },
+                        Size::Small => if rush { "post, express" } else { "post" },
+                    }
+                }
+            }
+        });
+        let s = squeezed(&out);
+        assert!(s.contains("None=>format!(\"#{n}\")"), "{out}");
+        assert!(s.contains("Some(value)=>format!(\"#{n}:{value}\")"), "{out}");
+        assert!(!out.contains("expect"), "{out}");
+        assert!(s.contains("(Size::Large,true)=>\"freight,express\""), "{out}");
+    }
+
+    /// (codegen loop 5) An alternative's field is read off the arm's binding, not by matching
+    /// again; `match xs { [] => 0, xs => xs.sum }` is one sum, with nothing collected.
+    #[test]
+    fn arm_bindings_and_one_sum() {
+        let out = tidied(quote! {
+            mod m {
+                impl S {
+                    fn s1(&self) -> f64 {
+                        (match &self.inputs.shape { Shape::Circle(l) => l, _ => unreachable!("proven") }).r
+                    }
+                    pub fn area(&self) -> f64 {
+                        match self.inputs.shape { Shape::Circle(alt) => self.s1() * self.s1() * 3.0, Shape::Square(q) => q.side }
+                    }
+                    pub fn cost(&self) -> i128 {
+                        if self.inputs.items.0.len() as i64 <= 0 {
+                            0i128
+                        } else {
+                            self.inputs.items.0.iter().map(|x| each(x)).collect::<Vec<i64>>().iter().map(|v| *v as i128).sum::<i128>()
+                        }
+                    }
+                }
+            }
+        });
+        let s = squeezed(&out);
+        assert!(s.contains("Shape::Circle(alt)=>alt.r*alt.r*3.0"), "{out}");
+        assert!(!out.contains("unreachable"), "{out}");
+        assert!(s.contains("self.inputs.items.0.iter().map(|x|each(x)asi128).sum::<i128>()"), "{out}");
+        assert!(!out.contains("collect"), "{out}");
+    }
+
+    /// (codegen loop 5) A text compared with `""` is `is_empty()`; a copy made only to be
+    /// lent is not made.
+    #[test]
+    fn no_copy_to_lend() {
+        let s = squeezed(&tidied(quote! {
+            mod m {
+                pub fn f(t: &String) -> Option<i64> {
+                    if &t.clone() == "" { None } else { parse(&t.clone()) }
+                }
+            }
+        }));
+        assert!(s.contains("ift.is_empty()"), "{s}");
+        assert!(s.contains("parse(&t)") || s.contains("parse(t)"), "{s}");
     }
 }

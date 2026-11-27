@@ -1099,6 +1099,103 @@ refuses the page (`the set of at`), as for `events_page`. What it needs, by gene
 Not decided here, for the designer: how a host reads what a program on events shows when
 nothing sends it out (the event targets keep it in private fields that only their tests read).
 
+## Codegen loop 5 (2026-11-27): the three struct targets of round 5
+
+The generator was changed to write `order.rs`, `port_parser.rs` and `trip.rs` by general rules
+(round 5's items 5–9); the event programs (items 1–4) are the event generator's. Each rule has
+a test in `crates/graph/tests/target_rules.rs` ("codegen loop 5") or `tidy`'s `loop5` tests.
+`targets_compare` now counts a target without the `PROGRAM` it holds (as round 5's table
+does), so the ceilings of the targets that hold one (`counter`, `thermostat_ui`, the event
+targets) were measured again.
+
+The rules:
+
+1. **Only the types a value can be in** (`lib.rs`, `item_uses`): the name of an alternative
+   is no use of an item of that name (in `enum Size { Small, Large }` and in `Size::Small`), so
+   a `struct Small;` nothing else names is not written (`order`, and `counter`'s `Inc`/`Reset`,
+   `thermostat_ui`'s `Heat`/`Cool`/`Off`: those targets lost their unit structs, which no value
+   is in). **A value is built in the `enum` it ends in** (`lib.rs`, `expr_as`/`select_as`): a
+   choice between stores that ends in a wider choice is made there, each branch converted, so
+   the `ErrorSet` it was built in and converted from is named by nothing, and with it `Timeout`
+   and `AccessDenied`; `tidy` folds what is left of the pattern anywhere (`match E::V(x) {
+   E::V(v) => … }` is the arm it takes, and a `match` on a `match` whose arms build values is
+   one `match`). **A value matched again in the rest of a `match`** (`book.rs`, `rest_arms`) is
+   matched once: the arms are this `match`'s. **A step one other step reads at one place**
+   (`lazy.rs`, `read_in_place`) is written there, a guarded one too (worked out only where its
+   reader needs it): `.int` is no cell, its `Int64 | NotANumber` no `enum` (the `Option` the
+   parse gives, matched once).
+2. **Widths from set bounds** (`residual.rs`): a walk that keeps every member is as long as
+   its list, so what the list's set says of `len` holds of it and of its sum: `pieces` is an
+   `i64` (four `qty`s of `1..=i32::MAX`), not an `i128`.
+3. **Float folding as IEEE does it** (`tidy`): `* 1.0`, `/ 1.0` and `- 0.0` go; `+ 0.0` stays
+   where a `-0.0` can reach the value and goes in a comparison's operands (never in a
+   divisor); `a - b < 0.0` (and `> 0.0`) is `a < b`.
+4. **Walks and reads** (`tidy`): `if xs.len() <= 0 { 0 } else { xs.iter()….sum() }` is the sum;
+   `.collect::<C>().iter().map(|v| f(*v))` is `.map(|v| f(v))`; in the arm `E::V(c)` of `match
+   x`, `match &x { E::V(l) => l, _ => unreachable!() }` is `c` (and a private step that is such
+   a read is written where it is read); `if o.is_none() { a } else { …o.expect(…)… }` is `match
+   &o { None => a, Some(value) => … }`; `match a { A => if b { x } else { y }, … }` is `match
+   (a, b) { (A, true) => x, … }`; one of some known texts chosen by alternatives (`post`) is a
+   `&'static str` with no cell, given out as one (`lib.rs`, `static_text`); a fixed-length
+   ASCII regex is a byte slice pattern (`lib.rs`, `byte_pattern`); `&x.clone()` given to a
+   `fn`, `x.clone()` in a format's arguments, `(*o).clone().is_none()`, `x == ""` and a copy
+   nothing reads are no copies. A step a struct output's cell holds is read off the cell by the
+   other work (`lazy.rs`, `held`: `in_metres` reads `self.whole().amount`).
+5. **Names and small items**: a choice the compiler named by where it is made, read through one
+   field of an export, is named for that field (`PortParserResult`, `lib.rs`,
+   `output_choice_names`); a field every value of a struct with nothing worked out has is an
+   associated `const` (`Circle::KIND`, `OutOfRange::MINIMUM`, `lower.rs`); no `Default` on a
+   struct whose field's set has no 0 (`Item`'s `qty: >= 1`); a private associated `fn` called
+   once (`Items::test`) is written in its `new`; `if c { e } else { false }` is `c && e`;
+   `matches!(xs.len() as T, 0..=n)` is `xs.len() <= n`.
+6. **The bug** (`lib.rs`, `newtype`): a set was taken for another of the same description, and
+   `Str: r"[A-Z]{3}"` is described as all of `Str`; now a set is found by its description only
+   when the description says all of it (not the whole of its Rust type), so the REPL's
+   `label: Order.label;` no longer makes `pub type Label = Code;`.
+
+Generated lines against the target, before and after (ratio). Round 5's three start from the
+README's table above; a target that holds its `PROGRAM` is now counted without it, so its
+"before" is given both ways (the old count, then the new):
+
+| target | before | after |
+| --- | ---: | ---: |
+| `order` | 299/225 (1.33) | 263/225 (1.17) |
+| `port_parser` | 153/92 (1.66) | 108/92 (1.17) |
+| `trip` | 169/134 (1.26) | 165/134 (1.23) |
+| `counter` | 82/83 (0.99); 82/72 (1.14) | 78/68 (1.15) |
+| `thermostat_ui` | 146/144 (1.01); 146/129 (1.13) | 137/123 (1.11, after merging ev-rustapp-3's `acc`) |
+| `scale_counter`, the event targets | generated code unchanged by this loop; ceilings measured again without `PROGRAM` (`scale_counter` 117/94, 1.24) | |
+
+(`counter` and `thermostat_ui` lost their unit structs on both sides; every other target is
+unchanged.)
+
+What is left, by cause:
+
+- **`order`** (1.17): `Shape::kind()`, the choice's delegation of a field every alternative
+  has (8 lines): `step_run.rs` asks for it (`Step::kind`, an exported choice whose field is
+  read), `order.rs` does not (`Shape` is not exported and nothing reads `kind`); the two targets
+  disagree, and the generator writes it for both. The map input is `graph_runtime::Map` with no
+  `Prices` alias: `fields_by_name.rs` and `picks.rs` keep a map Rust gives as
+  `graph_runtime::Map` while `order.rs` wants a `HashMap` (rule 12): a convention to choose
+  before the generator follows one. `count` is an `i32` and `pieces` an `i64` where the
+  target has `u8` and `u64`: the generator's widths are the signed `i32`/`i64`/`i128` steps
+  (rule 8, `typed.rs`' `width: i32` for `-999..=999`, `counter`'s `Count(i32)`), and the
+  narrowest unsigned type for a range of `0..=4` would contradict those targets; also a
+  question of convention. `pieces` keeps a cell: a list's length bound is in its set, not in
+  the description of its term, so the generator cannot see the walk is of at most four. Layout
+  (`Refusal::new`), `each` and `slip` as `fn`s of the inputs (`match &prices.get(…)`, where the
+  target writes `.copied().unwrap_or(0)`).
+- **`port_parser`** (1.17): the parse as `graph_std::text::parse_int` then a guard, where the
+  target writes `u16::try_from` (the same lines); `result` a `fn` of the input; layout; the
+  constants' types (`MINIMUM: i32` where the target writes `u16`).
+- **`trip`** (1.23): the output struct is `Kilometres` (the narrowest definition it is in:
+  `add` keeps `..a`) where the target names it `Quantity` (as `pace`'s): naming a struct by
+  the literal that makes it rather than by the definitions it narrows would change other
+  targets; the units' docs written twice (`/** … */` and `///`); the known numbers stay
+  literals (`1000.0`, `273.15`): naming them by the program's path (`DISTANCE_UNIT_SCALE`)
+  needs the evaluator to follow the library's pattern binding (`[a: Quantity, b: Quantity]`
+  given `[left, right]`) to what the export gives (rule 6's `operand_names` stops at a local).
+
 ## The event generator, round 4 (ev-rustapp-4, 2026-11-27)
 
 General rules built in `app.rs`, none about a program or a name:
@@ -1161,20 +1258,23 @@ General rules built in `app.rs`, none about a program or a name:
   before, not kept) a `let` at the step's start; `steps.len` a count the state keeps; a state
   that is not `Copy` is moved into its step (`mem::take`) and back.
 
+Lines as `targets_compare` counts them since codegen loop 5 (a target without its `PROGRAM`):
+
 | target | before | after |
 | --- | ---: | ---: |
-| `events_order.rs` | 2.10 | 0.92 |
-| `events_mirror.rs` | 2.00 | 1.14 |
-| `events_rally.rs` | 1.43 | 1.10 |
+| `events_order.rs` | 2.23 | 1.02 |
+| `events_mirror.rs` | 2.23 | 1.27 |
+| `events_rally.rs` | 1.57 | 1.20 |
 | `events_monitor.rs` | 1.62 | 1.33 |
-| `events_todomvc.rs` | refused | 1.24 |
-| `scale_counter.rs` | 1.06 | 0.99 |
-| `events_door.rs` | 0.98 | 0.99 |
-| `events_timer.rs` | 1.07 | 1.01 |
-| `events_filter.rs` | 0.77 | 0.65 |
-| `events_alarm.rs` | 0.82 | 0.76 |
-| `events_form.rs` | 0.98 | 0.83 |
-| `events_counter.rs`, `_panel`, `_viewer` | 0.80, 0.84, 0.80 | 0.78, 0.80, 0.77 |
+| `events_todomvc.rs` | refused | 1.89 |
+| `scale_counter.rs` | 1.25 | 1.16 |
+| `events_timer.rs` | 1.42 | 1.34 |
+| `events_door.rs` | 1.25 | 1.26 |
+| `events_filter.rs` | 0.89 | 0.75 |
+| `events_alarm.rs` | 0.93 | 0.85 |
+| `events_form.rs` | 1.15 | 0.97 |
+| `events_counter.rs`, `_panel`, `_viewer` | 1.04, 1.03, 1.06 | 1.02, 0.98, 1.02 |
+| `events_http.rs`, `_todos` | 1.18, 1.08 | 1.18, 1.08 |
 | `events_board.rs` | refused | refused |
 | `events_watching.rs`, `events_page.rs` | refused | refused |
 
@@ -1199,3 +1299,4 @@ general cause:
   `events_monitor`'s `Measured` reads the state's fields one by one where the target takes
   the state apart once.
 
+||||||| 7c7ff79
