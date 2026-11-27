@@ -18,12 +18,12 @@ is left out of the Rust items.
   any length (`[..[A; _], Str, ..[B; _]]`) given by Rust is a tuple of its members and a `Vec`
   for each repeat.
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list
-  set member by member, a member at a position not known when compiling (so `values[i]` of an
-  [`OrderedMap`](../library/values-by-key-in-order.md) whose pairs arrive, with `i` given by
-  Rust; its `at`, read with `get`, is built), parts and ranges
-  whose ends are not known, sorting or taking apart such a list inside a definition, and a
-  `for` with two `in` parts over one. Walking, summing, counting, sorting at the top of a
-  definition, and taking apart in a `match` are built.
+  set member by member, parts and ranges whose ends are not known, sorting or taking apart
+  such a list inside a definition, a position counted from the end (`xs[-1]`) of a list made
+  of parts (`[a, ..xs, b]` given by Rust), and a `for` with two `in` parts over one. Walking,
+  summing, counting, sorting at the top of a definition, taking apart in a `match`, and a
+  member at any position, known or not (`xs[i] ?? 0`, `values[i]` of an
+  [`OrderedMap`](../library/values-by-key-in-order.md) whose pairs arrive), are built.
 - **A list of elements as long as a list from Rust** (a `for` over a list from Rust whose
   members are elements or components, as a `body`), so the comment list of the [reactive page](../page/passing-it-down.md) writes each
   comment out where it is made and holds the finished text.

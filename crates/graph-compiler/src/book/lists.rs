@@ -78,7 +78,7 @@ pub fn new_gen(kind: GenKind) -> Rc<Gen> {
 impl Ev {
     /// A list value, with a name of the file that is being worked out read now that it is
     /// done.
-    fn settle_list(&mut self, v: &V) -> R<V> {
+    pub(crate) fn settle_list(&mut self, v: &V) -> R<V> {
         match v {
             V::Lazy(i) => match self.resolve_lazy(*i)? {
                 Some(x) => Ok(x),
@@ -483,7 +483,8 @@ impl Ev {
     }
 
     /// `xs[i]` with `i` not known when compiling: a step left for run time, choosing among
-    /// the positions the list is known to have. `i` must be known to be one of them.
+    /// the positions the list has, counted from the end for `i` below 0, and `None` for any
+    /// other `i` (section 4, Lists).
     pub fn index_unknown(&mut self, b: V, i: V, span: Span) -> R<V> {
         let Some(items) = self.list_items(&b, span)? else {
             return unsupported(
@@ -492,26 +493,36 @@ impl Ev {
             );
         };
         let n = items.len() as i64;
-        let ok = V::inter(vec![V::Ty(crate::value::range(
-            Some(rat(0)),
-            Some(rat(n - 1)),
-            true,
-        ))]);
-        if n == 0 || self.fits(&i, &ok, span)? != Fit::Yes {
-            return err(
-                "E-NO-FIELD",
-                span,
-                "the list is not known to have a member at this position (narrow it with a `match`)",
-            );
+        // tested in the order 0, 1, …, n - 1, then -1, …, -n (built from the last test out),
+        // leaving out the positions `i` cannot be
+        let mut positions: Vec<i64> = Vec::new();
+        for k in (0..n).chain((-n..0).rev()) {
+            let c = self.compare(ast::Compare::Eq, i.clone(), V::Val(Value::int(k)), span)?;
+            if c.bool_val() != Some(false) {
+                positions.push(k);
+            }
         }
-        let mut acc = items[(n - 1) as usize].clone();
-        for k in (0..n - 1).rev() {
+        // a position known to be one of the list's: the last one tested is the one left
+        let mut there = Vec::new();
+        if n > 0 {
+            there.push(V::Ty(crate::value::range(Some(rat(0)), Some(rat(n - 1)), true)));
+            there.push(V::Ty(crate::value::range(Some(rat(-n)), Some(rat(-1)), true)));
+        }
+        let mut acc = match positions.last() {
+            Some(&k) if self.fits(&i, &V::union(there), span)? == Fit::Yes => {
+                positions.pop();
+                items[if k < 0 { (n + k) as usize } else { k as usize }].clone()
+            }
+            _ => self.none_value(),
+        };
+        for &k in positions.iter().rev() {
+            let at = if k < 0 { (n + k) as usize } else { k as usize };
             let c = self.compare(ast::Compare::Eq, i.clone(), V::Val(Value::int(k)), span)?;
             acc = match c.bool_val() {
-                Some(true) => items[k as usize].clone(),
+                Some(true) => items[at].clone(),
                 Some(false) => acc,
                 None => match self.term_of(&c) {
-                    Some(t) => self.choice(t, items[k as usize].clone(), acc),
+                    Some(t) => self.choice(t, items[at].clone(), acc),
                     None => return unsupported(span, "this position"),
                 },
             };

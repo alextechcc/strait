@@ -32,7 +32,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("misspelt field", "p: { width: 3, area: widht * 2 };\n"),
     ("field of a number", "n: 3;\na: n.colour;\n"),
     ("another language's field", "xs: [1, 2];\na: xs.length;\n"),
-    ("index past the end", "v: [10, 20][5];\n"),
+    ("index from the end of a list with no end", "n: [k for k in 0..];\nv: n[-1];\n"),
     ("index of a text", "s: \"abc\";\na: s[0];\n"),
     // ---------------------------------------------------------------- empty values
     ("two statements disagree", "x: 3;\nx: 4;\n"),

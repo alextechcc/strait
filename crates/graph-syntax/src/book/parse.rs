@@ -774,7 +774,7 @@ impl Parser {
     /// The rank `&` had. `&` is gone (`:` is the one narrowing operator): it is refused with
     /// the `:` form as help.
     fn both(&mut self) -> R<Expr> {
-        let e = self.or()?;
+        let e = self.otherwise()?;
         if self.op2('&', '&') {
             return err(self.span(), "`&&` is not part of the language: `:` narrows, `and` combines Bools");
         }
@@ -782,7 +782,7 @@ impl Parser {
         if !self.eat_op1('&', &[]) {
             return Ok(e);
         }
-        let r = self.or()?;
+        let r = self.otherwise()?;
         Err(Error::new(
             "E-SYNTAX",
             s,
@@ -793,6 +793,20 @@ impl Parser {
             plain(&e),
             plain(&r)
         )))
+    }
+
+    /// `a ?? b`: `a`, or `b` where `a` is `None` (OPEN_QUESTIONS 54). Looser than `or` and
+    /// tighter than `|`: `x.n ?? 0 + 1` is `x.n ?? (0 + 1)`.
+    fn otherwise(&mut self) -> R<Expr> {
+        let mut e = self.or()?;
+        loop {
+            let s = self.span();
+            if !self.eat_op2('?', '?') {
+                return Ok(e);
+            }
+            let r = self.or()?;
+            e = Self::binary(BinOp::Otherwise, s, e, r);
+        }
     }
 
     fn or(&mut self) -> R<Expr> {
@@ -2097,7 +2111,7 @@ fn without_subject(e: &Expr, x: &str) -> Option<String> {
     match &e.kind {
         ExprKind::Name(n) if n.name == x => Some(String::new()),
         ExprKind::Field { base, name } => Some(format!("{}.{}", without_subject(base, x)?, name.name)),
-        ExprKind::Binary { op, left, right, .. } if !matches!(op, BinOp::Both | BinOp::Either | BinOp::And | BinOp::Or) => {
+        ExprKind::Binary { op, left, right, .. } if !matches!(op, BinOp::Both | BinOp::Either | BinOp::And | BinOp::Or | BinOp::Otherwise) => {
             Some(format!("{} {} {}", without_subject(left, x)?, op.text(), plain(right)))
         }
         _ => None,

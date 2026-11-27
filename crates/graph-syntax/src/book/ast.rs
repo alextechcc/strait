@@ -448,6 +448,8 @@ pub enum BinOp {
     Both,
     /// `|`: what is in either.
     Either,
+    /// `??`: the left, or the right where the left is `None` (the prelude's `otherwise`).
+    Otherwise,
 }
 
 impl BinOp {
@@ -463,6 +465,7 @@ impl BinOp {
             BinOp::Or => "or",
             BinOp::Both => ":",
             BinOp::Either => "|",
+            BinOp::Otherwise => "??",
         }
     }
 }
