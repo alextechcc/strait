@@ -117,6 +117,13 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   the program's place that led there; the false `W-ARM-NEVER` over kinds of events is gone (a
   value not known, seen through an open struct set, may have more fields); a name read beside
   `..x` that is a copied field hiding an outer name warns (`W-COPY-HIDES`).
+- **A `Machine` step written as a copy costs too much on a big thing.** The htmx board's
+  `Up` arm written `{ ..before, order: … }` (OPEN_QUESTIONS 101 makes it mean what each field
+  written means) takes `htmx-demo`'s `the_commands_bring_a_browser_up_to_date` past the
+  evaluator's budget (20 000 000 steps; 22 s with each field written): the copy brings every
+  field of the board (its items, its view) into each step. *Recommended:* the evaluator's
+  cost of a copy whose fields are only read by a struct pattern (`{ order, made }: match …`),
+  not the program's spelling.
 - **What a step sees, as built** (book, A run; Not built yet): what a sender sends is worked
   out with the log up to its event, as the design says; every other field after the whole
   run. A `Machine` whose kept field reads another thing (`{ count_seen: counter.count }`)

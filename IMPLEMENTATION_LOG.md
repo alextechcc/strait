@@ -3048,3 +3048,35 @@ Tests: graph-syntax `book_parse` 23 passed; graph `book_examples` 58 passed (6 i
 cargo-graph all passed (the examples test lints the six notebooks' programs, `05_outside` in
 `WARNED` for `W-ARM-NEVER`); graph-web `examples` 2, `book` 5, `todomvc` 9 passed; the
 browser suite `event_examples.mjs` all passed.
+
+## ev-fix-2: the traps of the event examples (2026-11-27)
+
+**`{ ..before, total: before.total + p.amount }` reads the value copied** (OPEN_QUESTIONS 101,
+decided (b)). The copied fields are names in the copy's braces, except one of the spelling of
+the name written after `..` (the first name of a path): that name keeps its outer meaning.
+Built where the braces' names are made (`make_struct`: the copied fields are added to the
+group's names, that one left out unless the braces write it), so every reader of
+`group.names` (lookup, patterns, the strictness checks) follows. The event generator
+(`app.rs`'s `literal`) leaves that name out of the copy's frame too. The book's `^before`
+paragraph is replaced by the fold written plainly. The htmx board keeps each field written:
+written as a copy its test goes past the evaluator's budget (TODO.md).
+`Machine`'s `^steps` stays: `steps` there is the field the copy's braces write.
+
+**False `W-ARM-NEVER` over kinds of events.** `exclude` (the value with the arms above taken
+off) turned the value not known (`Res`, its set `{ id, to } | None`) into a view: a struct
+with exactly the fields of `{ id, to }`, which a kind with more fields (`ReadCompleted`) was
+then said not to fit, though the arm above was asked of the `Res` and answered "as the
+program runs". A struct set left is now kept as a value not known in that set. (Making every
+view of an open struct set answer "may have more fields" instead was tried: right by question
+49, but TodoMVC then went past the budget, every element's arms becoming tests.)
+
+**An error met in another file** is told at the program's innermost expression that led there
+(`eval` re-places an error whose place is not in the program's text, told by joining spans),
+with "met at line N of the library / the included file `x`" as a step of why; a definition
+of an included file that does not build is told at its `include`. The trap's meaning was
+right (the book: a field reading its own name reads itself); the place was wrong.
+
+**Two warnings**: `W-READS-ITSELF` (`editing: editing == n` with an `editing` outside the
+braces) and `W-COPY-HIDES` (a name read beside `..x` that is a copied field, with a name of the
+same spelling outside that is not the same field). Either is added as a step of why to an
+error the compile ends with ("perhaps line 280: …").
