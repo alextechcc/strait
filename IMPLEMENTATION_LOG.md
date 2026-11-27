@@ -3122,9 +3122,9 @@ error the compile ends with ("perhaps line 280: …").
   `scale_counter.rs` 117/110 (1.06), `events_order.rs` 105/50 (2.10), `events_rally.rs` 86/60
   (1.43; the generator now writes no queue at `Start` when nothing sends or watches there), `events_mirror.rs` 142/71 (2.00); `thermostat_ui.rs` without kept fields 143/144.
   `monitor.rs` is gone.
-- **Tests:** graph 379, graph-compiler 744, graph-codegen 121 (targets 103), graph-web 183,
-  graph-html 58, graph-repl 42, cargo-graph 49, graph-std 41, graph-syntax 40, graph-ui 13,
-  htmx-demo 7, graph-runtime 2: all pass (`work_without_end_stops_with_e_too_big` alone).
+- **Tests** (after merging codegen-loop-4 and ev-fix-2): graph 382, graph-compiler 751,
+  graph-codegen 133 (targets 113), graph-web 183, graph-html 58, graph-repl 42, cargo-graph 49,
+  graph-std 41, graph-syntax 40, graph-ui 13, htmx-demo 7, graph-runtime 2: all pass (`work_without_end_stops_with_e_too_big` alone).
   Browser suites against a server of this branch: application 134, examples 208, waiting
   426, events 19, regressions 24, none failing. The Application tab runs only the `App` of a
   program on events (the tour's `scale` beside it is run by the plain cell, picked by hand).
