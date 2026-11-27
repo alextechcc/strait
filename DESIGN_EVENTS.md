@@ -12,7 +12,7 @@ Approved by the designer, 2026-11-27. The published page is "Events In, Events O
     events_out is what the newest event sends: a list, so any number of events or none. A sender sends each time its events_in gains an event; launch is the event Start.
     Watching values: the program never says when; it declares values (view, Watch), and after each handed-in event the runtime sends what changed. When sends once a condition becomes true (case 12). The page asks for commands per part, with hooks like on_removed (decided; section 4, "The page").
     What a step sees: the program as it was just after the event before its own in the log, so a step may read anything (decided; section 5).
-    Proposed (section 9): events in as a map keyed by address, heard by indexing (no subscribing; Receiver shrinks to your own mail), events out collected into the same shape, and a Machine's fold written as base cases on its history ([], [_], [.._, r: Reading]) in place of Init.
+    Proposed (section 9): events heard by indexing a map keyed by address; a fold written as a recursion with base cases using self (so Machine and Init go); Watch as library code over a "run done" event; Sender and a one-field Receiver stay.
 
 ## 0. The shape
 
@@ -745,12 +745,30 @@ differently from a computed one would be a special-case rule. The book warns abo
   generated `match`) and keeps only each step's last value ("The history doesn't grow",
   above).
 
-## 9. Proposal: events in as a map, events out collected, folds over the history
+## 9. Proposal: events by indexing, folds as recursion, `self`
 
-Three changes the designer asked to have written up (2026-11-27). `Init` goes, replaced by
-base cases on the history (decided). None is built yet. Together they leave five pieces:
-`Sender`, a one-field `Receiver` (your own mail), `Machine` (a left fold with base cases),
-`Watch`, and plain indexing for everything else.
+Changes the designer asked to have written up (2026-11-27). `Init` goes (decided); `self`
+comes back (decided). None is built yet. What is left of the event pieces:
+
+| Piece | Kept? | Why |
+| --- | --- | --- |
+| hearing (`listens_to`, delivery) | **goes** | hearing is reading a key of the events map |
+| `Receiver` | **one field** | your own mail: a kind cannot name its own key otherwise |
+| `Sender` | **kept** | the declaration "what I send goes out"; collecting every field called `events_out` would be a rule about spelling |
+| `Machine` | **goes** | a fold is a recursion with base cases, written plainly with `self` |
+| `Watch`, `When` | **library code** | a fold over the runtime's "run done" events, plus a `Sender` |
+
+### `self`
+
+`self` is the value being defined, so a struct can recurse on itself. It needs no new language
+word: the book already has **naming the value being defined** (`Room: r: { …, area: r.w * r.h }`),
+so `self` is that name, `Total: self: { … }`. To have it without writing `self:` in each
+definition, the library would give it: a piece the definition narrows names its value `self`,
+and that name is seen in the braces that narrow it (today a name given by a piece is seen
+only in that piece's own braces, so this is the one rule to settle). In `{ ..self, … }` the
+`self` after `..` keeps its outer meaning (question 101's rule), so `{ ..self, events_in: rest }`
+is "this, over a shorter history". A value cannot hold `self` in a field (it would contain
+itself); it reads `self`'s fields and copies it.
 
 ### Events in: a map keyed by address, read by indexing
 
@@ -761,113 +779,118 @@ nobody subscribes, and nothing delivers:
 ```graph
 events: OrderedMap: { … };            // key: an id or a channel → [{ place: Nat, event: Event }; _]
 
-log:  { lines: [f"{e}" for e in events.at["all"] ?? []] };                     // a channel: read its key
-room: ExpFilter: { events_in: events.at["sensor"] ?? [], smoothing: 0.2, initial: 20 };
+log:  { lines: [f"{e}" for e in events.at["all"] ?? []] };                    // a channel: read its key
+room: ExpFilter: { events_in: [r for r: Reading in events.at["sensor"] ?? []], smoothing: 0.2, initial: 20 };
 ```
 
-A `Machine` folds over whatever list it is given as `events_in`: a key of the map, its own
-mail, or a list written by hand in a test.
-
-**What is left of `Receiver`: one field, your own mail.** A kind is written once and used for
-many things, and each needs the events sent to *it*; a kind cannot name its own key without
-`.id` in user code (`Counter: c: { count: (events.at[c.id] ?? []).len }`). So the library keeps
-one small piece whose only job is that:
+A thing that wants only some kinds picks them with a comprehension where it reads the list.
+**Your own mail** is the one piece of `Receiver` left, because a kind is written once and
+used for many things, and each needs the events sent to *it*:
 
 ```graph
-Receiver: r: { events_in: events.at[r.id] ?? [] };
+Receiver: self: { events_in: events.at[self.id] ?? [] };
 
 Counter: Receiver: { count: events_in.len };
 counter: Counter: { id };
 ```
 
-`listens_to` goes. A thing that reads both its own mail and a channel (rare) merges the two
-lists back into log order by `place`, with a library piece used only then:
-`(InLogOrder: { lists: [a, b] }).events`.
+A thing that reads both its own mail and a channel (rare) merges the two lists back into log
+order by `place`: `(InLogOrder: { lists: [a, b] }).events`. Section 4's listener lists go; the
+compiler still knows which readers read which key, so an event sent to `k` only steps the
+readers of `k`.
 
-**What it replaces.** There is no "find who listens and deliver it": a channel's listeners are
-whoever reads its key. Section 4's listener lists, decided as option (d), go; the compiler
-still knows which readers read which key, so an event sent to `k` only steps the readers of
-`k`.
+### Folds: a recursion with base cases
 
-**What it needs.**
-- **Maps keyed by ids.** Today a map's keys must be texts or whole numbers (`E-NOT-PAIR`;
-  question 94 is near it), and an id is neither. Either a map takes any value that has `==`
-  as a key, or an id gives a text key (its path).
-- `InLogOrder`, written in the library.
+A thing whose value follows from its own earlier value is a **left fold** over its events
+(Haskell's `foldl`, JavaScript's `reduce`), written as a recursion: a base case for each depth
+of history too short to go on, and a case that takes the newest event off the end and reads
+`self` over the rest:
+
+```graph
+Total: self: { events_in: [Paid; _], total: match events_in {
+    []          => 0,
+    [..rest, p] => { ..self, events_in: rest }.total + p.amount,
+} };
+
+ExpFilter: self: { events_in: [Reading; _], smoothing: Numeric, initial: Numeric,
+    value: match events_in {
+        []          => initial,
+        [..rest, r] => { ..self, events_in: rest }.value * smoothing + r.value * (1 - smoothing),
+    },
+};
+
+Thermostat: self: Receiver: {
+    { target: Int32, temperature: Int32 }: match events_in {
+        []                     => { target: 20, temperature: 20 },
+        [..rest, s: SetTarget] => { ..{ ..self, events_in: rest }, target: s.value },
+        [..rest, r: Reading]   => { ..{ ..self, events_in: rest }, temperature: r.value },
+        [..rest, _]            => { ..self, events_in: rest },
+    },
+    heating: temperature < target,
+};
+
+Rate: { events_in: [Reading; _], rate: match events_in {
+    [] | [_]    => 0,                    // fewer than two readings: no rate yet
+    [.._, a, b] => b.value - a.value,
+} };
+
+Door: self: Receiver: {
+    { state: Closed | Open | Locked }: match events_in {
+        []          => { state: Closed },
+        [..rest, e] => match [{ ..self, events_in: rest }.state, e] {
+            [Closed, Push]   => { state: Open },
+            [Open,   Push]   => { state: Closed },
+            [Closed, Lock]   => { state: Locked },
+            [Locked, Unlock] => { state: Closed },
+            [s, _]           => { state: s },
+        },
+    },
+};
+```
+
+- **The base cases say what each too-short history means** (`[]`, `[_]`), so several states
+  without full information can each be written.
+- **The deepest pattern says how much history is kept**: `[.._, a, b]` keeps two readings; a
+  case reading `{ ..self, events_in: rest }` keeps one earlier value.
+- **The compiler and runtime recognise the recursion as a fold**: a value reading itself over
+  its own list without the newest member keeps that one earlier value and steps it, instead of
+  working the recursion out again (the generator already recognises `before` this way, by
+  meaning). That earlier value is the thing as it was then, which is what the runtime holds.
+- If `{ ..self, events_in: rest }` repeated in every arm proves to be noise in real programs, a
+  library name for it can come back as a one-line helper; start without it.
 
 ### Events out: collected into the same shape
 
-Nothing can append to a shared map, and nothing needs to: each sender still says only what it
-sends (`events_out`). **`Sender` stays**, as the declaration "what I send goes out": collecting
-every field that happens to be called `events_out` would be a rule about how a name is spelt,
-so the collector finds senders by `Sender`, as the runtime already finds the library's pieces. `graphlang.graph` collects every live sender's `events_out` for an event,
-grouped by `to`, into the same shape as the input, and the log is a fold written in the
+Nothing can append to a shared map, and nothing needs to: each `Sender` says only what it
+sends (`events_out`), and `graphlang.graph` collects every live sender's `events_out` for an
+event, grouped by `to`, into the same shape as the input. The log is a fold written in the
 library:
 
 ```text
 log after event n = log before ++ [the handed-in event] ++ (each live sender's events_out for it, by key)
 ```
 
-"Every live sender" is the list of the program's things that the compiler already makes (the
-same list as before, used for collecting instead of delivering). The other option, a parent
-listing its children's outputs as Elm's `Cmd.batch` does, would be wiring in every program.
+"Every live sender" is the list of the program's things that the compiler already makes. The
+other option, a parent listing its children's outputs as Elm's `Cmd.batch` does, would be
+wiring in every program.
 
-### Folds over the history: a base case per depth (replaces `Init`)
+### `Watch` without a mechanism of its own
 
-A `Machine`'s state is a **left fold** over its events: each state follows from the one before
-and the newest event (Haskell's `foldl`, Elm's `List.foldl`, JavaScript's `reduce`). It is
-written by taking the newest event off the end of the history with a list pattern, and
-`before` is the fold over the history without it. Each depth of history the step needs gets
-its own base case, so several states with too little information to go on can each say what
-they are:
+The only thing a watch has that a fold does not is timing: it looks after each run, once all
+the handed-in event caused has happened. If the runtime sends one ordinary event, `RunDone`,
+to the channel `"runs"` at the end of each run, `Watch` is library code: a fold over
+`events.at["runs"]` that remembers the value it saw and sends `on_change` when it differs. A
+step at `RunDone` sees the program after the whole run, because everything else came earlier
+in the log; a watch's own event starts a new run that ends with another `RunDone`, so chains
+of watches work as now. `When` stays a library name on top of it.
 
-```graph
-ExpFilter: Machine: {
-    on: [Reading], smoothing: Numeric, initial: Numeric,
-    { value: Numeric }: match events_in {
-        []                => { value: initial },
-        [.._, r: Reading] => { value: before.value * smoothing + r.value * (1 - smoothing) },
-    },
-};
+### What it needs built
 
-Thermostat: Machine: {
-    on: [Reading, SetTarget],
-    { target: Int32, temperature: Int32 }: match events_in {
-        []                  => { target: 20, temperature: 20 },
-        [.._, t: SetTarget] => { ..before, target: t.value },
-        [.._, r: Reading]   => { ..before, temperature: r.value },
-    },
-    heating: temperature < target,
-};
-
-Rate: Machine: {
-    on: [Reading],
-    { rate: Numeric }: match events_in {
-        [] | [_]                      => { rate: 0 },        // fewer than two readings: no rate yet
-        [.._, a: Reading, b: Reading] => { rate: b.value - a.value },
-    },
-};
-
-Door: Machine: {
-    on: [Push, Lock, Unlock],
-    { state: Closed | Open | Locked }: match [before.state, events_in] {
-        [_, []]                 => { state: Closed },
-        [Closed, [.._, Push]]   => { state: Open },
-        [Open,   [.._, Push]]   => { state: Closed },
-        [Closed, [.._, Lock]]   => { state: Locked },
-        [Locked, [.._, Unlock]] => { state: Closed },
-        _                       => before,
-    },
-};
-```
-
-**What it changes.**
-- `Init` and `event` go: `[]` is the start, and the pattern names the newest event (`r`, `t`).
-- An arm that matches `[]` has no `before`; reading it there does not build.
-- **The deepest pattern says how much history is kept.** `[.._, a, b]` keeps two readings;
-  `before` keeps one state. "Keep only what readers need" can be read off the code.
-- `states` and `before` stay as they are; `steps` is `events_in` narrowed to `on`.
-
-**What it needs built.** List patterns matched from the end on a history that grows while the
-program runs (`[.._, a, b]`; TODO.md lists this as not built), and the compiler reading the
-deepest such pattern as how much to keep.
+- `self` as the named value (built), and the one scoping rule above if the library is to give
+  it without `self:` in each definition.
+- Maps keyed by ids (today a map's keys must be texts or whole numbers; `E-NOT-PAIR`,
+  question 94 is near it): a map takes any value with `==` as a key, or an id gives a text key
+  (its path).
+- List patterns matched from the end on a list that grows while the program runs (`[..rest, p]`,
+  `[.._, a, b]`; TODO.md lists this as not built), and recognising the recursion as a fold.
+- `InLogOrder` and `Watch` in the library; the runtime's `RunDone`.
