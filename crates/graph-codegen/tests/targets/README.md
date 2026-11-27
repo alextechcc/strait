@@ -439,6 +439,48 @@ no attribute that changes until it does); `events_in is [.._, Delete, .._]` is r
 names nothing. Not covered: keyed lists on the page (`keyed_changes` is not watched yet), and
 events nobody takes (`Unhandled`, an open question): the targets drop them.
 
+### The generator against these rules (ev-rustapp, 2026-11-27)
+
+`crates/graph-codegen/src/app.rs` writes the `App`; `crates/graph/tests/events_rust.rs` runs
+each program through `graph!` and the evaluator's runtime side by side, and
+`crates/cargo-graph/tests/targets_compare.rs` (`events_*_against_its_target`) holds each
+ratio under a ceiling:
+
+| target | generated | target | ratio |
+| --- | ---: | ---: | ---: |
+| `events_counter.rs` | 68 | 78 | 0.87 |
+| `events_door.rs` | 106 | 108 | 0.98 |
+| `events_panel.rs` | 57 | 61 | 0.93 |
+| `events_form.rs` | 47 | 41 | 1.15 |
+| `events_viewer.rs` | 63 | 73 | 0.86 |
+| `events_timer.rs` | 109 | 102 | 1.07 |
+| `events_http.rs` | 43 | 45 | 0.96 |
+| `events_filter.rs` | 71 | 92 | 0.77 |
+| `events_alarm.rs` | 114 | 139 | 0.82 |
+| `events_todos.rs` | — | — | not built |
+| `events_page.rs` | — | — | not built |
+
+Rules 1–4 and 7, 8, 10–13, 15, 18, 19 are built as written, with these differences:
+
+- Rule 5: `Id` also has a variant per kind. `client: { id }` and `Tick: { id }` are written
+  alike; telling a thing from a kind by its spelling would be a rule over names, so each is
+  both a kind (`In::Client`) and an id (`Id::Client`).
+- Rule 14: `[t for t: Toggle in events_in].len % 2 == 1` keeps the count and works the
+  parity out where it is read (a `bool` flipped is not built).
+- Rule 17: a watch keeps an `Option` always (the plain value when the first look is in `new`
+  is not built), and a watched value is kept beside the program's value.
+- Rule 20: `Numeric` is the library type `graph_std::Numeric` (`plus`, `minus`, `times`,
+  `cmp_ratio`), not an `enum` written per program; arithmetic is `Option`, the step of a
+  state that may have none returns `Option`, and `handle` then returns `Result` and refuses
+  from the first `None` on (`refused`).
+- Rule 6 (`Result` only where a value can have none) holds; the per-event limit as an error
+  (events that answer each other) is not built: such a program does not build yet.
+- Rules 9 (a receiver chosen by key) and 16 (`OrderedMap` as a `Vec`), the page (18's page
+  parts) and rule 17's single field are not built: `events_todos` and `events_page`.
+- Every `(kind, to)` is its own arm, identical arms joined with `|`; a `Machine` that sends
+  repeats its send per kind it steps on (the timer), where the target steps once on a
+  `DoorEvent` and sends once.
+
 ## Codegen loop 1 (2026-11-27): the general waste, measured over every target
 
 `targets_compare` now checks every target that has a program (it covered 15 of 27): `price`,

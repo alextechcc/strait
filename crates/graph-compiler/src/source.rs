@@ -101,6 +101,13 @@ impl<'a> Source<'a> {
         crate::book::lower::compile_program(program, self.dir, self.files)
     }
 
+    /// The program as written, with its `include`s read in place (each file a `Scope`): what
+    /// the generator reads to write a program on events as one Rust `App`.
+    pub fn program(&self) -> Result<ast::Program, Error> {
+        let program = self.parse()?;
+        crate::book::include::expand_in(&program, self.dir.as_deref(), self.files)
+    }
+
     fn parse(&self) -> Result<ast::Program, Error> {
         match &self.input {
             Input::Text(s) => ast::parse_program_str(s),
