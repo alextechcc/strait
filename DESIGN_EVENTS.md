@@ -12,7 +12,7 @@ Approved by the designer, 2026-11-27. The published page is "Events In, Events O
     events_out is what the newest event sends: a list, so any number of events or none. A sender sends each time its events_in gains an event; launch is the event Start.
     Watching values: the program never says when; it declares values (view, Watch), and after each handed-in event the runtime sends what changed. When sends once a condition becomes true (case 12). The page asks for commands per part, with hooks like on_removed (decided; section 4, "The page").
     What a step sees: the program as it was just after the event before its own in the log, so a step may read anything (decided; section 5).
-    Proposed (section 9): events in as a map keyed by address, events out collected into the same shape, and a Machine's fold written as base cases on its history ([], [_], [.._, r: Reading]) in place of Init.
+    Proposed (section 9): events in as a map keyed by address, heard by indexing (no subscribing; Receiver shrinks to your own mail), events out collected into the same shape, and a Machine's fold written as base cases on its history ([], [_], [.._, r: Reading]) in place of Init.
 
 ## 0. The shape
 
@@ -747,39 +747,60 @@ differently from a computed one would be a special-case rule. The book warns abo
 
 ## 9. Proposal: events in as a map, events out collected, folds over the history
 
-Three changes the designer asked to have written up (2026-11-27). The third is decided in
-part: `Init` goes, replaced by base cases on the history. None is built yet.
+Three changes the designer asked to have written up (2026-11-27). `Init` goes, replaced by
+base cases on the history (decided). None is built yet. Together they leave five pieces:
+`Sender`, a one-field `Receiver` (your own mail), `Machine` (a left fold with base cases),
+`Watch`, and plain indexing for everything else.
 
-### Events in: a map keyed by address
+### Events in: a map keyed by address, read by indexing
 
 The log becomes a map from each address (a thing's id, or a channel) to the events sent there,
-oldest first, each carrying its place in the whole log:
+oldest first, each carrying its place in the whole log. Hearing something is reading its key;
+nobody subscribes, and nothing delivers:
 
 ```graph
 events: OrderedMap: { … };            // key: an id or a channel → [{ place: Nat, event: Event }; _]
 
-Counter: Receiver: { count: (events.at[id] ?? []).len };
+log:  { lines: [f"{e}" for e in events.at["all"] ?? []] };                     // a channel: read its key
+room: ExpFilter: { events_in: events.at["sensor"] ?? [], smoothing: 0.2, initial: 20 };
 ```
 
-A receiver reads its own key, and the keys it listens to. Reading two keys merges them back
-into log order by `place`, written once in the library:
+A `Machine` folds over whatever list it is given as `events_in`: a key of the map, its own
+mail, or a list written by hand in a test.
+
+**What is left of `Receiver`: one field, your own mail.** A kind is written once and used for
+many things, and each needs the events sent to *it*; a kind cannot name its own key without
+`.id` in user code (`Counter: c: { count: (events.at[c.id] ?? []).len }`). So the library keeps
+one small piece whose only job is that:
 
 ```graph
-Receiver: r: {
-    listens_to: [Address; _],
-    events_in:  (InLogOrder: { lists: [events.at[k] ?? [] for k in [r.id, ..listens_to]] }).events,
-};
+Receiver: r: { events_in: events.at[r.id] ?? [] };
+
+Counter: Receiver: { count: events_in.len };
+counter: Counter: { id };
 ```
 
+`listens_to` goes. A thing that reads both its own mail and a channel (rare) merges the two
+lists back into log order by `place`, with a library piece used only then:
+`(InLogOrder: { lists: [a, b] }).events`.
+
 **What it replaces.** There is no "find who listens and deliver it": a channel's listeners are
-whoever reads its key. Section 4's listener lists, decided as option (d), become "a reader
-reads its keys"; the compiler still knows which readers read which key, so an event sent to
-`k` only steps the readers of `k`.
+whoever reads its key. Section 4's listener lists, decided as option (d), go; the compiler
+still knows which readers read which key, so an event sent to `k` only steps the readers of
+`k`.
+
+**What it needs.**
+- **Maps keyed by ids.** Today a map's keys must be texts or whole numbers (`E-NOT-PAIR`;
+  question 94 is near it), and an id is neither. Either a map takes any value that has `==`
+  as a key, or an id gives a text key (its path).
+- `InLogOrder`, written in the library.
 
 ### Events out: collected into the same shape
 
 Nothing can append to a shared map, and nothing needs to: each sender still says only what it
-sends (`events_out`). `graphlang.graph` collects every live sender's `events_out` for an event,
+sends (`events_out`). **`Sender` stays**, as the declaration "what I send goes out": collecting
+every field that happens to be called `events_out` would be a rule about how a name is spelt,
+so the collector finds senders by `Sender`, as the runtime already finds the library's pieces. `graphlang.graph` collects every live sender's `events_out` for an event,
 grouped by `to`, into the same shape as the input, and the log is a fold written in the
 library:
 
