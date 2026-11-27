@@ -1,6 +1,6 @@
 # Events In, Events Out: the design to build
 
-Approved by the designer, 2026-11-27 (rewritten the same day: hearing by indexing, Series with history, newest first). The published page is "Events In, Events Out" (claude.ai artifact N9DHpx7DDJNESw8fgkX3EP); this file is its source. Where this file and the book or the build differ, this file is the newer decision.
+Approved by the designer, 2026-11-27 (rewritten the same day: hearing by indexing, Series with history, newest first). The published page is "Events In, Events Out" (claude.ai artifact V8XEHFLddER6pG7Bh9LLAf); this file is its source. Where this file and the book or the build differ, this file is the newer decision.
 
   Events In, Events Out
   The whole interface between a newlang app and Rust, and how a program hears, keeps state, and sends. The world is the stateful place; the program describes what should change.
