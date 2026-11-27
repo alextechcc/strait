@@ -330,7 +330,9 @@ program! { order {
     }
 
     /// `Note` was sent after `Ping`, so `rec` hears it before `Ping`'s answer `Pong`: all the
-    /// answers to one event come before any answer to those answers.
+    /// answers to one event come before any answer to those answers. Every answer is known
+    /// when compiling and none leads back to its sender, so the log's order is worked out
+    /// when compiling: no run-time queue, and `handle` cannot fail.
     #[test]
     fn the_app_and_the_evaluator_agree() {
         let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
@@ -341,7 +343,7 @@ program! { order {
             (In::Ping { to: To::Rec }, "Ping: { to: rec }"),
             (In::Go { to: To::Starter }, "Go: { to: starter }"),
         ] {
-            assert!(app.handle(rust).unwrap().is_empty());
+            assert!(app.handle(rust).is_empty());
             assert!(ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}")).is_empty());
             assert_eq!(lines(&app), ev.show("rec.lines").unwrap(), "{text}");
         }
@@ -402,7 +404,8 @@ program! { mirror {
     }
 
     /// A watch whose event changes another watched value: the watches look again until
-    /// nothing changes.
+    /// nothing changes, in place (no watch's event leads back to itself, so the looking
+    /// ends: `handle` cannot fail).
     #[test]
     fn the_app_and_the_evaluator_agree() {
         let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
@@ -414,7 +417,7 @@ program! { mirror {
             (In::Increment { to: To::B }, "Increment: { to: b }"),
             (In::Show { to: To::A, n: 1 }, "Show: { to: a, n: 1 }"),
         ] {
-            let a = texts(&app.handle(rust).unwrap());
+            let a = texts(&app.handle(rust));
             let b = evaluated(&ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}")));
             assert_eq!(a, b, "{text}");
             assert_eq!(app.b_count.to_string(), ev.show("b.count").unwrap(), "{text}");
@@ -700,8 +703,9 @@ program! { filter {
 
     #[test]
     fn a_step_is_the_definitions_match() {
-        let one = || ExpFilterEvent::Reading { value: Numeric::ratio(1, 1) };
-        let v = exp_filter_step(exp_filter_step(Numeric::ratio(0, 1), one()).unwrap(), one()).unwrap();
+        // (it steps on one kind: that kind's field, lent)
+        let one = Numeric::ratio(1, 1);
+        let v = exp_filter_step(exp_filter_step(Numeric::ratio(0, 1), &one).unwrap(), &one).unwrap();
         assert_eq!(crate::shown(&v), "0.96");
     }
 }
