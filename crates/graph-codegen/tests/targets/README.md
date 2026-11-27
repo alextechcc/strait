@@ -931,6 +931,7 @@ for `trip`), or the first thing it refuses.
 | `order.rs` | the web REPL's `inputs.graph`, `Order` | a form: `Int32: > 0`, a regex, `Str \| None`, a choice of ids, a choice of structs, a map whose keys arrive, `[Item; <= 4]`; `f"…"`, a sum of lookups | 299 | 225 |
 | `port_parser.rs` | the web REPL's `error_sets.graph`, `PortParser` | a text read as a number, what is wrong with it given back as data (CLAUDE.md, "Inputs from Rust") | 153 | 92 |
 | `trip.rs` | tour 11's `trip + walk`, `walk < trip`, `convert`, with the amounts from Rust | units of one dimension added, compared and converted at run time (an offset too: °C to K) | 169 | 134 |
+| `events_todomvc.rs` | `todomvc.graph`'s `TodoMvc` without its page | a `Machine` whose state is a list (six steps), `[…][-1] ?? "all"`, `match […][-1] { e: K => e.f, _ => Nobody }`, a parity read by a `match`, `before.left` | refused: `I32` where `Tags(0)` is wanted (`edited`) | 127 |
 
 **`order.rs`.** Each input is of its set's type, so `Order` tests nothing (`Number(i32)`,
 `Code(String)`, `Items(VecList<Item>)` testing its length and each `qty` in one pass, `Option`,
@@ -996,3 +997,25 @@ beyond it:
   every pair of floats). The numbers are `const`s named by the path to them (rule 6).
 - **The output struct is named `Kilometres`** (the set `distance` was) where `pace` names it
   `Quantity`; the doc comments of `Dims` and `Unit` are the library's `/** … */`.
+
+**`events_todomvc.rs`.** The state is one `Vec<Todo>` stepped in place (push, flip, `retain`,
+rename), `steps.len - 1` a counter, `filter` a `Filter` `enum` set by `ShowOnly`, `edited` an
+`Option<i32>`, the theme a `bool` flipped. The generator refuses `edited` (an `Int32` or the
+id `Nobody`: an `Option`), and refuses a kind whose field is of the set `Filter` (a closed
+choice of texts as a field of an event: an `enum`). Without those two it writes an `App` that
+keeps only the theme, as an `i64` count, and drops the todos: no event sent out reads them.
+What it needs, by general cause:
+
+- **A `Machine` whose state is a list**, each arm a change in place: `[..before.xs, x]` a push,
+  `[match one.f == k { true => { ..one, g: … }, false => one } for one in before.xs]` a change of
+  the matching members, `[one for one: cond in before.xs]` a `retain`, `before` itself nothing;
+  `before.left` (a field worked out from the state before) read before the change.
+- **`steps.len - 1`** as a counter of the steps taken.
+- **`[x.f for x: K in events_in][-1] ?? d`** as a value set by each `K` (rule 11 for a list made
+  by a `for`), and **`match [e for e: A | B | (C: {…}) in events_in][-1] { a: A => a.f, _ =>
+  Id }`** as an `Option` set by `A` and cleared by the others.
+- **`match [x for x: K in events_in].len % 2 { 0 => a, _ => b }`** as rule 14's flipped `bool`
+  (today rule 14 is built for `… == 1` only).
+- **What a program on events shows, with nothing sent out**: the target keeps it, as
+  `events_todos.rs` does, and the test reads it; nothing public reads it yet. A host of a
+  program with no page (this one) needs getters: a question for the designer.

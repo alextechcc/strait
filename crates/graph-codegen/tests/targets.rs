@@ -382,3 +382,6 @@ mod port_parser;
 
 #[path = "targets/trip.rs"]
 mod trip;
+
+#[path = "targets/events_todomvc.rs"]
+mod events_todomvc;
