@@ -9,7 +9,8 @@
 //!   `Receiver` or `Sender` (the runtime's two primitives, found as the runtime finds them:
 //!   by their literal in the library) that no other statement narrows. A statement with an
 //!   id of its own that is no thing is a kind of event (`In`), unless it is an `Entity`: then
-//!   it is a thing outside, and what is sent to it is an `Out`. `Topic`s are texts.
+//!   it is a thing outside (`client: Entity: { id }`), and what is sent to it is an `Out`.
+//!   `Id` has the things and the things outside, never kinds. `Topic`s are texts.
 //! - **What a thing keeps** follows from how each of its fields reads its history
 //!   (`events_in`, a list that only grows at its end, and lists made from it by `for` and
 //!   `[a, ..h]`):
@@ -2879,7 +2880,7 @@ impl<'a> Lowering<'a> {
                 let v = format_ident!("{}", self.m.tags[*t]);
                 Ok(quote!(#n::#v))
             }
-            (SV::Thing(_) | SV::Outside(_) | SV::Kind(_), Ty::Id) => Ok(self.id_of(v)),
+            (SV::Thing(_) | SV::Outside(_), Ty::Id) => Ok(self.id_of(v)),
             (SV::Kind(k), Ty::KindId) => {
                 self.kind_enum.set(true);
                 let v = format_ident!("{}", camel(self.m.kinds[*k].name));
@@ -3652,7 +3653,6 @@ impl<'a> Lowering<'a> {
         let name = match v {
             SV::Thing(t) => self.m.things[*t].name,
             SV::Outside(o) => self.m.outside[*o],
-            SV::Kind(k) => self.m.kinds[*k].name,
             _ => "",
         };
         let n = format_ident!("{}", camel(name));
@@ -4195,17 +4195,13 @@ impl<'a> Lowering<'a> {
                 let v = format_ident!("{}", camel(t.name));
                 vs.push(quote!(#v));
             }
-            // every other statement with an id of its own: a thing outside, or a kind (the two
-            // are written alike, `client: { id }`, `Tick: { id }`)
+            // the things outside the program writes (`client: Entity: { id }`); kinds are no ids
+            // of things
             for o in &self.m.outside {
                 if self.m.user.contains_key(o) {
                     let v = format_ident!("{}", camel(o));
                     vs.push(quote!(#v));
                 }
-            }
-            for k in self.m.kinds.iter().filter(|k| k.user) {
-                let v = format_ident!("{}", camel(k.name));
-                vs.push(quote!(#v));
             }
             vs.push(quote!(#[doc = " One the host made while running (a connection, a tab): its own number for it."] Host(u64)));
             enum_items.push(quote!(#[doc = " An id: of a thing the program names, or of one the host made."] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Id { #(#vs),* }));
