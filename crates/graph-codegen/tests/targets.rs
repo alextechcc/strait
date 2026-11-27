@@ -358,3 +358,6 @@ mod events_viewer;
 
 #[path = "targets/events_todos.rs"]
 mod events_todos;
+
+#[path = "targets/events_http.rs"]
+mod events_http;
