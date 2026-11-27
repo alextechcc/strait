@@ -52,7 +52,7 @@ fn target(name: &str) -> usize {
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(&path).expect(&path);
-    let code = match text.find("the scenarios") {
+    let code = match text.find("the scenarios").or_else(|| text.find("#[cfg(test)]\nmod scenarios")) {
         Some(i) => &text[..i],
         None => &text[..],
     };
@@ -647,3 +647,115 @@ fn positions_against_their_target() {
         ],
     );
 }
+
+// ---------------------------------------------------------------- programs on events
+
+/// The program a target of a program on events is written for (its `PROGRAM`).
+fn event_program(name: &str) -> String {
+    let path = format!("{}/../graph-codegen/tests/targets/{name}.rs", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).expect(&path);
+    let start = text.find("PROGRAM: &str = r#\"").expect("a PROGRAM") + "PROGRAM: &str = r#\"".len();
+    let end = start + text[start..].find("\"#;").expect("its end");
+    text[start..end].to_string()
+}
+
+/// A program written as text (`f"…"` is no Rust token) expanded as `graph!` would.
+fn expand_text(src: &str) -> String {
+    let src = src.to_string();
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            graph_codegen::expand(graph_compiler::Source::text(&src), graph_codegen::Tooling::Without).to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
+}
+
+/// What every `App` has: the interface of events in, events out.
+const APP: &[&str] = &[
+    "pub enum To {",
+    "pub enum In {",
+    "pub enum Out {",
+    "pub fn new() -> (Self, Vec<Out>)",
+    "pub fn handle(&mut self, event: In) -> Vec<Out>",
+];
+
+fn check_app(name: &str, ceiling: f64, wanted: &[&str]) {
+    let code = expand_text(&event_program(name));
+    check_code(name, &code, ceiling, &[APP, wanted].concat());
+}
+
+#[test]
+fn events_counter_against_its_target() {
+    check_app(
+        "events_counter",
+        EVENTS_COUNTER,
+        &[
+            // the panel's `Increment` is a direct update of the count
+            "In::OnClick { to: To::Panel } => { self.counter_count += 1; }",
+            "counter_count: i64,",
+            "shown_watch: Option<i64>,",
+            "out.push(Out::Show { count: new });",
+        ],
+    );
+}
+
+#[test]
+fn events_door_against_its_target() {
+    check_app(
+        "events_door",
+        EVENTS_DOOR,
+        &[
+            "pub enum DoorState { Closed, Open, Locked }",
+            "pub enum DoorEvent { Push, Lock, Unlock }",
+            "pub const INIT: Self = DoorState::Closed;",
+            "pub const fn step(self, event: DoorEvent) -> Self",
+            "self.front_door = self.front_door.step(DoorEvent::Push);",
+        ],
+    );
+}
+
+#[test]
+fn events_panel_against_its_target() {
+    check_app("events_panel", EVENTS_PANEL, &["log_lines: Vec<Kind>,", "self.log_lines.push(Kind::OnClick);"]);
+}
+
+#[test]
+fn events_form_against_its_target() {
+    check_app("events_form", EVENTS_FORM, &["In::Typed { to: To::Name, text } => { self.name_text = text; }"]);
+}
+
+#[test]
+fn events_viewer_against_its_target() {
+    check_app(
+        "events_viewer",
+        EVENTS_VIEWER,
+        &["self.viewer_shown = format!(\"loading {path}\");", "out.push(Out::Read { path });", "pub const fn from(&self) -> To"],
+    );
+}
+
+#[test]
+fn events_timer_against_its_target() {
+    check_app(
+        "events_timer",
+        EVENTS_TIMER,
+        &["let before = self.garage;", "self.garage = before.step(DoorEvent::Push);", "out.push(Out::StartTimer { every_ms: 1000 });"],
+    );
+}
+
+#[test]
+fn events_http_against_its_target() {
+    check_app("events_http", EVENTS_HTTP, &["Reply { to: Id, status: i32, body: String }", "Host(u64)"]);
+}
+
+// The ceilings of the programs on events: where the generator is, each the ratio rounded up.
+const EVENTS_COUNTER: f64 = 1.2;
+const EVENTS_DOOR: f64 = 1.2;
+const EVENTS_PANEL: f64 = 1.2;
+const EVENTS_FORM: f64 = 1.2;
+const EVENTS_VIEWER: f64 = 1.2;
+const EVENTS_TIMER: f64 = 1.2;
+const EVENTS_HTTP: f64 = 1.2;

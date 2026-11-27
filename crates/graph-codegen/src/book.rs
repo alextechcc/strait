@@ -2595,9 +2595,18 @@ impl Keyed {
 
 /// A program compiled and written as Rust items, or a `compile_error!` that says why not.
 pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> TokenStream {
-    let r = source
-        .lower()
-        .and_then(|mut c| super::generate(&mut c, tooling));
+    // a program on events is one `App` too (book: State, "In Rust")
+    // a program on events is one `App` (book: State, "In Rust"); what it exports besides is
+    // written as for any program
+    let app = source.program().and_then(|p| {
+        let exports = p.items.iter().any(|i| matches!(i, graph_syntax::book::Item::Export(_)));
+        super::app::app(&p).map(|a| (a, exports))
+    });
+    let r = match app {
+        Ok((Some(app), false)) => Ok(app),
+        Ok((app, _)) => source.lower().and_then(|mut c| super::generate(&mut c, tooling)).map(|items| quote::quote!(#items #app)),
+        Err(e) => Err(e),
+    };
     match r {
         Ok(t) => t,
         Err(d) => {
