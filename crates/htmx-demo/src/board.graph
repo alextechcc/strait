@@ -10,7 +10,9 @@ include "../../graph-html/html.graph";
 
 // ---- the events ------------------------------------------------------------------------
 // `Add` is sent by the form: the words typed are its `value`. `Up` and `Delete` name the item
-// by its number (`which`) and go to the board; `Toggle` goes to the item clicked.
+// by its number (`which`) and go to the channel `"order"`, which the board hears; `Toggle`
+// goes to the item clicked. (A channel, not `to: board`: an item's view that held the board
+// would hold the whole board, items and all, in each of its buttons.)
 
 Add:    { id, value: Str };
 Up:     { id, which: Int32 };
@@ -67,13 +69,13 @@ Item: Receiver: Component: {
                 class:   "btn btn-sm",
                 title:   "Move up",
                 body:    "↑",
-                onclick: Up: { to: board, which: n },
+                onclick: Up: { to: "order", which: n },
             },
             button: {
                 class:   "btn btn-sm btn-error btn-soft",
                 title:   "Delete",
                 body:    "✕",
-                onclick: Delete: { to: board, which: n },
+                onclick: Delete: { to: "order", which: n },
             },
         ],
     },
@@ -112,6 +114,7 @@ Board: Machine: {
 
 board: Board: Receiver: Component: {
     id,
+    listens_to: ["order"],
     // (not `words`: inside `Item`'s braces that is the item's own field)
     said: [
         ..first_words,

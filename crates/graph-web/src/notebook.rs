@@ -97,10 +97,24 @@ pub struct Live {
 /// The events handed in to the pages kept, by the id of the cell that shows each.
 pub type Kept = std::collections::HashMap<String, Vec<crate::live::Handed>>;
 
-/// Whether the answer `name` of `program` is a page on events (`html.graph`'s
-/// `BrowserPage`), so that its program is run on events and the page shown is clicked.
-fn is_page(program: &graph_compiler::book::BookProgram, name: &str) -> bool {
-    matches!(program.show(&format!("({name}) is BrowserPage")).as_deref(), Ok("true"))
+/// The pages on events of the program `src`: the things that send `browser` a page when the
+/// program starts (`html.graph`'s `BrowserPage`), by the names of their ids. A question that
+/// names one is shown as that page, run on events. (Only a program that writes
+/// `BrowserPage` is started to find out.)
+fn page_ids(src: &str) -> std::collections::HashSet<String> {
+    if !src.contains("BrowserPage") {
+        return Default::default();
+    }
+    match graph_html::run::Running::new(src, None, crate::files()) {
+        Ok((_, first)) => first
+            .into_iter()
+            .filter_map(|o| match o {
+                graph_html::run::Out::Patch { page, .. } => Some(page),
+                _ => None,
+            })
+            .collect(),
+        Err(_) => Default::default(),
+    }
 }
 
 /// The page `root` of the program `src` started on events, with the events `kept` handed in
@@ -221,7 +235,7 @@ pub(crate) fn answer_questions(
     for name in names {
         match program.view(name) {
             Ok(text) => {
-                result.views = if names.len() == 1 && !is_page(program, name) { own_views(program, name, &text) } else { Vec::new() };
+                result.views = if names.len() == 1 { own_views(program, name, &text) } else { Vec::new() };
                 lines.push(text)
             }
             Err(e) => {
@@ -376,8 +390,8 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
     if program.is_none() {
         program = compile(format!("{}{asked}", repl.program_text()));
     }
-    let asked_all = asked;
-    // the pages on events: where their results are, and the questions that show them
+    // the pages on events of the program as typed, and where their results are
+    let pages_of = page_ids(&repl.program_text());
     let mut pages: Vec<(usize, String)> = Vec::new();
     let mut results = Vec::new();
     for (i, c) in cells.iter().enumerate() {
@@ -425,7 +439,7 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
                                     template = (preview.content_type != "text/html")
                                         .then_some(preview.text);
                                 }
-                                if !is_page(p, name) {
+                                if !pages_of.contains(q) {
                                     views = own_views(p, name, &v);
                                 }
                             }
@@ -439,12 +453,12 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
                     };
                     // a page on events is started once every cell is answered (its value as a
                     // whole may not be written: it waits for its events)
-                    let a = match &program {
-                        Some(p) if is_page(p, name) => {
+                    let a = match pages_of.contains(q) {
+                        true => {
                             pages.push((results.len(), q.clone()));
                             format!("{q}: a page on events")
                         }
-                        _ => a,
+                        false => a,
                     };
                     error |= a.starts_with("error");
                     lines.push(a);
@@ -471,7 +485,6 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
     // part of it: a question that names a thing would be a second thing with its id), its
     // events handed in again
     let src = repl.program_text();
-    let _ = asked_all;
     for (at, root) in pages {
         let r = &mut results[at];
         let none = Vec::new();

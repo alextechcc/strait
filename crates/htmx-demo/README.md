@@ -32,8 +32,9 @@ What to click:
 The page is not a template with holes and nobody escapes anything: `span: { body: words }` is
 an element with a text inside, and a text is escaped where it is written.
 
-Each button holds an event, `onclick: Toggle` or `onclick: Up: { to: board, which: n }`; the
-event is not written into the HTML, only that the button listens (`<button onclick>`).
+Each button holds an event, `onclick: Toggle` or `onclick: Up: { to: "order", which: n }` (a
+channel the board listens to); the event is not written into the HTML, only that the button
+listens (`<button onclick>`).
 `graph-patch.js` (`GraphPatch.events('/event')`) posts the button's path in the page, the
 event's name and the element's value. The server finds the button in the page as it is now
 and hands its event in, to its `to`, else to the nearest thing around it (the item):

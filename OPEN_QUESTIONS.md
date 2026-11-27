@@ -5397,7 +5397,11 @@ written so, and is in `cargo-graph`'s list of examples that build with a warning
 (2) A page whose view shows a text of a thousand characters or more takes the evaluator past
 its budget (`E-TOO-BIG`): the prelude's `esc` (four `replace`s) costs more than the rest of
 the page on a text of two thousand (`(esc: { of: long }).html` alone is past the budget); a
-text of two hundred is fine. TodoMVC's styles are given as finished HTML for that reason. (3) `cargo graph lint` of a program on
+text of two hundred is fine. TodoMVC's styles are given as finished HTML for that reason.
+(4) A handler that names a thing in its `to` (`onclick: Up: { to: board, which: n }` in a row
+of the board) makes every row's view hold the board, and working the page out compares it
+again and again (past the budget for three rows); the demo sends such events to a channel
+the board listens to (`to: "order"`). (3) `cargo graph lint` of a program on
 events works its things out over a log not known (`events`), which for the demo's board (a
 `Machine` whose order a list of things is made from) is past the budget; the program runs.
 

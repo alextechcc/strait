@@ -78,7 +78,7 @@ pub struct Answer {
 impl Answer {
     pub fn json(&self) -> Value {
         json!({
-            "handed": self.handed,
+            "event": self.handed,
             "changes": serde_json::from_str::<Value>(&CommandsJson(&self.changes).to_string()).unwrap_or(Value::Null),
             "sent": self.sent,
             "timers": {
@@ -499,7 +499,7 @@ impl App {
             "changes": answer["changes"],
             "sent": answer["sent"],
             "timers": answer["timers"],
-            "event": answer["handed"].as_array().and_then(|h| h.last()).map(|h| h["event"].clone()),
+            "event": answer["event"],
         }))
     }
 }

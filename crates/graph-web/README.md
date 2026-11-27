@@ -202,6 +202,13 @@ through `/api/page_event`, and run again), `tests/browser/todomvc.mjs`,
 `tests/browser/events.mjs` (a counter click is one `SetText`, a todo added one `Insert` by
 key, a row deleted fades).
 
+The **Application** tab has an **Events** section while a cell shows a page on events: each
+event handed in since the page was loaded, with what it sent (the commands for `browser` by
+kind, and anything else sent outside), the log, and a box to hand an event in as the program
+writes it (`NewTodo: { to: todomvc, value: "Milk" }`): it is answered as a click is, and the
+cell's page changes with it. The Rust the tab builds and runs has no events yet (its kinds
+Steps and Messages keep state as before), so a program on events runs on the evaluator.
+
 ## The inputs, and the Application tab
 
 **One store of the inputs.** An input of the program (a name written as a set and nothing
