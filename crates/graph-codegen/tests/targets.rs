@@ -373,3 +373,6 @@ mod events_alarm;
 
 #[path = "targets/events_page.rs"]
 mod events_page;
+
+#[path = "targets/order.rs"]
+mod order;

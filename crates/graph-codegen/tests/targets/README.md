@@ -910,3 +910,55 @@ What is left, by general cause (input for round 5):
   reference to a reference.
 - **`view` as `format!`** where the target concatenates its parts into one `String` of known
   length (`[…].concat()`): the same lines, one allocation more.
+
+## Round 5 (2026-11-27): programs people write
+
+Six programs with no target, chosen to cover what the targets did not: an export taking every
+kind of input a form has, a text read as a number with its errors as data, units converted
+while the program runs, TodoMVC's model, the htmx board's model (an `OrderedMap` keyed by a
+list the program keeps, with `id[k]`), and a `When` and a `Watch` shown on a page. Each target
+holds its program as `PROGRAM` and checks itself against the evaluator in its `mod scenarios`:
+for a struct, every output and every refusal over a set of inputs (the inputs given to the
+evaluator as a second statement about each name); for a program on events, every event's
+outputs and every value the program shows.
+
+Lines as `targets_compare` counts them, the `PROGRAM` constant left out; "generated" is
+`cargo run -p cargo-graph --example pretty` on the program (with the units library included
+for `trip`), or the first thing it refuses.
+
+| target | program | why this one | generated | target |
+| --- | --- | --- | ---: | ---: |
+| `order.rs` | the web REPL's `inputs.graph`, `Order` | a form: `Int32: > 0`, a regex, `Str \| None`, a choice of ids, a choice of structs, a map whose keys arrive, `[Item; <= 4]`; `f"…"`, a sum of lookups | 299 | 225 |
+
+**`order.rs`.** Each input is of its set's type, so `Order` tests nothing (`Number(i32)`,
+`Code(String)`, `Items(VecList<Item>)` testing its length and each `qty` in one pass, `Option`,
+two `enum`s, `Prices = HashMap<String, i32>`); `count` is a `u8`, `pieces` a `u64`, `cost` an
+`i128`; cells for `label`, `slip` and `cost` only. What the generator writes beyond it, by
+general cause:
+
+- **Types nothing needs**: a `struct Small;` and `struct Large;` for ids that are only
+  alternatives of `Size`.
+- **A regex run as a regex** (`graph_runtime::text::matches(&v.clone(), &"[A-Z]{3}")`): a regex
+  of a fixed number of ASCII classes is a slice pattern over the bytes, `matches!(v.as_bytes(),
+  [b'A'..=b'Z', b'A'..=b'Z', b'A'..=b'Z'])`.
+- **Widths not taken from the bounds the sets give**: `count: i32` where the list's set says
+  `0..=4` (a `u8`); `pieces: i128` where at most four `1..=i32::MAX` sum to a `u64`.
+- **`match xs { [] => 0, xs => xs.sum }` as a length test, a collected `Vector`, then a second
+  walk**: the empty arm gives the sum's identity, so it is `xs.sum`, one walk
+  (`.map(…).sum()`); and `each` makes `let name = x.name.to_string();` it never reads, and reads
+  the price with `is_none()` then `expect(…).clone()` where it is `.copied().unwrap_or(0)`.
+- **Cells for what costs nothing**: `pieces` (a walk of at most four: a list whose set bounds
+  its length by a small number is a few operations to walk) and `post` (one of four known
+  texts, made a `String`, where it is a `&'static str` from a `match` on the tuple `(size,
+  rush)`; the nested `match` also binds `let s450: bool = { rush };`).
+- **An alternative's field read by matching again**: `area` calls `s354()`, which matches the
+  shape again with `unreachable!`, where the arm's binding is read (`Shape::Circle(c) => c.r *
+  c.r * 3.14159`).
+- **Clones to borrow**: `(*note).clone().is_none()`, then `.clone().expect(…)`, where the
+  `Option` is matched by reference.
+- **The map input is `graph_runtime::Map`** (persistent) where a `HashMap` does (rule 12), with no
+  `Prices` alias for the set the program names; `Item` derives `Default` though `qty: 0` is not
+  in its set (rule 9); `Circle::KIND`, `Square::KIND` are not written (rule 6).
+- A bug, not a cause: with the example's last line, `label: Order.label;`, the generator writes
+  `pub type Label = Code;` (the file's `label` taken for `code`'s set); the target's program
+  leaves the line out.
