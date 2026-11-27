@@ -67,6 +67,14 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
   in another file later, as plain graphlang, without touching the program's definitions; a
   profiler's output is the same kind of file.
 
+## `export` goes (decided 2026-11-27, OPEN_QUESTIONS 79; after `opt-passes` lands)
+
+- Remove the `export` keyword (parser, compiler, generator, book, examples, notebooks, tests).
+- Visibility to Rust, the store type and every implementation setting live under `build` on a
+  struct, read by the postlude in `graphlang.graph`; `trip.build.rust: Visible;` from anywhere.
+- A program on events exports nothing: `App`/`In`/`Out` come from its inputs and outside things.
+- Rename the design's `optim` to `build` wherever it was written.
+
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
 - **`Machine.on` as a set** (`on: Push | Lock | Unlock`) instead of a list: blocked on question 95.
@@ -201,6 +209,10 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   (OPEN_QUESTIONS 100, I2): the events example shows a file's length instead.
 
 ## Library and compiler gaps found along the way
+
+- **A list that contains itself is not refused** (found 2026-11-27): `xs: [..xs, 1];` builds, and
+  the REPL answers `xs.len, where xs: [..xs, 1]`; no list is one longer than itself, so it should
+  be `E-NEVER` (book: Sets and self, "What can go wrong").
 
 - `.sum` of a list that may be empty should be 0. Today it is refused.
 - Lists have no `.last`.
