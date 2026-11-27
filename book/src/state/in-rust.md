@@ -95,9 +95,14 @@ pub enum In {
 }
 pub enum Out { Show { count: i64 } }
 
-pub struct App { counter_count: i64, shown_watch: Option<i64> }
+pub struct App { counter_count: i64, shown_watch: i64 }
 
 impl App {
+    // the watch's first look is known when compiling: the count is 0
+    pub fn new() -> (Self, Vec<Out>) {
+        (Self { counter_count: 0, shown_watch: 0 }, vec![Out::Show { count: 0 }])
+    }
+
     pub fn handle(&mut self, event: In) -> Vec<Out> {
         let mut out = Vec::new();
         match event {
@@ -118,8 +123,8 @@ impl App {
     /// After the run: each watch sends its event when its value changed.
     fn watches(&mut self, out: &mut Vec<Out>) {
         let new = self.counter_count;
-        if self.shown_watch != Some(new) {
-            self.shown_watch = Some(new);
+        if self.shown_watch != new {
+            self.shown_watch = new;
             out.push(Out::Show { count: new });
         }
     }
