@@ -5,29 +5,34 @@
 //! keeps the tree it walked from the program's values as [`Node`]s; any other Rust type can
 //! show its tree ([`AsNode`]). A program run as Rust code `graph!` generates gives an `Html`
 //! as its finished text (its `html`); [`parse`] reads such a text back as the same tree, an
-//! element known there by its `id`.
+//! element known there by its `id` (or by the key it was sent with, `data-key`).
 //!
 //! # What changed
 //!
-//! [`diff`] compares the page as it was with the page as it is and gives the [`Op`]s that turn
-//! the first into the second. Two elements are the same element when they are of the same kind
-//! and known by the same thing: their `key` (in the language: the field `key`, else `id`),
-//! and with no key, their position among their neighbours. So:
+//! [`diff`] compares the page as it was with the page as it is and gives the [`Command`]s
+//! that turn the first into the second: `html.graph`'s `Diff`, written again in Rust (a test,
+//! `tests/commands.rs`, checks that the two give the same commands). Two elements are the
+//! same element when they are of the same kind and known by the same thing: their `key` (in
+//! the language: the field `key`, else `id`), and with no key, their place among their
+//! neighbours. So:
 //!
-//! - a text that changed is one [`Op::Text`], an attribute one [`Op::SetAttr`];
-//! - a keyed child that changed places is one [`Op::Move`]: the element in the browser is
-//!   moved, with what was typed into it, its focus and its scrolling;
-//! - a child that is new is one [`Op::Insert`], one that is gone one [`Op::Remove`];
+//! - a text that changed is one [`Command::SetText`], an attribute one
+//!   [`Command::SetAttribute`];
+//! - a keyed child that changed places is one [`Command::Move`]: the element in the browser
+//!   is moved, with what was typed into it, its focus and its scrolling;
+//! - a child that is new is one [`Command::Insert`], one that is gone one
+//!   [`Command::Remove`];
 //! - what did not change gives nothing.
 //!
-//! A path is the positions to follow from the root element, through each element's child
-//! nodes. The ops are applied in order, and each path is read against the page as the ops
-//! before it left it. Texts side by side are one text node, and an empty text is none, as a
-//! browser reads them.
+//! A command's `at` is a path from the place the page is shown in, each [`Step`] naming a
+//! node among its neighbours: an element by its key, any node by its place. The commands are
+//! carried out in order, each read against the page as those before it left it. Texts side
+//! by side are one text node, and an empty text is none, as a browser reads them. What is
+//! sent to a browser is written with its keys ([`ForBrowser`]), so that a path finds them.
 //!
 //! An element with finished HTML inside it (a text of HTML, `Html: t"…"`: a [`Look::Raw`]
 //! node) is compared as the text it writes: what is inside finished HTML is not known here,
-//! so when it changed, all that is inside the element is written again ([`Op::Html`]).
+//! so when it changed, the element is put in again.
 
 use std::borrow::Cow;
 use std::fmt::{self, Write as _};
@@ -146,10 +151,31 @@ impl<N: AsNode> fmt::Display for Rendered<'_, N> {
     }
 }
 
+/// Nodes as HTML for a browser that is sent [`Command`]s: as [`Rendered`], and an element
+/// known by a key that is not its `id` is written with it, `data-key="…"`, so that a
+/// command's path can find it ([`parse`] reads it back as the element's key).
+pub struct ForBrowser<'a, N>(pub &'a [N]);
+
+impl<N: AsNode> fmt::Display for ForBrowser<'_, N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for n in self.0 {
+            write_keyed(f, n, true)?;
+        }
+        Ok(())
+    }
+}
+
 fn write_node<N: AsNode>(f: &mut impl fmt::Write, n: &N) -> fmt::Result {
+    write_keyed(f, n, false)
+}
+
+fn write_keyed<N: AsNode>(f: &mut impl fmt::Write, n: &N, keyed: bool) -> fmt::Result {
     match n.look() {
-        Look::El { kind, attrs, children, .. } => {
+        Look::El { kind, key, attrs, children } => {
             write!(f, "<{kind}")?;
+            if keyed && !key.is_empty() && !attrs.iter().any(|a| a.name() == "id" && a.value() == Some(key)) {
+                write!(f, " data-key=\"{}\"", Escaped(key))?;
+            }
             for a in attrs {
                 match a.value() {
                     None => write!(f, " {}", a.name())?,
@@ -159,7 +185,7 @@ fn write_node<N: AsNode>(f: &mut impl fmt::Write, n: &N) -> fmt::Result {
             f.write_char('>')?;
             if !is_void(kind) {
                 for c in children {
-                    write_node(f, c)?;
+                    write_keyed(f, c, keyed)?;
                 }
                 write!(f, "</{kind}>")?;
             }
@@ -228,7 +254,11 @@ pub fn parse(html: &str) -> Vec<Node> {
                     None => attrs.push(Attr::alone(name)),
                 }
             }
-            let key = attrs.iter().find(|a| a.name == "id").and_then(|a| a.value.clone()).unwrap_or(Cow::Borrowed(""));
+            // the key a browser was sent (`data-key`, [`ForBrowser`]), else the `id`
+            let key = match attrs.iter().position(|a| a.name == "data-key") {
+                Some(i) => attrs.remove(i).value.unwrap_or(Cow::Borrowed("")),
+                None => attrs.iter().find(|a| a.name == "id").and_then(|a| a.value.clone()).unwrap_or(Cow::Borrowed("")),
+            };
             if is_void(kind) {
                 stack.last_mut().expect("a parent").3.push(Node::El { kind: Cow::Owned(kind.into()), key, attrs, children: Vec::new() });
             } else {
@@ -249,26 +279,48 @@ pub fn parse(html: &str) -> Vec<Node> {
 
 // ---------------------------------------------------------------- what changed
 
-/// One change to a page. `path` is the positions to follow from the root element through
-/// child nodes, read against the page as the ops before this one left it.
+/// One step of a [`Command`]'s path: the node it names among its neighbours.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Step {
+    /// The element known by this key (its `key`, else its `id`).
+    Key(String),
+    /// The node at this place (0 the first), counting only nodes that have not left.
+    Place(u32),
+}
+
+/// What a [`Command::SetAttribute`] sets.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Op {
-    /// The text node at `path` now says `text`.
-    Text { path: Vec<u32>, text: String },
-    /// The element at `path` has this attribute with this value.
-    SetAttr { path: Vec<u32>, name: String, value: String },
-    /// The element at `path` no longer has this attribute.
-    RemoveAttr { path: Vec<u32>, name: String },
-    /// The child at `from` of the element at `path` is taken out and put in at `to`.
-    Move { path: Vec<u32>, from: u32, to: u32 },
-    /// `html` (one node) is put in as child `at` of the element at `path`.
-    Insert { path: Vec<u32>, at: u32, html: String },
-    /// Child `at` of the element at `path` is taken out.
-    Remove { path: Vec<u32>, at: u32 },
-    /// The node at `path` is replaced by `html` (one node).
-    Replace { path: Vec<u32>, html: String },
-    /// All that is inside the element at `path` is replaced by `html`.
-    Html { path: Vec<u32>, html: String },
+pub enum Value {
+    /// `name="text"`.
+    Text(String),
+    /// Written alone (`disabled`): the attribute is `true`.
+    On,
+    /// Not there: the attribute is `false`.
+    Off,
+}
+
+/// One command to a page in a browser: `html.graph`'s commands (`Insert`, `Remove`, …), as
+/// the host sends them. `at` is the path from the place the page is shown in down to one
+/// node, read against the page as the commands before it left it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// `html` (one node, written with its keys, [`ForBrowser`]) is put in: `at` is the path
+    /// of the element it goes in, then the place it takes there.
+    Insert { at: Vec<Step>, html: String },
+    /// The node at `at` is taken out.
+    Remove { at: Vec<Step> },
+    /// The element at `at` is taken out and put back at `place` among its neighbours.
+    Move { at: Vec<Step>, place: u32 },
+    /// The text at `at` now says `text`.
+    SetText { at: Vec<Step>, text: String },
+    /// The element at `at` has the attribute `name` with this value.
+    SetAttribute { at: Vec<Step>, name: String, value: Value },
+    /// The element fades out over `ms` milliseconds, then is taken out; it has left now.
+    FadeOut { at: Vec<Step>, ms: u64 },
+    /// The element is given the class `name`.
+    AddClass { at: Vec<Step>, name: String },
+    /// The element is taken out after `ms` milliseconds; it has left now.
+    RemoveAfter { at: Vec<Step>, ms: u64 },
 }
 
 /// One thing inside an element: an element, a run of texts, or finished HTML.
@@ -276,12 +328,10 @@ enum Child<'a, N> {
     El(&'a N),
     Text(Cow<'a, str>),
     Raw(&'a str),
-    /// Put in by an [`Op::Insert`] already: never looked at again.
-    Placed,
 }
 
 /// The things inside, as a browser reads them: texts side by side are one, an empty one is
-/// none.
+/// none (`html.graph`'s `nodes_of`).
 fn children<N: AsNode>(nodes: &[N]) -> Vec<Child<'_, N>> {
     let mut out: Vec<Child<'_, N>> = Vec::new();
     for n in nodes {
@@ -305,134 +355,150 @@ fn kind_key<N: AsNode>(el: &N) -> (&str, &str) {
     }
 }
 
+/// The node as the browser is sent it: an element with its keys ([`ForBrowser`]).
 fn child_html<N: AsNode>(c: &Child<'_, N>) -> String {
     match c {
-        Child::El(n) => Rendered(std::slice::from_ref(*n)).to_string(),
+        Child::El(n) => ForBrowser(std::slice::from_ref(*n)).to_string(),
         Child::Text(t) => Escaped(t).to_string(),
         Child::Raw(r) => (*r).to_string(),
-        Child::Placed => String::new(),
     }
 }
 
-/// What turns the page `old` into the page `new`: each is one element (what is in a list of
-/// roots past the first is not looked at); when the two are not the same element, the one op
-/// is to replace it.
+/// `html.graph`'s `step_to`: an element by what it is known by, else the node by its place.
+fn step_to<N: AsNode>(c: &Child<'_, N>, place: u32) -> Step {
+    match c {
+        Child::El(n) if !kind_key(*n).1.is_empty() => Step::Key(kind_key(*n).1.to_string()),
+        _ => Step::Place(place),
+    }
+}
+
+/// `html.graph`'s `same_element`.
+fn same_element<N: AsNode, M: AsNode>(a: &Child<'_, N>, b: &M) -> bool {
+    matches!(a, Child::El(n) if kind_key(*n) == kind_key(b))
+}
+
+fn with(at: &[Step], step: Step) -> Vec<Step> {
+    let mut p = at.to_vec();
+    p.push(step);
+    p
+}
+
+/// What turns the page `old` into the page `new`: `html.graph`'s `Diff`, step for step (a
+/// test checks that the two give the same commands). Each is the nodes shown in one place:
+/// a page is one element, and `[]` is no page, so the commands from `[]` are one `Insert`
+/// of the whole page. An element's `on_removed` is not read here: an element that leaves
+/// is taken out (`Remove`).
 ///
 /// Call it with the part a reader kept and the part read again: a part nothing changed is
 /// the same value, and need not be asked.
-pub fn diff<N: AsNode, M: AsNode>(old: &[N], new: &[M]) -> Vec<Op> {
-    let mut ops = Vec::new();
-    let (o, n) = (children(old), children(new));
-    match (&o[..], &n[..]) {
-        ([Child::El(a)], [Child::El(b)]) if kind_key(*a) == kind_key(*b) => element(*a, *b, &mut Vec::new(), &mut ops),
-        _ => ops.push(Op::Replace { path: Vec::new(), html: Rendered(new).to_string() }),
-    }
-    ops
+pub fn diff<N: AsNode, M: AsNode>(old: &[N], new: &[M]) -> Vec<Command> {
+    let mut out = Vec::new();
+    children_changes(&[], children(old), &children(new), 0, &mut out);
+    out
 }
 
-/// The ops for one element that is in both pages: its attributes, then what is inside it.
-fn element<N: AsNode, M: AsNode>(old: &N, new: &M, path: &mut Vec<u32>, ops: &mut Vec<Op>) {
+/// `html.graph`'s `children_changes`: each element known by a key that nothing wanted is,
+/// is taken out first; then its `walk_children`, with `next_child` and `put_in`, a walk from
+/// the front.
+fn children_changes<N: AsNode, M: AsNode>(at: &[Step], cur: Vec<Child<'_, N>>, want: &[Child<'_, M>], mut place: u32, out: &mut Vec<Command>) {
+    let wanted_nowhere = |c: &Child<'_, N>| match c {
+        Child::El(here) => {
+            let (kind, key) = kind_key(*here);
+            !key.is_empty() && !want.iter().any(|w| matches!(w, Child::El(b) if kind_key(*b) == (kind, key)))
+        }
+        _ => false,
+    };
+    let (gone, mut cur): (Vec<_>, Vec<_>) = cur.into_iter().partition(|c| wanted_nowhere(c));
+    for g in &gone {
+        out.push(Command::Remove { at: with(at, step_to(g, 0)) });
+    }
+    let mut w = 0;
+    while w < want.len() {
+        let later = want.len() - w - 1;
+        let found = match &want[w] {
+            Child::Text(t) => match cur.first() {
+                Some(Child::Text(was)) => {
+                    if was != t {
+                        out.push(Command::SetText { at: with(at, Step::Place(place)), text: t.to_string() });
+                    }
+                    cur.remove(0);
+                    true
+                }
+                _ => false,
+            },
+            Child::El(b) => {
+                let spot = if kind_key(*b).1.is_empty() {
+                    cur.first().filter(|c| same_element(c, *b)).map(|_| 0)
+                } else {
+                    cur.iter().position(|c| same_element(c, *b))
+                };
+                match spot {
+                    Some(j) => {
+                        let step = step_to(&want[w], place);
+                        if j != 0 {
+                            out.push(Command::Move { at: with(at, step.clone()), place });
+                        }
+                        let Child::El(a) = cur.remove(j) else { unreachable!() };
+                        element_changes(a, *b, &with(at, step), at, place, out);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            Child::Raw(_) => false,
+        };
+        if !found {
+            // put in, in place of the node here when there are no fewer than are wanted and
+            // it is not known by a key
+            let put = Command::Insert { at: with(at, Step::Place(place)), html: child_html(&want[w]) };
+            if !cur.is_empty() && cur.len() > later && matches!(step_to(&cur[0], place), Step::Place(_)) {
+                out.push(Command::Remove { at: with(at, Step::Place(place)) });
+                cur.remove(0);
+            }
+            out.push(put);
+        }
+        place += 1;
+        w += 1;
+    }
+    let n = cur.len() as u32;
+    for (back, gone) in cur.iter().rev().enumerate() {
+        out.push(Command::Remove { at: with(at, step_to(gone, place + n - 1 - back as u32)) });
+    }
+}
+
+/// `html.graph`'s `element_changes`: the attributes, then what is inside; with finished
+/// HTML inside either and what is inside changed, the element is put in again.
+fn element_changes<N: AsNode, M: AsNode>(old: &N, new: &M, at: &[Step], parent: &[Step], place: u32, out: &mut Vec<Command>) {
     let (Look::El { attrs: before, children: old_in, .. }, Look::El { attrs: after, children: new_in, .. }) = (old.look(), new.look()) else {
         return;
     };
+    let (was, now) = (children(old_in), children(new_in));
+    let finished = was.iter().any(|c| matches!(c, Child::Raw(_))) || now.iter().any(|c| matches!(c, Child::Raw(_)));
+    if finished && Rendered(old_in).to_string() != Rendered(new_in).to_string() {
+        out.push(Command::Remove { at: at.to_vec() });
+        out.push(Command::Insert { at: with(parent, Step::Place(place)), html: ForBrowser(std::slice::from_ref(new)).to_string() });
+        return;
+    }
     for a in after {
         if !before.iter().any(|b| b.name() == a.name() && b.value() == a.value()) {
-            ops.push(Op::SetAttr { path: path.clone(), name: a.name().into(), value: a.value().unwrap_or("").into() });
+            let value = match a.value() {
+                None => Value::On,
+                Some(v) => Value::Text(v.into()),
+            };
+            out.push(Command::SetAttribute { at: at.to_vec(), name: a.name().into(), value });
         }
     }
     for b in before {
         if !after.iter().any(|a| a.name() == b.name()) {
-            ops.push(Op::RemoveAttr { path: path.clone(), name: b.name().into() });
+            out.push(Command::SetAttribute { at: at.to_vec(), name: b.name().into(), value: Value::Off });
         }
     }
-    let (mut cur, want) = (children(old_in), children(new_in));
-    // finished HTML on either side: what is inside is compared as the text it writes
-    if cur.iter().any(|c| matches!(c, Child::Raw(_))) || want.iter().any(|c| matches!(c, Child::Raw(_))) {
-        let (was, is) = (Rendered(old_in).to_string(), Rendered(new_in).to_string());
-        if was != is {
-            ops.push(Op::Html { path: path.clone(), html: is });
-        }
-        return;
-    }
-    for (i, w) in want.iter().enumerate() {
-        let at = i as u32;
-        // a keyed child here that is not wanted any more is taken out first, so that the
-        // ones after it are found at their places
-        while let Some(Child::El(a)) = cur.get(i) {
-            let (kind, key) = kind_key(*a);
-            if key.is_empty() || want[i..].iter().any(|w| matches!(w, Child::El(b) if kind_key(*b) == (kind, key))) {
-                break;
-            }
-            ops.push(Op::Remove { path: path.clone(), at });
-            cur.remove(i);
-        }
-        match w {
-            Child::El(b) => {
-                let (kind, key) = kind_key(*b);
-                // the element that is the same one: by its key anywhere after here, or with
-                // no key the one at this position
-                let found = if key.is_empty() {
-                    matches!(cur.get(i), Some(Child::El(a)) if kind_key(*a) == (kind, "")).then_some(i)
-                } else {
-                    (i..cur.len()).find(|&j| matches!(&cur[j], Child::El(a) if kind_key(*a) == (kind, key)))
-                };
-                match found {
-                    Some(j) => {
-                        if j != i {
-                            ops.push(Op::Move { path: path.clone(), from: j as u32, to: at });
-                            let moved = cur.remove(j);
-                            cur.insert(i, moved);
-                        }
-                        let Child::El(a) = &cur[i] else { unreachable!() };
-                        path.push(at);
-                        element(*a, *b, path, ops);
-                        path.pop();
-                    }
-                    None => place(&mut cur, &want, i, path, ops),
-                }
-            }
-            Child::Text(t) => match cur.get(i) {
-                Some(Child::Text(was)) => {
-                    if was != t {
-                        let mut p = path.clone();
-                        p.push(at);
-                        ops.push(Op::Text { path: p, text: t.to_string() });
-                    }
-                }
-                _ => place(&mut cur, &want, i, path, ops),
-            },
-            Child::Raw(_) | Child::Placed => {}
-        }
-    }
-    for j in (want.len()..cur.len()).rev() {
-        ops.push(Op::Remove { path: path.clone(), at: j as u32 });
+    if !finished {
+        children_changes(at, was, &now, 0, out);
     }
 }
 
-/// `want[i]` is not in the page: put it in. Where the page has at least as many children as
-/// are wanted, the child at this position is one too many (unless its key is wanted later),
-/// and is replaced; otherwise the new one is put in before it.
-fn place<N: AsNode, M: AsNode>(cur: &mut Vec<Child<'_, N>>, want: &[Child<'_, M>], i: usize, path: &[u32], ops: &mut Vec<Op>) {
-    let html = child_html(&want[i]);
-    let wanted_later = |c: &Child<'_, N>| match c {
-        Child::El(a) => {
-            let (kind, key) = kind_key(*a);
-            !key.is_empty() && want[i + 1..].iter().any(|w| matches!(w, Child::El(b) if kind_key(*b) == (kind, key)))
-        }
-        _ => false,
-    };
-    if i < cur.len() && cur.len() >= want.len() && !wanted_later(&cur[i]) {
-        let mut p = path.to_vec();
-        p.push(i as u32);
-        ops.push(Op::Replace { path: p, html });
-        cur[i] = Child::Placed;
-    } else {
-        ops.push(Op::Insert { path: path.to_vec(), at: i as u32, html });
-        cur.insert(i, Child::Placed);
-    }
-}
-
-// ---------------------------------------------------------------- ops as JSON
+// ---------------------------------------------------------------- commands as JSON
 
 /// A text as a JSON text.
 pub struct Json<'a>(pub &'a str);
@@ -456,79 +522,76 @@ impl fmt::Display for Json<'_> {
     }
 }
 
-fn path_json(f: &mut fmt::Formatter<'_>, path: &[u32]) -> fmt::Result {
-    f.write_str("\"path\":[")?;
-    for (i, p) in path.iter().enumerate() {
-        if i > 0 {
-            f.write_char(',')?;
-        }
-        write!(f, "{p}")?;
-    }
-    f.write_char(']')
-}
-
-impl fmt::Display for Op {
-    /// The op as JSON, as `graph-patch.js` reads it: `{"op":"text","path":[0,1],"text":"Bob"}`.
+impl fmt::Display for Step {
+    /// `{"key":"3"}` or `{"place":0}`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let start = |f: &mut fmt::Formatter<'_>, op: &str, path: &[u32]| {
-            write!(f, "{{\"op\":\"{op}\",")?;
-            path_json(f, path)
-        };
         match self {
-            Op::Text { path, text } => {
-                start(f, "text", path)?;
-                write!(f, ",\"text\":{}}}", Json(text))
-            }
-            Op::SetAttr { path, name, value } => {
-                start(f, "set_attr", path)?;
-                write!(f, ",\"name\":{},\"value\":{}}}", Json(name), Json(value))
-            }
-            Op::RemoveAttr { path, name } => {
-                start(f, "remove_attr", path)?;
-                write!(f, ",\"name\":{}}}", Json(name))
-            }
-            Op::Move { path, from, to } => {
-                start(f, "move", path)?;
-                write!(f, ",\"from\":{from},\"to\":{to}}}")
-            }
-            Op::Insert { path, at, html } => {
-                start(f, "insert", path)?;
-                write!(f, ",\"at\":{at},\"html\":{}}}", Json(html))
-            }
-            Op::Remove { path, at } => {
-                start(f, "remove", path)?;
-                write!(f, ",\"at\":{at}}}")
-            }
-            Op::Replace { path, html } => {
-                start(f, "replace", path)?;
-                write!(f, ",\"html\":{}}}", Json(html))
-            }
-            Op::Html { path, html } => {
-                start(f, "html", path)?;
-                write!(f, ",\"html\":{}}}", Json(html))
-            }
+            Step::Key(k) => write!(f, "{{\"key\":{}}}", Json(k)),
+            Step::Place(n) => write!(f, "{{\"place\":{n}}}"),
         }
     }
 }
 
-/// Ops as one JSON list: `format!("{}", OpsJson(&ops))`.
-pub struct OpsJson<'a>(pub &'a [Op]);
-
-impl fmt::Display for OpsJson<'_> {
+impl fmt::Display for Command {
+    /// The command as JSON, as `graph-patch.js` reads it:
+    /// `{"command":"SetText","at":[{"place":0},{"place":1}],"text":"Bob"}`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_char('[')?;
-        for (i, op) in self.0.iter().enumerate() {
+        let (name, at) = match self {
+            Command::Insert { at, .. } => ("Insert", at),
+            Command::Remove { at } => ("Remove", at),
+            Command::Move { at, .. } => ("Move", at),
+            Command::SetText { at, .. } => ("SetText", at),
+            Command::SetAttribute { at, .. } => ("SetAttribute", at),
+            Command::FadeOut { at, .. } => ("FadeOut", at),
+            Command::AddClass { at, .. } => ("AddClass", at),
+            Command::RemoveAfter { at, .. } => ("RemoveAfter", at),
+        };
+        write!(f, "{{\"command\":\"{name}\",\"at\":[")?;
+        for (i, s) in at.iter().enumerate() {
             if i > 0 {
                 f.write_char(',')?;
             }
-            op.fmt(f)?;
+            s.fmt(f)?;
+        }
+        f.write_char(']')?;
+        match self {
+            Command::Insert { html, .. } => write!(f, ",\"html\":{}", Json(html))?,
+            Command::Remove { .. } => {}
+            Command::Move { place, .. } => write!(f, ",\"place\":{place}")?,
+            Command::SetText { text, .. } => write!(f, ",\"text\":{}", Json(text))?,
+            Command::SetAttribute { name, value, .. } => {
+                write!(f, ",\"name\":{},\"value\":", Json(name))?;
+                match value {
+                    Value::Text(t) => write!(f, "{}", Json(t))?,
+                    Value::On => f.write_str("true")?,
+                    Value::Off => f.write_str("false")?,
+                }
+            }
+            Command::FadeOut { ms, .. } | Command::RemoveAfter { ms, .. } => write!(f, ",\"ms\":{ms}")?,
+            Command::AddClass { name, .. } => write!(f, ",\"name\":{}", Json(name))?,
+        }
+        f.write_char('}')
+    }
+}
+
+/// Commands as one JSON list: `format!("{}", CommandsJson(&commands))`.
+pub struct CommandsJson<'a>(pub &'a [Command]);
+
+impl fmt::Display for CommandsJson<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_char('[')?;
+        for (i, c) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_char(',')?;
+            }
+            c.fmt(f)?;
         }
         f.write_char(']')
     }
 }
 
 /// What a browser is sent for one part of the page: the element `target` names (a CSS
-/// selector, usually `#id`), and how it changed.
+/// selector, usually `#id`: the place the part is shown in), and how it changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     pub target: String,
@@ -537,17 +600,17 @@ pub struct Message {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// What changed, exactly: `graph-patch.js` does each op.
-    Ops(Vec<Op>),
+    /// What changed, exactly: `graph-patch.js` carries out each command.
+    Commands(Vec<Command>),
     /// Only the new HTML is known: `graph-patch.js` morphs the element into it (idiomorph),
     /// keeping the elements whose `id`s are in both.
     Html(String),
 }
 
 impl Message {
-    /// The ops that turn the element `old` into `new` (see [`diff`]).
-    pub fn ops<N: AsNode, M: AsNode>(target: impl Into<String>, old: &[N], new: &[M]) -> Message {
-        Message { target: target.into(), change: Change::Ops(diff(old, new)) }
+    /// The commands that turn what is shown in `target` from `old` into `new` (see [`diff`]).
+    pub fn commands<N: AsNode, M: AsNode>(target: impl Into<String>, old: &[N], new: &[M]) -> Message {
+        Message { target: target.into(), change: Change::Commands(diff(old, new)) }
     }
     /// The element as it is now, as HTML.
     pub fn html(target: impl Into<String>, html: impl Into<String>) -> Message {
@@ -556,11 +619,11 @@ impl Message {
 }
 
 impl fmt::Display for Message {
-    /// As JSON: `{"target":"#summary","ops":[…]}` or `{"target":"#items","html":"…"}`.
+    /// As JSON: `{"target":"#summary","changes":[…]}` or `{"target":"#items","html":"…"}`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{{\"target\":{},", Json(&self.target))?;
         match &self.change {
-            Change::Ops(ops) => write!(f, "\"ops\":{}}}", OpsJson(ops)),
+            Change::Commands(cs) => write!(f, "\"changes\":{}}}", CommandsJson(cs)),
             Change::Html(html) => write!(f, "\"html\":{}}}", Json(html)),
         }
     }
@@ -582,48 +645,39 @@ impl fmt::Display for MessagesJson<'_> {
     }
 }
 
-// ---------------------------------------------------------------- a page to try ops on
+// ---------------------------------------------------------------- a page to try commands on
 
-/// A page as a tree, as a browser holds it: what [`Op`]s are applied to here, so that a test
-/// can check that the ops of [`diff`] turn one page into the other. It does what
-/// `graph-patch.js` does to the page in a browser.
+/// A page as a browser holds it: what [`Command`]s are carried out on here, so that a test
+/// can check that commands turn one page into another. It does what `graph-patch.js` does
+/// in a browser: an element that has left (`FadeOut`, `RemoveAfter`) is still there until
+/// it goes, and no command finds it or counts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dom {
-    El { kind: String, attrs: Vec<(String, String)>, children: Vec<Dom> },
+    El { kind: String, key: String, attrs: Vec<(String, String)>, children: Vec<Dom>, leaving: bool },
     Text(String),
 }
 
 impl Dom {
-    /// The tree of one element.
-    pub fn of<N: AsNode>(nodes: &[N]) -> Dom {
-        let mut all = Dom::parse(&Rendered(nodes).to_string());
-        assert_eq!(all.len(), 1, "one element");
-        all.remove(0)
+    /// The place a page is shown in, holding the page `nodes` (`[]`: no page).
+    pub fn page<N: AsNode>(nodes: &[N]) -> Dom {
+        Dom::El { kind: String::new(), key: String::new(), attrs: Vec::new(), children: Dom::parse(&ForBrowser(nodes).to_string()), leaving: false }
     }
 
-    /// The trees of HTML as this crate writes it ([`parse`]).
+    /// The trees of HTML as this crate writes it for a browser ([`parse`]).
     pub fn parse(html: &str) -> Vec<Dom> {
         fn dom(n: Node) -> Dom {
             match n {
-                Node::El { kind, attrs, children, .. } => Dom::El {
+                Node::El { kind, key, attrs, children } => Dom::El {
                     kind: kind.into_owned(),
+                    key: key.into_owned(),
                     attrs: attrs.into_iter().map(|a| (a.name.into_owned(), a.value.map(Cow::into_owned).unwrap_or_default())).collect(),
                     children: children.into_iter().map(dom).collect(),
+                    leaving: false,
                 },
                 Node::Text(t) | Node::Raw(t) => Dom::Text(t.into_owned()),
             }
         }
         parse(html).into_iter().map(dom).collect()
-    }
-
-    fn at(&mut self, path: &[u32]) -> &mut Dom {
-        match path.split_first() {
-            None => self,
-            Some((&i, rest)) => match self {
-                Dom::El { children, .. } => children[i as usize].at(rest),
-                Dom::Text(_) => panic!("a path through a text"),
-            },
-        }
     }
 
     fn children(&mut self) -> &mut Vec<Dom> {
@@ -633,50 +687,128 @@ impl Dom {
         }
     }
 
-    fn one(html: &str) -> Dom {
-        let mut all = Dom::parse(html);
-        assert_eq!(all.len(), 1, "one node: {html}");
-        all.remove(0)
+    fn here(d: &Dom) -> bool {
+        !matches!(d, Dom::El { leaving: true, .. })
     }
 
-    /// Does what the ops say, in order.
-    pub fn apply(&mut self, ops: &[Op]) {
-        for op in ops {
-            match op {
-                Op::Text { path, text } => *self.at(path) = Dom::Text(text.clone()),
-                Op::SetAttr { path, name, value } => {
-                    let Dom::El { attrs, .. } = self.at(path) else { panic!("an attribute of a text") };
-                    match attrs.iter_mut().find(|a| a.0 == *name) {
-                        Some(a) => a.1.clone_from(value),
-                        None => attrs.push((name.clone(), value.clone())),
-                    }
-                }
-                Op::RemoveAttr { path, name } => {
-                    let Dom::El { attrs, .. } = self.at(path) else { panic!("an attribute of a text") };
-                    attrs.retain(|a| a.0 != *name);
-                }
-                Op::Move { path, from, to } => {
-                    let children = self.at(path).children();
-                    let moved = children.remove(*from as usize);
-                    children.insert(*to as usize, moved);
-                }
-                Op::Insert { path, at, html } => self.at(path).children().insert(*at as usize, Dom::one(html)),
-                Op::Remove { path, at } => {
-                    self.at(path).children().remove(*at as usize);
-                }
-                Op::Replace { path, html } => *self.at(path) = Dom::one(html),
-                Op::Html { path, html } => *self.at(path).children() = Dom::parse(html),
+    /// The index in `children` of the node `step` names.
+    fn find(children: &[Dom], step: &Step) -> usize {
+        match step {
+            Step::Key(k) => children
+                .iter()
+                .position(|c| matches!(c, Dom::El { key, leaving: false, .. } if key == k))
+                .unwrap_or_else(|| panic!("no element known by `{k}`")),
+            Step::Place(n) => Dom::index(children, *n).unwrap_or_else(|| panic!("no node at place {n}")),
+        }
+    }
+
+    /// The index of the node at `place`, counting only the nodes that have not left.
+    fn index(children: &[Dom], place: u32) -> Option<usize> {
+        children.iter().enumerate().filter(|(_, c)| Dom::here(c)).nth(place as usize).map(|(i, _)| i)
+    }
+
+    /// Where a node put in at `place` goes: before the node at that place, else at the end.
+    fn slot(children: &[Dom], place: u32) -> usize {
+        Dom::index(children, place).unwrap_or(children.len())
+    }
+
+    fn at(&mut self, path: &[Step]) -> &mut Dom {
+        match path.split_first() {
+            None => self,
+            Some((step, rest)) => {
+                let children = self.children();
+                let i = Dom::find(children, step);
+                children[i].at(rest)
             }
         }
     }
 
-    /// The same tree whatever order its attributes were set in.
-    pub fn sorted(mut self) -> Dom {
-        if let Dom::El { attrs, children, .. } = &mut self {
-            attrs.sort();
-            *children = std::mem::take(children).into_iter().map(Dom::sorted).collect();
+    /// The element that holds the node at `path`, and the node's index in it.
+    fn parent(&mut self, path: &[Step]) -> (&mut Vec<Dom>, usize) {
+        let (last, up) = path.split_last().expect("a path to a node");
+        let children = self.at(up).children();
+        let i = Dom::find(children, last);
+        (children, i)
+    }
+
+    fn leave(&mut self, path: &[Step]) {
+        let (children, i) = self.parent(path);
+        if let Dom::El { leaving, .. } = &mut children[i] {
+            *leaving = true;
         }
-        self
+    }
+
+    /// Carries out the commands, in order.
+    pub fn apply(&mut self, commands: &[Command]) {
+        for c in commands {
+            match c {
+                Command::Insert { at, html } => {
+                    let (last, up) = at.split_last().expect("a path");
+                    let Step::Place(place) = last else { panic!("an `Insert` ends with a place") };
+                    let children = self.at(up).children();
+                    let i = Dom::slot(children, *place);
+                    for (n, node) in Dom::parse(html).into_iter().enumerate() {
+                        children.insert(i + n, node);
+                    }
+                }
+                Command::Remove { at } => {
+                    let (children, i) = self.parent(at);
+                    children.remove(i);
+                }
+                Command::Move { at, place } => {
+                    let (children, i) = self.parent(at);
+                    let moved = children.remove(i);
+                    let j = Dom::slot(children, *place);
+                    children.insert(j, moved);
+                }
+                Command::SetText { at, text } => *self.at(at) = Dom::Text(text.clone()),
+                Command::SetAttribute { at, name, value } => {
+                    let Dom::El { attrs, .. } = self.at(at) else { panic!("an attribute of a text") };
+                    attrs.retain(|a| a.0 != *name);
+                    match value {
+                        Value::Text(t) => attrs.push((name.clone(), t.clone())),
+                        Value::On => attrs.push((name.clone(), String::new())),
+                        Value::Off => {}
+                    }
+                }
+                Command::AddClass { at, name } => {
+                    let Dom::El { attrs, .. } = self.at(at) else { panic!("a class of a text") };
+                    match attrs.iter_mut().find(|a| a.0 == "class") {
+                        Some(a) if a.1.split(' ').any(|c| c == name) => {}
+                        Some(a) if a.1.is_empty() => a.1.clone_from(name),
+                        Some(a) => {
+                            a.1.push(' ');
+                            a.1.push_str(name);
+                        }
+                        None => attrs.push(("class".into(), name.clone())),
+                    }
+                }
+                Command::FadeOut { at, .. } | Command::RemoveAfter { at, .. } => self.leave(at),
+            }
+        }
+    }
+
+    /// The page once every element that left has gone, texts side by side made one and
+    /// empty texts dropped (as a browser reads them), and attributes in one order.
+    pub fn settled(self) -> Dom {
+        match self {
+            Dom::El { kind, key, mut attrs, children, .. } => {
+                attrs.sort();
+                let mut out: Vec<Dom> = Vec::new();
+                for c in children {
+                    if !Dom::here(&c) {
+                        continue;
+                    }
+                    match (c.settled(), out.last_mut()) {
+                        (Dom::Text(t), _) if t.is_empty() => {}
+                        (Dom::Text(t), Some(Dom::Text(before))) => before.push_str(&t),
+                        (c, _) => out.push(c),
+                    }
+                }
+                Dom::El { kind, key, attrs, children: out, leaving: false }
+            }
+            text => text,
+        }
     }
 }
 
@@ -721,18 +853,24 @@ mod tests {
         vec![node(t)]
     }
 
-    /// The ops from `old` to `new`, checked: done to `old`'s page, they give `new`'s.
-    fn ops(old: &T, new: &T) -> Vec<Op> {
+    /// The commands from `old` to `new`, checked: carried out on `old`'s page, they give
+    /// `new`'s.
+    fn commands(old: &T, new: &T) -> Vec<Command> {
         let (a, b) = (nodes(old), nodes(new));
-        let ops = diff(&a, &b);
-        let mut page = Dom::of(&a);
-        page.apply(&ops);
-        assert_eq!(page.sorted(), Dom::of(&b).sorted(), "{ops:?}");
-        ops
+        let commands = diff(&a, &b);
+        let mut page = Dom::page(&a);
+        page.apply(&commands);
+        assert_eq!(page.settled(), Dom::page(&b).settled(), "{commands:?}");
+        commands
     }
 
     fn list(keys: &[&'static str]) -> T {
         el("ul", keys.iter().map(|k| keyed("li", k, vec![text(k)])).collect())
+    }
+
+    use Step::{Key, Place};
+    fn key(k: &str) -> Step {
+        Key(k.into())
     }
 
     #[test]
@@ -758,25 +896,55 @@ mod tests {
     }
 
     #[test]
-    fn nothing_changed_is_no_ops() {
-        let page = el("main", vec![el("h1", vec![text("Hi")]), list(&["a", "b", "c"])]);
-        assert_eq!(ops(&page, &page), []);
+    fn for_a_browser_an_element_is_written_with_its_key() {
+        let page = el("ul", vec![keyed("li", "k7", vec![text("x")]), with("li", &[("id", "y")], vec![]), el("li", vec![])]);
+        let mut n = nodes(&page);
+        // (the key of the element with an `id` and no `key` is its `id`)
+        if let Node::El { children, .. } = &mut n[0] {
+            if let Node::El { key, .. } = &mut children[1] {
+                *key = Cow::Borrowed("y");
+            }
+        }
+        let html = ForBrowser(&n).to_string();
+        assert_eq!(html, "<ul><li data-key=\"k7\">x</li><li id=\"y\"></li><li></li></ul>");
+        // read back, the key is the element's key again and not an attribute
+        assert_eq!(parse(&html), n);
+        assert_eq!(Rendered(&n).to_string(), "<ul><li>x</li><li id=\"y\"></li><li></li></ul>");
     }
 
     #[test]
-    fn one_text_changed_is_one_op() {
+    fn nothing_changed_is_no_commands() {
+        let page = el("main", vec![el("h1", vec![text("Hi")]), list(&["a", "b", "c"])]);
+        assert_eq!(commands(&page, &page), []);
+    }
+
+    #[test]
+    fn the_first_page_is_one_insert() {
+        let page = el("main", vec![el("h1", vec![text("Hi")]), list(&["a"])]);
+        let first = diff(&[] as &[Node], &nodes(&page));
+        assert_eq!(first, [Command::Insert { at: vec![Place(0)], html: "<main><h1>Hi</h1><ul><li data-key=\"a\">a</li></ul></main>".into() }]);
+        let mut shown = Dom::page(&[] as &[Node]);
+        shown.apply(&first);
+        assert_eq!(shown.settled(), Dom::page(&nodes(&page)).settled());
+    }
+
+    #[test]
+    fn one_text_changed_is_one_command() {
         let page = |name: &str| el("main", vec![el("header", vec![text("Signed in as "), with("span", &[("class", "user")], vec![text(name)])]), list(&["a", "b"])]);
-        assert_eq!(ops(&page("Ann"), &page("Bob")), [Op::Text { path: vec![0, 1, 0], text: "Bob".into() }]);
+        assert_eq!(
+            commands(&page("Ann"), &page("Bob")),
+            [Command::SetText { at: vec![Place(0), Place(0), Place(1), Place(0)], text: "Bob".into() }]
+        );
     }
 
     #[test]
     fn an_attribute_changed_set_or_gone() {
         let page = |attrs: &[(&'static str, &str)]| el("div", vec![with("input", attrs, vec![])]);
         assert_eq!(
-            ops(&page(&[("class", "user"), ("disabled", "")]), &page(&[("class", "user missing")])),
+            commands(&page(&[("class", "user"), ("disabled", "")]), &page(&[("class", "user missing")])),
             [
-                Op::SetAttr { path: vec![0], name: "class".into(), value: "user missing".into() },
-                Op::RemoveAttr { path: vec![0], name: "disabled".into() },
+                Command::SetAttribute { at: vec![Place(0), Place(0)], name: "class".into(), value: Value::Text("user missing".into()) },
+                Command::SetAttribute { at: vec![Place(0), Place(0)], name: "disabled".into(), value: Value::Off },
             ]
         );
     }
@@ -784,10 +952,10 @@ mod tests {
     #[test]
     fn keyed_children_that_change_places_are_moved() {
         // the last one comes first: one move, and nothing is written again
-        assert_eq!(ops(&list(&["a", "b", "c"]), &list(&["c", "a", "b"])), [Op::Move { path: vec![], from: 2, to: 0 }]);
+        assert_eq!(commands(&list(&["a", "b", "c"]), &list(&["c", "a", "b"])), [Command::Move { at: vec![Place(0), key("c")], place: 0 }]);
         // any other order: moves only
-        let moved = ops(&list(&["a", "b", "c", "d"]), &list(&["d", "c", "b", "a"]));
-        assert!(!moved.is_empty() && moved.iter().all(|op| matches!(op, Op::Move { .. })), "{moved:?}");
+        let moved = commands(&list(&["a", "b", "c", "d"]), &list(&["d", "c", "b", "a"]));
+        assert!(!moved.is_empty() && moved.iter().all(|c| matches!(c, Command::Move { .. })), "{moved:?}");
     }
 
     #[test]
@@ -796,51 +964,60 @@ mod tests {
         let old = el("ul", vec![item("a", "one"), item("b", "two")]);
         let new = el("ul", vec![item("b", "two!"), item("a", "one")]);
         assert_eq!(
-            ops(&old, &new),
-            [Op::Move { path: vec![], from: 1, to: 0 }, Op::Text { path: vec![0, 0], text: "two!".into() }]
+            commands(&old, &new),
+            [
+                Command::Move { at: vec![Place(0), key("b")], place: 0 },
+                Command::SetText { at: vec![Place(0), key("b"), Place(0)], text: "two!".into() },
+            ]
         );
     }
 
     #[test]
     fn a_new_child_is_put_in_and_one_that_is_gone_taken_out() {
         assert_eq!(
-            ops(&list(&["a", "c"]), &list(&["a", "b", "c"])),
-            [Op::Insert { path: vec![], at: 1, html: "<li>b</li>".into() }]
+            commands(&list(&["a", "c"]), &list(&["a", "b", "c"])),
+            [Command::Insert { at: vec![Place(0), Place(1)], html: "<li data-key=\"b\">b</li>".into() }]
         );
-        assert_eq!(ops(&list(&["a", "b", "c"]), &list(&["a", "c"])), [Op::Remove { path: vec![], at: 1 }]);
+        assert_eq!(commands(&list(&["a", "b", "c"]), &list(&["a", "c"])), [Command::Remove { at: vec![Place(0), key("b")] }]);
         // with no keys the children are known by their places: the texts move up, the last goes
         let plain = |ws: &[&str]| el("ul", ws.iter().map(|w| el("li", vec![text(w)])).collect());
         assert_eq!(
-            ops(&plain(&["a", "b", "c"]), &plain(&["a", "c"])),
-            [Op::Text { path: vec![1, 0], text: "c".into() }, Op::Remove { path: vec![], at: 2 }]
+            commands(&plain(&["a", "b", "c"]), &plain(&["a", "c"])),
+            [
+                Command::SetText { at: vec![Place(0), Place(1), Place(0)], text: "c".into() },
+                Command::Remove { at: vec![Place(0), Place(2)] },
+            ]
         );
     }
 
     #[test]
-    fn another_kind_of_element_replaces_the_one_at_its_place() {
+    fn another_kind_of_element_takes_the_place_of_the_one_there() {
         let old = el("div", vec![el("p", vec![text("x")]), el("b", vec![text("y")])]);
         let new = el("div", vec![el("h1", vec![text("x")]), el("b", vec![text("y")])]);
-        assert_eq!(ops(&old, &new), [Op::Replace { path: vec![0], html: "<h1>x</h1>".into() }]);
+        assert_eq!(
+            commands(&old, &new),
+            [Command::Remove { at: vec![Place(0), Place(0)] }, Command::Insert { at: vec![Place(0), Place(0)], html: "<h1>x</h1>".into() }]
+        );
         // one more than before, of another kind, at the front: put in, the rest left alone
         let longer = el("div", vec![el("h1", vec![text("t")]), el("p", vec![text("x")]), el("b", vec![text("y")])]);
-        assert_eq!(ops(&old, &longer), [Op::Insert { path: vec![], at: 0, html: "<h1>t</h1>".into() }]);
+        assert_eq!(commands(&old, &longer), [Command::Insert { at: vec![Place(0), Place(0)], html: "<h1>t</h1>".into() }]);
     }
 
     #[test]
     fn finished_html_is_compared_as_its_text() {
         let page = |raw: &'static str| el("ul", vec![T::Raw(raw)]);
-        assert_eq!(ops(&page("<li>a</li>"), &page("<li>a</li>")), []);
+        assert_eq!(commands(&page("<li>a</li>"), &page("<li>a</li>")), []);
         assert_eq!(
-            ops(&page("<li>a</li>"), &page("<li>a</li><li>b</li>")),
-            [Op::Html { path: vec![], html: "<li>a</li><li>b</li>".into() }]
+            commands(&page("<li>a</li>"), &page("<li>a</li><li>b</li>")),
+            [Command::Remove { at: vec![Place(0)] }, Command::Insert { at: vec![Place(0)], html: "<ul><li>a</li><li>b</li></ul>".into() }]
         );
     }
 
     #[test]
-    fn another_root_is_one_replace() {
+    fn another_root_takes_the_place_of_the_first() {
         assert_eq!(
-            ops(&el("p", vec![text("x")]), &el("div", vec![text("x")])),
-            [Op::Replace { path: vec![], html: "<div>x</div>".into() }]
+            commands(&el("p", vec![text("x")]), &el("div", vec![text("x")])),
+            [Command::Remove { at: vec![Place(0)] }, Command::Insert { at: vec![Place(0)], html: "<div>x</div>".into() }]
         );
     }
 
@@ -848,21 +1025,43 @@ mod tests {
     fn texts_side_by_side_are_one_text_and_an_empty_one_is_none() {
         let old = el("p", vec![text("Hello "), text("Ann"), text(""), el("br", vec![])]);
         let new = el("p", vec![text("Hello "), text("Bob"), el("br", vec![])]);
-        assert_eq!(ops(&old, &new), [Op::Text { path: vec![0], text: "Hello Bob".into() }]);
+        assert_eq!(commands(&old, &new), [Command::SetText { at: vec![Place(0), Place(0)], text: "Hello Bob".into() }]);
     }
 
     #[test]
-    fn ops_are_json() {
-        let ops = [
-            Op::Text { path: vec![0, 1], text: "a \"b\" <c>\n".into() },
-            Op::Move { path: vec![], from: 2, to: 0 },
-            Op::SetAttr { path: vec![3], name: "class".into(), value: "x".into() },
+    fn an_element_that_has_left_is_found_by_nothing_and_holds_no_place() {
+        let mut page = Dom::page(&nodes(&list(&["a", "b"])));
+        page.apply(&[
+            Command::AddClass { at: vec![Place(0), key("a")], name: "fading".into() },
+            Command::FadeOut { at: vec![Place(0), key("a")], ms: 200 },
+            // `b` is at place 0 now, and a new `a` does not meet the one leaving
+            Command::SetText { at: vec![Place(0), Place(0), Place(0)], text: "B".into() },
+            Command::Insert { at: vec![Place(0), Place(1)], html: "<li data-key=\"a\">again</li>".into() },
+            Command::SetText { at: vec![Place(0), key("a"), Place(0)], text: "a again".into() },
+        ]);
+        let Dom::El { children, .. } = &page else { panic!() };
+        let Dom::El { children: rows, .. } = &children[0] else { panic!() };
+        assert!(matches!(&rows[0], Dom::El { leaving: true, attrs, .. } if attrs == &[("class".to_string(), "fading".to_string())]));
+        let want = el("ul", vec![keyed("li", "b", vec![text("B")]), keyed("li", "a", vec![text("a again")])]);
+        assert_eq!(page.settled(), Dom::page(&nodes(&want)).settled());
+    }
+
+    #[test]
+    fn commands_are_json() {
+        let commands = [
+            Command::SetText { at: vec![Place(0), Place(1)], text: "a \"b\" <c>\n".into() },
+            Command::Move { at: vec![Place(0), key("k")], place: 0 },
+            Command::SetAttribute { at: vec![Place(3)], name: "class".into(), value: Value::Text("x".into()) },
+            Command::SetAttribute { at: vec![Place(3)], name: "checked".into(), value: Value::On },
+            Command::FadeOut { at: vec![key("r")], ms: 200 },
         ];
         assert_eq!(
-            OpsJson(&ops).to_string(),
-            "[{\"op\":\"text\",\"path\":[0,1],\"text\":\"a \\\"b\\\" \\u003cc>\\n\"},\
-             {\"op\":\"move\",\"path\":[],\"from\":2,\"to\":0},\
-             {\"op\":\"set_attr\",\"path\":[3],\"name\":\"class\",\"value\":\"x\"}]"
+            CommandsJson(&commands).to_string(),
+            "[{\"command\":\"SetText\",\"at\":[{\"place\":0},{\"place\":1}],\"text\":\"a \\\"b\\\" \\u003cc>\\n\"},\
+             {\"command\":\"Move\",\"at\":[{\"place\":0},{\"key\":\"k\"}],\"place\":0},\
+             {\"command\":\"SetAttribute\",\"at\":[{\"place\":3}],\"name\":\"class\",\"value\":\"x\"},\
+             {\"command\":\"SetAttribute\",\"at\":[{\"place\":3}],\"name\":\"checked\",\"value\":true},\
+             {\"command\":\"FadeOut\",\"at\":[{\"key\":\"r\"}],\"ms\":200}]"
         );
     }
 
@@ -870,25 +1069,35 @@ mod tests {
     fn messages_are_json() {
         let before = nodes(&el("p", vec![text("a")]));
         let after = nodes(&el("p", vec![text("b")]));
-        let ms = [Message::ops("#one", &before, &after), Message::html("#two", "<ul id=\"two\"></ul>")];
+        let ms = [Message::commands("#one", &before, &after), Message::html("#two", "<ul id=\"two\"></ul>")];
         assert_eq!(
             MessagesJson(&ms).to_string(),
-            "[{\"target\":\"#one\",\"ops\":[{\"op\":\"text\",\"path\":[0],\"text\":\"b\"}]},\
+            "[{\"target\":\"#one\",\"changes\":[{\"command\":\"SetText\",\"at\":[{\"place\":0},{\"place\":0}],\"text\":\"b\"}]},\
              {\"target\":\"#two\",\"html\":\"\\u003cul id=\\\"two\\\">\\u003c/ul>\"}]"
         );
     }
 
-    /// Many pairs of pages made from a seed: the ops of each pair, done to the first page,
-    /// give the second (`ops` checks it).
+    /// Many pairs of pages made from a seed: the commands of each pair, carried out on the
+    /// first page, give the second (`commands` checks it).
     #[test]
-    fn the_ops_of_any_two_pages_turn_one_into_the_other() {
-        struct Rng(u64);
-        impl Rng {
-            fn next(&mut self, n: u64) -> u64 {
-                self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                (self.0 >> 33) % n
-            }
+    fn the_commands_of_any_two_pages_turn_one_into_the_other() {
+        let mut rng = Rng(7);
+        for _ in 0..2000 {
+            let (a, b) = (random_page(&mut rng), random_page(&mut rng));
+            commands(&a, &b);
         }
+    }
+
+    pub(super) struct Rng(pub u64);
+    impl Rng {
+        pub fn next(&mut self, n: u64) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 33) % n
+        }
+    }
+
+    /// A page made from a seed, its root a `div`.
+    fn random_page(rng: &mut Rng) -> T {
         const KINDS: [&str; 4] = ["div", "p", "li", "br"];
         const KEYS: [&str; 6] = ["", "", "k1", "k2", "k3", "k4"];
         const WORDS: [&str; 5] = ["", "a", "b & c", "<d>", "e \"f\""];
@@ -922,16 +1131,10 @@ mod tests {
             }
             T::El(kind, "", attrs, children)
         }
-        let mut rng = Rng(7);
-        for _ in 0..2000 {
-            let (mut a, mut b) = (tree(&mut rng, 3), tree(&mut rng, 3));
-            // the same root, so that what is inside is compared
-            for t in [&mut a, &mut b] {
-                if let T::El(kind, ..) = t {
-                    *kind = "div";
-                }
-            }
-            ops(&a, &b);
+        let mut t = tree(rng, 3);
+        if let T::El(kind, ..) = &mut t {
+            *kind = "div";
         }
+        t
     }
 }

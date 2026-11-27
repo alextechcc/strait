@@ -41,13 +41,14 @@ use graph_html::patch::{diff, parse};
 
 let before = parse(page.top());
 page.set_selected("u2");
-let ops = diff(&before, &parse(page.top()));
-// [{"op":"text","path":[1,0],"text":"Bo"}]
+let changes = diff(&before, &parse(page.top()));
+// [{"command":"SetText","at":[{"place":0},{"place":1},{"place":0}],"text":"Bo"}]
 ```
 
 A reader that wants to know whether a part changed keeps what it read and compares, as the
-diff does: there is no flag to ask.
+comparison does: there is no flag to ask.
 
-A path is the positions to follow from the part's own element through child nodes: child 1
-of the `header` is the `span`, and its child 0 is the text. `graph_html::patch::Rendered`
+A command's `at` is the path from the place the part is shown in: the part's own element is
+its first step (`{ place: 0 }`, as the `header` has no key), child 1 of the `header` is the
+`span`, and its child 0 is the text ([Changing the page in place](changing-the-page-in-place.md)). `graph_html::patch::Rendered`
 writes a tree straight into a formatter.

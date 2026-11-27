@@ -1,6 +1,6 @@
 //! What it costs to change the reactive page (`reactive_page/page.graph`, book section 15) in
 //! a browser, three ways: writing the whole page again, reading and sending the parts that
-//! changed, and reading them and sending the ops that change them in place.
+//! changed, and reading them and sending the commands that change them in place.
 //!
 //!     cargo run --release -p graph --example page_patch_cost
 //!
@@ -8,7 +8,7 @@
 //! reaches the header and the sidebar and not the comments.
 
 use graph::graph_std::VecList;
-use graph_html::patch::{diff, parse, OpsJson, Rendered};
+use graph_html::patch::{diff, parse, CommandsJson, Rendered};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -59,7 +59,7 @@ fn main() {
     let part_bytes = page.top().len() + page.side().len();
 
     // 3. the same, and the header and the sidebar read back as their trees and compared
-    //    with what they were: the ops are what is sent
+    //    with what they were: the commands are what is sent
     let mut page = Page::new(a.clone());
     page.view();
     let mut before = (parse(page.top()), parse(page.side()));
@@ -70,7 +70,7 @@ fn main() {
         page.set_selected(String::from(if flip { "u2" } else { "u1" }));
         let now = (parse(page.top()), parse(page.side()));
         let (top, side) = (diff(&before.0, &now.0), diff(&before.1, &now.1));
-        let sent = OpsJson(&top).to_string().len() + OpsJson(&side).to_string().len();
+        let sent = CommandsJson(&top).to_string().len() + CommandsJson(&side).to_string().len();
         before = now;
         ops_bytes = sent;
         sent
@@ -101,7 +101,7 @@ fn main() {
     println!("{:<58}{:>12}{:>12}", "", "time", "sent");
     println!("{:<58}{:>10.1} µs{:>10} B", "the whole page made again", whole / 1e3, whole_bytes);
     println!("{:<58}{:>10.1} µs{:>10} B", "the two parts that changed read, sent as HTML", parts / 1e3, part_bytes);
-    println!("{:<58}{:>10.1} µs{:>10} B", "the same, their trees read back and compared, the ops sent", patch / 1e3, ops_bytes);
+    println!("{:<58}{:>10.1} µs{:>10} B", "the same, their trees read back and compared, the commands sent", patch / 1e3, ops_bytes);
     println!();
     println!("{:<58}{:>10.2} µs", "reading the header back as its tree", read / 1e3);
     println!("{:<58}{:>10.2} µs", "comparing the header's trees alone (one text changed)", diff_only / 1e3);

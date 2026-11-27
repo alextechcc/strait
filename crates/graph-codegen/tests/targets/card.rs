@@ -159,7 +159,7 @@ mod profile_card {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use graph_html::patch::{diff, parse, Op, Rendered};
+    use graph_html::patch::{diff, parse, Command, Rendered, Step, Value};
 
     fn card() -> ProfileCard {
         ProfileCard::new(ProfileCardInputs { name: "Ann <ann@example.com>".into(), unread: Unread::new(3).unwrap(), online: true })
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn an_update_gives_the_ops_that_change_the_card_in_place() {
+    fn an_update_gives_the_commands_that_change_the_card_in_place() {
         let mut c = card();
         let before = parse(c.view());
         // nothing given: the card is kept, not written again
@@ -194,13 +194,15 @@ mod tests {
         c.set_unread(Unread::new(4).unwrap());
         let now = parse(c.view());
         assert_eq!(views(), 2);
-        assert_eq!(diff(&before, &now), [Op::Text { path: vec![0, 2, 1, 0], text: "4".into() }]);
+        // the card is known by its `id`; inside it, each node by its place
+        let at = |places: &[u32]| [Step::Key("profile".into())].into_iter().chain(places.iter().map(|&p| Step::Place(p))).collect::<Vec<_>>();
+        assert_eq!(diff(&before, &now), [Command::SetText { at: at(&[0, 2, 1, 0]), text: "4".into() }]);
         c.set_online(false);
         assert_eq!(
             diff(&now, &parse(c.view())),
             [
-                Op::SetAttr { path: vec![0, 3], name: "class".into(), value: "badge badge-ghost".into() },
-                Op::Text { path: vec![0, 3, 0], text: "away".into() },
+                Command::SetAttribute { at: at(&[0, 3]), name: "class".into(), value: Value::Text("badge badge-ghost".into()) },
+                Command::SetText { at: at(&[0, 3, 0]), text: "away".into() },
             ]
         );
     }

@@ -91,8 +91,8 @@ pub fn run() -> String {
     // the header back as its tree of elements
     let header = graph_html::patch::parse(page.top());
     writeln!(out, "  header, read back by graph-html: {}", graph_html::patch::Rendered(&header)).unwrap();
-    let ops = graph_html::patch::diff(&header_before, &header);
-    writeln!(out, "  header, what changes in a browser: {}", graph_html::patch::OpsJson(&ops)).unwrap();
+    let changes = graph_html::patch::diff(&header_before, &header);
+    writeln!(out, "  header, what changes in a browser: {}", graph_html::patch::CommandsJson(&changes)).unwrap();
     writeln!(out, "\nthe page:\n{}", page.view()).unwrap();
     out
 }

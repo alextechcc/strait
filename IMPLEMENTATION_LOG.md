@@ -2561,6 +2561,62 @@ stages, each with the workspace's tests.
   braces"), Values that may be missing (`??`), Said with what is there, Values by key in order,
   Not built yet.
 
+## The page's commands: `Diff`, the parts, hooks, `ListChanges` (2026-11-27, branch `ev-page`, DESIGN_EVENTS.md section 4, OPEN_QUESTIONS 98)
+
+- **`html.graph`, "changing the page in place":** the commands `Insert`, `Remove`, `Move`,
+  `SetText`, `SetAttribute`, `FadeOut`, `AddClass`, `RemoveAfter` (each `{ id, at, … }`), `Command` (their choice), `Hook`
+  (`Command | [Command; _]`), `Patch: { id, changes }`, and `Path`, the `at` of each: steps
+  `{ key: k }` (the element's `key`, else its `id`) or `{ place: n }` from the place the page is
+  shown in. `Shown` is what a `body` reads of an `Html` (its `content_type` and `html`):
+  written `Html` as the set of a field, the evaluator works `Html`'s `html` out for the set
+  itself and refuses.
+- **`Diff: { from: Shown | [], to: Shown }`**, written in the language (`nodes_of`,
+  `joined_texts`, `known_by`, `step_to`, `same_element`, `removal`, `attribute_changes`,
+  `element_changes`, `children_changes`, `walk_children`, `next_child`, `put_in`): texts side by
+  side are one node, a component is its view, keyed elements wanted nowhere are taken out first,
+  then a walk from the front; finished HTML inside an element puts the element in again.
+  `graph_html::patch::diff` is the same walk in Rust and gives the same commands
+  (`tests/commands.rs`, 60 random page pairs written in the language); it does not read hooks.
+- **The parts:** `text_changes`, `attribute_change` (by the field's name, through
+  `attribute_value`, the same rules as `attributes_of`), `keyed_changes` (two `OrderedMap`s of
+  what each row shows; `keyed_rows` shows rows with their keys). `old: None` asks nothing.
+  Tested: for 24 random pairs of a todo page (title, count, keyed rows that fade out when
+  done), the parts' commands and `Diff`'s give the new page (`patch::Dom`).
+- **Hooks:** `on_removed` is in `NotAttr` (and in `app.rs`'s `NOT_ATTR`: the runtime read it as
+  a handler `_removed` before); `Element` and `VoidElement` have the condition
+  `(match e { { on_removed: hook } => hook is Hook, _ => true }): true`; `removal` reads it.
+- **`ListChanges`** in the prelude, with `list_moves` (the walk from the front).
+- **`Event` → `Interaction`** in `html.graph` (nothing read it). `attributes_of` gives an
+  element's attributes as `[name, value]` pairs; `attrs_of` stays as it was (see below).
+- **Rust:** `patch::Op` is replaced by `patch::Command` (with `Step`, `Value`), JSON
+  `{"command":"SetText","at":[{"place":0}],…}` (`CommandsJson`, `Message`'s `changes`);
+  `ForBrowser` writes nodes with `data-key` (an element whose key is not its `id`), and `parse`
+  reads it back as the key; `Dom` carries commands out with keys, places and leaving elements
+  (`Dom::page`, `apply`, `settled`). `graph_html::commands` reads the commands a program works
+  out (and any `Html` value as nodes). `App::handle` and friends answer `Vec<Command>`.
+- **Browser:** `graph-patch.js`'s `GraphPatch.apply(root, commands)` carries out every command;
+  a leaving element (`FadeOut`, `RemoveAfter`) gets `data-leaving`, is found by nothing and
+  holds no place, and is taken out after its time. Suite `crates/graph-web/tests/browser/
+  commands.mjs`. `live.js` still morphs the HTML the REPL's runtime answers.
+- **Evaluator behaviour met on the way (not changed here):**
+  - A struct pattern (`{ key: k }`) on a value narrowed by another struct pattern
+    (`one: { element: Str }`) is `E-NO-FIELD` when a definition is worked out without its
+    inputs, though the same pattern on the field's own value (`_`) is fine; so `step_to` and
+    `keyed` match on `node`, not on the narrowed name. Likewise a name narrowed from `_` is not
+    seen to be in `{}`.
+  - A `for` over a list the definition alone shows empty checks its body against a member that
+    is `never`, so `E-NARROW` where the body passes it on.
+  - Written as a `for` over `attributes_of`'s pairs, `attrs_of` made a definition elsewhere
+    (`T: { d: Bool, v: input: { checked: d } }`) turn a later, known `(input: { checked: true
+    }).html` into "not known" in the same program: what was worked out for the definition seems
+    to be reused for the known value. `attrs_of` was put back as it was.
+  - In braces given to a struct, a name that is one of that struct's fields means the field,
+    so recursive calls pass `^start`, `^at`, `^cur`; and a pattern's name that is a name of
+    the prelude (`same`) or of the struct around it means its set.
+- **Book:** `page/changing-the-page-in-place.md` rewritten (checked by
+  `the_book_page_on_changing_the_page_in_place_is_what_the_library_does`);
+  `html-as-values.md` (`on_removed`), `what-rust-runs.md` and `state/README.md` (commands),
+  `limits/` (the parts not placed yet; `Diff`'s `[]`).
 ## The event runtime and the events library (2026-11-27, branch `ev-runtime`, `DESIGN_EVENTS.md` sections 0, 1, 2, 4 and 5)
 
 - **The library, in the language:** `crates/graph-compiler/src/book/events.graph`, read after
@@ -2600,3 +2656,4 @@ stages, each with the workspace's tests.
   The event log, Choosing) are gone with the model they described. `graph-html`'s `App` with
   its `Fields`, `Reducer` and `EventLog` contracts still runs pages until the page is wired to
   `Watch`.
+||||||| e5082d4

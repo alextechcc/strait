@@ -1,0 +1,171 @@
+//! The commands a program works out, read as Rust [`Command`]s: what a host does with a
+//! `Patch` (`html.graph`) before it sends it to a browser.
+//!
+//! In the language a command is a struct of one of `html.graph`'s kinds (`Insert`, `Remove`,
+//! `Move`, `SetText`, `SetAttribute`, `FadeOut`, `AddClass`, `RemoveAfter`), its `at` a
+//! list of steps (`{ key: k }` or `{ place: n }`). What an `Insert` puts in is a value: an
+//! element, a text or any `Html`, read here as a tree of [`Node`]s and written for the
+//! browser with its keys ([`ForBrowser`]), so that a later command's path finds them.
+//!
+//! ```ignore
+//! let program = graph_compiler::Source::text(&source).evaluate()?;
+//! let changes = program.eval_expr("(Diff: { from: [], to: page }).changes", &[])?;
+//! let commands = graph_html::commands::read(&program, &changes)?;
+//! let json = graph_html::patch::CommandsJson(&commands).to_string();
+//! ```
+
+use crate::app::{attr_name, NOT_ATTR};
+use crate::patch::{Attr, Command, ForBrowser, Node, Step, Value, VOID};
+use graph_compiler::book::data::{Handle, Look};
+use graph_compiler::book::BookProgram;
+use std::borrow::Cow;
+
+type R<T> = Result<T, String>;
+
+/// The commands of `value`: a list of commands, or a struct with `changes` (a `Patch`).
+pub fn read(program: &BookProgram, value: &Handle) -> R<Vec<Command>> {
+    let list = match look(program, value)? {
+        Look::List(items) => items,
+        Look::Struct(fields) if fields.iter().any(|f| f == "changes") => match look(program, &field(program, value, "changes")?)? {
+            Look::List(items) => items,
+            _ => return Err("a `Patch`'s `changes` is a list of commands".into()),
+        },
+        _ => return Err("commands are a list, or a `Patch` holding one".into()),
+    };
+    list.iter().map(|c| command(program, c)).collect()
+}
+
+/// One command.
+pub fn command(program: &BookProgram, c: &Handle) -> R<Command> {
+    let kind = kind(program, c)?;
+    let at = path(program, &field(program, c, "at")?)?;
+    let text = |name: &str| -> R<String> {
+        match look(program, &field(program, c, name)?)? {
+            Look::Text(t) | Look::Number(t) => Ok(t),
+            _ => Err(format!("the `{name}` of `{kind}` is a text")),
+        }
+    };
+    let number = |name: &str| -> R<u64> { text(name)?.parse().map_err(|_| format!("the `{name}` of `{kind}` is a whole number")) };
+    Ok(match kind.as_str() {
+        "Insert" => Command::Insert { at, html: ForBrowser(&nodes(program, &field(program, c, "html")?)?).to_string() },
+        "Remove" => Command::Remove { at },
+        "Move" => Command::Move { at, place: number("place")? as u32 },
+        "SetText" => Command::SetText { at, text: text("text")? },
+        "SetAttribute" => {
+            let value = match look(program, &field(program, c, "value")?)? {
+                Look::Bool(true) => Value::On,
+                Look::Bool(false) => Value::Off,
+                Look::Text(t) | Look::Number(t) => Value::Text(t),
+                _ => return Err("the `value` of `SetAttribute` is a text or a `Bool`".into()),
+            };
+            Command::SetAttribute { at, name: text("name")?, value }
+        }
+        "FadeOut" => Command::FadeOut { at, ms: number("ms")? },
+        "AddClass" => Command::AddClass { at, name: text("name")? },
+        "RemoveAfter" => Command::RemoveAfter { at, ms: number("ms")? },
+        other => return Err(format!("`{other}` is not a command of the page")),
+    })
+}
+
+/// Which command a struct is: the kind its `id` names.
+fn kind(program: &BookProgram, c: &Handle) -> R<String> {
+    if let Some(id) = program.field_of(c, "id").map_err(|e| e.to_string())? {
+        if let Look::Tag(kind) = look(program, &id)? {
+            return Ok(kind);
+        }
+    }
+    Err("a command is a struct of one of `html.graph`'s kinds".into())
+}
+
+/// A path: `{ key: k }` and `{ place: n }` steps.
+fn path(program: &BookProgram, at: &Handle) -> R<Vec<Step>> {
+    let Look::List(steps) = look(program, at)? else {
+        return Err("a command's `at` is a list of steps".into());
+    };
+    steps
+        .iter()
+        .map(|s| {
+            if let Some(k) = program.field_of(s, "key").map_err(|e| e.to_string())? {
+                return match look(program, &k)? {
+                    Look::Text(t) | Look::Number(t) => Ok(Step::Key(t)),
+                    Look::Tag(t) => Ok(Step::Key(t)),
+                    _ => Err("a step's `key` is a text, a number or an id".into()),
+                };
+            }
+            match look(program, &field(program, s, "place")?)? {
+                Look::Number(n) => n.parse().map(Step::Place).map_err(|_| "a step's `place` is a whole number".into()),
+                _ => Err("a step is `{ key: k }` or `{ place: n }`".into()),
+            }
+        })
+        .collect()
+}
+
+/// What a `body` holds, as nodes: an element (with its key), a component as its `view`, a
+/// text, a number, finished HTML, or a list of these.
+pub fn nodes(program: &BookProgram, h: &Handle) -> R<Vec<Node>> {
+    let mut out = Vec::new();
+    walk(program, h, &mut out)?;
+    Ok(out)
+}
+
+fn walk(program: &BookProgram, h: &Handle, out: &mut Vec<Node>) -> R<()> {
+    match look(program, h)? {
+        Look::Text(t) | Look::Number(t) => out.push(Node::Text(Cow::Owned(t))),
+        Look::List(items) => {
+            for x in &items {
+                walk(program, x, out)?;
+            }
+        }
+        Look::Struct(fields) if fields.iter().any(|f| f == "element") => out.push(element(program, h, &fields)?),
+        Look::Struct(fields) if fields.iter().any(|f| f == "view") => walk(program, &field(program, h, "view")?, out)?,
+        Look::Struct(fields) if fields.iter().any(|f| f == "html") => match look(program, &field(program, h, "html")?)? {
+            Look::Text(t) => out.push(Node::Raw(Cow::Owned(t))),
+            _ => return Err("an `Html` whose `html` is not known".into()),
+        },
+        _ => return Err("what is put in is a text, a number, an `Html` or a list of these".into()),
+    }
+    Ok(())
+}
+
+fn element(program: &BookProgram, h: &Handle, fields: &[String]) -> R<Node> {
+    let text_of = |name: &str| -> R<Option<String>> {
+        Ok(match program.field_of(h, name).map_err(|e| e.to_string())? {
+            Some(v) => match look(program, &v)? {
+                Look::Text(t) | Look::Number(t) | Look::Tag(t) => Some(t),
+                _ => None,
+            },
+            None => None,
+        })
+    };
+    let kind = text_of("element")?.ok_or("an element's `element` is a text")?;
+    let key = match text_of("key")? {
+        Some(k) => k,
+        None => text_of("id")?.unwrap_or_default(),
+    };
+    let mut attrs = Vec::new();
+    for f in fields {
+        if NOT_ATTR.contains(&f.as_str()) {
+            continue;
+        }
+        match look(program, &field(program, h, f)?)? {
+            Look::Bool(true) => attrs.push(Attr::alone(attr_name(f))),
+            Look::Text(t) | Look::Number(t) => attrs.push(Attr::new(attr_name(f), t)),
+            _ => {}
+        }
+    }
+    let mut children = Vec::new();
+    if !VOID.contains(&kind.as_str()) {
+        if let Some(body) = program.field_of(h, "body").map_err(|e| e.to_string())? {
+            walk(program, &body, &mut children)?;
+        }
+    }
+    Ok(Node::El { kind: Cow::Owned(kind), key: Cow::Owned(key), attrs, children })
+}
+
+fn look(program: &BookProgram, h: &Handle) -> R<Look> {
+    program.look(h).map_err(|e| e.to_string())
+}
+
+fn field(program: &BookProgram, h: &Handle, name: &str) -> R<Handle> {
+    program.field_of(h, name).map_err(|e| e.to_string())?.ok_or_else(|| format!("no field `{name}`"))
+}

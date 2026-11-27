@@ -34,7 +34,7 @@ pub const HTMX_JS: Asset = Asset { name: "htmx.min.js", content_type: JS, bytes:
 pub const IDIOMORPH_EXT_JS: Asset = Asset { name: "idiomorph-ext.min.js", content_type: JS, bytes: include_bytes!("../vendor/idiomorph-ext.min.js") };
 /// idiomorph (0.8.0) alone, for a page without htmx (the notebook).
 pub const IDIOMORPH_JS: Asset = Asset { name: "idiomorph.min.js", content_type: JS, bytes: include_bytes!("../vendor/idiomorph.min.js") };
-/// What applies [`crate::patch::Op`]s to the page (this crate's own).
+/// What carries out [`crate::patch::Command`]s on the page (this crate's own).
 pub const GRAPH_PATCH_JS: Asset = Asset { name: "graph-patch.js", content_type: JS, bytes: include_bytes!("../vendor/graph-patch.js") };
 /// Vega (5.33.1), Vega-Lite (5.23.0) and vega-embed (6.29.0): what draws a `Plot`.
 pub const VEGA_JS: Asset = Asset { name: "vega.min.js", content_type: JS, bytes: include_bytes!("../vendor/vega.min.js") };

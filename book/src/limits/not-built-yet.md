@@ -43,9 +43,15 @@ is left out of the Rust items.
   by Rust, and a component's variant given by Rust (`color: match online { … }`) do not
   build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
   the notebook, all of them build.
-- **What changed on a page worked out by the compiler.** Rust compares the tree of an
-  output before and after an update ([Case study: a reactive page](../page/README.md)), read back from its `html`; the compiler
-  giving the ops itself is not wanted now (open question 66).
+- **Each part of a page asking for its own commands** ([Changing the page in
+  place](../page/changing-the-page-in-place.md)). The library's pieces (`text_changes`,
+  `attribute_change`, `keyed_changes`) are written and tested against `Diff`, but nothing puts
+  them on a view yet: that needs a `Watch` per part, from the event runtime, and the compiler
+  telling `html.graph` which parts can change. Until then the runtime that keeps state
+  compares the whole page with `graph_html::patch::diff`, which does not read `on_removed`
+  (an element it takes out leaves with `Remove`). Rust that `graph!` generates gives an
+  output's `html`, read back as its tree and compared; the compiler giving the commands itself
+  is not wanted now (open question 66).
 - **A plot of data given by Rust** ([The library](../library/README.md)): it is written with `zip`, below.
 - **Doc examples run as tests.** A code block in a doc comment is shown, not run
   ([Doc comments](../getting-started/doc-comments.md)). Running each as a cell of a

@@ -1136,3 +1136,34 @@ OrderedMap: {
     values: [v for [_, v] in pairs],
     at:     { k: v for [k, v] in pairs },
 };
+
+/// What changed between two lists: the members of `new` that are not in `old` (`added`),
+/// those of `old` that are not in `new` (`removed`), and those in both whose place among the
+/// members both keep changed (`moved`), each in the order of the list it is taken from.
+/// `moved` is what a walk from the front moves: where the kept members of `old` and of
+/// `new` first differ, the member `new` wants there is moved to it, and so on.
+///
+/// ```
+/// changes: ListChanges: { old: ["a", "b", "c", "d"], new: ["d", "a", "c", "e"] };
+/// [changes.added, changes.removed, changes.moved]
+/// ```
+ListChanges: { old: List, new: List,
+    added:    [one for m in new, one in match m is in old { true => [], false => [m] }],
+    removed:  [one for m in old, one in match m is in new { true => [], false => [m] }],
+    kept_old: [one for m in old, one in match m is in new { true => [m], false => [] }],
+    kept_new: [one for m in new, one in match m is in old { true => [m], false => [] }],
+    moved:    (list_moves: { cur: kept_old, want: kept_new }).moved,
+};
+
+/// The members moved, in order, to turn `cur` into `want` (the same members) walking from
+/// the front: where the first members differ, `want`'s first is moved there.
+list_moves: { cur: List, want: List, moved: match [cur, want] {
+    [[c, ..more_cur], [w, ..more_want]] => match c is in [w] {
+        true  => (list_moves: { cur: more_cur, want: more_want }).moved,
+        false => [w, ..(list_moves: {
+            cur:  [one for m in ^cur, one in match m is in [w] { true => [], false => [m] }],
+            want: more_want,
+        }).moved],
+    },
+    _ => [],
+} };
