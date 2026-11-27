@@ -54,7 +54,10 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
 - **`Machine.on` as a set** (`on: Push | Lock | Unlock`) instead of a list: blocked on question 95.
-- **Exact `before` for a `Machine` that reads other things** ("what a step sees"), and the runtime's cost (it recompiles per event).
+- **Exact `before` for a `Machine` that reads other things** ("what a step sees"). The kept
+  program gives what compiling again gives: a machine's kept field that reads another thing
+  is worked out again when that thing changes (its key holds the thing's value), so it sees
+  it as it is after the run.
 
 Built in the evaluator (2026-11-27): the library (`events.graph`: `Receiver`, `Sender`,
 `Watch`, `When`, `Machine`, the log, the outside world's entities) and the runtime
@@ -72,14 +75,15 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   running that send, listen to a channel, watch or are `Machine`s; a watched value that is
   also the watch's memory (rule 17's single field). The old state model is gone (ev-rustapp-3): no kept fields or
   `next`, no Steps or Messages runner; the sensor, the tour's Rust step and the web sensor are
-  on events. Left for the generator, against the targets: a `Machine` stepping on one kind
-  takes that kind's fields (`events_monitor.rs`, `scale_counter.rs`, 1.62 and 1.07); a
-  watch whose first look sends nothing remembers a plain value even when `old` is read
-  (`events_monitor`, `events_mirror`); a cascade known when compiling with no cycle worked
-  out when compiling, breadth first, with no run-time queue (`events_order.rs`, 2.11); the
-  watches
-  looking again handled in place (`events_mirror.rs`). Exact whole-number arithmetic outside
-  a `checked_…` `match` (`Int64 + Int64` is an `i64` today).
+  on events. Done in ev-rustapp-4: the log's order worked out when compiling (breadth first,
+  no run-time queue unless events may answer each other without end), watches looking again
+  in place, a `Machine` on one kind taking its fields, plain watch memories when `old` is
+  read, exact whole-number arithmetic (ranges; checked operations that refuse), a bounded
+  list set with no store a pool, and TodoMVC's model (a `Machine` whose state is a list).
+  Left for the generator, against the targets: the htmx board (`events_board.rs`: a struct
+  that names itself, `moved`, walked over a run-time list; `keep in`, a `for` of two parts;
+  an `OrderedMap` keyed by a kept list with `id[k]`); the page (`events_page.rs`, `events_watching.rs`); getters for what a
+  program on events shows when nothing sends it out (a question for the designer).
 - **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
   list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
   still to do, the compiler saying which parts can change (so the others are not watched);
@@ -94,9 +98,19 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
 - **What a step sees, for a machine that reads other things** (OPEN_QUESTIONS 99, point 8):
   its earlier states are worked out with every other thing as it is now.
 - **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps
-  only what its readers still need. The evaluator's runtime keeps the whole log and compiles
-  the program again for each event (fine for the REPL and tests, slow for long runs); the
-  generated Rust keeps only the running values (the targets show it).
+  only what its readers still need. The generated Rust keeps only the running values (the
+  targets show it). The evaluator's runtime keeps one program for a run (2026-11-27,
+  `ev-speed`, `book/vol.rs`): the log grows in it and a step works out what the event
+  changed (IMPLEMENTATION_LOG, "One program kept for a run on events"). Left:
+  - The log itself is kept whole (a receiver made later walks it from the start), and a
+    machine's states as values (their fields let go of two steps back): memory still grows
+    slowly with the log.
+  - A new state of a machine (`before` after a step) is a new value whose every field is
+    worked out (a struct needed has every field worked out), each walk of its `events_in`
+    from the start: a step costs the machine's history in walks (`filter`, `edited` of
+    TodoMVC), cheap per event but not constant.
+  - Twins are what the kept program reuses; a value with no key (a struct still a set, a
+    literal that is not only `name: value` statements) is worked out again each time.
   - Each library construct states how it steps, in the language, next to its definition.
   - An optimizer pass for plain comprehensions (a scan keeps its last member, a window a
     buffer), written in the language once the program can be read as a value.

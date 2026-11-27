@@ -214,6 +214,9 @@ pub struct Gen {
     pub ended: Cell<bool>,
     /// Being worked out (a list whose length needs itself does not end).
     pub busy: Cell<bool>,
+    /// Whether working out a member read anything that follows from the event runtime's log
+    /// (`vol.rs`).
+    pub read_log: Cell<bool>,
 }
 
 pub enum GenKind {
@@ -375,6 +378,10 @@ pub struct StructV {
     pub twin: RefCell<Option<Rc<StructV>>>,
     /// Whether this value has been looked for among the values needed before (`twins.rs`).
     pub keyed: Cell<bool>,
+    /// Whether it was found to have no key (`twins.rs`).
+    pub keyless: Cell<bool>,
+    /// The fields its key holds the values of (`twins.rs`): what it was given.
+    pub key_given: RefCell<Vec<String>>,
     /// The `:`s this value was made by (`A: B`, section 3, "Combining"): which of its pieces
     /// came from `A` and which from `B`. A field `A` says something about may only be
     /// narrowed by `B`; that is checked where the field is worked out (`eval.rs`,
@@ -385,6 +392,12 @@ pub struct StructV {
     /// copies, since copying moves no place. An `id[k]` written in its braces is unique to
     /// this place and `k`. Set the first time it is known; `None` until then.
     pub place: RefCell<Option<Rc<Place>>>,
+    /// The fields whose work read anything that follows from the event runtime's log
+    /// (`vol.rs`), and whether working out `state` did.
+    pub read_log: RefCell<Option<Box<std::collections::HashSet<String>>>>,
+    pub state_read_log: Cell<bool>,
+    /// The fields whose own work read the event runtime's log itself (`vol.rs`, `twin_still`).
+    pub root_fields: RefCell<Option<Box<Vec<String>>>>,
 }
 
 /// A place in the program, the root of the ids made there (book, "Identity"): one per
@@ -426,6 +439,13 @@ impl Made {
         let mut v = self.0.borrow_mut();
         v.retain(|(_, w)| w.strong_count() > 0);
         v.len()
+    }
+
+    /// The struct values made here that are alive and not in `marked` (by address).
+    pub fn unmarked(&self, marked: &std::collections::HashSet<usize>) -> Vec<Rc<StructV>> {
+        let mut v = self.0.borrow_mut();
+        v.retain(|(_, w)| w.strong_count() > 0);
+        v.iter().filter_map(|(_, w)| w.upgrade()).filter(|s| !marked.contains(&(Rc::as_ptr(s) as usize))).collect()
     }
 
     /// How many struct values have been made here (alive or not) since the record was last
@@ -481,6 +501,9 @@ pub fn forget(alive: Vec<Rc<StructV>>) {
                 sv.state.borrow_mut().take(),
                 sv.twin.borrow_mut().take(),
             ));
+            sv.read_log.borrow_mut().take();
+            sv.state_read_log.set(false);
+            sv.root_fields.borrow_mut().take();
         }
         drop(taken);
         let mut alive = alive;
@@ -499,8 +522,13 @@ impl StructV {
             state: RefCell::new(None),
             twin: RefCell::new(None),
             keyed: Cell::new(false),
+            keyless: Cell::new(false),
+            key_given: RefCell::new(Vec::new()),
             refines: RefCell::new(Vec::new()),
             place: RefCell::new(None),
+            read_log: RefCell::new(None),
+            state_read_log: Cell::new(false),
+            root_fields: RefCell::new(None),
         });
         let n = made.1.get();
         made.1.set(n + 1);

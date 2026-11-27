@@ -72,6 +72,7 @@ pub fn new_gen(kind: GenKind) -> Rc<Gen> {
         cursor: Cell::new(0),
         ended: Cell::new(false),
         busy: Cell::new(false),
+        read_log: Cell::new(false),
     })
 }
 
@@ -197,9 +198,15 @@ impl Ev {
     pub fn gen_member(&mut self, g: &Rc<Gen>, k: usize, span: Span) -> R<Option<V>> {
         loop {
             if let Some(x) = g.memo.borrow().get(k) {
+                if g.read_log.get() {
+                    self.vol_read();
+                }
                 return Ok(Some(x.clone()));
             }
             if g.ended.get() {
+                if g.read_log.get() {
+                    self.vol_read();
+                }
                 return Ok(None);
             }
             match &g.kind {
@@ -232,22 +239,36 @@ impl Ev {
                     }
                     let j = g.cursor.get();
                     g.busy.set(true);
+                    self.vol_push();
                     let x = self.list_at(source, j, span);
                     let x = match x {
                         Ok(x) => x,
                         Err(e) => {
                             g.busy.set(false);
+                            if self.vol_pop() {
+                                g.read_log.set(true);
+                            }
                             return Err(e);
                         }
                     };
                     let Some(x) = x else {
                         g.busy.set(false);
+                        if self.vol_pop() {
+                            g.read_log.set(true);
+                        }
                         g.ended.set(true);
                         continue;
                     };
                     let mut out = Vec::new();
                     let r = self.for_first_member(f.get(), env, x, &mut out);
                     g.busy.set(false);
+                    let (read, root) = self.vol_pop2();
+                    if read {
+                        g.read_log.set(true);
+                    }
+                    if root {
+                        self.vol_read_root();
+                    }
                     r?;
                     let out = members_only(out, span)?;
                     g.cursor.set(j + 1);

@@ -363,6 +363,8 @@ pub struct Ev {
     pub for_rust: bool,
     /// How deep `twins.rs` is in structs given to structs.
     pub key_depth: u32,
+    /// The event runtime's log, when this evaluator is kept for a run (`vol.rs`).
+    pub vol: super::vol::Vol,
 }
 
 /// The most work one request may take: compiling a program, or asking one value of it (the
@@ -510,6 +512,7 @@ impl Ev {
             listed_seen: Vec::new(),
             for_rust: false,
             key_depth: 0,
+            vol: Default::default(),
             budget: Budget::default(),
             reached_never: None,
             why_none: Vec::new(),
@@ -867,6 +870,7 @@ impl Ev {
     /// set that mentions itself, kept as `Lazy`.
     pub fn name_value(&mut self, i: usize) -> R<V> {
         let def = self.defs[i].clone();
+        self.vol_read_name(i);
         match &*def.state.borrow() {
             DefState::Done(v) => return Ok(v.clone()),
             DefState::Busy => {
@@ -2358,6 +2362,12 @@ impl Ev {
                         // name keeps its meaning
                         let mut s2: BTreeSet<String> = (**skip).clone();
                         s2.extend(lit.written.iter().cloned());
+                        // (a program kept for a run of events: a piece whose every field the
+                        // copy replaces, and that says nothing else, is left out, so a copy of
+                        // a copy, `before` of `before`, is no bigger than the first, `vol.rs`)
+                        if self.vol_on() && l2.conds.is_empty() && l2.written.iter().all(|n| s2.contains(n)) {
+                            continue;
+                        }
                         pieces.push(Piece::Lit {
                             lit: l2.clone(),
                             skip: Rc::new(s2),
@@ -2763,6 +2773,11 @@ impl Ev {
                 format!("nothing says this struct has a field `{f}`"),
             );
         }
+        // (a field the struct was given, which its key holds the value of, is what the struct
+        // is: reading it reads no log, whatever working it out read, `vol.rs`)
+        if self.vol.round != 0 && sv.read_log.borrow().as_ref().is_some_and(|r| r.contains(f)) && !sv.key_given.borrow().iter().any(|g| g == f) {
+            self.vol_read();
+        }
         match sv.memo.borrow().get(f) {
             Some(Slot::Done(v)) => return Ok(v.clone()),
             Some(Slot::Failed(e)) => return Err(e.clone()),
@@ -2815,7 +2830,19 @@ impl Ev {
         for k in &keys {
             self.active.push((*k, f.to_string()));
         }
+        self.vol_push();
         let r = self.field_statements(sv, f, span, false);
+        let (read_log, read_root) = self.vol_pop2();
+        if read_log {
+            sv.read_log.borrow_mut().get_or_insert_with(Default::default).insert(f.to_string());
+        }
+        if read_root {
+            let mut rf = sv.root_fields.borrow_mut();
+            let rf = rf.get_or_insert_with(Default::default);
+            if !rf.iter().any(|x| x == f) {
+                rf.push(f.to_string());
+            }
+        }
         for _ in &keys {
             self.active.pop();
         }
@@ -2895,7 +2922,7 @@ impl Ev {
 
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
-    fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+    pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
         // a field the library's provided part answers (section 10): its answer, when there
         // is one, is the field's value; otherwise the written statements are
         for i in 0..sv.pieces.len() {

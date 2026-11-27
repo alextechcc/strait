@@ -218,10 +218,22 @@ impl Ev {
         let saved_lenient = self.lenient;
         let attempt = (|| -> R<Vec<SeqPart>> {
             let items = self.list_items(&src, span)?.unwrap_or_default();
-            let mut out = Vec::new();
-            for x in items {
-                self.for_first_member(f, env, x, &mut out)?;
+            // the same walk in the same place as the last one, of a list that only grew:
+            // its members go on from that one's (`vol.rs`, `walk_again`)
+            let (from, mut out) = self.walk_again(f, env, &items);
+            self.vol_push();
+            let r = (|| {
+                for x in &items[from..] {
+                    self.for_first_member(f, env, x.clone(), &mut out)?;
+                }
+                Ok(())
+            })();
+            let (read_log, root) = self.vol_pop2();
+            if root {
+                self.vol_read_root();
             }
+            self.walked_now(f, env, items, &out, read_log || r.is_err());
+            r?;
             Ok(out)
         })();
         self.lenient = saved_lenient;
@@ -358,14 +370,12 @@ impl Ev {
     }
 
     fn lazy_for(&mut self, f: &ast::For, env: &Env, source: V) -> V {
-        V::Gen(
-            new_gen(GenKind::For {
-                f: AstRef(f as *const ast::For),
-                env: env.clone(),
-                source,
-            }),
-            0,
-        )
+        let g = new_gen(GenKind::For {
+            f: AstRef(f as *const ast::For),
+            env: env.clone(),
+            source,
+        });
+        V::Gen(g, 0)
     }
 
     /// Walking a set of lists, not one list (section 7, "Lists not known yet"): a set of

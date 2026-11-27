@@ -51,6 +51,10 @@ pub enum VKey {
     Struct(usize),
     List(Vec<VKey>, Option<Box<VKey>>),
     Gen(usize, usize),
+    /// A struct with no key (a set, `NewTodo` waiting for its `value`), known by what it is
+    /// made of: each literal and the scope it is seen from, and the values given. Two made of
+    /// the same pieces are the same.
+    Shape(Vec<(usize, usize, bool, Vec<String>)>, Vec<(String, VKey)>, Vec<String>),
 }
 
 impl VKey {
@@ -58,7 +62,7 @@ impl VKey {
     /// a time), anywhere inside it.
     fn by_address(&self) -> bool {
         match self {
-            VKey::Struct(_) | VKey::Gen(..) => true,
+            VKey::Struct(_) | VKey::Gen(..) | VKey::Shape(..) => true,
             VKey::List(xs, tail) => xs.iter().any(VKey::by_address) || tail.as_ref().is_some_and(|t| t.by_address()),
             _ => false,
         }
@@ -103,6 +107,9 @@ enum Part {
     Provided(String),
     /// A rule, known by the rule itself (what it says of which names, written once).
     Rule(usize),
+    /// A name worked out again each round of the event runtime's log, which the definition
+    /// mentions (`vol.rs`), known by its value (the index of the value in `values`).
+    Name(usize, usize),
 }
 
 /// A struct's key: its pieces, and the values its given fields hold.
@@ -111,6 +118,7 @@ pub struct SKey {
     parts: Vec<Part>,
     values: Vec<VKey>,
 }
+
 
 /// The longest list a key is made of member by member (longer lists are their own value: a
 /// key costs as much to make as the list is long).
@@ -126,11 +134,22 @@ impl Ev {
         if let Some(t) = sv.twin.borrow().as_ref() {
             return Ok(t.clone());
         }
-        if sv.keyed.get() || sv.state.borrow().is_some() || sv.inst.get().is_some() {
+        // (a program kept for a run of events looks for the twin of a value whose state was
+        // worked out too: what was worked out of it is worked out of the twin, `vol.rs`)
+        let worked = sv.state.borrow().is_some() && !self.vol_on();
+        if sv.keyed.get() || worked || sv.inst.get().is_some() || matches!(&*sv.state.borrow(), Some(Slot::Busy)) {
             return Ok(sv);
         }
         sv.keyed.set(true);
-        let Some((key, keep)) = self.struct_key(&sv, span) else {
+        // (what the key reads is what the value is; the one who needs it reads its fields
+        // after, and notes then what they read: `vol.rs`)
+        self.vol_push();
+        let made = self.struct_key(&sv, span);
+        self.vol_pop_alone();
+        if made.is_none() {
+            sv.keyless.set(true);
+        }
+        let Some((key, keep)) = made else {
             return Ok(sv);
         };
         if let Some(held) = self.twins.get(&key) {
@@ -143,12 +162,16 @@ impl Ev {
             // taken as needing itself)
             let busy = matches!(&*t.state.borrow(), Some(Slot::Busy))
                 || t.memo.borrow().values().any(|s| matches!(s, Slot::Busy));
-            if !busy {
+            let still = !busy && (!self.vol_on() || self.twin_still(&t, span));
+            if still {
                 let t = t.clone();
                 *sv.twin.borrow_mut() = Some(t.clone());
                 return Ok(t);
             }
-            return Ok(sv);
+            if busy {
+                return Ok(sv);
+            }
+            // (no longer the value: the one made now takes its place)
         }
         let held = if key.values.iter().any(VKey::by_address) {
             Held::Weakly(Rc::downgrade(&sv))
@@ -164,6 +187,7 @@ impl Ev {
 
     fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
         let mut parts = Vec::new();
+        let mut names: Vec<usize> = Vec::new();
         let mut given: Vec<String> = Vec::new();
         for p in &sv.pieces {
             match p {
@@ -176,9 +200,19 @@ impl Ev {
                 } => {
                     if !self.mentions_place(lit, env) {
                         parts.push(Part::Def(lit.key, skip.iter().cloned().collect(), *copied));
+                        for &i in self.reset_mentioned(lit, skip).iter() {
+                            if Some(i) != self.vol.root {
+                                names.push(i);
+                            }
+                        }
                     } else if lit.conds.is_empty()
-                        && lit.copies.is_empty()
-                        && !*copied
+                        // (a copy, `{ ..m, steps: s }`, is the pieces it copied, each a piece
+                        // of this value, and the fields it gives: kept so for a log's rounds)
+                        && (lit.copies.is_empty() || self.vol_on())
+                        // (a piece a copy took from a value, `{ ..row, key }`: its fields are
+                        // the copy's, worked out where the piece was written, and known by
+                        // their values as the value's are)
+                        && (!*copied || self.vol_on())
                         && lit.stmts.iter().all(|st| {
                             matches!(
                                 &st.left,
@@ -220,6 +254,9 @@ impl Ev {
             match self.field(sv, n, span).ok()? {
                 V::Val(_) | V::Struct(_) => {}
                 V::List(l) if l.items.iter().all(|x| matches!(x, V::Val(_))) && l.tail.is_none() => {}
+                // (a program kept for a run of events: a field the definition gives that is a
+                // value, such as a list of elements, is part of the key, `vol.rs`)
+                V::List(_) if self.vol_on() => given.push(n.clone()),
                 _ => return None,
             }
         }
@@ -227,14 +264,47 @@ impl Ev {
         given.dedup();
         let mut values = Vec::new();
         let mut keep = Vec::new();
+        *sv.key_given.borrow_mut() = given.clone();
         for (i, name) in given.into_iter().enumerate() {
             let v = self.field(sv, &name, span).ok()?;
             values.push(self.value_key(&v, span)?);
             keep.push(v);
             parts.push(Part::Given(name, i));
         }
+        names.sort_unstable();
+        names.dedup();
+        for i in names {
+            let v = self.name_value(i).ok()?;
+            let k = values.len();
+            values.push(self.value_key(&v, span)?);
+            keep.push(v);
+            parts.push(Part::Name(i, k));
+        }
         parts.sort();
         Some((SKey { parts, values }, keep))
+    }
+
+    /// A struct with no key as a key: what it is made of (`VKey::Shape`).
+    fn shape_key(&mut self, s: &Rc<StructV>, span: Span) -> Option<VKey> {
+        let mut lits = Vec::new();
+        let mut given = Vec::new();
+        let mut other = Vec::new();
+        for p in &s.pieces {
+            match p {
+                Piece::Lit { lit, skip, env, copied, .. } => {
+                    lits.push((lit.key, Rc::as_ptr(env) as usize, *copied, skip.iter().cloned().collect()))
+                }
+                Piece::Given { name, val } => {
+                    self.key_depth += 1;
+                    let k = self.value_key(val, span);
+                    self.key_depth -= 1;
+                    given.push((name.clone(), k?));
+                }
+                Piece::Provided { name, .. } => other.push(name.clone()),
+                Piece::Rule(r) => other.push(format!("rule {:p}", Rc::as_ptr(r))),
+            }
+        }
+        Some(VKey::Shape(lits, given, other))
     }
 
     /// A value as a key, or `None` when it has none (a value not known when compiling, a
@@ -253,7 +323,13 @@ impl Ev {
                 self.key_depth += 1;
                 let t = self.twin(s.clone(), span);
                 self.key_depth -= 1;
-                VKey::Struct(Rc::as_ptr(&t.ok()?) as usize)
+                let t = t.ok()?;
+                // (a program kept for a run of events: one with no key is known by its pieces,
+                // so a new value of the same definition read again is the same, `vol.rs`)
+                if t.keyless.get() && self.vol_on() {
+                    return self.shape_key(&t, span);
+                }
+                VKey::Struct(Rc::as_ptr(&t) as usize)
             }
             V::List(l) => {
                 if l.items.len() > KEY_LIST_MAX {

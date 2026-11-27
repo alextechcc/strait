@@ -14,21 +14,20 @@ division on `f64`s, in the monitor's step:
 pub struct MonitorState { pub pressure: f64, pub smooth: f64, pub rate: f64 }
 
 impl MonitorState {
-    pub fn step(self, event: MonitorEvent) -> Self {
-        match event {
-            MonitorEvent::Samples { counts } => {
-                if counts.is_empty() {
-                    self
-                } else {
-                    // the mean of the window, summed where it is kept, in a `u32`
-                    let pressure = ((f64::from(counts.as_slice().iter().copied().map(u32::from).sum::<u32>())
-                        / counts.len() as f64 - 12.0) * 0.00080735595703125 - 0.2) / 0.03;
-                    MonitorState {
-                        pressure,
-                        smooth: self.smooth + (pressure - self.smooth) * 0.25,
-                        rate: pressure - self.pressure,
-                    }
-                }
+    pub const INIT: Self = MonitorState { pressure: 50.0, smooth: 50.0, rate: 0.0 };
+
+    // it steps on one kind of event, so its step is given that kind's field, lent
+    pub fn step(self, counts: &Window) -> Self {
+        if counts.is_empty() {
+            self
+        } else {
+            // the mean of the window, summed where it is kept, in a `u32`
+            let pressure = ((f64::from(counts.as_slice().iter().copied().map(u32::from).sum::<u32>())
+                / counts.len() as f64 - 12.0) * 0.00080735595703125 - 0.2) / 0.03;
+            MonitorState {
+                pressure,
+                smooth: self.smooth + (pressure - self.smooth) * 0.25,
+                rate: pressure - self.pressure,
             }
         }
     }

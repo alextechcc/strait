@@ -52,6 +52,7 @@ pub(crate) mod strict;
 pub(crate) mod twins;
 pub(crate) mod unused;
 pub(crate) mod val;
+pub(crate) mod vol;
 pub mod view;
 
 #[cfg(test)]

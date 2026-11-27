@@ -330,7 +330,9 @@ program! { order {
     }
 
     /// `Note` was sent after `Ping`, so `rec` hears it before `Ping`'s answer `Pong`: all the
-    /// answers to one event come before any answer to those answers.
+    /// answers to one event come before any answer to those answers. Every answer is known
+    /// when compiling and none leads back to its sender, so the log's order is worked out
+    /// when compiling: no run-time queue, and `handle` cannot fail.
     #[test]
     fn the_app_and_the_evaluator_agree() {
         let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
@@ -341,7 +343,7 @@ program! { order {
             (In::Ping { to: To::Rec }, "Ping: { to: rec }"),
             (In::Go { to: To::Starter }, "Go: { to: starter }"),
         ] {
-            assert!(app.handle(rust).unwrap().is_empty());
+            assert!(app.handle(rust).is_empty());
             assert!(ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}")).is_empty());
             assert_eq!(lines(&app), ev.show("rec.lines").unwrap(), "{text}");
         }
@@ -402,7 +404,8 @@ program! { mirror {
     }
 
     /// A watch whose event changes another watched value: the watches look again until
-    /// nothing changes.
+    /// nothing changes, in place (no watch's event leads back to itself, so the looking
+    /// ends: `handle` cannot fail).
     #[test]
     fn the_app_and_the_evaluator_agree() {
         let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
@@ -414,11 +417,231 @@ program! { mirror {
             (In::Increment { to: To::B }, "Increment: { to: b }"),
             (In::Show { to: To::A, n: 1 }, "Show: { to: a, n: 1 }"),
         ] {
-            let a = texts(&app.handle(rust).unwrap());
+            let a = texts(&app.handle(rust));
             let b = evaluated(&ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}")));
             assert_eq!(a, b, "{text}");
             assert_eq!(app.b_count.to_string(), ev.show("b.count").unwrap(), "{text}");
         }
+    }
+}
+
+// ---- whole numbers are exact: Rust's arithmetic where the operands' ranges say the result
+// is an `Int64`, else a checked one that refuses (the evaluator's number has no `Int64`)
+
+program! { arithmetic {
+    Add: { id, a: Int, b: Int }; Count: { id, n: Int }; Sum: { id, total: Int };
+    display: Entity: { id };
+    adder: Receiver: Sender: { id, events_out: match events_in[-1] {
+        x: Add => [Sum: { to: display, total: x.a + x.b }],
+        c: Count => match c.n > 0 { true => [Sum: { to: display, total: c.n - 1 }], false => [] },
+        _ => [],
+    } };
+}
+    fn texts(out: &[Out]) -> Vec<String> {
+        out.iter().map(|Out::Sum { total }| format!("Sum: {{ to: display, total: {total} }}")).collect()
+    }
+
+    #[test]
+    fn a_sum_past_int64_is_refused_where_the_evaluator_has_no_int64() {
+        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, _) = App::new();
+        for (rust, text) in [
+            (In::Add { to: To::Adder, a: 1, b: 2 }, "Add: { to: adder, a: 1, b: 2 }"),
+            (In::Add { to: To::Adder, a: i64::MIN, b: i64::MAX }, "Add: { to: adder, a: -9223372036854775808, b: 9223372036854775807 }"),
+            // `n > 0` chose the arm: `n - 1` is an `Int64`, Rust's own subtraction
+            (In::Count { to: To::Adder, n: i64::MAX }, "Count: { to: adder, n: 9223372036854775807 }"),
+            (In::Count { to: To::Adder, n: i64::MIN }, "Count: { to: adder, n: -9223372036854775808 }"),
+        ] {
+            let a = texts(&app.handle(rust).unwrap_or_else(|e| panic!("{text}: {e}")));
+            let b = evaluated(&ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}")));
+            assert_eq!(a, b, "{text}");
+        }
+        // past `Int64`: the evaluator's sum is exact, which no `i64` holds, so Rust refuses
+        let sent = evaluated(&ev.handle("Add: { to: adder, a: 9223372036854775807, b: 1 }").unwrap());
+        assert_eq!(sent, vec!["Sum: { to: display, total: 9223372036854775808 }"]);
+        let refused = app.handle(In::Add { to: To::Adder, a: i64::MAX, b: 1 }).unwrap_err();
+        assert_eq!((refused.set, refused.inputs), ("adder", "events_out"));
+        // and it goes on with the next event
+        assert_eq!(texts(&app.handle(In::Add { to: To::Adder, a: 2, b: 2 }).unwrap()), vec!["Sum: { to: display, total: 4 }"]);
+    }
+}
+
+// ---- a list of a set the program gives no store: a pool of as many as the set holds at most
+
+program! { pool {
+    Window: [UInt16; <= 4];
+    Samples: { id, counts: Window }; Seen: { id, n: Int };
+    display: Entity: { id };
+    seen: Receiver: Sender: { listens_to: ["adc"], events_out: match events_in[-1] {
+        s: Samples => [Seen: { to: display, n: s.counts.len }],
+        _ => [],
+    } };
+}
+    #[test]
+    fn the_window_is_a_pool_of_four() {
+        use graph::graph_std::ListStore;
+        let _: graph::graph_std::PoolVec<u16, 4> = Window::from_members([1, 2, 3].into_iter());
+        assert_eq!(WINDOW_LEN, 4);
+        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, _) = App::new();
+        let counts = Window::from_members([7u16, 8, 9].into_iter());
+        let a: Vec<String> = app.handle(In::Samples { to: To::Topic("adc".into()), counts }).iter().map(|Out::Seen { n }| format!("Seen: {{ to: display, n: {n} }}")).collect();
+        let b = evaluated(&ev.handle("Samples: { to: \"adc\", counts: [7, 8, 9] }").unwrap());
+        assert_eq!(a, b);
+    }
+}
+
+// ---- a machine whose state is a list (TodoMVC's model, `targets/events_todomvc.rs`)
+
+program! { todomvc {
+    Todo:   { number: Int32, title: Str, done: Bool };
+    Filter: in ["all", "active", "completed"];
+    Nobody: id;
+
+    NewTodo:        { id, value: Str };
+    Toggle:         { id, which: Int32 };
+    ToggleAll:      { id };
+    StartEdit:      { id, which: Int32 };
+    SaveEdit:       { id, which: Int32, value: Str };
+    EditKey:        { id, which: Int32, value: Str };
+    Destroy:        { id, which: Int32 };
+    ShowOnly:       { id, filter: Filter };
+    ClearCompleted: { id };
+    SwitchTheme:    { id };
+
+    TodoMvc: Machine: {
+        on: [NewTodo, Toggle, ToggleAll, SaveEdit, Destroy, ClearCompleted],
+        { todos: [Todo; _] }: match event {
+            Init => { todos: [] },
+            typed: NewTodo => match typed.value.trim {
+                "" => before,
+                words => { todos: [
+                    ..before.todos,
+                    { number: steps.len - 1, title: words, done: false },
+                ] },
+            },
+            tick: Toggle => { todos: [
+                match one.number == tick.which {
+                    true  => { ..one, done: not one.done },
+                    false => one,
+                }
+                for one in before.todos
+            ] },
+            _: ToggleAll => { todos: [
+                { ..one, done: before.left > 0 }
+                for one in before.todos
+            ] },
+            save: SaveEdit => { todos: match save.value.trim {
+                "" => [one for one: .number != save.which in before.todos],
+                words => [
+                    match one.number == save.which {
+                        true  => { ..one, title: words },
+                        false => one,
+                    }
+                    for one in before.todos
+                ],
+            } },
+            gone: Destroy => { todos: [one for one: .number != gone.which in before.todos] },
+            _: ClearCompleted => { todos: [one for one: { done: false } in before.todos] },
+        },
+
+        filter: [show.filter for show: ShowOnly in events_in][-1] ?? "all",
+        edited: match [
+            e
+            for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in events_in
+        ][-1] { edit: StartEdit => edit.which, _ => Nobody },
+        theme: match [flip for flip: SwitchTheme in events_in].len % 2 {
+            0 => "light",
+            _ => "dark",
+        },
+
+        left:      [1 for { done: false } in todos].len,
+        completed: todos.len - left,
+        shown: match filter {
+            "active"    => [one for one: { done: false } in todos],
+            "completed" => [one for one: { done: true } in todos],
+            _           => todos,
+        },
+    };
+    todomvc: TodoMvc: Receiver: { id };
+}
+    fn todos(ts: &[Todo]) -> String {
+        let shown: Vec<String> = ts.iter().map(|t| format!("{{ done: {}, number: {}, title: {:?} }}", t.done, t.number, t.title)).collect();
+        format!("[{}]", shown.join(", "))
+    }
+
+    fn to_text(to: &To) -> String {
+        match to {
+            To::Todomvc => "todomvc".into(),
+            To::Topic(t) => format!("{t:?}"),
+        }
+    }
+
+    fn text(e: &In) -> String {
+        match e {
+            In::NewTodo { to, value } => format!("NewTodo: {{ to: {}, value: {value:?} }}", to_text(to)),
+            In::Toggle { to, which } => format!("Toggle: {{ to: {}, which: {which} }}", to_text(to)),
+            In::ToggleAll { to } => format!("ToggleAll: {{ to: {} }}", to_text(to)),
+            In::StartEdit { to, which } => format!("StartEdit: {{ to: {}, which: {which} }}", to_text(to)),
+            In::SaveEdit { to, which, value } => format!("SaveEdit: {{ to: {}, which: {which}, value: {value:?} }}", to_text(to)),
+            In::EditKey { to, which, value } => format!("EditKey: {{ to: {}, which: {which}, value: {value:?} }}", to_text(to)),
+            In::Destroy { to, which } => format!("Destroy: {{ to: {}, which: {which} }}", to_text(to)),
+            In::ShowOnly { to, filter } => format!("ShowOnly: {{ to: {}, filter: {:?} }}", to_text(to), filter.as_str()),
+            In::ClearCompleted { to } => format!("ClearCompleted: {{ to: {} }}", to_text(to)),
+            In::SwitchTheme { to } => format!("SwitchTheme: {{ to: {} }}", to_text(to)),
+        }
+    }
+
+    /// The list's state, the filter, the todo being edited and the theme, event by event,
+    /// as the evaluator has them (the script of `targets/events_todomvc.rs`).
+    #[test]
+    fn the_app_and_the_evaluator_agree() {
+        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, start) = App::new();
+        assert!(first.is_empty() && start.is_empty());
+        let t = || To::Todomvc;
+        let script = [
+            In::NewTodo { to: t(), value: "  Buy milk ".into() },
+            In::NewTodo { to: t(), value: "Walk the dog".into() },
+            In::NewTodo { to: t(), value: "   ".into() },
+            In::Toggle { to: t(), which: 1 },
+            In::ShowOnly { to: t(), filter: Filter::Active },
+            In::StartEdit { to: t(), which: 2 },
+            In::EditKey { to: t(), which: 2, value: "a".into() },
+            In::SaveEdit { to: t(), which: 2, value: "Walk the cat".into() },
+            In::NewTodo { to: t(), value: "Read".into() },
+            In::SwitchTheme { to: t() },
+            In::ToggleAll { to: t() },
+            In::ShowOnly { to: t(), filter: Filter::Completed },
+            In::Toggle { to: t(), which: 6 },
+            In::StartEdit { to: t(), which: 6 },
+            In::EditKey { to: t(), which: 6, value: "Escape".into() },
+            In::ToggleAll { to: t() },
+            In::ToggleAll { to: t() },
+            In::Toggle { to: t(), which: 6 },
+            In::ClearCompleted { to: t() },
+            In::SwitchTheme { to: t() },
+            In::NewTodo { to: t(), value: "Write".into() },
+            In::NewTodo { to: t(), value: "Post".into() },
+            In::StartEdit { to: t(), which: 14 },
+            In::SaveEdit { to: t(), which: 14, value: "  ".into() },
+            In::Toggle { to: t(), which: 99 },
+            In::Destroy { to: t(), which: 1 },
+            In::ShowOnly { to: t(), filter: Filter::All },
+            In::NewTodo { to: To::Topic("all".into()), value: "nobody hears".into() },
+            In::SwitchTheme { to: To::Topic("all".into()) },
+        ];
+        for rust in script {
+            let e = text(&rust);
+            assert!(app.handle(rust).unwrap_or_else(|err| panic!("{e}: {err}")).is_empty());
+            assert!(ev.handle(&e).unwrap_or_else(|err| panic!("{e}: {err}")).is_empty());
+            let show = |ev: &mut Evaluated, path: &str| ev.show(path).unwrap_or_else(|err| panic!("{e}: {path}: {err}"));
+            assert_eq!(todos(&app.todomvc.todos), show(&mut ev, "todomvc.todos"), "{e}");
+            assert_eq!(format!("{:?}", app.todomvc_filter.as_str()), show(&mut ev, "todomvc.filter"), "{e}");
+            assert_eq!(app.todomvc_edited.map_or("Nobody".to_string(), |n| n.to_string()), show(&mut ev, "todomvc.edited"), "{e}");
+            assert_eq!(format!("{:?}", if app.todomvc_theme { "dark" } else { "light" }), show(&mut ev, "todomvc.theme"), "{e}");
+        }
+        assert_eq!(todos(&app.todomvc.todos), r#"[{ done: false, number: 2, title: "Walk the cat" }, { done: false, number: 13, title: "Write" }]"#);
     }
 }
 
@@ -700,8 +923,9 @@ program! { filter {
 
     #[test]
     fn a_step_is_the_definitions_match() {
-        let one = || ExpFilterEvent::Reading { value: Numeric::ratio(1, 1) };
-        let v = exp_filter_step(exp_filter_step(Numeric::ratio(0, 1), one()).unwrap(), one()).unwrap();
+        // (it steps on one kind: that kind's field, lent)
+        let one = Numeric::ratio(1, 1);
+        let v = exp_filter_step(exp_filter_step(Numeric::ratio(0, 1), &one).unwrap(), &one).unwrap();
         assert_eq!(crate::shown(&v), "0.96");
     }
 }

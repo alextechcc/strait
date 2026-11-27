@@ -343,6 +343,30 @@ fn events_monitor_against_its_target() {
     );
 }
 
+/// The web sensor gives its window no store (`Window: [UInt16; <= 8]` alone): the program on
+/// events keeps it in a pool of as many as the set holds at most.
+#[test]
+fn a_bounded_list_with_no_store_is_a_pool() {
+    let path = format!("{}/../graph-web/examples/sensor.graph", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).expect(&path);
+    assert!(!text.contains("export Window"), "the web sensor names no store");
+    let dir = std::path::Path::new(&path).parent().map(|d| d.to_path_buf());
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            graph_codegen::expand(graph_compiler::Source::text(&text).relative_to(dir), graph_codegen::Tooling::Without).to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    let code = prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"));
+    assert!(!code.contains("compile_error"), "{code}");
+    assert!(has(&code, "pub type Window = ::graph_std::PoolVec<u16, WINDOW_LEN>;"), "{code}");
+    assert!(has(&code, "pub const WINDOW_LEN: usize = 8;"), "{code}");
+    assert!(has(&code, "Samples { to: To, counts: Window }"), "{code}");
+}
+
 #[test]
 fn card_against_its_target() {
     check_with(
@@ -409,7 +433,8 @@ fn scale_counter_against_its_target() {
         &[
             "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs",
             // the exact sum tested against `Int64` is Rust's checked sum
-            "match before.checked_add(step as i64) { Some(t) => t, None => 0, }",
+            "match total.checked_add(step as i64) { Some(t) => t, None => 0, }",
+            "pub const fn acc_step(total: i64, step: i32) -> i64",
             "pub const fn from(&self) -> To",
         ],
     );
@@ -484,8 +509,8 @@ const STEP_RUN: f64 = 0.98;
 const TAGGED_CEILING: f64 = 0.67;
 const PAGE: f64 = 0.85;
 const CARD: f64 = 0.99;
-// (codegen loop 5: counted without its `PROGRAM`)
-const SCALE_COUNTER: f64 = 1.25;
+// (codegen loop 5: counted without its `PROGRAM`; ev-rustapp-4: `acc_step(total, step)`)
+const SCALE_COUNTER: f64 = 1.16;
 const CLAMP_CEILING: f64 = 1.19;
 const LISTS: f64 = 1.14;
 const CHOICES: f64 = 1.07;
@@ -780,7 +805,7 @@ fn events_counter_against_its_target() {
         EVENTS_COUNTER,
         &[
             // the panel's `Increment` is a direct update of the count
-            "In::OnClick { to: To::Panel } => { self.counter_count += 1; }",
+            "In::OnClick { to: To::Panel } => self.counter_count += 1,",
             "counter_count: i64,",
             "shown_watch: i64,",
             "out.push(Out::Show { count: new });",
@@ -810,7 +835,7 @@ fn events_panel_against_its_target() {
 
 #[test]
 fn events_form_against_its_target() {
-    check_app("events_form", EVENTS_FORM, &["In::Typed { to: To::Name, text } => { self.name_text = text; }"]);
+    check_app("events_form", EVENTS_FORM, &["In::Typed { to: To::Name, text } => self.name_text = text,"]);
 }
 
 #[test]
@@ -827,7 +852,7 @@ fn events_timer_against_its_target() {
     check_app(
         "events_timer",
         EVENTS_TIMER,
-        &["let before = self.garage;", "self.garage = before.step(DoorEvent::Push);", "out.push(Out::StartTimer { every_ms: 1000 });"],
+        &["let before = self.garage;", "self.garage = before.step(DoorEvent::Push);", "out.push(Out::StartTimer { every_ms: 1000 })"],
     );
 }
 
@@ -861,6 +886,31 @@ fn events_alarm_against_its_target() {
 }
 
 #[test]
+fn events_todomvc_against_its_target() {
+    check_app(
+        "events_todomvc",
+        EVENTS_TODOMVC,
+        &[
+            // a struct the program defines, a closed choice of texts, a value or one id
+            "pub struct Todo { pub number: i32, pub title: String, pub done: bool, }",
+            "pub enum Filter { All, Active, Completed, }",
+            "todomvc_edited: Option<i32>,",
+            // a parity read by a `match`: one `bool` flipped
+            "self.todomvc_theme = !self.todomvc_theme;",
+            // a member that fits by a test made as the program runs
+            "if value == \"Escape\" { self.todomvc_edited = None; }",
+            // the state moved into its step
+            "match ::core::mem::take(&mut self.todomvc).step(event)",
+            // each arm a change in place
+            "self.todos.retain(|one| !one.done)",
+            "for one in &mut self.todos { if one.number == which { one.done = !one.done; } }",
+            "pub fn step(mut self, event: TodoMvcEvent) -> Option<Self>",
+            "let left = self.todos.iter().filter(|x| !x.done).count();",
+        ],
+    );
+}
+
+#[test]
 fn events_todos_against_its_target() {
     check_app(
         "events_todos",
@@ -879,21 +929,28 @@ fn events_todos_against_its_target() {
 // The ceilings of the programs on events: where the generator is, each the ratio rounded up
 // (codegen loop 4: the `App` derives `Default` when each field starts at its type's default;
 // codegen loop 5: a target is counted without the `PROGRAM` it holds, so each is higher with
-// the same generated code).
-const EVENTS_COUNTER: f64 = 1.04;
-const EVENTS_DOOR: f64 = 1.25;
-const EVENTS_PANEL: f64 = 1.03;
-const EVENTS_FORM: f64 = 1.15;
-const EVENTS_VIEWER: f64 = 1.06;
-const EVENTS_TIMER: f64 = 1.42;
+// the same generated code; ev-rustapp-4: an arm of one statement written alone, lowered where
+// the generator came closer).
+const EVENTS_COUNTER: f64 = 1.02;
+// (ev-rustapp-4: the first look's `DoorMoved` sent by `new()` as a constant, the watch's memory
+// a plain state: one line more than its `Option`)
+const EVENTS_DOOR: f64 = 1.26;
+const EVENTS_PANEL: f64 = 0.98;
+const EVENTS_FORM: f64 = 0.98;
+const EVENTS_VIEWER: f64 = 1.02;
+const EVENTS_TIMER: f64 = 1.34;
 const EVENTS_HTTP: f64 = 1.18;
-const EVENTS_FILTER: f64 = 0.89;
-const EVENTS_ALARM: f64 = 0.93;
+const EVENTS_FILTER: f64 = 0.75;
+const EVENTS_ALARM: f64 = 0.86;
 const EVENTS_TODOS: f64 = 1.08;
-const EVENTS_MONITOR: f64 = 1.62;
-const EVENTS_ORDER: f64 = 2.23;
-const EVENTS_RALLY: f64 = 1.57;
-const EVENTS_MIRROR: f64 = 2.23;
+// ev-rustapp-4: a step on one kind given its fields, the watch's memory plain, the alarm's
+// handling one method; the log's order worked out when compiling (no queue); the watches
+// looking again in place; a queue with nothing at the start in `handle` alone
+const EVENTS_MONITOR: f64 = 1.34;
+const EVENTS_ORDER: f64 = 1.03;
+const EVENTS_RALLY: f64 = 1.20;
+const EVENTS_MIRROR: f64 = 1.27;
+const EVENTS_TODOMVC: f64 = 1.52;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it
