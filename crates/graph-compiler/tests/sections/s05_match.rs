@@ -100,6 +100,31 @@ fn an_arm_the_arms_above_always_take_first_is_warned_about() {
 }
 
 #[test]
+fn arms_over_kinds_of_events_are_each_taken() {
+    // the kinds differ only in their ids: taking the first kind's pattern off the value
+    // leaves the others (OPEN_QUESTIONS 100, I1)
+    let src = "\
+Load:   { id, value: Str };
+Done:   { id, request: Load, contents: Str };
+Failed: { id, request: Load, error: Str };
+viewer: Receiver: {
+    id,
+    shown: match events_in[-1] {
+        l: Load   => l.value,
+        r: Done   => r.contents,
+        f: Failed => f.error,
+        _         => \"\",
+    },
+};";
+    let w = warnings_of(src);
+    assert!(!w.iter().any(|w| w.contains("W-ARM-NEVER")), "{w:?}");
+    // `None` taken off first: what is left is still compared as a value not known
+    let none_first = src.replace("        l: Load   => l.value,", "        None      => \"\",\n        l: Load   => l.value,");
+    let w = warnings_of(&none_first);
+    assert!(!w.iter().any(|w| w.contains("W-ARM-NEVER")), "{w:?}");
+}
+
+#[test]
 fn default_arm_taken_when_no_other_fits() {
     shows("x: match 2 { 3 => 1, _ => 0 };", "x", "0");
 }

@@ -1247,7 +1247,7 @@ impl Lower<'_> {
                 written,
                 line: lit.line,
             });
-            let new_group = Rc::new(Group { names: RefCell::new(names), value_name: RefCell::new(group.value_name.borrow().clone()) });
+            let new_group = Rc::new(Group { names: RefCell::new(names), value_name: RefCell::new(group.value_name.borrow().clone()), copied: RefCell::new(group.copied.borrow().clone()) });
             let pieces: Vec<Piece> = sv
                 .pieces
                 .iter()

@@ -151,3 +151,19 @@ fields of a struct that are not added with `:` (a value handed to Rust or to the
 read where the compiler does not see it), and a field added to a struct of an included file
 or of the library (an element walks the attributes it is given, and the page's runtime
 reads a component's `key`).
+
+**A field that reads itself** (`W-READS-ITSELF`). Inside braces a name finds the nearest field
+of its spelling, the one being written included ([Where a name is looked for](../names/where-a-name-is-looked-for.md)),
+so `editing: editing == n` reads the field it writes, not the `editing` outside the braces.
+When a name of that spelling is outside, the warning says so: `^editing` is the outer one.
+
+**A copied field that hides an outer name** (`W-COPY-HIDES`). The fields `..x` copies are
+names in its braces ([Copying](../set-operations/copying.md)). One read beside the copy, where
+a name of the same spelling is outside the braces and is not the same field, is warned
+about: in a `Machine`'s step `{ ..before, seen: total + 1 }`, `total` is `before.total`, not
+the machine's own. Writing `before.total` (or `^total`) says which.
+
+**Where an error is met in another file.** An error met while working out a struct of the
+library or of an included file is told at the program's innermost place that led there, and
+says where it was met as a step of why (``because: met at line 845 of the included file
+`html`, while working this out``).

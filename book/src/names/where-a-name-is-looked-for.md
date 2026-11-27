@@ -23,7 +23,8 @@ makes a new name, which hides the included one here ([Rust](../rust/README.md)).
   is short for `name: ^name`. `comment: { show_user }` gives `comment` the `show_user` of
   the struct it is written in, and `{ x }: point` names `point.x` as `x`.
 - The names of a definition's braces are the fields written in any of its pieces, those
-  `..` copies in, and, for braces on the right of `:`, the fields of what is on its left:
+  `..` copies in (except a copied field of the spelling of the name written after `..`,
+  which keeps its outer meaning: [Copying](../set-operations/copying.md)), and, for braces on the right of `:`, the fields of what is on its left:
   in `Counter: Base: { next: twice + 1 }`, `twice` is `Base`'s field, of this value
   ([Combining](../set-operations/combining.md)). A field that another statement's `:`
   brings is not one of them, nor a field of the right of a `:` in the braces on its left.
