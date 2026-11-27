@@ -62,7 +62,18 @@ fn target_code(name: &str) -> String {
         Some(i) => &text[..i],
         None => &text[..],
     };
-    code.to_string()
+    // (round 5) the program a target holds as `PROGRAM` is not its code
+    let mut code = code.to_string();
+    if let Some(at) = code.find("pub const PROGRAM: &str = r") {
+        let rest = &code[at + "pub const PROGRAM: &str = r".len()..];
+        let hashes = rest.chars().take_while(|&c| c == '#').count();
+        let close = format!("\"{};", "#".repeat(hashes));
+        if let Some(end) = rest.find(&close) {
+            let end = at + "pub const PROGRAM: &str = r".len() + end + close.len();
+            code.replace_range(at..end, "");
+        }
+    }
+    code
 }
 
 fn example(dir: &str, file: &str) -> String {
@@ -473,7 +484,8 @@ const STEP_RUN: f64 = 0.98;
 const TAGGED_CEILING: f64 = 0.67;
 const PAGE: f64 = 0.85;
 const CARD: f64 = 0.99;
-const SCALE_COUNTER: f64 = 1.07;
+// (codegen loop 5: counted without its `PROGRAM`)
+const SCALE_COUNTER: f64 = 1.25;
 const CLAMP_CEILING: f64 = 1.19;
 const LISTS: f64 = 1.14;
 const CHOICES: f64 = 1.07;
@@ -720,8 +732,12 @@ fn positions_against_their_target() {
 fn event_program(name: &str) -> String {
     let path = format!("{}/../graph-codegen/tests/targets/{name}.rs", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).expect(&path);
-    let start = text.find("PROGRAM: &str = r#\"").expect("a PROGRAM") + "PROGRAM: &str = r#\"".len();
-    let end = start + text[start..].find("\"#;").expect("its end");
+    // (`r#"…"#` or `r##"…"##`, as many `#`s as the text needs)
+    let at = text.find("PROGRAM: &str = r").expect("a PROGRAM") + "PROGRAM: &str = r".len();
+    let hashes = text[at..].chars().take_while(|&c| c == '#').count();
+    let start = at + hashes + 1;
+    let close = format!("\"{};", "#".repeat(hashes));
+    let end = start + text[start..].find(&close).expect("its end");
     text[start..end].to_string()
 }
 
@@ -858,21 +874,23 @@ fn events_todos_against_its_target() {
 }
 
 // The ceilings of the programs on events: where the generator is, each the ratio rounded up
-// (codegen loop 4: the `App` derives `Default` when each field starts at its type's default).
-const EVENTS_COUNTER: f64 = 0.80;
-const EVENTS_DOOR: f64 = 0.99;
-const EVENTS_PANEL: f64 = 0.84;
-const EVENTS_FORM: f64 = 0.98;
-const EVENTS_VIEWER: f64 = 0.80;
-const EVENTS_TIMER: f64 = 1.07;
-const EVENTS_HTTP: f64 = 0.89;
-const EVENTS_FILTER: f64 = 0.78;
-const EVENTS_ALARM: f64 = 0.83;
-const EVENTS_TODOS: f64 = 0.84;
+// (codegen loop 4: the `App` derives `Default` when each field starts at its type's default;
+// codegen loop 5: a target is counted without the `PROGRAM` it holds, so each is higher with
+// the same generated code).
+const EVENTS_COUNTER: f64 = 1.04;
+const EVENTS_DOOR: f64 = 1.25;
+const EVENTS_PANEL: f64 = 1.03;
+const EVENTS_FORM: f64 = 1.15;
+const EVENTS_VIEWER: f64 = 1.06;
+const EVENTS_TIMER: f64 = 1.42;
+const EVENTS_HTTP: f64 = 1.18;
+const EVENTS_FILTER: f64 = 0.89;
+const EVENTS_ALARM: f64 = 0.93;
+const EVENTS_TODOS: f64 = 1.08;
 const EVENTS_MONITOR: f64 = 1.62;
-const EVENTS_ORDER: f64 = 2.11;
-const EVENTS_RALLY: f64 = 1.44;
-const EVENTS_MIRROR: f64 = 2.00;
+const EVENTS_ORDER: f64 = 2.23;
+const EVENTS_RALLY: f64 = 1.57;
+const EVENTS_MIRROR: f64 = 2.23;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it
@@ -1039,7 +1057,8 @@ acc: { clicks: [Int32; _], step: Int32, total: Int64, grown: total + clicks.len 
        fitted: Int64: match grown { t: Int64 => t, _ => 0 }, big: fitted > 5 };
 export acc;
 "#;
-const THERMOSTAT_UI: f64 = 1.00;
+// (codegen loop 5: counted without its `PROGRAM`, and without the unit structs both lost)
+const THERMOSTAT_UI: f64 = 1.12;
 
 /// (the target adds `graph_ui::Interface` to derives, a word on lines that are there anyway)
 #[test]
@@ -1060,9 +1079,95 @@ export step;
 "#;
 // Codegen loop 4: `now`'s steps no field names (`s41`, `s44`) are written where they are
 // read, and `prettyplease` lays the `if` over five lines (0.96 → 0.99).
-const COUNTER: f64 = 0.99;
+// (codegen loop 5: counted without its `PROGRAM`, and without the unit structs both lost)
+const COUNTER: f64 = 1.15;
 
 #[test]
 fn counter_against_its_target() {
     check_with("counter", &expand(COUNTER_FORMS, None), COUNTER, &[]);
+}
+
+// ---- round 5 (2026-11-27): programs people write, each checked against the evaluator by its
+// target's scenarios
+
+const ORDER: f64 = 1.17;
+const PORT_PARSER: f64 = 1.18;
+const TRIP: f64 = 1.24;
+
+/// The web REPL's `inputs` example: every kind of input a form has.
+#[test]
+fn order_against_its_target() {
+    check_with(
+        "order",
+        &expand_text(&event_program("order")),
+        ORDER,
+        &[
+            // (codegen loop 5) no `struct` for an id only an alternative; a known field per
+            // alternative a `const`; the regex a byte pattern; one sum; the arm's binding read;
+            // known texts on two inputs a `&'static str` from a `match` on the pair
+            "pub enum Size { Small, Large, }",
+            "pub const KIND: &'static str = \"circle\";",
+            "matches!(v.as_bytes(), [b'A'..=b'Z', b'A'..=b'Z', b'A'..=b'Z'])",
+            "if v.len() <= 4 && v.iter().all(",
+            "pub pieces: i64,",
+            ".map(|x| x.qty as i64).sum::<i64>()",
+            "Shape::Circle(alt) => alt.r * alt.r * 3.14159,",
+            "pub post: &'static str,",
+            "(Size::Large, true) => \"freight, express\",",
+            "None => format!(",
+        ],
+    );
+}
+
+/// The web REPL's `error_sets` example: a text read as a number, its errors as data.
+#[test]
+fn port_parser_against_its_target() {
+    check_with(
+        "port_parser",
+        &expand_text(&event_program("port_parser")),
+        PORT_PARSER,
+        &[
+            // (codegen loop 5) the result named for the export's field, built in its own
+            // `enum`; `.int` matched once where it is read; one cell
+            "pub enum PortParserResult {",
+            "pub const MAXIMUM:",
+            "cells[result]",
+            ".is_empty()",
+        ],
+    );
+    let code = expand_text(&event_program("port_parser"));
+    for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue"] {
+        assert!(!code.contains(gone), "{gone} in\n{code}");
+    }
+}
+
+/// Units added, compared and converted at run time, after the units library.
+#[test]
+fn trip_against_its_target() {
+    let units = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../graph/examples/units/units.graph"),
+    )
+    .unwrap();
+    check_with(
+        "trip",
+        &expand_text(&format!("{units}\n{}", event_program("trip"))),
+        TRIP,
+        &[
+            // (codegen loop 5) known numbers folded as IEEE does; `whole` read off its cell
+            "self.inputs.distance_amount + (self.inputs.walk_amount + 0.0) / 1000.0",
+            "self.inputs.walk_amount < self.inputs.distance_amount * 1000.0",
+            "self.whole().amount * 1000.0 + 0.0",
+            "self.inputs.outside_amount + 273.15",
+        ],
+    );
+}
+
+/// (codegen loop 5) The web REPL's example ends with `label: Order.label;`: a value, whose
+/// set is described as all of `Str`, as `code`'s regex is; it is not taken for `code`'s set
+/// (`pub type Label = Code;`).
+#[test]
+fn a_set_is_not_taken_for_another_of_the_same_description() {
+    let code = expand_text(&format!("{}\nlabel: Order.label;\n", event_program("order")));
+    assert!(!has(&code, "pub type Label"), "{code}");
+    assert!(has(&code, "pub struct Code(String);"), "{code}");
 }

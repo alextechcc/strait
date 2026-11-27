@@ -48,10 +48,6 @@ impl Count {
 pub use step::*;
 mod step {
     use super::Count;
-    #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
-    pub struct Inc;
-    #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
-    pub struct Reset;
     /// A value or one of some tags (book section 12).
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ::graph_ui::Interface)]
     pub enum StepMessage {

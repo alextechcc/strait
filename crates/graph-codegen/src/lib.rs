@@ -108,6 +108,12 @@ struct Gen<'c> {
     /// Writing a struct demand-driven (`lazy.rs`): a step is read through its getter, an
     /// input where the struct keeps it, in `inputs`.
     lazy: bool,
+    /// (round 5) A choice written as the set it ends in: the term, and the Rust form its
+    /// branches are each made in (no value built in a wider `enum` and converted).
+    select_as: Option<(TermId, Repr)>,
+    /// (round 5) Writing one of some known texts as a `&'static str`: a known text is its
+    /// literal, not a `String` made of it.
+    static_texts: bool,
     tpls: Templates,
     locals: Locals,
     refuse: Refusals,
@@ -888,6 +894,10 @@ impl<'c> Gen<'c> {
                 let b = f.to_bits();
                 quote!(f32::from_bits(#b))
             }
+            (Value::Str(s), _) if self.static_texts => {
+                let s: &str = s;
+                quote!(#s)
+            }
             (Value::Str(s), _) => {
                 let s: &str = s;
                 quote!(::std::string::String::from(#s))
@@ -1405,9 +1415,30 @@ impl<'c> Gen<'c> {
                 return self.coerce(read, &vr, to);
             }
         }
-        let e = self.expr(t, cx, false)?;
         let from = self.repr(t)?;
+        // (round 5) a choice between values that ends in a wider choice of stores is made
+        // there: each branch is built in the `enum` it ends in, not in its own and converted
+        if from != *to
+            && !cx.plan.slots.contains(&t)
+            && matches!(self.cx.terms[t as usize], Term::Select(..))
+            && self.is_choice_store(&from)
+            && self.is_choice_store(to)
+        {
+            self.select_as = Some((t, to.clone()));
+            let e = self.expr(t, cx, false);
+            // (a way of writing it that never asked for its Rust form: converted as before)
+            let unused = self.select_as.take().is_some();
+            let e = e?;
+            return if unused { self.coerce(e, &from, to) } else { Ok(e) };
+        }
+        let e = self.expr(t, cx, false)?;
         self.coerce(e, &from, to)
+    }
+
+    /// Whether values of this Rust form are kept by an `enum` of a choice of stores or
+    /// values (not an `Option`, a map or a list).
+    fn is_choice_store(&self, r: &Repr) -> bool {
+        matches!(r, Repr::Extern(id) if self.stores.get(id).is_some_and(|s| matches!(s.kind, book::InfoKind::Enum(_) | book::InfoKind::Choice(..))))
     }
 
     fn tag_test(&mut self, e: TokenStream, r: &Repr, key: TagKey) -> G<TokenStream> {
@@ -1465,7 +1496,13 @@ impl<'c> Gen<'c> {
         if !root && cx.plan.slots.contains(&t) {
             return Ok(self.slot_read(t, cx));
         }
-        let r = self.repr(t)?;
+        let r = match self.select_as.take() {
+            Some((x, r)) if x == t => r,
+            other => {
+                self.select_as = other;
+                self.repr(t)?
+            }
+        };
         let copy = self.is_copy(&r);
         // a value with nothing unknown in it (a list, a struct, an alternative) is built once,
         // by Rust, when compiling: at run time it is a copy of the constant
@@ -2810,7 +2847,12 @@ impl<'c> Gen<'c> {
                             Some((false, lit, true)) => quote!((#x).starts_with(#lit)),
                             Some((true, lit, false)) => quote!((#x).ends_with(#lit)),
                             Some((true, lit, true)) => quote!((#x).contains(#lit)),
-                            None => quote!(#rt::text::matches(&#x, &#y)),
+                            // (round 5) a fixed number of ASCII characters, each one of some:
+                            // a slice pattern over the bytes, no regex engine
+                            None => match byte_pattern(re) {
+                                Some(pats) => quote!(matches!((#x).as_bytes(), [#(#pats),*])),
+                                None => quote!(#rt::text::matches(&#x, &#y)),
+                            },
                         },
                         _ => quote!(#rt::text::matches(&#x, &#y)),
                     },
@@ -3500,6 +3542,18 @@ impl<'c> Gen<'c> {
         // the same set: by its name, or (for a set of numbers, Bools or texts, whose
         // description says all of it) by what it is
         let scalar = matches!(r, Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str);
+        // (round 5) ... and only when the description does say all of it: a set narrower than
+        // its Rust type described as the whole type (`Str: r"[A-Z]{3}"` is described `Str`)
+        // is not every set of that description (the REPL's `label: Order.label;` is no `Code`)
+        let whole_type = match (&**desc, &r) {
+            (Desc::Str, _) | (Desc::F64, _) | (Desc::F32, _) => true,
+            (Desc::Range { lo: Some(l), hi: Some(h), whole: true }, Repr::Int(t)) => {
+                let (tl, th) = int_bounds(*t);
+                l.to_integer().to_string() == tl.to_string() && h.to_integer().to_string() == th.to_string() && l.is_integer() && h.is_integer()
+            }
+            _ => false,
+        };
+        let scalar = scalar && !whole_type;
         if let Some((_, id, _)) = self
             .names
             .newtypes
@@ -7647,6 +7701,17 @@ impl<'c> Gen<'c> {
                 let (ae, be) = (self.static_text(a, cx)?, self.static_text(b, cx)?);
                 Ok(Some(quote!((if #ce { #ae } else { #be }))))
             }
+            // (round 5) a `match` on which alternative a value is, each arm one of some known
+            // texts: written as any `match` is, each text its literal
+            Term::Select(_, a, b) => {
+                if !(self.is_static_text(a) && self.is_static_text(b)) {
+                    return Ok(None);
+                }
+                let was = std::mem::replace(&mut self.static_texts, true);
+                let e = self.expr(t, cx, true);
+                self.static_texts = was;
+                Ok(Some(e?))
+            }
             _ => Ok(None),
         }
     }
@@ -7654,9 +7719,7 @@ impl<'c> Gen<'c> {
     fn is_static_text(&self, t: TermId) -> bool {
         match &self.cx.terms[t as usize] {
             Term::Const(Value::Str(_)) => true,
-            Term::Select(c, a, b) => {
-                self.alt_test(*c).is_none() && self.is_static_text(*a) && self.is_static_text(*b)
-            }
+            Term::Select(_, a, b) => self.is_static_text(*a) && self.is_static_text(*b),
             _ => false,
         }
     }
@@ -8189,9 +8252,19 @@ impl<'c> Gen<'c> {
                         .collect::<Vec<_>>()
                         .iter()
                         .all(|d| {
-                            self.cx
-                                .repr_of(d, self.span)
-                                .is_ok_and(|fr| self.has_default(&fr, depth + 1))
+                            let Ok(fr) = self.cx.repr_of(d, self.span) else { return false };
+                            // (round 5) and the default is in the field's set: `qty: Int32: >=
+                            // 1` has no 0, so a struct of it has no `Default`
+                            let zero_in = match fr {
+                                Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio => {
+                                    self.cx.desc_iv(d, self.span).map_or(true, |(iv, _)| {
+                                        let z = graph_compiler::value::rat(0);
+                                        iv.lo.as_ref().is_none_or(|l| *l <= z) && iv.hi.as_ref().is_none_or(|h| *h >= z)
+                                    })
+                                }
+                                _ => true,
+                            };
+                            zero_in && self.has_default(&fr, depth + 1)
                         }),
                     _ => false,
                 }
@@ -9902,6 +9975,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         .next()
         .unwrap_or_else(|| "unit".into());
     let exports = std::mem::take(&mut c.exports);
+    output_choice_names(c, &exports);
     let mut g = Gen {
         cx: &mut c.cx,
         span: Span::call_site(),
@@ -9934,6 +10008,8 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         set_of: c.items.set_of.clone(),
         port_nt: BTreeMap::new(),
         lazy: false,
+        select_as: None,
+        static_texts: false,
     };
     // Only what the program exports is written (section 12), with what it needs: each item
     // keyed by the name it is in the program, or by the Rust names (or path) it defines
@@ -10107,17 +10183,18 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
     // what written items name: their identifiers, and their text without spaces (for a path
     // with type arguments, `graph_std::PoolVec<Event,2>`); the same whether the tokens are
     // printed by `proc_macro` or by `proc_macro2`
-    fn idents(ts: TokenStream, out: &mut BTreeSet<String>) {
-        for t in ts {
-            match t {
-                proc_macro2::TokenTree::Ident(i) => {
-                    out.insert(i.to_string());
-                }
-                proc_macro2::TokenTree::Group(g) => idents(g.stream(), out),
-                _ => {}
-            }
-        }
+    //
+    // (round 5) An alternative of an enum is not a use of an item of its name: in `enum Size
+    // { Small, Large }` and in `Size::Small` the ids name variants, so a `struct Small;` that
+    // nothing else names, a type no value is in, is not written.
+    let mut enums: BTreeSet<String> = BTreeSet::new();
+    for (_, t) in &keyed {
+        enum_names(t.clone(), &mut enums);
     }
+    for h in &g.out.helpers {
+        enum_names(h.clone(), &mut enums);
+    }
+    let idents = |ts: TokenStream, out: &mut BTreeSet<String>| item_uses(ts, &enums, out);
     let compact = |s: &str| -> String { s.chars().filter(|c| !c.is_whitespace()).collect() };
     let mut named: BTreeSet<String> = BTreeSet::new();
     let mut text = String::new();
@@ -10309,14 +10386,156 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         .into_iter()
         .map(|it| book::add_docs(narrow_super_glob(it, &defined, &relative), &docs))
         .collect();
-    Ok(tidy::tidy(
+    // (round 5) what the program exports by name is kept whatever names it
+    let roots: BTreeSet<String> = exported
+        .iter()
+        .flat_map(|e| [e.clone(), graph_compiler::book::lower::upper_camel(e)])
+        .collect();
+    tidy::ROOTS.with(|r| *r.borrow_mut() = roots);
+    let out = tidy::tidy(
         quote! {
             #(#items)*
             #(#helpers)*
             #tooling
         },
         &g.in_place_fns,
-    ))
+    );
+    tidy::ROOTS.with(|r| r.borrow_mut().clear());
+    Ok(out)
+}
+
+/// (round 5) A choice the compiler named by where it is made (`ParsePortResult`), read by
+/// Rust through a field of an exported struct, is named for that field (`PortParserResult`),
+/// as `one`'s `x` is `OneX` (README, "Conventions" 2): what Rust reads names it.
+fn output_choice_names(c: &mut Compiled, exports: &[Export]) {
+    let exported: BTreeSet<String> = c.items.exported.iter().map(|e| e.name.name.clone()).collect();
+    let mut taken: BTreeSet<String> = c.items.stores.iter().map(|s| s.name.clone()).collect();
+    for e in exports {
+        let Export::Graph(ge) = e else { continue };
+        if !exported.contains(&ge.name) {
+            continue;
+        }
+        for l in &ge.listed {
+            let graph_compiler::Shape::Out(o) = &l.shape else { continue };
+            let Desc::Extern(x) = &*ge.outputs[*o].desc else { continue };
+            let Some(si) = c.items.stores.iter().position(|s| s.ty == x.id && s.auto && s.ext.is_none()) else {
+                continue;
+            };
+            // (read through one field only: else it keeps the name of where it is made)
+            let readers = exports
+                .iter()
+                .filter_map(|e| match e {
+                    Export::Graph(g) if exported.contains(&g.name) => Some(g),
+                    _ => None,
+                })
+                .flat_map(|g| g.outputs.iter().filter(|o| matches!(&*o.desc, Desc::Extern(y) if y.id == x.id)))
+                .count();
+            if readers != 1 {
+                continue;
+            }
+            let name = format!("{}{}", ge.rust_name, graph_compiler::book::lower::upper_camel(&l.name));
+            if taken.contains(&name) {
+                continue;
+            }
+            taken.insert(name.clone());
+            let st = &mut c.items.stores[si];
+            st.name = name.clone();
+            let id = st.ty;
+            let tokens = Ident::new(&name, st.span).into_token_stream();
+            c.cx.extern_tys[id] = Rc::new(graph_compiler::value::ExternTy { id, name: name.clone(), path: name, tokens });
+        }
+    }
+}
+
+/// The names of the enums these tokens define (`enum Size { … }`).
+pub(crate) fn enum_names(ts: TokenStream, out: &mut BTreeSet<String>) {
+    use proc_macro2::TokenTree as T;
+    let mut prev_enum = false;
+    for t in ts {
+        match t {
+            T::Ident(i) => {
+                if prev_enum {
+                    out.insert(i.to_string());
+                }
+                prev_enum = i == "enum";
+            }
+            T::Group(g) => {
+                enum_names(g.stream(), out);
+                prev_enum = false;
+            }
+            _ => prev_enum = false,
+        }
+    }
+}
+
+/// The names of items these tokens use: every identifier, but the name of an alternative
+/// (a variant in an `enum`'s body, and `V` in `E::V` for an enum `E` of `enums`).
+pub(crate) fn item_uses(ts: TokenStream, enums: &BTreeSet<String>, out: &mut BTreeSet<String>) {
+    use proc_macro2::TokenTree as T;
+    let toks: Vec<T> = ts.into_iter().collect();
+    let mut i = 0;
+    let mut prev_enum = false;
+    while i < toks.len() {
+        match &toks[i] {
+            T::Ident(id) => {
+                let s = id.to_string();
+                out.insert(s.clone());
+                if prev_enum {
+                    // `enum Name<…> { … }`: the body's variants
+                    if let Some(j) = toks[i + 1..]
+                        .iter()
+                        .position(|t| matches!(t, T::Group(g) if g.delimiter() == proc_macro2::Delimiter::Brace))
+                    {
+                        for t in &toks[i + 1..i + 1 + j] {
+                            if let T::Group(g) = t {
+                                item_uses(g.stream(), enums, out);
+                            } else if let T::Ident(x) = t {
+                                out.insert(x.to_string());
+                            }
+                        }
+                        if let T::Group(body) = &toks[i + 1 + j] {
+                            variant_uses(body.stream(), enums, out);
+                        }
+                        i += j + 2;
+                        prev_enum = false;
+                        continue;
+                    }
+                }
+                prev_enum = s == "enum";
+                let path_sep = |k: usize| matches!(toks.get(k), Some(T::Punct(p)) if p.as_char() == ':');
+                if enums.contains(&s) && path_sep(i + 1) && path_sep(i + 2) && matches!(toks.get(i + 3), Some(T::Ident(_))) {
+                    i += 4;
+                    continue;
+                }
+            }
+            T::Group(g) => {
+                item_uses(g.stream(), enums, out);
+                prev_enum = false;
+            }
+            _ => prev_enum = false,
+        }
+        i += 1;
+    }
+}
+
+/// The uses in an enum's body: each variant's payload, not its name (nor its attributes).
+fn variant_uses(body: TokenStream, enums: &BTreeSet<String>, out: &mut BTreeSet<String>) {
+    use proc_macro2::TokenTree as T;
+    let mut at_name = true;
+    let mut after_hash = false;
+    for t in body {
+        match &t {
+            T::Punct(p) if p.as_char() == ',' => at_name = true,
+            T::Punct(p) if p.as_char() == '#' => after_hash = true,
+            T::Group(g) if after_hash && g.delimiter() == proc_macro2::Delimiter::Bracket => after_hash = false,
+            T::Ident(_) if at_name => at_name = false,
+            T::Group(g) => item_uses(g.stream(), enums, out),
+            T::Ident(i) => {
+                out.insert(i.to_string());
+            }
+            _ => {}
+        }
+    }
 }
 
 /// A range of whole numbers as a Rust range pattern (`-128..=127`, `128..`, `..=-1`).
@@ -10777,6 +10996,89 @@ fn literal_regex(re: &str) -> Option<(bool, String, bool)> {
     Some((before, lit, after))
 }
 
+/// (round 5) A regex that is a fixed number of ASCII characters, each a character or a class
+/// of them (`[A-Z]{3}`, `[a-z][0-9]`), as the slice pattern of each byte (`b'A'..=b'Z'`):
+/// what it matches from the first character to the last. `None` for any other regex (a
+/// class that may match a character outside ASCII, `\d`, `.`, a repeat of no fixed count).
+fn byte_pattern(re: &str) -> Option<Vec<TokenStream>> {
+    let body = re.strip_prefix("(?s)").unwrap_or(re);
+    let cs: Vec<char> = body.chars().collect();
+    let byte = |c: char| -> Option<TokenStream> { c.is_ascii().then(|| Literal::byte_character(c as u8).into_token_stream()) };
+    let mut out: Vec<TokenStream> = Vec::new();
+    let mut i = 0;
+    while i < cs.len() {
+        let atom: TokenStream = match cs[i] {
+            '[' => {
+                let mut j = i + 1;
+                if cs.get(j) == Some(&'^') {
+                    return None;
+                }
+                let mut alts: Vec<TokenStream> = Vec::new();
+                while cs.get(j)? != &']' || j == i + 1 {
+                    let a = match cs[j] {
+                        '\\' => {
+                            j += 1;
+                            let n = *cs.get(j)?;
+                            if n.is_ascii_alphanumeric() {
+                                return None;
+                            }
+                            n
+                        }
+                        '[' => return None,
+                        c => c,
+                    };
+                    if cs.get(j + 1) == Some(&'-') && cs.get(j + 2).is_some_and(|c| *c != ']') {
+                        let b = *cs.get(j + 2)?;
+                        if b == '\\' || b == '[' || !(a.is_ascii() && b.is_ascii()) || a > b {
+                            return None;
+                        }
+                        let (x, y) = (byte(a)?, byte(b)?);
+                        alts.push(quote!(#x..=#y));
+                        j += 3;
+                    } else {
+                        let x = byte(a)?;
+                        alts.push(x);
+                        j += 1;
+                    }
+                }
+                i = j + 1;
+                if alts.is_empty() {
+                    return None;
+                }
+                quote!(#(#alts)|*)
+            }
+            '\\' => {
+                let n = *cs.get(i + 1)?;
+                if n.is_ascii_alphanumeric() {
+                    return None;
+                }
+                i += 2;
+                byte(n)?
+            }
+            '.' | '+' | '*' | '?' | '(' | ')' | '|' | ']' | '{' | '}' | '^' | '$' => return None,
+            c => {
+                i += 1;
+                byte(c)?
+            }
+        };
+        // a fixed count, `{n}`
+        let mut n = 1usize;
+        if cs.get(i) == Some(&'{') {
+            let close = cs[i..].iter().position(|c| *c == '}')? + i;
+            let digits: String = cs[i + 1..close].iter().collect();
+            n = digits.parse().ok()?;
+            i = close + 1;
+        }
+        for _ in 0..n {
+            out.push(atom.clone());
+        }
+        if out.len() > 16 {
+            return None;
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 fn ends_with_odd_backslashes(s: &str) -> bool {
     s.chars().rev().take_while(|c| *c == '\\').count() % 2 == 1
 }
@@ -10795,6 +11097,18 @@ mod literal_regex_tests {
         // a literal that ends in an escaped dot, then a star: not "anything after"
         assert_eq!(literal_regex(r"(?s)a\.*"), None);
         assert_eq!(literal_regex(r"(?s)a\\.*"), Some((false, "a\\".into(), true)));
+    }
+
+    /// (codegen loop 5) A fixed number of ASCII characters, each one of some: one pattern per
+    /// byte; anything that may match more or other characters is left to the regex.
+    #[test]
+    fn a_fixed_run_of_ascii_classes_is_a_byte_pattern() {
+        let p = |re: &str| super::byte_pattern(re).map(|v| v.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(", "));
+        assert_eq!(p("[A-Z]{3}").as_deref(), Some("b'A' ..= b'Z', b'A' ..= b'Z', b'A' ..= b'Z'"));
+        assert_eq!(p(r"(?s)a[0-9_]\-").as_deref(), Some("b'a', b'0' ..= b'9' | b'_', b'-'"));
+        for re in [r"[^a]", r"\d{2}", r"[a-z]+", r"a{1,2}", r"[é]", r"a.b", r"[a-z]{17}"] {
+            assert_eq!(p(re), None, "{re}");
+        }
     }
 
     #[test]

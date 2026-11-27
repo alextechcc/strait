@@ -34,12 +34,6 @@ export acc;
 pub use thermostat::*;
 mod thermostat {
     use ::core::convert::Infallible;
-    #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
-    pub struct Heat;
-    #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
-    pub struct Cool;
-    #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::graph_ui::Interface)]
-    pub struct Off;
     #[doc = " A value or one of some tags (book section 12)."]
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ::graph_ui::Interface)]
     pub enum Mode {

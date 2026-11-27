@@ -118,6 +118,9 @@ pub struct StoreDef {
     pub ty: usize,
     /// The Rust module it is written in: the included file that defines it, if any.
     pub module: Option<String>,
+    /// (round 5) Named by where it is made (`{Struct}{field}`), not by the program: the
+    /// field of an export it is read through may name it instead (`PortParserResult`).
+    pub auto: bool,
 }
 
 #[derive(Clone)]
@@ -786,6 +789,34 @@ impl Lower<'_> {
                             }
                             self.store_fields.push((s, ge));
                         }
+                    } else if made.is_ok() && self.exports.len() == ne {
+                        // (round 5) nothing worked out, but fields known to one value
+                        // (`Circle: { kind: "circle", r: Float64 }`): those, as constants
+                        let mut outputs = Vec::new();
+                        for f in sv.fields() {
+                            if let Ok(V::Val(v)) = self.ev.field(&sv, &f, span) {
+                                let desc = self.ev.to_desc(&V::Val(v.clone()));
+                                let term = self.ev.cx.const_term(v);
+                                outputs.push(Output { name: f, term, desc });
+                            }
+                        }
+                        if !outputs.is_empty() {
+                            self.store_fields.push((
+                                s,
+                                GraphExport {
+                                    name: name.clone(),
+                                    rust_name: self.stores[s].name.clone(),
+                                    ports: vec![],
+                                    outputs,
+                                    doors: vec![],
+                                    checks: vec![],
+                                    check_fields: vec![],
+                                    known_structs: vec![],
+                                    listed: vec![],
+                                    span,
+                                },
+                            ));
+                        }
                     }
                     self.exports.truncate(ne);
                 }
@@ -887,6 +918,7 @@ impl Lower<'_> {
             ext,
             ty: id,
             module: None,
+            auto: false,
         });
         self.stores.len() - 1
     }
@@ -4446,12 +4478,16 @@ impl Lower<'_> {
                     nspan = self.def_span(i);
                 }
             }
+            let auto = name == format!("{}{}", upper_camel(&self.runner), upper_camel(hint))
+                && !(0..self.ev.n_user).any(|i| upper_camel(&self.ev.defs[i].name) == name);
             if self.stores.iter().any(|x| x.name == name) && !self.choice_stores.contains_key(&key)
             {
                 name = format!("{name}{}", self.stores.len());
             }
             let tags = tags.iter().map(|t| (t.rust_name(), t.id)).collect();
-            self.new_store(name, nspan, StoreKind::Choice { values, tags }, None)
+            let s = self.new_store(name, nspan, StoreKind::Choice { values, tags }, None);
+            self.stores[s].auto = auto;
+            s
         };
         self.choice_stores.insert(key, s);
         Some(s)

@@ -85,6 +85,29 @@ const RUST_KEYWORDS: &[&str] = &[
     "from_look",
 ];
 
+/// (round 5) The arms after a variant's: every other value `be`, or, when `be` is itself a
+/// `match` on the same value (a choice of the same term, worked out once), its arms, so the
+/// value is matched once.
+fn rest_arms(be: &TokenStream, xe: &TokenStream) -> TokenStream {
+    use proc_macro2::{Delimiter, TokenTree as T};
+    let mut toks: Vec<T> = be.clone().into_iter().collect();
+    while let [T::Group(g)] = toks.as_slice() {
+        if g.delimiter() != Delimiter::Parenthesis && g.delimiter() != Delimiter::None {
+            break;
+        }
+        toks = g.stream().into_iter().collect();
+    }
+    if let (Some(T::Ident(m)), Some(T::Group(body))) = (toks.first(), toks.last()) {
+        if m == "match" && body.delimiter() == Delimiter::Brace && toks.len() >= 3 {
+            let scrutinee: TokenStream = toks[1..toks.len() - 1].iter().cloned().collect();
+            if scrutinee.to_string() == xe.to_string() {
+                return body.stream();
+            }
+        }
+    }
+    quote!(_ => #be)
+}
+
 /// What the generator needs to know about one store while writing expressions.
 #[derive(Clone)]
 pub struct StoreInfo {
@@ -1366,7 +1389,8 @@ impl Gen<'_> {
                 guard.push(self.expr_as(*t, &Repr::Bool, cx)?);
             }
             let ae = self.expr_as(a, r, cx)?;
-            return Ok(quote!((match #xe { #ty::#v if #(#guard)&&* => #ae, _ => #be })));
+            let rest = rest_arms(&be, &xe);
+            return Ok(quote!((match #xe { #ty::#v if #(#guard)&&* => #ae, #rest })));
         }
         let vr = diag(self.cx.repr_of(&vs[j].1, self.span))?;
         let bind = self.bind_name(&vr);
@@ -1396,7 +1420,8 @@ impl Gen<'_> {
             quote!(_)
         };
         let vv = Ident::new(&vs[j].0, Span::call_site());
-        Ok(quote!((match #xe { #ty::#vv(#pat) if #(#guard)&&* => #ae, _ => #be })))
+        let rest = rest_arms(&be, &xe);
+        Ok(quote!((match #xe { #ty::#vv(#pat) if #(#guard)&&* => #ae, #rest })))
     }
 
     /// The name a variant's value is bound to in a `match` arm (`i`, `x`, `text`, `items`).
