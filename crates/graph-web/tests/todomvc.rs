@@ -42,9 +42,11 @@ fn add(app: &mut Running, words: &str) -> Vec<Command> {
     send(app, &["new"], "submit", Some(words))
 }
 
-/// The list's model now, as the language writes it.
+/// The list now, as the language writes it: its todos, which are shown, the one being
+/// edited and the theme.
 fn model(app: &mut Running) -> String {
-    app.show("todomvc.model").unwrap_or_else(|e| panic!("{e}"))
+    app.show("{ todos: todomvc.todos, filter: todomvc.filter, editing: todomvc.edited, theme: todomvc.theme }")
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The words of the rows shown, in order, each marked `[x]` when done.
@@ -73,7 +75,7 @@ fn starts_empty_with_the_daisyui_parts() {
     run(|| {
         let mut app = start();
         let html = html(&mut app);
-        assert_eq!(model(&mut app), "{ editing: Nobody, filter: \"all\", next: 1, theme: \"light\", todos: [] }");
+        assert_eq!(model(&mut app), "{ editing: Nobody, filter: \"all\", theme: \"light\", todos: [] }");
         assert!(html.contains("data-theme=\"light\""), "{html}");
         assert!(html.contains("class=\"card "), "a daisyUI card: {html}");
         assert!(html.contains("class=\"btn btn-primary join-item\""), "{html}");
@@ -221,8 +223,8 @@ fn the_theme_switches() {
     })
 }
 
-/// The history at the end of the file holds: `check` is the list's model after it and the
-/// model stated, so it has a value only when they are the same.
+/// The history at the end of the file holds: `check` is the list's todos after it and the
+/// todos stated, so it has a value only when they are the same.
 #[test]
 fn the_history_in_the_file_holds() {
     run(|| {
@@ -233,9 +235,9 @@ fn the_history_in_the_file_holds() {
             .evaluate()
             .unwrap_or_else(|e| panic!("{e}"));
         let check = program.view("check").unwrap_or_else(|e| panic!("{e}"));
-        assert!(check.contains("title: \"Read\"") && check.contains("next: 4"), "{check}");
+        assert!(check.contains("title: \"Read\"") && check.contains("number: 6"), "{check}");
         // a history stated wrongly has no value
-        let wrong = text.replace("    next:    4,", "    next:    5,");
+        let wrong = text.replace("check: [{ number: 6,", "check: [{ number: 7,");
         assert_ne!(wrong, text);
         let program = graph_compiler::Source::text(&wrong)
             .relative_to(file.parent().map(PathBuf::from))

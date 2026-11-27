@@ -97,7 +97,8 @@ Board: Machine: {
             ""    => before,
             typed => { order: [..before.order, before.made], made: before.made + 1 },
         },
-        // (each field written: inside `{ ..before, … }`, `before` would be the copy's own)
+        // (each field written: inside `{ ..before, … }`, `before` would be the copy's own,
+        // OPEN_QUESTIONS 101)
         moving: Up => {
             order: (moved: { order: before.order, which: moving.which }).list,
             made:  before.made,
