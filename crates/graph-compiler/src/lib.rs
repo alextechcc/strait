@@ -52,7 +52,30 @@ pub struct GraphExport {
     /// struct of its fields worked out as the program runs; the steps of `outputs` are what
     /// they are made of.
     pub listed: Vec<Listed>,
+    /// How its steps are kept once worked out: the postlude's choice (`postlude.keeping`,
+    /// `graphlang.graph`), which the generator obeys.
+    pub keeping: Keeping,
     pub span: Span,
+}
+
+/// How a step of a struct Rust runs is kept once worked out (a struct's `memoize`,
+/// `graphlang.graph`): in a cell, until an input it reads changes, or worked out again at
+/// each read. What a value is never depends on it, only what it costs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    Memoize,
+    Recompute,
+}
+
+/// The postlude's choice of how the steps of one struct Rust runs are kept, for each kind of
+/// step the Rust generator tells apart (`postlude.keeping` in `graphlang.graph` says what each
+/// is): a few operations on a value Rust passes by value, more work on one, and a value Rust
+/// lends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keeping {
+    pub few: Keep,
+    pub more: Keep,
+    pub lent: Keep,
 }
 
 /// A field an exported struct lists, as Rust reads it.

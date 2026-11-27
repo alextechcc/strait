@@ -51,8 +51,11 @@ pub struct NameDef {
     pub sources: Vec<Source>,
     pub state: RefCell<DefState>,
     pub used: Cell<bool>,
-    /// A name of the library (`prelude.graph`), not of the program.
+    /// A name of the library (`graphlang.graph`), not of the program.
     pub lib: bool,
+    /// The library's `include "main.graph" as main;`: a name of the library whose braces
+    /// are read where the program's own statements are (`load_library`).
+    pub in_program: bool,
     pub span: Span,
     /// The file it is written in: 0 for the program's own, else an included file's scope
     /// (section 3: a file is a scope of its own).
@@ -707,6 +710,17 @@ impl Ev {
                 )
             })?;
         for item in &lib.items {
+            // `include "main.graph" as main;` (book, "The prelude"): the program being
+            // compiled is the file `main.graph`, and `main` is its statements as one struct,
+            // as `include … as` makes one: `main: { a: ^a, b: ^b, … }` for its names `a`,
+            // `b`, …, read where its statements are, so each field is the program's own value
+            // (nothing is worked out twice)
+            if let ast::Item::Include(inc) = item {
+                if let (Some(as_name), "main.graph") = (&inc.as_name, inc.file.as_str()) {
+                    self.load_main(&as_name.name)?;
+                }
+                continue;
+            }
             if let ast::Item::Statement(s) = item {
                 if let Some(n) = s.left.as_name() {
                     let s = Rc::new(s.clone());
@@ -720,6 +734,7 @@ impl Ev {
                                 state: RefCell::new(DefState::Todo),
                                 used: Cell::new(false),
                                 lib: true,
+                                in_program: false,
                                 span: Span::call_site(),
                                 scope: 0,
                             }));
@@ -739,6 +754,40 @@ impl Ev {
         Ok(())
     }
 
+    /// The library's name for the program (`include "main.graph" as name;`): a struct of a
+    /// field for each name the program's own file defines, each the program's value of it.
+    fn load_main(&mut self, name: &str) -> R<()> {
+        let mut names: Vec<String> = self.defs[..self.n_user]
+            .iter()
+            .filter(|d| !d.lib && d.scope == 0)
+            .map(|d| d.name.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        let fields: Vec<String> = names.iter().map(|n| format!("{n}: ^{n}")).collect();
+        let text = format!("{name}: {{ {} }};", fields.join(", "));
+        let parsed = ast::parse_program_str(&text).map_err(|e| {
+            Error::new(e.code, Span::call_site(), format!("in the library's `main`: {}", e.message))
+        })?;
+        let Some(ast::Item::Statement(s)) = parsed.items.into_iter().next() else {
+            return Ok(());
+        };
+        let i = self.defs.len();
+        self.defs.push(Rc::new(NameDef {
+            name: name.to_string(),
+            sources: vec![Source::Stmt(Rc::new(s))],
+            state: RefCell::new(DefState::Todo),
+            used: Cell::new(false),
+            lib: true,
+            in_program: true,
+            span: Span::call_site(),
+            scope: 0,
+        }));
+        self.lib_by_name.insert(name.to_string(), i);
+        self.by_name.entry(name.to_string()).or_insert(i);
+        Ok(())
+    }
+
     fn add_source_in(&mut self, name: &str, s: Source, span: Span, scope: usize) {
         let table = if scope == 0 {
             &self.by_name
@@ -755,6 +804,7 @@ impl Ev {
                     state: RefCell::new(DefState::Todo),
                     used: Cell::new(false),
                     lib: false,
+                    in_program: false,
                     span,
                     scope,
                 }));
@@ -920,7 +970,7 @@ impl Ev {
         let group = Rc::new(Group::default());
         let mut acc = V::Any;
         // the library's statements are seen from the library's own scope
-        let file = if def.lib {
+        let file = if def.lib && !def.in_program {
             self.lib_env.clone()
         } else {
             self.scope_envs[def.scope].clone()

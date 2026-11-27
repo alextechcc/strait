@@ -3288,3 +3288,30 @@ From DESIGN_EVENTS, "Work this design implies".
   warnings, `W-RANGE-MEMBER`, "Silencing a warning", both checked by
   `s13_the_errors_the_page_prints`), Basic syntax, Doc comments, A REPL; `.._` is `..` in
   the book, the examples, the prelude and `html.graph`.
+
+## 2026-11-27 — `graphlang.graph` and the first pass written in the language (branch `opt-passes`)
+
+Design: `DESIGN_OPTIMIZER.md`; questions 110 to 115.
+
+- **`prelude.graph` is `graphlang.graph`** (a pure `git mv`, then additions at its end): the
+  prelude, `include "main.graph" as main;`, then the postlude. The library loader reads the
+  include as the program's own statements as one struct: `main` is `{ a: ^a, b: ^b, … }`
+  over the names of the program's own file, read in the program's scope (`eval.rs`,
+  `load_main`, `NameDef::in_program`), so `main.x` is the program's very value of `x` and
+  nothing is worked out twice. The postlude's parts are fields of one struct, `postlude`.
+  New names every program sees: `main`, `postlude`, `Memoize`, `Recompute`, `Keeping`.
+- **The first pass: `memoize`.** `postlude.keeping` reads a struct's `memoize` through `main`
+  (`get`) and, when it says none, chooses for each kind of step the generator tells apart:
+  a few operations on a value Rust passes by value `Recompute`, more work `Memoize`, a lent
+  value `Memoize`. The lowering asks it once per struct Rust runs (`lower.rs`,
+  `postlude_keeping`) and hands the generator `GraphExport::keeping`; `lazy.rs` writes a cell
+  or a plain getter as it says. The rule moved from Rust into the language unchanged, so
+  the Rust of a struct that says nothing is what it was. `postlude.properties` (`["memoize"]`)
+  keeps a struct's `memoize` out of its Rust outputs.
+- Tests: `crates/graph/tests/optimizer.rs` (the pass's choices on small programs; the cells
+  each choice makes; `memoize` no output; three builds of one program agreeing as its inputs
+  change). Book: The prelude (the root file), What the compiler makes (`memoize`), Structs
+  Rust runs.
+- Not built: `LRU` (a memo table across values), the error for a `memoize` that is not a
+  `Keeping`, warnings from passes, the mode and pass switches, structs written by
+  `graph_pass` (those that may trap or call templates keep their cells as before).

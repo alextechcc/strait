@@ -1167,3 +1167,56 @@ list_moves: { cur: List, want: List, moved: match [cur, want] {
     },
     _ => [],
 } };
+
+// ======================================================================== the program
+//
+// Every program is this file with the program in the middle (DESIGN_OPTIMIZER.md): the
+// prelude above, the program, then the postlude, which reads the program as data and says how
+// it is to be made. Nothing here is worked out in order: the three parts are one library, and
+// the postlude is worked out only when the code generator reads it.
+
+/// The program being compiled (`main.graph`), as one struct: a field for each name its own
+/// file defines, holding the program's own value of it (as `include "file" as name;` makes
+/// one). The postlude reads the program through it.
+include "main.graph" as main;
+
+// ======================================================================== the postlude
+
+// ---- implementation properties: what a struct may say about how it is made, never what it
+// means. A struct says one by narrowing it (`App: { …, memoize: Recompute }`), or another file
+// does, as a profiler would (`App: { memoize: Memoize };`). Left alone, a property is its whole
+// set, and the postlude's pass for it chooses.
+
+/// A struct's fields, each kept once worked out, until a given it reads changes.
+Memoize: id;
+/// A struct's fields, each worked out again at each read.
+Recompute: id;
+/// How a struct keeps its fields once worked out: its `memoize`.
+Keeping: Memoize | Recompute;
+
+/// What the code generator reads: the passes' choices for the program (`main`). Each pass is
+/// a struct the generator narrows with what it asks about and reads `value` of.
+postlude: {
+    /// The names of the implementation properties: a field of one of these names is said to
+    /// the compiler, and is not one of the struct's outputs in Rust.
+    properties: ["memoize"],
+    /// How the steps of the struct `main` calls `of` are kept, for each kind of step the Rust
+    /// generator tells apart: `few`, a few operations on a value Rust passes by value (a
+    /// number, a Bool, an id); `more`, more work on such a value (a walk of a list, a text
+    /// made); `lent`, a value Rust lends (a text, a list, a struct), which must be kept to be
+    /// lent. The struct's own `memoize`, when it says one, is the choice; else this pass
+    /// chooses: a cell costs about as much as a few operations, so those are worked out again.
+    keeping: {
+        of:     Str,
+        named:  (get: { from: main, at: of }).value,
+        asked:  match named {
+            found: {} => match (get: { from: found, at: "memoize" }).value { k: Keeping => k, _ => None },
+            _         => None,
+        },
+        value: {
+            few:  asked ?? Recompute,
+            more: asked ?? Memoize,
+            lent: Memoize,
+        },
+    },
+};

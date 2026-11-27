@@ -25,7 +25,8 @@ field is to Rust follows from the struct itself:
   so a value outside the set never reaches the struct.
 - **Outputs** are exactly the fields the struct lists that the program works out. Each is a
   getter of the struct, worked out when it is first read, from only the steps it needs, and
-  kept until an input it reads changes. A field that holds a struct is one output, a Rust
+  kept until an input it reads changes (or worked out again at each read: the struct's
+  `memoize`, [What the compiler makes](what-the-compiler-makes.md)). A field that holds a struct is one output, a Rust
   struct named by its definition, of the fields of it worked out as the program runs:
   `pace`'s `speed` is a `Quantity` of its `amount`, lent (`fn speed(&self) -> &Quantity`); a
   text is lent as a `&str`, a number, a Bool or an id given by value. Its known fields are

@@ -5554,3 +5554,143 @@ Book: Copying ("Names inside the copy's braces"), Where a name is looked for, Ma
 generator (`graph-codegen`'s `app.rs`) follows the same rule. Tests: `s03_narrowing`
 (`a_copied_field_is_a_name_in_the_braces`, `the_name_after_dots_keeps_its_outer_meaning`),
 `events.rs` (`a_fold_copies_the_value_before_and_reads_it_by_name`).
+
+## 110. The postlude's names: may a program see `main` and `postlude`? (raised 2026-11-27 with DESIGN_OPTIMIZER.md; built as recommended)
+
+**What it is.** `graphlang.graph` is the prelude, the program (`include "main.graph" as
+main;`) and the postlude, one library. Every library name is seen by the program, so a
+program now sees `main` (itself, as a struct) and `postlude` (the passes).
+
+```graph
+total: main.total + 1;     // reads itself through `main`: a cycle, or a confusing value
+postlude: 3;               // the program's own `postlude`: hides the library's, here only
+```
+
+**What other languages do.** Racket's `#lang` modules and Lean's elaborators see the
+compiler's environment only through an explicit API; Rust's `build.rs` is a separate program
+that cannot see the crate's items; GHC plugins see Core, never the reverse.
+
+**Options.** (a) As built: the postlude is one struct, `postlude`, so it adds two names a
+program can meet; a lint `W-READS-POSTLUDE` warns when a program reads `main` or `postlude`.
+(b) A scope the program cannot reach: names after the include are the library's only. It
+removes the lint but adds a second kind of scope, and "after" is an order the language does
+not otherwise have. (c) Every pass a top-level name: one name per pass in every program's
+way (syntax question K).
+
+**Recommendation: (a).** Built: `main`, `postlude`; the lint is not built yet.
+
+## 111. The default rule (`Sound`) is found by its name: say it on the include instead? (raised 2026-11-27)
+
+**What it is.** The evaluator gives every struct of the program the rule the prelude calls
+`Sound` (`eval.rs`, `module_rule`, by the name). CLAUDE.md now says no rule of the core may
+depend on how a name is spelt. With the program included in the root file, the rule can be
+said where the program comes in.
+
+```graph
+Sound: { k: true for k in r"type" };
+include "main.graph" as main: Sound;    // each struct written in main.graph is narrowed by Sound
+```
+
+**What other languages do.** Rust's crate attributes (`#![deny(...)]`) and Haskell's
+`{-# LANGUAGE … #-}` are said at the top of the file they govern; Racket's `#lang` names the
+language a file is read in.
+
+**Options.** (a) Keep finding it by name (as today). (b) `include "file" as name: Rule;`, a
+rule for every struct written in the file, read from the include. (c) A field of the library
+naming the rule (`module_rule: Sound;`): one more name.
+
+**Recommendation: (b)**: visible where the program is included, the same form for any file,
+and the name `Sound` becomes an ordinary name.
+
+## 112. How does an included library add a pass? (raised 2026-11-27)
+
+**What it is.** `html.graph` knows how pages should be made (which parts can change, what to
+watch); those choices belong in a pass that comes with the library, not in the root's
+postlude.
+
+```graph
+// html.graph
+passes: ^passes | { page_parts: … };   // question 47's widening, applied to the passes
+```
+
+**What other languages do.** GHC: a library ships `RULES` that fire in its users' code;
+MLIR: a dialect registers its own patterns; Rust: procedural macros come with crates, but MIR
+passes do not.
+
+**Options.** (a) The postlude lists every pass, a page pass included; it does nothing for a
+program without a page. (b) A library widens the postlude's passes (question 47's rule (b)).
+(c) A library's own postlude, read beside the root's.
+
+**Recommendation: (a) now, (b) once question 47 is decided**, with the checker of the passes'
+output (DESIGN_OPTIMIZER.md section 3) guarding what a library's pass may say.
+
+## 113. Refining a struct's `memoize` from another file (raised 2026-11-27 with question 79's memoize)
+
+**What it is.** The designer: "write your whole app, and then later, refine your types to
+include these memoize as a profile driven optimizer would emit". Statements about one name
+in one file combine, so in the app's own file `App: { memoize: Memoize };` refines `App`.
+From another file it does not: a statement about an included name makes a new name that hides
+it there (book, "Where a name is looked for").
+
+```graph
+// tuning.graph, written by a profiler
+include "app.graph";
+App: { memoize: Memoize };   // today: a new App, hiding app.graph's, in tuning.graph only
+```
+
+**What other languages do.** GCC/Clang `-fprofile-use` read a profile file beside the code;
+Rust's PGO likewise; Java's JIT decides at run time; C# `[MethodImpl]` attributes are in the
+code.
+
+**Options.** (a) Tuning lines go in the app's own file. (b) Question 47's widening rule lets
+a file add a piece to an included definition (`App: ^App: { memoize: … }`). (c) A tuning file
+is read as more statements of `main.graph` (the root includes it with the program).
+
+**Recommendation: (c)** for the profiler's file (it is the program's own tuning: no new
+scope rule), and (b) if question 47 is decided that way.
+
+## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize)
+
+**What it is.** Two kinds of keeping: one value's fields kept once worked out (what the
+generated `OnceCell`s do), and answers kept across many values of one definition keyed by
+their givens (a memo table: `fib: { n, value: … }` asked for many `n`).
+
+```graph
+App: { …, memoize: Memoize };                   // each field of the one App, kept
+fib: { n: Nat, value: …, memoize: LRU: { capacity: 1000 } };   // answers for the last 1000 n
+```
+
+**What other languages do.** Python's `functools.lru_cache(maxsize=…)` and `cache`; Leptos
+`create_memo` (one value); Java's Caffeine `maximumSize`. "Capacity" or "size" is the usual
+word; "depth" reads as recursion depth.
+
+**Options.** (a) `Memoize` is per value, `LRU: { capacity: Int: > 0 }` the bounded table.
+(b) `Memoize` means both (per value and a table), `LRU` bounds the table. (c) Also an unbounded
+table, `MemoTable`.
+
+**Recommendation: (a)**, `capacity` and `Int: > 0` (no new `PositiveInt`). Built: `Memoize`
+and `Recompute` for structs Rust runs; `LRU` needs a table the generator does not make yet.
+
+## 115. A struct's `memoize` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize)
+
+**What it is.** A struct that writes `memoize: Recompute` has it as a field: `for k: v in s`,
+`data`, `repr` and a closed struct (`Only`) meet it. And a program may already have a field
+called `memoize` meaning something else.
+
+```graph
+App: { n: Int32, double: n * 2, memoize: Recompute };
+[k for k: _ in App]          // ["double", "memoize", "n"]
+```
+
+**What other languages do.** Annotations and attributes (Java, C#, Rust) live beside the
+fields, never among them; Python decorators wrap the function, not its data.
+
+**Options.** (a) A field like any other in the language; kept out of the Rust outputs only,
+through the postlude's `properties` list (built); a `memoize` that is not a `Keeping` is an
+error naming the field. (b) Out of walks too: a walk skips the postlude's properties (a
+special case in `for`). (c) Said outside the braces (question 79's option (d), `build: { App:
+{ memoize: … } }`): no field at all, but not "refine your types" as the designer put it.
+
+**Recommendation: (a)**: no special case in the language; a struct Rust runs cannot have a
+data field called `memoize`. The error for a `memoize` that is not a `Keeping` is not built
+(today it is taken as unsaid).

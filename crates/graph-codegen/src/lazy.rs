@@ -453,9 +453,18 @@ impl<'c> Gen<'c> {
                 });
                 continue;
             }
-            // a few operations on numbers: worked out at each read, no cell (a cell costs as
-            // much as what it would save)
-            if self.is_copy(&tr) && self.is_cheap(t, &p) && constant_time(self, t, &p) {
+            // how the step is kept is the postlude's choice (`postlude.keeping`,
+            // `graphlang.graph`), by the kind of step: worked out at each read, no cell, or
+            // a cell (a value Rust lends is kept, to be lent)
+            let copy = self.is_copy(&tr);
+            let keep = if !copy {
+                ge.keeping.lent
+            } else if self.is_cheap(t, &p) && constant_time(self, t, &p) {
+                ge.keeping.few
+            } else {
+                ge.keeping.more
+            };
+            if copy && keep == graph_compiler::Keep::Recompute {
                 methods.push(quote! {
                     #vis fn #slot(&self) -> #ty {
                         #(#lets)*
