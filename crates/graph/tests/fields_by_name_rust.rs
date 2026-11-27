@@ -65,7 +65,7 @@ fn a_name_chosen_as_the_program_runs_is_a_match_on_the_text() {
 #[test]
 fn the_evaluator_and_rust_agree() {
     use pick::*;
-    let prices: graph::Map<String, i32> =
+    let prices: Prices =
         [("tea".to_string(), 3)].into_iter().collect();
     let p = Point { x: 1, y: 2, z: 3 };
     for k in ["x", "y", "z"] {

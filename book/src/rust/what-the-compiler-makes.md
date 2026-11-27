@@ -24,6 +24,8 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
 | `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
 | `T \| None` | `Option<T>` |
+| a struct whose names arrive with it, like `Prices: { k: Int32 for k in Str }`, that the program only looks names up in | `HashMap<String, i32>`, named as the program names the set (`pub type Prices = HashMap<String, i32>;`) |
+| a number worked out as the program runs | the narrowest of `i32`, `i64` and `i128` that holds every value it can have (`len` of `[T; <= 4]` is an `i32`, a sum of four `Int32`s an `i64`) |
 | `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each id |
 | a `Template`, such as an `Html` | its `value`, a `String` |
 | a choice of ids, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |

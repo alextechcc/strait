@@ -23,7 +23,8 @@
 
 use core::cell::OnceCell;
 use core::convert::Infallible;
-use graph_runtime::{Map, Refusal};
+use graph_runtime::Refusal;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Hash)]
 pub struct Point {
@@ -54,6 +55,9 @@ impl K {
     }
 }
 
+/// `Prices`: a price for each name, the names arriving with the value.
+pub type Prices = HashMap<String, i32>;
+
 /// `flat`: the fields `x` and `z` of `p`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PickFlat {
@@ -70,7 +74,7 @@ pub struct Pick {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PickInputs {
     pub p: Point,
-    pub prices: Map<String, i32>,
+    pub prices: Prices,
     pub item: String,
     pub k: K,
 }
@@ -128,7 +132,7 @@ graph_runtime::impl_graph!(Pick, PickInputs, PickOutputs, Infallible, ok);
 
 #[test]
 fn a_field_is_read_by_the_name_held_in_k() {
-    let prices: Map<String, i32> = [("tea".to_string(), 3)].into_iter().collect();
+    let prices: Prices = [("tea".to_string(), 3)].into_iter().collect();
     let mut g = Pick::new(PickInputs {
         p: Point { x: 1, y: 2, z: 3 },
         prices,

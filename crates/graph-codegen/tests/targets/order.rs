@@ -13,9 +13,9 @@
 //!   the two structs, `prices` a `HashMap` (its keys arrive while the program runs; rule
 //!   12). `Order` then tests nothing: `new` cannot fail.
 //! - **A struct's known field is an associated `const`** (`Circle::KIND`), stored nowhere.
-//! - **Exact, in the narrowest type** (book, "What the compiler makes": a range is held by
-//!   the narrowest integer that holds it). `count` is in `0..=4`: a `u8`. `pieces` sums at most
-//!   four `qty`s, each in `1..=i32::MAX`: at most `4 * (2^31 - 1)`, a `u64`. `cost` sums at
+//! - **Exact, in the narrowest of `i32`, `i64` and `i128` that holds the value** (README,
+//!   "Conventions", 4). `count` is in `0..=4`: an `i32`. `pieces` sums at most four `qty`s,
+//!   each in `1..=i32::MAX`: at most `4 * (2^31 - 1)`, past `i32`, an `i64`. `cost` sums at
 //!   most four `qty * price`s, each within `±2^62`: up to `±2^64`, past `i64`, so an `i128`,
 //!   each product made in `i64` (exact) and widened once.
 //! - **A cell only for what costs.** `label` and `slip` make a text, and `cost` looks each
@@ -207,9 +207,9 @@ mod order {
 
     #[derive(Clone, Debug, PartialEq)]
     pub struct OrderOutputs {
-        pub count: u8,
+        pub count: i32,
         pub label: String,
-        pub pieces: u64,
+        pub pieces: i64,
         pub cost: i128,
         pub area: f64,
         pub post: &'static str,
@@ -257,8 +257,8 @@ mod order {
         }
 
         /// `items.len`: at most 4.
-        pub fn count(&self) -> u8 {
-            self.inputs.items.get().len() as u8
+        pub fn count(&self) -> i32 {
+            self.inputs.items.get().len() as i32
         }
 
         /// `f"{code} x{count}"`.
@@ -267,8 +267,8 @@ mod order {
         }
 
         /// The `qty`s summed (0 for no lines: the empty sum).
-        pub fn pieces(&self) -> u64 {
-            self.inputs.items.get().iter().map(|i| i.qty as u64).sum()
+        pub fn pieces(&self) -> i64 {
+            self.inputs.items.get().iter().map(|i| i64::from(i.qty)).sum()
         }
 
         /// Each line at its price, a name with no price costing nothing, summed.

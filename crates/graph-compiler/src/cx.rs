@@ -253,6 +253,9 @@ pub struct Cx {
     /// `repr_of`, kept: the types with a Rust representation, and those without.
     pub repr_memo: std::collections::BTreeMap<Rc<Desc>, crate::graph::Repr>,
     pub repr_none: std::collections::BTreeSet<Rc<Desc>>,
+    /// (codegen loop 6) The sets of maps Rust gives whose every value the program only looks
+    /// up in: Rust's `HashMap` (`repr_of`), not the persistent `Map`.
+    pub hash_map_descs: std::collections::BTreeSet<Rc<Desc>>,
     /// For each exact term that may not be whole: how large the integers of its numerator,
     /// its denominator and the work making it can be (`facts::RatBound`), or `None` when
     /// nothing bounds them.

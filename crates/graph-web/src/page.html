@@ -3610,7 +3610,9 @@ function drawApp() {
   const box = $("apexports"); if (!box) return;
   const xs = appExports(), kind = runner.last?.kind ?? null;
   // a program on events is its `App`: one section of its own, where events are handed in
-  if (kind === "Events") xs.unshift({ name:"App", ins:[], outs:[], events:true });
+  // (also with one's own Rust made from it: the section holds the chooser to go back)
+  const eventsFit = (runner.last?.kinds || []).some(k => k.kind === "Events" && k.fits);
+  if (kind === "Events" || (kind === "custom" && eventsFit)) xs.unshift({ name:"App", ins:[], outs:[], events:true });
   const none = $("apnone");
   none.hidden = !!xs.length || (!flow.data && !flow.error);
   if (!xs.length) none.innerHTML = flow.error && !flow.data

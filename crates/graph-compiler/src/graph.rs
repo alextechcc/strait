@@ -143,6 +143,14 @@ fn int_for(lo: &Rat, hi: &Rat) -> Option<IntTy> {
 impl Cx {
     /// The Rust form of a set (book section 12's table), kept once worked out.
     pub fn repr_of(&mut self, d: &Rc<Desc>, span: Span) -> R<Repr> {
+        // (codegen loop 6) a set of maps only ever looked up in: Rust's `HashMap`
+        match self.repr_of_kept(d, span) {
+            Ok(Repr::Map(k, v)) if self.hash_map_descs.contains(d) => Ok(Repr::HashMap(k, v)),
+            r => r,
+        }
+    }
+
+    fn repr_of_kept(&mut self, d: &Rc<Desc>, span: Span) -> R<Repr> {
         if let Some(r) = self.repr_memo.get(d) {
             return Ok(r.clone());
         }

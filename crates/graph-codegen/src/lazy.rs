@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::book::InfoKind;
+use graph_compiler::value::ListOp;
 
 impl<'c> Gen<'c> {
     /// The struct, demand-driven: its type items, its `impl` pushed to the helpers. `None`
@@ -62,6 +63,45 @@ impl<'c> Gen<'c> {
         // (a door left is one this way of writing does not take)
         if ge.doors.iter().any(|d| !no_door.contains(&d.0)) {
             return Ok(None);
+        }
+        // (codegen loop 6, README "Conventions" 5) a map of a set the program names is that
+        // name: an alias of the map's type, written once
+        // (codegen loop 6) how long an input's set lets it be
+        self.port_len_max.clear();
+        for (i, tpl) in ge.doors.clone() {
+            if let Some(b) = self.cx.templates[tpl].body {
+                if let Some(n) = test_len_max(self, tpl, b) {
+                    self.port_len_max.insert(i, n);
+                }
+            }
+        }
+        self.port_alias.clear();
+        for (i, port) in ge.ports.iter().enumerate() {
+            if self.port_nt.contains_key(&i) {
+                continue;
+            }
+            let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
+            if !matches!(pr, Repr::Map(..) | Repr::HashMap(..)) {
+                continue;
+            }
+            let Some(set) = self.set_of.iter().find(|x| x.0 == ge.rust_name && !x.1 && x.2 == i).map(|x| x.3.clone())
+            else {
+                continue;
+            };
+            let name = graph_compiler::book::lower::upper_camel(&set);
+            let ty = self.ty(&pr);
+            // (the program's name for the set is the set's to take, as `newtype`'s is: the
+            // store the compiler keeps for it is written as no item of its own)
+            let taken = self.names.newtypes.iter().any(|x| x.1 == name) || self.plain_types.iter().any(|t| t.name == name);
+            if taken {
+                continue;
+            }
+            let id = format_ident!("{}", name, span = port.span);
+            if !self.names.out_types.iter().any(|x| x.0 == name) {
+                let doc = format!(" `{set}`, the set the program names.");
+                self.names.out_types.push((name, quote!(#[doc = #doc] pub type #id = #ty;)));
+            }
+            self.port_alias.insert(i, id);
         }
         let any_check = !ge.checks.is_empty();
         self.port_fields = ge.ports.iter().map(|p| Ident::new(&p.name, p.span)).collect();
@@ -755,7 +795,7 @@ impl<'c> Gen<'c> {
             let user = Ident::new(&port.name, port.span);
             let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
             all_copy &= self.is_copy(&pr);
-            let given_ty = match self.port_nt.get(&i) {
+            let given_ty = match self.port_nt.get(&i).or(self.port_alias.get(&i)) {
                 Some(id) => quote!(#id),
                 None => self.ty(&pr),
             };
@@ -939,10 +979,11 @@ impl<'c> Gen<'c> {
             let setter = format_ident!("set_{}", port.name, span = port.span);
             let i = ge.ports.iter().position(|q| q.name == port.name).unwrap();
             let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
-            // a list or a text as anything that becomes one
-            let (arg, conv) = match self.port_nt.get(&i) {
+            // a list or a text as anything that becomes one; a map as it is (README,
+            // "Conventions" 5), named as the program names its set
+            let (arg, conv) = match self.port_nt.get(&i).or(self.port_alias.get(&i)) {
                 Some(id) => (quote!(v: #id), quote!()),
-                None if self.is_copy(&pr) => {
+                None if self.is_copy(&pr) || matches!(pr, Repr::HashMap(..)) => {
                     let t = self.ty(&pr);
                     (quote!(v: #t), quote!())
                 }
@@ -1055,7 +1096,7 @@ impl<'c> Gen<'c> {
             }
             let x = Ident::new(&port.name, port.span);
             let pr = self.cx.repr_of(&port.ty, port.span).ok()?;
-            let ty = match self.port_nt.get(&i) {
+            let ty = match self.port_nt.get(&i).or(self.port_alias.get(&i)) {
                 Some(id) => quote!(#id),
                 None => self.ty(&pr),
             };
@@ -1370,6 +1411,31 @@ fn constant_time(g: &mut Gen, t: TermId, p: &Plan) -> bool {
         let term = g.cx.terms[x as usize].clone();
         let flat_at = |g: &mut Gen, y: TermId| g.repr(y).is_ok_and(|r| flat(g, &r, 0));
         let ok = match &term {
+            // (codegen loop 6) a walk of a list its set keeps short (`[Item; <= 4]`), each
+            // member's work a few operations, is a few operations too; nothing is made
+            Term::Each(EachKind::Map | EachKind::Filter | EachKind::All, tpl, args)
+                if list_len_max(g, args[0]).is_some_and(|n| n <= SHORT_WALK) && !g.tpl_recurses(*tpl) =>
+            {
+                match g.cx.templates[*tpl].body {
+                    Some(b) => {
+                        let inside = constant_time(g, b, p);
+                        if inside {
+                            // (the body is its own work: its terms are not this step's)
+                            stack.extend(args.iter().skip(1).copied());
+                            stack.push(args[0]);
+                            seen.insert(x);
+                            continue;
+                        }
+                        false
+                    }
+                    None => false,
+                }
+            }
+            Term::Prim(Op::List(ListOp::Sum | ListOp::Contains), a)
+                if a.first().is_some_and(|l| list_len_max(g, *l).is_some_and(|n| n <= SHORT_WALK)) =>
+            {
+                true
+            }
             Term::Call(..) | Term::Each(..) | Term::Extern(..) => false,
             Term::Prim(
                 Op::List(_)
@@ -1413,6 +1479,54 @@ fn constant_time(g: &mut Gen, t: TermId, p: &Plan) -> bool {
         stack.extend(term.children());
     }
     true
+}
+
+/// (codegen loop 6) The longest a walk may be and still be a few operations: a cell costs a
+/// test and a store, about what eight additions of numbers cost.
+pub(crate) const SHORT_WALK: u64 = 8;
+
+/// (codegen loop 6) The most members the list `t` can have, when something bounds it: an
+/// input whose set says so (its test `len <= n`), a list of known length, or a walk of such a
+/// list (as long as it, or shorter).
+pub(crate) fn list_len_max(g: &Gen, t: TermId) -> Option<u64> {
+    match &g.cx.terms[t as usize] {
+        Term::Cast(y) => list_len_max(g, *y),
+        Term::Each(EachKind::Map | EachKind::Filter, _, args) => list_len_max(g, args[0]),
+        Term::Port(i) => g.port_len_max.get(i).copied(),
+        _ => match &*g.cx.term_desc[t as usize] {
+            graph_compiler::value::Desc::VecT(items, None) => Some(items.len() as u64),
+            _ => None,
+        },
+    }
+}
+
+/// (codegen loop 6) What a set's test says of the length of its value (parameter 0 of
+/// `tpl`): `len <= n` (or `< n`), alone or with other tests that must hold too.
+pub(crate) fn test_len_max(g: &Gen, tpl: usize, t: TermId) -> Option<u64> {
+    let is_len_of_param = |x: TermId| {
+        let mut x = x;
+        while let Term::Cast(y) = g.cx.terms[x as usize] {
+            x = y;
+        }
+        matches!(&g.cx.terms[x as usize], Term::Prim(Op::Len, a)
+            if matches!(g.cx.terms[a[0] as usize], Term::Param(tp, 0) if tp == tpl))
+    };
+    let num = |x: TermId| match &g.cx.terms[x as usize] {
+        Term::Const(graph_compiler::value::Value::Num(n)) if n.is_integer() => n.to_integer().try_into().ok(),
+        _ => None,
+    };
+    match &g.cx.terms[t as usize] {
+        Term::Cast(y) => test_len_max(g, tpl, *y),
+        // `a and b`: either one's bound holds
+        Term::Select(c, a, b) if g.cx.term_const_bool(*b) == Some(false) => {
+            [test_len_max(g, tpl, *c), test_len_max(g, tpl, *a)].into_iter().flatten().min()
+        }
+        Term::Prim(Op::Le, a) if a.len() == 2 && is_len_of_param(a[0]) => num(a[1]).and_then(|n: i64| u64::try_from(n).ok()),
+        Term::Prim(Op::Lt, a) if a.len() == 2 && is_len_of_param(a[0]) => {
+            num(a[1]).and_then(|n: i64| u64::try_from(n - 1).ok())
+        }
+        _ => None,
+    }
 }
 
 /// Whether a value of this Rust type is copied, compared or matched in a few operations: a

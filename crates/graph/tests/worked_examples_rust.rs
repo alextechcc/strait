@@ -265,8 +265,8 @@ fn s18_6() {
     use grader::*;
     assert!(Percent::new(101).is_err());
     let mut g = Grader::new(GraderInputs { p: Percent::new(70).unwrap() });
-    assert_eq!(*g.value(), Grade::High);
+    assert_eq!(g.value(), Grade::High);
     assert!(Percent::new(-1).is_err());
     g.set_p(Percent::new(10).unwrap());
-    assert_eq!(*g.value(), Grade::Low);
+    assert_eq!(g.value(), Grade::Low);
 }
