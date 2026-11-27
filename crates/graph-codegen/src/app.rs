@@ -44,6 +44,9 @@ use std::rc::Rc;
 type R<T> = Result<T, Error>;
 
 fn not_built<T>(at: Span, what: impl Into<String>) -> R<T> {
+    if std::env::var_os("GRAPH_APP_TRACE").is_some() {
+        eprintln!("{}", std::backtrace::Backtrace::force_capture());
+    }
     Err(Error::new(
         "E-UNSUPPORTED",
         at,
@@ -93,6 +96,8 @@ struct KindDef<'a> {
 /// A live thing: a statement made with `Receiver` or `Sender`.
 struct Thing<'a> {
     name: &'a str,
+    /// Where its statement is written.
+    span: Span,
     obj: Rc<Obj<'a>>,
     /// It has an id of its own (`{ id }`): it can be addressed.
     id: bool,
@@ -241,7 +246,7 @@ impl<'a> Model<'a> {
                         given: Vec::new(),
                     });
                     m.thing_of.insert(name, m.things.len());
-                    m.things.push(Thing { name, obj, id: own, receiver, sender });
+                    m.things.push(Thing { name, span: st.span, obj, id: own, receiver, sender });
                 } else if own && entity {
                     m.outside_of.insert(name, m.outside.len());
                     m.outside.push(name);
@@ -398,23 +403,47 @@ impl<'a> Env<'a> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Num {
     Int(i128),
-    Float(f64),
+    /// An exact number that is not whole: numerator and denominator (`> 1`), in lowest terms.
+    Ratio(i128, i128),
+}
+
+fn gcd(a: i128, b: i128) -> i128 {
+    if b == 0 { a.abs() } else { gcd(b, a % b) }
 }
 
 impl Num {
     fn parse(text: &str) -> Option<Num> {
         let t: String = text.chars().filter(|c| *c != '_').collect();
-        if t.contains(['.', 'e', 'E']) {
-            t.parse().ok().map(Num::Float)
-        } else {
-            t.parse().ok().map(Num::Int)
+        if t.contains(['e', 'E']) {
+            return None;
+        }
+        match t.split_once('.') {
+            None => t.parse().ok().map(Num::Int),
+            Some((a, b)) => {
+                let d = 10i128.checked_pow(b.len() as u32)?;
+                let neg = a.starts_with('-');
+                let whole: i128 = a.trim_start_matches('-').parse().unwrap_or(0);
+                let frac: i128 = if b.is_empty() { 0 } else { b.parse().ok()? };
+                let n = whole.checked_mul(d)?.checked_add(frac)?;
+                Some(Num::of(if neg { -n } else { n }, d))
+            }
+        }
+    }
+    /// `n / d`, in lowest terms.
+    fn of(n: i128, d: i128) -> Num {
+        let g = gcd(n, d).max(1);
+        let (n, d) = if d < 0 { (-n / g, -d / g) } else { (n / g, d / g) };
+        if d == 1 { Num::Int(n) } else { Num::Ratio(n, d) }
+    }
+    fn parts(self) -> (i128, i128) {
+        match self {
+            Num::Int(i) => (i, 1),
+            Num::Ratio(n, d) => (n, d),
         }
     }
     fn f(self) -> f64 {
-        match self {
-            Num::Int(i) => i as f64,
-            Num::Float(f) => f,
-        }
+        let (n, d) = self.parts();
+        n as f64 / d as f64
     }
 }
 
@@ -440,6 +469,9 @@ enum Ty {
     Vec(Box<Ty>),
     /// An id: of a thing the program names, or one the host made (`Id`).
     Id,
+    /// The library's `Numeric`: an exact number or a float of either kind
+    /// (`graph_std::Numeric`).
+    Numeric,
 }
 
 /// A value worked out at run time: Rust tokens and their type.
@@ -575,6 +607,37 @@ struct State<'a> {
     kinds: Vec<usize>,
     ty_name: Ident,
     event_name: Ident,
+    /// Its step may have no value (`Numeric` arithmetic): `Option`.
+    fallible: bool,
+    /// Its start, where it is no `const` (written in `App::new`).
+    init: Option<TokenStream>,
+}
+
+impl State<'_> {
+    /// Its value is a type the expansion makes (an `enum` of ids, a struct of several
+    /// fields): the start is a `const INIT` and the step a `fn step` of it; else they are
+    /// free (`{def}_step`).
+    fn hosted(&self) -> bool {
+        self.fields.len() != 1 || matches!(self.fields[0].1, Ty::Tags(_))
+    }
+    fn step_fn(&self) -> Ident {
+        format_ident!("{}_step", snake(&self.def))
+    }
+}
+
+fn snake(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c.is_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// A generated `enum` of ids.
@@ -614,6 +677,8 @@ struct Lowering<'a> {
     signal: RefCell<Option<NeedsKeeping<'a>>>,
     /// Set when `before` is read (in `Init`: a value that reads its own earlier value).
     before_read: StdCell<bool>,
+    /// Set when Rust is written that may have no value (`?`).
+    fallible: StdCell<bool>,
     /// The things whose state before the event is read while sending (`let before = …`).
     befores: RefCell<BTreeSet<usize>>,
     /// The deliveries being written, to find cycles: (kind, thing).
@@ -635,6 +700,7 @@ impl<'a> Lowering<'a> {
             outs: RefCell::new(Vec::new()),
             signal: RefCell::new(None),
             before_read: StdCell::new(false),
+            fallible: StdCell::new(false),
             befores: RefCell::new(BTreeSet::new()),
             stack: RefCell::new(Vec::new()),
         }
@@ -787,7 +853,7 @@ impl<'a> Lowering<'a> {
         if let Some((_, v)) = o.given.iter().rev().find(|(n, _)| n == name) {
             return Some(FDef::Given(v.clone()));
         }
-        let mut set: Option<(&'a ast::Expr, Env<'a>)> = None;
+        let mut set: Option<(SetSrc<'a>, Env<'a>)> = None;
         let mut found = None;
         'pieces: for p in o.pieces.iter().rev() {
             for en in p.entries.iter().rev() {
@@ -795,9 +861,9 @@ impl<'a> Lowering<'a> {
                 let env = self.piece_env(p, o);
                 match &st.left {
                     ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) if n.name == name => {
-                        if self.set_only(&st.right, &p.env) {
+                        if self.set_only(&st.right, &env) {
                             if set.is_none() {
-                                set = Some((&st.right, env));
+                                set = Some((SetSrc::Expr(&st.right), env));
                             }
                             continue;
                         }
@@ -808,8 +874,9 @@ impl<'a> Lowering<'a> {
                         if let Some(fp) = fields.iter().find(|f| f.field.name == name) {
                             if set.is_none() {
                                 set = match &fp.pattern.kind {
-                                    ast::PatternKind::Test(e) => Some((e, env.clone())),
-                                    ast::PatternKind::Within { set, .. } => Some((set, env.clone())),
+                                    ast::PatternKind::Test(e) => Some((SetSrc::Expr(e), env.clone())),
+                                    ast::PatternKind::Within { set, .. } => Some((SetSrc::Expr(set), env.clone())),
+                                    ast::PatternKind::Name(n) if self.names_something(&n.name, &env) => Some((SetSrc::Name(n), env.clone())),
                                     _ => None,
                                 };
                             }
@@ -837,6 +904,19 @@ impl<'a> Lowering<'a> {
     /// Whether an expression only says a set (`[Event; _]`, `_`, `Str`, `Address`): a field
     /// written so is given its value elsewhere.
     fn set_only(&self, e: &ast::Expr, env: &Env<'a>) -> bool {
+        // a name of a local or a field is a value
+        if let ast::ExprKind::Name(n) = &e.kind {
+            let mut cur = env.0.clone();
+            while let Some(f) = cur {
+                match &f.kind {
+                    FrameKind::Lib => break,
+                    FrameKind::Locals(binds) if binds.iter().any(|(x, _)| *x == n.name) => return false,
+                    FrameKind::Obj(o) if self.has_field(o, &n.name) => return false,
+                    _ => {}
+                }
+                cur = f.up.0.clone();
+            }
+        }
         self.set_only_at(e, env_is_lib(env), 0)
     }
 
@@ -1055,13 +1135,19 @@ impl<'a> Lowering<'a> {
         }
         self.before_read.set(false);
         let init = self.eval_def(d, &Moment::Init)?;
+        // and as one member arrives (its fields not known): whether `before` is read then
+        if let Some(&k) = self.kinds_of(&hist).first() {
+            let fields = self.m.kinds[k].fields.iter().map(|(f, _)| (f.to_string(), SV::Unknown("a probe"))).collect();
+            let e = SV::Event(Rc::new(EventV { kind: k, fields, to: None }));
+            let _ = self.eval_def(d, &Moment::Heard { thing: t, event: e, send: false });
+        }
         let reads_before = self.before_read.get();
         let set = d.set();
         let thing_name = self.m.things[t].name;
         if reads_before {
             let def = d.origin().unwrap_or(thing_name).to_string();
             let ty = match &set {
-                Some((e, env)) => self.ty_of_set(e, env, &def, name)?,
+                Some((e, env)) => self.ty_of_src(*e, env, &def, name)?,
                 None => self.ty_of_value(&init, at)?,
             };
             // the state of this definition over this history
@@ -1079,6 +1165,8 @@ impl<'a> Lowering<'a> {
                             kinds,
                             ty_name: format_ident!("{}State", camel(&def)),
                             event_name: format_ident!("{}Event", camel(&def)),
+                            fallible: false,
+                            init: None,
                         });
                         states.len() - 1
                     }
@@ -1109,7 +1197,7 @@ impl<'a> Lowering<'a> {
             return Ok(kept.len() - 1);
         }
         let ty = match &set {
-            Some((e, env)) => self.ty_of_set(e, env, thing_name, name)?,
+            Some((e, env)) => self.ty_of_src(*e, env, thing_name, name)?,
             None => self.ty_of_value(&init, at)?,
         };
         let mut kept = self.kept.borrow_mut();
@@ -1227,7 +1315,14 @@ impl<'a> Lowering<'a> {
                 self.before_read.set(true);
                 Ok(SV::NoneV)
             }
-            Moment::Step { state, .. } => Ok(SV::State(Rc::new(StateV { ts: quote!(self), state: *state, over: Vec::new() }))),
+            Moment::Step { state, .. } => {
+                let ts = if self.states.borrow()[*state].hosted() { quote!(self) } else { quote!(before) };
+                Ok(SV::State(Rc::new(StateV { ts, state: *state, over: Vec::new() })))
+            }
+            Moment::Heard { thing, send: false, .. } if Some(*thing) == o.thing.get() => {
+                self.before_read.set(true);
+                Ok(SV::Unknown("`before` while what is kept is worked out"))
+            }
             Moment::Heard { thing, event, send: true } if Some(*thing) == o.thing.get() => {
                 let fits = self.member(&h, event, m)?.is_some();
                 if !fits {
@@ -1278,7 +1373,7 @@ impl<'a> Lowering<'a> {
                 let v = self.eval(x, env, m)?;
                 match v {
                     SV::Num(Num::Int(i)) => Ok(SV::Num(Num::Int(-i))),
-                    SV::Num(Num::Float(f)) => Ok(SV::Num(Num::Float(-f))),
+                    SV::Num(Num::Ratio(n, d)) => Ok(SV::Num(Num::Ratio(-n, d))),
                     other => {
                         let (ts, ty) = self.rust_num(&other, e.span)?;
                         Ok(SV::rust(quote!(-#ts), ty))
@@ -1552,6 +1647,9 @@ impl<'a> Lowering<'a> {
             }
             B::Compare(c) => {
                 let ty = self.common_ty(&a, &b, e.span)?;
+                if ty == Ty::Numeric {
+                    return self.numeric_compare(c, &a, &b, e.span);
+                }
                 let x = self.to_rust(&a, &ty, left.span)?;
                 let y = self.to_rust(&b, &ty, right.span)?;
                 let o = compare_op(c);
@@ -1566,6 +1664,17 @@ impl<'a> Lowering<'a> {
                 }
                 let x = self.to_rust(&a, &ty, left.span)?;
                 let y = self.to_rust(&b, &ty, right.span)?;
+                if ty == Ty::Numeric {
+                    // `None` where a `Float32` meets a `Float64`: the value has none
+                    let m = match op {
+                        B::Add => quote!(plus),
+                        B::Sub => quote!(minus),
+                        B::Mul => quote!(times),
+                        _ => return not_built(e.span, "a division of numbers of the library's `Numeric`"),
+                    };
+                    self.fallible.set(true);
+                    return Ok(SV::rust(quote!(#x.#m(#y)?), ty));
+                }
                 let ts = match op {
                     B::Add => quote!(#x + #y),
                     B::Sub => quote!(#x - #y),
@@ -1580,11 +1689,39 @@ impl<'a> Lowering<'a> {
         }
     }
 
+    /// `a op b` where one of the two is a `Numeric` worked out at run time and the other an
+    /// exact number known when compiling: compared exactly, a NaN comparing as nothing.
+    fn numeric_compare(&self, c: ast::Compare, a: &SV<'a>, b: &SV<'a>, at: Span) -> R<SV<'a>> {
+        use ast::Compare as C;
+        let (x, k, c) = match (a, b) {
+            (SV::Num(k), x) => (x, *k, match c { C::Lt => C::Gt, C::Le => C::Ge, C::Gt => C::Lt, C::Ge => C::Le, o => o }),
+            (x, SV::Num(k)) => (x, *k, c),
+            _ => return not_built(at, "a comparison of two numbers of the library's `Numeric` worked out at run time"),
+        };
+        let xs = match x {
+            SV::Rust(r) => r.ts.clone(),
+            other => self.to_rust(other, &Ty::Numeric, at)?,
+        };
+        let (n, d) = k.parts();
+        let (n, d) = (Literal::i128_unsuffixed(n), Literal::i128_unsuffixed(d));
+        let o = quote!(::core::cmp::Ordering);
+        let pat = match c {
+            C::Eq => quote!(Some(#o::Equal)),
+            C::Lt => quote!(Some(#o::Less)),
+            C::Le => quote!(Some(#o::Less | #o::Equal)),
+            C::Gt => quote!(Some(#o::Greater)),
+            C::Ge => quote!(Some(#o::Greater | #o::Equal)),
+            C::Ne => return Ok(SV::rust(quote!(!matches!(#xs.cmp_ratio(#n, #d), Some(#o::Equal))), Ty::Bool)),
+        };
+        Ok(SV::rust(quote!(matches!(#xs.cmp_ratio(#n, #d), #pat)), Ty::Bool))
+    }
+
     /// The Rust type two operands are worked out in.
     fn common_ty(&self, a: &SV<'a>, b: &SV<'a>, at: Span) -> R<Ty> {
         let ta = self.ty_of_value(a, at).ok();
         let tb = self.ty_of_value(b, at).ok();
         Ok(match (ta, tb) {
+            (Some(Ty::Numeric), _) | (_, Some(Ty::Numeric)) => Ty::Numeric,
             (Some(Ty::F64), _) | (_, Some(Ty::F64)) => Ty::F64,
             (Some(Ty::Str), _) | (_, Some(Ty::Str)) => Ty::Str,
             (Some(Ty::I32), Some(Ty::I32)) => Ty::I64,
@@ -2176,11 +2313,30 @@ impl<'a> Lowering<'a> {
     fn ty_of_set(&self, e: &'a ast::Expr, env: &Env<'a>, place: &str, field: &str) -> R<Ty> {
         let mut alts = Vec::new();
         flatten_either(e, &mut alts);
+        let mut names = Vec::new();
+        for a in alts {
+            match &a.kind {
+                ast::ExprKind::Name(n) => names.push(n),
+                _ => return not_built(a.span, format!("the set of `{field}` in Rust")),
+            }
+        }
+        self.ty_of_names(&names, e.span, env, place, field)
+    }
+
+    fn ty_of_src(&self, src: SetSrc<'a>, env: &Env<'a>, place: &str, field: &str) -> R<Ty> {
+        match src {
+            SetSrc::Expr(e) => self.ty_of_set(e, env, place, field),
+            SetSrc::Name(n) => self.ty_of_names(&[n], n.span, env, place, field),
+        }
+    }
+
+    /// The Rust type of a set written as names joined by `|`.
+    fn ty_of_names(&self, alts: &[&ast::Name], at: Span, env: &Env<'a>, place: &str, field: &str) -> R<Ty> {
         let mut none = false;
         let mut tags = Vec::new();
         let mut others = Vec::new();
-        for a in alts {
-            if let ast::ExprKind::Name(n) = &a.kind {
+        for n in alts {
+            {
                 let lib = env_is_lib(env);
                 if n.name == "None" && matches!(self.m.defs("None", lib), Some((_, true))) {
                     none = true;
@@ -2193,7 +2349,8 @@ impl<'a> Lowering<'a> {
                 let ty = match n.name.as_str() {
                     "Int" | "Int64" => Some(Ty::I64),
                     "Int32" => Some(Ty::I32),
-                    "Numeric" | "Rational" | "Float64" => Some(Ty::F64),
+                    "Float64" => Some(Ty::F64),
+                    "Numeric" => Some(Ty::Numeric),
                     "Str" => Some(Ty::Str),
                     "Bool" => Some(Ty::Bool),
                     "Id" => Some(Ty::Id),
@@ -2211,12 +2368,12 @@ impl<'a> Lowering<'a> {
                     continue;
                 }
             }
-            return not_built(a.span, format!("the set of `{field}` in Rust"));
+            return not_built(n.span, format!("the set of `{field}` in Rust"));
         }
         let base = match (tags.is_empty(), others.len()) {
             (false, 0) => Ty::Tags(self.tag_enum(tags, place, field)),
             (true, 1) => others.remove(0),
-            _ => return not_built(e.span, format!("the set of `{field}` in Rust: a choice of values of different kinds")),
+            _ => return not_built(at, format!("the set of `{field}` in Rust: a choice of values of different kinds")),
         };
         Ok(if none { Ty::Opt(Box::new(base)) } else { base })
     }
@@ -2250,7 +2407,7 @@ impl<'a> Lowering<'a> {
     fn ty_of_value(&self, v: &SV<'a>, at: Span) -> R<Ty> {
         Ok(match v {
             SV::Num(Num::Int(_)) => Ty::I64,
-            SV::Num(Num::Float(_)) => Ty::F64,
+            SV::Num(Num::Ratio(..)) => Ty::Numeric,
             SV::Text(_) => Ty::Str,
             SV::Bool(_) => Ty::Bool,
             SV::Rust(r) => r.ty.clone(),
@@ -2317,6 +2474,7 @@ impl<'a> Lowering<'a> {
                 quote!(#n)
             }
             Ty::KindId => quote!(Kind),
+            Ty::Numeric => quote!(::graph_std::Numeric),
             Ty::Id => {
                 self.id_enum.set(true);
                 quote!(Id)
@@ -2330,7 +2488,7 @@ impl<'a> Lowering<'a> {
 
     fn is_copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Vec(_) | Ty::Event(_) => false,
+            Ty::Str | Ty::Vec(_) | Ty::Event(_) | Ty::Numeric => false,
             Ty::Opt(x) => self.is_copy(x),
             Ty::State(s) => self.states.borrow()[*s].fields.iter().all(|(_, t)| self.is_copy(t)),
             _ => true,
@@ -2356,11 +2514,16 @@ impl<'a> Lowering<'a> {
             }
             (SV::Num(n), Ty::I32 | Ty::I64) => match n {
                 Num::Int(i) => Ok(Literal::i128_unsuffixed(*i).into_token_stream()),
-                Num::Float(_) => not_built(at, "a number that is not whole where a whole number is wanted"),
+                Num::Ratio(..) => not_built(at, "a number that is not whole where a whole number is wanted"),
             },
             (SV::Num(n), Ty::F64) => {
                 let f = n.f();
                 Ok(Literal::f64_unsuffixed(f).into_token_stream())
+            }
+            (SV::Num(n), Ty::Numeric) => {
+                let (a, b) = n.parts();
+                let (a, b) = (Literal::i128_unsuffixed(a), Literal::i128_unsuffixed(b));
+                Ok(quote!(::graph_std::Numeric::ratio(#a, #b)))
             }
             (SV::Text(s), Ty::Str) => {
                 if s.is_empty() {
@@ -2498,16 +2661,23 @@ impl<'a> Lowering<'a> {
     }
 }
 
+/// A set written for a field: an expression, or a name a pattern says (`{ value: Numeric }`).
+#[derive(Clone, Copy)]
+enum SetSrc<'a> {
+    Expr(&'a ast::Expr),
+    Name(&'a ast::Name),
+}
+
 /// What `field_def` finds, with the set its field is written with, if one is.
 enum FDef<'a> {
-    Expr { expr: &'a ast::Expr, env: Env<'a>, piece: Piece<'a>, set: Option<(&'a ast::Expr, Env<'a>)> },
+    Expr { expr: &'a ast::Expr, env: Env<'a>, piece: Piece<'a>, set: Option<(SetSrc<'a>, Env<'a>)> },
     /// A field taken apart from a value: `{ state: … }: match …`.
-    Part { expr: &'a ast::Expr, field: String, env: Env<'a>, piece: Piece<'a>, set: Option<(&'a ast::Expr, Env<'a>)> },
+    Part { expr: &'a ast::Expr, field: String, env: Env<'a>, piece: Piece<'a>, set: Option<(SetSrc<'a>, Env<'a>)> },
     Given(SV<'a>),
 }
 
 impl<'a> FDef<'a> {
-    fn with_set(mut self, s: Option<(&'a ast::Expr, Env<'a>)>) -> FDef<'a> {
+    fn with_set(mut self, s: Option<(SetSrc<'a>, Env<'a>)>) -> FDef<'a> {
         match &mut self {
             FDef::Expr { set, .. } | FDef::Part { set, .. } => {
                 if set.is_none() {
@@ -2527,7 +2697,7 @@ impl<'a> FDef<'a> {
     fn origin(&self) -> Option<&'a str> {
         self.piece().and_then(|p| p.origin)
     }
-    fn set(&self) -> Option<(&'a ast::Expr, Env<'a>)> {
+    fn set(&self) -> Option<(SetSrc<'a>, Env<'a>)> {
         match self {
             FDef::Expr { set, .. } | FDef::Part { set, .. } => set.clone(),
             FDef::Given(_) => None,
@@ -2676,25 +2846,15 @@ fn static_compare(c: ast::Compare, a: &SV<'_>, b: &SV<'_>) -> Option<bool> {
 
 fn static_arith(op: ast::BinOp, a: Num, b: Num) -> Option<Num> {
     use ast::BinOp as B;
-    match (a, b) {
-        (Num::Int(x), Num::Int(y)) => match op {
-            B::Add => x.checked_add(y).map(Num::Int),
-            B::Sub => x.checked_sub(y).map(Num::Int),
-            B::Mul => x.checked_mul(y).map(Num::Int),
-            B::Rem if y != 0 => Some(Num::Int(x.rem_euclid(y))),
-            _ => None,
-        },
-        _ => {
-            let (x, y) = (a.f(), b.f());
-            match op {
-                B::Add => Some(Num::Float(x + y)),
-                B::Sub => Some(Num::Float(x - y)),
-                B::Mul => Some(Num::Float(x * y)),
-                B::Div => Some(Num::Float(x / y)),
-                _ => None,
-            }
-        }
-    }
+    let ((an, ad), (bn, bd)) = (a.parts(), b.parts());
+    Some(match op {
+        B::Add => Num::of(an.checked_mul(bd)?.checked_add(bn.checked_mul(ad)?)?, ad.checked_mul(bd)?),
+        B::Sub => Num::of(an.checked_mul(bd)?.checked_sub(bn.checked_mul(ad)?)?, ad.checked_mul(bd)?),
+        B::Mul => Num::of(an.checked_mul(bn)?, ad.checked_mul(bd)?),
+        B::Div if bn != 0 && (ad != 1 || bd != 1) => Num::of(an.checked_mul(bd)?, ad.checked_mul(bn)?),
+        B::Rem if ad == 1 && bd == 1 && bn != 0 => Num::Int(an.rem_euclid(bn)),
+        _ => return None,
+    })
 }
 
 fn compare_op(c: ast::Compare) -> TokenStream {
@@ -2830,15 +2990,39 @@ impl<'a> Lowering<'a> {
                 _ => {
                     let s: usize = f.unwrap().parse().unwrap();
                     let ev = self.as_steps(s, e, at)?;
-                    if self.befores.borrow().contains(&t) {
-                        out.push(quote!(let before = self.#name; self.#name = before.step(#ev);));
+                    let (hosted, fallible, step_fn, copy) = {
+                        let states = self.states.borrow();
+                        let st = &states[s];
+                        (st.hosted(), st.fallible, st.step_fn(), st.fields.iter().all(|(_, t)| self.is_copy(t)))
+                    };
+                    let keep_before = self.befores.borrow().contains(&t);
+                    let now = if keep_before {
+                        out.push(if copy { quote!(let before = self.#name;) } else { quote!(let before = self.#name.clone();) });
+                        if copy { quote!(before) } else { quote!(before.clone()) }
+                    } else if copy {
+                        quote!(self.#name)
                     } else {
-                        out.push(quote!(self.#name = self.#name.step(#ev);));
+                        quote!(self.#name.clone())
+                    };
+                    let call = if hosted { quote!(#now.step(#ev)) } else { quote!(#step_fn(#now, #ev)) };
+                    if fallible {
+                        let r = self.refusal_name(t);
+                        out.push(quote!(match #call { Some(v) => self.#name = v, None => return Err(*self.refused.insert(#r)) }));
+                    } else {
+                        out.push(quote!(self.#name = #call;));
                     }
                 }
             }
         }
         Ok(out)
+    }
+
+    /// The refusal a thing's state gives once it has no value (`ROOM_VALUE_NONE`).
+    fn refusal_name(&self, t: usize) -> Ident {
+        let thing = self.m.things[t].name;
+        let fields = self.states.borrow().iter().find(|s| s.things.contains(&t)).map(|s| s.fields.iter().map(|(f, _)| f.clone()).collect::<Vec<_>>()).unwrap_or_default();
+        let what = if fields.len() == 1 { format!("{thing}_{}", fields[0]) } else { thing.to_string() };
+        format_ident!("{}_NONE", what.to_uppercase())
     }
 
     /// `place = v`, as Rust: a text set to `""` is cleared.
@@ -2988,6 +3172,16 @@ impl<'a> Lowering<'a> {
                     return Ok(quote!());
                 }
                 let s = &c.scrut;
+                // a match on a Bool that sends on one side: an `if`
+                if c.arms.len() == 2 && c.arms.iter().all(|(_, g, _)| g.is_none()) {
+                    let pats: Vec<String> = c.arms.iter().map(|(p, _, _)| p.to_string()).collect();
+                    let empty: Vec<bool> = c.arms.iter().map(|(_, _, x)| matches!(x, SV::List(l) if l.is_empty())).collect();
+                    if let (["true", "false"] | ["false", "true"], [true, false] | [false, true]) = (pats.iter().map(String::as_str).collect::<Vec<_>>().as_slice(), empty.as_slice()) {
+                        let i = usize::from(empty[0]);
+                        let body = self.send_all(&c.arms[i].2, from, at)?;
+                        return Ok(if pats[i] == "true" { quote!(if #s { #body }) } else { quote!(if !#s { #body }) });
+                    }
+                }
                 Ok(quote!(match #s { #(#arms)* }))
             }
             SV::NoneV => Ok(quote!()),
@@ -3173,6 +3367,7 @@ impl<'a> Lowering<'a> {
             (st.things[0], st.fields.clone(), st.ty_name.clone(), st.event_name.clone(), st.kinds.clone())
         };
         let obj = self.m.things[t0].obj.clone();
+        self.fallible.set(false);
         let ev = SV::rust(quote!(event), Ty::Steps(s));
         let m = Moment::Step { state: s, event: ev };
         // the start, and one step
@@ -3181,6 +3376,9 @@ impl<'a> Lowering<'a> {
         for (f, ty) in &fields {
             let Some(d) = self.field_def(&obj, f) else { return not_built(sp(), format!("the state's field `{f}`")) };
             let v0 = self.eval_def(&d, &Moment::Init)?;
+            if std::env::var_os("GRAPH_APP_DEBUG").is_some() {
+                eprintln!("state {f}: init {} ty {:?}", describe(&v0), ty);
+            }
             init.push(self.to_rust(&v0, ty, sp())?);
             let v = self.eval_def(&d, &m)?;
             next.push(self.to_rust(&v, ty, sp())?);
@@ -3216,7 +3414,9 @@ impl<'a> Lowering<'a> {
         let def = self.states.borrow()[s].def.clone();
         let doc_ev = format!(" The kinds a `{def}` steps on.");
         let all_copy = fields.iter().all(|(_, t)| self.is_copy(t)) && copy_ev;
-        let cnst = if all_copy { quote!(const) } else { quote!() };
+        let fallible = self.fallible.get();
+        let hosted = self.states.borrow()[s].hosted();
+        let cnst = if all_copy && !fallible { quote!(const) } else { quote!() };
         let (ty_item, init_v, next_v) = if fields.len() == 1 {
             (quote!(), init.remove(0), next.remove(0))
         } else {
@@ -3233,11 +3433,46 @@ impl<'a> Lowering<'a> {
             let doc = format!(" What a `{def}` keeps.");
             (
                 quote!(#[doc = #doc] #derive pub struct #ty_name { #(#fs),* }),
-                quote!(Self { #(#names: #init),* }),
-                quote!(Self { #(#names: #next),* }),
+                quote!(#ty_name { #(#names: #init),* }),
+                quote!(#ty_name { #(#names: #next),* }),
             )
         };
         let host = if fields.len() == 1 { self.ty_tokens(&fields[0].1) } else { quote!(#ty_name) };
+        let me = if hosted { quote!(Self) } else { host.clone() };
+        let (ret, next_v) = if fallible { (quote!(Option<#me>), quote!(Some(#next_v))) } else { (me, next_v) };
+        {
+            let mut states = self.states.borrow_mut();
+            states[s].fallible = fallible;
+            states[s].init = if all_copy { None } else { Some(init_v.clone()) };
+        }
+        let doc_step = " One step: the value after `event`, from the value before it.";
+        let items = if hosted {
+            let init_item = if all_copy {
+                quote!(#[doc = " The start: `Init`'s arm."] pub const INIT: Self = #init_v;)
+            } else {
+                quote!()
+            };
+            quote! {
+                impl #host {
+                    #init_item
+                    #[doc = #doc_step]
+                    #[must_use]
+                    pub #cnst fn step(self, event: #event_name) -> #ret {
+                        #next_v
+                    }
+                }
+            }
+        } else {
+            let f = self.states.borrow()[s].step_fn();
+            let doc = format!(" One step of a `{def}`: the value after `event`, from the value before it.");
+            quote! {
+                #[doc = #doc]
+                #[must_use]
+                pub #cnst fn #f(before: #host, event: #event_name) -> #ret {
+                    #next_v
+                }
+            }
+        };
         Ok(quote! {
             #[doc = #doc_ev]
             #ev_derive
@@ -3245,16 +3480,7 @@ impl<'a> Lowering<'a> {
 
             #ty_item
 
-            impl #host {
-                /// The start: `Init`'s arm.
-                pub const INIT: Self = #init_v;
-
-                /// One step: the value after `event`, from the value before it.
-                #[must_use]
-                pub #cnst fn step(self, event: #event_name) -> Self {
-                    #next_v
-                }
-            }
+            #items
         })
     }
 
@@ -3281,7 +3507,12 @@ impl<'a> Lowering<'a> {
                         let _ = self.keep_form(&h, &f, move || What::List(hh), Ty::Vec(Box::new(elem)), SV::list(Vec::new()), sp());
                     }
                     Ok(_) => {}
-                    Err(_) => self.kept.borrow_mut().truncate(before),
+                    Err(e) => {
+                        if std::env::var_os("GRAPH_APP_DEBUG").is_some() {
+                            eprintln!("keep_all {}.{f}: {}", self.m.things[t].name, e.message);
+                        }
+                        self.kept.borrow_mut().truncate(before)
+                    }
                 }
             }
         }
@@ -3304,7 +3535,7 @@ impl<'a> Lowering<'a> {
         let shape = |l: &Lowering<'a>| {
             (
                 l.kept.borrow().len(),
-                l.states.borrow().iter().map(|s| s.fields.len()).sum::<usize>(),
+                l.states.borrow().iter().map(|s| s.fields.len() + 100 * usize::from(s.fallible)).sum::<usize>(),
                 l.outs.borrow().iter().map(|o| (o.kind, o.to, o.dynamic, o.from.len())).collect::<Vec<_>>(),
             )
         };
@@ -3455,7 +3686,10 @@ impl<'a> Lowering<'a> {
                 What::State(s) => {
                     let st = &self.states.borrow()[*s];
                     let host = if st.fields.len() == 1 { self.ty_tokens(&st.fields[0].1) } else { let n = &st.ty_name; quote!(#n) };
-                    quote!(#host::INIT)
+                    match &st.init {
+                        Some(i) => i.clone(),
+                        None => quote!(#host::INIT),
+                    }
                 }
                 _ => self.to_rust(&c.init, &c.ty, sp())?,
             };
@@ -3465,6 +3699,25 @@ impl<'a> Lowering<'a> {
             let doc = format!(" {doc}");
             fields.push(quote!(#[doc = #doc] #n: #ty));
             inits.push(quote!(#n: None));
+        }
+        // a state that may have no value: once it has none, every event is refused
+        let mut refusals = Vec::new();
+        let fallible = self.states.borrow().iter().any(|s| s.fallible);
+        if fallible {
+            for st in self.states.borrow().iter().filter(|s| s.fallible) {
+                for &t in &st.things {
+                    let n = self.refusal_name(t);
+                    let thing = self.m.things[t].name;
+                    let fs = st.fields.iter().map(|(f, _)| format!("`{f}`")).collect::<Vec<_>>().join(", ");
+                    let reason = format!("{fs} has no value: a `Float32` met a `Float64`");
+                    let doc = format!(" `{thing}` with no value: what `handle` gives from the event that made it so on.");
+                    let (line, col) = ast::line_col(self.m.things[t].span);
+                    let (line, col) = (line as u32, col as u32);
+                    refusals.push(quote!(#[doc = #doc] pub const #n: ::graph_runtime::Refusal = ::graph_runtime::Refusal::new(#thing, "events_in", #reason, #line, #col);));
+                }
+            }
+            fields.push(quote!(#[doc = " The refusal every event gets once a value has none."] refused: Option<::graph_runtime::Refusal>));
+            inits.push(quote!(refused: None));
         }
         let app_struct = if fields.is_empty() {
             quote!(#[derive(Clone, Debug)] pub struct App;)
@@ -3483,12 +3736,19 @@ impl<'a> Lowering<'a> {
             } else {
                 quote!(match event { #(#arms)* _ => {} })
             };
-            if arms_push || has_watches {
-                quote!(let mut out = Vec::new(); #m #call out)
+            let body = if arms_push || has_watches {
+                quote!(let mut out = Vec::new(); #m #call)
             } else {
-                quote!(#m Vec::new())
+                quote!(#m)
+            };
+            let out = if arms_push || has_watches { quote!(out) } else { quote!(Vec::new()) };
+            if fallible {
+                quote!(if let Some(r) = self.refused { return Err(r); } #body Ok(#out))
+            } else {
+                quote!(#body #out)
             }
         };
+        let handle_ret = if fallible { quote!(Result<Vec<Out>, ::graph_runtime::Refusal>) } else { quote!(Vec<Out>) };
         let new_body = if has_watches {
             quote!(let mut app = #make; let mut out = Vec::new(); app.watches(&mut out); (app, out))
         } else {
@@ -3524,6 +3784,7 @@ impl<'a> Lowering<'a> {
             pub enum Out { #(#out_vs),* }
 
             #from_fn
+            #(#refusals)*
 
             /// The program running: what each thing keeps.
             #app_struct
@@ -3536,7 +3797,7 @@ impl<'a> Lowering<'a> {
                 }
 
                 /// Hands in one event, handles what it causes, and gives what was sent outside.
-                pub fn handle(&mut self, event: In) -> Vec<Out> {
+                pub fn handle(&mut self, event: In) -> #handle_ret {
                     #handle_body
                 }
 

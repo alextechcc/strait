@@ -680,7 +680,7 @@ const APP: &[&str] = &[
     "pub enum In {",
     "pub enum Out {",
     "pub fn new() -> (Self, Vec<Out>)",
-    "pub fn handle(&mut self, event: In) -> Vec<Out>",
+    "pub fn handle(&mut self, event: In) ->",
 ];
 
 fn check_app(name: &str, ceiling: f64, wanted: &[&str]) {
@@ -751,6 +751,30 @@ fn events_http_against_its_target() {
     check_app("events_http", EVENTS_HTTP, &["Reply { to: Id, status: i32, body: String }", "Host(u64)"]);
 }
 
+#[test]
+fn events_filter_against_its_target() {
+    check_app(
+        "events_filter",
+        EVENTS_FILTER,
+        &[
+            // the library's `Numeric`, exact or a float of either kind
+            "Reading { to: To, value: ::graph_std::Numeric }",
+            "pub fn exp_filter_step(",
+            "-> Result<Vec<Out>, ::graph_runtime::Refusal>",
+            "None => return Err(*self.refused.insert(ROOM_VALUE_NONE)),",
+        ],
+    );
+}
+
+#[test]
+fn events_alarm_against_its_target() {
+    check_app(
+        "events_alarm",
+        EVENTS_ALARM,
+        &["self.room.cmp_ratio(30, 1)", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
+    );
+}
+
 // The ceilings of the programs on events: where the generator is, each the ratio rounded up.
 const EVENTS_COUNTER: f64 = 0.88;
 const EVENTS_DOOR: f64 = 0.99;
@@ -759,3 +783,5 @@ const EVENTS_FORM: f64 = 1.15;
 const EVENTS_VIEWER: f64 = 0.87;
 const EVENTS_TIMER: f64 = 1.07;
 const EVENTS_HTTP: f64 = 0.96;
+const EVENTS_FILTER: f64 = 0.78;
+const EVENTS_ALARM: f64 = 0.83;

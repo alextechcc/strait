@@ -49,7 +49,7 @@ pub mod text;
 
 pub use ratio::Ratio;
 #[cfg(feature = "alloc")]
-pub use ratio::{BigInt, BigRational};
+pub use ratio::{BigInt, BigRational, Numeric};
 
 pub use list::{ListIter, ListParts, ListStore, ListView, Slice, SliceView};
 pub use pool::PoolVec;
