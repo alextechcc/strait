@@ -2569,7 +2569,7 @@ stages, each with the workspace's tests.
   `listens_to`, `[]` unless given, read with a `match`), `Receiver`, `Sender`
   (`events_out` only), `Watch`, `ConditionChanged`, `When`, `Init`, `Machine` (`on` a list of
   kinds; `states` copies the value with `^steps[0..n]`), `files`, `clock`, `browser`,
-  `Connected`, `Start`. OPEN_QUESTIONS 98 records the choices the design did not make.
+  `Connected`, `Start`. OPEN_QUESTIONS 99 records the choices the design did not make.
 - **The runtime:** `graph_compiler::book::events::App` (`new`, `with_files`, `handle`,
   `reply`, `show`, `log`, `set_limit`). It keeps the log as plain data and compiles the program
   again for each event it handles, with the log up to that event given to the library's

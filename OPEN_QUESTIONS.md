@@ -1793,7 +1793,7 @@ Decided with the designer on paper. The full design, with twelve worked cases, i
 page "Events In, Events Out" (`DESIGN_EVENTS.md`, approved 2026-11-27, which supersedes the
 names below: `Receiver` for `Listener` and `Recipient`, `Machine` with `before` and `states`
 for `last`). **Built 2026-11-27** in the evaluator (`book/events.rs`, the library's
-`events.graph`); points found while building it are question 98.
+`events.graph`); points found while building it are question 99.
 
 - **The whole interface to Rust is events in, events out.** `App::new()` hands in the event
   `Start`; `app.handle(e)` hands in one event and returns the events addressed to the outside
@@ -5153,7 +5153,7 @@ apart](book/src/data/taking-apart.md). Not done: the REPL's and the editor's lis
 a statement makes still read the left as written (`Int32` among them for `{ x: Int32 }: p;`).
 
 
-## 98. Events: points found while building the runtime (raised 2026-11-27; built with the answers below, yours to confirm)
+## 99. Events: points found while building the runtime (raised 2026-11-27; built with the answers below, yours to confirm)
 
 **What it is.** Building `DESIGN_EVENTS.md` in the evaluator (`book/events.rs`, the library's
 `events.graph`) needed answers the design does not give, or gives in a way the language as

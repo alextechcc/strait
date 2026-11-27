@@ -56,7 +56,7 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
 Built in the evaluator (2026-11-27): the library (`events.graph`: `Receiver`, `Sender`,
 `Watch`, `When`, `Machine`, the log, the outside world's entities) and the runtime
 (`graph_compiler::book::events::App`: `new`, `handle`, `reply`), cases 1 to 10 and 12.
-Points found while building it: OPEN_QUESTIONS 98. Still to do:
+Points found while building it: OPEN_QUESTIONS 99. Still to do:
 
 - **The generator writes the `App`.** Hand-written targets exist
   (`crates/graph-codegen/tests/targets/events_counter.rs`, `events_door.rs`): one `enum In`
@@ -67,7 +67,7 @@ Points found while building it: OPEN_QUESTIONS 98. Still to do:
 - **The runners on events:** cargo-graph's runner, the web REPL's runner, `htmx-demo` and
   `graph-runtime` still give inputs and read outputs (and kept fields with `next`); each is
   to hand events in and carry out what comes out.
-- **What a step sees, for a machine that reads other things** (OPEN_QUESTIONS 98, point 8):
+- **What a step sees, for a machine that reads other things** (OPEN_QUESTIONS 99, point 8):
   its earlier states are worked out with every other thing as it is now.
 - **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps
   only what its readers still need. The evaluator's runtime keeps the whole log and compiles
