@@ -272,7 +272,7 @@ mod shapes {
         pub fn alternating(&self) -> bool {
             *self.alternating.get_or_init(|| {
                 let mut want_positive = true;
-                for &x in self.inputs.xs.as_slice() {
+                for &x in self.inputs.xs.iter() {
                     if !(if want_positive { x > 0 } else { x < 0 }) {
                         return false;
                     }

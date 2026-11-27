@@ -4469,12 +4469,22 @@ impl<'a> Lowering<'a> {
             fields.push(quote!(#[doc = " How many events one handed-in event may cause (`set_limit`)."] limit: usize));
             inits.push(quote!(limit: ::graph_runtime::EVENT_LIMIT));
         }
+        // (each field starting at its type's default: the struct's `Default`, README rule 9)
+        let all_default = !inits.is_empty() && inits.iter().all(|i| starts_at_default(i));
         let app_struct = if fields.is_empty() {
             quote!(#[derive(Clone, Debug)] pub struct App;)
+        } else if all_default {
+            quote!(#[derive(Clone, Debug, Default)] pub struct App { #(#fields),* })
         } else {
             quote!(#[derive(Clone, Debug)] pub struct App { #(#fields),* })
         };
-        let make = if fields.is_empty() { quote!(Self) } else { quote!(Self { #(#inits),* }) };
+        let make = if fields.is_empty() {
+            quote!(Self)
+        } else if all_default {
+            quote!(Self::default())
+        } else {
+            quote!(Self { #(#inits),* })
+        };
         let has_watches = !pass.watches.is_empty();
         let has_start = !pass.start.is_empty();
         let queued = self.queued.get();
@@ -4702,6 +4712,17 @@ impl<'a> Lowering<'a> {
         };
         Ok(out)
     }
+}
+
+/// Whether a field's start (`name: value`) is its type's `Default`: `0`, `false`, `None`,
+/// an empty `String` or `Vec`.
+fn starts_at_default(init: &TokenStream) -> bool {
+    let v: Vec<proc_macro2::TokenTree> = init.clone().into_iter().collect();
+    let value: String = v.iter().skip(2).map(|t| t.to_string()).collect::<Vec<_>>().join("");
+    let value = value.trim_start_matches("::std::string::").trim_start_matches("::std::vec::");
+    const INTS: &[&str] = &["", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "usize", "isize"];
+    matches!(value, "false" | "None" | "String::new()" | "Vec::new()")
+        || value.strip_prefix('0').is_some_and(|suffix| INTS.contains(&suffix))
 }
 
 fn describe(v: &SV<'_>) -> &'static str {

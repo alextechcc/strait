@@ -684,7 +684,8 @@ fn a_list_one_walk_reads_is_walked_with_it() {
     );
     assert!(!code.contains("Vector"), "{code}");
     assert!(code.contains(". filter (| & x | x . 1 > 2) . map (| x | x . 1)"), "{code}");
-    assert!(code.contains(". filter (| & x | * x > 0) . map (| x | * x as i64 * 2)"), "{code}");
+    // (codegen loop 4: the widening to the sum's type in the same map)
+    assert!(code.contains(". filter (| & x | * x > 0) . map (| x | (* x as i64 * 2) as i128) . sum"), "{code}");
     assert!(code.contains(". map (| x | * x as i64 * 2) . map (| x | x + 1)"), "{code}");
     for s in ["Big", "Total", "Twice"] {
         assert_eq!(fields(&code, s).matches("OnceCell").count(), 1, "{s}: the output's cell only: {code}");
@@ -743,4 +744,84 @@ fn a_step_is_named_for_the_field_it_is() {
     assert_eq!(g.price(), 3);
     g.set_menu_pairs(pairs(&[("tea", 3), ("tea", 4)]));
     assert_eq!(g.price(), -2);
+}
+
+// ---------------------------------------------------------------- codegen loop 4
+
+mod slices {
+    graph::graph! {
+        items: [[Str, Int32]; _];
+        item:  Str;
+        menu:  OrderedMap: { pairs: items };
+        export till: { price: match menu.at {
+            NotUnique => -2,
+            found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+        } };
+        export Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len };
+    }
+}
+
+/// (codegen loop 4, README "Conventions") A step's `fn` and a condition take the slice of a
+/// list a store keeps, not the store, and a store is walked with its own `iter()`.
+#[test]
+fn a_step_takes_the_slice_and_a_store_walks_itself() {
+    let code = expand(
+        r#"items: [[Str, Int32]; _];
+        item:  Str;
+        menu:  OrderedMap: { pairs: items };
+        export till: { price: match menu.at {
+            NotUnique => -2,
+            found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+        } };
+        export Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len };"#,
+    );
+    let squeezed: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(squeezed.contains("fnat(menu_pairs:&[(String,i32"), "{code}");
+    assert!(squeezed.contains("at(self.inputs.menu_pairs.as_slice())"), "{code}");
+    // (the parameter named as the input every call gives it)
+    assert!(squeezed.contains("fncondition(ids:&[i32])"), "{code}");
+    assert!(squeezed.contains("condition(inputs.ids.as_slice())"), "{code}");
+    assert!(!squeezed.contains("as_slice().iter()"), "{code}");
+    assert!(!squeezed.contains("size_hint"), "{code}");
+    use graph::graph_std::VecList;
+    let pairs = |ps: &[(&str, i32)]| VecList::from_vec(ps.iter().map(|(k, v)| (k.to_string(), *v)).collect());
+    let mut g = slices::Till::new(slices::TillInputs { menu_pairs: pairs(&[("tea", 3), ("bun", 2)]), item: "bun".into() });
+    assert_eq!(g.price(), 2);
+    g.set_menu_pairs(pairs(&[("tea", 3), ("tea", 4)]));
+    assert_eq!(g.price(), -2);
+    assert!(slices::Users::new(slices::UsersInputs { ids: VecList::from_vec(vec![1, 2]) }).is_ok());
+    assert!(slices::Users::new(slices::UsersInputs { ids: VecList::from_vec(vec![1, 1]) }).is_err());
+}
+
+mod unnamed {
+    graph::graph! {
+        Count: 0..=999;
+        Inc: id;
+        Reset: id;
+        step: { was: Count, message: Inc | Reset,
+            now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };
+        export step;
+    }
+}
+
+/// (codegen loop 4) A step no field names, with no cell, is written where it is read: no
+/// `fn s41`, no `let s152`.
+#[test]
+fn a_step_no_field_names_is_written_where_it_is_read() {
+    let code = expand(
+        "Count: 0..=999; Inc: id; Reset: id;
+         step: { was: Count, message: Inc | Reset,
+             now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };
+         export step;",
+    );
+    let numbered = code
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|w| w.len() > 1 && w.starts_with('s') && w[1..].chars().all(|c| c.is_ascii_digit()));
+    assert!(!numbered, "{code}");
+    let mut s = unnamed::Step::new(unnamed::StepInputs { was: unnamed::Count::new(998).unwrap(), message: unnamed::StepMessage::Inc });
+    assert_eq!(s.now().get(), 999);
+    s.update(|i| i.was = unnamed::Count::new(999).unwrap());
+    assert_eq!(s.now().get(), 999);
+    s.update(|i| i.message = unnamed::StepMessage::Reset);
+    assert_eq!(s.now().get(), 0);
 }
