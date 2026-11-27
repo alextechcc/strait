@@ -208,9 +208,8 @@ mod monitor {
     }
 
     /// `samples.sum.float / samples.len.float`.
-    fn mean(samples: &Window) -> f64 {
-        let xs = samples.as_slice();
-        f64::from(xs.iter().copied().map(u32::from).sum::<u32>()) / xs.len() as f64
+    fn mean(samples: &[u16]) -> f64 {
+        f64::from(samples.iter().copied().map(u32::from).sum::<u32>()) / samples.len() as f64
     }
 
     const fn same(a: f64, b: f64) -> bool {
@@ -317,7 +316,7 @@ mod monitor {
             self.sensor.get_or_init(|| {
                 #[cfg(test)]
                 ran(&SENSOR_RUNS);
-                let count = mean(&self.inputs.samples);
+                let count = mean(self.inputs.samples.as_slice());
                 let volts = (count - CALIBRATION_0_OFFSET) * CALIBRATION_0_GAIN_VOLTS_PER_COUNT;
                 let p = (volts - SENSOR_ZERO_AMOUNT) / SENSITIVITY_AMOUNT;
                 Channel { count, volts: Volts { amount: volts }, pressure: Pressure { amount: p } }

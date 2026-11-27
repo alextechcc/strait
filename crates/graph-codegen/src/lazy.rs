@@ -195,10 +195,28 @@ impl<'c> Gen<'c> {
             }
         }
 
+        // a text with some characters replaced, only written into other texts (`format`s):
+        // replaced as it is written into each, never made (no cell, no `String`)
+        let slot_readers: BTreeMap<TermId, Vec<TermId>> = p
+            .order
+            .iter()
+            .map(|t| (*t, p.order.iter().copied().filter(|x| p.reads_slots[x].contains(t)).collect()))
+            .collect();
+        let mut displayed: BTreeSet<TermId> = BTreeSet::new();
+        for t in &p.order {
+            if !public.contains_key(t) && !inline.contains(t) && guard_is_true(&p.guards[t]) && self.displayed_only(*t, &slot_readers) {
+                displayed.insert(*t);
+            }
+        }
+        let mut hp = p.clone();
+        for t in &displayed {
+            hp.slots.remove(t);
+        }
+
         // the steps: a cell each, worked out on first read
         self.lazy = true;
         let cx = Ctx {
-            plan: &p,
+            plan: &hp,
             tpl: None,
             leaves: &[],
             ports: &ge.ports,
@@ -239,7 +257,26 @@ impl<'c> Gen<'c> {
         let mut hosted: BTreeSet<TermId> = BTreeSet::new();
         for t in &p.order {
             let rs = readers(t);
-            if read_only.contains(t) {
+            if read_only.contains(t) || displayed.contains(t) {
+                continue;
+            }
+            // a cheap step several steps read, each of which reads every input it reads: worked
+            // out again in each of them (a number or a Bool; one of some known texts has its
+            // own way, a `&'static str` lent at each read) (it is worked out again exactly when one of them is;
+            // a cell costs more than the few operations it saves)
+            let several = rs.len() > 1
+                && !rs.contains(t)
+                && self.repr(*t).is_ok_and(|r| self.is_copy(&r))
+                && !self.is_static_text(*t)
+                && self.is_cheap(*t, &p)
+                && rs.iter().all(|r| inputs_of(*r).is_superset(&inputs_of(*t)));
+            if several
+                && !inline.contains(t)
+                && !in_struct.contains(t)
+                && !read_elsewhere_but_steps(&ge, &roots, t)
+                && guard_is_true(&p.guards[t])
+            {
+                hosted.insert(*t);
                 continue;
             }
             if rs.len() == 1
@@ -256,6 +293,7 @@ impl<'c> Gen<'c> {
                 hosted.insert(*t);
             }
         }
+        self.hosted_steps = hosted.clone();
         let mut bodies: Vec<(TermId, Ident, Repr, TokenStream, TokenStream)> = Vec::new();
         for t in p.order.clone() {
             let slot = self.names.slot_names[&t].clone();
@@ -270,6 +308,7 @@ impl<'c> Gen<'c> {
                 Ok(e) => e,
                 Err(e) => {
                     self.lazy = false;
+                    self.hosted_steps.clear();
                     return Err(e);
                 }
             };
@@ -291,8 +330,13 @@ impl<'c> Gen<'c> {
         let prelude = |t: TermId| -> Vec<TokenStream> {
             let mut need: BTreeSet<TermId> = BTreeSet::new();
             let mut stack: Vec<TermId> = p.reads_slots[&t].iter().copied().collect();
+            let mut through: BTreeSet<TermId> = BTreeSet::new();
             while let Some(x) = stack.pop() {
                 if hosted.contains(&x) && need.insert(x) {
+                    stack.extend(p.reads_slots[&x].iter().copied());
+                }
+                // (a text written where it is read reads what it reads there)
+                if displayed.contains(&x) && through.insert(x) {
                     stack.extend(p.reads_slots[&x].iter().copied());
                 }
             }
@@ -325,7 +369,7 @@ impl<'c> Gen<'c> {
             })
             .collect();
         for (t, slot, tr, ty, body) in bodies.clone() {
-            if hosted.contains(&t) || !live.contains(&t) || read_only.contains(&t) {
+            if hosted.contains(&t) || !live.contains(&t) || read_only.contains(&t) || displayed.contains(&t) {
                 continue;
             }
             let mut pre = prelude(t);
@@ -362,7 +406,7 @@ impl<'c> Gen<'c> {
             // one of some known texts, chosen in a few operations: the text itself, a `&'static
             // str` lent at each read (nothing made, no cell)
             if tr == Repr::Str && self.is_static_text(t) && constant_time(self, t, &p) {
-                let st = self.static_text(t, &cx)?.expect("a known text");
+                let st = use_locals(self.static_text(t, &cx)?.expect("a known text"), &local_copy);
                 let clause = std::mem::take(&mut self.out.clause_lets);
                 methods.push(quote! {
                     #vis fn #slot(&self) -> &'static str {
@@ -480,8 +524,14 @@ impl<'c> Gen<'c> {
                     if let Some(nt) = &out_nt[o] {
                         out_fields.push(quote!(pub #g: #nt));
                         out_inits.push(quote!(#g: self.#g()));
+                        // (said only of what a cell keeps)
+                        let doc = if celled.contains(&root) {
+                            quote!(#[doc = " Worked out on first read, and kept until an input it reads changes."])
+                        } else {
+                            quote!()
+                        };
                         methods.push(quote! {
-                            /// Worked out on first read, and kept until an input it reads changes.
+                            #doc
                             pub fn #g(&self) -> #nt {
                                 #nt(#read)
                             }
@@ -826,6 +876,7 @@ impl<'c> Gen<'c> {
                 let user = Ident::new(&port.name, port.span);
                 let Some(oi) = ge.outputs.iter().position(|o| o.name == port.name) else {
                     self.lazy = false;
+                    self.hosted_steps.clear();
                     return Ok(None);
                 };
                 let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
@@ -868,6 +919,7 @@ impl<'c> Gen<'c> {
             });
         }
         self.lazy = false;
+        self.hosted_steps.clear();
         let ret_unused = quote!();
         let _ = ret_unused;
         // the derives: as before, the struct with `OnceCell`s is `Clone, Debug`
@@ -954,6 +1006,7 @@ impl<'c> Gen<'c> {
         let replaced = inputs_as_params(body.clone(), &mut read)?;
         let mut copies: BTreeMap<String, bool> = BTreeMap::new();
         let (mut params, mut args) = (Vec::new(), Vec::new());
+        let mut slices: Vec<String> = Vec::new();
         for (i, port) in ports.iter().enumerate() {
             if !read.contains(&port.name) {
                 continue;
@@ -965,6 +1018,19 @@ impl<'c> Gen<'c> {
                 None => self.ty(&pr),
             };
             let copy = self.is_copy(&pr);
+            // a list a store keeps, only walked, counted or looked at as a slice: given as
+            // the slice (`&[T]`, as clippy's `ptr_arg` asks of a `&Vec`; README, "Conventions")
+            if !copy && !self.port_nt.contains_key(&i) && known_store(self, &pr) {
+                let marked = format!("__param_{}", port.name);
+                if let (Some(el), true) = (self.list_elem_repr(&pr), slice_reads_only(replaced.clone(), &marked)) {
+                    let et = self.ty(&el);
+                    copies.insert(port.name.clone(), true);
+                    params.push(quote!(#x: &[#et]));
+                    args.push(quote!(self.inputs.#x.as_slice()));
+                    slices.push(marked);
+                    continue;
+                }
+            }
             copies.insert(port.name.clone(), copy);
             if copy {
                 params.push(quote!(#x: #ty));
@@ -974,9 +1040,114 @@ impl<'c> Gen<'c> {
                 args.push(quote!(&self.inputs.#x));
             }
         }
+        let replaced = slices.iter().fold(replaced, |ts, m| unslice(ts, m));
         let body = deref_params(replaced, &copies);
         Some((params, args, body))
     }
+}
+
+/// Whether a type is one of graph-std's stores of a list (`VecList`, `PoolVec`), whose
+/// members are a slice (`as_slice`) and walk themselves as one (`iter`).
+pub(crate) fn known_store(g: &mut Gen, r: &Repr) -> bool {
+    let Repr::Extern(id) = r else { return false };
+    if g.list_elem_repr(r).is_none() {
+        return false;
+    }
+    let p = g.cx.extern_tys[*id].tokens.to_string().replace(' ', "");
+    ["graph_std::VecList<", "graph_std::PoolVec<"]
+        .iter()
+        .any(|k| p.starts_with(k) || p.strip_prefix("::").is_some_and(|q| q.starts_with(k)))
+}
+
+/// The methods a slice has as a store of a list has them.
+const SLICE_METHODS: &[&str] = &["as_slice", "iter", "len", "is_empty"];
+
+/// Whether every read of the marked parameter is `x.m()` or `(&x).m()` with `m` a method a
+/// slice has too (`as_slice` read as the slice itself).
+fn slice_reads_only(ts: TokenStream, marked: &str) -> bool {
+    use proc_macro2::{Delimiter, TokenTree};
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let is_mark = |t: &TokenTree| matches!(t, TokenTree::Ident(i) if i == marked);
+    let method_after = |k: usize| -> bool {
+        matches!(v.get(k), Some(TokenTree::Punct(p)) if p.as_char() == '.')
+            && matches!(v.get(k + 1), Some(TokenTree::Ident(m)) if SLICE_METHODS.contains(&m.to_string().as_str()))
+            && matches!(v.get(k + 2), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis)
+    };
+    for (k, t) in v.iter().enumerate() {
+        match t {
+            TokenTree::Ident(_) if is_mark(t) => {
+                if !method_after(k + 1) {
+                    return false;
+                }
+            }
+            TokenTree::Group(g) => {
+                let inner: Vec<TokenTree> = g.stream().into_iter().collect();
+                let borrowed = g.delimiter() == Delimiter::Parenthesis && borrow_of(&inner, &is_mark);
+                if borrowed {
+                    if !method_after(k + 1) {
+                        return false;
+                    }
+                } else if !slice_reads_only(g.stream(), marked) {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// `&x` or `&*x` of the marked parameter, in parentheses or not.
+fn borrow_of(inner: &[proc_macro2::TokenTree], is_mark: &dyn Fn(&proc_macro2::TokenTree) -> bool) -> bool {
+    use proc_macro2::TokenTree;
+    match inner {
+        // (`((&x))`: the parentheses around it)
+        [TokenTree::Group(g)] if g.delimiter() == proc_macro2::Delimiter::Parenthesis => {
+            borrow_of(&g.stream().into_iter().collect::<Vec<_>>(), is_mark)
+        }
+        [TokenTree::Punct(p), m] => p.as_char() == '&' && is_mark(m),
+        [TokenTree::Punct(p), TokenTree::Punct(d), m] => p.as_char() == '&' && d.as_char() == '*' && is_mark(m),
+        _ => false,
+    }
+}
+
+/// The marked parameter, now a slice: `x.as_slice()` and `(&x).as_slice()` are `x`.
+fn unslice(ts: TokenStream, marked: &str) -> TokenStream {
+    use proc_macro2::{Delimiter, Group, TokenTree};
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let is_mark = |t: &TokenTree| matches!(t, TokenTree::Ident(i) if i == marked);
+    let borrowed = |t: &TokenTree| match t {
+        TokenTree::Group(g) if g.delimiter() == Delimiter::Parenthesis => {
+            let inner: Vec<TokenTree> = g.stream().into_iter().collect();
+            borrow_of(&inner, &is_mark)
+        }
+        _ => false,
+    };
+    let as_slice_at = |k: usize| {
+        matches!(v.get(k), Some(TokenTree::Punct(p)) if p.as_char() == '.')
+            && matches!(v.get(k + 1), Some(TokenTree::Ident(m)) if m == "as_slice")
+            && matches!(v.get(k + 2), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis && g.stream().is_empty())
+    };
+    let mut out: Vec<TokenTree> = Vec::new();
+    let mut k = 0;
+    while k < v.len() {
+        let t = &v[k];
+        if is_mark(t) || borrowed(t) {
+            out.push(TokenTree::Ident(format_ident!("{}", marked)));
+            k += if as_slice_at(k + 1) { 4 } else { 1 };
+            continue;
+        }
+        match t {
+            TokenTree::Group(g) => {
+                let mut ng = Group::new(g.delimiter(), unslice(g.stream(), marked));
+                ng.set_span(g.span());
+                out.push(TokenTree::Group(ng));
+            }
+            t => out.push(t.clone()),
+        }
+        k += 1;
+    }
+    out.into_iter().collect()
 }
 
 /// `self.inputs.x` as `x`, noting each; `None` when anything else of `self` is read.

@@ -212,6 +212,12 @@ fn check_code(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
     for bad in FORBIDDEN_SQUEEZED {
         assert!(!has(code, bad), "{name}: `{bad}` in\n{code}");
     }
+    // (codegen loop 4) a step no field names is named for what it is or written where it
+    // is read: no `fn s41`, no `let s152`
+    let numbered = code
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .find(|w| w.len() > 1 && w.starts_with('s') && w[1..].chars().all(|c| c.is_ascii_digit()));
+    assert!(numbered.is_none(), "{name}: a step named `{}` in\n{code}", numbered.unwrap_or(""));
     // helpers have plain names inside their struct's module: no item is `__`-named
     for line in code.lines() {
         let l = line.trim_start();
@@ -372,6 +378,13 @@ fn page_against_its_target() {
             "db: ::core::cell::OnceCell<HashMap<String, String>>,",
             "comment_into(&mut text, x, cap);",
             "fn class(&self) -> &'static str",
+            // (codegen loop 4) the join written into the text its format makes; the escaped
+            // name written into each part, never made; whether the user is missing worked
+            // out where it is read: the cells are the map and the parts
+            "let mut text = String::from(\"<ul class=\\\"comments\\\">\");",
+            "text.push_str(\"</ul>\");",
+            "cells[db, talk, side, top, view]",
+            "fn db(users: &[(String, String)])",
         ],
     );
 }
@@ -407,7 +420,8 @@ fn clamp_against_its_target() {
             "/// # Errors",
             "pub const fn new(inputs: ClampInputs) -> Result<Self, Refusal>",
             // a range test is a range pattern, a match on ranges range arms
-            "const fn int8(p0: i32) -> bool { matches!(p0, -128..=127) }",
+            // (codegen loop 4: the parameter named as the input every call gives it)
+            "const fn int8(n: i32) -> bool { matches!(n, -128..=127) }",
             "if !int8(inputs.n) {",
             // the program's literal, not `i8::MIN`
             "_ => -128,",
@@ -454,13 +468,14 @@ const STEP_RUN: f64 = 0.98;
 // rounded up to 0.01 (crates/graph-codegen/tests/targets/README.md, "Codegen loop 1").
 // Codegen loop 2 (2026-11-27): lowered again where the generator came closer (README,
 // "Codegen loop 2"); codegen loop 3 too (README, "Codegen loop 3").
+// Codegen loop 4 (README, "Codegen loop 4"): lowered where the generator came closer.
 const TAGGED_CEILING: f64 = 0.67;
-const MONITOR: f64 = 1.00;
-const PAGE: f64 = 0.97;
-const CARD: f64 = 1.00;
+const MONITOR: f64 = 0.98;
+const PAGE: f64 = 0.85;
+const CARD: f64 = 0.99;
 const SCALE_COUNTER: f64 = 1.09;
 const CLAMP_CEILING: f64 = 1.19;
-const LISTS: f64 = 1.17;
+const LISTS: f64 = 1.14;
 const CHOICES: f64 = 1.07;
 // Codegen loop 2: `Amount`'s test is written in its `new`, as the target writes it (no `fn
 // test`), and `prettyplease` lays the `BigRational` comparison out over three lines there: one
@@ -496,7 +511,7 @@ fn lists_against_their_target() {
             "pub struct Xs(graph_std::VecList<(i32, String)>);",
             "const NEXT: [u32;",
             // (the list walked where it is kept)
-            "for x in self.inputs.xs.as_slice().iter()",
+            "for x in self.inputs.xs.iter()",
             // (codegen loop 2) both ends read by a slice pattern
             "[at, rest @ .., back] =>",
         ],
@@ -622,7 +637,7 @@ export till: {
 };
 "#;
 
-const ORDERED_MAP: f64 = 1.37;
+const ORDERED_MAP: f64 = 1.32;
 
 /// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
 /// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
@@ -842,12 +857,13 @@ fn events_todos_against_its_target() {
     );
 }
 
-// The ceilings of the programs on events: where the generator is, each the ratio rounded up.
-const EVENTS_COUNTER: f64 = 0.88;
+// The ceilings of the programs on events: where the generator is, each the ratio rounded up
+// (codegen loop 4: the `App` derives `Default` when each field starts at its type's default).
+const EVENTS_COUNTER: f64 = 0.80;
 const EVENTS_DOOR: f64 = 0.99;
-const EVENTS_PANEL: f64 = 0.94;
-const EVENTS_FORM: f64 = 1.15;
-const EVENTS_VIEWER: f64 = 0.87;
+const EVENTS_PANEL: f64 = 0.84;
+const EVENTS_FORM: f64 = 0.98;
+const EVENTS_VIEWER: f64 = 0.80;
 const EVENTS_TIMER: f64 = 1.07;
 const EVENTS_HTTP: f64 = 0.89;
 const EVENTS_FILTER: f64 = 0.78;
@@ -919,7 +935,7 @@ Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: co
 Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
 export Plain; export Fixed; export Authored; export Thread;
 "#;
-const MEMBERS: f64 = 1.18;
+const MEMBERS: f64 = 1.16;
 
 #[test]
 fn members_against_its_target() {
@@ -952,7 +968,7 @@ Viewer: {
 };
 export Pick; export Viewer;
 "#;
-const PICKS: f64 = 1.18;
+const PICKS: f64 = 1.14;
 
 #[test]
 fn picks_against_its_target() {
@@ -1038,7 +1054,9 @@ step: { was: Count, message: Inc | Reset,
 };
 export step;
 "#;
-const COUNTER: f64 = 0.97;
+// Codegen loop 4: `now`'s steps no field names (`s41`, `s44`) are written where they are
+// read, and `prettyplease` lays the `if` over five lines (0.96 → 0.99).
+const COUNTER: f64 = 0.99;
 
 #[test]
 fn counter_against_its_target() {

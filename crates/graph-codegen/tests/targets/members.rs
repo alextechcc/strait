@@ -20,7 +20,8 @@
 //! writes it for a list Rust gives.
 //!
 //! `Fixed`'s list is a set narrower than its Rust type, so it is a type of its own,
-//! `FixedComments`, whose `new` is the test that was `Fixed`'s door; `Fixed` then has
+//! `Comments` (named for the field, as every set the program does not name is; README,
+//! "Conventions"), whose `new` is the test that was `Fixed`'s door; `Fixed` then has
 //! nothing left to test. (The member struct stays the one `Comment`: what narrows it is
 //! tested where the list is made.) Each struct keeps its inputs once, as given; `count` is
 //! the list's length, read where it is asked for, so nothing else is kept and an update has
@@ -41,8 +42,8 @@ pub struct Comment {
 
 /// `Fixed`'s `comments`: `[{ user: Users, text: Str }; _]`, each `user` 3, 5 or 8.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
-pub struct FixedComments(graph_std::VecList<Comment>);
-impl FixedComments {
+pub struct Comments(graph_std::VecList<Comment>);
+impl Comments {
     /// A list is refused when a member's `user` is not in `Users`.
     pub const REFUSAL: Refusal =
         Refusal::new("[{ user: Users, text: Str }; _]", "", "`user: Users` does not hold for every member", 3, 11);
@@ -121,7 +122,7 @@ mod plain {
 // ================================================================ Fixed: the list is of its set's type
 
 mod fixed {
-    use super::FixedComments;
+    use super::Comments;
     use core::convert::Infallible;
 
     /// `count` reads the list's length only: nothing is kept but the inputs.
@@ -131,7 +132,7 @@ mod fixed {
     }
     #[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
     pub struct FixedInputs {
-        pub comments: FixedComments,
+        pub comments: Comments,
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct FixedOutputs {
@@ -153,7 +154,7 @@ mod fixed {
             f(&mut self.inputs);
         }
         /// `update(|i| i.comments = v)`.
-        pub fn set_comments(&mut self, v: FixedComments) {
+        pub fn set_comments(&mut self, v: Comments) {
             self.update(|i| i.comments = v);
         }
         pub fn count(&self) -> i64 {
@@ -357,12 +358,12 @@ fn a_member_with_nothing_narrowed_is_not_tested() {
 
 #[test]
 fn a_member_narrowed_by_a_constant_set_is_tested_where_the_list_is_made() {
-    let comments = FixedComments::new(list(vec![comment(3, "a"), comment(8, "b")])).unwrap();
+    let comments = Comments::new(list(vec![comment(3, "a"), comment(8, "b")])).unwrap();
     let mut g = Fixed::new(FixedInputs { comments });
     assert_eq!(g.count(), 2);
-    assert_eq!(FixedComments::new(list(vec![comment(4, "c")])), Err(FixedComments::REFUSAL));
-    assert!(FixedComments::new(list(vec![comment(5, "a"), comment(6, "b")])).is_err());
-    g.set_comments(FixedComments::new(list(vec![comment(5, "c")])).unwrap());
+    assert_eq!(Comments::new(list(vec![comment(4, "c")])), Err(Comments::REFUSAL));
+    assert!(Comments::new(list(vec![comment(5, "a"), comment(6, "b")])).is_err());
+    g.set_comments(Comments::new(list(vec![comment(5, "c")])).unwrap());
     assert_eq!(g.count(), 1);
     // the list is kept as given
     assert_eq!(g.inputs().comments.get().as_slice(), [comment(5, "c")]);

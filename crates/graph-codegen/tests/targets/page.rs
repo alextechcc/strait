@@ -85,7 +85,7 @@ mod page {
     }
 
     impl Db {
-        fn new(users: &VecList<(String, String)>) -> Self {
+        fn new(users: &[(String, String)]) -> Self {
             #[cfg(test)]
             ran(&DB_RUNS);
             let mut at = HashMap::with_capacity(users.len());
@@ -94,7 +94,7 @@ mod page {
                     Entry::Vacant(e) => {
                         e.insert(i);
                     }
-                    Entry::Occupied(e) if users.as_slice()[*e.get()].1 != *name => {
+                    Entry::Occupied(e) if users[*e.get()].1 != *name => {
                         at = HashMap::new();
                         break;
                     }
@@ -106,8 +106,8 @@ mod page {
 
         /// The component for `user_id`: its name in `users` (the list this map was made
         /// from), or `None` (`Missing`).
-        fn who<'a>(&self, users: &'a VecList<(String, String)>, user_id: &'a str) -> Who<'a> {
-            let user = self.at.get(user_id).map(|&i| users.as_slice()[i].1.as_str());
+        fn who<'a>(&self, users: &'a [(String, String)], user_id: &'a str) -> Who<'a> {
+            let user = self.at.get(user_id).map(|&i| users[i].1.as_str());
             Who { user_id, user }
         }
     }
@@ -187,8 +187,8 @@ mod page {
             // With one, and something left to keep, the new map is made to compare with.
             if old.users != new.users {
                 if let Some(was) = self.db.take().filter(|_| !(who && talk)) {
-                    let db = Db::new(&new.users);
-                    let differs = |id: &str| was.who(&old.users, id).user != db.who(&new.users, id).user;
+                    let db = Db::new(new.users.as_slice());
+                    let differs = |id: &str| was.who(old.users.as_slice(), id).user != db.who(new.users.as_slice(), id).user;
                     // (what is forgotten anyway is not asked)
                     who = who || differs(&new.selected);
                     talk = talk || new.comments.iter().any(|(author, _)| differs(author));
@@ -223,12 +223,12 @@ mod page {
         }
 
         fn db(&self) -> &Db {
-            self.db.get_or_init(|| Db::new(&self.inputs.users))
+            self.db.get_or_init(|| Db::new(self.inputs.users.as_slice()))
         }
 
         /// The selected user.
         fn who(&self) -> Who<'_> {
-            self.db().who(&self.inputs.users, &self.inputs.selected)
+            self.db().who(self.inputs.users.as_slice(), &self.inputs.selected)
         }
 
         pub fn top(&self) -> &str {
@@ -257,7 +257,7 @@ mod page {
             self.talk.get_or_init(|| {
                 #[cfg(test)]
                 ran(&TALK_RUNS);
-                let (db, users) = (self.db(), &self.inputs.users);
+                let (db, users) = (self.db(), self.inputs.users.as_slice());
                 let mut s = String::from("<ul class=\"comments\">");
                 for (author, words) in self.inputs.comments.iter() {
                     let w = db.who(users, author);
