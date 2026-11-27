@@ -95,7 +95,7 @@ fn reading_the_world() {
 /// Was `#[failure] tag TooBig` with an output of `Result<i64, TooBig>`. The book has no
 /// failure tags: a failure is a plain tag, and an output that is a value or a tag is an
 /// `enum` (section 12).
-const LIMITED: &str = "TooBig: tag;
+const LIMITED: &str = "TooBig: id;
 limit: { x: Int32, value: match x { > 100 => TooBig, v => v } };
 add_limited: { a: Int32, b: Int32, value: match (limit: { x: a }).value {
     TooBig => TooBig,
@@ -123,7 +123,7 @@ fn a_match_passes_failures_up_while_compiling() {
 
 mod failures {
     graph::graph! {
-        TooBig: tag;
+        TooBig: id;
         limit: { x: Int32, value: match x { > 100 => TooBig, v => v } };
         add_limited: { a: Int32, b: Int32, value: match (limit: { x: a }).value {
             TooBig => TooBig,
@@ -250,7 +250,7 @@ fn a_match_that_says_never_has_no_value_for_the_rest() {
 
 /// Was spec 18.3 with `NonZero` and `Keyword`; now a tag for the dimension and the
 /// condition `from.dim == u.dim` (section 3).
-const KM_TO_M: &str = "Length: tag;
+const KM_TO_M: &str = "Length: id;
 Unit: { scale: Rational: > 0, dim: Length };
 Quantity: { value: Float64, unit: Unit };
 km: Unit: { scale: 1000, dim: Length };

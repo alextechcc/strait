@@ -40,7 +40,7 @@ names a `for` in braces gives are data: `+` does not read an `add` given that wa
 an operator is read only from a field written in braces ([Operators](../operators/README.md)).
 
 Two members that give the same name and the same value give one field. When two give one
-name different values, the result is not a struct but the tag `NotUnique`, so a `for` in
+name different values, the result is not a struct but `NotUnique`, so a `for` in
 braces gives the struct or `NotUnique`. Where the compiler can see that no name gets two
 values, the result is known to be the struct, and `NotUnique` does not come into it.
 That is so when the names come straight from the fields of one struct, as in `twice`

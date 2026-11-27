@@ -384,7 +384,7 @@ impl Ev {
             }
         }
         match v {
-            V::Val(Value::Tag(..)) => "a tag".to_string(),
+            V::Val(Value::Tag(..)) => "an id".to_string(),
             V::Struct(_) => "a struct".to_string(),
             V::List(_) | V::Gen(..) => "a list".to_string(),
             _ => {
@@ -1070,7 +1070,7 @@ impl Ev {
             if matches!(&*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
                 format!("`{0}` of this file, the name being worked out", n.name)
             } else if self.is_one_value(i) {
-                format!("`{0}` of this file, which is one value, not a set or a tag", n.name)
+                format!("`{0}` of this file, which is one value, not a set or an id", n.name)
             } else {
                 return;
             }

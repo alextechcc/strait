@@ -24,7 +24,7 @@ use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::rc::Rc;
 
-/// Whether a name is one of the library's tags (`None: tag;` … in `prelude.graph`).
+/// Whether a name is one of the library's tags (`None: id;` … in `prelude.graph`).
 pub fn is_library_tag(name: &str) -> bool {
     thread_local! {
         static NAMES: Vec<String> = match graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE) {
@@ -77,7 +77,7 @@ fn arith_field(op: ast::BinOp) -> &'static str {
 impl Ev {
     // ------------------------------------------------------------------ library tags
 
-    /// One of the library's tags (`None: tag;` … in `prelude.graph`), by name.
+    /// One of the library's tags (`None: id;` … in `prelude.graph`), by name.
     pub fn library_tag(&mut self, name: &str) -> Option<Value> {
         let i = *self.lib_by_name.get(name)?;
         match self.name_value(i) {
@@ -93,7 +93,7 @@ impl Ev {
         let named = name
             .bytes()
             .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-        let key = (usize::MAX, named);
+        let key = (usize::MAX, named, None);
         if let Some(v) = self.made_tags.get(&key) {
             return v.clone();
         }
@@ -162,7 +162,7 @@ impl Ev {
             Side::Number => "a number",
             Side::Text => "a text",
             Side::Bool => "a Bool",
-            Side::Tag => "a tag",
+            Side::Tag => "an id",
             Side::List => "a list",
             Side::Fields => "a struct",
             Side::Unknown => {
@@ -996,7 +996,7 @@ impl Ev {
             Side::Text => "text",
             Side::Bool => "bool",
             Side::List => "list",
-            Side::Tag => "tag",
+            Side::Tag => "id",
             _ => "",
         };
         let set = match super::library::OPERATOR_FIELDS.iter().find(|(k, _, _)| *k == kind) {

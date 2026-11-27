@@ -125,16 +125,16 @@ fn a_part_another_input_decides_is_shown_not_edited() {
 #[test]
 fn what_a_widget_cannot_show_is_checked_live() {
     let app = app();
-    let program = "even: Int32: % 2 == 0;\nid: Int32: > 0;\ncode: Str: r\"[A-Z]{3}\";\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 4];\nhalf: even / 2;\nwho: { id, code, items, n: items.len };\n";
+    let program = "even: Int32: % 2 == 0;\nnum: Int32: > 0;\ncode: Str: r\"[A-Z]{3}\";\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 4];\nhalf: even / 2;\nwho: { num, code, items, n: items.len };\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([["even", 3, "ui"]]));
     let even = input(&f, "even");
     assert!(even["ui"]["checked"].as_str().unwrap().contains("% 2 == 0"), "{even}");
     assert_eq!(even["refusal"]["path"], "even", "{even}");
     assert!(even["value"].is_null());
-    let id = input(&f, "id");
-    assert!(id["ui"]["checked"].is_null(), "{id}");
-    assert_eq!(id["ui"]["min"], "1");
+    let num = input(&f, "num");
+    assert!(num["ui"]["checked"].is_null(), "{num}");
+    assert_eq!(num["ui"]["min"], "1");
     let code = input(&f, "code");
     assert!(code["ui"]["checked"].is_null(), "{code}");
     assert_eq!(code["ui"]["pattern"], "[A-Z]{3}");
@@ -154,7 +154,7 @@ fn what_a_widget_cannot_show_is_checked_live() {
 #[test]
 fn a_set_a_map_is_made_from_is_no_input() {
     let app = app();
-    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers: { id: name for [id, name] in [[UserId, UserName]; _] }: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nshown: (get: { from: users, at: selected }).value;\nk: comments.len;\n";
+    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers: { who: name for [who, name] in [[UserId, UserName]; _] }: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nshown: (get: { from: users, at: selected }).value;\nk: comments.len;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
     let paths: Vec<&str> = f["inputs"].as_array().unwrap().iter().filter_map(|i| i["path"].as_str()).collect();
@@ -165,14 +165,14 @@ fn a_set_a_map_is_made_from_is_no_input() {
     assert_eq!(field(&input(&f, "comments")["ui"]["item"], "author")["pattern"], "u[0-9]+");
 }
 
-/// A pick of one of the ids a map has now (`selected: in [id for id: _ in users]`, the
+/// A pick of one of the ids a map has now (`selected: in [who for who: _ in users]`, the
 /// reactive page's): before the users are given it is typed as an id; once they are, a
 /// dropdown of their ids that follows them; an id no longer among them is refused, not changed.
 #[test]
 fn a_pick_of_the_names_a_map_has_now_follows_the_map() {
     let app = app();
-    let program = "UserId: Str: r\"u[0-9]+\";\nusers: { id: name for [id, name] in [[UserId, Str]; _] }: {};\n\
-                   selected: in [id for id: _ in users];\ncomments: [{ author: in [id for id: _ in users], words: Str }; _];\n\
+    let program = "UserId: Str: r\"u[0-9]+\";\nusers: { who: name for [who, name] in [[UserId, Str]; _] }: {};\n\
+                   selected: in [who for who: _ in users];\ncomments: [{ author: in [who for who: _ in users], words: Str }; _];\n\
                    shown: (get: { from: users, at: selected }).value;\ncount: comments.len;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
@@ -209,10 +209,10 @@ fn a_pick_of_the_names_a_map_has_now_follows_the_map() {
 #[test]
 fn a_name_in_a_texts_hole_is_read() {
     let app = app();
-    let mut sid = notebook(&app, "code: Str;\nid: Int32;\nl: f\"{code}!\";\nexport O: { s: f\"#{id}\" };\n");
+    let mut sid = notebook(&app, "code: Str;\nnum: Int32;\nl: f\"{code}!\";\nexport O: { s: f\"#{num}\" };\n");
     let f = flow(&app, &mut sid, json!([]));
     assert_eq!(input(&f, "code")["ui"]["kind"], "str");
-    assert_eq!(f["exports"][0]["inputs"], json!(["id"]), "{}", f["exports"]);
+    assert_eq!(f["exports"][0]["inputs"], json!(["num"]), "{}", f["exports"]);
 }
 
 /// The sensor (an export, `Sensor`): its kept inputs say so, and each output says which
@@ -281,7 +281,7 @@ fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
     assert_eq!(twice["output"], "42", "{twice}");
 }
 
-const COUNTER: &str = "Count: 0..=999;\nInc: tag;\nReset: tag;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
 
 /// `/api/runner` names every kind with whether it fits, picks the first that fits, and
 /// gives the plain cell and each fitting kind's; a kind that does not fit says why.

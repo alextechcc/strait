@@ -108,7 +108,7 @@ error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since it is not known to ha
 
 A name or a field nothing defines is answered with the one it is a slip of (``help: did you
 mean `width`?``), or with what the same thing is called here when the word is another
-language's: `xs.length` is `xs.len`, `null` is a set with the tag `None` in it, `if` is a
+language's: `xs.length` is `xs.len`, `null` is a set with the id `None` in it, `if` is a
 `match`, and `a = 3` is `a: 3`.
 
 ## Warnings

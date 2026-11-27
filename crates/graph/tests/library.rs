@@ -247,7 +247,7 @@ fn list_fields_of_known_lists() {
 /// carries a value, and `list.take`. Now `.sum`, `.sorted`, sorting by a key with pairs
 /// (section 10), and a `match` on the members that fail; a tag carries no value, so the
 /// failure is a struct naming the first member that failed.
-const MORE: &str = "Negative: tag;
+const MORE: &str = "Negative: id;
 m: { xs: [Int32; _], fs: [Float64; _], names: [Str; _],
     int_total:    xs.sum,
     total:        fs.sum,
@@ -559,7 +559,7 @@ two: 2; deux: 2;
 through_names: (same: { a: { x: Rational, value: x * two }, b: { x: Rational, value: x * deux } }).value;
 A: { value: Int: > 5 }; B: { value: Int: > 5 };
 one_type: (same: { a: A: { value: 7 }, b: B: { value: 7 } }).value;
-metres: tag; feet: tag;
+metres: id; feet: id;
 M: { brand: metres, value: _ }; F: { brand: feet, value: _ };
 branded: (same: { a: M: { value: 1 }, b: F: { value: 1 } }).value;";
 
@@ -596,7 +596,7 @@ at: { i: UInt8, n: Int32, value: match i {
     2 => (dec: { x: n }).value,
     _ => n,
 } };
-metres: tag; feet: tag;
+metres: id; feet: id;
 MetresOf: { brand: metres, value: Float64 };
 FeetOf: { brand: feet, value: Float64 };
 in_metres: { metric: Bool, x: Float64,

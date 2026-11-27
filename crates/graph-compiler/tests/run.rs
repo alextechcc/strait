@@ -6,7 +6,7 @@ use graph_compiler::Source;
 
 const COUNTER: &str = r#"
 Count: in 0..=99;
-Inc: tag; Reset: tag;
+Inc: id; Reset: id;
 counter: { model: Count, start: 0,
     update: { was: Count, message: Inc | Reset,
               now: Count: match message { Inc => (was + 1) % 100, Reset => 0 } } };
@@ -32,11 +32,11 @@ fn a_run_is_checked_when_compiling() {
     let wrong = format!("{COUNTER}\ncheck: (run: {{ update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }}).now;\ncheck: 2;");
     assert!(Source::text(&wrong).evaluate().is_err(), "a run that gives 1 is also 2");
     // an update that leaves its set has no `now`, and a run through it has no value
-    let leaves = "Small: in 0..=2; Inc: tag;\nup: { was: Small, message: Inc, now: Small: was + 1 };\n\
+    let leaves = "Small: in 0..=2; Inc: id;\nup: { was: Small, message: Inc, now: Small: was + 1 };\n\
                   check: (run: { update: up, start: 0, messages: [Inc, Inc, Inc] }).now;";
     assert!(Source::text(leaves).evaluate().is_err(), "a run past the end of `Small` builds");
     // a message the update does not take
-    let foreign = format!("{COUNTER}\nOther: tag;\ncheck: (run: {{ update: counter.update, start: 0, messages: [Inc, Other] }}).now;");
+    let foreign = format!("{COUNTER}\nOther: id;\ncheck: (run: {{ update: counter.update, start: 0, messages: [Inc, Other] }}).now;");
     assert!(Source::text(&foreign).evaluate().is_err());
 }
 

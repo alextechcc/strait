@@ -10,7 +10,7 @@ const COMMENT: &str = "\x1b[2m";
 const END: &str = "\x1b[0m";
 
 const WORDS: &[&str] = &[
-    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "tag", "as",
+    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "id", "as",
     "never", "true", "false",
 ];
 

@@ -9,9 +9,9 @@
 //! Three inputs: names written as a set and nothing more. Each has its control under this
 //! cell, and the same control in the Application tab.
 
-Heat: tag;
-Cool: tag;
-Off:  tag;
+Heat: id;
+Cool: id;
+Off:  id;
 Mode: Heat | Cool | Off
 
 celsius: Float64;  // the room, °C

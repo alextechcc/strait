@@ -729,22 +729,6 @@ the reactive page example does now).
 
 ---
 
-## 40. A tag's `eq`
-
-Section 9 says tags have `eq`, and section 4 that a tag is "a value equal only to itself". Built:
-a tag compared with anything is answered by the compiler (true only with itself, false with
-anything else, including `3`), but `Leaf.eq` cannot be read as a field, because the language
-has no name for "any tag" with which to write that field's definition in the library. Options:
-(a) keep it provided as now; (b) a tag's `eq` knows only pairs of tags, so `Leaf == 3` is `never`
-(this would break comparing a value that may be `None` with `None`); (c) a library name for "any
-tag".
-
-Also noted while fixing: under Rust's rule (question 20), in `{ a: Int8, b: Int32, w: a is b }`
-the `b` after `is` is a field of the struct around it, so it makes a new name that fits anything
-and `w` is always `true`; testing against the value of `b` is written `a is == b`.
-
----
-
 ## 41. Names and sets that mention themselves: three readings to confirm
 
 - **`a: b; b: a;`** Built: both are `never`, so `c: a + 1` does not build ("nothing is worked out
@@ -2721,8 +2705,10 @@ IMPLEMENTATION_LOG, 2026-11-23.
    has, and `for` is a word of the language, so the attributes are written `type_`, `for_`,
    `min_`, `max_`: a `_` at the end of a field's name is left out of the attribute's
    (Python's convention, Elm's `type_`). The same in `json` (`type_` is `"type"`, which
-   Vega-Lite needs). `tag` is a word too, so the field that says which element a struct is
-   is `element`. Question 61's point 4 (b) would free `min` and `max` on structs; `type`
+   Vega-Lite needs). `tag` was a word too, so the field that says which element a struct is
+   is `element`. (Since 2026-11-27 the word is `id`, not `tag`: the attribute `id` is still a
+   field, `div: { id: "app" }` and `x.id`, and inside braces with a field `id` it is read
+   through the value's own name, `m: { id: "modal", … m.id … }`.) Question 61's point 4 (b) would free `min` and `max` on structs; `type`
    would stay. Recommended: keep the `_` rule; it is one rule for both libraries.
 2. **`data` is a library name**, so there is no `data` element: a program that includes the
    HTML library would lose the library's `data`. Recommended: leave `<data>` out (it is
@@ -4544,9 +4530,9 @@ given. The reactive page's users are a map from id to name, and the user looked 
 comment's author must be one of the ids there are, not any well-formed id:
 
 ```graph
-users:    { id: name for [id, name] in [[UserId, Str]; _] }: {};
-selected: in [id for id: _ in users];
-comments: [{ author: in [id for id: _ in users], words: Str }; _];
+users:    { who: name for [who, name] in [[UserId, Str]; _] }: {};
+selected: in [who for who: _ in users];
+comments: [{ author: in [who for who: _ in users], words: Str }; _];
 Pick:     { ids: [Int32; _], sel: in ids, twice: sel * 2 };    // the same in a struct Rust runs
 ```
 
@@ -4734,25 +4720,33 @@ refused.
 
 ---
 
+**Renamed 2026-11-27 (the events design, `DESIGN_EVENTS.md` section 3, "Identity").** `tag`
+is `id`, `Tag` is `Id` and `{ tag }` is `{ id }`, one concept for "unique": an id is unique to
+where it is written, on a definition a kind (as above), on a value one thing, and inside a
+`for` `id[k]`, one per key. The prelude's `tag_operators` is `id_operators`, and `Entity: {
+id: Id }` names the things. Book: Structs, "Sameness and brands" and "Identity".
+
+---
+
 ## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type`?
 
 **What it is.** Everything to the right of `:` is a set: `Int32`, `> 0`, `{ x: Int32 }`,
 `OnClick | OnKey`. A program can use a set (narrow by it, `match` on it) but cannot look at
-it: it cannot ask which alternatives `Ev` has, which fields `Point` writes, or which brand
+it: it cannot ask which alternatives `Ev` has, which fields `Point` writes, or which id (kind)
 an alternative carries. The designer suggests that a set's description is data reached
 through a field, `.type`, as an operator lives in a field (`gt`, `add`; question 73):
 
 ```graph
 Ev: OnClick | OnKey;
 Ev.type                 // { union: [OnClick, OnKey] }
-OnKey.type              // { fields: { brand: { set: OnKey.brand }, target: { set: Str },
+OnKey.type              // { fields: { id: { set: OnKey.id }, target: { set: Str },
                         //             key: { set: Str } } }
 (Int32: > 0).type       // { number: { lo: 1, hi: 2147483647, whole: true } }
 ```
 
 What it makes possible:
 
-- **`tagged`**: "the brands of a union", written in the language: `[a.brand for a in
+- **The kinds of a union**, written in the language: `[a.id for a in
   Ev.type.union]`, so a message router or a JSON reader can list the kinds of message.
 - **Typed events**: an event bus that takes `Ev` and gives each handler only its kind, its
   handlers' table checked against `Ev.type.union` when compiling.
@@ -4803,7 +4797,7 @@ Bool), not a description, and a struct literal `{ type: … }` is already constr
 **What must be known when compiling, for Rust.** A set is known when compiling, so its
 description is too: reading `.type` leaves nothing in the generated Rust unless a program
 keeps a description in a value that arrives while it runs (a set given by Rust), which must
-then be refused or limited to sets with a Rust form (a tag's id, an enum's variant list as a
+then be refused or limited to sets with a Rust form (an id's variant, an enum's variant list as a
 `const`). A recursive set (`List: Empty | Cons`) must describe its alternatives by name, not
 unfold them, so the description is finite. Comparing descriptions is comparing data,
 decidable; comparing sets by values is decided only for the kinds of fact the compiler
@@ -4825,17 +4819,18 @@ it. The question it opens:
 
 - Descriptions are data, and data is compared by its fields. But two sets that are the same
   set may have different descriptions (`> 0` and `>= 1`; `A | B` and `B | A`), and two
-  descriptions that are field-for-field the same may be meant as different types: `tag A:
-  { x: Int32 }` and `tag B: { x: Int32 }` differ only by their brands, and a description
-  that leaves the brand out would call them equal.
+  descriptions that are field-for-field the same may be meant as different types: `A: {
+  id, x: Int32 }` and `B: { id, x: Int32 }` differ only by their ids. (Settled 2026-11-27: the
+  id is an ordinary field, `{ id }` is `{ id: id }`, so a description by form includes it and
+  tells the two apart; no hidden brand is left out.)
 - So `==` on `Type` must be decided: equality of form (what `EqualByFields` gives), of
   values (undecidable in general), or of identity (each written definition is its own
   type, as a brand is). Each makes a different language: by form, renaming a field changes
   the type; by identity, two programs that write the same struct do not share it.
-- Related, met in the same discussion: `tag Name: Str;` does not build, because a text is not
-  a struct and cannot carry a `brand` field; a branded text needs a wrapper (`{ name: Str }`).
-  A `Type` holding the brand alongside the description would allow a branded `Str` without
-  one. The prelude's `by_fields` was split, as decided, into `Equatable` (has `==`, however
+- Related, met in the same discussion: `Name: Str: { id }` does not build, because a text is
+  not a struct and cannot carry an `id` field; a text of a kind of its own needs a wrapper
+  (`{ id, name: Str }`). A `Type` holding the id alongside the description would allow it
+  without one. The prelude's `by_fields` was split, as decided, into `Equatable` (has `==`, however
   it works), `EqualByFields` and `OrderedByFields`, used with `:` rather than `..`; it is
   built.
 
@@ -5033,3 +5028,63 @@ asked for.
 
 **On hold:** the change asked for on 2026-11-27 (an un-narrowed field holds its set, `match`
 by containment). Nothing was changed in the evaluator or the book.
+
+---
+
+## 96. A bare `id` written inside a definition but not on it: one per place, or one per value? (raised 2026-11-27 while building identity)
+
+**What it is.** The events design (`DESIGN_EVENTS.md`, section 3) says an id is "unique to
+where it is written: the path to it from a statement, through fields and keys". It gives
+three cases, all built:
+
+```graph
+OnClick:    { id, x: Int32 };     // on a definition: one id, shared by every OnClick
+front_door: Door: { id };         // on a value: its own
+Todos:      { adds: [Str; _], rows: [Row: { id: id[n], text: adds[n] } for n in 0..adds.len] };
+shopping:   Todos: { id };        // shopping → rows → 0 …
+chores:     Todos: { id };        // chores → rows → 0 …, different rows
+```
+
+It does not say what a bare `id` (no key) written *inside* a definition, below its top, is:
+
+```graph
+Pair: { w: Int32, left: Door: { id }, right: Door: { id } };
+p:    Pair: { w: 1 };
+q:    Pair: { w: 2 };
+same: p.left.id == q.left.id;   // ?
+```
+
+**As built.** A bare `id` is one per place it is written, wherever that is: `p.left.id ==
+q.left.id` is `true`, as `clicked.id == OnClick.id` is. The doors are a kind written inside
+`Pair`. To give every pair doors of its own, write a key: `left: Door: { id: id["left"] }`.
+An `id[k]` is one per key and per value it is made in (the struct whose braces hold the
+`for`, or the braces it is written in when there is no `for`), so `p.left.id` is `p → left →
+"left"` and differs from `q`'s. A value read by name alone (`r: Pair;`) is the same value as
+`Pair`, so it is at `Pair`'s place and shares its ids, as two equal values are one value
+(`DESIGN_EVENTS.md`, Weakness 1).
+
+**Options.**
+
+- **(a) As built: a bare `id` is one per place written; `id[k]` is one per key and value.**
+  One rule for bare `id` everywhere (the kind rule), and `id[k]` is how a definition gives each
+  value things of its own. Cost: writing `{ id }` on a nested field of a definition, meaning
+  "each pair's left door", silently makes one door for all pairs; the `[k]` must be learnt.
+- **(b) A bare `id` is per value below the top of a definition**: `p.left.id` differs from
+  `q.left.id`, and only an `id` directly in a definition's own braces is a kind. Closer to "a
+  path from a statement" read literally, but a kind written as a field of another
+  definition (`Kinds: { click: { id } }`) would then be one per value, and the rule depends on
+  how deep the `id` is written.
+- **(c) Refuse a bare `id` below the top of a definition**, as inside a `for`: "give it a key,
+  or write it on its own statement". No silent sharing; costs a key or a statement for nested
+  kinds, which are rare.
+
+**What other languages do.** React gives a component's children identity by their place in
+the parent each time it renders (b), and asks for a `key` only in lists; Elm's virtual DOM
+the same. Erlang and actor systems make an identity only where a process is spawned, which
+is (a) with spawning as the one place.
+
+**Recommendation: (a), with (c)'s warning as a lint later.** It is one rule, it matches the
+design's "on a definition: a kind", and `id[k]` already gives per-value things wherever they
+are wanted. If nested things turn out common in the event examples, (c) turns the silent
+case into a build error with a fix.
+

@@ -41,9 +41,36 @@ pub struct TagDef {
 
 impl TagDef {
     /// Whether it is `true` or `false`, the two tags `Cx::new` makes first: a Bool is not made
-    /// by the expression `tag`, so it is not in `Tag`.
+    /// by the expression `id`, so it is not in `Id`.
     pub fn is_bool(&self) -> bool {
         self.id < 2
+    }
+
+    /// Its Rust name, as a variant of an `enum`: its name when that is one word (`OnClick`,
+    /// `None`), else its path in one word, each part capitalised (`shopping → rows → 0` is
+    /// `ShoppingRows0`, `k → "b"` is `KB`), as a programmer would name it.
+    pub fn rust_name(&self) -> String {
+        let word = |s: &str| {
+            !s.is_empty()
+                && s.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && !s.starts_with(|c: char| c.is_ascii_digit())
+        };
+        if word(&self.name) {
+            return self.name.clone();
+        }
+        let mut out = String::new();
+        for part in self.name.split(" → ") {
+            let kept: String = part.chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
+            let mut cs = kept.chars();
+            if let Some(c) = cs.next() {
+                out.extend(c.to_uppercase());
+                out.push_str(cs.as_str());
+            }
+        }
+        if !word(&out) {
+            out.insert_str(0, "Id");
+        }
+        out
     }
 }
 
@@ -127,7 +154,7 @@ pub enum Desc {
     F64,
     F32,
     Str,
-    /// Every value the expression `tag` makes: the set `Tag` (book, "Sameness and brands").
+    /// Every value the expression `id` makes: the set `Id` (book, "Identity").
     /// Not the Bools.
     Tags,
     Keyword,
@@ -425,7 +452,7 @@ impl fmt::Display for Desc {
             Desc::F32 => write!(f, "Float32"),
             Desc::Str => write!(f, "Str"),
             Desc::Keyword => write!(f, "Keyword"),
-            Desc::Tags => write!(f, "Tag"),
+            Desc::Tags => write!(f, "Id"),
             Desc::Any => write!(f, "any"),
             Desc::Never => write!(f, "never"),
             Desc::Site => write!(f, "Site"),

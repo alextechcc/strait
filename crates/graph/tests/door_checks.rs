@@ -358,7 +358,7 @@ fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
 /// (`crates/graph-codegen/tests/targets/picks.rs`): a condition of the struct.
 const PICKS: &str = "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
 Viewer: {
-    users:    { id: Str for id in Str },
+    users:    { who: Str for who in Str },
     selected: in [k for k: _ in users],
     comments: [{ author: in [k for k: _ in users], words: Str }; _],
     shown:    selected,
@@ -370,7 +370,7 @@ mod picks {
     graph::graph! {
         Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
         Viewer: {
-            users:    { id: Str for id in Str },
+            users:    { who: Str for who in Str },
             selected: in [k for k: _ in users],
             comments: [{ author: in [k for k: _ in users], words: Str }; _],
             shown:    selected,

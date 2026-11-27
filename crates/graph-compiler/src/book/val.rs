@@ -375,6 +375,20 @@ pub struct StructV {
     /// narrowed by `B`; that is checked where the field is worked out (`eval.rs`,
     /// `field_statements`).
     pub refines: RefCell<Vec<Refine>>,
+    /// Where this value is (book, "Identity"): the statement whose value it is, the field of
+    /// a placed struct it was read as, or, for a copy (`{ ..m, … }`), the place of what it
+    /// copies, since copying moves no place. An `id[k]` written in its braces is unique to
+    /// this place and `k`. Set the first time it is known; `None` until then.
+    pub place: RefCell<Option<Rc<Place>>>,
+}
+
+/// A place in the program, the root of the ids made there (book, "Identity"): one per
+/// statement's value, per field of a placed struct, or per value with no place of its own
+/// (a member of a list), told apart by `key`.
+pub struct Place {
+    pub key: u64,
+    /// How it is shown: `shopping`, `app → todos`; `_` for a value with no name.
+    pub name: String,
 }
 
 /// One `A: B` a struct value was made by: its pieces `start..mid` came from `A`, and
@@ -481,6 +495,7 @@ impl StructV {
             twin: RefCell::new(None),
             keyed: Cell::new(false),
             refines: RefCell::new(Vec::new()),
+            place: RefCell::new(None),
         });
         let n = made.1.get();
         made.1.set(n + 1);
@@ -518,8 +533,12 @@ impl StructV {
         })
     }
     /// The same definition, as a new value (nothing worked out yet).
+    /// It is at the same place (book, "Identity"): a statement's value read by another
+    /// statement is a new value of it, and its ids are the statement's.
     pub fn fresh(&self, made: &Made) -> Rc<StructV> {
-        StructV::new(self.pieces.clone(), None, made)
+        let sv = StructV::new(self.pieces.clone(), None, made);
+        *sv.place.borrow_mut() = self.place.borrow().clone();
+        sv
     }
     /// The literals the definition is made of, for telling definitions apart.
     pub fn lit_keys(&self) -> Vec<usize> {

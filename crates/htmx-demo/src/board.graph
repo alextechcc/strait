@@ -24,16 +24,16 @@ Up:      { kind: "up", id: Str };
 Delete:  { kind: "delete", id: Str };
 Message: Add | Toggle | Up | Delete;
 
-// The items with the one whose id is `id` swapped with the one before it; the same items
+// The items with the one whose id is `which` swapped with the one before it; the same items
 // when it is first, or not there. A struct that combines with itself (section 8), each time
 // with a shorter list.
 moved: {
     items: [Todo; _],
-    id:    Str,
+    which: Str,
     list: [Todo; _]: match items {
-        [first, second, ..later] => match second.id == id {
+        [first, second, ..later] => match second.id == which {
             true  => [second, first, ..later],
-            false => [first, ..(moved: { items: [second, ..later], id }).list],
+            false => [first, ..(moved: { items: [second, ..later], which }).list],
         },
         short => short,
     },
@@ -64,7 +64,7 @@ step: {
         },
         up: Up => {
             made:  was.made,
-            items: (moved: { items: was.items, id: up.id }).list,
+            items: (moved: { items: was.items, which: up.id }).list,
         },
         gone: Delete => {
             made:  was.made,

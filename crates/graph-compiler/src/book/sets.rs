@@ -1169,7 +1169,7 @@ impl Ev {
                 Desc::F64 => self.cx.term(Term::TagIs(t, TagKey::F64), b),
                 Desc::F32 => self.cx.term(Term::TagIs(t, TagKey::F32), b),
                 Desc::Str => self.cx.term(Term::TagIs(t, TagKey::Str), b),
-                // one of the tags the value may be, that `tag` made
+                // one of the tags the value may be, that `id` made
                 Desc::Tags => {
                     let vd = self.to_desc(vs);
                     let Some(keys) = crate::types::tag_set(&vd) else {
@@ -2101,7 +2101,7 @@ fn ns_to_range(n: &NS) -> V {
 }
 
 /// Whether every member of `inner` is in `outer`, where that is seen without working
-/// anything out: the tags of a definition are in `Tag`.
+/// anything out: the ids of a definition are in `Id`.
 fn desc_in_desc(inner: &Desc, outer: &Desc) -> bool {
     match inner {
         Desc::Single(x) => value_in_desc(x, outer),

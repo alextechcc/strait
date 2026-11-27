@@ -331,10 +331,12 @@ pub enum ExprKind {
     Any,
     /// `never`: the set with nothing in it.
     Never,
-    /// `tag`: the expression whose definition is the place it is written, a value equal only
-    /// to itself (book, "Sameness and brands"). The text is the name it is shown by: the name
-    /// of the outermost statement it is written in (`OnClick` in `OnClick: { tag, … }`).
-    Tag(Option<String>),
+    /// `id`: a value unique to where it is written (book, "Identity"). `shown` is the name of
+    /// the outermost statement it is written in (`OnClick` in `OnClick: { id, … }`), by which
+    /// it is shown; `field` is the field of that statement it is written in, when it is in one
+    /// (`rows` in `Todos: { rows: [Row: { id: id[n] } for n in …] }`), for showing `id[k]`.
+    /// `id[k]` is an `Index` whose base is this.
+    Id { shown: Option<String>, field: Option<String> },
     /// `.x` on its own: a field name as a value.
     FieldName(Name),
     /// `base.name`. The field name may be any word, `type` included.
@@ -531,7 +533,7 @@ impl Expr {
             | ExprKind::Outer { .. }
             | ExprKind::Any
             | ExprKind::Never
-            | ExprKind::Tag(_)
+            | ExprKind::Id { .. }
             | ExprKind::Subject
             | ExprKind::FieldName(_) => {}
             ExprKind::Section(e) => e.each(f),
@@ -615,11 +617,11 @@ impl Statement {
         self.right.each(f);
     }
 
-    /// The name, when the statement is `Name: tag`: it makes a value equal only to itself,
+    /// The name, when the statement is `Name: id`: it makes a value unique to that place,
     /// known by that name.
     pub fn tag_name(&self) -> Option<&Name> {
         match self.right.kind {
-            ExprKind::Tag(_) => self.left.as_name(),
+            ExprKind::Id { .. } => self.left.as_name(),
             _ => None,
         }
     }
