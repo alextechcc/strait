@@ -932,6 +932,7 @@ for `trip`), or the first thing it refuses.
 | `port_parser.rs` | the web REPL's `error_sets.graph`, `PortParser` | a text read as a number, what is wrong with it given back as data (CLAUDE.md, "Inputs from Rust") | 153 | 92 |
 | `trip.rs` | tour 11's `trip + walk`, `walk < trip`, `convert`, with the amounts from Rust | units of one dimension added, compared and converted at run time (an offset too: °C to K) | 169 | 134 |
 | `events_todomvc.rs` | `todomvc.graph`'s `TodoMvc` without its page | a `Machine` whose state is a list (six steps), `[…][-1] ?? "all"`, `match […][-1] { e: K => e.f, _ => Nobody }`, a parity read by a `match`, `before.left` | refused: `I32` where `Tags(0)` is wanted (`edited`) | 127 |
+| `events_board.rs` | `board.graph`'s board without its page | an `OrderedMap` keyed by a list a `Machine` keeps, `id[k]`, a struct that names itself (`moved`), `keep in` (a filter as a flat map), channels, `[…][-1] ?? 0` | refused: `trim` of a `Str` (in the `Machine`'s step) | 76 |
 
 **`order.rs`.** Each input is of its set's type, so `Order` tests nothing (`Number(i32)`,
 `Code(String)`, `Items(VecList<Item>)` testing its length and each `qty` in one pass, `Option`,
@@ -1019,3 +1020,24 @@ What it needs, by general cause:
 - **What a program on events shows, with nothing sent out**: the target keeps it, as
   `events_todos.rs` does, and the test reads it; nothing public reads it yet. A host of a
   program with no page (this one) needs getters: a question for the designer.
+
+**`events_board.rs`.** The `OrderedMap` `items`, keyed by the `Machine`'s `order`, is one
+`Vec<Item>` in the keys' order, each item holding its key (`order` is not kept apart); `Up` is
+`position` then `swap`, `Delete` a `retain`, `Add` a push of a row made once with the trimmed
+words (`said[k]` is not kept: the first three are borrowed `const` texts in a `Cow`); a row is
+`To::BoardItem(k)`, found by its key. The generator refuses `trim` of a text in the
+`Machine`'s step, and without it `before` as a whole arm of a `Machine` whose state has two
+fields. What it needs, by general cause:
+
+- **A `Machine` whose state is a struct of a list and a number**, `before` as an arm, `[k for k in
+  before.order, keep in match k == w { true => [], false => [k] }]` (a flat map that keeps or
+  drops each member: a `retain`), a struct that names itself over the list (`moved`: a walk in
+  place).
+- **An `OrderedMap` keyed by a list a `Machine` keeps, each value made from its key with `id[k]`**:
+  one `Vec` of the values in the keys' order (rule 16 is built for keys `0..n` only), a value
+  made once when its key is added, a receiver chosen at run time found by its key.
+- **`[w.now for w: Watching in events_in][-1] ?? 0`** on a receiver with no id that only a
+  channel reaches.
+- Found in the evaluator: an event to a key with no value (`board.items.at[0]` after `Delete`)
+  is refused (`E-NO-FIELD`), where the Rust drops it as heard by nobody; the test hands in no
+  such event.

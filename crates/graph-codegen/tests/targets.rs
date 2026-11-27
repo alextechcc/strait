@@ -385,3 +385,6 @@ mod trip;
 
 #[path = "targets/events_todomvc.rs"]
 mod events_todomvc;
+
+#[path = "targets/events_board.rs"]
+mod events_board;
