@@ -1,102 +1,62 @@
 // The page of the demo: a list of things to do, shared by everyone who has it open.
 //
-// The list is a `Reducer` (html.graph, "state"): its model is the items, each button holds a
-// message that says what happened, and `update` says what a message does. The server keeps
-// the model (`graph_html::App`); this file only says what the page looks like for a model and
-// what each message does to it. Rust gives one thing: how many browsers are watching.
+// The program runs on events (book, "State: events in, events out"): the server hands it each
+// event a browser reports and sends every browser the commands that change the page. Each
+// item is a thing of its own (it hears its own `Toggle`); the board keeps the order of the
+// items, a `Machine` stepping on `Add`, `Up` and `Delete`. Rust hands in one more event: how
+// many browsers are watching.
 
 include "../../graph-html/html.graph";
 
-// ---- the model -------------------------------------------------------------------------
-// `id` is what a row is known by when the list changes (book section 15): a row that moves is
-// moved in the browser, with whatever was typed into its box.
+// ---- the events ------------------------------------------------------------------------
+// `Add` is sent by the form: the words typed are its `value`. `Up` and `Delete` name the item
+// by its number (`which`) and go to the board; `Toggle` goes to the item clicked.
 
-Todo:  { id: Str, words: Str, done: Bool };
-Model: { items: [Todo; _], made: Int32: >= 1 };
+Add:    { id, value: Str };
+Up:     { id, which: Int32 };
+Delete: { id, which: Int32 };
+Toggle: { id };
+// handed in by the server when a browser comes or goes, to the channel "watching"
+Watching: { id, now: Int32 };
 
-// ---- the messages ----------------------------------------------------------------------
-// Plain data, told apart by `kind` (section 6). `Add` waits for `value`: the form sends the
-// words typed, and the runtime gives them as `value`.
-
-Add:     { kind: "add", value: Str };
-Toggle:  { kind: "toggle", id: Str };
-Up:      { kind: "up", id: Str };
-Delete:  { kind: "delete", id: Str };
-Message: Add | Toggle | Up | Delete;
-
-// The items with the one whose id is `which` swapped with the one before it; the same items
-// when it is first, or not there. A struct that combines with itself (section 8), each time
-// with a shorter list.
+// The order with `which` swapped with the one before it; the same order when it is first,
+// or not there. A struct that combines with itself, each time with a shorter list.
 moved: {
-    items: [Todo; _],
-    which: Str,
-    list: [Todo; _]: match items {
-        [first, second, ..later] => match second.id == which {
+    order: [Int32; _],
+    which: Int32,
+    list: [Int32; _]: match order {
+        [first, second, ..later] => match second == which {
             true  => [second, first, ..later],
-            false => [first, ..(moved: { items: [second, ..later], which }).list],
+            false => [first, ..(moved: { order: [second, ..later], which }).list],
         },
         short => short,
     },
 };
 
-// What each message does to the model.
-step: {
-    was:     Model,
-    message: Message,
-    now: Model: match message {
-        add: Add => match add.value.trim {
-            "" => was,
-            // a new item goes last
-            typed => {
-                items: [..was.items, { id: f"{was.made}", words: typed, done: false }],
-                made:  was.made + 1,
-            },
-        },
-        tick: Toggle => {
-            made: was.made,
-            items: [
-                match one.id == tick.id {
-                    true  => { id: one.id, words: one.words, done: not one.done },
-                    false => one,
-                }
-                for one in was.items
-            ],
-        },
-        up: Up => {
-            made:  was.made,
-            items: (moved: { items: was.items, which: up.id }).list,
-        },
-        gone: Delete => {
-            made:  was.made,
-            items: [one for one: .id != gone.id in was.items],
-        },
-    },
-};
-
 // ---- one item --------------------------------------------------------------------------
-// A row is a `Component` (an `Html` written as its `view`), with no contract: its clicks go
-// out to the list.
+// A thing: done when it was toggled an odd number of times. Its box for a note stays as it
+// is when the item moves (the browser moves the element itself).
 
-item: Component: {
-    todo: Todo,
+Item: Receiver: Component: {
+    n:     Int32,
+    words: Str,
+    done:  [t for t: Toggle in events_in].len % 2 == 1,
     view: li: {
-        id:    f"item-{todo.id}",
-        key:   todo.id,
+        id:    f"item-{n}",
         class: "list-row items-center",
         body: [
             button: {
-                key:     "toggle",
                 class:   "btn btn-sm btn-ghost",
                 title:   "Done or not",
-                body:    match todo.done { true => "☑", false => "☐" },
-                onclick: Toggle: { id: todo.id },
+                body:    match done { true => "☑", false => "☐" },
+                onclick: Toggle,
             },
             span: {
-                class: match todo.done {
+                class: match done {
                     true  => "list-col-grow line-through opacity-50",
                     false => "list-col-grow",
                 },
-                body: todo.words,
+                body: words,
             },
             {
                 ..text_input,
@@ -104,42 +64,68 @@ item: Component: {
                 placeholder: "a note (stays put when the row moves)",
             },
             button: {
-                key:     "up",
                 class:   "btn btn-sm",
                 title:   "Move up",
                 body:    "↑",
-                onclick: Up: { id: todo.id },
+                onclick: Up: { to: board, which: n },
             },
             button: {
-                key:     "delete",
                 class:   "btn btn-sm btn-error btn-soft",
                 title:   "Delete",
                 body:    "✕",
-                onclick: Delete: { id: todo.id },
+                onclick: Delete: { to: board, which: n },
             },
         ],
     },
 };
 
-// ---- the list --------------------------------------------------------------------------
+// ---- the board -------------------------------------------------------------------------
+// Its order is a `Machine`: an `Add` with words puts a new item last, `Up` moves one up,
+// `Delete` takes one out. The kind holds that logic (a history can be given to it by hand,
+// below); the board, the one thing of that kind, adds its items and its view. Item `n`'s
+// words are the first three's, then each `Add`'s.
 
-board: Reducer: {
-    key:      "board",
-    watching: Int32: >= 0,
-    model:    Model,
-    start: {
-        made: 4,
-        items: [
-            { id: "1", words: "Write the page as structs", done: true },
-            { id: "2", words: "Keep its state with a reducer", done: true },
-            { id: "3", words: "Open it in two windows", done: false },
-        ],
+first_words: ["Write the page as structs", "Run it on events", "Open it in two windows"];
+
+Board: Machine: {
+    on: [Add, Up, Delete],
+    { order: [Int32; _], made: Int32 }: match event {
+        Init => { order: [0, 1, 2], made: 3 },
+        adding: Add => match adding.value.trim {
+            ""    => before,
+            typed => { order: [..before.order, before.made], made: before.made + 1 },
+        },
+        // (each field written: inside `{ ..before, … }`, `before` would be the copy's own)
+        moving: Up => {
+            order: (moved: { order: before.order, which: moving.which }).list,
+            made:  before.made,
+        },
+        gone: Delete => {
+            order: [
+                k for k in before.order,
+                keep in match k == gone.which { true => [], false => [k] },
+            ],
+            made: before.made,
+        },
     },
-    update: step,
+};
 
-    left: [1 for { done: false } in model.items].len,
-    all:  model.items.len,
-
+board: Board: Receiver: Component: {
+    id,
+    // (not `words`: inside `Item`'s braces that is the item's own field)
+    said: [
+        ..first_words,
+        ..[
+            w.value.trim for w: Add in events_in,
+            keep in match w.value.trim { "" => [], _ => [w] },
+        ],
+    ],
+    items: OrderedMap: { pairs: [
+        [k, Item: { id: id[k], n: k, words: said[k] }]
+        for k in order
+    ] },
+    left: [one for one: { done: false } in items.values].len,
+    all:  items.values.len,
     view: div: {
         id:    "board",
         class: "flex flex-col gap-4",
@@ -155,7 +141,7 @@ board: Reducer: {
                     {
                         ..stat,
                         title: "Watching",
-                        value: watching,
+                        value: viewers.now,
                         desc:  "browsers with this page open",
                     },
                 ],
@@ -179,25 +165,31 @@ board: Reducer: {
             ul: {
                 id:    "items",
                 class: "list bg-base-100 rounded-box shadow-sm",
-                body:  [item: { todo: one } for one in model.items],
+                body:  (keyed_rows: { rows: items }).shown,
             },
         ],
     },
 };
 
-// ---- the page ----------------------------------------------------------------------------
-// The whole document is what the runtime draws, so a change anywhere in it is sent as ops.
+// How many browsers are watching: the newest count the server handed in.
+viewers: Receiver: {
+    listens_to: ["watching"],
+    now:        [w.now for w: Watching in events_in][-1] ?? 0,
+};
 
-page: {
-    watching: Int32: >= 0,
+// ---- the page ----------------------------------------------------------------------------
+// The whole document is the page, so a change anywhere in it is sent as commands.
+
+page: BrowserPage: {
+    id,
     view: {
         ..frame,
         title: "To do",
         body: main: {
             class: "max-w-2xl mx-auto p-6 flex flex-col gap-4",
             body: [
-                h1:    { class: "text-3xl font-bold", body: "To do" },
-                board: { watching },
+                h1: { class: "text-3xl font-bold", body: "To do" },
+                board,
                 p: {
                     class: "text-sm opacity-60",
                     body:  "Open this page twice: what one does, the other sees.",
@@ -210,23 +202,12 @@ page: {
     }.view,
 };
 
-// a run of messages, worked out when compiling
-check: (run: {
-    update: board.update,
-    start:  board.start,
-    messages: [
-        Add:    { value: "  Buy milk " },
-        Toggle: { id: "3" },
-        Up:     { id: "3" },
-        Delete: { id: "1" },
-        Add:    { value: "  " },
-    ],
-}).now;
-check: {
-    made: 5,
-    items: [
-        { id: "3", words: "Open it in two windows", done: true },
-        { id: "2", words: "Keep its state with a reducer", done: true },
-        { id: "4", words: "Buy milk", done: false },
-    ],
-};
+// a history by hand, worked out when compiling: an item added, the third moved up, the first
+// deleted, and an empty `Add` that changes nothing
+check: (Board: { events_in: [
+    Add:    { value: "  Buy milk " },
+    Up:     { which: 2 },
+    Delete: { which: 0 },
+    Add:    { value: "  " },
+] }).order;
+check: [2, 1, 3];

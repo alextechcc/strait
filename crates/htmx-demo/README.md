@@ -11,12 +11,13 @@ cargo test -p htmx-demo
 
 What to click:
 
-- **Add** something to do. The new row arrives in every window, at the bottom.
-- **☐ / ☑** ticks an item. The numbers at the top change: each number that moved is one
-  `text` op, and the row's box and line-through one op each.
+- **Add** something to do. The new row arrives in every window, at the bottom: one `Insert`
+  of that row, by its key.
+- **☐ / ☑** ticks an item. The numbers at the top change: each text that changed is one
+  `SetText`, and the row's box and line-through one command each.
 - Type a note into a row's box, then press **↑** on it or on the row below. The row moves
-  and the note is still in its box: the row in the browser was moved (one `move` op), not
-  written again, because it has a `key`.
+  and the note is still in its box: the row in the browser was moved (one `Move`), not
+  written again, because it is known by its key.
 - **✕** deletes an item.
 - Open a second window and watch "Watching" count it.
 
@@ -24,38 +25,36 @@ What to click:
 
 | File | What it is |
 | --- | --- |
-| `src/board.graph` | The page, in the graph language: HTML elements and daisyUI components written as structs, and the list as a `Reducer` (book, "State"): its model, its messages (`Add`, `Toggle`, `Up`, `Delete`), and `step`, what each message does. A `check` at its end runs a list of messages when compiling. |
-| `src/main.rs` | The server: a `graph_html::App` holding the page, a route for events, a stream of changes, the assets. |
+| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it hears its own `Toggle`); the board, whose order is a `Machine` stepping on `Add`, `Up` and `Delete`; and the page, a `BrowserPage`. A `check` at its end gives the board a history by hand when compiling. |
+| `src/main.rs` | The host: the program on events (`graph_html::run::Running`), a route for events, a stream of changes, the assets. |
 | `src/tests.rs` | The routes asked as a browser asks them. |
 
-The page is not a template with holes and nobody escapes anything: `span: { body:
-todo.words }` is an element with a text inside, and a text is escaped where it is written.
+The page is not a template with holes and nobody escapes anything: `span: { body: words }` is
+an element with a text inside, and a text is escaped where it is written.
 
-Each button holds a message as plain data, `onclick: Toggle: { id: todo.id }`; it is not
-written into the HTML. The button is drawn with its address (`data-graph-key="board/3/toggle"`)
-and `graph-patch.js` (`GraphPatch.events('/event')`) posts the address and the event's name.
-The server hands it to the app:
+Each button holds an event, `onclick: Toggle` or `onclick: Up: { to: board, which: n }`; the
+event is not written into the HTML, only that the button listens (`<button onclick>`).
+`graph-patch.js` (`GraphPatch.events('/event')`) posts the button's path in the page, the
+event's name and the element's value. The server finds the button in the page as it is now
+and hands its event in, to its `to`, else to the nearest thing around it (the item):
 
 ```rust
-async fn event(State(server): State<Server>, Form(event): Form<Event>) -> (StatusCode, String) {
-    match server.with_app(move |app| app.handle(&event)).await {
-        Ok(changes) => { server.publish(changes); (StatusCode::NO_CONTENT, String::new()) }
-        …
+async fn event(State(server): State<Server>, Form(posted): Form<Posted>) -> (StatusCode, String) {
+    let e = BrowserEvent::from_json_path(&posted.at, &posted.name, posted.value)?;
+    … run.event_for("page", &e) … run.handle(&text) …
 ```
 
-The app finds the button's message in the page as it last drew it, gives it to the list (the
-nearest component with a contract: a row has none), keeps `(step: { was: model, message
-}).now` as the new model, draws the list again and answers the commands that change the page.
-Every open browser is sent them over one server-sent event stream (`/changes`); the first
-thing a browser is sent there is the list as it is, to morph into.
+What comes back for `browser` is the commands that change the page; every open browser is
+sent them over one server-sent event stream (`/changes`). The first thing a browser is sent
+there is the board as it is, to morph into.
 
-How many browsers are watching is the one thing Rust gives the page (`app.give("watching",
-…)`); the list keeps its model when it is given.
+How many browsers are watching is the one event Rust hands in of its own
+(`Watching: { to: "watching", now: 2 }`); a receiver of that channel keeps the newest.
 
-The app works the page out with the language's evaluator, on a thread of its own
-(`graph_html::AppThread`; the evaluator is not `Send`). Mounting takes about 40 ms and an event
-about 3 ms in a debug build. `crates/graph-html/README.md` says what generated Rust would
-need instead.
+The program runs on the language's evaluator, on a thread of its own
+(`graph_html::run::OnThread`; the evaluator is not `Send`). It works the program out again
+for each event of the log, so an event takes a few tenths of a second, more as the log grows
+(a demo); the generated `App` of a program on events is to replace it.
 
 Everything the page loads is served by the application from the copies in
 `crates/graph-html/vendor` (daisyUI, Tailwind's browser build, htmx, idiomorph); nothing is
@@ -63,4 +62,4 @@ fetched from a CDN. Versions and checksums are in `crates/graph-html/vendor/VEND
 
 ## Limits
 
-- The model is in memory: it is a demo.
+- The log is in memory, and grows with every event: it is a demo.

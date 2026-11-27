@@ -289,7 +289,6 @@ name = "graph-html"
 version = "0.1.0"
 dependencies = [
  "graph-compiler",
- "serde",
 ]
 
 [[package]]
@@ -398,6 +397,7 @@ dependencies = [
  "axum",
  "graph-html",
  "http-body-util",
+ "serde",
  "tokio",
  "tokio-stream",
  "tower",

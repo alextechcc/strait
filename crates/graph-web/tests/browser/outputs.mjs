@@ -98,9 +98,9 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1300, height: 900 
 
   // the TodoMVC example: Graph, Page and Source
   await page.selectOption("#examples", "todomvc");
-  // (the cell that shows the page: the one that says `todomvc`; the export follows it)
-  await until(async () => await page.evaluate(() => [...document.querySelectorAll(".cell .cm-content")].some(t => t.value.startsWith("todomvc:"))), async () => "the page's cell", 600);
-  const pageCell = await page.evaluate(() => [...document.querySelectorAll(".cell")].findIndex(c => c.querySelector(".cm-content")?.value.startsWith("todomvc:")));
+  // (the cell that shows the page: the one that says `page:`, the last)
+  await until(async () => await page.evaluate(() => [...document.querySelectorAll(".cell .cm-content")].some(t => t.value.startsWith("page:"))), async () => "the page's cell", 600);
+  const pageCell = await page.evaluate(() => [...document.querySelectorAll(".cell")].findIndex(c => c.querySelector(".cm-content")?.value.startsWith("page:")));
   const last = page.locator(".cell").nth(pageCell).locator(".out");
   await until(async () => JSON.stringify(await last.locator(".viewtabs button").allTextContents()) === '["Graph","Page","Source"]', async () => `the page has Graph, Page and Source (${JSON.stringify(await last.locator(".viewtabs button").allTextContents())})`, 1500);
   check(await last.locator('.viewtabs button[aria-selected="true"]').textContent() === "Page" && await last.locator("iframe.page").isVisible(), `${label}: Page is picked first, the frame shown`);
@@ -116,7 +116,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1300, height: 900 
   }
   await last.locator(".viewtabs button", { hasText: "Graph" }).click();
   const graph = await last.locator(".viewsrc").textContent();
-  check(/what it keeps/.test(graph) && /todos/.test(graph) && graph.includes("Inspect the source"), `${label}: Graph is what the page keeps, with the todo just added ${JSON.stringify(graph.slice(0, 200))}`);
+  check(/the events so far/.test(graph) && /NewTodo/.test(graph) && graph.includes("Inspect the source"), `${label}: Graph is the page's events, with the todo just added ${JSON.stringify(graph.slice(0, 200))}`);
   check(!(await last.locator("iframe.page").isVisible()), `${label}: the frame is hidden behind Graph`);
   await last.locator(".viewtabs button", { hasText: "Source" }).click();
   const src = last.locator(".viewsrc");

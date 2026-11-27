@@ -56,8 +56,8 @@ pub struct CellResult {
     pub html: Option<String>,
     /// A plain Template's rendered text. Html is its subtype and uses `html` instead.
     pub template: Option<String>,
-    /// A page that keeps state (a component with a contract: `Fields`, `Reducer` or
-    /// `EventLog`): its `html` is drawn by `graph_html::App`, and its events are given to it.
+    /// A page on events (a `BrowserPage`): its program is started, and its events handed
+    /// in (`live.rs`).
     pub live: Option<Live>,
     /// The other ways the value says it is written, as `(label, text)`: its `display` and
     /// its `repr`, read like any field (book section 10), each when it is a text that differs
@@ -81,44 +81,34 @@ pub(crate) fn own_views(program: &graph_compiler::book::BookProgram, name: &str,
     out
 }
 
-/// A page a cell shows that keeps state: what mounts it again (`src`, the program with the
-/// cell's question asked as `root`) and what its components keep (`graph_html::App::states`).
+/// A page a cell shows that runs on events: the program it runs (`src`), the page's name
+/// (`root`), the events handed in so far (`handed`, which start it again), and its log.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Live {
     pub root: String,
     pub src: String,
-    pub states: Vec<(String, graph_html::app::State)>,
+    pub handed: Vec<crate::live::Handed>,
+    pub log: Vec<String>,
+    /// How many of the events kept were not handed in again (no longer fitting the program,
+    /// or past the time a run may take).
+    pub left_out: usize,
 }
 
-/// What the states of the pages kept are, by the id of the cell that shows each.
-pub type Kept = std::collections::HashMap<String, Vec<(String, graph_html::app::State)>>;
+/// The events handed in to the pages kept, by the id of the cell that shows each.
+pub type Kept = std::collections::HashMap<String, Vec<crate::live::Handed>>;
 
-/// Whether the answer `name` of `program` is a component with a contract (its field `state`
-/// is one of the texts `graph_html::App` reads), so that it is shown as a page that keeps state.
-fn keeps_state(program: &graph_compiler::book::BookProgram, name: &str) -> bool {
-    matches!(
-        program.show(&format!("{name}.state")).as_deref(),
-        Ok("\"fields\"" | "\"reducer\"" | "\"log\"")
-    )
+/// Whether the answer `name` of `program` is a page on events (`html.graph`'s
+/// `BrowserPage`), so that its program is run on events and the page shown is clicked.
+fn is_page(program: &graph_compiler::book::BookProgram, name: &str) -> bool {
+    matches!(program.show(&format!("({name}) is BrowserPage")).as_deref(), Ok("true"))
 }
 
-/// The page that keeps state at `root` of the program `src`, drawn with the states `kept`
-/// given back (those that no longer fit are left out), or why it cannot be drawn.
-pub fn mount_live(src: &str, root: &str, kept: &[(String, graph_html::app::State)]) -> Result<(String, Live), String> {
-    let app = graph_html::app::App::with_files(src, crate::files(), root).map_err(|e| e.to_string())?;
-    live_of(app, src, root, kept)
-}
-
-fn live_of(
-    mut app: graph_html::app::App,
-    src: &str,
-    root: &str,
-    kept: &[(String, graph_html::app::State)],
-) -> Result<(String, Live), String> {
-    if !kept.is_empty() {
-        app.restore(kept).map_err(|e| e.to_string())?;
-    }
-    Ok((app.html(), Live { root: root.into(), src: src.into(), states: app.states() }))
+/// The page `root` of the program `src` started on events, with the events `kept` handed in
+/// again (those that no longer fit are left out): its HTML, and what the session keeps.
+pub fn start_live(src: &str, root: &str, kept: &[crate::live::Handed]) -> Result<(String, Live), String> {
+    let (mut p, left_out) = crate::live::PageRun::start(src, root, kept, crate::live::REPLAY_BUDGET)?;
+    let html = p.html()?;
+    Ok((html, Live { root: root.into(), src: src.into(), handed: p.handed().to_vec(), log: p.log(), left_out }))
 }
 
 /// What running the notebook gives: the cells after `:undo`/`:drop`, each one's result, and
@@ -231,7 +221,7 @@ pub(crate) fn answer_questions(
     for name in names {
         match program.view(name) {
             Ok(text) => {
-                result.views = if names.len() == 1 && !keeps_state(program, name) { own_views(program, name, &text) } else { Vec::new() };
+                result.views = if names.len() == 1 && !is_page(program, name) { own_views(program, name, &text) } else { Vec::new() };
                 lines.push(text)
             }
             Err(e) => {
@@ -292,7 +282,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
     run_keeping(base, cells, &Kept::new())
 }
 
-/// The same, a page that keeps state drawn with what it kept (`kept`, by cell id).
+/// The same, a page on events started with the events handed in to it before (`kept`, by cell id).
 pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
     run_answering(base, cells, kept, &[])
 }
@@ -387,7 +377,7 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
         program = compile(format!("{}{asked}", repl.program_text()));
     }
     let asked_all = asked;
-    // the pages that keep state: where their results are, and the questions they answer
+    // the pages on events: where their results are, and the questions that show them
     let mut pages: Vec<(usize, String)> = Vec::new();
     let mut results = Vec::new();
     for (i, c) in cells.iter().enumerate() {
@@ -435,7 +425,7 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
                                     template = (preview.content_type != "text/html")
                                         .then_some(preview.text);
                                 }
-                                if !keeps_state(p, name) {
+                                if !is_page(p, name) {
                                     views = own_views(p, name, &v);
                                 }
                             }
@@ -447,13 +437,12 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
                             None => repl.line(q),
                         },
                     };
-                    // a component that keeps state is drawn by the runtime that keeps it, once
-                    // every cell is answered (its value as a whole may not be written: it
-                    // waits for its state)
+                    // a page on events is started once every cell is answered (its value as a
+                    // whole may not be written: it waits for its events)
                     let a = match &program {
-                        Some(p) if keeps_state(p, name) => {
-                            pages.push((results.len(), name.to_string()));
-                            format!("{q}: a page that keeps state")
+                        Some(p) if is_page(p, name) => {
+                            pages.push((results.len(), q.clone()));
+                            format!("{q}: a page on events")
                         }
                         _ => a,
                     };
@@ -478,21 +467,25 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
             views: if lines.len() == 1 { views } else { Vec::new() },
         });
     }
-    // the pages that keep state, each drawn by the runtime from the program with the
-    // questions asked (the first given the program already worked out, the others compile it
-    // again: each keeps its own)
-    let src = format!("{}{asked_all}", repl.program_text());
-    let mut program = program;
+    // the pages on events, each started on the program as typed (the questions are not
+    // part of it: a question that names a thing would be a second thing with its id), its
+    // events handed in again
+    let src = repl.program_text();
+    let _ = asked_all;
     for (at, root) in pages {
-        let none = Vec::new();
-        let had = kept.get(&results[at].id).unwrap_or(&none);
-        let app = match program.take() {
-            Some(p) => graph_html::app::App::with_program(p, &src, crate::files(), &root),
-            None => graph_html::app::App::with_files(&src, crate::files(), &root),
-        };
         let r = &mut results[at];
-        match app.map_err(|e| e.to_string()).and_then(|app| live_of(app, &src, &root, had)) {
+        let none = Vec::new();
+        let had = kept.get(&r.id).unwrap_or(&none);
+        if !root.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            r.output = format!("error a page on events is shown by its name (`page`), not as `{root}`");
+            r.error = true;
+            continue;
+        }
+        match start_live(&src, &root, had) {
             Ok((page, l)) => {
+                if l.left_out > 0 {
+                    r.output = format!("{}\n({} of the events handed in before were left out: they no longer fit the program, or took too long to hand in again)", r.output, l.left_out);
+                }
                 r.html = Some(page);
                 r.template = None;
                 r.live = Some(l);

@@ -196,22 +196,39 @@
     messages.forEach(receive);
   });
 
-  // Events for a page whose state the server keeps (graph_html::App). An element with
-  // handlers is drawn with `data-graph-key` (its address) and `data-graph-on` (the events it
-  // has handlers for). `GraphPatch.events(url)` posts each such event to `url` as a form:
-  // `target` (the address), `name` (the event: click, dblclick, input, change, submit,
-  // keydown, focusout) and `value`: for input, change and focusout the element's value; for
-  // submit the value of the form's first input, select or textarea; for keydown the key
-  // (`Enter`, `Escape`, `a`). The answer is not read: what changed arrives as commands, over
-  // `listen`. A submit is not sent the browser's way, and its form is emptied. Events are
-  // sent one at a time, in the order they happened, so a box left before a click is saved
-  // before the click is read.
+  // The path of `node` from `base` (the place the page is shown in), as a command's `at`
+  // names it: each step the element's key (`data-key`, else its `id`) or its place among
+  // the nodes that count.
+  function pathOf(base, node) {
+    var steps = [];
+    for (var n = node; n && n !== base; n = n.parentNode) {
+      var key = n.getAttribute && (n.getAttribute("data-key") != null ? n.getAttribute("data-key") : (n.id || null));
+      if (key != null) steps.unshift({ key: key });
+      else steps.unshift({ place: nodes(n.parentNode).indexOf(n) });
+    }
+    return n === base ? steps : null;
+  }
+
+  // Events for a page on events (graph_html::run). An element with a handler is written with
+  // the handler's name alone (`<button onclick>`: `html.graph` writes a field holding an event
+  // so), and the event stays in the program. `GraphPatch.events(url)` posts each such event
+  // to `url` as a form: `at` (the element's path from the place the page is shown in, as
+  // JSON), `name` (the event: click, dblclick, input, change, submit, keydown, focusout) and
+  // `value`: for input, change and focusout the element's value; for submit the value of the
+  // form's first input, select or textarea; for keydown the key (`Enter`, `Escape`, `a`). The
+  // host finds the element in the page as it is now and hands in its event. The answer is not
+  // read: what changed arrives as commands, over `listen`. A submit is not sent the browser's
+  // way, and its form is emptied. Events are sent one at a time, in the order they happened,
+  // so a box left before a click is reported before the click.
   //
-  // `options.root` is the document listened to (a frame's, say), and `options.send(fields)`
-  // sends one event's fields (a `URLSearchParams`) another way, answering a promise.
+  // `options.root` is the document or element listened to (a frame's document, say),
+  // `options.base` the place the page is shown in there (`root` unless given), and
+  // `options.send(fields)` sends one event's fields (a `URLSearchParams`) another way,
+  // answering a promise.
   function events(url, options) {
     options = options || {};
     var root = options.root || document;
+    var base = options.base || root;
     var post = options.send || function (body) {
       return fetch(url, { method: "POST", body: body }).then(function (answer) {
         if (!answer.ok) answer.text().then(function (why) { console.warn("graph-patch:", why); });
@@ -219,8 +236,10 @@
     };
     var queue = Promise.resolve();
     function send(element, name, value) {
+      var at = pathOf(typeof base === "function" ? base() : base, element);
+      if (!at) return queue;
       var body = new URLSearchParams();
-      body.set("target", element.getAttribute("data-graph-key"));
+      body.set("at", JSON.stringify(at));
       body.set("name", name);
       if (value != null) body.set("value", value);
       queue = queue.then(function () { return post(body); }).catch(function (e) { console.warn("graph-patch:", e); });
@@ -228,11 +247,8 @@
     }
     function on(name) {
       root.addEventListener(name, function (event) {
-        var element = event.target.closest && event.target.closest("[data-graph-on]");
-        while (element && element.getAttribute("data-graph-on").split(" ").indexOf(name) < 0) {
-          element = element.parentElement && element.parentElement.closest("[data-graph-on]");
-        }
-        if (!element) return;
+        var element = event.target.closest && event.target.closest("[on" + name + "]");
+        if (!element || element.graphLeaving) return;
         var value = null;
         if (name === "submit") {
           event.preventDefault();
@@ -270,6 +286,6 @@
     return Array.prototype.slice.call(root.querySelectorAll("[autofocus]"));
   }
 
-  window.GraphPatch = { apply: apply, morph: morph, receive: receive, listen: listen, events: events,
+  window.GraphPatch = { apply: apply, morph: morph, receive: receive, listen: listen, events: events, pathOf: pathOf,
                         focusNew: focusNew, autofocused: autofocused };
 })();

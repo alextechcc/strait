@@ -15,16 +15,16 @@
 //! - [`assets`]: the files a page needs, vendored (no CDN): daisyUI's styles, Tailwind's
 //!   browser build, htmx, idiomorph, and `graph-patch.js`, which carries out the commands
 //!   in a browser.
-//! - [`app`]: the runtime that keeps state. [`App`] mounts a page whose components narrow
-//!   with `html.graph`'s contracts (`Fields`, `Reducer`, `EventLog`), keeps each one's state
-//!   by its key, and answers an event with the commands that change the page.
+//! - [`run`]: a program on events with the pages it shows ([`run::Running`]): what each page
+//!   is sent (a `Patch`, as [`patch::Command`]s), and the event a browser reports (a click
+//!   on an element, found in the page as it is now and handed in).
 
-pub mod app;
 pub mod assets;
 pub mod commands;
 pub mod patch;
+pub mod run;
 
-pub use app::{App, AppError, AppThread, Event as AppEvent, Render, State};
+pub use run::{BrowserEvent, OnThread, Out, Running};
 
 /// Writes `s` escaped for HTML: `&`, `<`, `>` and `"` as the library's `esc` writes them
 /// (`tests/html_graph.rs` checks that the two agree), and `'` as `&#39;`.

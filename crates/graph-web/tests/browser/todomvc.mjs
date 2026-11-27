@@ -83,9 +83,9 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   check(await frame.$eval("#todo-1 input[type=checkbox]", e => e.checked), `${label}: its box is ticked`);
 
   // toggle all, and back
-  await frame.locator("[data-graph-key='new/toggle-all']").click();
+  await frame.locator("[data-key='toggle-all']").click();
   await until(() => document.querySelector("#todo-count")?.textContent === "0 items left", null, "toggle all: every todo done");
-  await frame.locator("[data-graph-key='new/toggle-all']").click();
+  await frame.locator("[data-key='toggle-all']").click();
   await until(() => document.querySelector("#todo-count")?.textContent === "2 items left", null, "toggle all again: none done");
 
   // edit by double-click: the box opens with the focus; Enter keeps
@@ -124,17 +124,17 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   // filters
   await frame.locator("#todo-1 input[type=checkbox]").click();
   await until(() => document.querySelector("#todo-count")?.textContent === "1 item left", null, "one done again");
-  await frame.locator("[data-graph-key='filters/active']").click();
+  await frame.locator("[data-key='filters'] [data-key='active']").click();
   await until(() => document.querySelectorAll("#todo-list li").length === 1 && !!document.querySelector("#todo-2"), null, "Active shows the one not done");
-  check(await frame.$eval("[data-graph-key='filters/active']", e => e.classList.contains("tab-active")), `${label}: its tab is open`);
-  await frame.locator("[data-graph-key='filters/completed']").click();
+  check(await frame.$eval("[data-key='filters'] [data-key='active']", e => e.classList.contains("tab-active")), `${label}: its tab is open`);
+  await frame.locator("[data-key='filters'] [data-key='completed']").click();
   await until(() => document.querySelectorAll("#todo-list li").length === 1 && !!document.querySelector("#todo-1"), null, "Completed shows the one done");
-  await frame.locator("[data-graph-key='filters/all']").click();
+  await frame.locator("[data-key='filters'] [data-key='all']").click();
   await until(() => document.querySelectorAll("#todo-list li").length === 2, null, "All shows both");
 
   // clear completed
-  await frame.locator("[data-graph-key='clear']").click();
-  await until(() => document.querySelectorAll("#todo-list li").length === 1 && !document.querySelector("[data-graph-key='clear']"), null, "Clear completed takes the done one away");
+  await frame.locator("[data-key='clear']").click();
+  await until(() => document.querySelectorAll("#todo-list li").length === 1 && !document.querySelector("[data-key='clear']"), null, "Clear completed takes the done one away");
 
   // the phone: nothing is wider than the frame
   const wide = await frame.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -142,14 +142,14 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   if (process.env.SHOTS) await frameEl.screenshot({ path: `${process.env.SHOTS}/todomvc-${label}-light.png` });
 
   // the dark theme
-  await frame.locator("[data-graph-key='theme']").click();
+  await frame.locator("[data-key='theme']").click();
   await until(() => document.querySelector("#todoapp")?.dataset.theme === "dark", null, "the switch turns the dark theme on");
   const darkCard = await style(".tm-card", "backgroundColor");
   const darkBg = await style(".tm-entry .btn-primary", "backgroundColor");
   check(darkCard !== lightCard, `${label}: the card is dark (${lightCard} -> ${darkCard})`);
   check(darkBg !== "rgba(0, 0, 0, 0)", `${label}: daisyUI styles the button in the dark theme too (${darkBg})`);
   if (process.env.SHOTS) await frameEl.screenshot({ path: `${process.env.SHOTS}/todomvc-${label}-dark.png` });
-  await frame.locator("[data-graph-key='theme']").click();
+  await frame.locator("[data-key='theme']").click();
   await until(() => document.querySelector("#todoapp")?.dataset.theme === "light", null, "and off");
 
   check(errors.length === 0, `${label}: no error reached the page ${errors.length ? JSON.stringify(errors) : ""}`);

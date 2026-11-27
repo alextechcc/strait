@@ -366,8 +366,8 @@ mod forms {
         assert!(cell.contains("model: Option<Count>") && cell.contains("#[runner(state)]"), "{cell}");
         assert!(cell.contains("#[interface(skip)]\n    step: Option<Step>"), "{cell}");
         assert!(cell.contains("i.was = was;") && !cell.contains("eval("), "{cell}");
-        // the same counter inside a `Reducer` of the HTML library: the same facts
-        let page = format!("include \"html.graph\";\n{}\ncounter: Reducer: {{ model: Count, start: 0, update: step, view: div: {{ body: [] }} }};\n", src.replace("export step;\n", ""));
+        // the same `step` beside a page of the HTML library: the same facts
+        let page = format!("include \"html.graph\";\n{}\nshown: div: {{ body: [] }};\n", src.replace("export step;\n", ""));
         let r = runner_rust(&format!("{page}export step;\n"), Files::Given(FILES)).unwrap();
         assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);
     }

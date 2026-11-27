@@ -1,24 +1,32 @@
-//! Pages that keep state, clicked in the notebook.
+//! Pages on events, clicked in the notebook.
 //!
-//! A cell whose answer is a component with a contract (`Fields`, `Reducer`, `EventLog`:
-//! `html.graph`'s state contracts) is drawn by `graph_html::App` when the notebook runs
-//! (`notebook::run_keeping`), and its HTML carries each element's address
-//! (`data-graph-key`). The page sends the events of that HTML (`live.js`, with
-//! `graph-patch.js`'s reading of an event) to `POST /api/page_event`; they are given to an
-//! `App` kept in a child process of its own (`graph-web --page`), and the page is answered
-//! with the new HTML, which it morphs into the cell's frame.
+//! A cell whose answer is a page (`html.graph`'s `BrowserPage`) runs its program on events
+//! (`graph_html::run`, the evaluator's event runtime): the notebook starts it when it runs
+//! (`notebook::run_keeping`) and shows the first page. The page reports what is clicked or
+//! typed (`live.js`, with `graph-patch.js`'s reading of an event: the element's path, the
+//! event's name, the element's value) to `POST /api/page_event`; the host finds the element
+//! in the page as it is now, hands its event in, and answers with the commands the page sent
+//! the browser, which the page carries out (`GraphPatch.apply`), and the log. What the
+//! program sends `files` is carried out here (a file the notebook can include, read by its
+//! name), and a timer (`StartTimer` to `clock`) is kept by the page, which sends a `Tick`
+//! back each time it fires.
 //!
-//! What the session keeps is the truth: the program the page was drawn from and what its
-//! components keep (`App::states`). The child is only where the evaluator stays warm
-//! between clicks (mounting a page takes about a second; a click, a few milliseconds). A
-//! child that is gone (stopped, out of memory, out of time, or the session's other page
-//! clicked) is started again from what the session keeps, and a notebook run draws the page
-//! with it again, so the todos typed stay while the program around them is edited.
+//! What the session keeps is the truth: the program, and the events handed in so far
+//! ([`Handed`]). The child process (`graph-web --page`) is only where the program stays
+//! running between clicks (starting one takes a second or two; each event, as many compiles
+//! as its consequences take). A child that is gone (stopped, out of memory, out of time, or
+//! the session's other page clicked) is started again from what the session keeps, the
+//! events handed in again, and a notebook run starts the page with them again, so what was
+//! typed stays while the program around it is edited (an event that no longer fits is left
+//! out).
 //!
 //! The child is the server's own program, as each compile's worker is: `include` reads only
 //! the bundled files, and its memory and processor time are capped.
 
 use super::*;
+use graph_html::patch::{Command, CommandsJson};
+use graph_html::run::{BrowserEvent, Out, Running};
+use graph_compiler::book::events::Sent;
 use std::io::BufRead;
 
 /// The page's side, served at `/live.js`.
@@ -26,10 +34,221 @@ pub const SCRIPT: &str = include_str!("live.js");
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
+/// One event handed in to a page's program, kept so that it can be handed in again to the
+/// program started afresh: as the program writes it, and for an answer (a `Tick`), which
+/// event the program sent outside it answers: the `i`-th sent for the `k`-th handed in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Handed {
+    pub event: String,
+    pub reply_to: Option<(usize, usize)>,
+}
+
+impl Handed {
+    pub fn json(&self) -> Value {
+        match self.reply_to {
+            Some((k, i)) => json!({ "event": self.event, "reply_to": [k, i] }),
+            None => json!({ "event": self.event }),
+        }
+    }
+    pub fn from_json(v: &Value) -> Option<Handed> {
+        let event = v["event"].as_str()?.to_string();
+        let reply_to = v["reply_to"].as_array().and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
+        Some(Handed { event, reply_to })
+    }
+    pub fn list(v: &Value) -> Vec<Handed> {
+        v.as_array().map(|a| a.iter().filter_map(Handed::from_json).collect()).unwrap_or_default()
+    }
+}
+
+/// What one event handed in did.
+#[derive(Clone, Debug, Default)]
+pub struct Answer {
+    /// The event handed in, as the program writes it.
+    pub handed: String,
+    /// The commands the page was sent.
+    pub changes: Vec<Command>,
+    /// Everything else sent outside, as the language writes it, with who sent it.
+    pub sent: Vec<String>,
+    /// Timers started (`[k, i]` names one: the event that started it, and `every_ms`) and
+    /// stopped.
+    pub started: Vec<((usize, usize), u64)>,
+    pub stopped: Vec<(usize, usize)>,
+}
+
+impl Answer {
+    pub fn json(&self) -> Value {
+        json!({
+            "handed": self.handed,
+            "changes": serde_json::from_str::<Value>(&CommandsJson(&self.changes).to_string()).unwrap_or(Value::Null),
+            "sent": self.sent,
+            "timers": {
+                "start": self.started.iter().map(|((k, i), ms)| json!({ "timer": [k, i], "every_ms": ms })).collect::<Vec<_>>(),
+                "stop": self.stopped.iter().map(|(k, i)| json!([k, i])).collect::<Vec<_>>(),
+            },
+        })
+    }
+}
+
+/// The shortest a timer the page keeps may be.
+const MIN_TIMER_MS: u64 = 100;
+
+/// A page's program running on events, with what was handed in to it.
+pub struct PageRun {
+    run: Running,
+    /// The expression naming the page (`page`), and the name of its id.
+    root: String,
+    page_id: String,
+    handed: Vec<Handed>,
+    /// For each event handed in, what it made the program send outside (but the page's
+    /// commands), in order: what a later answer names.
+    sent: Vec<Vec<Sent>>,
+    /// The timers running: the event that started each, and who it answers.
+    timers: Vec<(usize, usize)>,
+}
+
+impl PageRun {
+    /// The program `src` started, its page `root`, and the events `handed` handed in again,
+    /// for as long as `budget` allows. Gives it, and how many of `handed` were left out (an
+    /// event that no longer fits the program, or past the budget).
+    pub fn start(src: &str, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
+        let (run, _first) = Running::new(src, None, crate::files())?;
+        let mut p = PageRun { run, root: root.to_string(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new() };
+        p.page_id = p.run.show(&format!("{root}.id")).map_err(|e| format!("`{root}` is not a page that runs on events: {e}"))?;
+        let started = Instant::now();
+        let mut left_out = 0;
+        // what an old index names, after some were left out
+        let mut moved: HashMap<usize, usize> = HashMap::new();
+        for (k, h) in handed.iter().enumerate() {
+            if started.elapsed() > budget {
+                left_out += handed.len() - k;
+                break;
+            }
+            let r = match h.reply_to {
+                None => p.handle(&h.event).map(|_| ()),
+                Some((j, i)) => match moved.get(&j) {
+                    Some(&j) => p.reply((j, i), &h.event).map(|_| ()),
+                    None => Err("what it answers was left out".into()),
+                },
+            };
+            match r {
+                Ok(()) => {
+                    moved.insert(k, p.handed.len() - 1);
+                }
+                Err(_) => left_out += 1,
+            }
+        }
+        Ok((p, left_out))
+    }
+
+    /// Hands in what a browser reports.
+    pub fn event(&mut self, e: &BrowserEvent) -> Result<Answer, String> {
+        let text = self.run.event_for(&self.root, e)?;
+        self.handle(&text)
+    }
+
+    /// Hands in an event written as the program writes it.
+    pub fn handle(&mut self, text: &str) -> Result<Answer, String> {
+        let out = self.run.handle(text)?;
+        self.handed.push(Handed { event: text.to_string(), reply_to: None });
+        self.sent.push(Vec::new());
+        let mut a = Answer { handed: text.to_string(), ..Answer::default() };
+        self.carry_out(out, &mut a);
+        Ok(a)
+    }
+
+    /// Hands in `text` as the answer to the `i`-th event the `k`-th handed in sent outside
+    /// (a timer's `Tick`).
+    pub fn reply(&mut self, (k, i): (usize, usize), text: &str) -> Result<Answer, String> {
+        let to = self.sent.get(k).and_then(|s| s.get(i)).cloned().ok_or("no such event was sent")?;
+        let out = self.run.reply(&to, text)?;
+        self.handed.push(Handed { event: text.to_string(), reply_to: Some((k, i)) });
+        self.sent.push(Vec::new());
+        let mut a = Answer { handed: format!("{text} (answering {to})"), ..Answer::default() };
+        self.carry_out(out, &mut a);
+        Ok(a)
+    }
+
+    /// The page as it is now, as HTML.
+    pub fn html(&mut self) -> Result<String, String> {
+        let root = self.root.clone();
+        self.run.page_html(&root)
+    }
+
+    pub fn log(&self) -> Vec<String> {
+        self.run.log()
+    }
+
+    pub fn handed(&self) -> &[Handed] {
+        &self.handed
+    }
+
+    /// The timers running now, each with how often it fires.
+    pub fn timers(&self) -> Vec<((usize, usize), u64)> {
+        self.timers.iter().filter_map(|&(k, i)| Some(((k, i), every_ms(self.sent.get(k)?.get(i)?)))).collect()
+    }
+
+    /// What the program sent outside, carried out where the notebook can: the page's commands
+    /// kept for the browser, a file read, a timer kept; the answers handed in, and what they
+    /// cause carried out the same way.
+    fn carry_out(&mut self, out: Vec<Out>, a: &mut Answer) {
+        let k = self.sent.len() - 1;
+        let mut todo = std::collections::VecDeque::from(out);
+        while let Some(o) = todo.pop_front() {
+            let s = match o {
+                Out::Patch { page, commands } => {
+                    if page == self.page_id {
+                        a.changes.extend(commands);
+                    }
+                    continue;
+                }
+                Out::Other(s) => s,
+            };
+            let from = s.from.as_ref().and_then(|f| f.id_name()).unwrap_or_else(|| "host".into());
+            a.sent.push(format!("{from} → {s}"));
+            let i = self.sent[k].len();
+            self.sent[k].push(s.clone());
+            match (s.kind().as_str(), s.to().as_str()) {
+                ("Read", "files") => {
+                    let path = s.field("path").and_then(|p| p.as_text()).unwrap_or("").to_string();
+                    let answer = match crate::file_text(&path) {
+                        Some(text) => format!("ReadCompleted: {{ request, contents: {text:?} }}"),
+                        None => format!("ReadFailed: {{ request, error: {:?} }}", format!("no file `{path}` here: the files a notebook can read are its tabs and the libraries")),
+                    };
+                    match self.run.reply(&s, &answer) {
+                        Ok(more) => todo.extend(more),
+                        Err(e) => a.sent.push(format!("(the host could not answer: {e})")),
+                    }
+                }
+                ("StartTimer", "clock") => {
+                    let gone: Vec<(usize, usize)> = self.timers.iter().copied().filter(|&(j, n)| self.sent[j][n].from == s.from).collect();
+                    self.timers.retain(|t| !gone.contains(t));
+                    a.stopped.extend(gone);
+                    self.timers.push((k, i));
+                    a.started.push(((k, i), every_ms(&s)));
+                }
+                ("StopTimer", "clock") => {
+                    let gone: Vec<(usize, usize)> = self.timers.iter().copied().filter(|&(j, n)| self.sent[j][n].from == s.from).collect();
+                    self.timers.retain(|t| !gone.contains(t));
+                    a.stopped.extend(gone);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// How often a `StartTimer` asks to fire (at least `MIN_TIMER_MS`).
+fn every_ms(s: &Sent) -> u64 {
+    let ms = s.field("every_ms").map(|d| d.to_string()).and_then(|t| t.parse::<f64>().ok()).unwrap_or(1000.0);
+    (ms.max(MIN_TIMER_MS as f64)) as u64
+}
+
 /// The child's side (`graph-web --page`): reads one request a line, answers one line each.
-/// `{"mount": {"src", "root", "states", "tabs"}}` mounts the page (the states given back);
-/// `{"event": {"target", "name", "value"}}` gives it an event. Each answers
-/// `{"html", "states"}` or `{"error"}`.
+/// `{"mount": {"src", "root", "handed", "tabs"}}` starts the program and hands the events in
+/// again; `{"event": {"at", "name", "value"}}` hands in what a browser reports;
+/// `{"handle": "Event: { … }"}` an event written as the program writes it; `{"tick": [k, i]}`
+/// a timer's `Tick`. Each answers `{"html", "log", "handed", "timers", …}` (with the event's
+/// `changes` and what it `sent`) or `{"error"}`.
 pub fn page_main() -> i32 {
     std::thread::Builder::new()
         .stack_size(256 << 20)
@@ -47,48 +266,72 @@ pub(crate) fn resident() -> u64 {
         .map_or(0, |pages| pages * 4096)
 }
 
+/// How long handing the kept events in again may take, on a notebook run or a child started
+/// afresh; the rest are left out.
+pub const REPLAY_BUDGET: Duration = Duration::from_secs(8);
+
+/// A page's state as the session keeps it and the page shows it.
+fn state_of(p: &mut PageRun) -> Value {
+    json!({
+        "html": p.html().unwrap_or_default(),
+        "log": p.log(),
+        "handed": p.handed().iter().map(Handed::json).collect::<Vec<_>>(),
+        "running": p.timers().iter().map(|((k, i), ms)| json!({ "timer": [k, i], "every_ms": ms })).collect::<Vec<_>>(),
+    })
+}
+
 fn serve() -> i32 {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
-    let mut app: Option<graph_html::app::App> = None;
+    let mut page: Option<PageRun> = None;
     // the memory past which the child ends after answering: the evaluator keeps all it has
-    // worked out (about 15 MB a click for a page like TodoMVC), so a page clicked for long
-    // is mounted afresh by the server, from what the session keeps (`App::restore`)
+    // worked out, so a page clicked for long is started afresh by the server, from what the
+    // session keeps (the events handed in)
     let mut fresh = u64::MAX;
-    let drawn = |app: &graph_html::app::App| json!({ "html": app.html(), "states": app.states() });
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         let request: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
         let answer = if let Some(m) = request.get("mount") {
             let tabs: Vec<(String, String)> = serde_json::from_value(m["tabs"].clone()).unwrap_or_default();
             crate::set_tabs(&tabs);
-            let states: Vec<(String, graph_html::app::State)> =
-                serde_json::from_value(m["states"].clone()).unwrap_or_default();
+            fresh = m["fresh"].as_u64().unwrap_or(u64::MAX);
             let src = m["src"].as_str().unwrap_or("");
             let root = m["root"].as_str().unwrap_or("");
-            fresh = m["fresh"].as_u64().unwrap_or(u64::MAX);
-            match graph_html::app::App::with_files(src, crate::files(), root) {
-                Ok(mut a) => match a.restore(&states) {
-                    Ok(_) => {
-                        let v = drawn(&a);
-                        app = Some(a);
-                        v
-                    }
-                    Err(e) => json!({ "error": e.to_string() }),
-                },
-                Err(e) => json!({ "error": e.to_string() }),
+            match PageRun::start(src, root, &Handed::list(&m["handed"]), REPLAY_BUDGET) {
+                Ok((mut p, left_out)) => {
+                    let mut v = state_of(&mut p);
+                    v["left_out"] = json!(left_out);
+                    page = Some(p);
+                    v
+                }
+                Err(e) => json!({ "error": e }),
             }
-        } else if let Some(e) = request.get("event") {
-            match (app.as_mut(), serde_json::from_value::<graph_html::app::Event>(e.clone())) {
-                (Some(a), Ok(event)) => match a.handle(&event) {
-                    Ok(_) => drawn(a),
-                    Err(e) => json!({ "error": e.to_string() }),
-                },
-                (None, _) => json!({ "error": "no page is mounted" }),
-                (_, Err(e)) => json!({ "error": format!("not an event: {e}") }),
+        } else if let Some(p) = page.as_mut() {
+            let done = if let Some(e) = request.get("event") {
+                let value = e["value"].as_str().map(str::to_string);
+                graph_html::run::BrowserEvent::from_json_path(e["at"].as_str().unwrap_or(""), e["name"].as_str().unwrap_or(""), value)
+                    .and_then(|e| p.event(&e))
+            } else if let Some(t) = request.get("handle").and_then(Value::as_str) {
+                p.handle(t)
+            } else if let Some(t) = request.get("tick").and_then(Value::as_array) {
+                let k = t.first().and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
+                let i = t.get(1).and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
+                p.reply((k, i), "Tick")
+            } else {
+                Err("not a request".into())
+            };
+            match done {
+                Ok(a) => {
+                    let mut v = state_of(p);
+                    if let (Value::Object(v), Value::Object(a)) = (&mut v, a.json()) {
+                        v.extend(a);
+                    }
+                    v
+                }
+                Err(e) => json!({ "error": e }),
             }
         } else {
-            json!({ "error": "not a request" })
+            json!({ "error": "no page is running" })
         };
         if writeln!(stdout, "{answer}").and_then(|_| stdout.flush()).is_err() || resident() > fresh {
             break;
@@ -97,11 +340,11 @@ fn serve() -> i32 {
     0
 }
 
-/// A session's pages that keep state.
+/// A session's pages on events.
 #[derive(Default)]
 pub(crate) struct Pages {
-    /// By the id of the cell that shows each: the program it is drawn from (`src`), its
-    /// `root`, what its components keep (`states`) and its `html` now.
+    /// By the id of the cell that shows each: the program it runs (`src`), the page's name
+    /// (`root`), the events handed in so far (`handed`), its `html` now and the `log`.
     pub(crate) pages: HashMap<String, Value>,
     /// The notebook's tabs when it last ran (files the program includes by name).
     pub(crate) tabs: Value,
@@ -180,21 +423,30 @@ impl App {
         }
     }
 
-    /// `POST /api/page_event`: an event of the page a cell shows (`cell`, and the event's
-    /// `target`, `name` and `value`, as `graph-patch.js` reads them). Answers the page's new
-    /// `html`, or `error` (an event no component takes, an element no longer drawn: the page
-    /// is as it was).
+    /// `POST /api/page_event`: an event for the page a cell shows (`cell`): what the browser
+    /// reports (the element's path `at`, the event's `name` and `value`, as `graph-patch.js`
+    /// reads them), an event written as the program writes it (`handle`), or a timer's `Tick`
+    /// (`tick`: `[k, i]`). Answers the commands for the page (`changes`), the page's `html`,
+    /// the log (`state`), what else was sent and the timers to start and stop; or `error`
+    /// (an element no longer there, an event that does not build: nothing was handed in).
     pub(crate) fn page_event(&self, pages: &Mutex<Pages>, f: &[(String, String)]) -> Response {
         let mut pages = lock(pages);
         let pages = &mut *pages;
         let cell = get(f, "cell").unwrap_or("").to_string();
         let Some(live) = pages.pages.get(&cell).cloned() else {
-            return Response::json(json!({ "error": "this cell shows no page that keeps state; run the notebook" }));
+            return Response::json(json!({ "error": "this cell shows no page on events; run the notebook" }));
         };
-        let mut event = json!({ "target": get(f, "target").unwrap_or(""), "name": get(f, "name").unwrap_or("") });
-        if let Some(v) = get(f, "value") {
-            event["value"] = json!(v);
-        }
+        let request = if let Some(t) = get(f, "handle") {
+            json!({ "handle": t })
+        } else if let Some(t) = get(f, "tick") {
+            json!({ "tick": serde_json::from_str::<Value>(t).unwrap_or(Value::Null) })
+        } else {
+            let mut e = json!({ "at": get(f, "at").unwrap_or(""), "name": get(f, "name").unwrap_or("") });
+            if let Some(v) = get(f, "value") {
+                e["value"] = json!(v);
+            }
+            json!({ "event": e })
+        };
         let tabs = pages.tabs.clone();
         let key = key_of(&cell, &live, &tabs);
         let slot = &mut pages.proc;
@@ -212,7 +464,7 @@ impl App {
                     Err(e) => return Response::json(json!({ "error": e })),
                 };
                 let mount = json!({ "mount": {
-                    "src": live["src"], "root": live["root"], "states": live["states"], "tabs": tabs,
+                    "src": live["src"], "root": live["root"], "handed": live["handed"], "tabs": tabs,
                     "fresh": self.limits.memory / 4 * 3,
                 } });
                 match self.ask_page(&mut p, &mount) {
@@ -223,7 +475,7 @@ impl App {
                 p.key = key;
                 *slot = Some(p);
             }
-            match self.ask_page(slot.as_mut().unwrap(), &json!({ "event": event })) {
+            match self.ask_page(slot.as_mut().unwrap(), &request) {
                 Ok(a) => break a,
                 Err(e) => {
                     *slot = None;
@@ -237,33 +489,31 @@ impl App {
             return Response::json(json!({ "error": e }));
         }
         if let Some(l) = pages.pages.get_mut(&cell) {
-            l["states"] = answer["states"].clone();
+            l["handed"] = answer["handed"].clone();
             l["html"] = answer["html"].clone();
+            l["log"] = answer["log"].clone();
         }
-        Response::json(json!({ "html": answer["html"], "state": state_text(&answer["states"]) }))
+        Response::json(json!({
+            "html": answer["html"],
+            "state": state_text(&answer["log"]),
+            "changes": answer["changes"],
+            "sent": answer["sent"],
+            "timers": answer["timers"],
+            "event": answer["handed"].as_array().and_then(|h| h.last()).map(|h| h["event"].clone()),
+        }))
     }
 }
 
-/// What the components of a page that keeps state keep (`App::states`, as JSON), written in
-/// the language, one component a line: a `Reducer`'s model, a `Fields`' fields, an
-/// `EventLog`'s events. The page shows it as the page's value (its Graph view).
-pub(crate) fn state_text(states: &Value) -> String {
+/// A page's log (`graph_html::run::Running::log`, as JSON) as the page shows it, its Graph
+/// view: every event so far, oldest first, one a line, a page's long commands cut short.
+pub(crate) fn state_text(log: &Value) -> String {
     let mut lines = Vec::new();
-    for pair in states.as_array().into_iter().flatten() {
-        let path = pair[0].as_str().unwrap_or("");
-        let st = &pair[1];
-        let text = if let Some(r) = st.get("Reducer") {
-            r["model"].as_str().unwrap_or("").to_string()
-        } else if let Some(f) = st.get("Fields").and_then(Value::as_object) {
-            let fields: Vec<String> = f.iter().map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or(""))).collect();
-            format!("{{ {} }}", fields.join(", "))
-        } else if let Some(l) = st.get("Log").and_then(Value::as_array) {
-            let events: Vec<&str> = l.iter().filter_map(Value::as_str).collect();
-            format!("[{}]", events.join(", "))
-        } else {
-            continue;
+    for line in log.as_array().into_iter().flatten().filter_map(Value::as_str) {
+        let line = match line.find("changes: [") {
+            Some(at) if line.len() > 160 => format!("{}changes: [ … ] }}", &line[..at]),
+            _ => line.to_string(),
         };
-        lines.push(if path.is_empty() { text } else { format!("{path}: {text}") });
+        lines.push(line);
     }
     lines.join("\n")
 }

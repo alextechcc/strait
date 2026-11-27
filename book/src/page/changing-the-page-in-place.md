@@ -149,9 +149,16 @@ rows_changed: (keyed_changes: {
 
 A keyed list's rows are shown with their keys: `ul: { body: (keyed_rows: { rows }).shown }`
 gives each row the key it has in the map, so the page and the commands name each row the
-same way. `before` is how many other nodes come before the rows in their element. A row that
-stays and changed inside asks for its own commands, as any other part does. The first time a
-part is asked, `old` is `None` and it asks for nothing: the page's first `Insert` put it in.
+same way. A row that is a thing (a `Component` with an id of its own) stays the thing, shown
+as its view known by the key, so a click on it goes to it. `before` is how many other nodes
+come before the rows in their element. The first time a part is asked, `old` is `None` and it
+asks for nothing: the page's first `Insert` put it in.
+
+On a page, `BrowserPage` watches what is inside an element as one part when it is a keyed
+list (or one text, or nothing), and asks `inside_changes`, which is `Diff` over those
+nodes: rows that leave go by their `on_removed`, rows that moved are moved, new rows are put
+in, and a row that stays and changed inside is changed in place. So a todo added is one
+`Insert`, and the rows around it, with what was typed into them, are not touched.
 
 What changed between two lists is one library piece, `ListChanges`, shared with anything
 else that follows a list (a timer for each member of a list of what should be running):
@@ -216,13 +223,15 @@ The host sends each command as JSON, and `graph-patch.js` carries it out:
 written with its keys (`<li data-key="4">jam</li>`), so that a later command's path finds
 them; that is the only place a key is written. In Rust the commands are
 `graph_html::patch::Command`, and `graph_html::commands::read` reads those a program works
-out. `graph_html::patch::diff` is `Diff` written again in Rust for a page held as a tree (the
-runtime that keeps state, [State](../state/README.md), compares the page it last drew with
-the page now); a test checks that the two give the same commands for many pairs of pages.
-It does not read `on_removed`.
+out. `graph_html::patch::diff` is `Diff` written again in Rust for a page held as a tree (for
+Rust that `graph!` generates, whose `html` is read back as its tree); a test checks that the
+two give the same commands for many pairs of pages. It does not read `on_removed`.
 
-**Not built yet.** The per-part pieces are written and tested, but nothing puts them on a
-view yet: `html.graph` is to give each part of a view that can change a `Watch` of its own,
-and the compiler to tell it which parts can change (a text or attribute that reads a field
-that changes with events, a list built from one). Until then the runtime that keeps state
-compares the whole page with `diff` ([Not built yet](../limits/not-built-yet.md)).
+**Clicks.** An element's handler (`onclick: Toggle`) is written alone in the HTML
+(`<button onclick>`), so the browser knows the element listens; the event itself stays in
+the program. `graph-patch.js` reports a click by the element's path from the place the page
+is shown in, the same steps a command's `at` has, with the event's name and the element's
+value. The host (`graph_html::run`) finds the element in the page as it is now, reads its
+handler and hands the event in: to its `to`, else to the nearest thing around the element,
+given what the element sends as `value` when the event has a `value` nothing gave
+([The outside world](../state/the-outside-world.md)).
