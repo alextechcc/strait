@@ -12,6 +12,10 @@
 //   rows' boxes stays;
 // - a row deleted leaves with its hook: a `FadeOut`, the row fading (`data-leaving`, its
 //   opacity going to 0) before it is taken out;
+// - the page's buttons look like buttons, and a click says at once that it is on its way;
+// - the Application tab's Events pane lists each settle, newest first, by kind and target,
+//   offers the kinds the program writes, and sends one (Add, to the todos); its copy of the
+//   page follows, and a click in it reaches the page in the cell too;
 // - the page's Graph view is the log of events; nothing throws.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -73,9 +77,12 @@ check(await until(async () => await frame().locator("#count").count() === 1, 240
 check(await until(async () => (await frame().locator("#count").innerText()) === "0 clicks"), "the counter starts at 0");
 const answered = async n => until(async () => answers.length >= n, 60000);
 
-// a click on the counter: one SetText
-await frame().locator("#count").click();
+// the page's elements look like what they are: a button has a border and room around its words
+check(await frame().locator("#count").evaluate(b => { const c = getComputedStyle(b); return parseFloat(c.borderTopWidth) > 0 && parseFloat(c.paddingLeft) >= 6 && c.cursor === "pointer"; }), "a button in the page looks like a button");
+// a click on the counter: one SetText; the button says at once that its event is on its way
+check(await frame().locator("#count").evaluate(b => { b.click(); return b.hasAttribute("data-graph-busy"); }), "a click shows at once that it is on its way");
 check(await answered(1), "the click is answered");
+check(await until(async () => !(await frame().locator("#count").evaluate(b => b.hasAttribute("data-graph-busy")))), "and stops saying so once answered");
 const a1 = answers[0] || {};
 check(Array.isArray(a1.changes) && a1.changes.length === 1 && a1.changes[0].command === "SetText", `a counter click is one SetText (${JSON.stringify(a1.changes)})`);
 check(await until(async () => (await frame().locator("#count").innerText()) === "1 clicks"), "the button shows 1 click");
@@ -105,6 +112,28 @@ const opacity = await frame().locator("#rows li[data-key='0']").evaluate(e => ge
 check(opacity !== "1", `it fades (opacity ${opacity})`);
 check(await until(async () => await frame().locator("#rows li").count() === 1, 3000), "then it is taken out");
 check((await frame().locator("#rows li span").first().innerText()) === "eggs", "the other row stays");
+
+// the Application tab's Events pane: a row a settle, newest on top, each event by its kind
+// and where it went (not by its place in the page)
+const rows = page.locator("#evlog .ev-row");
+check(await until(async () => await rows.count() === 4), `the Events pane has a row for each event (${await rows.count()})`);
+const firstSent = await rows.last().locator(".ev-sent").innerText();
+check(/Clicked/.test(firstSent) && /counter/.test(firstSent) && !/page\.view/.test(await page.locator("#evlog").innerText()), `a click is shown as its kind and where it went (${firstSent})`);
+check(/Delete/.test(await rows.first().locator(".ev-sent").innerText()) && /FadeOut/.test(await rows.first().locator(".ev-out").innerText()), `the newest is on top, with the page's commands (${await rows.first().innerText()})`);
+check(await page.locator("#evkinds .ev-kind").allInnerTexts().then(k => ["Clicked", "Add", "Delete"].every(x => k.includes(x))), `the picker offers the kinds the program writes (${await page.locator("#evkinds .ev-kind").allInnerTexts()})`);
+// one sent from the pane: Add, to the todos, with its value
+await page.locator("#evkinds .ev-kind", { hasText: /^Add$/ }).click();
+const to = page.locator('#evfields .vfield[data-f="to"] select').first();
+if (await to.count()) await to.selectOption({ label: "todos" });
+await page.locator('#evfields .vfield[data-f="value"] input').first().fill("bread");
+await page.click("#evsend");
+check(await until(async () => await frame().locator("#rows li").count() === 2 && /bread/.test(await frame().locator("#rows").innerText())), "an Add sent from the pane adds a row to the page in its cell");
+check(await until(async () => /Add/.test(await rows.first().locator(".ev-sent").innerText()) && /bread/.test(await rows.first().locator(".ev-sent").innerText())), "and is the newest row");
+// the page is in the pane too: it follows, and a click in it counts in both
+const pane = page.frameLocator("#evpage iframe.page");
+check(await until(async () => /bread/.test(await pane.locator("#rows").innerText())), "the page in the Events pane follows the events too");
+await pane.locator("#count").click();
+check(await until(async () => (await frame().locator("#count").innerText()) === "2 clicks" && (await pane.locator("#count").innerText()) === "2 clicks"), "a click in the pane's page counts, and both pages show it");
 
 // the Graph view is the log
 const cell = page.locator("#cells .cell:has(iframe.page)").last();

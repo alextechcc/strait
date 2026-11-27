@@ -41,6 +41,30 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
   the mode and pass switches, warnings from passes, `LRU`.
 
+## Optimizer passes in the language (design: DESIGN_OPTIMIZER.md, agent `opt-passes`)
+
+- **Configurable:** passes are chosen and tuned by the program (per mode, per definition), as
+  plain graphlang, like the `memoize` property (OPEN_QUESTIONS 79).
+- **Parallel work** (designer, 2026-11-27): passes should be aware of calculations that are
+  independent of each other (no order between them, which a language with no order shows
+  directly) and able to emit an **execution strategy**: which parts run in parallel, which in
+  sequence, on what (threads, tasks, SIMD), as data the Rust generator follows. Configurable
+  like the rest (e.g. a struct's setting saying parallel / sequential / let the pass choose).
+- **Rayon is the executor** (designer): `par_iter` for a `for` over a list, `rayon::join` for
+  independent fields; the strategy is where those go and whether the crate uses rayon at all.
+- **Fully controllable, separately from the core definitions** (designer): every choice a pass
+  makes (memoize, parallel or not, where, thresholds) can be overridden by refining the struct
+  in another file later, as plain graphlang, without touching the program's definitions; a
+  profiler's output is the same kind of file.
+
+## `export` goes (decided 2026-11-27, OPEN_QUESTIONS 79; after `opt-passes` lands)
+
+- Remove the `export` keyword (parser, compiler, generator, book, examples, notebooks, tests).
+- Visibility to Rust, the store type and every implementation setting live under `build` on a
+  struct, read by the postlude in `graphlang.graph`; `trip.build.rust: Visible;` from anywhere.
+- A program on events exports nothing: `App`/`In`/`Out` come from its inputs and outside things.
+- Rename the design's `optim` to `build` wherever it was written.
+
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
 - **`Machine.on` as a set** (`on: Push | Lock | Unlock`) instead of a list: blocked on question 95.
@@ -116,13 +140,20 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   `crates/graph-codegen/tests/targets/events/page.rs` shows. The tab shows the generated Rust for
   TodoMVC and the other page examples, and the page it shows is driven by what that Rust sends.
   The refusal text naming `Receiver`/`Sender` goes.
-- **See every message.** The tab lists each event sent in and each event that came back, in
-  order, paired run by run, readable at a glance.
-- **The HTML updates live** from the generated program's page commands as events are sent.
-- **One level less nesting:** no `App` card inside the Application card; the application's
-  sections sit directly in the tab.
+- **Done (events-pane):** see every message, one level less nesting, the Events pane. The tab
+  has a top bar (what the program is, the chooser of what runs it), then the Events pane: a
+  picker of the kinds the app takes, a form made from the picked kind's shape, **Send** (Enter);
+  the page itself, live, for a page on events (both copies kept the same); the log, always
+  open, two columns (Sent | Emitted), a row a settle, newest on top, sliding in. The pane is
+  driven by a source (`rustSource`: the runner's `In`/`Out`; `pageSource`: `/api/flow`'s
+  `events`, from `graph_codegen::hearing`, and the page's answers), so moving the hosts onto the
+  new runtime changes the source, not the pane.
+- **The HTML updates live from the generated program's page commands**: still to do with the
+  move above (today the page a cell shows is driven by the language's runtime; the Rust
+  source's rows have no page commands yet: `rustSource` puts what goes to `browser` in `page`
+  once the Rust sends them).
 - **Designed well:** review the tab as a whole for clarity (layout, labels, what is shown
-  first), with the browser suites updated to match.
+  first), with the browser suites updated to match (partly done with the Events pane).
 
 ## Traps met while writing the event examples (ev-review, 2026-11-27)
 
@@ -168,6 +199,10 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   (OPEN_QUESTIONS 100, I2): the events example shows a file's length instead.
 
 ## Library and compiler gaps found along the way
+
+- **A list that contains itself is not refused** (found 2026-11-27): `xs: [..xs, 1];` builds, and
+  the REPL answers `xs.len, where xs: [..xs, 1]`; no list is one longer than itself, so it should
+  be `E-NEVER` (book: Sets and self, "What can go wrong").
 
 - `.sum` of a list that may be empty should be 0. Today it is refused.
 - Lists have no `.last`.

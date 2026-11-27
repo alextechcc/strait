@@ -5,8 +5,9 @@
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
 //     node crates/graph-web/tests/browser/event_examples.mjs http://127.0.0.1:8799
 //
-// For each: the page is shown, a click (or a form sent) changes what the page says as the
-// notebook's prose promises, and nothing throws.
+// For each: the page is shown, its buttons look like buttons, a click (or a form sent) changes
+// what the page says as the notebook's prose promises, every button of the page is answered,
+// the Application tab's Events pane lists each settle newest first by kind, and nothing throws.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT || "playwright-core");
@@ -62,8 +63,9 @@ const EXAMPLES = [
 for (const [id, has, act] of EXAMPLES) {
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
   const page = await ctx.newPage();
-  const errors = [];
+  const errors = [], answers = [];
   page.on("pageerror", e => errors.push(e.message));
+  page.on("response", async r => { if (r.url().includes("/api/page_event")) { try { answers.push(await r.json()); } catch (e) {} } });
   await page.goto(base + "/");
   await page.waitForSelector(".cell .cm-content");
   await page.selectOption("#examples", id);
@@ -86,7 +88,24 @@ for (const [id, has, act] of EXAMPLES) {
     }
     check(ok, `${id}: ${what} (${JSON.stringify(text)})`);
   };
+  check(await frame.evaluate(() => [...document.querySelectorAll("button:not([class])")].every(b => parseFloat(getComputedStyle(b).borderTopWidth) > 0 && parseFloat(getComputedStyle(b).paddingLeft) >= 6)), `${id}: the page's buttons look like buttons`);
   await act(frame, see);
+  // every button of the page answers when clicked (none is dropped silently)
+  const silent = [];
+  for (const b of await frame.$$("button")) {
+    if (!(await b.isVisible().catch(() => false))) continue;
+    const name = (await b.innerText().catch(() => "?")).trim(), n = answers.length;
+    await b.click().catch(() => {});
+    let ok = false;
+    for (let t = 0; t < 100 && !ok; t++) { ok = answers.length > n; if (!ok) await page.waitForTimeout(100); }
+    if (!ok || answers.slice(n).some(a => a.error)) silent.push(name + (ok ? ": " + answers.slice(n).find(a => a.error).error : ": no answer"));
+  }
+  check(!silent.length, `${id}: every button of the page is answered ${silent.length ? JSON.stringify(silent) : ""}`);
+  // the Application tab's Events pane: a row a settle, newest first, by kind (never by the
+  // element's place in the page)
+  const rows = page.locator("#evlog .ev-row");
+  check(await rows.count() > 0 && await rows.first().getAttribute("data-k") === String(await rows.count() - 1), `${id}: the Events pane lists each settle, newest first (${await rows.count()})`);
+  check(await rows.first().locator(".ev-sent .ev-k").count() === 1 && !/page\.view/.test(await page.locator("#evlog").innerText()), `${id}: each event by its kind, not by its place in the page (${(await rows.first().innerText().catch(() => "")).slice(0, 120)})`);
   check(errors.length === 0, `${id}: nothing throws ${errors.length ? JSON.stringify(errors) : ""}`);
   await ctx.close();
 }
