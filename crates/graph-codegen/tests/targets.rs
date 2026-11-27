@@ -343,3 +343,6 @@ mod ev_http;
 
 #[path = "targets/events/timer.rs"]
 mod ev_timer;
+
+#[path = "targets/events/alarm.rs"]
+mod ev_alarm;
