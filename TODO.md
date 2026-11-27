@@ -149,6 +149,15 @@ from the mistake. Each has a recommended fix; none was changed in the compiler.
 - **Handing in a client's id needs `.id`**: `Request: { to: "http", conn: client.id, … }`,
   since `conn: Id` and `client` is an `Entity`. *Recommended:* an `Entity` given where an `Id`
   is asked is its id (as `to: counter` is), so `conn: client` works.
+- **TodoMVC's browser suite fails part-way, before and after the rewrite**
+  (`crates/graph-web/tests/browser/todomvc.mjs`): on the code before ev-review it stops at
+  "empty words delete the todo"; with the rewritten example it passes that and stops at
+  "Completed shows the one done" (the click on the Completed tab seems to reach the first
+  row's box: `todomvc.todos` worked out by `cargo graph run` for the same events is right).
+  The browser's page and the host's drift after rows leave and come back by key.
+  *Recommended:* a host test that replays the suite's events through `graph_html::run` and
+  compares the page the commands build with the view, after each event, to find the first
+  command that drifts.
 - **A file's contents shown on a page** past a few hundred characters is past the budget
   (OPEN_QUESTIONS 100, I2): the events example shows a file's length instead.
 
