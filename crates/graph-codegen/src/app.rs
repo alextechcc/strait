@@ -590,6 +590,18 @@ struct RustV {
     place: bool,
     /// The whole numbers it can be, where the operation that made it says.
     range: Option<(i128, i128)>,
+    /// How it was made, where a change in place can say the same.
+    shape: Option<Rc<Shape>>,
+}
+
+/// How a value worked out at run time was made, for a step written as changes in place.
+enum Shape {
+    /// `{ ..base, f: x }` of a struct the program defines: `base` (its Rust, as text) with
+    /// these fields set.
+    Update { base: String, over: Vec<(Ident, TokenStream)> },
+    /// `[..base, x, ..ys]`: the list `base` (its Rust, as text) with each `push(x)` or
+    /// `extend(ys)` in turn.
+    Grown { base: String, then: Vec<TokenStream> },
 }
 
 /// An event whose kind is known when compiling.
@@ -626,6 +638,8 @@ enum Stage<'a> {
     /// `[body for n in 0..h.len]`: a member of `h` (key `base`) arriving makes `body` with `n`
     /// its position, so `h[n]` is that member.
     At { name: &'a str, body: &'a ast::Expr, env: Env<'a>, base: usize, owner: usize },
+    /// `h.enumerated`: a member of `h` (key `base`) becomes `[n, member]`, `n` its position.
+    Enumerate { base: usize, owner: usize },
 }
 
 /// `n` of `[body for n in 0..h.len]`: the position of a member of `h`, which `h[n]` reads.
@@ -635,6 +649,8 @@ struct AtV<'a> {
     owner: usize,
     /// The member of it there.
     member: SV<'a>,
+    /// The history it is the newest member of, where it was read as that (`fit[-1]`).
+    newest_of: Option<Rc<Hist<'a>>>,
 }
 
 /// A state's value at run time, `self` in its `step` or the value before a step.
@@ -664,7 +680,9 @@ enum SV<'a> {
     Cases(Rc<Cases<'a>>),
     Hist(Rc<Hist<'a>>),
     /// A history without its newest member (`h[0..h.len - 1]`).
-    Shorter(Rc<Hist<'a>>),
+    /// A history without its members from the newest of the second one's on (`h[0..h.len -
+    /// 1]`, the same history; `events[0..k]`, `k` the position of the newest of `fit`).
+    Shorter(Rc<Hist<'a>>, Rc<Hist<'a>>),
     /// A position in a history (`n` of `[… for n in 0..h.len]`).
     At(Rc<AtV<'a>>),
     /// The member of a history at the position a thing made while running was made at, read
@@ -683,10 +701,10 @@ enum SV<'a> {
 
 impl<'a> SV<'a> {
     fn rust(ts: TokenStream, ty: Ty) -> SV<'a> {
-        SV::Rust(Rc::new(RustV { ts, ty, place: false, range: None }))
+        SV::Rust(Rc::new(RustV { ts, ty, place: false, range: None, shape: None }))
     }
     fn place(ts: TokenStream, ty: Ty) -> SV<'a> {
-        SV::Rust(Rc::new(RustV { ts, ty, place: true, range: None }))
+        SV::Rust(Rc::new(RustV { ts, ty, place: true, range: None, shape: None }))
     }
     fn is_static(&self) -> bool {
         !matches!(self, SV::Rust(_) | SV::Cases(_) | SV::State(_) | SV::Row(..) | SV::Iter(_))
@@ -814,6 +832,9 @@ struct IterV {
     elem: Ty,
     /// The steps in order: `(is a map, .filter(…) or .map(…))`.
     steps: Vec<(bool, TokenStream)>,
+    /// Each step as a change in place, where it is one: the member's name, and the test a
+    /// `retain` keeps by, or the statements that change a member (`one.done = …;`).
+    in_place: Vec<Option<(Ident, TokenStream)>>,
 }
 
 impl IterV {
@@ -921,6 +942,9 @@ struct Lowering<'a> {
     /// runs is taken, its test kept in `member_guards`, and the update made under it.
     guarding: StdCell<bool>,
     member_guards: RefCell<Vec<TokenStream>>,
+    /// A step's event is taken to fit the history being read (`member` of one the state steps
+    /// with).
+    assume_fits: StdCell<bool>,
     /// What is known of values worked out at run time (their Rust, as text): the whole
     /// numbers each can be. The facts of an arm are dropped after it.
     facts: RefCell<Vec<(String, i128, i128)>>,
@@ -1028,6 +1052,7 @@ impl<'a> Lowering<'a> {
             step_methods: RefCell::new(std::collections::BTreeMap::new()),
             facts: RefCell::new(Vec::new()),
             guarding: StdCell::new(false),
+            assume_fits: StdCell::new(false),
             member_guards: RefCell::new(Vec::new()),
             in_step: StdCell::new(false),
             fallible_why: RefCell::new(BTreeSet::new()),
@@ -1545,7 +1570,7 @@ impl<'a> Lowering<'a> {
             let f = field_ident(name);
             quote!(#ts.#f)
         };
-        Ok(SV::Rust(Rc::new(RustV { ts, ty: ty.clone(), place: false, range })))
+        Ok(SV::Rust(Rc::new(RustV { ts, ty: ty.clone(), place: false, range, shape: None })))
     }
 
     /// A field of a live thing: what it keeps, or worked out from what it keeps.
@@ -1641,7 +1666,7 @@ impl<'a> Lowering<'a> {
                 }
             }
             // a count of events: at most `COUNT_MOST`
-            None if counts => SV::Rust(Rc::new(RustV { ts: place, ty, place: true, range: Some((0, COUNT_MOST)) })),
+            None if counts => SV::Rust(Rc::new(RustV { ts: place, ty, place: true, range: Some((0, COUNT_MOST)), shape: None })),
             None => SV::place(place, ty),
         }
     }
@@ -1836,13 +1861,13 @@ impl<'a> Lowering<'a> {
             Moment::Init => Ok(SV::Num(Num::Int(h.prefix.len() as i128))),
             // the machine's own steps, in its step: a count it keeps (`steps`), one more than
             // before (a count of events, which never reaches the most an `Int64` holds)
-            Moment::Step { state, .. } if self.states.borrow()[*state].hist.key == h.key => {
+            Moment::Step { state, .. } if self.states.borrow()[*state].hist.key == h.key || self.steps_with(*state, h) => {
                 let mut states = self.states.borrow_mut();
                 if !states[*state].fields.iter().any(|(n, _)| n == "steps") {
                     states[*state].fields.push(("steps".into(), Ty::I64));
                 }
                 drop(states);
-                Ok(SV::Rust(Rc::new(RustV { ts: quote!(steps), ty: Ty::I64, place: false, range: Some((1, COUNT_MOST)) })))
+                Ok(SV::Rust(Rc::new(RustV { ts: quote!(steps), ty: Ty::I64, place: false, range: Some((1, COUNT_MOST)), shape: None })))
             }
             Moment::Step { .. } => not_built(at, "a count read in a machine's step"),
             _ => {
@@ -1875,11 +1900,22 @@ impl<'a> Lowering<'a> {
                             v = self.eval(b, &env.locals(binds), m)?;
                         }
                     }
+                    // in a step, of a history that gains a member for each event the state steps
+                    // on (and for no other): the event fits
+                    PatR::Rust { binds, .. } if self.assume_fits.get() => {
+                        if let Some(b) = body {
+                            v = self.eval(b, &env.locals(binds), m)?;
+                        }
+                    }
                     PatR::Rust { .. } => return not_built(p.span, "a history whose members are chosen as the program runs"),
                 },
                 Stage::At { name, body, env, base, owner } => {
-                    let at = SV::At(Rc::new(AtV { base: *base, owner: *owner, member: v }));
+                    let at = SV::At(Rc::new(AtV { base: *base, owner: *owner, member: v, newest_of: None }));
                     v = self.eval(body, &env.locals(vec![(name.to_string(), at)]), m)?;
+                }
+                Stage::Enumerate { base, owner } => {
+                    let at = SV::At(Rc::new(AtV { base: *base, owner: *owner, member: v.clone(), newest_of: None }));
+                    v = SV::list(vec![at, v]);
                 }
             }
         }
@@ -1908,15 +1944,30 @@ impl<'a> Lowering<'a> {
     }
 
     fn newest(&self, h: &Rc<Hist<'a>>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        // (a position read as the newest member's says of which history)
+        let mark = |v: SV<'a>| match v {
+            SV::At(a) => SV::At(Rc::new(AtV { base: a.base, owner: a.owner, member: a.member.clone(), newest_of: Some(h.clone()) })),
+            v => v,
+        };
         match m {
             Moment::Init => Ok(h.prefix.last().cloned().unwrap_or(SV::NoneV)),
             Moment::Heard { thing, event, .. } if *thing == h.owner => match self.member(h, event, m)? {
-                Some(v) => Ok(v),
+                Some(v) => Ok(mark(v)),
                 None => not_built(at, "the newest member of a history the event just heard is not part of"),
             },
             Moment::Step { state, event } => {
                 if self.states.borrow()[*state].hist.key == h.key {
                     Ok(event.clone())
+                } else if self.steps_with(*state, h) {
+                    // a history that gains a member for each event the state steps on: the
+                    // event as its member
+                    self.assume_fits.set(true);
+                    let v = self.member(h, event, m);
+                    self.assume_fits.set(false);
+                    match v? {
+                        Some(v) => Ok(mark(v)),
+                        None => not_built(at, "a machine's step that reads the newest member of a history it does not step with"),
+                    }
                 } else {
                     not_built(at, "a machine's step that reads the newest member of another history")
                 }
@@ -1928,12 +1979,28 @@ impl<'a> Lowering<'a> {
         }
     }
 
-    /// `before`: the value one member of `over` earlier.
-    fn before(&self, o: &Rc<Obj<'a>>, over: &str, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
-        let h = match self.field(&self.obj_value(o), over, at, &Moment::Init)? {
-            SV::Hist(h) => h,
-            _ => return not_built(at, format!("`before` over `{over}`, which is not a history")),
+    /// Whether `h` gains a member for exactly the events state `s` steps on (its own history,
+    /// or another of the same thing made from the same events: `steps`, `fit`).
+    fn steps_with(&self, s: usize, h: &Hist<'a>) -> bool {
+        let (things, kinds) = {
+            let st = &self.states.borrow()[s];
+            (st.things.clone(), st.kinds.clone())
         };
+        // (any thing of the state: every one steps the same way)
+        if !things.contains(&h.owner) {
+            return false;
+        }
+        let ks = self.kinds_of(h);
+        ks.len() == kinds.len() && kinds.iter().all(|k| ks.contains(k))
+    }
+
+    /// `before`: the value as it was when the newest member of `marker` (a history of the
+    /// thing's, `over` with fewer members) arrived: one step earlier.
+    fn before(&self, o: &Rc<Obj<'a>>, over: &str, marker: &Rc<Hist<'a>>, at: Span, m: &Moment<'a>) -> R<SV<'a>> {
+        if !matches!(self.field(&self.obj_value(o), over, at, &Moment::Init)?, SV::Hist(_)) {
+            return not_built(at, format!("`before` over `{over}`, which is not a history"));
+        }
+        let h = marker.clone();
         match m {
             Moment::Init => {
                 self.before_read.set(true);
@@ -1960,7 +2027,14 @@ impl<'a> Lowering<'a> {
                 if !fits {
                     return Ok(SV::Unknown("`before` read for an event the machine does not step on"));
                 }
-                let Some(s) = self.states.borrow().iter().position(|s| s.hist.key == h.key && s.things.contains(thing)) else {
+                let n = self.states.borrow().len();
+                let Some(s) = (0..n).find(|&s| {
+                    let (same, has) = {
+                        let st = &self.states.borrow()[s];
+                        (st.hist.key == h.key, st.things.contains(thing))
+                    };
+                    has && (same || self.steps_with(s, &h))
+                }) else {
                     return not_built(at, "`before` of a thing that keeps no state");
                 };
                 self.befores.borrow_mut().insert(*thing);
@@ -1994,6 +2068,16 @@ impl<'a> Lowering<'a> {
                     }
                 }
                 let b = self.eval(base, env, m)?;
+                // a history's members with their positions
+                if let (SV::Hist(h), "enumerated") = (&b, name.name.as_str()) {
+                    let mut prefix = Vec::new();
+                    for (i, x) in h.prefix.iter().enumerate() {
+                        prefix.push(SV::list(vec![SV::Num(Num::Int(i as i128)), x.clone()]));
+                    }
+                    let mut stages = h.stages.clone();
+                    stages.push(Stage::Enumerate { base: h.key, owner: h.owner });
+                    return Ok(SV::Hist(Rc::new(Hist { owner: h.owner, stages, prefix, key: key(e) })));
+                }
                 self.field(&b, &name.name, e.span, m)
             }
             K::Index { base, index } => {
@@ -2416,7 +2500,7 @@ impl<'a> Lowering<'a> {
                         };
                         self.refuse_none(quote!(#x.#m(#y)), "a whole number past `Int64`", e.span)?
                     };
-                    return Ok(SV::Rust(Rc::new(RustV { ts, ty, place: false, range: r.filter(|_| fits) })));
+                    return Ok(SV::Rust(Rc::new(RustV { ts, ty, place: false, range: r.filter(|_| fits), shape: None })));
                 }
                 let (x, y) = (operand(&x, p, false), operand(&y, p, true));
                 let ts = match op {
@@ -2537,7 +2621,7 @@ impl<'a> Lowering<'a> {
         let hh = h.clone();
         let v = self.keep_form(&h, "odd", move || What::Odd(hh), Ty::Bool, init, subject.span)?;
         Ok(Some(match v {
-            SV::Rust(r) => SV::Rust(Rc::new(RustV { ts: r.ts.clone(), ty: Ty::Odd, place: r.place, range: None })),
+            SV::Rust(r) => SV::Rust(Rc::new(RustV { ts: r.ts.clone(), ty: Ty::Odd, place: r.place, range: None, shape: None })),
             SV::Bool(b) => SV::Num(Num::Int(i128::from(b))),
             other => other,
         }))
@@ -2808,10 +2892,10 @@ impl<'a> Lowering<'a> {
                         SV::Obj(o) => o.clone(),
                         _ => unreachable!(),
                     };
-                    if let [(f, SV::Shorter(h))] = over.as_slice() {
+                    if let [(f, SV::Shorter(h, marker))] = over.as_slice() {
                         if let SV::Hist(h0) = self.field(&base, f, e.span, &Moment::Init)? {
                             if h0.key == h.key && h0.owner == h.owner {
-                                return self.before(&o, f, e.span, m);
+                                return self.before(&o, f, marker, e.span, m);
                             }
                         }
                     }
@@ -2843,7 +2927,13 @@ impl<'a> Lowering<'a> {
                         return Ok(SV::rust(quote!(#name { #(#fs),* }), r.ty.clone()));
                     }
                     let b = self.to_rust(&SV::Rust(r.clone()), &r.ty, e.span)?;
-                    Ok(SV::rust(quote!(#name { #(#fs,)* ..#b }), r.ty.clone()))
+                    let mut set = Vec::new();
+                    for (f, x) in &over {
+                        let fty = fields.iter().find(|(n, _)| n == f).map(|(_, t)| t.clone()).unwrap();
+                        set.push((field_ident(f), self.to_rust_in(x, &fty, m, e.span)?));
+                    }
+                    let shape = Some(Rc::new(Shape::Update { base: b.to_string(), over: set }));
+                    Ok(SV::Rust(Rc::new(RustV { ts: quote!(#name { #(#fs,)* ..#b }), ty: r.ty.clone(), place: false, range: None, shape })))
                 }
                 SV::NoneV => not_built(e.span, "a copy of `None`"),
                 _ => not_built(e.span, "a copy of this value"),
@@ -2871,7 +2961,7 @@ impl<'a> Lowering<'a> {
                     if let SV::Hist(h) = self.eval(base, env, m)? {
                         let mut prefix = Vec::new();
                         for x in &h.prefix {
-                            let at = SV::At(Rc::new(AtV { base: h.key, owner: h.owner, member: x.clone() }));
+                            let at = SV::At(Rc::new(AtV { base: h.key, owner: h.owner, member: x.clone(), newest_of: None }));
                             prefix.push(self.eval(&f.body, &env.locals(vec![(n.name.clone(), at)]), m)?);
                         }
                         let mut stages = h.stages.clone();
@@ -2931,7 +3021,7 @@ impl<'a> Lowering<'a> {
     fn run_list(&self, v: &SV<'a>) -> Option<IterV> {
         match v {
             SV::Rust(r) => match &r.ty {
-                Ty::Vec(e) => Some(IterV { src: r.ts.clone(), owned: !r.place, elem: (**e).clone(), steps: Vec::new() }),
+                Ty::Vec(e) => Some(IterV { src: r.ts.clone(), owned: !r.place, elem: (**e).clone(), steps: Vec::new(), in_place: Vec::new() }),
                 _ => None,
             },
             SV::Iter(it) => Some((**it).clone()),
@@ -2967,6 +3057,7 @@ impl<'a> Lowering<'a> {
                     (_, None) => quote!(matches!(#n, #pat)),
                 };
                 it.steps.push((false, quote!(.filter(|#n| #cond))));
+                it.in_place.push(Some((n.clone(), cond)));
             }
         }
         let Some(b) = body else { return Ok(SV::Iter(Rc::new(it))) };
@@ -2982,8 +3073,34 @@ impl<'a> Lowering<'a> {
         let ts = self.to_rust_in(&v, &ty, m, at)?;
         let param = if mentions(&ts, &name) { quote!(#n) } else { quote!(_) };
         it.steps.push((true, quote!(.map(|#param| #ts))));
+        it.in_place.push(self.member_in_place(&v, &name).map(|b| (n.clone(), b)));
         it.elem = ty;
         Ok(SV::Iter(Rc::new(it)))
+    }
+
+    /// A member's new value (`v`, from the member named `name`) as statements changing the
+    /// member in place: itself is nothing, a copy of it with fields set sets them, a choice
+    /// between those chooses.
+    fn member_in_place(&self, v: &SV<'a>, name: &str) -> Option<TokenStream> {
+        match v {
+            SV::Rust(r) if r.ts.to_string() == name => Some(quote!()),
+            SV::Rust(r) => match r.shape.as_deref() {
+                Some(Shape::Update { base, over }) if base == name => {
+                    let n = field_ident(name);
+                    let sets = over.iter().map(|(f, x)| quote!(#n.#f = #x;));
+                    Some(quote!(#(#sets)*))
+                }
+                _ => None,
+            },
+            SV::Cases(c) => {
+                let mut bodies = Vec::new();
+                for (_, _, x) in &c.arms {
+                    bodies.push(self.member_in_place(x, name)?);
+                }
+                Some(branch(c, bodies))
+            }
+            _ => None,
+        }
     }
 
     /// `v` as Rust of type `ty`, where a struct written in place (`{ number: n, … }`) is a
@@ -3020,20 +3137,29 @@ impl<'a> Lowering<'a> {
             .or_else(|_| not_built(at, "a list whose members' type is not known"))?;
         let mut code = Vec::new();
         let mut first = true;
+        let mut base = None;
+        let mut then = Vec::new();
         for (many, v) in &parts {
             if *many {
                 let xs = match self.run_list(v) {
                     Some(it) => it.collect(),
                     None => self.to_rust_in(v, &Ty::Vec(Box::new(elem.clone())), m, at)?,
                 };
+                if first {
+                    base = Some(xs.to_string());
+                } else {
+                    then.push(quote!(extend(#xs)));
+                }
                 code.push(if first { quote!(let mut v = #xs;) } else { quote!(v.extend(#xs);) });
             } else {
                 let x = self.to_rust_in(v, &elem, m, at)?;
+                then.push(quote!(push(#x)));
                 code.push(if first { quote!(let mut v = vec![#x];) } else { quote!(v.push(#x);) });
             }
             first = false;
         }
-        Ok(SV::rust(quote!({ #(#code)* v }), Ty::Vec(Box::new(elem))))
+        let shape = base.map(|base| Rc::new(Shape::Grown { base, then }));
+        Ok(SV::Rust(Rc::new(RustV { ts: quote!({ #(#code)* v }), ty: Ty::Vec(Box::new(elem)), place: false, range: None, shape })))
     }
 
     /// `xs[from..to]`. Over a list known when compiling, its part; over a history, from its
@@ -3063,8 +3189,17 @@ impl<'a> Lowering<'a> {
                 Ok(SV::list(if a < z { xs[a as usize..z as usize].to_vec() } else { Vec::new() }))
             }
             SV::Hist(h) if start == 0 => {
-                // the end: the same history's `len`, less one
                 let Some(to) = to else { return Ok(b.clone()) };
+                // the end: the position of the newest member of a history read from this one
+                // (`events[0..k]`, `k` of `fit[-1]`): the history before that member arrived
+                if let SV::At(a) = self.eval(to, env, m)? {
+                    if a.base == h.key && a.owner == h.owner {
+                        if let Some(marker) = &a.newest_of {
+                            return Ok(SV::Shorter(h.clone(), marker.clone()));
+                        }
+                    }
+                }
+                // the end: the same history's `len`, less one
                 let ast::ExprKind::Binary { op: ast::BinOp::Sub, left, right, .. } = &to.kind else {
                     return not_built(to.span, "a part of a history other than all but its newest member");
                 };
@@ -3076,7 +3211,7 @@ impl<'a> Lowering<'a> {
                     _ => false,
                 };
                 if one && same {
-                    Ok(SV::Shorter(h.clone()))
+                    Ok(SV::Shorter(h.clone(), h.clone()))
                 } else {
                     not_built(to.span, "a part of a history other than all but its newest member")
                 }
@@ -3428,7 +3563,7 @@ impl<'a> Lowering<'a> {
         let (least, exact) = match m {
             Moment::Init => (known, true),
             Moment::Heard { thing, event, .. } if *thing == h.owner && self.member(h, event, m)?.is_some() => (known + 1, false),
-            Moment::Step { state, .. } if self.states.borrow()[*state].hist.key == h.key => (known + 1, false),
+            Moment::Step { state, .. } if self.states.borrow()[*state].hist.key == h.key || self.steps_with(*state, h) => (known + 1, false),
             _ => (known, false),
         };
         // too few members, or (with no rest) more than it can have
@@ -5470,6 +5605,105 @@ impl<'a> Lowering<'a> {
         Ok(Some(arm(self, &v, s, fields, ty_name, expr, m)?))
     }
 
+    /// One step of a state of several fields as changes in place (`mut self`), where each
+    /// arm's new value of each field is the value before (nothing), that list grown at its
+    /// end (`push`), kept by a test (`retain`) or changed member by member (`for one in &mut
+    /// …`), or any value that does not read it; and no field is read after an earlier one in
+    /// the arm changed. Else `None`: the step makes a new value.
+    fn step_in_place(&self, obj: &Rc<Obj<'a>>, fields: &[(String, Ty)], m: &Moment<'a>) -> R<Option<TokenStream>> {
+        let counter = |f: &str| f == "steps" && self.field_def(obj, f).and_then(|d| d.piece().map(|p| p.lib)).unwrap_or(false);
+        let mut expr = None;
+        for (f, _) in fields {
+            if counter(f) {
+                continue;
+            }
+            match self.field_def(obj, f) {
+                Some(FDef::Part { expr: x, env, .. }) if expr.as_ref().is_none_or(|(y, _): &(&ast::Expr, Env<'a>)| key(y) == key(x)) => expr = Some((x, env)),
+                _ => return Ok(None),
+            }
+        }
+        let Some((expr, env)) = expr else { return Ok(None) };
+        let kept: Vec<(String, Ty)> = fields.iter().filter(|(f, _)| !counter(f)).cloned().collect();
+        let v = self.eval(expr, &env, m)?;
+        self.arm_in_place(&v, &kept, expr.span, m)
+    }
+
+    fn arm_in_place(&self, v: &SV<'a>, fields: &[(String, Ty)], at: Span, m: &Moment<'a>) -> R<Option<TokenStream>> {
+        match v {
+            SV::Cases(c) => {
+                let mut bodies = Vec::new();
+                for (_, _, x) in &c.arms {
+                    let Some(b) = self.arm_in_place(x, fields, at, m)? else { return Ok(None) };
+                    bodies.push(b);
+                }
+                Ok(Some(branch(c, bodies)))
+            }
+            SV::State(st) if st.over.is_empty() => Ok(Some(quote!())),
+            SV::Obj(o) => {
+                let mark = self.step_lets.borrow().len();
+                let mut stmts = Vec::new();
+                let mut changed: Vec<String> = Vec::new();
+                for (f, ty) in fields {
+                    let x = self.obj_field(o, f, at, m)?;
+                    let fi = field_ident(f);
+                    let place = quote!(self.#fi);
+                    let Some(st) = self.field_in_place(&x, &place, ty, m, at)? else { return Ok(None) };
+                    let text = st.to_string();
+                    if changed.iter().any(|c| text.contains(c.as_str())) {
+                        return Ok(None);
+                    }
+                    if !st.is_empty() {
+                        changed.push(place.to_string());
+                    }
+                    stmts.push(st);
+                }
+                let lets: Vec<TokenStream> = self.step_lets.borrow_mut().split_off(mark).into_iter().map(|(n, ts)| quote!(let #n = #ts;)).collect();
+                Ok(Some(quote!(#(#lets)* #(#stmts)*)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The new value `x` of the field at `place` as statements changing it in place.
+    fn field_in_place(&self, x: &SV<'a>, place: &TokenStream, ty: &Ty, m: &Moment<'a>, at: Span) -> R<Option<TokenStream>> {
+        let p = place.to_string();
+        match x {
+            SV::Rust(r) if r.ts.to_string() == p => Ok(Some(quote!())),
+            SV::Rust(r) if matches!(r.shape.as_deref(), Some(Shape::Grown { base, .. }) if *base == p) => {
+                let Some(Shape::Grown { then, .. }) = r.shape.as_deref() else { unreachable!() };
+                Ok(Some(quote!(#(#place.#then;)*)))
+            }
+            SV::Iter(it) if it.src.to_string() == p && it.owned && it.in_place.len() == it.steps.len() && it.in_place.iter().all(Option::is_some) => {
+                let mut out = Vec::new();
+                for ((map, _), ip) in it.steps.iter().zip(&it.in_place) {
+                    let (n, b) = ip.as_ref().unwrap();
+                    if !*map {
+                        out.push(quote!(#place.retain(|#n| #b);));
+                    } else if !b.is_empty() {
+                        out.push(quote!(for #n in &mut #place { #b }));
+                    }
+                }
+                Ok(Some(quote!(#(#out)*)))
+            }
+            SV::Cases(c) => {
+                let mut bodies = Vec::new();
+                for (_, _, y) in &c.arms {
+                    let Some(b) = self.field_in_place(y, place, ty, m, at)? else { return Ok(None) };
+                    bodies.push(b);
+                }
+                Ok(Some(branch(c, bodies)))
+            }
+            // any other value, where it does not read the field (which it would move)
+            other => {
+                let ts = self.to_rust_in(other, ty, m, at)?;
+                if ts.to_string().contains(p.as_str()) {
+                    return Ok(None);
+                }
+                Ok(Some(quote!(#place = #ts;)))
+            }
+        }
+    }
+
     /// A value chosen at run time, each arm's value written by `body`: a `match`, or an `if`
     /// when the arms only test conditions (`_ if c => a, _ => b`).
     fn cases(&self, c: &Cases<'a>, mut body: impl FnMut(&SV<'a>) -> R<TokenStream>) -> R<TokenStream> {
@@ -5590,7 +5824,14 @@ impl<'a> Lowering<'a> {
             }
         }
         self.in_step.set(true);
-        let whole = if fields.len() > 1 { self.step_whole(s, &obj, &fields, &ty_name, &m)? } else { None };
+        // (what the fields one by one read of the value before; each arm's own below)
+        let field_lets = std::mem::take(&mut *self.step_lets.borrow_mut());
+        // a state holding a list: its step changes it in place where each arm says how
+        let in_place = if fields.len() > 1 && !fields.iter().all(|(_, t)| self.is_copy(t)) { self.step_in_place(&obj, &fields, &m)? } else { None };
+        let whole = if in_place.is_none() && fields.len() > 1 { self.step_whole(s, &obj, &fields, &ty_name, &m)? } else { None };
+        if in_place.is_none() && whole.is_none() {
+            *self.step_lets.borrow_mut() = field_lets;
+        }
         self.in_step.set(false);
         let variants: Vec<TokenStream> = kinds
             .iter()
@@ -5647,7 +5888,10 @@ impl<'a> Lowering<'a> {
         // what the step reads of the value before that it does not keep, worked out first; the
         // count of steps, one more
         let lets: Vec<TokenStream> = self.step_lets.borrow_mut().drain(..).map(|(n, ts)| quote!(let #n = #ts;)).collect();
-        let next_v = if counts {
+        let next_v = if let Some(body) = &in_place {
+            let count = if counts { quote!(self.steps += 1; let steps = self.steps;) } else { quote!() };
+            quote!({ #(#lets)* #count #body self })
+        } else if counts {
             quote!({ #(#lets)* let steps = self.steps + 1; let mut next = #next_v; next.steps = steps; next })
         } else if lets.is_empty() {
             next_v
@@ -5664,6 +5908,7 @@ impl<'a> Lowering<'a> {
         }
         let doc_step = if params { " One step: the value after the event, from the value before it." } else { " One step: the value after `event`, from the value before it." };
         let before_name = self.states.borrow()[s].before_name.clone();
+        let me_param = if in_place.is_some() { quote!(mut self) } else { quote!(self) };
         let items = if hosted {
             let init_item = if fields_copy {
                 quote!(#[doc = " The start: `Init`'s arm."] pub const INIT: Self = #init_v;)
@@ -5675,7 +5920,7 @@ impl<'a> Lowering<'a> {
                     #init_item
                     #[doc = #doc_step]
                     #[must_use]
-                    pub #cnst fn step(self, #(#decls),*) -> #ret {
+                    pub #cnst fn step(#me_param, #(#decls),*) -> #ret {
                         #next_v
                     }
                 }
@@ -5736,7 +5981,7 @@ impl<'a> Lowering<'a> {
             }
             SV::Hist(h) => {
                 let Some(Stage::At { name, body, env, base, owner: ho }) = h.stages.last() else { return };
-                let at = SV::At(Rc::new(AtV { base: *base, owner: *ho, member: SV::Made }));
+                let at = SV::At(Rc::new(AtV { base: *base, owner: *ho, member: SV::Made, newest_of: None }));
                 let Ok(member) = self.eval(body, &env.locals(vec![(name.to_string(), at)]), &Moment::Init) else { return };
                 let found = match &member {
                     SV::Obj(o) => Some((Vec::new(), o.clone())),
@@ -6420,7 +6665,7 @@ fn describe(v: &SV<'_>) -> &'static str {
         SV::Iter(_) => "a list worked out at run time",
         SV::Cases(_) => "a value chosen at run time",
         SV::Hist(_) => "a history",
-        SV::Shorter(_) => "a history without its newest member",
+        SV::Shorter(..) => "a history without its newest member",
         SV::At(_) => "a position in a history",
         SV::Made => "what a thing was made from",
         SV::Row(..) => "a thing made while running",
@@ -6589,6 +6834,9 @@ fn branch(c: &Cases<'_>, bodies: Vec<TokenStream>) -> TokenStream {
             let elif = matches!(out.clone().into_iter().next(), Some(TokenTree::Ident(i)) if i == "if");
             out = if out.is_empty() {
                 quote!(if #g { #b })
+            } else if b.is_empty() && !elif {
+                let g = operand(g, 11, false);
+                quote!(if !#g { #out })
             } else if elif {
                 quote!(if #g { #b } else #out)
             } else {
