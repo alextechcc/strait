@@ -475,3 +475,92 @@ loop_: Receiver: Sender: { id, events_out: [Ping] };
     assert_eq!(e.code, "E-EVENTS-LIMIT", "{e}");
     assert!(e.message.contains("Ping: { to: loop_ }"), "{e}");
 }
+
+// ------------------------------------------------------------------ the kept program agrees
+
+/// One thing handed in: an event, or the answer to the first event the step before sent.
+enum Step<'a> {
+    Handle(&'a str),
+    Reply(&'a str),
+}
+use Step::{Handle as H, Reply as Rp};
+
+/// The program kept for the whole run (the log growing in it) and the program compiled
+/// again for each event give the same: what is sent, the log, and each of `reads`, after
+/// each step.
+fn agree(src: &str, steps: &[Step], reads: &[&str]) {
+    let shown = |a: &mut App, r: &str| a.show(r).map_err(|e| e.code.to_string());
+    let (mut kept, first_k) = App::new(src).unwrap_or_else(|e| panic!("{e}"));
+    let (mut again, first_a) = App::recompiling(src, None, graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
+    let text = |s: &[graph_compiler::book::events::Sent]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(text(&first_k), text(&first_a), "what the start sends");
+    let (mut last_k, mut last_a) = (first_k, first_a);
+    for (i, step) in steps.iter().enumerate() {
+        let (k, a) = match step {
+            H(e) => (kept.handle(e), again.handle(e)),
+            Rp(e) => (kept.reply(&last_k[0], e), again.reply(&last_a[0], e)),
+        };
+        let (k, a) = (k.unwrap_or_else(|e| panic!("step {i}: {e}")), a.unwrap_or_else(|e| panic!("step {i}, compiled again: {e}")));
+        assert_eq!(text(&k), text(&a), "what step {i} sends");
+        assert_eq!(kept.log(), again.log(), "the log after step {i}");
+        for r in reads {
+            assert_eq!(shown(&mut kept, r), shown(&mut again, r), "`{r}` after step {i}");
+        }
+        (last_k, last_a) = (k, a);
+    }
+}
+
+#[test]
+fn the_kept_program_agrees_with_compiling_again_for_each_case() {
+    agree(COUNTER, &[H("OnClick: { to: counter }"), H("OnClick: { to: counter }"), H("OnClick: { to: \"elsewhere\" }")], &["counter.count"]);
+    agree(
+        PANEL,
+        &[H("OnClick: { to: panel }"), H("Increment: { to: \"all\" }"), H("OnClick: { to: panel }")],
+        &["counter.count", "log.lines"],
+    );
+    agree(PANEL, &[H("OnClick: { to: panel }"), H("OnClick: { to: panel }"), H("OnClick: { to: panel }")], &["counter.count", "log.lines", "panel.events_in.len"]);
+    agree(
+        DOOR,
+        &[H("Push: { to: front_door }"), H("Push: { to: back_door }"), H("Push: { to: front_door }"), H("Lock: { to: front_door }"), H("Push: { to: front_door }"), H("Unlock: { to: front_door }")],
+        &["front_door.state", "back_door.state", "front_door.before.state", "front_door.states.len", "front_door.states[0].state", "front_door.before.events_in.len", "front_door.events_in.len"],
+    );
+    agree(
+        FILTER,
+        &[H("Reading: { to: \"sensor\", value: 30 }"), H("Reading: { to: \"sensor\", value: 30 }"), H("Reading: { to: \"elsewhere\", value: 3 }")],
+        &["room.value", "room.before.value"],
+    );
+    agree(FORM, &[H("Typed: { to: name, text: \"Ann\" }"), H("Typed: { to: email, text: \"ann@x\" }"), H("Typed: { to: name, text: \"Anna\" }")], &["name.text", "email.text", "age.text"]);
+    agree(
+        VIEWER,
+        &[H("Open: { to: viewer, path: \"a.txt\" }"), Rp("ReadCompleted: { request, contents: \"hello\" }"), H("Open: { to: viewer, path: \"b.txt\" }"), Rp("ReadFailed: { request, error: \"no such file\" }")],
+        &["viewer.shown"],
+    );
+    agree(
+        TODOS,
+        &[
+            H("Add: { to: todos, title: \"milk\" }"),
+            H("Add: { to: todos, title: \"eggs\" }"),
+            H("Toggle: { to: todos.rows.at[1] }"),
+            H("Delete: { to: todos.rows.values[0] }"),
+            H("Add: { to: todos, title: \"jam\" }"),
+            H("Toggle: { to: todos.rows.at[1] }"),
+        ],
+        &["todos.shown", "todos.rows.at[1].done", "todos.rows.at[0].deleted"],
+    );
+    agree(HELLO, &[H("Request: { to: \"http\", conn: client.id, method: \"GET\", path: \"/x\" }"), H("Request: { to: \"http\", conn: client.id, method: \"GET\", path: \"/y\" }")], &[]);
+    agree(
+        TIMED,
+        &[H("Push: { to: garage }"), H("Tick: { to: garage }"), H("Push: { to: garage }"), H("Tick: { to: garage }"), H("Lock: { to: garage }"), H("Push: { to: garage }")],
+        &["garage.state", "garage.before.state"],
+    );
+    agree(
+        ALARM,
+        &[H("Reading: { to: \"sensor\", value: 25 }"), H("Reading: { to: \"sensor\", value: 35 }"), H("Reading: { to: \"sensor\", value: 36 }"), H("Reading: { to: \"sensor\", value: 20 }")],
+        &["room.value", "hot_alert.events_in.len"],
+    );
+    agree(
+        &format!("{DOOR}{DOOR_LOG}"),
+        &[H("Push: { to: front_door }"), H("Push: { to: back_door }"), H("Lock: { to: front_door }"), H("Push: { to: front_door }")],
+        &["log.lines", "door_log.events_in.len"],
+    );
+}

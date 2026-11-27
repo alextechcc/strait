@@ -327,9 +327,16 @@ pub struct App {
     log: Vec<Entry>,
     /// How many events each live sender had handled (its `handled`) at the last event.
     heard: HashMap<String, usize>,
-    /// What each watch last saw.
-    watched: HashMap<String, Data>,
+    /// What each watch last saw, and the value it was (a value the same as it now, as the
+    /// evaluator keeps one, is not looked at again).
+    watched: HashMap<String, (Data, V)>,
     limit: usize,
+    /// Whether the program is compiled again for each log (the runtime as first built, kept
+    /// to check the other against: `App::recompiling`), rather than kept, the log growing in
+    /// it (`vol.rs`).
+    recompile: bool,
+    /// Each event of the log as a value of the kept program, as far as it was given.
+    values: Vec<V>,
     /// The program compiled for the log up to a length, and the length up to which it is the
     /// program still (the events after it heard by no live receiver).
     at: Option<(usize, BookProgram)>,
@@ -407,6 +414,12 @@ struct LiveWatch {
 
 const MAX_WALK_DEPTH: usize = 200;
 
+thread_local! { pub static TRACE: std::cell::RefCell<HashMap<&'static str, (f64, usize)>> = std::cell::RefCell::new(HashMap::new()); }
+pub fn trace_add(k: &'static str, t: std::time::Instant) { let d = t.elapsed().as_secs_f64()*1e3; TRACE.with(|m| { let mut m = m.borrow_mut(); let e = m.entry(k).or_insert((0.0,0)); e.0 += d; e.1 += 1; }); }
+pub fn trace_count(k: &'static str, n: usize) { TRACE.with(|m| { let mut m = m.borrow_mut(); let e = m.entry(k).or_insert((0.0,0)); e.0 += n as f64; e.1 += 1; }); }
+pub fn profile_take() -> Vec<(String, u64)> { super::eval::profile_take() }
+pub fn trace_take() -> Vec<(&'static str, f64, usize)> { TRACE.with(|m| { let mut v: Vec<_> = m.borrow_mut().drain().map(|(k,(t,n))| (k,t,n)).collect(); v.sort_by(|a,b| b.1.partial_cmp(&a.1).unwrap()); v }) }
+
 fn sp() -> Span {
     Span::call_site()
 }
@@ -424,6 +437,18 @@ impl App {
 
     /// `new`, with the program's `include`s read relative to `dir`, from `files`.
     pub fn with_files(source: &str, dir: Option<PathBuf>, files: Files) -> Result<(App, Vec<Sent>), Error> {
+        App::start(source, dir, files, false)
+    }
+
+    /// `with_files`, the program compiled again for each event with the log so far: the
+    /// runtime as first built, which works everything out again each time. What it gives is
+    /// what the kept program must give (the tests compare the two); it is slow, and its
+    /// memory grows with the log.
+    pub fn recompiling(source: &str, dir: Option<PathBuf>, files: Files) -> Result<(App, Vec<Sent>), Error> {
+        App::start(source, dir, files, true)
+    }
+
+    fn start(source: &str, dir: Option<PathBuf>, files: Files, recompile: bool) -> Result<(App, Vec<Sent>), Error> {
         let parsed = ast::parse_program_str(source)?;
         let mut kinds = HashSet::new();
         narrowed_names(&parsed.items, &mut kinds);
@@ -441,6 +466,8 @@ impl App {
             valid_to: 0,
             hearing: None,
             live_names: HashSet::new(),
+            recompile,
+            values: Vec::new(),
         };
         // the program with nothing in the log: whatever does not build is found here
         app.program_at(0)?;
@@ -572,6 +599,18 @@ impl App {
         self.log.push(entry);
         let what = event.to_string();
         self.drain(start, start, &what)?;
+        if !self.recompile {
+            if let Some((_, p)) = &self.at {
+                p.ev.borrow_mut().vol_let_go();
+            }
+        }
+        if std::env::var("TRACE").is_ok() {
+            if let Some((_, p)) = &self.at {
+                let ev = p.ev.borrow();
+                trace_count("alive", ev.made.alive());
+                trace_count("kept_twins", ev.twins.values().filter(|h| matches!(h, super::twins::Held::Kept(..))).count());
+            }
+        }
         // the watches, until nothing changes
         loop {
             let k = self.log.len();
@@ -630,14 +669,19 @@ impl App {
                 return Ok(());
             }
         }
+        let t0 = std::time::Instant::now();
         self.program_at(k + 1)?;
+        trace_add("step.program_at", t0);
+        let t0 = std::time::Instant::now();
         let (p_len, p) = self.at.take().unwrap();
         let mut heard = std::mem::take(&mut self.heard);
         let entry = self.log[k].clone();
         let (kinds, live_names) = (&self.kinds, &self.live_names);
         let log = &self.log[..=k];
         let r = p.request(|ev| -> R<(Vec<Entry>, bool, Hearing)> {
+            let tw = std::time::Instant::now();
             let (live, _) = walk(ev, kinds, live_names)?;
+            trace_add("step.walk", tw);
             let mut sent = Vec::new();
             let mut inside = false;
             let mut hearing = Hearing::default();
@@ -680,7 +724,15 @@ impl App {
             }
             Ok((sent, inside, hearing))
         });
+        {
+            let ev = p.ev.borrow();
+            trace_count("step.steps", ev.budget.steps as usize);
+            trace_count("made", ev.made.recorded());
+            trace_count("twins", ev.twins.len());
+            trace_count("terms", ev.cx.terms.len());
+        }
         self.at = Some((p_len, p));
+        trace_add("step.eval", t0);
         self.heard = heard;
         let (sent, inside, hearing) = r?;
         self.hearing = Some(hearing);
@@ -693,19 +745,33 @@ impl App {
     /// for each that changed. Whether any did.
     fn watches(&mut self) -> R<bool> {
         let n = self.log.len();
+        let t0 = std::time::Instant::now();
         self.program_at(n)?;
+        trace_add("watches.program_at", t0);
+        let t0 = std::time::Instant::now();
         let (p_len, p) = self.at.take().unwrap();
         let r = (|| -> R<Vec<Entry>> {
+            let tw = std::time::Instant::now();
             let found = p.request(|ev| walk(ev, &self.kinds, &self.live_names).map(|(_, w)| w))?;
+            trace_add("watches.walk", tw);
             let mut out = Vec::new();
             for w in found {
+                let kept = self.watched.get(&w.key).map(|(_, v)| v.clone());
                 let (value, now) = p.request(|ev| {
                     let v = ev.get_field(w.watch.clone(), "value", sp())?;
+                    // the value it saw last, kept by the evaluator as it was: nothing to compare
+                    if let Some(k) = &kept {
+                        if ev.same_kept(k, &v, 0) {
+                            return Ok((v, None));
+                        }
+                    }
                     let d = data_of(ev, v.clone(), 0)?;
-                    Ok((v, d))
+                    Ok((v, Some(d)))
                 })?;
-                let old = self.watched.get(&w.key);
+                let Some(now) = now else { continue };
+                let old = self.watched.get(&w.key).map(|(d, _)| d);
                 if old == Some(&now) {
+                    self.watched.insert(w.key.clone(), (now, value));
                     continue;
                 }
                 let Some(thing) = w.thing.clone() else {
@@ -725,17 +791,18 @@ impl App {
                     &text,
                     &[
                         ("__w", &super::data::Handle(w.watch.clone())),
-                        ("__new", &super::data::Handle(value)),
+                        ("__new", &super::data::Handle(value.clone())),
                         ("__to", &super::data::Handle(V::Val(thing.clone()))),
                     ],
                 )?;
                 let entry = p.request(|ev| entry_of(ev, h.0.clone(), None, &format!("the watch `{}`", w.key)))?;
-                self.watched.insert(w.key.clone(), now);
+                self.watched.insert(w.key.clone(), (now, value));
                 out.push(entry);
             }
             Ok(out)
         })();
         self.at = Some((p_len, p));
+        trace_add("watches.eval", t0);
         let out = r?;
         let any = !out.is_empty();
         self.log.extend(out);
@@ -744,12 +811,34 @@ impl App {
 
     // ------------------------------------------------------------------ the program at a log
 
-    /// The program compiled with the log's first `n` events as `events`.
+    /// The program with the log's first `n` events as `events`.
     fn program_at(&mut self, n: usize) -> R<()> {
         // the program worked out for `m` events is the one for `n` when no live receiver can
         // hear the events between (`step`)
         if matches!(&self.at, Some((m, _)) if *m <= n && n <= self.valid_to) {
             return Ok(());
+        }
+        if !self.recompile {
+            if let Some((m, p)) = &mut self.at {
+                if *m > n {
+                    return Err(events_error("the log is never given shorter than it was".into()));
+                }
+                // the kept program, given the longer log: a new round (`vol.rs`)
+                let (log, values) = (&self.log, &mut self.values);
+                p.request(|ev| {
+                    while values.len() < n {
+                        let e = &log[values.len()];
+                        let v = entry_value(ev, e);
+                        values.push(v);
+                    }
+                    set_log(ev, &values[..n]);
+                    Ok(())
+                })?;
+                *m = n;
+                self.valid_to = n;
+                self.hearing = None;
+                return Ok(());
+            }
         }
         // the ids the program made since it was compiled are kept for the next compile
         if let Some((_, p)) = self.at.take() {
@@ -779,7 +868,19 @@ impl App {
         // the program was checked with an empty log (`App::new`): a later log changes only
         // the values that follow from it, worked out as they are read
         let checks = if n == 0 { super::Checks::All } else { super::Checks::None };
+        let kept = !self.recompile;
         let mut bp = super::externs::compile_with_externs_then(program, self.dir.as_deref(), self.files, false, checks, move |ev| {
+            if kept {
+                // the program kept for the whole run, the log growing in it (`vol.rs`); empty
+                // to begin with
+                let Some(&i) = ev.lib_by_name.get("events") else {
+                    return Err(events_error("the library has no `events`".into()));
+                };
+                ev.vol_start(i);
+                let empty = V::List(Rc::new(super::val::ListV { items: Vec::new(), tail: None }));
+                *ev.defs[i].state.borrow_mut() = super::eval::DefState::Done(empty);
+                return Ok(());
+            }
             if !ids.tags.is_empty() {
                 if ev.cx.tags.len() > 2 || !ev.made_tags.is_empty() {
                     return Err(events_error("the program made ids before the log was given".into()));
@@ -800,6 +901,47 @@ impl App {
         self.valid_to = n;
         self.hearing = None;
         Ok(())
+    }
+}
+
+/// The library's `events` given the log `values` (`vol.rs`: a new round).
+fn set_log(ev: &mut Ev, values: &[V]) {
+    let list = V::List(Rc::new(super::val::ListV { items: values.to_vec(), tail: None }));
+    ev.vol_give_log(list);
+}
+
+/// An event of the log as a value: `{ from, event }`, each field given as plain data.
+fn entry_value(ev: &mut Ev, e: &Entry) -> V {
+    let from = match &e.from {
+        Some(v) => V::Val(v.clone()),
+        None => ev.none_value(),
+    };
+    let event = value_of_data(ev, &e.event);
+    struct_of(ev, vec![("from".into(), from), ("event".into(), event)])
+}
+
+/// A struct of given fields.
+fn struct_of(ev: &mut Ev, fields: Vec<(String, V)>) -> V {
+    let pieces = fields.into_iter().map(|(name, val)| Piece::Given { name, val }).collect();
+    V::Struct(StructV::new(pieces, None, &ev.made))
+}
+
+/// Plain data as a value.
+fn value_of_data(ev: &mut Ev, d: &Data) -> V {
+    match d {
+        Data::Num(r) => V::Val(Value::Num(r.clone())),
+        Data::F64(x) => V::Val(Value::F64(*x)),
+        Data::F32(x) => V::Val(Value::F32(*x)),
+        Data::Text(t) => V::Val(Value::Str(t.clone())),
+        Data::Id(v) => V::Val(v.clone()),
+        Data::List(xs) => {
+            let items = xs.iter().map(|x| value_of_data(ev, x)).collect();
+            V::List(Rc::new(super::val::ListV { items, tail: None }))
+        }
+        Data::Struct(fs) => {
+            let fields = fs.iter().map(|(n, x)| (n.clone(), value_of_data(ev, x))).collect();
+            struct_of(ev, fields)
+        }
     }
 }
 

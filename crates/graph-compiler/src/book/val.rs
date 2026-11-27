@@ -213,6 +213,9 @@ pub struct Gen {
     pub ended: Cell<bool>,
     /// Being worked out (a list whose length needs itself does not end).
     pub busy: Cell<bool>,
+    /// Whether working out a member read anything that follows from the event runtime's log
+    /// (`vol.rs`).
+    pub read_log: Cell<bool>,
 }
 
 pub enum GenKind {
@@ -380,6 +383,12 @@ pub struct StructV {
     /// copies, since copying moves no place. An `id[k]` written in its braces is unique to
     /// this place and `k`. Set the first time it is known; `None` until then.
     pub place: RefCell<Option<Rc<Place>>>,
+    /// The fields whose work read anything that follows from the event runtime's log
+    /// (`vol.rs`), and whether working out `state` did.
+    pub read_log: RefCell<Option<Box<std::collections::HashSet<String>>>>,
+    pub state_read_log: Cell<bool>,
+    /// The fields whose own work read the event runtime's log itself (`vol.rs`, `twin_still`).
+    pub root_fields: RefCell<Option<Box<Vec<String>>>>,
 }
 
 /// A place in the program, the root of the ids made there (book, "Identity"): one per
@@ -476,6 +485,9 @@ pub fn forget(alive: Vec<Rc<StructV>>) {
                 sv.state.borrow_mut().take(),
                 sv.twin.borrow_mut().take(),
             ));
+            sv.read_log.borrow_mut().take();
+            sv.state_read_log.set(false);
+            sv.root_fields.borrow_mut().take();
         }
         drop(taken);
         let mut alive = alive;
@@ -496,6 +508,9 @@ impl StructV {
             keyed: Cell::new(false),
             refines: RefCell::new(Vec::new()),
             place: RefCell::new(None),
+            read_log: RefCell::new(None),
+            state_read_log: Cell::new(false),
+            root_fields: RefCell::new(None),
         });
         let n = made.1.get();
         made.1.set(n + 1);

@@ -1,0 +1,439 @@
+//! One program kept for a whole run on events, its log growing (`events.rs`).
+//!
+//! The event runtime first compiled the program again for each event, with the log so far:
+//! every value was worked out again from nothing, each time. Now it keeps one evaluator, and
+//! gives the library's `events` a longer value each time the log grows: a new **round**.
+//!
+//! A value the evaluator made is never changed: a struct's fields, worked out, stay what they
+//! were (a value made in an earlier round is that round's value, whole). What a round changes
+//! is the names of the file whose definitions lead to `events` (`Vol::reset`: the program's
+//! things, the definitions of receivers): each is worked out again, from nothing, as a compile
+//! with that log would, the first time it is read in the round. Every other name keeps its
+//! value: it never depended on the log.
+//!
+//! What makes a round cheap is the evaluator's twins (`twins.rs`): a struct made again from
+//! the same definition and given the same values is the struct made before, with every
+//! field it has worked out. A row of a page whose words did not change is the row of the
+//! round before, its HTML and its parts worked out already; a machine's state before the
+//! newest event (`before`) is the state of the round before, its model worked out already.
+//! A definition that mentions a name worked out again each round is the same definition only
+//! within one round, so its key holds the round (`mentions_reset`): a struct of the round
+//! before that read the log is never taken for one of this round.
+//!
+//! So a round gives every value the compile of the program with that log gives (the tests
+//! compare the two), and what it works out is what the new event changed, plus the path to
+//! it from the statements.
+//!
+//! **A walk of a list that only grew.** A receiver's `events_in` walks the whole log, which
+//! grows each round. A list worked out a member at a time records whether working out its
+//! members read anything that follows from the log (`Gen::read_log`; each memo records the
+//! same of itself, `StructV::read_log`). When the same `for`, in the same place (the same
+//! statements' structs around it, by their places), walks a list that has only grown since
+//! the last list it made there, and that one's members read nothing from the log, the new
+//! list starts from the members of the last one (`seed`): they are the same values. So
+//! walking the log costs what it gained, not its length.
+
+use super::eval::{DefState, Ev};
+use super::val::*;
+use graph_syntax::book as ast;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+/// A walk worked out whole (`walk_again`): the structs around it, what it walked, and what
+/// it made of them.
+pub struct Walked {
+    pub around: Vec<std::rc::Rc<StructV>>,
+    pub items: Vec<V>,
+    pub made: Vec<SeqPart>,
+}
+
+/// How many walks of one `for` in one place are kept.
+const WALKS_KEPT: usize = 4;
+
+#[derive(Default)]
+pub struct Vol {
+    /// The round now, from 1; 0 when no log is followed (an ordinary compile).
+    pub round: u64,
+    /// The library's `events`, whose value is the log.
+    pub root: Option<usize>,
+    /// The names worked out again each round: those whose definitions lead to `events`.
+    pub reset: Vec<usize>,
+    /// Their spellings (a literal that mentions one is of its round: `mentions_reset`).
+    pub reset_names: HashMap<String, Vec<usize>>,
+    /// Which of them a literal's statements (but those a copy replaced) mention, by the
+    /// literal and the fields left out.
+    pub mentions: std::cell::RefCell<HashMap<(usize, Vec<String>), std::rc::Rc<Vec<usize>>>>,
+    /// Values names held before they were worked out again in this round, kept alive until
+    /// the next (a value of the round before is looked for among the twins of one made now,
+    /// which needs it alive).
+    pub graveyard: Vec<V>,
+    /// For each memo being worked out, innermost last: whether it read anything that follows
+    /// from the log, and whether it read the log itself.
+    pub stack: Vec<(bool, bool)>,
+    /// The last few walks worked out whole by each `for`, by the `for` and the places of the
+    /// structs around it (`walk_again`).
+    pub walks: HashMap<(usize, Vec<u64>), Vec<std::rc::Rc<Walked>>>,
+}
+
+impl Ev {
+    /// Whether a log is followed.
+    #[inline]
+    pub fn vol_on(&self) -> bool {
+        self.vol.round != 0
+    }
+
+    /// Follows the log: `events` is the name `root`, and each round works out again the
+    /// names whose definitions lead to it.
+    pub fn vol_start(&mut self, root: usize) {
+        self.vol.round = 1;
+        self.vol.root = Some(root);
+        let mut reset = self.names_leading_to(root);
+        reset.sort_unstable();
+        let mut names: HashMap<String, Vec<usize>> = HashMap::new();
+        for &i in reset.iter().chain(std::iter::once(&root)) {
+            names.entry(self.defs[i].name.clone()).or_default().push(i);
+        }
+        self.vol.reset_names = names;
+        self.vol.reset = reset;
+    }
+
+    /// Starts working out a memo.
+    #[inline]
+    pub fn vol_push(&mut self) {
+        if self.vol.round != 0 {
+            self.vol.stack.push((false, false));
+        }
+    }
+
+    /// Ends working out a memo: whether it read anything that follows from the log (the memo
+    /// around it then did too).
+    #[inline]
+    pub fn vol_pop(&mut self) -> bool {
+        self.vol_pop2().0
+    }
+
+    /// `vol_pop`, and whether the memo's own work read the log itself (not through another
+    /// memo).
+    #[inline]
+    pub fn vol_pop2(&mut self) -> (bool, bool) {
+        if self.vol.round == 0 {
+            return (false, false);
+        }
+        let (read, direct) = self.vol.stack.pop().unwrap_or((false, false));
+        if read {
+            self.vol_read();
+        }
+        (read, direct)
+    }
+
+    /// Ends working out something whose reads are no one else's.
+    #[inline]
+    pub fn vol_pop_alone(&mut self) {
+        if self.vol.round != 0 {
+            self.vol.stack.pop();
+        }
+    }
+
+    /// The memo being worked out read something that follows from the log.
+    #[inline]
+    pub fn vol_read(&mut self) {
+        if let Some(t) = self.vol.stack.last_mut() {
+            t.0 = true;
+        }
+    }
+
+    /// The memo being worked out read the log itself (`direct`), as a list worked out a
+    /// member at a time whose member did (its reader is taken to have).
+    #[inline]
+    pub fn vol_read_root(&mut self) {
+        if let Some(t) = self.vol.stack.last_mut() {
+            *t = (true, true);
+        }
+    }
+
+    /// The name `i` was read: the log, or a name worked out again each round.
+    #[inline]
+    pub fn vol_read_name(&mut self, i: usize) {
+        if self.vol.round == 0 {
+            return;
+        }
+        if self.vol.root == Some(i) {
+            self.vol_read_root();
+        } else if self.vol.reset.binary_search(&i).is_ok() {
+            self.vol_read();
+        }
+    }
+
+    /// Gives `events` the value `log`: a new round.
+    pub fn vol_give_log(&mut self, log: V) {
+        let Some(root) = self.vol.root else { return };
+        self.vol.round += 1;
+        self.vol.graveyard.clear();
+
+        *self.defs[root].state.borrow_mut() = DefState::Done(log);
+        for k in 0..self.vol.reset.len() {
+            let i = self.vol.reset[k];
+            let old = std::mem::replace(&mut *self.defs[i].state.borrow_mut(), DefState::Todo);
+            if let DefState::Done(v) = old {
+                self.vol.graveyard.push(v);
+            }
+        }
+        // (a pattern of the file is kept by its statement: those of the names above are
+        // worked out again with them)
+        self.pat_memo.clear();
+    }
+
+    /// The names (file's and library's) whose definitions mention, through the names they
+    /// mention, the name `root`. (A name may be a field rather than a definition; counting
+    /// it as one only works more out again.)
+    fn names_leading_to(&self, root: usize) -> Vec<usize> {
+        let mut mentions: Vec<HashSet<String>> = Vec::with_capacity(self.defs.len());
+        for d in &self.defs {
+            let mut names = HashSet::new();
+            for s in &d.sources {
+                let (super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) = s;
+                st.each_expr(&mut |e| match &e.kind {
+                    ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } => {
+                        names.insert(n.name.clone());
+                    }
+                    _ => {}
+                });
+            }
+            mentions.push(names);
+        }
+        let mut leads: HashSet<String> = HashSet::new();
+        leads.insert(self.defs[root].name.clone());
+        loop {
+            let mut more = false;
+            for (i, d) in self.defs.iter().enumerate() {
+                if i != root && !leads.contains(&d.name) && mentions[i].iter().any(|n| leads.contains(n)) {
+                    leads.insert(d.name.clone());
+                    more = true;
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        (0..self.defs.len()).filter(|&i| i != root && leads.contains(&self.defs[i].name)).collect()
+    }
+
+    /// The names worked out again each round (and the log) that a literal's statements, but
+    /// those a copy replaced (`skip`), mention: what a struct of it is depends on their values.
+    pub fn reset_mentioned(&self, lit: &Lit, skip: &BTreeSet<String>) -> std::rc::Rc<Vec<usize>> {
+        if self.vol.round == 0 {
+            return Default::default();
+        }
+        let key = (lit.key, skip.iter().cloned().collect::<Vec<_>>());
+        if let Some(m) = self.vol.mentions.borrow().get(&key) {
+            return m.clone();
+        }
+        let mut found: Vec<usize> = Vec::new();
+        let names = &self.vol.reset_names;
+        let mut look = |e: &ast::Expr| {
+            if let ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } = &e.kind {
+                if let Some(is) = names.get(&n.name) {
+                    found.extend(is);
+                }
+            }
+        };
+        for st in &lit.stmts {
+            if let ast::Left::Pattern(p) = &st.left {
+                let ns = p.names();
+                if !ns.is_empty() && ns.iter().all(|n| skip.contains(&n.name)) {
+                    continue;
+                }
+            }
+            st.each_expr(&mut look);
+        }
+        for st in &lit.conds {
+            st.each_expr(&mut look);
+        }
+        for c in &lit.copies {
+            c.each(&mut look);
+        }
+        found.sort_unstable();
+        found.dedup();
+        let found = std::rc::Rc::new(found);
+        self.vol.mentions.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    /// Whether a twin `t` found by its key, made in an earlier round, is still the value: the
+    /// fields of it whose work read the log itself (a receiver's `events_in`) are worked out
+    /// again (a walk of the log goes on from where it stopped) and are what `t` holds. What
+    /// else `t` read that changes with the log, it read through those, or through names its
+    /// key holds the values of.
+    pub fn twin_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
+        let fields: Vec<String> = match t.root_fields.borrow().as_ref() {
+            Some(fs) => fs.to_vec(),
+            None => return true,
+        };
+        for f in fields {
+            let held = match t.memo.borrow().get(&f) {
+                Some(Slot::Done(v)) => v.clone(),
+                _ => return false,
+            };
+            self.vol_push();
+            let now = self.field_statements(t, &f, span, false);
+            self.vol_pop_alone();
+            match now {
+                Ok(now) if self.same_kept(&held, &now, 0) => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// After a handed-in event: lets go of what this evaluator keeps only for the work it
+    /// may do again. The record of the structs made is cut to those alive (it holds the
+    /// others' memory), and a struct kept for its twins that no round met in the last few
+    /// is no longer kept.
+    pub fn vol_let_go(&mut self) {
+        use super::twins::Held;
+        const ROUNDS_KEPT: u64 = 8;
+        self.round += 1;
+        let round = self.round;
+        self.twins.retain(|_, h| match h {
+            Held::Kept(_, _, used) => used.get() + ROUNDS_KEPT >= round,
+            Held::Weakly(w) => w.strong_count() > 0,
+        });
+        self.made.alive();
+    }
+
+    /// Where a walk of `items` by the `for` `f` written at `env` starts, and what it has made
+    /// by then: from a walk this `for` made before in this place (`Walked`), when what it
+    /// walked are the first of `items` and the structs around it are the same values (made of
+    /// the same pieces: the same statement in another round). Its members read nothing that
+    /// follows from the log (else it was not kept), so they are the same values.
+    pub fn walk_again(&mut self, f: &ast::For, env: &Env, items: &[V]) -> (usize, Vec<SeqPart>) {
+        let none = (0, Vec::new());
+        if self.vol.round == 0 {
+            return none;
+        }
+        let Some(sig) = env_sig(env) else { return none };
+        let key = (f as *const ast::For as usize, sig);
+        let Some(walks) = self.vol.walks.get(&key) else { return none };
+        let walks: Vec<std::rc::Rc<Walked>> = walks.clone();
+        let around = structs_around(env);
+        for w in walks.iter().rev() {
+            if w.items.len() > items.len() || w.around.len() != around.len() {
+                continue;
+            }
+            if !w.around.iter().zip(&around).all(|(a, b)| self.same_kept(&V::Struct(a.clone()), &V::Struct(b.clone()), 0)) {
+                continue;
+            }
+            if !w.items.iter().zip(items).all(|(a, b)| self.same_kept(a, b, 0)) {
+                continue;
+            }
+            return (w.items.len(), w.made.clone());
+        }
+        none
+    }
+
+    /// A walk was worked out whole: kept for the next walk of this `for` here (`walk_again`),
+    /// unless its members read anything that follows from the log.
+    pub fn walked_now(&mut self, f: &ast::For, env: &Env, items: Vec<V>, made: &[SeqPart], read_log: bool) {
+        if self.vol.round == 0 {
+            return;
+        }
+        let Some(sig) = env_sig(env) else { return };
+        let key = (f as *const ast::For as usize, sig);
+        if read_log {
+            self.vol.walks.remove(&key);
+            return;
+        }
+        let w = std::rc::Rc::new(Walked { around: structs_around(env), items, made: made.to_vec() });
+        let ws = self.vol.walks.entry(key).or_default();
+        ws.push(w);
+        if ws.len() > WALKS_KEPT {
+            ws.remove(0);
+        }
+    }
+}
+
+/// Where a `for` is, as far as it decides what the `for` works out: the structs whose braces
+/// it is in, by their places (a statement's value in each round is a new struct, at the same
+/// place). `None` inside an arm or another `for` (the names they made would have to be the
+/// same too), or in a struct with no place.
+fn env_sig(env: &Env) -> Option<Vec<u64>> {
+    let mut out = Vec::new();
+    let mut cur = Some(env);
+    while let Some(e) = cur {
+        match &e.frame {
+            Frame::File => out.push(u64::MAX),
+            Frame::Library => out.push(u64::MAX - 1),
+            Frame::Scope(i) => out.push(u64::MAX - 2 - *i as u64),
+            Frame::Struct { this, .. } => out.push(this.place.borrow().as_ref().map_or(0, |p| p.key)),
+            Frame::Refined(_) => out.push(u64::MAX - 1_000_000),
+            Frame::Local(_) | Frame::Member { .. } => return None,
+        }
+        cur = e.parent.as_ref();
+    }
+    Some(out)
+}
+
+impl Ev {
+    /// Whether `a` and `b` are the same value, as far as can be told without working
+    /// anything out: the same struct (or one made of the same pieces), equal scalars, lists
+    /// whose members are so. (`false` when it cannot tell: the caller then works more out.)
+    pub fn same_kept(&self, a: &V, b: &V, depth: u32) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        match (a, b) {
+            (V::Val(x), V::Val(y)) => super::ops::same_value(x, y),
+            (V::Struct(x), V::Struct(y)) => {
+                let tx = x.twin.borrow().clone().unwrap_or_else(|| x.clone());
+                let ty = y.twin.borrow().clone().unwrap_or_else(|| y.clone());
+                std::rc::Rc::ptr_eq(&tx, &ty) || self.same_pieces(x, y, depth)
+            }
+            (V::List(x), V::List(y)) => {
+                std::rc::Rc::ptr_eq(x, y)
+                    || (x.items.len() == y.items.len()
+                        && x.items.iter().zip(&y.items).all(|(p, q)| self.same_kept(p, q, depth + 1))
+                        && match (&x.tail, &y.tail) {
+                            (None, None) => true,
+                            (Some(p), Some(q)) => self.same_kept(p, q, depth + 1),
+                            _ => false,
+                        })
+            }
+            (V::Gen(x, i), V::Gen(y, j)) => {
+                (std::rc::Rc::ptr_eq(x, y) && i == j) || {
+                    // two lists worked out whole the same: the same members
+                    let (mx, my) = (x.memo.borrow(), y.memo.borrow());
+                    x.ended.get() && y.ended.get() && i == j && mx.len() == my.len()
+                        && mx.iter().zip(my.iter()).all(|(p, q)| self.same_kept(p, q, depth + 1))
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether two structs are made of the same pieces: the same literals seen from the same
+    /// scopes, and the same values given.
+    fn same_pieces(&self, a: &StructV, b: &StructV, depth: u32) -> bool {
+        a.pieces.len() == b.pieces.len()
+            && a.pieces.iter().zip(&b.pieces).all(|(p, q)| match (p, q) {
+                (Piece::Lit { lit: l1, skip: s1, env: e1, copied: c1, .. }, Piece::Lit { lit: l2, skip: s2, env: e2, copied: c2, .. }) => {
+                    std::rc::Rc::ptr_eq(l1, l2) && std::rc::Rc::ptr_eq(e1, e2) && c1 == c2 && (std::rc::Rc::ptr_eq(s1, s2) || s1 == s2)
+                }
+                (Piece::Given { name: n1, val: v1 }, Piece::Given { name: n2, val: v2 }) => n1 == n2 && self.same_kept(v1, v2, depth + 1),
+                (Piece::Provided { name: n1, op: o1 }, Piece::Provided { name: n2, op: o2 }) => n1 == n2 && o1 == o2,
+                (Piece::Rule(r1), Piece::Rule(r2)) => std::rc::Rc::ptr_eq(r1, r2),
+                _ => false,
+            })
+    }
+}
+
+/// The structs whose braces `env` is in, innermost first.
+fn structs_around(env: &Env) -> Vec<std::rc::Rc<StructV>> {
+    let mut out = Vec::new();
+    let mut cur = Some(env);
+    while let Some(e) = cur {
+        if let Frame::Struct { this, .. } = &e.frame {
+            out.push(this.clone());
+        }
+        cur = e.parent.as_ref();
+    }
+    out
+}

@@ -108,22 +108,39 @@ When: Receiver: Sender: {
 /// The first event every `Machine` steps on. Its arm gives the start, and is the only arm
 /// with no value before it.
 Init: { id };
+/// The events that came before the last of `events` that fits `on`, all of them when none
+/// does: what a machine stepping on `on` had received when its newest step's event arrived.
+///
+/// ```
+/// (Arrived: { events: [Start, Init, Start], on: [Init] }).before
+/// ```
+Arrived: {
+    events: List,
+    on:     List,
+    fit:    [k for [k, _: (in on)] in events.enumerated],
+    before: match fit[-1] { None => events, k => events[0..k] },
+};
+
 /// A value that follows from itself one event earlier, as a list's `len` follows from `rest`.
 /// It steps on `Init`, then on each event in `events_in` of a kind listed in `on`
 /// (`on: [Push, Lock, Unlock]`: a list of kinds, since a field written with a set holds one
 /// member of it, OPEN_QUESTIONS 95). `event` is the event
 /// being handled. `states` holds this value after each step, oldest first: `states[-1]` is
 /// this value, `states[0]` the value after `Init`, and `before` (`states[-2]`) the value the
-/// event arrived to (`None` at `Init`): this value worked out again without its newest step,
-/// as a list's `rest` is the list without its first member.
+/// event arrived to (`None` at `Init`): this value as it was when its newest step's event
+/// arrived, having received the events before it and stepped on those, as a list's `rest`
+/// is the list without its first member.
 Machine: m: {
     events_in: [Event; _],
     on:        [Event; _],
     steps:     [Init, ..[e for e: (in on) in events_in]],
     event:     steps[-1],
-    // (inside the copy's braces every field of the machine is a name, so the only name read
-    // there is `^steps`, the machine's own, which the copy's `steps` hides)
-    before:    match steps { [_] => None, _ => { ..m, steps: ^steps[0..^steps.len - 1] } },
+    // (inside the copy's braces every field of the machine is a name: `on` is the copy's,
+    // the machine's own, and `^events_in` the machine's, which the copy's `events_in` hides)
+    before:    match steps {
+        [_] => None,
+        _   => { ..m, events_in: (Arrived: { events: ^events_in, on }).before },
+    },
     states:    [..(before.states ?? []), m],
 };
 

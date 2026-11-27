@@ -103,6 +103,9 @@ enum Part {
     Provided(String),
     /// A rule, known by the rule itself (what it says of which names, written once).
     Rule(usize),
+    /// A name worked out again each round of the event runtime's log, which the definition
+    /// mentions (`vol.rs`), known by its value (the index of the value in `values`).
+    Name(usize, usize),
 }
 
 /// A struct's key: its pieces, and the values its given fields hold.
@@ -126,11 +129,23 @@ impl Ev {
         if let Some(t) = sv.twin.borrow().as_ref() {
             return Ok(t.clone());
         }
-        if sv.keyed.get() || sv.state.borrow().is_some() || sv.inst.get().is_some() {
+        // (a program kept for a run of events looks for the twin of a value whose state was
+        // worked out too: what was worked out of it is worked out of the twin, `vol.rs`)
+        let worked = sv.state.borrow().is_some() && !self.vol_on();
+        if sv.keyed.get() || worked || sv.inst.get().is_some() || matches!(&*sv.state.borrow(), Some(Slot::Busy)) {
+            if !sv.keyed.get() && std::env::var("TWIN_DEBUG").is_ok() {
+                let lines: Vec<usize> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).collect();
+                eprintln!("twin skipped: state {} inst {} lines {lines:?}", sv.state.borrow().is_some(), sv.inst.get().is_some());
+            }
             return Ok(sv);
         }
         sv.keyed.set(true);
-        let Some((key, keep)) = self.struct_key(&sv, span) else {
+        // (what the key reads is what the value is; the one who needs it reads its fields
+        // after, and notes then what they read: `vol.rs`)
+        self.vol_push();
+        let made = self.struct_key(&sv, span);
+        self.vol_pop_alone();
+        let Some((key, keep)) = made else {
             return Ok(sv);
         };
         if let Some(held) = self.twins.get(&key) {
@@ -143,12 +158,26 @@ impl Ev {
             // taken as needing itself)
             let busy = matches!(&*t.state.borrow(), Some(Slot::Busy))
                 || t.memo.borrow().values().any(|s| matches!(s, Slot::Busy));
-            if !busy {
+            let still = !busy && (!self.vol_on() || self.twin_still(&t, span));
+            if std::env::var("TWIN_DEBUG").is_ok() && t.root_fields.borrow().is_some() {
+                let lines: Vec<usize> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).collect();
+                eprintln!("twin with log fields: still {still} lines {lines:?}");
+            }
+            if still {
+                super::events::trace_count("twin.hit", 1);
                 let t = t.clone();
                 *sv.twin.borrow_mut() = Some(t.clone());
                 return Ok(t);
             }
-            return Ok(sv);
+            if busy {
+                return Ok(sv);
+            }
+            // (no longer the value: the one made now takes its place)
+        }
+        super::events::trace_count("twin.miss", 1);
+        if std::env::var("TWIN_DEBUG").is_ok() && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.line > 1000 && lit.line < 1320)) {
+            let lines: Vec<usize> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).collect();
+            eprintln!("twin miss lines {lines:?} parts {:?}", key.parts);
         }
         let held = if key.values.iter().any(VKey::by_address) {
             Held::Weakly(Rc::downgrade(&sv))
@@ -164,6 +193,7 @@ impl Ev {
 
     fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
         let mut parts = Vec::new();
+        let mut names: Vec<usize> = Vec::new();
         let mut given: Vec<String> = Vec::new();
         for p in &sv.pieces {
             match p {
@@ -176,8 +206,15 @@ impl Ev {
                 } => {
                     if !self.mentions_place(lit, env) {
                         parts.push(Part::Def(lit.key, skip.iter().cloned().collect(), *copied));
+                        for &i in self.reset_mentioned(lit, skip).iter() {
+                            if Some(i) != self.vol.root {
+                                names.push(i);
+                            }
+                        }
                     } else if lit.conds.is_empty()
-                        && lit.copies.is_empty()
+                        // (a copy, `{ ..m, steps: s }`, is the pieces it copied, each a piece
+                        // of this value, and the fields it gives: kept so for a log's rounds)
+                        && (lit.copies.is_empty() || self.vol_on())
                         && !*copied
                         && lit.stmts.iter().all(|st| {
                             matches!(
@@ -232,6 +269,15 @@ impl Ev {
             values.push(self.value_key(&v, span)?);
             keep.push(v);
             parts.push(Part::Given(name, i));
+        }
+        names.sort_unstable();
+        names.dedup();
+        for i in names {
+            let v = self.name_value(i).ok()?;
+            let k = values.len();
+            values.push(self.value_key(&v, span)?);
+            keep.push(v);
+            parts.push(Part::Name(i, k));
         }
         parts.sort();
         Some((SKey { parts, values }, keep))

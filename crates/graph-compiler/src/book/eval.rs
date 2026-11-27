@@ -355,6 +355,8 @@ pub struct Ev {
     pub for_rust: bool,
     /// How deep `twins.rs` is in structs given to structs.
     pub key_depth: u32,
+    /// The event runtime's log, when this evaluator is kept for a run (`vol.rs`).
+    pub vol: super::vol::Vol,
 }
 
 /// The most work one request may take: compiling a program, or asking one value of it (the
@@ -410,6 +412,20 @@ impl Drop for Ev {
 }
 
 const MAX_DEPTH: u32 = 200_000;
+
+thread_local! {
+    pub static PROFILING: Cell<bool> = Cell::new(std::env::var("GRAPH_PROFILE").is_ok());
+    pub static PROF_STACK: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    pub static PROF: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
+}
+/// The steps spent in each field (by name and line), most first, and forgets them.
+pub fn profile_take() -> Vec<(String, u64)> {
+    PROF.with(|m| {
+        let mut v: Vec<(String, u64)> = m.borrow_mut().drain().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v
+    })
+}
 
 impl Ev {
     pub fn new(program: &ast::Program) -> R<Ev> {
@@ -499,6 +515,7 @@ impl Ev {
             listed_seen: Vec::new(),
             for_rust: false,
             key_depth: 0,
+            vol: Default::default(),
             budget: Budget::default(),
             reached_never: None,
             why_none: Vec::new(),
@@ -798,6 +815,12 @@ impl Ev {
         if let Some(e) = &self.budget.spent {
             return Err(e.clone());
         }
+        if PROFILING.with(|p| p.get()) {
+            let top = PROF_STACK.with(|s| s.borrow().last().cloned());
+            if let Some(k) = top {
+                PROF.with(|m| *m.borrow_mut().entry(k).or_insert(0) += 1);
+            }
+        }
         self.budget.steps += 1;
         let terms = self.cx.terms.len();
         // the structs alive are counted only when the record of those made grows past the
@@ -854,6 +877,7 @@ impl Ev {
     /// set that mentions itself, kept as `Lazy`.
     pub fn name_value(&mut self, i: usize) -> R<V> {
         let def = self.defs[i].clone();
+        self.vol_read_name(i);
         match &*def.state.borrow() {
             DefState::Done(v) => return Ok(v.clone()),
             DefState::Busy => {
@@ -2614,6 +2638,9 @@ impl Ev {
                 format!("nothing says this struct has a field `{f}`"),
             );
         }
+        if self.vol.round != 0 && sv.read_log.borrow().as_ref().is_some_and(|r| r.contains(f)) {
+            self.vol_read();
+        }
         match sv.memo.borrow().get(f) {
             Some(Slot::Done(v)) => return Ok(v.clone()),
             Some(Slot::Failed(e)) => return Err(e.clone()),
@@ -2666,7 +2693,30 @@ impl Ev {
         for k in &keys {
             self.active.push((*k, f.to_string()));
         }
+        let profiling = PROFILING.with(|p| p.get());
+        if profiling {
+            let line = sv.pieces.iter().find_map(|p| match p {
+                Piece::Lit { lit, skip, .. } if lit.written.contains(f) && !skip.contains(f) => Some(lit.line),
+                _ => None,
+            });
+            PROF_STACK.with(|s| s.borrow_mut().push(format!("{f}@{}", line.unwrap_or(0))));
+        }
+        self.vol_push();
         let r = self.field_statements(sv, f, span, false);
+        let (read_log, read_root) = self.vol_pop2();
+        if read_log {
+            sv.read_log.borrow_mut().get_or_insert_with(Default::default).insert(f.to_string());
+        }
+        if read_root {
+            let mut rf = sv.root_fields.borrow_mut();
+            let rf = rf.get_or_insert_with(Default::default);
+            if !rf.iter().any(|x| x == f) {
+                rf.push(f.to_string());
+            }
+        }
+        if profiling {
+            PROF_STACK.with(|s| s.borrow_mut().pop());
+        }
         for _ in &keys {
             self.active.pop();
         }
@@ -2749,7 +2799,7 @@ impl Ev {
 
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
-    fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+    pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
         // a field the library's provided part answers (section 10): its answer, when there
         // is one, is the field's value; otherwise the written statements are
         for i in 0..sv.pieces.len() {

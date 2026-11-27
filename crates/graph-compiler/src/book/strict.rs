@@ -204,6 +204,9 @@ impl Ev {
     }
 
     fn struct_state(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
+        if sv.state_read_log.get() {
+            self.vol_read();
+        }
         match &*sv.state.borrow() {
             Some(Slot::Busy) => return Ok(State::Full),
             Some(Slot::Done(V::Any)) => return Ok(State::Full),
@@ -236,9 +239,13 @@ impl Ev {
         *sv.state.borrow_mut() = Some(Slot::Busy);
         self.checking.push(keys);
         self.checking_structs.push(sv.clone());
+        self.vol_push();
         let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || {
             self.struct_state_inner(sv, span)
         });
+        if self.vol_pop() {
+            sv.state_read_log.set(true);
+        }
         self.checking_structs.pop();
         self.checking.pop();
         let st = match r {
@@ -372,6 +379,10 @@ impl Ev {
                     if *copied {
                         k.push("\u{0}copied".into());
                     }
+                    // a definition that reads the event runtime's log is of its round (`vol.rs`)
+                    if !self.reset_mentioned(lit, skip).is_empty() {
+                        k.push(format!("\u{0}round {}", self.vol.round));
+                    }
                     key.push((lit.key, k));
                 }
                 Piece::Provided { name, .. } => key.push((0, vec![name.clone()])),
@@ -440,6 +451,15 @@ impl Ev {
             // a field that holds a struct is empty when that struct is (at any depth); what
             // it says only about its own open fields narrows it, not its owner
             V::Struct(inner) => {
+                // (a program kept for a run of events: the value needed before with the same
+                // definition and values, which has its state already, `vol.rs`)
+                let twin;
+                let inner = if self.vol_on() {
+                    twin = self.twin(inner.clone(), span)?;
+                    &twin
+                } else {
+                    inner
+                };
                 let key = self.definition_key(inner);
                 if let Some(found) = key.as_ref().and_then(|k| self.open_memo.get(k)) {
                     return Ok(match found {
