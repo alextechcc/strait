@@ -319,3 +319,6 @@ mod ev_counter;
 
 #[path = "targets/events/panel.rs"]
 mod ev_panel;
+
+#[path = "targets/events/log.rs"]
+mod ev_log;
