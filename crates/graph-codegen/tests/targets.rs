@@ -340,3 +340,6 @@ mod ev_todos;
 
 #[path = "targets/events/http.rs"]
 mod ev_http;
+
+#[path = "targets/events/timer.rs"]
+mod ev_timer;
