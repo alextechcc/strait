@@ -601,6 +601,24 @@ Diff: { from: Shown | [], to: Shown,
     }).changes,
 };
 
+// ---- the page, on events (book, "State")
+
+/// What a page's watch sends: the page it showed (`None` the first time) and the one it
+/// shows now.
+ViewChanged: { id, old: Shown | None, new: Shown };
+/// A page: it watches its own `view` and, after each event handed in that changed it, sends
+/// the browser the commands that turn the page it showed into the one it shows now (`Diff`):
+/// the first time, from no page. A page is a thing (`page: Page: { id, view: … }`): its
+/// watch's change is sent to it.
+Page: Receiver: Sender: {
+    view:       Shown,
+    watch:      Watch: { value: view, on_change: ViewChanged },
+    events_out: match events_in[-1] {
+        c: ViewChanged => [Patch: { to: browser, changes: (Diff: { from: c.old ?? [], to: c.new }).changes }],
+        _              => [],
+    },
+};
+
 // ---- the commands of each part ---------------------------------------------------------
 // Each part of a view that can change asks for its own commands, given its value before
 // (`old`, `None` the first time, when the page's first `Insert` has put it in) and now

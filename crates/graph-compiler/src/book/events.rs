@@ -424,6 +424,24 @@ impl App {
         p.literal(&h)
     }
 
+    /// The program after every event so far: read its values with `book::data`.
+    pub fn program(&mut self) -> Result<&BookProgram, Error> {
+        let n = self.log.len();
+        self.program_at(n)?;
+        Ok(&self.at.as_ref().unwrap().1)
+    }
+
+    /// A value an event carried (`Data`), as a value of the program after every event so far.
+    pub fn value_of(&mut self, d: &Data) -> Result<super::data::Handle, Error> {
+        let n = self.log.len();
+        self.program_at(n)?;
+        let p = &self.at.as_ref().unwrap().1;
+        let mut g = HashMap::new();
+        let text = d.source(&mut g)?;
+        p.ev.borrow_mut().given.extend(g);
+        p.eval_expr(&text, &[])
+    }
+
     /// The log: each event, oldest first, as `from → event`.
     pub fn log(&self) -> Vec<String> {
         self.log
@@ -540,6 +558,9 @@ impl App {
                 let ein = ev.get_field(l.value.clone(), "events_in", sp())?;
                 let len = list_len(ev, &ein)?;
                 let before = heard.insert(l.key.clone(), len);
+                if std::env::var("GRAPH_EVENTS_DEBUG").is_ok() {
+                    eprintln!("step {k}: {} heard {len} (before {before:?}), sender {}", l.key, l.sender);
+                }
                 let gained = match before {
                     Some(b) => len > b,
                     // a receiver first met: it gained this event when its newest is this one
@@ -750,8 +771,14 @@ fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
             let mut fs = Vec::new();
             for f in field_order(sv) {
                 let x = ev.get_field(v.clone(), &f, sp())?;
-                let d = if f == "to" { address_of(ev, x, depth)? } else { data_of(ev, x, depth + 1)? };
-                fs.push((f, d));
+                let d = if f == "to" { address_of(ev, x, depth) } else { data_of(ev, x, depth + 1) };
+                match d {
+                    Ok(d) => fs.push((f, d)),
+                    // a field nothing gave (an element's attribute not written): it is not
+                    // part of what the value says, and is left out of its data
+                    Err(e) if e.code == "E-EVENTS-UNKNOWN" && f != "to" => {}
+                    Err(e) => return Err(e),
+                }
             }
             Data::Struct(fs)
         }
@@ -766,7 +793,11 @@ fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
         }
         other => {
             let shown = ev.set_text(other, 0);
-            return Err(events_error(format!("an event holds a value not known yet (`{shown}`): an event in the log is plain data")));
+            return Err(Error::new(
+                "E-EVENTS-UNKNOWN",
+                sp(),
+                format!("an event holds a value not known yet (`{shown}`): an event in the log is plain data"),
+            ));
         }
     })
 }
