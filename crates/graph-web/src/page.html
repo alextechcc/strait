@@ -3870,9 +3870,11 @@ function drawMessages(bar, more, r) {
   $("rpsend").disabled = !ui || !r.build?.ok || !!runWaits().length || !!runner.compose?.check?.();
   $("rpundo").disabled = !runner.msgs.length;
   const ol = $("rplog");
-  ol.innerHTML = runner.msgs.map((m, k) => `<li><code>${esc(ui ? valueText(ui, m.msg) : JSON.stringify(m.msg))}</code> <span class="note">→ ${esc(roundText(shortJson(m.out, 60)))}</span> <button type="button" class="tiny" data-replay="${k}"${k === runner.msgs.length - 1 ? " disabled" : ""}>replay to here</button></li>`).join("");
+  ol.innerHTML = runner.msgs.map((m, k) => `<li><code>${esc(ui ? valueText(ui, m.msg) : JSON.stringify(m.msg))}</code> <span class="note" title="${esc(JSON.stringify(m.out))}">→ ${esc(sentText(m.out))}</span> <button type="button" class="tiny" data-replay="${k}"${k === runner.msgs.length - 1 ? " disabled" : ""}>replay to here</button></li>`).join("");
   ol.querySelectorAll("button[data-replay]").forEach(b => b.onclick = () => replayTo(+b.dataset.replay));
 }
+// what one event sent, by kind (`Measured, Log`), or nothing
+const sentText = out => Array.isArray(out) ? (out.length ? out.map(o => o && typeof o === "object" ? Object.keys(o)[0] : String(o)).join(", ") : "nothing sent") : roundText(shortJson(out, 60));
 async function sendMessage(msg) {
   const r = await runnerRun({ run:JSON.stringify({ ...runValues(), event:msg }) }, true);
   if (r?.run?.ok && r.run.output && !("Err" in r.run.output)) {

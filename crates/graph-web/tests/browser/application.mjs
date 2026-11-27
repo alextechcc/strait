@@ -228,7 +228,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => /events · 7 handed in/.test((await page.locator("#apexports .ap-h").first().innerText()).replace(/\s+/g, " "))), `${label}: each event handed in, counted in the header (${await page.locator("#apexports .ap-h").first().innerText()})`);
   await page.locator("#apmore").evaluate(d => { d.open = true; });
   const log = await page.locator("#rplog").innerText();
-  check(/Measured/.test(log) && /warn/.test(log), `${label}: what each event sent is listed, the crossing's log line among them (${log.slice(0, 300)})`);
+  check(/→ Measured, Log/.test(log), `${label}: what each event sent is listed by kind, the crossing's log line among them (${log.slice(0, 300)})`);
   await page.click("#rpundo");
   check(await until(async () => await page.locator("#rplog li").count() === 6), `${label}: Undo`);
   await page.locator('#rplog button[data-replay="0"]').click();
@@ -275,7 +275,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await page.fill("#apeventtext", 'NewTodo: { to: todomvc, value: "Milk" }');
   await page.click("#apeventform button[type=submit]");
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event handed in from the tab changes the page in its cell");
-  check(await until(async () => /NewTodo/.test(await page.locator("#apeventlist").innerText()) && /browser: Insert/.test(await page.locator("#apeventlist").innerText()), 5000), `todomvc: the event is listed with what it sent (${await page.locator("#apeventlist").innerText()})`);
+  check(await until(async () => /NewTodo/.test(await page.locator("#apeventlist").innerText()) && /browser: .*Insert/.test(await page.locator("#apeventlist").innerText()), 5000), `todomvc: the event is listed with what it sent (${await page.locator("#apeventlist").innerText()})`);
   check(/NewTodo/.test(await page.locator("#apeventlog").textContent()), "todomvc: and it is in the log");
   check(errors.length === 0, `todomvc: nothing throws ${JSON.stringify(errors)}`);
   await ctx.close();
