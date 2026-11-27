@@ -524,9 +524,66 @@ pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
             }
         }
     }
+    // a list a loop makes (a map or a filter) that one walk over it reads, and nothing else,
+    // when that walk reads nothing the list does not: walked with it, one pass and no list
+    // made (`[v for [_, v: > 2] in pairs]` is `iter().filter(…).map(…)`)
+    let walked_with: BTreeSet<TermId> = {
+        let mut parent: BTreeMap<TermId, TermId> = BTreeMap::new();
+        for t in &post {
+            if leaves.contains(t) {
+                continue;
+            }
+            for c in cx.terms[*t as usize].children() {
+                parent.insert(c, *t);
+            }
+        }
+        // what a value reads that arrives: inputs, parameters, captured values
+        fn reads(cx: &Cx, t: TermId, leaves: &BTreeSet<TermId>, memo: &mut BTreeMap<TermId, BTreeSet<TermId>>) -> BTreeSet<TermId> {
+            if let Some(r) = memo.get(&t) {
+                return r.clone();
+            }
+            let mut out = BTreeSet::new();
+            if leaves.contains(&t) || matches!(cx.terms[t as usize], Term::Port(_) | Term::Param(..) | Term::Sym(_)) {
+                out.insert(t);
+            } else {
+                for c in cx.terms[t as usize].children() {
+                    out.extend(reads(cx, c, leaves, memo));
+                }
+            }
+            memo.insert(t, out.clone());
+            out
+        }
+        let mut memo = BTreeMap::new();
+        let mut out = BTreeSet::new();
+        for t in &post {
+            if leaves.contains(t)
+                || !matches!(cx.terms[*t as usize], Term::Each(EachKind::Map | EachKind::Filter, ..))
+                || uses.get(t).copied() != Some(1)
+                || roots.contains(t)
+            {
+                continue;
+            }
+            let Some(p) = parent.get(t).copied() else { continue };
+            let walks = match &cx.terms[p as usize] {
+                Term::Each(EachKind::Map | EachKind::Filter | EachKind::All, _, a) => a[0] == *t,
+                Term::Prim(Op::List(crate::value::ListOp::Sum), a) => a[0] == *t,
+                Term::Prim(Op::Text(crate::value::TextOp::Join), a) => a[0] == *t,
+                _ => false,
+            };
+            if !walks {
+                continue;
+            }
+            let mine = reads(cx, *t, leaves, &mut memo);
+            let others = cx.terms[p as usize].children().into_iter().filter(|c| c != t).all(|c| reads(cx, c, leaves, &mut memo).is_subset(&mine));
+            if others {
+                out.insert(*t);
+            }
+        }
+        out
+    };
     let mut slots: BTreeSet<TermId> = roots.iter().copied().collect();
     for t in &post {
-        if leaves.contains(t) || is_trivial(cx, *t) {
+        if leaves.contains(t) || is_trivial(cx, *t) || walked_with.contains(t) {
             continue;
         }
         // a walk, or a Rust function, is worked out once, where it is needed: before the

@@ -1723,6 +1723,27 @@ impl<'c> Gen<'c> {
                 let be = self.expr_as(b, &r, cx)?;
                 Ok(quote!((match (#xe).as_slice() { [#(#pats),*] => #ae, _ => #be })))
             }
+            // one number among some known numbers and ranges, however its `or`s nest:
+            // `matches!(c.user, 3 | 5 | 8)`
+            Term::Select(..) if r == Repr::Bool && self.num_among(t, cx).is_some() => {
+                let (x, rgs) = self.num_among(t, cx).unwrap();
+                let Ok(Repr::Int(it)) = self.repr(x) else { unreachable!() };
+                let pats: Vec<TokenStream> = rgs
+                    .into_iter()
+                    .map(|rg| {
+                        // (a pattern of `matches!` may not start with `..=`)
+                        if rg.0.is_none() && rg.1.is_some() {
+                            let ty = self.ty(&Repr::Int(it));
+                            let h = range_pattern((rg.1, rg.1), it);
+                            quote!(#ty::MIN..=#h)
+                        } else {
+                            range_pattern(rg, it)
+                        }
+                    })
+                    .collect();
+                let xe = self.expr(x, cx, false)?;
+                Ok(quote!(matches!(#xe, #(#pats)|*)))
+            }
             Term::Select(c, a, b) if self.int_range(c).is_some() => {
                 let (x, _) = self.int_range(c).unwrap();
                 let xr = self.repr(x)?;
@@ -2442,8 +2463,10 @@ impl<'c> Gen<'c> {
                     } else {
                         self.expr_as(a[0], &Repr::Vector(Box::new(el.clone())), cx)?
                     };
+                    // (as a slice's: a run-time vector has `contains` too, so a list lent as
+                    // a slice reads the same)
                     let x = self.expr_as(a[1], &el, cx)?;
-                    return Ok(quote!({ let __x = #x; #v.iter().any(|__member| *__member == __x) }));
+                    return Ok(quote!(#v.contains(&#x)));
                 }
                 // whether no two members are `==` (the library's `is_unique`, which compares
                 // each member with those after it): a `HashSet` that stops at the first
@@ -2550,6 +2573,8 @@ impl<'c> Gen<'c> {
                         } else {
                             (quote!(__k.clone()), quote!(__v.clone()), quote!(*__v))
                         };
+                        // (a name looked up where it is; copied only into the map)
+                        let kref = if owned { quote!(&__k) } else { quote!(__k) };
                         let one_pass = self.maps.option_live.iter().any(|m| {
                             matches!(&self.cx.terms[*m as usize],
                                 Term::Prim(Op::List(L::ToMap), b) if b.as_slice() == a)
@@ -2561,14 +2586,11 @@ impl<'c> Gen<'c> {
                                 let mut __m: ::std::collections::HashMap<#kt, #vt> =
                                     ::std::collections::HashMap::with_capacity(__it.size_hint().0);
                                 for (__k, __v) in __it {
-                                    match __m.entry(#k) {
-                                        ::std::collections::hash_map::Entry::Vacant(__e) => {
-                                            __e.insert(#v);
-                                        }
-                                        ::std::collections::hash_map::Entry::Occupied(__e) => {
-                                            if *__e.get() != #w {
-                                                break 'build None;
-                                            }
+                                    match __m.get(#kref) {
+                                        Some(__was) if *__was != #w => break 'build None,
+                                        Some(_) => {}
+                                        None => {
+                                            __m.insert(#k, #v);
                                         }
                                     }
                                 }
@@ -2585,14 +2607,13 @@ impl<'c> Gen<'c> {
                                     let mut __m: ::std::collections::HashMap<#kt, #vt> =
                                         ::std::collections::HashMap::with_capacity(__it.size_hint().0);
                                     for (__k, __v) in __it {
-                                        match __m.entry(#k) {
-                                            ::std::collections::hash_map::Entry::Vacant(__e) => {
-                                                __e.insert(#v);
+                                        match __m.get(#kref) {
+                                            Some(__was) if *__was != #w => {
+                                                break 'build ::std::collections::HashMap::new();
                                             }
-                                            ::std::collections::hash_map::Entry::Occupied(__e) => {
-                                                if *__e.get() != #w {
-                                                    break 'build ::std::collections::HashMap::new();
-                                                }
+                                            Some(_) => {}
+                                            None => {
+                                                __m.insert(#k, #v);
                                             }
                                         }
                                     }
@@ -2631,6 +2652,14 @@ impl<'c> Gen<'c> {
                                 })
                             },
                         );
+                    }
+                }
+                // a sum of a list a walk makes: the walk summed, no list made
+                if op == L::Sum {
+                    if let Some((lets, src, owned)) = self.walk_iter(a[0], cx)? {
+                        let v = if owned { quote!(__v) } else { quote!(*__v) };
+                        let walk = quote!(#src.map(|__v| #v as #tt).sum::<#tt>());
+                        return Ok(if lets.is_empty() { walk } else { quote!({ #(#lets)* #walk }) });
                     }
                 }
                 // each list input as a run-time vector, with the type of its elements
@@ -2679,14 +2708,11 @@ impl<'c> Gen<'c> {
                         quote!('build: {
                             let mut __m: #mt = ::std::collections::HashMap::new();
                             for __p in #x.iter() {
-                                match __m.entry(__p.0.clone()) {
-                                    ::std::collections::hash_map::Entry::Vacant(__e) => {
-                                        __e.insert(__p.1.clone());
-                                    }
-                                    ::std::collections::hash_map::Entry::Occupied(__e) => {
-                                        if *__e.get() != __p.1 {
-                                            break 'build None;
-                                        }
+                                match __m.get(&__p.0) {
+                                    Some(__was) if *__was != __p.1 => break 'build None,
+                                    Some(_) => {}
+                                    None => {
+                                        __m.insert(__p.0.clone(), __p.1.clone());
                                     }
                                 }
                             }
@@ -3592,10 +3618,11 @@ impl<'c> Gen<'c> {
         self.names.newtypes.push((desc.clone(), id.clone(), copy));
         let test_const = test.sig.constness.is_some();
         let ty = self.ty(&r);
-        let shown = self
-            .show_test(body, &["x".to_string()], 0)
-            .map(|t| format!("`{t}` does not hold"))
-            .unwrap_or_else(|| format!("not in `{set_name}`"));
+        let shown = match self.show_each(body, &["x".to_string()]) {
+            Some((t, noun)) => Some(format!("`{t}` does not hold for every {noun}")),
+            None => self.show_test(body, &["x".to_string()], 0).map(|t| format!("`{t}` does not hold")),
+        }
+        .unwrap_or_else(|| format!("not in `{set_name}`"));
         let site = self.cx.site(site_span);
         let (line, column) = self.site_at(site);
         let (l, c) = (Literal::u32_unsuffixed(line), Literal::u32_unsuffixed(column));
@@ -7140,6 +7167,61 @@ impl<'c> Gen<'c> {
         (!read_elsewhere).then_some((kind, tpl, args, el))
     }
 
+    /// A list a loop makes that the plan walks with its one reader (`plan`'s `walked_with`:
+    /// no slot of its own), as an iterator: the `let`s it needs first, the iterator, and
+    /// whether it gives its members by value (a map's) or by reference (a filter's). `None`
+    /// when it is not such a list, or is not walked that way here.
+    fn walk_iter(&mut self, t: TermId, cx: &Ctx) -> G<Option<(Vec<TokenStream>, TokenStream, bool)>> {
+        if cx.plan.slots.contains(&t) || cx.leaves.contains(&t) {
+            return Ok(None);
+        }
+        let Term::Each(kind @ (EachKind::Map | EachKind::Filter), tpl, args) = self.cx.terms[t as usize].clone() else {
+            return Ok(None);
+        };
+        if self.tpl_recurses(tpl) {
+            return Ok(None);
+        }
+        // the list it walks: another such walk, or a list read where it is
+        let inner = self.walk_iter(args[0], cx)?;
+        // (a filter's test is given each member by reference whatever the walk gives)
+        let by_value = inner.as_ref().map(|i| i.2 && kind != EachKind::Filter);
+        let (coll_owned, coll, caps, call, elem_r, body_r) = self.each_parts_over(tpl, &args, cx, by_value)?;
+        if inner.is_none() && !coll_owned.is_empty() {
+            return Ok(None);
+        }
+        let (mut lets, src, owned) = match inner {
+            Some(i) => i,
+            None => (Vec::new(), quote!((#coll).iter()), false),
+        };
+        // the values the body reads: read where they are, or bound once under a name of
+        // this walk's own
+        let mut call = call;
+        for (j, c) in caps.iter().enumerate() {
+            match let_of_place(c) {
+                Some((n, e)) => call = with_ident(call, &n, &quote!((#e))),
+                None => {
+                    let n = format!("__cap{j}");
+                    let fresh = format_ident!("__cap{}w{}", tpl, j);
+                    call = with_ident(call, &n, &quote!(#fresh));
+                    lets.push(with_ident(c.clone(), &n, &quote!(#fresh)));
+                }
+            }
+        }
+        let r = self.repr(t)?;
+        Ok(Some(match kind {
+            EachKind::Map => {
+                let Repr::Vector(out_el) = &r else { return bug("a map that makes no list") };
+                let conv = self.coerce(call, &body_r, out_el)?;
+                (lets, quote!(#src.map(|__x| #conv)), true)
+            }
+            _ => {
+                let pat = if owned { quote!(__x) } else { quote!(&__x) };
+                let _ = elem_r;
+                (lets, quote!(#src.filter(|#pat| #call)), owned)
+            }
+        }))
+    }
+
     /// A loop over a list (`Term::Each`) at the Rust type `r`; with `into_vec`, a list made
     /// by it is made as a `Vec` of members of that Rust type instead (for a list kept by a
     /// store, made from it).
@@ -7154,10 +7236,64 @@ impl<'c> Gen<'c> {
     ) -> G<TokenStream> {
         let rt = rt();
         let r = r.clone();
+        let vt = self.ty(&r);
+        // the list given by a walk of its own (a filter, a map the plan walks with this
+        // one): one iterator, no list made between
+        if matches!(kind, EachKind::Map | EachKind::Filter | EachKind::All) && !self.tpl_recurses(tpl) {
+            if let Some((mut lets, src, owned)) = self.walk_iter(args[0], cx)? {
+                let by_value = owned && kind != EachKind::Filter;
+                let (_, _, caps, call, elem_r, body_r) = self.each_parts_over(tpl, args, cx, Some(by_value))?;
+                let mut call = call;
+                for (j, c) in caps.iter().enumerate() {
+                    match let_of_place(c) {
+                        Some((n, e)) => call = with_ident(call, &n, &quote!((#e))),
+                        None => {
+                            let n = format!("__cap{j}");
+                            let fresh = format_ident!("__cap{}w{}", tpl, j);
+                            call = with_ident(call, &n, &quote!(#fresh));
+                            lets.push(with_ident(c.clone(), &n, &quote!(#fresh)));
+                        }
+                    }
+                }
+                let pat = if owned { quote!(__x) } else { quote!(&__x) };
+                let walk = match kind {
+                    EachKind::All => quote!(#src.all(|__x| #call)),
+                    EachKind::Map => {
+                        let Repr::Vector(out_el) = &r else { return bug("a map that makes no list") };
+                        let (out_el, coll_ty) = match into_vec {
+                            Some(e) => (e.clone(), quote!(::std::vec::Vec<_>)),
+                            None => ((**out_el).clone(), quote!(#vt)),
+                        };
+                        let conv = self.coerce(call, &body_r, &out_el)?;
+                        quote!(#src.map(|__x| #conv).collect::<#coll_ty>())
+                    }
+                    _ => {
+                        let Repr::Vector(out_el) = &r else { return bug("a filter that makes no list") };
+                        let (out_el, coll_ty) = match into_vec {
+                            Some(e) => (e.clone(), quote!(::std::vec::Vec<_>)),
+                            None => ((**out_el).clone(), quote!(#vt)),
+                        };
+                        // (a member kept as it is: given on, copied or cloned)
+                        let keep = if out_el != elem_r {
+                            let item = if owned { quote!(__x) } else if self.is_copy(&elem_r) { quote!(*__x) } else { quote!(__x.clone()) };
+                            let conv = self.coerce(item, &elem_r, &out_el)?;
+                            quote!(.map(|__x| #conv))
+                        } else if owned {
+                            quote!()
+                        } else if self.is_copy(&elem_r) {
+                            quote!(.copied())
+                        } else {
+                            quote!(.cloned())
+                        };
+                        quote!(#src.filter(|#pat| #call) #keep .collect::<#coll_ty>())
+                    }
+                };
+                return Ok(if lets.is_empty() { quote!((#walk)) } else { quote!({ #(#lets)* #walk }) });
+            }
+        }
         let (coll_owned, coll, caps, call, elem_r, body_r) =
             self.each_parts(tpl, &args, cx)?;
         let plain = self.tpls.plain_tpls.contains(&tpl);
-        let vt = self.ty(&r);
         // a list made here is bound in a `match`, so that it lives as long as the
         // loop; one walked where it is kept is read there
         let in_place = coll_owned.is_empty();
@@ -7329,6 +7465,26 @@ impl<'c> Gen<'c> {
         Repr,
         Repr,
     )> {
+        self.each_parts_over(tpl, args, cx, None)
+    }
+
+    /// `each_parts`, the list given by another walk (`walked`: whether that walk gives its
+    /// members by value rather than by reference): no list is read for it.
+    #[allow(clippy::type_complexity)]
+    fn each_parts_over(
+        &mut self,
+        tpl: usize,
+        args: &[TermId],
+        cx: &Ctx,
+        walked: Option<bool>,
+    ) -> G<(
+        TokenStream,
+        TokenStream,
+        Vec<TokenStream>,
+        TokenStream,
+        Repr,
+        Repr,
+    )> {
         // a loop; its body a `fn` of its own, remembered only where it recurses
         let plain = !self.tpl_recurses(tpl);
         if plain {
@@ -7352,7 +7508,9 @@ impl<'c> Gen<'c> {
                 let p = self.cx.extern_tys[*id].tokens.to_string();
                 p.contains("VecList") || p.contains("PoolVec")
             });
-        let (coll_owned, coll) = if ar == coll_r {
+        let (coll_owned, coll) = if walked.is_some() {
+            (quote!(), quote!())
+        } else if ar == coll_r {
             (quote!(), self.expr_ref(args[0], cx)?)
         } else if in_store {
             // a list kept by a store: walked where it is kept
@@ -7400,7 +7558,14 @@ impl<'c> Gen<'c> {
                 });
             }
         }
-        let x = if plain && !self.is_copy(&elem_r) {
+        let x = if walked == Some(true) {
+            // (a member given by value: lent to the body, or copied)
+            if self.is_copy(&elem_r) || !plain {
+                quote!(__x)
+            } else {
+                quote!(&__x)
+            }
+        } else if plain && !self.is_copy(&elem_r) {
             quote!(__x)
         } else if self.is_copy(&elem_r) {
             quote!(*__x)
@@ -8938,6 +9103,62 @@ impl<'c> Gen<'c> {
         (lits.len() >= 2).then(|| (x.unwrap(), lits))
     }
 
+    /// `x == 3 or x == 5 or 7 <= x and x <= 9 …` (at least two tests of one whole number
+    /// `x`, each a known number or a range of them, joined by `or`): `x` and the ranges.
+    #[allow(clippy::type_complexity)]
+    fn num_among(&mut self, t: TermId, cx: &Ctx) -> Option<(TermId, Vec<(Option<i128>, Option<i128>)>)> {
+        use num_traits::ToPrimitive;
+        fn leaves(g: &Gen, t: TermId, top: bool, cx: &Ctx, out: &mut Vec<TermId>) {
+            match g.cx.terms[t as usize] {
+                Term::Select(c, a, b)
+                    if g.cx.term_const_bool(a) == Some(true) && (top || !cx.plan.slots.contains(&t)) =>
+                {
+                    leaves(g, c, false, cx, out);
+                    leaves(g, b, false, cx, out);
+                }
+                _ if g.cx.term_const_bool(t) == Some(false) => {}
+                _ => out.push(t),
+            }
+        }
+        if !matches!(self.cx.terms[t as usize], Term::Select(..)) {
+            return None;
+        }
+        let mut ts = Vec::new();
+        leaves(self, t, true, cx, &mut ts);
+        let mut x = None;
+        let mut rgs = Vec::new();
+        for u in ts {
+            if u != t && cx.plan.slots.contains(&u) {
+                return None;
+            }
+            let (y, rg) = match self.cx.terms[u as usize].clone() {
+                Term::Prim(Op::Eq, v) if v.len() == 2 => {
+                    let whole = |g: &Self, t: TermId| match &g.cx.terms[t as usize] {
+                        Term::Const(Value::Num(n)) if is_whole(n) => n.to_integer().to_i128(),
+                        _ => None,
+                    };
+                    let (y, k) = match (whole(self, v[0]), whole(self, v[1])) {
+                        (None, Some(k)) => (v[0], k),
+                        (Some(k), None) => (v[1], k),
+                        _ => return None,
+                    };
+                    if !matches!(self.repr(y), Ok(Repr::Int(_))) {
+                        return None;
+                    }
+                    (y, (Some(k), Some(k)))
+                }
+                _ => self.int_range(u)?,
+            };
+            if *x.get_or_insert(y) != y {
+                return None;
+            }
+            if !rgs.contains(&rg) {
+                rgs.push(rg);
+            }
+        }
+        (rgs.len() >= 2).then(|| (x.unwrap(), rgs))
+    }
+
     #[allow(clippy::type_complexity)]
     fn text_arms(
         &mut self,
@@ -9073,9 +9294,15 @@ impl<'c> Gen<'c> {
             };
             self.tpls.tpl_given.entry(tpl).or_insert(n);
         }
-        let shown = body
-            .and_then(|b| self.show_test(b, params, 0))
-            .unwrap_or_else(|| "the test".into());
+        // a test of each member of a list (`comments: [{ user: author, … }; _]`): what each
+        // member must hold, and what the members are
+        let each = body.and_then(|b| self.show_each(b, params));
+        let shown = match &each {
+            Some((test, _)) => test.clone(),
+            None => body
+                .and_then(|b| self.show_test(b, params, 0))
+                .unwrap_or_else(|| "the test".into()),
+        };
         let up = |s: &str| s.to_uppercase();
         let when = match (field, port, &why) {
             (Some(_), _, Some((x, w))) if w.starts_with("NOT_INT") || w.starts_with("NOT_UINT") => {
@@ -9114,10 +9341,19 @@ impl<'c> Gen<'c> {
                 format!("{}_{w}", up(x)),
                 format!(" `{shown}: true` does not hold."),
             ),
+            (None, None, None) if each.is_some() => (
+                format!("CONDITION_{line}_{column}"),
+                format!(" `{shown}` does not hold."),
+            ),
             (None, None, None) => (
                 format!("CONDITION_{line}_{column}"),
                 format!(" `{shown}: true` does not hold."),
             ),
+        };
+        let when = if each.is_some() && field.is_none() && port.is_none() {
+            format!("when `{shown}` does not hold")
+        } else {
+            when
         };
         let mut unique = name.clone();
         let mut n = 2;
@@ -9147,6 +9383,11 @@ impl<'c> Gen<'c> {
         });
         let (owner, inputs) = (self.refuse.owner.clone(), ordered.join(", "));
         let reason = doc.trim().trim_end_matches('.').to_string();
+        // (said of every member: which members)
+        let reason = match &each {
+            Some((_, noun)) if field.is_none() && port.is_none() => format!("{reason} for every {noun}"),
+            _ => reason,
+        };
         self.refuse.refusals.push((
             unique,
             quote! {
@@ -9307,6 +9548,113 @@ impl<'c> Gen<'c> {
             _ => "OUT_OF_RANGE".to_string(),
         };
         Some((p, w))
+    }
+
+    /// A test that every member of a list holds (`Each(All, …)`), as the program writes it
+    /// on the member: `user: author`, `user: in ids`, `author: in [k for k: _ in users]`;
+    /// and the members, named as one of the list (`comment` of `comments`).
+    fn show_each(&self, t: TermId, params: &[String]) -> Option<(String, String)> {
+        let Term::Each(EachKind::All, ltpl, args) = &self.cx.terms[t as usize] else {
+            return None;
+        };
+        let lt = &self.cx.templates[*ltpl];
+        let body = lt.body?;
+        let member = lt.params.len().checked_sub(1)?;
+        let list = self.show_test(args[0], params, 0)?;
+        // inside the loop its captured values are the terms the loop is given
+        let field = |mut x: TermId| -> Option<String> {
+            loop {
+                match &self.cx.terms[x as usize] {
+                    Term::Cast(y) => x = *y,
+                    Term::Field(y, k) => {
+                        let mut y = *y;
+                        while let Term::Cast(z) = &self.cx.terms[y as usize] {
+                            y = *z;
+                        }
+                        return match (&self.cx.terms[y as usize], k) {
+                            (Term::Param(tp, j), Value::Kw(k)) if *tp == *ltpl && *j == member => Some(k.to_string()),
+                            (Term::Param(tp, j), Value::Str(k)) if *tp == *ltpl && *j == member => Some(k.to_string()),
+                            _ => None,
+                        };
+                    }
+                    _ => return None,
+                }
+            }
+        };
+        // (what the member is compared with reads nothing of the member)
+        let outer = |x: TermId| -> Option<String> {
+            if let Some(j) = lt.captured.iter().position(|c| *c == x) {
+                return self.show_test(*args.get(1 + j)?, params, 0);
+            }
+            let mut stack = vec![x];
+            let mut seen = BTreeSet::new();
+            while let Some(y) = stack.pop() {
+                if !seen.insert(y) {
+                    continue;
+                }
+                if matches!(self.cx.terms[y as usize], Term::Param(tp, _) if tp == *ltpl) {
+                    return None;
+                }
+                stack.extend(self.cx.terms[y as usize].children());
+            }
+            self.show_test(x, params, 0)
+        };
+        let test = match &self.cx.terms[body as usize] {
+            Term::Prim(Op::Eq, v) if v.len() == 2 => match (field(v[0]), field(v[1])) {
+                (Some(k), None) => format!("{k}: {}", outer(v[1])?),
+                (None, Some(k)) => format!("{k}: {}", outer(v[0])?),
+                _ => return None,
+            },
+            Term::Prim(Op::List(graph_compiler::value::ListOp::Contains), v) if v.len() == 2 => {
+                let mut l = v[0];
+                if let Term::Each(EachKind::Map, tpl, a) = &self.cx.terms[l as usize] {
+                    if a.len() == 1 && self.tpl_is_identity(*tpl) {
+                        l = a[0];
+                    }
+                }
+                format!("{}: in {}", field(v[1])?, outer(l)?)
+            }
+            Term::Prim(Op::Has, v) if v.len() == 2 => {
+                format!("{}: in [k for k: _ in {}]", field(v[1])?, outer(v[0])?)
+            }
+            // one field among known values: `user: 3 | 5 | 8`
+            Term::Select(..) => {
+                let mut leaves = vec![body];
+                let mut tests = Vec::new();
+                while let Some(x) = leaves.pop() {
+                    match &self.cx.terms[x as usize] {
+                        Term::Select(c, a, b) if self.cx.term_const_bool(*a) == Some(true) => {
+                            leaves.push(*b);
+                            leaves.push(*c);
+                        }
+                        _ => tests.push(x),
+                    }
+                }
+                let mut k0 = None;
+                let mut vals = Vec::new();
+                for x in tests {
+                    let Term::Prim(Op::Eq, v) = &self.cx.terms[x as usize] else { return None };
+                    let (k, c) = match (field(v[0]), field(v[1])) {
+                        (Some(k), None) => (k, v[1]),
+                        (None, Some(k)) => (k, v[0]),
+                        _ => return None,
+                    };
+                    if *k0.get_or_insert(k.clone()) != k {
+                        return None;
+                    }
+                    vals.push(match &self.cx.terms[c as usize] {
+                        Term::Const(Value::Num(n)) => n.to_string(),
+                        Term::Const(Value::Str(t)) => format!("{t:?}"),
+                        _ => return None,
+                    });
+                }
+                format!("{}: {}", k0?, vals.join(" | "))
+            }
+            _ => return None,
+        };
+        let noun = graph_compiler::book::lower::singular(&list);
+        let noun = if noun == list { "member".to_string() } else { noun };
+        Some((test, noun))
     }
 
     /// A door test as the program would write it (`n > 0`, `-128 <= n && n <= 127`), when
