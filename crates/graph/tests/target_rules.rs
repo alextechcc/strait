@@ -300,3 +300,107 @@ fn an_included_file_has_a_module_of_its_own() {
     });
     assert_eq!(g.s(), 7);
 }
+
+// ---------------------------------------------------------------- codegen loop 1: what has a cell
+
+mod ends {
+    graph::graph! {
+        Ends: { ys: [Int32; _], first: ys[0] ?? 0, last: ys[-1] ?? 0, n: ys.len,
+                total: ys.sum };
+        export Ends;
+    }
+}
+
+/// Rule 3: a step is worth a cell by what working it out costs, not by what it reads. A
+/// list's length or one member at a position is a few operations whatever the list holds:
+/// no cell; a walk of it (`sum`) has one.
+#[test]
+fn rule3_reading_a_list_at_a_position_has_no_cell_walking_it_has_one() {
+    let code = expand(
+        "Ends: { ys: [Int32; _], first: ys[0] ?? 0, last: ys[-1] ?? 0, n: ys.len, total: ys.sum };
+         export Ends;",
+    );
+    let f = fields(&code, "Ends");
+    assert_eq!(f.matches("OnceCell").count(), 1, "only `total` keeps a cell: {f}");
+    assert!(f.contains("total"), "{f}");
+    let mut g = ends::Ends::new(ends::EndsInputs { ys: vec![5, 6, 7].into() });
+    assert_eq!((g.first(), g.last(), g.n(), g.total()), (5, 7, 3, 18));
+    g.set_ys(vec![]);
+    assert_eq!((g.first(), g.last(), g.n(), g.total()), (0, 0, 0, 0));
+}
+
+mod unread {
+    graph::graph! {
+        Unread: { xs: [Int32; _], first: match [x * 2 for x in xs] { [d, .._] => d, [] => -1 },
+                  n: [x * 2 for x in xs].len };
+        export Unread;
+    }
+}
+
+/// A member of a list made by a `for` is the `for`'s work on the member of the list it walks
+/// there, and its length is that list's: the list `[x * 2 for x in xs]` is never made, so no
+/// step, no cell and no `fn` is written for it.
+#[test]
+fn a_list_made_by_a_for_and_read_only_by_position_is_not_made() {
+    let code = expand(
+        "Unread: { xs: [Int32; _], first: match [x * 2 for x in xs] { [d, .._] => d, [] => -1 },
+                   n: [x * 2 for x in xs].len };
+         export Unread;",
+    );
+    assert!(!code.contains("OnceCell"), "{code}");
+    assert!(!code.contains("Vector"), "{code}");
+    let mut g = unread::Unread::new(unread::UnreadInputs { xs: vec![4, 5].into() });
+    assert_eq!((g.first(), g.n()), (8, 2));
+    g.set_xs(vec![]);
+    assert_eq!((g.first(), g.n()), (-1, 0));
+}
+
+mod pick {
+    graph::graph! {
+        Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
+        export Pick;
+    }
+}
+
+/// A struct with a condition and no cell: `new` tests the condition where it is made, written
+/// in place (the generator cannot name it for what it tests), and `update` makes the struct
+/// anew from what `f` leaves; refused, nothing changes.
+#[test]
+fn a_condition_with_no_cell_is_tested_in_new_and_update_makes_the_struct_anew() {
+    let code = expand("Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 }; export Pick;");
+    assert!(!code.contains("fn condition"), "{code}");
+    assert!(!code.contains("fn check"), "{code}");
+    assert!(code.contains("* self = Self :: new (next) ?"), "{code}");
+    let ids = |xs: &[i32]| graph::graph_std::VecList::from_vec(xs.to_vec());
+    let mut g = pick::Pick::new(pick::PickInputs { ids: ids(&[1, 2]), sel: 2 }).unwrap();
+    assert_eq!(g.twice(), 4);
+    assert!(g.set_sel(9).is_err());
+    assert_eq!(g.inputs().sel, 2);
+    g.update(|i| {
+        i.ids = ids(&[9]);
+        i.sel = 9;
+    })
+    .unwrap();
+    assert_eq!(g.twice(), 18);
+    assert!(pick::Pick::new(pick::PickInputs { ids: ids(&[]), sel: 0 }).is_err());
+}
+
+mod echo {
+    graph::graph! {
+        Echo: { name: Str, tags: [Str; _], shown: name, all: tags };
+        export Echo;
+    }
+}
+
+/// An output that is an input as it is given is lent from the inputs: no step, no copy.
+#[test]
+fn an_output_that_is_an_input_is_lent_from_the_inputs() {
+    let code = expand("Echo: { name: Str, tags: [Str; _], shown: name, all: tags }; export Echo;");
+    assert!(!code.contains("OnceCell"), "{code}");
+    let mut g = echo::Echo::new(echo::EchoInputs { name: "ann".into(), tags: vec!["a".to_string()].into() });
+    assert_eq!(g.shown(), "ann");
+    assert_eq!(g.all().as_slice(), ["a"]);
+    g.set_name("bo");
+    assert_eq!(g.shown(), "bo");
+    assert_eq!(g.to_outputs().shown, "bo");
+}

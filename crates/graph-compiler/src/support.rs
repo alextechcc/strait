@@ -13,7 +13,11 @@ impl Cx {
     pub fn len_term(&mut self, t: TermId) -> TermId {
         // a list made by a `for` that keeps every member (`[f for x in xs]`) is as long as
         // the list it walks: its length is read there, and the list need not be made
-        if let Term::Each(EachKind::Map, _, args) = &self.terms[t as usize] {
+        let mut made = t;
+        while let Term::Cast(y) = self.terms[made as usize] {
+            made = y;
+        }
+        if let Term::Each(EachKind::Map, _, args) = &self.terms[made as usize] {
             let xs = args[0];
             if matches!(&*self.term_desc[xs as usize], Desc::VecT(..)) {
                 return self.len_term(xs);
@@ -27,6 +31,107 @@ impl Cx {
             Term::Prim(Op::Len, vec![t]),
             range(Some(rat(lo)), Some(pow2(63) - rat(1)), true),
         )
+    }
+
+    /// The member of a vector at a position proven to be there, as a term. A list made by a
+    /// `for` that keeps every member (`[f for x in xs]`) has at each position its body for
+    /// the member of the list it walks there: it is read there, and the list need not be
+    /// made (`menu.values[0]` is the value of the first pair). Only for a body that walks
+    /// nothing and calls nothing (no template of its own reads the member).
+    pub fn index_term(&mut self, t: TermId, i: TermId, d: Rc<Desc>) -> TermId {
+        // (the same list seen at another set is the same list)
+        let mut made = t;
+        while let Term::Cast(y) = self.terms[made as usize] {
+            made = y;
+        }
+        if let Term::Each(EachKind::Map, tpl, args) = self.terms[made as usize].clone() {
+            let xs = args[0];
+            if let (Some(body), true) = (
+                self.templates[tpl].body,
+                matches!(&*self.term_desc[xs as usize], Desc::VecT(..)),
+            ) {
+                if self.walks_nothing(body) {
+                    let ed = self.templates[tpl].params[0].clone();
+                    let x = self.index_term(xs, i, ed);
+                    let mut memo = BTreeMap::new();
+                    let m = self.with_param(body, tpl, x, &mut memo);
+                    return if self.term_desc[m as usize] == d { m } else { self.term(Term::Cast(m), d) };
+                }
+            }
+        }
+        self.term(Term::Prim(Op::Index, vec![t, i]), d)
+    }
+
+    /// The member of a vector at a known position a `match` proved there (`Term::Field`
+    /// of a number), as a term: as `index_term`, a member of a list made by a `for` is the
+    /// `for`'s body for the member of the list it walks there.
+    pub fn position_term(&mut self, t: TermId, k: &Value, d: Rc<Desc>) -> TermId {
+        let mut made = t;
+        while let Term::Cast(y) = self.terms[made as usize] {
+            made = y;
+        }
+        if let Term::Each(EachKind::Map, tpl, args) = self.terms[made as usize].clone() {
+            let xs = args[0];
+            if let (Some(body), true) = (
+                self.templates[tpl].body,
+                matches!(&*self.term_desc[xs as usize], Desc::VecT(..)),
+            ) {
+                if self.walks_nothing(body) {
+                    let ed = self.templates[tpl].params[0].clone();
+                    let x = self.position_term(xs, k, ed);
+                    let mut memo = BTreeMap::new();
+                    let m = self.with_param(body, tpl, x, &mut memo);
+                    return if self.term_desc[m as usize] == d { m } else { self.term(Term::Cast(m), d) };
+                }
+            }
+        }
+        self.term(Term::Field(t, k.clone()), d)
+    }
+
+    /// Whether a term is a list made by a `for` that keeps every member of a list (seen at
+    /// any set).
+    pub fn made_by_map(&self, t: TermId) -> bool {
+        let mut made = t;
+        while let Term::Cast(y) = self.terms[made as usize] {
+            made = y;
+        }
+        matches!(&self.terms[made as usize], Term::Each(EachKind::Map, _, args)
+            if matches!(&*self.term_desc[args[0] as usize], Desc::VecT(..)))
+    }
+
+    /// Whether a term walks no list and works out no template.
+    fn walks_nothing(&self, t: TermId) -> bool {
+        let mut stack = vec![t];
+        while let Some(x) = stack.pop() {
+            match &self.terms[x as usize] {
+                Term::Each(..) | Term::Call(..) => return false,
+                term => stack.extend(term.children()),
+            }
+        }
+        true
+    }
+
+    /// The term with template `tpl`'s member (its parameter 0) as `x`.
+    fn with_param(&mut self, t: TermId, tpl: usize, x: TermId, memo: &mut BTreeMap<TermId, TermId>) -> TermId {
+        if let Some(m) = memo.get(&t) {
+            return *m;
+        }
+        let term = self.terms[t as usize].clone();
+        let out = match term {
+            Term::Param(p, 0) if p == tpl => x,
+            _ => {
+                let kids = term.children();
+                let nk: Vec<TermId> = kids.iter().map(|k| self.with_param(*k, tpl, x, memo)).collect();
+                if nk == kids {
+                    t
+                } else {
+                    let d = self.term_desc[t as usize].clone();
+                    self.term(term.with_children(&nk), d)
+                }
+            }
+        };
+        memo.insert(t, out);
+        out
     }
 
     /// Maximal sub-terms of a template body that do not depend on its parameters.

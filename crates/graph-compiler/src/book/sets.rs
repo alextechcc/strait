@@ -1263,10 +1263,13 @@ impl Ev {
                     let k = self.cx.term(Term::TagIs(t, TagKey::Map), b.clone());
                     self.from_term(k)
                 };
-                let len_t = self.cx.term(
-                    Term::Prim(Op::Len, vec![t]),
-                    range(Some(Rat::zero()), None, true),
-                );
+                // (a list made by a `for` that keeps every member is as long as the list it
+                // walks: `len_term` reads it there)
+                let len_t = if self.cx.made_by_map(t) {
+                    self.cx.len_term(t)
+                } else {
+                    self.cx.term(Term::Prim(Op::Len, vec![t]), range(Some(Rat::zero()), None, true))
+                };
                 let n = self.cx.const_term(Value::int(l.items.len() as i64));
                 let len_ok = if l.tail.is_none() && l.items.is_empty() {
                     // `len <= 0`, which is `len == 0` for a length, and whose opposite the

@@ -1647,7 +1647,7 @@ impl Ev {
                 let back = self.cx.const_term(Value::int((parts.len() - i) as i64));
                 self.cx.term(Term::Prim(Op::Sub, vec![len, back]), ld.clone())
             };
-            let x = self.cx.term(Term::Prim(Op::Index, vec![t, it]), md.clone());
+            let x = self.cx.index_term(t, it, md.clone());
             out.push(self.view(x, member.clone())?);
         }
         Ok((c, out))

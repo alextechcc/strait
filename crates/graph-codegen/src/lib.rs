@@ -86,6 +86,9 @@ struct Gen<'c> {
     /// The plain stores of the program being written that derive `Copy` (their values are
     /// passed and compared like numbers).
     copy_stores: BTreeSet<usize>,
+    /// The `fn`s of a struct's conditions the generator cannot name for what they test:
+    /// written where they are tested when they are one expression (`tidy`).
+    in_place_fns: BTreeSet<String>,
     names: Names,
     /// The plain struct types of known values (`Unit`, `Dims`), for writing known structs.
     plain_types: Vec<graph_compiler::book::lower::PlainType>,
@@ -1812,7 +1815,13 @@ impl<'c> Gen<'c> {
                 };
                 let xe = self.expr_ref(args[0], cx)?;
                 let i = self.expr(args[1], cx, false)?;
-                self.coerce(quote!((#xe).as_slice()[#i as usize].clone()), &el, &r)
+                // (a `Copy` member is copied, not cloned)
+                let read = if self.is_copy(&el) {
+                    quote!((#xe).as_slice()[#i as usize])
+                } else {
+                    quote!((#xe).as_slice()[#i as usize].clone())
+                };
+                self.coerce(read, &el, &r)
             }
             Term::Prim(Op::List(graph_compiler::value::ListOp::Slice), args)
                 if self.list_store(args[0]) =>
@@ -1927,8 +1936,25 @@ impl<'c> Gen<'c> {
                     self.each_parts(tpl, &args, cx)?;
                 let plain = self.tpls.plain_tpls.contains(&tpl);
                 let vt = self.ty(&r);
-                // the list is bound in a `match`, so a list made here lives as long as the loop
+                // a list made here is bound in a `match`, so that it lives as long as the
+                // loop; one walked where it is kept is read there
+                let in_place = coll_owned.is_empty();
                 let wrap = |inner: TokenStream| {
+                    if in_place {
+                        let mut inner = with_ident(inner, "__coll", &quote!((#coll)));
+                        // (a value read where it is kept is read there, not bound first)
+                        let mut lets = Vec::new();
+                        for c in &caps {
+                            match let_of_place(c) {
+                                Some((n, e)) => inner = with_ident(inner, &n, &quote!((#e))),
+                                None => lets.push(c.clone()),
+                            }
+                        }
+                        return quote!({
+                            #(#lets)*
+                            #inner
+                        });
+                    }
                     quote!({
                         #coll_owned
                         match #coll {
@@ -2313,6 +2339,16 @@ impl<'c> Gen<'c> {
                             return Ok(if k { quote!(#xe) } else { quote!((!#xe)) });
                         }
                     }
+                    // a text compared with a known one: with the literal, nothing made
+                    if reprs[0] == Repr::Str && reprs[1] == Repr::Str {
+                        for (k, o) in [(a[1], a[0]), (a[0], a[1])] {
+                            if let Term::Const(Value::Str(lit)) = &self.cx.terms[k as usize] {
+                                let lit = lit.to_string();
+                                let xe = self.expr_ref(o, cx)?;
+                                return Ok(quote!((#xe == #lit)));
+                            }
+                        }
+                    }
                     // the left side is read in place, not copied
                     let (x, y) = (self.expr_ref(a[0], cx)?, self.expr_as(a[1], &reprs[0], cx)?);
                     let f = self.same_fn(&reprs[0])?;
@@ -2442,20 +2478,34 @@ impl<'c> Gen<'c> {
                             _ => false,
                         }
                     }
-                    return Ok(if hash(&el) {
+                    // (a list read where it is kept is named there; one made here, once)
+                    // (one made here is dropped at the end of the block: the answer is
+                    // taken first, as the walk's temporaries outlive the block's locals)
+                    let made_here = !tidy::is_place_tokens(&l);
+                    let (bind, l) = if made_here {
+                        (quote!(let __l = #l;), quote!(__l))
+                    } else {
+                        (quote!(), l)
+                    };
+                    let ft = self.ty(&el);
+                    return Ok(if hash(&el) && made_here {
                         quote!({
-                            let __l = #l;
-                            let mut __seen = ::std::collections::HashSet::with_capacity(__l.len());
-                            let __unique = __l.iter().all(|__x| __seen.insert(__x));
+                            #bind
+                            let mut __seen = ::std::collections::HashSet::with_capacity(#l.len());
+                            let __unique = #l.iter().all(|__x| __seen.insert(__x));
                             __unique
+                        })
+                    } else if hash(&el) {
+                        quote!({
+                            let mut __seen = ::std::collections::HashSet::with_capacity(#l.len());
+                            #l.iter().all(|__x| __seen.insert(__x))
                         })
                     } else if matches!(el, Repr::F64 | Repr::F32) {
                         quote!({
-                            let __l = #l;
-                            let mut __sorted: ::std::vec::Vec<_> = __l.iter().copied().collect();
-                            __sorted.sort_by(|a, b| a.total_cmp(b));
-                            let __unique = __sorted.windows(2).all(|__w| __w[0] != __w[1]);
-                            __unique
+                            #bind
+                            let mut __sorted: ::std::vec::Vec<#ft> = #l.iter().copied().collect();
+                            __sorted.sort_by(#ft::total_cmp);
+                            __sorted.windows(2).all(|__w| __w[0] != __w[1])
                         })
                     } else {
                         quote!({
@@ -6378,6 +6428,9 @@ impl<'c> Gen<'c> {
                     matches!((a, b), (Ok(a), Ok(b)) if a == b)
                 });
             let (f, plain) = self.door_template_reading(*tpl, as_given)?;
+            if !self.tpls.tpl_given.contains_key(tpl) {
+                self.in_place_fns.insert(f.to_string());
+            }
             door_memo |= !plain;
             let by_ref = self.tpls.ref_tpls.contains(tpl);
             let copies: Vec<bool> = reads
@@ -9180,6 +9233,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         slot_opt: BTreeSet::new(),
         pre: Prepass::default(),
         copy_stores: BTreeSet::new(),
+        in_place_fns: BTreeSet::new(),
         ref_slots: BTreeSet::new(),
         in_const: false,
         store_fns: BTreeMap::new(),
@@ -9571,11 +9625,14 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         .into_iter()
         .map(|it| book::add_docs(narrow_super_glob(it, &defined, &relative), &docs))
         .collect();
-    Ok(tidy::tidy(quote! {
-        #(#items)*
-        #(#helpers)*
-        #tooling
-    }))
+    Ok(tidy::tidy(
+        quote! {
+            #(#items)*
+            #(#helpers)*
+            #tooling
+        },
+        &g.in_place_fns,
+    ))
 }
 
 /// A range of whole numbers as a Rust range pattern (`-128..=127`, `128..`, `..=-1`).
@@ -10082,3 +10139,40 @@ fn rename_ident(ts: TokenStream, from: &str, to: Option<&Ident>) -> TokenStream 
         .collect()
 }
 
+
+/// Each `name` in the tokens as `with`.
+pub(crate) fn with_ident(ts: TokenStream, name: &str, with: &TokenStream) -> TokenStream {
+    use proc_macro2::{Group, TokenTree};
+    ts.into_iter()
+        .flat_map(|t| -> Vec<TokenTree> {
+            match t {
+                TokenTree::Ident(i) if i == name => with.clone().into_iter().collect(),
+                TokenTree::Group(g) => {
+                    let mut ng = Group::new(g.delimiter(), with_ident(g.stream(), name, with));
+                    ng.set_span(g.span());
+                    vec![TokenTree::Group(ng)]
+                }
+                t => vec![t],
+            }
+        })
+        .collect()
+}
+
+/// `let name = e;` where `e` is a value read where it is kept: the name and `e`.
+pub(crate) fn let_of_place(ts: &TokenStream) -> Option<(String, TokenStream)> {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    let (Some(TokenTree::Ident(l)), Some(TokenTree::Ident(n)), Some(TokenTree::Punct(eq)), Some(TokenTree::Punct(semi))) =
+        (v.first(), v.get(1), v.get(2), v.last())
+    else {
+        return None;
+    };
+    if l != "let" || eq.as_char() != '=' || semi.as_char() != ';' || v.len() < 5 {
+        return None;
+    }
+    if v[3..v.len() - 1].iter().any(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == ';' || p.as_char() == '=')) {
+        return None;
+    }
+    let e: TokenStream = v[3..v.len() - 1].iter().cloned().collect();
+    tidy::is_place_tokens(&e).then(|| (n.to_string(), e))
+}

@@ -597,7 +597,7 @@ impl Gen<'_> {
         graph_compiler::types::tag_set(d).is_none_or(|s| s.contains(&key))
     }
 
-    fn info_of_repr(&self, r: &Repr) -> Option<InfoKind> {
+    pub(crate) fn info_of_repr(&self, r: &Repr) -> Option<InfoKind> {
         let Repr::Extern(id) = r else { return None };
         self.stores.get(id).map(|s| s.kind.clone())
     }
@@ -1212,7 +1212,9 @@ impl Gen<'_> {
         let xr = self.repr(x)?;
         if self.default_list_repr(&xr) {
             let el = self.list_elem_repr(&xr).ok_or_else(|| Error::new("E-UNSUPPORTED", self.span, "a list's members"))?;
-            return self.coerce(quote!((#xe).as_slice()[#i].clone()), &el, r);
+            // (a `Copy` member is copied, not cloned)
+            let read = if self.is_copy(&el) { quote!((#xe).as_slice()[#i]) } else { quote!((#xe).as_slice()[#i].clone()) };
+            return self.coerce(read, &el, r);
         }
         Ok(
             quote!((#gs::ListView::get(#gs::ListStore::view(#xe), #i).expect("proven to be there") as #ty)),
