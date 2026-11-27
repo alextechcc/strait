@@ -31,8 +31,20 @@
       .then(function (answer) { return answer.json(); });
   }
   // what the page answers: its commands carried out on the frame, the timers it asks for
+  // what went wrong with an event, said under the frame (never only in the console); an
+  // event answered clears it
+  function told(frame, why) {
+    var box = frame.parentElement, el = box && box.querySelector(".pageproblem");
+    if (!el && box && why) {
+      el = frame.ownerDocument.createElement("div");
+      el.className = "pageproblem bad"; el.setAttribute("role", "alert");
+      frame.insertAdjacentElement("afterend", el);
+    }
+    if (el) { el.textContent = why ? "That event did not reach the program: " + why : ""; el.hidden = !why; }
+  }
   function answered(frame, id, answer) {
-    if (answer.error) { console.warn("page:", answer.error); return; }
+    if (answer.error) { console.warn("page:", answer.error); told(frame, answer.error); return; }
+    told(frame, "");
     var doc = frame.contentDocument;
     if (doc && doc.body && answer.changes && answer.changes.length) {
       var before = window.GraphPatch.autofocused(doc);
@@ -45,7 +57,7 @@
       settle(doc);
       window.GraphPatch.focusNew(doc, before);
     }
-    if (window.graphPages) window.graphPages.kept(id, answer.html, answer.state, answer);
+    if (window.graphPages) window.graphPages.kept(id, answer.html, answer.state, answer, frame);
     var t = answer.timers || {};
     (t.stop || []).forEach(function (k) { stopTimer(id, String(k)); });
     (t.start || []).forEach(function (s) { startTimer(frame, id, s.timer, s.every_ms); });
@@ -70,20 +82,45 @@
     var doc = frame.contentDocument;
     if (!doc || !doc.body || !window.GraphPatch) return;
     settle(doc);
-    if (doc.graphLive || !doc.querySelector(LISTENS)) return;
+    // (bound once, also when the page has no handler yet: one drawn later is heard too)
+    if (doc.graphLive) return;
     doc.graphLive = true;
+    pressed(doc);
     window.GraphPatch.events(null, {
       root: doc,
       base: function () { return frame.contentDocument.body; },
       send: function (fields) {
         // (a cell's page, or an output's in the Application tab)
         var id = cellOf(frame);
-        if (!id) return Promise.resolve();
+        if (!id) { told(frame, "this page is not shown by a cell any more"); return Promise.resolve(); }
         fields.set("cell", id);
-        return post(fields).then(function (answer) { answered(frame, id, answer); });
+        doc.graphWaiting = (doc.graphWaiting || 0) + 1;
+        var done = function () {
+          if (--doc.graphWaiting > 0) return;
+          doc.querySelectorAll("[data-graph-busy]").forEach(function (el) { el.removeAttribute("data-graph-busy"); el.removeAttribute("aria-busy"); });
+        };
+        return post(fields)
+          .then(function (answer) { answered(frame, id, answer); })
+          .catch(function (e) { told(frame, "the server could not be reached (" + e.message + ")"); })
+          .then(done);
       },
     });
     submits(doc);
+  }
+  // A control clicked (a form sent) shows at once that its event is on its way, until the
+  // program has answered: the event, not only the answer, is seen.
+  function pressed(doc) {
+    ["click", "submit", "change"].forEach(function (name) {
+      doc.addEventListener(name, function (event) {
+        var el = event.target.closest && event.target.closest("[on" + name + "]");
+        if (!el || el.graphLeaving) return;
+        if (name === "submit") el = el.querySelector("button, input[type=submit]") || el;
+        el.setAttribute("data-graph-busy", "");
+        el.setAttribute("aria-busy", "true");
+        // (an event the page could not place is sent nowhere: it does not stay waiting)
+        setTimeout(function () { if (!doc.graphWaiting) { el.removeAttribute("data-graph-busy"); el.removeAttribute("aria-busy"); } }, 15000);
+      }, true);
+    });
   }
   // The frame may not send forms (its sandbox has no `allow-forms`), so the browser never
   // fires `submit`: Enter in a form's box, or a click on its submit button, fires it here,

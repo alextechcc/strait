@@ -73,12 +73,18 @@ pub struct Answer {
     /// stopped.
     pub started: Vec<((usize, usize), u64)>,
     pub stopped: Vec<(usize, usize)>,
+    /// The event handed in as the log writes it (`Clicked: { to: pears }`), and the rest of
+    /// what the log gained for it, in order (`counter → Notice: { … }`): the settle.
+    pub shown: String,
+    pub caused: Vec<String>,
 }
 
 impl Answer {
     pub fn json(&self) -> Value {
         json!({
             "event": self.handed,
+            "shown": self.shown,
+            "caused": self.caused,
             "changes": serde_json::from_str::<Value>(&CommandsJson(&self.changes).to_string()).unwrap_or(Value::Null),
             "sent": self.sent,
             "timers": {
@@ -153,11 +159,13 @@ impl PageRun {
 
     /// Hands in an event written as the program writes it.
     pub fn handle(&mut self, text: &str) -> Result<Answer, String> {
+        let before = self.run.app().log_len();
         let out = self.run.handle(text)?;
         self.handed.push(Handed { event: text.to_string(), reply_to: None });
         self.sent.push(Vec::new());
         let mut a = Answer { handed: text.to_string(), ..Answer::default() };
         self.carry_out(out, &mut a);
+        self.settled(before, &mut a);
         Ok(a)
     }
 
@@ -165,12 +173,25 @@ impl PageRun {
     /// (a timer's `Tick`).
     pub fn reply(&mut self, (k, i): (usize, usize), text: &str) -> Result<Answer, String> {
         let to = self.sent.get(k).and_then(|s| s.get(i)).cloned().ok_or("no such event was sent")?;
+        let before = self.run.app().log_len();
         let out = self.run.reply(&to, text)?;
         self.handed.push(Handed { event: text.to_string(), reply_to: Some((k, i)) });
         self.sent.push(Vec::new());
         let mut a = Answer { handed: format!("{text} (answering {to})"), ..Answer::default() };
         self.carry_out(out, &mut a);
+        self.settled(before, &mut a);
         Ok(a)
+    }
+
+    /// What the log gained since it held `before` events: the event handed in, as the log
+    /// writes it, and everything it caused.
+    fn settled(&self, before: usize, a: &mut Answer) {
+        let log = self.run.log();
+        let mut new = log.into_iter().skip(before);
+        if let Some(first) = new.next() {
+            a.shown = first.strip_prefix("host → ").map(str::to_string).unwrap_or(first);
+        }
+        a.caused = new.collect();
     }
 
     /// The page as it is now, as HTML.
@@ -505,6 +526,8 @@ impl App {
             "sent": answer["sent"],
             "timers": answer["timers"],
             "event": answer["event"],
+            "shown": answer["shown"],
+            "caused": answer["caused"],
         }))
     }
 }

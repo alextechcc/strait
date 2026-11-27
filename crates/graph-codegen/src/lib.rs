@@ -19,6 +19,7 @@ pub mod runner;
 mod tidy;
 use post::*;
 
+pub use app::hearing;
 pub use book::{expand, library_anchors, std_features};
 pub use graph_compiler::Source;
 

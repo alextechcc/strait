@@ -997,16 +997,77 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
     // output reads, the probes answered of the program alone), for the server to give the
     // next job of this program; a probe asked with values given is kept for those values
     let reads: serde_json::Map<String, Value> = structs.iter().map(|x| (x["name"].as_str().unwrap_or("").to_string(), x["reads"].clone())).collect();
+    // what the program can be handed: its kinds of event, each field's editor, and where
+    // an event can be sent (the Events pane, on the evaluator's runtime)
+    let events = if known["events"].is_object() { known["events"].clone() } else { hearing(&p0, src) };
     Ok(json!({
         "inputs": out_inputs,
         "structs": structs,
         "exports": exports,
+        "events": events,
         "extras": extras,
         "refusals": refusals.values().map(|(p, w)| json!([p, w])).collect::<Vec<_>>(),
         "known": {
             "runners": runners.iter().map(Runner::json).collect::<Vec<_>>(),
             "reads": reads,
             "probes": known_probes,
+            "events": events,
         },
     }))
+}
+
+/// What a program on events can be handed, as the Events pane offers it: each kind of event
+/// the program writes (`graph_codegen::hearing`: as `App`'s `In` has them) with the editor of
+/// each of its fields (the field's set, as an input's is) and where each starts, and `to`: the
+/// editor of an address (one of the things with an id of their own, or a topic's text). An
+/// empty list of kinds when there is none, or the program has no thing.
+fn hearing(p: &graph_compiler::book::BookProgram, src: &str) -> Value {
+    let Ok(prog) = ast::parse_program_str(src) else { return json!({ "kinds": [] }) };
+    // the files it includes, and those they include, each once
+    let mut included = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut todo: Vec<String> = prog.items.iter().filter_map(|i| if let ast::Item::Include(x) = i { Some(x.file.clone()) } else { None }).collect();
+    while let Some(f) = todo.pop() {
+        if seen.contains(&f) {
+            continue;
+        }
+        seen.push(f.clone());
+        let Some(p) = crate::file_text(&f).and_then(|t| ast::parse_program_str(t).ok()) else { continue };
+        for i in p.items {
+            match i {
+                ast::Item::Include(x) => todo.push(x.file.clone()),
+                other => included.push(other),
+            }
+        }
+    }
+    let Ok((kinds, things)) = graph_codegen::hearing(&prog, included) else { return json!({ "kinds": [] }) };
+    if things.is_empty() {
+        return json!({ "kinds": [] });
+    }
+    let kinds: Vec<Value> = kinds
+        .iter()
+        .map(|(kind, fields)| {
+            let mut uis = Vec::new();
+            let mut start = serde_json::Map::new();
+            for f in fields.iter().filter(|f| *f != "to") {
+                let (ui, at) = match p.tree(&format!("{kind}.{f}"), 1, 50) {
+                    Ok(t) if t.kind == "set" && t.shape.is_some() => {
+                        let shape = t.shape.unwrap();
+                        let (_, ui, at) = field_editor(&t.text, &shape, t.default.clone(), true);
+                        (crate::ui::json_of(&ui), at)
+                    }
+                    Ok(t) => (json!({ "kind": "expr", "set": t.text }), None),
+                    Err(_) => (json!({ "kind": "expr", "set": "" }), None),
+                };
+                if let Some(v) = at {
+                    start.insert(f.clone(), v);
+                }
+                uis.push(json!([f, ui]));
+            }
+            json!({ "name": kind, "fields": uis, "start": start })
+        })
+        .collect();
+    let mut to: Vec<Value> = things.iter().map(|t| json!([t, { "kind": "unit" }])).collect();
+    to.push(json!(["Topic", { "kind": "str", "pattern": null }]));
+    json!({ "kinds": kinds, "to": { "kind": "enum", "name": "To", "variants": to } })
 }

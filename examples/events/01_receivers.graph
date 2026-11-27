@@ -6,7 +6,7 @@
 //! far. A thing that hears events is a `Receiver`; its `events_in` is every event it has
 //! heard, oldest first. (Book: State, "Receivers".)
 //!
-//! The last cell is a page: click its buttons. Each click is handed in as an event, and the
+//! The last cell is a page: click its buttons. Each click is sent to the program as an event, and the
 //! page is sent only what changed.
 //!
 //! ## The HTML library
