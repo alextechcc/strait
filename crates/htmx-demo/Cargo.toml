@@ -2,11 +2,13 @@
 name = "htmx-demo"
 version.workspace = true
 edition.workspace = true
-description = "A shared to-do list: the page is a graph program made of HTML elements and daisyUI components, served with axum and its state kept by graph-html's runtime, changed in place"
+description = "A shared to-do list: the page is a graph program made of HTML elements and daisyUI components, served with axum, running on events (graph-html's `run`), changed in place"
 
 [dependencies]
-# the runtime that keeps the list's model; `serde` so that an event is read from a form
-graph-html = { workspace = true, features = ["serde"] }
+# the program on events, and the page it shows
+graph-html.workspace = true
+# an event is read from a form
+serde = { version = "1", features = ["derive"] }
 # the web side, pinned
 axum = { version = "=0.7.9", default-features = false, features = ["http1", "tokio", "form"] }
 tokio = { version = "=1.48.0", features = ["macros", "rt-multi-thread", "net", "sync"] }

@@ -225,9 +225,12 @@ attr_value: { field: Str, of: _,
 /// The attributes of an element (`of`): its fields but for `NotAttr`, in the order of their
 /// names, each `[name, value]`: the name as HTML writes it (`attr_name`), the value a text
 /// (a number written as `f"{…}"` writes it) or `true` for one written alone. One that is
-/// `false` is left out, and so is a field holding something no attribute can be (a struct,
-/// an id, a list: an `onclick` that holds a message, below); the runtime that keeps state
-/// reads it.
+/// `false` is left out, and so is a field holding something no attribute can be (a struct
+/// that is no event, an id, a list). A field holding an event (`onclick: Toggle`) is a
+/// handler: it is written alone (`<button onclick>`, a handler that does nothing in the
+/// browser), so the browser knows the element listens, and the event itself stays in the
+/// program: the host reads it from the page when the browser reports the click (book, "The
+/// page on events").
 attributes_of: { of: {},
     pairs: [
         pair
@@ -240,6 +243,8 @@ attributes_of: { of: {},
                 false           => [],
                 words: Str      => [[(attr_name: { of: field }).name, words]],
                 number: Numeric => [[(attr_name: { of: field }).name, f"{number}"]],
+                // a handler: the element listens for the browser's event (below)
+                _: Event        => [[(attr_name: { of: field }).name, true]],
                 _               => [],
             },
         }
@@ -267,6 +272,7 @@ attrs_of: { of: {},
                     text: " {}=\"{}\"",
                     with: [(attr_name: { of: field }).name, number],
                 }],
+                _: Event        => [Html: { text: " {}", with: [(attr_name: { of: field }).name] }],
                 _ => [],
             },
         }
@@ -336,11 +342,12 @@ Hook: Command | [Command; _];
 /// Commands for the browser, carried out together, in order. (Sent `to: browser`.)
 Patch:   { id, changes: [Command; _] };
 
-/// What is shown for a member of a `body`: a component its `view` (and so on down),
-/// anything else itself.
+/// What is shown for a member of a `body`: a component its `view` (and so on down; a
+/// component given a `key` is shown as its view known by that key), anything else itself.
 shown_of: { of: _, shown: match of {
-    part: { view: Shown } => (shown_of: { of: part.view }).shown,
-    other                => other,
+    part: { view: Shown, key: _ } => (shown_of: { of: { ..part.view, key: part.key } }).shown,
+    part: { view: Shown }         => (shown_of: { of: part.view }).shown,
+    other                         => other,
 } };
 
 /// The nodes something a `body` holds is in a browser, in order: an element (a component
@@ -357,10 +364,11 @@ nodes_of: { of: _, nodes: match of {
     many: List           => (joined_texts: {
         parts: [node for one in many, node in (nodes_of: { of: one }).nodes],
     }).nodes,
-    el: { element: Str }   => [el],
-    rows_shown: keyed_rows => (nodes_of: { of: rows_shown.shown }).nodes,
-    part: { view: Shown }  => (nodes_of: { of: part.view }).nodes,
-    other                  => [other],
+    el: { element: Str }          => [el],
+    rows_shown: keyed_rows        => (nodes_of: { of: rows_shown.shown }).nodes,
+    part: { view: Shown, key: _ } => (nodes_of: { of: { ..part.view, key: part.key } }).nodes,
+    part: { view: Shown }         => (nodes_of: { of: part.view }).nodes,
+    other                         => [other],
 } };
 
 /// Texts side by side made one.
@@ -371,6 +379,36 @@ joined_texts: { parts: List, nodes: match parts {
     }).nodes,
     [one, ..later]                          => [one, ..(joined_texts: { parts: later }).nodes],
 } };
+
+/// A node as a browser holds it: an element with what is inside it as plain nodes (a
+/// component shown as its view, known by its key), a text, or finished HTML. It writes the
+/// same HTML as `of`; it is what a command puts in and what the page's watches remember, so
+/// that no thing's own fields (its events, a machine's states) go with it. Its `with` holds
+/// what is inside it as finished HTML, not the nodes again: held as data, an element would
+/// otherwise hold what is inside it twice at every level, which doubles with each.
+///
+/// ```
+/// (plain_node: { of: div: { body: [p: { body: "Hi" }, 3] } }).node.html
+/// ```
+plain_node: { of: _, node: match (shown_of: { of }).shown {
+    el: { element: Str } => {
+        ..el,
+        body: [(plain_node: { of: one }).node for one in (inside_of: { of: el }).nodes],
+        with: match el.element is Void {
+            true  => [el.element, (attrs_of: { of: el }).attrs],
+            false => [
+                el.element,
+                (attrs_of: { of: el }).attrs,
+                { content_type: "text/html", html: (html_part: { of: body }).html },
+                el.element,
+            ],
+        },
+    },
+    other => other,
+} };
+/// Plain nodes (`plain_node`) of a list of nodes. (Its field is not `nodes`: inside its
+/// braces `{ of: nodes }` would read it.)
+plain_nodes: { of: List, plain: [(plain_node: { of: one }).node for one in of] };
 
 /// What is inside an element, as nodes.
 inside_of: { of: {}, nodes: (nodes_of: { of: [inside for "body": inside in ^of] }).nodes };
@@ -408,7 +446,7 @@ same_element: { old: _, new: _, value: match [old, new] {
 } };
 
 /// The commands that take the node at `at` out: an element's `on_removed`, else `Remove`.
-removal: { node: _, at: Path, changes: match node {
+removal: { node: _, at: Path, changes: match (shown_of: { of: node }).shown {
     { on_removed: many: List } => [{ ..one, at } for one in many],
     { on_removed: one }        => [{ ..one, at }],
     _                          => [Remove: { at }],
@@ -597,8 +635,8 @@ put_in: { at: Path, cur: List, wanted: _, later: List, start: Nat,
 Diff: { from: Shown | [], to: Shown,
     changes: (children_changes: {
         at:    [],
-        cur:   (nodes_of: { of: from }).nodes,
-        want:  (nodes_of: { of: to }).nodes,
+        cur:   (plain_nodes: { of: (nodes_of: { of: from }).nodes }).plain,
+        want:  (plain_nodes: { of: (nodes_of: { of: to }).nodes }).plain,
         start: 0,
     }).changes,
 };
@@ -629,8 +667,8 @@ parts_of: {
         }).parts,
     ],
 };
-/// The parts of one node at `at`: a text is one; an element is each of its attributes and
-/// what is inside it.
+/// The parts of one node at `at`: a text is one; an element is each of its attributes (what
+/// HTML writes of it: a handler is `true`) and what is inside it.
 node_parts: {
     at:   Path,
     node: _,
@@ -639,7 +677,7 @@ node_parts: {
         el: { element: Str } => [
             ..[
                 Watch: {
-                    value:     given,
+                    value:     (attribute_value: { field, of: given }).value,
                     on_change: AttributeChanged: { at: ^at, field },
                 } for field: given in el,
                 keep in match field is NotAttr { true => [], false => [field] },
@@ -664,22 +702,24 @@ members_of: { of: _, members: match of {
 } };
 
 /// The parts inside the element at `at`, whose members are `members` (`inside_members`):
-/// what is inside it when that is one text or none (an empty text is no node, so a text that
-/// comes and goes is watched as the inside), else each member's.
+/// what is inside it, watched as one part, when that is one text or none (an empty text is no
+/// node, so a text that comes and goes is one part) or elements each known by a key (they
+/// come, go and move by key, and one that stays and changed is changed in place, as `Diff`
+/// does); else each member's.
 inside_parts: {
     at:      Path,
     members: List,
-    parts:   match members {
-        [] => [Watch: {
-            value:     "",
-            on_change: TextChanged: { at: [..^at, { place: 0 }] },
-        }],
-        [words: Str] => [Watch: {
-            value:     words,
-            on_change: TextChanged: { at: [..^at, { place: 0 }] },
-        }],
-        _ => (members_parts: { at, members, start: 0 }).parts,
+    by_keys: [one for one in members, keep in match (keyed: { node: one }).value {
+        true  => [],
+        false => [one],
+    }].len == 0,
+    parts:   match [members, by_keys] {
+        [[], _]       => [inside_watch],
+        [[_: Str], _] => [inside_watch],
+        [_, true]     => [inside_watch],
+        _             => (members_parts: { at, members, start: 0 }).parts,
     },
+    inside_watch: Watch: { value: (plain_nodes: { of: members }).plain, on_change: InsideChanged: { at: ^at } },
 };
 
 /// The parts of `members` inside the element at `at`, the first of them at place `start`:
@@ -703,15 +743,26 @@ members_parts: { at: Path, members: List, start: Nat, parts: match members {
 /// (`[..at, { key }]`), so a row put in or taken out moves no other row's watches.
 keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
     rows_at: at,
-    watch:   Watch: { value: pairs, on_change: KeyedChanged: { at: ^at, before: ^before } },
+    // (each row as a plain node: what the watch remembers holds no thing's own fields)
+    watch:   Watch: {
+        value:     [[row_key, (plain_node: { of: shown_row }).node] for [row_key, shown_row] in pairs],
+        on_change: KeyedChanged: { at: ^at, before: ^before },
+    },
     // (named by the key's text: a field's name is a text, and a key a number or a text, as
     // a browser's `data-key` is)
     named:   [[f"{row_key}", row_key, shown_row] for [row_key, shown_row] in pairs],
     rows:    {
-        row_name: (node_parts: { at: [..rows_at, { key: row_key }], node: shown_row }).parts
+        row_name: (node_parts: {
+            at:   [..rows_at, { key: row_key }],
+            node: (shown_of: { of: shown_row }).shown,
+        }).parts
         for [row_name, row_key, shown_row] in named
     },
 };
+
+/// What the watch on what is inside an element sends: where the element is, and the nodes
+/// inside it before and now.
+InsideChanged: { id, at: Path, old: List | None, new: List };
 
 /// A page shown in a browser (not `Page`: a program's own `page` is named `Page` in Rust):
 /// sent whole to the browser at the start (`Start`) and when one connects
@@ -719,7 +770,11 @@ keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
 /// a thing (`page: BrowserPage: { id, view: … }`): what its parts' watches see is sent to it.
 BrowserPage: Receiver: Sender: {
     listens_to: ["start", "connected"],
-    view:       Shown,
+    // `view` is what is shown, not narrowed (`view: Shown` would make a new value of a thing
+    // shown as the whole page, with ids of its own: `page → view → rows → 1`, not the rows
+    // of `todos`); a condition says it is HTML
+    view:       _,
+    (view is Shown): true,
     parts:      (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
     events_out: match events_in[-1] {
         _: Start
@@ -727,10 +782,10 @@ BrowserPage: Receiver: Sender: {
             to:      browser,
             changes: (Diff: { from: [], to: view }).changes,
         }],
-        t: TextChanged => match (text_changes: {
-            at:  t.at,
-            old: t.old,
-            new: t.new,
+        text: TextChanged => match (text_changes: {
+            at:  text.at,
+            old: text.old,
+            new: text.new,
         }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
         changed: AttributeChanged => match (attribute_change: {
             at:    changed.at,
@@ -743,6 +798,11 @@ BrowserPage: Receiver: Sender: {
             before: listed.before,
             old:    match listed.old { None => None, was => OrderedMap: { pairs: was } },
             new:    OrderedMap: { pairs: listed.new },
+        }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
+        inside: InsideChanged => match (inside_changes: {
+            at:  inside.at,
+            old: inside.old,
+            new: inside.new,
         }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
         _ => [],
     },
@@ -789,6 +849,18 @@ attribute_change: { at: Path, field: Str, old: _, new: _,
     },
 };
 
+/// What is inside the element at `at`, watched as one part (`inside_parts`): the commands
+/// that turn the nodes `old` into `new` there, as `Diff` gives them. Nothing the first time
+/// (`old` is `None`: the page's first `Insert` put them in).
+///
+/// ```
+/// (inside_changes: { at: [{ place: 0 }], old: ["1"], new: ["2"] }).changes
+/// ```
+inside_changes: { at: Path, old: List | None, new: List, changes: match old {
+    None => [],
+    was  => (children_changes: { at, cur: was, want: new, start: 0 }).changes,
+} };
+
 /// What HTML writes of the field `field` holding `of`: a text, `true` (written alone) or
 /// `false` (not written), as `attributes_of` writes it.
 attribute_value: { field: Str, of: _,
@@ -799,8 +871,10 @@ attribute_value: { field: Str, of: _,
 /// What `keyed_changes` reads of an `OrderedMap`: its keys, and its values by key.
 Keyed: { keys: List, at: {} };
 
-/// An element of a keyed list as it is shown: what `of` shows (`shown_of`), with `key`.
-keyed_row: { key: _, of: _, shown: { ..(shown_of: { of }).shown, key } };
+/// A member of a keyed list, known by `key`: `of` with `key`. A component stays itself (a
+/// row that is a thing is still the thing, so a click on it goes to it), and is shown as
+/// its view known by the key (`shown_of`).
+keyed_row: { key: _, of: _, shown: { ..of, key } };
 /// The rows of an `OrderedMap` as they are shown, each known by its key in the map:
 /// `ul: { body: keyed_rows: { rows } }`. In a `body` it is its rows (`shown`), side by side;
 /// a `BrowserPage` watches it as one part, which `keyed_changes` changes by key. `pairs` is
@@ -844,7 +918,10 @@ keyed_changes: { at: Path, before: Nat, old: Keyed | None, new: Keyed,
                 for moved in changed.moved
             ],
             ..[
-                Insert: { at: [..^at, { place: before + n }], html: (keyed_row: { key: k, of: new.at[k] }).shown }
+                Insert: {
+                    at:   [..^at, { place: before + n }],
+                    html: (plain_node: { of: (keyed_row: { key: k, of: new.at[k] }).shown }).node,
+                }
                 for [n, k] in new.keys.enumerated, keep in match k is in changed.added { true => [k], false => [] }
             ],
         ],
@@ -858,8 +935,8 @@ keyed_changes: { at: Path, before: Nat, old: Keyed | None, new: Keyed,
 // is fetched from anywhere else). `{ ..x, … }` copies `document` and replaces the fields
 // written (section 3): that is how the fields that have a usual value are given.
 
-// `frame` is the same document without its doctype: its elements, `view`, for a runtime that
-// draws the page itself (`graph_html::App`).
+// `frame` is the same document without its doctype: its elements, `view`, for a host that
+// shows a page itself (`graph_html::run`).
 frame: {
     title:  "",
     lang:   "en",
@@ -901,41 +978,19 @@ document: Html: { ..frame, text: "<!doctype html>{}", with: [view] };
 
 Component: Html: { view: { content_type: "text/html", html: Str }, text: "{}", with: [view] };
 
-// ---- state: what a component keeps between clicks --------------------------------------
-// The language keeps nothing between clicks: a value is what it was written as. The host
-// keeps it (`graph_html::App`, the crate's runtime). A component says how it wants its state
-// kept by narrowing with one of these three contracts, plain structs whose field `state`
-// tells them apart (section 6); the runtime reads that field and nothing else.
-//
-// An element's handler is a field `on` + the event's name (`onclick`, `oninput`, `onchange`,
-// `onsubmit`). One that holds a text is an attribute like any other (a script, for the
-// browser); one that holds anything else is data for the runtime: a struct of fields
-// (`Fields`), a message (`Reducer`) or an event (`EventLog`). A handler that waits for a
-// field `value` is given what the element sends (the text typed, for `oninput`) as `value`.
-// A click goes to the nearest component around the element that has a contract; a
-// component with none (a row that only shows) passes it out to the next. Each component
-// keeps its state by its `key` (one with no `key` by its place among the components around
-// it), and a component that leaves the page leaves its state with it.
-
-// The handler holds some of the component's fields with their new values; the runtime gives
-// them to the component (each replaces the field's value) and draws it again. `start` is the
-// fields the first time. Inside the handler's braces a field's name is the new value, and
-// `^count` the value now (section 3). A handler may also hold `was: { … }`, the values it was
-// worked out from: when those are no longer the component's, the click is refused
-// (compare-and-set).
-Fields: Component: { state: "fields", start: {} };
-
-// The handler holds a message; `update` says what a message does to the model it `was`, and
-// the runtime keeps `(update: { was: model, message }).now`, the new `model`. `start` is the
-// first model. With `keep_messages: true` the runtime also keeps each message, in order, and
-// gives them as `messages` (for a history, an undo or a replay: `run` folds them again); a
-// component that does not give `keep_messages` keeps none.
-Reducer: Component: { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
-           keep_messages: Bool, messages: List };
-
-// The handler holds an event; the runtime adds it to the end of `events`, which starts empty,
-// and the component's facts are read from that list.
-EventLog: Component: { state: "log", events: List };
+// ---- the page on events --------------------------------------------------------------
+// The language keeps nothing between clicks: a program runs on events (book, "State: events
+// in, events out"). A page is a `BrowserPage` (above), a thing that sends the browser what
+// changed. An element's handler is a field `on` + the browser's event's name (`onclick`,
+// `oninput`, `onchange`, `onsubmit`, `ondblclick`, `onkeydown`, `onfocusout`) holding an
+// event: `button: { onclick: Toggle, body: "done" }`. It is written alone in the HTML
+// (`<button onclick>`), so the browser knows the element listens; when the browser reports
+// the click, the host reads the event from the page as it is now and hands it in, to its
+// `to` when it has one, else to the nearest thing (a value with an `id` of its own) around
+// the element. An event that has a field `value` nothing gave is given what the element
+// sends as `value`: the text typed (`input`, `change`, `focusout`), the first field of a
+// form (`submit`) or the key pressed (`keydown`: `Enter`, `Escape`, `a`), as the browser's
+// DOM names it (`event.target.value`).
 
 // ---- components: daisyUI ---------------------------------------------------------------
 // A component is a struct with a `view`, an element made from its other fields. It goes

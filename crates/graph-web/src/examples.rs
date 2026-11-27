@@ -153,7 +153,7 @@ pub const EXAMPLES: &[Example] = &[
     },
     Example {
         id: "todomvc",
-        title: "TodoMVC: a page that keeps state, with daisyUI (click it)",
+        title: "TodoMVC: a page on events, with daisyUI (click it)",
         source: TODOMVC,
         dir: "crates/graph-web/examples",
     },

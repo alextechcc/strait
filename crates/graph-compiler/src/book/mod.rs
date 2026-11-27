@@ -92,6 +92,26 @@ pub(crate) fn compile_parsed(
     checked_before: bool,
     setup: impl FnOnce(&mut Ev) -> Result<(), Error>,
 ) -> Result<BookProgram, Error> {
+    compile_parsed_checking(program, dir, files, checked_before, Checks::All, setup)
+}
+
+/// Whether a compile checks every name (that each has a value, the conditions written at the
+/// top hold), or only makes the program, its names worked out when read: for a program
+/// checked already that changes only in data it is given (the event runtime's log).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Checks {
+    All,
+    None,
+}
+
+pub(crate) fn compile_parsed_checking(
+    program: &graph_syntax::book::Program,
+    dir: Option<&std::path::Path>,
+    files: include::Files,
+    checked_before: bool,
+    checks: Checks,
+    setup: impl FnOnce(&mut Ev) -> Result<(), Error>,
+) -> Result<BookProgram, Error> {
     // `include` (section 12): the files' statements, in place
     let program = include::expand_in(program, dir, files)?;
 
@@ -107,7 +127,10 @@ pub(crate) fn compile_parsed(
     let mut ev = Ev::new(program)?;
     // the whole compile is one request of the budget (`eval::Budget`): when it is spent,
     // that is the error, whatever the work gave
-    let r = check_names(&mut ev, checked_before, setup);
+    let r = match checks {
+        Checks::All => check_names(&mut ev, checked_before, setup),
+        Checks::None => setup(&mut ev),
+    };
     if let Some(e) = ev.budget_error() {
         return Err(e);
     }

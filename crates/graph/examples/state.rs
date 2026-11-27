@@ -1,58 +1,99 @@
-//! A counter with "+1" and "reset", once for each way `graph-html` keeps state
-//! (`examples/state/*.graph`): its own fields, its own model, one model for the page, and a
-//! log of events. Each is mounted in a `graph_html::App` and clicked +1, +1, reset, +1, as a
-//! browser would click it; the page is printed after each click, with the commands a browser is
-//! sent.
+//! Programs on events (`examples/state/*.graph`), each run by `graph_html::run` as a browser
+//! would click it: the first page, then for each click the event handed in and the commands
+//! the browser is sent. Two counters (each a `Machine`), a to-do list whose rows are things
+//! (a row added is one `Insert` by key, a row deleted fades out), and a file viewer (a `Read`
+//! for `files`, answered by the host).
 //!
 //!     cargo run -p graph --example state
 //!
-//! What it prints is in `state.out`. At the end, the local counter's `update` runs as Rust
-//! that `graph!` generated, with no evaluator, and agrees with the runtime.
+//! What it prints is in `state.out`.
 
-use graph_html::app::{App, Event};
-use graph_html::patch::CommandsJson;
+use graph_html::patch::{CommandsJson, Step};
+use graph_html::run::{BrowserEvent, Out, Running};
 use std::fmt::Write;
 use std::path::PathBuf;
-
-// The same counter's `update`, as a Rust type that `graph!` makes: the reducer's step is a
-// struct Rust runs (book section 12), so a host could keep the model itself.
-graph::graph! {
-    Count: in 0..=999;
-    Inc: id;
-    Reset: id;
-    step: { was: Count, message: Inc | Reset,
-            now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };
-    export step;
-}
 
 fn example(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/state").join(format!("{name}.graph"))
 }
 
+fn at(steps: &[Step]) -> Vec<Step> {
+    steps.to_vec()
+}
+
+/// What was sent outside, written out: a page's commands as JSON, anything else as the
+/// language writes it.
+fn written(out: &mut String, sent: &[Out]) {
+    for o in sent {
+        match o {
+            Out::Patch { page, commands } => writeln!(out, "    {page} → browser: {}", CommandsJson(commands)).unwrap(),
+            Out::Other(s) => {
+                let from = s.from.as_ref().and_then(|f| f.id_name()).unwrap_or_else(|| "host".into());
+                writeln!(out, "    {from} → {s}").unwrap()
+            }
+        }
+    }
+}
+
+/// Hands in what a browser reports, and writes it all down.
+fn click(out: &mut String, run: &mut Running, e: BrowserEvent) -> Vec<Out> {
+    let (handed, sent) = run.interact("page", &e).unwrap_or_else(|err| panic!("{e:?}: {err}"));
+    writeln!(out, "  {} {}", e.name, handed).unwrap();
+    written(out, &sent);
+    sent
+}
+
 /// What `main` prints (`tests/examples.rs` compares it with `state.out`).
 pub fn run() -> String {
     let mut out = String::new();
-    for style in ["fields", "reducer_local", "reducer_global", "event_log"] {
-        let mut app = App::from_file(example(style), "page").unwrap_or_else(|e| panic!("{style}: {e}"));
-        writeln!(out, "== {style}").unwrap();
-        writeln!(out, "  page:    {}", app.html()).unwrap();
-        for click in ["a/inc", "a/inc", "a/reset", "a/inc"] {
-            let changes = app.handle(&Event::click(click)).unwrap_or_else(|e| panic!("{style}: {e}"));
-            writeln!(out, "  {click:<8} {}", CommandsJson(&changes)).unwrap();
+
+    writeln!(out, "== counter").unwrap();
+    let (mut run, first) = Running::from_file(example("counter")).unwrap_or_else(|e| panic!("counter: {e}"));
+    written(&mut out, &first);
+    // apples: +1, +1, reset, +1; pears: +1
+    let apples = |n: u32| BrowserEvent::click(at(&[Step::Key("app".into()), Step::Place(0), Step::Place(n)]));
+    for n in [1, 1, 2, 1] {
+        click(&mut out, &mut run, apples(n));
+    }
+    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Key("app".into()), Step::Place(1), Step::Place(1)])));
+    writeln!(out, "  apples.count = {}, pears.count = {}", run.show("apples.count").unwrap(), run.show("pears.count").unwrap()).unwrap();
+
+    writeln!(out, "== todos").unwrap();
+    let (mut run, first) = Running::from_file(example("todos")).unwrap_or_else(|e| panic!("todos: {e}"));
+    written(&mut out, &first);
+    let submit = |v: &str| BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some(v.into()) };
+    for title in ["milk", "eggs", "tea"] {
+        click(&mut out, &mut run, submit(title));
+    }
+    // the second row toggled, then the first deleted: it fades out
+    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key("1".into()), Step::Place(0)])));
+    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key("0".into()), Step::Place(2)])));
+    writeln!(out, "  page: {}", run.page_html("page").unwrap()).unwrap();
+
+    writeln!(out, "== viewer").unwrap();
+    let (mut run, first) = Running::from_file(example("viewer")).unwrap_or_else(|e| panic!("viewer: {e}"));
+    written(&mut out, &first);
+    let open = BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some("note.txt".into()) };
+    let sent = click(&mut out, &mut run, open);
+    // the host reads the file and answers whoever sent the `Read`
+    for o in &sent {
+        if let Out::Other(s) = o {
+            if s.kind() == "Read" {
+                let back = run.reply(s, "ReadCompleted: { request, contents: \"hello\" }").unwrap();
+                writeln!(out, "  answered: ReadCompleted").unwrap();
+                written(&mut out, &back);
+            }
         }
-        writeln!(out, "  page:    {}", app.html()).unwrap();
-        let kept = if style == "reducer_global" { "" } else { "a" };
-        writeln!(out, "  kept:    {:?}", app.state(kept).unwrap()).unwrap();
     }
-    // the reducer's step as generated Rust: +1, +1, reset, +1 from 0
-    // `Count` is narrower than `i32`, so it is a type of its own: `was` is given as one and
-    // `now` comes back as one, and `step` has nothing left to test
-    let mut model = Count::new(0).expect("a count");
-    for message in [StepMessage::Inc, StepMessage::Inc, StepMessage::Reset, StepMessage::Inc] {
-        model = Step::new(StepInputs { was: model, message }).now();
+    writeln!(out, "  log:").unwrap();
+    for line in run.log() {
+        // (a page's commands are long: their kind is enough here)
+        let line = match line.find("changes:") {
+            Some(at) => format!("{}changes: … }}", &line[..at]),
+            None => line,
+        };
+        writeln!(out, "    {line}").unwrap();
     }
-    let model = model.get();
-    writeln!(out, "== the same run through `step`, as Rust `graph!` generated: {model}").unwrap();
     out
 }
 

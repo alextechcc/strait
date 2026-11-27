@@ -179,23 +179,35 @@ after it. In the cell being typed in, the values are taken away until it has bee
 again. One that changes flashes (its old value is in its tooltip). `/api/tree` gives each
 name's place (`lines`). Tests: `tests/inline.rs`, the unit tests of `definition.rs`.
 
-**Pages that keep state are clicked in place.** A cell whose answer is a component with
-a contract (`Fields`, `Reducer` or `EventLog`, `html.graph`'s state contracts, told apart
-by their field `state` as `graph_html::App` tells them) is drawn by `graph_html::App`, and
-its page in the cell's frame can be clicked, typed into and sent: `live.js` listens to the
-frame's events (the frame still runs no script), reads each as `graph-patch.js` does
-(`GraphPatch.events`, with the frame's document as its root), and posts it to
-`/api/page_event`; the answer is the page drawn again, morphed into the frame (no flash),
-with a box the change opens taking the focus. The session keeps the program the page was
-drawn from and what its components keep (`App::states`); the `App` itself is kept warm in
-a child process of the server's own program (`graph-web --page`, memory as a compile's,
-300 s of processor time in all, one per session, started again from what the session keeps
-when it is gone). A notebook run draws the page again with what it kept
-(`App::restore`), so the todos stay while the program around them is edited. The values
-of the inputs are not given to such a page. The first click mounts the page (about
-1.7 s in a debug build), the next take 30 to 110 ms. `src/live.rs`, `src/live.js`; the
-Examples menu's **TodoMVC** (`examples/todomvc.graph`) is one. Tests: `tests/todomvc.rs`
-(the example clicked through `/api/page_event`, and run again), `tests/browser/todomvc.mjs`.
+**Pages on events are clicked in place.** A cell whose answer is a page on events
+(`html.graph`'s `BrowserPage`) runs its program on the evaluator's event runtime
+(`graph_html::run`), and its page in the cell's frame can be clicked, typed into and sent:
+`live.js` listens to the frame's elements that have handlers (written `<button onclick>`),
+reads each event as `graph-patch.js` does (`GraphPatch.events`: the element's path from the
+frame's body, the event's name, its value), and posts it to `/api/page_event`. The host finds
+the element in the page as it is now and hands its event in; the answer is the commands the
+page sent `browser`, carried out on the frame with `GraphPatch.apply` (a text set, a row put
+in by its key, a row fading out by its `on_removed`; what was typed elsewhere stays), and the
+log, the page's Graph view. A `Read` for `files` is answered with a file the notebook can
+include (its tabs, the libraries); a `StartTimer` for `clock` is kept by the page, which posts
+a `Tick` back each time it fires. The session keeps the program and the events handed in;
+the program itself runs in a child process of the server's own program (`graph-web --page`,
+memory as a compile's, 300 s of processor time in all, one per session, started again with
+the events handed in when it is gone). A notebook run starts the page again with the events
+handed in before (for at most 8 s; an event that no longer fits is left out, and the cell
+says how many), so the todos stay while the program around them is edited. The values of the
+inputs are not given to such a page. `src/live.rs`, `src/live.js`; the Examples menu's
+**TodoMVC** (`examples/todomvc.graph`) is one. Tests: `tests/todomvc.rs` (the example clicked
+through `/api/page_event`, and run again), `tests/browser/todomvc.mjs`,
+`tests/browser/events.mjs` (a counter click is one `SetText`, a todo added one `Insert` by
+key, a row deleted fades).
+
+The **Application** tab has an **Events** section while a cell shows a page on events: each
+event handed in since the page was loaded, with what it sent (the commands for `browser` by
+kind, and anything else sent outside), the log, and a box to hand an event in as the program
+writes it (`NewTodo: { to: todomvc, value: "Milk" }`): it is answered as a click is, and the
+cell's page changes with it. The Rust the tab builds and runs has no events yet (its kinds
+Steps and Messages keep state as before), so a program on events runs on the evaluator.
 
 ## The inputs, and the Application tab
 
@@ -251,8 +263,8 @@ the fields it lists and the inputs it reads), one section each, named as in the 
 - **Outputs:** the fields the export lists that are worked out (a kept field given back is
   its input's row). Each is shown as a cell shows a value, with the same code (`drawResult`,
   `outputViews`, `graphOutputs.renderers`) and its tab bar (Pretty/Compact, Page/Source/
-  Graph, …); an `Html` is the live page, and a page that keeps state is clicked in place
-  (TodoMVC's `export Todos: { page: todomvc };`), keeping its own state. The values are
+  Graph, …); an `Html` is the live page (a page on events is clicked in its cell: the
+  Rust the tab runs has no events yet). The values are
   the notebook's answers to `Name.field`, asked with the cells as questions of their own
   (`asks` of `/api/notebook` and `/api/tree`, ids `app:Name.field`, never cells of the
   notebook), so they follow the inputs at once; with a kind that keeps state, an output is

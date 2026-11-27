@@ -5189,7 +5189,7 @@ browser cannot find `{ key: 3 }` in the page as `html` writes it.
 
 **D. The name of `html.graph`'s own `Event: { name, value }`** (what an element sends back),
 which the design's `Event` replaces. **Built:** `Interaction: { name: Str, value: Str }`
-(nothing read it). The Rust runtime's `graph_html::app::Event` is unchanged.
+(nothing read it). (The Rust runtime that read events by address, `graph_html::app`, is gone: `graph_html::run` reads a browser's event by the element's path, OPEN_QUESTIONS 100.)
 
 **E. Which removals read `on_removed`.** The design names it for a keyed list's removed rows.
 - Options: (1) every element that leaves, in `Diff` and in a keyed list; (2) keyed rows only.
@@ -5345,3 +5345,102 @@ kinds out of `Id`; (b) a kind is a statement some pattern or `:` reads as a set 
 `Typed: { id, text: Str }` in case 6 is read by nothing, and Rust still hands it in).
 *Recommendation:* (a): `Entity` already says "one particular thing", and the examples would
 say what they mean.
+
+## 100. Hosts on events: choices made while moving the web REPL, the demo and `cargo graph run` (raised 2026-11-27; built as below, for the designer to confirm)
+
+**What it is.** DESIGN_EVENTS.md says what a program sends and receives, and that "the
+browser sends the click in as an ordinary event" (section 4's table: `onclick` is "an
+attribute in the HTML"). Running real pages (`graph_html::run`, the web REPL's cells, the
+htmx demo) needed answers it does not give. Each was built as recommended; none is hard to
+change.
+
+**A. What the HTML says of a handler.** The event a handler holds cannot be written into the
+HTML (an id has no text), and the browser must know which elements listen.
+- Options: (1) write the handler's name alone, `<button onclick>` (an empty handler in a
+  browser), for any field holding an event; (2) a host-only attribute (`data-graph-on="click"`)
+  written by the Rust side when it writes HTML for a browser; (3) report every click and let
+  the host find a handler.
+- Consequences: (2) is outside `html.graph`, so a handler that appears later is not seen by
+  the browser (no `SetAttribute` for it); (3) posts every click and keystroke.
+- **Built: (1).** `attributes_of` writes a field holding an event (`_: Event`) as `true`;
+  the attribute watches see a handler come and go like any attribute. The rule is about the
+  value (an event), not the field's name.
+
+**B. How the browser names the element.** Built: the element's path from the place the
+page is shown in, as a command's `at` names one (its key, else its place among the nodes that
+count); the host finds it in the page as it is now. A path that no longer leads to an
+element with that handler hands nothing in (an error to the browser, not an event).
+
+**C. Where a click goes.** The design: "one without a `to` goes to the nearest `Entity`
+around the element". Built: the nearest value around the element, walking from the page
+through `body`s and components' `view`s, that has an `id` which is an id (not an HTML `id`
+text), else the page itself. The event is handed in as text the program reads:
+`(page.view.body[1].view.onclick): { to: page.view.body[1] }`.
+
+**D. What the browser's value becomes.** Built: an event with a field `value` that nothing
+gave is given the element's value as `value` (the text typed, the first box of a form, the
+key pressed), as the DOM names it (`event.target.value`). Case 6 of the design reads
+`events_in[-1].text`; written for this host it reads `value`. *Other option:* an
+`Interaction: { name, value }` event of `html.graph`'s own, sent to the thing, which its own
+code turns into its events (more to write for every form).
+
+**E. A browser that connects later.** The design sends the whole page on `Connected`. A host
+cannot make an id to put in `conn` (no text writes one), and `BrowserPage` answers to
+`browser`, so a host serving many browsers cannot tell which one it is for. Built: a host
+asks for the page as it is (`Running::page_html`, the view read as a value) and sends that to
+the new browser; the demo hands in its own `Watching: { to: "watching", now: n }`.
+*Recommendation:* give `Connected` to the host to send only when it can make ids (generated
+Rust can).
+
+**F. A thing narrowed keeps its ids?** `view: Shown` in `BrowserPage` made the list shown as
+the whole page a new value, whose rows' ids were `page → view → rows → 1`, so a click on a
+row went to a row nobody else sees. Built: `view: _` with `(view is Shown): true`. *Open:*
+should narrowing a value that is a thing keep its place (and so its ids), as a copy does
+(`..m`)? A definition narrowed (`counter: Counter: { id }`) must not.
+
+**G. A name of the library in a pattern.** With `include "html.graph"`, `[a for a: Add in
+events_in]` matches nothing: `a` is the link element, and a name in scope in a pattern is
+that value (so `BrowserPage`'s arm `a: AttributeChanged` never matched; renamed). Every
+one-letter element (`a`, `b`, `i`, `p`, `q`, `s`, `u`) is such a trap. *Options:* (1) keep
+it (a pattern name that is in scope tests for that value), and warn when a binding-looking
+name hides nothing but a library value; (2) make `name: Set` in a pattern always bind.
+*Recommendation:* (1) with the warning.
+
+The same trap, inside braces: a name that is a field of the braces it is written in reads
+that field. Met three times while moving the hosts: `Toggle: { todo: todo.id }` (the event's
+own `todo`, not the row's: renamed `which`), `{ ..before, order: f(before.order) }` in a
+`Machine`'s step (the copy brings `before`'s own `before` in, so `before.order` is two events
+back; the design's `{ ..before, total: before.total + p.amount }` reads so too), and
+`(plain_nodes: { of: nodes })` inside a struct whose field is `nodes`. Each gave a value that
+never ends or a `for` over no list, far from the place written. *Recommendation:* a warning
+when a field's statement reads a name that the braces around it make (`x: … x …` with an
+outer `x` in scope), and for `..before` in particular, since a `Machine` step is where it is
+written most.
+
+**H. When the page is started again.** The web REPL keeps the events handed in, and after
+each edit starts the page afresh and hands them in again (8 s at most, the rest left out and
+counted), since the runtime works the whole program out per event. Built so; the generated
+`App` would keep its state instead.
+
+**J. What is a thing of an included file.** "A statement another statement narrows is a
+definition" (99, 6) leaves a definition an included file offers and the program does not use
+(`html.graph`'s `BrowserPage` in a program with no page) as a live thing with no value, and
+starting the program fails. Built: a statement of an included file that writes no `id` is a
+definition. *Other option:* a value with a field not known is no thing (needs the value).
+
+**I. Found, not answered here.** (1) `match events_in[-1] { r: ReadCompleted => …, f:
+ReadFailed => …, o: Open => … }` warns `W-ARM-NEVER` (the first kind's arm is said to fit
+every value the others would; case 7 of the design), though each arm is taken at run time:
+the arms' kinds differ only in the id of their kind. The state example `viewer.graph` is
+written so, and is in `cargo-graph`'s list of examples that build with a warning they show.
+(2) A page whose view shows a text of a thousand characters or more takes the evaluator past
+its budget (`E-TOO-BIG`): the prelude's `esc` (four `replace`s) costs more than the rest of
+the page on a text of two thousand (`(esc: { of: long }).html` alone is past the budget); a
+text of two hundred is fine. TodoMVC's styles are given as finished HTML for that reason.
+(4) A handler that names a thing in its `to` (`onclick: Up: { to: board, which: n }` in a row
+of the board) makes every row's view hold the board, and working the page out compares it
+again and again (past the budget for three rows); the demo sends such events to a channel
+the board listens to (`to: "order"`). (3) `cargo graph lint` of a program on
+events works its things out over a log not known (`events`), which for the demo's board (a
+`Machine` whose order a list of things is made from) is past the budget; the program runs.
+
