@@ -65,6 +65,18 @@ handling events one at a time does, as a JavaScript event loop or Erlang does. (
 what a sender sends is worked out so; a `Machine`'s kept field that reads another thing sees
 it as it is after the whole run: [Not built yet](../limits/not-built-yet.md).)
 
+## What a run costs
+
+The evaluator's runtime (the web REPL, `cargo graph run`, the web demo) keeps one program for
+the whole run: the log grows in it, and a handed-in event works out again only what follows
+from what it changed. A thing that heard nothing new is the value it was; a part of a page
+whose words did not change is the part it was, its HTML already written; a machine's
+`before` is the value it was one step ago, so a step works out one step, not the history; and
+a receiver's `events_in` walks only the events the log gained. What it keeps is what the
+program still reads: the log, each thing as it is now, a machine's state one step back
+(`states` further back is worked out again if read). Compiling the program again for each
+event with the whole log gives the same answers, and is what the tests compare it with.
+
 ## A run that never ends
 
 A thing that answers itself for ever (`events_out: [Ping]` on hearing a `Ping`) makes a run
