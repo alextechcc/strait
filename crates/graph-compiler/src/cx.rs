@@ -219,17 +219,9 @@ pub struct Template {
     pub captured: Vec<TermId>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PortKind {
-    Value,
-    /// A field named in `next`: given once, then what `next` said at the settle before.
-    Kept,
-}
-
 #[derive(Clone)]
 pub struct Port {
     pub name: String,
-    pub kind: PortKind,
     /// The type the graph sees.
     pub ty: Rc<Desc>,
     pub span: Span,

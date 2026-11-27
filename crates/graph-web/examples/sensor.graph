@@ -1,20 +1,18 @@
 // Generated from `sensor.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # A sensor
 //!
-//! Raw counts in, a pressure out, smoothed, with an event when it crosses a limit (book
-//! section 14). At each settle the sensor is given up to eight raw counts and what it kept
-//! from the settle before; it gives the pressure, the events, and what to keep for the
-//! next. Give the inputs at their cell, or step it in the **Application** tab. The book's
-//! own version, which Rust runs, is `crates/graph/examples/sensor`.
+//! Windows of raw counts in, a pressure out, smoothed, with a log line when it crosses a
+//! limit (book: "Case study: a sensor"). It is a program on events: at each step Rust hands
+//! in one window (`Samples`, to the channel `"adc"`), and the program sends back the step's
+//! pressures (`Measured`) and, once per crossing, a `Log` line. Try a window in the cell at
+//! the end, or hand windows in one at a time in the **Application** tab. The book's own
+//! version, which Rust runs, is `crates/graph/examples/sensor`.
 //!
-//! ## The inputs
+//! ## The window
 //!
-//! What the sensor is given at each settle.
+//! Up to eight raw counts: what the sensor reads between two steps.
 
-samples: [UInt16; <= 8];  // up to eight raw counts
-avg:     Float64;         // the smoothed pressure kept from the settle before, kPa
-last:    Float64;         // the pressure at the settle before
-alarm:   Bool;            // whether the pressure was above the limit
+Window: [UInt16; <= 8];
 
 //! ## The units it needs
 //!
@@ -77,59 +75,82 @@ channel: {
 //! (channel: { cal: calibration[0], count: 500.float }).pressure is Pressure
 //! ```
 //!
-//! ## What is kept small
+//! ## The events
 //!
-//! Up to eight raw samples a settle, and up to two events. (The book's version also tells
-//! Rust to keep these in fixed pools, with no heap; a notebook needs no such thing.)
+//! What Rust hands in, and what the program sends to the things outside it.
 
-Window: [UInt16; <= 8];
-
-/// Something worth telling: how serious, and what.
-Event:  { level: Str, message: Str };
-Events: [Event; <= 2];
+/// One window of raw counts, handed in at each step.
+Samples:  { id, counts: Window };
+/// Each step's pressures, sent to the display.
+Measured: { id, pressure: Float64, smooth: Float64, rate: Float64 };
+/// A line for the console: how serious, and what.
+Log:      { id, level: Str, message: Str };
+display:  Entity: { id };
+console:  Entity: { id };
 
 limit: 80.float;
 
-//! ## The sensor
+//! ## The monitor
 //!
-//! The pressure is the average of the samples on the first channel, smoothed toward the one
-//! kept; an event is made once per crossing of the limit, only when `high` differs from what
-//! was kept. It is exported: Rust (the **Application** tab) steps it, keeping what `next`
-//! says. It lists the fields it keeps, since `next` names its own fields; the samples it
-//! reads are an input of it without being listed.
+//! A `Machine`: its pressure, smoothed pressure and rate follow from what they were one
+//! window earlier (`before`) and the window (`event`), starting at 50 kPa (`Init`). An
+//! empty window changes nothing. After each step it sends what it measured.
 
-export Sensor: {
-    avg,
-    last,
-    alarm,  // kept: `next` gives them again
-    pressure: (channel: {
-        cal:   calibration[0],
-        count: samples.sum.float / samples.len.float,
-    }).pressure.amount,  // kPa
+Monitor: Machine: Sender: {
+    on: [Samples],
+    { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
+        Init       => { pressure: 50.float, smooth: 50.float, rate: 0.float },
+        s: Samples => match s.counts {
+            []     => before,
+            counts => {
+                pressure: (channel: {
+                    cal:   calibration[0],
+                    count: counts.sum.float / counts.len.float,
+                }).pressure.amount,  // kPa
+                smooth: before.smooth + (pressure - before.smooth) * 0.25,
+                rate:   pressure - before.pressure,
+            },
+        },
+    },
+    events_out: match event {
+        _: Samples => [Measured: { to: display, pressure, smooth, rate }],
+        _          => [],
+    },
+};
+monitor: Monitor: Receiver: { listens_to: ["adc"] };
 
-    smooth: avg + (pressure - avg) * 0.25,
-    rate:   pressure - last,
-    high:   smooth > limit,
+//! ## The alarm
+//!
+//! The runtime watches whether the smoothed pressure is above the limit, and tells the
+//! alarm each time that changes; the alarm logs only a real crossing (the first look, at
+//! the start, has no `old`).
 
-    // once per crossing: only when `high` differs from what was kept
-    events: Events: match [high, alarm] {
-        [true, false] => [Event: {
-            level:   "warn",
-            message: f"pressure {smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-        }],
-        [false, true] => [Event: {
-            level:   "info",
-            message: "pressure is back below the limit",
-        }],
+HighChanged: { id, old: Bool | None, new: Bool };
+alarm: Receiver: Sender: {
+    id,
+    watch:      Watch: { value: monitor.smooth > limit, on_change: HighChanged },
+    events_out: match events_in[-1] {
+        c: HighChanged => match [c.old, c.new] {
+            [false, true] => [Log: {
+                to:      console,
+                level:   "warn",
+                message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+            }],
+            [true, false] => [Log: { to: console, level: "info", message: "pressure is back below the limit" }],
+            _             => [],
+        },
         _ => [],
     },
-
-    // what the settle after keeps (`avg`, `last` and `alarm` above, given again)
-    next: { avg: smooth, last: pressure, alarm: high },
 };
 
-//! ## What it shows
+//! ## Trying it
 //!
-//! The events of this settle, once Runtime is given the inputs.
+//! A machine is tried with a history written out: three windows, the last a jump. Its
+//! `states` are its value after each step, oldest first (`Init`'s first); here, the
+//! smoothed pressure of each.
 
-events: Sensor.events;
+smoothed: [m.smooth for m in (Monitor: { events_in: [
+    Samples: { counts: [2110, 2114, 2109] },
+    Samples: { counts: [2112, 2108] },
+    Samples: { counts: [3900, 3910, 3895, 3905] },
+] }).states];

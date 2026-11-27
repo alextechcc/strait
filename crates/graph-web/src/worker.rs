@@ -251,7 +251,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
                         json!({
                             "name": r.name,
                             "rust": r.rust_name,
-                            "inputs": r.inputs.iter().map(|(p, k, kept)| json!({ "path": p.join("."), "kind": k, "kept": kept })).collect::<Vec<_>>(),
+                            "inputs": r.inputs.iter().map(|(p, k)| json!({ "path": p.join("."), "kind": k })).collect::<Vec<_>>(),
                             "outputs": r.outputs.iter().map(|p| p.join(".")).collect::<Vec<_>>(),
                         })
                     })
@@ -272,14 +272,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
                     (x, v)
                 })
                 .collect();
-            let n: Vec<(String, String)> = strs(&job["kept"])
-                .into_iter()
-                .map(|k| {
-                    let v = read(&format!("next.{k}"));
-                    (k, v)
-                })
-                .collect();
-            Ok(json!({ "o": o, "n": n }))
+            Ok(json!({ "o": o }))
         }
         "steps" => {
             let name = text("name");

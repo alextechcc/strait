@@ -24,7 +24,7 @@
 
 use super::eval::Ev;
 use super::val::*;
-use crate::cx::{Error, Port, PortKind, TagKey, Term};
+use crate::cx::{Error, Port, TagKey, Term};
 use crate::value::{Desc, ExternTy, TermId, Value};
 use crate::{Compiled, Export, GraphExport, Output};
 use graph_syntax::book as ast;
@@ -93,15 +93,15 @@ pub struct BookItems {
     pub store_fields: Vec<(usize, GraphExport)>,
 }
 
-/// A struct Rust runs (section 12), as the program names it: its inputs, outputs and kept
-/// fields, each by its path of fields.
+/// A struct Rust runs (section 12), as the program names it: its inputs and outputs, each by
+/// its path of fields.
 #[derive(Clone, Debug)]
 pub struct RunnerInfo {
     pub name: String,
     pub rust_name: String,
     /// Each input: its path, the set it is in as the language writes a kind (`Float64`,
-    /// `Int32`, `Str`, `Bool`, or `value` for a value kept by a store), and whether it is kept.
-    pub inputs: Vec<(Vec<String>, String, bool)>,
+    /// `Int32`, `Str`, `Bool`, or `value` for a value kept by a store).
+    pub inputs: Vec<(Vec<String>, String)>,
     pub outputs: Vec<Vec<String>>,
 }
 
@@ -1305,81 +1305,13 @@ impl Lower<'_> {
             }
             return Ok(());
         }
-        // kept fields (section 12): the fields named in `next`. Rust gives their first value;
-        // after each settle each is what `next` said at the settle before.
-        let mut kept: Vec<String> = Vec::new();
         let mut outs: Vec<(Vec<String>, TermId)> = Vec::new();
-        if let Some((_, nv)) = a.computed.iter().find(|(f, _)| f == "next").cloned() {
-            let V::Struct(nsv) = nv else {
-                return Err(Error::new(
-                    "E-BOOK",
-                    span,
-                    format!("`next` of `{name}` is a struct: one field for each kept field"),
-                ));
-            };
-            for k in nsv.fields() {
-                if !a
-                    .given
-                    .iter()
-                    .any(|(g, gf)| *g == k && matches!(gf, GivenField::Scalar(_)))
-                {
-                    return Err(Error::new(
-                        "E-BOOK",
-                        field_span(&nsv, &k).unwrap_or(span),
-                        format!("`next.{k}` is given, but `{name}` has no given field `{k}` (not known) for it to keep"),
-                    ));
-                }
-                let v = self.ev.field(&nsv, &k, span)?;
-                // the next value is the field's value at the next settle: it must be in the
-                // field's set (sections 3 and 6), or `next.k` may be empty where it is needed
-                if let Some(set) = a.given_vals.get(&k).cloned() {
-                    let set = match set {
-                        V::Res(_, s) => (*s).clone(),
-                        other => other,
-                    };
-                    let ksp = field_span(&nsv, &k).unwrap_or(span);
-                    // every value `next.k` may have, against the field's set
-                    let may = match &v {
-                        V::Res(_, s) => (**s).clone(),
-                        other => other.clone(),
-                    };
-                    match self.ev.fits(&may, &set, ksp)? {
-                        Fit::Yes => {}
-                        _ => {
-                            return Err(Error::new(
-                                "E-NEVER",
-                                ksp,
-                                format!("`next.{k}` may be outside the set of `{k}`, so it may have no value where it is needed (narrow it with a `match`, or use `wrap` or `saturate`)"),
-                            ))
-                        }
-                    }
-                }
-                let n0 = outs.len();
-                let known = match &v {
-                    V::Val(_) => true,
-                    V::List(l) => l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))),
-                    _ => false,
-                };
-                self.flatten(vec![k.clone()], v, &mut outs, span, 0)?;
-                if outs.len() != n0 + 1 || known {
-                    return Err(Error::new(
-                        "E-UNSUPPORTED",
-                        span,
-                        format!("not built yet: `next.{k}` that is known, or a struct"),
-                    ));
-                }
-                kept.push(k);
-            }
-        }
         // outputs: the computed fields, a number, text or Bool each; a computed struct gives
         // one output for each of its fields not known, named by the path
         self.cur_struct = Some((a.inst, a.given.iter().map(|(g, _)| g.clone()).collect()));
         // the fields that could not be made outputs, and why
         let mut left_out: Vec<Error> = Vec::new();
         for (f, v) in a.computed.clone() {
-            if f == "next" {
-                continue;
-            }
             // a field said to be in a set of lists with a store of its own (`events: Events &
             // …`): its lists are kept there
             self.cur_list_set = None;
@@ -1483,11 +1415,6 @@ impl Lower<'_> {
             .map(|(p, _)| (p.join("_"), path_span(&a.this, p).unwrap_or(span)))
             .collect();
         self.output_spans.push((span, ospans));
-        // a kept field is an input whether or not anything reads it
-        for k in &kept {
-            let g = sub.given.get(&vec![k.clone()]).cloned().unwrap();
-            self.port(&mut sub, &[k.clone()], g);
-        }
         let struct_outs = std::mem::take(&mut self.known_struct_outs);
         let mut known_structs: Vec<crate::KnownStruct> = Vec::new();
         let n_outs = outs.len();
@@ -1504,13 +1431,11 @@ impl Lower<'_> {
             self.cur_field = path.join("_");
             let nt = self.subst(&mut sub, t, &[], span)?;
             // a given field of a computed struct is what Rust gave: not an output of its own
-            let is_kept = path.len() == 1 && kept.contains(&path[0]);
             if path.len() > 1
                 && matches!(
                     self.ev.cx.terms[strip_cast(&self.ev.cx, nt) as usize],
                     Term::Port(_)
                 )
-                && !is_kept
             {
                 continue;
             }
@@ -1617,27 +1542,6 @@ impl Lower<'_> {
             let nt = self.subst(&mut sub, c, &[], csp)?;
             cond_terms.push((nt, csp, None));
         }
-        // a test that reads a kept field: after the first settle that field is what `next`
-        // said, worked out by the program and not given by Rust, so no door is there to
-        // make the test (rule 4 tests what Rust gives). The struct must have a value for
-        // every value `next` gives it, which the compiler cannot see here: refused, rather
-        // than tested once at `new` and never again.
-        for (nt, csp, field) in &cond_terms {
-            if let Some(k) = self.reads_kept_port(*nt, &sub, &kept) {
-                let what = match field {
-                    Some(f) if kept.contains(f) => {
-                        format!("`next.{f}` may be empty, and whether it is")
-                    }
-                    Some(f) => format!("`{f}` may be empty, and whether it is"),
-                    None => "this condition".to_string(),
-                };
-                return Err(Error::new(
-                    "E-NEVER",
-                    *csp,
-                    format!("{what} depends on the kept field `{k}`: after the first settle `{k}` is what `next.{k}` was, worked out by the program rather than given by Rust, so nothing would test it then (give `next.{k}` a value the struct always accepts, with `wrap`, `saturate` or a `match` whose arms all give one)"),
-                ));
-            }
-        }
         // what an exported struct reads, it lists (the designer, 2026-11-24): a name of the
         // file read as a value is its field of that name, and each field Rust gives is read
         // a field Rust gives that nothing reads is an input all the same (question 78)
@@ -1659,7 +1563,6 @@ impl Lower<'_> {
                 }
             }
         }
-        let _ = &kept;
         let mut ports = Vec::new();
         for (path, g) in &sub.ports {
             let ty = match g {
@@ -1667,14 +1570,8 @@ impl Lower<'_> {
                 Given::Store(s) => self.store_desc(*s),
             };
             let pspan = path_span(&a.this, path).unwrap_or(span);
-            let is_kept = path.len() == 1 && kept.contains(&path[0]);
             ports.push(Port {
                 name: path.join("_"),
-                kind: if is_kept {
-                    PortKind::Kept
-                } else {
-                    PortKind::Value
-                },
                 ty,
                 span: pspan,
             });
@@ -1727,8 +1624,7 @@ impl Lower<'_> {
                     }
                     Given::Store(_) => "value".to_string(),
                 };
-                let is_kept = path.len() == 1 && kept.contains(&path[0]);
-                inputs.push((path.clone(), kind, is_kept));
+                inputs.push((path.clone(), kind));
             }
             let outputs = listed.iter().map(|l| vec![l.name.clone()]).collect();
             self.runners.push(RunnerInfo {
@@ -3573,26 +3469,6 @@ impl Lower<'_> {
                 format!("not built yet: the output `{what}` has no Rust form"),
             )),
         }
-    }
-
-    /// The kept field a term reads (its port), if it reads one.
-    fn reads_kept_port(&self, t: TermId, sub: &Subst, kept: &[String]) -> Option<String> {
-        let mut seen = std::collections::BTreeSet::new();
-        let mut stack = vec![t];
-        while let Some(x) = stack.pop() {
-            if !seen.insert(x) {
-                continue;
-            }
-            if let Term::Port(j) = &self.ev.cx.terms[x as usize] {
-                if let Some((path, _)) = sub.ports.get(*j) {
-                    if path.len() == 1 && kept.contains(&path[0]) {
-                        return Some(path[0].clone());
-                    }
-                }
-            }
-            stack.extend(self.ev.cx.terms[x as usize].children());
-        }
-        None
     }
 
     /// A value that may be nothing, split into the test that holds exactly when it is
@@ -6170,12 +6046,6 @@ fn drop_listed(ge: &mut GraphExport, names: &[String]) {
     }
     let mut keep = BTreeSet::new();
     ge.listed.iter().for_each(|l| used(&l.shape, &mut keep));
-    // a kept field's next value is an output that `next` reads
-    for (k, o) in ge.outputs.iter().enumerate() {
-        if ge.ports.iter().any(|p| p.kind == PortKind::Kept && p.name == o.name) {
-            keep.insert(k);
-        }
-    }
     let map: BTreeMap<usize, usize> = keep.iter().enumerate().map(|(new, old)| (*old, new)).collect();
     fn remap(s: &mut Shape, map: &BTreeMap<usize, usize>) {
         match s {

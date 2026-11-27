@@ -368,10 +368,10 @@ impl App {
                 .unwrap_or_default()
         };
         match self
-            .job_for(s, json!({ "job": "run", "src": src, "outs": pick("out"), "kept": pick("kept") }))
+            .job_for(s, json!({ "job": "run", "src": src, "outs": pick("out") }))
         {
             Ok(v) => {
-                let (o, n) = (pairs(&v["o"]), pairs(&v["n"]));
+                let o = pairs(&v["o"]);
                 let last = s.last.entry(name).or_default();
                 let outputs: Vec<Value> = o
                     .iter()
@@ -383,11 +383,7 @@ impl App {
                 for (k, v) in &o {
                     last.insert(k.clone(), v.clone());
                 }
-                let next: Vec<Value> = n
-                    .iter()
-                    .map(|(k, v)| json!({ "path": k, "value": v }))
-                    .collect();
-                Response::json(json!({ "outputs": outputs, "next": next }))
+                Response::json(json!({ "outputs": outputs }))
             }
             Err(e) => Response::json(json!({ "error": e })),
         }

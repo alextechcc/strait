@@ -160,29 +160,6 @@ fn a_forgotten_arm_does_not_build() {
 }
 
 #[test]
-fn a_kept_field_whose_next_value_may_be_refused_does_not_build() {
-    // after a `step` `total` is what `next.total` was: no door tests it then, so a
-    // struct that would be empty for some of those values is refused (13, 17, … and the
-    // wrap past `i64::MAX` were written without a test)
-    for next in ["Int64: match grown { t: < 10 => t, _ => never }", "Int64: grown"] {
-        let src = format!(
-            "acc: {{ step: Int32, total: Int64, grown: total + step, next: {{ total: {next} }} }}; export acc;"
-        );
-        let code = graph_codegen::expand(
-            graph_compiler::Source::tokens(src.parse().unwrap()).relative_to(None),
-            graph_codegen::Tooling::With,
-        )
-        .to_string();
-        assert!(
-            code.contains("E-NEVER: `acc` is exported, but has no Rust form:")
-                && code.contains("kept field `total`"),
-            "{code}"
-        );
-        assert!(!code.contains("pub struct Acc "), "{code}");
-    }
-}
-
-#[test]
 fn a_partial_match_checks_its_domain_at_the_rust_boundary() {
     use partial_match::*;
     let mut g = Positive::new(PositiveInputs { n: 5 }).unwrap();
@@ -195,41 +172,6 @@ fn a_partial_match_checks_its_domain_at_the_rust_boundary() {
     assert_eq!(g.value(), 9);
 }
 
-// A kept field (book section 12) is given by Rust once, as its first value, and the program
-// keeps it in its set from then on only because `next` is proven to stay in the set *given*
-// that the kept value is in it. So the first value is tested at the door like any input.
-mod kept_counter {
-    graph::graph! {
-        include "../../examples/tour/10_rust.graph";
-    }
-}
-
-#[test]
-fn a_kept_fields_first_value_is_tested_at_the_door() {
-    use graph::graph_std::VecList;
-    use kept_counter::*;
-    let given = |count| CounterInputs {
-        count,
-        clicks: VecList::from(vec![1, 1, 1]),
-    };
-    // 500 is not in `count: in 0..=99`: refused by the set's type, with the reason the
-    // program states
-    let refused = Count::new(500).err().expect("500 is refused");
-    assert_eq!(refused, Count::REFUSAL);
-    assert!(Count::new(-1).is_err());
-    assert!(Count::new(100).is_err());
-    // 5 is in the set, and so is every count after it
-    let mut c = Counter::new(given(Count::new(5).expect("5 is in 0..=99")));
-    assert_eq!(c.inputs().count.get(), 5, "the kept value: the first value");
-    assert_eq!((c.count(), c.big()), (8, false), "what `next` says of it");
-    c.step();
-    c.set_clicks(VecList::from(vec![1; 95]));
-    assert_eq!((c.count(), c.big()), (3, false), "(8 + 95) % 100");
-    // the ends of the set
-    assert!(Count::new(0).is_ok());
-    assert!(Count::new(99).is_ok());
-}
-
 /// The Rust a program becomes, as text.
 fn expand(src: &str) -> String {
     graph_codegen::expand(
@@ -240,12 +182,12 @@ fn expand(src: &str) -> String {
 }
 
 #[test]
-fn a_kept_field_whose_rust_type_is_its_set_has_no_test() {
+fn an_input_whose_rust_type_is_its_set_has_no_test() {
     // `Int32` is all of `i32`, and `in 0..=255` all of `u8`: nothing to test, so `new` is not
     // a `Result`
     for set in ["Int32", "in 0..=255"] {
         let code = expand(&format!(
-            "c: {{ clicks: [Int32; _], count: {set}, next: {{ count: match ^count + clicks.len {{ n: {set} => n, _ => 0 }} }}, out: count }}; export c;"
+            "c: {{ clicks: [Int32; _], count: {set}, out: count + clicks.len }}; export c;"
         ));
         assert!(code.contains("pub struct C "), "{code}");
         assert!(code.contains("fn new (inputs : CInputs) -> Self"), "{code}");
@@ -254,9 +196,9 @@ fn a_kept_field_whose_rust_type_is_its_set_has_no_test() {
 }
 
 #[test]
-fn a_kept_field_whose_set_leaves_out_0_makes_the_inputs_not_default() {
+fn an_input_whose_set_leaves_out_0_makes_the_inputs_not_default() {
     let code = expand(
-        "c: { clicks: [Int32; _], count: in 1..=99, next: { count: match ^count + clicks.len { n: in 1..=99 => n, _ => 1 } }, out: count }; export c;",
+        "c: { clicks: [Int32; _], count: in 1..=99, out: count + clicks.len }; export c;",
     );
     // the set is a type whose `new` tests it; the struct has nothing left to test
     assert!(code.contains("pub struct Count (i32)"), "{code}");

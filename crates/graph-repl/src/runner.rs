@@ -27,7 +27,8 @@ pub struct RunnerRust {
     pub default_cell: String,
     /// The program with its `export` lines, as the runner's Rust was made from it.
     pub program: String,
-    /// What the compiler says of the structs Rust runs, which decides the kinds that fit.
+    /// What the expansion says (a program on events has an `App`), which decides the kinds
+    /// that fit.
     pub facts: Facts,
     /// Each kind of runner, with whether it fits (`graph_codegen::runner::kinds`).
     pub kinds: Vec<(Kind, Fit)>,
@@ -177,7 +178,18 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
     let mut exports = Vec::new();
     let mut skipped = Vec::new();
     let mut program = src.to_string();
-    if !exported {
+    // a program on events is its `App` (book: State, "In Rust"): it is run as it is
+    let on_events = if exported {
+        None
+    } else {
+        match expansion(src, files) {
+            Ok(f) => Some(f).filter(|f| graph_codegen::runner::facts(f).app.is_some()),
+            // (what the event generator does not write yet is the answer)
+            Err(e) if e.contains("program on events") => return Err(e),
+            Err(_) => None,
+        }
+    };
+    if !exported && on_events.is_none() {
         // each name that is a struct Rust runs, with something to give it
         let mut names: Vec<String> = Vec::new();
         for i in &parsed.items {
@@ -206,14 +218,17 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
         }
         program.push('\n');
     }
-    let (file, runs) = if exported || !exports.is_empty() {
+    let (file, runs) = if let Some(file) = on_events {
+        let runs = runs_of(&file);
+        (file, runs)
+    } else if exported || !exports.is_empty() {
         let file = expansion(&program, files)?;
         let runs = runs_of(&file);
         (file, runs)
     } else {
         (syn::File { shebang: None, attrs: Vec::new(), items: Vec::new() }, Vec::new())
     };
-    let facts = if runs.is_empty() { Facts::default() } else { graph_codegen::runner::facts(&program, files, &runs) };
+    let facts = graph_codegen::runner::facts(&file);
     Ok(RunnerRust {
         rust: prettyplease::unparse(&file),
         default_cell: default_cell_with(&runs, extras, decls),
@@ -341,48 +356,49 @@ mod forms {
         r.kinds.iter().any(|(x, f)| *x == k && *f == Fit::Fits)
     }
 
-    /// The sensor's exported `Sensor` keeps `alarm`, `avg` and `last` (its `next` names
-    /// them): it fits Steps, and the Steps cell is Rust.
+    /// The sensor of the book's case study is a program on events: its expansion has an
+    /// `App`, so it fits Events, and the Events cell is Rust.
     #[test]
-    fn the_sensor_keeps_three_fields_and_fits_steps() {
-        let src = by_name(include_str!("../../graph-web/examples/sensor.graph"));
+    fn the_sensor_is_on_events_and_fits_events() {
+        let src = by_name(include_str!("../../graph/examples/sensor/sensor.graph"));
         let r = runner_rust(&src, Files::Given(FILES)).unwrap();
-        assert_eq!(r.facts.kept_of("Sensor"), ["alarm", "avg", "last"]);
-        assert!(fit(&r, Kind::Steps) && !fit(&r, Kind::Messages), "{:?}", r.kinds);
-        let cell = r.cell(Some(Kind::Steps), &[], "").unwrap();
-        assert!(cell.contains("Option<Sensor>"), "{cell}");
-        // stepped, then given the window in one `update`; what each step worked out is said
-        assert!(cell.contains("g.step();\n                g.update(|i| i.samples = samples);"), "{cell}");
-        assert!(cell.contains("graph_runtime::worked_out(") && cell.contains("pub fn ran(&self)"), "{cell}");
+        assert!(fit(&r, Kind::Events), "{:?}", r.kinds);
+        assert!(r.exports.is_empty(), "{:?}", r.exports);
+        let cell = r.cell(Some(Kind::Events), &[], "").unwrap();
+        assert!(cell.contains("program: Option<notebook::App>,"), "{cell}");
+        assert!(cell.contains("pub fn run(&mut self, event: In) -> Result<Vec<Out>, String>"), "{cell}");
+        assert!(r.rust.contains("pub enum In"), "{}", r.rust);
         syn::parse_file(&cell).unwrap();
     }
 
-    /// The counter's `update`, exported on its own, has a Rust form and fits Messages.
+    /// A program on events with no `export` line is run as it is: no name is tried for one.
     #[test]
-    fn the_counter_update_fits_messages() {
-        let src = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+    fn a_program_on_events_exports_nothing() {
+        let src = "Add: { id, n: Int32 };\nTotal: Receiver: { count: events_in.len };\ntotal: Total: { id };\n";
         let r = runner_rust(src, Files::Refused).unwrap();
-        assert_eq!(r.facts.updates, ["step"]);
-        assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);
-        let cell = r.cell(Some(Kind::Messages), &[], "").unwrap();
-        assert!(cell.contains("model: Option<Count>") && cell.contains("#[runner(state)]"), "{cell}");
-        assert!(cell.contains("#[interface(skip)]\n    step: Option<Step>"), "{cell}");
-        assert!(cell.contains("i.was = was;") && !cell.contains("eval("), "{cell}");
-        // the same `step` beside a page of the HTML library: the same facts
-        let page = format!("include \"html.graph\";\n{}\nshown: div: {{ body: [] }};\n", src.replace("export step;\n", ""));
-        let r = runner_rust(&format!("{page}export step;\n"), Files::Given(FILES)).unwrap();
-        assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);
+        assert!(r.exports.is_empty() && r.runs.is_empty(), "{:?}", r.exports);
+        assert_eq!(graph_codegen::runner::auto(&r.kinds), Some(Kind::Events));
     }
 
-    /// TodoMVC's `step` is in `run.update`, but has no Rust form yet (its `now` is a `match`
-    /// over a choice of structs the code generator does not write yet): it fits no kind until
-    /// it has one. When it does, it is a Messages runner.
+    /// A struct with no thing that receives or sends fits no kind: the plain cell runs it.
     #[test]
-    fn todomvc_step_has_no_rust_form_yet() {
+    fn the_counter_update_is_a_plain_struct() {
+        let src = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+        let r = runner_rust(src, Files::Refused).unwrap();
+        assert_eq!(graph_codegen::runner::auto(&r.kinds), None, "{:?}", r.kinds);
+        assert!(r.default_cell.contains("step: Option<Step>,"), "{}", r.default_cell);
+    }
+
+    /// TodoMVC is a program on events whose `App` is not built yet (its list is a `Machine`
+    /// of rows made while it runs, on a page): the answer says what is not built. When it
+    /// is, it fits Events.
+    #[test]
+    fn todomvc_has_no_app_yet() {
         let src = by_name(include_str!("../../graph-web/examples/todomvc.graph"));
-        match runner_rust(&format!("{src}\nexport step;\n"), Files::Given(FILES)) {
-            Err(e) => assert!(e.contains("no Rust form"), "{e}"),
-            Ok(r) => assert!(fit(&r, Kind::Messages), "{:?}", r.kinds),
+        match runner_rust(&src, Files::Given(FILES)) {
+            Err(e) => assert!(e.contains("not built yet"), "{e}"),
+            Ok(r) if r.exports.is_empty() => assert!(fit(&r, Kind::Events), "{:?}", r.kinds),
+            Ok(r) => panic!("TodoMVC was given exports {:?}", r.exports),
         }
     }
 }

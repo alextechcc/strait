@@ -3,45 +3,56 @@
 //!
 //! A program lives inside Rust's `graph! { … }`, and Rust sees only what the program
 //! exports. An exported struct with fields still to give becomes a Rust type: Rust gives the
-//! fields nothing decides (its inputs), and reads the computed ones (its outputs) after
-//! `settle`, which works out again only what follows from what changed. This step writes
-//! two such structs and tries them here first. (Book: section 12.)
+//! fields nothing decides (its inputs), and reads the computed ones (its outputs), each
+//! worked out when it is first read. A program that remembers is a program on events:
+//! Rust makes it once and hands it one event at a time. This step writes one of each and
+//! tries them here first. (Book: chapters "Rust" and "State: events in, events out".)
 //!
 //! From a terminal:
 //!
-//! - `cargo run -p graph --example tour_rust`: Rust runs both structs (the Rust is
+//! - `cargo run -p graph --example tour_rust`: Rust runs both (the Rust is
 //!   `crates/graph/examples/tour_rust.rs`);
-//! - `cargo graph expand examples/tour/10_rust.notebook`: the Rust the compiler writes.
+//! - `cargo graph expand examples/tour/10_rust.notebook`: the Rust the compiler writes;
+//! - `cargo graph run examples/tour/10_rust.graph`: the counter in a terminal, one event a
+//!   line (`Click: { to: counter, n: 3 }`).
 //!
 //! ## Inputs and outputs
 //!
 //! `a` and `b` are inputs, `double` and `triple` outputs. In Rust this is a type `Scale`
-//! with `new`, `set_a`, `set_b` and `settle`.
+//! with `new`, `set_a`, `set_b`, and a getter for each output.
 
 /// Two numbers in, each scaled.
 scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
 export scale;
 
-//! ## A struct that remembers
+//! ## A thing that remembers
 //!
-//! `next` says what `count` will be at the next settle, so `count` is kept from one settle
-//! to the next, and Rust gives only its first value, tested like any input
-//! (`Counter::new` refuses a first count of 500). Inside the braces of `next`, `count`
-//! would mean the new count being written, so the kept one is written `^count`: "the
-//! `count` outside these braces".
+//! A `Machine` is a value that follows from itself one event earlier: `before` is the
+//! value the event arrived to, `event` the event, and `Init`'s arm the start. `counter` is
+//! a thing (`{ id }`) that receives what is sent to it, and sends `Shown` to `screen`, a
+//! thing outside the program, after each step. In Rust the program is one `App`:
+//! `App::new()` hands in the start, `app.handle(In::Click { to: To::Counter, n: 3 })` one
+//! event, and each answers with what was sent outside.
+
+Click:  { id, n: Int32 };                   // handed in by Rust: `n` clicks
+Shown:  { id, count: Int64, big: Bool };    // sent out after each step
+screen: Entity: { id };                     // outside the program: where Rust shows it
 
 /// A count of clicks, from 0 to 99 and round again.
-counter: {
-    clicks: [Int32; _],  // given by Rust: what happened since the last settle
-    count:  in 0..=99,  // kept
-    next:   { count: (^count + clicks.len) % 100 },  // after 99 it starts again at 0
-    big:    next.count > 50,
+Counter: Machine: Sender: {
+    on: [Click],
+    { count: Int64 }: match event {
+        Init     => { count: 0 },
+        c: Click => { count: (before.count + c.n) % 100 },  // after 99 it starts again at 0
+    },
+    big:        count > 50,
+    events_out: [Shown: { to: screen, count, big }],
 };
-export counter;
+counter: Counter: Receiver: { id };
 
 //! ## Trying them here
 //!
-//! The same structs are given their fields with `:`, like any struct of step 3.
+//! The struct is given its fields with `:`, like any struct of step 3.
 
 try_scale: scale: { a: 1.5.float, b: 1.float };
 
@@ -50,12 +61,16 @@ try_scale: scale: { a: 1.5.float, b: 1.float };
 //! try_scale.triple
 //! ```
 //!
-//! Two clicks on a count of 99 go round to 1:
+//! A machine is tried with a history written out: `Init` comes first, then each event.
+//! Two clicks and then 99 more go round to 1, and the count one event before was 2. (Read
+//! in parentheses, the tried counter is a value, not a thing of the program that sends.)
 
-try_counter: counter: { clicks: [5, 6], count: 99 };
+try_count:  (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).count;
+
+try_before: (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).before.count;
 
 //! ```
-//! try_counter.next.count
-//! try_counter.big
-//! (counter: { clicks: [1], count: 50 }).big
+//! try_count
+//! try_before
+//! (Counter: { events_in: [Click: { n: 60 }] }).big
 //! ```

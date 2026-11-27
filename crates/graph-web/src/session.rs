@@ -118,7 +118,7 @@ impl Session {
 /// Which runner cell a session's notebook runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum RunnerChoice {
-    /// The first kind that fits (Page, Messages, Steps), else the plain cell.
+    /// The first kind that fits (Events, Page), else the plain cell.
     Auto,
     /// The plain cell: nothing kept.
     Plain,

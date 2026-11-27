@@ -790,8 +790,8 @@ impl App {
 
     /// `/api/runner`: the runner cell of the session, built, and with `run` given, run.
     ///
-    /// Fields: `kind` picks the runner (`auto`, the first kind that fits; `plain`; `Steps`,
-    /// `Messages`; `custom`, the Custom cell put aside when a kind was picked); `cell` sets
+    /// Fields: `kind` picks the runner (`auto`, the first kind that fits; `plain`; `Events`;
+    /// `custom`, the Custom cell put aside when a kind was picked); `cell` sets
     /// the cell's text (Custom, made from the generated cell shown); `default=1` goes back
     /// to the generated cell; `run` is the inputs of one run, an object by name in their
     /// editors' JSON form; `reset=1` makes the state its `Default` again; `restore` gives the

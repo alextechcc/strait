@@ -371,35 +371,6 @@ fn a_struct_that_combines_with_itself_on_values_from_rust_is_reported() {
     assert!(code.contains("E-UNSUPPORTED"), "{code}");
 }
 
-// ---------------------------------------------------------------- kept fields
-
-mod acc {
-    // `total` inside the braces of `next` would mean `next.total` itself (section 3), so the
-    // sum has a name of its own
-    graph::graph! {
-        acc: { step: Int32, total: Int64, grown: total + step,
-               next: { total: Int64: match grown { t: Int64 => t, _ => 0 } },
-               big: next.total > 5 };
-        export acc;
-    }
-}
-
-#[test]
-fn kept_fields_are_what_next_said_at_the_instant_before() {
-    use acc::*;
-    let mut g = Acc::new(AccInputs { step: 2, total: 1 });
-    assert_eq!(g.total(), 3); // next.total
-    assert!(!g.big());
-    g.step();
-    assert_eq!(g.inputs().total, 3); // the kept value
-    assert_eq!(g.total(), 5);
-    g.step();
-    g.set_step(10);
-    assert_eq!(g.inputs().total, 5);
-    assert_eq!(g.total(), 15);
-    assert!(g.big());
-}
-
 // ---------------------------------------------------------------- Rust functions and types
 
 pub fn hypot(a: f64, b: f64) -> f64 {
@@ -953,7 +924,7 @@ const STEP_RUN: &str = r#"
 "#;
 const SCALE: &str = "scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };";
 const ACC: &str = "acc: { step: Int32, total: Int64, grown: total + step,
-    next: { total: Int64: match grown { t: Int64 => t, _ => 0 } }, big: next.total > 5 };";
+    sum: Int64: match grown { t: Int64 => t, _ => 0 }, big: sum > 5 };";
 
 #[test]
 fn no_run_time_step_reads_only_constants() {
@@ -1010,73 +981,6 @@ fn maps_whose_names_arrive_from_rust() {
         SeenSet::Value(names) => assert!(names.contains(&"bo".to_string())),
         other => panic!("{other:?}"),
     }
-}
-
-// ---------------------------------------------------------------- pools, kept state, events
-
-mod pooled {
-    graph::graph! {
-        Window:  [UInt16; <= 8];
-        export Window = graph_std::PoolVec<u16, 8>;
-        Event:   { level: Str, message: Str };
-        Events:  [Event; <= 2];
-        export Events = graph_std::PoolVec<Event, 2>;
-        limit: 80.float;
-        mon: {
-            samples: Window,
-            avg: Float64, last: Float64, alarm: Bool,
-            p: samples.sum.float / samples.len.float,
-            smooth: avg + (p - avg) * 0.25,
-            rate: p - last,
-            high: smooth > limit,
-            events: Events: match [high, alarm] {
-                [true, false] => [Event: { level: "warn", message: (format: { text: "pressure {:.1} kPa is above {} kPa", with: [smooth, limit] }).value }],
-                [false, true] => [Event: { level: "info", message: "pressure is back below the limit" }],
-                _ => [],
-            },
-            next: { avg: smooth, last: p, alarm: high },
-        };
-        export mon;
-    }
-}
-
-#[test]
-fn events_in_a_pool_once_per_crossing() {
-    use graph::graph_std::{ListStore, ListView, PoolVec};
-    use pooled::*;
-    let w = |xs: &[u16]| PoolVec::<u16, 8>::from_members(xs.iter().copied());
-    let mut g = Mon::new(MonInputs {
-        samples: w(&[50]),
-        avg: 50.0,
-        last: 50.0,
-        alarm: false,
-    });
-    let mut log = Vec::new();
-    for (i, r) in [
-        &[50u16][..],
-        &[200, 200],
-        &[200],
-        &[200],
-        &[200],
-        &[200],
-        &[10],
-        &[10],
-        &[10],
-        &[10],
-        &[10],
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if i > 0 {
-            g.step();
-        }
-        g.set_samples(w(r));
-        for e in g.events().view().iter() {
-            log.push(e.level.to_string());
-        }
-    }
-    assert_eq!(log, ["warn", "info"]);
 }
 
 // ---------------------------------------------------------------- lists of structs made while running

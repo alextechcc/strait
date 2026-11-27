@@ -215,31 +215,24 @@ fn a_name_in_a_texts_hole_is_read() {
     assert_eq!(f["exports"][0]["inputs"], json!(["num"]), "{}", f["exports"]);
 }
 
-/// The sensor (an export, `Sensor`): its kept inputs say so, and each output says which
-/// inputs it reads.
+/// An export reading a window and a number: each output says which inputs it reads.
 #[test]
-fn the_sensors_kept_inputs_and_what_each_output_reads() {
+fn what_each_output_reads() {
     let app = app();
-    let program = include_str!("../examples/sensor.graph").replace("include \"../../graph/examples/units/units.graph\";", "include \"units.graph\";");
-    let mut sid = notebook(&app, &program);
+    let program = "samples: [UInt16; <= 8];\navg: Float64;\nlast: Float64;\nexport Smooth: {\n    p: samples.sum.float / samples.len.float,\n    smooth: avg + (p - avg) * 0.25,\n    rate: p - last,\n};\n";
+    let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
-    for kept in ["avg", "last", "alarm"] {
-        assert_eq!(input(&f, kept)["kept_by"], json!(["Sensor"]), "{kept}");
-    }
-    assert_eq!(input(&f, "samples")["kept"], false);
     assert_eq!(input(&f, "samples")["ui"]["max"], 8);
-    let m = f["structs"].as_array().unwrap().iter().find(|s| s["name"] == "Sensor").expect("Sensor");
+    let m = f["structs"].as_array().unwrap().iter().find(|s| s["name"] == "Smooth").expect("Smooth");
     let reads = &m["reads"];
     let smooth: Vec<&str> = reads["smooth"].as_array().unwrap_or_else(|| panic!("{m}")).iter().filter_map(Value::as_str).collect();
     assert!(smooth.contains(&"samples") && smooth.contains(&"avg"), "{reads}");
     let rate: Vec<&str> = reads["rate"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    assert!(rate.contains(&"last") && !rate.contains(&"alarm"), "{reads}");
-    // its outputs are the fields it lists that it works out: no library plumbing
+    assert!(rate.contains(&"last") && !rate.contains(&"avg"), "{reads}");
     let outs: Vec<&str> = m["outputs"].as_array().unwrap().iter().filter_map(|o| o["path"].as_str()).collect();
-    for o in ["pressure", "smooth", "rate", "high", "events"] {
+    for o in ["p", "smooth", "rate"] {
         assert!(outs.contains(&o), "{o}: {outs:?}");
     }
-    assert!(!outs.iter().any(|o| o.contains('.')), "{outs:?}");
 }
 
 /// What the program exports (the Application tab): each export by its own `export` line, in
