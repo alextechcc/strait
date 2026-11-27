@@ -4019,6 +4019,11 @@ optimizer agent, DESIGN_OPTIMIZER.md):
   the Rust outputs, and a user's own field called `memoize` must not be misread; say how.
 - **Names:** `depth` is the designer's; LRU caches usually say `capacity`. `PositiveInt` is not
   in the prelude yet (`Int: > 0`).
+- **Grouped (designer, same day):** "maybe they're all in a 'optim' substruct so they're easier to
+  sequester in one place": every implementation setting sits under one field, `optim`
+  (`fib: { optim: { memoize: LRU: { depth: 1000 }, parallel: Sequential } };`), which is
+  option (c) above: one name to leave out of walks, `data`, `repr` and the Rust outputs, and
+  one name a user's own field could collide with.
 
 ## 80. The Rust API of a struct Rust runs: sets as types, one type per set, inputs changed together, outputs lent (decided 2026-11-24, built; `settle` replaced by question 81)
 
