@@ -39,6 +39,10 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
 … what the postlude would read (question 79's export and mode data) …
 ```
 
+- The event system is in it from the start: `Entity`, `Topic`, `EventHandler`,
+  `EntityEventHandler`, `EventEmitter`, `Stateful` (one step, run over the history), the
+  collector, and `In`/`Out` for the Rust interface. One file for now; split later into
+  builtin modules it includes (`types.graph`, `events.graph`, …).
 - No stages: the language has no order, so "before" and "after" were never real.
 - The library can read the program: `EventHandler`, the collector and `program` are names in
   one file.
