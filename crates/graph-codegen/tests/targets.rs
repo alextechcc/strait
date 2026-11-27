@@ -316,3 +316,6 @@ mod events_watching;
 
 #[path = "targets/events/counter.rs"]
 mod ev_counter;
+
+#[path = "targets/events/panel.rs"]
+mod ev_panel;
