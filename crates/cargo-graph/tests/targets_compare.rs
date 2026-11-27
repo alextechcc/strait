@@ -896,9 +896,12 @@ fn events_todomvc_against_its_target() {
             "self.todomvc_theme = !self.todomvc_theme;",
             // a member that fits by a test made as the program runs
             "if value == \"Escape\" { self.todomvc_edited = None; }",
-            // the list moved into the step and walked
+            // the state moved into its step
             "match ::core::mem::take(&mut self.todomvc).step(event)",
-            ".filter(|one| !one.done)",
+            // each arm a change in place
+            "self.todos.retain(|one| !one.done)",
+            "for one in &mut self.todos { if one.number == which { one.done = !one.done; } }",
+            "pub fn step(mut self, event: TodoMvcEvent) -> Option<Self>",
             "let left = self.todos.iter().filter(|x| !x.done).count();",
         ],
     );
@@ -944,7 +947,7 @@ const EVENTS_MONITOR: f64 = 1.34;
 const EVENTS_ORDER: f64 = 1.03;
 const EVENTS_RALLY: f64 = 1.20;
 const EVENTS_MIRROR: f64 = 1.27;
-const EVENTS_TODOMVC: f64 = 1.89;
+const EVENTS_TODOMVC: f64 = 1.52;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it
