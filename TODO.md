@@ -1,0 +1,54 @@
+# To do
+
+Work that is decided and waiting to be built. Open design questions go in
+`OPEN_QUESTIONS.md`; this file is for what we already know we want.
+
+## One evaluator
+
+The parser and one evaluator are the interpreter, the REPL, the JIT and the compiler. It is
+partial evaluation: the evaluator works out what it can and leaves the rest as a smaller
+program.
+
+| Known when it runs | What it is |
+| --- | --- |
+| everything | the interpreter and the REPL: an answer |
+| the program and the app's config (`App::new`) | the JIT: a program specialised to that config |
+| only the program | the compiler: the remainder written out as Rust |
+
+The evaluator already leaves a remainder for unknown inputs: with `topic_filter` unknown, the
+REPL shows `match "my_counter" == topic_filter { … }`. What is left to build:
+
+- **The program as a value.** The optimizer's passes read the program as data. This is the
+  same gap as the collector's `deep` and question 93 (`.type`).
+- **Optimizer passes written in the language**, as rules over the program as data: for
+  example, "this comprehension reads only its own previous member, so keep one value".
+- **Rust output written in the language**: a library struct that turns a remainder into
+  Rust text. Today's codegen in Rust is the first version.
+- **Every pass shown to keep the meaning**, by tests: the generated code agrees with the
+  evaluator, and a stepped app agrees with folding its history from nothing.
+
+## State and events (design page: "Scan cycle state")
+
+- **`Stateful` as one step, run over the history**: `last`, `event_in`, `steps`, `now`.
+  Needs `Self`.
+- **Stepping runs**: keep each run's last value between events instead of redoing the fold,
+  in the evaluator and in generated Rust (a count keeps a counter, a scan its last step;
+  reading `events_in[3]`, a reverse or a sort keeps the whole history, and the compiler says
+  so).
+- **The runtime as create-once, feed-events**: `App::new(config)`, `App::handle(event)`,
+  `App::view()`.
+- **Subscriptions**: a field worked out from current state that says what the host should
+  keep running ("a tick every second while the door is open"). The collector gathers it and
+  the host starts or stops timers and sockets when it changes.
+- **The collector's `deep`**: a walk of the program that gives each value with its path.
+- **Library helpers over the history**: the latest value, changes only, count since the last
+  reset.
+
+## Library and compiler gaps found along the way
+
+- `.sum` of a list that may be empty should be 0. Today it is refused.
+- Lists have no `.last`.
+- `[.._, v]` is not built for lists whose length is known only as the program runs.
+- `for` over a set that can be listed (`A | B`): the book allows it, but the compiler gives
+  `E-NOT-LIST`.
+- A set used as the pattern for a walked name (`for (topics): list in events`) is not built.
