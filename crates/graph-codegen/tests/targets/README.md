@@ -339,3 +339,18 @@ A struct with an id of its own (OPEN_QUESTIONS 92, 2026-11-26, `{ tag }` then; `
 The id is not kept: each struct with an id is a plain struct of its other fields, `Ev` an
 `enum` of them, and the `match` one Rust `match`. What the generator still writes beyond the
 target: a cell for `aim`'s `c.target` where the target lends the field.
+
+## Event apps (DESIGN_EVENTS.md, "Events In, Events Out")
+
+A program on events is one `App`: `App::new() -> (App, Vec<Out>)` hands in `Start`,
+`app.handle(e: In) -> Vec<Out>` hands in one event and gives what was sent outside; one
+`enum In`, one `enum Out`, state updated in place. Each target is checked event by event
+against the evaluator's runtime (`graph_compiler::book::events::App`): what is sent, who sent
+it, and the values the program shows. The programs are the cases' as built
+(`crates/graph-compiler/tests/events.rs`, `crates/graph-html/tests/page_events.rs`).
+
+| target | case | what it shows |
+| --- | --- | --- |
+| `events_counter.rs` | 1, 2 | a count kept as a number; the panel's `Increment` a direct update; a `Watch` sending outside |
+| `events_door.rs` | 4, 12 | a `Machine` as one state stepped by a `const fn`; a `Watch` on another thing's value |
+ `events_panel.rs` | 2, 3 | who hears what is worked out when compiling: an event to the panel is heard by the log (it listens to `panel`) and answered with a direct update of the counter; `log.lines` is a `Vec<Kind>`, the one list a reader needs whole; `Out` is an empty enum |
