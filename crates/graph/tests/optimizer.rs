@@ -141,9 +141,9 @@ macro_rules! outputs {
 
 #[test]
 fn the_three_builds_give_the_same_outputs_as_their_inputs_change() {
-    let mut a = left::App::new(left::AppInputs { n: 1, m: 2, xs: vec![1, 2, 3] });
-    let mut b = memo::App::new(memo::AppInputs { n: 1, m: 2, xs: vec![1, 2, 3] });
-    let mut c = again::App::new(again::AppInputs { n: 1, m: 2, xs: vec![1, 2, 3] });
+    let mut a = left::App::new(left::AppInputs { n: 1, m: 2, xs: vec![1, 2, 3].into() });
+    let mut b = memo::App::new(memo::AppInputs { n: 1, m: 2, xs: vec![1, 2, 3].into() });
+    let mut c = again::App::new(again::AppInputs { n: 1, m: 2, xs: vec![1, 2, 3].into() });
     assert_eq!(outputs!(a), "2 4 false 1 items 6");
     assert_eq!(outputs!(a), outputs!(b));
     assert_eq!(outputs!(a), outputs!(c));
@@ -153,17 +153,17 @@ fn the_three_builds_give_the_same_outputs_as_their_inputs_change() {
         a.update(|i| {
             i.n = n;
             i.m = m;
-            i.xs = xs.clone();
+            i.xs = xs.clone().into();
         });
         b.update(|i| {
             i.n = n;
             i.m = m;
-            i.xs = xs.clone();
+            i.xs = xs.clone().into();
         });
         c.update(|i| {
             i.n = n;
             i.m = m;
-            i.xs = xs.clone();
+            i.xs = xs.clone().into();
         });
         assert_eq!(outputs!(a), outputs!(b), "{n} {m} {xs:?}");
         assert_eq!(outputs!(a), outputs!(c), "{n} {m} {xs:?}");
