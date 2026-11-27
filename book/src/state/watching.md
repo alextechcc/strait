@@ -25,7 +25,10 @@ door_log: Receiver: Sender: {
     watch:      Watch: { value: front_door.state, on_change: DoorMoved },
     events_out: match events_in[-1] { m: DoorMoved => [{ ..m, to: "doors" }], _ => [] },
 };
-moves: Receiver: { listens_to: ["doors"], seen: [[m.old, m.new] for m: DoorMoved in events_in] };
+moves: Receiver: {
+    listens_to: ["doors"],
+    seen:       [[m.old, m.new] for m: DoorMoved in events_in],
+};
 ```
 
 After launch `moves.seen` is `[[None, Closed]]`; after a push on the front door it gains
@@ -37,9 +40,9 @@ nothing the watch sees.
 ```graph
 ConditionChanged: { id, old: Bool | None, new: Bool };
 When: Receiver: Sender: {
-    condition:  Bool,
-    send:       Event,
-    watch:      Watch: { value: condition, on_change: ConditionChanged },
+    condition: Bool,
+    send:      Event,
+    watch:     Watch: { value: condition, on_change: ConditionChanged },
     events_out: match events_in[-1] {
         c: ConditionChanged => match c.new { true => [send], false => [] },
         _                   => [],

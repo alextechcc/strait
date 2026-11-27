@@ -4,11 +4,11 @@ The world is the stateful place; the program describes what should change. Thing
 the program are addressed like any thing, by id:
 
 ```graph
-files:     Entity: { id };   // Read, Write
-clock:     Entity: { id };   // StartTimer, StopTimer
-browser:   Entity: { id };   // Patch
-Connected: { id, conn: Id }; // a thing the host made while running, arriving as an id
-Start:     { id };           // handed in by `App::new()`, to the channel "start"
+files:     Entity: { id };    // Read, Write
+clock:     Entity: { id };    // StartTimer, StopTimer
+browser:   Entity: { id };    // Patch
+Connected: { id, conn: Id };  // a thing the host made while running, arriving as an id
+Start:     { id };            // handed in by `App::new()`, to the channel "start"
 ```
 
 An event sent to a thing no receiver of the program is goes out: `app.handle(e)` returns it,

@@ -20,11 +20,6 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "m             => …,",
         "`…` stands for an arm's result left out",
     ),
-    // state/fields.md: one button, a bare expression.
-    (
-        "onclick: { count: [^count + 1, 999].min, was: { count: ^^count } },",
-        "a button value written as a bare expression, not a statement",
-    ),
     // getting-started/doc-comments.md: an example inside a doc comment, all comments.
     ("/// kitchen: Room: { w: 3, h: 4 };", "only doc comments: an example as a doc writes it"),
     // left/a-repl.md: a REPL session, with prompts and answers.

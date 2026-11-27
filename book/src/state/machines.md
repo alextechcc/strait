@@ -114,13 +114,15 @@ Tick:       { id };
 StartTimer: { id, every_ms: Int64 };
 StopTimer:  { id };
 
-TimedDoor: Door: Receiver: Sender: {
-    events_out: match [events_in[-1] is (in on), before.state, state] {
-        [true, Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
-        [true, Open, Closed] => [StopTimer: { to: clock }],
-        _                    => [],
-    },
-};
+TimedDoor: Door: Receiver: Sender: { events_out: match [
+    events_in[-1] is (in on),
+    before.state,
+    state,
+] {
+    [true, Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
+    [true, Open, Closed] => [StopTimer: { to: clock }],
+    _                    => [],
+} };
 garage: TimedDoor: { id };
 ```
 

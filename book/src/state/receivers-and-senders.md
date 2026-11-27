@@ -39,11 +39,11 @@ events things send each other, each after the event that caused it.
 ## Receiving
 
 ```graph
-Receiver: r: {
-    events_in: [l.event for l: { event: { to: { id: in (Hearing: { of: r }).ids }
-                                             | in (Hearing: { of: r }).ids
-                                             | in (Hearing: { of: r }).listens_to } } in events],
-};
+Receiver: r: { events_in: [
+    l.event
+    for l: { event: { to: { id: in (Hearing: { of: r }).ids }
+        | in (Hearing: { of: r }).ids | in (Hearing: { of: r }).listens_to } } in events
+] };
 ```
 
 A receiver hears what is sent to its own id, when it has one, and to each address it lists
@@ -94,8 +94,11 @@ A panel that turns clicks into `Increment`s for a counter:
 Counter: Receiver: { count: events_in.len };
 counter: Counter: { id };
 Panel: Receiver: Sender: {
-    target:     Address,
-    events_out: match events_in[-1] { _: OnClick => [Increment: { to: target }], _ => [] },
+    target: Address,
+    events_out: match events_in[-1] {
+        _: OnClick => [Increment: { to: target }],
+        _          => [],
+    },
 };
 front_panel: Panel: { id, target: counter };
 ```
@@ -128,8 +131,11 @@ Row: Receiver: {
     removed: events_in is [.._, Remove, .._],
 };
 Todos: Receiver: {
-    adds:  [a for a: Add in events_in],
-    rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], text: adds[n].text }] for n in 0..adds.len] },
+    adds: [a for a: Add in events_in],
+    rows: OrderedMap: { pairs: [
+        [n, Row: { id: id[n], text: adds[n].text }]
+        for n in 0..adds.len
+    ] },
     shown: [r.text for r: { removed: false } in rows.values],
 };
 todos: Todos: { id };

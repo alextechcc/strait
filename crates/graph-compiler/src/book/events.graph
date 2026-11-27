@@ -1,4 +1,3 @@
-
 // ------------------------------------------------------------------ events (events.graph)
 
 // The event system (book, "State"; `DESIGN_EVENTS.md`), read with the prelude as one library.
@@ -49,11 +48,11 @@ Hearing: {
 /// `listens_to` (`[Address; _]`, `[]` unless given): `events_in` is every such event, oldest
 /// first. Ids are compared (which thing), never values (`==`): a thing addressed while its
 /// count was 0 still receives once its count is 1.
-Receiver: r: {
-    events_in: [l.event for l: { event: { to: { id: in (Hearing: { of: r }).ids }
-                                             | in (Hearing: { of: r }).ids
-                                             | in (Hearing: { of: r }).listens_to } } in events],
-};
+Receiver: r: { events_in: [
+    l.event
+    for l: { event: { to: { id: in (Hearing: { of: r }).ids }
+        | in (Hearing: { of: r }).ids | in (Hearing: { of: r }).listens_to } } in events
+] };
 
 // ---- sending
 
@@ -79,9 +78,9 @@ ConditionChanged: { id, old: Bool | None, new: Bool };
 /// Sends `send` each time `condition` becomes true: a `Watch` on a `Bool`, passed on when
 /// `new` is `true`.
 When: Receiver: Sender: {
-    condition:  Bool,
-    send:       Event,
-    watch:      Watch: { value: condition, on_change: ConditionChanged },
+    condition: Bool,
+    send:      Event,
+    watch:     Watch: { value: condition, on_change: ConditionChanged },
     events_out: match events_in[-1] {
         c: ConditionChanged => match c.new { true => [send], false => [] },
         _                   => [],
