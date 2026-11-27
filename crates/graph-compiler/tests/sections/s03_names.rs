@@ -256,3 +256,69 @@ fn library_has_no_helper_fields() {
     );
     shows("v: [3, 1, 2].sorted;", "v", "[1, 2, 3]");
 }
+
+// ---------------------------------------------------------------- traps (TODO, ev-review)
+
+/// The warnings of `src`, after the values at `paths` are worked out (a warning is about
+/// what is worked out).
+fn warnings_after(src: &str, paths: &[&str]) -> Vec<String> {
+    let p = program(src);
+    for path in paths {
+        let _ = p.show(path);
+    }
+    p.warnings().iter().map(|w| format!("{}: {}", w.code, w.text())).collect()
+}
+
+fn warnings_of(src: &str) -> Vec<String> {
+    warnings_after(src, &[])
+}
+
+#[test]
+fn an_error_met_in_an_included_file_is_told_at_the_programs_place() {
+    let d = dir("told_here");
+    let error = |src: &str| match source(src).evaluate() {
+        Ok(_) => panic!("builds: {src}"),
+        Err(e) => e,
+    };
+    // a definition of the included file that does not build: told at the `include`
+    let lib = write(&d, "plus.graph", "// the sum of two values\n\n\nPlus: { a: _, b: _, value: a + b };\n");
+    let e = error(&format!("// a program\n\ninclude {lib};\nx: 1;\n"));
+    assert_eq!(e.line(), 3, "{e}");
+    assert!(e.because.iter().any(|b| b.contains("line 4 of the included file `plus`")), "{e}");
+    // an error met in the included file while working out the program's expression: told
+    // at the program's line
+    let lib = write(&d, "grow.graph", "// a box\n\n\nBox: { w: Int8 };\nGrow: { n: Int, value: (Box: { w: n }).w };\n");
+    let e = error(&format!("include {lib};\n\n\nbig: 300;\nx: (Grow: {{ n: big }}).value;\n"));
+    assert_eq!(e.line(), 5, "{e}");
+}
+
+#[test]
+fn a_field_that_reads_its_own_name_warns_where_an_outer_one_is() {
+    let src = "Row: { editing: Bool, n: Int };\nlist: { editing: 2, rows: [Row: { n: k, editing: editing == k } for k in [1, 2]] };";
+    let w = warnings_after(src, &["list.rows[1].n"]);
+    assert!(w.iter().any(|w| w.starts_with("W-READS-ITSELF") && w.contains("`editing`")), "{w:?}");
+    // `^editing` is the outer one: no warning, and the value is right
+    let fixed = src.replace("editing: editing ==", "editing: ^editing ==");
+    let fixed = format!("{fixed}\nr: list.rows[1].editing;");
+    let w = warnings_after(&fixed, &["r"]);
+    assert!(!w.iter().any(|w| w.starts_with("W-READS-ITSELF")), "{w:?}");
+    shows(&fixed, "r", "true");
+}
+
+#[test]
+fn a_copied_field_that_hides_an_outer_name_warns() {
+    // `total` beside `..before` is the copied `before.total`; outside, the machine's own
+    let src = "Tick: { id };\nC: Machine: {\n    on: [Tick],\n    { total: Int, seen: Int }: match event {\n        Init    => { total: 5, seen: 0 },\n        _: Tick => { ..before, seen: total + 1 },\n    },\n};\nc: (C: { events_in: [Tick, Tick] }).seen;";
+    let w = warnings_of(src);
+    assert!(w.iter().any(|w| w.starts_with("W-COPY-HIDES") && w.contains("`before.total`")), "{w:?}");
+    shows(src, "c", "6");
+    // written as `before.total`: no warning
+    let plain = src.replace("seen: total + 1", "seen: before.total + 1");
+    let w = warnings_of(&plain);
+    assert!(!w.iter().any(|w| w.starts_with("W-COPY-HIDES")), "{w:?}");
+    // a copied field read on the right of `Button:` is the same field as `Button`'s: no warning
+    let button = "Button: { size: Str, label: Str };\nd: { size: \"md\" };\nb: Button: { ..d, label: f\"{size}\" };";
+    let w = warnings_of(button);
+    assert!(!w.iter().any(|w| w.starts_with("W-COPY-HIDES")), "{w:?}");
+    shows(button, "b.label", "\"md\"");
+}

@@ -46,7 +46,7 @@ mod users {
     }
 
     /// `ids.is_unique`: no id is there twice.
-    fn condition(ids: &graph_std::VecList<i32>) -> bool {
+    fn condition(ids: &[i32]) -> bool {
         let mut seen = std::collections::HashSet::with_capacity(ids.len());
         ids.iter().all(|x| seen.insert(x))
     }
@@ -60,7 +60,7 @@ mod users {
         ///
         /// [`Self::CONDITION_1_28`] when an id is there twice.
         pub fn new(inputs: UsersInputs) -> Result<Self, Refusal> {
-            if !condition(&inputs.ids) {
+            if !condition(inputs.ids.as_slice()) {
                 return Err(Self::CONDITION_1_28);
             }
             Ok(Self { inputs })
@@ -119,7 +119,7 @@ mod tags {
     }
 
     /// `names.is_unique`: no name is there twice.
-    fn condition(names: &graph_std::VecList<String>) -> bool {
+    fn condition(names: &[String]) -> bool {
         let mut seen = std::collections::HashSet::with_capacity(names.len());
         names.iter().all(|x| seen.insert(x))
     }
@@ -135,7 +135,7 @@ mod tags {
         ///
         /// [`Self::TYPE_EMPTY`] when a name is there twice.
         pub fn new(inputs: TagsInputs) -> Result<Self, Refusal> {
-            if !condition(&inputs.names) {
+            if !condition(inputs.names.as_slice()) {
                 return Err(Self::TYPE_EMPTY);
             }
             Ok(Self { inputs })
@@ -198,7 +198,7 @@ mod samples {
 
     /// `xs.is_unique`: no two members are `==`. Sorted by `total_cmp`, members `==` to each
     /// other are side by side.
-    fn condition(xs: &graph_std::VecList<f64>) -> bool {
+    fn condition(xs: &[f64]) -> bool {
         let mut sorted: Vec<f64> = xs.iter().copied().collect();
         sorted.sort_by(f64::total_cmp);
         sorted.windows(2).all(|w| w[0] != w[1])
@@ -213,7 +213,7 @@ mod samples {
         ///
         /// [`Self::CONDITION_3_29`] when two members are `==`.
         pub fn new(inputs: SamplesInputs) -> Result<Self, Refusal> {
-            if !condition(&inputs.xs) {
+            if !condition(inputs.xs.as_slice()) {
                 return Err(Self::CONDITION_3_29);
             }
             Ok(Self { inputs })

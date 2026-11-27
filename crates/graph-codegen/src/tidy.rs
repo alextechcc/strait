@@ -40,6 +40,8 @@ fn tidy_file(ts: TokenStream) -> TokenStream {
     Locals.visit_file_mut(&mut f);
     Tidy.visit_file_mut(&mut f);
     // (the items outside every struct's module: a set's test is written where it is made)
+    slice_params(&mut f.items);
+    params_named_as_given(&mut f.items);
     for _ in 0..4 {
         if !inline_small_fns(&mut f.items) {
             break;
@@ -621,6 +623,33 @@ fn unborrow_receiver(m: &mut syn::ExprMethodCall) {
     }
 }
 
+/// `….map(|x| e).map(|v| v as T)` as `….map(|x| (e) as T)`: a map that only widens what
+/// the map before it gives is that map's last operation.
+fn widened_map(m: &syn::ExprMethodCall) -> Option<Expr> {
+    let ([Expr::Closure(outer)], Expr::MethodCall(inner)) = (m.args.iter().collect::<Vec<_>>().as_slice(), &*m.receiver) else {
+        return None;
+    };
+    let [syn::Pat::Ident(v)] = outer.inputs.iter().collect::<Vec<_>>().as_slice() else { return None };
+    let Expr::Cast(cast) = &*outer.body else { return None };
+    if !matches!(&*cast.expr, Expr::Path(p) if p.path.is_ident(&v.ident)) || v.by_ref.is_some() {
+        return None;
+    }
+    if inner.method != "map" || inner.args.len() != 1 || inner.turbofish.is_some() {
+        return None;
+    }
+    let Some(Expr::Closure(first)) = inner.args.first() else { return None };
+    if first.inputs.len() != 1 || !matches!(first.output, syn::ReturnType::Default) {
+        return None;
+    }
+    let ty = &cast.ty;
+    let body = &first.body;
+    let mut fused = first.clone();
+    fused.body = Box::new(syn::parse_quote!((#body) as #ty));
+    let mut call = inner.clone();
+    call.args = std::iter::once(Expr::Closure(fused)).collect();
+    Some(Expr::MethodCall(call))
+}
+
 /// A method that reads its receiver by reference, so that `(&x).m()` is `x.m()`.
 const BORROWING: &[&str] = &[
     "as_slice",
@@ -646,6 +675,15 @@ impl VisitMut for Tidy {
                 // (what the calls now read as, tidied where they are)
                 for it in items.iter_mut() {
                     self.visit_item_mut(it);
+                }
+            }
+            slice_params(items);
+            params_named_as_given(items);
+            for it in items.iter_mut() {
+                if let syn::Item::Impl(im) = it {
+                    if inline_private_steps(im) {
+                        self.visit_item_impl_mut(im);
+                    }
                 }
             }
             drop_unused_fns(items);
@@ -682,6 +720,7 @@ impl VisitMut for Tidy {
         visit_mut::visit_block_mut(self, b);
         drop_rebindings(b);
         drop_unread_tests(b);
+        let_into_next(b);
         let_read_once(b);
         let_of_field_read_once(b);
     }
@@ -763,7 +802,42 @@ impl VisitMut for Tidy {
                         m.receiver = Box::new(recv);
                     }
                 }
+                // `xs.as_slice().iter()` is `xs.iter()`: every list the expansion calls
+                // `as_slice` on (`VecList`, `PoolVec`, `Vec`) walks itself the same way
+                // (README, "Conventions")
+                if m.method == "iter" && m.args.is_empty() {
+                    if let Expr::MethodCall(inner) = &*m.receiver {
+                        if inner.method == "as_slice" && inner.args.is_empty() && inner.turbofish.is_none() {
+                            let recv = (*inner.receiver).clone();
+                            m.receiver = Box::new(recv);
+                        }
+                    }
+                }
                 unborrow_receiver(m);
+            }
+            // `….map(|x| e).map(|v| v as T)` is `….map(|x| (e) as T)`: one walk, the value
+            // widened where it is made
+            Expr::MethodCall(m) if m.method == "map" && widened_map(m).is_some() => {
+                if let Some(fused) = widened_map(m) {
+                    *e = fused;
+                }
+            }
+            // `|| { { … } }` is `|| { … }`, and `|| { e }` of one expression is `|| e`
+            Expr::Closure(c) => {
+                if let Expr::Block(outer) = &*c.body {
+                    if let [syn::Stmt::Expr(Expr::Block(inner), None)] = outer.block.stmts.as_slice() {
+                        if outer.attrs.is_empty() && outer.label.is_none() && inner.attrs.is_empty() && inner.label.is_none() {
+                            c.body = Box::new(Expr::Block(inner.clone()));
+                        }
+                    }
+                }
+                if let (Expr::Block(outer), syn::ReturnType::Default) = (&*c.body, &c.output) {
+                    if let [syn::Stmt::Expr(inner, None)] = outer.block.stmts.as_slice() {
+                        if outer.attrs.is_empty() && outer.label.is_none() && !matches!(inner, Expr::Block(_)) {
+                            c.body = Box::new(inner.clone());
+                        }
+                    }
+                }
             }
             Expr::Path(p) => unqualify(p, false),
             Expr::Paren(p) if p.attrs.is_empty() => {
@@ -1028,6 +1102,334 @@ fn ops(e: &Expr) -> Option<usize> {
     })
 }
 
+/// A private step of a struct with no cell (`fn s41(&self) -> i32 { self.inputs.was.0 + 1
+/// }`): one expression of the struct, read once, or one operation however often it is read,
+/// is written where it is read (`self.s41()` is `self.inputs.was.0 + 1`), as a person
+/// writes work no field names. Whether anything was.
+fn inline_private_steps(im: &mut syn::ItemImpl) -> bool {
+    // the private `fn name(&self) -> T { e }`s, with their expressions
+    let mut steps: Vec<(String, Expr)> = Vec::new();
+    for it in &im.items {
+        let syn::ImplItem::Fn(f) = it else { continue };
+        if !matches!(f.vis, syn::Visibility::Inherited) || f.sig.inputs.len() != 1 || !f.sig.generics.params.is_empty() {
+            continue;
+        }
+        if !matches!(f.sig.inputs.first(), Some(syn::FnArg::Receiver(r)) if r.reference.is_some() && r.mutability.is_none()) {
+            continue;
+        }
+        let [syn::Stmt::Expr(body, None)] = f.block.stmts.as_slice() else { continue };
+        // (a cell's getter reads its cell: it stays)
+        let mut ids = std::collections::BTreeSet::new();
+        crate::token_idents(body.to_token_stream(), &mut ids);
+        let name = f.sig.ident.to_string();
+        if ids.contains(&name) || ids.contains("get_or_init") || ids.contains("return") {
+            continue;
+        }
+        steps.push((name, body.clone()));
+    }
+    if steps.is_empty() {
+        return false;
+    }
+    // how many times each is read
+    struct Reads<'a>(&'a [(String, Expr)], std::collections::BTreeMap<String, usize>);
+    impl VisitMut for Reads<'_> {
+        fn visit_expr_method_call_mut(&mut self, m: &mut syn::ExprMethodCall) {
+            visit_mut::visit_expr_method_call_mut(self, m);
+            if m.args.is_empty() && matches!(&*m.receiver, Expr::Path(p) if p.path.is_ident("self")) {
+                if self.0.iter().any(|s| m.method == s.0) {
+                    *self.1.entry(m.method.to_string()).or_default() += 1;
+                }
+            }
+        }
+        fn visit_macro_mut(&mut self, mac: &mut syn::Macro) {
+            // (read in a macro's arguments: it stays)
+            let mut n = std::collections::BTreeSet::new();
+            crate::token_idents(mac.tokens.clone(), &mut n);
+            for s in self.0 {
+                if n.contains(&s.0) {
+                    *self.1.entry(s.0.clone()).or_default() += 1000;
+                }
+            }
+        }
+    }
+    let mut reads = Reads(&steps, Default::default());
+    reads.visit_item_impl_mut(im);
+    let reads = reads.1;
+    let inline: Vec<(String, Expr)> = steps
+        .into_iter()
+        .filter(|(n, e)| {
+            let k = reads.get(n).copied().unwrap_or(0);
+            k == 1 || (k > 1 && k < 1000 && ops(e).is_some_and(|o| o <= 1))
+        })
+        .collect();
+    if inline.is_empty() {
+        return false;
+    }
+    struct Inline<'a>(&'a [(String, Expr)], bool);
+    impl VisitMut for Inline<'_> {
+        fn visit_expr_mut(&mut self, e: &mut Expr) {
+            visit_mut::visit_expr_mut(self, e);
+            let Expr::MethodCall(m) = e else { return };
+            if !m.args.is_empty() || !matches!(&*m.receiver, Expr::Path(p) if p.path.is_ident("self")) {
+                return;
+            }
+            if let Some((_, body)) = self.0.iter().find(|s| m.method == s.0) {
+                *e = Expr::Paren(syn::ExprParen { attrs: Vec::new(), paren_token: Default::default(), expr: Box::new(body.clone()) });
+                self.1 = true;
+            }
+        }
+        fn visit_macro_mut(&mut self, _: &mut syn::Macro) {}
+    }
+    let mut v = Inline(&inline, false);
+    // (each step's own body first, so a step read by another is written out in it)
+    for _ in 0..inline.len() {
+        v.visit_item_impl_mut(im);
+    }
+    let gone: std::collections::BTreeSet<&str> = inline.iter().map(|s| s.0.as_str()).collect();
+    im.items.retain(|it| !matches!(it, syn::ImplItem::Fn(f) if gone.contains(f.sig.ident.to_string().as_str())));
+    v.1
+}
+
+/// A parameter of a private `fn` that every call gives the same named value (`inputs.ids`,
+/// `&inputs.ids`, `inputs.ids.as_slice()`) is named as that value (`ids`, not `p0`), when
+/// the `fn` names nothing else so.
+fn params_named_as_given(items: &mut [syn::Item]) {
+    fn given_name(e: &Expr) -> Option<String> {
+        match e {
+            Expr::Reference(r) => given_name(&r.expr),
+            Expr::Paren(p) => given_name(&p.expr),
+            Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => given_name(&u.expr),
+            Expr::MethodCall(m) if m.args.is_empty() && ["as_slice", "clone", "as_str"].contains(&m.method.to_string().as_str()) => {
+                given_name(&m.receiver)
+            }
+            Expr::Field(f) => match &f.member {
+                syn::Member::Named(n) => Some(n.to_string()),
+                _ => None,
+            },
+            Expr::Path(p) => p.path.get_ident().map(|i| i.to_string()).filter(|n| n != "self"),
+            _ => None,
+        }
+    }
+    // each call of each `fn` by name: the names its arguments give
+    struct Calls(std::collections::BTreeMap<String, Vec<Vec<Option<String>>>>);
+    impl VisitMut for Calls {
+        fn visit_item_mod_mut(&mut self, _: &mut syn::ItemMod) {}
+        fn visit_expr_call_mut(&mut self, c: &mut syn::ExprCall) {
+            visit_mut::visit_expr_call_mut(self, c);
+            if let Expr::Path(p) = &*c.func {
+                if let Some(id) = p.path.get_ident() {
+                    self.0.entry(id.to_string()).or_default().push(c.args.iter().map(given_name).collect());
+                }
+            }
+        }
+    }
+    let mut calls = Calls(Default::default());
+    let mut all = TokenStream::new();
+    for it in items.iter_mut() {
+        calls.visit_item_mut(it);
+        all.extend(it.to_token_stream());
+    }
+    for it in items.iter_mut() {
+        let syn::Item::Fn(f) = it else { continue };
+        if !matches!(f.vis, syn::Visibility::Inherited) {
+            continue;
+        }
+        let fname = f.sig.ident.to_string();
+        let Some(cs) = calls.0.get(&fname) else { continue };
+        // (named only where it is called)
+        if crate::ident_count(all.clone(), &fname) != 1 + cs.len() {
+            continue;
+        }
+        let mut whole = f.to_token_stream();
+        let mut renamed = false;
+        let params: Vec<String> = f
+            .sig
+            .inputs
+            .iter()
+            .map(|a| match a {
+                syn::FnArg::Typed(t) => match &*t.pat {
+                    syn::Pat::Ident(pi) => pi.ident.to_string(),
+                    _ => String::new(),
+                },
+                _ => String::new(),
+            })
+            .collect();
+        for (k, p) in params.iter().enumerate() {
+            if p.is_empty() {
+                continue;
+            }
+            let given: Vec<Option<&String>> = cs.iter().map(|c| c.get(k).and_then(|x| x.as_ref())).collect();
+            let Some(Some(want)) = given.first().cloned() else { continue };
+            if want == p || !given.iter().all(|g| *g == Some(want)) {
+                continue;
+            }
+            // (not when the `fn` names it already, or a format text names the parameter)
+            let in_text = whole.to_string().contains(&format!("{{{p}"));
+            if crate::ident_count(whole.clone(), want) > 0 || crate::post::is_keyword(want) || in_text {
+                continue;
+            }
+            whole = rename(whole, p, want);
+            renamed = true;
+        }
+        if renamed {
+            if let Ok(nf) = syn::parse2::<syn::ItemFn>(whole) {
+                *f = nf;
+            }
+        }
+    }
+}
+
+/// A private `fn` of a module that takes a list a store keeps (`&VecList<T>`, `&PoolVec<T,
+/// N>`) and only walks it, counts it or reads it as a slice takes the slice (`&[T]`, as
+/// clippy's `ptr_arg` asks of a `&Vec`): each call gives `xs.as_slice()` (README,
+/// "Conventions").
+fn slice_params(items: &mut [syn::Item]) {
+    use proc_macro2::{Delimiter, TokenTree};
+    // the member type of a store of a list, from its type as written
+    fn member_of(t: &syn::Type) -> Option<syn::Type> {
+        let syn::Type::Reference(r) = t else { return None };
+        if r.mutability.is_some() {
+            return None;
+        }
+        let syn::Type::Path(tp) = &*r.elem else { return None };
+        let segs: Vec<String> = tp.path.segments.iter().map(|s| s.ident.to_string()).collect();
+        let last = tp.path.segments.last()?;
+        let store = matches!(last.ident.to_string().as_str(), "VecList" | "PoolVec")
+            && (segs.len() == 1 || segs.first().is_some_and(|f| f == "graph_std"));
+        if !store {
+            return None;
+        }
+        let syn::PathArguments::AngleBracketed(a) = &last.arguments else { return None };
+        match a.args.first() {
+            Some(syn::GenericArgument::Type(m)) => Some(m.clone()),
+            _ => None,
+        }
+    }
+    // whether every read of `name` is `name.m(…)` with `m` a method a slice has
+    fn slice_only(ts: TokenStream, name: &str) -> bool {
+        let v: Vec<TokenTree> = ts.into_iter().collect();
+        v.iter().enumerate().all(|(i, t)| match t {
+            TokenTree::Ident(id) if id == name => {
+                matches!(v.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '.')
+                    && matches!(v.get(i + 2), Some(TokenTree::Ident(m)) if ["iter", "len", "is_empty", "as_slice"].contains(&m.to_string().as_str()))
+                    && matches!(v.get(i + 3), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis)
+            }
+            TokenTree::Group(g) => slice_only(g.stream(), name),
+            _ => true,
+        })
+    }
+    // `name.as_slice()` as `name`
+    fn unslice(ts: TokenStream, name: &str) -> TokenStream {
+        let v: Vec<TokenTree> = ts.into_iter().collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < v.len() {
+            match &v[i] {
+                TokenTree::Ident(id)
+                    if id == name
+                        && matches!(v.get(i + 2), Some(TokenTree::Ident(m)) if m == "as_slice")
+                        && matches!(v.get(i + 3), Some(TokenTree::Group(g)) if g.stream().is_empty()) =>
+                {
+                    out.push(v[i].clone());
+                    i += 4;
+                    continue;
+                }
+                TokenTree::Group(g) => {
+                    let mut ng = proc_macro2::Group::new(g.delimiter(), unslice(g.stream(), name));
+                    ng.set_span(g.span());
+                    out.push(TokenTree::Group(ng));
+                }
+                t => out.push(t.clone()),
+            }
+            i += 1;
+        }
+        out.into_iter().collect()
+    }
+    // (a `fn` named other than in a call, `.map(f)` or in a macro, keeps its parameters)
+    struct Called(std::collections::BTreeMap<String, usize>);
+    impl VisitMut for Called {
+        fn visit_item_mod_mut(&mut self, _: &mut syn::ItemMod) {}
+        fn visit_expr_call_mut(&mut self, c: &mut syn::ExprCall) {
+            visit_mut::visit_expr_call_mut(self, c);
+            if let Expr::Path(p) = &*c.func {
+                if let Some(id) = p.path.get_ident() {
+                    *self.0.entry(id.to_string()).or_default() += 1;
+                }
+            }
+        }
+    }
+    let mut called = Called(Default::default());
+    let mut all = TokenStream::new();
+    for it in items.iter_mut() {
+        called.visit_item_mut(it);
+        all.extend(it.to_token_stream());
+    }
+    // each `fn` and the positions of its parameters that become slices
+    let mut changed: Vec<(String, Vec<usize>)> = Vec::new();
+    for it in items.iter_mut() {
+        let syn::Item::Fn(f) = it else { continue };
+        if !matches!(f.vis, syn::Visibility::Inherited) || !f.sig.generics.params.is_empty() {
+            continue;
+        }
+        let fname = f.sig.ident.to_string();
+        if crate::ident_count(all.clone(), &fname) != 1 + called.0.get(&fname).copied().unwrap_or(0) {
+            continue;
+        }
+        let mut at = Vec::new();
+        let body = f.block.to_token_stream();
+        for (k, a) in f.sig.inputs.iter_mut().enumerate() {
+            let syn::FnArg::Typed(pt) = a else { continue };
+            let syn::Pat::Ident(pi) = &*pt.pat else { continue };
+            let Some(m) = member_of(&pt.ty) else { continue };
+            let name = pi.ident.to_string();
+            if !slice_only(body.clone(), &name) {
+                continue;
+            }
+            pt.ty = Box::new(syn::parse_quote!(&[#m]));
+            at.push((k, name));
+        }
+        if at.is_empty() {
+            continue;
+        }
+        let mut b = f.block.to_token_stream();
+        for (_, n) in &at {
+            b = unslice(b, n);
+        }
+        match syn::parse2::<syn::Block>(b) {
+            Ok(nb) => *f.block = nb,
+            Err(_) => continue,
+        }
+        changed.push((f.sig.ident.to_string(), at.into_iter().map(|x| x.0).collect()));
+    }
+    if changed.is_empty() {
+        return;
+    }
+    // each call gives the slice
+    struct Calls<'a>(&'a [(String, Vec<usize>)]);
+    impl VisitMut for Calls<'_> {
+        fn visit_item_mod_mut(&mut self, _: &mut syn::ItemMod) {}
+        fn visit_expr_call_mut(&mut self, c: &mut syn::ExprCall) {
+            visit_mut::visit_expr_call_mut(self, c);
+            let Expr::Path(p) = &*c.func else { return };
+            let Some(id) = p.path.get_ident() else { return };
+            let Some((_, at)) = self.0.iter().find(|x| *id == x.0) else { return };
+            for (k, a) in c.args.iter_mut().enumerate() {
+                if !at.contains(&k) {
+                    continue;
+                }
+                let place: Expr = match &*a {
+                    Expr::Reference(r) if r.mutability.is_none() => (*r.expr).clone(),
+                    other => syn::parse_quote!((*#other)),
+                };
+                *a = syn::parse_quote!(#place.as_slice());
+            }
+        }
+    }
+    for it in items.iter_mut() {
+        Calls(&changed).visit_item_mut(it);
+    }
+}
+
 const SCALARS: &[&str] = &[
     "f64", "f32", "bool", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
     "usize", "isize", "char",
@@ -1194,7 +1596,10 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
                 // only places, and no name of theirs bound in the body
                 let mut in_args = std::collections::BTreeSet::new();
                 for a in &args {
-                    if !is_place(a) {
+                    // (a place, or the slice a place keeps: nothing is made or worked out)
+                    let slice_of_place = matches!(a, Expr::MethodCall(m)
+                        if m.method == "as_slice" && m.args.is_empty() && is_place(&m.receiver));
+                    if !is_place(a) && !slice_of_place {
                         return;
                     }
                     crate::token_idents(a.to_token_stream(), &mut in_args);
@@ -1306,14 +1711,34 @@ fn let_read_once(b: &mut syn::Block) {
     let [syn::Stmt::Local(l), syn::Stmt::Expr(tail, None)] = b.stmts.as_slice() else {
         return;
     };
-    let (syn::Pat::Ident(pi), Some(init)) = (&l.pat, &l.init) else { return };
+    // (`let x: T = …`: the type said is the value's)
+    let pat = match &l.pat {
+        syn::Pat::Type(pt) => &*pt.pat,
+        p => p,
+    };
+    let (syn::Pat::Ident(pi), Some(init)) = (pat, &l.init) else { return };
     if pi.by_ref.is_some() || pi.mutability.is_some() || init.diverge.is_some() || !l.attrs.is_empty() {
         return;
     }
-    let Expr::MethodCall(m) = &*init.expr else { return };
-    if !is_place(&m.receiver) || !m.args.iter().all(|a| is_place(a) || matches!(a, Expr::Lit(_))) {
+    // (a block of one expression is that expression)
+    let mut value = &*init.expr;
+    while let Expr::Block(bl) = value {
+        match bl.block.stmts.as_slice() {
+            [syn::Stmt::Expr(inner, None)] if bl.attrs.is_empty() && bl.label.is_none() => value = inner,
+            _ => break,
+        }
+    }
+    // a method of a place, or a few operations with no block, loop or closure of their own
+    // (the expansion's work has no effects: written where it is read, it is worked out once,
+    // as it was)
+    let plain = match value {
+        Expr::MethodCall(m) => is_place(&m.receiver) && m.args.iter().all(|a| is_place(a) || matches!(a, Expr::Lit(_))),
+        _ => false,
+    };
+    if !plain && ops(value).is_none_or(|n| n > 3) {
         return;
     }
+    let value = value.clone();
     let name = pi.ident.to_string();
     if crate::ident_count(tail.to_token_stream(), &name) != 1 {
         return;
@@ -1331,8 +1756,14 @@ fn let_read_once(b: &mut syn::Block) {
     if ic.1 {
         return;
     }
+    // (not into a loop, where it would be worked out at each turn)
+    let mut ids = std::collections::BTreeSet::new();
+    crate::token_idents(tail.to_token_stream(), &mut ids);
+    if !plain && ["for", "while", "loop"].iter().any(|k| ids.contains(*k)) {
+        return;
+    }
     let mut t = tail.clone();
-    Subst(&[name], &[(*init.expr).clone()]).visit_expr_mut(&mut t);
+    Subst(&[name], &[value]).visit_expr_mut(&mut t);
     b.stmts = vec![syn::Stmt::Expr(t, None)];
 }
 
@@ -1389,6 +1820,110 @@ fn let_of_field_read_once(b: &mut syn::Block) {
         let Ok(t) = syn::parse2::<Expr>(read_as(tail_ts, &name, &with)) else { return };
         b.stmts.truncate(n - 2);
         b.stmts.push(syn::Stmt::Expr(t, None));
+    }
+}
+
+/// `let x = e; s` where the statement after reads `x` once and nothing later reads it: `s`
+/// with `e` in its place, when that works `e` out once, as before: `e` is a field or a method
+/// of a name with places for arguments (`found.is_none()`, written in a macro's arguments
+/// too), or `s` begins with `x` (`x && …`: worked out first, as it was). A person does not
+/// name a value read once right after it is made (`let s152 = …; s152 && …`).
+fn let_into_next(b: &mut syn::Block) {
+    fn postfix(e: &Expr) -> bool {
+        match e {
+            Expr::Path(p) => p.path.get_ident().is_some(),
+            Expr::Field(f) => postfix(&f.base),
+            Expr::MethodCall(m) => postfix(&m.receiver) && m.args.iter().all(|a| is_place(a) || matches!(a, Expr::Lit(_))),
+            _ => false,
+        }
+    }
+    fn in_text(ts: TokenStream, n: &str) -> bool {
+        ts.into_iter().any(|t| match t {
+            proc_macro2::TokenTree::Literal(l) => {
+                let s = l.to_string();
+                s.contains(&format!("{{{n}}}")) || s.contains(&format!("{{{n}:"))
+            }
+            proc_macro2::TokenTree::Group(g) => in_text(g.stream(), n),
+            _ => false,
+        })
+    }
+    let mut k = 0;
+    while k + 1 < b.stmts.len() {
+        let syn::Stmt::Local(l) = &b.stmts[k] else {
+            k += 1;
+            continue;
+        };
+        let pat = match &l.pat {
+            syn::Pat::Type(pt) => &*pt.pat,
+            p => p,
+        };
+        let (syn::Pat::Ident(pi), Some(init)) = (pat, &l.init) else {
+            k += 1;
+            continue;
+        };
+        if pi.by_ref.is_some() || pi.mutability.is_some() || init.diverge.is_some() || !l.attrs.is_empty() {
+            k += 1;
+            continue;
+        }
+        let name = pi.ident.to_string();
+        let next = b.stmts[k + 1].to_token_stream();
+        let later: TokenStream = b.stmts[k + 2..].iter().map(|s| s.to_token_stream()).collect();
+        let first = matches!(&b.stmts[k + 1], syn::Stmt::Expr(_, _))
+            && matches!(next.clone().into_iter().next(), Some(proc_macro2::TokenTree::Ident(i)) if i == name);
+        let ok = crate::ident_count(next.clone(), &name) == 1
+            && read_count(next.clone(), &name) == 1
+            && crate::ident_count(later, &name) == 0
+            && !in_text(next.clone(), &name)
+            && (postfix(&init.expr) || first);
+        // (not into a closure or a loop, where it would be worked out again)
+        let mut ids = std::collections::BTreeSet::new();
+        crate::token_idents(next.clone(), &mut ids);
+        let into_loop = !first && (["for", "while", "loop"].iter().any(|w| ids.contains(*w)) || next.to_string().contains('|'));
+        // (a block's last expression keeps its temporaries until after the block's locals
+        // are dropped: one that borrows a local of the block stays a `let`)
+        let tail = k + 2 == b.stmts.len() && matches!(&b.stmts[k + 1], syn::Stmt::Expr(_, None));
+        let borrows_local = tail && {
+            let mut used = std::collections::BTreeSet::new();
+            crate::token_idents(init.expr.to_token_stream(), &mut used);
+            b.stmts[..k].iter().any(|st| match st {
+                syn::Stmt::Local(l) => {
+                    let mut bound = std::collections::BTreeSet::new();
+                    crate::token_idents(l.pat.to_token_stream(), &mut bound);
+                    bound.iter().any(|n| used.contains(n))
+                }
+                _ => false,
+            })
+        };
+        if !ok || into_loop || borrows_local {
+            k += 1;
+            continue;
+        }
+        let e = &init.expr;
+        // (parentheses only where an operator could bind into it)
+        let tight = matches!(&**e, Expr::MethodCall(_) | Expr::Field(_) | Expr::Path(_) | Expr::Call(_) | Expr::Macro(_) | Expr::Lit(_) | Expr::Paren(_) | Expr::Index(_));
+        let with = if tight { e.to_token_stream() } else { quote!((#e)) };
+        let replaced = read_as(next, &name, &with);
+        let parsed = match &b.stmts[k + 1] {
+            // (an expression and its `;`, if it has one)
+            syn::Stmt::Expr(e, semi) => {
+                let ts = match semi {
+                    Some(_) => {
+                        let v: Vec<proc_macro2::TokenTree> = replaced.into_iter().collect();
+                        v[..v.len() - 1].iter().cloned().collect()
+                    }
+                    None => replaced,
+                };
+                let _ = e;
+                syn::parse2::<Expr>(ts).ok().map(|x| syn::Stmt::Expr(x, *semi))
+            }
+            _ => syn::parse2::<syn::Stmt>(replaced).ok(),
+        };
+        let Some(s) = parsed else {
+            k += 1;
+            continue;
+        };
+        b.stmts[k + 1] = s;
+        b.stmts.remove(k);
     }
 }
 
@@ -1524,14 +2059,22 @@ fn drop_rebindings(b: &mut syn::Block) {
     let mut k = 0;
     while k < b.stmts.len() {
         let pair = match &b.stmts[k] {
-            syn::Stmt::Local(l) if l.attrs.is_empty() => match (&l.pat, &l.init) {
+            // (`let n: T = …` and `let n = { x };` too)
+            syn::Stmt::Local(l) if l.attrs.is_empty() => match (match &l.pat { syn::Pat::Type(pt) => &*pt.pat, p => p }, &l.init) {
                 (syn::Pat::Ident(pi), Some(init))
                     if pi.by_ref.is_none()
                         && pi.mutability.is_none()
                         && pi.subpat.is_none()
                         && init.diverge.is_none() =>
                 {
-                    match &*init.expr {
+                    let mut value = &*init.expr;
+                    while let Expr::Block(bl) = value {
+                        match bl.block.stmts.as_slice() {
+                            [syn::Stmt::Expr(inner, None)] if bl.attrs.is_empty() && bl.label.is_none() => value = inner,
+                            _ => break,
+                        }
+                    }
+                    match value {
                         Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => {
                             let v = p.path.get_ident().unwrap().to_string();
                             (v != "self").then(|| (pi.ident.to_string(), v))
@@ -1711,9 +2254,19 @@ fn binds_or_sets(ts: &TokenStream, name: &str) -> bool {
             TokenTree::Group(g) => {
                 let macro_body = matches!(i.checked_sub(1).map(|j| &v[j]), Some(TokenTree::Punct(p)) if p.as_char() == '!');
                 if macro_body {
-                    let mut ids = std::collections::BTreeSet::new();
-                    crate::token_idents(g.stream(), &mut ids);
-                    if ids.contains(name) {
+                    // (a macro's arguments are read as tokens: a name a format string names in
+                    // a hole, `{n}`, is not one to put a value in place of)
+                    fn in_text(ts: TokenStream, n: &str) -> bool {
+                        ts.into_iter().any(|t| match t {
+                            TokenTree::Literal(l) => {
+                                let s = l.to_string();
+                                s.contains(&format!("{{{n}}}")) || s.contains(&format!("{{{n}:"))
+                            }
+                            TokenTree::Group(g) => in_text(g.stream(), n),
+                            _ => false,
+                        })
+                    }
+                    if in_text(g.stream(), name) || binds_or_sets(&g.stream(), name) {
                         return true;
                     }
                 } else if binds_or_sets(&g.stream(), name) {
@@ -1936,5 +2489,68 @@ mod tests {
         assert!(out.contains(".map(|x| x.0.clone())"), "{out}");
         let out = tidied(src, &[]);
         assert!(out.contains("fn each2"), "{out}");
+    }
+}
+
+#[cfg(test)]
+mod loop4 {
+    use super::tidy;
+    use proc_macro2::TokenStream;
+    use quote::quote;
+
+    fn tidied(ts: TokenStream) -> String {
+        let f = syn::parse2::<syn::File>(tidy(ts, &Default::default())).unwrap();
+        prettyplease::unparse(&f)
+    }
+
+    /// (codegen loop 4) A store's members walked with its `iter()`; a map that only widens
+    /// the map before it is that map's last operation; a private `fn` that only walks or
+    /// counts a store it is given takes the slice.
+    #[test]
+    fn walks_widenings_and_slices() {
+        let out = tidied(quote! {
+            mod m {
+                fn total(xs: &graph_std::VecList<i32>) -> i128 {
+                    xs.as_slice().iter().map(|x| *x as i64 * 2).map(|v| v as i128).sum::<i128>()
+                }
+                pub fn n(s: &S) -> i128 { total(&s.xs) }
+            }
+        });
+        assert!(out.contains("fn total(xs: &[i32]) -> i128"), "{out}");
+        assert!(out.contains("xs.iter().map(|x| (*x as i64 * 2) as i128).sum::<i128>()"), "{out}");
+        assert!(out.contains("total(s.xs.as_slice())"), "{out}");
+    }
+
+    /// (codegen loop 4) A value named and read once right after, or a name given again, is
+    /// written where it is read; a private step of a struct with no cell, read once, too.
+    #[test]
+    fn values_no_field_names_are_written_where_they_are_read() {
+        let out = tidied(quote! {
+            mod m {
+                pub fn view(online: bool) -> String {
+                    let s1: bool = { online };
+                    format!("{}{}", if s1 { "a" } else { "b" }, if s1 { "c" } else { "d" })
+                }
+                pub fn test(x: &[i32]) -> bool {
+                    let s2 = x.iter().all(|y| *y >= 1);
+                    s2 && x.len() <= 3
+                }
+                pub fn into(out: &mut String, m: &std::collections::HashMap<String, String>, k: &String) {
+                    let found = m.get(k);
+                    let s3 = found.is_none();
+                    let _ = write!(out, "{}", if s3 { "x" } else { "y" });
+                }
+                impl S {
+                    fn s4(&self) -> i32 { self.inputs.was + 1 }
+                    fn s5(&self) -> i32 { match self.inputs.m { M::Inc => if self.s4() <= 9 { self.s4() } else { 9 }, M::Reset => 0 } }
+                    pub fn now(&self) -> Count { Count(self.s5()) }
+                }
+            }
+        });
+        for n in ["s1", "s2", "s3", "s4", "s5"] {
+            assert!(!out.contains(n), "{n}: {out}");
+        }
+        assert!(out.contains("x.iter().all(|y| *y >= 1) && x.len() <= 3"), "{out}");
+        assert!(out.contains("if m.get(k).is_none()"), "{out}");
     }
 }

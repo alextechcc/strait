@@ -91,6 +91,10 @@ struct Gen<'c> {
     /// what they test or make: written where they are read when they are one expression
     /// (`tidy`).
     in_place_fns: BTreeSet<String>,
+    /// The steps of the struct being written that are worked out as locals of the one step
+    /// that reads them (`lazy.rs`, `hosted`): a join one of them is, read by one `format`,
+    /// is written into that format's text.
+    hosted_steps: BTreeSet<TermId>,
     names: Names,
     /// The plain struct types of known values (`Unit`, `Dims`), for writing known structs.
     plain_types: Vec<graph_compiler::book::lower::PlainType>,
@@ -2509,9 +2513,11 @@ impl<'c> Gen<'c> {
                 // pairs walked where they are (a copy of a list made member by member is the
                 // list)
                 if matches!(op, L::ToMap | L::UniqueKeys) {
-                    if let Some((it, owned)) =
+                    if let Some((it, owned, exact)) =
                         self.pairs_walk(a[0], op == L::ToMap && matches!(r, Repr::HashMap(..)), cx)?
                     {
+                        // (a walk of a slice or a `Vec` knows its length: `len()`)
+                        let size = if exact { quote!(__it.len()) } else { quote!(__it.size_hint().0) };
                         let Repr::Vector(el) = &reprs[0] else {
                             return bug("pairs that are not a list");
                         };
@@ -2543,7 +2549,7 @@ impl<'c> Gen<'c> {
                             return Ok(quote!('build: {
                                 let __it = #it;
                                 let mut __m: ::std::collections::HashMap<#kt, #vt> =
-                                    ::std::collections::HashMap::with_capacity(__it.size_hint().0);
+                                    ::std::collections::HashMap::with_capacity(#size);
                                 for (__k, __v) in __it {
                                     match __m.get(#kref) {
                                         Some(__was) if *__was != #w => break 'build None,
@@ -2564,7 +2570,7 @@ impl<'c> Gen<'c> {
                                 quote!('build: {
                                     let __it = #it;
                                     let mut __m: ::std::collections::HashMap<#kt, #vt> =
-                                        ::std::collections::HashMap::with_capacity(__it.size_hint().0);
+                                        ::std::collections::HashMap::with_capacity(#size);
                                     for (__k, __v) in __it {
                                         match __m.get(#kref) {
                                             Some(__was) if *__was != #w => {
@@ -2582,7 +2588,7 @@ impl<'c> Gen<'c> {
                                 quote!({
                                     let __it = #it;
                                     let mut __m: ::std::collections::HashMap<#kt, #vt> =
-                                        ::std::collections::HashMap::with_capacity(__it.size_hint().0);
+                                        ::std::collections::HashMap::with_capacity(#size);
                                     for (__k, __v) in __it {
                                         __m.insert(#k, #v);
                                     }
@@ -2823,7 +2829,7 @@ impl<'c> Gen<'c> {
                         self.cx.terms[*h as usize].clone()
                     {
                         if j.len() == 2
-                            && (!cx.plan.slots.contains(h) || cx.tpl.is_some())
+                            && (!cx.plan.slots.contains(h) || cx.tpl.is_some() || self.hosted_steps.contains(h))
                             && (!cx.plan.slots.contains(&j[0]) || cx.tpl.is_some())
                             && matches!(
                                 self.cx.terms[j[0] as usize],
@@ -7977,8 +7983,9 @@ impl<'c> Gen<'c> {
     }
 
     /// A list of pairs walked where it is kept: the list itself, or the list a loop that
-    /// copies it member by member walks. `None` when it is made otherwise.
-    fn pairs_walk(&mut self, t: TermId, may_own: bool, cx: &Ctx) -> G<Option<(TokenStream, bool)>> {
+    /// copies it member by member walks, whether it is moved out, and whether the walk knows
+    /// its length (`ExactSizeIterator`). `None` when it is made otherwise.
+    fn pairs_walk(&mut self, t: TermId, may_own: bool, cx: &Ctx) -> G<Option<(TokenStream, bool, bool)>> {
         let mut src = t;
         if let Term::Each(EachKind::Map, tpl, args) = self.cx.terms[t as usize].clone() {
             if args.len() == 1 && self.tpl_is_identity(tpl) {
@@ -7992,15 +7999,15 @@ impl<'c> Gen<'c> {
                 self.locals.walked_ports.insert(i);
                 if self.locals.moved_ports.contains(&i) {
                     let xe = self.port_place(i, cx);
-                    return Ok(Some((quote!(#xe.into_vec().into_iter()), true)));
+                    return Ok(Some((quote!(#xe.into_vec().into_iter()), true, true)));
                 }
             }
         }
         let xe = self.expr_ref(src, cx)?;
         Ok(match &sr {
-            Repr::Vector(_) => Some((quote!((#xe).iter()), false)),
+            Repr::Vector(_) => Some((quote!((#xe).iter()), false, false)),
             Repr::Extern(_) if self.default_list_repr(&sr) => {
-                Some((quote!((#xe).as_slice().iter()), false))
+                Some((quote!((#xe).as_slice().iter()), false, true))
             }
             _ => None,
         })
@@ -8008,7 +8015,7 @@ impl<'c> Gen<'c> {
 
     /// Whether a value is a text with characters replaced (or a choice of two such texts)
     /// that is only written into `format`s: replaced as it is written, never made.
-    fn displayed_only(&mut self, t: TermId, readers: &BTreeMap<TermId, Vec<TermId>>) -> bool {
+    pub(crate) fn displayed_only(&mut self, t: TermId, readers: &BTreeMap<TermId, Vec<TermId>>) -> bool {
         let shape = self.replace_chain(t).is_some()
             || matches!(self.cx.terms[t as usize], Term::Select(c, a, b)
                 if self.alt_test(c).is_none()
@@ -9907,6 +9914,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         pre: Prepass::default(),
         copy_stores: BTreeSet::new(),
         in_place_fns: BTreeSet::new(),
+        hosted_steps: BTreeSet::new(),
         ref_slots: BTreeSet::new(),
         in_const: false,
         store_fns: BTreeMap::new(),

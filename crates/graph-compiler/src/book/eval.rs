@@ -169,6 +169,12 @@ pub struct Ev {
     pub scope_modules: Vec<Option<String>>,
     /// Each scope's file text, when known (the program's own is `BookProgram::source`).
     pub scope_texts: Vec<Option<std::rc::Rc<str>>>,
+    /// A place in each scope's file (its first statement): an error met in another file is
+    /// told at the program's own place that led there (`in_own_text`).
+    pub scope_places: HashMap<usize, Span>,
+    /// The `include` statement that made each included file's scope (the first, when the
+    /// file is included again).
+    pub scope_includes: HashMap<usize, Span>,
     pub scope_envs: Vec<Env>,
     /// The scope of each condition written at the top of a file (`conds`).
     pub cond_scopes: Vec<usize>,
@@ -224,6 +230,8 @@ pub struct Ev {
     pub walks_struct: HashMap<usize, bool>,
     /// The names of patterns already asked whether they are a slip (`W-PATTERN-NEW-NAME`).
     pub slips_checked: std::collections::HashSet<(usize, usize, String)>,
+    /// The names read beside a `..` copy already asked about (`lint_copied_name`).
+    pub copy_names_checked: std::collections::HashSet<(usize, usize)>,
     /// The patterns (by their address) already asked whether they can never match
     /// (`E-PATTERN-NEVER`, `matching.rs`).
     pub never_checked: std::collections::HashSet<usize>,
@@ -427,6 +435,8 @@ impl Ev {
             scope_seen: vec![HashMap::new()],
             scope_modules: vec![None],
             scope_texts: vec![None],
+            scope_places: HashMap::new(),
+            scope_includes: HashMap::new(),
             scope_envs: vec![],
             cond_scopes: vec![],
             lits: HashMap::new(),
@@ -451,6 +461,7 @@ impl Ev {
             rest_arms: HashMap::new(),
             walks_struct: HashMap::new(),
             slips_checked: std::collections::HashSet::new(),
+            copy_names_checked: std::collections::HashSet::new(),
             never_checked: std::collections::HashSet::new(),
             assuming: Assuming::default(),
             working: vec![],
@@ -529,6 +540,7 @@ impl Ev {
         for item in items {
             match item {
                 ast::Item::Statement(s) => {
+                    self.scope_places.entry(scope).or_insert(s.span);
                     let mut s = s.clone();
                     if let ast::Left::Pattern(p) = &s.left {
                         s.left = ast::Left::Pattern(self.resolve_left(p, &own, &super::matching::Around::File)?);
@@ -560,6 +572,7 @@ impl Ev {
                 }
                 ast::Item::Scope(sc) => {
                     let k = sc.id;
+                    self.scope_includes.entry(k).or_insert(sc.span);
                     while self.scope_modules.len() <= k {
                         self.scope_modules.push(None);
                     }
@@ -1700,9 +1713,100 @@ impl Ev {
 
     pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
         self.enter(e.span)?;
-        let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.eval_inner(e, env));
+        let mut r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.eval_inner(e, env));
         self.leave();
+        if let Err(err) = &mut r {
+            self.tell_in_own_text(err, e.span);
+        }
         r
+    }
+
+    /// A warning when a name read beside `..x` is a field the copy brought in, and a name of
+    /// the same spelling is outside the braces: the reader may take it for that one. (The
+    /// name after `..` itself keeps its outer meaning, OPEN_QUESTIONS 101.)
+    fn lint_copied_name(&mut self, n: &ast::Name, env: &Env) {
+        let mut cur = Some(env.clone());
+        while let Some(e) = cur {
+            match &e.frame {
+                Frame::Struct { group, this } => {
+                    if group.names.borrow().contains(&n.name) {
+                        let Some((lit, k)) = group.copied.borrow().get(&n.name).cloned() else { return };
+                        let r = n.span.byte_range();
+                        if !self.in_own_text(n.span) || !self.copy_names_checked.insert((r.start, r.end)) {
+                            return;
+                        }
+                        let other = match self.meaning(n, env, 1) {
+                            Meaning::Outside => false,
+                            Meaning::Field(t) | Meaning::This(t) => !Rc::ptr_eq(&t, this),
+                            _ => true,
+                        };
+                        if other {
+                            let from = quoted(&lit.copies[k]).trim_matches('`').to_string();
+                            self.warn(
+                                super::Error::new(
+                                    "W-COPY-HIDES",
+                                    n.span,
+                                    format!(
+                                        "`{0}` here is the field `..{from}` copies, which hides the `{0}` outside these braces",
+                                        n.name
+                                    ),
+                                )
+                                .with_because("the fields `..` copies are names in its braces (Copying)")
+                                .with_help(format!("write `{from}.{0}` for the copied field, or `^{0}` for the one outside", n.name)),
+                            );
+                        }
+                        return;
+                    }
+                }
+                Frame::Refined(names) if names.contains(&n.name) => return,
+                Frame::Local(m) if m.contains_key(&n.name) => return,
+                Frame::Member { name, .. } if *name == n.name => return,
+                Frame::File | Frame::Scope(_) | Frame::Library => return,
+                _ => {}
+            }
+            cur = e.parent.clone();
+        }
+    }
+
+    /// Whether a place is in the program's own file (not in an included file, nor in the
+    /// library). A place of no token is not.
+    pub(crate) fn in_own_text(&self, at: Span) -> bool {
+        let r = at.byte_range();
+        if r.start == 0 && r.end == 0 {
+            return false;
+        }
+        // inside `graph!` every place is one of the invocation's tokens
+        if graph_syntax::in_macro() {
+            return true;
+        }
+        match self.scope_places.get(&0) {
+            // (two places join only when they are in one text)
+            Some(own) => own.join(at).is_some(),
+            None => true,
+        }
+    }
+
+    /// An error met in another file (the library, an included file) while working out the
+    /// program's expression at `here`: told at `here`, the innermost place of the program that
+    /// led there, with where it was met as one more step of why. Its line is a line of that
+    /// other file, and would otherwise be shown as a line of the program.
+    pub(crate) fn tell_in_own_text(&self, err: &mut super::Error, here: Span) {
+        if self.lenient > 0 || !err.has_place() || self.in_own_text(err.at) || !self.in_own_text(here) {
+            return;
+        }
+        let at = err.at;
+        let file = self
+            .scope_places
+            .iter()
+            .find(|(k, place)| **k != 0 && place.join(at).is_some())
+            .map(|(k, _)| match self.scope_modules.get(*k).cloned().flatten() {
+                Some(m) => format!("the included file `{m}`"),
+                None => "an included file".to_string(),
+            })
+            .unwrap_or_else(|| "the library".to_string());
+        err.because.push(format!("met at line {} of {file}, while working this out", err.line()));
+        err.at = here;
+        err.fix = None;
     }
 
     /// `a ?? b` (OPEN_QUESTIONS 54): `(otherwise: { left: a, right: b }).value` with the
@@ -1769,6 +1873,7 @@ impl Ev {
             K::Name(n) => {
                 let r = self.lookup(n, env);
                 self.note_name(n, 0, env, &r);
+                self.lint_copied_name(n, env);
                 r
             }
             K::Outer { name, up } => {
@@ -2131,6 +2236,32 @@ impl Ev {
                 ast::Entry::Copy { from, .. } => lit.copies.push(from.clone()),
             }
         }
+        // a field whose statement reads its own name, where a name of that spelling is outside
+        // the braces: it reads itself (book, "Where a name is looked for"), most likely meant
+        // as the one outside (`{ editing: editing == n }`)
+        {
+            for s in &lit.stmts {
+                let Some(n) = s.left.as_name() else { continue };
+                // (written plainly: `^name` is the outer one)
+                let mut plain = false;
+                s.right.each(&mut |x| plain |= matches!(&x.kind, ast::ExprKind::Name(m) if m.name == n.name));
+                if !plain || !super::strict::expr_uses(&s.right, &n.name) || !self.in_own_text(n.span) {
+                    continue;
+                }
+                if matches!(self.meaning(n, env, 0), Meaning::Outside) {
+                    continue;
+                }
+                self.warn(
+                    super::Error::new(
+                        "W-READS-ITSELF",
+                        n.span,
+                        format!("`{0}` is read in its own statement, where it is this field itself, not the `{0}` outside these braces", n.name),
+                    )
+                    .with_because("inside braces a name finds the nearest field of that spelling, the one being written included")
+                    .with_help(format!("write `^{0}` for the `{0}` outside, or give the field another name", n.name)),
+                );
+            }
+        }
         let l = Rc::new(lit);
         self.lits.insert(key, l.clone());
         Ok(l)
@@ -2174,6 +2305,7 @@ impl Ev {
             }
         }
         group.names.borrow_mut().extend(lit.written.iter().cloned());
+        group.copied.borrow_mut().retain(|n, _| !lit.written.contains(n));
         if super::literals::file_of(env) == Some(0) && self.unused.own_keys.insert(lit.key) {
             self.unused.own.push((lit.clone(), e.span));
         }
@@ -2181,7 +2313,7 @@ impl Ev {
         let lit_rc = lit.clone();
         // a copy keeps the place of what it copies (book, "Identity"), and so its ids
         let mut copied_place = None;
-        for c in lit_rc.copies.iter() {
+        for (k, c) in lit_rc.copies.iter().enumerate() {
             let from = self.eval(c, env)?;
             let from = match from {
                 V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
@@ -2253,7 +2385,18 @@ impl Ev {
                     Piece::Rule(r) => pieces.push(Piece::Rule(r.clone())),
                 }
             }
-            group.names.borrow_mut().extend(sv.fields());
+            // the copied fields are names of the braces, except one of the spelling of the
+            // name written after `..`: that name keeps the meaning it has outside them, so
+            // `{ ..before, total: before.total + 1 }` reads the value copied (OPEN_QUESTIONS 101)
+            let root = c.root_name().map(|n| n.name.as_str());
+            for f in sv.fields() {
+                if Some(f.as_str()) == root && !lit.written.contains(&f) {
+                    continue;
+                }
+                if group.names.borrow_mut().insert(f.clone()) {
+                    group.copied.borrow_mut().insert(f, (lit_rc.clone(), k));
+                }
+            }
         }
         pieces.push(Piece::Lit {
             lit,

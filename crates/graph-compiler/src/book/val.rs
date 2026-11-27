@@ -10,6 +10,7 @@
 use crate::value::{Desc, TermId, Value};
 use graph_syntax::book as ast;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
@@ -303,6 +304,10 @@ pub struct Group {
     /// gives one: inside the braces it is `this`, the whole value (`eval.rs`, `value_name`).
     /// It is among `names` too: it is a name of this scope.
     pub value_name: RefCell<Option<String>>,
+    /// The names that are names here only because `..` copied them (no piece writes them),
+    /// each with the braces and the place of its `..` among their copies: read beside the copy
+    /// where a name of the same spelling is outside the braces, they warn (`lint_copied_name`).
+    pub copied: RefCell<BTreeMap<String, (Rc<Lit>, usize)>>,
 }
 
 /// One piece of a struct's definition.

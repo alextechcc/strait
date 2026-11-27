@@ -88,7 +88,7 @@ impl Till {
     /// `menu.keys`.
     pub fn names(&self) -> &VecList<String> {
         self.names.get_or_init(|| {
-            VecList::from_vec(self.inputs.menu_pairs.as_slice().iter().map(|(k, _)| k.clone()).collect())
+            VecList::from_vec(self.inputs.menu_pairs.iter().map(|(k, _)| k.clone()).collect())
         })
     }
     /// `menu.values.len`.

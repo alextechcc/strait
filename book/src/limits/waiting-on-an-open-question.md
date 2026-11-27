@@ -27,7 +27,3 @@ What is not built because the book leaves a question open.
 - **A field nothing narrows holding its set** (OPEN_QUESTIONS 95): whether `body: Str | None`
   with nothing more said is one text or `None` not known yet (as the book says now, and as
   is built), or the set `Str | None` itself, chosen between by a `match` by containment.
-- **`before` inside `{ ..before, … }`** (OPEN_QUESTIONS 101; [Machines](../state/machines.md)):
-  the copied fields are names in the copy's braces, so `before` there is the copy's own
-  `before`, two events back. Until it is decided, a field written beside `..before` that
-  reads the value before writes `^before`.
