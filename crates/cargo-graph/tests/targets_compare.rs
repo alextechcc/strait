@@ -709,8 +709,8 @@ fn events_door_against_its_target() {
         "events_door",
         EVENTS_DOOR,
         &[
-            "pub enum DoorState { Closed, Open, Locked }",
-            "pub enum DoorEvent { Push, Lock, Unlock }",
+            "pub enum DoorState { Closed, Open, Locked, }",
+            "pub enum DoorEvent { Push, Lock, Unlock, }",
             "pub const INIT: Self = DoorState::Closed;",
             "pub const fn step(self, event: DoorEvent) -> Self",
             "self.front_door = self.front_door.step(DoorEvent::Push);",
@@ -752,10 +752,10 @@ fn events_http_against_its_target() {
 }
 
 // The ceilings of the programs on events: where the generator is, each the ratio rounded up.
-const EVENTS_COUNTER: f64 = 1.2;
-const EVENTS_DOOR: f64 = 1.2;
-const EVENTS_PANEL: f64 = 1.2;
-const EVENTS_FORM: f64 = 1.2;
-const EVENTS_VIEWER: f64 = 1.2;
-const EVENTS_TIMER: f64 = 1.2;
-const EVENTS_HTTP: f64 = 1.2;
+const EVENTS_COUNTER: f64 = 0.88;
+const EVENTS_DOOR: f64 = 0.99;
+const EVENTS_PANEL: f64 = 0.94;
+const EVENTS_FORM: f64 = 1.15;
+const EVENTS_VIEWER: f64 = 0.87;
+const EVENTS_TIMER: f64 = 1.07;
+const EVENTS_HTTP: f64 = 0.96;

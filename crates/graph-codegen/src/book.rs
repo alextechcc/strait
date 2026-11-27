@@ -2599,7 +2599,14 @@ pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> To
     // a program on events is one `App` (book: State, "In Rust"); what it exports besides is
     // written as for any program
     let app = source.program().and_then(|p| {
-        let exports = p.items.iter().any(|i| matches!(i, graph_syntax::book::Item::Export(_)));
+        fn exports(items: &[graph_syntax::book::Item]) -> bool {
+            items.iter().any(|i| match i {
+                graph_syntax::book::Item::Export(_) => true,
+                graph_syntax::book::Item::Scope(s) => exports(&s.items),
+                _ => false,
+            })
+        }
+        let exports = exports(&p.items);
         super::app::app(&p).map(|a| (a, exports))
     });
     let r = match app {

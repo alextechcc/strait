@@ -59,7 +59,19 @@ fn sp() -> Span {
 /// sends.
 pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
     let lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
-    let model = Model::new(program, &lib)?;
+    // a statement that leaves a field said only by its set is a definition, not a thing
+    // (`BrowserPage: Receiver: Sender: { view: Html, … }`)
+    let mut not_things = HashSet::new();
+    {
+        let l = Lowering::new(Model::new(program, &lib, &HashSet::new())?);
+        for t in &l.m.things {
+            let obj = t.obj.clone();
+            if !l.field_names(&obj).iter().all(|f| l.field_def(&obj, f).is_some()) {
+                not_things.insert(t.name.to_string());
+            }
+        }
+    }
+    let model = Model::new(program, &lib, &not_things)?;
     if model.things.is_empty() {
         return Ok(None);
     }
@@ -147,7 +159,7 @@ fn own_id(lit: &ast::Expr) -> bool {
 }
 
 impl<'a> Model<'a> {
-    fn new(program: &'a ast::Program, lib: &'a ast::Program) -> R<Model<'a>> {
+    fn new(program: &'a ast::Program, lib: &'a ast::Program, not_things: &HashSet<String>) -> R<Model<'a>> {
         let mut order = Vec::new();
         statements(&program.items, &mut order);
         let mut lib_order = Vec::new();
@@ -218,7 +230,7 @@ impl<'a> Model<'a> {
                 let live = lits.iter().any(|(l, _, _)| key(l) == m.receiver || key(l) == m.sender);
                 let entity = lits.iter().any(|(l, _, _)| key(l) == m.entity);
                 if live {
-                    if is_lib || narrowed.contains(name) {
+                    if is_lib || narrowed.contains(name) || not_things.contains(name) {
                         continue;
                     }
                     let receiver = lits.iter().any(|(l, _, _)| key(l) == m.receiver);
@@ -825,20 +837,31 @@ impl<'a> Lowering<'a> {
     /// Whether an expression only says a set (`[Event; _]`, `_`, `Str`, `Address`): a field
     /// written so is given its value elsewhere.
     fn set_only(&self, e: &ast::Expr, env: &Env<'a>) -> bool {
+        self.set_only_at(e, env_is_lib(env), 0)
+    }
+
+    fn set_only_at(&self, e: &ast::Expr, lib: bool, depth: usize) -> bool {
+        if depth > 16 {
+            return false;
+        }
         match &e.kind {
             ast::ExprKind::Any => true,
             ast::ExprKind::Repeat { count, .. } => matches!(count.kind, ast::ExprKind::Any),
-            ast::ExprKind::Binary { op: ast::BinOp::Either, left, right, .. } => self.set_only(left, env) && self.set_only(right, env),
+            ast::ExprKind::Binary { op: ast::BinOp::Either, left, right, .. } => {
+                self.set_only_at(left, lib, depth + 1) && self.set_only_at(right, lib, depth + 1)
+            }
             ast::ExprKind::Name(n) => {
-                let lib = env_is_lib(env);
-                match self.m.defs(&n.name, lib) {
-                    Some((sts, true)) => {
-                        !self.m.outside_of.contains_key(n.name.as_str())
-                            && !self.m.kind_of.contains_key(n.name.as_str())
-                            && !matches!(n.name.as_str(), "None" | "true" | "false")
-                            && !sts.iter().any(|s| matches!(s.right.kind, ast::ExprKind::Id { .. }))
-                    }
-                    _ => false,
+                let name = n.name.as_str();
+                if self.m.outside_of.contains_key(name) || self.m.kind_of.contains_key(name) || self.m.thing_of.contains_key(name) || self.m.tag_of.contains_key(name) {
+                    return false;
+                }
+                match self.m.defs(name, lib) {
+                    Some((sts, true)) => !matches!(name, "None" | "true" | "false") && !sts.iter().any(|s| matches!(s.right.kind, ast::ExprKind::Id { .. })),
+                    // a name of the program that says a set (`Shown: Html | …`)
+                    // (or a struct the program defines: any value of it)
+                    Some((sts, false)) => sts.iter().all(|s| first_literal(&s.right).is_some() || self.set_only_at(&s.right, false, depth + 1)),
+                    // the language's own sets (`Str`, `Id`)
+                    None => true,
                 }
             }
             _ => false,
