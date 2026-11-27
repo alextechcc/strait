@@ -3796,7 +3796,6 @@ function drawSupply() {
   for (const k of kinds) if (k.fits) opts.push(`<option value="${esc(k.kind)}"${k.fits ? "" : " disabled"}${k.why ? ` title="${esc(k.why)}"` : ""}>${esc(k.fits ? KIND_LABEL[k.kind] || k.kind : (KIND_LABEL[k.kind] || k.kind) + " (does not fit)")}</option>`);
   if (r.kind === "custom") opts.push(`<option value="custom">your own Rust (Custom)</option>`);
   else if (r.custom_saved) opts.push(`<option value="custom">your own Rust (Custom, restore)</option>`);
-  if (opts.length < 2) { el.replaceChildren(); delete el.dataset.html; return; }
   const html = `<select id="rpkind" aria-label="what keeps state between runs" title="what keeps state between runs">${opts.join("")}</select>`;
   if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; $("rpkind").onchange = e => pickKind(e.target.value); }
   $("rpkind").value = r.kind == null ? "plain" : r.kind;

@@ -41,9 +41,10 @@ optimize it down to hardly anything, with passes written in the language itself
 everything known while compiling and leaving only what depends on inputs and events, then
 to emit code from what is left.
 
-**Rust is the primary target, by far, and must be supported very well.** Other languages
-are a long way off: do not design for them now, and never make the Rust worse for their
-sake. Keep a lowering general only where that costs the Rust nothing.
+**Rust is the primary target, by far, and must be supported very well.** JavaScript is a
+reasonable second emitter (the browser side of a page). Other languages are a long way off:
+do not design for them now. Never make the Rust worse for another target's sake; keep a
+lowering general only where that costs the Rust nothing.
 
 ## Generated Rust
 
