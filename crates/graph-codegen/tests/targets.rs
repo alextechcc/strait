@@ -340,3 +340,9 @@ mod typed;
 
 #[path = "targets/span.rs"]
 mod span;
+
+#[path = "targets/events_counter.rs"]
+mod events_counter;
+
+#[path = "targets/events_door.rs"]
+mod events_door;
