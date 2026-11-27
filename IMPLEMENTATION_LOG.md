@@ -2720,3 +2720,28 @@ stages, each with the workspace's tests.
   `VecList`; `ordered_map`'s two passes (the "key with two values" test, then a persistent
   `Map`) where the target makes one `HashMap` in one pass.
 ||||||| cdbe759
+
+## 2026-11-27 — The generator writes a program on events as one `App` (ev-rustapp)
+
+- **What:** `crates/graph-codegen/src/app.rs`, reached from `graph_codegen::expand` (a
+  program with live `Receiver`s or `Sender`s gets its `App`; with no `export` line the
+  struct lowering is not run, since it reads `events_in` with an empty log).
+  `graph_compiler::Source::program` gives the program with its `include`s read.
+- **How:** an abstract evaluation of the program's AST (the evaluator's names, pieces and
+  narrowing, kept in step by the agreement tests): values known when compiling stay values
+  (ids, kinds, things, texts, exact numbers), the rest are Rust tokens with a type. A
+  thing's `events_in` (found as the runtime finds it, by the library's `Receiver` literal)
+  is a history; how a field reads it says what is kept (README rules); a field reading
+  `s[-2]` of the list of its own value over the starts of a history
+  (`[{ ..m, h: ^h[0..n] } for n in 1..h.len + 1]`, recognised by its shape, not its name)
+  makes a state with a start and a step. `match` arms that cannot fit are dropped; a
+  pattern name that names something is a test (as the evaluator's `pattern_reads`).
+  Delivery is inlined, hearers' updates first and then their sends, in log order; the
+  arms of `handle` are every `(kind, to)`, identical code joined.
+- **Library:** `graph_std::Numeric` (exact, `Float32`, `Float64`, the evaluator's meeting
+  rules, exact comparison with an exact number).
+- **Tests:** `crates/graph/tests/events_rust.rs` (11: counter, door, panel, form, timer,
+  viewer, http, filter, alarm; each event by event against `book::events::App`);
+  `targets_compare` `events_*` (9).
+- **Left:** `events_todos`, `events_page`, the run-time queue and limit, the old state
+  model (see TODO.md).

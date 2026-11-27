@@ -62,10 +62,16 @@ Built in the evaluator (2026-11-27): the library (`events.graph`: `Receiver`, `S
 (`graph_compiler::book::events::App`: `new`, `handle`, `reply`), cases 1 to 10 and 12.
 Points found while building it: OPEN_QUESTIONS 99. Still to do:
 
-- **The generator writes the `App`.** Hand-written targets exist
-  (`crates/graph-codegen/tests/targets/events_counter.rs`, `events_door.rs`): one `enum In`
-  and one `enum Out`, state kept in place, an event whose receiver is known when compiling a
-  direct update. The generator does not write them: no `App` is lowered from a program yet.
+- **The generator writes the `App`** (`crates/graph-codegen/src/app.rs`, 2026-11-27): built
+  for nine of the eleven targets (`crates/graph-codegen/tests/targets/README.md`, "The
+  generator against these rules"). Still to do: things made while the program runs (rows of
+  an `OrderedMap` keyed by `n`, `To::TodosRow(n)`, `events_todos.rs`), the page
+  (`events_page.rs`), a run-time queue for one event that sends several events inside the
+  program that answer again, the per-event limit as a Rust error, watches that run again
+  until nothing changes, a `bool` flipped for a parity, a watch whose first look is in `new`
+  kept as a plain value. The old state model (kept fields with `next`, `settle`, the
+  runner's Steps/Messages) is still there: the sensor example and its target, the web's
+  examples and the runners still use it.
 - **The page (case 11)**, built with a `Watch` per text and attribute: still to do, the
   compiler saying which parts can change (so the others are not watched) and where keyed
   lists are (a `Watch` on the `OrderedMap` asking `keyed_changes`); the hosts switching to
