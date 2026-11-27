@@ -7,8 +7,8 @@ say more about `A`, and it may not contradict it. For structs, that is every str
 meets both sides, so it has the fields of both:
 
 ```graph
-origin_x: Point: { x: 0 };              // the Points whose x is 0
-named:    Point: { name: Str };         // the Points that also have a name
+origin_x: Point: { x: 0 };       // the Points whose x is 0
+named:    Point: { name: Str };  // the Points that also have a name
 ```
 
 Giving the fields of a struct with computed fields is the same thing:
@@ -16,15 +16,15 @@ Giving the fields of a struct with computed fields is the same thing:
 ```graph
 Room:    { w: Int32, h: Int32, area: w * h };
 kitchen: Room: { w: 3, h: 4 };
-size:    kitchen.area;                   // 12
+size:    kitchen.area;  // 12
 ```
 
 `kitchen` is every `Room` whose `w` is 3 and whose `h` is 4. There is only one, and its
 `area` is 12. Fields may be given a few at a time, each `:` refining what is before it:
 
 ```graph
-wide: Room: { w: 10 };                  // still waits for h
-hall: wide: { h: 2 };                   // area 20
+wide: Room: { w: 10 };  // still waits for h
+hall: wide: { h: 2 };   // area 20
 ```
 
 ## The right side only narrows
@@ -71,9 +71,9 @@ fields are:
 
 ```graph
 Base:    { n: Int32, twice: n * 2 };
-Counter: Base: { next: twice + 1 };      // `twice` is Base's field, of this value
+Counter: Base: { next: twice + 1 };  // `twice` is Base's field, of this value
 c:       Counter: { n: 4 };
-c_next:  c.next;                         // 9
+c_next:  c.next;  // 9
 ```
 
 `twice` in `Counter`'s braces is the field of the value being described, as if the braces

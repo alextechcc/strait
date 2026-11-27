@@ -5,18 +5,17 @@ The [reactive page case study](README.md) continued: the layers of the page, giv
 `profile` is an ordinary value, and is passed down the page like any other:
 
 ```graph
-banner: Component: { show_user: UserProfile, current: Str,
-    view: header: { body: [
-        "Signed in as ",
-        show_user: { user_id: current },
-    ] },
+banner: Component: {
+    show_user: UserProfile,
+    current:   Str,
+    view:      header: { body: ["Signed in as ", show_user: { user_id: current }] },
 };
 
-comment: Component: { show_user: UserProfile, author: Str, words: Str,
-    view: li: { body: [
-        show_user: { user_id: author },
-        words,
-    ] },
+comment: Component: {
+    show_user: UserProfile,
+    author:    Str,
+    words:     Str,
+    view:      li: { body: [show_user: { user_id: author }, words] },
 };
 ```
 
@@ -35,7 +34,9 @@ For Rust, each comment is written out where it is made and the `ul` holds the fi
 a list of components whose length arrives while the program runs has no Rust form yet ([What is not built](../limits/README.md)).
 
 ```graph
-comment_list: Component: { show_user: UserProfile, items: [[Str, Str]; _],
+comment_list: Component: {
+    show_user: UserProfile,
+    items:     [[Str, Str]; _],
     each: [
         (comment: { show_user, author: who, words: said }).html
         for [who, said] in items

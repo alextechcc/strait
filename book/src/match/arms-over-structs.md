@@ -5,11 +5,8 @@ The examples use `Circle` and `Square` from [Types and interfaces](../structs/ty
 Two structs may be told apart even though neither rules out the other's fields:
 
 ```graph
-c: Circle: { r: 1.float };
-kind: match c {
-    Circle => "circle",
-    Square => "square",
-};                                  // "circle"
+c:    Circle: { r: 1.float };
+kind: match c { Circle => "circle", Square => "square" };  // "circle"
 ```
 
 `c` has an `r` and an `area`, which is all `Circle` asks. It is not known to have a

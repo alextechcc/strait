@@ -7,17 +7,10 @@ and whoever uses it matches. Such a value is usually a tag ([Data structures](..
 
 ```graph
 tag Odd;
-half: { n: Int,
-    value: match n % 2 {
-        0 => (n / 2).floor,
-        _ => Odd,
-    },
-};
-quarter: { of: Int,
-    value: match (half: { n: of }).value {
-        Odd => Odd,
-        h   => (half: { n: h }).value,
-    },
+half: { n: Int, value: match n % 2 { 0 => (n / 2).floor, _ => Odd } };
+quarter: {
+    of:    Int,
+    value: match (half: { n: of }).value { Odd => Odd, h => (half: { n: h }).value },
 };
 ```
 

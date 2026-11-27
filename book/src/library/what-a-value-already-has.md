@@ -17,8 +17,8 @@ Something computed from one value alone is a field of that value:
 
 ```graph
 line:  "  two words ";
-shout: line.trim.upper;         // "TWO WORDS"
-low:   [4, 9].min;              // 4
+shout: line.trim.upper;  // "TWO WORDS"
+low:   [4, 9].min;       // 4
 ```
 
 These names are **reserved**: no struct of yours may have a field called `min`,
@@ -87,7 +87,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
 
   ```graph
   ranked: thing.items.sorted.enumerated;                  // [[0, …], [1, …], …]
-  place:  { name: i for [i, name] in names.enumerated }; // from name to position
+  place:  { name: i for [i, name] in names.enumerated };  // from name to position
   rises:  [b - a for [a, b] in readings.pairs];
   ```
 - `is_unique` is `true` when no two members are equal: each member is compared with `==` to

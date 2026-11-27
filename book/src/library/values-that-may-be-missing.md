@@ -40,10 +40,10 @@ from a list with `in` ([Sets, and names that mention themselves](../sets-and-sel
 
 ```graph
 names: ["ann", "bo", "ann"];
-users: in names;                     // "ann" | "bo"
-known: "ann" is users;               // true
-count: users.len;                    // 2
-loud:  [u.upper for u in users.members];   // ["ANN", "BO"]
+users: in names;                          // "ann" | "bo"
+known: "ann" is users;                    // true
+count: users.len;                         // 2
+loud:  [u.upper for u in users.members];  // ["ANN", "BO"]
 ```
 
 It is the same kind of thing as the sets of [The idea](../getting-started/README.md), which say what a name could be: a
@@ -57,10 +57,10 @@ given. The set is then the members the list has once they are:
 
 ```graph
 UserId:   Str: r"u[0-9]+";
-users:    { id: name for [id, name] in [[UserId, Str]; _] }: {};   // given later
-selected: in [id for id: _ in users];       // one of the ids there are
-ids:      [Int32; _];                       // given later
-pick:     in ids;                           // one of its members
+users:    { id: name for [id, name] in [[UserId, Str]; _] }: {};  // given later
+selected: in [id for id: _ in users];  // one of the ids there are
+ids:      [Int32; _];  // given later
+pick:     in ids;  // one of its members
 ```
 
 Before `users` is given, `selected` is a member of the list of the users' ids, which the

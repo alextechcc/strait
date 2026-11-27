@@ -25,7 +25,7 @@ cannot be written in terms of anything simpler.
 A minus sign before a value reads a field too, `neg`, which is given the one value as `of`:
 
 ```graph
-minus_x: (x.neg: { of: x }).value;     // what -x is short for
+minus_x: (x.neg: { of: x }).value;  // what -x is short for
 ```
 
 A number's `neg` is the number times -1. A struct has no `neg` until it gives one, whatever
@@ -51,17 +51,17 @@ A struct gets an operator as one more piece of its definition:
 
 ```graph
 Vec2: { x: Rational, y: Rational };
-Vec2: {
-    add: { left: _, right: _,
-        value: match [left, right] {
-            [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
-            _                    => never,
-        },
+Vec2: { add: {
+    left:  _,
+    right: _,
+    value: match [left, right] {
+        [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
+        _                  => never,
     },
-};
+} };
 
 p: Vec2: { x: 1, y: 2 };
-q: p + p;                                // { x: 2, y: 4 }
+q: p + p;  // { x: 2, y: 4 }
 ```
 
 `left` repeats the value whose field this is. That is on purpose: a struct has no name

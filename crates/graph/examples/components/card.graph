@@ -13,19 +13,17 @@ include "../../../graph-html/html.graph";
 /// and whether they are online. Its `view` is a component, so an `Html`: Rust reads it as its
 /// `html`, the card written out.
 profile_card: {
-    name:   Str,                  // what a user typed: escaped where it is written
+    name:   Str,  // what a user typed: escaped where it is written
     unread: Int32: >= 0,
     online: Bool,
 
-    view: { ..card,
+    view: {
+        ..card,
         title: "Profile",
         attrs: { id: "profile" },
         body: [
             p: { class: "font-bold", body: name },
-            p: { body: [
-                "Unread: ",
-                { ..badge, color: "primary", body: unread },
-            ] },
+            p: { body: ["Unread: ", { ..badge, color: "primary", body: unread }] },
             // a class that arrives while the program runs is an attribute like any other
             span: {
                 class: match online {
@@ -35,14 +33,13 @@ profile_card: {
                 body: match online { true => "online", false => "away" },
             },
         ],
-        actions: [
-            { ..btn,
-                color: "primary",
-                size:  "sm",
-                body:  "Message",
-                attrs: { hx_post: "/message", hx_swap: "none" },
-            },
-        ],
+        actions: [{
+            ..btn,
+            color: "primary",
+            size:  "sm",
+            body:  "Message",
+            attrs: { hx_post: "/message", hx_swap: "none" },
+        }],
     },
 };
 

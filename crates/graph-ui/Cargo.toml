@@ -11,8 +11,10 @@ num-rational = { workspace = true, optional = true }
 num-bigint = { workspace = true, optional = true }
 # The stores generated code keeps lists in (`VecList`).
 graph-std = { workspace = true, optional = true }
+# The persistent map generated code keeps a map an input gives in (`graph_runtime::Map`).
+graph-runtime = { workspace = true, optional = true }
 
 [features]
 default = []
 num = ["dep:num-rational", "dep:num-bigint"]
-stores = ["dep:graph-std"]
+stores = ["dep:graph-std", "dep:graph-runtime"]

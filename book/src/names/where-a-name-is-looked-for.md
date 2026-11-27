@@ -37,6 +37,6 @@ makes a new name, which hides the included one here ([Rust](../rust/README.md)).
 
 ```graph
 box:   { v: Int32, r: v + 1 };
-outer: { v: Int32, out: (box: { v }).r };   // box's v is outer's v
-five:  (outer: { v: 4 }).out;               // 5
+outer: { v: Int32, out: (box: { v }).r };  // box's v is outer's v
+five:  (outer: { v: 4 }).out;              // 5
 ```

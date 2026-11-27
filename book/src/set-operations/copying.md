@@ -8,8 +8,8 @@ the definition narrows it as usual:
 
 ```graph
 origin: { x: 0, y: 0 };
-above:  { ..origin, y: 5 };              // { x: 0, y: 5 }
-room2:  { ..kitchen, w: 5 };             // area 20: the copied w * h, with the new w
+above:  { ..origin, y: 5 };   // { x: 0, y: 5 }
+room2:  { ..kitchen, w: 5 };  // area 20: the copied w * h, with the new w
 Room3:  { ..Room, d: Int32, volume: area * d };
 ```
 
@@ -36,8 +36,8 @@ Size:            "sm" | "md" | "lg";
 Button:          { size: Size, label: Str, class: f"btn btn-{size}" };
 button_defaults: { size: "md" };
 
-save: Button: { ..button_defaults, label: "Save" };               // size "md"
-big:  Button: { ..button_defaults, size: "lg", label: "Go" };     // size "lg" replaces "md"
+save: Button: { ..button_defaults, label: "Save" };            // size "md"
+big:  Button: { ..button_defaults, size: "lg", label: "Go" };  // size "lg" replaces "md"
 ```
 
 `..button_defaults` fills the fields the braces do not write, as Rust's struct update
@@ -53,7 +53,7 @@ and `Rectangle` is a `Shape`:
 
 ```graph
 number_kinds: [Rational, Float32, Float64];
-NumberKind:   in number_kinds;             // one of the three sets
+NumberKind:   in number_kinds;  // one of the three sets
 
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
 
@@ -83,5 +83,5 @@ holds with `==`; `number_type: Float64` would say it holds a float.
 ```graph
 FloatRect: Rectangle: { number_type: == Float64 };
 my_box:    FloatRect: { width: 1.float, height: 3.float };
-box_area:  my_box.area;                  // 3.0
+box_area:  my_box.area;  // 3.0
 ```

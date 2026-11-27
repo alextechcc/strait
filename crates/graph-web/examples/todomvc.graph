@@ -25,19 +25,13 @@ include "../../graph-html/html.graph";
 //! order they were added, the id the next one gets, which of them are shown, the one being
 //! edited, if any, and the theme. `Nobody` is a tag: no todo is being edited.
 
-Id: Int32: >= 1;
-Todo: { id: Id, title: Str, done: Bool };
+Id:     Int32: >= 1;
+Todo:   { id: Id, title: Str, done: Bool };
 Filter: in ["all", "active", "completed"];
-Theme: in ["light", "dark"];
+Theme:  in ["light", "dark"];
 tag Nobody;
 
-Model: {
-    todos:   [Todo; _],
-    next:    Id,
-    filter:  Filter,
-    editing: Id | Nobody,
-    theme:   Theme,
-};
+Model: { todos: [Todo; _], next: Id, filter: Filter, editing: Id | Nobody, theme: Theme };
 
 //! ## The messages
 //!
@@ -56,7 +50,7 @@ ClearCompleted: { kind: "clear" };
 SwitchTheme:    { kind: "theme" };
 
 Message: NewTodo | Toggle | ToggleAll | StartEdit | SaveEdit | EditKey | Destroy
-       | ShowOnly | ClearCompleted | SwitchTheme;
+    | ShowOnly | ClearCompleted | SwitchTheme;
 
 //! ## What each message does
 //!
@@ -67,48 +61,79 @@ Message: NewTodo | Toggle | ToggleAll | StartEdit | SaveEdit | EditKey | Destroy
 //! changes nothing.
 
 /// The todos with the one whose id is `id` given new words (or taken out, for no words).
-retitled: { todos: [Todo; _], id: Id, words: Str,
+retitled: {
+    todos: [Todo; _],
+    id:    Id,
+    words: Str,
     list: match words {
         "" => [one for one: .id != id in todos],
-        _  => [match one.id == id {
-                  true  => { id: one.id, title: words, done: one.done },
-                  false => one,
-              } for one in todos],
+        _ => [
+            match one.id == id {
+                true  => { id: one.id, title: words, done: one.done },
+                false => one,
+            }
+            for one in todos
+        ],
     },
 };
 
-step: { was: Model, message: Message, now: Model: match message {
-    typed: NewTodo => match typed.value.trim {
-        ""    => was,
-        words => { ..was,
-                   todos: [..was.todos, { id: was.next, title: words, done: false }],
-                   next:  was.next + 1 },
-    },
-    tick: Toggle => { ..was, todos: [match one.id == tick.id {
-        true  => { id: one.id, title: one.title, done: not one.done },
-        false => one,
-    } for one in was.todos] },
-    ToggleAll => { ..was, todos: [
-        { id: one.id, title: one.title, done: not all_done } for one in was.todos
-    ] },
-    edit: StartEdit => { ..was, editing: edit.id },
-    save: SaveEdit => match was.editing {
-        Nobody => was,
-        at: Id => match at == save.id {
-            false => was,
-            true  => { ..was, editing: Nobody,
-                       todos: (retitled: { todos: was.todos, id: at, words: save.value.trim }).list },
+step: {
+    was:     Model,
+    message: Message,
+    now: Model: match message {
+        typed: NewTodo => match typed.value.trim {
+            "" => was,
+            words => {
+                ..was,
+                todos: [..was.todos, { id: was.next, title: words, done: false }],
+                next:  was.next + 1,
+            },
+        },
+        tick: Toggle => {
+            ..was,
+            todos: [
+                match one.id == tick.id {
+                    true  => { id: one.id, title: one.title, done: not one.done },
+                    false => one,
+                }
+                for one in was.todos
+            ],
+        },
+        ToggleAll => {
+            ..was,
+            todos: [
+                { id: one.id, title: one.title, done: not all_done }
+                for one in was.todos
+            ],
+        },
+        edit: StartEdit => { ..was, editing: edit.id },
+        save: SaveEdit => match was.editing {
+            Nobody => was,
+            at: Id => match at == save.id {
+                false => was,
+                true => {
+                    ..was,
+                    editing: Nobody,
+                    todos: (retitled: {
+                        todos: was.todos,
+                        id:    at,
+                        words: save.value.trim,
+                    }).list,
+                },
+            },
+        },
+        key: EditKey => match key.value {
+            "Escape" => { ..was, editing: Nobody },
+            _        => was,
+        },
+        gone: Destroy  => { ..was, todos: [one for one: .id != gone.id in was.todos] },
+        show: ShowOnly => { ..was, filter: show.filter },
+        ClearCompleted => { ..was, todos: [one for one: { done: false } in was.todos] },
+        SwitchTheme => {
+            ..was,
+            theme: match was.theme { "light" => "dark", _ => "light" },
         },
     },
-    key: EditKey => match key.value {
-        "Escape" => { ..was, editing: Nobody },
-        _        => was,
-    },
-    gone: Destroy => { ..was, todos: [one for one: .id != gone.id in was.todos] },
-    show: ShowOnly => { ..was, filter: show.filter },
-    ClearCompleted => { ..was, todos: [one for one: { done: false } in was.todos] },
-    SwitchTheme => { ..was, theme: match was.theme { "light" => "dark", _ => "light" } },
-},
     // whether every todo is done (so "toggle all" undoes them all)
     all_done: [1 for { done: false } in was.todos].len == 0,
 };
@@ -116,21 +141,23 @@ step: { was: Model, message: Message, now: Model: match message {
 //! A run of messages, worked out when compiling: the result is stated, so a wrong `step`
 //! does not build.
 
-check: (run: { update: step, start: {
-    todos: [], next: 1, filter: "all", editing: Nobody, theme: "light",
-}, messages: [
-    NewTodo: { value: "  Buy milk " },
-    NewTodo: { value: "Walk the dog" },
-    NewTodo: { value: "   " },
-    Toggle: { id: 1 },
-    StartEdit: { id: 2 },
-    SaveEdit: { id: 2, value: "Walk the cat" },
-    ShowOnly: { filter: "active" },
-    NewTodo: { value: "Read" },
-    ToggleAll,
-    Toggle: { id: 3 },
-    ClearCompleted,
-] }).now;
+check: (run: {
+    update: step,
+    start:  { todos: [], next: 1, filter: "all", editing: Nobody, theme: "light" },
+    messages: [
+        NewTodo:   { value: "  Buy milk " },
+        NewTodo:   { value: "Walk the dog" },
+        NewTodo:   { value: "   " },
+        Toggle:    { id: 1 },
+        StartEdit: { id: 2 },
+        SaveEdit:  { id: 2, value: "Walk the cat" },
+        ShowOnly:  { filter: "active" },
+        NewTodo:   { value: "Read" },
+        ToggleAll,
+        Toggle: { id: 3 },
+        ClearCompleted,
+    ],
+}).now;
 check: {
     todos:   [{ id: 3, title: "Read", done: false }],
     next:    4,
@@ -146,47 +173,80 @@ check: {
 //! them: the row is then a form with one box, which keeps the words on Enter (the form is
 //! sent) or when it loses the focus, and forgets them on Escape.
 
-todo_row: Component: { todo: Todo, editing: Bool,
+todo_row: Component: {
+    todo:    Todo,
+    editing: Bool,
     view: li: {
-        id:    f"todo-{todo.id}",
-        key:   f"{todo.id}",
+        id:  f"todo-{todo.id}",
+        key: f"{todo.id}",
         class: match editing {
-            true  => "list-row tm-row tm-editing",
-            false => match todo.done { true => "list-row tm-row tm-done", false => "list-row tm-row" },
+            true => "list-row tm-row tm-editing",
+            false => match todo.done {
+                true  => "list-row tm-row tm-done",
+                false => "list-row tm-row",
+            },
         },
         body: match editing {
             true => [form: {
                 key:      "edit",
                 class:    "list-col-grow",
                 onsubmit: SaveEdit: { id: todo.id },
-                body:     input: {
-                    key:         "box",
-                    class:       "input input-primary tm-edit-box",
-                    name:        "title",
-                    value:       todo.title,
-                    aria_label:  "Edit the todo",
-                    autofocus:   true,
+                body: input: {
+                    key:          "box",
+                    class:        "input input-primary tm-edit-box",
+                    name:         "title",
+                    value:        todo.title,
+                    aria_label:   "Edit the todo",
+                    autofocus:    true,
                     autocomplete: "off",
-                    onkeydown:   EditKey: { id: todo.id },
-                    onfocusout:  SaveEdit: { id: todo.id },
+                    onkeydown:    EditKey: { id: todo.id },
+                    onfocusout:   SaveEdit: { id: todo.id },
                 },
             }],
             false => [
-                { ..checkbox, checked: todo.done,
-                  attrs: { key: "done", aria_label: "Done", onclick: Toggle: { id: todo.id } } },
-                span: { key: "title", class: "list-col-grow tm-title", title: "Double-click to edit",
-                        body: todo.title, ondblclick: StartEdit: { id: todo.id } },
-                { ..btn, look: "ghost", size: "sm", class: "btn-square tm-destroy", body: "✕",
-                  attrs: { key: "destroy", aria_label: "Delete", onclick: Destroy: { id: todo.id } } },
+                {
+                    ..checkbox,
+                    checked: todo.done,
+                    attrs: {
+                        key:        "done",
+                        aria_label: "Done",
+                        onclick:    Toggle: { id: todo.id },
+                    },
+                },
+                span: {
+                    key:        "title",
+                    class:      "list-col-grow tm-title",
+                    title:      "Double-click to edit",
+                    body:       todo.title,
+                    ondblclick: StartEdit: { id: todo.id },
+                },
+                {
+                    ..btn,
+                    look:  "ghost",
+                    size:  "sm",
+                    class: "btn-square tm-destroy",
+                    body:  "✕",
+                    attrs: {
+                        key:        "destroy",
+                        aria_label: "Delete",
+                        onclick:    Destroy: { id: todo.id },
+                    },
+                },
             ],
         },
     },
 };
 /// A row as it is drawn for one todo that is done.
-sample_row: todo_row: { todo: { id: 7, title: "Water the plants", done: true }, editing: false };
+sample_row: todo_row: {
+    todo:    { id: 7, title: "Water the plants", done: true },
+    editing: false,
+};
 
 /// One of the filters: a tab, open when it is the one shown.
-filter_tab: Component: { words: Str, filter: Filter, open: Bool,
+filter_tab: Component: {
+    words:  Str,
+    filter: Filter,
+    open:   Bool,
     view: button: {
         key:     filter,
         role:    "tab",
@@ -247,59 +307,127 @@ todomvc: Reducer: {
     editing_id: match model.editing { at: Id => at, Nobody => 0 },
 
     // the box a new todo is typed in, with "toggle all" before it and "Add" after it
-    entry: form: { key: "new", class: "join tm-entry", onsubmit: NewTodo, body: [
-        // ("toggle all" is there only when there are todos)
-        ..match model.todos.len {
-            0 => [],
-            _ => [{ ..btn, class: match left { 0 => "join-item tm-all btn-success", _ => "join-item tm-all" },
+    entry: form: {
+        key:      "new",
+        class:    "join tm-entry",
+        onsubmit: NewTodo,
+        body: [
+            // ("toggle all" is there only when there are todos)
+            ..match model.todos.len {
+                0 => [],
+                _ => [{
+                    ..btn,
+                    class: match left {
+                        0 => "join-item tm-all btn-success",
+                        _ => "join-item tm-all",
+                    },
                     body: "✓",
-                    attrs: { key: "toggle-all", type_: "button", title: "Mark all as complete",
-                             aria_label: "Mark all as complete", onclick: ToggleAll } }],
-        },
-        input: { class: "input join-item tm-new", name: "title",
-                 placeholder: "What needs to be done?", aria_label: "New todo",
-                 autofocus: true, autocomplete: "off" },
-        { ..btn, color: "primary", class: "join-item", body: "Add" },
-    ] },
+                    attrs: {
+                        key:        "toggle-all",
+                        type_:      "button",
+                        title:      "Mark all as complete",
+                        aria_label: "Mark all as complete",
+                        onclick:    ToggleAll,
+                    },
+                }],
+            },
+            input: {
+                class:        "input join-item tm-new",
+                name:         "title",
+                placeholder:  "What needs to be done?",
+                aria_label:   "New todo",
+                autofocus:    true,
+                autocomplete: "off",
+            },
+            { ..btn, color: "primary", class: "join-item", body: "Add" },
+        ],
+    },
 
-    rows: ul: { id: "todo-list", class: "list", body: [
-        todo_row: { todo: one, editing: one.id == editing_id } for one in shown
-    ] },
+    rows: ul: {
+        id:    "todo-list",
+        class: "list",
+        body:  [todo_row: { todo: one, editing: one.id == editing_id } for one in shown],
+    },
 
-    counter: { ..badge, look: "soft", color: "primary", attrs: { id: "todo-count" },
-               body: f"{left} {match left { 1 => \"item\", _ => \"items\" }} left" },
+    counter: {
+        ..badge,
+        look:  "soft",
+        color: "primary",
+        attrs: { id: "todo-count" },
+        body:  f"{left} {match left { 1 => \"item\", _ => \"items\" }} left",
+    },
 
-    filters: div: { key: "filters", role: "tablist", class: "tabs tabs-box tabs-sm", body: [
-        filter_tab: { words: "All", filter: "all", open: model.filter == "all" },
-        filter_tab: { words: "Active", filter: "active", open: model.filter == "active" },
-        filter_tab: { words: "Completed", filter: "completed", open: model.filter == "completed" },
-    ] },
+    filters: div: {
+        key:   "filters",
+        role:  "tablist",
+        class: "tabs tabs-box tabs-sm",
+        body: [
+            filter_tab: { words: "All", filter: "all", open: model.filter == "all" },
+            filter_tab: {
+                words:  "Active",
+                filter: "active",
+                open:   model.filter == "active",
+            },
+            filter_tab: {
+                words:  "Completed",
+                filter: "completed",
+                open:   model.filter == "completed",
+            },
+        ],
+    },
 
     clear: match completed {
         0 => span: { class: "tm-spacer", body: "" },
-        _ => { ..btn, look: "ghost", size: "sm", body: f"Clear completed ({completed})",
-               attrs: { key: "clear", onclick: ClearCompleted } },
+        _ => {
+            ..btn,
+            look:  "ghost",
+            size:  "sm",
+            body:  f"Clear completed ({completed})",
+            attrs: { key: "clear", onclick: ClearCompleted },
+        },
     },
 
-    theme_switch: label: { class: "tm-theme", body: [
-        span: { body: "☀" },
-        { ..toggle, size: "sm", checked: model.theme == "dark",
-          attrs: { key: "theme", aria_label: "Dark theme", onclick: SwitchTheme } },
-        span: { body: "☾" },
-    ] },
-
-    view: div: { id: "todoapp", class: "tm", data_theme: model.theme, body: [
-        style: { body: tm_style },
-        header: { class: "tm-head", body: [h1: { class: "tm-h1", body: "todos" }, theme_switch] },
-        { ..card, class: "tm-card", body: [
-            entry,
-            ..match model.todos.len {
-                0 => [p: { class: "tm-empty", body: "Nothing to do yet." }],
-                _ => [rows, div: { class: "tm-foot", body: [counter, filters, clear] }],
+    theme_switch: label: {
+        class: "tm-theme",
+        body: [
+            span: { body: "☀" },
+            {
+                ..toggle,
+                size:    "sm",
+                checked: model.theme == "dark",
+                attrs:   { key: "theme", aria_label: "Dark theme", onclick: SwitchTheme },
             },
-        ] },
-        p: { class: "tm-info", body: "Double-click a todo to edit it." },
-    ] },
+            span: { body: "☾" },
+        ],
+    },
+
+    view: div: {
+        id:         "todoapp",
+        class:      "tm",
+        data_theme: model.theme,
+        body: [
+            style: { body: tm_style },
+            header: {
+                class: "tm-head",
+                body:  [h1: { class: "tm-h1", body: "todos" }, theme_switch],
+            },
+            {
+                ..card,
+                class: "tm-card",
+                body: [
+                    entry,
+                    ..match model.todos.len {
+                        0 => [p: { class: "tm-empty", body: "Nothing to do yet." }],
+                        _ => [
+                            rows,
+                            div: { class: "tm-foot", body: [counter, filters, clear] },
+                        ],
+                    },
+                ],
+            },
+            p: { class: "tm-info", body: "Double-click a todo to edit it." },
+        ],
+    },
 };
 
 //! ## The application

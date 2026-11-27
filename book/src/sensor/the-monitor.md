@@ -7,21 +7,21 @@ limit: 80.float;
 
 monitor: {
     samples: Window,
-    sensor:  channel: {
+    sensor: channel: {
         cal:   calibration[0],
         count: samples.sum.float / samples.len.float,
     },
 
-    avg:     Float64,                     // kept: the smoothed pressure, kPa
-    last:    Float64,                     // kept: the pressure at the step before
-    alarm:   Bool,                        // kept: whether the pressure is above the limit
+    avg:   Float64,  // kept: the smoothed pressure, kPa
+    last:  Float64,  // kept: the pressure at the step before
+    alarm: Bool,     // kept: whether the pressure is above the limit
 
-    p:       sensor.pressure.amount,
-    smooth:  avg + (p - avg) * 0.25,
-    rate:    p - last,
-    high:    smooth > limit,
+    p:      sensor.pressure.amount,
+    smooth: avg + (p - avg) * 0.25,
+    rate:   p - last,
+    high:   smooth > limit,
 
-    events:  Events: match [high, alarm] {
+    events: Events: match [high, alarm] {
         [true, false] => [Event: {
             level:   "warn",
             message: f"pressure {smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
@@ -33,7 +33,7 @@ monitor: {
         _ => [],
     },
 
-    next:    { avg: smooth, last: p, alarm: high },
+    next: { avg: smooth, last: p, alarm: high },
 };
 export monitor;
 ```

@@ -5,7 +5,7 @@ computed by the compiler. What is not known is computed when the program runs.**
 statement may be either, depending on what it is given.
 
 ```graph
-box_area: my_box.area;                                   // the constant 3.0
+box_area: my_box.area;  // the constant 3.0
 scaled:   { r: FloatRect, k: Float64, area: r.area * k };
 ```
 

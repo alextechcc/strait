@@ -8,9 +8,9 @@ its first member; `rest`, the list of the others; and `len`, which is `rest.len 
 Brackets are the short way to write one:
 
 ```graph
-pair:   [10, 20];         // Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } }
-empty:  [];               // Empty
-longer: [1, 2, ..pair];   // 1, 2, 10, 20
+pair:   [10, 20];        // Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } }
+empty:  [];              // Empty
+longer: [1, 2, ..pair];  // 1, 2, 10, 20
 ```
 
 `len` is computed, so it is never written out: `pair.len` is 2 because its `rest` has
@@ -63,11 +63,11 @@ A list may be described as if all of it were there, with no end: a walk of a ran
 end, or a list that mentions itself after a member written first.
 
 ```graph
-naturals: [n for n in 0..];             // 0, 1, 2, 3, …
-squares:  [n * n for n in naturals];    // 0, 1, 4, 9, …
-first5:   squares[..5];                 // [0, 1, 4, 9, 16]: five members, kept
-ones:     [1, ..ones];                  // 1, 1, 1, …
-powers:   [1, ..[p * 2 for p in powers]];   // 1, 2, 4, 8, …
+naturals: [n for n in 0..];                // 0, 1, 2, 3, …
+squares:  [n * n for n in naturals];       // 0, 1, 4, 9, …
+first5:   squares[..5];                    // [0, 1, 4, 9, 16]: five members, kept
+ones:     [1, ..ones];                     // 1, 1, 1, …
+powers:   [1, ..[p * 2 for p in powers]];  // 1, 2, 4, 8, …
 ```
 
 Nothing is worked out until it is read, and reading a member works out that member and no

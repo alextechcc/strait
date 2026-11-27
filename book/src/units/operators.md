@@ -6,11 +6,13 @@ The operators are one more piece of `Quantity` ([Operators](../operators/README.
 
 ```graph
 Quantity: {
-    add: { left: _, right: _,
+    add: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [a: Quantity, b: Quantity] => Quantity: {
                 ..a,
-                dims:   a.dims: b.dims,       // a length and a time leave nothing
+                dims: a.dims: b.dims,  // a length and a time leave nothing
                 amount: a.amount + (
                     b.amount * b.unit.scale + b.unit.offset - a.unit.offset
                 ) / a.unit.scale,
@@ -19,11 +21,13 @@ Quantity: {
         },
     },
 
-    sub: { left: _, right: _,
+    sub: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [a: Quantity, b: Quantity] => Quantity: {
                 ..a,
-                dims:   a.dims: b.dims,
+                dims: a.dims: b.dims,
                 amount: a.amount - (
                     b.amount * b.unit.scale + b.unit.offset - a.unit.offset
                 ) / a.unit.scale,
@@ -32,34 +36,38 @@ Quantity: {
         },
     },
 
-    mul: { left: _, right: _,
+    mul: {
+        left:  _,
+        right: _,
         value: match [left, right] {
-            [a: Quantity: { unit: { offset: 0 } },
-             b: Quantity: { unit: { offset: 0 } }] => Quantity: {
+            [
+                a: Quantity: { unit: { offset: 0 } },
+                b: Quantity: { unit: { offset: 0 } },
+            ] => Quantity: {
                 unit: {
-                    dims: {
-                        k: x + y for k: x in a.dims, k: y in b.dims
-                    },
+                    dims:       { k: x + y for k: x in a.dims, k: y in b.dims },
                     scale:      a.unit.scale * b.unit.scale,
                     offset:     0,
                     short_name: f"{a.unit.short_name}·{b.unit.short_name}",
                 },
                 amount: a.amount * b.amount,
             },
-            [a: Quantity, n: Numeric]  => Quantity: { ..a, amount: a.amount * n },
-            [n: Numeric,  a: Quantity] => a * n,
-            _                            => never,
+            [a: Quantity, n: Numeric] => Quantity: { ..a, amount: a.amount * n },
+            [n: Numeric, a: Quantity] => a * n,
+            _ => never,
         },
     },
 
-    div: { left: _, right: _,
+    div: {
+        left:  _,
+        right: _,
         value: match [left, right] {
-            [a: Quantity: { unit: { offset: 0 } },
-             b: Quantity: { unit: { offset: 0 } }] => Quantity: {
+            [
+                a: Quantity: { unit: { offset: 0 } },
+                b: Quantity: { unit: { offset: 0 } },
+            ] => Quantity: {
                 unit: {
-                    dims: {
-                        k: x - y for k: x in a.dims, k: y in b.dims
-                    },
+                    dims:       { k: x - y for k: x in a.dims, k: y in b.dims },
                     scale:      a.unit.scale / b.unit.scale,
                     offset:     0,
                     short_name: f"{a.unit.short_name}/{b.unit.short_name}",
@@ -67,11 +75,13 @@ Quantity: {
                 amount: a.amount / b.amount,
             },
             [a: Quantity, n: Numeric] => Quantity: { ..a, amount: a.amount / n },
-            _                           => never,
+            _ => never,
         },
     },
 
-    cmp: { left: _, right: _,
+    cmp: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [a: Quantity, b: Quantity] => match (a - b).amount {
                 < 0  => Less,
@@ -83,27 +93,32 @@ Quantity: {
         },
     },
 
-    neg: { of: _,
+    neg: {
+        of: _,
         value: match of {
             a: Quantity => Quantity: { ..a, amount: -a.amount },
-            _            => never,
+            _           => never,
         },
     },
 };
 
-convert: { from: Quantity, to: Unit,
+convert: {
+    from: Quantity,
+    to:   Unit,
     value: Quantity: {
         ..from,
         unit:   to,
-        dims:   from.dims,            // and so also to.dims: the two must agree
-        amount: (from.amount * from.unit.scale + from.unit.offset - to.offset)
-                / to.scale,
+        dims:   from.dims,  // and so also to.dims: the two must agree
+        amount: (from.amount * from.unit.scale + from.unit.offset - to.offset) / to.scale,
     },
 };
 
-close: { a: Quantity, b: Quantity, within: Quantity,
-    gap:   a - b,
-    value: gap.amount.abs <= (convert: { from: within, to: gap.unit }).value.amount,
+close: {
+    a:      Quantity,
+    b:      Quantity,
+    within: Quantity,
+    gap:    a - b,
+    value:  gap.amount.abs <= (convert: { from: within, to: gap.unit }).value.amount,
 };
 ```
 

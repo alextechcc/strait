@@ -9,10 +9,10 @@
 //     error[E-PATTERN]: this pattern fits the list in 4 ways, so the names it makes would each hold more than one value
 //       --> examples/refused/two_ways.graph:18:1
 //        |
-//     18 | [..a, ..b]: [1, 2, 3];                // does not build: four ways
+//     18 | [..a, ..b]: [1, 2, 3];               // does not build: four ways
 //        | ^^^^^^^^^^
 //        = because: a pattern that names things must fit in one way only (section 4)
 //        = help: say where one of the parts ends, as in `[first, ..rest]` or `[..front, last]`
 
-[first, ..middle, last]: [1, 2, 3];   // builds: one way only
-[..a, ..b]: [1, 2, 3];                // does not build: four ways
+[first, ..middle, last]: [1, 2, 3];  // builds: one way only
+[..a, ..b]: [1, 2, 3];               // does not build: four ways

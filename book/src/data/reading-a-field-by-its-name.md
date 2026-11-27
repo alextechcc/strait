@@ -8,8 +8,8 @@ is the value of `k`, a text, so the name can be worked out, walked or given by R
 ```graph
 point: { x: 3, y: 4 };
 which: "y";
-a:     point["x"];        // 3: the same as point.x
-b:     point[which];      // 4
+a:     point["x"];    // 3: the same as point.x
+b:     point[which];  // 4
 ```
 
 It is the brackets of a list's position ([Lists](lists.md)) given a name instead of a number:
@@ -45,12 +45,7 @@ A name that may be any text is not known to be one of the fields, so it must be 
 first, with a `match`. That is how a position that may be any number is read, too:
 
 ```graph
-f: { k: Str,
-    v: match k {
-        n: ("x" | "y") => point[n],
-        _              => 0,
-    },
-};
+f: { k: Str, v: match k { n: ("x" | "y") => point[n], _ => 0 } };
 ```
 
 To have an answer for a name that is not there instead, read it with the library's `get`,
@@ -79,7 +74,7 @@ name:
 
 ```graph
 Point: { x: Int32, y: Int32, z: Int32 };
-flat:  { p: Point, value: { n: p[n] for n in in ["x", "z"] } };   // { x: …, z: … }
+flat:  { p: Point, value: { n: p[n] for n in in ["x", "z"] } };  // { x: …, z: … }
 ```
 
 And a table of names can say which field each entry reads. Here each operator of a small
@@ -89,10 +84,12 @@ values on either side, [Operators](../operators/README.md)):
 ```graph
 Binary:     { left: Numeric, right: Numeric };
 binary_ops: { k: v for [k, v] in [["+", "add"], ["*", "mul"]] };
-binary:     { op: { ..Binary, value: ((left[f] | right[f]): { left, right }).value }
-              for op: f in binary_ops };
-three:      (binary["+"]: { left: 1, right: 2 }).value;   // 3
-six:        (binary["*"]: { left: 2, right: 3 }).value;   // 6
+binary: {
+    op: { ..Binary, value: ((left[f] | right[f]): { left, right }).value }
+    for op: f in binary_ops
+};
+three: (binary["+"]: { left: 1, right: 2 }).value;  // 3
+six:   (binary["*"]: { left: 2, right: 3 }).value;  // 6
 ```
 
 `binary` has the fields `"+"` and `"*"`, which only brackets can read.

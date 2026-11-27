@@ -6,12 +6,12 @@ Sets of whole numbers in a row, written with `..`.
 short for `a..b + 1`, so it has `b` in it. `a..` has no end: every whole number from `a` up.
 
 ```graph
-Digit:   0..=9;              // the whole numbers 0 to 9
+Digit:   0..=9;  // the whole numbers 0 to 9
 Month:   1..=12;
 Port:    0..65536;
-Natural: 0..;                // 0, 1, 2, … with no end
+Natural: 0..;  // 0, 1, 2, … with no end
 date:    { month: Month, day: 1..=31 };
-Hand:    [Str; 1..=5];       // one to five texts: the count is `>= 1: <= 5`
+Hand:    [Str; 1..=5];  // one to five texts: the count is `>= 1: <= 5`
 ```
 
 A range is a set like any other, so it is a pattern as it stands: `n is 0..=9`,
@@ -31,10 +31,10 @@ Whole numbers have an order, so a set of them is walked from its least member up
 is done a number of times:
 
 ```graph
-upto:  [i for i in 0..5];             // [0, 1, 2, 3, 4]
-days:  [d for d in 1..=7];            // [1, 2, 3, 4, 5, 6, 7]
-none:  [i for i in 3..3];             // []: 3..3 has no members
-fives: [i * 5 for i in 0..=4];        // [0, 5, 10, 15, 20]
+upto:  [i for i in 0..5];       // [0, 1, 2, 3, 4]
+days:  [d for d in 1..=7];      // [1, 2, 3, 4, 5, 6, 7]
+none:  [i for i in 3..3];       // []: 3..3 has no members
+fives: [i * 5 for i in 0..=4];  // [0, 5, 10, 15, 20]
 ```
 
 A range has no step: for any other step, walk a range and write what is wanted, as `fives`

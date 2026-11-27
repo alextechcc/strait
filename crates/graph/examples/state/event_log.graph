@@ -20,22 +20,23 @@ tag Reset;
 
 counter: EventLog: {
     events: [Inc | Reset; _],
-    resets: [at for [at, Reset] in events.enumerated],    // where each reset is
-    since: match resets { [] => 0, [.._, last] => last + 1 },   // just after the last, or 0
-    count:  events.len - since,                           // how many came after
-    view:   div: { class: "counter", body: [
-        span: { body: f"{count}" },
-        button: { key: "inc",   body: "+1",    onclick: Inc },
-        button: { key: "reset", body: "reset", onclick: Reset },
-    ] },
+    resets: [at for [at, Reset] in events.enumerated],  // where each reset is
+    // just after the last, or 0
+    since: match resets { [] => 0, [.._, last] => last + 1 },
+    count: events.len - since,  // how many came after
+    view: div: {
+        class: "counter",
+        body: [
+            span:   { body: f"{count}" },
+            button: { key: "inc", body: "+1", onclick: Inc },
+            button: { key: "reset", body: "reset", onclick: Reset },
+        ],
+    },
 };
 
 //! ## The page
 
-page: div: { id: "app", body: [
-    counter: { key: "a" },
-    counter: { key: "b" },
-] };
+page: div: { id: "app", body: [counter: { key: "a" }, counter: { key: "b" }] };
 
 //! ## Events, worked out when compiling
 //!

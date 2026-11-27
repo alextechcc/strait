@@ -14,20 +14,21 @@ tag Reset;
 
 counter: EventLog: {
     events: [Inc | Reset; _],
-    resets: [at for [at, Reset] in events.enumerated],    // where each reset is
-    since: match resets { [] => 0, [.._, last] => last + 1 },   // just after the last, or 0
-    count:  events.len - since,                           // how many came after
-    view:   div: { class: "counter", body: [
-        span: { body: f"{count}" },
-        button: { key: "inc",   body: "+1",    onclick: Inc },
-        button: { key: "reset", body: "reset", onclick: Reset },
-    ] },
+    resets: [at for [at, Reset] in events.enumerated],  // where each reset is
+    // just after the last, or 0
+    since: match resets { [] => 0, [.._, last] => last + 1 },
+    count: events.len - since,  // how many came after
+    view: div: {
+        class: "counter",
+        body: [
+            span:   { body: f"{count}" },
+            button: { key: "inc", body: "+1", onclick: Inc },
+            button: { key: "reset", body: "reset", onclick: Reset },
+        ],
+    },
 };
 
-page: div: { id: "app", body: [
-    counter: { key: "a" },
-    counter: { key: "b" },
-] };
+page: div: { id: "app", body: [counter: { key: "a" }, counter: { key: "b" }] };
 ```
 
 This is `crates/graph/examples/state/event_log.graph`.
@@ -74,19 +75,22 @@ Event: { side: Side, did: Inc | Reset };
 tally: Component: {
     side:   Side,
     events: [Event; _],
-    mine:   [did for { side: ^side, did } in events],   // only this side's events
+    mine:   [did for { side: ^side, did } in events],  // only this side's events
     count:  (counter: { events: mine }).count,
-    view:   div: { key: side, body: [
-        p: { body: f"{side}: {count}" },
-        button: { body: "+1",    onclick: { side, did: Inc } },
-        button: { body: "reset", onclick: { side, did: Reset } },
-    ] },
+    view: div: {
+        key: side,
+        body: [
+            p:      { body: f"{side}: {count}" },
+            button: { body: "+1", onclick: { side, did: Inc } },
+            button: { body: "reset", onclick: { side, did: Reset } },
+        ],
+    },
 };
 
 page: EventLog: {
     events: [Event; _],
-    view:   div: { body: [
-        tally: { side: "left",  events },
+    view: div: { body: [
+        tally: { side: "left", events },
         tally: { side: "right", events },
     ] },
 };
@@ -118,25 +122,28 @@ Item: Add | { toggle: Nat };
 
 todos: EventLog: {
     events: [Item; _],
-    rows:   [n for [n, Add] in events.enumerated],   // a row is known by its Add
-    view:   div: { body: [
+    rows:   [n for [n, Add] in events.enumerated],  // a row is known by its Add
+    view: div: { body: [
         button: { body: "add", onclick: Add },
-        ul: { body: [row: { id: n, events } for n in rows] },
+        ul:     { body: [row: { id: n, events } for n in rows] },
     ] },
 };
 
 row: {
     id:     Nat,
     events: [Item; _],
-    flips:  [e for e: { toggle: id } in events].len,   // this row's toggles
-    done:   flips % 2 == 1,               // odd: the remainder after halving is 1
-    view:   li: { key: id, body: [
-        f"task {id}",
-        button: {
-            body:    match done { true => "undo", false => "done" },
-            onclick: { toggle: id },
-        },
-    ] },
+    flips:  [e for e: { toggle: id } in events].len,  // this row's toggles
+    done:   flips % 2 == 1,  // odd: the remainder after halving is 1
+    view: li: {
+        key: id,
+        body: [
+            f"task {id}",
+            button: {
+                body:    match done { true => "undo", false => "done" },
+                onclick: { toggle: id },
+            },
+        ],
+    },
 };
 ```
 

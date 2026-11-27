@@ -25,9 +25,9 @@ skipped, and a minus sign written straight before the digits is part of the text
 (`-128` is `(numeral: { text: "-128" }).value`).
 
 ```graph
-a: 1_609.344;
-b: (numeral: { text: "1_609.344" }).value;    // the same exact number
-same: a == b;                                // true
+a:    1_609.344;
+b:    (numeral: { text: "1_609.344" }).value;  // the same exact number
+same: a == b;                                  // true
 ```
 
 A number written out always means the library's `numeral`, the library's own numbers
@@ -57,7 +57,7 @@ what its value is, reading `number` as a field of its own:
 
 ```graph
 percent: { ..Literal, suffix: "pct", value: number / 100 };
-rate: 12pct;                                 // 3 / 25
+rate:    12pct;  // 3 / 25
 ```
 
 `12pct` is `(percent: { text: "12" }).value`. The maker's name says nothing about which
@@ -71,9 +71,9 @@ that a length is written as it is said:
 ```graph
 include "units.graph";
 
-trip: 5km + 300m;                            // 5.3 km
-time: 2h;
-speed: trip / time;                          // 2.65 km/h
+trip:  5km + 300m;  // 5.3 km
+time:  2h;
+speed: trip / time;  // 2.65 km/h
 ```
 
 ## Where a suffix is seen

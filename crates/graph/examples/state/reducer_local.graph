@@ -20,19 +20,21 @@ tag Inc;
 tag Reset;
 
 counter: Reducer: {
-    model:  Count,
-    start:  0,
-    update: { was: Count, message: Inc | Reset,
-        now: Count: match message {
-            Inc   => [was + 1, 999].min,
-            Reset => 0,
-        },
+    model: Count,
+    start: 0,
+    update: {
+        was:     Count,
+        message: Inc | Reset,
+        now:     Count: match message { Inc => [was + 1, 999].min, Reset => 0 },
     },
-    view:   div: { class: "counter", body: [
-        span: { body: f"{model}" },
-        button: { key: "inc",   body: "+1",    onclick: Inc },
-        button: { key: "reset", body: "reset", onclick: Reset },
-    ] },
+    view: div: {
+        class: "counter",
+        body: [
+            span:   { body: f"{model}" },
+            button: { key: "inc", body: "+1", onclick: Inc },
+            button: { key: "reset", body: "reset", onclick: Reset },
+        ],
+    },
 };
 
 //! ## Keeping the messages
@@ -43,11 +45,10 @@ kept: { ..counter, keep_messages: true, messages: [Inc | Reset; _] };
 
 //! ## The page
 
-page: div: { id: "app", body: [
-    counter: { key: "a" },
-    counter: { key: "b" },
-    kept: { key: "k" },
-] };
+page: div: {
+    id:   "app",
+    body: [counter: { key: "a" }, counter: { key: "b" }, kept: { key: "k" }],
+};
 
 //! ## Clicks, worked out when compiling
 //!

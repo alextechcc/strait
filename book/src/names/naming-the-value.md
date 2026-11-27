@@ -8,14 +8,11 @@ That reaches the fields the braces write. It does not reach the value as a whole
 field that somebody adds later with `:`. For those, the definition gives the value a name:
 
 ```graph
-Room: r: { w: Int32, h: Int32,
-    area:  r.w * r.h,
-    names: [k for k: _ in r],
-};
+Room: r: { w: Int32, h: Int32, area: r.w * r.h, names: [k for k: _ in r] };
 
 kitchen: Room: { w: 3, h: 4, floor: "tiles" };
-size:    kitchen.area;      // 12
-has:     kitchen.names;     // ["area", "floor", "h", "names", "w"]
+size:    kitchen.area;   // 12
+has:     kitchen.names;  // ["area", "floor", "h", "names", "w"]
 ```
 
 `r: { … }` is the pattern that names a value, `x: Set` ([Taking apart](../data/taking-apart.md)), written on the
@@ -47,8 +44,8 @@ name when nothing of that spelling is in scope and something after it reads it. 
 the statement means what it always did:
 
 ```graph
-Wide: Room: { w: 10 };     // `Room` is in scope: the set, narrowed
-Tall: Rom: { h: 10 };      // error: nothing called `Rom` is here: did you mean `Room`?
+Wide: Room: { w: 10 };  // `Room` is in scope: the set, narrowed
+Tall: Rom: { h: 10 };   // error: nothing called `Rom` is here: did you mean `Room`?
 ```
 
 `Rom` is not taken for a new name, because nothing reads it. The name is in scope in the
@@ -63,7 +60,7 @@ asked about:
 ```graph
 Budget: b: { limit: Int }: { k: Int: <= b.limit for k in r".*_cost" };
 
-trip: Budget: { limit: 100, hotel_cost: 80, food_cost: 30 };    // fine
+trip: Budget: { limit: 100, hotel_cost: 80, food_cost: 30 };  // fine
 over: Budget: { limit: 100, hotel_cost: 120 };
 // error: `hotel_cost` is 120, but `Budget` says every member whose name is in
 // `r".*_cost"` is `Int: <= b.limit`
@@ -75,19 +72,24 @@ A type of yours often keeps one thing and works the rest out from it. With a nam
 value, every such field is written in the type, and a field may be the value itself:
 
 ```graph
-Money: m: { cents: Int,
+Money: m: {
+    cents:   Int,
     display: f"{(m.cents / 100).floor}.{m.cents % 100:02} EUR",
     is_debt: m.cents < 0,
-    owed: match m.is_debt { true => Money: { cents: 0 - m.cents }, false => m },
-    add: { left: _, right: _, value: match [left, right] {
-        [a: Money, b: Money] => Money: { cents: a.cents + b.cents },
-        _                      => never,
-    } },
+    owed:    match m.is_debt { true => Money: { cents: 0 - m.cents }, false => m },
+    add: {
+        left:  _,
+        right: _,
+        value: match [left, right] {
+            [a: Money, b: Money] => Money: { cents: a.cents + b.cents },
+            _                    => never,
+        },
+    },
 };
 
 price: Money: { cents: 1250 };
-shown: f"{price}";              // "12.50 EUR"
-same:  price.owed == price;     // true: `owed` of a price is the price
+shown: f"{price}";           // "12.50 EUR"
+same:  price.owed == price;  // true: `owed` of a price is the price
 ```
 
 An operator is given both of its sides as `left` and `right` ([Operators](../operators/README.md)), so `add` needs

@@ -7,7 +7,8 @@
 //!
 //! ## Holes
 
-n: 3; total: 12;
+n:     3;
+total: 12;
 label: f"{n} of {total}";
 
 //! `>5` after the `:` writes the value at least 5 characters wide, to the right:
@@ -27,7 +28,7 @@ share: f"{n * 100 / total:>5}%";
 /// A line of an order: how many of what.
 Item: { name: Str, qty: Int32, line: f"{qty} x {name}" };
 
-tea:  Item: { name: "tea", qty: 2 };
+tea: Item: { name: "tea", qty: 2 };
 
 //! ## A text's own fields
 //!

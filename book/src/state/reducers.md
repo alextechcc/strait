@@ -18,19 +18,21 @@ tag Inc;
 tag Reset;
 
 counter: Reducer: {
-    model:  Count,
-    start:  0,
-    update: { was: Count, message: Inc | Reset,
-        now: Count: match message {
-            Inc   => [was + 1, 999].min,
-            Reset => 0,
-        },
+    model: Count,
+    start: 0,
+    update: {
+        was:     Count,
+        message: Inc | Reset,
+        now:     Count: match message { Inc => [was + 1, 999].min, Reset => 0 },
     },
-    view:   div: { class: "counter", body: [
-        span: { body: f"{model}" },
-        button: { key: "inc",   body: "+1",    onclick: Inc },
-        button: { key: "reset", body: "reset", onclick: Reset },
-    ] },
+    view: div: {
+        class: "counter",
+        body: [
+            span:   { body: f"{model}" },
+            button: { key: "inc", body: "+1", onclick: Inc },
+            button: { key: "reset", body: "reset", onclick: Reset },
+        ],
+    },
 };
 ```
 
@@ -67,42 +69,46 @@ Message: { side: Side, says: Inc | Reset };
 Model:   { a: Count, b: Count };
 
 // what one message does to one count
-step: { was: Count, message: Inc | Reset,
-    now: Count: match message {
-        Inc   => [was + 1, 999].min,
-        Reset => 0,
-    },
+step: {
+    was:     Count,
+    message: Inc | Reset,
+    now:     Count: match message { Inc => [was + 1, 999].min, Reset => 0 },
 };
 
 // a counter that only shows: its count is given, its buttons say which side they are
-tally: Component: { side: Side, count: Count,
-    view: div: { key: side, class: "counter", body: [
-        span: { body: f"{count}" },
-        button: { key: "inc",   body: "+1",    onclick: { side, says: Inc } },
-        button: { key: "reset", body: "reset", onclick: { side, says: Reset } },
-    ] },
+tally: Component: {
+    side:  Side,
+    count: Count,
+    view: div: {
+        key:   side,
+        class: "counter",
+        body: [
+            span:   { body: f"{count}" },
+            button: { key: "inc", body: "+1", onclick: { side, says: Inc } },
+            button: { key: "reset", body: "reset", onclick: { side, says: Reset } },
+        ],
+    },
 };
 
 page: Reducer: {
-    model:  Model,
-    start:  { a: 0, b: 0 },
-    update: { was: Model, message: Message,
+    model: Model,
+    start: { a: 0, b: 0 },
+    update: {
+        was:     Model,
+        message: Message,
         now: Model: match message.side {
             // (inside `step: { … }`, `was` is step's own: `^was` is the model's)
-            "a" => {
-                a: (step: { was: ^was.a, message: ^message.says }).now,
-                b: was.b,
-            },
-            "b" => {
-                a: was.a,
-                b: (step: { was: ^was.b, message: ^message.says }).now,
-            },
+            "a" => { a: (step: { was: ^was.a, message: ^message.says }).now, b: was.b },
+            "b" => { a: was.a, b: (step: { was: ^was.b, message: ^message.says }).now },
         },
     },
-    view: div: { id: "app", body: [
-        tally: { side: "a", count: model.a },
-        tally: { side: "b", count: model.b },
-    ] },
+    view: div: {
+        id: "app",
+        body: [
+            tally: { side: "a", count: model.a },
+            tally: { side: "b", count: model.b },
+        ],
+    },
 };
 ```
 
@@ -114,8 +120,8 @@ one count; the page's `update` hands it the count the message is for. Inside
 
 ```graph
 check: (run: {
-    update:   page.update,
-    start:    page.start,
+    update: page.update,
+    start:  page.start,
     messages: [
         { side: "a", says: Inc },
         { side: "a", says: Inc },
@@ -143,11 +149,10 @@ message, in order, in the field `messages`:
 // the same counter, keeping its messages: for undo and replay
 kept: { ..counter, keep_messages: true, messages: [Inc | Reset; _] };
 
-page: div: { id: "app", body: [
-    counter: { key: "a" },
-    counter: { key: "b" },
-    kept: { key: "k" },
-] };
+page: div: {
+    id:   "app",
+    body: [counter: { key: "a" }, counter: { key: "b" }, kept: { key: "k" }],
+};
 ```
 
 The model is worked out exactly as before. The list is what the user did, so it can be shown,
@@ -162,11 +167,17 @@ that reads itself (each member worked out from the one before it), and `now` is 
 member. You give `update`, `start` and `messages`, and read `now`; `states` is its own:
 
 ```graph
-run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
-    states: [start, ..[
-        (update: { was: states[at], message: messages[at] }).now
-        for at in 0..messages.len
-    ]],
+run: {
+    update:   { was: _, message: _, now: _ },
+    start:    _,
+    messages: List,
+    states: [
+        start,
+        ..[
+            (update: { was: states[at], message: messages[at] }).now
+            for at in 0..messages.len
+        ],
+    ],
     now: states[messages.len],
 };
 ```

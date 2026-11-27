@@ -29,13 +29,13 @@ Prices: { k: v for [k, v] in [[Str, Int32]; _] };
 //! line gets its editor.
 
 id:     Int32: > 0;
-code:   Str: r"[A-Z]{3}";      // three capital letters
-note:   Str | None;             // a text, or nothing
+code:   Str: r"[A-Z]{3}";  // three capital letters
+note:   Str | None;        // a text, or nothing
 size:   Small | Large;
 shape:  Circle | Square;
 prices: Prices: {};
 rush:   Bool;
-items:  [Item; <= 4];           // up to four lines
+items:  [Item; <= 4];  // up to four lines
 
 //! ## The order, given the inputs
 //!
@@ -44,19 +44,24 @@ items:  [Item; <= 4];           // up to four lines
 //! its fields.
 
 export Order: {
-    count:  items.len,
-    label:  f"{code} x{count}",
+    count: items.len,
+    label: f"{code} x{count}",
     // an empty list has no `sum` (OPEN_QUESTIONS 17): no lines, nothing
     pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
     // each line at its price; a name with no price costs nothing
-    cost:   match [one.qty * match (get: { from: prices, at: one.name }).value { Missing => 0, p => p }
-                   for one in items] { [] => 0, cs => cs.sum },
-    area:   match shape { c: Circle => c.r * c.r * 3.14159, s: Square => s.side * s.side },
-    post:   match size {
+    cost: match [
+        one.qty * match (get: { from: prices, at: one.name }).value {
+            Missing => 0,
+            p       => p,
+        }
+        for one in items
+    ] { [] => 0, cs => cs.sum },
+    area: match shape { c: Circle => c.r * c.r * 3.14159, s: Square => s.side * s.side },
+    post: match size {
         Large => match rush { true => "freight, express", false => "freight" },
         Small => match rush { true => "post, express", false => "post" },
     },
-    slip:   match note { None => f"#{id}", words: Str => f"#{id}: {words}" },
+    slip: match note { None => f"#{id}", words: Str => f"#{id}: {words}" },
 };
 
 //! The label waits for `code` and `items`; give them and it is known.

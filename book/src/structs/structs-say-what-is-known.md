@@ -6,7 +6,7 @@ A struct is values by name. Its fields are statements, exactly like those of a p
 
 ```graph
 point: { x: 3, y: 4 };
-px:    point.x;             // 3
+px:    point.x;  // 3
 ```
 
 A struct says what is known about its fields, and nothing about any others. So

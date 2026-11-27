@@ -11,20 +11,15 @@ page: {
     comments: [[Str, Str]; _],
     selected: Str,
 
-    profile: UserProfile: {
-        db: match ({ id: name for [id, name] in users }) {
-            NotUnique => {},
-            found     => found,
-        },
-    },
+    profile: UserProfile: { db: match ({ id: name for [id, name] in users }) {
+        NotUnique => {},
+        found     => found,
+    } },
 
     top:  banner: { show_user: profile, current: selected },
     side: sidebar: { show_user: profile, current: selected },
     talk: comment_list: { show_user: profile, items: comments },
-    view: main: { body: [
-        top,
-        div: { class: "body", body: [side, talk] },
-    ] },
+    view: main: { body: [top, div: { class: "body", body: [side, talk] }] },
 };
 export page;
 ```

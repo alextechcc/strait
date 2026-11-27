@@ -290,7 +290,7 @@ impl Runners {
         // the workspace the libraries are members of: what their manifests inherit
         std::fs::write(
             self.dir.join("Cargo.toml"),
-            "[workspace]\nresolver = \"2\"\nmembers = [\"lib/*\"]\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace.dependencies]\nproc-macro2 = { version = \"1\", features = [\"span-locations\"] }\nquote = \"1\"\nnum-bigint = \"0.4\"\nnum-rational = \"0.4\"\nnum-traits = \"0.2\"\ngraph-std = { path = \"lib/graph-std\" }\n",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"lib/*\"]\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace.dependencies]\nproc-macro2 = { version = \"1\", features = [\"span-locations\"] }\nquote = \"1\"\nnum-bigint = \"0.4\"\nnum-rational = \"0.4\"\nnum-traits = \"0.2\"\ngraph-std = { path = \"lib/graph-std\" }\ngraph-runtime = { path = \"lib/graph-runtime\" }\n",
         )
         .map_err(io)?;
         std::fs::write(&mark, stamp).map_err(io)
@@ -716,7 +716,7 @@ pub(crate) fn line_diff(a: &str, b: &str) -> Vec<String> {
 impl App {
     /// The Rust a runner of the session's program is built on (`runner_rust` job), worked
     /// out again only when the program changes.
-    fn runner_rust_of(&self, s: &mut Session) -> Value {
+    pub(crate) fn runner_rust_of(&self, s: &mut Session) -> Value {
         let src = s.repl.program_text();
         let tabs: Vec<(String, String)> = s.tabs.iter().map(|t| (t.name.clone(), t.text())).collect();
         let mut h = std::collections::hash_map::DefaultHasher::new();

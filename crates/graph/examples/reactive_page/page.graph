@@ -13,43 +13,48 @@ include "../../../graph-html/html.graph";
 // page; `user_id` is given where the name is shown. A `Component` is an `Html` written as
 // its `view`, so it goes wherever an element goes.
 
-UserProfile: Component: { db: {}, user_id: Str,
-    user:  (get: { from: db, at: user_id }).value,
-    shown: match user { Missing => user_id, name => name },
-    class: match user { Missing => "user missing", _ => "user" },
-    view:  span: { class, body: shown },
+UserProfile: Component: {
+    db:      {},
+    user_id: Str,
+    user:    (get: { from: db, at: user_id }).value,
+    shown:   match user { Missing => user_id, name => name },
+    class:   match user { Missing => "user missing", _ => "user" },
+    view:    span: { class, body: shown },
 };
 
 // ---- the layers ---------------------------------------------------------------------------
 // None of them mentions the database: each is given `show_user`, the component with its
 // database already given, and gives it only a `user_id`.
 
-banner: Component: { show_user: UserProfile, current: Str,
-    view: header: { body: [
-        "Signed in as ",
-        show_user: { user_id: current },
-    ] },
+banner: Component: {
+    show_user: UserProfile,
+    current:   Str,
+    view:      header: { body: ["Signed in as ", show_user: { user_id: current }] },
 };
 
-sidebar: Component: { show_user: UserProfile, current: Str,
-    view: aside: { class: "profile", body: [
-        "Profile: ",
-        show_user: { user_id: current },
-    ] },
+sidebar: Component: {
+    show_user: UserProfile,
+    current:   Str,
+    view: aside: {
+        class: "profile",
+        body:  ["Profile: ", show_user: { user_id: current }],
+    },
 };
 
-comment: Component: { show_user: UserProfile, author: Str, words: Str,
-    view: li: { body: [
-        show_user: { user_id: author },
-        words,
-    ] },
+comment: Component: {
+    show_user: UserProfile,
+    author:    Str,
+    words:     Str,
+    view:      li: { body: [show_user: { user_id: author }, words] },
 };
 
 // (Each comment is written out where it is made, and the list holds the finished text: a
 // list of components as long as a list from Rust has no Rust form yet, book/src/limits/
 // not-built-yet.md. A struct with `content_type: "text/html"` and its `html` is what a
 // `body` reads of an `Html`, so the text is put in as it is.)
-comment_list: Component: { show_user: UserProfile, items: [[Str, Str]; _],
+comment_list: Component: {
+    show_user: UserProfile,
+    items:     [[Str, Str]; _],
     each: [
         (comment: { show_user, author: who, words: said }).html
         for [who, said] in items
@@ -61,17 +66,15 @@ comment_list: Component: { show_user: UserProfile, items: [[Str, Str]; _],
 // ---- the page: a struct Rust runs -------------------------------------------------------
 
 page: {
-    users:    [[Str, Str]; _],   // id and name, from Rust
-    comments: [[Str, Str]; _],   // the author's id and the words
-    selected: Str,               // the id of the user being looked at
+    users:    [[Str, Str]; _],  // id and name, from Rust
+    comments: [[Str, Str]; _],  // the author's id and the words
+    selected: Str,              // the id of the user being looked at
 
     // the database, given once: `profile` now waits only for a `user_id`
-    profile: UserProfile: {
-        db: match ({ id: name for [id, name] in users }) {
-            NotUnique => {},             // an id given twice: nobody is known
-            found     => found,
-        },
-    },
+    profile: UserProfile: { db: match ({ id: name for [id, name] in users }) {
+        NotUnique => {},  // an id given twice: nobody is known
+        found     => found,
+    } },
 
     // the parts, each given the component as it is; Rust reads each as its `html`
     top:  banner: { show_user: profile, current: selected },
@@ -80,10 +83,7 @@ page: {
 
     // the whole page: an element holding the parts. Its `html` is the page written out,
     // each part written once, as its own `html`.
-    view: main: { body: [
-        top,
-        div: { class: "body", body: [side, talk] },
-    ] },
+    view: main: { body: [top, div: { class: "body", body: [side, talk] }] },
 };
 
 export page;

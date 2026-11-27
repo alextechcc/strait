@@ -292,5 +292,5 @@ fn an_included_librarys_names() {
 fn a_definition_laid_out_once() {
     let v = get(&app(), "/api/docs", "file=library");
     let t = v["entries"].as_array().unwrap().iter().find(|e| e["name"] == "Template").unwrap();
-    assert_eq!(t["pretty"], "Template: {\n    text: Str,\n    with: List,\n    value: (format: { text, with }).value,\n    display: value,\n};");
+    assert_eq!(t["pretty"], "Template: {\n    text:    Str,\n    with:    List,\n    value:   (format: { text, with }).value,\n    display: value,\n};");
 }

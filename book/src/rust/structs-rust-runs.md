@@ -39,10 +39,7 @@ field is to Rust follows from the struct itself:
   that Rust fills when asked, with `provide_…(…)`.
 
 ```graph
-scale: { a: Float64, b: Float64,
-    double: a * 2.0,
-    triple: b * 3.0,
-};
+scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
 export scale;
 ```
 
@@ -61,8 +58,8 @@ so it is not `Sync`.
 A struct may read names of the file, and list only what Rust reads:
 
 ```graph
-n: Int32;
-m: Int32;
+n:   Int32;
+m:   Int32;
 foo: { a: n * 2, junk: n + 100 };
 baz: { r: m - 1, other: f"{m}" };
 export Out: { a: foo.a, b: baz.r };
@@ -82,7 +79,7 @@ struct type both output, or a type of a set both read, is written once for both.
 
 ```graph
 counter: {
-    clicks: [Int32; _],     // what happened since the last instant
+    clicks: [Int32; _],  // what happened since the last instant
     step:   Int32,
     count:  Int64,
     next:   { count: (wrap: { n: ^count + clicks.len * step, into: Int64 }).value },

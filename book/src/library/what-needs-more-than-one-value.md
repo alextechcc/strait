@@ -24,9 +24,9 @@ second name.
 
 ```graph
 sum32: (wrap: { n: 2000000000 + 2000000000, into: Int32 }).value;
-words: (split: { text: line.trim, by: " " }).parts;            // ["two", "words"]
+words: (split: { text: line.trim, by: " " }).parts;  // ["two", "words"]
 label: (format: { text: "{} of {:?}", with: [2, "three"] }).value;
-rust:  (ends_with: { text: "main.rs", this: ".rs" }).value;    // true
+rust:  (ends_with: { text: "main.rs", this: ".rs" }).value;  // true
 ```
 
 `starts_with`, `ends_with` and `contains` follow Rust's methods of those names: the empty text

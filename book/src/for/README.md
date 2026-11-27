@@ -22,17 +22,17 @@ walked as that list's members. A text is not walked: its `chars` are.
 
 ```graph
 xs:      [3, 1, 2];
-doubled: [x * 2 for x in xs];             // [6, 2, 4]
+doubled: [x * 2 for x in xs];  // [6, 2, 4]
 ```
 
 What stands between `for` and `in` is a pattern, as in [Taking apart](../data/taking-apart.md).
 Members that do not fit it are left out, so the same form chooses as well as changes:
 
 ```graph
-big:    [x for x: > 1 in xs];            // [3, 2]
+big: [x for x: > 1 in xs];  // [3, 2]
 
 pairs:  [[1, "one"], [2, "two"]];
-firsts: [a for [a, b] in pairs];          // [1, 2]
+firsts: [a for [a, b] in pairs];  // [1, 2]
 ```
 
 That is the only way to choose members: a test of the member is a pattern on it. A test
@@ -41,13 +41,13 @@ in a list or a struct pattern is that part of it, and a pattern may read a name 
 outside the `for`:
 
 ```graph
-evens: [x for x: % 2 == 0 in xs];        // [2]
+evens: [x for x: % 2 == 0 in xs];  // [2]
 small: [x for x: .len < 3 in [[1], [1, 2, 3]]];
-                                          // [[1]]
-rows:  [{ id: 1, done: true }, { id: 2, done: false }];
-todo:  [r.id for r: { done: false } in rows];   // [2]
-gone:  1;
-kept:  [r for r: .id != gone in rows];   // the row whose id is 2
+// [[1]]
+rows: [{ id: 1, done: true }, { id: 2, done: false }];
+todo: [r.id for r: { done: false } in rows];  // [2]
+gone: 1;
+kept: [r for r: .id != gone in rows];  // the row whose id is 2
 ```
 
 `x: P` here is the member `x` narrowed by `P`, as a `:` narrows anywhere. Over a struct the
@@ -68,7 +68,7 @@ A later `in` part's pattern may read a name an earlier one made, so a test that 
 two walked members is a pattern on the second:
 
 ```graph
-ascending: [[a, b] for a in xs, b: > a in xs];   // [[1, 3], [1, 2], [2, 3]]
+ascending: [[a, b] for a in xs, b: > a in xs];  // [[1, 3], [1, 2], [2, 3]]
 ```
 
 A test that needs several walked names and is not a comparison with one of them is a
@@ -77,7 +77,7 @@ beside them, and keep those where it is `true`:
 
 ```graph
 fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs, b in xs]];
-                                          // [[3, 1], [1, 3], [2, 2]]
+// [[3, 1], [1, 3], [2, 2]]
 ```
 
 A `for` is one scope, so a name made in two of its `in` parts is said twice, and must be
@@ -87,5 +87,5 @@ the same in both. That joins two walks:
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
 cost:   { k: p * c for k: p in prices, k: c in counts };
-                                          // { apple: 12, pear: 10 }
+// { apple: 12, pear: 10 }
 ```

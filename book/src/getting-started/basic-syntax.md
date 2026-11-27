@@ -7,7 +7,7 @@ A statement is `name: pattern;`. It says the name lies in the set the pattern wr
 ```graph
 answer:   42;
 greeting: "hello";
-ratio:    1 / 3;           // exact: one third, not 0.333…
+ratio:    1 / 3;  // exact: one third, not 0.333…
 ```
 
 Statements are not run in order, so they may come in any order and refer to each other.

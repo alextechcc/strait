@@ -14,7 +14,7 @@ many. It keeps them as data: its field `members` is a list of them, each once, i
 they first come in the list, and its `len` counts them. A set is walked through that list:
 
 ```graph
-seen:  in ["ann", "bo", "ann"];     // "ann" | "bo"
-count: seen.len;                    // 2
-loud:  [s.upper for s in seen.members];   // ["ANN", "BO"]
+seen:  in ["ann", "bo", "ann"];          // "ann" | "bo"
+count: seen.len;                         // 2
+loud:  [s.upper for s in seen.members];  // ["ANN", "BO"]
 ```

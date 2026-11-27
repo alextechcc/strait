@@ -9,18 +9,18 @@ include "../units/units.graph";
 // volts and pascals, made the way the units case study made the others
 voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
 pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
-sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };      // volts per unit of pressure
+sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };  // volts per unit of pressure
 
 Voltage:     Quantity: { dims: voltage_dims };
 Pressure:    Quantity: { dims: pressure_dims };
 Sensitivity: Quantity: { dims: sensitivity_dims };
 
-volt:         { dims: voltage_dims,     scale: 1,        offset: 0, short_name: "V" };
-kilopascal:   { dims: pressure_dims,    scale: 1000,     offset: 0, short_name: "kPa" };
+volt:         { dims: voltage_dims, scale: 1, offset: 0, short_name: "V" };
+kilopascal:   { dims: pressure_dims, scale: 1000, offset: 0, short_name: "kPa" };
 volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
 
-Volts:       Voltage: { unit: volt };
-VoltPerKpa:  Sensitivity: { unit: volt_per_kpa };
+Volts:      Voltage: { unit: volt };
+VoltPerKpa: Sensitivity: { unit: volt_per_kpa };
 
 // ---------------------------------------------------------------- the hardware, known
 
@@ -47,11 +47,11 @@ channel: {
 // ---------------------------------------------------------------- what is kept small
 
 // up to eight raw samples a settle, and up to two events, in fixed pools: no heap
-Window:  [UInt16; <= 8];
+Window: [UInt16; <= 8];
 export Window = graph_std::PoolVec<u16, 8>;
 
-Event:   { level: Str, message: Str };
-Events:  [Event; <= 2];
+Event:  { level: Str, message: Str };
+Events: [Event; <= 2];
 export Events = graph_std::PoolVec<Event, 2>;
 
 limit: 80.float;
@@ -60,22 +60,22 @@ limit: 80.float;
 
 monitor: {
     samples: Window,
-    sensor:  channel: {
+    sensor: channel: {
         cal:   calibration[0],
         count: samples.sum.float / samples.len.float,
     },
 
-    avg:     Float64,                     // kept: the smoothed pressure, kPa
-    last:    Float64,                     // kept: the pressure at the settle before
-    alarm:   Bool,                        // kept: whether the pressure is above the limit
+    avg:   Float64,  // kept: the smoothed pressure, kPa
+    last:  Float64,  // kept: the pressure at the settle before
+    alarm: Bool,     // kept: whether the pressure is above the limit
 
-    p:       sensor.pressure.amount,
-    smooth:  avg + (p - avg) * 0.25,
-    rate:    p - last,
-    high:    smooth > limit,
+    p:      sensor.pressure.amount,
+    smooth: avg + (p - avg) * 0.25,
+    rate:   p - last,
+    high:   smooth > limit,
 
     // once per crossing: only when `high` differs from what was kept
-    events:  Events: match [high, alarm] {
+    events: Events: match [high, alarm] {
         [true, false] => [Event: {
             level:   "warn",
             message: f"pressure {smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
@@ -87,7 +87,7 @@ monitor: {
         _ => [],
     },
 
-    next:    { avg: smooth, last: p, alarm: high },
+    next: { avg: smooth, last: p, alarm: high },
 };
 
 export monitor;

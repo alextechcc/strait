@@ -7,9 +7,9 @@ cannot be listed, such as `Str` or a regex, there is nothing to walk: it writes 
 says what any field with such a name is. That is a **rule**:
 
 ```graph
-Ints_i: { k: Int for k in r".*_i" };              // any name ending _i is an Int
-Deep:   { k: (Int: > 5) | Deep for k in Str };   // every member, at any depth
-bigger: Deep: { a: 6, b: { c: 7 } };               // fine: 6, and a struct whose c is 7
+Ints_i: { k: Int for k in r".*_i" };            // any name ending _i is an Int
+Deep:   { k: (Int: > 5) | Deep for k in Str };  // every member, at any depth
+bigger: Deep: { a: 6, b: { c: 7 } };            // fine: 6, and a struct whose c is 7
 ```
 
 `k` is each name the rule is about, and `T` (the field's value) may read it:
@@ -68,7 +68,7 @@ with no value, so it is empty and does not build:
 
 ```graph
 Span: { lo: Int32, hi: Int32, type: lo <= hi };
-s:    Span: { lo: 2, hi: 9 };          // fine
+s:    Span: { lo: 2, hi: 9 };  // fine
 ```
 
 ```text
@@ -95,8 +95,10 @@ rule, given by Rust, is a map whose names arrive while the program runs, read wi
 
 ```graph
 Prices: { k: Int32 for k in Str };
-inv:    { prices: Prices, at: Str,
-    found: match (get: { from: prices, at }).value { Missing => -1, v => v },
+inv: {
+    prices: Prices,
+    at:     Str,
+    found:  match (get: { from: prices, at }).value { Missing => -1, v => v },
 };
 export inv;
 ```

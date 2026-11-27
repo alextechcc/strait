@@ -11,7 +11,7 @@ the name further:
 ```graph
 a: Int32;
 a: > 0;
-a: 3;              // a is 3: it is an Int32, above zero, and 3
+a: 3;  // a is 3: it is an Int32, above zero, and 3
 ```
 
 This is the same set as writing them in one chain: `a: Int32: > 0: 3;`. Each `:` narrows
@@ -36,14 +36,14 @@ refuses them when Rust gives them ([Rust](../rust/README.md)). A `match` therefo
 never looks at an empty value, and only the arms that can be taken are checked.
 
 ```graph
-odd: Int8: > 200;      // does not build: odd has no value
+odd: Int8: > 200;  // does not build: odd has no value
 ```
 
 Outside its own scope, nothing changes a name. Using a name in another pattern makes a
 new value and leaves the old one as it was:
 
 ```graph
-b: a: Int8;       // b is 3 too. Nothing more has been said about a.
+b: a: Int8;  // b is 3 too. Nothing more has been said about a.
 ```
 
 A name is always a set, and using it in a pattern means that set. `x: y` says `x` lies

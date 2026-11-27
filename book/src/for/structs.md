@@ -23,7 +23,7 @@ member, written as a field is, `name: value`; the name before `:` is read, not w
 (without `for`, `{ k: … }` is the field called `k`):
 
 ```graph
-twice: { k: v * 2 for k: v in point };     // { x: 6, y: 8 }
+twice: { k: v * 2 for k: v in point };  // { x: 6, y: 8 }
 ```
 
 A container of yours keeps what it holds in a list, an ordinary field. Walking the container
@@ -32,7 +32,7 @@ walks its fields (`items` among them); walking the list walks what it holds:
 ```graph
 Bag:  { items: [Int32; _] };
 b:    Bag: { items: [5, 6] };
-more: [x * 2 for x in b.items];          // [10, 12]
+more: [x * 2 for x in b.items];  // [10, 12]
 ```
 
 A `for` in braces cannot give `graph`, which every value has ([The library](../library/README.md)). And the
@@ -50,5 +50,5 @@ pairs that arrive from Rust, whoever uses the result matches ([The library](../l
 Walking a list walks its members. To have the positions as well, walk the positions:
 
 ```graph
-numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
+numbered: [[i, xs[i]] for i in 0..xs.len];  // [[0, 3], [1, 1], [2, 2]]
 ```

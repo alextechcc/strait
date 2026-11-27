@@ -5,10 +5,12 @@
 A format text with its values written in the holes reads better, as `f"…"` ([Basic syntax](../getting-started/basic-syntax.md)):
 
 ```graph
-n: 3; total: 12; w: 6;
-label: f"{n} of {total}";                                          // "3 of 12"
-same:  (format: { text: "{} of {}", with: [n, total] }).value;    // the same text
-cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]"
+n:     3;
+total: 12;
+w:     6;
+label: f"{n} of {total}";                                       // "3 of 12"
+same:  (format: { text: "{} of {}", with: [n, total] }).value;  // the same text
+cell:  f"[{n * 100 / total:>w$}%]";                             // "[    25%]"
 ```
 
 `f"…"` is short for `(format: t"…").value`, and `t"…"` for the struct `format` is given:

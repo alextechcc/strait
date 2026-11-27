@@ -66,7 +66,7 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   // an item's page: the definition once, laid out, no field list, no repeated name
   await go(page, "Cons");
   const def = await page.locator("#docsbody .doc-def").first().innerText();
-  check(/^Cons: \{\n    first: _,\n    rest: List,\n    len: rest\.len \+ 1,/.test(def), `the definition is laid out one field to a line (${JSON.stringify(def.slice(0, 60))})`);
+  check(/^Cons: \{\n    first: _,\n    rest: +List,\n    len: +rest\.len \+ 1,/.test(def), `the definition is laid out one field to a line (${JSON.stringify(def.slice(0, 60))})`);
   check((await page.locator("#docsbody .doc-def .k-def, #docsbody .doc-def [class^=k-]").count()) > 5, "and highlighted as a cell is");
   check((await page.locator("#docsbody .doc-def").count()) === 1, "shown once");
   check((await page.locator("#docsbody .doc-fields").count()) === 0, "with no list of its fields under it");

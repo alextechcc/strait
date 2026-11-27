@@ -8,8 +8,8 @@
 //     error[E-NAME]: nothing called `width` is here
 //       --> examples/refused/unknown_name.graph:15:9
 //        |
-//     15 | area:   width * height;   // does not build: no `width`
+//     15 | area:   width * height;  // does not build: no `width`
 //        |         ^^^^^
 
 height: 3;
-area:   width * height;   // does not build: no `width`
+area:   width * height;  // does not build: no `width`

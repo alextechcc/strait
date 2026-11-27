@@ -22,7 +22,13 @@ the cells; the **Rust · Graph** panel (beside the notebook: the Rust above, the
 below, a divider between them that is dragged or moved with the arrow keys and kept; on a
 phone a Rust | Graph switch) shows the name's Rust and centres it in the graph, lighting
 what it reads and what reads it and dimming the rest, without a new layout. Esc clears it;
-with nothing selected the Rust is the whole expansion.
+with nothing selected the Rust is the whole expansion. A program that exports nothing is
+shown as if it exported each of its names that has a Rust form, a comment first saying so
+and naming each name that has none with the compiler's reason
+(`graph_repl::repl::rust_as_exported`). When what the program exports has no Rust form
+(the lowering refuses a construct it does not build yet), both panes say so with the
+compiler's message, and the Application tab's **Rust** curtain says "none yet" and why: the
+values the notebook shows are then the evaluator's.
 
 **View Rust implementation** (`/api/rust_for?name=…`): the Rust `graph!` writes for one name
 as if the program exported it (the program with `export name;` added, through the same code
@@ -127,6 +133,19 @@ and a desktop, every example with every input given: `tests/browser/waiting.mjs`
 A statement written
 last without its `;` is still a statement: the notebook puts the `;` back (`.graph` files
 end every statement with `;`). Tests: `tests/shown.rs`.
+
+**A large value starts folded.** A value of more than 12 lines laid out (or 800
+characters), such as a component or a struct of many fields, is shown as its outline, its
+kind and the names of its fields (`banner: { current, show_user, view, … } ▸ 10 lines`),
+opened by a click on it or the cell's ▸ (`outlineOf` in `page.html`). Nothing in the program
+says what a cell shows: the examples once kept a `;` with a `// quiet` comment after it to
+show nothing, which is gone (OPEN_QUESTIONS 91).
+
+**Laying out a cell.** A code cell's **⋯ › Lay out the code** (Alt+Shift+F) lays its text
+out by the language's one layout (book: Style; `graph_syntax::format`, the same as
+`cargo graph fmt`) through `POST /api/format`, which answers only when the laid out text
+reads as the same program. The examples are laid out that way, and the Docs panel and the
+hover cards lay a definition out by it (`pretty`).
 
 **Always live.** There is no running and paused, and no Runtime button. The cells are
 always written in; each input has its control at the cell that declares it; a value given runs the runner again and
@@ -262,7 +281,15 @@ the next job of the same program: an edit of a value costs about one compile (To
 0.9 s, the page 0.6 s, the others under 0.1 s in a release build; the first question of a
 program 0.2 to 3 s). The runner's Rust (`runner_rust`) is worked out once for each
 program; it tries the names for an `export` line together, putting aside the one the
-compiler names, and is given four times a job's time (TodoMVC 13 s). One question at a time
+compiler names, and is given four times a job's time (TodoMVC 13 s). The same job makes the
+Rust panes' expansion (`panes`), from the same lowering (`graph_repl::repl::expand_text`
+keeps the expansions of a worker by text), and `/api/rust` answers from it, kept for the
+program. When only the Application tab's questions are new (the cells as they were run
+last), `/api/notebook` is asked with `only_asks=1` and answers those alone; the cells'
+answers, the Rust and the runner stand. A notebook run compiles the program with its
+questions once: when that builds, every cell does, and no check of the cells comes first.
+A warm worker past its memory lets go of the programs it keeps, the oldest first, and gives
+the memory back (`malloc_trim`) before it ends for its memory. One question at a time
 is out from the page: one asked meanwhile is asked when it is back; a slow answer shows
 "still working it out…" over the last one, and one given up (the server busy, a time limit)
 leaves the last one, says why, and is asked again. Errors of that kind are never kept as

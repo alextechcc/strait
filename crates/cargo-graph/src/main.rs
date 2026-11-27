@@ -4,6 +4,9 @@
 //!     cargo graph dot <file>         the graph of every struct Rust runs, as Graphviz
 //!     cargo graph expand <file>      the Rust the macro would generate
 //!     cargo graph repl [file]...     the REPL of book section 13, with the files loaded
+//!     cargo graph fmt [--check] <file>...
+//!                                    lays out each program (book: Style); in a `.md` file,
+//!                                    each ```graph block that is a program
 //!
 //! A `.rs` file is searched for `graph! { … }`; any other file is one program. Both are read
 //! in the book's notation.
@@ -239,12 +242,15 @@ fn main() {
         args.remove(0);
     }
     let Some(cmd) = args.first().cloned() else {
-        eprintln!("usage: cargo graph <lint|dot|expand|repl> <file>...");
+        eprintln!("usage: cargo graph <lint|dot|expand|repl|fmt> <file>...");
         std::process::exit(2);
     };
     if cmd == "repl" {
         repl(&args[1..]);
         return;
+    }
+    if cmd == "fmt" {
+        std::process::exit(fmt(&args[1..]));
     }
     let mut failed = false;
     for file in &args[1..] {
@@ -324,4 +330,93 @@ fn main() {
         }
     }
     std::process::exit(if failed { 1 } else { 0 });
+}
+
+/// `cargo graph fmt [--check] <file>...`: each program laid out (`graph_syntax::format`), and
+/// in a Markdown file each ```` ```graph ```` block that reads as a program. A text is only
+/// written back when its laid out form means the same (`same_meaning`). With `--check`
+/// nothing is written: the files that would change are named, and the exit code is 1.
+fn fmt(args: &[String]) -> i32 {
+    let check = args.iter().any(|a| a == "--check");
+    let mut code = 0;
+    for file in args.iter().filter(|a| *a != "--check") {
+        let text = match std::fs::read_to_string(file) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("{file}: {e}");
+                code = 1;
+                continue;
+            }
+        };
+        let out = if file.ends_with(".md") { fmt_markdown(&text) } else { fmt_program(&text) };
+        let out = match out {
+            Ok(o) => o,
+            Err(why) => {
+                eprintln!("{file}: not laid out: {why}");
+                code = 1;
+                continue;
+            }
+        };
+        if out != text {
+            if check {
+                println!("{file}");
+                code = 1;
+            } else if let Err(e) = std::fs::write(file, &out) {
+                eprintln!("{file}: {e}");
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
+/// A program laid out, or why it is left as it is.
+fn fmt_program(text: &str) -> Result<String, String> {
+    graph_syntax::book::parse_program_str(text).map_err(|e| e.message.clone())?;
+    let out = graph_syntax::format::format(text);
+    graph_syntax::format::same_meaning(text, &out)?;
+    Ok(out)
+}
+
+/// The ```graph blocks of a Markdown text laid out, each at the indentation of its fence;
+/// a block that is not a program (a part of one, an expression) is left as it is.
+fn fmt_markdown(text: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let indent = line.len() - line.trim_start().len();
+        if line.trim() == "```graph" {
+            out.push_str(line);
+            let mut j = i + 1;
+            while j < lines.len() && lines[j].trim() != "```" {
+                j += 1;
+            }
+            let body: String = lines[i + 1..j]
+                .iter()
+                .map(|l| if l.len() >= indent && l[..indent].trim().is_empty() { &l[indent..] } else { l.trim_start() })
+                .collect();
+            let laid = fmt_program(&body).unwrap_or_else(|_| body.clone());
+            for l in laid.split_inclusive('\n') {
+                if l.trim().is_empty() {
+                    out.push_str(l.trim_start_matches(' '));
+                } else {
+                    out.push_str(&" ".repeat(indent));
+                    out.push_str(l);
+                }
+            }
+            if !laid.ends_with('\n') && !laid.is_empty() {
+                out.push('\n');
+            }
+            if j < lines.len() {
+                out.push_str(lines[j]);
+            }
+            i = j + 1;
+            continue;
+        }
+        out.push_str(line);
+        i += 1;
+    }
+    Ok(out)
 }

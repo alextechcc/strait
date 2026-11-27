@@ -78,7 +78,7 @@
   .ed pre { pointer-events:none; min-height:1.5em; }
   .ed textarea::placeholder { color:var(--muted); }
   .ed textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; background:transparent; color:transparent; caret-color:var(--fg); outline:none; overflow:hidden; }
-  .out:empty, .out:not(:has(.restext:not(:empty), .pagebox, .template-result, .rich, .viewsrc)) { display:none; }
+  .out:empty, .out:not(:has(.restext:not(:empty), .pagebox, .template-result, .rich, .viewsrc, .outline)) { display:none; }
   .out { padding:4px 0 6px; background:var(--outbg); border-radius:0 0 7px 0; }
   .res { padding:2px 10px 0 12px; color:var(--fg); white-space:pre-wrap; word-break:break-word; }
   .res::before { content:"→ "; color:var(--muted); }
@@ -233,6 +233,7 @@
   .ap-h .sp { flex:1; }
   .ap-h select { font-size:12px; padding:1px 4px; max-width:min(100%, 13em); }
   .ap-bad { color:var(--warn); font-size:12.5px; overflow-wrap:anywhere; min-width:0; }
+  .out .outline { display:block; width:100%; text-align:left; background:none; border:0; padding:0; cursor:pointer; color:inherit; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; }
   .ap-diagnostic { margin:2px 0 8px; min-width:0; }
   .ap-diagnostic summary { cursor:pointer; }
   .ap-diagnostic pre { margin:6px 0 0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--card); border:1px solid var(--line); border-radius:6px; font-size:12px; }
@@ -1150,15 +1151,53 @@ document.addEventListener("click", e => {
   const b = e.target.closest?.(".waitin"); if (!b) return;
   focusInput(b.dataset.in);
 });
+// A value too large to read at a glance (more than FOLD_LINES lines laid out: a component,
+// a struct of many fields) is shown folded to its outline, the names of its fields, until it
+// is opened (a click on it, or the cell's ▸); nothing in the program says what a cell shows
+// (OPEN_QUESTIONS 91). (Or more than FOLD_CHARS characters: a few lines of long texts.)
+const FOLD_LINES = 12, FOLD_CHARS = 800;
+function outlineOf(r) {
+  if (!r || r.error || r.html != null || r.template != null || !r.output || r.live || r.waits_for?.length) return null;
+  const lines = prettyValue(r.output).split("\n").length;
+  if (lines <= FOLD_LINES && r.output.length <= FOLD_CHARS) return null;
+  const t = r.output;
+  let depth = 0, open = -1, str = false, esc1 = false, member = true, word = "", names = [], count = 0;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (str) { if (esc1) esc1 = false; else if (ch === "\\") esc1 = true; else if (ch === '"') str = false; continue; }
+    if (ch === '"') { str = true; member = false; continue; }
+    if ("{[(".includes(ch)) { depth++; if (open < 0 && ch !== "(") { open = i; member = true; word = ""; } else member = false; continue; }
+    if ("}])".includes(ch)) { if (depth === 1 && open >= 0 && word) names.push(word); depth--; if (depth === 0 && open >= 0) break; continue; }
+    if (depth !== 1 || open < 0) continue;
+    if (ch === ",") { if (word) names.push(word); word = ""; member = true; count++; continue; }
+    if (member && /[\w^.]/.test(ch)) { word += ch; continue; }
+    if (member && ch === ":" && word) { names.push(word); word = ""; member = false; continue; }
+    if (!/\s/.test(ch)) { member = false; word = ""; }
+  }
+  if (open < 0) return null;
+  const head = t.slice(0, open).trim();
+  const body = t[open] === "{" ? `{ ${names.join(", ")} }` : `[ ${count + 1} members ]`;
+  return { text:(head ? head + " " : "") + body, lines };
+}
+const autoFolded = c => !!c && c.fold === undefined && !!outlineOf(results[c.id]);
 function showResult(id, flash) {
   if (id.startsWith("app:")) { appValues(); return; }
   const d = cellDiv(id); if (!d) return;
   const c = cells.find(x => x.id === id);
-  drawResult(d.querySelector(".out"), results[id], id, !!(c && c.fold), flash);
+  const out = d.querySelector(".out");
+  if (autoFolded(c)) {
+    const o = outlineOf(results[id]);
+    out.innerHTML = `<button type="button" class="res mono outline" title="show the whole value">${hl(o.text)} <span class="note">▸ ${o.lines} lines</span></button>`;
+    out.querySelector(".outline").onclick = () => { c.fold = false; renderCells(); };
+    const f = d.querySelector('[data-a="fold"]'); if (f) { f.textContent = "▸"; f.setAttribute("aria-pressed", "true"); }
+    return;
+  }
+  drawResult(out, results[id], id, !!(c && c.fold), flash);
 }
 // A result drawn in an output area: a cell's, or an output of an export in the Application
 // tab (`id` keeps the view picked)
 function drawResult(out, r, id, folded, flash) {
+  out.querySelector(":scope > .outline")?.remove();
   if (!r || (!r.output && r.html == null && r.template == null)) { out.innerHTML = ""; return; }
   // the text is written again; a page already shown is patched in place (a frame moved in
   // the document would load again)
@@ -1277,6 +1316,7 @@ function keys(e, c, ta) {
   if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); const k = cells.indexOf(c); if (k < 0) return; if (k === cells.length - 1) { if (writable()) addCell(k + 1, ""); } else focusCell(cells[k + 1]); }
   else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); complete(ta, true); }
   else if (e.key === "Enter" && e.altKey) { e.preventDefault(); openPeek(cellDiv(c.id), ta.selectionStart); }
+  else if (e.code === "KeyF" && e.altKey && e.shiftKey) { e.preventDefault(); formatCell(c); }
   else if (e.key === "Escape") {
     if (peekOpen()) { e.preventDefault(); closePeek(); }
     else if (!$("chips")?.children.length) cellDiv(c.id)?.focus();
@@ -1296,6 +1336,7 @@ function act(a, c, e) {
       { label:"Move up", run:() => act("up", c), off:k === 0 },
       { label:"Move down", run:() => act("down", c), off:k === cells.length - 1 },
       { label:"Show definition at the caret", key:"Alt+Enter", run:() => act("def", c), off:!ta || !wordAround(ta.value, ta.selectionStart) },
+      { label:"Lay out the code (book: Style)", key:"Alt+Shift+F", run:() => act("format", c), off:c.type === "markdown" || !writable() },
     ]);
     return;
   }
@@ -1306,10 +1347,24 @@ function act(a, c, e) {
   if (a === "down" && k < cells.length - 1) { cells.splice(k, 1); cells.splice(k + 1, 0, c); edited = true; renderCells(); queueNotebook(); }
   if (a === "above") addCell(k, "");
   if (a === "below") addCell(k + 1, "");
-  if (a === "fold") { c.fold = !c.fold; renderCells(); }
+  if (a === "fold") { c.fold = !(c.fold ?? autoFolded(c)); renderCells(); }
   if (a === "type") { c.type = c.type === "markdown" ? undefined : "markdown"; delete results[c.id]; edited = true; renderCells(); queueNotebook(); }
   if (a === "del") { cells.splice(k, 1); renderCells(); runAll(); }
   if (a === "def") { const d = cellDiv(c.id); openPeek(d, d.querySelector("textarea").selectionStart); }
+  if (a === "format") formatCell(c);
+}
+// a cell laid out by the language's layout (`/api/format`): its text replaced when it means
+// the same, as an edit of its own
+async function formatCell(c) {
+  if (c.type === "markdown" || !writable()) return;
+  const before = c.code;
+  const r = await api("POST", "/api/format", { code:before });
+  if (r.error || r.code == null) { $("status").textContent = "not laid out: " + (r.error || "no answer"); return; }
+  if (c.code !== before || r.code === before) return;
+  const ta = cellDiv(c.id)?.querySelector("textarea");
+  if (ta) { ta.focus(); ta.select(); document.execCommand("insertText", false, r.code); }
+  if (c.code !== r.code) { c.code = r.code; renderCells(); }
+  edited = true; queueNotebook();
 }
 $("addcell").onclick = () => { if (writable()) addCell(cells.length, ""); };
 async function runAll() {
@@ -1324,21 +1379,32 @@ async function runAll() {
 }
 const cellsJson = cs => JSON.stringify(cs.map(c => c.type === "markdown" ? { id:c.id, code:c.code, type:"markdown" } : { id:c.id, code:c.code }));
 const tabsJson = () => JSON.stringify(tabs.filter(t => !t.readonly).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) })));
+// the cells, tabs and questions of the last run the server answered
+let lastRun = null;
 async function runNotebook() {
   runner.program = null; runner.out = null;
   const sent = cellsJson(mainCells), sentTabs = tabsJson();
   const asked = ++running;
   setBusy(1);
   let r;
-  // (with the questions the Application tab asks: each output of an export)
+  // (with the questions the Application tab asks: each output of an export; when only
+  // those are new, the cells as they were run last, only they are answered)
   const asks = JSON.stringify(appAsks()); appAsked = asks;
-  try { r = await api("POST", "/api/notebook", { cells:sent, tabs:sentTabs, asks }); }
+  const onlyAsks = !!lastRun && lastRun.cells === sent && lastRun.tabs === sentTabs && lastRun.asks !== asks && asks !== "[]";
+  try { r = await api("POST", "/api/notebook", { cells:sent, tabs:sentTabs, asks, ...(onlyAsks ? { only_asks:"1" } : {}) }); }
   catch (e) { r = { error:"the server could not be reached: " + e.message }; }
   finally { setBusy(-1); }
   if (asked !== running) return;
   if (sent !== cellsJson(mainCells) || sentTabs !== tabsJson()) { runAgain = true; return; }
   $("status").textContent = r.error || "";
-  if (r.error) return;
+  if (r.error) { lastRun = null; return; }
+  lastRun = { cells:sent, tabs:sentTabs, asks };
+  if (r.only_asks) {
+    // the answers of the questions alone: the cells', the Rust and the runner stand
+    for (const x of r.results) { results[x.id] = { ...x, base:x.output }; showResult(x.id, true); }
+    loadTree(); drawApp();
+    return;
+  }
   // `:undo` and `:drop` change the cells
   const same = r.cells.length === mainCells.length && r.cells.every((x, k) => x.id === mainCells[k].id && x.code === mainCells[k].code);
   if (!same) {
@@ -3526,7 +3592,12 @@ async function pickKind(k) {
 // Custom cell whose generated base changed says so, with the change.
 function drawRunnerRust() {
   const r = runner.last; if (!r) return;
-  $("rprustsum").textContent = !r.default ? "Rust (your own: Custom)" : r.kind ? `Rust (generated: ${r.kind})` : "Rust (generated)";
+  // no Rust form: no Rust to show, and the curtain says why, as the compiler says it (what
+  // the notebook shows meanwhile is the evaluator's answer)
+  const none = !!r.default && !r.cell && typeof r.program_error === "string";
+  $("rprustsum").textContent = none ? "Rust: none yet, " + (/^E-UNSUPPORTED/.test(r.program_error) ? "a construct lowering does not build yet" : "the program has no Rust form") + " (the values here are the evaluator's)"
+    : !r.default ? "Rust (your own: Custom)" : r.kind ? `Rust (generated: ${r.kind})` : "Rust (generated)";
+  $("rned").hidden = none;
   $("rnedit").hidden = !r.default;
   $("rndefault").hidden = !!r.default;
   const d = $("rpdiff");
@@ -4864,9 +4935,15 @@ async function loadRust() {
   const r = await api("GET", "/api/rust");
   if (rustFocus) return;
   rustWhole = r;
+  // an expansion that is the compiler's refusal (`compile_error!`): why there is no Rust,
+  // said in both panes as the compiler says it
+  const refused = /compile_error!\(\s*"((?:[^"\\]|\\.)*)"/.exec(r.rust || "");
+  const why = refused ? refused[1].replace(/\\"/g, '"').replace(/\\n/g, "\n").replace(/\\\\/g, "\\") : "";
   for (const k of RUST_KINDS) {
     const p = rustPane(k);
-    p.code.innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : (r[k] || "").trim() ? hlRust(r[k]) : `<span class="note">${k === "types" ? "no types: nothing exported has a struct, an enum or a constant" : "no impls: nothing exported has logic"}</span>`;
+    p.code.innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>`
+      : refused ? `<span class="note">No Rust yet: what the program exports has no Rust form, so the notebook's values are the evaluator's.</span>\n\n<span class="bad">${esc(why)}</span>`
+      : (r[k] || "").trim() ? hlRust(r[k]) : `<span class="note">${k === "types" ? "no types: nothing exported has a struct, an enum or a constant" : "no impls: nothing exported has logic"}</span>`;
   }
 }
 // The Rust of a name, as if it were exported. `move`: a choice of the user's (a selection,

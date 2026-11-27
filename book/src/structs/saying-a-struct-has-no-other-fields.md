@@ -13,8 +13,8 @@ fields and no others says so with `Only`, and then an added field is an error:
 Point: (Only: { of: { x: Int32, y: Int32 } }).value;
 Room:  (Only: { of: { width: Int32, h: Int32, area: width * h } }).value;
 
-p:       Point: { x: 1, y: 2 };       // fine
-kitchen: Room: { width: 3, h: 4 };    // fine: its area is 12
+p:       Point: { x: 1, y: 2 };     // fine
+kitchen: Room: { width: 3, h: 4 };  // fine: its area is 12
 ```
 
 ```text
@@ -39,7 +39,9 @@ struct given as a field. Reading a field that is not there is the usual error
 `Only` is written in the [prelude](../library/prelude.md), with a [rule](../for/rules.md):
 
 ```graph
-Only: { of: {}, names: [n for n: _ in of],
+Only: {
+    of:    {},
+    names: [n for n: _ in of],
     value: of: { k: match k { in names => _, _ => never } for k in Str },
 };
 ```
@@ -87,10 +89,10 @@ arms, and the order of the arms does not matter ([Arms over structs](../match/ar
 ```graph
 Circle: (Only: { of: { r: Int32 } }).value;
 Square: (Only: { of: { side: Int32 } }).value;
-area:   { shape: Circle | Square, value: match shape {
-    c: Circle => c.r * c.r * 3,
-    s: Square => s.side * s.side,
-} };
+area: {
+    shape: Circle | Square,
+    value: match shape { c: Circle => c.r * c.r * 3, s: Square => s.side * s.side },
+};
 ```
 
 Without `Only`, `{ r: 1, side: 2 }` is both a `Circle` and a `Square`, and takes the first

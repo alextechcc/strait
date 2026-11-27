@@ -1230,7 +1230,7 @@ fn the_state_chapter_is_the_examples() {
         ),
         (
             "state/reducers.md",
-            &["Model:   { a: Count", "update:   page.update"],
+            &["Model:   { a: Count", "update: page.update"],
             include_str!("../examples/state/reducer_global.graph"),
         ),
         (

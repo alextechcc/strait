@@ -296,7 +296,15 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
 
 /// The same, a page that keeps state drawn with what it kept (`kept`, by cell id).
 pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
+    run_answering(base, cells, kept, &[])
+}
+
+/// The same, answering only the cells `only` names (all when it is empty): when the
+/// Application tab's questions are new and the cells are as they were, only those are
+/// answered (the cells' own answers stand). Every statement is still in the program.
+pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String]) -> Run {
     let cells = take_back(cells);
+    let answered = |c: &Cell| only.is_empty() || only.contains(&c.id);
     let parts: Vec<Vec<Piece>> = cells.iter().map(|c| pieces(&c.code)).collect();
     let stmts = |i: usize| -> Vec<String> {
         parts[i]
@@ -312,7 +320,38 @@ pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
     let mut good = vec![false; cells.len()];
     let mut errors: Vec<Option<String>> = vec![None; cells.len()];
     let all: Vec<String> = (0..cells.len()).flat_map(stmts).collect();
-    if crate::repl_of(base, all).check().is_ok() {
+    // every question of every cell, asked in one program: `__q<i>_<k>: question;`
+    let asked_of = |good: &[bool], errors: &[Option<String>]| -> String {
+        let mut asked = String::new();
+        for (i, ps) in parts.iter().enumerate() {
+            if !good[i] && errors[i].is_some() || !answered(&cells[i]) {
+                continue;
+            }
+            for (k, p) in ps.iter().enumerate() {
+                match p {
+                    Piece::Question(q) => asked.push_str(&format!("\n__q{i}_{k}: {q};")),
+                    Piece::Shown(_, names) => {
+                        for (j, n) in names.iter().enumerate() {
+                            asked.push_str(&format!("\n__q{i}_{k}_{j}: {n};"));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        asked
+    };
+    let compile = |src: String| {
+        graph_compiler::Source::text(&src)
+            .files(crate::files())
+            .evaluate()
+            .ok()
+    };
+    // the program with every question asked builds: so does every cell (a question adds a
+    // name, and no statement a program needs); else the cells are checked, as below
+    let whole = crate::repl_of(base, all);
+    let mut program = compile(format!("{}{}", whole.program_text(), asked_of(&vec![true; cells.len()], &errors)));
+    if program.is_some() || whole.check().is_ok() {
         good.iter_mut().for_each(|g| *g = true);
     } else {
         loop {
@@ -345,36 +384,18 @@ pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
         .flat_map(stmts)
         .collect();
     let mut repl = crate::repl_of(base, typed.clone());
-    // every question of every cell, asked in one program: `__q<i>_<k>: question;`
-    let mut asked = String::new();
-    for (i, ps) in parts.iter().enumerate() {
-        if !good[i] && errors[i].is_some() {
-            continue;
-        }
-        for (k, p) in ps.iter().enumerate() {
-            match p {
-                Piece::Question(q) => asked.push_str(&format!("\n__q{i}_{k}: {q};")),
-                Piece::Shown(_, names) => {
-                    for (j, n) in names.iter().enumerate() {
-                        asked.push_str(&format!("\n__q{i}_{k}_{j}: {n};"));
-                    }
-                }
-                _ => {}
-            }
-        }
+    let asked = asked_of(&good, &errors);
+    if program.is_none() {
+        program = compile(format!("{}{asked}", repl.program_text()));
     }
-    let compile = |src: String| {
-        graph_compiler::Source::text(&src)
-            .files(crate::files())
-            .evaluate()
-            .ok()
-    };
-    let program = compile(format!("{}{asked}", repl.program_text()));
     let asked_all = asked;
     // the pages that keep state: where their results are, and the questions they answer
     let mut pages: Vec<(usize, String)> = Vec::new();
     let mut results = Vec::new();
     for (i, c) in cells.iter().enumerate() {
+        if !answered(c) {
+            continue;
+        }
         if let Some(e) = &errors[i] {
             if !good[i] {
                 results.push(CellResult {

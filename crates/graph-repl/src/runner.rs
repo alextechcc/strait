@@ -40,14 +40,8 @@ impl RunnerRust {
     }
 }
 
-fn expansion(program: &str, files: Files) -> Result<syn::File, String> {
-    let ts: proc_macro2::TokenStream = program
-        .parse()
-        .map_err(|e| format!("the program is not Rust tokens: {e}"))?;
-    let out = graph_codegen::expand(
-        graph_compiler::Source::tokens(ts).files(files),
-        graph_codegen::Tooling::Without,
-    );
+pub(crate) fn expansion(program: &str, files: Files) -> Result<syn::File, String> {
+    let out = crate::repl::expand_text(program, files).map_err(|e| format!("the program is not Rust tokens: {e}"))?;
     let text = out.to_string();
     // an error the expansion carries (`compile_error!`) is the answer
     if let Some(at) = text.find("compile_error") {
@@ -94,18 +88,38 @@ fn may_be_a_struct(e: &graph_syntax::book::Expr) -> bool {
 /// no Rust form, the name the compiler names is put aside and the others tried again (each
 /// half, when it names none).
 fn try_exports(src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>) {
+    try_exports_keeping(src, files, names, found, skipped, &|n, file| {
+        runs_of(file).iter().any(|r| r.name == n && !r.inputs.is_empty())
+    }, false);
+}
+
+/// The names of `names` whose `export` lines lower (into `found`, those `keep` takes of the
+/// expansion), tried together and halved where a group has none; `skipped`, each name that
+/// has no Rust form with the compiler's reason (every reason when `all_reasons`, else only
+/// a construct not built yet).
+pub(crate) fn try_exports_keeping(
+    src: &str,
+    files: Files,
+    names: &[String],
+    found: &mut Vec<String>,
+    skipped: &mut Vec<(String, String)>,
+    keep: &dyn Fn(&str, &syn::File) -> bool,
+    all_reasons: bool,
+) {
     if names.is_empty() {
         return;
     }
     let lines: String = names.iter().map(|n| format!("export {n};\n")).collect();
+    let try_exports = |src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>| {
+        try_exports_keeping(src, files, names, found, skipped, keep, all_reasons)
+    };
     match expansion(&format!("{src}\n{lines}"), files) {
         Ok(file) => {
-            let runs = runs_of(&file);
-            found.extend(names.iter().filter(|n| runs.iter().any(|r| r.name == **n && !r.inputs.is_empty())).cloned());
+            found.extend(names.iter().filter(|n| keep(n, &file)).cloned());
         }
         Err(why) if names.len() == 1 => {
             // (a set of many values, a tag: nothing that would run)
-            if why.contains("not built yet") || why.contains("no Rust form yet") {
+            if all_reasons || why.contains("not built yet") || why.contains("no Rust form yet") {
                 skipped.push((names[0].clone(), why));
             }
         }
@@ -115,7 +129,7 @@ fn try_exports(src: &str, files: Files, names: &[String], found: &mut Vec<String
             let named = why.split('`').nth(1).filter(|n| why.contains(&format!("`{n}` is exported")));
             match named.and_then(|n| names.iter().position(|m| m == n)) {
                 Some(k) => {
-                    if why.contains("not built yet") || why.contains("no Rust form yet") {
+                    if all_reasons || why.contains("not built yet") || why.contains("no Rust form yet") {
                         skipped.push((names[k].clone(), why.clone()));
                     }
                     let rest: Vec<String> = names.iter().enumerate().filter(|(j, _)| *j != k).map(|(_, n)| n.clone()).collect();

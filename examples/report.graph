@@ -29,9 +29,9 @@ extern Alerts;
 //! A Rust `fn` is used like any struct with a computed field: give it `of`, the list of
 //! what it takes, and read `value`.
 
-extern summarize:    fn ([Order; _], Rates) => Totals;
+extern summarize: fn ([Order; _], Rates) => Totals;
 extern render_table: fn (Totals, Style) => Table;
-extern find_alerts:  fn (Totals) => Alerts;
+extern find_alerts: fn (Totals) => Alerts;
 
 //! ## The arrangement
 //!

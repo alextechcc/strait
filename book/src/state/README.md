@@ -38,8 +38,9 @@ state; a click in it goes on to the component around it.
 They are the same counter each time. Each page of this chapter starts from these two lines:
 
 ```graph
-Count: 0..=999;     // the number kept: 0 to 999
-tag Inc; tag Reset;    // the two things a button can ask for
+Count: 0..=999;  // the number kept: 0 to 999
+tag Inc;
+tag Reset;  // the two things a button can ask for
 ```
 
 Rust keeps the number in a fixed size, so it needs a largest value; this counter stops at
@@ -56,10 +57,7 @@ plus_2: button: { body: "+1", onclick: Inc };
 update: {
     was:     Count,
     message: Inc | Reset,
-    now:     Count: match message {
-        Inc   => [was + 1, 999].min,
-        Reset => 0,
-    },
+    now:     Count: match message { Inc => [was + 1, 999].min, Reset => 0 },
 };
 
 // 3. Reducer, keeping the messages: the same, and the host keeps every message
@@ -67,7 +65,7 @@ keep_messages: true;
 
 // 4. EventLog: { … }: the button holds an event; the count is a fact about all of them
 plus_4: button: { body: "+1", onclick: Inc };
-count: events.len - since;    // how many came after the last reset
+count:  events.len - since;  // how many came after the last reset
 ```
 
 | | The button holds | The host keeps | Read it for |

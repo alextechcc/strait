@@ -546,6 +546,27 @@ impl<K: Interface + Ord, V: Interface> Interface for BTreeMap<K, V> {
     }
 }
 
+/// The map store of generated code (`graph_runtime::Map`): its pairs, as a map's are.
+#[cfg(feature = "stores")]
+impl<K: Interface + Ord + Hash + Clone, V: Interface + Clone> Interface for graph_runtime::Map<K, V> {
+    fn interface() -> Ui {
+        Ui::Map { key: Box::new(K::interface()), value: Box::new(V::interface()) }
+    }
+    fn to_json(&self) -> Json {
+        pair_json(self.iter())
+    }
+    fn from_json(v: &Json) -> Result<Self, Error> {
+        let mut out = graph_runtime::Map::new();
+        for (k, (key, value)) in pairs::<K, V>(v)?.into_iter().enumerate() {
+            if out.contains_key(&key) {
+                return Err(Error::new("this key is there twice").in_item(k));
+            }
+            out = out.insert(key, value);
+        }
+        Ok(out)
+    }
+}
+
 macro_rules! tuples {
     ($(($($t:ident $k:tt),+))*) => {$(
         impl<$($t: Interface),+> Interface for ($($t,)+) {

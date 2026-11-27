@@ -9,15 +9,14 @@ a `view` made of elements with daisyUI's classes: `btn`, `badge`, `alert`, `card
 
 ```graph
 // not in the example: a form made of the library's components
-sign_in: { ..card,
+sign_in: {
+    ..card,
     title: "Sign in",
     body: [
         { ..text_input, name: "email", label: "Email", kind: "email" },
         { ..alert, color: "warning", body: "Caps lock is on" },
     ],
-    actions: [
-        { ..btn, color: "primary", body: "Go", attrs: { hx_post: "/login" } },
-    ],
+    actions: [{ ..btn, color: "primary", body: "Go", attrs: { hx_post: "/login" } }],
 };
 ```
 

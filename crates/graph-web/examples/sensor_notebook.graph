@@ -10,10 +10,10 @@
 //!
 //! What the sensor is given at each settle.
 
-samples: [UInt16; <= 8];    // up to eight raw counts
-avg:     Float64;           // the smoothed pressure kept from the settle before, kPa
-last:    Float64;           // the pressure at the settle before
-alarm:   Bool;              // whether the pressure was above the limit
+samples: [UInt16; <= 8];  // up to eight raw counts
+avg:     Float64;         // the smoothed pressure kept from the settle before, kPa
+last:    Float64;         // the pressure at the settle before
+alarm:   Bool;            // whether the pressure was above the limit
 
 //! ## The units it needs
 //!
@@ -26,18 +26,18 @@ include "../../graph/examples/units/units.graph";
 
 voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
 pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
-sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };      // volts per unit of pressure
+sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };  // volts per unit of pressure
 
 Voltage:     Quantity: { dims: voltage_dims };
 Pressure:    Quantity: { dims: pressure_dims };
 Sensitivity: Quantity: { dims: sensitivity_dims };
 
-volt:         { dims: voltage_dims,     scale: 1,        offset: 0, short_name: "V" };
-kilopascal:   { dims: pressure_dims,    scale: 1000,     offset: 0, short_name: "kPa" };
+volt:         { dims: voltage_dims, scale: 1, offset: 0, short_name: "V" };
+kilopascal:   { dims: pressure_dims, scale: 1000, offset: 0, short_name: "kPa" };
 volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
 
-Volts:       Voltage: { unit: volt };
-VoltPerKpa:  Sensitivity: { unit: volt_per_kpa };
+Volts:      Voltage: { unit: volt };
+VoltPerKpa: Sensitivity: { unit: volt_per_kpa };
 
 //! ## The hardware, known
 //!
@@ -98,18 +98,20 @@ limit: 80.float;
 //! reads are an input of it without being listed.
 
 export Sensor: {
-    avg, last, alarm,                   // kept: `next` gives them again
+    avg,
+    last,
+    alarm,  // kept: `next` gives them again
     pressure: (channel: {
         cal:   calibration[0],
         count: samples.sum.float / samples.len.float,
-    }).pressure.amount,                 // kPa
+    }).pressure.amount,  // kPa
 
-    smooth:  avg + (pressure - avg) * 0.25,
-    rate:    pressure - last,
-    high:    smooth > limit,
+    smooth: avg + (pressure - avg) * 0.25,
+    rate:   pressure - last,
+    high:   smooth > limit,
 
     // once per crossing: only when `high` differs from what was kept
-    events:  Events: match [high, alarm] {
+    events: Events: match [high, alarm] {
         [true, false] => [Event: {
             level:   "warn",
             message: f"pressure {smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
@@ -122,8 +124,8 @@ export Sensor: {
     },
 
     // what the settle after keeps (`avg`, `last` and `alarm` above, given again)
-    next:    { avg: smooth, last: pressure, alarm: high },
-};  // quiet: `events` below is what it tells
+    next: { avg: smooth, last: pressure, alarm: high },
+};
 
 //! ## What it shows
 //!

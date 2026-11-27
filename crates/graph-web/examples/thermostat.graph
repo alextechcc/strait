@@ -14,9 +14,9 @@ tag Cool;
 tag Off;
 Mode: Heat | Cool | Off;
 
-celsius: Float64;        // the room, °C
+celsius: Float64;  // the room, °C
 mode:    Mode;
-level:   in 1..=5;        // how hard to work, 1 to 5
+level:   in 1..=5;  // how hard to work, 1 to 5
 
 //! ## The thermostat
 //!
@@ -25,8 +25,12 @@ level:   in 1..=5;        // how hard to work, 1 to 5
 
 export Thermostat: {
     fahrenheit: celsius * 1.8 + 32.0,
-    on:         match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },
-    power:      match on { true => level * 20, false => 0 },    // percent
+    on: match mode {
+        Heat => celsius < 20.0,
+        Cool => celsius > 25.0,
+        Off  => false,
+    },
+    power: match on { true => level * 20, false => 0 },  // percent
 };
 
 //! ## What it shows

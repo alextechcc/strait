@@ -42,10 +42,10 @@ and has the field all the same. `PartialEq` and `PartialOrd` name numbers, texts
 lists that way.
 
 ```graph
-a: 3 is Add;                    // true
-b: "a" is Add;                  // false: a text has no `add`
-c: "a" is PartialOrd;           // true
-d: ({ x: 1 }) is PartialEq;     // false: a struct has no `eq` until it gives one
+a: 3 is Add;                 // true
+b: "a" is Add;               // false: a text has no `add`
+c: "a" is PartialOrd;        // true
+d: ({ x: 1 }) is PartialEq;  // false: a struct has no `eq` until it gives one
 ```
 
 A struct that works on values it does not know yet says which operator they must have.
@@ -55,8 +55,8 @@ field.
 ```graph
 double: { x: Add, value: x + x };
 
-eight: (double: { x: 4 }).value;                       // 8
-twice: (double: { x: Vec2: { x: 1, y: 2 } }).value;   // { x: 2, y: 4 }
+eight: (double: { x: 4 }).value;                     // 8
+twice: (double: { x: Vec2: { x: 1, y: 2 } }).value;  // { x: 2, y: 4 }
 ```
 
 **Mixed sides.** In Rust, `impl Add<Rhs> for T` says which right sides a `T` adds, and
@@ -65,15 +65,15 @@ pair of sides and its answer. Both sides are asked, so the arm for a number on t
 vector is written in the vector, and nothing is written in the numbers:
 
 ```graph
-Vec2: {
-    mul: { left: _, right: _,
-        value: match [left, right] {
-            [k: Rational, v: Vec2] => Vec2: { x: k * v.x, y: k * v.y },
-            [v: Vec2, k: Rational] => Vec2: { x: k * v.x, y: k * v.y },
-            _                        => never,
-        },
+Vec2: { mul: {
+    left:  _,
+    right: _,
+    value: match [left, right] {
+        [k: Rational, v: Vec2] => Vec2: { x: k * v.x, y: k * v.y },
+        [v: Vec2, k: Rational] => Vec2: { x: k * v.x, y: k * v.y },
+        _                      => never,
     },
-};
+} };
 ```
 
 ## The families
@@ -135,10 +135,10 @@ the law holds of them. `holds` tries every law of a structure on every three of 
 
 ```graph
 one: (law: { name: "add_commutative", over: integers, a: 1, b: 2, c: 0 }).value;
-                                               // true
+// true
 
-all:  (holds: { of: integers }).value;        // true
-none: (holds: { of: integers }).broken;       // []
+all:  (holds: { of: integers }).value;   // true
+none: (holds: { of: integers }).broken;  // []
 ```
 
 `failures` lists what did not hold, each as `[law, a, b, c]`, and `broken` the names of
@@ -175,7 +175,9 @@ when a sample breaks it.
 
 ```graph
 rationals: OrderedField: EuclideanDomain: {
-    has: { x: _, value: x is Rational }, zero: 0, one: 1,
+    has:     { x: _, value: x is Rational },
+    zero:    0,
+    one:     1,
     samples: [-3, -0.5, 0, 1, 2.5],
 };
 ```
@@ -185,9 +187,9 @@ laws break.
 
 ```graph
 halves: (holds: { of: Field: { ..integers } }).broken;
-                                    // ["div_closed"]: 1 / 2 is not whole
-below:  (holds: { of: Ring: { ..naturals } }).broken;
-                                    // ["neg_closed", "sub_closed"]: -2 is below 0
+// ["div_closed"]: 1 / 2 is not whole
+below: (holds: { of: Ring: { ..naturals } }).broken;
+// ["neg_closed", "sub_closed"]: -2 is below 0
 ```
 
 Three things this says plainly:
@@ -198,7 +200,9 @@ Three things this says plainly:
 
   ```graph
   floats: Field: {
-      has: { x: _, value: x is Float64 }, zero: 0.float, one: 1.float,
+      has:     { x: _, value: x is Float64 },
+      zero:    0.float,
+      one:     1.float,
       samples: [0.1.float, 0.2.float, 0.3.float],
   };
   broken: (holds: { of: floats }).broken;
@@ -222,27 +226,27 @@ A quantity of the [units case study](../units/operators.md) is in `Add`, `Sub`, 
 exact one before they are tried (`:` gives a struct the fields of both sides):
 
 ```graph
-exact: {
-    eq: { left: _, right: _,
-        value: match [left, right] {
-            [a: Quantity, b: Quantity] => (a - b).amount == 0,
-            _                            => never,
-        },
+exact: { eq: {
+    left:  _,
+    right: _,
+    value: match [left, right] {
+        [a: Quantity, b: Quantity] => (a - b).amount == 0,
+        _ => never,
     },
-};
+} };
 
 lengths: VectorSpace: {
     has:     { x: _, value: x is Length },
     zero:    Metres: exact: { amount: 0 },
     scalars: rationals,
     samples: [
-        Metres: exact: { amount: 3 },
+        Metres:     exact: { amount: 3 },
         Kilometres: exact: { amount: 1.5 },
-        Metres: exact: { amount: -20 },
+        Metres:     exact: { amount: -20 },
     ],
 };
 
-lawful: (holds: { of: lengths }).value;     // true
+lawful: (holds: { of: lengths }).value;  // true
 ```
 
 Lengths keep every law of a `VectorSpace` over the exact numbers, whatever units the
@@ -259,29 +263,30 @@ an offset is a point, and only differences of temperatures add.
 ```graph
 Vec2: { x: Rational, y: Rational, ..by_fields };
 Vec2: {
-    add: { left: _, right: _,
+    add: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
-            _                    => never,
+            _                  => never,
         },
     },
-    sub: { left: _, right: _,
+    sub: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [a: Vec2, b: Vec2] => Vec2: { x: a.x - b.x, y: a.y - b.y },
-            _                    => never,
+            _                  => never,
         },
     },
-    neg: { of: _,
-        value: match of {
-            v: Vec2 => Vec2: { x: -v.x, y: -v.y },
-            _        => never,
-        },
-    },
-    mul: { left: _, right: _,
+    neg: { of: _, value: match of { v: Vec2 => Vec2: { x: -v.x, y: -v.y }, _ => never } },
+    mul: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [k: Rational, v: Vec2] => Vec2: { x: k * v.x, y: k * v.y },
             [v: Vec2, k: Rational] => Vec2: { x: k * v.x, y: k * v.y },
-            _                        => never,
+            _                      => never,
         },
     },
 };

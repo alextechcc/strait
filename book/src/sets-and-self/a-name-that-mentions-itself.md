@@ -54,7 +54,7 @@ facts:  [1, ..[facts[n - 1] * n for n in 1..10]];  // 1, 1, 2, 6, 24, 120, …
 f5:     facts[5];                                  // 120
 
 sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];
-total: sums[xs.len];                             // 6
+total: sums[xs.len];  // 6
 ```
 
 `powers` is the one list its statement builds: its first member is 1, and each of the
@@ -67,13 +67,11 @@ is `never`, and does not build.
 in:
 
 ```graph
-fact: { n: Nat,
-    value: Int: match n {
-        0 | 1   => 1,
-        m: > 1 => m * (fact: { n: m - 1 }).value,
-    },
+fact: {
+    n:     Nat,
+    value: Int: match n { 0 | 1 => 1, m: > 1 => m * (fact: { n: m - 1 }).value },
 };
-f5: (fact: { n: 5 }).value;                     // 120
+f5: (fact: { n: 5 }).value;  // 120
 ```
 
 Use this where what is repeated is not a walk along a list: a tree, or a search.

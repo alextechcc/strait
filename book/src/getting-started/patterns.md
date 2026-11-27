@@ -26,13 +26,13 @@ Adult: Int: >= 18;
 Teen:  Int: >= 13: < 20;
 
 primes: [2, 3, 5, 7];
-Prime: in primes;          // the same set as 2 | 3 | 5 | 7
-Digit:  0..=9;              // the whole numbers 0 to 9
+Prime:  in primes;  // the same set as 2 | 3 | 5 | 7
+Digit:  0..=9;      // the whole numbers 0 to 9
 
-Word:   Str: r"[a-z]+";    // the texts made only of a to z
+Word: Str: r"[a-z]+";  // the texts made only of a to z
 
-Even:   Int: % 2 == 0;     // the whole numbers that leave 0 when divided by 2
-Short:  Str: .len <= 80;   // the texts of at most 80 characters
+Even:  Int: % 2 == 0;    // the whole numbers that leave 0 when divided by 2
+Short: Str: .len <= 80;  // the texts of at most 80 characters
 ```
 
 **A test with its subject left out.** A bound (`> 0`) is a comparison whose left side is

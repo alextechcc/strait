@@ -6,7 +6,8 @@ arm is a scope: the names its pattern makes (those nothing around says anything 
 the arm's set. This is how something wide becomes something narrower.
 
 ```graph
-sign: { n: Int32,
+sign: {
+    n: Int32,
     word: match n {
         0   => "zero",
         > 0 => "positive",
@@ -14,10 +15,11 @@ sign: { n: Int32,
     },
 };
 
-size: { n: Int32,
+size: {
+    n: Int32,
     word: match n {
         > 100 => "large",
-        > 10  => "medium",          // 11 to 100: a value above 100 took the arm above
+        > 10  => "medium",  // 11 to 100: a value above 100 took the arm above
         _     => "small",
     },
 };
@@ -66,13 +68,14 @@ An arm's pattern is the pattern of [Taking apart](../data/taking-apart.md). It c
 apart and name the pieces:
 
 ```graph
-describe: { v: _,
+describe: {
+    v: _,
     word: match v {
-        0         => "zero",
-        [p, q]    => "a pair",
-        []        => "empty",
-        Str       => "text",
-        _         => "something else",
+        0      => "zero",
+        [p, q] => "a pair",
+        []     => "empty",
+        Str    => "text",
+        _      => "something else",
     },
 };
 ```
@@ -86,7 +89,7 @@ value starts the arms.
 ```graph
 adult: age is Adult;
 ok:    name is r"[a-z]+";
-small: n is < 4;                   // the same as n < 4
+small: n is < 4;  // the same as n < 4
 known: c is in colours;
 digit: n is in 0..=9;
 ```

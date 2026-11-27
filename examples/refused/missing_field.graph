@@ -9,10 +9,10 @@
 //     error[E-NO-FIELD]: nothing says this struct has a field `z`
 //       --> examples/refused/missing_field.graph:18:14
 //        |
-//     18 | depth: point.z;   // does not build: no `z`
+//     18 | depth: point.z;  // does not build: no `z`
 //        |              ^
 //        = because: its fields are `x`, `y`
 //        = help: did you mean `x`?
 
 point: { x: Int32, y: Int32 };
-depth: point.z;   // does not build: no `z`
+depth: point.z;  // does not build: no `z`

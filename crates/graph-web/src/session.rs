@@ -77,6 +77,8 @@ pub(crate) struct Session {
     /// The Rust a runner is built on (`graph_repl::runner`), for the program it was made
     /// from (a hash of its text and tabs).
     pub(crate) runner_rust: Option<(u64, Value)>,
+    /// The Rust panes' answer (`rust` job), by the program's text and its tabs.
+    pub(crate) rust: Option<(u64, Value)>,
     /// The pages that keep state (`live.rs`): a lock of their own, so that a click is
     /// answered while the session is busy (a runner being built).
     pub(crate) live: Arc<Mutex<crate::live::Pages>>,
@@ -106,6 +108,7 @@ impl Session {
             flow: None,
             flow_known: None,
             runner_rust: None,
+            rust: None,
             live: Default::default(),
             warm: NEXT_WARM.fetch_add(1, Ordering::SeqCst),
         }

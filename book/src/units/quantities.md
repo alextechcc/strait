@@ -30,12 +30,12 @@ Length:      Quantity: { dims: length_dims };
 Time:        Quantity: { dims: time_dims };
 Temperature: Quantity: { dims: temperature_dims };
 
-metre:     { dims: length_dims,      scale: 1,    offset: 0,      short_name: "m" };
-kilometre: { dims: length_dims,      scale: 1000, offset: 0,      short_name: "km" };
-second:    { dims: time_dims,        scale: 1,    offset: 0,      short_name: "s" };
-hour:      { dims: time_dims,        scale: 3600, offset: 0,      short_name: "h" };
-kelvin:    { dims: temperature_dims, scale: 1,    offset: 0,      short_name: "K" };
-celsius:   { dims: temperature_dims, scale: 1,    offset: 273.15, short_name: "°C" };
+metre:     { dims: length_dims, scale: 1, offset: 0, short_name: "m" };
+kilometre: { dims: length_dims, scale: 1000, offset: 0, short_name: "km" };
+second:    { dims: time_dims, scale: 1, offset: 0, short_name: "s" };
+hour:      { dims: time_dims, scale: 3600, offset: 0, short_name: "h" };
+kelvin:    { dims: temperature_dims, scale: 1, offset: 0, short_name: "K" };
+celsius:   { dims: temperature_dims, scale: 1, offset: 273.15, short_name: "°C" };
 
 Metres:     Length: { unit: metre };
 Kilometres: Length: { unit: kilometre };
@@ -51,8 +51,8 @@ whose `suffix` is that word, given the digits. `12.5km` is
 `Kilometres: { amount: 12.5 }`.
 
 ```graph
-in_metres:     { ..Literal, suffix: "m",  value: Metres: { amount: number } };
+in_metres:     { ..Literal, suffix: "m", value: Metres: { amount: number } };
 in_kilometres: { ..Literal, suffix: "km", value: Kilometres: { amount: number } };
-in_seconds:    { ..Literal, suffix: "s",  value: Seconds: { amount: number } };
-in_hours:      { ..Literal, suffix: "h",  value: Hours: { amount: number } };
+in_seconds:    { ..Literal, suffix: "s", value: Seconds: { amount: number } };
+in_hours:      { ..Literal, suffix: "h", value: Hours: { amount: number } };
 ```

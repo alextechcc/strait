@@ -8,7 +8,7 @@ answers what the definition of `Name` lets you look at, and it is closed.
 
 ```graph
 Reading: { x: Int32, y: Int32, z: Int32 };
-export Reading = crate::Reading;          // your struct, with the store derived for it
+export Reading = crate::Reading;  // your struct, with the store derived for it
 ```
 
 Choosing a type does not stop the compiler from working out what is known. A known value

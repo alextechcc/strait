@@ -11,7 +11,7 @@ one, write a new one, copying the old and replacing what changes: `{ ..point, x:
 
 ```graph
 mirror: { p: Point, flipped: Point: { x: p.y, y: p.x } };
-there:  (mirror: { p: { x: 1, y: 2 } }).flipped;     // { x: 2, y: 1 }
+there:  (mirror: { p: { x: 1, y: 2 } }).flipped;  // { x: 2, y: 1 }
 ```
 
 **A struct is an interface.** Since a struct says only what is known, `HasArea` below is
@@ -23,7 +23,7 @@ Circle:  { r: Float64, area: r * r * 3.0 };
 Square:  { side: Float64, area: side * side };
 measure: { shape: HasArea, twice: shape.area * 2.0 };
 
-m1: (measure: { shape: Circle: { r: 1.float } }).twice;   // 6.0
+m1: (measure: { shape: Circle: { r: 1.float } }).twice;  // 6.0
 ```
 
 There are no methods. `area` is a field computed from its neighbours; a definition that

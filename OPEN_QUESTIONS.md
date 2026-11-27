@@ -4561,6 +4561,63 @@ to look it up
 
 ---
 
+## 91. What a notebook cell shows when its value is large (proposed 2026-11-26; built as recommended, open)
+
+**What it is.** A code cell of the web REPL shows the value of its last statement, as IPython
+shows the value of a cell's last expression: `x: 3` shows `3`, and `x: 3;` (with its `;`)
+shows nothing. The examples (`crates/graph-web/examples/*.graph`) are programs typed into
+the notebook a few statements a cell, so each cell ends with a statement written with its
+`;`, and the notebook takes that `;` off to show it. Some of those statements define values
+far too large to explain anything shown whole: a component, or a struct of a dozen fields.
+Until now an example said so in the program itself, with a comment after the `;`:
+
+```graph
+banner: Component: { show_user: UserProfile, current: Str,
+    view: header: { body: ["Signed in as ", show_user: { user_id: current }] } };  // quiet
+```
+
+The notebook read `// quiet` and kept the `;`, so the cell showed nothing. Eight statements
+of three examples (the reactive page, the plain page, the sensor) had one. A comment that
+changes what a tool does is a hidden mechanism: the program carries text about how one
+viewer shows it, and a reader cannot tell it from a remark.
+
+**What other notebooks do.** IPython shows nothing for a statement (`x = 3`, `def f(): …`)
+and the value of an expression; a long value is shown whole, and the front end scrolls or
+collapses the output area past a height (Jupyter's "scrolled" outputs, a setting of the
+viewer, not of the code). Observable shows every cell's value, an object collapsed to one
+line (`Object {a: 1, b: …}`) that is opened by a click. Mathematica shows a large value
+"Short" (`<<12>>` for the parts left out) with a button to show more.
+
+**Options.**
+
+- (a) **Fold by size** (what the page now does): every cell shows its last statement's
+  value; one that takes more than a dozen lines laid out (or 800 characters) is shown folded to its outline,
+  its kind and the names of its fields (`Component: { show_user, current, view }  ▸ 31
+  lines`), opened by a click or the cell's ▸. Nothing is written in the program; a reader
+  sees at once what the name is. A value of 12 lines or fewer is shown as before.
+- (b) **Sets of many values show nothing:** a statement whose name is not one value (a
+  component waiting for its fields, a type) is a definition, like IPython's `def`, and shows
+  nothing. Smaller, but the tour shows sets on purpose (`Teen: in 13..=19;` shows the set),
+  and a large struct value (`page: { … }`, which is one value once the inputs are given)
+  would still be shown whole.
+- (c) **Keep a marker, as data:** a notebook setting of the example (`Example::show`, which
+  already lists the names to show for one example) rather than a comment in the program.
+  Keeps the program clean, but each example has to name what to hide, and a cell typed by a
+  reader is never folded.
+
+**Consequences.** (a) needs nothing in programs and treats a reader's own cells like the
+examples'; its one rule (a size) is a choice of the viewer, like Jupyter's scrolled height.
+(b) is a rule about the language's values in a viewer, and leaves the large values. (c)
+moves the mechanism out of the program but keeps it per example.
+
+**Recommendation:** (a), with (b) not taken. Built: `outlineOf`/`showResult` in
+`crates/graph-web/src/page.html` (FOLD_LINES = 12), and the `// quiet` rule taken out of
+`examples.rs` (a comment after the `;` no longer changes what a cell shows); the eight
+markers are gone. Open for the designer: the size, and whether a value that waits for its
+inputs (shown as "waiting for its inputs…") should also start folded.
+
+---
+
 ## Decided 2026-11-25 (the designer): syntax as data, the postlude, editions; queued write-ups
 
 Recorded from the designer's answers (relayed through the second coordinating session). Detail

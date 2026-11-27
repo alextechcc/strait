@@ -72,6 +72,15 @@ fn warm_main() -> i32 {
             if std::env::var_os("FLOW_TIMES").is_some() {
                 eprintln!("warm: resident {} MB, processor {} s", crate::live::resident() >> 20, cpu_seconds());
             }
+            // past its memory, what it keeps is let go first (all but the program compiled
+            // last) and the memory freed given back: a worker that is then under it stays
+            // warm, with the library read and checked
+            if crate::live::resident() > memory {
+                shrink(memory);
+                if std::env::var_os("FLOW_TIMES").is_some() {
+                    eprintln!("warm: let go, resident {} MB", crate::live::resident() >> 20);
+                }
+            }
             if writeln!(stdout, "{answer}").and_then(|_| stdout.flush()).is_err()
                 || out.is_err()
                 || crate::live::resident() > memory
@@ -87,6 +96,34 @@ fn warm_main() -> i32 {
         .ok()
         .and_then(|h| h.join().ok())
         .map_or(2, |_| 0)
+}
+
+/// What a warm worker keeps let go of, the programs compiled first first, until it holds
+/// `memory` bytes or less, the memory freed given back to the system each time.
+fn shrink(memory: u64) {
+    let give_back = || {
+        // SAFETY: malloc_trim only gives free memory back to the system
+        #[cfg(target_os = "linux")]
+        unsafe {
+            libc::malloc_trim(0);
+        }
+    };
+    crate::values::forget_loaded();
+    give_back();
+    while crate::live::resident() > memory {
+        let gone = PROGRAMS.with(|p| {
+            let mut p = p.borrow_mut();
+            let old = p.order.pop_front();
+            if let Some(old) = &old {
+                p.by_text.remove(old);
+            }
+            old.is_some()
+        });
+        if !gone {
+            break;
+        }
+        give_back();
+    }
 }
 
 /// The processor time this process has taken, in seconds.
@@ -262,7 +299,11 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             Ok(json!({ "rust": whole, "types": types, "impls": impls }))
         }
         "runner_rust" => {
-            Ok(match graph_repl::runner::runner_rust(&src, crate::files()) {
+            // the Rust panes' expansion too, made of the same lowering (`expand_text` keeps
+            // it): one job lowers the program once
+            let (whole, types, impls) = graph_repl::repl::rust_split(&src, crate::files());
+            let panes = json!({ "rust": whole, "types": types, "impls": impls });
+            let mut v = match graph_repl::runner::runner_rust(&src, crate::files()) {
                 Ok(r) => {
                     // the program's inputs that no struct Rust runs takes are parameters of the
                     // generated cells all the same, each with a Rust type its editor's values fit
@@ -293,7 +334,9 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
                     })
                 }
                 Err(e) => json!({ "error": e, "kinds": kinds_json(&graph_codegen::runner::kinds(&[], &Default::default())) }),
-            })
+            };
+            v["panes"] = panes;
+            Ok(v)
         }
         "flow" => crate::flow::flow_job(&src, &text("exported"), &strs(&job["names"]), &job["questions"], &job["given"], &cells_of(&job["cells"]), &job["known"]),
         "rust_for" => {
@@ -307,7 +350,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             let cells = cells_of(&job["cells"]);
             // the pages that keep state, each with what it kept (by cell id)
             let kept: notebook::Kept = serde_json::from_value(job["pages"].clone()).unwrap_or_default();
-            let run = notebook::run_keeping(&text("base"), cells, &kept);
+            let run = notebook::run_answering(&text("base"), cells, &kept, &strs(&job["only"]));
             Ok(json!({
                 "cells": run.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
                 "results": run.results.iter().map(cell_result_json).collect::<Vec<_>>(),

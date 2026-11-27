@@ -22,14 +22,14 @@
 
 /// The dimensions of a unit: the power of each SI base unit in it (metres, kilograms,
 /// seconds, amperes, kelvins, moles, candelas). A speed is `m: 1, s: -1`.
-Dims:    { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
+Dims: { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
 /// The dimensions of a plain number: every power 0. Others are written from it with `..`.
 no_dims: Dims: { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0 };
 
 /// A unit: its dimensions, and how an amount in it is written in the SI unit of those
 /// dimensions, `amount * scale + offset` (a kilometre's `scale` is 1000; degrees Celsius
 /// have an `offset` of 273.15).
-Unit:     { dims: Dims, scale: Rational: > 0, offset: Rational, short_name: Str };
+Unit: { dims: Dims, scale: Rational: > 0, offset: Rational, short_name: Str };
 /// An amount in a unit. Two quantities add, subtract and compare only when their
 /// dimensions are the same; they multiply and divide into a quantity of new dimensions.
 ///
@@ -56,12 +56,12 @@ Temperature: Quantity: { dims: temperature_dims };
 
 /// The units this file defines; another is written the same way, as a struct with
 /// `dims`, `scale`, `offset` and `short_name`.
-metre:     { dims: length_dims,      scale: 1,    offset: 0,      short_name: "m" };
-kilometre: { dims: length_dims,      scale: 1000, offset: 0,      short_name: "km" };
-second:    { dims: time_dims,        scale: 1,    offset: 0,      short_name: "s" };
-hour:      { dims: time_dims,        scale: 3600, offset: 0,      short_name: "h" };
-kelvin:    { dims: temperature_dims, scale: 1,    offset: 0,      short_name: "K" };
-celsius:   { dims: temperature_dims, scale: 1,    offset: 273.15, short_name: "°C" };
+metre:     { dims: length_dims, scale: 1, offset: 0, short_name: "m" };
+kilometre: { dims: length_dims, scale: 1000, offset: 0, short_name: "km" };
+second:    { dims: time_dims, scale: 1, offset: 0, short_name: "s" };
+hour:      { dims: time_dims, scale: 3600, offset: 0, short_name: "h" };
+kelvin:    { dims: temperature_dims, scale: 1, offset: 0, short_name: "K" };
+celsius:   { dims: temperature_dims, scale: 1, offset: 273.15, short_name: "°C" };
 
 /// The quantities in one unit: give an `amount`.
 ///
@@ -81,17 +81,19 @@ DegreesC:   Temperature: { unit: celsius };
 /// (5km + 300m).amount
 /// (90s).unit.short_name
 /// ```
-in_metres:     { ..Literal, suffix: "m",  value: Metres: { amount: number } };
+in_metres:     { ..Literal, suffix: "m", value: Metres: { amount: number } };
 in_kilometres: { ..Literal, suffix: "km", value: Kilometres: { amount: number } };
-in_seconds:    { ..Literal, suffix: "s",  value: Seconds: { amount: number } };
-in_hours:      { ..Literal, suffix: "h",  value: Hours: { amount: number } };
+in_seconds:    { ..Literal, suffix: "s", value: Seconds: { amount: number } };
+in_hours:      { ..Literal, suffix: "h", value: Hours: { amount: number } };
 
 Quantity: {
-    add: { left: _, right: _,
+    add: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [a: Quantity, b: Quantity] => Quantity: {
                 ..a,
-                dims:   a.dims: b.dims,       // a length and a time leave nothing
+                dims: a.dims: b.dims,  // a length and a time leave nothing
                 amount: a.amount + (
                     b.amount * b.unit.scale + b.unit.offset - a.unit.offset
                 ) / a.unit.scale,
@@ -100,11 +102,13 @@ Quantity: {
         },
     },
 
-    sub: { left: _, right: _,
+    sub: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [a: Quantity, b: Quantity] => Quantity: {
                 ..a,
-                dims:   a.dims: b.dims,
+                dims: a.dims: b.dims,
                 amount: a.amount - (
                     b.amount * b.unit.scale + b.unit.offset - a.unit.offset
                 ) / a.unit.scale,
@@ -113,34 +117,38 @@ Quantity: {
         },
     },
 
-    mul: { left: _, right: _,
+    mul: {
+        left:  _,
+        right: _,
         value: match [left, right] {
-            [a: Quantity: { unit: { offset: 0 } },
-             b: Quantity: { unit: { offset: 0 } }] => Quantity: {
+            [
+                a: Quantity: { unit: { offset: 0 } },
+                b: Quantity: { unit: { offset: 0 } },
+            ] => Quantity: {
                 unit: {
-                    dims: {
-                        k: x + y for k: x in a.dims, k: y in b.dims
-                    },
+                    dims:       { k: x + y for k: x in a.dims, k: y in b.dims },
                     scale:      a.unit.scale * b.unit.scale,
                     offset:     0,
                     short_name: f"{a.unit.short_name}·{b.unit.short_name}",
                 },
                 amount: a.amount * b.amount,
             },
-            [a: Quantity, n: Numeric]  => Quantity: { ..a, amount: a.amount * n },
-            [n: Numeric,  a: Quantity] => a * n,
-            _                            => never,
+            [a: Quantity, n: Numeric] => Quantity: { ..a, amount: a.amount * n },
+            [n: Numeric, a: Quantity] => a * n,
+            _ => never,
         },
     },
 
-    div: { left: _, right: _,
+    div: {
+        left:  _,
+        right: _,
         value: match [left, right] {
-            [a: Quantity: { unit: { offset: 0 } },
-             b: Quantity: { unit: { offset: 0 } }] => Quantity: {
+            [
+                a: Quantity: { unit: { offset: 0 } },
+                b: Quantity: { unit: { offset: 0 } },
+            ] => Quantity: {
                 unit: {
-                    dims: {
-                        k: x - y for k: x in a.dims, k: y in b.dims
-                    },
+                    dims:       { k: x - y for k: x in a.dims, k: y in b.dims },
                     scale:      a.unit.scale / b.unit.scale,
                     offset:     0,
                     short_name: f"{a.unit.short_name}/{b.unit.short_name}",
@@ -148,11 +156,13 @@ Quantity: {
                 amount: a.amount / b.amount,
             },
             [a: Quantity, n: Numeric] => Quantity: { ..a, amount: a.amount / n },
-            _                           => never,
+            _ => never,
         },
     },
 
-    cmp: { left: _, right: _,
+    cmp: {
+        left:  _,
+        right: _,
         value: match [left, right] {
             [a: Quantity, b: Quantity] => match (a - b).amount {
                 < 0  => Less,
@@ -164,10 +174,11 @@ Quantity: {
         },
     },
 
-    neg: { of: _,
+    neg: {
+        of: _,
         value: match of {
             a: Quantity => Quantity: { ..a, amount: -a.amount },
-            _            => never,
+            _           => never,
         },
     },
 };
@@ -178,13 +189,14 @@ Quantity: {
 /// (convert: { from: Kilometres: { amount: 2 }, to: metre }).value.amount
 /// (convert: { from: DegreesC: { amount: 100 }, to: kelvin }).value.amount
 /// ```
-convert: { from: Quantity, to: Unit,
+convert: {
+    from: Quantity,
+    to:   Unit,
     value: Quantity: {
         ..from,
         unit:   to,
-        dims:   from.dims,            // and so also to.dims: the two must agree
-        amount: (from.amount * from.unit.scale + from.unit.offset - to.offset)
-                / to.scale,
+        dims:   from.dims,  // and so also to.dims: the two must agree
+        amount: (from.amount * from.unit.scale + from.unit.offset - to.offset) / to.scale,
     },
 };
 
@@ -198,7 +210,10 @@ convert: { from: Quantity, to: Unit,
 /// };
 /// near.value
 /// ```
-close: { a: Quantity, b: Quantity, within: Quantity,
-    gap:   a - b,
-    value: gap.amount.abs <= (convert: { from: within, to: gap.unit }).value.amount,
+close: {
+    a:      Quantity,
+    b:      Quantity,
+    within: Quantity,
+    gap:    a - b,
+    value:  gap.amount.abs <= (convert: { from: within, to: gap.unit }).value.amount,
 };

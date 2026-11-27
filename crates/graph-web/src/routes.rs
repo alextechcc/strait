@@ -182,7 +182,7 @@ impl App {
             ("POST", "/api/flow") => self.flow(&mut s, &form(&req.body)),
             ("POST", "/api/run") => self.run(&mut s, &form(&req.body)),
             ("GET", "/api/steps") => self.steps(&s, get(&form(&req.query), "name").unwrap_or("")),
-            ("GET", "/api/rust") => self.rust(&s),
+            ("GET", "/api/rust") => self.rust(&mut s),
             ("GET", "/api/rust_for") => {
                 let q = form(&req.query);
                 let name = get(&q, "name").unwrap_or("").to_string();
@@ -214,7 +214,22 @@ impl App {
                         Err(e) => return Response::json(json!({ "error": e })),
                     }
                 }
-                self.notebook(&mut s, get(&f, "cells").unwrap_or("[]"), get(&f, "asks").unwrap_or("[]"))
+                self.notebook(&mut s, get(&f, "cells").unwrap_or("[]"), get(&f, "asks").unwrap_or("[]"), get(&f, "only_asks") == Some("1"))
+            }
+            // a cell's text laid out by the language's layout (book: Style), when the laid out
+            // text means the same; else `error` says why it is left as it is
+            ("POST", "/api/format") => {
+                let f = form(&req.body);
+                let code = get(&f, "code").unwrap_or("");
+                if code.len() > self.limits.max_program {
+                    return Response::json(json!({ "error": "the text is too long" }));
+                }
+                let laid = graph_syntax::format::format(code);
+                let laid = if code.ends_with('\n') { laid } else { laid.trim_end_matches('\n').to_string() };
+                match graph_syntax::format::same_meaning(code, &laid) {
+                    Ok(()) => Response::json(json!({ "code": laid })),
+                    Err(why) => Response::json(json!({ "error": why })),
+                }
             }
             ("GET", "/api/tree") => {
                 let q = form(&req.query);
@@ -482,7 +497,10 @@ impl App {
 
     /// Runs the notebook: every cell's statements make the program, and each cell's result
     /// is worked out again; `changed` says which differ from the last run.
-    pub(crate) fn notebook(&self, s: &mut Session, cells: &str, asks: &str) -> Response {
+    /// `/api/notebook`: the cells run (`cells`), with the Application tab's questions
+    /// (`asks`); with `only_asks`, the cells are those of the run before and only the
+    /// questions are answered (the cells' answers of that run stand).
+    pub(crate) fn notebook(&self, s: &mut Session, cells: &str, asks: &str, only_asks: bool) -> Response {
         let mut cells: Value = match serde_json::from_str(cells) {
             Ok(v @ Value::Array(_)) => v,
             _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
@@ -525,7 +543,13 @@ impl App {
         // each page that keeps state is drawn with what it kept
         let pages: serde_json::Map<String, Value> =
             lock(&s.live).pages.iter().map(|(id, l)| (id.clone(), l["states"].clone())).collect();
-        let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells, "pages": pages });
+        // (only the questions: when the cells are those the session ran last)
+        let same_cells = cells.as_array().is_some_and(|a| {
+            let own: Vec<&Value> = a.iter().filter(|c| !c["id"].as_str().is_some_and(is_ask)).collect();
+            own.len() == s.cells.len() && own.iter().zip(s.cells.iter()).all(|(c, o)| c["id"] == o.id.as_str() && c["code"] == o.code.as_str())
+        });
+        let only: Vec<String> = if only_asks && same_cells && !asked.is_empty() { asked.iter().map(|c| c.id.clone()).collect() } else { Vec::new() };
+        let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells, "pages": pages, "only": only });
         match self.job_for(s, job) {
             Ok(v) => {
                 let asked_id = |c: &Value| c["id"].as_str().is_some_and(is_ask);
@@ -545,7 +569,10 @@ impl App {
                 let mut results = Vec::new();
                 let live = s.live.clone();
                 let mut live = lock(&live);
-                live.pages.clear();
+                // (the pages of the cells stay when only the questions were answered)
+                if only.is_empty() {
+                    live.pages.clear();
+                }
                 live.tabs = json!(s.tabs.iter().map(|t| json!([t.name, t.text()])).collect::<Vec<_>>());
                 for mut r in v["results"].as_array().cloned().unwrap_or_default() {
                     let id = r["id"].as_str().unwrap_or("").to_string();
@@ -581,7 +608,7 @@ impl App {
                         c["docs"] = json!(true);
                     }
                 }
-                Response::json(json!({ "cells": cells, "results": results }))
+                Response::json(json!({ "cells": cells, "results": results, "only_asks": !only.is_empty() }))
             }
             Err(e) => Response::json(json!({ "error": e })),
         }
@@ -702,9 +729,32 @@ impl App {
         Response::json(v)
     }
 
-    pub(crate) fn rust(&self, s: &Session) -> Response {
-        match self.job_for(s, json!({ "job": "rust", "src": s.repl.program_text() })) {
-            Ok(v) => Response::json(v),
+    /// The Rust panes' whole expansion, worked out again only when the program or its tabs
+    /// change (the panes ask after every run of the notebook).
+    pub(crate) fn rust(&self, s: &mut Session) -> Response {
+        let src = s.repl.program_text();
+        let tabs: Vec<(String, String)> = s.tabs.iter().map(|t| (t.name.clone(), t.text())).collect();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&(&src, &tabs), &mut h);
+        let key = std::hash::Hasher::finish(&h);
+        if let Some((k, v)) = &s.rust {
+            if *k == key {
+                return Response::json(v.clone());
+            }
+        }
+        // (made with the runner's Rust, in the same job: the program is lowered once)
+        let with_runner = self.runner_rust_of(s);
+        if with_runner["panes"].is_object() {
+            let v = with_runner["panes"].clone();
+            s.rust = Some((key, v.clone()));
+            return Response::json(v);
+        }
+        match self.job_for(s, json!({ "job": "rust", "src": src })) {
+            Ok(v) => {
+                s.rust = Some((key, v.clone()));
+                Response::json(v)
+            }
+            // (a job given up is no answer about the program: asked again next time)
             Err(e) => Response::json(json!({ "rust": "", "error": e })),
         }
     }

@@ -93,7 +93,7 @@ Framed: [Str, ..Ints, Bool];
 //! `in` makes a set from a list: its members.
 
 primes: [2, 3, 5, 7];
-Prime:  in primes;          // the same set as 2 | 3 | 5 | 7
+Prime:  in primes;  // the same set as 2 | 3 | 5 | 7
 
 //! ```
 //! 7 is Prime

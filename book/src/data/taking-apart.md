@@ -7,11 +7,11 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 `name: …` statement is the simplest case: a pattern that is one name.
 
 ```graph
-[one, two]:         pair;           // one is 10, two is 20
-[head, ..tail]:     longer;         // head is 1, tail is [2, 10, 20]
+[one, two]: pair;                   // one is 10, two is 20
+[head, ..tail]: longer;             // head is 1, tail is [2, 10, 20]
 { x: left, y: up }: point;          // left is 3, up is 4
-{ x: across }:      point;          // only the field wanted
-{ y }:              point;          // y is 4: `{ y }` names the field `y` as `y`
+{ x: across }: point;               // only the field wanted
+{ y }: point;                       // y is 4: `{ y }` names the field `y` as `y`
 [[a, b], { y: c }]: [pair, point];  // patterns nest
 ```
 

@@ -9,7 +9,8 @@
 //! `sign` gives a word for a number: which arm `n` fits decides it.
 
 /// The sign of a number, as a word.
-sign: { n: Int32,
+sign: {
+    n: Int32,
     word: match n {
         0   => "zero",
         > 0 => "positive",
@@ -33,11 +34,12 @@ word:  minus.word;
 //! something wide (any `Int32`) becomes something narrower (an `Int8`).
 
 /// A number pressed into an `Int8`: kept when it fits, else the nearest end.
-clamp: { n: Int32,
+clamp: {
+    n: Int32,
     value: Int8: match n {
         m: Int8 => m,
-        > 127    => 127,
-        _        => -128,
+        > 127   => 127,
+        _       => -128,
     },
 };
 
@@ -56,12 +58,7 @@ loud: 127;
 tag Odd;
 
 /// Half of a number, or `Odd` when it has no whole half.
-half: { n: Int,
-    value: match n % 2 {
-        0 => n / 2,
-        _ => Odd,
-    },
-};
+half: { n: Int, value: match n % 2 { 0 => n / 2, _ => Odd } };
 
 //! ```
 //! (half: { n: 10 }).value

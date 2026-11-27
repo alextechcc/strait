@@ -6,11 +6,11 @@ The machine has no heap. The samples of one step, and the events of one step, ar
 in fixed pools ([Stores](../library/stores.md)):
 
 ```graph
-Window:  [UInt16; <= 8];
+Window: [UInt16; <= 8];
 export Window = graph_std::PoolVec<u16, 8>;
 
-Event:   { level: Str, message: Str };
-Events:  [Event; <= 2];
+Event:  { level: Str, message: Str };
+Events: [Event; <= 2];
 export Events = graph_std::PoolVec<Event, 2>;
 ```
 

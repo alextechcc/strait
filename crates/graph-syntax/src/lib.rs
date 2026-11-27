@@ -9,6 +9,7 @@ pub mod book;
 mod error;
 pub use error::{Error, Fix};
 pub mod fmtspec;
+pub mod format;
 
 /// The tokens of a program's text. Inside `graph!` the text is read by Rust's own tokenizer,
 /// which refuses `f"…"` and `t"…"` (Rust reserves such prefixes): there a space is put after

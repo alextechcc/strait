@@ -5,8 +5,8 @@ Fields written from other fields of the same struct, after [Structs say what is 
 A field may be written from the other fields of its struct:
 
 ```graph
-room:  { w: 3, h: 4, area: w * h };
-room_area: room.area;   // 12
+room:      { w: 3, h: 4, area: w * h };
+room_area: room.area;  // 12
 ```
 
 `w` and `h` are **given**. `area` is **computed**: it follows from the others. It is an
@@ -19,7 +19,7 @@ this struct, of a struct around it, and a path starting from one, like `p.y`. A 
 defined outside every struct, like `Int32` or `Adult`, means its whole set.
 
 ```graph
-T: { a: Int32, b: a, c: a - b };         // b is what a holds, so c is always 0
+T: { a: Int32, b: a, c: a - b };  // b is what a holds, so c is always 0
 ```
 
 `b` is not some other `Int32`: it is the one `a` holds. When a field holds a set, as

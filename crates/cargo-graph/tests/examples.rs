@@ -39,10 +39,10 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("examples/refused/two_ways.graph", "E-PATTERN", 18),
     // not built yet: the users, a map given by pairs whose ids are `UserId`s (a regex) and
     // names `UserName`s, would be tested entry by entry at the door (book/src/limits)
-    ("crates/graph-web/examples/page_notebook.graph", "E-UNSUPPORTED", 104),
+    ("crates/graph-web/examples/page_notebook.graph", "E-UNSUPPORTED", 125),
     // not built yet: a page that keeps state (a `Reducer`) has no Rust form; this flips
     // when it does (book/src/limits)
-    ("crates/graph-web/examples/todomvc.graph", "E-UNSUPPORTED", 310),
+    ("crates/graph-web/examples/todomvc.graph", "E-UNSUPPORTED", 438),
     ("examples/refused/unknown_name.graph", "E-NAME", 15),
 ];
 

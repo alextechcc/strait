@@ -122,7 +122,7 @@ pub(crate) fn program_inputs(
 
 /// The path a question names, when it only names a value: a name, or fields of one
 /// (`Page.html`).
-fn value_path(question: &str) -> Option<String> {
+pub(crate) fn value_path(question: &str) -> Option<String> {
     use graph_syntax::book::ExprKind;
     fn path(e: &graph_syntax::book::Expr) -> Option<String> {
         match &e.kind {
@@ -139,6 +139,11 @@ thread_local! {
     /// with no value given, by the files `include` reads, the program's text and the name
     /// (`tree_job`).
     static LOADED: std::cell::RefCell<HashMap<(usize, String, String), Value>> = Default::default();
+}
+
+/// The trees kept (`LOADED`), let go of.
+pub(crate) fn forget_loaded() {
+    LOADED.with(|l| l.borrow_mut().clear());
 }
 
 /// The notebook in runtime: every name of the program as a tree of values, with the values

@@ -5,9 +5,9 @@ The library's definition of a list.
 Every list ([Data structures](../data/README.md)) is an ordinary definition:
 
 ```graph
-Empty:  { len: 0 };
-Cons:   { first: _, rest: List, len: rest.len + 1 };
-List:   Empty | Cons;
+Empty: { len: 0 };
+Cons:  { first: _, rest: List, len: rest.len + 1 };
+List:  Empty | Cons;
 ```
 
 `List` mentions itself, and holds what can be built from it in finitely many steps
@@ -19,7 +19,7 @@ list ends, and its `len` is a whole number. `List` is `[_; _]`, and `List: { len
 write out with `first` and `rest` is a list when you say which shape it is, at each level:
 
 ```graph
-written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };   // [10, 20]
+written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };  // [10, 20]
 ```
 
 Saying only `List: { first: 10, … }` is not enough: structs are open, so `{ len: 0 }` does

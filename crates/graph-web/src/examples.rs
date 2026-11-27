@@ -4,7 +4,7 @@
 //!
 //! Each is written as a literate notebook (`example_notebook`): its `//!` prose becomes
 //! Markdown cells, and its statements, a few at a time, code cells between them, each
-//! showing the value of its last statement (unless a `// quiet` comment follows its `;`).
+//! showing the value of its last statement.
 //! `.graph` files stay programs: comments do not change what they mean, so `cargo graph lint`
 //! reads them as they are. `.repl` examples may also contain REPL inspection commands.
 
@@ -223,9 +223,9 @@ impl ExampleCell {
 /// - a code cell shows the value of its last statement, as IPython's rule has it: when that
 ///   statement defines names, it is written without its `;` (which the notebook reads as
 ///   the same statement, shown). A cell that ends with `tag`, `include`, `export` or
-///   `extern` shows nothing, and so does one whose last `;` is followed by a `// quiet`
-///   comment (`sidebar: Component: { … };  // quiet: a large struct`): the example keeps
-///   its `;`, as a reader would type it to see nothing. A cell that ends with an input's
+///   `extern` shows nothing. A value too large to read at a glance is shown folded to its
+///   outline by the page (OPEN_QUESTIONS 91), so nothing in the program says what to show.
+///   A cell that ends with an input's
 ///   statement (a name written as a set and nothing more that the program takes as a
 ///   value: `alarm: Bool;`) shows nothing either: the input has its control at that cell,
 ///   and its value is the one given there.
@@ -474,9 +474,6 @@ fn literate_cells(source: &str, show: Option<&[&str]>) -> Vec<ExampleCell> {
 
 /// A code cell that shows its last statement: written without its `;` when that statement
 /// defines names (not `tag`, `include`, `export` or `extern`, which define no value to show).
-/// A statement whose `;` is followed on its line by a `// quiet` comment keeps its `;`, and
-/// the cell shows nothing: the example's way of not showing a value too large to explain
-/// anything (a component, a big struct).
 fn shown(cell: &str, inputs: &[String]) -> String {
     let Some((_, last)) = statements(cell).pop() else {
         return cell.to_string();
@@ -525,11 +522,6 @@ fn shown(cell: &str, inputs: &[String]) -> String {
     let Some(i) = at else {
         return cell.to_string();
     };
-    // `; // quiet…`: the example asks for the cell to be typed as written, showing nothing
-    let after: String = cs[i + 1..].iter().take_while(|c| **c != '\n').collect();
-    if after.trim_start().starts_with("// quiet") {
-        return cell.to_string();
-    }
     cs[..i].iter().chain(&cs[i + 1..]).collect()
 }
 
@@ -760,23 +752,18 @@ tag Odd;
             shown("p: {\n  x: 1,\n};\n// after", &[]),
             "p: {\n  x: 1,\n}\n// after"
         );
-        for quiet in [
+        for none in [
             "tag Odd;",
             "export scale;",
             "include \"units.graph\";",
             "extern Order;",
         ] {
-            assert_eq!(shown(quiet, &[]), quiet);
+            assert_eq!(shown(none, &[]), none);
         }
-        // a `// quiet` comment after the `;` keeps it: the cell shows nothing
-        for quiet in [
-            "a: 1;\nb: { x: a };  // quiet: a large struct",
-            "b: {\n  x: 1,\n}; // quiet\n// after",
-        ] {
-            assert_eq!(shown(quiet, &[]), quiet);
-        }
-        // any other comment there does not
+        // a comment after the `;` does not keep it: what to show is not written in the
+        // program
         assert_eq!(shown("b: 2; // two", &[]), "b: 2 // two");
+        assert_eq!(shown("a: 1;\nb: { x: a };  // a large struct", &[]), "a: 1;\nb: { x: a }  // a large struct");
         // an expression already shown is left as it is
         assert_eq!(shown("a: 1;\na + 1", &[]), "a: 1;\na + 1");
         // a cell that ends with an input's statement shows nothing: the input's control is there

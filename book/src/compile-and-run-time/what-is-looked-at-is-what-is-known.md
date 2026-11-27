@@ -20,9 +20,6 @@ known to be when it is asked for it, [A REPL](../left/a-repl.md).)
   `{ op, text, reads }`, where `reads` holds the positions of the earlier steps it uses.
 
 ```graph
-trip:  { km: Float64, hours: Float64,
-    speed: km / hours,
-    fast:  speed > 100.0,
-};
+trip:  { km: Float64, hours: Float64, speed: km / hours, fast: speed > 100.0 };
 steps: trip.graph;
 ```

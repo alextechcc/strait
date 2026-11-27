@@ -5,15 +5,23 @@ Texts with holes kept as structs, for the notebook and for HTML.
 The library provides renderable templates as ordinary structs:
 
 ```graph
-Template: { text: Str, with: List,
+Template: {
+    text:    Str,
+    with:    List,
     value:   (format: { text, with }).value,
     display: value,
 };
-Html: { content_type: "text/html", text: Str, with: List,
-    html: (format: { text, with: [
-        match one { number: Numeric => number, _ => (html_part: { of: one }).html }
-        for one in ^with
-    ] }).value,
+Html: {
+    content_type: "text/html",
+    text:         Str,
+    with:         List,
+    html: (format: {
+        text,
+        with: [
+            match one { number: Numeric => number, _ => (html_part: { of: one }).html }
+            for one in ^with
+        ],
+    }).value,
     display: html,
 };
 ```
@@ -33,9 +41,9 @@ written (with its format, `{x:.1}`), an `Html` is put in as it is, and a list is
 members side by side:
 
 ```graph
-name: "Tom & Jerry";
-part: Html: t"<b>{name}</b>";           // part.html is "<b>Tom &amp; Jerry</b>"
-whole: Html: t"<p>{part}</p>";          // whole.html is "<p><b>Tom &amp; Jerry</b></p>"
+name:  "Tom & Jerry";
+part:  Html: t"<b>{name}</b>";  // part.html is "<b>Tom &amp; Jerry</b>"
+whole: Html: t"<p>{part}</p>";  // whole.html is "<p><b>Tom &amp; Jerry</b></p>"
 ```
 
 So a name a user typed is safe in a hole, and nothing is escaped twice: no program escapes a

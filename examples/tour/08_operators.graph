@@ -19,7 +19,9 @@ Vec2: { x: Rational, y: Rational };
 
 Vec2: {
     /// Two `Vec2`s added: `x` to `x` and `y` to `y`.
-    add: { left: Vec2, right: Vec2,
+    add: {
+        left:  Vec2,
+        right: Vec2,
         value: Vec2: { x: left.x + right.x, y: left.y + right.y },
     },
 };

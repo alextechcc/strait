@@ -1061,6 +1061,126 @@ pub fn rust_of(src: &str) -> String {
     rust_of_in(src, Files::Refused)
 }
 
+/// The Rust of a program that exports nothing itself, shown as if it exported each of its
+/// names that has a Rust form (whole, types, impls), with a comment first saying so and
+/// naming each name that has none, with the compiler's reason. `None` when the program
+/// exports a name, or does not parse (then `rust_of_in` says why).
+///
+/// Rust sees only what a program exports (section 12): this is what the Rust panes show of
+/// one that exports nothing, so that its types and logic are seen as they would be.
+pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, String)> {
+    use graph_syntax::book::Item;
+    let parsed = graph_syntax::book::parse_program_str(src).ok()?;
+    if parsed.items.iter().any(|i| matches!(i, Item::Export(_))) {
+        return None;
+    }
+    let mut names: Vec<String> = Vec::new();
+    for i in &parsed.items {
+        let n = match i {
+            Item::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
+            Item::Tag(t) => Some(t.name.name.clone()),
+            _ => None,
+        };
+        if let Some(n) = n {
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+    }
+    // (an included file may export names of its own: its Rust is all there is to show)
+    let own = rust_of_in(src, files);
+    let included = !own.trim().is_empty() && !own.starts_with("//") && !own.contains("compile_error");
+    if names.is_empty() {
+        return if included { None } else { Some((NOTHING_EXPORTED.into(), String::new(), String::new())) };
+    }
+    let names: Vec<String> = names.into_iter().take(SHOWN_EXPORTS).collect();
+    let (mut found, mut skipped) = (Vec::new(), Vec::new());
+    crate::runner::try_exports_keeping(src, files, &names, &mut found, &mut skipped, &|_, _| true, true);
+    let found: Vec<String> = names.iter().filter(|n| found.contains(n)).cloned().collect();
+    skipped.sort_by_key(|(n, _)| names.iter().position(|m| m == n));
+    let mut head = String::from(
+        "// This program exports nothing: Rust sees only what it exports (`export name;`, book\n\
+         // section 12).",
+    );
+    let file = if found.is_empty() {
+        None
+    } else {
+        let lines: String = found.iter().map(|n| format!("export {n};\n")).collect();
+        crate::runner::expansion(&format!("{src}\n{lines}"), files).ok()
+    };
+    match &file {
+        Some(_) => {
+            let list: Vec<String> = found.iter().map(|n| format!("`{n}`")).collect();
+            head.push_str(&format!(" Below is its Rust as if it exported {}.\n", list.join(", ")));
+        }
+        None => head.push_str(" None of its names has a Rust form.\n"),
+    }
+    for (n, why) in &skipped {
+        let why = why.lines().next().unwrap_or("").trim();
+        let why = why.strip_prefix(&format!("E-UNSUPPORTED: `{n}` is exported, but ")).unwrap_or(why);
+        head.push_str(&format!("// `{n}` has no Rust form: {why}\n"));
+    }
+    if names.len() == SHOWN_EXPORTS {
+        head.push_str(&format!("// (the first {SHOWN_EXPORTS} names only)\n"));
+    }
+    let Some(file) = file else {
+        return Some((head, String::new(), String::new()));
+    };
+    let (t, i) = split_kinds(&file);
+    let whole = format!("{head}\n{}", prettyplease::unparse(&file));
+    Some((whole, format!("{head}\n{t}"), format!("{head}\n{i}")))
+}
+
+/// The most names `rust_as_exported` tries.
+const SHOWN_EXPORTS: usize = 40;
+
+const NOTHING_EXPORTED: &str = "// nothing is exported: add `export name;` for each name Rust should see";
+
+/// How many expansions a thread keeps (`expand_text`).
+const EXPANSIONS_KEPT: usize = 16;
+
+thread_local! {
+    /// The expansions worked out last in this thread, by the files `include` reads and the
+    /// program's text, the one used last at the end.
+    static EXPANSIONS: std::cell::RefCell<Vec<((usize, usize, String), proc_macro2::TokenStream)>> = Default::default();
+}
+
+/// What `graph!` writes for a program's text (`graph_codegen::expand`, no tooling), or the
+/// error of its tokens. The same text with the same files is the same Rust: it is lowered
+/// once, and kept for the next ask (the Rust panes, the runner and the Rust of one name ask
+/// for the same program's Rust in turn).
+pub fn expand_text(program: &str, files: Files) -> Result<proc_macro2::TokenStream, String> {
+    let fk = match files {
+        Files::Read => (0, 0),
+        Files::Refused => (1, 0),
+        Files::Given(fs) => (2, fs.as_ptr() as usize),
+    };
+    let key = (fk.0, fk.1, program.to_string());
+    if let Some(out) = EXPANSIONS.with(|e| {
+        let mut e = e.borrow_mut();
+        let at = e.iter().position(|(k, _)| *k == key)?;
+        let kept = e.remove(at);
+        let out = kept.1.clone();
+        e.push(kept);
+        Some(out)
+    }) {
+        return Ok(out);
+    }
+    let ts: proc_macro2::TokenStream = program.parse().map_err(|e| format!("{e}"))?;
+    let out = graph_codegen::expand(
+        graph_compiler::Source::tokens(ts).files(files),
+        graph_codegen::Tooling::Without,
+    );
+    EXPANSIONS.with(|e| {
+        let mut e = e.borrow_mut();
+        if e.len() >= EXPANSIONS_KEPT {
+            e.remove(0);
+        }
+        e.push((key, out.clone()));
+    });
+    Ok(out)
+}
+
 /// `rust_of`, with `include` reading files or refused.
 pub fn rust_of_in(src: &str, files: Files) -> String {
     let ts: proc_macro2::TokenStream = match src.parse() {
@@ -1079,13 +1199,16 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
         })
         .unwrap_or(true);
     if !exports {
-        return "// nothing is exported: add `export name;` for each name Rust should see".into();
+        return NOTHING_EXPORTED.into();
     }
-    let out = graph_codegen::expand(
-        graph_compiler::Source::tokens(ts).files(files),
-        graph_codegen::Tooling::Without,
-    );
+    drop(ts);
+    let out = match expand_text(src, files) {
+        Ok(out) => out,
+        Err(e) => return format!("error: the program is not Rust tokens: {e}"),
+    };
     match syn::parse2::<syn::File>(out.clone()) {
+        // (an `include` of a file that exports nothing: nothing is exported either)
+        Ok(f) if f.items.is_empty() => NOTHING_EXPORTED.into(),
         Ok(f) => prettyplease::unparse(&f),
         Err(_) => out.to_string(),
     }
@@ -1367,13 +1490,7 @@ pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
     } else {
         format!("{src}\nexport {name};\n")
     };
-    let ts: proc_macro2::TokenStream = program
-        .parse()
-        .map_err(|e| format!("the program is not Rust tokens: {e}"))?;
-    let out = graph_codegen::expand(
-        graph_compiler::Source::tokens(ts).files(files),
-        graph_codegen::Tooling::Without,
-    );
+    let out = expand_text(&program, files).map_err(|e| format!("the program is not Rust tokens: {e}"))?;
     let file = syn::parse2::<syn::File>(out.clone()).map_err(|_| out.to_string())?;
     // an error the expansion carries (`compile_error!`) is the answer
     let text = out.to_string();
@@ -1471,10 +1588,9 @@ fn set_uses(src: &str, files: Files, name: &str) -> (String, Vec<String>) {
         }
     }
     program.push('\n');
-    let Ok(ts) = program.parse::<proc_macro2::TokenStream>() else {
+    let Ok(out) = expand_text(&program, files) else {
         return (String::new(), Vec::new());
     };
-    let out = graph_codegen::expand(graph_compiler::Source::tokens(ts).files(files), graph_codegen::Tooling::Without);
     if out.to_string().contains("compile_error") {
         // one of them has no Rust form: each alone, keeping those that have one
         if structs.len() > 1 {
@@ -1499,10 +1615,9 @@ fn set_uses(src: &str, files: Files, name: &str) -> (String, Vec<String>) {
 /// `set_uses` for one struct `t`, exported alone.
 fn set_uses_of(src: &str, files: Files, _name: &str, t: &str, fields: &[&(String, String)]) -> (String, Vec<String>) {
     let program = format!("{src}\nexport {t};\n");
-    let Ok(ts) = program.parse::<proc_macro2::TokenStream>() else {
+    let Ok(out) = expand_text(&program, files) else {
         return (String::new(), Vec::new());
     };
-    let out = graph_codegen::expand(graph_compiler::Source::tokens(ts).files(files), graph_codegen::Tooling::Without);
     if out.to_string().contains("compile_error") {
         return (String::new(), Vec::new());
     }
@@ -1705,6 +1820,9 @@ pub fn split_kinds(file: &syn::File) -> (String, String) {
 
 /// The Rust of a program (`rust_of_in`), and the same parted (`split_kinds`).
 pub fn rust_split(src: &str, files: Files) -> (String, String, String) {
+    if let Some(shown) = rust_as_exported(src, files) {
+        return shown;
+    }
     let whole = rust_of_in(src, files);
     match syn::parse_file(&whole) {
         Ok(f) => {

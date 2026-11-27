@@ -16,22 +16,18 @@ Count: 0..=999;
 counter: Fields: {
     count: Count,
     start: { count: 0 },
-    view:  div: { class: "counter", body: [
-        span: { body: f"{count}" },
-        // inside these braces `count` is the new count; `^count` is the count now
-        button: {
-            key:     "inc",
-            body:    "+1",
-            onclick: { count: [^count + 1, 999].min },
-        },
-        button: { key: "reset", body: "reset", onclick: { count: 0 } },
-    ] },
+    view: div: {
+        class: "counter",
+        body: [
+            span: { body: f"{count}" },
+            // inside these braces `count` is the new count; `^count` is the count now
+            button: { key: "inc", body: "+1", onclick: { count: [^count + 1, 999].min } },
+            button: { key: "reset", body: "reset", onclick: { count: 0 } },
+        ],
+    },
 };
 
-page: div: { id: "app", body: [
-    counter: { key: "a" },
-    counter: { key: "b" },
-] };
+page: div: { id: "app", body: [counter: { key: "a" }, counter: { key: "b" }] };
 ```
 
 This is `crates/graph/examples/state/fields.graph`, which `graph-html`'s tests run. Two
@@ -84,12 +80,9 @@ new list:
 todos: Fields: {
     items: [Str; _],
     start: { items: [] },
-    view:  div: { body: [
-        button: {
-            body:    "add",
-            onclick: { items: [..^items, f"task {^items.len + 1}"] },
-        },
-        ul: { body: [todo_row: { key: t, text: t } for t in items] },
+    view: div: { body: [
+        button: { body: "add", onclick: { items: [..^items, f"task {^items.len + 1}"] } },
+        ul:     { body: [todo_row: { key: t, text: t } for t in items] },
     ] },
 };
 
@@ -98,7 +91,7 @@ todo_row: Fields: {
     text:  Str,
     done:  Bool,
     start: { done: false },
-    view:  li: { body: [
+    view: li: { body: [
         text,
         button: {
             body:    match done { true => "undo", false => "done" },
@@ -132,9 +125,9 @@ check: (counter: { count: 41 }).view.body[1].onclick.count;
 check: 42;
 
 // a run of three clicks, each answer given to the next: +1, +1, reset
-one:    (counter: { count: 0 }).view.body[1].onclick.count;     // +1
-two:    (counter: { count: one }).view.body[1].onclick.count;   // +1
-three:  (counter: { count: two }).view.body[2].onclick.count;   // reset
+one:    (counter: { count: 0 }).view.body[1].onclick.count;    // +1
+two:    (counter: { count: one }).view.body[1].onclick.count;  // +1
+three:  (counter: { count: two }).view.body[2].onclick.count;  // reset
 clicks: [one, two, three];
 clicks: [1, 2, 0];
 ```

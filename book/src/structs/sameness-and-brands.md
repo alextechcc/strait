@@ -13,7 +13,7 @@ different definitions, and never equal:
 metres: here;
 feet:   here;
 Metres: { brand: metres, value: Float64 };
-Feet:   { brand: feet,   value: Float64 };
+Feet:   { brand: feet, value: Float64 };
 ```
 
 `tag Name;` is short for `Name: here;`: a value equal only to itself.

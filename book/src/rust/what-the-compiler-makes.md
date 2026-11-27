@@ -99,8 +99,10 @@ another as it is.
 ```graph
 Count: in 0..=99;
 level: Int32: >= 0;
-Byte: in 0..=255;
-export Count; export level; export Byte;
+Byte:  in 0..=255;
+export Count;
+export level;
+export Byte;
 ```
 
 ```rust

@@ -50,11 +50,9 @@ total: sums[xs.len];
 //! not a walk along a list (a tree, a search), this is the way.
 
 /// `n` factorial: 1 × 2 × … × n.
-fact: { n: Nat,
-    value: Int: match n {
-        0 | 1   => 1,
-        m: > 1 => m * (fact: { n: m - 1 }).value,
-    },
+fact: {
+    n:     Nat,
+    value: Int: match n { 0 | 1 => 1, m: > 1 => m * (fact: { n: m - 1 }).value },
 };
 
 f5: (fact: { n: 5 }).value;

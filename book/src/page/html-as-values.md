@@ -8,9 +8,7 @@ are its fields, and what is inside it is its field `body`.
 
 ```graph
 // not in the example: the library's own first example
-greeting: p: { class: "lead", body:
-    h1: { body: f"Hello {name}" },
-};
+greeting: p: { class: "lead", body: h1: { body: f"Hello {name}" } };
 ```
 
 `greeting` is `<p class="lead"><h1>Hello Ann</h1></p>`, as a value: a struct with three fields,
@@ -45,19 +43,32 @@ one (`Html: t"<b>{name}</b>"`), and so is every element: `Element` narrows `Html
 `greeting is Html` holds, and nothing says so again. Each has its text in the field `html`:
 
 ```graph
-Html: { content_type: "text/html", text: Str, with: List,
-    html: (format: { text, with: [
-        match one { number: Numeric => number, _ => (html_part: { of: one }).html }
-        for one in ^with
-    ] }).value,
-    display: html };
+Html: {
+    content_type: "text/html",
+    text:         Str,
+    with:         List,
+    html: (format: {
+        text,
+        with: [
+            match one { number: Numeric => number, _ => (html_part: { of: one }).html }
+            for one in ^with
+        ],
+    }).value,
+    display: html,
+};
 
-html_part: { of: _, html: Str: match of {
-    words: Str      => (esc: { of: words }).html,
-    number: Numeric => f"{number}",
-    many: List      => (join: { parts: [(html_part: { of: one }).html for one in many], by: "" }).text,
-    other            => (html_text: { of: other }).html,
-} };
+html_part: {
+    of: _,
+    html: Str: match of {
+        words: Str      => (esc: { of: words }).html,
+        number: Numeric => f"{number}",
+        many: List => (join: {
+            parts: [(html_part: { of: one }).html for one in many],
+            by:    "",
+        }).text,
+        other => (html_text: { of: other }).html,
+    },
+};
 
 html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
 ```
@@ -69,8 +80,9 @@ members side by side. An element is such a text with holes: its
 tags, with holes for its name, its attributes and what is inside it.
 
 ```graph
-Element: e: Html: { element: Str,
-    text: "<{}{}>{}</{}>",
+Element: e: Html: {
+    element: Str,
+    text:    "<{}{}>{}</{}>",
     with: [
         element,
         (attrs_of: { of: e }).attrs,
