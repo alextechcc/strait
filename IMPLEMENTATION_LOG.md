@@ -2878,7 +2878,19 @@ stages, each with the workspace's tests.
   included file that makes no `id` is a definition. Measured (debug build, graph-compiler at
   opt-level 2): a compile 190 ms → 25 ms; a click on a counter page (a panel sending to a
   counter) 0.85 s → 0.22 s; a todo added 70 ms with no rows, 290 ms with five (the rows are
-  walked and compared again for each event).
+  walked and compared again for each event). TodoMVC in the web REPL (debug server): its page
+  starts in about 4 s; events take 0.8 s to 3.9 s, growing by about 0.25 s with each event in
+  the log, and the page's process grows by about 50 MB an event (1.4 GB after 25 events:
+  every compile keeps what it made), so under a 2 GB cap the server's scope is killed after
+  a few dozen events. The generated `App` is the way out; until then the page child is
+  started afresh when it is past its memory (`fresh`), the events handed in again for at most
+  8 s.
+- **Merged `book-implementation-wip` (ev-fix):** keyed lists written in a body
+  (`ul: { body: keyed_rows: { rows } }`, watched as one part by `keyed_parts`) kept, with
+  plain nodes in what their watch remembers and rows that are things showing their views'
+  parts; an element's inside watched as one part when it holds elements each known by a key
+  (not a `keyed_rows`) stays; the hosts walk a `keyed_rows` by its `shown` after a
+  component's `view` (TodoMVC's list has fields named `rows` and `shown`).
 - **The web REPL:** a cell whose answer `is BrowserPage` runs the program as typed (without
   the notebook's questions) on events (`live::PageRun`): the first page, the events handed in
   again after an edit (8 s at most; those that no longer fit are left out and counted), the
