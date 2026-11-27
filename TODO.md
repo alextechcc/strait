@@ -53,6 +53,10 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
+- **A `Machine` that is also a `Sender` should send per step**, not per event received: today case 10 tests `events_in[-1] is (in on)` first (OPEN_QUESTIONS 99, choice 4). Fix in `events.graph`/the runtime and drop the test from case 10.
+- **`Machine.on` as a set** (`on: Push | Lock | Unlock`) instead of a list: blocked on question 95.
+- **Exact `before` for a `Machine` that reads other things** ("what a step sees"), and the runtime's cost (it recompiles per event).
+
 Built in the evaluator (2026-11-27): the library (`events.graph`: `Receiver`, `Sender`,
 `Watch`, `When`, `Machine`, the log, the outside world's entities) and the runtime
 (`graph_compiler::book::events::App`: `new`, `handle`, `reply`), cases 1 to 10 and 12.
