@@ -829,7 +829,7 @@ the book and built, with a test file per rule.
 
 ---
 
-## 45. How does a struct keep something from one pass to the next? (decided 2026-11-25: by narrowing the prelude's `Stateful`)
+## 45. How does a struct keep something from one pass to the next? (decided 2026-11-25: by narrowing the prelude's `Stateful`; superseded 2026-11-26 by "Events in, events out", after question 56)
 
 **What it is.** A program says what its names are; it never changes anything. Yet a counter
 must remember its count between two clicks. Something must link "what the program worked
@@ -1721,7 +1721,7 @@ maybe: (Optional: { of: Int32 }).value;      // Int32 | None
 
 ---
 
-## 55. How does anything happen? (effects, time and the outside world)
+## 55. How does anything happen? (effects, time and the outside world) (decided 2026-11-26: "Events in, events out", after question 56)
 
 **What this is about.** A program says what its names are. It cannot print, read a clock, ask a database or send a message; section 1 calls the language pure. A real program must do all of these. Today the pieces are spread over section 12 and the case studies, and they add up to a model that is never stated:
 
@@ -1757,7 +1757,7 @@ The open points: may an `extern` function do something (write a file, return the
 
 ---
 
-## 56. What is one `settle`? (instants, several inputs at once, and what "changed" means)
+## 56. What is one `settle`? (instants, several inputs at once, and what "changed" means) (superseded 2026-11-26: there is no `settle`; see "Events in, events out", below)
 
 **What this is about.** Section 12: Rust sets inputs with `set_…`, then `settle` "brings the outputs up to date, recomputing only what follows from what changed". For a `Stateful` struct (question 45), a settle is also the moment the pass before is given back as `last`. Several things about that moment are not said, and each changes what programs mean.
 
@@ -1796,6 +1796,36 @@ input. A value outside its own set never reaches the struct (its set is its Rust
 `update` tests is only what no single value can know (`lo <= hi`, `user: in ids`). `settle` stays
 the instant: it works out what the inputs given since the last one reach. Point 1 (is every
 settle a step) is as built.
+
+---
+
+## Decided 2026-11-26: events in, events out (supersedes questions 45, 55 and 56)
+
+Decided with the designer on paper; **building it is paused** until the designer lifts the
+pause. The full design, with twelve worked cases, is the design page "Events In, Events Out".
+
+- **The whole interface to Rust is events in, events out.** `App::new()` hands in the event
+  `Start`; `app.handle(e)` hands in one event and returns the events addressed to the outside
+  world (`files`, `clock`, `browser`, and connections that arrive inside events). Rust never
+  reads the program's fields, and there is no `settle`.
+- **I/O is a request out and a reply in**; waiting is a state (the newest event is the
+  request). Time is an event (`Tick`, from a timer asked of `clock`).
+- **Events.** `Event: { id: Id }` is any kind; a sent event also carries `to: Address`
+  (`Increment: { to: counter }`); there is no separate message type. `events` is the log.
+- **Receiving and sending.** `Listener: { listens_to, events_in }`; `Recipient` hears what is
+  addressed to its own `id`; `Sender: { events_in, events_out }`, where `events_out` is what
+  the newest event sends, sent each time `events_in` gains an event. Events sent inside the
+  program are handled in the same `handle`, after the event that caused them, breadth first:
+  a queue drained per handed-in event, with no settling.
+- **State.** `Machine` replaces `Stateful`: `last` is the list of the value's earlier versions,
+  newest first (`last[1]` is the value before its own newest event); the value itself is the
+  current state. A count is not a `Machine` (`events_in.len`).
+- **Identity.** `id` is one value unique to where it is written; `{ id }` is short for
+  `{ id: id }`. In a `for`, the programmer gives the key (`id[k]`). A copy keeps its ids.
+- **The page** is a diff of `view`, sent to `browser` as `Patch` events.
+- **Still open** (on the design page): the page's patches; finding the live values that
+  receive events; sending on a change of a value (`Changes`), which needs a second "before":
+  the value before the newest event anywhere in the program.
 
 ---
 
