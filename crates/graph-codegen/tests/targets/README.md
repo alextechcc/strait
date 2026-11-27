@@ -929,6 +929,7 @@ for `trip`), or the first thing it refuses.
 | target | program | why this one | generated | target |
 | --- | --- | --- | ---: | ---: |
 | `order.rs` | the web REPL's `inputs.graph`, `Order` | a form: `Int32: > 0`, a regex, `Str \| None`, a choice of ids, a choice of structs, a map whose keys arrive, `[Item; <= 4]`; `f"…"`, a sum of lookups | 299 | 225 |
+| `port_parser.rs` | the web REPL's `error_sets.graph`, `PortParser` | a text read as a number, what is wrong with it given back as data (CLAUDE.md, "Inputs from Rust") | 153 | 92 |
 
 **`order.rs`.** Each input is of its set's type, so `Order` tests nothing (`Number(i32)`,
 `Code(String)`, `Items(VecList<Item>)` testing its length and each `qty` in one pass, `Option`,
@@ -962,3 +963,21 @@ general cause:
 - A bug, not a cause: with the example's last line, `label: Order.label;`, the generator writes
   `pub type Label = Code;` (the file's `label` taken for `code`'s set); the target's program
   leaves the line out.
+
+**`port_parser.rs`.** One `enum PortParserResult { UInt16(u16), EmptyInput(…), NotInteger(…),
+OutOfRange(…) }` in one cell; `"".is_empty()` first, then `text.parse::<i64>()` and
+`u16::try_from`; each error a struct of its unknown fields with its known ones as associated
+`const`s. What the generator writes beyond it:
+
+- **Types for sets no value Rust reads can be in**: `Timeout`, `AccessDenied` and `ErrorSet`.
+- **A choice built in a wider `enum` and converted** (`ErrorSet::NotInteger(…)` then a `match`
+  into `ParsePortResult`, `unreachable!` for `Timeout` and `AccessDenied`): a value is built in
+  the `enum` of the set it ends in.
+- **`.int` as a step with a cell and an `enum` of its own** (`ParsePortValue { Value(i64),
+  NotANumber }`), matched twice: a step only the result reads is a local of its work (loop 3's
+  rule 6), and a value or a tag is the `Result` the parse gives, matched once; a number tested
+  for a Rust type's range is `T::try_from`.
+- **Clones and comparisons**: `parse_int(&self.inputs.port_text.clone())`, `&text == ""`.
+- **Naming**: the result's `enum` is `ParsePortResult` (named for the struct the value is made
+  in) where the conventions name it for the export's field, `PortParserResult` (as `OneX`); no
+  `KIND`, `MINIMUM`, `MAXIMUM`.
