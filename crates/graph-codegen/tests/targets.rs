@@ -331,3 +331,6 @@ mod ev_filter;
 
 #[path = "targets/events/form.rs"]
 mod ev_form;
+
+#[path = "targets/events/viewer.rs"]
+mod ev_viewer;
