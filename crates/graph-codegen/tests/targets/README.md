@@ -812,3 +812,101 @@ What is left, by general cause (input for round 4):
   type; and its doc says "not in `comments`" where the target says "a member's `user` is not
   in `Users`" (the member's set name is not kept to the generator).
 - **Events**: the `App`'s structure, for the event generator (see above).
+
+## Codegen loop 4 (2026-11-27): the targets agree, then the waste loop 3 left
+
+First the targets were made to agree with each other ("Conventions" above: a store walks
+itself with `iter()`; a set a field narrows is named for the field; a step's `fn` takes the
+slice), then the generator was changed to write them, by general rules only.
+
+Generated lines against the target, before and after (ratio; targets not listed did not
+change):
+
+| target | before | after |
+| --- | ---: | ---: |
+| `page` | 205/212 (0.97) | 179/212 (0.84) |
+| `ordered_map` | 123/90 (1.37) | 118/90 (1.31) |
+| `members` | 257/219 (1.17) | 252/219 (1.15) |
+| `picks` | 161/137 (1.18) | 156/137 (1.14) |
+| `lists` | 270/232 (1.16) | 263/232 (1.13) |
+| `monitor` | 286/286 (1.00) | 279/285 (0.98) |
+| `card` | 100/100 (1.00) | 99/100 (0.99) |
+| `counter` | 80/83 (0.96) | 82/83 (0.99) |
+| `events_form` | 47/41 (1.15) | 40/41 (0.98) |
+| `events_counter` | 68/78 (0.87) | 62/78 (0.79) |
+| `events_panel` | 57/61 (0.93) | 51/61 (0.84) |
+| `events_viewer` | 63/73 (0.86) | 58/73 (0.79) |
+
+(`monitor`'s target lost a line: `mean` takes the slice, so its `let xs = samples.as_slice();`
+is gone.)
+
+The general rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen loop
+4", or `tidy`'s `loop4` tests; `targets_compare` now refuses a step named `s` and a number
+in every program):
+
+1. **A store walks itself** (`tidy`): `xs.as_slice().iter()` is `xs.iter()` (graph-std's
+   `PoolVec` got `iter`, as `VecList` and `Vec` have it). `members`, `picks`, `monitor`,
+   `lists`, `positions`, `ordered_map`; `prettyplease` no longer breaks the chains over five
+   lines.
+2. **A step's `fn` takes the slice** (`lazy.rs`, `free_step`, `slice_reads_only`; `tidy`,
+   `slice_params`): a store the work only walks, counts or reads as a slice is a `&[T]`
+   parameter, given `xs.as_slice()`; a private `fn` of a module that takes `&VecList<T>` or
+   `&PoolVec<T, N>` likewise (`unique`'s conditions), when it is only called by name. A walk
+   that knows its length gives a map its capacity with `len()`, not `size_hint().0`. A `fn`
+   given the slice of a place is written where it is called like one given the place
+   (`ordered_map`'s `names`). **A parameter every call gives the same named value is named
+   as it** (`tidy`, `params_named_as_given`): `fn condition(ids: &[i32])`, `fn int8(n:
+   i32)`, not `p0`.
+3. **A join a format alone reads is written into the format's text** (`lib.rs`,
+   `hosted_steps`): a join hosted in the one step that reads it (loop 3's rule 6) reaches
+   `fused_join`'s prefix/suffix form: `String::from("<ul class=\"comments\">")`, the parts
+   pushed, `push_str("</ul>")`; no `written` made and copied (`page`'s `talk`). **A closure
+   of one expression has no block** (`|| match …`, `|| { … }` not `|| { { … } }`).
+4. **A text with characters replaced, only written into formats, is written into each**
+   (`lazy.rs`, `displayed`; the eager path had it as `displayed_only`): `page`'s escaped
+   name (`s7610`, a cell and a `String`) is `CharMap(…)` in each part's `format!`. **A cheap
+   step several steps read, each of which reads every input it reads, is worked out in each**
+   (`lazy.rs`, `hosted`, "several"; a number or a Bool): it is worked out again exactly when
+   one of them is, and a cell costs more than the lookup it saves (`page`'s `s7599`, whether
+   the selected user is missing, a `contains_key` in `class`, as the target's `who()` is
+   asked in each part). `page` −26, three cells fewer.
+5. **A step no field names is written where it is read** (`tidy`, `inline_private_steps`,
+   `let_into_next`, and `drop_rebindings`/`let_read_once` taking `let x: T = { e };`): a
+   private `fn sN(&self)` with no cell read once, or of one operation however often it is read
+   (`counter`'s `s41`, `was + 1`, and `s44`, `now` before it is a `Count`); `let s = e;` read
+   once by the next statement (in a macro's arguments too, unless a format text names it, and
+   not when a block's last expression would keep a temporary that borrows a local of the
+   block); a name given again (`card`'s `let s6587: bool = { online };`). `counter` is two
+   lines longer: `prettyplease` lays the `if` of `[was + 1, 999].min` over five lines where
+   `s41`/`s44` took four (the ceiling raised to 0.99, layout).
+6. **A sum widens in its one map** (`tidy`, `widened_map`): `.map(|x| *x as i64 * 2).map(|v|
+   v as i128)` is `.map(|x| (*x as i64 * 2) as i128)`.
+7. **The `App` derives `Default` when each field starts at its type's default** (`app.rs`,
+   `starts_at_default`; rule 9): `new` is `(Self::default(), …)`. `events_form`, `_counter`,
+   `_panel`, `_viewer`. (The getter of an output of a set's type says "kept until an input
+   it reads changes" only when a cell keeps it.)
+
+What is left, by general cause (input for round 5):
+
+- **Layout** (`sets` 1.37, `span`, `typed`, `clamp`, `unique` 1.23, `counter`): `prettyplease`
+  lays `Refusal::new(…)`, a long signature (`update`, a setter), a `format!` with a
+  conditional argument and an `if` in a constructor's argument one part a line where the
+  targets write one or two lines.
+- **`fields_by_name`'s `flat`** (1.53): a struct output kept in a cell and lent (OPEN_QUESTIONS
+  78/80) where the target returns it by value; and its `same_0`. For the designer.
+- **The `App`'s `handle`** (`events_timer` 1.07, `events_form`): one arm per `(kind, to)`,
+  each a block, where the targets match the kind once (`let In::Typed { to, text } = event;
+  match to { To::Name => self.name_text = text, … }`) or work out the step first and match
+  the states once (the timer's three identical arms but for the `DoorEvent`). The `App` is
+  not passed through `tidy` (its arms could be joined there by a rule "arms that differ in
+  one value compute the value, then share the body"); app.rs's structure is the event
+  generator's (ev-rustapp-3).
+- **`ordered_map`** (1.31): what is left is layout (`names`' closure over seven lines, the
+  `use` lines) and the `with_capacity` map's `let pairs = menu_pairs.iter();` where the
+  target walks the slice.
+- **Parameters of the expansion's own** (`page`'s `comment_into(out, p0, c0)`, `lists`'
+  `member_class(p0)`): a loop body's member and captures, given `x` and `cap` by the loop,
+  keep `pN`/`cN` (the member is no named value); and `let cap = &self.db();` lends a
+  reference to a reference.
+- **`view` as `format!`** where the target concatenates its parts into one `String` of known
+  length (`[…].concat()`): the same lines, one allocation more.
