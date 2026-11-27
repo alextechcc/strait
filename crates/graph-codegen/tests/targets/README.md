@@ -360,3 +360,4 @@ it, and the values the program shows. The programs are the cases' as built
  `events_http.rs` | 9 | a `to` chosen at run time (`r.conn`): `enum Id` (the program's named things and `Host(u64)`), a `match` on it collapsing to "out" since no receiver has an id; `App` a unit struct |
  `events_timer.rs` | 10 | `events_out` over `before.state` and `state`: the state before kept in a local around the step, never stored; `events_in[-1] is (in on)` decided by the arms of the `match` on the event |
  `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; `Numeric` as all three kinds of number, exact as a `BigRational`; a `handle` that fails (`Refusal`) once a value has none |
+ `events_alarm.rs` | 12 | `When` inline after the run: one remembered `bool` per `When`, compared, then `send` when it became `true`; the first look done in `new()`, so the memory is no `Option` and `new()` sends `Cooled` |

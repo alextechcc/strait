@@ -367,3 +367,6 @@ mod events_timer;
 
 #[path = "targets/events_filter.rs"]
 mod events_filter;
+
+#[path = "targets/events_alarm.rs"]
+mod events_alarm;
