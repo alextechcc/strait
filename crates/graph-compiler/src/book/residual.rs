@@ -924,7 +924,7 @@ impl Ev {
                 crate::facts::V3::No => return Ok(self.none_value()),
                 crate::facts::V3::Yes => {
                     let d = self.to_desc(&member);
-                    let t1 = self.cx.term(Term::Prim(Op::Index, vec![t, jt]), d);
+                    let t1 = self.cx.index_term(t, jt, d);
                     return self.view(t1, member);
                 }
                 _ => {}

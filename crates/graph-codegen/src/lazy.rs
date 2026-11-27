@@ -13,6 +13,7 @@
 //! Target: `tests/targets/` (all of them but those).
 
 use super::*;
+use crate::book::InfoKind;
 
 impl<'c> Gen<'c> {
     /// The struct, demand-driven: its type items, its `impl` pushed to the helpers. `None`
@@ -101,11 +102,22 @@ impl<'c> Gen<'c> {
             format_ident!("{}", n)
         };
         self.names.slot_names.clear();
+        // an output that is an input as it is given (`shown: selected`): lent from the
+        // inputs, no step of its own
+        let mut lent: BTreeMap<TermId, usize> = BTreeMap::new();
+        for (o, r) in roots.iter().enumerate() {
+            if out_nt[o].is_some() || self.is_copy(&out_reprs[o]) {
+                continue;
+            }
+            if let Some(i) = self.input_as_given(*r, &ge.ports) {
+                lent.insert(*r, i);
+            }
+        }
         // an output whose getter is its step's own: the step is named as the output
         let mut public: BTreeMap<TermId, Ident> = BTreeMap::new();
         for l in &ge.listed {
             let graph_compiler::Shape::Out(o) = &l.shape else { continue };
-            let own = out_nt[*o].is_none() && p.slots.contains(&roots[*o]);
+            let own = out_nt[*o].is_none() && p.slots.contains(&roots[*o]) && !lent.contains_key(&roots[*o]);
             if own && !public.contains_key(&roots[*o]) {
                 let id = Ident::new(&l.name, self.src.output(ge.span, &l.name));
                 public.insert(roots[*o], id.clone());
@@ -165,9 +177,23 @@ impl<'c> Gen<'c> {
         let mut celled: BTreeSet<TermId> = BTreeSet::new();
         // a step one other step reads, and nothing else: a local of that step's own work
         let readers = |t: &TermId| -> Vec<TermId> { p.order.iter().copied().filter(|x| p.reads_slots[x].contains(t)).collect() };
+        // a step that only reads (a field of an input, an input at another type): no step,
+        // read where it is used
+        let mut read_only: BTreeSet<TermId> = BTreeSet::new();
+        for t in &p.order {
+            if !public.contains_key(t) && !inline.contains(t) && guard_is_true(&p.guards[t]) && reads_only(self, *t, &p) {
+                let tr = self.repr(*t)?;
+                if self.is_copy(&tr) {
+                    read_only.insert(*t);
+                }
+            }
+        }
         let mut hosted: BTreeSet<TermId> = BTreeSet::new();
         for t in &p.order {
             let rs = readers(t);
+            if read_only.contains(t) {
+                continue;
+            }
             if rs.len() == 1
                 && rs[0] != *t
                 && !inline.contains(t)
@@ -198,6 +224,10 @@ impl<'c> Gen<'c> {
             let lets = std::mem::take(&mut self.out.clause_lets);
             bodies.push((t, slot, tr, ty, quote!(#(#lets)* #e)));
         }
+        // the steps something reads: what Rust reads (an output, a kept field's next value),
+        // then each step the work of a step read names; a step nothing reads is not written
+        // (the program may name a value its outputs are worked out without)
+        let live = live_steps(self, &ge, &roots, &p, &bodies, &lent);
         let local_copy: BTreeMap<String, bool> = bodies
             .iter()
             .filter(|b| hosted.contains(&b.0))
@@ -224,8 +254,17 @@ impl<'c> Gen<'c> {
                 })
                 .collect()
         };
+        // what each step that only reads is: written where it is read
+        let reads: BTreeMap<String, TokenStream> = bodies
+            .iter()
+            .filter(|b| read_only.contains(&b.0))
+            .map(|b| {
+                let e = &b.4;
+                (b.1.to_string(), quote!((#e)))
+            })
+            .collect();
         for (t, slot, tr, ty, body) in bodies.clone() {
-            if hosted.contains(&t) {
+            if hosted.contains(&t) || !live.contains(&t) || read_only.contains(&t) {
                 continue;
             }
             let pre = prelude(t);
@@ -251,7 +290,7 @@ impl<'c> Gen<'c> {
             let vis = if public.contains_key(&t) { quote!(pub) } else { quote!() };
             // a few operations on numbers: worked out at each read, no cell (a cell costs as
             // much as what it would save)
-            if self.is_copy(&tr) && self.is_cheap(t, &p) && !reads_a_list(self, t, &p, &ge.ports) {
+            if self.is_copy(&tr) && self.is_cheap(t, &p) && constant_time(self, t, &p) {
                 methods.push(quote! {
                     #vis fn #slot(&self) -> #ty {
                         #(#lets)*
@@ -328,6 +367,21 @@ impl<'c> Gen<'c> {
                         self.expr(root, &cx, true)?
                     };
                     let copy = self.is_copy(&r);
+                    if let Some(i) = lent.get(&root) {
+                        let x = Ident::new(&ge.ports[*i].name, ge.ports[*i].span);
+                        out_fields.push(quote!(pub #g: #ty));
+                        out_inits.push(if r == Repr::Str {
+                            quote!(#g: self.#g().to_owned())
+                        } else {
+                            quote!(#g: self.#g().clone())
+                        });
+                        methods.push(if r == Repr::Str {
+                            quote!(pub fn #g(&self) -> &str { &self.inputs.#x })
+                        } else {
+                            quote!(pub fn #g(&self) -> &#ty { &self.inputs.#x })
+                        });
+                        continue;
+                    }
                     if let Some(nt) = &out_nt[o] {
                         out_fields.push(quote!(pub #g: #nt));
                         out_inits.push(quote!(#g: self.#g()));
@@ -515,7 +569,24 @@ impl<'c> Gen<'c> {
             })
         };
         let check_const = if checks.iter().all(|c| Self::const_body(c) && calls_const(c)) { quote!(const) } else { quote!() };
-        let (check_fn, new_sig, new_body, update_ret, update_check, update_ok, input_err, new_mode) = if any_check {
+        // with no cell to forget, `update` makes the struct anew from the inputs `f` leaves
+        // (`new` tests them), and `new` tests the conditions itself: no `check` of its own
+        let anew = any_check && cell_names.is_empty();
+        let (check_fn, new_sig, new_body, update_ret, update_check, update_ok, input_err, new_mode) = if anew {
+            (
+                quote!(),
+                quote!(-> ::core::result::Result<Self, #rt::Refusal>),
+                quote! {
+                    #(#checks)*
+                    Ok(Self { #(#inits,)* })
+                },
+                quote!(-> ::core::result::Result<(), #rt::Refusal>),
+                quote!(),
+                quote!(),
+                quote!(#rt::Refusal),
+                format_ident!("result"),
+            )
+        } else if any_check {
             (
                 quote! {
                     /// The struct's conditions on these inputs.
@@ -585,7 +656,30 @@ impl<'c> Gen<'c> {
         };
         let keep_old = !forgets.is_empty() && cloned || any_check;
         let take_old = if keep_old { quote!(let old = #copy_old;) } else { quote!() };
-        let update_doc = if any_check {
+        let update_body = if anew {
+            quote! {
+                let mut next = #copy_old;
+                f(&mut next);
+                *self = Self::new(next)?;
+                Ok(())
+            }
+        } else {
+            quote! {
+                #take_old
+                f(&mut self.inputs);
+                #update_check
+                #(#forgets)*
+                #update_ok
+            }
+        };
+        let update_doc = if anew {
+            quote! {
+                /// Changes the inputs at once: `f` changes any of them, and the struct's
+                /// conditions are tested on what it leaves; refused, nothing changes.
+                ///
+                #errs
+            }
+        } else if any_check {
             quote! {
                 /// Changes the inputs at once: `f` changes any of them, the struct's conditions are
                 /// tested on what it leaves, and refused, nothing changes. What reads an input
@@ -689,6 +783,7 @@ impl<'c> Gen<'c> {
         );
         let to_outputs_const = quote!();
         let cells_arg = if cell_names.is_empty() { quote!() } else { quote!(, cells [#(#cell_names),*]) };
+        let methods: Vec<TokenStream> = methods.into_iter().map(|m| with_reads(m, &reads)).collect();
         let main_impl = quote! {
             impl #name {
                 #(#known_consts)*
@@ -705,11 +800,7 @@ impl<'c> Gen<'c> {
                 }
                 #update_doc
                 pub fn update(&mut self, f: impl FnOnce(&mut #inputs_name)) #update_ret {
-                    #take_old
-                    f(&mut self.inputs);
-                    #update_check
-                    #(#forgets)*
-                    #update_ok
+                    #update_body
                 }
                 #(#methods)*
                 /// The outputs by value (each worked out if it is not yet).
@@ -743,6 +834,23 @@ impl<'c> Gen<'c> {
 }
 
 impl<'c> Gen<'c> {
+    /// The input a value is, as it is given (seen at the same Rust type), if it is one.
+    fn input_as_given(&mut self, t: TermId, ports: &[Port]) -> Option<usize> {
+        let want = self.repr(t).ok()?;
+        let mut x = t;
+        loop {
+            match self.cx.terms[x as usize] {
+                Term::Cast(y) => x = y,
+                Term::Port(i) => {
+                    let q = ports.get(i)?;
+                    let pr = self.cx.repr_of(&q.ty, q.span).ok()?;
+                    return (pr == want && !self.port_nt.contains_key(&i)).then_some(i);
+                }
+                _ => return None,
+            }
+        }
+    }
+
     /// A step's work as a `fn` of the inputs it reads (`self.inputs.n` read as `n`, a `Copy`
     /// one by value, another by reference): its parameters, the arguments that give them,
     /// and the body; `None` when it reads anything else of the struct.
@@ -885,30 +993,149 @@ fn view_reads_to_getters(ts: TokenStream, names: &BTreeMap<TermId, Ident>, inlin
     out.into_iter().collect()
 }
 
-/// Whether a step reads an input that is a list or a text (not `Copy`) itself, or through a
-/// step with no cell: walking it is not "a few operations".
-fn reads_a_list(g: &mut Gen, t: TermId, p: &Plan, ports: &[Port]) -> bool {
+/// The steps something reads: the steps what Rust reads is (an output, a struct output's
+/// field, a kept field's next value) or names through no other step, then each step named in
+/// the work of one read. The work as written is what counts: a step the program's terms
+/// read but the Rust that works it out does not (a map made from the pairs where they are,
+/// not from a copy of them) is not read.
+fn live_steps(
+    g: &Gen,
+    ge: &GraphExport,
+    roots: &[TermId],
+    p: &Plan,
+    bodies: &[(TermId, Ident, Repr, TokenStream, TokenStream)],
+    lent: &BTreeMap<TermId, usize>,
+) -> BTreeSet<TermId> {
+    let mut read: Vec<TermId> = Vec::new();
+    for l in &ge.listed {
+        match &l.shape {
+            // (an input lent as it is given reads no step)
+            graph_compiler::Shape::Out(o) if lent.contains_key(&roots[*o]) => {}
+            graph_compiler::Shape::Out(o) => read.push(roots[*o]),
+            shape => whole_leaves(shape, &mut Vec::new(), &mut |o, _| read.push(roots[o])),
+        }
+    }
+    for q in &ge.ports {
+        if q.kind == PortKind::Kept {
+            if let Some(o) = ge.outputs.iter().position(|o| o.name == q.name) {
+                read.push(roots[o]);
+            }
+        }
+    }
+    let mut stack: Vec<TermId> = Vec::new();
+    let mut seen = BTreeSet::new();
+    while let Some(x) = read.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        if p.slots.contains(&x) {
+            stack.push(x);
+            continue;
+        }
+        read.extend(g.cx.terms[x as usize].children());
+    }
+    let by_name: BTreeMap<String, TermId> = bodies.iter().map(|b| (b.1.to_string(), b.0)).collect();
+    let body_of: BTreeMap<TermId, &TokenStream> = bodies.iter().map(|b| (b.0, &b.4)).collect();
+    let mut live = BTreeSet::new();
+    while let Some(t) = stack.pop() {
+        if !live.insert(t) {
+            continue;
+        }
+        let Some(body) = body_of.get(&t) else { continue };
+        let mut names = BTreeSet::new();
+        token_idents((*body).clone(), &mut names);
+        stack.extend(names.iter().filter_map(|n| by_name.get(n)).copied());
+    }
+    live
+}
+
+/// Whether a step's own work (up to the steps it reads) takes a few operations whatever its
+/// inputs hold: nothing walked, hashed or made. A list is read in a few operations for its
+/// length or one member at a position (`len()`, `first()`, `get(k)`), as a text is for its
+/// length (`chars().count()`, as the targets read it) and a choice for its alternative; it
+/// is walked when compared whole, and a map is hashed when looked up in. A value that is not
+/// flat (a text, a list) made on the way (a member cloned, a list converted) is made, not
+/// read.
+fn constant_time(g: &mut Gen, t: TermId, p: &Plan) -> bool {
     let mut seen = BTreeSet::new();
     let mut stack = vec![t];
     while let Some(x) = stack.pop() {
         if !seen.insert(x) {
             continue;
         }
-        if let Term::Port(i) = g.cx.terms[x as usize] {
-            if let Some(q) = ports.get(i) {
-                if let Ok(r) = g.cx.repr_of(&q.ty, q.span) {
-                    if !g.is_copy(&r) {
-                        return true;
-                    }
-                }
-            }
-        }
         if x != t && p.slots.contains(&x) {
             continue;
         }
-        stack.extend(g.cx.terms[x as usize].children());
+        let term = g.cx.terms[x as usize].clone();
+        let flat_at = |g: &mut Gen, y: TermId| g.repr(y).is_ok_and(|r| flat(g, &r, 0));
+        let ok = match &term {
+            Term::Call(..) | Term::Each(..) | Term::Extern(..) => false,
+            Term::Prim(
+                Op::List(_)
+                | Op::Text(_)
+                | Op::Format
+                | Op::Push
+                | Op::Concat
+                | Op::Assoc
+                | Op::Keys
+                | Op::MapAt
+                | Op::Has,
+                _,
+            ) => false,
+            // a comparison of lists or texts walks them, as far as a known one goes
+            Term::Prim(Op::Eq | Op::Lt | Op::Le, a) => {
+                a.iter().all(|y| flat_at(g, *y)) || a.iter().any(|y| matches!(g.cx.terms[*y as usize], Term::Const(_)))
+            }
+            Term::Same(a, b) => {
+                (flat_at(g, *a) && flat_at(g, *b))
+                    || [a, b].iter().any(|y| matches!(g.cx.terms[**y as usize], Term::Const(_)))
+            }
+            // read where it is: an input, a field of one, a constant
+            Term::Port(_) | Term::Param(..) | Term::Const(_) | Term::Field(..) => true,
+            // the same value at another type: read in place when it is the same Rust value or
+            // an alternative of a choice (a `match` binds it)
+            Term::Cast(y) => {
+                let (from, to) = (g.repr(*y), g.repr(x));
+                match (from, to) {
+                    (Ok(a), Ok(b)) => a == b || matches!(a, Repr::Extern(_)) || flat(g, &b, 0),
+                    _ => false,
+                }
+            }
+            // a value made on the way is a few operations when it is flat
+            _ => x == t || flat_at(g, x),
+        };
+        if !ok {
+            return false;
+        }
+        stack.extend(term.children());
     }
-    false
+    true
+}
+
+/// Whether a value of this Rust type is copied, compared or matched in a few operations: a
+/// number, a Bool, a tag, and anything of fixed size made of them (an `Option` of one, a
+/// choice of them, a plain `Copy` struct); not a text, a list, a map or a `BigRational`.
+fn flat(g: &mut Gen, r: &Repr, depth: usize) -> bool {
+    if depth > 8 {
+        return false;
+    }
+    let inner: Vec<Rc<Desc>> = match r {
+        Repr::Int(_) | Repr::Ratio(_) | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Unit(_) => return true,
+        Repr::Array(e, _) => return flat(g, e, depth + 1),
+        Repr::Tuple(v) => return v.iter().all(|e| flat(g, e, depth + 1)),
+        Repr::Str | Repr::BigRatio | Repr::Vector(_) | Repr::Map(..) | Repr::HashMap(..) => return false,
+        Repr::Extern(_) if g.is_copy(r) => return true,
+        Repr::Extern(_) => match g.info_of_repr(r) {
+            Some(InfoKind::Option(inner)) => vec![inner],
+            Some(InfoKind::Choice(values, _)) => values.into_iter().map(|(_, d)| d).collect(),
+            Some(InfoKind::Known(_)) => return true,
+            _ => return false,
+        },
+    };
+    inner.iter().all(|d| {
+        let span = g.span;
+        g.cx.repr_of(d, span).is_ok_and(|r| flat(g, &r, depth + 1))
+    })
 }
 
 /// Whether a step is something Rust reads (an output, or a kept field's next value), not only
@@ -919,6 +1146,67 @@ fn read_elsewhere_but_steps(ge: &GraphExport, roots: &[TermId], t: &TermId) -> b
             q.kind == PortKind::Kept
                 && ge.outputs.iter().position(|o| o.name == q.name).is_some_and(|o| roots[o] == *t)
         })
+}
+
+/// Whether a step only reads, or makes one operation of what it reads: a field of an input
+/// or of a step, an input seen at another type, a constant, a list's length (`xs.len()`).
+/// Such a step is written where it is read, as a person writes `p.x`.
+fn reads_only(g: &Gen, t: TermId, p: &Plan) -> bool {
+    let mut ops = 0;
+    let mut stack = vec![t];
+    while let Some(x) = stack.pop() {
+        if x != t && p.slots.contains(&x) {
+            continue;
+        }
+        match &g.cx.terms[x as usize] {
+            Term::Field(..) | Term::Cast(_) => stack.extend(g.cx.terms[x as usize].children()),
+            Term::Port(_) | Term::Param(..) | Term::Const(_) => {}
+            Term::Prim(Op::Len, a) => {
+                ops += 1;
+                stack.extend(a.iter().copied());
+            }
+            _ => return false,
+        }
+    }
+    ops <= 1 && !matches!(g.cx.terms[t as usize], Term::Port(_) | Term::Const(_) | Term::Param(..))
+}
+
+/// The reads of steps that only read (`self.s72()`) as what they read, until none is left.
+fn with_reads(ts: TokenStream, reads: &BTreeMap<String, TokenStream>) -> TokenStream {
+    use proc_macro2::{Delimiter, Group, TokenTree};
+    if reads.is_empty() {
+        return ts;
+    }
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out: Vec<TokenTree> = Vec::new();
+    let is_dot = |t: Option<&TokenTree>| matches!(t, Some(TokenTree::Punct(p)) if p.as_char() == '.');
+    let mut k = 0;
+    while k < v.len() {
+        match &v[k] {
+            TokenTree::Ident(i)
+                if i == "self"
+                    && is_dot(v.get(k + 1))
+                    && matches!(v.get(k + 2), Some(TokenTree::Ident(x)) if reads.contains_key(&x.to_string()))
+                    && matches!(v.get(k + 3), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis && g.stream().is_empty()) =>
+            {
+                let TokenTree::Ident(x) = &v[k + 2] else { unreachable!() };
+                // (what it reads may be another such step)
+                out.extend(with_reads(reads[&x.to_string()].clone(), reads));
+                k += 4;
+            }
+            TokenTree::Group(g) => {
+                let mut ng = Group::new(g.delimiter(), with_reads(g.stream(), reads));
+                ng.set_span(g.span());
+                out.push(TokenTree::Group(ng));
+                k += 1;
+            }
+            t => {
+                out.push(t.clone());
+                k += 1;
+            }
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// The reads of hosted steps (`self.db()`) as their locals (`db`, or `(&db)` for one lent).

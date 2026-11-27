@@ -2272,6 +2272,11 @@ impl Ev {
 
     pub fn origin_term(&mut self, o: &Origin, d: Rc<Desc>) -> TermId {
         match o {
+            // (a member at a position of a list: read where the list is made from, when it
+            // is made by a `for`)
+            Origin::Field(t, k) if k.as_num().is_some() && matches!(&*self.cx.term_desc[*t as usize], Desc::VecT(..)) => {
+                self.cx.position_term(*t, k, d)
+            }
             Origin::Field(t, k) => self.cx.term(Term::Field(*t, k.clone()), d),
             Origin::Sym => self.fresh_sym(d),
         }

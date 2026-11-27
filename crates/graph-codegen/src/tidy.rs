@@ -12,9 +12,30 @@ use syn::punctuated::Punctuated;
 use syn::visit_mut::{self, VisitMut};
 use syn::{BinOp, Expr, ExprLit, Lit, Token, UnOp};
 
-pub(crate) fn tidy(ts: TokenStream) -> TokenStream {
-    let Ok(mut f) = syn::parse2::<syn::File>(ts.clone()) else {
-        return ts;
+thread_local! {
+    /// The `fn`s written where they are called when they are one expression called once
+    /// (`inline_small_fns`): a struct's conditions the generator cannot name.
+    static IN_PLACE: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+}
+
+pub(crate) fn tidy(ts: TokenStream, in_place: &std::collections::BTreeSet<String>) -> TokenStream {
+    IN_PLACE.with(|s| *s.borrow_mut() = in_place.clone());
+    // (a program's name that is a keyword, `type`, raw first: else it does not read as Rust
+    // and nothing is tidied)
+    let out = tidy_file(crate::post::raw_program_keywords(ts));
+    IN_PLACE.with(|s| s.borrow_mut().clear());
+    out
+}
+
+fn tidy_file(ts: TokenStream) -> TokenStream {
+    let mut f = match syn::parse2::<syn::File>(ts.clone()) {
+        Ok(f) => f,
+        Err(e) => {
+            if std::env::var_os("TIDY_DEBUG").is_some() {
+                eprintln!("TIDY: not Rust: {e}");
+            }
+            return ts;
+        }
     };
     Locals.visit_file_mut(&mut f);
     Tidy.visit_file_mut(&mut f);
@@ -573,6 +594,24 @@ fn flipped(op: &BinOp) -> Option<BinOp> {
     })
 }
 
+/// `(&x).m()` as `x.m()`, for a method that reads its receiver by reference (the
+/// parentheses only hold the borrow).
+fn unborrow_receiver(m: &mut syn::ExprMethodCall) {
+    if !BORROWING.contains(&m.method.to_string().as_str()) {
+        return;
+    }
+    let mut recv = &*m.receiver;
+    while let Expr::Paren(p) = recv {
+        recv = &p.expr;
+    }
+    if let Expr::Reference(r) = recv {
+        // (`(&*x).m()` keeps its parentheses: `*x.m()` reads otherwise)
+        if r.mutability.is_none() && !matches!(&*r.expr, Expr::Unary(_) | Expr::Cast(_) | Expr::Binary(_)) {
+            m.receiver = r.expr.clone();
+        }
+    }
+}
+
 /// A method that reads its receiver by reference, so that `(&x).m()` is `x.m()`.
 const BORROWING: &[&str] = &[
     "as_slice",
@@ -595,6 +634,7 @@ impl VisitMut for Tidy {
                     self.visit_item_mut(it);
                 }
             }
+            drop_unused_fns(items);
         }
     }
 
@@ -628,6 +668,7 @@ impl VisitMut for Tidy {
         visit_mut::visit_block_mut(self, b);
         drop_rebindings(b);
         drop_unread_tests(b);
+        let_read_once(b);
     }
 
     fn visit_expr_mut(&mut self, e: &mut Expr) {
@@ -693,6 +734,7 @@ impl VisitMut for Tidy {
             }
             // `x.clone().len()` is `x.len()`: a method that only looks at its receiver needs
             // no copy of it
+            // (and `(&x).len()` is `x.len()`, below)
             Expr::MethodCall(m)
                 if matches!(
                     m.method.to_string().as_str(),
@@ -706,6 +748,7 @@ impl VisitMut for Tidy {
                         m.receiver = Box::new(recv);
                     }
                 }
+                unborrow_receiver(m);
             }
             Expr::Path(p) => unqualify(p, false),
             Expr::Paren(p) if p.attrs.is_empty() => {
@@ -746,12 +789,20 @@ impl VisitMut for Tidy {
                     }
                 }
             }
-            Expr::MethodCall(m) => {
-                let name = m.method.to_string();
-                if BORROWING.contains(&name.as_str()) {
-                    if let Expr::Reference(r) = &*m.receiver {
-                        if r.mutability.is_none() {
-                            m.receiver = r.expr.clone();
+            Expr::MethodCall(m) => unborrow_receiver(m),
+            // `(&x).f` is `x.f`
+            Expr::Field(f) => {
+                let mut base = &*f.base;
+                while let Expr::Paren(p) = base {
+                    base = &p.expr;
+                }
+                if let Expr::Reference(r) = base {
+                    if r.mutability.is_none() && is_place(&r.expr) {
+                        f.base = r.expr.clone();
+                    } else if let Expr::MethodCall(c) = &*r.expr {
+                        // `(&x.clone()).f` is `x.f`: no copy of all of it to read a field
+                        if r.mutability.is_none() && c.method == "clone" && c.args.is_empty() && c.turbofish.is_none() {
+                            f.base = c.receiver.clone();
                         }
                     }
                 }
@@ -940,8 +991,41 @@ const SCALARS: &[&str] = &[
 /// A free `fn` of a module that is one operation (or one call) on its parameters, with a
 /// number or a Bool for a result, written where it is called; dropped when nothing else
 /// calls it. A person names work worth a name, not `a * 2.0`.
+///
+/// A struct's condition the generator cannot name for what it tests (`IN_PLACE`), one
+/// expression called from one place, is written there too, when each parameter
+/// is read once in it and each argument is a place (`inputs.ids`, `&inputs.sel`): a test of
+/// the inputs a struct's `new` makes is read where it is made (`if
+/// !inputs.ids.as_slice().contains(&inputs.sel)`).
 pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
+    // how many times each name is called, and by which item
+    struct Count(std::collections::BTreeMap<String, usize>);
+    impl VisitMut for Count {
+        fn visit_expr_call_mut(&mut self, c: &mut syn::ExprCall) {
+            if let Expr::Path(p) = &*c.func {
+                if let Some(id) = p.path.get_ident() {
+                    *self.0.entry(id.to_string()).or_default() += 1;
+                }
+            }
+            visit_mut::visit_expr_call_mut(self, c);
+        }
+        fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+            let mut n = std::collections::BTreeSet::new();
+            crate::token_idents(m.tokens.clone(), &mut n);
+            for i in n {
+                // (named in a macro: not inlined)
+                *self.0.entry(i).or_default() += 2;
+            }
+        }
+    }
+    let mut counts = Count(Default::default());
+    for it in items.clone().iter_mut() {
+        counts.visit_item_mut(it);
+    }
+    let counts = counts.0;
+    // (name, parameters, body, whether it is inlined only where its arguments are places)
     let mut small: Vec<(String, Vec<String>, Expr)> = Vec::new();
+    let mut once: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for it in items.iter() {
         let syn::Item::Fn(f) = it else { continue };
         let ret_scalar = match &f.sig.output {
@@ -964,7 +1048,20 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
         let [syn::Stmt::Expr(body, None)] = f.block.stmts.as_slice() else {
             continue;
         };
-        if ops(body).is_none_or(|n| n > 1) {
+        // (a block of one expression is that expression)
+        let mut body = body;
+        while let Expr::Block(b) = body {
+            match b.block.stmts.as_slice() {
+                [syn::Stmt::Expr(inner, None)] if b.attrs.is_empty() && b.label.is_none() => body = inner,
+                _ => break,
+            }
+        }
+        let name_here = f.sig.ident.to_string();
+        let called_once = counts.get(&name_here) == Some(&1)
+            && matches!(f.vis, syn::Visibility::Inherited)
+            && IN_PLACE.with(|s| s.borrow().contains(&name_here));
+        let few = ops(body).is_some_and(|n| n <= 1);
+        if !few && !called_once {
             continue;
         }
         let params: Option<Vec<String>> = f
@@ -988,25 +1085,53 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
         if inner.contains(&name) {
             continue;
         }
+        if !few {
+            // one expression with no statements of its own (a test that needs `let`s reads
+            // better as a `fn`)
+            if matches!(body, Expr::Block(_)) || inner.contains("let") {
+                continue;
+            }
+            // each parameter read once (an argument is not worked out twice)
+            let reads = |p: &str| crate::ident_count(body.to_token_stream(), p);
+            if params.iter().any(|p| reads(p) > 1) {
+                continue;
+            }
+            once.insert(name.clone());
+        }
         small.push((name, params, body.clone()));
     }
     if small.is_empty() {
         return false;
     }
-    struct Inline<'a>(&'a [(String, Vec<String>, Expr)]);
+    struct Inline<'a>(&'a [(String, Vec<String>, Expr)], &'a std::collections::BTreeSet<String>);
     impl VisitMut for Inline<'_> {
         fn visit_expr_mut(&mut self, e: &mut Expr) {
             visit_mut::visit_expr_mut(self, e);
             let Expr::Call(c) = e else { return };
             let Expr::Path(p) = &*c.func else { return };
             let Some(id) = p.path.get_ident() else { return };
-            let Some((_, params, body)) = self.0.iter().find(|s| *id == s.0) else {
+            let Some((name, params, body)) = self.0.iter().find(|s| *id == s.0) else {
                 return;
             };
             if params.len() != c.args.len() {
                 return;
             }
             let args: Vec<Expr> = c.args.iter().cloned().collect();
+            if self.1.contains(name) {
+                // only places, and no name of theirs bound in the body
+                let mut in_args = std::collections::BTreeSet::new();
+                for a in &args {
+                    if !is_place(a) {
+                        return;
+                    }
+                    crate::token_idents(a.to_token_stream(), &mut in_args);
+                }
+                let mut in_body = std::collections::BTreeSet::new();
+                crate::token_idents(body.to_token_stream(), &mut in_body);
+                if in_args.iter().any(|n| in_body.contains(n)) {
+                    return;
+                }
+            }
             let mut b = body.clone();
             Subst(params, &args).visit_expr_mut(&mut b);
             Tidy.visit_expr_mut(&mut b);
@@ -1019,7 +1144,7 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
                 continue;
             }
         }
-        Inline(&small).visit_item_mut(it);
+        Inline(&small, &once).visit_item_mut(it);
     }
     // what nothing calls any more
     struct Calls(std::collections::BTreeSet<String>);
@@ -1054,6 +1179,93 @@ pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
         _ => true,
     });
     true
+}
+
+/// Whether these tokens are a value read where it is (`is_place`).
+pub(crate) fn is_place_tokens(ts: &TokenStream) -> bool {
+    syn::parse2::<Expr>(ts.clone()).is_ok_and(|e| is_place(&e))
+}
+
+/// `{ let x = e; tail }` where `tail` reads `x` once, outside any closure, and `e` is a
+/// method call on a place (`m.get(k)`): `tail` with `e` in place of `x`, as a person writes
+/// `m.get(k).is_some()`.
+fn let_read_once(b: &mut syn::Block) {
+    let [syn::Stmt::Local(l), syn::Stmt::Expr(tail, None)] = b.stmts.as_slice() else {
+        return;
+    };
+    let (syn::Pat::Ident(pi), Some(init)) = (&l.pat, &l.init) else { return };
+    if pi.by_ref.is_some() || pi.mutability.is_some() || init.diverge.is_some() || !l.attrs.is_empty() {
+        return;
+    }
+    let Expr::MethodCall(m) = &*init.expr else { return };
+    if !is_place(&m.receiver) || !m.args.iter().all(|a| is_place(a) || matches!(a, Expr::Lit(_))) {
+        return;
+    }
+    let name = pi.ident.to_string();
+    if crate::ident_count(tail.to_token_stream(), &name) != 1 {
+        return;
+    }
+    struct InClosure<'a>(&'a str, bool);
+    impl<'a> syn::visit::Visit<'a> for InClosure<'_> {
+        fn visit_expr_closure(&mut self, c: &'a syn::ExprClosure) {
+            if crate::ident_count(c.body.to_token_stream(), self.0) > 0 {
+                self.1 = true;
+            }
+        }
+    }
+    let mut ic = InClosure(&name, false);
+    syn::visit::Visit::visit_expr(&mut ic, tail);
+    if ic.1 {
+        return;
+    }
+    let mut t = tail.clone();
+    Subst(&[name], &[(*init.expr).clone()]).visit_expr_mut(&mut t);
+    b.stmts = vec![syn::Stmt::Expr(t, None)];
+}
+
+/// A value read where it is: a name, a field of one, a borrow or copy of one.
+fn is_place(e: &Expr) -> bool {
+    match e {
+        Expr::Path(_) => true,
+        Expr::Field(f) => is_place(&f.base),
+        Expr::Reference(r) => is_place(&r.expr),
+        Expr::Paren(p) => is_place(&p.expr),
+        Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => is_place(&u.expr),
+        _ => false,
+    }
+}
+
+/// A private free `fn` of a module that gives a value and that nothing else in it names is
+/// not written (a step nothing reads took the `fn`s of its work with it); then those only it
+/// named, and so on.
+pub(crate) fn drop_unused_fns(items: &mut Vec<syn::Item>) {
+    loop {
+        let names: Vec<std::collections::BTreeSet<String>> = items
+            .iter()
+            .map(|it| {
+                let mut n = std::collections::BTreeSet::new();
+                crate::token_idents(it.to_token_stream(), &mut n);
+                n
+            })
+            .collect();
+        let unused = items.iter().enumerate().position(|(k, it)| match it {
+            // (a `fn` with no result is there for what reads its body: the tooling's
+            // navigation)
+            syn::Item::Fn(f)
+                if matches!(f.vis, syn::Visibility::Inherited) && !matches!(f.sig.output, syn::ReturnType::Default) =>
+            {
+                let n = f.sig.ident.to_string();
+                !names.iter().enumerate().any(|(j, ns)| j != k && ns.contains(&n))
+            }
+            _ => false,
+        });
+        match unused {
+            Some(k) => {
+                items.remove(k);
+            }
+            None => return,
+        }
+    }
 }
 
 /// Each parameter's name, in an expression, as its argument.
@@ -1379,4 +1591,61 @@ fn inline_names(args: &mut Punctuated<Expr, Token![,]>, at: usize) {
         new.push(e.clone());
     }
     *args = new;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tidied(ts: TokenStream, in_place: &[&str]) -> String {
+        let set = in_place.iter().map(|s| s.to_string()).collect();
+        let f = syn::parse2::<syn::File>(tidy(ts, &set)).unwrap();
+        prettyplease::unparse(&f)
+    }
+
+    /// `(&x).m()` of a method that borrows its receiver is `x.m()`.
+    #[test]
+    fn a_borrow_a_method_makes_anyway_is_not_written() {
+        let out = tidied(quote! { fn f(x: &V) -> usize { (&x.ys).as_slice().len() } }, &[]);
+        assert!(out.contains("x.ys.as_slice().len()"), "{out}");
+    }
+
+    /// A private `fn` nothing names is not written, nor what only it named.
+    #[test]
+    fn a_fn_nothing_calls_is_not_written() {
+        let out = tidied(
+            quote! {
+                mod m {
+                    fn each(x: &(String, i32)) -> String { x.0.clone() }
+                    fn dead(xs: &[(String, i32)]) -> Vec<String> { xs.iter().map(each).collect() }
+                    pub struct S;
+                    impl S { pub fn live(&self) -> usize { self.0.len() } }
+                }
+            },
+            &[],
+        );
+        assert!(!out.contains("fn dead") && !out.contains("fn each"), "{out}");
+        assert!(out.contains("pub fn live"), "{out}");
+    }
+
+    /// A condition the generator cannot name, one expression called once with places, is
+    /// written where it is tested; one it can name (`int8`), or one of statements, is not.
+    #[test]
+    fn an_unnamed_condition_is_written_where_it_is_tested() {
+        let src = quote! {
+            mod m {
+                fn condition(p0: i32, p1: &Vec<i32>) -> bool { p1.as_slice().contains(&p0) }
+                const fn int8(p0: i32) -> bool { matches!(p0, -128..=127) }
+                pub struct S;
+                impl S { pub fn new(inputs: I) -> bool { condition(inputs.sel, &inputs.ids) && int8(inputs.n) } }
+            }
+        };
+        let out = tidied(src.clone(), &["condition"]);
+        assert!(!out.contains("fn condition"), "{out}");
+        assert!(out.contains("inputs.ids.as_slice().contains(&inputs.sel)"), "{out}");
+        assert!(out.contains("fn int8"), "{out}");
+        // not one the generator said it could not name
+        let out = tidied(src, &[]);
+        assert!(out.contains("fn condition"), "{out}");
+    }
 }

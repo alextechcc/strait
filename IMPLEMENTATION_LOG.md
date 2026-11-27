@@ -2617,3 +2617,56 @@ stages, each with the workspace's tests.
   `the_book_page_on_changing_the_page_in_place_is_what_the_library_does`);
   `html-as-values.md` (`on_removed`), `what-rust-runs.md` and `state/README.md` (commands),
   `limits/` (the parts not placed yet; `Diff`'s `[]`).
+
+## Codegen loop 1: the general waste between generated Rust and the targets (2026-11-27, branch `codegen-loop-1`)
+
+- **Measured over every target.** `crates/cargo-graph/tests/targets_compare.rs` now checks the
+  11 targets it did not (`price`, `listed_struct`, `file_inputs`, `overlap`, `members`,
+  `picks`, `typed`, `span`, `unique`, `thermostat_ui`, `counter`), each with a ceiling; a
+  `FORBIDDEN` pattern a target itself writes is allowed for it, and `KNOWN_GAPS` lists the one
+  pattern a program still has against its target (`members`' `fn condition`, with why).
+  `TARGETS_DUMP=dir` writes the generated Rust to read beside the targets. Before and after
+  for each target: `crates/graph-codegen/tests/targets/README.md`, "Codegen loop 1"
+  (`ordered_map` 2.30 → 1.74, `positions` 1.69 → 1.01, `unique` 1.63 → 1.23, `members`
+  1.57 → 1.29, `picks` 1.55 → 1.20, `lists` 1.42 → 1.23, `choices` 1.33 → 1.09, `page`
+  1.33 → 1.11, `clamp` 1.33 → 1.19, `thermostat_ui` 1.23 → 1.01).
+- **Rules changed in the generator** (all general; none names a program or a struct):
+  - What has a cell is decided by cost (`lazy.rs`, `constant_time`, `flat`): a step reading a
+    list's length or one member, a text's length, a choice's alternative, or comparing with a
+    known value has none; a walk, a hash lookup or a value made has one. Before, every step
+    reading an input that is not `Copy` had a cell.
+  - Steps nothing reads (as the Rust of their readers is written) are not written
+    (`live_steps`); private `fn`s nothing names are dropped (`tidy::drop_unused_fns`).
+  - A struct with conditions and no cells: `new` tests them in place, `update` makes the
+    struct anew (`*self = Self::new(next)?`); a condition the generator cannot name for what
+    it tests, one expression called once, is written where it is tested
+    (`Gen::in_place_fns`, `tidy::inline_small_fns`).
+  - A list walked where it is kept (no `match coll { items => … }`), captured places read
+    where they are.
+  - `graph-compiler`: a member at a position of a list made by a `for` that keeps every
+    member is the `for`'s body on the member of the walked list (`Cx::index_term`,
+    `Cx::position_term`, used by `res_index`, the list patterns of `match`, and
+    `Origin::Field`), and the length test of a list pattern reads the walked list's length
+    (`len_term`, now also through casts). The list is then never made.
+  - An output that is an input as given is lent from the inputs; a step that only reads (a
+    field, a length) is written where it is read.
+  - Tidy: `(&x).len()`/`.iter()`/`.as_slice()` lose the borrow (an earlier arm had caught
+    those methods, so the rule never ran), `(&x).f` and `(&x.clone()).f` are `x.f`, `{ let x
+    = m.get(k); x.is_some() }` is one expression; the keyword `type` is made raw before the
+    tidy (a program with a field `type` was not tidied at all). `is_unique` is written in
+    two statements; a `Copy` member is not `.clone()`d; a text compared with a known text
+    compares with the literal.
+- **Tests:** `crates/graph/tests/target_rules.rs` (`rule3_reading_a_list_at_a_position_has_no_cell_walking_it_has_one`,
+  `a_list_made_by_a_for_and_read_only_by_position_is_not_made`,
+  `a_condition_with_no_cell_is_tested_in_new_and_update_makes_the_struct_anew`,
+  `an_output_that_is_an_input_is_lent_from_the_inputs`); `graph-codegen`'s `tidy::tests`
+  (borrow, unused `fn`s, conditions in place).
+- **Decided against:** a struct output made only of reads returned by value with no cell
+  (what `fields_by_name.rs`' `flat` does): `library.rs` checks that a struct output is lent
+  (OPEN_QUESTIONS 78/80), so struct outputs keep their cell. The target and the rule
+  disagree; left for the designer.
+- **Left** (general causes, for the next round): `prettyplease`'s layout of `Refusal::new`; a
+  captured list converted to the loop body's run-time `Vector` (the body should take a
+  slice); a `for`'s list made as a persistent `Vector` then copied into the output's
+  `VecList`; `ordered_map`'s two passes (the "key with two values" test, then a persistent
+  `Map`) where the target makes one `HashMap` in one pass.
