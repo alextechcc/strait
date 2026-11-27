@@ -328,6 +328,7 @@ pub(crate) fn compile_program(
     let stripped = ast::Program {
         items,
         doc: program.doc.clone(),
+        silences: program.silences.clone(),
     };
     let bp = super::compile_parsed(&stripped, None, Files::Read, false, |ev| {
         ev.note_exports(&export_lines);

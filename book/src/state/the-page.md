@@ -45,7 +45,7 @@ Delete: { id };
 Row: Receiver: Component: {
     title:   Str,
     done:    [t for t: Toggle in events_in].len % 2 == 1,
-    deleted: events_in is [.._, _: Delete, .._],
+    deleted: events_in is [.., _: Delete, ..],
     view: li: {
         on_removed: FadeOut: { ms: 200 },
         body: [

@@ -187,22 +187,39 @@ fn pieces(code: &str) -> Vec<Piece> {
             rest.push('\n');
         }
     }
-    for (_, s) in statements(&rest) {
+    for (_, whole) in statements(&rest) {
+        // a `// silence:` comment ending the last line stays after the `;` (`statements`)
+        let (s, silence) = trailing_silence(&whole);
         let ended = s.trim_end().ends_with(';');
         let reads = |t: &str| ast::parse_program_str(t).is_ok_and(|p| !p.items.is_empty());
-        if ended && reads(&s) {
-            out.push(Piece::Statement(s));
+        if ended && reads(s) {
+            out.push(Piece::Statement(whole.clone()));
         } else if !ended && reads(&format!("{s};")) {
-            let st = format!("{};", s.trim_end());
+            let st = format!("{};{silence}", s.trim_end());
             let names = names_of(&st);
             out.push(Piece::Shown(st, names));
         } else if ended && ast::parse_expr_str(s.trim_end().trim_end_matches(';')).is_ok() {
             out.push(Piece::Quiet);
         } else {
+            // (a question is asked as a name of its own: its comment is not kept)
             out.push(Piece::Question(s.trim_end_matches(';').trim().to_string()));
         }
     }
     out
+}
+
+/// A statement's text without the `// silence:` comment that ends its last line, and that
+/// comment (with the spaces before it), or nothing.
+fn trailing_silence(s: &str) -> (&str, &str) {
+    let last = s.rfind('\n').map_or(0, |i| i + 1);
+    match s[last..].find("// silence:") {
+        // (not inside a text: the quotes before it are paired)
+        Some(at) if s[last..last + at].matches('"').count() % 2 == 0 => {
+            let code = s[..last + at].trim_end();
+            (code, &s[code.len()..])
+        }
+        _ => (s, ""),
+    }
 }
 
 /// The expressions to re-evaluate with the inputs given in Runtime. Their synthetic
@@ -337,18 +354,19 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
     let mut errors: Vec<Option<String>> = vec![None; cells.len()];
     let all: Vec<String> = (0..cells.len()).flat_map(stmts).collect();
     // every question of every cell, asked in one program: `__q<i>_<k>: question;`
-    let asked_of = |good: &[bool], errors: &[Option<String>]| -> String {
-        let mut asked = String::new();
+    // (each with the cell it is of)
+    let asked_lines = |good: &[bool], errors: &[Option<String>]| -> Vec<(usize, String)> {
+        let mut asked = Vec::new();
         for (i, ps) in parts.iter().enumerate() {
             if !good[i] && errors[i].is_some() || !answered(&cells[i]) {
                 continue;
             }
             for (k, p) in ps.iter().enumerate() {
                 match p {
-                    Piece::Question(q) => asked.push_str(&format!("\n__q{i}_{k}: {q};")),
+                    Piece::Question(q) => asked.push((i, format!("\n__q{i}_{k}: {q};"))),
                     Piece::Shown(_, names) => {
                         for (j, n) in names.iter().enumerate() {
-                            asked.push_str(&format!("\n__q{i}_{k}_{j}: {n};"));
+                            asked.push((i, format!("\n__q{i}_{k}_{j}: {n};")));
                         }
                     }
                     _ => {}
@@ -356,6 +374,9 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
             }
         }
         asked
+    };
+    let asked_of = |good: &[bool], errors: &[Option<String>]| -> String {
+        asked_lines(good, errors).into_iter().map(|(_, q)| q).collect()
     };
     let compile = |src: String| {
         graph_compiler::Source::text(&src)
@@ -403,6 +424,24 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
     let asked = asked_of(&good, &errors);
     if program.is_none() {
         program = compile(format!("{}{asked}", repl.program_text()));
+    }
+    // the warnings of each cell: those whose place is on the lines of its statements, or of
+    // its questions (asked after them)
+    let mut warned: Vec<Vec<String>> = vec![Vec::new(); cells.len()];
+    if let Some(p) = &program {
+        let of: Vec<usize> = (0..cells.len()).filter(|j| good[*j]).flat_map(|j| vec![j; stmts(j).len()]).collect();
+        let mut ranges: Vec<(usize, (usize, usize))> = of.into_iter().zip(repl.typed_lines()).collect();
+        let mut line = repl.program_text().matches('\n').count() + 1;
+        for (i, q) in asked_lines(&good, &errors) {
+            let first = line + 1;
+            line += q.matches('\n').count();
+            ranges.push((i, (first, line)));
+        }
+        for w in p.own_warnings() {
+            if let Some((i, _)) = ranges.iter().find(|(_, (a, b))| (*a..=*b).contains(&w.line())) {
+                warned[*i].push(graph_repl::repl::warning_text(&w));
+            }
+        }
     }
     // the pages on events of the program as typed, and where their results are
     let (pages_of, mut started) = page_ids(&repl.program_text());
@@ -484,6 +523,7 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
                 lines.push(a);
             }
         }
+        lines.append(&mut warned[i]);
         results.push(CellResult {
             id: c.id.clone(),
             output: lines.join("\n"),

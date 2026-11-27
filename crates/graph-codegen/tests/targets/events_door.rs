@@ -1,3 +1,6 @@
+//! **Replaced** by `events/door.rs` and `events/alarm.rs` (the events design as rewritten 2026-11-27; README, "Targets for
+//! the new design"). Kept, on the earlier pieces, until the generator moves.
+//!
 //! Target: two doors, each a `Machine` (DESIGN_EVENTS.md, case 4), and a watch on the front
 //! door's state that tells a pager outside (case 12's `door_log`). Hand-written first; the
 //! generator is to be changed to match.

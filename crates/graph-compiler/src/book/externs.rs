@@ -215,7 +215,7 @@ pub(crate) fn compile_with_externs_then(
 ) -> Result<super::BookProgram, super::Error> {
     let (program, exports) = split_exports(program)?;
     let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
-    let doc = program.doc;
+    let (doc, silences) = (program.doc, program.silences);
     for it in program.items {
         match it {
             ast::Item::ExternRustFn(e) => fns.push(e),
@@ -223,7 +223,7 @@ pub(crate) fn compile_with_externs_then(
             other => items.push(other),
         }
     }
-    let stripped = ast::Program { items, doc };
+    let stripped = ast::Program { items, doc, silences };
     super::compile_parsed_checking(&stripped, dir, files, true, checks, |ev| {
         if noting_uses {
             ev.uses = Some(Default::default());
@@ -332,6 +332,7 @@ pub fn split_exports(
         ast::Program {
             items,
             doc: program.doc,
+            silences: program.silences,
         },
         exports,
     ))

@@ -65,7 +65,7 @@ impl Display for Expr {
             ExprKind::List { items, rest } => {
                 let mut parts: Vec<String> = items.iter().map(|e| e.to_string()).collect();
                 if let Some(r) = rest {
-                    parts.push(format!("..{r}"));
+                    parts.push(spread(&r.to_string()));
                 }
                 write!(f, "[{}]", parts.join(", "))
             }
@@ -88,7 +88,7 @@ impl Display for Expr {
                     .iter()
                     .map(|p| match p {
                         Part::One(e) => e.to_string(),
-                        Part::Spread(e) => format!("..{e}"),
+                        Part::Spread(e) => spread(&e.to_string()),
                     })
                     .collect();
                 write!(f, "[{}]", ps.join(", "))
@@ -111,6 +111,14 @@ impl Display for Expr {
                 f.write_str(" }")
             }
         }
+    }
+}
+
+/// `..rest` as written: a rest that is any list is the bare `..` (`[e, ..]`).
+fn spread(rest: &str) -> String {
+    match rest {
+        "_" => "..".to_string(),
+        r => format!("..{r}"),
     }
 }
 
@@ -145,7 +153,7 @@ impl Display for Pattern {
             PatternKind::List { items, rest } => {
                 let mut parts: Vec<String> = items.iter().map(|p| p.to_string()).collect();
                 if let Some(r) = rest {
-                    parts.push(format!("..{r}"));
+                    parts.push(spread(&r.to_string()));
                 }
                 write!(f, "[{}]", parts.join(", "))
             }
@@ -154,7 +162,7 @@ impl Display for Pattern {
                     .iter()
                     .map(|p| match p {
                         Part::One(e) => e.to_string(),
-                        Part::Spread(e) => format!("..{e}"),
+                        Part::Spread(e) => spread(&e.to_string()),
                     })
                     .collect();
                 write!(f, "[{}]", ps.join(", "))

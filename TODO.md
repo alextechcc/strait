@@ -119,6 +119,21 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
 - **Library helpers over the history**: the latest value, changes only, count since the last
   reset.
 
+## The Application tab on the new design (designer, 2026-11-27; for the hosts agent)
+
+- **HTML programs run through the Events runner.** The separate `Page` runner kind goes: a page
+  is events like any other (clicks come in as `In`, page commands go out to `browser`), as
+  `crates/graph-codegen/tests/targets/events/page.rs` shows. The tab shows the generated Rust for
+  TodoMVC and the other page examples, and the page it shows is driven by what that Rust sends.
+  The refusal text naming `Receiver`/`Sender` goes.
+- **See every message.** The tab lists each event sent in and each event that came back, in
+  order, paired run by run, readable at a glance.
+- **The HTML updates live** from the generated program's page commands as events are sent.
+- **One level less nesting:** no `App` card inside the Application card; the application's
+  sections sit directly in the tab.
+- **Designed well:** review the tab as a whole for clarity (layout, labels, what is shown
+  first), with the browser suites updated to match.
+
 ## Traps met while writing the event examples (ev-review, 2026-11-27)
 
 Each is a place where a program that reads right means something else, or is refused far

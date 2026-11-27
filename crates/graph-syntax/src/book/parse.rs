@@ -227,13 +227,17 @@ fn parse_items(ts: TokenStream) -> R<Program> {
     }
     let lines = p.file_docs.borrow();
     let doc = (!lines.is_empty()).then(|| lines.join("\n"));
-    Ok(Program { items, doc })
+    Ok(Program { items, doc, silences: Vec::new() })
 }
 
-/// Parses a program from its text. `//` comments are dropped by the Rust tokenizer.
+/// Parses a program from its text. `//` comments are dropped by the Rust tokenizer, except
+/// that `// silence: W-…` at the end of a line is kept, as `Program::silences`.
 pub fn parse_program_str(src: &str) -> R<Program> {
     let ts: TokenStream = crate::tokens(src).map_err(|e| lex_error(src, e))?;
-    parse_program(ts)
+    let silences = super::silence::silences(src, &ts);
+    let mut p = parse_program(ts)?;
+    p.silences = silences;
+    Ok(p)
 }
 
 /// Parses one expression (handy for tests and tools).
@@ -1000,7 +1004,8 @@ impl Parser {
         if !self.op2('.', '.') {
             return Ok(from);
         }
-        let dots = self.span();
+        // (both dots: a range with no end ends there)
+        let dots = join(self.span(), self.toks[self.pos + 1].span());
         self.pos += 2;
         let to = if self.inclusive_mark() {
             Some(Box::new(self.inclusive_end()?))
@@ -1418,9 +1423,17 @@ impl Parser {
                     gspan,
                 ));
             }
+            let dots = self.span();
             if self.eat_op2('.', '.') {
-                let r = self.expr()?;
-                parts.push(Part::Spread(r));
+                // a `..` with nothing after it (before `,`, `;` or the closing bracket) is
+                // any list: `[e, ..]` is `[e, .._]` (section 4)
+                if self.at_end() || self.punct_at(0, ',') || self.punct_at(0, ';') {
+                    let span = join(dots, self.toks[self.pos - 1].span());
+                    parts.push(Part::Spread(mk(ExprKind::Any, span)));
+                } else {
+                    let r = self.expr()?;
+                    parts.push(Part::Spread(r));
+                }
             } else {
                 let e = self.expr()?;
                 if parts.is_empty() && self.is_word("for") {

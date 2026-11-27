@@ -1,6 +1,6 @@
 # Events In, Events Out: the design to build
 
-Approved by the designer, 2026-11-27 (rewritten the same day: inputs as un-narrowed event lists, topics, emitting declared by pieces, Series with history, newest first). The published page is "Events In, Events Out" (claude.ai artifact V8XEHFLddER6pG7Bh9LLAf); this file is its source. Where this file and the book or the build differ, this file is the newer decision.
+Approved by the designer, 2026-11-27 (rewritten the same day: inputs as un-narrowed event lists, topics, emitting declared by pieces, Series with history, newest first, the keep policy). The published page is "Events In, Events Out" (claude.ai artifact V8XEHFLddER6pG7Bh9LLAf); this file is its source. Where this file and the book or the build differ, this file is the newer decision.
 
   Events In, Events Out
   The whole interface between a newlang app and Rust, and how a program hears, keeps state, and sends. The world is the stateful place; the program describes what should change.
@@ -185,6 +185,29 @@ It reads as Haskell's `door (e : older) = step (door older) e`, with `[e, ..]` f
   written by hand in a test, payments read from a file.
 - A count is not a `Series`: it is `steps.len`.
 
+**What is kept** (decided). Every input grows forever in meaning; what is stored is only what can
+still matter, decided by a policy written like the prelude and the optimizer passes, in the
+language:
+
+| A reader of a growing list | Keeps |
+| --- | --- |
+| `steps.len` | a count |
+| `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
+| `history[1]`, `history[2]` | one, two earlier values |
+| `[t for t: Toggle in steps].len % 2 == 1` | one `bool`, flipped |
+| `steps is [.., Delete, ..]` | one `bool`, set once |
+| `notices[0..100]` | the newest hundred |
+| a value that can no longer change any output (a row whose `deleted` became true, and which is only filtered out) | nothing: it is dropped |
+| a walk of the whole list (`[n.text for n in notices]`) | all of it, with a warning |
+
+The warning names the field: `W-KEEPS-ALL: log.lines keeps every notice; read a part
+(notices[0..100]) if that is not what you want`. A comment on the line silences a warning when
+keeping everything is the point:
+
+```graph
+lines: [n.text for n in notices],    // silence: W-KEEPS-ALL
+```
+
 ## 6. How events move
 
 **Inputs.** A list of events that nothing narrows, on a thing the program makes, is that thing's
@@ -264,10 +287,10 @@ gone, so a quick re-add of the same key does not collide with it.
 
 **1. A click counter.**
 ```graph
-Counter: { steps: [OnClick; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: { steps: [OnClick | Increment; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
 counter: Counter: { id };
 ```
-The click has no `to`, so it goes to the nearest thing around the button: the counter.
+The click has no `to`, so it goes to the nearest thing around the button: the counter. (`Increment` is case 2's event.)
 
 **2. A button that counts on another counter.**
 ```graph
@@ -280,8 +303,9 @@ The handler says where its event goes; there is no panel logic to write.
 ```graph
 Notice: { id, text: Str };
 notices: [Notice; _];
-log: { lines: [n.text for n in notices] };
+log: { lines: [n.text for n in notices[0..100]] };     // the newest hundred
 ```
+Newest first makes "the newest hundred" a slice from the front, and the compiler keeps a hundred.
 
 **4. A door, several doors.**
 ```graph
@@ -381,7 +405,9 @@ Todos: {
 todos: Todos: { id };
 ```
 Each row is keyed by its `Add`'s `place`, which never changes; each row's `steps` is its own
-input, so a click on a row's box reaches that row.
+input, so a click on a row's box reaches that row. A deleted row can never show again
+(`deleted`, once true, stays true, and the view filters it out), so the compiler drops it: a todo
+list running for months keeps only its live rows.
 
 **9. An HTTP endpoint.**
 ```graph
@@ -429,6 +455,8 @@ cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 door_log:  Watch: { value: front_door.state, on_change: DoorMoved: { to: notices } };
+notices:   [DoorMoved; _];                          // this program's topic holds door moves
+log:       { moves: notices[0..100] };
 ```
 `room.value > 30` is a plain value and knows nothing about sending; `When` watches it, as
 `onclick` asks the browser to watch a button: the program never says *when*.
@@ -474,6 +502,9 @@ thing around each makes them two.
 - **Order and loss.** The host must carry out the events it is handed in order and drop none.
 - **Events nobody takes.** An event sent to a thing with no input, or a row that left, is
   dropped. Proposal: send it out as `Unhandled: { event }` for the host to log.
+- **Silencing by comment** (built: book, When a program does not build, "Silencing a
+  warning"). `// silence: W-…` is the first comment that means something to the compiler; it
+  applies to the line it ends.
 - **Printing a `Series`.** A walk of a thing's fields meets `history`; printing should show it
   only when asked.
 
@@ -488,6 +519,9 @@ The build so far has the earlier pieces: a global events log, `Receiver`, `Sende
 - **`On`** as the one emitting piece; `When`/`Watch` written on it over `runs`; the runtime's
   `RunDone` and `Start`; the compiler listing where each piece sits.
 - **`Series`** in the library and recognised as a fold.
-- **A bare `..` in a list pattern** (`[e, ..]`, `[.., Delete, ..]`), with a lint for `[e..]`.
+- **The keep policy** (what each reader keeps, dropping what can no longer matter) written like
+  the optimizer passes, used by the runtime and the generator alike; `W-KEEPS-ALL`; `// silence:`.
+- **A bare `..` in a list pattern** (built: `[e, ..]`, `[.., Delete, ..]`), with a lint for
+  `[e..]` (`W-RANGE-MEMBER`).
 - Moving the library, runtime, generator, hosts, examples and book from the earlier pieces.
 - **Indexing** (built): `xs[-1]` counts from the end, any index past either end is `None`.

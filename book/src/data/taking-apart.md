@@ -24,6 +24,7 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 | `_` | anything | nothing |
 | `[p, q]` | a list of exactly two | what `p` and `q` name |
 | `[p, ..more]` | a list of one or more | what `p` names, and the rest |
+| `[p, ..]` | a list of one or more | what `p` names: `..` alone is any rest, `.._` ([Lists](lists.md#any-rest)) |
 | `[p, ..middle, q]` | a list of two or more, cut in one way only ([Again and again](again-and-again.md)) | what `p`, `middle` and `q` name |
 | `{ x: p, y: q }` | a struct that has `x` and `y` | what `p` and `q` name; a field whose pattern names nothing is named as the field, as in `{ y }` (`{ x: Int32 }` names `x`, an `Int32`) |
 | `k: v` after `for` | a field of a struct walked: `k` its name, `v` its value ([Structs](../for/structs.md)) | what `k` and `v` name |

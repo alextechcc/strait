@@ -72,4 +72,5 @@ In a pattern, `..` may stand anywhere too, and takes some members as a list:
 A pattern that makes names must fit a value in one way only, because a name holds one
 value. `[..a, ..b]` could cut `[1, 2, 3]` in four places, so it does not build where it
 makes names; `[first, ..middle, last]` cuts every list of two or more in one way. A pattern
-that makes no names only needs some way to fit: `[1, 2, 3] is [.._, 2, .._]` is `true`.
+that makes no names only needs some way to fit: `[1, 2, 3] is [.., 2, ..]` is `true` (a
+`..` with nothing after it is `.._`, any list: [Lists](lists.md#any-rest)).

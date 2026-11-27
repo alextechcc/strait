@@ -24,7 +24,9 @@ Room: {
 A doc comment is Markdown. A code block in it is an example: code to read and to try,
 written as a cell of a notebook that includes the file would be. The web REPL's Docs pane
 shows it highlighted, with a button that puts it into a cell. It is not run: an example is
-an example, and no comment, in it or anywhere else, means anything to the program.
+an example, and no comment, in it or anywhere else, means anything to the program (the
+one comment the compiler reads, `// silence:`, says only which warnings are not told:
+[Silencing a warning](../left/when-a-program-does-not-build.md#silencing-a-warning)).
 
 ~~~graph
 /// ```

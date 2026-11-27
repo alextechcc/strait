@@ -74,6 +74,10 @@ const CORPUS: &[(&str, &str)] = &[
     ("length of an endless list", "naturals: 0..;\nn: naturals.len;\n"),
     ("filter of an endless list", "naturals: 0..;\nsmall: [n for n: < 5 in naturals];\n"),
     ("list that needs itself", "xs: [..xs];\n"),
+    ("range where any rest was meant (warning)", "low: 3;\nx: match [5, 9] { [low..] => 1, _ => 0 };\n"),
+    ("range where any rest was meant, its start not defined", "x: match [5, 9] { [e..] => e, _ => 0 };\n"),
+    ("warning silenced by a comment", "low: 3;\nx: match [5] { [low..] => 1, _ => 0 };  // silence: W-RANGE-MEMBER\n"),
+    ("silence comment that silences nothing (warning)", "a: 1;  // silence: W-RANGE-MEMBR\n"),
     ("for over a number", "a: [x for x in 3];\n"),
     ("struct walked as a list", "point: { x: 3, y: 4 };\nv: [p for p in point];\n"),
     ("for in braces written as a pair", "zeros: { [k, 0] for k in in [\"a\", \"b\"] };\n"),
@@ -144,4 +148,19 @@ fn every_mistake_is_told_as_the_corpus_says() {
             all.lines().skip(first.saturating_sub(3)).take(20).collect::<Vec<_>>().join("\n")
         );
     }
+}
+
+/// `// silence:` in a `graph!` of a Rust file, which `cargo graph lint` reads as text: the same
+/// as in a program's text. A `// silence:` comment of the Rust around it is not the program's.
+#[test]
+fn a_silence_comment_inside_graph_in_a_rust_file() {
+    let dir = std::env::temp_dir().join(format!("graph-silence-rs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("lib.rs");
+    let rs = "// silence: W-UNUSED\nmod m {\n    graph::graph! {\n        low: 3;\n        x: match [5] { [low..] => 1, _ => 0 };  // silence: W-RANGE-MEMBER\n        y: match [5] { [low..] => 1, _ => 0 };\n    }\n}\n";
+    std::fs::write(&file, rs).unwrap();
+    let out = lint(&file);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(out.matches("warning[").count(), 1, "{out}");
+    assert!(out.contains("warning[W-RANGE-MEMBER]") && out.contains(":6:"), "{out}");
 }

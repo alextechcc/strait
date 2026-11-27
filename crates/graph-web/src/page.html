@@ -3786,10 +3786,17 @@ function drawSupply() {
   const kinds = r.kinds || [];
   const any = kinds.some(k => k.fits) || r.kind != null || r.custom_saved;
   if (!any) { el.replaceChildren(); return; }
-  const opts = [`<option value="plain">no state kept</option>`];
-  for (const k of kinds) if (k.fits || k.kind === "Events") opts.push(`<option value="${esc(k.kind)}"${k.fits ? "" : " disabled"}${k.why ? ` title="${esc(k.why)}"` : ""}>${esc(k.fits ? KIND_LABEL[k.kind] || k.kind : (KIND_LABEL[k.kind] || k.kind) + " (does not fit)")}</option>`);
+  // a program that keeps state is run by the kind that fits it: running it with no state
+  // kept means nothing, so "no state kept" is offered only when no kind fits
+  const fits = kinds.some(k => k.fits);
+  if (r.kind != null) runner.backToAuto = false;
+  // a session left with no state kept, when a kind fits, goes back to the automatic choice
+  if (fits && r.kind == null && !runner.backToAuto) { runner.backToAuto = true; runnerRun({ kind:"auto" }, true).then(() => runnerRun()); return; }
+  const opts = fits ? [] : [`<option value="plain">no state kept</option>`];
+  for (const k of kinds) if (k.fits) opts.push(`<option value="${esc(k.kind)}"${k.fits ? "" : " disabled"}${k.why ? ` title="${esc(k.why)}"` : ""}>${esc(k.fits ? KIND_LABEL[k.kind] || k.kind : (KIND_LABEL[k.kind] || k.kind) + " (does not fit)")}</option>`);
   if (r.kind === "custom") opts.push(`<option value="custom">your own Rust (Custom)</option>`);
   else if (r.custom_saved) opts.push(`<option value="custom">your own Rust (Custom, restore)</option>`);
+  if (opts.length < 2) { el.replaceChildren(); delete el.dataset.html; return; }
   const html = `<select id="rpkind" aria-label="what keeps state between runs" title="what keeps state between runs">${opts.join("")}</select>`;
   if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; $("rpkind").onchange = e => pickKind(e.target.value); }
   $("rpkind").value = r.kind == null ? "plain" : r.kind;

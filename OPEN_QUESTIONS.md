@@ -804,6 +804,17 @@ struct uses (no syntax, but a hidden rule); (3) keep the book as written. Recomm
 
 ---
 
+## Decided 2026-11-27: two copies in one pair of braces must agree
+
+`{ ..a, ..b }`, where `a` and `b` both give a field: both hold, as two pieces of one definition
+do, and a clash is an error at the braces naming the field and both copies. The order of the
+copies means nothing (no "later wins"). A field written in the braces still replaces a copied
+one, as the book says. Override (one side wins) is not an operator: it is a library struct
+written over descriptions, which needs complement (the review in
+tmp/analysis/set-operations.md proposes `except`, not decided). No infix form: `..` already
+means a range, a list's rest and a copy. Not built yet: the book's Copying page needs the rule
+and a test.
+
 ## Decided 2026-11-21: the "total" design (design analysis, Part A)
 
 You accepted the four rules: (1) an empty value is an error where it is written, read or not;

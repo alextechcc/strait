@@ -30,6 +30,7 @@ pub(crate) mod externs;
 pub(crate) mod forc;
 pub mod include;
 pub(crate) mod left;
+pub(crate) mod lints;
 pub mod library;
 mod literals;
 pub(crate) mod lists;
@@ -47,6 +48,7 @@ pub(crate) mod residual;
 pub(crate) mod rules;
 pub(crate) mod sections;
 pub(crate) mod sets;
+pub mod silence;
 pub(crate) mod show;
 pub(crate) mod strict;
 pub(crate) mod twins;
@@ -124,8 +126,11 @@ pub(crate) fn compile_parsed_checking(
             .filter(|i| !matches!(i, graph_syntax::book::Item::Export(_)))
             .collect(),
         doc: program.doc,
+        silences: program.silences,
     };
     let mut ev = Ev::new(program)?;
+    ev.silences = program.silences.clone();
+    ev.warnings.extend(lints::lint(&program.items));
     // the whole compile is one request of the budget (`eval::Budget`): when it is spent,
     // that is the error, whatever the work gave
     let r = match checks {
@@ -142,6 +147,12 @@ pub(crate) fn compile_parsed_checking(
             if matches!(w.code, "W-READS-ITSELF" | "W-COPY-HIDES") && w.line() != e.line() {
                 e.because.push(format!("perhaps line {}: {} ({})", w.line(), w.message, w.code));
             }
+            // an error inside `[e..]` (`e` not defined, say) is most likely the comma left out
+            if w.code == "W-RANGE-MEMBER" && within(e.at, w.at) {
+                e.because.push(format!("{} ({})", w.message, w.code));
+                e.help = w.help.clone();
+                e.fix = w.fix.clone();
+            }
         }
         e
     });
@@ -151,6 +162,12 @@ pub(crate) fn compile_parsed_checking(
         source: String::new(),
         asked: RefCell::new(Default::default()),
     })
+}
+
+/// Whether the place `inner` is inside `outer`, in the same text.
+fn within(inner: proc_macro2::Span, outer: proc_macro2::Span) -> bool {
+    let (i, o) = (inner.byte_range(), outer.byte_range());
+    outer.join(inner).is_some() && o.start <= i.start && i.end <= o.end && i.end > 0
 }
 
 /// What `check_names` asks of each name: that it has a value, that a list it holds ends, and
@@ -877,7 +894,15 @@ impl BookProgram {
             .collect();
         never.sort_by_key(|w| (w.line(), w.column()));
         out.extend(never.into_iter().cloned());
-        out
+        silence::silenced(out, &ev.silences)
+    }
+
+    /// The warnings whose place is in the program's own text (not in a file it includes, nor
+    /// in the library): what the REPL and the notebook tell under a line.
+    pub fn own_warnings(&self) -> Vec<Error> {
+        let ws = self.warnings();
+        let ev = self.ev.borrow();
+        ws.into_iter().filter(|w| ev.in_own_text(w.at)).collect()
     }
 }
 

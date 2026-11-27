@@ -8,13 +8,13 @@ field of a list. With `xs`, `ys` lists, `xss` a list of lists, and `a`, `b`, `d`
 | To say | Write |
 | --- | --- |
 | every member is above 0 | `xs is [> 0; _]` |
-| some member is above 0 | `xs is [.._, > 0, .._]` |
+| some member is above 0 | `xs is [.., > 0, ..]` |
 | `v` is one of the members | `v is in xs` |
 | no member is there twice | `xs.is_unique` |
 | a list that may hold no repeat | `{ ids: [UserId; _], ids.is_unique: true }` |
 | how many members are above 0 | `[x for x: > 0 in xs].len` |
 | the first three; all but the first three | `xs[..3]`; `xs[3..]` |
-| the last member | `xs[-1]` (`None` for `[]`), or taken apart: `[.._, last]: xs;` |
+| the last member | `xs[-1]` (`None` for `[]`), or taken apart: `[.., last]: xs;` |
 | the three largest | `xs.sorted.reversed[..3]` |
 | the smaller of two values; the larger | `[a, b].min`; `[a, b].max` |
 | two lists as one | `[..xs, ..ys]` |
