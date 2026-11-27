@@ -466,7 +466,7 @@ check: {
     filter:  "active",
     editing: Nobody,
     theme:   "light",
-};
+}
 
 //! ## The page
 //!

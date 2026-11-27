@@ -375,7 +375,11 @@ mod notebook {
         assert!(state.contains("SwitchTheme") && state.contains("Walk the cat"), "{state}");
         let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
         let shown = run["results"].as_array().unwrap().iter().find(|r| r["live"] == true).unwrap();
-        assert!(shown["state"].as_str().is_some_and(|s| s.contains("SwitchTheme")), "{shown}");
+        // (handing the events in again may take longer than a run may: those left out are
+        // counted in the cell's output; a debug build hands in about four a second)
+        let state = shown["state"].as_str().unwrap_or("");
+        let output = shown["output"].as_str().unwrap_or("");
+        assert!(state.contains("NewTodo") && (state.contains("SwitchTheme") || output.contains("were left out")), "{shown}");
 
         // a new notebook, and the example again: its page is clicked as before (the pages the
         // session's clicks reach are the ones its runs start)
