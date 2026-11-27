@@ -62,7 +62,9 @@ Receiver: r: {
 /// one with no `to` goes back to the sender itself (which then needs `{ id }`). A reply to a
 /// request goes back to whoever sent the request (`from` in the log), so no event carries its
 /// sender's address.
-Sender: { events_in: [Event; _], events_out: [Event; _] };
+/// It says nothing of `events_in`: a sender comes after what gives it (`Receiver: Sender`),
+/// and `:` may say more of a field, never less.
+Sender: { events_out: [Event; _] };
 
 // ---- what the runtime watches
 
@@ -92,16 +94,18 @@ When: Receiver: Sender: {
 /// with no value before it.
 Init: { id };
 /// A value that follows from itself one event earlier, as a list's `len` follows from `rest`.
-/// It steps on `Init`, then on each event in `events_in` that fits `on`. `event` is the event
+/// It steps on `Init`, then on each event in `events_in` of a kind listed in `on`
+/// (`on: [Push, Lock, Unlock]`: a list of kinds, since a field written with a set holds one
+/// member of it, OPEN_QUESTIONS 95). `event` is the event
 /// being handled. `states` holds this value after each step, oldest first: `states[-1]` is
 /// this value, `states[0]` the value after `Init`, and `before` (`states[-2]`) the value the
 /// event arrived to (`None` at `Init`).
 Machine: m: {
     events_in: [Event; _],
-    on:        Event,
-    steps:     [Init, ..[e for e: on in events_in]],
+    on:        [Event; _],
+    steps:     [Init, ..[e for e: (in on) in events_in]],
     event:     steps[-1],
-    states:    [{ ..m, steps: steps[0..n] } for n in 1..steps.len + 1],
+    states:    [{ ..m, steps: ^steps[0..n] } for n in 1..steps.len + 1],
     before:    states[-2],
 };
 

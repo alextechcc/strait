@@ -414,13 +414,14 @@ impl App {
         self.hand_in(&text, &[("__reply_to", from.clone()), ("request", sent.event.clone())])
     }
 
-    /// The value of a name of the program, or a path of fields (`counter.count`), after every
-    /// event so far, written as the language writes it.
+    /// The value of an expression read where the program's names are (`counter.count`,
+    /// `front_door.states[-3]`), after every event so far, written as the language writes it.
     pub fn show(&mut self, path: &str) -> Result<String, Error> {
         let n = self.log.len();
         self.program_at(n)?;
         let p = &self.at.as_ref().unwrap().1;
-        p.show(path)
+        let h = p.eval_expr(path, &[])?;
+        p.literal(&h)
     }
 
     /// The log: each event, oldest first, as `from → event`.
@@ -598,13 +599,13 @@ impl App {
                     None => "None".to_string(),
                 };
                 p.ev.borrow_mut().given.extend(g);
-                let text = format!("{{ old: {old_text}, e: (w.on_change): {{ old: ^old, new: new, to: {{ id: to }} }} }}.e");
+                let text = format!("{{ __old: {old_text}, __e: (__w.on_change): {{ old: __old, new: __new, to: {{ id: __to }} }} }}.__e");
                 let h = p.eval_expr(
                     &text,
                     &[
-                        ("w", &super::data::Handle(w.watch.clone())),
-                        ("new", &super::data::Handle(value)),
-                        ("to", &super::data::Handle(V::Val(thing.clone()))),
+                        ("__w", &super::data::Handle(w.watch.clone())),
+                        ("__new", &super::data::Handle(value)),
+                        ("__to", &super::data::Handle(V::Val(thing.clone()))),
                     ],
                 )?;
                 let entry = p.request(|ev| entry_of(ev, h.0.clone(), None, &format!("the watch `{}`", w.key)))?;

@@ -599,6 +599,10 @@ impl Ev {
         for k in 0..z.saturating_sub(a) {
             match self.list_at(&cur, k, span)? {
                 Some(x) => items.push(x),
+                // a list whose length is not known when compiling may have them as it runs
+                None if !matches!(self.get_field(cur.clone(), "len", span), Ok(V::Val(_))) => {
+                    return unsupported(span, "a part of a list whose length is not known when compiling");
+                }
                 None => {
                     return err(
                         "E-NO-FIELD",
