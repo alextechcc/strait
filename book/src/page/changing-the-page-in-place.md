@@ -150,7 +150,7 @@ rows_changed: (keyed_changes: {
 A keyed list's rows are shown with their keys: `ul: { body: keyed_rows: { rows } }` gives each
 row the key it has in the map, so the page and the commands name each row the same way. In a
 `body` a `keyed_rows` is its rows, side by side; on a page that runs on events
-(`BrowserPage`, [The outside world](../state/the-outside-world.md)) it is one part, watched
+(`BrowserPage`, [The page](../state/the-page.md)) it is one part, watched
 whole, which asks `keyed_changes`. `before` is how many other nodes come before the rows in their element. A row that
 stays and changed inside asks for its own commands, as any other part does. The first time a
 part is asked, `old` is `None` and it asks for nothing: the page's first `Insert` put it in.
@@ -236,4 +236,4 @@ is shown in, the same steps a command's `at` has, with the event's name and the 
 value. The host (`graph_html::run`) finds the element in the page as it is now, reads its
 handler and hands the event in: to its `to`, else to the nearest thing around the element,
 given what the element sends as `value` when the event has a `value` nothing gave
-([The outside world](../state/the-outside-world.md)).
+([The page](../state/the-page.md)).
