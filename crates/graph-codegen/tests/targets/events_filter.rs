@@ -1,3 +1,6 @@
+//! **Replaced** by `events/filter.rs` (the events design as rewritten 2026-11-27; README, "Targets for
+//! the new design"). Kept, on the earlier pieces, until the generator moves.
+//!
 //! Target: an exponential filter, a `Machine` over readings that arrive on a channel
 //! (DESIGN_EVENTS.md, case 5; `FILTER` in `crates/graph-compiler/tests/events.rs`).
 //! Hand-written first; the generator is to be changed to match.

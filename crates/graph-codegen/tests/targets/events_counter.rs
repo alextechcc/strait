@@ -1,3 +1,6 @@
+//! **Replaced** by `events/counter.rs` and `events/panel.rs` (the events design as rewritten 2026-11-27; README, "Targets for
+//! the new design"). Kept, on the earlier pieces, until the generator moves.
+//!
 //! Target: a counter and a panel that turns clicks into `Increment`s for it (DESIGN_EVENTS.md,
 //! cases 1 and 2), with a watch on the count that shows it outside (`display`). Hand-written
 //! first, as a Rust programmer would write the app; the generator is to be changed to match.

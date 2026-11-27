@@ -1,3 +1,6 @@
+//! **Replaced** by `events/timer.rs` (the events design as rewritten 2026-11-27; README, "Targets for
+//! the new design"). Kept, on the earlier pieces, until the generator moves.
+//!
 //! Target: a door that keeps a timer running while it is open (DESIGN_EVENTS.md, case 10;
 //! `TIMED` in `crates/graph-compiler/tests/events.rs`). Hand-written first; the generator is
 //! to be changed to match.
