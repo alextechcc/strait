@@ -3697,8 +3697,9 @@ const roundText = t => String(t).replace(/(?<![\w."])-?\d+\.\d{4,}(?:e[-+]?\d+)?
 // - the page on events a cell shows (the language's own runtime): the kinds of event the
 //   program writes (`/api/flow`'s `events`), sent as the program writes them.
 // A source: { key, what, kinds: [{ name, ui, start }], defs, ready (why it cannot be sent
-// now, or ""), send(k, value) (an error's text, or null), rows() (each settle, oldest first:
-// { sent, emitted, page, raw }), and undo, replay(k), reset where it can }. An event of a
+// now, or ""), send(k, value) (an error's text, or null), count() and row(k) (the settles,
+// oldest first, each { sent, emitted, page, raw }: only those new are asked for), page() (the
+// cell whose page the events change, if any), and undo, replay(k), reset where it can }. An event of a
 // row: { kind, to, fields: [[name, text]], raw } (`kind` null: shown as it is written).
 const evSeen = {};
 const liveCell = () => cells.map(c => c.id).filter(id => results[id]?.live).pop() || null;
@@ -3735,10 +3736,12 @@ function rustSource(r) {
       if (res.run.output && "Err" in res.run.output) return "the app refused it: " + res.run.output.Err;
       return null;
     },
-    rows: () => runner.msgs.map(m => {
+    count: () => runner.msgs.length,
+    row: k => {
+      const m = runner.msgs[k];
       const sent = rustEvent(ui, m.msg, defs), emitted = (Array.isArray(m.out) ? m.out : []).map(o => rustEvent(outUi, o, defs));
       return { sent, emitted, page: [], raw: [sent.raw, ...emitted.map(e => "→ " + e.raw)] };
-    }),
+    },
     undo: () => replayTo(runner.msgs.length - 2), replay: k => replayTo(k), reset: () => resetRunner(),
   };
 }
@@ -3761,10 +3764,11 @@ function pageSource(cell) {
       else window.graphPages.kept(cell, a.html, a.state, a);
       return null;
     },
-    rows: () => (evSeen[cell] || []).map(a => ({
-      sent: textEvent(a.shown || a.event), emitted: (a.sent || []).map(textEvent), page: a.changes || [],
-      raw: [a.event, ...(a.caused || [])],
-    })),
+    count: () => (evSeen[cell] || []).length,
+    row: k => {
+      const a = evSeen[cell][k];
+      return { sent: textEvent(a.shown || a.event), emitted: (a.sent || []).map(textEvent), page: a.changes || [], raw: [a.event, ...(a.caused || [])] };
+    },
   };
 }
 // a value of an editor written as the program writes it (an event sent to the language's
@@ -3881,7 +3885,7 @@ async function evDo(f) {
   try { await f(); } finally { ev.busy = false; drawEvents(); }
 }
 function evButtons() {
-  const src = ev.src, ed = ev.ed, n = src ? src.rows().length : 0;
+  const src = ev.src, ed = ev.ed, n = src ? src.count() : 0;
   const why = !src ? "" : src.ready || (src.kinds.length ? ed?.check?.() || "" : "");
   const send = $("evsend");
   send.disabled = ev.busy || !src || !src.kinds.length || !!why;
@@ -3962,18 +3966,18 @@ function drawEvents() {
     $("evlog").replaceChildren(); ev.shown = 0; ev.open.clear();
   }
   // the log: rows added since it was drawn come in at the top; anything else, drawn again
-  const rows = src.rows(), ol = $("evlog");
-  if (rows.length < ev.shown) { ol.replaceChildren(); ev.shown = 0; ev.open.clear(); }
+  const n = src.count(), ol = $("evlog");
+  if (n < ev.shown) { ol.replaceChildren(); ev.shown = 0; ev.open.clear(); }
   const animate = ev.shown > 0 && !runner.replaying && !evReduced.matches;
-  for (let k = ev.shown; k < rows.length; k++) {
-    const li = evRow(rows[k], k, src);
+  for (let k = ev.shown; k < n; k++) {
+    const li = evRow(src.row(k), k, src);
     ol.prepend(li);
     if (animate) { li.classList.add("ev-enter"); void li.offsetHeight; li.classList.remove("ev-enter"); li.classList.add("ev-fresh"); }
   }
-  ev.shown = rows.length;
-  $("evempty").hidden = !!rows.length;
+  ev.shown = n;
+  $("evempty").hidden = !!n;
   $("evempty").textContent = src.kinds.length ? "Nothing sent yet: pick a kind of event above, give its fields and Send it" + (src.key.startsWith("page:") ? ", or click the page in its cell." : ".") : "Nothing sent yet.";
-  $("evsub").textContent = `${rows.length} sent · ${src.what}`;
+  $("evsub").textContent = `${n} sent · ${src.what}`;
   // the page the events change, here too (the page in its cell is the same page)
   const wrap = $("evpagewrap"), pbox = $("evpage"), cell = src.page?.();
   wrap.hidden = !cell;
