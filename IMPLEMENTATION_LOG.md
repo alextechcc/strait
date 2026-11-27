@@ -2914,3 +2914,41 @@ stages, each with the workspace's tests.
   answered by the host); `state.rs` runs them.
 - **Tests:** `crates/graph-html/tests/run.rs`, htmx-demo's tests, `crates/graph-web/tests/todomvc.rs`,
   `crates/cargo-graph/tests/run.rs`; browser suite `crates/graph-web/tests/browser/events.mjs`.
+## 2026-11-27 — The event generator, round 2 (ev-rustapp-2)
+
+- **The build fix** (merged early): ev-fix wrote `Machine`'s `before` as a copy of the value
+  over its history without the newest step and gave `Sender` a `handled`; `app.rs` had
+  recognised the old `states` list by its shape. Now by meaning: a slice of a history to its
+  own `len - 1` is that history without its newest member; a copy of the value itself over
+  it is the value one member earlier (`before`); a list pattern over a history fits by how
+  many members the moment says it has; a struct pattern needs the field; inside a copy's
+  braces the copied fields are names. A sender sends when its `handled` gains the event, and
+  answers at the start what it handles before any event (a `Machine`'s `Init`).
+- **Things made while the program runs** (`events_todos.rs`): a list `[… for n in 0..h.len]`
+  grows one member per member of `h`, `h[n]` being that member; its members that receive are
+  things found in the things' fields (one per place its id is written), a `To` variant with
+  their key, a struct of what each keeps named for the definition, a `Vec` by key; an event
+  to one is an update through `get_mut`. A field that reads what the thing was made from is
+  worked out when it is made. Histories are probed with events, not kinds; kept forms are
+  named for their field.
+- **Rule 14:** `h.len % 2 == r` is one `bool` flipped by each member.
+- **A run-time queue:** where inline delivery would not give the log's order (an answer
+  inside before a later event, an answer outside before a later event outside, a later
+  event's fields read after an earlier one changed them, events answering each other, a
+  watch's event that changes what is kept), the program is written again with a queue:
+  `handle` → `drain` → `run` per event, answers to things inside pushed as `In`s, the
+  watches looking (all first, then sending) again until nothing changes, and past
+  `graph_runtime::EVENT_LIMIT` (500, as the evaluator) `Err(graph_runtime::Cascade)`;
+  `set_limit`. `graph_runtime::Stop` when a program can also refuse.
+- **OPEN_QUESTIONS 99.9 (a):** things outside are `Entity`s (`client: Entity: { id }`); kinds
+  are no `Id` variants.
+- **Rule 17:** where every watch's first look is known when compiling (its start is, nothing
+  is sent before it, no event reads `old`), each watch remembers a plain value and `new()`
+  sends the first look's events (`(Self { … }, vec![Out::Cooled])`).
+- **Tests:** `events_rust.rs` 15 (todos, `order`, `rally` with the limit and `set_limit`,
+  `mirror`: watches looking again); `targets_compare` `events_todos`; after the merge of
+  ev-hosts, the page target writes a handler alone (`<button onclick>`) and the filter's and
+  alarm's targets the evaluator's E-NEVER naming the empty field.
+- **Left:** the page (`events_page.rs`), things made while running that send, listen, watch
+  or are `Machine`s, rule 17's single field, and the old state model (TODO.md, "State and
+  events").

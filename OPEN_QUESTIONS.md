@@ -5337,14 +5337,14 @@ the targets read it as a thing outside (`Id::Client`, no `In::Client`); case 10 
 `Tick: { id }`, a kind (`In::Tick`). The two are written alike: only the spelling (a capital)
 tells them apart, and no rule of the core may read spelling. The runtime does not need to
 know (an id is an address, and any struct with an id is an event). The generator needs to,
-for `In` and `Id`. *Built:* a statement with an id of its own that is no thing is a kind
-(`In::Client`), and every such statement is also a variant of `Id` (so `conn: client.id`
-works). An `Entity` (`pager: Entity: { id }`) is a thing outside and no kind. *Other
-options:* (a) write things outside as `Entity` always (`client: Entity: { id }`), and keep
-kinds out of `Id`; (b) a kind is a statement some pattern or `:` reads as a set (but
-`Typed: { id, text: Str }` in case 6 is read by nothing, and Rust still hands it in).
-*Recommendation:* (a): `Entity` already says "one particular thing", and the examples would
-say what they mean.
+for `In` and `Id`. *Built (2026-11-27, ev-rustapp-2), the recommendation (a):* a thing
+outside is written as an `Entity` always (`client: Entity: { id }`, `pager: Entity: { id }`),
+and is a variant of `Id`, no kind; a statement with an id of its own that is no thing and no
+`Entity` is a kind (`In::Tick`), and kinds are not in `Id`. Case 9, its test and its target
+write `client: Entity: { id }`. (First built the other way: every such statement was both a
+kind and an `Id` variant.) *Other option:* (b) a kind is a statement some pattern or `:` reads
+as a set (but `Typed: { id, text: Str }` in case 6 is read by nothing, and Rust still hands it
+in).
 
 ## 100. Hosts on events: choices made while moving the web REPL, the demo and `cargo graph run` (raised 2026-11-27; built as below, for the designer to confirm)
 
