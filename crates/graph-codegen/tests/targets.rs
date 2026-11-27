@@ -355,3 +355,6 @@ mod events_form;
 
 #[path = "targets/events_viewer.rs"]
 mod events_viewer;
+
+#[path = "targets/events_todos.rs"]
+mod events_todos;
