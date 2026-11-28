@@ -1,3 +1,3 @@
 OnClick: { id };
-Counter: { steps: [OnClick; _], count: steps.len};
+Counter: EventHandler: { receive: OnClick, count: received.len };
 counter: Counter: { id };

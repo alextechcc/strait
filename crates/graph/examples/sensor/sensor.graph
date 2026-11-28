@@ -88,29 +88,34 @@ Monitor: Recurrence: {
 };
 monitor: Monitor: { steps: means };
 
-// what it measured, after each window
-measured: EventMapping: {
-    each: adc,
-    send: Measured: {
-        to:       display,
-        pressure: monitor.pressure,
-        smooth:   monitor.smooth,
-        rate:     monitor.rate,
+// what it measured, after each window: a thing stepping over `adc` (its `received` is that
+// list), sending a `Measured` for each window (nothing before the first)
+measured: EventHandler: {
+    received: adc,
+    send: match receive {
+        None => None,
+        _    => Measured: {
+            to:       display,
+            pressure: monitor.pressure,
+            smooth:   monitor.smooth,
+            rate:     monitor.rate,
+        },
     },
 };
 
-// a log line as the smoothed pressure goes above the limit, and as it comes back below
-above: EventOnChange: {
-    value:   monitor.smooth > limit,
-    becomes: true,
-    send: Log: {
-        to:      console,
-        level:   "warn",
-        message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+// a log line as the smoothed pressure goes above the limit, and as it comes back below: it
+// watches `monitor.smooth > limit`, and hears a `Changed` each time that value changes (the
+// first look, `old: None`, says where it starts)
+limit_log: EventHandler: {
+    id,
+    receive: Changed: { of: monitor.smooth > limit },
+    send: match receive {
+        Changed: { new: true } => Log: {
+            to:      console,
+            level:   "warn",
+            message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+        },
+        Changed: { new: false } => Log: { to: console, level: "info", message: "pressure is below the limit" },
+        _                       => None,
     },
-};
-below: EventOnChange: {
-    value:   monitor.smooth > limit,
-    becomes: false,
-    send:    Log: { to: console, level: "info", message: "pressure is below the limit" },
 };

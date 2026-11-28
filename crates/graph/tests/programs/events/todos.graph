@@ -2,14 +2,14 @@ Add: { id, title: Str };
 Toggle: { id };
 Delete: { id };
 
-Row: {
-    steps:   [Toggle | Delete; _],
+Row: EventHandler: {
+    receive: Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in steps].len % 2 == 1,
-    deleted: steps is [.., Delete, ..],
+    done:    [t for t: Toggle in received].len % 2 == 1,
+    deleted: received is [.., Delete, ..],
 };
-Todos: {
-    steps: [Add; _],
-    rows:  OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in steps.reversed] },
+Todos: EventHandler: {
+    receive: Add,
+    rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed] },
 };
 todos: Todos: { id };

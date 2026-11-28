@@ -19,14 +19,15 @@ Delete: { id };
 
 //! ## A row
 //!
-//! A row is done when it was toggled an odd number of times, and deleted once it is sent a
-//! `Delete`. It fades out as it leaves the page.
+//! A row is an `EventHandler`: it hears `Toggle` and `Delete`, and `received` is every event
+//! it heard, newest first. It is done when it was toggled an odd number of times, and deleted
+//! once it is sent a `Delete`. It fades out as it leaves the page.
 
-Row: Component: {
+Row: EventHandler: Component: {
+    receive: Toggle | Delete,
     title:   Str,
-    steps:   [Toggle | Delete; _],
-    done:    [t for t: Toggle in steps].len % 2 == 1,
-    deleted: steps is [.., _: Delete, ..],
+    done:    [t for t: Toggle in received].len % 2 == 1,
+    deleted: received is [.., _: Delete, ..],
     view: li: {
         on_removed: FadeOut: { ms: 200 },
         body: [
@@ -39,14 +40,14 @@ Row: Component: {
 
 //! ## The list
 //!
-//! A row is keyed by the place of its `Add`, which never changes. (`added`, not `a`: with
+//! The list hears `Add`. A row is keyed by the place of its `Add`, which never changes. (`added`, not `a`: with
 //! the HTML library, `a` is the link element, and a name in a pattern stands for its value.)
 
-Todos: Component: {
-    steps: [Add; _],
+Todos: EventHandler: Component: {
+    receive: Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
-        for added in steps.reversed
+        for added in received.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,
