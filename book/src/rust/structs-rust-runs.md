@@ -7,6 +7,9 @@ field is to Rust follows from the struct itself:
 
 - **Inputs** are what nothing decides that the struct reads: its own fields nothing decides,
   and the names of the file nothing decides that its fields read, through any other name.
+  Read in the program, each of these is its set; Rust narrows each to one value whenever it
+  reads the struct, so what the compiler makes is the struct narrowed by those values
+  ([What arrives while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)).
   In `pace` of the [units case study](../units/at-run-time.md), `speed` needs
   `distance.amount` and `taken.amount`, and both are written in `pace`. A name of the file
   (`n: Int32;`) read through `foo: { a: n * 2 }` is the struct's input `n`, one value

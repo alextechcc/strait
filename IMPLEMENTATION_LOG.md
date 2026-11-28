@@ -4001,3 +4001,122 @@ only when wanted, over library list pieces of their own.
   rename's `EventOnChange` breakage on events-v2, being fixed on ev2-fix).
 - **Left**: `Throttle.passed` walks its fold's history each step (fine for examples); the
   published explainer page.
+
+## 2026-11-28 — `fn`s that say the same, written once, on the parsed Rust (branch `ev2-share`)
+
+Two passes wrote a step once where the generator wrote it twice: `dedup_fns` (free `fn`s of
+the helpers with the same text under two names) and `share_steps` (a free `fn` the same in
+two structs' modules, moved out). Both compared token text, so two `fn`s that differed only
+in a parameter's name were kept apart, and they ran once, so `c` calling `a` and `d` calling
+`b` stayed apart after `a` and `b` merged. Worse, `dedup_fns` then renamed **every**
+identifier spelt like a merged `fn` across all helpers: a field `p.small`, a local `small`
+or a method `x.small()` would have been renamed with the `fn` `small` (a wrong program, or
+one that does not compile). And the event generator's `App` went through neither.
+
+Now one pass, `post::share_fns`, on the parsed Rust (`syn`), runs at the end of `tidy` on
+every module of the expansion (the structs' modules, the helpers, an included file's
+module) and on the event generator's `App` (`events::app`, `share_tokens`):
+
+- **What is the same.** Two free `fn`s of one module, or two inherent methods of one type,
+  whose signatures and bodies are the same up to a consistent renaming of their parameters
+  and locals (a walk that knows the scopes: `let`, closures, `match` arms, `if let`, `for`,
+  the names a `format!` text reads, `matches!`'s pattern), and up to the names of `fn`s
+  already found the same. Merging is repeated until nothing more merges. A bare name in a
+  pattern that may not match (`None`, a constant) is compared as written; a body the walk
+  cannot follow (an unknown macro, an item inside it) is compared as written but for its
+  own name. Docs and `#[…]`s other than docs are part of what is compared; `const` is not
+  (the kept one is `const` when one merged into it was).
+- **What is pointed at the kept one.** Only paths that resolve to the merged `fn`: a call or
+  a `fn` used as a value not hidden by a local, `self::f`, `super::f` and `use super::{f}`
+  in a module inside, and for a method `self.m()` inside its type's `impl`, `Self::m` and
+  `T::m`. A method named any other way in its module (a call on a value whose type the pass
+  does not know) is not merged. A `pub` `fn` or method, or one the program exports, keeps
+  its name and is never removed; the first `fn` of a group is kept with its name, and the
+  others' docs are added to its own where they say something else.
+- **Across modules** (`share_steps`'s rule, kept): a private free `fn` the same in two
+  modules that both already import from the module around (`use super::…`), naming nothing
+  else of its own module (nor a method of a trait only its module imports), is written once
+  around them and imported by name.
+- A private free `fn` nothing names is not written (as `dedup_fns` did).
+
+Step impls of two state types are not shared: each step's body names its own type's
+variants, so no two are the same up to the type's name, and no target has two (`door`,
+`timer` and `alarm` have one each).
+
+**Measured.** Every codegen target's generated Rust (`targets_compare`, with
+`TARGETS_DUMP`), and that of every example program that compiles (`pretty`), is byte for byte
+what it was before: the generator writes no two `fn`s that say the same in them today
+(`clamp`'s two `int8`s are in modules that import nothing, where the targets keep a helper
+in each: README, "A helper two structs need is written in each"). So the ratios and the
+ceilings are unchanged (generated/target): `pace` 1.00, `step_run` 0.97, `tagged` 0.66,
+`card` 0.96, `page` 0.84, `clamp` 1.19, `lists` 1.09, `choices` 1.07, `shares` 1.14, `sets`
+1.37, `fields_by_name` 1.51, `ordered_map` 1.30, `positions` 1.01, `price` 1.01,
+`listed_struct` 1.09, `file_inputs` 1.04, `overlap` 1.02, `members` 1.15, `picks` 1.12,
+`order` 1.08, `counter` 1.13, `span` 1.13, `typed` 1.12, `trip` 1.23, `unique` 1.23,
+`thermostat_ui` 1.11; events `counter` 0.95, `log` 1.03, `door` 1.00, `filter` 0.93, `form`
+1.00, `viewer` 0.77, `http` 1.03, `router` 1.11, `timer` 1.05, `alarm` 1.18, and after
+merging events-v2 `search` 1.04, as ev2-rate left it. (`ev_timer`
+and `ev_alarm` were already over their ceilings, 0.99 and 1.15, on events-v2 before this
+branch.) What changed is that the sharing is right where it fires and fires wherever two
+`fn`s say the same, in any module and in an `App`.
+
+Tests: post.rs's unit tests (`share_…`: alpha-equivalent `fn`s merged and a text's
+`{x}` followed; a field, a local and another type's method spelt like a merged `fn` left
+alone; a `match` arm's binding and a constant in a pattern kept apart; the fixpoint; a
+type's own methods merged but not another type's, nor a method called on a value of unknown
+type; a `fn` two importing modules write moved out, and not from a module that imports
+nothing), `graph-codegen --test targets`, `targets_compare`, `events_agree`, `round5_rust`.
+||||||| e8a78a5
+
+## 2026-11-28 — A field nobody narrows is its set (branch `ev2-q95`, OPEN_QUESTIONS 95 and 121)
+
+The designer decided question 95 for the set: "There is no such thing as 'not specified
+yet'". `body: Str | None` that nothing narrows holds the set `Str | None`; a `match` takes the
+first arm whose pattern holds the whole value; `x is P` is `true` when all of `x` is in `P`.
+
+**The rule for inputs** (book: Compile time and run time, "What arrives while the program
+runs"). An input is a field nobody narrows that a host narrows to one value each time: Rust,
+for what a struct it runs reads that the program leaves a set (as before: its fields, the names
+and struct fields of the file it reads), and the event runtime, for a list of events nobody
+narrows. What the compiler makes for Rust is the struct narrowed by those values, worked out
+once for every value, so a test over an input is still made as the program runs and generated
+Rust is unchanged. Read in the program itself, the same field is its set.
+
+**In the evaluator** (`book/eval.rs`, `matching.rs`, `strict.rs`, `sets.rs`, `left.rs`):
+
+- A field nobody narrows is still kept as a symbol in its set, so a field written from it is the
+  same set (`b: a`, `a - b` is 0) and a computation over it is what is left. Only the questions
+  that tell a set from a value change.
+- `eval_match`: a test not decided while compiling over a term that reads no input
+  (`reads_input`) is about a set: the arm is not taken (`Fit::No`). `is` is a `match`. A name
+  read as a pattern is the set it holds (`as_pattern`: `old is was`). An arm taken over a set
+  after skipped arms counts as inside a choice for `again` (`over_set`), so a struct that
+  combines with itself on a set (`fib` with `n` nobody narrows) stops as before.
+- `reads_input`: lowered for Rust, every symbol; otherwise only the terms of lists of events
+  (`input_terms`, registered in `make_member`).
+- Questions about a value's narrowings read each field nobody narrows as one member to choose
+  (`choosing`): whether a struct has a value (`struct_state`, `check`: some narrowing leaves
+  one, so an operator `{ left: _, right: _, value: match … { …, _ => never } }` still has a
+  value), whether a struct is in a struct set (`fits_struct`), and `what_is_left`. `need` of a
+  struct whose emptiness depends only on sets is the same question.
+- The memo: a field whose work met a test that depends on how a field nobody narrows is read
+  (`depends_on_reading`) is kept under a key for that way to read (`memo_key`: the set; or one
+  member, `choosing` and lowered for Rust alike); any other under its name, shared. (Keeping
+  everything apart changed which name an input of the generated Rust got: `till`'s input was
+  `items` instead of `menu_pairs`.)
+- Messages: a value worked out from a set that is not one value says so ("worked out from a
+  field nobody narrows"), and "waits for a value that arrives while the program runs" is kept
+  for inputs (`not_one_value`).
+
+**`EventOnChange`** has `was: _` and `becomes: _` (`events.graph`); `fire` sends when `old`
+and `new` differ, `old is was` and `new is becomes`. The book (State: "Watching values", "The
+outside world") and `examples/events/04`, `05`, `07` (notebooks and programs) write
+`becomes: true`, `becomes: Open`. The programs of the generator's event targets
+(`crates/graph/tests/programs/events/`) keep `send: match new { … }`, which means the same.
+
+**Book**: Given and computed fields (the set reading, `Note`), What arrives while the program
+runs (inputs), Compile time and run time, Types and interfaces, Match (an arm holds the whole
+value; `sign.word` is `"negative"` read in the program), Structs Rust runs, Seeing what is left
+and A REPL, State, Lists not known yet, and wording on four other pages; the open-question
+entry in Limits is gone.
+||||||| e8a78a5

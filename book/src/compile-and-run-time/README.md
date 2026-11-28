@@ -9,9 +9,10 @@ box_area: my_box.area;  // the constant 3.0
 scaled:   { r: FloatRect, k: F64, area: r.area * k };
 ```
 
-`box_area` is known, so no multiplication is left in the program. `scaled.area` waits for
-an `r` and a `k`.
+`box_area` is known, so no multiplication is left in the program. Read in the program,
+`scaled.area` is a set: `r` and `k` are fields nobody narrows, so each is its whole set.
+Run from Rust, `r` and `k` are inputs, and `scaled.area` waits for them: what Rust gives
+narrows each to one value ([What arrives while the program runs](what-arrives-while-the-program-runs.md)).
 
-**When the program runs, every set that is used is one value.** A struct then has the
-fields it was given, each with one value, and no others. Being open, and being wide, are
-ways of describing what a value may turn out to be. They are not things a value is.
+**Where the host runs it, every input is one value.** A struct Rust runs has the fields it
+was given, each with one value, and no others.

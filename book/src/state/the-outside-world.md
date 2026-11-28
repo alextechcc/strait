@@ -40,12 +40,14 @@ StopTimer:  { id };
 
 TimedDoor: Door: {
     start_timer: EventOnChange: {
-        value: state,
-        send:  match new { Open => StartTimer: { to: clock, every_ms: 1000 }, _ => None },
+        value:   state,
+        becomes: Open,
+        send:    StartTimer: { to: clock, every_ms: 1000 },
     },
     stop_timer: EventOnChange: {
-        value: state,
-        send:  match new { Closed => StopTimer: { to: clock }, _ => None },
+        value:   state,
+        becomes: Closed,
+        send:    StopTimer: { to: clock },
     },
 };
 garage: TimedDoor: { id };

@@ -159,23 +159,37 @@ Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..
 runs: [RunDone; _];
 RunDone: { id };
 
-/// Sends `send` each time `value` changes, looking at the end of each run: `old` is what it
-/// was at the end of the run before (before any run, `None`, so the first look sends), `new`
-/// what it is now. Which changes matter is said in `send`, which reads `old` and `new`
-/// (`match new { true => TooHot, _ => None }`).
+/// Sends `send` each time `value` changes from something in `was` into something in `becomes`,
+/// looking at the end of each run: `old` is what it was at the end of the run before (before
+/// any run, `None`, so the first look sends when `None` is in `was`), `new` what it is now. A
+/// field nobody narrows is its whole set, so `was` or `becomes` left out is any value: with
+/// both left out, every change sends. `send` may read `old` and `new`.
+///
+/// ```
+/// (EventOnChange: { value: 1 }).old is (EventOnChange: { value: 1 }).was
+/// ```
 EventOnChange: {
-    value: _,
-    send:  Event | None,
+    value:   _,
+    was:     _,
+    becomes: _,
+    send:    Event | None,
     // the value as each run left it (none before any run): a thing of its own, one per value
     // of `EventOnChange` (`id[0]`), so two looks at equal values keep their own histories
-    seen:  Recurrence: { id: id[0], steps: runs, now: match steps { [] => None, _ => value } },
-    old:   seen.history[1].now,
-    new:   value,
+    seen: Recurrence: {
+        id:    id[0],
+        steps: runs,
+        now:   match steps { [] => None, _ => value },
+    },
+    old: seen.history[1].now,
+    new: value,
     // (`same`, not `==`: a value of any kind, a struct with no `eq` too)
-    fire:  EventMapping: { each: runs, send: match (same: { a: old, b: new }).value {
-        true  => None,
-        false => ^send,
-    } },
+    fire: EventMapping: {
+        each: runs,
+        send: match [(same: { a: old, b: new }).value, old is was, new is becomes] {
+            [false, true, true] => ^send,
+            _                   => None,
+        },
+    },
 };
 
 // ---- the outside world: things that live outside the program, addressed like any thing

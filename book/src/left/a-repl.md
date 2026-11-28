@@ -11,7 +11,7 @@ about names.
 > Adult                       // a set is shown as what it is
 Int: >= 18
 > age: Adult;
-> age + 1                     // not known yet: what is left is shown
+> age + 1                     // a set, worked out from the set `age` holds: shown as what is left
 age + 1, where age: Int: >= 18
 > age: 30;
 > age + 1
@@ -24,7 +24,8 @@ age + 1, where age: Int: >= 18
 
 - **A line is a statement added to the program**, and an expression on its own is a
   question about it. The answer is what is left ([Seeing what is left](README.md)): a value when everything
-  it needs is known, and otherwise the part still waiting, with what is known about it.
+  it needs is known, and otherwise what is left of it, with what is known about it: a name
+  nobody narrows is its set, and what is worked out from it is a set too.
   It is the value itself, written in the language with the view of [The library](../library/README.md) (the data
   fields, one depth at a time within a size), not its `display` or `repr`: those are
   fields like any other, and you see them by asking for them. A question that narrows is

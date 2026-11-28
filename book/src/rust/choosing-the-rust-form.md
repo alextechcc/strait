@@ -28,4 +28,4 @@ export the name with it.
 
 A value that arrives from Rust is of the Rust type of an input, so it has exactly that
 type's fields: the compiler knows its shape as fully as that of a value written in the
-program, and only the values in it are not known yet.
+program, and only the values in it are given as the program runs.

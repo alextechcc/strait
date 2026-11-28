@@ -41,18 +41,14 @@ limit:  30f64;
 
 hot: hall.reading > limit;
 too_hot: EventOnChange: {
-    value: hot,
-    send: match new {
-        true => Alarm: { to: alarms, text: "too hot", celsius: hall.reading },
-        _    => None,
-    },
+    value:   hot,
+    becomes: true,
+    send:    Alarm: { to: alarms, text: "too hot", celsius: hall.reading },
 };
 normal: EventOnChange: {
-    value: hot,
-    send: match new {
-        false => Alarm: { to: alarms, text: "normal", celsius: hall.reading },
-        _     => None,
-    },
+    value:   hot,
+    becomes: false,
+    send:    Alarm: { to: alarms, text: "normal", celsius: hall.reading },
 };
 
 //! ## Out to Rust

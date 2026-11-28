@@ -100,7 +100,10 @@ doors: Component: { view: div: { body: [
         button: { onclick: Lock: { to: back_door }, body: "lock" },
         button: { onclick: Unlock: { to: back_door }, body: "unlock" },
     ] },
-    ul: { body: [li: { body: f"the {m.door} door is {m.new:?}" } for m in moves[0..100]] },
+    ul: { body: [
+        li: { body: f"the {m.door} door is {m.new:?}" }
+        for m in moves[0..100]
+    ] },
 ] } };
 
 page: BrowserPage: { id, view: doors };

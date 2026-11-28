@@ -7,7 +7,8 @@ Giving a struct its fields with `:` and copying one with `..` are worked out in 
 **There is no changing a field.** A struct is what it was written as. To have a different
 one, write a new one, copying the old and replacing what changes: `{ ..point, x: 10 }`.
 
-**A named struct is a type.** `p: Point` below says `p` is some `Point`, not known yet:
+**A named struct is a type.** `p: Point` below says `p` holds a `Point`; nobody narrows it, so
+it is the set `Point` until `mirror` is narrowed with one:
 
 ```graph
 mirror: { p: Point, flipped: Point: { x: p.y, y: p.x } };

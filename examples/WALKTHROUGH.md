@@ -1100,13 +1100,13 @@ It has four parts.
    monitor: Monitor: { steps: means };
 
    measured: EventMapping: { each: adc, send: Measured: { to: display, … } };
-   above:    EventOnChange: { value: monitor.smooth > limit,  send: match new { true => Log: { … "warn" … }, _ => None } };
-   below:    EventOnChange: { value: monitor.smooth <= limit, send: match new { true => Log: { … "info" … }, _ => None } };
+   above:    EventOnChange: { value: monitor.smooth > limit, becomes: true,  send: Log: { … "warn" … } };
+   below:    EventOnChange: { value: monitor.smooth > limit, becomes: false, send: Log: { … "info" … } };
    ```
 
    `history[1]` is the monitor one window ago. An empty window has no mean, so it is left out
-   of `means` and changes nothing. `measured` answers each window; each `EventOnChange` sends as its
-   condition becomes true, so each crossing is reported once.
+   of `means` and changes nothing. `measured` answers each window; each `EventOnChange` sends as the
+   comparison becomes what its `becomes` says, so each crossing is reported once.
 
 ```
 $ cargo run -p graph --example sensor

@@ -34,9 +34,14 @@ warning[W-ARM-NEVER]: this arm is never taken: the arm `> 0` (line 1) above it f
 
 As the program runs, a `match` is Rust's: the arms in the order written.
 
-- **An arm fits when the value is known to be in the arm's set.** The test is made on the
-  value itself, by the compiler if the value is known then and as the program runs if
-  not.
+- **An arm fits when the whole value is in the arm's set.** The test is made on the value
+  itself: by the compiler when the value is known, or is a set (a field nobody narrows is
+  its set, [Given and computed fields](../structs/given-and-computed-fields.md)), and as
+  the program runs when it is an input, one value the host gives
+  ([What arrives while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)).
+  Read in the program, `sign.word` is `"negative"`: `n` is the set `Int32`, which neither
+  `0` nor `> 0` holds all of, and `_` does. Run from Rust, `n` is an input, and each arm
+  may be taken.
 - **The arms are tried top to bottom, and the first the value fits is taken**, as in Rust,
   Haskell, OCaml and Elm. Two arms may overlap: a value in both takes the one written
   first. Inside an arm, the value is known to be in the arm's set and in none of the sets of
@@ -55,8 +60,10 @@ As the program runs, a `match` is Rust's: the arms in the order written.
   the part. `[a, a]` asks for two equal members. An arm that can never match, whatever it
   is given (`number: Number` where `number` is a struct), does not build
   (`E-PATTERN-NEVER`, [Taking apart](../data/taking-apart.md)).
-- **The arms must cover everything the value is known to be**: its set, narrowed by what
-  the struct says about it. A value known to be 5 needs only an arm for 5. To give no
+- **The arms must cover everything the value may be**: its set, narrowed by what the
+  struct says about it, as an input may be any of it. A set no arm holds the whole of has
+  no arm to take: `match n { 0 => "zero", > 0 => "positive", < 0 => "negative" }` covers
+  `Int32` for Rust's `n`, but read with `n` nobody narrows it has no value. A value known to be 5 needs only an arm for 5. To give no
   result for some values, say so: narrow the input (`n: Int32: > 0`), or write
   `_ => never`. Then those values have no struct ([Given and computed fields](../structs/given-and-computed-fields.md)), and Rust's door refuses them
   ([Rust](../rust/README.md)).

@@ -74,9 +74,9 @@ given. The set is then the members the list has once they are:
 
 ```graph
 UserId:   Str: r"u[0-9]+";
-users:    { who: name for [who, name] in [[UserId, Str]; _] }: {};  // given later
+users:    { who: name for [who, name] in [[UserId, Str]; _] }: {};  // an input from Rust
 selected: in [who for who: _ in users];  // one of the users there are
-ids:      [Int32; _];  // given later
+ids:      [Int32; _];  // an input from Rust
 pick:     in ids;  // one of its members
 ```
 

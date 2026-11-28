@@ -22,8 +22,10 @@ Counter: { steps: [OnClick; _], count: steps.len };
 counter: Counter: { id };
 ```
 
-`steps` is a list of events that nothing narrows: the book's rule that a field nothing
-narrows is given later. On a thing the program makes (`counter`, a thing with an id of its
+`steps` is a list of events that nothing narrows. A field nobody narrows is its set; the
+event runtime is a host that narrows such a list
+([What arrives while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)).
+On a thing the program makes (`counter`, a thing with an id of its
 own, [Identity](../structs/identity.md)), such a list is its **input**: every event sent to
 it, newest first. `count` is how many there have been.
 

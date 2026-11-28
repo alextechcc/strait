@@ -775,7 +775,8 @@ pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
     if l.kept.borrow().is_empty() && l.ons.borrow().is_empty() && !l.inputs.borrow().iter().any(|i| i.owner.is_some()) {
         return Ok(None);
     }
-    l.lower().map(Some)
+    // (`fn`s that say the same written once, as for every program)
+    l.lower().map(|t| Some(crate::post::share_tokens(t)))
 }
 
 /// The kinds of event a program declares (with their fields) and the things with an id it
