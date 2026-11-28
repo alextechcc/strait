@@ -535,6 +535,7 @@ name = "htmx-demo"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "graph-compiler",
  "graph-html",
  "http-body-util",
  "serde",

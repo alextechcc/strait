@@ -266,6 +266,7 @@ fn dot(c: &Compiled) {
 }
 
 fn main() {
+    graph_compiler::guard::start();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(|a| a == "graph").unwrap_or(false) {
         args.remove(0);

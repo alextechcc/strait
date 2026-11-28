@@ -12,6 +12,7 @@ const USAGE: &str =
     "usage: cargo run --release -p cargo-graph --example bench -- <file> [times] [dir] [out]";
 
 fn main() {
+    graph_compiler::guard::start();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(file) = args.first() else {
         eprintln!("{USAGE}");

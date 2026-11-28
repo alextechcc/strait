@@ -93,6 +93,13 @@ flock /home/alex/.claude/jobs/8d19ff31/tmp/cargo.lock \
 # fast tier: -- --test-threads=8 · slow tier: -- --test-threads=2 --ignored slow::
 ```
 
+That includes every program a build makes, run directly (`target/debug/examples/pretty`,
+`target/debug/cargo-graph`, a test binary): wrap it in the same `systemd-run --user --scope -q
+-p MemoryMax=3G -p MemorySwapMax=0 timeout …`. On 2026-11-28 an example run without it grew to
+17 GB and the kernel's OOM killer took down the designer's session. The workspace's binaries
+also stop themselves past `GRAPH_MAX_MEMORY_MB` (`graph_compiler::guard`), but that is the last
+line, not the cap.
+
 Never `pkill -f cargo` (it kills your own shell); stop processes by PID.
 
 When your work in a worktree is finished and committed, delete that worktree's `target/`
