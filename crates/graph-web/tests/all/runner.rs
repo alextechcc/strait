@@ -61,78 +61,79 @@ fn without_bubblewrap_nothing_is_run() {
     assert!(r["build"].is_null() && r["describe"].is_null());
 }
 
-#[test]
-fn the_generated_cell_takes_the_programs_inputs_and_runs() {
-    if !has_bwrap() {
-        return;
-    }
-    let app = app();
-    let mut sid = notebook(&app, PROGRAM);
-    let r = runner(&app, &mut sid, &[]);
-    assert_eq!(r["unavailable"], Value::Null, "{r}");
-    assert_eq!(r["default"], true);
-    assert_eq!(r["exports"], json!(["p"]), "the struct the inputs are given to is exported for the runner");
-    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
-    // run's parameters: the program's inputs, each with its editor and where it starts
-    let d = &r["describe"];
-    let names: Vec<&str> = d["inputs"].as_array().unwrap().iter().map(|i| i[0].as_str().unwrap()).collect();
-    let mut sorted = names.clone();
-    sorted.sort();
-    assert_eq!(sorted, ["color", "n", "name", "tags"]);
-    let ui = |n: &str| d["inputs"].as_array().unwrap().iter().find(|i| i[0] == n).unwrap()[1].clone();
-    assert_eq!(ui("n")["kind"], "int");
-    assert_eq!(ui("name"), json!({ "kind": "str", "pattern": null }));
-    assert_eq!(ui("color")["kind"], "enum");
-    assert_eq!(ui("color")["variants"][0][0], "Red");
-    assert_eq!(ui("tags")["item"]["kind"], "str");
-    let at = names.iter().position(|n| *n == "n").unwrap();
-    // `n: Int32: > 0` is a type of its own, and 0 is not in it: no `Default` to start at
-    assert_eq!(d["starts"][at], Value::Null, "an input with no Default starts at nothing");
-    assert_eq!(d["output"]["kind"], "enum", "run gives a Result");
-
-    let run = |sid: &mut Option<String>, inputs: Value| runner(&app, sid, &[("run", &inputs.to_string())])["run"].clone();
-    let out = run(&mut sid, json!({ "n": 21, "name": "Ada", "color": "Red", "tags": ["a", "b"] }));
-    assert_eq!(out["ok"], true, "{out}");
-    let p = &out["output"]["Ok"]["p"];
-    assert_eq!(p["twice"], 42);
-    assert_eq!(p["greeting"], "hi Ada");
-    assert_eq!(p["count"], 2);
-    assert_eq!(p["warm"], true);
-    // the plain cell keeps the struct, and gives it each run's inputs at once: the outputs
-    // are those of the new inputs alone
-    let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
-    assert_eq!(out["output"]["Ok"]["p"]["warm"], false);
-    // `n` is `Int32: > 0`, a type of its own (`N`): a number not in it is refused where the
-    // notebook's value is read, by `N::new`, naming the set; run is not entered
-    for n in [json!(0), json!(-2147483648i64)] {
-        let out = run(&mut sid, json!({ "n": n, "name": "", "color": "Green", "tags": [] }));
-        assert_eq!(out["ok"], false, "{out}");
-        assert_eq!(out["error"]["path"], "n", "{out}");
-        assert!(out["error"]["why"].as_str().is_some_and(|w| w.contains("not in `n`")), "{out}");
-    }
-    // the door of the type: not an i32, not a variant; run is not entered
-    let out = run(&mut sid, json!({ "n": "many", "name": "", "color": "Green", "tags": [] }));
-    assert_eq!(out["ok"], false);
-    assert_eq!(out["error"]["path"], "n");
-    let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Blue", "tags": [] }));
-    assert_eq!(out["error"]["path"], "color");
-    // reset: the state is its Default again
-    let r = runner(&app, &mut sid, &[("reset", "1")]);
-    assert_eq!(r["run"]["ok"], true, "{r}");
-    let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
-    assert_eq!(out["ok"], true, "{out}");
-    // the program changes: the cell follows it (it is still the generated one)
-    let cells = json!([{ "id": "a", "code": format!("{PROGRAM}\nlimit: Int32;\nq: {{ n, limit, over: n > limit }};") }]).to_string();
-    req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
-    let r = runner(&app, &mut sid, &[]);
-    assert_eq!(r["exports"], json!(["p", "q"]));
-    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
-    assert!(r["describe"]["inputs"].as_array().unwrap().iter().any(|i| i[0] == "limit"), "{}", r["describe"]);
-}
-
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
 mod slow {
     use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_generated_cell_takes_the_programs_inputs_and_runs() {
+        if !has_bwrap() {
+            return;
+        }
+        let app = app();
+        let mut sid = notebook(&app, PROGRAM);
+        let r = runner(&app, &mut sid, &[]);
+        assert_eq!(r["unavailable"], Value::Null, "{r}");
+        assert_eq!(r["default"], true);
+        assert_eq!(r["exports"], json!(["p"]), "the struct the inputs are given to is exported for the runner");
+        assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+        // run's parameters: the program's inputs, each with its editor and where it starts
+        let d = &r["describe"];
+        let names: Vec<&str> = d["inputs"].as_array().unwrap().iter().map(|i| i[0].as_str().unwrap()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(sorted, ["color", "n", "name", "tags"]);
+        let ui = |n: &str| d["inputs"].as_array().unwrap().iter().find(|i| i[0] == n).unwrap()[1].clone();
+        assert_eq!(ui("n")["kind"], "int");
+        assert_eq!(ui("name"), json!({ "kind": "str", "pattern": null }));
+        assert_eq!(ui("color")["kind"], "enum");
+        assert_eq!(ui("color")["variants"][0][0], "Red");
+        assert_eq!(ui("tags")["item"]["kind"], "str");
+        let at = names.iter().position(|n| *n == "n").unwrap();
+        // `n: Int32: > 0` is a type of its own, and 0 is not in it: no `Default` to start at
+        assert_eq!(d["starts"][at], Value::Null, "an input with no Default starts at nothing");
+        assert_eq!(d["output"]["kind"], "enum", "run gives a Result");
+
+        let run = |sid: &mut Option<String>, inputs: Value| runner(&app, sid, &[("run", &inputs.to_string())])["run"].clone();
+        let out = run(&mut sid, json!({ "n": 21, "name": "Ada", "color": "Red", "tags": ["a", "b"] }));
+        assert_eq!(out["ok"], true, "{out}");
+        let p = &out["output"]["Ok"]["p"];
+        assert_eq!(p["twice"], 42);
+        assert_eq!(p["greeting"], "hi Ada");
+        assert_eq!(p["count"], 2);
+        assert_eq!(p["warm"], true);
+        // the plain cell keeps the struct, and gives it each run's inputs at once: the outputs
+        // are those of the new inputs alone
+        let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
+        assert_eq!(out["output"]["Ok"]["p"]["warm"], false);
+        // `n` is `Int32: > 0`, a type of its own (`N`): a number not in it is refused where the
+        // notebook's value is read, by `N::new`, naming the set; run is not entered
+        for n in [json!(0), json!(-2147483648i64)] {
+            let out = run(&mut sid, json!({ "n": n, "name": "", "color": "Green", "tags": [] }));
+            assert_eq!(out["ok"], false, "{out}");
+            assert_eq!(out["error"]["path"], "n", "{out}");
+            assert!(out["error"]["why"].as_str().is_some_and(|w| w.contains("not in `n`")), "{out}");
+        }
+        // the door of the type: not an i32, not a variant; run is not entered
+        let out = run(&mut sid, json!({ "n": "many", "name": "", "color": "Green", "tags": [] }));
+        assert_eq!(out["ok"], false);
+        assert_eq!(out["error"]["path"], "n");
+        let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Blue", "tags": [] }));
+        assert_eq!(out["error"]["path"], "color");
+        // reset: the state is its Default again
+        let r = runner(&app, &mut sid, &[("reset", "1")]);
+        assert_eq!(r["run"]["ok"], true, "{r}");
+        let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
+        assert_eq!(out["ok"], true, "{out}");
+        // the program changes: the cell follows it (it is still the generated one)
+        let cells = json!([{ "id": "a", "code": format!("{PROGRAM}\nlimit: Int32;\nq: {{ n, limit, over: n > limit }};") }]).to_string();
+        req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+        let r = runner(&app, &mut sid, &[]);
+        assert_eq!(r["exports"], json!(["p", "q"]));
+        assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+        assert!(r["describe"]["inputs"].as_array().unwrap().iter().any(|i| i[0] == "limit"), "{}", r["describe"]);
+    }
 
     /// The plain cell keeps each struct from one run to the next and gives it the run's inputs in
     /// one `update`: the same inputs again work nothing out, a changed input works out again only
