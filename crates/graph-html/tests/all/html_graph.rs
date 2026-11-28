@@ -246,7 +246,12 @@ mod slow {
                    false => [span: { body: \"b\" }, b: { body: \"c\" }],\n\
                } } };\n\
                both: { on: Bool, view: div: { body: [..match on { true => [], _ => [hr] }, br] } };";
-        let p = program(src).unwrap_or_else(|e| panic!("{e}"));
+        // (the set of each once its inputs are given, as the REPL's `:type` asks it: read in
+        // the program, a field nobody narrows is its whole set, OPEN_QUESTIONS 95)
+        let p = graph_compiler::Source::text(&format!("{HTML}\n{src}"))
+            .over_inputs()
+            .evaluate()
+            .unwrap_or_else(|e| panic!("{e}"));
         for path in ["tick.view.html", "row.view.html", "both.view.html"] {
             assert_eq!(p.type_of(path).unwrap(), "Str", "{path}");
         }

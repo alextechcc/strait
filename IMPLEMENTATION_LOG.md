@@ -4257,6 +4257,38 @@ README, "Tests", has the commands and the tables.
 the slow tier fails the same 22 checks as the events-v2 tip (the htmx demo's sessions,
 TodoMVC, the `Machine` the examples still name, three events agreement scenarios), no other.
 
+## 2026-11-28 — TodoMVC on the new events design (branch `ev2-todo`, stopped part-way)
+
+Stopped at the coordinator's request (the event design changes next: `HandleEvents`).
+
+- **TodoMVC** (`crates/graph-web/examples/todomvc.notebook`, program regenerated): the list
+  (`Todos`) hears `NewTodo | ShowOnly | SwitchTheme`; each todo (`Todo: Recurrence: Component`)
+  is a thing made in a `for`, keyed by its `NewTodo`'s `place`, hearing its own `Toggle`,
+  `StartEdit`, `SaveEdit`, `EditKey`, `Destroy`; `done` steps (`history[1].done`); `MarkAll`
+  (carrying `done: left > 0`) and `ClearCompleted` go to the topic `every_todo`, which each todo
+  answers with an `EventMapping` (a `Mark`, or `Destroy` when done). Every feature kept. Traps
+  met: `s` in a pattern is html.graph's element (`saved`, `show`, `flip`); `keyed_rows: { rows:
+  shown }` reads keyed_rows' own `shown` (renamed `visible`); a kind's cell ending without `;`
+  is shown and fails (`open: Bool` is its whole set, Q95).
+- **Tests**: graph-web `todomvc.rs` rewritten (rows found by position, keys are places): all
+  nine slow checks pass, `add_toggle_and_count` un-ignored. `html_graph`'s
+  `an_attribute_or_a_body…` asks types `over_inputs()` (Q95): passes. `todomvc.mjs` rewritten
+  (rows by `nth-of-type`): passes to "editing the first", then the page child stops (out of
+  memory) after ~13 events.
+- **The cause of the memory** (measured, `cargo graph run`, debug): every `EventOnChange`'s
+  `seen` makes its whole `history` each run, each copy's `steps` a copied slice and a twin key
+  over it: one `EventOnChange` over 64 runs reaches 460 MB; a page (`01_inputs`) 2.6 GB at 32
+  clicks. The design's recursive `Recurrence` (`history: [s, ..match steps { [] => [], _ =>
+  ({ ..s, steps: ^steps[1..] }).history }]`) builds now and brings the 64-run case to 20 MB
+  (TodoMVC 16 events 1745 → 245 MB), but breaks 8 of graph-compiler's `events` checks (doors,
+  filter, timer, alarm, kept-agrees): not committed. What is left: the twins' keys of list
+  slices (`twins.rs`, `value_key`), O(n) per copy.
+- **Not done**: the board (htmx-demo; its one failing slow check is `watching_is_handed_in…`),
+  the three earlier-design codegen targets, the other slow-tier failures (ev-rate's `E-NEVER`,
+  ev-outside's `E-NOT-LIST`, page_example's `E-NARROW`, page_speed, runner's `Machine` program,
+  waiting, `state_prints_its_out_file`), the other browser suites.
+||||||| 5a4e7e3
+
 ## 2026-11-28 — A `match` on a set gives each arm its part (branch `ev2-match`, OPEN_QUESTIONS 123)
 
 The designer, on question 95 as built ("an arm is taken when its pattern holds the whole
