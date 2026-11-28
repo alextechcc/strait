@@ -60,16 +60,22 @@ Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..
 /// The runtime adds one `RunDone` here at the end of each run.
 runs: [RunDone; _];
 RunDone: { id };
-/// Sends `send` each time `value` changes, looking at the end of each run: `old` is what it
-/// was at the end of the run before (`None` before any run, so the first look sends), `new`
-/// what it is. `send` says which changes matter, reading `old` and `new`.
+/// Sends `send` each time `value` changes from something in `was` into something in
+/// `becomes`, looking at the end of each run: `old` is what it was at the end of the run
+/// before (`None` before any run), `new` what it is. Left out, `was` and `becomes` are their
+/// whole sets: every change sends.
 EventOnChange: {
-    value: _,
-    send:  Event | None,
-    seen:  Recurrence: { id: id[0], steps: runs, now: match steps { [] => None, _ => value } },
-    old:   seen.history[1].now,
-    new:   value,
-    fire:  EventMapping: { each: runs, send: match (same: { a: old, b: new }).value { true => None, false => ^send } },
+    value:   _,
+    was:     _,
+    becomes: _,
+    send:    Event | None,
+    seen:    Recurrence: { id: id[0], steps: runs, now: match steps { [] => None, _ => value } },
+    old:     seen.history[1].now,
+    new:     value,
+    fire:    EventMapping: { each: runs, send: match [(same: { a: old, b: new }).value, old is was, new is becomes] {
+        [false, true, true] => ^send,
+        _                   => None,
+    } },
 };
 ```
 
@@ -90,7 +96,7 @@ Start: { id };
 | `Event` | What everyone calls a thing that happened. Sent, it carries its `to`. |
 | `id`, `Id` | One concept for "unique": `id` is unique to where it is written, `Id` is every id. |
 | `Entity` | One particular thing. It adds identity and nothing else. |
-| input | A list of events nobody narrows: the book's rule that a field nothing narrows is given later. |
+| input | A list of events nobody narrows: a field nobody narrows is its set, and the runtime narrows such a list to the events sent to it. |
 | topic | A list of events made at a statement: `notices: [Notice; _]`. |
 | `EventMapping` | "For each event `each` gains, send this, worked out with `event`." The one piece that emits. (First `On`, then `EventMapper` and `EventMap`: renamed by the designer, 2026-11-27/28.) |
 | `EventOnChange` | What it does: send as a value changes, with `old` and `new`. Library code over `EventMapping` and `Recurrence`; it replaces `When` and `Watch` (designer, 2026-11-27). |
@@ -502,10 +508,10 @@ thing around each makes them two.
 - **Silencing by comment** (built: book, When a program does not build, "Silencing a
   warning"). `// silence: W-…` is the first comment that means something to the compiler; it
   applies to the line it ends.
-- **`EventOnChange`'s `was` and `becomes`** (OPEN_QUESTIONS 121). The designer's piece has
-  two sets, `was` and `becomes`, leaving them out meaning any change; they wait for an
-  un-narrowed field to hold its whole set (question 95). Until then `send` says which changes
-  matter (`match new { true => TooHot, _ => None }`).
+- **`EventOnChange`'s `was` and `becomes`** (OPEN_QUESTIONS 121, built 2026-11-28). The
+  designer's piece has two sets, `was` and `becomes`, leaving them out meaning any change: a
+  field nobody narrows is its whole set (question 95, decided), so `old is was` is `true` when
+  `was` is left out. `too_hot: EventOnChange: { value: hot, becomes: true, send: TooHot }`.
 - **Printing a `Recurrence`.** A walk of a thing's fields meets `history`; printing should show it
   only when asked.
 

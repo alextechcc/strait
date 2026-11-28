@@ -23,7 +23,7 @@ size:    kitchen.area;  // 12
 `area` is 12. Fields may be given a few at a time, each `:` refining what is before it:
 
 ```graph
-wide: Room: { w: 10 };  // still waits for h
+wide: Room: { w: 10 };  // h is still its set
 hall: wide: { h: 2 };   // area 20
 ```
 
@@ -49,8 +49,8 @@ error[E-NARROW]: `Room` says `w` is `Int32`, and `Int` is wider: `:` narrows wha
 The right side is read inside the left: `Room: { w: > 0 }` is a narrowing, though `> 0`
 alone holds fractions and numbers too large for an `Int32`. It is the `Int32`s above zero.
 Writing the same set again (`w: Int32`) is allowed, and says nothing new. A value is never
-wider than a set: one not known yet (`unit: u`, with `u` some `Unit`) fits it, or is tested
-against it where it is given.
+wider than a set: an input (`unit: u`, with `u` a `Unit` that Rust gives) fits it, or is
+tested against it where it is given.
 
 The same holds for a value: `hall: wide: { w: 3 }` is refused at `w: 3`, since `wide` says
 `w` is 10. Written the other way round, with the definition on the right, the check goes

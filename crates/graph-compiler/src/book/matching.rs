@@ -800,6 +800,9 @@ impl Ev {
         let mut over_set = false;
         for f in fits.iter_mut() {
             if let Fit::Test(t) = *f {
+                if self.depends_on_reading(t) {
+                    self.mode_tests += 1;
+                }
                 if !self.reads_input(t) {
                     *f = Fit::No;
                     over_set = true;

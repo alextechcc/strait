@@ -107,8 +107,8 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
 
 - **The pieces renamed** (designer, 2026-11-27/28; branch `ev2-names`): `On` is
   `EventMapping` (`each`, `event: each[0]`, `send`), `Series` is `Recurrence`, `When` and
-  `Watch` are one `EventOnChange` (`value`, `send`, with `old` and `new`). Left: the designer's
-  `was` and `becomes` sets on `EventOnChange` wait for question 95 (OPEN_QUESTIONS 121); the
+  `Watch` are one `EventOnChange` (`value`, `send`, with `old` and `new`). `was` and `becomes`
+  on `EventOnChange` are built (question 95 decided for the set, OPEN_QUESTIONS 121). Left: the
   generator's lowering of `EventOnChange`'s nested `seen` (a `Recurrence` with its own id) and
   of `event` was changed without running the agreement tests (the designer asked this branch
   to skip the test suites): the coordinator's run after the merge is the check. The example

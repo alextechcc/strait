@@ -85,6 +85,9 @@ impl Ev {
                 }
                 // whether it is empty depends only on sets (fields nobody narrows, no input,
                 // OPEN_QUESTIONS 95): it has a value when some narrowing of them leaves one
+                if self.depends_on_reading(c) {
+                    self.mode_tests += 1;
+                }
                 if !self.reads_input(c) {
                     if self.cx.prove(c) == V3::No {
                         self.empty_needed::<()>(span, "this struct has no value: no narrowing of its sets leaves one")?;
