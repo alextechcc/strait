@@ -449,7 +449,7 @@ impl Ev {
         let reads = t.read_log.borrow();
         // (nor a struct one of them holds: made from this value's fields, it reads them, the
         // ones worked out again included, when its own fields are worked out, later: a
-        // `Recurrence`' `EventMapping` reading its `steps`)
+        // a thing's piece reading its `steps`)
         let others = t.memo.borrow().iter().any(|(f, slot)| {
             !roots.contains(f)
                 && !given.contains(f)

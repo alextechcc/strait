@@ -17,10 +17,10 @@
 //! not a list that happens to hold the same events), and reading one is reading what the
 //! runtime gives (`vol.rs`: what reads it is worked out again when it grows).
 //!
-//! **A thing one step ago.** A `Recurrence` the runtime runs (one reached from the program's
+//! **A thing one step ago.** An `EventHandler` or `Recurrence` the runtime runs (one reached from the program's
 //! statements) is, one step ago, as it was then (`DESIGN_EVENTS.md`, "What a step sees"):
-//! `seen.history[1].now` of an `EventOnChange` is its value at the end of the run before, not
-//! the value now. The runtime keeps, for each such value, what its fields were at its last
+//! `history[1].temp` of a thermostat is its value one event ago, not worked out again from
+//! the world as it is now. The runtime keeps, for each such value, what its fields were at its last
 //! steps (`Past`), and a copy of it given its steps as they were then (`{ ..s, steps: rest }`,
 //! the library's `Recurrence`) is the value with those fields. For a value worked out from its
 //! steps alone (a door, a filter) that is what the copy works out anyway.
@@ -318,7 +318,7 @@ impl Ev {
     ///
     /// While the runtime is still finding the values it runs (`finding`), a copy of a
     /// `Recurrence` not given its past yet is not known yet (`E-PENDING`, kept only while it
-    /// looks): what reads it (an `EventOnChange`'s `old`, worked out when a list holding it is
+    /// looks): what reads it (one step ago of a thing, worked out when a list holding it is
     /// checked for empty members) is worked out again once the walk has reached it.
     pub fn as_it_was(&mut self, made: &Rc<StructV>, copied: &Rc<StructV>, written: &std::collections::BTreeSet<String>) -> R<Option<V>> {
         let Some(ins) = &self.ins else { return Ok(None) };

@@ -3,43 +3,48 @@
 //! to things outside the program.
 //!
 //! ```ignore
-//! let (mut app, first) = App::new(src)?;              // hands `Start` into `start`
+//! let (mut app, first) = App::new(src)?;              // each EventHandler's first look
 //! let out = app.handle("Push: { to: front_door }")?;   // one event, and what it caused
 //! let out = app.handle_into("kitchen", "Reading: { value: 25 }")?;   // into an input by name
 //! ```
 //!
 //! What the runtime does is only what the library (`events.graph`) cannot say:
 //!
-//! - **Inputs** (`inputs.rs`). A list of events nothing narrows, on a thing the program makes,
-//!   is that thing's input; one made at a statement is a topic. The runtime gives each every
-//!   event sent to it so far, newest first, each with its `place` in the whole run. An input's
-//!   name, for a host, is its path: the thing's id (`front_door`, `todos → rows → 3`), or the
-//!   topic's statement (`kitchen`); a thing with more than one input names each as the id and
-//!   the field (`door → pushes`), and is addressed by the list itself (`to: door.pushes`).
-//! - **Where an event goes**: into the input its `to` names (a thing: its input; a list: that
-//!   list); with no `to`, into the input of the nearest thing around the piece that sent it
-//!   that has an id. A thing with no input is outside the program: what is sent to it is what
-//!   `handle` gives back, and the host's answer (`reply`) goes into the input of whoever sent
-//!   the request.
-//! - **`EventMapping`**: each `EventMapping` reached from the program's statements (in written
-//!   order, depth first) whose `heard` gained a member emits its `send`, worked out in the
-//!   program just after it (`event`). `heard` is `each`, or what the rate written on the piece
-//!   (`quiet`, `at_most`, `in_groups_of`) leaves of it: the library says which.
-//! - **`RunDone` and `Start`**: `Start` goes into `start` when the app is made, and a `RunDone`
-//!   into `runs` at the end of each run that put an event inside the program.
-//! - **A thing one step ago**: each `Recurrence` reached from the statements is, one step ago, as
-//!   it was then (`inputs.rs`, `Past`): the runtime keeps its fields as they were at its last
-//!   two steps.
+//! - **Inputs** (`inputs.rs`). The `received` of a thing that handles events (made with the
+//!   library's `EventHandler`, and given an id of its own) that nothing narrows is its input;
+//!   a list of events nothing narrows made at a statement is a topic. An `id` alone makes
+//!   nothing an input. The runtime gives each every event sent to it so far, newest first,
+//!   each with its `place` in the whole run, and narrows each thing's `receive` to the event
+//!   of its step (`steps[0]`, `None` before any). An input's name, for a host, is its path:
+//!   the thing's id (`front_door`, `todos → rows → 3`), or the topic's statement (`kitchen`).
+//! - **Where an event goes**: into the input its `to` names (a thing that handles events: its
+//!   `received`; a topic); to an `Entity` (or an address carried as data, `{ id }`), outside;
+//!   with no `to`, outside. Outside is what `handle` gives back; the host's answer (`reply`)
+//!   goes into the input of the nearest thing around the piece that sent the request.
+//! - **A step**: each `EventHandler` reached from the program's statements (in written order,
+//!   depth first) whose `steps` gained a member sends its `send` (when written), worked out in
+//!   the program just after the event. `steps` is `received`, or what the rate written on the
+//!   thing (`quiet`, `at_most`, `in_groups_of`) leaves of it: the library says which. A thing
+//!   first met with nothing received looks once (`receive` is `None`) and sends what `send`
+//!   is then: at the start, that is the program's first look.
+//! - **Watching**: a `Changed` with `of` narrowed, in what a thing's `receive` says it hears,
+//!   is a value it watches. Once an event and everything it caused are handled, each value
+//!   watched that is not what it was at the last look (as plain data) goes to the thing as
+//!   `Changed: { of, old, new }` (with the other fields its `Changed` narrows), `old` `None`
+//!   the first time. This is the one thing the runtime provides for watching, found by the
+//!   structure of `receive`, never by names.
+//! - **A thing one step ago**: each `EventHandler` (and `Recurrence`) reached from the
+//!   statements is, one step ago, as it was then (`inputs.rs`, `Past`): the runtime keeps its
+//!   fields as they were at its last two steps.
 //!
 //! # A run
 //!
 //! A handed-in event goes into its input. Then each event not yet handled is handled in turn:
-//! every `EventMapping` whose `each` gained it emits its `send`, after everything already there, so all
-//! answers to one event come before any answer to those answers. When none is left and some
-//! event went inside, a `RunDone` goes into `runs`, and what it causes (the `EventOnChange`s)
-//! is a new run, which ends with another `RunDone`. Past the limit for one handed-in
-//! event, the run stops with an error naming the event. Places count the events that go
-//! inside: `Start` is 0, its run's `RunDone` 1, and so on; an event sent outside takes none.
+//! every `EventHandler` whose `steps` gained it sends, after everything already there, so all
+//! answers to one event come before any answer to those answers. When none is left, the values
+//! watched are looked at, and the `Changed`s they give are handled the same way, until nothing
+//! changes. Past the limit for one handed-in event, the run stops with an error naming the
+//! event. Places count the events that go inside, from 0; an event sent outside takes none.
 //!
 //! # What a step sees
 //!
@@ -51,14 +56,13 @@
 //!
 //! # Where the pieces are
 //!
-//! The `EventMapping`s and `Recurrence`s are found by walking the program's values from its
-//! statements, in written order, through fields and list members. A statement another
-//! statement narrows (`counter: Counter: { id }` narrows `Counter`) is a definition, not a
-//! thing, and is not walked; nor is one that names nothing leading to `EventMapping` or
-//! `Recurrence`. The walk does not enter a struct whose `id` was made elsewhere (an event, or a
-//! thing that lives at its own place and is found there), or a copy of a value it is inside
-//! (`history`); it enters an `EventMapping` only through the fields its definition writes (the
-//! pieces its rate is made with), never those it is given (`each`, `send`).
+//! The `EventHandler`s and `Recurrence`s are found by walking the program's values from its
+//! statements, in written order, through fields and list members, by the library literal
+//! they are made with. A statement another statement narrows (`counter: Counter: { id }`
+//! narrows `Counter`) is a definition, not a thing, and is not walked; nor is one that names
+//! nothing leading to `EventHandler` or `Recurrence`. The walk does not enter a struct whose
+//! `id` was made elsewhere (an event, or a thing that lives at its own place and is found
+//! there), or a copy of a value it is inside (`history`).
 
 use super::eval::{Ev, IdKey, Source, R};
 use super::include::Files;
@@ -81,7 +85,7 @@ pub const DEFAULT_LIMIT: usize = 500;
 /// the last).
 const PASTS_KEPT: usize = 2;
 
-/// What an `EventMapping`'s `heard` was when it last looked: the place of its newest event, or
+/// What an `EventHandler`'s `steps` were when it last looked: the place of its newest event, or
 /// its length (a list of lists, or an empty one).
 #[derive(Clone, Copy, PartialEq)]
 enum Heard {
@@ -249,7 +253,7 @@ pub struct App {
     kinds: HashSet<String>,
     /// The statements walked for pieces: neither definitions nor ones that can hold none.
     walked: Option<HashSet<String>>,
-    /// The definitions that lead to `EventMapping` or `Recurrence`.
+    /// The definitions that lead to `EventHandler` or `Recurrence`.
     live_names: HashSet<String>,
     ids: Ids,
     log: Vec<Entry>,
@@ -1048,7 +1052,7 @@ fn library_written(ev: &Ev, name: &str) -> HashSet<String> {
 }
 
 /// The statements that are definitions (`kinds`), the statements walked for pieces, and the
-/// definitions that lead to `EventMapping` or `Recurrence`.
+/// definitions that lead to `EventHandler` or `Recurrence`.
 fn program_kinds(ev: &Ev) -> (HashSet<String>, HashSet<String>, HashSet<String>) {
     let mut kinds = HashSet::new();
     for d in &ev.defs[..ev.n_user] {
@@ -1505,7 +1509,7 @@ fn field_order(sv: &StructV) -> Vec<String> {
 }
 
 /// The program's statements that can hold no piece, whatever the events: those whose
-/// definitions name nothing that leads, through the definitions it names, to `EventMapping` or
+/// definitions name nothing that leads, through the definitions it names, to `EventHandler` or
 /// `Recurrence`. A piece is reached only through a name, so a statement none of whose names leads
 /// there holds none. A name is counted as it is used (`vol.rs`, `names_leading_to`): one a
 /// definition's own braces, arms or `for`s make is not a mention (a field of a struct it
@@ -1568,7 +1572,7 @@ fn narrowed_in(st: &ast::Statement, out: &mut HashSet<String>) {
     })
 }
 
-/// The key of the struct literal a library definition is written with (`EventMapping`).
+/// The key of the struct literal a library definition is written with (`EventHandler`).
 pub(crate) fn library_literal(ev: &Ev, name: &str) -> Option<usize> {
     let &i = ev.lib_by_name.get(name)?;
     for s in &ev.defs[i].sources {
@@ -1593,7 +1597,7 @@ fn made_with(sv: &StructV, key: Option<usize>) -> bool {
     sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key))
 }
 
-/// An `EventMapping` the walk found, with the nearest thing around it (its id and value).
+/// An `EventHandler` the walk found, with the nearest thing around it (its id and value).
 struct LiveOn {
     key: String,
     value: V,
@@ -1621,7 +1625,7 @@ struct Walker<'a> {
     seen: HashSet<String>,
 }
 
-/// The `EventMapping`s and `Recurrence`s of the program, in the order first reached. Each
+/// The `EventHandler`s and `Recurrence`s of the program, in the order first reached. Each
 /// `Recurrence` is given, for this program, its fields as they were at its last steps
 /// (`inputs.rs`, `Past`).
 fn walk(
@@ -1695,7 +1699,7 @@ impl Walker<'_> {
 
 impl Walker<'_> {
     /// Whether the field `f` of `sv` may hold a piece: what it is written as names a
-    /// definition that leads to `EventMapping` or `Recurrence`, or it was given as a value.
+    /// definition that leads to `EventHandler` or `Recurrence`, or it was given as a value.
     fn may_live(&mut self, sv: &StructV, f: &str, only: Option<usize>) -> bool {
         for p in &sv.pieces {
             match p {
@@ -1773,9 +1777,9 @@ impl Walker<'_> {
                             thing = Some((t, v.clone()));
                         }
                         // an id made at a place no statement names (an `id[k]` in the braces
-                        // of a list's member, `seen` of an `EventOnChange` among a page's
-                        // parts): no statement makes the thing, so it lives where it is
-                        // reached, and is known by the path that reaches it
+                        // of a list's member, `id[0]` of a piece): no statement makes the
+                        // thing, so it lives where it is reached, and is known by the path that
+                        // reaches it
                         V::Val(t @ Value::Tag(..)) if !names_statement(ev, &id_root(&t)) => {
                             thing = Some((t, v.clone()));
                         }
