@@ -111,9 +111,8 @@ struct KindDef<'a> {
 struct HostDef<'a> {
     /// The statement's name: the method of the trait, and the name of the command sink.
     name: &'a str,
-    /// The trait's path, and the crate's (where the library's kinds are).
+    /// The trait's path (the library's kinds are in its crate, next to it).
     rust: String,
-    krate: String,
     /// The literal of the things' definition (`Knob`).
     things: usize,
     /// The events' Rust type (`knob::KnobEvent`) and the commands' (`knob::SetLed`).
@@ -374,7 +373,7 @@ impl<'a> Model<'a> {
                 ast::ExprKind::Name(t) => self.defs(t.name.as_str(), false).and_then(|(v, _)| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0),
                 _ => 0,
             };
-            let mut ty_of = |e: &'a ast::Expr, m: &mut Model<'a>| -> (String, Vec<usize>) {
+            let ty_of = |e: &'a ast::Expr, m: &mut Model<'a>| -> (String, Vec<usize>) {
                 let ast::ExprKind::Name(x) = &e.kind else { return (String::new(), Vec::new()) };
                 let path = format!("{krate}::{}", x.name);
                 if let Some(&k) = m.kind_of.get(x.name.as_str()) {
@@ -403,7 +402,7 @@ impl<'a> Model<'a> {
             for &k in event_kinds.iter().chain(&command_kinds) {
                 self.kinds[k].rust = Some(format!("{krate}::{}", self.kinds[k].name));
             }
-            self.hosts.push(HostDef { name: n.name.as_str(), rust, krate, things: things_lit, events: events_ty, commands: commands_ty, command_kinds });
+            self.hosts.push(HostDef { name: n.name.as_str(), rust, things: things_lit, events: events_ty, commands: commands_ty, command_kinds });
         }
     }
 
