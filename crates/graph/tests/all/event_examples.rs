@@ -166,7 +166,6 @@ fn events_7_a_thermostat_sends_its_alarms_to_the_log() {
 }
 
 #[test]
-#[ignore = "the evaluator stops 08_rate at the start: E-NO-FIELD (`newest` has no field `place`, in `newest_before`) from the search box's `quiet: 300`"]
 fn events_8_rates_a_search_that_waits_a_trail_and_groups() {
     let (mut a, _) = start("examples/events/08_rate.graph");
     // the search box: an `After` per letter, the clock's `Tick` sends the newest text once

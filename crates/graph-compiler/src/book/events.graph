@@ -64,7 +64,8 @@ EventHandler: h: {
     rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
     rate:     match rates {
         [[], [], []]   => None,
-        [[ms], [], []] => Debounce: { list: received, ms },
+        // (`^received`: a `Debounce` handles events too, and has a `received` of its own)
+        [[ms], [], []] => Debounce: { list: ^received, ms },
         [[], [ms], []] => Throttle: { list: received, ms },
         [[], [], [n]]  => Batch: { list: received, size: n },
     },
@@ -118,13 +119,14 @@ Debounce: EventHandler: {
     // what it hears: the clock's answers (a `Tick`, or the program's own kind of that name)
     // (an `After` for each new member: its answer goes back to this, the nearest thing around)
     wake:    EventHandler: { received: list, send: match receive { None => None, _ => After: { to: clock, ms: ^ms } } },
-    settled: [(newest_before: { list, place: t.place }).event for t in received],
+    settled: [(newest_before: { list, place: [p for "place": p in t][0] ?? 0 }).event for t in received],
 };
 
 /// The newest member of `list` (newest first) that came before `place`, else `None`.
 newest_before: { list: List, place: Nat, event: match list[0] {
     None   => None,
-    newest => match newest.place < place {
+    // (every event that arrived has its `place`; a kind need not say so)
+    newest => match ([p for "place": p in newest][0] ?? place) < place {
         true  => newest,
         false => (newest_before: { list: ^list[1..], place }).event,
     },

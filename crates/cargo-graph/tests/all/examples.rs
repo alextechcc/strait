@@ -56,18 +56,16 @@ const WARNED: &[(&str, &str)] = &[
 
 /// The examples that wait for the evaluator, each file and why: not checked until it is fixed.
 const WAITING: &[(&str, &str)] = &[
-    // still a `Machine` of todos: its typing and clicks wait for the redesign of library
-    // events (TODO.md)
-    ("crates/graph-web/examples/todomvc.graph", "on the earlier pieces"),
-    // programs on `EventHandler` that run on the runtime (`graph/tests/all/event_examples.rs`)
-    // but that the lint, checking them with no event, stops on
+    // programs on `EventHandler` that run on the runtime (`graph/tests/all/event_examples.rs`,
+    // graph-web's TodoMVC checks) but that the lint, checking them with no event, stops on
+    ("crates/graph-web/examples/todomvc.graph", "E-NO-FIELD: a struct with no field `received` (the lint's check of a todo)"),
     ("examples/events/02_on.graph", "E-NOT-LIST in html.graph's `nodes_of` (line 365) for the page's parts"),
     ("examples/events/05_outside.graph", "E-NO-FIELD: `history[1]` has no field `state` (a definition narrowed by EventHandler and Component)"),
     ("examples/events/07_thermostat.graph", "E-NO-FIELD: `reading < target`, a side not known to have `cmp` (both read `history[1]`)"),
-    ("examples/events/08_rate.graph", "E-NO-FIELD: `newest` has no field `place`, in `newest_before` (the search box's `quiet`)"),
-    ("examples/tour/10_rust.graph", "E-TOO-BIG: more than 2500 MB (a counter's `received.len % 100` and `[Click; 102]`)"),
+    ("examples/events/08_rate.graph", "E-NEVER: a set that may be empty (the rates' pieces checked with no event)"),
     ("crates/graph/examples/state/counter.graph", "E-NO-FIELD: `history[1]` has no field `count` (a definition narrowed by EventHandler and Component)"),
-    ("crates/graph/examples/state/viewer.graph", "E-MATCH: `receive` of a definition narrowed by EventHandler and Component is seen as `{ id: Id } | None`"),
+    ("crates/graph/examples/state/viewer.graph", "E-NOT-LIST in html.graph for the page's parts"),
+    ("examples/tour/10_rust.graph", "W-UNUSED: `to` added to `Shown` (the runtime reads an event's `to`; the lint of a file that exports does not see it)"),
 ];
 
 fn examples() -> Vec<PathBuf> {

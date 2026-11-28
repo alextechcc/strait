@@ -1476,8 +1476,9 @@ impl Ev {
         let tpl = match self.self_tpls.get(&key).copied() {
             // worked out before, and it has no run-time form
             Some(usize::MAX) => return Ok(None),
-            Some(t) => t,
-            None => {
+            // (made inside a template since dropped: made again)
+            Some(t) if t < self.cx.templates.len() => t,
+            Some(_) | None => {
                 // the sets the definition says the given fields are in
                 let mut sets = Vec::new();
                 let probe = def.fresh(&self.made);

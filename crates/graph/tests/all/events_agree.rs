@@ -834,7 +834,6 @@ mod evaluated {
     }
 
     #[test]
-    #[ignore = "the evaluator's `quiet` on an EventHandler sends no `After`: its Debounce's `list` is seen empty (search.rate.wake.received.len is 0)"]
     fn rates_quiet() {
         let (mut r, _) = Run::new(&program("search"));
         assert_eq!(r.step("typed", "Typed: { text: \"a\" }"), vec!["After: { to: clock, ms: 300 }"]);
