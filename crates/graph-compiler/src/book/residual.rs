@@ -979,7 +979,7 @@ impl Ev {
 
     /// The parts of a set of lists that say what its `len` is (`{ len: <= 4 }` of
     /// `[Int32; <= 4]`).
-    fn len_parts(&mut self, s: &V) -> Vec<V> {
+    pub(crate) fn len_parts(&mut self, s: &V) -> Vec<V> {
         let parts: Vec<V> = match s {
             V::Inter(ps) => ps.iter().cloned().collect(),
             other => vec![other.clone()],
@@ -1283,18 +1283,25 @@ impl Ev {
         Ok(V::Res(t, Rc::new(V::Ty(Rc::new(Desc::Str)))))
     }
 
-    /// `format` with values not known when compiling: Rust's `format!` at run time. The text
-    /// must be known; each hole that is not known is left to Rust with its spec.
+    /// `format` of holes whose values are sets of more than one member: Rust's `format!` at
+    /// run time. The text must be one text; each hole whose value is a set is left to Rust
+    /// with its spec. The result is in the set of texts the template writes: its written
+    /// pieces in turn with each hole's texts between them (`f"{n} points"` is in the texts
+    /// ending in " points", never ""), kept as a regex (`template_set`).
     pub fn res_format(&mut self, text: &str, with: &[V], span: Span) -> R<V> {
         use graph_syntax::fmtspec::{self, Kind, Piece};
         let pieces = fmtspec::split(text).map_err(|m| super::library::format_error(m, span))?;
         let mut lit = String::new();
         let mut holes = Vec::new();
         let mut next = 0usize;
+        // the set of texts written, as regex pieces: a written piece as itself, a hole as the
+        // texts its value writes
+        let mut shape: Vec<TemplatePiece> = Vec::new();
         for p in pieces {
             let (arg, spec) = match p {
                 Piece::Lit(s) => {
                     lit.push_str(&fmtspec::escape(&s));
+                    shape.push(TemplatePiece::Written(s));
                     continue;
                 }
                 Piece::Hole { arg, spec } => (arg, spec),
@@ -1325,9 +1332,16 @@ impl Ev {
             if matches!(v, V::Val(_)) {
                 if let Some(k) = self.format_one(v, &spec, span)? {
                     lit.push_str(&fmtspec::escape(&k));
+                    shape.push(TemplatePiece::Written(k));
                     continue;
                 }
             }
+            // a hole `{}` of a text writes the text itself, so it writes the texts of its set;
+            // any other hole writes some text
+            shape.push(match super::regex::text_pattern(v) {
+                Some(p) if spec.is_plain() && super::opfields::all_texts(match v { V::Res(_, s) => s, other => other }) => TemplatePiece::Texts(p),
+                _ => TemplatePiece::Texts(ANY_TEXT.into()),
+            });
             if matches!(spec.kind, Kind::DebugLowerHex | Kind::DebugUpperHex) {
                 return unsupported(span, "`{:x?}` of a value not known when compiling");
             }
@@ -1409,18 +1423,59 @@ impl Ev {
                 lit.replace("{{", "{").replace("}}", "}").as_str(),
             ))));
         }
+        let set = self.template_set(&shape, span)?;
         // `"{}"` of one value that is a text: that value
         if lit == "{}"
             && holes.len() == 1
             && matches!(&*self.cx.term_desc[holes[0] as usize], Desc::Str)
         {
-            return Ok(V::Res(holes[0], Rc::new(V::Ty(Rc::new(Desc::Str)))));
+            return Ok(V::Res(holes[0], Rc::new(set)));
         }
         let mut kids = vec![self.cx.const_term(Value::Str(Rc::from(lit.as_str())))];
         kids.extend(holes);
         let d = Rc::new(Desc::Str);
-        let t = self.cx.term(Term::Prim(Op::Format, kids), d.clone());
-        Ok(V::Res(t, Rc::new(V::Ty(d))))
+        let t = self.cx.term(Term::Prim(Op::Format, kids), d);
+        Ok(V::Res(t, Rc::new(set)))
+    }
+
+    /// The set of texts a template writes, from its pieces in turn: `Str` when that is every
+    /// text, else a regex. A regex longer than `MAX_TEMPLATE_PATTERN` (a page's HTML, written
+    /// by templates inside templates) is kept as the texts that begin and end with its first
+    /// and last written characters (or, with none at either end, the texts that are not
+    /// empty): a wider set, still one the value is in, so that the cost of building it does
+    /// not grow with the page.
+    fn template_set(&mut self, shape: &[TemplatePiece], span: Span) -> R<V> {
+        let mut pat = String::new();
+        for p in shape {
+            match p {
+                TemplatePiece::Written(s) => pat.push_str(&regex::escape(s)),
+                // texts of any kind side by side are texts of any kind
+                TemplatePiece::Texts(t) if t == ANY_TEXT && pat.ends_with(ANY_TEXT) => {}
+                TemplatePiece::Texts(t) => pat.push_str(t),
+            }
+        }
+        if pat.len() > MAX_TEMPLATE_PATTERN {
+            // the template's first written characters, some text, its last ones
+            let keep = MAX_TEMPLATE_PATTERN / 8;
+            let first: String = match shape.first() {
+                Some(TemplatePiece::Written(s)) => s.chars().take(keep).collect(),
+                _ => String::new(),
+            };
+            let last: String = match shape.last() {
+                Some(TemplatePiece::Written(s)) if shape.len() > 1 => {
+                    let n = s.chars().count();
+                    s.chars().skip(n.saturating_sub(keep)).collect()
+                }
+                _ => String::new(),
+            };
+            let written = shape.iter().any(|p| matches!(p, TemplatePiece::Written(s) if !s.is_empty()));
+            let middle = if first.is_empty() && last.is_empty() && written { "(?s:.+)" } else { ANY_TEXT };
+            pat = format!("{}{middle}{}", regex::escape(&first), regex::escape(&last));
+        }
+        if pat == ANY_TEXT {
+            return Ok(V::Ty(Rc::new(Desc::Str)));
+        }
+        self.regex_value(&pat, span)
     }
 
     // ------------------------------------------------------------------ structs that combine with themselves
@@ -1899,3 +1954,17 @@ pub fn sum_bounds(md: &Desc, kmin: &crate::value::Rat, kmax: &crate::value::Rat)
         _ => V::Ty(range(None, None, true)),
     }
 }
+
+/// A piece of a template as a set of texts (`res_format`).
+enum TemplatePiece {
+    /// Written as it is.
+    Written(String),
+    /// Some text of this set, as a regex.
+    Texts(String),
+}
+
+/// Every text, as a regex (`Str`).
+const ANY_TEXT: &str = "(?s:.*)";
+
+/// The longest regex a template's set of texts is kept as (`template_set`).
+const MAX_TEMPLATE_PATTERN: usize = 400;

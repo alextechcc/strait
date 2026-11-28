@@ -89,3 +89,32 @@ fn a_caret_with_nothing_hidden_says_which_name_to_write() {
     assert_eq!(e.code, "E-NAME");
     assert!(e.text().contains("`n` already names the one there is"), "{}", e.text());
 }
+
+/// What a `match` on a set gives when its arms give lists (`[] | [Str]`), walked by a later
+/// `in` part: a set of lists is walked as every list in it.
+const NODES: &str = "nodes: { of: _, out: match of {\n    \"\" => [],\n    w: Str => [w],\n    k: Int => [k, k],\n    other => [other],\n} };\n";
+
+#[test]
+fn a_set_of_lists_is_walked_as_every_list_in_it() {
+    // `[] | [Str]` is the lists of at most one text: walked as one set of lists
+    let src = format!("{NODES}a: [m for m in (nodes: {{ of: Str }}).out];");
+    assert_eq!(type_of(&src, "a"), "[] | [Str]");
+    // walked by a later `in` part, member by member
+    let src = format!("{NODES}b: [m for one in [Str, \"b\"], m in (nodes: {{ of: one }}).out];");
+    assert_eq!(type_of(&src, "b"), "[\"b\"] | [Str, \"b\"]");
+    // alternatives of other lengths (`[Int, Int]`) are each walked
+    let src = format!("{NODES}c: [m for one in [Str | Int], m in (nodes: {{ of: one }}).out];");
+    let c = type_of(&src, "c");
+    assert!(c.contains("[Int, Int]") && c.contains("[Str]"), "{c}");
+}
+
+#[test]
+fn a_text_written_with_holes_is_in_the_texts_its_written_pieces_say() {
+    // `f"{n} points"` is never "": the arm for "" is left nothing
+    let src = format!("{NODES}n: Str;\nt: f\"{{n}} points\";\nempty: t is \"\";\nout: (nodes: {{ of: t }}).out;");
+    shows(&src, "empty", "false");
+    assert_eq!(type_of(&src, "out"), "[r\"(?s:.*) points\"]");
+    // a text that is only a hole may be "": both arms
+    let src = format!("{NODES}n: Str;\nout: (nodes: {{ of: f\"{{n}}\" }}).out;");
+    assert_eq!(type_of(&src, "out"), "[] | [Str]");
+}

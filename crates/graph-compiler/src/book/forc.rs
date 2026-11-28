@@ -41,7 +41,7 @@ impl Ev {
         }
         // a part chosen as the program runs between lists written out: the list with each
         // (each of its own known length, as the walk it is part of writes it)
-        if let Some(i) = out.iter().position(|p| matches!(p, SeqPart::Many(v) if is_written_choice(v))) {
+        if let Some(i) = out.iter().position(|p| matches!(p, SeqPart::Many(v) if is_written_choice(v) || is_choice_of_list_sets(v))) {
             let SeqPart::Many(V::Choice(c, a, b)) = &out[i] else { unreachable!() };
             let (c, a, b) = (*c, (**a).clone(), (**b).clone());
             let mut with_a = out.clone();
@@ -74,6 +74,13 @@ impl Ev {
                     })
                     .collect(),
             ));
+        }
+        // a part that is a set of lists (what walking a set of lists gives): the set of lists
+        // made of the parts in turn
+        if out.iter().any(|p| matches!(p, SeqPart::Many(v) if super::listsets::is_set_of_lists(v)))
+            && !out.iter().any(|p| matches!(p, SeqPart::Many(V::Res(..))))
+        {
+            return self.seq(out, span);
         }
         match self.concat_residual(&out, span)? {
             Some(v) => Ok(v),
@@ -108,6 +115,212 @@ impl Ev {
             }
             _ => unreachable!("`is_written_choice`"),
         }
+    }
+
+    /// What the `in` parts from `k` on give where part `k` walks `l`, a set of lists rather
+    /// than one list (section 7: walking a set of lists walks every list in it): the set of
+    /// what each list in it gives.
+    ///
+    /// - A union of sets of lists that is one set of lists, members in one set and lengths in
+    ///   a set of lengths, is walked as that set: `[] | [Str]` is `[Str; 0..=1]`
+    ///   (`merged_lists`), so the texts of a page do not multiply the cases.
+    /// - Any other union: each alternative walked, and the union of what each gives.
+    /// - A list written member by member (its members may be sets, its rest a set of lists):
+    ///   each member in turn, then its rest.
+    /// - Any other set of lists (`[Str; _]`, `_`): some member of it, in the set its members
+    ///   are in; the lists made are lists of what that member gives, as long as those walked
+    ///   when each member gives one.
+    fn walk_lists(
+        &mut self,
+        f: &ast::For,
+        k: usize,
+        env: &Env,
+        names: &HashMap<String, V>,
+        l: V,
+        span: Span,
+    ) -> R<V> {
+        // a list chosen as the program runs: what each gives, chosen the same way
+        if let V::Choice(c, a, b) = &l {
+            let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+            let x = self.walk_lists(f, k, env, names, a, span)?;
+            let y = self.walk_lists(f, k, env, names, b, span)?;
+            return Ok(self.choice(c, x, y));
+        }
+        if let V::Union(alts) = &l {
+            let alts: Vec<V> = alts.iter().cloned().collect();
+            if let Some(m) = self.merged_lists(&alts)? {
+                return self.walk_lists(f, k, env, names, m, span);
+            }
+            let mut each = Vec::with_capacity(alts.len());
+            for a in alts {
+                each.push(self.walk_lists(f, k, env, names, a, span)?);
+            }
+            return Ok(V::union(each));
+        }
+        if let V::List(lv) = &l {
+            let lv = lv.clone();
+            let mut out = Vec::new();
+            for x in lv.items.iter() {
+                self.walk_member(f, k, env, names, x, &mut out)?;
+            }
+            if let Some(t) = &lv.tail {
+                out.push(SeqPart::Many(self.walk_lists(f, k, env, names, t.clone(), span)?));
+            }
+            return self.walked(out, span);
+        }
+        if is_list_value(&l) {
+            let mut out = Vec::new();
+            match self.list_ends(&l)? {
+                Some(true) => {
+                    for x in self.list_items(&l, span)?.unwrap_or_default() {
+                        self.for_clauses(f, k, env, names.clone(), Some(Member::One(x)), &mut out)?;
+                    }
+                }
+                Some(false) => return super::lists::endless(span),
+                None => return unsupported(span, "walking this list"),
+            }
+            return self.walked(out, span);
+        }
+        if !maybe_lists(&l) {
+            return err("E-NOT-LIST", span, "`for` walks a list, and this is not one");
+        }
+        // one `in` part: what `walk_set` gives, which keeps the lengths of those walked
+        if k == 0 && f.clauses.len() == 1 {
+            let pattern = self.clause_pattern(&f.clauses[0]);
+            return self.walk_set(f, pattern, env, l, span);
+        }
+        let member_set = match &l {
+            V::Res(_, s) => self.res_member_set(s),
+            other => self.res_member_set(other),
+        };
+        let member = self.some_member(member_set.unwrap_or(V::Any))?;
+        let mut out = Vec::new();
+        self.for_clauses(f, k, env, names.clone(), Some(Member::One(member)), &mut out)?;
+        let mut members = Vec::new();
+        for p in &out {
+            match p {
+                SeqPart::One(v) => members.push(set_of_member(v)),
+                SeqPart::Many(v) => match self.lists_member_set(v) {
+                    Some(m) => members.push(m),
+                    None => members.push(V::Any),
+                },
+                SeqPart::Rep { .. } => members.push(V::Any),
+            }
+        }
+        if members.is_empty() {
+            return Ok(super::lists::empty_list());
+        }
+        let each = self.lists_of(V::union(members))?;
+        // one member made for each member walked: as long as those walked
+        if matches!(out.as_slice(), [SeqPart::One(_)]) {
+            let mut parts = vec![each];
+            parts.extend(self.len_parts(&l));
+            return Ok(V::inter(parts));
+        }
+        Ok(each)
+    }
+
+    /// One member of a list walked by `walk_lists`: a value as it is, a set as some member of
+    /// it (whose fields can be read); what a set gives is a set.
+    fn walk_member(
+        &mut self,
+        f: &ast::For,
+        k: usize,
+        env: &Env,
+        names: &HashMap<String, V>,
+        x: &V,
+        out: &mut Vec<SeqPart>,
+    ) -> R<()> {
+        if x.is_value() {
+            return self.for_clauses(f, k, env, names.clone(), Some(Member::One(x.clone())), out);
+        }
+        let m = self.some_member(x.clone())?;
+        let start = out.len();
+        self.for_clauses(f, k, env, names.clone(), Some(Member::One(m)), out)?;
+        for p in &mut out[start..] {
+            if let SeqPart::One(v) = p {
+                *p = SeqPart::One(set_of_member(v));
+            }
+        }
+        Ok(())
+    }
+
+    /// Some member of the set `s`: a symbol in it, whose fields can be read (`_` stays `_`).
+    fn some_member(&mut self, s: V) -> R<V> {
+        if matches!(s, V::Any) {
+            return Ok(V::Any);
+        }
+        let d = self.to_desc(&s);
+        let t = self.fresh_sym(d);
+        self.res_in(t, s)
+    }
+
+    /// The set the members of every list in `v` are in, when it can be said.
+    fn lists_member_set(&mut self, v: &V) -> Option<V> {
+        match v {
+            V::List(l) => {
+                let mut ms: Vec<V> = l.items.iter().map(set_of_member).collect();
+                if let Some(t) = &l.tail {
+                    ms.push(self.lists_member_set(t)?);
+                }
+                Some(V::union(ms))
+            }
+            V::Union(xs) => {
+                let ms: Option<Vec<V>> = xs.iter().map(|x| self.lists_member_set(x)).collect();
+                ms.map(V::union)
+            }
+            V::Res(_, s) => self.res_member_set(s),
+            other => self.res_member_set(other),
+        }
+    }
+
+    /// A union of sets of lists as one set of lists, when it is the same set: lists whose
+    /// members are each in one set, of the lengths of the alternatives. `[] | [Str]` is
+    /// `[Str; 0..=1]`, and `[A] | [B]` is `[A | B]`; `[A, A] | [B, B]` is not `[A | B; 2]` (it
+    /// has no `[A, B]`), so the members must be one set unless no list is longer than one.
+    /// `None` when the union is not one such set.
+    fn merged_lists(&mut self, alts: &[V]) -> R<Option<V>> {
+        // each alternative as the sets of its members and its length (`None`: any length)
+        let mut shapes: Vec<(Vec<V>, Option<usize>)> = Vec::new();
+        for a in alts {
+            match a {
+                V::List(l) if l.tail.is_none() => {
+                    shapes.push((l.items.iter().map(set_of_member).collect(), Some(l.items.len())))
+                }
+                V::ListSet(ls) if ls.source_name.as_deref() == Some("List") => {
+                    shapes.push((vec![ls.member.clone()], None))
+                }
+                _ => return Ok(None),
+            }
+        }
+        let members: Vec<V> = shapes.iter().flat_map(|(ms, _)| ms.iter().cloned()).collect();
+        let short = shapes.iter().all(|(_, n)| matches!(n, Some(0 | 1)));
+        if !short {
+            // every member in one set: each the same set as the first
+            if let Some(first) = members.first().cloned() {
+                for m in &members[1..] {
+                    if !(self.includes(m, &first)? && self.includes(&first, m)?) {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        let member = if members.is_empty() { V::Never } else { V::union(members) };
+        if member.is_never() {
+            // only empty lists
+            return Ok(Some(super::lists::empty_list()));
+        }
+        let each = self.lists_of(member)?;
+        if shapes.iter().any(|(_, n)| n.is_none()) {
+            return Ok(Some(each));
+        }
+        let lens: Vec<crate::value::Rat> = shapes
+            .iter()
+            .map(|(_, n)| crate::value::rat(n.unwrap() as i64))
+            .collect();
+        let n = V::nums(super::numset::NumSet::points(lens));
+        let len = self.len_set(n);
+        Ok(Some(V::inter(vec![each, len])))
     }
 
     /// `[e for p in xs, …]`
@@ -195,6 +408,14 @@ impl Ev {
                 let t = *t;
                 let set = (**set).clone();
                 return self.for_residual(f, env, t, member, Some(set), span);
+            }
+        }
+        // a union of sets of lists (`[] | [Str]`, what a `match` on a set gives): one set of
+        // lists where it is the same set, else every alternative walked; a choice between
+        // sets of lists: each walked; a set of lists walked with more `in` parts after it
+        if matches!(src, V::Union(_) | V::Choice(..)) || (!is_list_value(&src) && f.clauses.len() > 1) {
+            if maybe_lists(&src) {
+                return self.walk_lists(f, 0, env, &HashMap::new(), src, list.span);
             }
         }
         if !is_list_value(&src) {
@@ -617,6 +838,13 @@ impl Ev {
                             }
                         }
                         self.walks_a_list(&l, *span)?;
+                        // a set of lists, not one list: every list in it is walked, and this
+                        // part and those after it give the set of what each gives
+                        if !is_list_value(&l) && k > 0 && maybe_lists(&l) {
+                            let part = self.walk_lists(f, k, env, &names, l, *span)?;
+                            out.push(SeqPart::Many(part));
+                            return Ok(());
+                        }
                         if !is_list_value(&l) {
                             return err(
                                 "E-NOT-LIST",
@@ -870,6 +1098,39 @@ pub(crate) fn set_of_member(v: &V) -> V {
         })),
         other => other.clone(),
     }
+}
+
+/// Whether `v` may be a set of lists: not a value or set known to be something else (a number,
+/// a text, a struct with no `len`). `_` may be.
+fn maybe_lists(v: &V) -> bool {
+    match v {
+        V::Val(_) | V::Ty(_) | V::Cmp(..) | V::Num(_) | V::Regex(_) => false,
+        V::Struct(sv) => sv.has("len"),
+        V::Union(xs) => xs.iter().all(maybe_lists),
+        V::Any | V::Lazy(_) => true,
+        // a symbol: by the set it is in
+        V::Res(_, s) => maybe_lists(s),
+        V::Choice(_, a, b) => maybe_lists(a) && maybe_lists(b),
+        other => !super::sets::may_hold_non_list(other),
+    }
+}
+
+/// A choice made as the program runs between sets of lists (or lists), at least one of them
+/// a set of lists: what walking a list chosen so gives when a side is a set.
+fn is_choice_of_list_sets(v: &V) -> bool {
+    fn listish(v: &V) -> bool {
+        match v {
+            V::Choice(_, a, b) => listish(a) && listish(b),
+            other => is_list_value(other) || super::listsets::is_set_of_lists(other),
+        }
+    }
+    fn any_set(v: &V) -> bool {
+        match v {
+            V::Choice(_, a, b) => any_set(a) || any_set(b),
+            other => super::listsets::is_set_of_lists(other),
+        }
+    }
+    matches!(v, V::Choice(..)) && listish(v) && any_set(v)
 }
 
 /// A choice made as the program runs between lists written out that end (or such choices).

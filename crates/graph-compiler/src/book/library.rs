@@ -463,6 +463,7 @@ impl Ev {
             V::Res(_, s) => match &**s {
                 V::ListSet(_) | V::Inter(_) if self.res_member_set(s).is_some() => ("list", vec![]),
                 V::Ty(d) if matches!(**d, Desc::Str) => ("text", vec![]),
+                V::Regex(_) => ("text", vec![]),
                 V::Ty(d) if matches!(**d, Desc::F64 | Desc::F32 | Desc::Range { .. }) => {
                     ("number", vec![])
                 }
