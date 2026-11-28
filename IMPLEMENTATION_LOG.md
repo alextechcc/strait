@@ -3335,3 +3335,34 @@ Design: `DESIGN_OPTIMIZER.md`; questions 110 to 115.
 - Not built: `LRU` (a memo table across values), the error for an `build` that is not a struct of
   known settings, warnings from passes, the mode and pass switches, structs written by
   `graph_pass` (those that may trap or call templates keep their cells as before).
+
+## 2026-11-27 — Fast tests: two tiers, one test binary per crate (branch `fast-tests`)
+
+A full `cargo test --workspace` took 432 s of test time at `--test-threads=2` (1780 tests).
+Measured first (per-test times with `-Z unstable-options --report-time`, `perf` on the
+compiler's sections binary), then:
+
+- **The dependencies are optimized in the dev profile** (`[profile.dev.package."*"]
+  opt-level = 2` in `Cargo.toml`). The profile showed `num-bigint` built without optimization
+  (`biguint_shr2`, `trailing_zeros`, `gcd`, bounds checks) taking most of a small program's
+  evaluation, in every test and in every `graph!` expansion. The whole run went from 432 s to
+  182 s with nothing else changed (`positions_rust` 23 s to 4 s); what the language means is
+  untouched. The rest of the evaluator's time is spread thin (hashing, cloning environments,
+  allocation); no single cost is left to fix.
+- **Each crate's integration tests are one binary**, `tests/all/main.rs` with a module per
+  former file (`git mv`; include paths one `../` deeper; the graph tests' `extern` paths name
+  their module, `crate::book_rust::hypot`). The compiler's other test files joined
+  `tests/sections/`. 108 test binaries became 30.
+- **Two tiers.** A slow check is a test in a module named `slow` (in the file it belongs
+  with), `#[ignore = "slow: the full tier"]`: the fast tier, `cargo test --workspace`, counts
+  it as ignored; the full tier adds `cargo test --workspace -- --ignored slow::`, which runs
+  exactly those (84 tests: rustc builds of runner cells and `no_std`, every example through
+  every pane, the speed budgets, `work_without_end_stops_with_e_too_big`, TodoMVC sessions,
+  the assistant's timeouts, the events agreement scenarios). Every feature keeps a quick test
+  in the fast tier. README, "Tests", says how to choose.
+
+Measured with the caps of `CLAUDE.md` (`-j 2`, 3 GB): the fast tier runs in 22.5 s at
+`--test-threads=2` and 9.9 s at 8 (1704 tests); the slow checks in 160 s. Building the tests
+after touching the compiler took 39 s before and 21 s after. `every_notebook_has_its_program_beside_it`
+fails on the branch as it was merged (two notebooks' programs out of date), not because of
+this work.

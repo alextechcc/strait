@@ -182,8 +182,6 @@ fn list_and_a_struct_written_out() {
 // or an error now, never a crash.
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
 mod slow {
-    use super::*;
-
     #[test]
     #[ignore = "slow: the full tier"]
     fn list_and_a_struct_with_first_only_does_not_crash() {

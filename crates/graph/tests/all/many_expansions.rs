@@ -105,8 +105,6 @@ fn every_expansion_builds_and_runs() {
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
 mod slow {
-    use super::*;
-
     /// A crate whose first `graph!` is refused (with `extern` items), followed by more: rustc
     /// must report the refusal and the other expansions' outcome, and not crash; and each
     /// refusal points at the tokens of the program it is about. Before the

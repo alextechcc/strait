@@ -27,8 +27,6 @@ fn the_page_compiles_on_an_8_mib_stack() {
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
 mod slow {
-    use super::*;
-
     /// The same, as `reactive_page.rs` writes it: the file included, a scope of its own.
     #[test]
     #[ignore = "slow: the full tier"]
