@@ -223,16 +223,16 @@ fn walking_a_struct_by_a_written_name_takes_that_field() {
 
 #[test]
 fn a_pattern_that_can_never_match_does_not_build() {
-    // the incident: `number` read (a struct of the library), never a `Numeric`
-    let e = source("number: { text: Str };\nx: match 3 { number: Numeric => number, _ => 0 };")
+    // the incident: `number` read (a struct of the library), never a `Number`
+    let e = source("number: { text: Str };\nx: match 3 { number: Number => number, _ => 0 };")
         .evaluate()
         .err()
         .expect("refused");
     assert_eq!(e.code, "E-PATTERN-NEVER", "{e}");
-    assert!(e.message.contains("`number`") && e.message.contains("`Numeric`"), "{e}");
+    assert!(e.message.contains("`number`") && e.message.contains("`Number`"), "{e}");
     assert!(e.help.as_deref().unwrap_or("").contains("`number_`"), "{:?}", e.help);
     // the same for a name of the library, whatever its spelling
-    let e = source("x: match 3 { numeral: Numeric => numeral, _ => 0 };").evaluate().err().expect("refused");
+    let e = source("x: match 3 { numeral: Number => numeral, _ => 0 };").evaluate().err().expect("refused");
     assert_eq!(e.code, "E-PATTERN-NEVER", "{e}");
     // a `for` pattern and a destructuring alike
     let e = source("mode: \"fast\";\nxs: [0 for mode: Int in [1, 2]];").evaluate().err().expect("refused");
@@ -248,7 +248,7 @@ fn a_pattern_that_can_never_match_does_not_build() {
     shows("v: 5 is Int32;", "v", "true");
     shows("v: \"a\" is Str;", "v", "true");
     // the new name is the fix
-    shows("x: match 3 { number_: Numeric => number_, _ => 0 };", "x", "3");
+    shows("x: match 3 { number_: Number => number_, _ => 0 };", "x", "3");
 }
 
 #[test]

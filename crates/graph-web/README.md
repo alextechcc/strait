@@ -455,7 +455,7 @@ list, a struct or a choice:
 
 What an editor holds travels as JSON in the schema's form (a given value of kind `"ui"`),
 and the server writes it in the language for the program (`ui::shape_text`). A value given
-another way (a form of a page, kind `"Str"`, `"Float64"` or `"value"`) is taken as before.
+another way (a form of a page, kind `"Str"`, `"F64"` or `"value"`) is taken as before.
 
 **A page's own controls.** A form control of a page shown in a cell or in the Application
 tab whose `name` is an input's (`<input name="count">` of the plain page) edits that input

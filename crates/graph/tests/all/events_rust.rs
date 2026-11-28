@@ -851,108 +851,70 @@ program! { http {
     }
 }
 
-/// A number as the language shows it (exact numbers in lowest terms as decimals that end,
-/// floats with their kind).
+/// An `F64` as the language writes it (its `repr`).
 #[cfg(test)]
-fn shown(n: &graph::graph_std::Numeric) -> String {
-    use graph::graph_std::{BigInt, BigRational, Numeric};
-    match n {
-        Numeric::Float64(f) => format!("{f}.float"),
-        Numeric::Float32(f) => format!("{f}.float32"),
-        Numeric::Rational(r) => {
-            if r.is_integer() {
-                return r.numer().to_string();
-            }
-            let mut d = r.denom().clone();
-            let mut digits = 0u32;
-            for p in [2, 5] {
-                let mut k = 0;
-                while (&d % p) == BigInt::from(0) {
-                    d /= p;
-                    k += 1;
-                }
-                digits = digits.max(k);
-            }
-            if d != BigInt::from(1) {
-                return format!("{} / {}", r.numer(), r.denom());
-            }
-            let scaled = (r * BigRational::from_integer(BigInt::from(10).pow(digits))).to_integer();
-            let s = format!("{:0>w$}", scaled.magnitude(), w = digits as usize + 1);
-            let (int, frac) = s.split_at(s.len() - digits as usize);
-            let sign = if scaled < BigInt::from(0) { "-" } else { "" };
-            format!("{sign}{int}.{}", frac.trim_end_matches('0'))
-        }
-    }
+fn shown(f: f64) -> String {
+    graph::graph_std::text::repr_f64(f)
 }
 
 program! { filter {
-    Reading: { id, value: Numeric };
+    Reading: { id, value: F64 };
     ExpFilter: Machine: {
         on:        [Reading],
-        smoothing: Numeric,
-        initial:   Numeric,
-        { value: Numeric }: match event {
+        smoothing: Rational: >= 0: <= 1,
+        initial:   F64,
+        { value: F64 }: match event {
             Init       => { value: initial },
             r: Reading => { value: before.value * smoothing + r.value * (1 - smoothing) },
         },
     };
-    room: ExpFilter: Receiver: { listens_to: ["sensor"], smoothing: 0.2, initial: 20 };
+    room: ExpFilter: Receiver: { listens_to: ["sensor"], smoothing: 0.2, initial: 20f64 };
 }
-    use graph::graph_std::Numeric;
 
+    /// Rust's `f64` arithmetic and the prelude's `F64` operators agree, event by event.
     #[test]
     fn the_app_and_the_evaluator_agree() {
         let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
         let (mut app, start) = App::new();
         assert!(first.is_empty() && start.is_empty());
-        assert_eq!(crate::events_rust::shown(&app.room), ev.show("room.value").unwrap());
+        assert_eq!(crate::events_rust::shown(app.room), ev.show("room.value").unwrap());
         let sensor = || To::Topic("sensor".into());
         let script = [
-            (In::Reading { to: sensor(), value: Numeric::ratio(30, 1) }, "Reading: { to: \"sensor\", value: 30 }"),
-            (In::Reading { to: sensor(), value: Numeric::ratio(30, 1) }, "Reading: { to: \"sensor\", value: 30 }"),
-            (In::Reading { to: To::Topic("attic".into()), value: Numeric::ratio(5, 1) }, "Reading: { to: \"attic\", value: 5 }"),
-            (In::Reading { to: sensor(), value: Numeric::ratio(-7, 4) }, "Reading: { to: \"sensor\", value: -1.75 }"),
-            (In::Reading { to: sensor(), value: Numeric::Float64(1.5) }, "Reading: { to: \"sensor\", value: 1.5.float }"),
-            (In::Reading { to: sensor(), value: Numeric::ratio(30, 1) }, "Reading: { to: \"sensor\", value: 30 }"),
-            (In::Reading { to: sensor(), value: Numeric::Float32(2.5) }, "Reading: { to: \"sensor\", value: (2.5.float).float32 }"),
-            (In::Reading { to: To::Topic("attic".into()), value: Numeric::ratio(2, 1) }, "Reading: { to: \"attic\", value: 2 }"),
+            (In::Reading { to: sensor(), value: 30.0 }, "Reading: { to: \"sensor\", value: 30f64 }"),
+            (In::Reading { to: sensor(), value: 30.0 }, "Reading: { to: \"sensor\", value: 30f64 }"),
+            (In::Reading { to: To::Topic("attic".into()), value: 5.0 }, "Reading: { to: \"attic\", value: 5f64 }"),
+            (In::Reading { to: sensor(), value: -1.75 }, "Reading: { to: \"sensor\", value: -1.75f64 }"),
+            (In::Reading { to: sensor(), value: 0.1 }, "Reading: { to: \"sensor\", value: 0.1f64 }"),
+            (In::Reading { to: sensor(), value: 1.5 }, "Reading: { to: \"sensor\", value: 1.5f64 }"),
         ];
         for (rust, text) in script {
-            match (app.handle(rust), ev.handle(text)) {
-                (Ok(a), Ok(b)) => {
-                    assert!(a.is_empty() && b.is_empty(), "{text}");
-                    assert_eq!(crate::events_rust::shown(&app.room), ev.show("room.value").unwrap(), "{text}");
-                }
-                (Err(r), Err(e)) => {
-                    assert_eq!(e.code, "E-NEVER", "{text}: {e}");
-                    assert_eq!(r, ROOM_VALUE_NONE);
-                }
-                (a, b) => panic!("{text}: the app gives {a:?}, the evaluator {b:?}"),
-            }
+            let a = app.handle(rust);
+            let b = ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+            assert!(a.is_empty() && b.is_empty(), "{text}");
+            assert_eq!(crate::events_rust::shown(app.room), ev.show("room.value").unwrap(), "{text}");
         }
     }
 
     #[test]
     fn a_step_is_the_definitions_match() {
-        // (it steps on one kind: that kind's field, lent)
-        let one = Numeric::ratio(1, 1);
-        let v = exp_filter_step(exp_filter_step(Numeric::ratio(0, 1), &one).unwrap(), &one).unwrap();
-        assert_eq!(crate::events_rust::shown(&v), "0.96");
+        // (it steps on one kind: that kind's field, lent); two roundings a step, as Rust's
+        let v = exp_filter_step(exp_filter_step(0.0, 1.0), 1.0);
+        assert_eq!(crate::events_rust::shown(v), "0.9600000000000001f64");
     }
 }
 
 program! { alarm {
-    Reading: { id, value: Numeric };
+    Reading: { id, value: F64 };
     ExpFilter: Machine: {
         on:        [Reading],
-        smoothing: Numeric,
-        initial:   Numeric,
-        { value: Numeric }: match event {
+        smoothing: Rational: >= 0: <= 1,
+        initial:   F64,
+        { value: F64 }: match event {
             Init       => { value: initial },
             r: Reading => { value: before.value * smoothing + r.value * (1 - smoothing) },
         },
     };
-    room: ExpFilter: Receiver: { listens_to: ["sensor"], smoothing: 0, initial: 20 };
+    room: ExpFilter: Receiver: { listens_to: ["sensor"], smoothing: 0, initial: 20f64 };
 
     TooHot: { id }; Cooled: { id };
     pager: Entity: { id };
@@ -960,7 +922,6 @@ program! { alarm {
     hot_alert: When: { id, condition: room.value > 30,  send: TooHot: { to: pager } };
     cooled:    When: { id, condition: room.value <= 30, send: Cooled: { to: pager } };
 }
-    use graph::graph_std::Numeric;
 
     fn texts(out: &[Out]) -> Vec<String> {
         out.iter()
@@ -977,45 +938,37 @@ program! { alarm {
         let (mut app, start) = App::new();
         assert_eq!(texts(&start), evaluated(&first));
         let sensor = || To::Topic("sensor".into());
-        let exact = |n: i64| Numeric::ratio(n, 1);
         let script = [
-            (In::Reading { to: sensor(), value: exact(25) }, "Reading: { to: \"sensor\", value: 25 }"),
-            (In::Reading { to: sensor(), value: exact(35) }, "Reading: { to: \"sensor\", value: 35 }"),
-            (In::Reading { to: sensor(), value: exact(36) }, "Reading: { to: \"sensor\", value: 36 }"),
+            (In::Reading { to: sensor(), value: 25.0 }, "Reading: { to: \"sensor\", value: 25f64 }"),
+            (In::Reading { to: sensor(), value: 35.0 }, "Reading: { to: \"sensor\", value: 35f64 }"),
+            (In::Reading { to: sensor(), value: 36.0 }, "Reading: { to: \"sensor\", value: 36f64 }"),
             (In::TooHot { to: To::HotAlert }, "TooHot: { to: hot_alert }"),
-            (In::Reading { to: sensor(), value: exact(30) }, "Reading: { to: \"sensor\", value: 30 }"),
-            (In::Reading { to: To::Topic("attic".into()), value: exact(99) }, "Reading: { to: \"attic\", value: 99 }"),
-            (In::Reading { to: sensor(), value: Numeric::Float64(30.5) }, "Reading: { to: \"sensor\", value: 30.5.float }"),
+            (In::Reading { to: sensor(), value: 30.0 }, "Reading: { to: \"sensor\", value: 30f64 }"),
+            (In::Reading { to: To::Topic("attic".into()), value: 99.0 }, "Reading: { to: \"attic\", value: 99f64 }"),
+            (In::Reading { to: sensor(), value: 30.5 }, "Reading: { to: \"sensor\", value: 30.5f64 }"),
             (In::Cooled { to: To::Cooled }, "Cooled: { to: cooled }"),
-            (In::Reading { to: sensor(), value: Numeric::Float64(f64::NAN) }, "Reading: { to: \"sensor\", value: 0.float / 0.float }"),
-            (In::Reading { to: sensor(), value: Numeric::Float32(12.0) }, "Reading: { to: \"sensor\", value: 12.float32 }"),
-            (In::Reading { to: sensor(), value: exact(40) }, "Reading: { to: \"sensor\", value: 40 }"),
+            (In::Reading { to: sensor(), value: f64::NAN }, "Reading: { to: \"sensor\", value: 0f64 / 0f64 }"),
+            (In::Reading { to: sensor(), value: 12.0 }, "Reading: { to: \"sensor\", value: 12f64 }"),
+            (In::Reading { to: sensor(), value: 40.0 }, "Reading: { to: \"sensor\", value: 40f64 }"),
         ];
         for (rust, text) in script {
-            match (app.handle(rust), ev.handle(text)) {
-                (Ok(a), Ok(b)) => {
-                    assert_eq!(texts(&a), evaluated(&b), "{text}");
-                    for (o, s) in a.iter().zip(&b) {
-                        let name = match o.from() {
-                            To::HotAlert => "hot_alert",
-                            To::Cooled => "cooled",
-                            To::Topic(_) => unreachable!(),
-                        };
-                        assert_eq!(s.from.as_ref().and_then(|f| f.id_name()).as_deref(), Some(name), "{text}");
-                    }
-                }
-                (Err(r), Err(e)) => {
-                    assert_eq!(e.code, "E-NEVER", "{text}: {e}");
-                    assert_eq!(r, ROOM_VALUE_NONE);
-                }
-                (a, b) => panic!("{text}: the app gives {a:?}, the evaluator {b:?}"),
+            let a = app.handle(rust);
+            let b = ev.handle(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+            assert_eq!(texts(&a), evaluated(&b), "{text}");
+            for (o, s) in a.iter().zip(&b) {
+                let name = match o.from() {
+                    To::HotAlert => "hot_alert",
+                    To::Cooled => "cooled",
+                    To::Topic(_) => unreachable!(),
+                };
+                assert_eq!(s.from.as_ref().and_then(|f| f.id_name()).as_deref(), Some(name), "{text}");
             }
         }
     }
 }
 
 program! { acc {
-    scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+    scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
     export scale;
 
     Add: { id, step: Int32 };

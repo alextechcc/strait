@@ -26,6 +26,10 @@
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
+/// Exact numbers are graph-std's `rational` feature: named, so that a crate
+/// without it is told which to switch on.
+const _: graph_std::RationalFeature = graph_std::RationalFeature;
+
 pub use price::{Price, PriceInputs, PriceOutputs, Tax};
 
 mod price {

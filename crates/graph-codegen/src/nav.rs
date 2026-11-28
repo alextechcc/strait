@@ -36,8 +36,8 @@ impl SourceSpans {
 /// Prelude names that are a Rust type: a use shows that type and goes to it.
 pub(crate) fn prelude_type(n: &str) -> Option<TokenStream> {
     Some(match n {
-        "Float64" => quote!(f64),
-        "Float32" => quote!(f32),
+        "F64" => quote!(f64),
+        "F32" => quote!(f32),
         "Bool" => quote!(bool),
         "Int8" => quote!(i8),
         "Int16" => quote!(i16),

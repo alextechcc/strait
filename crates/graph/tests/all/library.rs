@@ -74,14 +74,14 @@ fn fields_a_few_at_a_time_and_ranges() {
 
 // ---------------------------------------------------------------- show
 
-/// Was tags that carry a value (`tag Circle { r: Float64 }`), which the book does not have:
+/// Was tags that carry a value (`tag Circle { r: F64 }`), which the book does not have:
 /// a choice is made of structs with a field that tells them apart (section 6). `show` is
 /// now `repr` (Rust's `Debug`) and `display` (Rust's `Display`), and a struct has neither
 /// until it gives them (section 10), so each shape gives a `repr`. `Some` is gone
-/// (`Float64 | None`).
-const SHAPES: &str = "Circle: { kind: \"circle\", r: Float64, area: r * r * 3.0,
+/// (`F64 | None`).
+const SHAPES: &str = "Circle: { kind: \"circle\", r: F64, area: r * r * 3.0,
     repr: (format: { text: \"Circle {}\", with: [r] }).value };
-Square: { kind: \"square\", side: Float64, area: side * side,
+Square: { kind: \"square\", side: F64, area: side * side,
     repr: (format: { text: \"Square {}\", with: [side] }).value };
 Shape: Circle | Square;
 about: { s: Shape, area: s.area,
@@ -95,9 +95,9 @@ fn show_of_known_values() {
         "known",
         "\"[1, \\\"x\\\", 2.5]\"",
     );
-    let shapes = "Square: { kind: \"square\", side: Float64, area: side * side,\n\
+    let shapes = "Square: { kind: \"square\", side: F64, area: side * side,\n\
                       repr: (format: { text: \"Square {}\", with: [side] }).value };\n\
-                  s: Square: { side: 2.float };\n\
+                  s: Square: { side: 2f64 };\n\
                   debug: (format: { text: \"{:?} has area {}\", with: [s, s.area] }).value;\n";
     shows(shapes, "debug", "\"Square 2 has area 4\"");
 }
@@ -105,15 +105,15 @@ fn show_of_known_values() {
 #[test]
 fn show_while_compiling() {
     holds(
-        &format!("{SHAPES}ok: (about: {{ s: Square: {{ side: 2.float }} }}).area == 4.float;"),
+        &format!("{SHAPES}ok: (about: {{ s: Square: {{ side: 2f64 }} }}).area == 4f64;"),
         "ok",
     );
     holds(
-        &format!("{SHAPES}ok: (about: {{ s: Circle: {{ r: 1.float }} }}).area == 3.float;"),
+        &format!("{SHAPES}ok: (about: {{ s: Circle: {{ r: 1f64 }} }}).area == 3f64;"),
         "ok",
     );
     shows(
-        &format!("{SHAPES}r: (about: {{ s: Square: {{ side: 2.float }} }}).debug;"),
+        &format!("{SHAPES}r: (about: {{ s: Square: {{ side: 2f64 }} }}).debug;"),
         "r",
         "\"Square 2 has area 4\"",
     );
@@ -124,7 +124,7 @@ fn show_while_compiling() {
 fn tags_and_show() {
     makes_rust(SHAPES, "about");
     makes_rust(
-        "shown: { o: Float64 | None, so: (format: { text: \"{:?}\", with: [o] }).value };",
+        "shown: { o: F64 | None, so: (format: { text: \"{:?}\", with: [o] }).value };",
         "shown",
     );
     // Run: a Square of side 2 gives area 4 and "Square 2 has area 4"; a Circle of r 1
@@ -137,7 +137,7 @@ fn tags_and_show() {
 /// the split text is called `pieces`.
 /// Was `text.split`, `text.join`, `text.trim`, `text.upper`, `text.parse_int`,
 /// `text.parse_float`, `text.replace` and `text.chars`; now the fields and structs of
-/// section 10 (`split`, `join`, `.trim`, `.upper`, `.int`, `.float`, `replace`, `.chars`).
+/// section 10 (`split`, `join`, `.trim`, `.upper`, `.int`, `.f64`, `replace`, `.chars`).
 /// `text.contains`, `text.find`, `text.substring`, `text.starts_with` and
 /// `text.ends_with` have no counterpart in the book and are not checked.
 // `sep` is known not to be empty: `split` and `replace` are `never` for an empty separator,
@@ -147,7 +147,7 @@ const TEXT: &str = "t: { s: Str, sep: Str: r\"(?s).+\",
     joined:  (join: { parts: pieces, by: \"+\" }).text,
     shout:   s.trim.upper,
     n:       s.trim.int,
-    f:       s.float,
+    f:       s.f64,
     before:  s < sep,
     swapped: (replace: { text: s, this: sep, with: \"/\" }).text_after,
     letters: s.chars.len,
@@ -247,7 +247,7 @@ fn list_fields_of_known_lists() {
 /// (section 10), and a `match` on the members that fail; a tag carries no value, so the
 /// failure is a struct naming the first member that failed.
 const MORE: &str = "Negative: id;
-m: { xs: [Int32; _], fs: [Float64; _], names: [Str; _],
+m: { xs: [Int32; _], fs: [F64; _], names: [Str; _],
     int_total:    xs.sum,
     total:        fs.sum,
     in_order:     xs.sorted,
@@ -265,18 +265,18 @@ fn sums_sorts_and_collects_while_compiling() {
         "3",
     );
     let src = "xs: [3, 1, 2];\nsorted: xs.sorted;\nby_key: [x for [_, x] in [[-x, x] for x in xs].sorted];\n\
-               names: [\"b\", \"a\"].sorted;\nfs: [0.5.float, 0.25.float].sum;\n";
+               names: [\"b\", \"a\"].sorted;\nfs: [0.5f64, 0.25f64].sum;\n";
     shows(src, "sorted", "[1, 2, 3]");
     shows(src, "by_key", "[3, 2, 1]");
     shows(src, "names", "[\"a\", \"b\"]");
-    holds(&format!("{src}ok: fs == 0.75.float;"), "ok");
+    holds(&format!("{src}ok: fs == 0.75f64;"), "ok");
 }
 
 #[test]
 #[ignore = "not built: `m` is checked for lists not known when compiling (sorting, and taking apart a list not known)"]
 fn sums_sorts_and_collects() {
     let src = format!(
-        "{MORE}r: m: {{ xs: [3, 1, 2], fs: [0.5.float, 0.25.float], names: [\"b\", \"a\"] }};"
+        "{MORE}r: m: {{ xs: [3, 1, 2], fs: [0.5f64, 0.25f64], names: [\"b\", \"a\"] }};"
     );
     shows(&src, "r.int_total", "6");
     shows(&src, "r.in_order", "[1, 2, 3]");
@@ -360,7 +360,7 @@ mod bound_types {
     }
 
     graph::graph! {
-        Point: { x: Float64, y: Float64 };
+        Point: { x: F64, y: F64 };
         export Point = crate::library::bound_types::Point;
         across: { dx: 1.0, dy: 0.0 };
         along: { p: Point, up: Bool, value: match up {
@@ -387,16 +387,16 @@ fn a_rust_type_keeps_a_set() {
 
 /// Was `{ value: 7, ..Above5 }` (`..` filled in fields); now `Above5: { value: 7 }` (`:`
 /// narrows; `..` copies, section 3). `{:?}` reads a `repr`, which `Above5` now gives. `saturate` and `to_float64` are replaced by a `match`
-/// and `0.float`.
+/// and `0f64`.
 const ABOVE: &str = "Above5: { value: Int32: > 5, repr: (format: { text: \"Above5 {}\", with: [^value] }).value };
 seven: Above5: { value: 7 };
 seven_is_its_type: match seven { Above5 => true, _ => false };
 shown: (format: { text: \"{:?}\", with: [seven] }).value;
-HasArea: { area: Float64 };
-Circle: { r: Float64: > 0.0, area: r * r * 3.0 };
-Square: { side: Float64: > 0.0, area: side * side };
+HasArea: { area: F64 };
+Circle: { r: F64: > 0.0, area: r * r * 3.0 };
+Square: { side: F64: > 0.0, area: side * side };
 measure: { shape: HasArea, value: shape.area };
-total: (measure: { shape: Circle: { r: 2.float } }).value + (measure: { shape: Square: { side: 3.float } }).value;
+total: (measure: { shape: Circle: { r: 2f64 } }).value + (measure: { shape: Square: { side: 3f64 } }).value;
 above: { lo: Int32, value: { value: Int32: > lo } };
 Above10: (above: { lo: 10 }).value;
 eleven: (Above10: { value: 11 }).value;";
@@ -405,7 +405,7 @@ eleven: (Above10: { value: 11 }).value;";
 fn types_are_data_while_compiling() {
     shows(ABOVE, "seven_is_its_type", "true");
     shows(ABOVE, "shown", "\"Above5 7\"");
-    holds(&format!("{ABOVE}ok: total == 21.float;"), "ok");
+    holds(&format!("{ABOVE}ok: total == 21f64;"), "ok");
     shows(ABOVE, "eleven", "11");
 }
 
@@ -471,16 +471,16 @@ fn a_struct_output_is_its_store() {
 
 mod pick {
     graph::graph! {
-        HasArea: { area: Float64 };
-        Circle: { r: Float64: > 0.0, area: r * r * 3.0 };
-        Square: { side: Float64: > 0.0, area: side * side };
+        HasArea: { area: F64 };
+        Circle: { r: F64: > 0.0, area: r * r * 3.0 };
+        Square: { side: F64: > 0.0, area: side * side };
         measure: { shape: HasArea, value: shape.area };
-        pick: { big: Bool, size: Float64, value: match size {
+        pick: { big: Bool, size: F64, value: match size {
             s: > 0.0 => match big {
                 true => (measure: { shape: Circle: { r: s } }).value,
                 _    => (measure: { shape: Square: { side: s } }).value,
             },
-            _ => 0.float,
+            _ => 0f64,
         } };
         export pick;
     }
@@ -596,9 +596,9 @@ at: { i: UInt8, n: Int32, value: match i {
     _ => n,
 } };
 metres: id; feet: id;
-MetresOf: { brand: metres, value: Float64 };
-FeetOf: { brand: feet, value: Float64 };
-in_metres: { metric: Bool, x: Float64,
+MetresOf: { brand: metres, value: F64 };
+FeetOf: { brand: feet, value: F64 };
+in_metres: { metric: Bool, x: F64,
     q: match metric { true => MetresOf: { value: x }, _ => FeetOf: { value: x } },
     value: match q.brand { == metres => q.value, _ => q.value * 0.5 },
 };";
@@ -622,11 +622,11 @@ fn stored_as_which_of_them_while_compiling() {
         "10",
     );
     holds(
-        &format!("{OPS}ok: (in_metres: {{ metric: true, x: 3.float }}).value == 3.float;"),
+        &format!("{OPS}ok: (in_metres: {{ metric: true, x: 3f64 }}).value == 3f64;"),
         "ok",
     );
     holds(
-        &format!("{OPS}ok: (in_metres: {{ metric: false, x: 3.float }}).value == 1.5.float;"),
+        &format!("{OPS}ok: (in_metres: {{ metric: false, x: 3f64 }}).value == 1.5f64;"),
         "ok",
     );
 }

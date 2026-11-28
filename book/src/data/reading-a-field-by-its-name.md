@@ -83,7 +83,7 @@ syntax table reads the field its row names (an operator is a field, `add` or `mu
 values on either side, [Operators](../operators/README.md)):
 
 ```graph
-Binary:     { left: Numeric, right: Numeric };
+Binary:     { left: Number, right: Number };
 binary_ops: { k: v for [k, v] in [["+", "add"], ["*", "mul"]] };
 binary: {
     op: { ..Binary, value: ((left[f] | right[f]): { left, right }).value }

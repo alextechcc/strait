@@ -6,7 +6,7 @@ is used by giving it its fields with `:`.
 
 ```rust
 graph::graph! {
-    scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+    scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
     export scale;
 }
 
@@ -17,7 +17,7 @@ assert_eq!(g.double(), 8.0);
 ```
 
 `a` and `b` are given by Rust; `double` and `triple` follow from them. Inside the language
-the same struct is used by giving its fields: `(scale: { a: 1.float, b: 2.float }).double`.
+the same struct is used by giving its fields: `(scale: { a: 1f64, b: 2f64 }).double`.
 
 **[The book](book/src/SUMMARY.md) (`book/`) is the book of the language**, an
 [mdBook](https://rust-lang.github.io/mdBook/) of chapters and pages like the Rust book:

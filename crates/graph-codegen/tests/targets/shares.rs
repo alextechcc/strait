@@ -32,6 +32,10 @@
 
 #![allow(unused_imports)]
 
+/// Exact numbers are graph-std's `bigrational` feature: named, so that a crate
+/// without it is told which to switch on.
+const _: graph_std::BigRationalFeature = graph_std::BigRationalFeature;
+
 use graph_runtime::Refusal;
 
 /// `cents`'s set, `Int32: >= 0`.

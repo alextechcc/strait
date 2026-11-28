@@ -765,7 +765,7 @@ pub fn widget_set(ui: &Ui) -> Option<String> {
         Ui::Unit => "()".into(),
         Ui::Bool => "Bool".into(),
         Ui::Int { min, max, .. } => format!("({})", bounded("Int", min, max)),
-        Ui::Float { ty } => if ty.starts_with("Float32") { "Float32" } else { "Float64" }.into(),
+        Ui::Float { ty } => if ty.starts_with("F32") || ty.starts_with("f32") { "F32" } else { "F64" }.into(),
         Ui::Ratio { .. } => "Rational".into(),
         Ui::Char => return None,
         Ui::Str { pattern: Some(p) } => format!("r\"{p}\""),
@@ -844,7 +844,7 @@ pub fn rust_type(s: &S, hint: &str, decls: &mut Vec<(String, String)>) -> (Strin
     match s {
         S::Bool => ("bool".into(), true),
         S::Str { .. } => ("String".into(), true),
-        S::Number { float: Some(k), .. } => (if *k == "Float32" { "f32" } else { "f64" }.into(), true),
+        S::Number { float: Some(k), .. } => (if *k == "F32" { "f32" } else { "f64" }.into(), true),
         S::Number { whole: true, min, max, .. } => {
             let fits = |x: &Option<String>| x.as_ref().is_none_or(|x| x.parse::<i64>().is_ok());
             (if fits(min) && fits(max) && (min.is_some() || max.is_some()) { "i64" } else { "i128" }.into(), true)

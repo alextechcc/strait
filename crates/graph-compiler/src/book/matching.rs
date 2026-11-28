@@ -1724,7 +1724,7 @@ impl Ev {
     }
 
     /// A Bool term as a fit: known, or a test as the program runs.
-    fn fit_of_term(&mut self, c: crate::value::TermId) -> Fit {
+    pub(super) fn fit_of_term(&mut self, c: crate::value::TermId) -> Fit {
         match self.cx.term_const_bool(c) {
             Some(true) => Fit::Yes,
             Some(false) => Fit::No,
@@ -1753,7 +1753,7 @@ thread_local! {
     /// file sees around it.
     static LIBRARY_NAMES: std::collections::BTreeSet<String> = {
         let mut out: std::collections::BTreeSet<String> =
-            ["Rational", "Float64", "Float32", "Str", "Tag"].iter().map(|s| s.to_string()).collect();
+            ["Number", "Str", "Id"].iter().map(|s| s.to_string()).collect();
         if let Ok(p) = super::library::library_program() {
             for it in &p.items {
                 if let ast::Item::Statement(s) = it {

@@ -5082,7 +5082,7 @@ let vizChosen = "", cy = null, elk = null, vizIds = [], vizSig = "", vizAuto = t
 let vizDir = store.get("graph.vizdir", ""), vizGroups = store.get("graph.vizgroups", false);
 const vizShut = new Set();
 const TESTS = new Set(["tagis", "is", "has", "same", "eq", "ne", "lt", "le", "gt", "ge", "not", "and", "or"]);
-const SYMBOL = { add:"+", sub:"−", mul:"×", div:"÷", neg:"−", rem:"%", abs:"abs", lt:"<", le:"≤", gt:">", ge:"≥", eq:"=", ne:"≠", tof64:"to Float64" };
+const SYMBOL = { add:"+", sub:"−", mul:"×", div:"÷", neg:"−", rem:"%", abs:"abs", lt:"<", le:"≤", gt:">", ge:"≥", eq:"=", ne:"≠", tof64:"to F64" };
 const VIZ_FONT = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 async function loadViz(name) {
   name = (name ?? $("vizname").value).trim(); if (!name) { $("vizinfo").innerHTML = '<span class="note">write a name the program defines, then show</span>'; return; }

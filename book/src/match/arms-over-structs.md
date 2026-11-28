@@ -5,7 +5,7 @@ The examples use `Circle` and `Square` from [Types and interfaces](../structs/ty
 Two structs may be told apart even though neither rules out the other's fields:
 
 ```graph
-c:    Circle: { r: 1.float };
+c:    Circle: { r: 1f64 };
 kind: match c { Circle => "circle", Square => "square" };  // "circle"
 ```
 
@@ -13,7 +13,7 @@ kind: match c { Circle => "circle", Square => "square" };  // "circle"
 `side`, so it is not known to be a `Square`. One arm fits.
 
 A value that fits both takes the first arm. A `Circle` that also has a `side` (`Circle:
-Square: { r: 1.float, side: 2.float }`, were its two areas the same) is a `"circle"` here, and
+Square: { r: 1f64, side: 2f64 }`, were its two areas the same) is a `"circle"` here, and
 a `"square"` with the arms the other way round: the order the arms are written in says which
 wins, as in Rust. Nothing has to tell the two apart, no field that differs and no `Only`
 ([Saying a struct has no other fields](../structs/saying-a-struct-has-no-other-fields.md)).

@@ -871,13 +871,13 @@ warning[W-ARM-NEVER]: this arm is never taken: the arm `Int32` (line 1) above it
 ## pattern that can never match
 
 number: { text: Str };
-x: match 3 { number: Numeric => number, _ => 0 };
+x: match 3 { number: Number => number, _ => 0 };
 
-error[E-PATTERN-NEVER]: this pattern can never match: `number` here is read: it is this file's `number` (a struct), which is not in `Numeric`
+error[E-PATTERN-NEVER]: this pattern can never match: `number` here is read: it is this file's `number` (a struct), which is not in `Number`
  --> program.graph:2:14
   |
-2 | x: match 3 { number: Numeric => number, _ => 0 };
-  |              ^^^^^^^^^^^^^^^
+2 | x: match 3 { number: Number => number, _ => 0 };
+  |              ^^^^^^^^^^^^^^
   = because: a name something in scope says something about is read in a pattern, not made (section 4)
   = help: to name the part, choose a name nothing else has (`number_`, say): `number_: …`
 

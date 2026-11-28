@@ -342,10 +342,16 @@ impl Runners {
             }
             std::fs::write(p, text).map_err(io)
         };
+        // graph-std's number features, as the generated code names them
+        let features = graph_codegen::std_features(&format!("{notebook}\n{cell}"))
+            .iter()
+            .map(|f| format!("\"{f}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
         write(
             "Cargo.toml",
             &format!(
-                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n[dependencies]\ngraph-ui = {{ path = \"../../lib/graph-ui\", features = [\"num\", \"stores\"] }}\ngraph-std = {{ path = \"../../lib/graph-std\" }}\ngraph-runtime = {{ path = \"../../lib/graph-runtime\" }}\n\n[profile.dev]\ndebug = false\n\n[profile.dev.package.\"*\"]\nopt-level = 1\n"
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n[dependencies]\ngraph-ui = {{ path = \"../../lib/graph-ui\", features = [\"num\", \"stores\"] }}\ngraph-std = {{ path = \"../../lib/graph-std\", features = [{features}] }}\ngraph-runtime = {{ path = \"../../lib/graph-runtime\" }}\n\n[profile.dev]\ndebug = false\n\n[profile.dev.package.\"*\"]\nopt-level = 1\n"
             ),
         )?;
         if !dir.join("Cargo.lock").exists() {

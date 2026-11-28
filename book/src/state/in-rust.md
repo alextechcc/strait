@@ -33,9 +33,8 @@ let sent = app.handle(In::OnClick { to: To::Panel });        // one event, and w
   id }`), and `Host(u64)` for those the host makes (a connection). A kind of event
   (`Tick: { id }`) is no `Id`: a thing outside is always written as an `Entity`.
 - **`handle`** returns `Vec<Out>`; it returns `Result<Vec<Out>, Refusal>` when a value the
-  program keeps can come to have none (a `Float32` meeting a `Float64` in `Numeric`
-  arithmetic), and from then on refuses every event, since every value is a fold over every
-  event so far; and `Result<Vec<Out>, graph_runtime::Cascade>` when events can answer events
+  program keeps can come to have none (a whole number past the `Int64` it is kept in), and
+  from then on refuses every event, since every value is a fold over every event so far; and `Result<Vec<Out>, graph_runtime::Cascade>` when events can answer events
   without end (below).
 
 ## What it keeps
@@ -78,8 +77,9 @@ impl DoorState {
 ```
 
 Arms of a `match` that cannot fit what is known when compiling are left out (`[_, Init]`
-never fits a step after the first). A state of one `Numeric` is stepped by a free function
-(`exp_filter_step`), whose arithmetic keeps exact numbers exact (`graph_std::Numeric`). The
+never fits a step after the first). A state of one `F64` is stepped by a free function
+(`exp_filter_step`), whose arithmetic is Rust's own `f64` arithmetic (`* 0.2`, `* 0.8`):
+the exact smoothing factor meets the `F64` as its nearest `f64`, rounded when compiling. The
 instance's parameters known when compiling (`smoothing: 0.2`) are folded into the step.
 
 ## Events whose receiver is known

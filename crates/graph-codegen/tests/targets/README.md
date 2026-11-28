@@ -558,7 +558,7 @@ it, and the values the program shows. The programs are the cases' as built
 | `events_todos.rs` | 8 | things made at run time: an `OrderedMap` keyed `0..n` in order is a `Vec`; a row is `To::TodosRow(n)`, the receiver chosen at run time, reached by its key; `[t for t: Toggle in events_in].len % 2 == 1` a `bool` flipped, `events_in is [.._, Delete, .._]` a `bool` set |
 | `events_http.rs` | 9 | a `to` chosen at run time (`r.conn`): `enum Id` (the program's named things and `Host(u64)`), a `match` on it collapsing to "out" since no receiver has an id; `App` a unit struct |
 | `events_timer.rs` | 10 | `events_out` over `before.state` and `state`: the state before kept in a local around the step, never stored; a `Machine` that sends answers its steps only (`handled` is its `steps`), so an event that is no step goes to an arm that sends nothing, and `Init` (at `Start`) sends what its `before` of `None` gives |
-| `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; `Numeric` as all three kinds of number, exact as a `BigRational`; a `handle` that fails (`Refusal`) once a value has none |
+| `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; readings and state `F64`, so `f64`, with the exact smoothing factor rounded when compiling (`* 0.2`, `* 0.8`); a `handle` that cannot fail |
 | `events_alarm.rs` | 12 | `When` inline after the run: one remembered `bool` per `When`, compared, then `send` when it became `true`; the first look done in `new()`, so the memory is no `Option` and `new()` sends `Cooled` |
 | `events_monitor.rs` | the sensor | a `Machine` over a pool of counts (`PoolVec<u16, 8>`) lent to its step and summed where it is kept; the units folded into one literal; the step's three fields from one `match`, the pressure a `let` the others read; an empty window `before`; a `Watch` whose `old` is read kept as a plain `bool`, its first look done when compiling |
 | `scale_counter.rs` | `scale` + `acc` | a plain struct beside an `App`; `match before.total + a.step { t: Int64 => t, _ => 0 }` is `checked_add`; the step a `const fn` of the one field of the one kind it steps on |
@@ -589,9 +589,11 @@ Interface:
    Senders with no id give none.
 5. **`Id`** (for fields of the set `Id`): one variant per thing the program names, and
    `Host(u64)` for those the host makes while running. Kinds' ids are not in it.
-6. **`handle` fails only where the program can have no value** (here, `Numeric` arithmetic
-   where a `Float32` meets a `Float64`): then it returns `Result<Vec<Out>, Refusal>`, and keeps
-   failing, since every value is a fold over every event so far.
+6. **`handle` fails only where the program can have no value** (whole numbers past the
+   `Int64` the program keeps them in, a step whose `match` has no arm): then it returns
+   `Result<Vec<Out>, Refusal>`, and keeps failing, since every value is a fold over every
+   event so far. Floats never make it fail: every two `F64`s (and an `F32` with an `F64`,
+   and either with an exact number) have a sum.
 
 Routing:
 
@@ -615,7 +617,7 @@ State, kept only as its readers need:
 13. A list read whole (`[e.id for e in events_in]`): a `Vec`, pushed.
 14. `[x for x: K in events_in].len % 2 == 1`: a `bool` flipped by each `K`;
     `events_in is [.._, K, .._]`: a `bool` set by the first `K`.
-15. A `Machine`: its fields (one `Numeric`, one `DoorState`), stepped in place; the
+15. A `Machine`: its fields (one `f64`, one `DoorState`), stepped in place; the
     instance's parameters known when compiling are folded into the step. `before` read by
     `events_out` is a local copy around the step, never stored.
 16. An `OrderedMap` keyed `0..n` in the order added: a `Vec` indexed by the key.
@@ -632,9 +634,11 @@ Values and constants:
 
 19. Everything known when compiling is a literal or a `const`: `smoothing`, `every_ms`,
     `status`, the page's first HTML, each part's path.
-20. `Numeric` is `enum Numeric { Rational(BigRational), Float32(f32), Float64(f64) }` with the
-    evaluator's rules (exact meets float: a float of that kind first; `Float32` and `Float64`
-    do not meet). A program that says `Float64` gets `f64`.
+20. *(Removed with `Number | F64`, NUMBERS_PROPOSAL stage 1.)* A program that says `F64` gets
+    `f64` and Rust's own `f64` operators, which agree with `F64`'s written in the prelude; an
+    exact number beside one is the `f64` nearest it, a constant rounded when compiling. A
+    union of numbers of different Rust forms (`Number | F64`) is an `enum` of one variant
+    per form, by the rule for any union.
 
 What the targets found in the evaluator (2026-11-27): the page's `a: AttributeChanged` arm
 never matches the events its watches send, so no `SetAttribute` is sent (the page target has
@@ -674,10 +678,7 @@ as a flipped `bool`), with these differences:
   The counter's target keeps an `Option`; the generator, following the rule, does not. A
   watched value read by nothing else is still kept beside the program's value (the single
   field is not built).
-- Rule 20: `Numeric` is the library type `graph_std::Numeric` (`plus`, `minus`, `times`,
-  `cmp_ratio`), not an `enum` written per program; arithmetic is `Option`, the step of a
-  state that may have none returns `Option`, and `handle` then returns `Result` and refuses
-  from the first `None` on (`refused`).
+- Rule 20 (removed): `graph_std::Number | F64` is gone; floats are `f64`.
 - Rule 6 holds, and also: where inline delivery would not give the log's order (an answer
   inside before a later event, an answer outside before a later event outside, a later
   event's fields read after an earlier one changed them, events that answer each other, a
@@ -1166,7 +1167,7 @@ beyond it:
 - **Known numbers in float arithmetic not folded**: `(walk * 1.0 + 0.0 - 0.0) / 1000.0`,
   `(outside * 1.0 + 273.15 - 0.0) / 1.0`. `* 1.0`, `/ 1.0` and `- 0.0` are the identity for
   every float and go; `+ 0.0` is not (`-0.0 + 0.0` is `0.0`: the test checks it, and the
-  evaluator writes `0.float` where `walk / 1000.0` would give `-0.float`), so it stays where a
+  evaluator writes `0f64` where `walk / 1000.0` would give `-0f64`), so it stays where a
   `-0.0` can reach an output and goes where it cannot (`longer`: `a - b < 0.0` is `a < b` for
   every pair of floats). The numbers are `const`s named by the path to them (rule 6).
 - **The output struct is named `Kilometres`** (the set `distance` was) where `pace` names it

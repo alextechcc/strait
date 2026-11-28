@@ -187,10 +187,10 @@ fn case_4_doors_step_on_their_own_inputs() {
 // ------------------------------------------------------------------ 5. an exponential filter
 
 const FILTER: &str = r#"
-Reading: { id, value: Numeric };
+Reading: { id, value: Number | F64 };
 ExpFilter: Series: {
-    smoothing: Numeric,
-    initial:   Numeric,
+    smoothing: Rational: >= 0: <= 1,
+    initial:   Number | F64,
     value: match steps {
         []      => initial,
         [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),

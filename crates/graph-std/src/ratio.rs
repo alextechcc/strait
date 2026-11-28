@@ -7,11 +7,26 @@
 //! known one is a `const`, made with `Ratio::new_raw` (a `const fn`). A value nothing bounds
 //! is a [`BigRational`].
 
+//!
+//! Both come from the `num-rational` crate, behind this crate's `rational` and
+//! `bigrational` features: a program none of whose values needs one depends on no number
+//! crate. Generated code that names a `Ratio` names [`RationalFeature`] too, and one that names
+//! a `BigRational` [`BigRationalFeature`], so that a missing feature is an error that says
+//! which to switch on.
+
 pub use num_rational::Ratio;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "bigrational")]
 pub use num_bigint::BigInt;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "bigrational")]
 pub use num_rational::BigRational;
+
+/// Named by generated code that keeps an exact fraction as a `Ratio`: if this is not found,
+/// switch on `graph-std`'s feature `rational` (or the `graph` crate's).
+pub struct RationalFeature;
+/// Named by generated code that keeps an exact number as a `BigRational` or `BigInt`: if this
+/// is not found, switch on `graph-std`'s feature `bigrational` (or the `graph` crate's).
+#[cfg(feature = "bigrational")]
+pub struct BigRationalFeature;
 
 /// The same number with wider integers (`Ratio<i32>` to `Ratio<i64>`, or to a
 /// [`BigRational`]): the numerator and denominator are already in lowest terms.
@@ -44,16 +59,16 @@ where
 
 /// `a < b`, `a <= b` and `a == b` on [`BigRational`]s, each read where it is: a borrow of a
 /// borrow is taken as the borrow (Rust's own `<` does not see through one).
-#[cfg(feature = "alloc")]
+#[cfg(feature = "bigrational")]
 pub fn lt(a: &BigRational, b: &BigRational) -> bool {
     a < b
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "bigrational")]
 #[doc(hidden)]
 pub fn le(a: &BigRational, b: &BigRational) -> bool {
     a <= b
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "bigrational")]
 #[doc(hidden)]
 pub fn eq(a: &BigRational, b: &BigRational) -> bool {
     a == b
@@ -70,82 +85,12 @@ mod tests {
         assert_eq!(wide, Ratio::new(2, 6));
         let back: Ratio<i32> = narrow(&wide);
         assert_eq!(back, third);
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "bigrational")]
         {
             let big: BigRational = widen(third);
             assert_eq!(big.to_string(), "1/3");
             let small: Ratio<i64> = narrow(&big);
             assert_eq!(small, Ratio::new(1, 3));
-        }
-    }
-}
-
-/// A value of the library's `Numeric` (`Rational | Float32 | Float64`) that arrives while the
-/// program runs, each number as it is, with the evaluator's rules: an exact number meeting a
-/// float becomes a float of that kind first; a `Float32` and a `Float64` do not meet, and what
-/// they would make has no value (`None`).
-#[cfg(feature = "alloc")]
-#[derive(Clone, Debug, PartialEq)]
-pub enum Numeric {
-    Rational(BigRational),
-    Float32(f32),
-    Float64(f64),
-}
-
-#[cfg(feature = "alloc")]
-impl Numeric {
-    /// The exact number `n / d`.
-    pub fn ratio(n: i64, d: i64) -> Numeric {
-        Numeric::Rational(BigRational::new(BigInt::from(n), BigInt::from(d)))
-    }
-
-    fn meet(
-        self,
-        o: Numeric,
-        q: fn(BigRational, BigRational) -> BigRational,
-        f: fn(f32, f32) -> f32,
-        g: fn(f64, f64) -> f64,
-    ) -> Option<Numeric> {
-        use num_traits::ToPrimitive;
-        use Numeric::{Float32 as F32, Float64 as F64, Rational as Q};
-        let f32_of = |x: &BigRational| x.to_f32().unwrap_or(f32::NAN);
-        let f64_of = |x: &BigRational| x.to_f64().unwrap_or(f64::NAN);
-        Some(match (self, o) {
-            (Q(a), Q(b)) => Q(q(a, b)),
-            (F64(a), F64(b)) => F64(g(a, b)),
-            (F32(a), F32(b)) => F32(f(a, b)),
-            (Q(a), F64(b)) => F64(g(f64_of(&a), b)),
-            (F64(a), Q(b)) => F64(g(a, f64_of(&b))),
-            (Q(a), F32(b)) => F32(f(f32_of(&a), b)),
-            (F32(a), Q(b)) => F32(f(a, f32_of(&b))),
-            (F32(_), F64(_)) | (F64(_), F32(_)) => return None,
-        })
-    }
-
-    /// `self + o`.
-    pub fn plus(self, o: Numeric) -> Option<Numeric> {
-        self.meet(o, |a, b| a + b, |a, b| a + b, |a, b| a + b)
-    }
-
-    /// `self - o`.
-    pub fn minus(self, o: Numeric) -> Option<Numeric> {
-        self.meet(o, |a, b| a - b, |a, b| a - b, |a, b| a - b)
-    }
-
-    /// `self * o`.
-    pub fn times(self, o: Numeric) -> Option<Numeric> {
-        self.meet(o, |a, b| a * b, |a, b| a * b, |a, b| a * b)
-    }
-
-    /// How `self` compares with the exact number `n / d`, exactly; `None` for a NaN, which no
-    /// comparison holds for.
-    pub fn cmp_ratio(&self, n: i64, d: i64) -> Option<core::cmp::Ordering> {
-        use num_traits::FromPrimitive;
-        let k = BigRational::new(BigInt::from(n), BigInt::from(d));
-        match self {
-            Numeric::Rational(x) => Some(x.cmp(&k)),
-            Numeric::Float32(x) => BigRational::from_f32(*x).map(|x| x.cmp(&k)),
-            Numeric::Float64(x) => BigRational::from_f64(*x).map(|x| x.cmp(&k)),
         }
     }
 }

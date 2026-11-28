@@ -65,11 +65,11 @@ fn numbers_are_exact_and_floats_apart() {
     assert_eq!(show("x: 1 / 3;", "x"), "1 / 3");
     assert_eq!(show("x: 1609.344;", "x"), "1609.344");
     assert_eq!(show("x: -1 / 8;", "x"), "-0.125");
-    assert_eq!(show("x: 2.5.float;", "x"), "2.5.float");
-    assert_eq!(show("x: 1.float32 + 1;", "x"), "2.float32");
-    assert_eq!(build_error("x: Float64: 1.5;"), "E-NEVER");
-    assert_eq!(build_error("x: 1.float + 1.float32;"), "E-NEVER");
-    assert_eq!(show("x: 0.1.float == 0.1;", "x"), "false");
+    assert_eq!(show("x: 2.5f64;", "x"), "2.5f64");
+    assert_eq!(show("x: 1f32 + 1;", "x"), "2f32");
+    assert_eq!(build_error("x: F64: 1.5;"), "E-NEVER");
+    assert_eq!(show("x: 1f64 + 1f32;", "x"), "2f64");
+    assert_eq!(show("x: 0.1f64 == 0.1;", "x"), "false");
     assert_eq!(build_error("x: 1 / 0;"), "E-NEVER");
 }
 
@@ -79,7 +79,7 @@ fn sets_print_as_written() {
     assert_eq!(ty("x: Int: >= 0;", "x"), "Nat");
     assert_eq!(ty("x: Int: > 2: < 10;", "x"), "Int: >= 3: <= 9");
     assert_eq!(ty("x: 1 | 2;", "x"), "1 | 2");
-    assert_eq!(ty("x: Float64: >= 0;", "x"), "Float64: >= 0");
+    assert_eq!(ty("x: F64: >= 0;", "x"), "F64: >= 0");
 }
 
 #[test]
@@ -451,7 +451,7 @@ fn copies_and_arms_inside_structs() {
 
 #[test]
 fn an_f_text_leaves_what_its_format_leaves() {
-    let s = |e: &str| format!("s: {{ k: Int32, x: Float64, r: {e} }};");
+    let s = |e: &str| format!("s: {{ k: Int32, x: F64, r: {e} }};");
     for (short, long) in [
         ("f\"k is {k:>5}!\"", "(format: { text: \"k is {:>5}!\", with: [k] }).value"),
         (

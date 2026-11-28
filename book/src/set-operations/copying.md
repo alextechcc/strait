@@ -71,7 +71,7 @@ Here `Shape` is anything with an area and a perimeter that are the same kind of 
 and `Rectangle` is a `Shape`:
 
 ```graph
-number_kinds: [Rational, Float32, Float64];
+number_kinds: [Rational, F32, F64];
 NumberKind:   in number_kinds;  // one of the three sets
 
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
@@ -90,17 +90,17 @@ written there narrow `Shape`'s: each must still be of the type. A path names a f
 named set: `Shape.number_type` is any kind a `Shape` may have, not this value's.
 
 `number_type` holds a set: one of the three kinds of number. It does not hold a number,
-which is what `number_type: Numeric` would say, since the members of `Numeric` are
-numbers. A set does not remember how it was built (`Int8 | Int16` is the same set as
+which is what `number_type: Number | F64` would say, since its members are numbers and
+floats. A set does not remember how it was built (`Int8 | Int16` is the same set as
 `Int16`), so the three kinds are kept as a list, and `in` makes "one of them".
 
 `area` and `perimeter` are each some member of the set `number_type` holds, separately,
 so a rectangle's area and perimeter can differ. `width` and `height` are always the same
 kind of number, since there is one `number_type`. To choose the kind, say which set it
-holds with `==`; `number_type: Float64` would say it holds a float.
+holds with `==`; `number_type: F64` would say it holds a float.
 
 ```graph
-FloatRect: Rectangle: { number_type: == Float64 };
-my_box:    FloatRect: { width: 1.float, height: 3.float };
-box_area:  my_box.area;  // 3.0
+FloatRect: Rectangle: { number_type: == F64 };
+my_box:    FloatRect: { width: 1f64, height: 3f64 };
+box_area:  my_box.area;  // 3f64
 ```

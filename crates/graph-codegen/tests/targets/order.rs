@@ -37,8 +37,8 @@ use std::collections::HashMap;
 pub const PROGRAM: &str = r##"Small: id;
 Large: id;
 Item: { name: Str, qty: Int32: >= 1 };
-Circle: { kind: "circle", r: Float64 };
-Square: { kind: "square", side: Float64 };
+Circle: { kind: "circle", r: F64 };
+Square: { kind: "square", side: F64 };
 Prices: { k: v for [k, v] in [[Str, Int32]; _] };
 number: Int32: > 0;
 code:   Str: r"[A-Z]{3}";  // three capital letters
@@ -76,7 +76,7 @@ pub struct Item {
     pub qty: i32,
 }
 
-/// `Circle: { kind: "circle", r: Float64 }`.
+/// `Circle: { kind: "circle", r: F64 }`.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Circle {
     pub r: f64,
@@ -86,7 +86,7 @@ impl Circle {
     pub const KIND: &'static str = "circle";
 }
 
-/// `Square: { kind: "square", side: Float64 }`.
+/// `Square: { kind: "square", side: F64 }`.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Square {
     pub side: f64,

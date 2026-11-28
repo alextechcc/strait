@@ -712,7 +712,7 @@ impl Ev {
                 return self.map_of_pairs(t, &member, span);
             }
         }
-        // pairs of a set of lists (a definition, `{ k: v for [k, v] in [[Str, Float64]; _] }`):
+        // pairs of a set of lists (a definition, `{ k: v for [k, v] in [[Str, F64]; _] }`):
         // the maps they may give, a value not known yet
         if let V::ListSet(ls) = &pairs {
             let member = ls.member.clone();
