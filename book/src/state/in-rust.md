@@ -3,180 +3,159 @@
 `graph!` writes a program on events as one Rust type, `App`, with `App::new()` and
 `app.handle(e)`, one `enum In` of what can be handed in and one `enum Out` of what is sent
 outside. Rust never reads the program's fields: it hands events in and carries out what comes
-out.
+out. (The Rust on this page follows the hand-written targets the generator matches,
+`crates/graph-codegen/tests/targets/events/`; the generator and those targets are not moved
+to `EventHandler` and `Changed` yet, [Not built yet](../limits/not-built-yet.md).)
 
 ```rust
-let (mut app, sent) = App::new();                            // hands in `Start`
-let sent = app.handle(In::OnClick { to: To::Panel });        // one event, and what it caused
+let (mut app, sent) = App::new();                  // the first look, and what it sent
+let sent = app.handle(In::FrontDoor(Event::Push)); // one event, and what it caused
 ```
 
 ## The interface
 
-- **`To`** names where an event can be handed: one variant per thing with an id of its own
-  (`counter: Counter: { id }` is `To::Counter`), one carrying a key per collection of things
-  made while the program runs (`todos.rows.at[n]` is `To::TodosRow(n)`), and `Topic(String)`
-  for a channel. Things outside (`files`, `clock`, an `Entity` that receives nothing) are not
-  in it.
-- **`In`** has one variant per kind of event the program declares, its fields after
-  `to: To`.
-- **`Out`** has one variant per kind that reaches a thing outside: no `to` when where it goes
-  is known when compiling (`Show { count }` to `display`), `to: Id` when it is chosen as the
-  program runs (`Reply { to: Id, … }`). Where every kind sent out has one sender with an id,
-  `Out::from` says who sent it, for the host to answer there.
-- **`Id`**, when a field holds one, has a variant per thing the program names: each thing
-  with an id of its own and each thing outside it writes as an `Entity` (`client: Entity: {
-  id }`), and `Host(u64)` for those the host makes (a connection). A kind of event
-  (`Tick: { id }`) is no `Id`: a thing outside is always written as an `Entity`.
-- **`handle`** returns `Vec<Out>`; it returns `Result<Vec<Out>, Refusal>` when a value the
-  program keeps can come to have none (a whole number past the `Int64` it is kept in), and
-  from then on refuses every event, since every value is a fold over every event so far; and `Result<Vec<Out>, graph_runtime::Cascade>` when events can answer events
-  without end (below).
+- **`In`** has one variant per input of the program: per handler with an input of its own
+  (`front_door: Door: { id }` is `In::FrontDoor`), per topic (`kitchen: [Reading; _]` is
+  `In::Kitchen`), and per collection of handlers made while the program runs, with the key
+  (`todos.rows.at[k]` is `In::TodosRows(k, …)`). A variant carries what its input takes: one
+  kind's fields, or an `enum` of the kinds when it takes several (`receive: Push | Lock |
+  Unlock`).
+- **`Out`** has one variant per kind that reaches a thing outside (`files`, `clock`,
+  `browser`, an `Entity` of the program nobody handles, or no `to` at all). Where it goes is
+  not in it when that is known when compiling; a reply to a client the request named carries
+  it.
+- **`handle`** returns `Vec<Out>`, and a `Result` only where something can fail as the program
+  runs: a whole number past the `Int64` it is kept in, or a run that does not end past the
+  host's limit (`graph_runtime::Cascade`).
+
+The design goes further: `In` typed by the path of what it is sent to, and what is sent
+outside handed to an `Outputs` trait, one method per kind, with no `Vec` (so it works on
+`no_std`). That is being built separately.
 
 ## What it keeps
 
-Only what its readers need, updated in place. How a field reads its history (`events_in`, a
-list that only grows at its end, and the lists `for` and `[a, ..h]` make from it) says what it
-keeps:
+Only what can still matter, updated in place: how a field reads its input says how much
+([Step by step](machines.md), "What is kept").
 
 | The field | What `App` keeps |
 | --- | --- |
-| `events_in.len`, `[t for t: Toggle in events_in].len` | a count, `+= 1` |
-| `[t for t: Toggle in events_in].len % 2 == 1` | a `bool`, flipped by each |
-| `events_in is [.., Delete, ..]` | a `bool`, set by the first |
-| `[e.id for e in events_in]`: a list read whole whose members are not events | a `Vec`, pushed |
-| `events_in[-1].text ?? ""`, `match events_in[-1] { … }` | the field's value, worked out again when an event arrives |
-| a field that reads its value one event earlier (a `Machine`'s `before`) | the thing's state, stepped |
-| a field read only by `events_out` through `events_in[-1]` | nothing |
-| a `Watch` | the value it last saw: a plain value when its first look is known when compiling, else an `Option` |
-| `[[n, Row: { id: id[n], … }] for n in 0..adds.len]`, a list grown from a history with things inside | a `Vec` of what each thing keeps, pushed as each is made |
+| `received.len` | a count, `+= 1` |
+| `[t for t: Toggle in received].len % 2 == 1` | a `bool`, flipped by each |
+| `received is [.., Delete, ..]` | a `bool`, set by the first, or nothing when the thing is dropped once it is true |
+| `match receive { t: Typed => t.text, None => "" }` | the newest event's field |
+| `notices[0..100]` | a window of the newest hundred (a `VecDeque`) |
+| a field that reads `history[1]` | its value, stepped |
+| a value watched with `Changed` | what it was at the last look, or nothing when that is the state before the run |
 
-A `Machine`'s state is a type with a start and a step, shared by every thing made from one
-definition: for the doors of [Machines](machines.md),
+A handler's step is a fold, and the compiler writes it as one: a type with a start and a
+step, shared by every thing made from one definition. For the doors of
+[Step by step](machines.md):
 
 ```rust
-pub enum DoorState { Closed, Open, Locked }
-pub enum DoorEvent { Push, Lock, Unlock }
+pub enum State { Closed, Open, Locked }        // `Default` is `Closed`: `None => Closed`
 
-impl DoorState {
-    pub const INIT: Self = DoorState::Closed;                // `Init`'s arm
-    pub const fn step(self, event: DoorEvent) -> Self {      // the definition's `match`
-        match (self, event) {
-            (DoorState::Closed, DoorEvent::Push) => DoorState::Open,
-            (DoorState::Open, DoorEvent::Push) => DoorState::Closed,
-            (DoorState::Closed, DoorEvent::Lock) => DoorState::Locked,
-            (DoorState::Locked, DoorEvent::Unlock) => DoorState::Closed,
-            _ => self,
+impl State {
+    /// `Door`'s step: the state after `e`, from the state one step ago.
+    const fn step(self, e: Event) -> State {
+        match (self, e) {
+            (State::Closed, Event::Push) => State::Open,
+            (State::Open, Event::Push) => State::Closed,
+            (State::Closed, Event::Lock) => State::Locked,
+            (State::Locked, Event::Unlock) => State::Closed,
+            (was, _) => was,
         }
+    }
+}
+
+pub struct App { front_door: State, back_door: State }
+
+impl App {
+    pub fn handle(&mut self, event: In) -> Vec<Out> {
+        match event {
+            In::FrontDoor(e) => self.front_door = self.front_door.step(e),
+            In::BackDoor(e) => self.back_door = self.back_door.step(e),
+        }
+        Vec::new()
     }
 }
 ```
 
-Arms of a `match` that cannot fit what is known when compiling are left out (`[_, Init]`
-never fits a step after the first). A state of one `F64` is stepped by a free function
-(`exp_filter_step`), whose arithmetic is Rust's own `f64` arithmetic (`* 0.2`, `* 0.8`):
-the exact smoothing factor meets the `F64` as its nearest `f64`, rounded when compiling. The
-instance's parameters known when compiling (`smoothing: 0.2`) are folded into the step.
+The recursion is never worked out again, and no history is stored: the deepest `history`
+read is `history[1]`, so one value is kept. An instance's values known when compiling
+(`smoothing: 0.2`) are folded into the step as `const`s.
 
-## Events whose receiver is known
+## Watching a value
 
-An event whose receiver is known when compiling is not a value at run time: handing it to a
-thing is the thing's updates, written in place, and what the thing sends in answer
-(`events_out`, with `events_in[-1]` the event just heard) is delivered the same way, after
-them. For the counter and panel of [Senders](senders.md), with a
-watch that shows the count outside:
+A handler that watches a value with `Changed` takes a step as the value changes. When the
+value is one that changes only inside a run, what it was at the last look is that value as
+the run began: a local, and nothing stored. For the garage and its timer of
+[The outside world](the-outside-world.md):
 
 ```rust
-pub enum To { Counter, Panel, Shown, Topic(String) }
-pub enum In {
-    OnClick { to: To },
-    Increment { to: To },
-    CountChanged { to: To, old: Option<i64>, new: i64 },
-    Show { to: To, count: i64 },
+pub fn new() -> (Self, Vec<Out>) {
+    // the first look: the garage is closed, so the timer sends `StopTimer`
+    (Self::default(), vec![Out::StopTimer])
 }
-pub enum Out { Show { count: i64 } }
 
-pub struct App { counter_count: i64, shown_watch: i64 }
-
-impl App {
-    // the watch's first look is known when compiling: the count is 0
-    pub fn new() -> (Self, Vec<Out>) {
-        (Self { counter_count: 0, shown_watch: 0 }, vec![Out::Show { count: 0 }])
+pub fn handle(&mut self, event: In) -> Vec<Out> {
+    let In::Garage(e) = event;
+    let before = self.garage;
+    self.garage = before.step(e);
+    if self.garage == before {
+        return Vec::new();
     }
-
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        let mut out = Vec::new();
-        match event {
-            // the counter hears what is sent to it; the panel answers a click with
-            // `Increment: { to: counter }`
-            In::OnClick { to: To::Counter }
-            | In::Increment { to: To::Counter }
-            | In::CountChanged { to: To::Counter, .. }
-            | In::Show { to: To::Counter, .. }
-            | In::OnClick { to: To::Panel } => self.counter_count += 1,
-            In::CountChanged { to: To::Shown, new, .. } => out.push(Out::Show { count: new }),
-            _ => {}
-        }
-        self.watches(&mut out);
-        out
-    }
-
-    /// After the run: each watch sends its event when its value changed.
-    fn watches(&mut self, out: &mut Vec<Out>) {
-        let new = self.counter_count;
-        if self.shown_watch != new {
-            self.shown_watch = new;
-            out.push(Out::Show { count: new });
-        }
+    match self.garage {
+        State::Open => vec![Out::StartTimer(START_TIMER)],   // `every_ms: 1000`, a `const`
+        State::Closed => vec![Out::StopTimer],
+        State::Locked => Vec::new(),
     }
 }
 ```
 
 ## Things made while the program runs
 
-A list grown from a history, `[… for n in 0..adds.len]`, gains a member each time `adds`
-does, and `adds[n]` there is the member that made it. When its members are things that
-receive (each with `id: id[n]`), each is made while the program runs: `App` keeps a `Vec` of
-a struct of what each keeps, named for its definition, and an event to one comes with its
-key. For the todo list of [Things in a list](things-in-a-list.md):
+Rows keyed by their `Add`'s place are a `BTreeMap` by place: places only grow, so a new row
+is an `insert` at the end, and an event to a row comes with its key. A row whose `deleted`
+became true can change nothing any more, so a `Delete` removes it. For the todo list of
+[Things in a list](things-in-a-list.md):
 
 ```rust
-pub struct Row { pub title: String, pub done: bool, pub deleted: bool }
-pub struct App { todos_rows: Vec<Row> }
+pub enum In { Todos(Add), TodosRows(Place, RowEvent) }
+pub struct Row { pub title: String, pub done: bool }
+pub struct App { next_place: Place, todos_rows: BTreeMap<Place, Row> }
 
-match event {
-    In::Add { to: To::Todos, title } => self.todos_rows.push(Row { title, done: false, deleted: false }),
-    In::Toggle { to: To::TodosRow(n) } => {
-        if let Some(row) = self.todos_rows.get_mut(n) {
-            row.done = !row.done;
+pub fn handle(&mut self, event: In) -> Vec<Out> {
+    let place = self.next_place;
+    self.next_place += 1;                      // this event
+    match event {
+        In::Todos(a) => {
+            self.todos_rows.insert(place, Row { title: a.title, done: false });
+        }
+        In::TodosRows(k, RowEvent::Toggle) => {
+            if let Some(row) = self.todos_rows.get_mut(&k) {
+                row.done = !row.done;
+            }
+        }
+        In::TodosRows(k, RowEvent::Delete) => {
+            self.todos_rows.remove(&k);
         }
     }
-    // …
+    Vec::new()
 }
 ```
 
-A row's field that reads what it was made from (`title: adds[n].title`) is worked out when
-it is made and kept; a key with no row is heard by nobody.
+Places are counted only because something reads them; a program that reads no `place`
+counts nothing.
 
 ## Events that answer events
 
-All the answers to one event come before any answer to those answers, as the log holds
-them. Where handling each answer inline, as above, gives that order, it is inline. Where it
-would not (a thing answers an event that another answer comes after, two things answer each
-other, a watch's event changes what the watches read), `App` keeps a queue: `handle` puts the
-event in, takes events out one at a time (`run`), each answer to a thing inside goes to the
-end of the queue (`queue.push_back(In::Pong { to: To::Rec })`), and after the queue is empty
-the watches look again, until nothing changes. Past a limit of events for one handed-in
-event (`graph_runtime::EVENT_LIMIT`, 500, the REPL's too; `app.set_limit(n)` changes it),
-`handle` stops with `Err(Cascade { event, limit })`: a cascade that does not end is a bug in
-the program, not an event to handle.
+All the answers to one event come before any answer to those answers ([A run](a-run.md)).
+Where handling each answer in place gives that order, it is in place: a handler's step is an
+arm of its input's `match`, and an event to a handler inside is that handler's update. Where
+it would not (two handlers answer each other, a watcher's event changes what the watchers
+read), `App` keeps a queue of the events still to handle, and past the host's limit for one
+handed-in event (`graph_runtime::EVENT_LIMIT`, 500) `handle` stops with an error: a run that
+does not end is a mistake in the program, not an event to handle.
 
-A door's `Push` is a call of its step; a `TimedDoor` that sends on its state keeps the state
-before the step in a local (`let before = self.garage;`), never stored. A reply to an id that
-arrived in a request (`to: r.conn`) is a `match` on the id: an arm per receiver among the ids,
-the rest out.
-
-The hand-written targets (`crates/graph-codegen/tests/targets/events_*.rs`) are what this is
-measured against, and every program is checked event by event against the runtime the REPL
-uses (`crates/graph/tests/events_rust.rs`). What is not built yet is in [Not built
-yet](../limits/not-built-yet.md): the page, and things made while the program runs that send,
-listen to a channel or are `Machine`s.
+Each target is checked event by event against the runtime the REPL uses: what is sent, and
+the values the program shows.

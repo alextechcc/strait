@@ -1,29 +1,32 @@
 //! Target: the htmx demo's board without its page (`crates/htmx-demo/src/board.graph`: the
-//! list, its rows and the count of viewers; the elements left out). Hand-written first; the
-//! generator is to be changed to match.
+//! list, its rows and the count of viewers; the elements left out), on the events design of
+//! 2026-11-28 (`EventHandler`, `Recurrence`, topics). Hand-written first; the generator is to
+//! be changed to match.
 //!
-//! - **An `OrderedMap` whose keys are a list the `Machine` keeps, each value made from its
-//!   key, is one `Vec` of the values in the keys' order, each holding its key.** `items` is
-//!   `[[k, Item: { id: id[k], n: k, words: said[k] }] for k in order]`: the key is the
-//!   item's `n`, so `order` is `items.iter().map(|i| i.n)` and is not kept apart. The steps
-//!   of `order` are done on the items: `Add` pushes one, `Up` swaps two, `Delete` `retain`s.
-//!   Unlike `events_todos`, a key is no place in the `Vec` (rows move and go), so a row is
-//!   found by its key, a walk of the rows (they are shown on a page: a few). Not a `HashMap`
-//!   beside the `Vec`: nothing reads a row by key often enough to pay for one.
+//! - **An `OrderedMap` whose keys are a list the board's `Recurrence` keeps, each value made
+//!   from its key, is one `Vec` of the values in the keys' order, each holding its key.**
+//!   `items` is `[[k, Item: { id: id[k], n: k, words: said[k] }] for k in order]`: the key is
+//!   the item's `n`, so `order` is `items.iter().map(|i| i.n)` and is not kept apart. The steps
+//!   of `order` (`order_step`) are done on the items: `Add` pushes one, `Up` swaps two,
+//!   `Delete` `retain`s. Unlike `events_todos`, a key is no place in the `Vec` (rows move and
+//!   go), so a row is found by its key, a walk of the rows (they are shown on a page: a few).
+//!   Not a `HashMap` beside the `Vec`: nothing reads a row by key often enough to pay for one.
 //! - **`moved` is a walk, done in place.** The struct that names itself (`moved: { order:
 //!   [second, ..later], which }`) finds the first place after the first with `which` and
 //!   swaps it with the place before: `position` then `swap`.
 //! - **`said[k]` is kept in the row it made** (`words`): the first three are the program's
 //!   texts, borrowed (`Cow::Borrowed`); each later one is an `Add`'s trimmed words, made once.
-//!   `said` itself is not kept: nothing else reads it. `made` is the `Machine`'s, an `i32`.
+//!   `said` itself is not kept: nothing else reads it. `made` is the state's, an `i32`.
 //! - **A row (`Item`) keeps what its readers need of its events** (`done`, an odd number of
-//!   `Toggle`s, a `bool` flipped: rule 14), and is reached by `To::BoardItem(k)`,
-//!   `board.items.at[k]`, the key chosen at run time (rule 9). A key with no row (deleted,
-//!   or never made) is heard by nobody here; the evaluator cannot be handed such an event at
-//!   all (`board.items.at[0]` after `0` is deleted is `E-NO-FIELD`), so the test does not.
-//! - **A channel is a `To::Topic` compared as text** (rule 7): the board hears `"order"`,
-//!   `viewers` hears `"watching"` (it has no id: a channel is the only way to it).
-//!   `viewers.now` is `[…][-1] ?? 0`: an `i32` set by each `Watching`, starting at 0 (rule 11).
+//!   `Toggle`s, a `bool` flipped), and is reached by `To::BoardItem(k)`, `board.items.at[k]`,
+//!   the key chosen at run time. A key with no row (deleted, or never made) takes nothing:
+//!   the evaluator cannot be handed such an event at all (`board.items.at[0]` after `0` is
+//!   deleted is `E-NO-FIELD`), so the test does not.
+//! - **A topic is a `To` of its own**: the board steps over `moves` (`Add`, `Up`, `Delete`),
+//!   and `viewers.now` is the newest `Watching` handed into `watching`, `0` before any: an
+//!   `i32` set by each. The board itself takes no event (a `Recurrence` has no input), and
+//!   each input takes only the kinds it says (`moves` no `Toggle`, a row only `Toggle`s):
+//!   anything else is refused by the runtime, and is not handed in here.
 
 use std::borrow::Cow;
 
@@ -33,6 +36,8 @@ Up:       { id, which: Int32 };
 Delete:   { id, which: Int32 };
 Toggle:   { id };
 Watching: { id, now: Int32 };
+moves:    [Add | Up | Delete; _];
+watching: [Watching; _];
 
 moved: {
     order: [Int32; _],
@@ -46,18 +51,19 @@ moved: {
     },
 };
 
-Item: Receiver: {
-    n:     Int32,
-    words: Str,
-    done:  [t for t: Toggle in events_in].len % 2 == 1,
+Item: EventHandler: {
+    receive: Toggle,
+    n:       Int32,
+    words:   Str,
+    done:    received.len % 2 == 1,
 };
 
 first_words: ["Write the page as structs", "Run it on events", "Open it in two windows"];
 
-Board: Machine: {
-    on: [Add, Up, Delete],
-    { order: [Int32; _], made: Int32 }: match event {
-        Init => { order: [0, 1, 2], made: 3 },
+order_step: {
+    before: { order: [Int32; _], made: Int32 },
+    move:   Add | Up | Delete,
+    after: match move {
         adding: Add => match adding.value.trim {
             ""    => before,
             typed => { order: [..before.order, before.made], made: before.made + 1 },
@@ -76,13 +82,23 @@ Board: Machine: {
     },
 };
 
-board: Board: Receiver: {
+Board: Recurrence: {
+    steps: [Add | Up | Delete; _],
+    state: match steps {
+        []      => { order: [0, 1, 2], made: 3 },
+        [m, ..] => (order_step: { before: history[1].state, move: m }).after,
+    },
+    order: state.order,
+    made:  state.made,
+};
+
+board: Board: {
     id,
-    listens_to: ["order"],
+    steps: moves,
     said: [
         ..first_words,
         ..[
-            w.value.trim for w: Add in events_in,
+            w.value.trim for w: Add in steps.reversed,
             keep in match w.value.trim { "" => [], _ => [w] },
         ],
     ],
@@ -94,23 +110,21 @@ board: Board: Receiver: {
     all:  items.values.len,
 };
 
-viewers: Receiver: {
-    listens_to: ["watching"],
-    now:        [w.now for w: Watching in events_in][-1] ?? 0,
-};
+viewers: { now: match watching { [w, ..] => w.now, [] => 0 } };
 "#;
 
 /// `first_words`.
 const FIRST_WORDS: [&str; 3] = ["Write the page as structs", "Run it on events", "Open it in two windows"];
 
-/// The things in the program an event can be handed to, and the channels.
+/// The inputs of the program an event can be handed into.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum To {
-    Board,
+    /// The topic `moves`, which the board steps over.
+    Moves,
+    /// The topic `watching`, whose newest is `viewers.now`.
+    Watching,
     /// `board.items.at[k]`: the row of key `k`.
     BoardItem(i32),
-    /// A channel: the board hears `"order"`, `viewers` hears `"watching"`.
-    Topic(String),
 }
 
 /// An event handed in.
@@ -148,7 +162,7 @@ pub struct App {
 }
 
 impl App {
-    /// Hands in `Start`: the board's first three rows; nothing is sent.
+    /// The program before any event: the board's first three rows; nothing is sent.
     #[must_use]
     pub fn new() -> (Self, Vec<Out>) {
         let board_items = (0..)
@@ -158,11 +172,11 @@ impl App {
         (Self { board_items, board_made: 3, viewers_now: 0 }, Vec::new())
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
+    /// Hands in one event, handles what it causes, and gives what was sent outside. (An
+    /// event an input does not take is refused by the runtime: it is not handed in.)
     pub fn handle(&mut self, event: In) -> Vec<Out> {
-        let board = |to: &To| matches!(to, To::Board) || matches!(to, To::Topic(t) if t == "order");
         match event {
-            In::Add { to, value } if board(&to) => {
+            In::Add { to: To::Moves, value } => {
                 let typed = value.trim();
                 if !typed.is_empty() {
                     let n = self.board_made;
@@ -170,21 +184,19 @@ impl App {
                     self.board_made += 1;
                 }
             }
-            In::Up { to, which } if board(&to) => {
+            In::Up { to: To::Moves, which } => {
                 if let Some(i) = self.board_items.iter().skip(1).position(|item| item.n == which) {
                     self.board_items.swap(i, i + 1);
                 }
             }
-            In::Delete { to, which } if board(&to) => self.board_items.retain(|item| item.n != which),
+            In::Delete { to: To::Moves, which } => self.board_items.retain(|item| item.n != which),
             In::Toggle { to: To::BoardItem(k) } => {
                 if let Some(item) = self.board_items.iter_mut().find(|item| item.n == k) {
                     item.done = !item.done;
                 }
             }
-            In::Watching { to: To::Topic(t), now } if t == "watching" => self.viewers_now = now,
-            // heard and changing nothing (a row hears only `Toggle`s, the board none), or
-            // heard by nobody
-            _ => {}
+            In::Watching { to: To::Watching, now } => self.viewers_now = now,
+            other => unreachable!("refused by the runtime: {other:?}"),
         }
         Vec::new()
     }
@@ -212,9 +224,9 @@ mod scenarios {
 
     fn to_text(to: &To) -> String {
         match to {
-            To::Board => "board".into(),
+            To::Moves => "moves".into(),
+            To::Watching => "watching".into(),
             To::BoardItem(k) => format!("board.items.at[{k}]"),
-            To::Topic(t) => format!("{t:?}"),
         }
     }
 
@@ -244,31 +256,25 @@ mod scenarios {
             let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
             let (mut app, start) = App::new();
             assert!(first.is_empty() && start.is_empty());
-            let order = || To::Topic("order".into());
             let script = [
-                In::Add { to: To::Board, value: "  Buy milk ".into() },
+                In::Add { to: To::Moves, value: "  Buy milk ".into() },
                 In::Toggle { to: To::BoardItem(1) },
-                In::Up { to: order(), which: 3 },
-                In::Up { to: order(), which: 3 },
-                In::Up { to: order(), which: 3 },
-                In::Up { to: order(), which: 3 },
-                In::Delete { to: order(), which: 0 },
-                In::Add { to: order(), value: "  ".into() },
-                In::Add { to: order(), value: "Sweep".into() },
+                In::Up { to: To::Moves, which: 3 },
+                In::Up { to: To::Moves, which: 3 },
+                In::Up { to: To::Moves, which: 3 },
+                In::Up { to: To::Moves, which: 3 },
+                In::Delete { to: To::Moves, which: 0 },
+                In::Add { to: To::Moves, value: "  ".into() },
+                In::Add { to: To::Moves, value: "Sweep".into() },
                 In::Toggle { to: To::BoardItem(4) },
                 In::Toggle { to: To::BoardItem(4) },
                 In::Toggle { to: To::BoardItem(3) },
-                In::Up { to: To::Board, which: 2 },
-                In::Up { to: To::Board, which: 7 },
-                In::Delete { to: To::Board, which: 7 },
-                In::Watching { to: To::Topic("watching".into()), now: 2 },
-                In::Watching { to: To::Board, now: 5 },
-                In::Watching { to: To::Topic("watching".into()), now: 1 },
-                // heard and changing nothing, or heard by nobody
-                In::Toggle { to: To::Board },
-                In::Add { to: To::BoardItem(2), value: "x".into() },
-                In::Add { to: To::Topic("all".into()), value: "y".into() },
-                In::Delete { to: To::Topic("watching".into()), which: 2 },
+                In::Up { to: To::Moves, which: 2 },
+                In::Up { to: To::Moves, which: 7 },
+                In::Delete { to: To::Moves, which: 7 },
+                In::Watching { to: To::Watching, now: 2 },
+                In::Watching { to: To::Watching, now: 5 },
+                In::Watching { to: To::Watching, now: 1 },
             ];
             for rust in script {
                 let e = text(&rust);
@@ -288,6 +294,12 @@ mod scenarios {
                 }
             }
             assert_eq!(list(app.board_order().map(|k| k.to_string())), "[3, 2, 1, 4]");
+            // what no input takes is refused, and changes nothing: the board takes no event
+            // (it steps over `moves`), a row only its `Toggle`s, a topic only its kinds
+            for e in ["Add: { to: board, value: \"y\" }", "Toggle: { to: moves }", "Add: { to: board.items.at[2], value: \"x\" }", "Delete: { to: watching, which: 2 }"] {
+                assert!(ev.handle(e).is_err(), "{e}");
+            }
+            assert_eq!(ev.show("board.order").unwrap(), "[3, 2, 1, 4]");
         }
     }
 }

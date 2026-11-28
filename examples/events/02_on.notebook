@@ -1,0 +1,95 @@
+//! # Events 2 of 8: sending with `send`
+//!
+//! Nobody writes a list of what a thing sends. A thing that handles events writes `send`:
+//! what it sends at this step (an event, `None` for nothing, or a list of events), worked
+//! out from `receive`, the event the step is about. Before any event `receive` is `None`, so
+//! a `send` that answers only events says `None` for it. The library keeps what was sent in
+//! `sent`, newest first. (Book: State, "Sending".)
+
+include "../../crates/graph-html/html.graph";
+
+//! ## One event to another thing
+//!
+//! The score counts the `Point`s it is sent. A press of the button goes to the bonus (the
+//! nearest thing around the button), and the bonus answers each press with a `Point` for the
+//! score.
+
+Point:   { id };
+Pressed: { id };
+
+score: EventHandler: Component: {
+    id,
+    receive: Point,
+    points:  received.len,
+    view:    h2: { body: f"{points} points" },
+};
+
+bonus: EventHandler: Component: {
+    id,
+    receive: Pressed,
+    send:    match receive { _: Pressed => Point: { to: score }, _ => None },
+    view:    button: { onclick: Pressed, body: "+1 point" },
+};
+
+//! ## Back to itself
+//!
+//! An event with no `to` goes outside the program, to the host. To send to itself, a thing
+//! names itself: each press of the bell sends the bell a `Ding`; a `Ding` sends nothing, so
+//! it ends there.
+
+Ding: { id };
+
+bell: EventHandler: Component: {
+    id,
+    receive: Pressed | Ding,
+    send:    match receive { _: Pressed => Ding: { to: bell }, _ => None },
+    dings:   [d for d: Ding in received].len,
+    view:    button: { onclick: Pressed, body: f"ring ({dings} dings)" },
+};
+
+//! ## Stepping over another list
+//!
+//! A thing whose `received` is narrowed to another list steps over that list instead, and
+//! takes no event of its own. The echo steps over what the bonus received: each press of the
+//! bonus rings the bell too.
+
+echo: EventHandler: {
+    received: bonus.received,
+    send:     match receive { _: Pressed => Pressed: { to: bell }, _ => None },
+};
+
+//! ## Choosing where
+//!
+//! A thing can choose where each event goes by matching it, and passing an event on is a
+//! copy with a new `to`. Orders and complaints arrive in one topic, `inbox`; the desk steps
+//! over it and sends each to the place that deals with it.
+
+Order:     { id, dish: Str };
+Complaint: { id, text: Str };
+inbox:     [Order | Complaint; _];
+
+Tray: EventHandler: Component: {
+    name:    Str,
+    receive: Order | Complaint,
+    view:    p: { body: f"{name}: {received.len}" },
+};
+kitchen: Tray: { id, name: "kitchen" };
+manager: Tray: { id, name: "manager" };
+
+desk: EventHandler: {
+    received: inbox,
+    send: match receive {
+        o: Order     => { ..o, to: kitchen },
+        c: Complaint => { ..c, to: manager },
+        _            => None,
+    },
+};
+
+orders: Component: { view: div: { body: [
+    button: { onclick: Order: { to: inbox, dish: "soup" }, body: "order soup" },
+    button: { onclick: Complaint: { to: inbox, text: "cold" }, body: "complain" },
+    kitchen,
+    manager,
+] } };
+
+page: BrowserPage: { id, view: div: { body: [score, bonus, bell, orders] } };

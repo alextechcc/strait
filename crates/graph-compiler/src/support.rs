@@ -23,6 +23,11 @@ impl Cx {
                 return self.len_term(xs);
             }
         }
+        // a part of a list at positions proven in it, `xs[from..to]`: as long as the
+        // positions it spans
+        if let Term::Prim(Op::List(ListOp::Slice), a) = self.terms[made as usize].clone() {
+            return self.term(Term::Prim(Op::Sub, vec![a[2], a[1]]), range(Some(rat(0)), Some(pow2(63) - rat(1)), true));
+        }
         let lo = match &*self.term_desc[t as usize] {
             Desc::VecT(ps, _) => ps.len() as i64,
             _ => 0,
@@ -31,6 +36,16 @@ impl Cx {
             Term::Prim(Op::Len, vec![t]),
             range(Some(rat(lo)), Some(pow2(63) - rat(1)), true),
         )
+    }
+
+    /// Whether a vector is a part of a list at positions proven in it (`xs[from..to]`, seen
+    /// at any set).
+    pub fn is_slice(&self, t: TermId) -> bool {
+        let mut made = t;
+        while let Term::Cast(y) = self.terms[made as usize] {
+            made = y;
+        }
+        matches!(self.terms[made as usize], Term::Prim(Op::List(ListOp::Slice), _))
     }
 
     /// The member of a vector at a position proven to be there, as a term. A list made by a

@@ -1,5 +1,8 @@
 //! What the Rust `graph!` writes uses as it runs: persistent collections with cached
-//! identities, the memo of template instances, and the input and trap errors.
+//! identities, the memo of template instances, and the input and trap errors; and what
+//! every library with a Rust side shares ([`host`]: paths through ids and `Listen`).
+
+pub mod host;
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};

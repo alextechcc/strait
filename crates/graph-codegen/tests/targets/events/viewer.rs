@@ -1,22 +1,18 @@
-//! Target: a file viewer (DESIGN_EVENTS.md, rewritten 2026-11-27, case 7). Hand-written
-//! first; the generator is to be changed to match.
+//! Target: a file viewer (the events design of 2026-11-28). Hand-written first; the generator
+//! is to be changed to match.
 //!
-//! - **An `On` is an arm of the input's `match`**: `read` emits on each event the viewer's
-//!   input gains, worked out with that event newest, so it is written where the event is
-//!   handed in: a `Load` pushes `Out::Read`, every other kind emits `None` (nothing).
-//! - **What goes to a thing outside is an `Out`**: `Read: { to: files, … }` is `Out::Read`.
-//!   `files` is known when compiling, so `Out` carries no `to`. `Read` is a `pub struct`
-//!   because it is also a field's type (`request: Read`): the host answers by moving the
-//!   request it was sent into the reply.
+//! - **`send` is written in the handler's arm**: a `Load` sends `Read: { to: files, … }`, every
+//!   other kind `None` (nothing).
+//! - **What goes to an outside thing goes through `Outputs`**: `files` is outside, so the
+//!   generated trait has `fn read(&mut self, e: Read)`, and `handle` calls it; nothing is
+//!   collected. `Read` is a `pub struct`, the method's argument and the type of a reply's
+//!   `request`: the host answers by moving the request it was sent into the reply.
 //! - **A reply goes back to whoever sent the request**: only the viewer sends `Read`, so the
-//!   host hands `ReadCompleted` and `ReadFailed` into the viewer's input (`In::Viewer`),
-//!   and `Out` carries no sender. (A kind sent out by several things would carry which.)
-//! - **`match steps { [l: Load, ..] => …, … }` keeps the newest event as the match reads
-//!   it** (`Body`): which arm it chose, and only the fields that arm reads (`l.path`,
-//!   `r.contents`, `f.error`; not the `request`). The text is worked out when read
-//!   (`viewer_text`): nothing reads it while the program runs, so no `format!` is paid per
-//!   event. (On a page the text is watched, and kept as text: `page.rs`.)
-//! - Waiting is a state: the newest event is a `Load`.
+//!   host hands `ReadCompleted` and `ReadFailed` into the viewer (`In::Viewer`).
+//! - **`match receive { l: Load => …, … }` keeps the event as the match reads it** (`Body`):
+//!   which arm it chose, and only the fields that arm reads (`l.path`, `r.contents`,
+//!   `f.error`; not the `request`). The text is worked out when read (`viewer_shown`):
+//!   nothing reads it while the program runs, so no `format!` is paid per event.
 
 use std::borrow::Cow;
 
@@ -26,15 +22,15 @@ Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
-Viewer: {
-    steps: [Event; _],
-    read:  On: { steps, send: match steps { [l: Load, ..] => Read: { to: files, path: l.path }, _ => None } },
-    view:  pre: { body: match steps {
-        [l: Load, ..]          => f"loading {l.path}",
-        [r: ReadCompleted, ..] => r.contents,
-        [f: ReadFailed, ..]    => f"could not read: {f.error}",
-        _                      => "",
-    } },
+Viewer: EventHandler: {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
+    shown:   match receive {
+        l: Load          => f"loading {l.path}",
+        r: ReadCompleted => r.contents,
+        f: ReadFailed    => f"could not read: {f.error}",
+        None             => "",
+    },
 };
 viewer: Viewer: { id };
 "#;
@@ -65,35 +61,45 @@ pub struct ReadFailed {
     pub error: String,
 }
 
-/// An event of the program: what an input nobody narrows takes.
+/// `Load | ReadCompleted | ReadFailed`: what the viewer hears.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Event {
+pub enum ViewerEvent {
     Load(Load),
-    Read(Read),
     ReadCompleted(ReadCompleted),
     ReadFailed(ReadFailed),
 }
 
-/// An event handed in: one variant per input of the program.
+/// An event handed in, by the path of what hears it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum In {
-    /// Into `viewer`'s input; the host's replies to its `Read`s come here.
-    Viewer(Event),
+    /// Into `viewer`; the host's replies to its `Read`s come here.
+    Viewer(ViewerEvent),
 }
 
-/// An event the program sends to the outside world.
+/// What the program sends to its outside things: one method per kind.
+pub trait Outputs {
+    /// `Read: { to: files, path }`, from the viewer.
+    fn read(&mut self, e: Read);
+}
+
+/// Every event sent outside, as one value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Out {
-    /// `Read: { to: files, path }`, from the viewer.
     Read(Read),
 }
 
-/// The viewer's newest event, as its view's `match` reads it.
+impl<F: FnMut(Out)> Outputs for F {
+    fn read(&mut self, e: Read) {
+        self(Out::Read(e));
+    }
+}
+
+/// The viewer's event, as its `shown` reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 enum Body {
-    /// `_`: no event, or one no other arm takes.
+    /// `None`: no event yet.
     #[default]
-    Other,
+    Nothing,
     Load { path: String },
     ReadCompleted { contents: String },
     ReadFailed { error: String },
@@ -102,38 +108,34 @@ enum Body {
 /// The program running.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct App {
-    /// The viewer's newest event, as its view reads it.
+    /// The viewer's event, as its `shown` reads it.
     viewer: Body,
 }
 
 impl App {
-    /// Hands in `Start`: nothing is sent.
+    /// The program before any event.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        (Self::default(), Vec::new())
+    pub const fn new() -> Self {
+        Self { viewer: Body::Nothing }
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        let In::Viewer(e) = event;
-        let mut out = Vec::new();
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, out: &mut impl Outputs) {
+        let In::Viewer(e) = e;
         self.viewer = match e {
-            Event::Load(l) => {
-                // `read`: a `Load` is newest
-                out.push(Out::Read(Read { path: l.path.clone() }));
+            ViewerEvent::Load(l) => {
+                out.read(Read { path: l.path.clone() });
                 Body::Load { path: l.path }
             }
-            Event::ReadCompleted(r) => Body::ReadCompleted { contents: r.contents },
-            Event::ReadFailed(f) => Body::ReadFailed { error: f.error },
-            Event::Read(_) => Body::Other,
+            ViewerEvent::ReadCompleted(r) => Body::ReadCompleted { contents: r.contents },
+            ViewerEvent::ReadFailed(f) => Body::ReadFailed { error: f.error },
         };
-        out
     }
 
-    /// The text of the viewer's `pre`.
-    fn viewer_text(&self) -> Cow<'_, str> {
+    /// `viewer.shown`.
+    fn viewer_shown(&self) -> Cow<'_, str> {
         match &self.viewer {
-            Body::Other => Cow::Borrowed(""),
+            Body::Nothing => Cow::Borrowed(""),
             Body::Load { path } => Cow::Owned(format!("loading {path}")),
             Body::ReadCompleted { contents } => Cow::Borrowed(contents),
             Body::ReadFailed { error } => Cow::Owned(format!("could not read: {error}")),
@@ -150,22 +152,37 @@ mod scenarios {
     }
 
     /// A `Load` sends a `Read` and shows that it is waiting; the reply shows the contents or
-    /// the error; any other event shows nothing.
+    /// the error.
     #[test]
     fn a_load_reads_and_the_reply_is_shown() {
-        let (mut app, start) = App::new();
-        assert!(start.is_empty());
-        assert_eq!(app.viewer_text(), "");
+        let mut app = App::new();
+        assert_eq!(app.viewer_shown(), "");
         let script = [
-            (Event::Load(Load { path: "a.txt".into() }), vec![Out::Read(read("a.txt"))], "loading a.txt"),
-            (Event::ReadCompleted(ReadCompleted { request: read("a.txt"), contents: "hi".into() }), vec![], "hi"),
-            (Event::Load(Load { path: "b".into() }), vec![Out::Read(read("b"))], "loading b"),
-            (Event::ReadFailed(ReadFailed { request: read("b"), error: "gone".into() }), vec![], "could not read: gone"),
-            (Event::Read(read("c")), vec![], ""),
+            (ViewerEvent::Load(Load { path: "a.txt".into() }), vec![Out::Read(read("a.txt"))], "loading a.txt"),
+            (ViewerEvent::ReadCompleted(ReadCompleted { request: read("a.txt"), contents: "hi".into() }), vec![], "hi"),
+            (ViewerEvent::Load(Load { path: "b".into() }), vec![Out::Read(read("b"))], "loading b"),
+            (ViewerEvent::ReadFailed(ReadFailed { request: read("b"), error: "gone".into() }), vec![], "could not read: gone"),
         ];
-        for (e, out, text) in script {
-            assert_eq!(app.handle(In::Viewer(e)), out);
-            assert_eq!(app.viewer_text(), text);
+        for (e, sent, text) in script {
+            let mut out = Vec::new();
+            app.handle(In::Viewer(e), &mut |o| out.push(o));
+            assert_eq!(out, sent);
+            assert_eq!(app.viewer_shown(), text);
         }
+    }
+
+    /// A host's own boundary: one method per kind, no `enum`, nothing collected.
+    #[test]
+    fn a_host_implements_outputs() {
+        struct Files(Vec<String>);
+        impl Outputs for Files {
+            fn read(&mut self, e: Read) {
+                self.0.push(e.path);
+            }
+        }
+        let mut files = Files(Vec::new());
+        let mut app = App::new();
+        app.handle(In::Viewer(ViewerEvent::Load(Load { path: "x".into() })), &mut files);
+        assert_eq!(files.0, ["x"]);
     }
 }

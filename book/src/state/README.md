@@ -1,7 +1,8 @@
 # State: events in, events out
 
 A counter with a "+1" button has to remember its number between clicks. This chapter is
-about where that number lives, and how a program hears and answers what happens.
+about where that number lives, and how a program hears and answers what happens. It follows
+`DESIGN_EVENTS.md` ("Events In, Events Out").
 
 ## Why the language never holds it
 
@@ -16,14 +17,18 @@ click counter's count *is* how many clicks it has heard.
 
 ```graph
 OnClick: { id };
-Counter: Receiver: { count: events_in.len };
+Counter: EventHandler: { receive: OnClick, count: received.len };
 counter: Counter: { id };
 ```
 
-`Counter: Receiver:` opts the counter into receiving. `events_in` is every event sent to it,
-oldest first, so `count` is how many there have been. `counter: Counter: { id }` makes one
-counter, a thing with an id of its own ([Identity](../structs/identity.md)), so an event can
-be sent to it.
+`Counter` is an `EventHandler`: a thing that handles events. It writes `receive`, the kinds
+of event it hears, and the library keeps `received`, every event it heard, newest first.
+Nobody narrows `received`, and a field nobody narrows is its set; the event runtime is a host
+that narrows it, to the events sent to the thing so far
+([What arrives while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)).
+So `received` is the thing's **input**. `counter` is one thing, with an id of its own
+([Identity](../structs/identity.md)), and so with an input of its own; `count` is how many
+events it has heard.
 
 ## The interface with Rust
 
@@ -31,45 +36,37 @@ Rust creates the app once, then hands it one event at a time, and the app answer
 events it sends to the world outside it (a file to read, a page to patch, a client to
 answer). Rust never reads the program's fields; it only carries out what it is sent.
 
-```rust
-let (mut app, first) = App::new();                      // hands in `Start`; what launch sent
-let out = app.handle(In::OnClick { to: To::Counter });  // one event; what it sent outside
-```
+| What | How it is written |
+| --- | --- |
+| hearing | an `EventHandler` writes `receive`, the kinds it hears; `received` is its **input**, every event it heard, newest first |
+| a channel | a **topic**: a list of events made at a statement, read by whoever reads it |
+| state | `history[1]`, the thing one event ago; `Recurrence` for a value step by step over any list |
+| sending | `send`, what this step sends; `sent` is every event it sent, newest first |
+| watching | `Changed: { of: value }` in `receive`: a step each time that value changed |
+| the page | `BrowserPage`: an `EventHandler` that watches each part of its view and sends what changed |
 
-**In is everything so far, because state needs the history. Out is only what the newest
-event sends, because sending only ever needs now.**
-
-| | receiving: handed to you | sending: written by you |
-| --- | --- | --- |
-| the piece | `Receiver` | `Sender` |
-| where | `listens_to: [Address; _]`, chosen once | `to` on each event sent, chosen each time |
-| the field | `events_in`: every event received, oldest first | `events_out`: what the newest event sends |
-| when | as each event arrives | each time it handles an event |
-
-Every piece is opted into with `:`, and each is one idea:
-
-| Piece | Adds | One idea |
-| --- | --- | --- |
-| `Entity` | `id` | which thing ([Identity](../structs/identity.md)) |
-| `Receiver` | `listens_to`, `events_in` | hears what is sent to it, and to what it listens to |
-| `Sender` | `events_out` | sends the events the newest one causes |
-| `Machine` | `on`, `event`, `before`, `states` | its value follows from the value before and one event |
-| `Watch` | `value`, `on_change` | asks the runtime to send `on_change` each time `value` changes |
-| `BrowserPage` | `view` | what is shown: it sends the browser what changed |
+You write `receive` and `send`; you read `received` and `sent`. Both lists only grow at the
+front: nothing can drop or reorder an event. Nobody writes a global log, and only a thing
+narrowed by `EventHandler` takes events: an `id` alone is identity, not listening.
 
 The pages of this chapter:
 
-- [Receivers](receivers.md): events, addresses, the log, and who hears what.
-- [Senders](senders.md): what a thing sends back, and where it goes.
-- [Things in a list](things-in-a-list.md): rows that each hear their own events.
-- [Machines](machines.md): a value that follows from itself one event earlier (a door, a
-  filter, a thermostat).
-- [Watching values](watching.md): `Watch` and `When`, what the runtime watches.
+- [Handlers and topics](receivers.md): events, the things that hear them, and topics.
+- [Sending: `send`](senders.md): what a step sends, where it goes, and rates.
+- [Things in a list](things-in-a-list.md): rows that each handle their own events.
+- [Step by step: `history`](machines.md): a value defined from its own earlier values (a
+  door), and `Recurrence` over any list (a filter).
+- [Watching: `Changed`](watching.md): a step each time a value changed.
 - [A run](a-run.md): one event handed in and everything it causes, in order.
-- [The outside world](the-outside-world.md): files, the clock and clients, as things
-  addressed like any thing.
+- [The outside world](the-outside-world.md): files, the clock and clients, things addressed
+  like any thing.
 - [The page](the-page.md): a page that sends the browser only what changed.
-- [In Rust](in-rust.md): the `App` the compiler makes, which keeps only what its readers need.
+- [In Rust](in-rust.md): the `App` the compiler makes.
 
-A run of events is a value too, so a test gives a history by hand and states the result
-([Machines](machines.md) tests a door that way).
+A run of events is a value too, so a test gives a handler what it received by hand, newest
+first, and states the result ([Step by step](machines.md) tests a door that way).
+
+**Not built yet** ([Not built yet](../limits/not-built-yet.md)): elements of a page that hear
+the browser's events through their own `receive`, `Host` declarations for a library's
+runtime, and the generated Rust's typed `In` and `Outputs` are being built separately; the
+page's handler fields (`onclick: Inc`) are today's way to hear a click.

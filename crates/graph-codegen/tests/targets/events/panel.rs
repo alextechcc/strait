@@ -1,52 +1,50 @@
-//! Target: a button that counts on another counter (DESIGN_EVENTS.md, rewritten 2026-11-27,
-//! case 2). Hand-written first; the generator is to be changed to match.
+//! Target: a counter and a panel that increments it (the events design of 2026-11-28).
+//! Hand-written first; the generator is to be changed to match.
 //!
-//! The panel's button says where its event goes (`onclick: Increment: { to: counter }`), so
-//! there is no panel logic: the panel has no input, keeps nothing and is nothing in Rust.
-//!
-//! - **A view's handler known when compiling is a `const In`.** When the browser reports a
-//!   click, the host reads the handler's event from the page and hands it in, to its `to`
-//!   when it has one, else to the nearest thing around the element. Both buttons' events and
-//!   places are known when compiling, so what each click hands in is a constant
-//!   (`COUNTER_CLICK`, `PANEL_CLICK`); both go into the counter's input.
-//! - **An input of a choice of kinds carries that choice**: `[OnClick | Increment; _]` is
-//!   `In::Counter(CounterEvent)`, an `enum` of the two kinds (named for its owner: the
-//!   counter's event). The count reads only how many there are, so the kind is never looked
-//!   at (`In::Counter(_)`).
-//!
-//! (The design's case 1 counter takes `[OnClick; _]`, which an `Increment` does not fit; the
-//! counter here takes both. Report, "Choices".)
+//! - **The counter hears a choice of kinds**: `In::Counter(CounterEvent)`, an `enum` named for
+//!   its owner, a unit variant for a kind with no fields.
+//! - **A thing that only sends is nothing in Rust**: `panel` hears `Press` and sends
+//!   `Increment: { to: counter }`, a thing inside, so `In::Panel(Press)` is a direct update of
+//!   the counter in the panel's arm. The panel keeps nothing.
 
 /// The program this is the target of.
-pub const PROGRAM: &str = r#"OnClick: { id };
+pub const PROGRAM: &str = r#"Press: { id };
 Increment: { id };
-Counter: { steps: [OnClick | Increment; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: EventHandler: { receive: Press | Increment, count: received.len };
 counter: Counter: { id };
-panel: { view: button: { onclick: Increment: { to: counter }, body: "+1" } };
+panel: EventHandler: { id, receive: Press, send: Increment: { to: counter } };
 "#;
 
-/// `OnClick | Increment`: what the counter's input takes.
+/// `Press`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Press;
+
+/// `Press | Increment`: what the counter hears.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CounterEvent {
-    OnClick,
+    Press,
     Increment,
 }
 
-/// An event handed in: one variant per input of the program.
+/// An event handed in, by the path of the thing that hears it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum In {
-    /// An event into `counter`'s input.
+    /// Into `counter`.
     Counter(CounterEvent),
+    /// Into `panel`.
+    Panel(Press),
 }
 
-/// What a click on the counter's button hands in: `OnClick`, to the counter around it.
-pub const COUNTER_CLICK: In = In::Counter(CounterEvent::OnClick);
-/// What a click on the panel's button hands in: `Increment: { to: counter }`.
-pub const PANEL_CLICK: In = In::Counter(CounterEvent::Increment);
+/// What the program sends to its outside things: one method per kind (none here).
+pub trait Outputs {}
 
-/// An event the program sends to the outside world: none here.
+/// Every event sent outside, as one value: none here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Out {}
+
+impl<F: FnMut(Out)> Outputs for F {}
+
+impl Outputs for () {}
 
 /// The program running.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -56,18 +54,18 @@ pub struct App {
 }
 
 impl App {
-    /// Hands in `Start`: nothing is sent.
+    /// The program before any event.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        (Self::default(), Vec::new())
+    pub const fn new() -> Self {
+        Self { counter_count: 0 }
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        match event {
-            In::Counter(_) => self.counter_count += 1,
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, _out: &mut impl Outputs) {
+        match e {
+            // the counter's own events, and the panel's `Increment` to it
+            In::Counter(_) | In::Panel(Press) => self.counter_count += 1,
         }
-        Vec::new()
     }
 }
 
@@ -75,14 +73,13 @@ impl App {
 mod scenarios {
     use super::*;
 
-    /// A click on either button counts on the counter.
+    /// A press on the counter and one on the panel each count once.
     #[test]
-    fn both_buttons_count_on_the_counter() {
-        let (mut app, start) = App::new();
-        assert!(start.is_empty());
-        for click in [PANEL_CLICK, COUNTER_CLICK, PANEL_CLICK] {
-            assert!(app.handle(click).is_empty());
-        }
+    fn the_panel_increments_the_counter() {
+        let mut app = App::new();
+        app.handle(In::Counter(CounterEvent::Press), &mut ());
+        app.handle(In::Panel(Press), &mut ());
+        app.handle(In::Counter(CounterEvent::Increment), &mut ());
         assert_eq!(app.counter_count, 3);
     }
 }

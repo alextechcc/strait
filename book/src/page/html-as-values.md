@@ -96,7 +96,20 @@ Element: e: Html: {
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
-NotAttr: in [..[field for field: _ in Element], "body", "key", "on_removed"];
+NotAttr: in [
+    ..[field for field: _ in Element],
+    ..handler_fields,
+    "body",
+    "key",
+    "on_removed",
+];
+handler_fields: [
+    ..[field for field: _ in EventHandler],
+    "send",
+    "quiet",
+    "at_most",
+    "in_groups_of",
+];
 ```
 
 (An element with nothing inside, such as `br`, is a `VoidElement`: `"<{}{}>"`, its name and its
@@ -108,7 +121,8 @@ it was given later ([Naming the value being defined](../names/naming-the-value.m
 the names, and a value only where it is used, so the element's own `with` and `html`, which
 are being worked out, are passed over by name and never read. Which names are not attributes
 is not a list kept by hand: `NotAttr` is the fields `Element` itself is written with (its
-own and `Html`'s), and `body`, `key` and `on_removed`. A field somebody added is an attribute. Each attribute is
+own and `Html`'s), the fields of an `EventHandler` (an element that hears events is one, and
+is written `hears` instead), and `body`, `key` and `on_removed`. A field somebody added is an attribute. Each attribute is
 an `Html` too, ` name="value"`, its value escaped where it is put in its hole. `esc` is four
 `replace`s, written once in the library; it is the only place a text is escaped.
 

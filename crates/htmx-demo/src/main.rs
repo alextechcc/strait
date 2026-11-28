@@ -2,12 +2,12 @@
 //!
 //! The page is a program in the graph language (`board.graph`) that runs on events: HTML
 //! elements and daisyUI components written as structs, items that are things of their own,
-//! and a board whose order is a `Machine`. This file is the web server around it, the host,
+//! and a board whose order is a `Recurrence` over the topic `moves`. This file is the web server around it, the host,
 //! and it has three jobs:
 //!
 //! 1. run the program on events (`graph_html::run::Running`, on a thread of its own);
 //! 2. hand it each event a browser reports (`/event`: the element's path, the event's name and
-//!    its value), and the number of browsers watching (`Watching`, to `"watching"`);
+//!    its value), and the number of browsers watching (`Watching`, into the topic `watching`);
 //! 3. send every open browser the commands the page sends `browser`, and no more.
 //!
 //! Run it with `cargo run -p htmx-demo` and open <http://127.0.0.1:8123> in two windows.
@@ -97,7 +97,7 @@ impl Server {
             .with_run(move |run| {
                 // counted on the program's thread, so the counts arrive in order
                 let now = watching.fetch_add(by, Ordering::SeqCst) + by;
-                run.handle(&format!("Watching: {{ to: \"watching\", now: {now} }}")).map(commands)
+                run.handle(&format!("Watching: {{ to: watching, now: {now} }}")).map(commands)
             })
             .await;
         match out {
@@ -136,13 +136,17 @@ async fn event(State(server): State<Server>, Form(posted): Form<Posted>) -> (Sta
         Ok(e) => e,
         Err(why) => return (StatusCode::BAD_REQUEST, why),
     };
-    let found = server.with_run(move |run| run.event_for("page", &e).map(|text| (run.handle(&text).map(commands), text))).await;
+    // (the nearest `EventHandler` around the element whose `receive` takes it, else the
+    // element's handler field)
+    let found = server
+        .with_run(move |run| run.events_for("page", &e).map(|texts| run.handle_first_taken(texts).map(|(_, out)| commands(out))))
+        .await;
     match found {
-        Ok((Ok(changes), _)) => {
+        Ok(Ok(changes)) => {
             server.publish(changes);
             (StatusCode::NO_CONTENT, String::new())
         }
-        Ok((Err(e), text)) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{text}: {e}")),
+        Ok(Err(e)) => (StatusCode::UNPROCESSABLE_ENTITY, e),
         Err(e) => (StatusCode::NOT_FOUND, e),
     }
 }

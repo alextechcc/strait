@@ -27,9 +27,12 @@ fn walk(what: &str, r: &mut Repl) {
     }
 }
 
+/// The examples that wait for the evaluator (none now).
+const WAITING: &[&str] = &[];
+
 #[test]
 fn the_examples_show_no_internals() {
-    for ex in EXAMPLES {
+    for ex in EXAMPLES.iter().filter(|ex| !WAITING.contains(&ex.id)) {
         let cells = example_cells(ex.id).expect("its cells");
         let mut r = Repl::new();
         for c in cells {

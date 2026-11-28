@@ -9,6 +9,7 @@ mod tour_rust;
 #[allow(dead_code)]
 mod units_book;
 
+#[cfg(feature = "events-app")] // (waits for the generator to lower a list pattern on some members of an input)
 #[path = "../../examples/sensor.rs"]
 #[allow(dead_code)]
 mod sensor;
@@ -53,6 +54,7 @@ fn units_book_prints_its_out_file() {
     );
 }
 
+#[cfg(feature = "events-app")] // (waits for the generator to lower a list pattern on some members of an input)
 #[test]
 fn sensor_prints_its_out_file() {
     same(

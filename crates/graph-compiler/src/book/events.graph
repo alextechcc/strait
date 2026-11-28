@@ -1,158 +1,222 @@
 // ------------------------------------------------------------------ events (events.graph)
 
 // The event system (book, "State"; `DESIGN_EVENTS.md`), read with the prelude as one library.
-// Rust hands a program one event at a time and gets back the events it sends: `App::new()`
-// hands in `Start`, `app.handle(e)` any other. Everything here is written in the language;
-// the runtime does two things only: it delivers events (appending each to `events`, after the
-// event that caused it), and it runs `Watch`es (after each handed-in event, it sends what a
-// watched value changed to).
+// Rust hands a program one event at a time and gets back the events it sends to the world
+// outside it. Everything here is written in the language; the runtime does only what no text
+// can: it puts each event into the list it is sent to (a thing's `received`, or a topic: a list
+// of events nothing narrows), it gives each `EventHandler` a step for each event the list it
+// steps over gains and hands on what it sends, and it gives each `Watcher` a step when its
+// `value` has changed.
 
-// ---- what travels
+// ---- what travels, and where
 
 /// Anything that happens: a value carrying the id of its kind (`Read: { id, path: Str }`).
-/// Sent, it also says where it goes, in its `to`: `Read: { to: files, path: "a.txt" }`.
+/// Sent, it says where it goes, in its `to`: `Read: { to: files, path: "a.txt" }`; with no
+/// `to`, it goes outside the program, to the host. Arriving, it is given its `place` in the
+/// whole run, which never changes.
 ///
 /// ```
-/// (Start: { to: "start" }) is Event
+/// (Tick: { place: 0 }) is Event
 /// ```
 Event: { id: Id };
 
-// ---- addresses
+/// Where an event goes: a thing (into its `received`), or a list of events itself (a topic).
+Address: Entity | [Event; _];
 
-/// A named channel: any text. Whoever lists it in `listens_to` hears what is sent to it.
-Topic: Str;
-/// Where an event goes: a thing (`to: counter`), the id of one (a thing the host made, such
-/// as a client, or whoever sent a request: `to: r.conn`), or a channel (`to: "all"`). A text
-/// is never a thing.
-Address: Entity | Topic | Id;
+// ---- a thing that handles events
 
-/// The log: every event sent so far, oldest first, with the id of who sent it (`from`,
-/// `None` for what the host hands in). The runtime gives it; nothing but `Receiver` reads it.
-events: [{ from: Id | None, event: Event: { to: Address } }; _];
-
-// ---- receiving
-
-/// What a receiver hears: its own id, when it has one (`of` is the receiver), and each
-/// address it lists in `listens_to` (`[]` when it lists none).
+/// A thing that handles events. It writes `receive`, the kinds of event it hears
+/// (`receive: SetTarget | Reading`), and, when it sends anything, `send`: what this step sends
+/// (an event, `None`, or a list of events). The library keeps the rest:
+///
+/// - `received`: every event it heard, newest first. Nobody narrows it, so it is the thing's
+///   input: the runtime adds each event sent to the thing. Narrowed to another list
+///   (`received: search.received`), the thing steps over that list instead.
+/// - `receive`: what it hears. Nobody narrows it to one value, so it is its set: the kinds the
+///   thing writes. It is an input as `received` is: while the program runs, the runtime narrows
+///   it at each step to the event the step is about, the newest of `steps` (`steps[0]`), and
+///   before any event to `None`, so start values go in a `None =>` arm.
+/// - `sent`: every event it sent, newest first (`[..send, ..history[1].sent]`): read-only, it
+///   only grows at the front.
+/// - `history[1]`: the thing one event ago, as for a `Recurrence` over `steps`.
+///
+/// A rate, written only when wanted (a field not written does not apply), says which of the
+/// events of `received` it steps on, one rate a thing:
+///
+/// - `quiet: 300`: once `received` has been quiet that many milliseconds, with the newest
+///   event as `receive` (`Debounce`);
+/// - `at_most: 50`: at most one each that many milliseconds, by the events' own times, their
+///   `time_ms` (`Throttle`);
+/// - `in_groups_of: 10`: once each that many events, with `receive` the group, newest first
+///   (`Batch`).
+///
+/// The runtime gives the thing a step for each event its `steps` gains (what its rate leaves
+/// of `received`), and sends what `send` is then; before any event it looks once, with
+/// `receive` `None`, and sends what `send` is then.
 ///
 /// ```
-/// (Hearing: { of: { listens_to: ["all"] } }).listens_to
+/// (EventHandler: { received: [] }).sent
 /// ```
-Hearing: {
-    of:         _,
-    listens_to: match of { { listens_to: l } => l, _ => [] },
-    ids:        [a.id for a: Entity in [of, ..listens_to]],
+EventHandler: h: {
+    received: [Event; _],
+    // the rate written, if any: each a list of the one value written, or none (a field not
+    // written does not apply); one rate a thing, so two written fit no arm below
+    rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
+    rate:     match rates {
+        [[], [], []]   => None,
+        // (`^received`: a `Debounce` handles events too, and has a `received` of its own)
+        [[ms], [], []] => Debounce: { list: ^received, ms },
+        [[], [ms], []] => Throttle: { list: received, ms },
+        [[], [], [n]]  => Batch: { list: received, size: n },
+    },
+    // what it steps over: `received`, or what its rate leaves of it
+    steps:    match rates {
+        [[], [], []]  => received,
+        [[_], [], []] => rate.settled,
+        [[], [_], []] => rate.passed,
+        [[], [], [_]] => rate.groups,
+    },
+    // (the runtime gives it `steps[0]` at each step, `None` before any; what the thing
+    // writes is a set of events, and so are the members of its `received`)
+    receive:  _,
+    // (`send` is present only when written: a thing that sends nothing has none)
+    sent:     match [x for "send": x in h] {
+        []           => [],
+        [many: List] => [..many, ..(history[1].sent ?? [])],
+        [None]       => history[1].sent ?? [],
+        [one]        => [one, ..(history[1].sent ?? [])],
+    },
+    // a value step by step over `steps`, as a `Recurrence` is: `history[1]` is the thing one
+    // step ago (written here rather than narrowing `Recurrence`: walked for its rate above,
+    // a narrowing of it is not built yet, TODO "a walk of a Recurrence's narrowing")
+    // (one step ago it had heard one event fewer: `received` as it was then, when it steps on
+    // every event it heard; with a rate, what it heard is kept whole)
+    history:  [{
+        ..h,
+        steps:    ^steps[k..],
+        received: match rates { [[], [], []] => ^steps[k..], _ => ^received },
+    } for k in 0..steps.len + 1],
 };
 
-/// Receives what is sent to it, when it has an id, and to each address it lists in
-/// `listens_to` (`[Address; _]`, `[]` unless given): `events_in` is every such event, oldest
-/// first. Ids are compared (which thing), never values (`==`): a thing addressed while its
-/// count was 0 still receives once its count is 1.
-Receiver: r: { events_in: [
-    l.event
-    for l: { event: { to: { id: in (Hearing: { of: r }).ids }
-        | in (Hearing: { of: r }).ids | in (Hearing: { of: r }).listens_to } } in events
-] };
+// ---- watching a value
 
-// ---- sending
+/// A value that changed: the kind a thing hears to watch a value, by narrowing `of` in its
+/// `receive` (`receive: Changed: { of: room.temp }`). The runtime looks at each value so
+/// watched once an event and everything it caused are handled, and when it is not what it was
+/// the last time it looked, it adds `Changed: { of, old, new }` to the `received` of the thing
+/// that watches it (`old` is `None` the first time it looks). Which changes matter are patterns
+/// on it in `send` (`match receive { Changed: { new: true } => TooHot, _ => None }`).
+Changed: { id, of: _, old: _, new: _ };
 
-/// The events a sender answers, oldest first (`of` is the sender): a `Machine`'s steps
-/// (`Init`, then each event it steps on), else every event it receives (`events_in`).
+// ---- rates: which members of a list pass, as lists of their own
+
+/// The members of `list` after which it was quiet for `ms` milliseconds, newest first. For
+/// each member it asks the clock for a `Tick` that many milliseconds later (`After`, which
+/// replaces the one it asked for before), and a `Tick` that comes settles the newest member
+/// before it: a member followed by another within `ms` never settles.
 ///
 /// ```
-/// (Handling: { of: { events_in: [Start] } }).handled
+/// (Debounce: { list: [], ms: 300 }).settled
 /// ```
-Handling: {
-    of:      _,
-    handled: match of {
-        { steps: stepped }     => stepped,
-        { events_in: arrived } => arrived,
-        _                      => [],
-    },
+Debounce: EventHandler: {
+    id:      id[0],
+    list:    [Event; _],
+    ms:      Int64,
+    // what it hears: the clock's answers (a `Tick`, or the program's own kind of that name)
+    // (an `After` for each new member: its answer goes back to this, the nearest thing around)
+    wake:    EventHandler: { received: list, send: match receive { None => None, _ => After: { to: clock, ms: ^ms } } },
+    settled: [(newest_before: { list, place: [p for "place": p in t][0] ?? 0 }).event for t in received],
 };
 
-/// Sends `events_out`, the events caused by the newest one it handles, each time it handles
-/// one: each event it receives, or for a `Machine` each step (`Init`, and each event that fits
-/// `on`; `handled` is the list). Each goes where its `to` says, after the event that caused it;
-/// one with no `to` goes back to the sender itself (which then needs `{ id }`). A reply to a
-/// request goes back to whoever sent the request (`from` in the log), so no event carries its
-/// sender's address.
-/// It says nothing of `events_in`: a sender comes after what gives it (`Receiver: Sender`),
-/// and `:` may say more of a field, never less.
-Sender: s: { events_out: [Event; _], handled: (Handling: { of: s }).handled };
-
-// ---- what the runtime watches
-
-/// Asks the runtime: remember `value`, and after each handed-in event, if it changed, send
-/// `on_change: { old, new }` to the thing that declared this watch (the nearest value with an
-/// id of its own around it). The first time, `old` is `None`. `on_change` is a kind of event
-/// with `old` and `new` fields.
-Watch: { value: _, on_change: Event };
-
-/// What a `When`'s watch sends: the condition before and now.
-ConditionChanged: { id, old: Bool | None, new: Bool };
-/// Sends `send` each time `condition` becomes true: a `Watch` on a `Bool`, passed on when
-/// `new` is `true`.
-When: Receiver: Sender: {
-    condition: Bool,
-    send:      Event,
-    watch:     Watch: { value: condition, on_change: ConditionChanged },
-    events_out: match events_in[-1] {
-        c: ConditionChanged => match c.new { true => [send], false => [] },
-        _                   => [],
+/// The newest member of `list` (newest first) that came before `place`, else `None`.
+newest_before: { list: List, place: Nat, event: match list[0] {
+    None   => None,
+    // (every event that arrived has its `place`; a kind need not say so)
+    newest => match ([p for "place": p in newest][0] ?? place) < place {
+        true  => newest,
+        false => (newest_before: { list: ^list[1..], place }).event,
     },
-};
+} };
 
-// ---- its own previous value
-
-/// The first event every `Machine` steps on. Its arm gives the start, and is the only arm
-/// with no value before it.
-Init: { id };
-/// The events that came before the last of `events` that fits `on`, all of them when none
-/// does: what a machine stepping on `on` had received when its newest step's event arrived.
+/// The members of `list` that pass when at most one may pass each `ms` milliseconds, newest
+/// first, by the events' own times (`time_ms`, which an event that is throttled must carry):
+/// a member passes when `ms` have gone by since the newest one that passed; the first passes.
 ///
 /// ```
-/// (Arrived: { events: [Start, Init, Start], on: [Init] }).before
+/// (Throttle: { list: [{ time_ms: 120 }, { time_ms: 40 }, { time_ms: 0 }], ms: 100 }).passed
 /// ```
-Arrived: {
-    events: List,
-    on:     List,
-    fit:    [k for [k, _: (in on)] in events.enumerated],
-    before: match fit[-1] { None => events, k => events[0..k] },
+Throttle: {
+    list:   [Event; _],
+    ms:     Int64,
+    // a step at a time: whether the newest member passes, and the time of the newest that
+    // passed (`None` before any)
+    fold:   Recurrence: { id: id[0], steps: list,
+        passes: match steps {
+            []      => false,
+            [e, ..] => match history[1].last { None => true, t => e.time_ms - t >= ms },
+        },
+        last:   match steps {
+            []      => None,
+            [e, ..] => match passes { true => e.time_ms, false => history[1].last },
+        },
+    },
+    passed: [h.steps[0] for h: { passes: true } in fold.history],
 };
 
-/// A value that follows from itself one event earlier, as a list's `len` follows from `rest`.
-/// It steps on `Init`, then on each event in `events_in` of a kind listed in `on`
-/// (`on: [Push, Lock, Unlock]`: a list of kinds, since a field written with a set holds one
-/// member of it, OPEN_QUESTIONS 95). `event` is the event
-/// being handled. `states` holds this value after each step, oldest first: `states[-1]` is
-/// this value, `states[0]` the value after `Init`, and `before` (`states[-2]`) the value the
-/// event arrived to (`None` at `Init`): this value as it was when its newest step's event
-/// arrived, having received the events before it and stepped on those, as a list's `rest`
-/// is the list without its first member.
-Machine: m: {
-    events_in: [Event; _],
-    on:        [Event; _],
-    steps:     [Init, ..[e for e: (in on) in events_in]],
-    event:     steps[-1],
-    // (inside the copy's braces every field of the machine is a name: `on` is the copy's,
-    // the machine's own, and `^events_in` the machine's, which the copy's `events_in` hides)
-    before:    match steps {
-        [_] => None,
-        _   => { ..m, events_in: (Arrived: { events: ^events_in, on }).before },
-    },
-    states:    [..(before.states ?? []), m],
+/// The members of `list` in groups of `size`, newest first, each group newest first: only
+/// whole groups, so the newest `list.len % size` members wait for the next.
+///
+/// ```
+/// (Batch: { list: [5, 4, 3, 2, 1], size: 2 }).groups
+/// ```
+Batch: {
+    list:   List,
+    size:   Nat: >= 1,
+    groups: [list[list.len % size + k * size .. list.len % size + (k + 1) * size]
+             for k in 0..(list.len - list.len % size) / size],
 };
+
+// ---- state: a value defined step by step, and its history
+
+/// A value over `steps` (newest first), defined from its earlier steps: a `match` on `steps`
+/// with a base case for each pattern that needs one (`[]`) and a case for the newest step,
+/// reading back as many steps as it needs. `history` is this value after each step, newest
+/// first: `history[0]` is this value, `history[1]` the value one step ago (this value given
+/// its steps but the newest), `history[-1]` the value before any step. A thing the runtime
+/// runs is, one step ago, as it was then.
+///
+/// ```
+/// (Recurrence: { steps: [1, 2] }).history.len
+/// ```
+Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
+
+// ---- a library with a Rust side
+
+/// The host of a library whose things live outside the program (a browser's elements, a
+/// device's knobs), declared as data: the trait its crate has (`rust`), the definition of its
+/// things (`things`), the set of what they report (`events`) and of what they are sent
+/// (`commands`). A program that includes the library is given that trait by the generator:
+/// what it listens to, and the way from a thing's path to the handler that hears it.
+///
+/// A host is a thing outside the program (an `Entity`): what the program sends it goes to
+/// the host.
+///
+/// ```
+/// (Host: { rust: "knob::DeviceApp", things: _, events: _, commands: _ }).rust
+/// ```
+Host: Entity: { rust: Str, things: _, events: _, commands: _ };
 
 // ---- the outside world: things that live outside the program, addressed like any thing
 
 /// The files of the computer the program runs on: `Read`, `Write`.
 files: Entity: { id };
-/// The clock: `StartTimer`, `StopTimer`.
+/// The clock: `StartTimer`, `StopTimer`, `After`; `Tick`s go back to whoever asked.
 clock: Entity: { id };
-/// The browser showing the page: `Patch`.
-browser: Entity: { id };
-/// A thing the host made while running (a client, a tab, an opened file), arriving as an id.
-Connected: { id, conn: Id };
-/// Handed in by `App::new()`, to the channel `"start"`: what is sent at launch answers it.
-Start: { id };
+/// What the clock sends back to whoever asked it: for `After`, once.
+Tick: { id };
+/// Asks the clock for one `Tick`, `ms` milliseconds from now, sent back to whoever sent the
+/// `After`. A new `After` from the same sender replaces the one waiting: the clock forgets
+/// it, and a host never hands in a `Tick` for an `After` replaced.
+After: { id, ms: Int64 };
+// (The browser showing a page is `html.graph`'s `browser`, a `Host`.)
+

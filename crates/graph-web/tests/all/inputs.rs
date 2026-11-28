@@ -154,7 +154,7 @@ fn each_input_gets_the_editor_its_set_describes() {
     // a field of a struct is not an input: it is given the names above
     assert!(t["inputs"].get("p.name").is_none(), "{}", t["inputs"]);
     // nothing is started: an input not given stays its set, and so does what follows
-    assert_eq!(value_of(&t, "p.greeting"), "Str");
+    assert_eq!(value_of(&t, "p.greeting"), "r\"hi (?s:.*)\"");
     assert_eq!(t["inputs"]["name"]["given"], Value::Null);
     assert_eq!(t["inputs"]["name"]["start"], "\"\"", "where it could start");
 }

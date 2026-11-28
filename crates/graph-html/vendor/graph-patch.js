@@ -215,7 +215,8 @@
   // to `url` as a form: `at` (the element's path from the place the page is shown in, as
   // JSON), `name` (the event: click, dblclick, input, change, submit, keydown, focusout) and
   // `value`: for input, change and focusout the element's value; for submit the value of the
-  // form's first input, select or textarea; for keydown the key (`Enter`, `Escape`, `a`). The
+  // form's first input, select or textarea; for keydown the key (`Enter`, `Escape`, `a`);
+  // and `time_ms`, when it happened (the event's `timeStamp`, rounded to a millisecond). The
   // host finds the element in the page as it is now and hands in its event. The answer is not
   // read: what changed arrives as commands, over `listen`. A submit is not sent the browser's
   // way, and its form is emptied. Events are sent one at a time, in the order they happened,
@@ -235,19 +236,23 @@
       });
     };
     var queue = Promise.resolve();
-    function send(element, name, value) {
+    function send(element, name, value, time) {
       var at = pathOf(typeof base === "function" ? base() : base, element);
       if (!at) return queue;
       var body = new URLSearchParams();
       body.set("at", JSON.stringify(at));
       body.set("name", name);
       if (value != null) body.set("value", value);
+      if (time != null) body.set("time_ms", String(Math.round(time)));
       queue = queue.then(function () { return post(body); }).catch(function (e) { console.warn("graph-patch:", e); });
       return queue;
     }
     function on(name) {
       root.addEventListener(name, function (event) {
-        var element = event.target.closest && event.target.closest("[on" + name + "]");
+        // an element with a handler for this event, or one that hears events (an
+        // `EventHandler`, written `hears`: the host gives the event to the nearest one around
+        // that takes it)
+        var element = event.target.closest && event.target.closest("[on" + name + "], [hears]");
         if (!element || element.graphLeaving) return;
         var value = null;
         if (name === "submit") {
@@ -262,7 +267,7 @@
         } else if (name === "click" && element.closest("form")) {
           event.preventDefault();
         }
-        send(element, name, value);
+        send(element, name, value, event.timeStamp);
       }, true);
     }
     ["click", "dblclick", "input", "change", "submit", "keydown", "focusout"].forEach(on);

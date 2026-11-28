@@ -256,6 +256,8 @@
   .ev-kind { position:relative; display:inline-flex; align-items:center; padding:4px 12px; border:1px solid var(--line); border-radius:999px; cursor:pointer; font-size:13px; background:var(--bg); color:var(--fg); transition:background-color .12s, border-color .12s, color .12s; user-select:none; }
   .ev-kind input { position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; }
   .ev-kind:hover { border-color:var(--accent); }
+  .ev-inside-h { flex-basis:100%; margin:6px 0 0; font-size:12px; }
+  .ev-kind.ev-inside:not(.on) { border-style:dashed; color:var(--muted, inherit); }
   .ev-kind.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
   @media (prefers-color-scheme: dark) { .ev-kind.on { color:#0d1020; } }
   .ev-kind:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
@@ -3625,7 +3627,7 @@ const roundText = t => String(t).replace(/(?<![\w."])(-?\d+\.\d{4,}(?:e[-+]?\d+)
 // What can be sent and what each settle gave come from a source, so that what runs the
 // program changes the data, not the pane:
 // - the Rust that runs it (a runner of kind Events): its `In`, one value a Send
-//   (`app.handle(event)`), and the `Out`s each answers;
+//   (`app.handle(event, out)`), and the `Out`s it sent through its callback (`Outputs`);
 // - the page on events a cell shows (the language's own runtime): the kinds of event the
 //   program writes (`/api/flow`'s `events`), sent as the program writes them.
 // A source: { key, what, kinds: [{ name, ui, start }], defs, ready (why it cannot be sent
@@ -3634,7 +3636,8 @@ const roundText = t => String(t).replace(/(?<![\w."])(-?\d+\.\d{4,}(?:e[-+]?\d+)
 // cell whose page the events change, if any), and undo, replay(k), reset where it can }. An event of a
 // row: { kind, to, fields: [[name, text]], raw } (`kind` null: shown as it is written).
 const evSeen = {};
-const liveCell = () => cells.map(c => c.id).filter(id => results[id]?.live).pop() || null;
+// (a page no cell names is the program's own: the result `app-page`, shown here only)
+const liveCell = () => cells.map(c => c.id).filter(id => results[id]?.live).pop() || (results["app-page"]?.live ? "app-page" : null);
 const ev = { src:null, key:null, k:0, eds:{}, picked:{}, shown:0, busy:false, open:new Set() };
 const evReduced = matchMedia("(prefers-reduced-motion: reduce)");
 function evSource() {
@@ -3659,7 +3662,7 @@ function rustSource(r) {
     : [{ name: ui.name || "event", ui, whole:true }];
   return {
     key: "rust:" + JSON.stringify(ui ?? null), defs, kinds, ready,
-    what: "run by the generated Rust: each Send is one app.handle(event)",
+    what: "run by the generated Rust: each Send is one app.handle(event, out), what it sends collected from its Outputs",
     async send(k, v) {
       const kd = kinds[k], msg = kd.whole ? v : kd.ui ? { [kd.name]: v } : kd.name;
       const res = await sendMessage(msg);
@@ -3679,21 +3682,28 @@ function rustSource(r) {
 }
 function pageSource(cell) {
   const evs = flow.data?.events;
-  const kinds = (evs?.kinds || []).map(k => ({ name:k.name, start:k.start, ui:{ kind:"struct", name:"", fields:[["to", evs.to], ...k.fields] } }));
+  // each kind with where it goes: the input it is declared for first ("to"), any input that
+  // takes it to choose; kinds only the program sends to itself (a page's watches, a topic its
+  // pieces fill) are listed apart
+  const kinds = (evs?.kinds || []).map(k => ({ name:k.name, start:k.start, inside:!!k.inside, inputs:k.inputs || [],
+    ui:{ kind:"struct", name:"", fields:[["to", { ...evs.to, variants:(evs.to?.variants || []).filter(([n]) => !k.inputs || k.inputs.includes(n)) }], ...k.fields] } }))
+    .sort((a, b) => a.inside - b.inside);
   return {
     key: "page:" + cell + ":" + JSON.stringify(evs ?? null), defs:{}, kinds,
-    ready: kinds.length ? "" : flow.data ? "the program writes no kind of event to send" : "reading the program…",
-    what: "run by the language's own runtime; clicks in the page are sent too",
+    ready: kinds.length ? "" : flow.data ? "the program takes no kind of event" : "reading the program…",
+    what: results[cell]?.html ? "run by the language's own runtime; clicks in the page are sent too" : "run by the language's own runtime",
     page: () => cell,
     async send(k, v) {
       const kd = kinds[k];
-      const parts = kd.ui.fields.map(([f, u]) => `${f}: ${srcOf(u, v?.[f])}`);
-      const text = `${kd.name}: { ${parts.join(", ")} }`;
-      const a = await api("POST", "/api/page_event", { cell, handle:text }).catch(err => ({ error:err.message }));
+      // (sent into the input picked, by the runtime's name for it)
+      const parts = kd.ui.fields.filter(([f]) => f !== "to").map(([f, u]) => `${f}: ${srcOf(u, v?.[f])}`);
+      const text = parts.length ? `${kd.name}: { ${parts.join(", ")} }` : kd.name;
+      const into = typeof v?.to === "string" ? v.to : kd.inputs[0];
+      const a = await api("POST", "/api/page_event", { cell, handle:text, ...(into ? { into } : {}) }).catch(err => ({ error:err.message }));
       if (a.error) return a.error;
       const frame = cellDiv(cell)?.querySelector("iframe.page");
       if (frame && window.graphLive) window.graphLive.answered(frame, cell, a);
-      else window.graphPages.kept(cell, a.html, a.state, a);
+      else { window.graphPages.kept(cell, a.html, a.state, a); window.graphLive?.schedule(null, cell, a); }
       return null;
     },
     count: () => (evSeen[cell] || []).length,
@@ -3887,8 +3897,11 @@ function drawEvents() {
     ev.key = src.key; ev.err = null; $("evwhy").textContent = "";
     const box = $("evkinds"); box.replaceChildren();
     src.kinds.forEach((kd, k) => {
-      const lab = h("label", "ev-kind"), r = h("input");
+      // (the kinds only the program sends to itself come last, under a heading of their own)
+      if (kd.inside && !src.kinds[k - 1]?.inside) box.append(h("span", "ev-inside-h note", "sent inside the app"));
+      const lab = h("label", "ev-kind" + (kd.inside ? " ev-inside" : "")), r = h("input");
       r.type = "radio"; r.name = "evkind"; r.value = String(k);
+      lab.title = kd.inside ? "the program sends this to itself; sending it here stands in for that" : "";
       lab.append(r, h("span", "mono", esc(kd.name))); box.append(lab);
     });
     box.hidden = !src.kinds.length;
@@ -3912,7 +3925,8 @@ function drawEvents() {
   $("evsub").textContent = `${n} sent · ${src.what}`;
   // the page the events change, here too (the page in its cell is the same page)
   const wrap = $("evpagewrap"), pbox = $("evpage"), cell = src.page?.();
-  wrap.hidden = !cell;
+  // (a program on events with no page shows none)
+  wrap.hidden = !cell || !results[cell]?.html;
   if (cell) {
     const html = results[cell]?.html;
     if (pbox.dataset.pageId !== cell) { pbox.replaceChildren(); pbox.latestHtml = null; pbox.dataset.pageId = cell; }

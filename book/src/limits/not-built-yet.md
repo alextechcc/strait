@@ -6,16 +6,32 @@ What a program exports by its own `export` line and that needs one of these does
 the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
 is left out of the Rust items.
 
-- **The `App` of a program on events, the rest** ([In Rust](../state/in-rust.md)): `graph!`
-  writes the `App` of the counter, the panel and its log, the doors, the form, the file
-  viewer, the timed door, the HTTP endpoint, the filter, the alarm and the todo list, with a
-  run-time queue and its limit where events answer events. Not yet: the page
-  (`BrowserPage`'s watches over a view, and its commands as `graph_html::patch::Command`s),
-  and things made while the program runs that send, listen to a channel, watch or are
-  `Machine`s.
+- **The `App` of a program on events, on the new pieces** ([In Rust](../state/in-rust.md)):
+  `graph!` and its hand-written targets (`crates/graph-codegen/tests/targets/events/`) are
+  still written for the earlier pieces (`EventMapping`, `EventOnChange`, a `Start` handed in
+  by `App::new()`, places counted two at a time); moving them to `EventHandler`, `send` and
+  `Changed` is not done yet. Before that move, the generator wrote the `App` of the counter,
+  the log, the doors, the filter, the form, the viewer, the HTTP endpoint, the timer, the
+  alarm, the router and the tour's counter; not the page (a view needs `html.graph`'s
+  elements), things made while the program runs (the todo list's rows), and a list pattern
+  on some members of an input (the sensor's `means`).
+- **The design's Rust interface, and hosts declared as data** ([In Rust](../state/in-rust.md)):
+  `In` typed by the path of what it is sent to, what is sent outside handed to an `Outputs`
+  trait with one method per kind (no `Vec`), and a library's runtime declared as a `Host`
+  (`browser: Host: { rust: …, things: …, events: …, commands: … }`) whose trait the
+  generator implements. Being built separately.
+- **Elements that hear the browser's events themselves** ([The page](../state/the-page.md)):
+  an element narrowed by `EventHandler`, with the browser's kinds in its `receive`
+  (`title_box: input: EventHandler: { id, receive: Change }`), and its `state`, are being
+  built separately. Today a page hears the browser through its elements' handler fields
+  (`onclick: Inc`), which the host hands to the event's `to` or to the nearest thing around
+  the element.
+- **Rates on the evaluator: `quiet`** ([Sending: `send`](../state/senders.md)): a handler
+  with `quiet` written sends no `After` to the clock on the evaluator's runtime yet, so it
+  never takes its step; `at_most` and `in_groups_of` run.
 - **Watching only what can change, and forgetting a row that left** ([The
   page](../state/the-page.md)): `BrowserPage` watches every text, attribute and
-  keyed list of its view, where the compiler could say which of them can change at all; and
+  keyed list of its view with a `Changed`, where the compiler could say which of them can change at all; and
   the runtime keeps what each watch last saw even after the row it was in left, so a key used
   again meets its old row's memory.
 - **Elements that come and go without a key** ([The
@@ -26,15 +42,16 @@ is left out of the Rust items.
   their element is then followed as one part, by key (TodoMVC's `"empty"` and `"foot"`).
 - **A program on events that is fast to run** ([In Rust](../state/in-rust.md)): the runtime
   the REPL, `cargo graph run` and the web demo use works the whole program out again for each
-  event of the log (only the statements whose definitions can hold a receiver, a sender or a
-  watch are walked), so an event costs a few tenths of a second, more as the log grows. The
-  generated `App` keeps only what it needs, updated in place.
-- **What a step sees, for a field that reads another thing** ([A run](../state/a-run.md)):
-  what a sender sends is worked out as the design says, with everything earlier in the log
-  done and nothing after it. Every other field is worked out once the run is over, with every
-  other thing as it is then: a `Machine`'s kept field that reads another thing
-  (`{ count_seen: counter.count }`) sees the count after the whole run, and its earlier
-  states (`before`, `states`) see it too. A machine that reads only its own events is exact.
+  event (only the statements that lead to an input, a topic or a handler are walked), so an
+  event costs a few tenths of a second, more as the inputs grow. The generated `App` keeps
+  only what it needs, updated in place.
+- **One step ago, further back** ([Step by step](../state/machines.md)): a handler the runtime
+  runs is, one step ago, as it was then (`history[1]`); two or more steps back
+  (`history[2]`) it is worked out again from its steps, so a value that reads the rest of
+  the program sees the program as it is now there.
+- **What is kept** ([Step by step](../state/machines.md)): every input keeps every event for now;
+  the keep policy (a count, the newest few, a flipped `bool`, a row dropped once it can no
+  longer show) is not built yet.
 - **Refusing a run that can never end when building** ([A run](../state/a-run.md)): a thing
   that answers itself for ever builds, and stops at the host's limit as the program runs.
 - **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as
@@ -66,8 +83,8 @@ is left out of the Rust items.
   build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
   the notebook, all of them build.
 - **Each part of a page asking for its own commands, in Rust** ([Changing the page in
-  place](../page/changing-the-page-in-place.md)): on the evaluator, `BrowserPage` puts a
-  `Watch` on each part of its view and sends what each asks for. Rust that `graph!` generates
+  place](../page/changing-the-page-in-place.md)): on the evaluator, `BrowserPage` watches each
+  part of its view with a `Changed` and sends what each asks for. Rust that `graph!` generates
   gives an output's `html`, read back as its tree and compared with `graph_html::patch::diff`,
   which does not read `on_removed`; the compiler giving the commands itself is not wanted now
   (open question 66).

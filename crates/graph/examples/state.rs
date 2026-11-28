@@ -1,6 +1,6 @@
 //! Programs on events (`examples/state/*.graph`), each run by `graph_html::run` as a browser
 //! would click it: the first page, then for each click the event handed in and the commands
-//! the browser is sent. Two counters (each a `Machine`), a to-do list whose rows are things
+//! the browser is sent. Two counters (each an `EventHandler`), a to-do list whose rows are things
 //! (a row added is one `Insert` by key, a row deleted fades out), and a file viewer (a `Read`
 //! for `files`, answered by the host).
 //!
@@ -61,19 +61,23 @@ pub fn run() -> String {
     writeln!(out, "== todos").unwrap();
     let (mut run, first) = Running::from_file(example("todos")).unwrap_or_else(|e| panic!("todos: {e}"));
     written(&mut out, &first);
-    let submit = |v: &str| BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some(v.into()) };
+    let submit = |v: &str| BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some(v.into()), time_ms: None };
     for title in ["milk", "eggs", "tea"] {
         click(&mut out, &mut run, submit(title));
     }
-    // the second row toggled, then the first deleted: it fades out
-    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key("1".into()), Step::Place(0)])));
-    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key("0".into()), Step::Place(2)])));
+    // the second row toggled, then the first deleted: it fades out (a row's key is the place
+    // of its `Add` in the whole run)
+    let keys = run.show("todos.rows.keys").unwrap();
+    let keys: Vec<String> = keys.trim_matches(['[', ']']).split(',').map(|k| k.trim().to_string()).collect();
+    writeln!(out, "  todos.rows.keys = [{}]", keys.join(", ")).unwrap();
+    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key(keys[1].clone()), Step::Place(0)])));
+    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key(keys[0].clone()), Step::Place(2)])));
     writeln!(out, "  page: {}", run.page_html("page").unwrap()).unwrap();
 
     writeln!(out, "== viewer").unwrap();
     let (mut run, first) = Running::from_file(example("viewer")).unwrap_or_else(|e| panic!("viewer: {e}"));
     written(&mut out, &first);
-    let open = BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some("note.txt".into()) };
+    let open = BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some("note.txt".into()), time_ms: None };
     let sent = click(&mut out, &mut run, open);
     // the host reads the file and answers whoever sent the `Read`
     for o in &sent {

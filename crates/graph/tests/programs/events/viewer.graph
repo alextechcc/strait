@@ -1,0 +1,16 @@
+Load:          { id, path: Str };
+Read:          { id, path: Str };
+ReadCompleted: { id, request: Read, contents: Str };
+ReadFailed:    { id, request: Read, error: Str };
+
+Viewer: EventHandler: {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
+    shown:   match receive {
+        l: Load          => f"loading {l.path}",
+        r: ReadCompleted => r.contents,
+        f: ReadFailed    => f"could not read: {f.error}",
+        None             => "",
+    },
+};
+viewer: Viewer: { id };

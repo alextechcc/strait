@@ -57,16 +57,16 @@ fn report(run: &mut Running, page: &mut Dom, e: BrowserEvent) -> (String, Vec<Co
 const COUNTER: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: Receiver: Component: { count: events_in.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: EventHandler: Component: { receive: OnClick | Increment, count: received.len, view: button: { onclick: OnClick, body: f"{count}" } };
 counter: Counter: { id };
-Panel: Receiver: Sender: Component: {
-    target:     Address,
-    events_out: match events_in[-1] { _: OnClick => [Increment: { to: target }], _ => [] },
-    view:       button: { onclick: OnClick, body: "+1" },
+panel: EventHandler: Component: {
+    id,
+    receive: OnClick,
+    send:    match receive { _: OnClick => Increment: { to: counter }, _ => None },
+    view:    button: { onclick: OnClick, body: "+1" },
 };
-panel: Panel: { id, target: counter };
 Typed: { id, value: Str };
-Field: Receiver: Component: { typed: events_in[-1].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
+Field: EventHandler: Component: { receive: Typed, typed: received[0].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
 name: Field: { id };
 page: BrowserPage: { id, view: div: { body: [counter, panel, name] } };
 "#;
@@ -110,20 +110,21 @@ Add:    { id, value: Str };
 Toggle: { id };
 Delete: { id };
 
-Row: Receiver: Component: {
+Row: EventHandler: Component: {
+    receive:   Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in events_in].len % 2 == 1,
-    deleted: events_in is [.._, _: Delete, .._],
+    done:    [t for t: Toggle in received].len % 2 == 1,
+    deleted: received is [.., _: Delete, ..],
     view:    li: { on_removed: FadeOut: { ms: 200 }, body: [
         input: { type_: "checkbox", checked: done, onclick: Toggle },
         span: { body: title },
         button: { onclick: Delete, body: "x" },
     ] },
 };
-Todos: Receiver: Component: {
+Todos: EventHandler: Component: {
+    receive: Add,
     // (not `a`: with html.graph, `a` is the link element, and a pattern naming it tests for it)
-    adds: [added for added: Add in events_in],
-    rows: OrderedMap: { pairs: [[n, Row: { id: id[n], title: adds[n].value }] for n in 0..adds.len] },
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in received.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [
         form: { onsubmit: Add, body: input: { name: "title" } },
@@ -138,24 +139,28 @@ page: BrowserPage: { id, view: todos };
 fn a_todo_added_is_one_insert_by_key_and_a_delete_fades() {
     let (mut run, mut page) = start(TODOS);
     let form = || at(&[Step::Place(0), Step::Place(0)]);
-    let submit = |v: &str| BrowserEvent { at: form(), name: "submit".into(), value: Some(v.into()) };
+    let submit = |v: &str| BrowserEvent { at: form(), name: "submit".into(), value: Some(v.into()), time_ms: None };
     let (text, cs, _) = report(&mut run, &mut page, submit("milk"));
     assert_eq!(text, "(page.view.view.body[0].onsubmit): { to: page.view, value: \"milk\" }");
     assert_eq!(cs.len(), 1, "{cs:?}");
-    assert!(matches!(&cs[0], Command::Insert { html, .. } if html.contains("data-key=\"0\"")), "{cs:?}");
+    // each row is keyed by the place of its `Add`
+    let key = |run: &mut Running, i: usize| run.show(&format!("todos.rows.keys[{i}]")).unwrap();
+    let first = key(&mut run, 0);
+    assert!(matches!(&cs[0], Command::Insert { html, .. } if html.contains(&format!("data-key=\"{first}\""))), "{cs:?}");
     let (_, cs, _) = report(&mut run, &mut page, submit("eggs"));
     assert_eq!(cs.len(), 1, "{cs:?}");
+    let second = key(&mut run, 1);
     // a click on the second row's checkbox goes to that row, found by its key
     let (text, cs, _) =
-        report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key("1".into()), Step::Place(0)])));
+        report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key(second.clone()), Step::Place(0)])));
     assert_eq!(text, "(page.view.view.body[1].body.shown[1].view.body[0].onclick): { to: page.view.view.body[1].body.shown[1] }");
-    assert_eq!(run.show("todos.rows.at[1].done").unwrap(), "true");
-    assert_eq!(run.show("todos.rows.at[0].done").unwrap(), "false");
+    assert_eq!(run.show(&format!("todos.rows.at[{second}].done")).unwrap(), "true");
+    assert_eq!(run.show(&format!("todos.rows.at[{first}].done")).unwrap(), "false");
     assert!(matches!(&cs[..], [Command::SetAttribute { name, .. }] if name == "checked"), "{cs:?}");
     // the first row deleted: it fades out, by its key
     let (_, cs, _) =
-        report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key("0".into()), Step::Place(2)])));
-    assert_eq!(cs, vec![Command::FadeOut { at: vec![Step::Place(0), Step::Place(1), Step::Key("0".into())], ms: 200 }]);
+        report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key(first.clone()), Step::Place(2)])));
+    assert_eq!(cs, vec![Command::FadeOut { at: vec![Step::Place(0), Step::Place(1), Step::Key(first.clone())], ms: 200 }]);
     assert_eq!(run.show("[t.title for t in todos.kept.values]").unwrap(), "[\"eggs\"]");
     // what the page shows is the rows kept, and what is typed goes on into new rows
     report(&mut run, &mut page, submit("tea"));
@@ -178,7 +183,36 @@ fn the_page_html_is_the_view_with_its_keys() {
     let (mut run, _) = start(TODOS);
     run.handle("Add: { to: todos, value: \"milk\" }").unwrap();
     let html = run.page_html("page").unwrap();
-    assert!(html.contains("<li data-key=\"0\">"), "{html}");
+    let key = run.show("todos.rows.keys[0]").unwrap();
+    assert!(html.contains(&format!("<li data-key=\"{key}\">")), "{html}");
     assert!(html.contains("<form onsubmit>"), "{html}");
     let _ = commands::nodes;
+}
+
+/// An element that hears is an `EventHandler` narrowing its `receive`: what the browser reports
+/// on it, or on an element inside it, goes to the nearest one around whose `receive` takes it
+/// (an `id` alone makes nothing hear), as the library's event (`Click`, `KeyDown` with its
+/// `key`, the element's `target.value`).
+#[test]
+fn an_element_that_is_an_event_handler_hears_the_browser() {
+    let (mut run, mut page) = start(
+        r#"
+plus: button: EventHandler: { id, receive: Click, body: "+" };
+counter: { count: plus.received.len };
+title_box: input: EventHandler: { id, receive: KeyDown: { key: "Enter" } };
+named: [k.target.value for k in title_box.received][0] ?? "untitled";
+page: BrowserPage: { id, view: div: { body: [plus, span: { body: f"{counter.count}" }, title_box] } };
+"#,
+    );
+    let (text, cs, _) = report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(0)])));
+    assert!(text.starts_with("Click: { to: "), "{text}");
+    assert_eq!(cs.len(), 1, "{cs:?}");
+    assert_eq!(run.show("counter.count").unwrap(), "1");
+    // another key: nothing hears it
+    let key = |k: &str| BrowserEvent { at: at(&[Step::Place(0), Step::Place(2)]), name: "keydown".into(), value: Some(k.into()), time_ms: None };
+    let refused = run.interact("page", &key("a")).unwrap_err();
+    assert!(refused.contains("E-EVENTS-REFUSED"), "{refused}");
+    let (text, _, _) = report(&mut run, &mut page, key("Enter"));
+    assert!(text.starts_with("KeyDown: { to: ") && text.contains("key: \"Enter\""), "{text}");
+    assert_eq!(run.show("named").unwrap(), "\"Enter\"");
 }

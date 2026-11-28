@@ -273,26 +273,59 @@ fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
 
 const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
 
-const ON_EVENTS: &str = "Add: { id, n: Int32 };\nTotal: { id, total: Int64 };\nscreen: Entity: { id };\nAcc: Machine: Sender: { on: [Add], { total: Int64 }: match event { Init => { total: 0 }, a: Add => { total: match before.total + a.n { t: Int64 => t, _ => 0 } } }, events_out: [Total: { to: screen, total }] };\nacc: Acc: Receiver: { id };\n";
+/// A program on events (DESIGN_EVENTS.md): a thing that handles its `Add`s, a topic Rust
+/// hands readings into, a thing that watches a value (`Changed`) and sends to a topic of the
+/// program's own.
+const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { receive: Add, total: received.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, receive: Changed: { of: acc.total }, send: match receive { c: Changed => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
+
+/// The Events pane's kinds come from the runtime's inputs: each kind with the input it goes
+/// into first (its `to`), and the kinds only the program sends to itself told apart.
+#[test]
+fn the_events_pane_lists_each_input_with_the_kinds_it_takes() {
+    let app = app();
+    let mut sid = notebook(&app, ON_EVENTS);
+    let f = flow(&app, &mut sid, json!([]));
+    let kinds = f["events"]["kinds"].as_array().unwrap_or_else(|| panic!("{f}"));
+    let kind = |n: &str| kinds.iter().find(|k| k["name"] == n).unwrap_or_else(|| panic!("no kind {n}: {f}"));
+    assert_eq!(kind("Add")["start"]["to"], "acc", "{f}");
+    assert_eq!(kind("Reading")["start"]["to"], "kitchen", "{f}");
+    assert_eq!(kind("Moved")["start"]["to"], "moves", "{f}");
+    assert_eq!((kind("Add")["inside"].as_bool(), kind("Reading")["inside"].as_bool(), kind("Moved")["inside"].as_bool()), (Some(false), Some(false), Some(true)), "{f}");
+    let to: Vec<&str> = f["events"]["to"]["variants"].as_array().unwrap().iter().filter_map(|v| v[0].as_str()).collect();
+    for i in ["acc", "kitchen", "moves"] {
+        assert!(to.contains(&i), "{to:?}");
+    }
+    // a plain program takes no event
+    let mut sid = notebook(&app, COUNTER);
+    let f = flow(&app, &mut sid, json!([]));
+    assert_eq!(f["events"]["kinds"], json!([]), "{f}");
+}
 
 /// `/api/runner` names every kind with whether it fits, picks the first that fits, and
-/// gives the plain cell and each fitting kind's; a kind that does not fit says why.
+/// gives the plain cell and each fitting kind's; a kind that does not fit says why. A page is
+/// a program on events like any other: there is no Page kind.
 #[test]
 fn the_runner_says_which_kinds_fit() {
     let app = app();
-    let mut sid = notebook(&app, ON_EVENTS);
+    // (a thing that handles its `Add`s)
+    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: EventHandler: { receive: Add, count: received.len };\ntotal: Total: { id };\n");
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert_eq!(r["choice"], "auto");
     assert_eq!(r["kind"], "Events", "{r}");
     let fits: Vec<(&str, bool)> = r["kinds"].as_array().unwrap().iter().map(|k| (k["kind"].as_str().unwrap(), k["fits"] == true)).collect();
-    assert_eq!(fits, [("Events", true), ("Page", false), ("Sources", false)]);
-    assert!(r["cell"].as_str().unwrap().contains("program.handle(event)"), "{r}");
-    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "Page")]);
-    assert!(r["note"].as_str().unwrap().contains("Page does not fit"), "{r}");
-    // a struct with no thing that receives or sends: no kind fits, the plain cell runs it
+    assert_eq!(fits, [("Events", true), ("Sources", false)]);
+    assert!(r["cell"].as_str().unwrap().contains("program.handle(event, &mut |o| sent.push(o))"), "{r}");
+}
+
+/// A struct with no input or topic: no kind fits, the plain cell runs it.
+#[test]
+fn a_plain_struct_fits_no_kind_of_runner() {
+    let app = app();
     let mut sid = notebook(&app, COUNTER);
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert!(r["kind"].is_null(), "{r}");
+    let fits: Vec<(&str, bool)> = r["kinds"].as_array().unwrap().iter().map(|k| (k["kind"].as_str().unwrap(), k["fits"] == true)).collect();
+    assert_eq!(fits, [("Events", false), ("Sources", false)]);
     let plain = r["plain"].as_str().unwrap();
     assert!(plain.contains("pub struct App {") && plain.contains("g.update(|i| {"), "{r}");
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "Events")]);

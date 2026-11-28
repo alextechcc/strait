@@ -1,16 +1,18 @@
-//! One program kept for a whole run on events, its log growing (`events.rs`).
+//! One program kept for a whole run on events, its inputs growing (`events.rs`, `inputs.rs`).
 //!
-//! The event runtime first compiled the program again for each event, with the log so far:
+//! The event runtime first compiled the program again for each event, with the events so far:
 //! every value was worked out again from nothing, each time. Now it keeps one evaluator, and
-//! gives the library's `events` a longer value each time the log grows: a new **round**.
+//! gives the program's inputs and topics longer values each time an event goes in: a new
+//! **round**.
 //!
 //! A value the evaluator made is never changed: a struct's fields, worked out, stay what they
 //! were (a value made in an earlier round is that round's value, whole). What a round changes
-//! is the names of the file whose definitions lead to `events` (`Vol::reset`: the program's
-//! things, the definitions of receivers): each is worked out again, from nothing, as a compile
-//! with that log would, the first time it is read in the round. Every other name keeps its
-//! value: it never depended on the log.
-//!
+//! is the names that can follow from an input (`Vol::reset`: the program's things, its
+//! topics, and the names whose definitions lead to them): each is worked out again, from
+//! nothing, as a compile with those inputs would, the first time it is read in the round.
+//! Every other name keeps its value: it never depended on an input. Reading an input or a
+//! topic is reading "the log" below (`vol_read_root`).
+
 //! What makes a round cheap is the evaluator's twins (`twins.rs`): a struct made again from
 //! the same definition and given the same values is the struct made before, with every
 //! field it has worked out. A row of a page whose words did not change is the row of the
@@ -52,6 +54,9 @@ pub struct Walked {
     pub made: Vec<SeqPart>,
 }
 
+/// How deep `held_still` looks into the values a twin's fields hold.
+const HELD_DEPTH: u32 = 6;
+
 /// How many walks of one `for` in one place are kept.
 const WALKS_KEPT: usize = 4;
 
@@ -59,9 +64,10 @@ const WALKS_KEPT: usize = 4;
 pub struct Vol {
     /// The round now, from 1; 0 when no log is followed (an ordinary compile).
     pub round: u64,
-    /// The library's `events`, whose value is the log.
-    pub root: Option<usize>,
-    /// The names worked out again each round: those whose definitions lead to `events`.
+    /// The topics (`inputs.rs`), whose values the runtime gives, sorted.
+    pub roots: Vec<usize>,
+    /// The names worked out again each round: the program's things, the topics, and those
+    /// whose definitions lead to them, sorted.
     pub reset: Vec<usize>,
     /// Their spellings (a literal that mentions one is of its round: `mentions_reset`).
     pub reset_names: HashMap<String, Vec<usize>>,
@@ -80,6 +86,11 @@ pub struct Vol {
     /// The last few walks worked out whole by each `for`, by the `for` and the places of the
     /// structs around it (`walk_again`).
     pub walks: HashMap<(usize, Vec<u64>), Vec<std::rc::Rc<Walked>>>,
+    /// The keys of structs with no key of their own made this round (`twins.rs`,
+    /// `shape_key`), by address (`None` while one is being made), and the structs, kept
+    /// alive for the round so that an address stays theirs.
+    pub shapes: HashMap<usize, Option<super::twins::VKey>>,
+    pub shaped: Vec<std::rc::Rc<StructV>>,
 }
 
 impl Ev {
@@ -89,19 +100,51 @@ impl Ev {
         self.vol.round != 0
     }
 
-    /// Follows the log: `events` is the name `root`, and each round works out again the
-    /// names whose definitions lead to it.
-    pub fn vol_start(&mut self, root: usize) {
+    /// Follows a run on events (`inputs.rs`): each round works out again the program's
+    /// things (its statements that no other narrows), the topics, and the names whose
+    /// definitions lead to them.
+    pub fn vol_start(&mut self) {
         self.vol.round = 1;
-        self.vol.root = Some(root);
-        let mut reset = self.names_leading_to(root);
+        self.vol_reset_names();
+    }
+
+    /// The statement `i` is a topic: worked out again each round from now on.
+    pub fn vol_add_root(&mut self, i: usize) {
+        if self.vol.round == 0 {
+            return;
+        }
+        if let Err(k) = self.vol.roots.binary_search(&i) {
+            self.vol.roots.insert(k, i);
+            self.vol_reset_names();
+        }
+    }
+
+    fn vol_reset_names(&mut self) {
+        let kinds = self.ins.as_ref().map(|i| i.kinds.clone()).unwrap_or_default();
+        // (a thing is made where an `id` is written: a statement that writes none, such as a
+        // definition of a page's part that nothing narrows, `Shown`, is no thing, and is
+        // worked out again only when it leads to one)
+        let mut seeds: Vec<usize> = (0..self.n_user)
+            .filter(|&i| {
+                !kinds.contains(&self.defs[i].name)
+                    && self.defs[i].sources.iter().any(|s| {
+                        let (super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) = s;
+                        super::events::makes_id(st)
+                    })
+            })
+            .collect();
+        seeds.extend(self.vol.roots.iter().copied());
+        let mut reset = self.names_leading_to(&seeds);
+        reset.extend(seeds);
         reset.sort_unstable();
+        reset.dedup();
         let mut names: HashMap<String, Vec<usize>> = HashMap::new();
-        for &i in reset.iter().chain(std::iter::once(&root)) {
+        for &i in reset.iter() {
             names.entry(self.defs[i].name.clone()).or_default().push(i);
         }
         self.vol.reset_names = names;
         self.vol.reset = reset;
+        self.vol.mentions.borrow_mut().clear();
     }
 
     /// Starts working out a memo.
@@ -164,20 +207,22 @@ impl Ev {
         if self.vol.round == 0 {
             return;
         }
-        if self.vol.root == Some(i) {
+        if self.vol.roots.binary_search(&i).is_ok() {
             self.vol_read_root();
         } else if self.vol.reset.binary_search(&i).is_ok() {
             self.vol_read();
         }
     }
 
-    /// Gives `events` the value `log`: a new round.
-    pub fn vol_give_log(&mut self, log: V) {
-        let Some(root) = self.vol.root else { return };
+    /// The inputs grew: a new round.
+    pub fn vol_new_round(&mut self) {
+        if self.vol.round == 0 {
+            return;
+        }
         self.vol.round += 1;
         self.vol.graveyard.clear();
-
-        *self.defs[root].state.borrow_mut() = DefState::Done(log);
+        self.vol.shapes.clear();
+        self.vol.shaped.clear();
         for k in 0..self.vol.reset.len() {
             let i = self.vol.reset[k];
             let old = std::mem::replace(&mut *self.defs[i].state.borrow_mut(), DefState::Todo);
@@ -191,10 +236,10 @@ impl Ev {
     }
 
     /// The names (file's and library's) whose definitions mention, through the names they
-    /// mention, the name `root`. A name is counted as it is used: one a definition's own
-    /// braces, arms or `for`s make is not a mention (a field of a struct it narrows still is:
-    /// counting it only works more out again).
-    fn names_leading_to(&self, root: usize) -> Vec<usize> {
+    /// mention, one of the names `roots`. A name is counted as it is used: one a
+    /// definition's own braces, arms or `for`s make is not a mention (a field of a struct it
+    /// narrows still is: counting it only works more out again).
+    fn names_leading_to(&self, roots: &[usize]) -> Vec<usize> {
         let mut mentions: Vec<HashSet<String>> = Vec::with_capacity(self.defs.len());
         for d in &self.defs {
             // the names it uses: a field of its own braces (`F64`'s `holds`) or a name an arm
@@ -206,13 +251,37 @@ impl Ev {
             }
             mentions.push(names);
         }
-        let mut leads: HashSet<String> = HashSet::new();
-        leads.insert(self.defs[root].name.clone());
+        // (a library definition sees the library's names alone: a file's `s` or `start` is
+        // no name of `Series` or `split_from`, whatever they spell. The library's `main`,
+        // whose braces are read where the program's statements are, sees the program's. A
+        // file's statement of a library definition's name narrows that definition: the two
+        // lead together)
+        let mut lib_leads: HashSet<String> = HashSet::new();
+        let mut file_leads: HashSet<String> = HashSet::new();
+        let lib_by_name = &self.lib_by_name;
+        let leads_of = |lib: bool, lib_leads: &mut HashSet<String>, file_leads: &mut HashSet<String>, name: &str| {
+            if lib {
+                lib_leads.insert(name.to_string());
+            } else {
+                file_leads.insert(name.to_string());
+                if lib_by_name.contains_key(name) {
+                    lib_leads.insert(name.to_string());
+                }
+            }
+        };
+        let sees_lib_only = |d: &super::eval::NameDef| d.lib && !d.in_program;
+        for &r in roots {
+            leads_of(self.defs[r].lib, &mut lib_leads, &mut file_leads, &self.defs[r].name);
+        }
         loop {
             let mut more = false;
             for (i, d) in self.defs.iter().enumerate() {
-                if i != root && !leads.contains(&d.name) && mentions[i].iter().any(|n| leads.contains(n)) {
-                    leads.insert(d.name.clone());
+                let own = if d.lib { &lib_leads } else { &file_leads };
+                if roots.contains(&i) || own.contains(&d.name) {
+                    continue;
+                }
+                if mentions[i].iter().any(|n| lib_leads.contains(n) || (!sees_lib_only(d) && file_leads.contains(n))) {
+                    leads_of(d.lib, &mut lib_leads, &mut file_leads, &d.name);
                     more = true;
                 }
             }
@@ -220,12 +289,17 @@ impl Ev {
                 break;
             }
         }
-        (0..self.defs.len()).filter(|&i| i != root && leads.contains(&self.defs[i].name)).collect()
+        (0..self.defs.len())
+            .filter(|&i| {
+                let own = if self.defs[i].lib { &lib_leads } else { &file_leads };
+                !roots.contains(&i) && own.contains(&self.defs[i].name)
+            })
+            .collect()
     }
 
     /// The names worked out again each round (and the log) that a literal's statements, but
     /// those a copy replaced (`skip`), mention: what a struct of it is depends on their values.
-    pub fn reset_mentioned(&self, lit: &Lit, skip: &BTreeSet<String>) -> std::rc::Rc<Vec<usize>> {
+    pub fn reset_mentioned(&self, lit: &Lit, skip: &BTreeSet<String>, env: &Env) -> std::rc::Rc<Vec<usize>> {
         if self.vol.round == 0 {
             return Default::default();
         }
@@ -236,7 +310,7 @@ impl Ev {
         let mut found: Vec<usize> = Vec::new();
         let names = &self.vol.reset_names;
         // the names its statements use, but its own fields and the names its arms and `for`s
-        // make (`same`'s `a` is its field, not a receiver named `a`)
+        // make (`same`'s `a` is its field, not a name `a` of the program)
         let bound: BTreeSet<String> = lit.written.iter().cloned().collect();
         let mut free = BTreeSet::new();
         for st in &lit.stmts {
@@ -254,9 +328,13 @@ impl Ev {
         for c in &lit.copies {
             super::strict::free_in(c, &bound, &mut free);
         }
+        // (a literal of the library sees the library's names alone; one of the program sees
+        // a name of the program before the library's of the same spelling)
+        let lib = super::eval::in_library(env);
         for n in &free {
             if let Some(is) = names.get(n) {
-                found.extend(is);
+                let file_has = !lib && self.by_name.contains_key(n);
+                found.extend(is.iter().filter(|&&i| if lib { self.defs[i].lib } else if file_has { !self.defs[i].lib } else { true }));
             }
         }
         found.sort_unstable();
@@ -275,10 +353,70 @@ impl Ev {
     /// forgotten to be worked out again. (What else `t` read that changes with the log, it read
     /// through those, or through names its key holds the values of.)
     pub fn twin_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
-        let fields: Vec<String> = match t.root_fields.borrow().as_ref() {
-            Some(fs) => fs.to_vec(),
-            None => return true,
-        };
+        self.own_still(t, span) && self.held_still(t, span, 0)
+    }
+
+    /// Whether the values a twin `t` kept from an earlier round has worked out are the values
+    /// still: each struct its fields hold (not deeper than `HELD_DEPTH`) whose own work read
+    /// the log is the value still (`own_still`). (A list's rows, each a thing whose input
+    /// grew, held by a thing whose own input did not.) Looked at once a round for each struct.
+    fn held_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span, depth: u32) -> bool {
+        let round = self.vol.round;
+        if t.kept_round.get() == round || t.still_round.get() == round || depth > HELD_DEPTH {
+            return true;
+        }
+        t.still_round.set(round);
+        let held: Vec<V> = t.memo.borrow().values().filter_map(|s| match s {
+            Slot::Done(v) => Some(v.clone()),
+            _ => None,
+        }).collect();
+        let still = held.iter().all(|v| self.value_still(v, span, depth));
+        if !still {
+            t.still_round.set(0);
+        }
+        still
+    }
+
+    fn value_still(&mut self, v: &V, span: proc_macro2::Span, depth: u32) -> bool {
+        match v {
+            V::Struct(s) => {
+                let s = s.twin.borrow().clone().unwrap_or_else(|| s.clone());
+                if s.kept_round.get() == self.vol.round || s.still_round.get() == self.vol.round {
+                    return true;
+                }
+                self.own_unchanged(&s, span) && self.held_still(&s, span, depth + 1)
+            }
+            V::List(l) => l.items.iter().all(|x| self.value_still(x, span, depth + 1)) && l.tail.as_ref().is_none_or(|x| self.value_still(x, span, depth + 1)),
+            _ => true,
+        }
+    }
+
+    /// Whether `t`'s own fields that read the log are what it holds (nothing is changed: a
+    /// value held by another is that value, whatever round it is of).
+    fn own_unchanged(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
+        let fields = log_fields(t);
+        for f in fields {
+            let held = match t.memo.borrow().get(&f) {
+                Some(Slot::Done(v)) => v.clone(),
+                _ => return false,
+            };
+            self.vol_push();
+            let now = self.field_statements(t, &f, span, false);
+            self.vol_pop_alone();
+            match now {
+                Ok(now) if self.same_kept(&held, &now, 0) => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// `twin_still` for `t`'s own fields that read the log.
+    fn own_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
+        let fields = log_fields(t);
+        if fields.is_empty() {
+            return true;
+        }
         let mut now_all = Vec::new();
         let mut changed = false;
         for f in fields {
@@ -306,7 +444,14 @@ impl Ev {
         let roots: Vec<String> = now.iter().map(|(f, _)| f.clone()).collect();
         let given = t.key_given.borrow().clone();
         let reads = t.read_log.borrow();
-        let others = t.memo.borrow().keys().any(|f| !roots.contains(f) && !given.contains(f) && reads.as_ref().is_some_and(|r| r.contains(f)));
+        // (nor a struct one of them holds: made from this value's fields, it reads them, the
+        // ones worked out again included, when its own fields are worked out, later: a
+        // a thing's piece reading its `steps`)
+        let others = t.memo.borrow().iter().any(|(f, slot)| {
+            !roots.contains(f)
+                && !given.contains(f)
+                && (reads.as_ref().is_some_and(|r| r.contains(f)) || matches!(slot, Slot::Done(V::Struct(_))))
+        });
         drop(reads);
         if others || now.iter().any(|(_, v)| v.is_never()) {
             return false;
@@ -347,6 +492,12 @@ impl Ev {
             return none;
         }
         let Some(sig) = env_sig(env) else { return none };
+        // (a struct around that reads an input or a topic itself is made of the same pieces
+        // in another round and holds other steps: what the walk made of its fields is not
+        // what it makes now, `Recurrence`' `history`)
+        if reads_root_around(env) {
+            return none;
+        }
         let key = (f as *const ast::For as usize, sig);
         let Some(walks) = self.vol.walks.get(&key) else { return none };
         let walks: Vec<std::rc::Rc<Walked>> = walks.clone();
@@ -374,7 +525,7 @@ impl Ev {
         }
         let Some(sig) = env_sig(env) else { return };
         let key = (f as *const ast::For as usize, sig);
-        if read_log {
+        if read_log || reads_root_around(env) {
             self.vol.walks.remove(&key);
             return;
         }
@@ -446,12 +597,18 @@ impl Ev {
     }
 
     /// Whether two structs are made of the same pieces: the same literals seen from the same
-    /// scopes, and the same values given.
+    /// scopes, and the same values given. (A literal that mentions a name worked out again
+    /// each round is of its round, as in a key, `twins.rs`: two structs of it are not told
+    /// the same here.)
     fn same_pieces(&self, a: &StructV, b: &StructV, depth: u32) -> bool {
         a.pieces.len() == b.pieces.len()
             && a.pieces.iter().zip(&b.pieces).all(|(p, q)| match (p, q) {
                 (Piece::Lit { lit: l1, skip: s1, env: e1, copied: c1, .. }, Piece::Lit { lit: l2, skip: s2, env: e2, copied: c2, .. }) => {
-                    std::rc::Rc::ptr_eq(l1, l2) && std::rc::Rc::ptr_eq(e1, e2) && c1 == c2 && (std::rc::Rc::ptr_eq(s1, s2) || s1 == s2)
+                    std::rc::Rc::ptr_eq(l1, l2)
+                        && std::rc::Rc::ptr_eq(e1, e2)
+                        && c1 == c2
+                        && (std::rc::Rc::ptr_eq(s1, s2) || s1 == s2)
+                        && self.reset_mentioned(l1, s1, e1).is_empty()
                 }
                 (Piece::Given { name: n1, val: v1 }, Piece::Given { name: n2, val: v2 }) => n1 == n2 && self.same_kept(v1, v2, depth + 1),
                 (Piece::Provided { name: n1, op: o1 }, Piece::Provided { name: n2, op: o2 }) => n1 == n2 && o1 == o2,
@@ -459,6 +616,43 @@ impl Ev {
                 _ => false,
             })
     }
+}
+
+/// The fields of `t` worked out again to know whether it is the value still in a later round:
+/// those whose own work read an input or a topic (`StructV::root_fields`), and those whose
+/// work read anything that follows from the log and that hold no struct. (A field that read
+/// the log through a struct it does not hold, `f"{incs.len}"`, whose text is worked out by a
+/// struct of its own, has nothing else to be looked at by: what it holds is a plain value.)
+fn log_fields(t: &StructV) -> Vec<String> {
+    fn plain(v: &V) -> bool {
+        match v {
+            V::Val(_) => true,
+            V::List(l) => l.items.iter().all(plain) && l.tail.as_ref().is_none_or(|x| plain(x)),
+            _ => false,
+        }
+    }
+    let mut fields: Vec<String> = t.root_fields.borrow().as_ref().map(|fs| fs.to_vec()).unwrap_or_default();
+    if let Some(reads) = t.read_log.borrow().as_ref() {
+        let given = t.key_given.borrow();
+        let memo = t.memo.borrow();
+        let mut more: Vec<String> = reads
+            .iter()
+            .filter(|f| !fields.contains(f) && !given.contains(f) && matches!(memo.get(f.as_str()), Some(Slot::Done(v)) if plain(v)))
+            .cloned()
+            .collect();
+        more.sort();
+        fields.extend(more);
+    }
+    fields
+}
+
+/// Whether a struct whose braces `env` is in reads an input or a topic itself
+/// (`StructV::root_fields`).
+fn reads_root_around(env: &Env) -> bool {
+    structs_around(env).iter().any(|s| {
+        let t = s.twin.borrow().clone().unwrap_or_else(|| s.clone());
+        s.root_fields.borrow().is_some() || t.root_fields.borrow().is_some()
+    })
 }
 
 /// The structs whose braces `env` is in, innermost first.

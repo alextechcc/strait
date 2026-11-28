@@ -8,7 +8,7 @@
 //! - [`Kind::Events`]: a program on events (book: State, "In Rust") is its `App`, made at the
 //!   first run and handed one event a run; the answer is what it sent outside
 //!   (`targets/runners/events.rs`).
-//! - [`Kind::Page`], [`Kind::Sources`]: named, not built here yet.
+//! - [`Kind::Sources`]: named, not built here yet.
 //!
 //! Which kinds fit is read from the expansion ([`facts`]): whether it has an `App`. Never from
 //! how a name is spelt. Each cell is written to match a hand-written target in
@@ -189,21 +189,20 @@ pub struct Extra {
 /// A kind of runner: what is kept from one run to the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// A program on events: its `App`, made once and handed one event a run.
+    /// A program on events: its `App`, made once and handed one event a run. A page is a
+    /// program on events like any other (clicks come in, the page's commands go out to
+    /// `browser`): it has no kind of its own.
     Events,
-    /// A page of the HTML library that keeps state (run by the notebook, `live.rs`).
-    Page,
     /// Values a struct gets from outside as the program runs (`get`, book: Rust).
     Sources,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Events, Kind::Page, Kind::Sources];
+    pub const ALL: [Kind; 2] = [Kind::Events, Kind::Sources];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Events => "Events",
-            Kind::Page => "Page",
             Kind::Sources => "Sources",
         }
     }
@@ -256,7 +255,7 @@ pub enum Fit {
     No(String),
 }
 
-/// Each kind, in the order the automatic choice tries them (Events, Page, Sources), with
+/// Each kind, in the order the automatic choice tries them (Events, Sources), with
 /// whether it fits.
 pub fn kinds(_runs: &[Runs], facts: &Facts) -> Vec<(Kind, Fit)> {
     Kind::ALL
@@ -264,8 +263,7 @@ pub fn kinds(_runs: &[Runs], facts: &Facts) -> Vec<(Kind, Fit)> {
         .map(|k| {
             let fit = match k {
                 Kind::Events if facts.app.is_some() => Fit::Fits,
-                Kind::Events => Fit::No("the program has no thing that receives or sends events (a `Receiver` or a `Sender`)".into()),
-                Kind::Page => Fit::No("a page that keeps state is run by the notebook itself; its Rust form is not built yet".into()),
+                Kind::Events => Fit::No("the program takes no event: it has no input (a list of events nothing narrows, on a thing) and no topic".into()),
                 Kind::Sources => Fit::No("not built yet".into()),
             };
             (k, fit)
@@ -278,10 +276,10 @@ pub fn auto(kinds: &[(Kind, Fit)]) -> Option<Kind> {
     kinds.iter().find(|(_, f)| *f == Fit::Fits).map(|(k, _)| *k)
 }
 
-/// The Events cell: the program's `App`, made at the first run and handed one event a run
-/// (`tests/targets/runners/events.rs`).
+/// The Events cell: the program's `App`, made at the first run and handed one event a run,
+/// what it sends outside collected from its callbacks (`tests/targets/runners/events.rs`).
 fn events_cell(app: &AppRun) -> Result<String, String> {
-    let handled = if app.refuses { quote!(program.handle(event).map_err(|e| e.to_string())?) } else { quote!(program.handle(event)) };
+    let handled = if app.refuses { quote!(program.handle(event, &mut |o| sent.push(o)).map_err(|e| e.to_string())?;) } else { quote!(program.handle(event, &mut |o| sent.push(o));) };
     let file = quote! {
         use graph_ui::runner;
         use notebook::{In, Out};
@@ -296,14 +294,9 @@ fn events_cell(app: &AppRun) -> Result<String, String> {
         impl App {
             /// `event` is handed in; the answer is what the program sent outside.
             pub fn run(&mut self, event: In) -> Result<Vec<Out>, String> {
-                let (program, mut sent) = match &mut self.program {
-                    Some(p) => (p, Vec::new()),
-                    None => {
-                        let (p, start) = notebook::App::new();
-                        (self.program.insert(p), start)
-                    }
-                };
-                sent.extend(#handled);
+                let program = self.program.get_or_insert_with(notebook::App::new);
+                let mut sent = Vec::new();
+                #handled
                 Ok(sent)
             }
         }
@@ -362,10 +355,10 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
         Some(Kind::Events) => {
             return match &facts.app {
                 Some(app) => events_cell(app),
-                None => Err("the program has no thing that receives or sends events".into()),
+                None => Err("the program takes no event: it has no input and no topic".into()),
             };
         }
-        Some(k @ (Kind::Page | Kind::Sources)) => return Err(format!("the {} runner is not built yet", k.name())),
+        Some(k @ Kind::Sources) => return Err(format!("the {} runner is not built yet", k.name())),
         None => {}
     }
 

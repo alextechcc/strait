@@ -419,6 +419,8 @@ impl std::hash::Hasher for FxHasher {
 
 /// A map hashed with [`FxHasher`].
 pub type FastMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
+/// A set hashed with [`FxHasher`].
+pub type FastSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
 
 pub struct StructV {
     pub pieces: Vec<Piece>,
@@ -453,6 +455,10 @@ pub struct StructV {
     pub state_read_log: Cell<bool>,
     /// The fields whose own work read the event runtime's log itself (`vol.rs`, `twin_still`).
     pub root_fields: RefCell<Option<Box<Vec<String>>>>,
+    /// The round of the event runtime's log it was kept for its twins in, and the last round
+    /// it was found to be the value still (`vol.rs`, `twin_still`).
+    pub kept_round: Cell<u64>,
+    pub still_round: Cell<u64>,
 }
 
 /// A place in the program, the root of the ids made there (book, "Identity"): one per
@@ -462,6 +468,14 @@ pub struct Place {
     pub key: u64,
     /// How it is shown: `shopping`, `app → todos`; `_` for a value with no name.
     pub name: String,
+}
+
+impl Place {
+    /// Whether the place is named by its path from a statement (`eval.rs`, `new_place`: the
+    /// same in every compile of the program), not one of a value with no place of its own.
+    pub fn named(&self) -> bool {
+        self.key & (1 << 63) != 0
+    }
 }
 
 /// One `A: B` a struct value was made by: its pieces `start..mid` came from `A`, and
@@ -584,6 +598,8 @@ impl StructV {
             read_log: RefCell::new(None),
             state_read_log: Cell::new(false),
             root_fields: RefCell::new(None),
+            kept_round: Cell::new(0),
+            still_round: Cell::new(0),
         });
         let n = made.1.get();
         made.1.set(n + 1);

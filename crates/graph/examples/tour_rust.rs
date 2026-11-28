@@ -33,21 +33,26 @@ pub fn run() -> String {
     )
     .unwrap();
 
-    // `counter`: a program on events. `App::new()` hands in the start (the counter steps on
-    // `Init` and sends what it shows); each `handle` hands in one event and answers with
-    // what the program sent outside.
-    let shown = |sent: Vec<Out>| -> String {
-        sent.iter().map(|Out::Shown { count, big }| format!("count {count}, big = {big}")).collect::<Vec<_>>().join("; ")
+    // `counter`: a program on events. `App::new()` makes it (before any click nothing is
+    // sent, so there is no `start` to call); each `handle` hands one event into the counter and
+    // gives what the program sends outside to the callback: `Shown` after each click.
+    let shown = |sent: &[Out]| -> String {
+        sent.iter()
+            .map(|Out::Shown(s)| format!("count {}, big = {}", s.count, s.big))
+            .collect::<Vec<_>>()
+            .join("; ")
     };
-    let (mut app, start) = App::new();
-    writeln!(out, "at the start: {}", shown(start)).unwrap();
+    let mut app = App::new();
+    writeln!(out, "at the start: 0 sent").unwrap();
     for n in [3, 50, 47, 1] {
-        let sent = app.handle(In::Click { to: To::Counter, n });
-        writeln!(out, "{n} clicks: {}", shown(sent)).unwrap();
+        // `n` clicks, one event each; what the last sent
+        let mut sent = Vec::new();
+        for _ in 0..n {
+            sent.clear();
+            app.handle(In::Counter(Click), &mut |o| sent.push(o));
+        }
+        writeln!(out, "{n} clicks: {}", shown(&sent)).unwrap();
     }
-    // a click sent to a channel nobody listens to is heard by nobody
-    let sent = app.handle(In::Click { to: To::Topic("all".into()), n: 5 });
-    writeln!(out, "5 clicks to \"all\": {} sent", sent.len()).unwrap();
     out
 }
 

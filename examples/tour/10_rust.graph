@@ -14,7 +14,7 @@
 //!   `crates/graph/examples/tour_rust.rs`);
 //! - `cargo graph expand examples/tour/10_rust.notebook`: the Rust the compiler writes;
 //! - `cargo graph run examples/tour/10_rust.graph`: the counter in a terminal, one event a
-//!   line (`Click: { to: counter, n: 3 }`).
+//!   line (`Click: { to: counter }`).
 //!
 //! ## Inputs and outputs
 //!
@@ -27,29 +27,26 @@ export scale;
 
 //! ## A thing that remembers
 //!
-//! A `Machine` is a value that follows from itself one event earlier: `before` is the
-//! value the event arrived to, `event` the event, and `Init`'s arm the start. `counter` is
-//! a thing (`{ id }`) that receives what is sent to it, and sends `Shown` to `screen`, a
-//! thing outside the program, after each step. In Rust the program is one `App`:
-//! `App::new()` hands in the start, `app.handle(In::Click { to: To::Counter, n: 3 })` one
-//! event, and each answers with what was sent outside.
+//! `counter` is a thing that handles events (an `EventHandler` with an `id`): it hears
+//! `Click`s (`receive`), and `received`, every click it heard, newest first, is what Rust
+//! hands it. Its count is how many clicks it has heard, round again after 99; at each click
+//! it sends `Shown` to `screen`, a thing outside the program (`send`; before any click,
+//! `receive` is `None` and it sends nothing). In Rust the program is one `App`: `App::new()`
+//! makes it, `app.handle(In::Counter(Click), &mut out)` hands it one click, and what it
+//! sends outside goes to `out` (one method per kind: `out.shown(Shown { … })`).
 
-Click:  { id, n: Int32 };                 // handed in by Rust: `n` clicks
-Shown:  { id, count: Int64, big: Bool };  // sent out after each step
+Click:  { id };                           // handed in by Rust
+Shown:  { id, count: Int64, big: Bool };  // sent out after each click
 screen: Entity: { id };                   // outside the program: where Rust shows it
 
 /// A count of clicks, from 0 to 99 and round again.
-Counter: Machine: Sender: {
-    on: [Click],
-    { count: Int64 }: match event {
-        Init => { count: 0 },
-        // after 99 it starts again at 0
-        c: Click => { count: (before.count + c.n) % 100 },
-    },
-    big:        count > 50,
-    events_out: [Shown: { to: screen, count, big }],
+Counter: EventHandler: {
+    receive: Click,
+    count:   received.len % 100,
+    big:     count > 50,
+    send:    match receive { None => None, _ => Shown: { to: screen, count, big } },
 };
-counter: Counter: Receiver: { id };
+counter: Counter: { id };
 
 //! ## Trying them here
 //!
@@ -62,16 +59,12 @@ try_scale: scale: { a: 1.5f64, b: 1f64 };
 //! try_scale.triple
 //! ```
 //!
-//! A machine is tried with a history written out: `Init` comes first, then each event.
-//! Two clicks and then 99 more go round to 1, and the count one event before was 2. (Read
-//! in parentheses, the tried counter is a value, not a thing of the program that sends.)
+//! A counter is tried with what it received written out: a hundred and two clicks go round
+//! to 2.
 
-try_count: (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).count;
-
-try_before: (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).before.count;
+try_count: (Counter: { received: [Click; 102] }).count;
 
 //! ```
 //! try_count
-//! try_before
-//! (Counter: { events_in: [Click: { n: 60 }] }).big
+//! (Counter: { received: [Click; 60] }).big
 //! ```

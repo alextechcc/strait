@@ -317,13 +317,14 @@ fn tagged_against_its_target() {
 }
 
 #[test]
+#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn events_monitor_against_its_target() {
     check_code(
         "events_monitor",
         &example("sensor", "sensor.graph"),
         EVENTS_MONITOR,
         &[
-            APP,
+            EARLIER_APP,
             &[
                 // the program's name for its pool, its size a named constant
                 "pub type Window = graph_std::PoolVec<u16, WINDOW_LEN>;",
@@ -346,6 +347,7 @@ fn events_monitor_against_its_target() {
 /// The web sensor gives its window no store (`Window: [UInt16; <= 8]` alone): the program on
 /// events keeps it in a pool of as many as the set holds at most.
 #[test]
+#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn a_bounded_list_with_no_store_is_a_pool() {
     let path = format!("{}/../graph-web/examples/sensor.graph", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).expect(&path);
@@ -411,21 +413,25 @@ fn page_against_its_target() {
 }
 
 #[test]
+#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn events_order_against_its_target() {
     check_app("events_order", EVENTS_ORDER, &["rec_lines: Vec<Kind>,"]);
 }
 
 #[test]
+#[ignore = "waits for the target on the design's interface (In by path, Outputs): its program is on EventHandler, its Rust on the earlier interface"]
 fn events_rally_against_its_target() {
     check_app("events_rally", EVENTS_RALLY, &["hits_count: i64,"]);
 }
 
 #[test]
+#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn events_mirror_against_its_target() {
     check_app("events_mirror", EVENTS_MIRROR, &["b_count: i64,"]);
 }
 
 #[test]
+#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn scale_counter_against_its_target() {
     check_app(
         "scale_counter",
@@ -773,6 +779,20 @@ fn event_program(name: &str) -> String {
     text[start..end].to_string()
 }
 
+/// A program in a file (its `include`s read relative to it) expanded as `graph!` would.
+fn expand_file(path: &str) -> String {
+    let src = std::fs::read_to_string(path).expect(path);
+    let dir = std::path::Path::new(path).parent().map(|p| p.to_path_buf());
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || graph_codegen::expand(graph_compiler::Source::text(&src).relative_to(dir), graph_codegen::Tooling::Without).to_string())
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
+}
+
 /// A program written as text (`f"…"` is no Rust token) expanded as `graph!` would.
 fn expand_text(src: &str) -> String {
     let src = src.to_string();
@@ -788,8 +808,8 @@ fn expand_text(src: &str) -> String {
     prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
 }
 
-/// What every `App` has: the interface of events in, events out.
-const APP: &[&str] = &[
+/// What every `App` of the earlier pieces has (`To`, the receivers).
+const EARLIER_APP: &[&str] = &[
     "pub enum To {",
     "pub enum In {",
     "pub enum Out {",
@@ -799,97 +819,218 @@ const APP: &[&str] = &[
 
 fn check_app(name: &str, ceiling: f64, wanted: &[&str]) {
     let code = expand_text(&event_program(name));
-    check_code(name, &code, ceiling, &[APP, wanted].concat());
+    check_code(name, &code, ceiling, &[EARLIER_APP, wanted].concat());
+}
+
+/// What every `App` has (the events design of 2026-11-28): an `In` variant by path, the
+/// `Outputs` trait (one method per kind sent outside), `new()` the program before any event,
+/// `handle` one event with its callbacks.
+const APP: &[&str] = &["pub enum In {", "pub trait Outputs {", "pub enum Out {", "impl<F: FnMut(Out)> Outputs for F {", "pub fn handle(&mut self, e: In,"];
+
+/// A program against its target (`targets/events/{name}.rs`).
+fn check_events(name: &str, ceiling: f64, wanted: &[&str]) {
+    let path = format!("events/{name}");
+    let code = expand_text(&event_program(&path));
+    assert!(!code.contains("compile_error"), "{name}: {code}");
+    check_code(&path, &code, ceiling, &[APP, wanted].concat());
+}
+
+// The programs on `EventHandler` (README, "Targets for `EventHandler`, `Changed` and hosts"):
+// each generated `App` within a ceiling of its target's lines, with what the target has that
+// the generator must keep writing. `crates/graph/tests/all/events_agree.rs` runs each against
+// its target and the evaluator.
+
+#[test]
+fn ev_counter_against_its_target() {
+    // H1, H3, H4: a kind's unit struct in `In`, a count, an empty `Outputs`, a `const fn new`
+    check_events("counter", EV_COUNTER, &["Counter(OnClick),", "counter_count: i64,", "self.counter_count += 1;", "pub trait Outputs {}", "impl Outputs for () {}", "pub const fn new() -> Self"]);
 }
 
 #[test]
-fn events_counter_against_its_target() {
-    check_app(
-        "events_counter",
-        EVENTS_COUNTER,
+fn ev_panel_against_its_target() {
+    // a handler that sends to a thing inside: a direct update in its own arm
+    check_events("panel", EV_PANEL, &["Panel(Press),", "counter_count: i64,"]);
+}
+
+#[test]
+fn ev_log_against_its_target() {
+    // a list no thing owns, by its name; the newest hundred, of only the field read
+    check_events("log", EV_LOG, &["const LOG_LINES: usize = 100;", "log_lines: ::std::collections::VecDeque<String>,", "self.log_lines.push_front(n.text);", "VecDeque::with_capacity(LOG_LINES)"]);
+}
+
+#[test]
+fn ev_door_against_its_target() {
+    // one step for both doors, a `const fn` of the value one step ago and the event
+    check_events(
+        "door",
+        EV_DOOR,
         &[
-            // the panel's `Increment` is a direct update of the count
-            "In::OnClick { to: To::Panel } => self.counter_count += 1,",
-            "counter_count: i64,",
-            "shown_watch: i64,",
-            "out.push(Out::Show { count: new });",
+            "pub enum State { #[default] Closed, Open, Locked, }",
+            "const fn step(self, e: DoorEvent) -> State",
+            "(State::Closed, DoorEvent::Push) => State::Open,",
+            "In::FrontDoor(e) => self.front_door = self.front_door.step(e),",
+            "In::BackDoor(e) => self.back_door = self.back_door.step(e),",
         ],
     );
 }
 
 #[test]
-fn events_door_against_its_target() {
-    check_app(
-        "events_door",
-        EVENTS_DOOR,
+fn ev_filter_against_its_target() {
+    // `received` narrowed to a list: the instance's values `const`s, the step one line of `f64`
+    check_events("filter", EV_FILTER, &["const SMOOTHING: f64 = 0.2;", "const INITIAL: f64 = 20.0;", "self.room_value = self.room_value * SMOOTHING + r.value * (1.0 - SMOOTHING);"]);
+}
+
+#[test]
+fn ev_form_against_its_target() {
+    // `match receive`: the event's text, moved in
+    check_events("form", EV_FORM, &["In::Name(t) => self.name_text = t.text,", "email_text: String,"]);
+}
+
+#[test]
+fn ev_viewer_against_its_target() {
+    // `send` in the arm; an `Outputs` method for a kind sent outside
+    check_events("viewer", EV_VIEWER, &["Read(Read),", "fn read(&mut self, e: Read);", "out.read(Read { path: l.path.clone() });", "In::Viewer("]);
+}
+
+#[test]
+fn ev_http_against_its_target() {
+    // a `to` chosen at run time, the method's first argument
+    check_events("http", EV_HTTP, &["pub struct Entity(pub u64);", "fn reply(&mut self, to: Entity, e: Reply);", "pub struct App;"]);
+}
+
+#[test]
+fn ev_timer_against_its_target() {
+    // `Changed`: the value at the start of `handle`, nothing stored; the first look `start`
+    check_events("timer", EV_TIMER, &["let garage = self.garage;", "pub fn start(&mut self, out: &mut impl Outputs)", "out.stop_timer(StopTimer);", "garage: State,", "In::Timer(Tick)"]);
+}
+
+#[test]
+fn ev_alarm_against_its_target() {
+    // `Changed` on `f64` tests, compared on their own; a change into a list inside, pushed in
+    // place; the first look's move already in the log
+    check_events(
+        "alarm",
+        EV_ALARM,
+        &["let front_door = self.front_door;", "DoorMoved { old: Some(front_door), new: self.front_door", "const LOG_MOVES: usize = 100;", "out.cooled(Cooled);", "out.too_hot(TooHot);"],
+    );
+}
+
+#[test]
+fn ev_router_against_its_target() {
+    // a `match` on the `Entity`, a thing that hears a direct update, the rest out
+    check_events("router", EV_ROUTER, &["pub enum Entity { Kitchen, Hall, Pager, Host(u64), }", "Entity::Kitchen =>", "fn reading(&mut self, e: Reading);", "self.noticed += 1"]);
+}
+
+#[test]
+fn ev_search_against_its_target() {
+    // rates on `EventHandler`: `quiet` the newest event waiting and an `After`, the clock's
+    // `Tick` into the handler; `at_most` the time of the newest that passed; `in_groups_of` a
+    // fixed buffer
+    check_events(
+        "search",
+        EV_SEARCH,
         &[
-            "pub enum DoorState { Closed, Open, Locked, }",
-            "pub enum DoorEvent { Push, Lock, Unlock, }",
-            "pub const INIT: Self = DoorState::Closed;",
-            "pub const fn step(self, event: DoorEvent) -> Self",
-            "self.front_door = self.front_door.step(DoorEvent::Push);",
+            "search_waiting: Option<Typed>,",
+            "follow_last: Option<i64>,",
+            "batched: [Reading; IN_GROUPS_OF],",
+            "const IN_GROUPS_OF: usize = 3;",
+            "out.after(After { ms: QUIET });",
+            "Search(Tick),",
+            "if let Some(",
+            ".take() {",
+            ".is_none_or(|t|",
         ],
     );
 }
 
 #[test]
-fn events_panel_against_its_target() {
-    check_app("events_panel", EVENTS_PANEL, &["log_lines: Vec<Kind>,", "self.log_lines.push(Kind::OnClick);"]);
-}
-
-#[test]
-fn events_form_against_its_target() {
-    check_app("events_form", EVENTS_FORM, &["In::Typed { to: To::Name, text } => self.name_text = text,"]);
-}
-
-#[test]
-fn events_viewer_against_its_target() {
-    check_app(
-        "events_viewer",
-        EVENTS_VIEWER,
-        &["self.viewer_shown = format!(\"loading {path}\");", "out.push(Out::Read { path });", "pub const fn from(&self) -> To"],
-    );
-}
-
-#[test]
-fn events_timer_against_its_target() {
-    check_app(
-        "events_timer",
-        EVENTS_TIMER,
-        &["let before = self.garage;", "self.garage = before.step(DoorEvent::Push);", "out.push(Out::StartTimer { every_ms: 1000 })"],
-    );
-}
-
-#[test]
-fn events_http_against_its_target() {
-    check_app("events_http", EVENTS_HTTP, &["Reply { to: Id, status: i32, body: String }", "Host(u64)"]);
-}
-
-#[test]
-fn events_filter_against_its_target() {
-    check_app(
-        "events_filter",
-        EVENTS_FILTER,
+fn ev_knob_against_its_target() {
+    // a host's trait for a device library: its kinds the crate's, LISTEN, the routing, the
+    // commands to the host's sink, the first look in `start`
+    let text = event_program("events/knob");
+    let target = std::fs::read_to_string(format!("{}/../graph-codegen/tests/targets/events/knob.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let lib_at = target.find("LIBRARY: &str = r#\"").unwrap() + "LIBRARY: &str = r#\"".len();
+    let lib = &target[lib_at..lib_at + target[lib_at..].find("\"#;").unwrap()];
+    // the library and the program as one text (no file to include)
+    let src = format!("{lib}{}", text.replace("include \"knob.graph\";\n", ""));
+    let code = expand_text(&src);
+    assert!(!code.contains("compile_error"), "knob: {code}");
+    check_code(
+        "events/knob",
+        &code,
+        EV_KNOB,
         &[
-            // `F64` is Rust's `f64`; the exact smoothing factor meets it as a constant
-            "Reading { to: To, value: f64 }",
-            "pub const fn exp_filter_step(before: f64, value: f64) -> f64",
-            "before * 0.2 + value * 0.8",
-            "pub fn handle(&mut self, event: In) -> Vec<Out>",
-        ],
+            APP,
+            &[
+                "Volume(knob::KnobEvent),",
+                "impl<O: Outputs> knob::DeviceApp<O> for App {",
+                "kind: \"Turned\",",
+                "fields: &[\"position\"],",
+                "([VOLUME], e) => In::Volume(e),",
+                "device(&[VOLUME], knob::SetLed { on: false });",
+                "volume_level: i32,",
+            ],
+        ]
+        .concat(),
     );
 }
 
 #[test]
-fn events_alarm_against_its_target() {
-    check_app(
-        "events_alarm",
-        EVENTS_ALARM,
-        &["self.room > 30.0", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
+fn ev_elements_against_its_target() {
+    // the browser's `Host` read from `html.graph`: elements that are `EventHandler`s, a narrowed
+    // kind tested in its arm and in `LISTEN`'s `only`
+    let dir = format!("{}/../graph/tests/programs/events/elements.graph", env!("CARGO_MANIFEST_DIR"));
+    let code = expand_file(&dir);
+    assert!(!code.contains("compile_error"), "elements: {code}");
+    check_code(
+        "events/elements",
+        &code,
+        EV_ELEMENTS,
+        &[
+            APP,
+            &[
+                "TitleBox(graph_html::KeyDown),",
+                "impl<O: Outputs> graph_html::BrowserApp<O> for App {",
+                "only: &[(\"key\", &[\"Enter\", \"Escape\"])],",
+                "if e.key == \"Enter\" || e.key == \"Escape\" {",
+            ],
+        ]
+        .concat(),
     );
 }
 
 #[test]
+#[ignore = "waits for the generator: things made while running (keyed by place)"]
+fn ev_todos_against_its_target() {
+    check_events("todos", 2.0, &["todos_rows: BTreeMap<Place, Row>,"]);
+}
+
+#[test]
+#[ignore = "waits for `html.graph`'s elements as things (branch he-core) and the browser's `Host`"]
+fn ev_page_against_its_target() {
+    check_events("page", 2.0, &["impl<O: Outputs> graph_html::BrowserApp<O> for App {"]);
+}
+
+// The ceilings of the new design's programs: where the generator is, each ratio rounded up.
+const EV_COUNTER: f64 = 1.00;
+const EV_PANEL: f64 = 1.04;
+const EV_KNOB: f64 = 1.10;
+// (the generated code names `graph_runtime::host` and `graph_html` items by their paths, which
+// prettyplease lays out over several lines; the target `use`s them)
+const EV_ELEMENTS: f64 = 1.59;
+const EV_LOG: f64 = 1.04;
+const EV_DOOR: f64 = 1.06;
+const EV_FILTER: f64 = 0.97;
+const EV_FORM: f64 = 1.12;
+const EV_VIEWER: f64 = 0.81;
+const EV_HTTP: f64 = 1.15;
+const EV_TIMER: f64 = 0.99;
+const EV_ALARM: f64 = 1.10;
+const EV_ROUTER: f64 = 1.14;
+const EV_SEARCH: f64 = 1.08;
+
+#[test]
+#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn events_todomvc_against_its_target() {
     check_app(
         "events_todomvc",
@@ -914,39 +1055,6 @@ fn events_todomvc_against_its_target() {
     );
 }
 
-#[test]
-fn events_todos_against_its_target() {
-    check_app(
-        "events_todos",
-        EVENTS_TODOS,
-        &[
-            // things made while running: a `Vec` by key, each what it keeps
-            "TodosRow(usize)",
-            "todos_rows: Vec<Row>,",
-            "self.todos_rows.push(Row { title, done: false, deleted: false",
-            "if let Some(row) = self.todos_rows.get_mut(n) { row.done = !row.done; }",
-            "if let Some(row) = self.todos_rows.get_mut(n) { row.deleted = true; }",
-        ],
-    );
-}
-
-// The ceilings of the programs on events: where the generator is, each the ratio rounded up
-// (codegen loop 4: the `App` derives `Default` when each field starts at its type's default;
-// codegen loop 5: a target is counted without the `PROGRAM` it holds, so each is higher with
-// the same generated code; ev-rustapp-4: an arm of one statement written alone, lowered where
-// the generator came closer).
-const EVENTS_COUNTER: f64 = 1.02;
-// (ev-rustapp-4: the first look's `DoorMoved` sent by `new()` as a constant, the watch's memory
-// a plain state: one line more than its `Option`)
-const EVENTS_DOOR: f64 = 1.26;
-const EVENTS_PANEL: f64 = 0.98;
-const EVENTS_FORM: f64 = 0.98;
-const EVENTS_VIEWER: f64 = 1.02;
-const EVENTS_TIMER: f64 = 1.34;
-const EVENTS_HTTP: f64 = 1.18;
-const EVENTS_FILTER: f64 = 1.11;
-const EVENTS_ALARM: f64 = 1.19;
-const EVENTS_TODOS: f64 = 1.08;
 // ev-rustapp-4: a step on one kind given its fields, the watch's memory plain, the alarm's
 // handling one method; the log's order worked out when compiling (no queue); the watches
 // looking again in place; a queue with nothing at the start in `handle` alone

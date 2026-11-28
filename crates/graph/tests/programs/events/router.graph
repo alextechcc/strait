@@ -1,0 +1,19 @@
+Alarm:   { id, level: Int32 };
+Reading: { id, room: Entity, celsius: Int32 };
+Note:    { id, text: Str };
+pager:   Entity: { id };
+
+Thermometer: EventHandler: { receive: Reading, celsius: match receive { r: Reading => r.celsius, None => None } };
+kitchen: Thermometer: { id };
+hall:    Thermometer: { id };
+
+notices: [Event; _];
+noticed: notices.len;
+
+incoming: [Event; _];
+route: EventHandler: { received: incoming, send: match receive {
+    None       => None,
+    a: Alarm   => { ..a, to: pager },
+    r: Reading => { ..r, to: r.room },
+    e          => { ..e, to: notices },
+} };

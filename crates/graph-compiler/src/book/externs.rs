@@ -193,14 +193,18 @@ impl Ev {
 /// A program that may name Rust items with `extern`, worked out: they are registered here
 /// (values of their Rust types are carried, and a Rust function's `value` waits for Rust),
 /// since the compiler has no Rust loaded (section 13, "Rust is the edge"). Its `export` lines
-/// are checked. (`crate::Source::evaluate`.)
+/// are checked. (`crate::Source::evaluate`; `over_inputs`: `crate::Source::over_inputs`.)
 pub(crate) fn compile_with_externs(
     program: ast::Program,
     dir: Option<&std::path::Path>,
     files: super::include::Files,
     noting_uses: bool,
+    over_inputs: bool,
 ) -> Result<super::BookProgram, super::Error> {
-    compile_with_externs_then(program, dir, files, noting_uses, super::Checks::All, |_| Ok(()))
+    compile_with_externs_then(program, dir, files, noting_uses, super::Checks::All, |ev| {
+        ev.choosing += over_inputs as u32;
+        Ok(())
+    })
 }
 
 /// `compile_with_externs`, with `then` run on the evaluator after the program's items are

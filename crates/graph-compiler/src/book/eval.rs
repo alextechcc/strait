@@ -106,6 +106,7 @@ fn leftmost(e: &ast::Expr) -> &ast::Expr {
 pub struct Ctx {
     pub lenient: u32,
     pub residual: u32,
+    pub over_set: u32,
     pub declare: u32,
     pub active: Vec<(usize, String)>,
 }
@@ -206,6 +207,11 @@ pub struct Ev {
     pub lenient: u32,
     /// Above zero inside the arm of a `match` decided as the program runs.
     pub residual: u32,
+    /// Above zero inside the arms of a `match` over a set kept as a set, with no symbol of its
+    /// own, each arm given its part (`split_set`, OPEN_QUESTIONS 123): a field of a definition
+    /// asked again there is asked of sets again, as inside a choice made as the program runs
+    /// (`again`).
+    pub over_set: u32,
     /// The next `for` walks for a struct (`{ e for p in s }`): a set that can be listed is
     /// walked in any order there, since a struct's fields have none.
     pub walk_in_braces: bool,
@@ -216,6 +222,9 @@ pub struct Ev {
     pub declare: u32,
     /// Fields being worked out: (literal, field).
     pub active: Vec<(usize, String)>,
+    /// Fields of struct values (the value's address, the field) whose question "is what this
+    /// value is given known in kind?" is being answered (`given_known_in_kind`).
+    pub in_kind: Vec<(usize, String)>,
     pub depth: u32,
     /// The deepest `depth` allowed now (`strict.rs` lowers it while deciding emptiness).
     pub depth_limit: u32,
@@ -273,6 +282,21 @@ pub struct Ev {
     /// run-time form (a component for each row): kept by the term that stands for the list,
     /// and worked out where that list is walked in its turn (`residual.rs`, `for_residual`).
     pub deferred_maps: HashMap<TermId, super::residual::DeferredMap>,
+    /// Walks of a range whose end arrives while the program runs (`[e for k in 0..xs.len]`),
+    /// kept by the term that stands for the list: a member at a position known is worked out
+    /// by itself, `e` for that `k` (`residual.rs`, `range_member`).
+    pub range_walks: HashMap<TermId, super::residual::RangeWalk>,
+    /// How many arms are being worked out with their facts known, and the fields worked out
+    /// meanwhile (`matching.rs`, `with_arm_facts`).
+    pub arm_scopes: u32,
+    /// The fields of structs that combine with themselves whose set is being built, and what
+    /// has been built so far (`build_from_itself`).
+    pub fixing: HashMap<(Vec<usize>, String), V>,
+    /// The facts the arm about to be taken is worked out with (`matching.rs`), and what the
+    /// arms being worked out say of lengths.
+    pub arm_known: Vec<(TermId, bool)>,
+    pub arm_lengths: Vec<(TermId, bool)>,
+    pub arm_memo: Vec<(std::rc::Weak<StructV>, String)>,
     /// The names of the program come first in `defs`; the library's follow.
     pub n_user: usize,
     /// Whether a list that ends fits a struct set, by (list, position, set): a list is asked
@@ -280,6 +304,16 @@ pub struct Ev {
     pub list_fits: HashMap<(usize, usize, Vec<usize>), (Weakly, Fit)>,
     /// The library's names, each to its definition (whether or not the program hides it).
     pub lib_by_name: HashMap<String, usize>,
+    /// The key of the library's `EventHandler` literal, once looked up (`inputs.rs`,
+    /// `receive_field`).
+    pub handler_key: Option<Option<usize>>,
+    /// The things that handle events whose hearing is being worked out (`inputs.rs`,
+    /// `hearing`), by address: their `receive` is what its statements say, not the event of a
+    /// step.
+    pub hearing: Vec<usize>,
+    /// The definitions (their literals' keys) whose values' run-time records are being made
+    /// (`residual.rs`, `record_term`).
+    pub recording: Vec<Vec<usize>>,
     /// The structs the prelude writes for `F64` and `F32`, as written (`floats.rs`).
     pub float_defs: [Option<V>; 2],
     /// The library definition being worked out as written rather than in its fast form.
@@ -378,10 +412,25 @@ pub struct Ev {
     /// Whether the program is being made into Rust (`lower.rs`): a value said to be `in` a
     /// list not known is then seen through the list's members only where its test is made.
     pub for_rust: bool,
+    /// Above zero while a question is asked of a value's narrowings rather than of the value
+    /// (OPEN_QUESTIONS 95): whether a struct has a value (some narrowing of its sets leaves
+    /// one, `strict.rs`), whether a struct is in a struct set (`fits_struct`), and what is
+    /// left of a value for Rust (`left.rs`, each field nobody narrows one value given later).
+    /// Every field nobody narrows is then one member to choose, not the set (`reads_input`),
+    /// and the fields worked out meanwhile are kept apart from their values (`memo_key`).
+    pub choosing: u32,
+    /// How many tests a field nobody narrows decides one way read as its set and another
+    /// read as one value given later have been met (`depends_on_reading`, `memo_key`).
+    pub mode_tests: u64,
+    /// The terms of the lists of events nobody narrows (`make_member`): inputs the event
+    /// runtime narrows, whoever reads them (`reads_input`).
+    pub input_terms: std::collections::HashSet<TermId>,
     /// How deep `twins.rs` is in structs given to structs.
     pub key_depth: u32,
     /// The event runtime's log, when this evaluator is kept for a run (`vol.rs`).
     pub vol: super::vol::Vol,
+    /// What the event runtime gives a program running on events (`inputs.rs`).
+    pub ins: Option<Box<super::inputs::Inputs>>,
 }
 
 /// The most work one request may take: compiling a program, or asking one value of it (the
@@ -400,6 +449,10 @@ pub struct Budget {
     pub max_terms: usize,
     /// The most struct values the compiler may keep alive at once.
     pub max_structs: usize,
+    /// The most memory the process may hold, in megabytes, checked every few thousand steps
+    /// (Linux: the resident size): work that grows past it stops with `E-TOO-BIG` instead of
+    /// being killed by the system's memory limit. `GRAPH_MAX_MEMORY_MB` sets another.
+    pub max_memory_mb: u64,
     /// The error, once the budget is spent.
     pub spent: Option<Error>,
 }
@@ -410,6 +463,21 @@ pub struct Budget {
 pub const MAX_STEPS: u64 = 20_000_000;
 pub const MAX_TERMS: usize = 4_000_000;
 pub const MAX_STRUCTS: usize = 2_000_000;
+/// Below the 3 GB cap every build and test runs under, so the guard trips first.
+pub const MAX_MEMORY_MB: u64 = 2_500;
+
+/// The process's resident memory in megabytes (Linux; 0 elsewhere, where the guard is off).
+fn resident_mb() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(s) = std::fs::read_to_string("/proc/self/statm") {
+            if let Some(pages) = s.split_whitespace().nth(1).and_then(|x| x.parse::<u64>().ok()) {
+                return pages * 4096 / (1024 * 1024);
+            }
+        }
+    }
+    0
+}
 
 impl Default for Budget {
     fn default() -> Budget {
@@ -419,6 +487,7 @@ impl Default for Budget {
             max_steps: env("GRAPH_MAX_STEPS").unwrap_or(MAX_STEPS),
             max_terms: env("GRAPH_MAX_TERMS").map(|x| x as usize).unwrap_or(MAX_TERMS),
             max_structs: env("GRAPH_MAX_STRUCTS").map(|x| x as usize).unwrap_or(MAX_STRUCTS),
+            max_memory_mb: env("GRAPH_MAX_MEMORY_MB").unwrap_or(MAX_MEMORY_MB),
             spent: None,
         }
     }
@@ -470,8 +539,10 @@ impl Ev {
             walk_in_braces: false,
             rule_refusals: HashMap::new(),
             residual: 0,
+            over_set: 0,
             declare: 0,
             active: vec![],
+            in_kind: vec![],
             depth: 0,
             depth_limit: MAX_DEPTH,
             pat_memo: HashMap::new(),
@@ -489,9 +560,18 @@ impl Ev {
             working: vec![],
             busy_seen: 0,
             deferred_maps: HashMap::new(),
+            range_walks: HashMap::new(),
+            arm_scopes: 0,
+            fixing: HashMap::new(),
+            arm_known: Vec::new(),
+            arm_lengths: Vec::new(),
+            arm_memo: Vec::new(),
             n_user: 0,
             list_fits: HashMap::new(),
             lib_by_name: HashMap::new(),
+            handler_key: None,
+            hearing: Vec::new(),
+            recording: Vec::new(),
             float_defs: [None, None],
             float_writing: None,
             float_views: HashMap::new(),
@@ -534,8 +614,12 @@ impl Ev {
             listed_tested: false,
             listed_seen: Vec::new(),
             for_rust: false,
+            choosing: 0,
+            mode_tests: 0,
+            input_terms: std::collections::HashSet::new(),
             key_depth: 0,
             vol: Default::default(),
+            ins: None,
             budget: Budget::default(),
             reached_never: None,
             why_none: Vec::new(),
@@ -859,6 +943,7 @@ impl Ev {
         Ctx {
             lenient: std::mem::take(&mut self.lenient),
             residual: std::mem::take(&mut self.residual),
+            over_set: std::mem::take(&mut self.over_set),
             declare: std::mem::take(&mut self.declare),
             active: std::mem::take(&mut self.active),
         }
@@ -866,6 +951,7 @@ impl Ev {
     pub fn restore(&mut self, c: Ctx) {
         self.lenient = c.lenient;
         self.residual = c.residual;
+        self.over_set = c.over_set;
         self.declare = c.declare;
         self.active = c.active;
     }
@@ -909,11 +995,16 @@ impl Ev {
         } else {
             0
         };
+        // the process's memory, looked at every 16 384 steps (reading it costs a system call)
+        let memory_mb = if self.budget.steps % 16_384 == 0 { resident_mb() } else { 0 };
         if self.budget.steps > self.budget.max_steps
             || terms > self.budget.max_terms
             || structs > self.budget.max_structs
+            || memory_mb > self.budget.max_memory_mb
         {
-            let what = if terms > self.budget.max_terms {
+            let what = if memory_mb > self.budget.max_memory_mb {
+                format!("it used more than {} MB of memory", self.budget.max_memory_mb)
+            } else if terms > self.budget.max_terms {
                 format!("it made more than {} terms", self.budget.max_terms)
             } else if structs > self.budget.max_structs {
                 format!("it kept more than {} structs", self.budget.max_structs)
@@ -923,7 +1014,7 @@ impl Ev {
             let e = Error::new(
                 "E-TOO-BIG",
                 span,
-                format!("working this out is too big for the compiler: {what} (something here is worked out again and again, or grows without end; `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` give a larger budget)"),
+                format!("working this out is too big for the compiler: {what} (something here is worked out again and again, or grows without end; `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS`, `GRAPH_MAX_STRUCTS` and `GRAPH_MAX_MEMORY_MB` give a larger budget)"),
             );
             self.budget.spent = Some(e.clone());
             return Err(e);
@@ -987,6 +1078,15 @@ impl Ev {
                     other => other,
                 };
                 // a statement's struct is at the statement (book, "Identity")
+                // a topic: what the runtime gives it (`inputs.rs`)
+                let v = match self.topic_value(i, &v) {
+                    Ok(Some(t)) => t,
+                    Ok(None) => v,
+                    Err(e) => {
+                        *def.state.borrow_mut() = DefState::Todo;
+                        return Err(e);
+                    }
+                };
                 let name = def.name.clone();
                 self.place_at(&v, || name);
                 *def.state.borrow_mut() = DefState::Done(v.clone());
@@ -1401,6 +1501,11 @@ impl Ev {
                         er.sets.push((at, i, own.clone(), v.clone()));
                         return Ok(own);
                     }
+                }
+                // a topic is the list the event runtime gives it, read as it is: the list is
+                // where an event sent to it goes (`inputs.rs`)
+                if self.ins.as_ref().is_some_and(|ins| ins.input_of(&v).is_some()) {
+                    return Ok(v);
                 }
                 let mut file_struct = false;
                 if let (Some(er), V::Struct(_), false) = (&mut self.export_reads, &v, self.defs[i].lib) {
@@ -2451,6 +2556,7 @@ impl Ev {
         let lit_rc = lit.clone();
         // a copy keeps the place of what it copies (book, "Identity"), and so its ids
         let mut copied_place = None;
+        let mut copied_struct = None;
         for (k, c) in lit_rc.copies.iter().enumerate() {
             let from = self.eval(c, env)?;
             let from = match from {
@@ -2480,6 +2586,7 @@ impl Ev {
             };
             if lit_rc.copies.len() == 1 {
                 copied_place = Some(self.place_of(&sv));
+                copied_struct = Some(sv.clone());
             }
             for p in &sv.pieces {
                 match p {
@@ -2568,6 +2675,12 @@ impl Ev {
         }
         let made = StructV::new(pieces, None, &self.made);
         *made.place.borrow_mut() = copied_place;
+        // a value the event runtime runs, one step ago: as it was then (`inputs.rs`)
+        if let (Some(c), Some(true)) = (&copied_struct, self.ins.as_ref().map(|i| !i.pasts.is_empty() || i.finding.is_some())) {
+            if let Some(was) = self.as_it_was(&made, c, &lit_rc.written)? {
+                return Ok(was);
+            }
+        }
         Ok(V::Struct(made))
     }
 
@@ -2682,12 +2795,17 @@ impl Ev {
             _ => {
                 // a list in `List` is kept by the list store, which answers its `len`
                 // (section 10, "Stores"): it is not unfolded one `rest` at a time
+                // a list of events nobody narrows is an input the event runtime narrows
+                let events = self.events_listed(&s)?.is_some();
                 let s = match self.every_list(&s)? {
                     Some(ls) => ls,
                     None => s,
                 };
                 let d = self.to_desc(&s);
                 let t = self.origin_term(&o, d);
+                if events {
+                    self.input_terms.insert(t);
+                }
                 self.view(t, s)?
             }
         })
@@ -2843,6 +2961,21 @@ impl Ev {
     /// worked out where it is (`html_part: { of: [x, y] }` inside a walk of a list that arrives: its
     /// shape is known, so the combining ends); one given a value that arrives (`fact & { n:
     /// m - 1 }`) is left for run time.
+    ///
+    /// The question is asked of `f` of `sv` before `f` is worked out, and reads the value's
+    /// other fields, whose own question may read `f` again (a `Recurrence`' `history` copies the
+    /// value with fewer steps, and its `count` reads `history`): a field whose question is
+    /// still being answered is not known in kind, so the struct is left for run time (a
+    /// field that needs itself has no value, section 8; here the question is cut, not the
+    /// value).
+    fn kind_of_given(&mut self, sv: &Rc<StructV>, f: &str, keys: &[usize], span: Span) -> bool {
+        let me = (Rc::as_ptr(sv) as usize, f.to_string());
+        self.in_kind.push(me);
+        let r = self.given_known_in_kind(sv, keys, span);
+        self.in_kind.pop();
+        r
+    }
+
     fn given_known_in_kind(&mut self, sv: &Rc<StructV>, keys: &[usize], span: Span) -> bool {
         let names: Vec<String> = sv
             .pieces
@@ -2853,22 +2986,41 @@ impl Ev {
             })
             .flatten()
             .collect();
+        // (what it is given: a field of those literals worked out from the others, such as
+        // a copy's `history` or `view`, is not given, and is not looked at)
+        let names: Vec<String> = names.into_iter().filter(|n| self.field_is_given(sv, n)).collect();
         if names.is_empty() {
             return false;
         }
+        let me = Rc::as_ptr(sv) as usize;
         for n in names {
+            if self.in_kind.iter().any(|(p, g)| *p == me && *g == n) {
+                return false;
+            }
             let Ok(v) = self.field(sv, &n, span) else { return false };
-            let ok = match &v {
-                V::Val(_) => true,
-                V::Struct(_) => true,
-                V::List(l) => l.tail.is_none(),
-                // a text that arrives: nothing in it to combine on again (a struct that
-                // combines with itself on a text it makes shorter is still too deep, as it
-                // was not built before)
-                V::Res(_, set) => matches!(&**set, V::Ty(d) if matches!(**d, crate::value::Desc::Str)) || matches!(&**set, V::Regex(_)),
-                _ => false,
-            };
-            if !ok {
+            if !known_in_kind(&v) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether a field of one of the definitions a struct value is made of is being worked
+    /// out (`active`).
+    pub(crate) fn combines_with_itself(&self, sv: &StructV) -> bool {
+        sv.pieces.iter().any(|p| match p {
+            Piece::Lit { lit, .. } => self.active.iter().any(|(k, _)| *k == lit.key),
+            _ => false,
+        })
+    }
+
+    /// Whether every field a struct value is given (`field_is_given`) is known in kind, as
+    /// `given_known_in_kind` asks.
+    pub(crate) fn given_known(&mut self, sv: &Rc<StructV>, span: Span) -> bool {
+        let given: Vec<String> = sv.fields().into_iter().filter(|g| self.field_is_given(sv, g)).collect();
+        for g in given {
+            let Ok(v) = self.field(sv, &g, span) else { return false };
+            if !known_in_kind(&v) {
                 return false;
             }
         }
@@ -2889,6 +3041,42 @@ impl Ev {
         let r = self.field_of_struct(sv, f, span);
         self.unused_all = saved;
         r
+    }
+
+    /// The key a field's value is kept under in its struct's memo when working it out met a
+    /// test that a field nobody narrows decides one way read as its set and another read as
+    /// one value given later (`depends_on_reading`): a key for each way to read (the set, in
+    /// the program; one member to choose, `choosing`, or an input, lowered for Rust, which
+    /// read alike). A value that met no such test is kept under the field's name, the same
+    /// for every way.
+    pub fn memo_key(&self, f: &str) -> String {
+        // (lowered for Rust, every field nobody narrows is read as one value given later, as
+        // inside `choosing`: the two read alike)
+        if self.choosing > 0 || self.for_rust {
+            format!("\u{1}{f}")
+        } else {
+            format!("\u{3}{f}")
+        }
+    }
+
+    /// Whether a test over the term `t` is decided one way for a set and another for a value
+    /// given later (`reads_input` depends on where it is asked): it reads a symbol that is not
+    /// a list of events. A field worked out with such a test is kept under the key of the way
+    /// it was read (`memo_key`); one worked out with none is the same either way, and is kept
+    /// under its name, for every way to read (`mode_tests`).
+    pub fn depends_on_reading(&self, t: TermId) -> bool {
+        let mut stack = vec![t];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) || self.input_terms.contains(&x) {
+                continue;
+            }
+            match &self.cx.terms[x as usize] {
+                Term::Sym(_) | Term::Port(_) | Term::Param(..) => return true,
+                other => stack.extend(other.children()),
+            }
+        }
+        false
     }
 
     fn field_of_struct(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
@@ -2912,31 +3100,47 @@ impl Ev {
         if self.vol.round != 0 && sv.read_log.borrow().as_ref().is_some_and(|r| r.contains(f)) && !sv.key_given.borrow().iter().any(|g| g == f) {
             self.vol_read();
         }
-        match sv.memo.borrow().get(f) {
-            Some(Slot::Done(v)) => return Ok(v.clone()),
-            Some(Slot::Failed(e)) => return Err(e.clone()),
-            // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
-            // itself": a field whose value needs itself has none. When its other statements
-            // (those not being worked out) give it a known value, that is its value.
-            Some(Slot::Busy) => {
-                self.field_cycles += 1;
-                // a `for` that reads it waits until it is read, as for a name being worked
-                // out (section 8: a list that reads itself by position, here a field's)
-                self.busy_seen += 1;
-                let v = self.field_statements(sv, f, span, true)?;
-                return Ok(match v {
-                    V::Val(_) => v,
-                    _ => {
-                        // inside a choice made as the program runs, the arm this is in is
-                        // empty: kept, so that Rust is not made of what is left (rust-gaps G0)
-                        if self.residual > 0 {
-                            self.needs_itself.push((f.to_string(), span, None));
-                        }
-                        V::Never
-                    }
-                });
+        // (the slot looked at is let go before anything is worked out: a field being worked
+        // out, read again, works its statements out, which may fill other fields of `sv`)
+        let mk = self.memo_key(f);
+        let busy = {
+            let memo = sv.memo.borrow();
+            let (slot, own) = match memo.get(&mk) {
+                Some(x) => (Some(x), true),
+                None => (memo.get(f), false),
+            };
+            // (a value kept for this way to read only says so to what reads it, `mode_tests`)
+            if own && !matches!(slot, Some(Slot::Busy)) {
+                self.mode_tests += 1;
             }
-            None => {}
+            match slot {
+                Some(Slot::Done(v)) => return Ok(v.clone()),
+                Some(Slot::Failed(e)) => return Err(e.clone()),
+                Some(Slot::Busy) => true,
+                None => false,
+            }
+        };
+        let tests_before = self.mode_tests;
+        // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
+        // itself": a field whose value needs itself has none. When its other statements (those
+        // not being worked out) give it a known value, that is its value.
+        if busy {
+            self.field_cycles += 1;
+            // a `for` that reads it waits until it is read, as for a name being worked out
+            // (section 8: a list that reads itself by position, here a field's)
+            self.busy_seen += 1;
+            let v = self.field_statements(sv, f, span, true)?;
+            return Ok(match v {
+                V::Val(_) => v,
+                _ => {
+                    // inside a choice made as the program runs, the arm this is in is empty:
+                    // kept, so that Rust is not made of what is left (rust-gaps G0)
+                    if self.residual > 0 {
+                        self.needs_itself.push((f.to_string(), span, None));
+                    }
+                    V::Never
+                }
+            });
         }
         // A struct that combines with itself (section 8): when the same field of the same
         // definition is asked for again inside a choice made as the program runs, what is
@@ -2951,21 +3155,53 @@ impl Ev {
                 _ => None,
             })
             .collect();
-        let again = self.residual > 0
+        let again = (self.residual > 0 || self.over_set > 0)
             && keys
                 .iter()
                 .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && f2 == f))
-            && !self.given_known_in_kind(sv, &keys, span);
-        sv.memo.borrow_mut().insert(f.to_string(), Slot::Busy);
-        self.lenient += 1;
+            && !self.kind_of_given(sv, f, &keys, span);
+        // the same field asked again while the set it is in is being built (below): what has
+        // been built so far
+        let fix_key = {
+            let mut k = keys.clone();
+            k.sort();
+            (k, f.to_string())
+        };
         if again {
-            self.declare += 1;
+            if let Some(so_far) = self.fixing.get(&fix_key).cloned() {
+                return self.built_so_far(so_far);
+            }
         }
+        // A field asked again on values not known, of a copy of the value it is a field of
+        // (`{ ..s, steps: rest }`, which is `s` given a part of what it was given: a copy keeps
+        // the place of what it copies): the field mentions itself, so it holds what can be
+        // built in finitely many steps (section 8, "A name that mentions itself"), starting
+        // from none of it and building again from what was built. A struct that combines with
+        // itself by making a new value of its definition (`fact: { n: m - 1 }`) says the set
+        // each computed field is in instead (`again`, `self_call`).
+        let mentions_itself = again
+            && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
+        sv.memo.borrow_mut().insert(mk.clone(), Slot::Busy);
+        self.lenient += 1;
         for k in &keys {
             self.active.push((*k, f.to_string()));
         }
         self.vol_push();
-        let r = self.field_statements(sv, f, span, false);
+        let built = if mentions_itself { self.build_from_itself(sv, f, &fix_key, span) } else { Ok(None) };
+        let r = match built {
+            Ok(Some(b)) => Ok(b),
+            Err(e) => Err(e),
+            Ok(None) => {
+                if again {
+                    self.declare += 1;
+                }
+                let r = self.field_statements(sv, f, span, false);
+                if again {
+                    self.declare -= 1;
+                }
+                r
+            }
+        };
         let (read_log, read_root) = self.vol_pop2();
         if read_log {
             sv.read_log.borrow_mut().get_or_insert_with(Default::default).insert(f.to_string());
@@ -2980,9 +3216,6 @@ impl Ev {
         for _ in &keys {
             self.active.pop();
         }
-        if again {
-            self.declare -= 1;
-        }
         self.lenient -= 1;
         let v = match r {
             Ok(v) => v,
@@ -2990,18 +3223,31 @@ impl Ev {
                 // the error is the field's answer, kept as a value is (otherwise each place
                 // that asks, and catches it, works the field out again, and a chain of
                 // such fields is worked out a number of times that grows with its length);
-                // going too deep is not kept: it depends on how deep the question was asked
-                if e.code == "E-DEPTH" {
-                    sv.memo.borrow_mut().remove(f);
-                } else {
+                // going too deep is not kept: it depends on how deep the question was asked;
+                // a value the runtime has not found yet is kept only while it looks
+                // (`inputs.rs`, `as_it_was`)
+                sv.memo.borrow_mut().remove(&mk);
+                if e.code != "E-DEPTH" {
+                    let key = if self.mode_tests != tests_before { mk.clone() } else { f.to_string() };
+                    if e.code == super::inputs::PENDING {
+                        if let Some(ins) = self.ins.as_mut() {
+                            ins.waiting.push((Rc::downgrade(sv), key.clone()));
+                        }
+                    }
                     sv.memo
                         .borrow_mut()
-                        .insert(f.to_string(), Slot::Failed(e.clone()));
+                        .insert(key, Slot::Failed(e.clone()));
                 }
                 return Err(e);
             }
         };
-        let v = if again {
+        // (a list whose first members are known, asked again (`history` of a copy of the value it
+        // is a field of: `[s, ..rest]`): those members are known, the rest is what its
+        // statements say)
+        let keep_known = again && matches!(&v, V::List(l) if !l.items.is_empty() && l.tail.is_some());
+        let v = if keep_known {
+            v
+        } else if again {
             match self.self_call(sv, f, &keys, &v, span)? {
                 Some(x) => x,
                 None => {
@@ -3048,15 +3294,96 @@ impl Ev {
         if let Some(p) = parent {
             self.place_at(&v, || format!("{} → {f}", p.name));
         }
-        sv.memo
-            .borrow_mut()
-            .insert(f.to_string(), Slot::Done(v.clone()));
+        let key = if self.mode_tests != tests_before { mk.clone() } else { f.to_string() };
+        {
+            let mut memo = sv.memo.borrow_mut();
+            memo.remove(&mk);
+            memo.insert(key.clone(), Slot::Done(v.clone()));
+        }
+        if self.arm_scopes > 0 {
+            self.arm_memo.push((Rc::downgrade(sv), key));
+        }
         Ok(v)
+    }
+
+    /// What a field of a struct that combines with itself builds (section 8, "A name that
+    /// mentions itself"): its statements worked out with the field, asked again, holding
+    /// nothing, then what that built, and so on until nothing new is built. A bound of a
+    /// range that keeps moving is let go (the range grows without end). Built so only when
+    /// what is built is plain values (numbers, texts, tags: what a step carries from one
+    /// value to the next); otherwise, or when nothing settles, `None`: the field is any
+    /// value, as its statements say. Not built (`E-UNSUPPORTED`) when the statements cannot
+    /// be worked out on these values (they read what a value not known may not have): that
+    /// is told where the field is read.
+    fn build_from_itself(&mut self, sv: &Rc<StructV>, f: &str, key: &(Vec<usize>, String), span: Span) -> R<Option<V>> {
+        const ROUNDS: usize = 12;
+        const LET_GO_AFTER: usize = 3;
+        let mut so_far = V::Never;
+        for round in 0..ROUNDS {
+            // (what is worked out meanwhile may hold what was built so far: forgotten after)
+            // (worked out in full: not only as the set a field asked again says it is in)
+            self.fixing.insert(key.clone(), so_far.clone());
+            let declaring = std::mem::take(&mut self.declare);
+            let r = self.forgetting_after(|ev| ev.field_statements(sv, f, span, false));
+            self.declare = declaring;
+            self.fixing.remove(key);
+            let v = match r {
+                Ok(v) => v,
+                Err(e) => {
+                    return unsupported(
+                        span,
+                        &format!("the set `{f}` is in, built from itself on values not known (building it met: {})", e.message),
+                    )
+                }
+            };
+            let got = self.top_ref(v);
+            if !plain_desc(&self.to_desc(&got)) {
+                return Ok(None);
+            }
+            if self.includes(&got, &so_far)? {
+                return Ok(Some(so_far));
+            }
+            let next = V::union(vec![so_far.clone(), got]);
+            so_far = if round >= LET_GO_AFTER { self.let_go_of_moving_bounds(&so_far, next) } else { next };
+        }
+        Ok(None)
+    }
+
+    /// `next` with each bound of its range that moved since `before` let go of.
+    fn let_go_of_moving_bounds(&mut self, before: &V, next: V) -> V {
+        let (a, b) = (self.to_desc(before), self.to_desc(&next));
+        match (&*a, &*b) {
+            (Desc::Range { lo: l0, hi: h0, .. }, Desc::Range { lo: l1, hi: h1, whole }) => {
+                let lo = if l0 == l1 { l1.clone() } else { None };
+                let hi = if h0 == h1 { h1.clone() } else { None };
+                V::Ty(range(lo, hi, *whole))
+            }
+            (_, Desc::Range { whole, .. }) => V::Ty(range(None, None, *whole)),
+            _ => next,
+        }
+    }
+
+    /// The field asked again while the set it is in is being built: one value of what has
+    /// been built so far (none, the first time: that way the field is not reached).
+    fn built_so_far(&mut self, so_far: V) -> R<V> {
+        if so_far.is_never() {
+            return Ok(V::Never);
+        }
+        let d = self.to_desc(&so_far);
+        let t = self.fresh_sym(d);
+        self.view(t, so_far)
     }
 
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
     pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+        // what a thing that handles events hears at this step (`inputs.rs`): the set its
+        // statements say is worked out only where it is asked for (`hearing`)
+        if !others {
+            if let Some(v) = self.receive_field(sv, f)? {
+                return Ok(v);
+            }
+        }
         // a field the library's provided part answers (section 10): its answer, when there
         // is one, is the field's value; otherwise the written statements are
         for i in 0..sv.pieces.len() {
@@ -3184,6 +3511,16 @@ impl Ev {
                 }
             }
         }
+        // what a thing that handles events hears, as the members of what it received
+        if !others {
+            acc = self.received_field(sv, f, acc)?;
+        }
+        // an input of a thing: what the runtime gives it (`inputs.rs`)
+        if !others && self.ins.is_some() {
+            if let Some(v) = self.input_field(sv, f, &acc)? {
+                return Ok(v);
+            }
+        }
         Ok(acc)
     }
 
@@ -3212,8 +3549,11 @@ impl Ev {
             if self.meet(a.clone(), b.clone(), Span::call_site())?.is_never() {
                 return Ok(Some((false, a, b)));
             }
-            // a value (one not known yet included) is never wider: it fits, or may fit, or not
-            let wider = !b.is_value()
+            // a value (one not known yet included) is never wider: it fits, or may fit, or not;
+            // nor is what is worked out while only the sets fields say are (`declare`), where
+            // a `match` stands for a value and is `_`
+            let wider = self.declare == 0
+                && !b.is_value()
                 && self.includes(&a, &b).unwrap_or(false)
                 && !self.includes(&b, &a).unwrap_or(true);
             Ok(wider.then_some((true, a, b)))
@@ -3532,6 +3872,11 @@ impl Ev {
     }
 
     fn get_field_of(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // a field of any value is any value (the members of the rest of a list asked again
+        // while it is worked out, `[s, .._]`, and their fields)
+        if matches!(v, V::Any) {
+            return Ok(V::Any);
+        }
         // a field of `None` is `None` (OPEN_QUESTIONS 54): `a.b.c` is `None` as soon as one
         // step is. The fields the library gives every value (`repr`, `graph`, the
         // operators) are its own still
@@ -3738,6 +4083,9 @@ impl Ev {
         }
         // a list not known when compiling: a position read as the program runs
         if let V::Res(t, set) = &b {
+            if let Some(v) = self.range_member(*t, &i, span)? {
+                return Ok(v);
+            }
             if self.res_member_set(set).is_some() {
                 let (t, set) = (*t, set.clone());
                 return self.res_index(t, &set, &i, span);
@@ -4182,6 +4530,73 @@ impl Ev {
         er.made_insts.contains(&t) && !er.struct_values.iter().any(|sv| sv.inst.get() == Some(t))
     }
 
+    /// Whether the term `t` reads an input: a value the host narrows to one value when it
+    /// runs the program (book, "Inputs"; OPEN_QUESTIONS 95). A field nobody narrows is its
+    /// set; the host narrows two kinds of them:
+    ///
+    /// - a list of events nobody narrows, which the event runtime gives every event sent to
+    ///   it (`input_terms`, read where it is, by any statement);
+    /// - while the program is lowered for Rust, what the struct being lowered reads that the
+    ///   program leaves a set: its fields, and the names and struct fields of the file it
+    ///   reads (every field nobody narrows then).
+    ///
+    /// Inside the question whether a struct has a value, or is in a struct set (`choosing`),
+    /// every field nobody narrows is one member to choose. A `match` over a field nobody
+    /// narrows makes the same tests either way (each arm takes its part of the set,
+    /// OPEN_QUESTIONS 123); what differs is a name read as a pattern (`as_pattern`) and the
+    /// messages (`not_one_value`).
+    pub fn reads_input(&self, t: TermId) -> bool {
+        if self.choosing > 0 || self.for_rust {
+            return true;
+        }
+        let mut stack = vec![t];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            if self.input_terms.contains(&x) {
+                return true;
+            }
+            stack.extend(self.cx.terms[x as usize].children());
+        }
+        false
+    }
+
+    /// Why a value worked out from what is not one value is not one value: it waits for an
+    /// input (a value the host gives as the program runs), or it is worked out from a field
+    /// nobody narrows, which is its set (OPEN_QUESTIONS 95).
+    pub fn not_one_value(&self, v: &V) -> &'static str {
+        let t = match v {
+            V::Res(t, _) | V::Choice(t, ..) | V::Guarded(t, _) => Some(*t),
+            _ => None,
+        };
+        if t.is_some_and(|t| self.reads_input(t)) {
+            "this is not known when compiling: it waits for a value that arrives while the program runs"
+        } else {
+            "this is a set of many values, not one value: it is worked out from a field nobody narrows, which is its whole set"
+        }
+    }
+
+    /// A value read as a pattern (`old is was`): a field nobody narrows, read as one, is its
+    /// set (OPEN_QUESTIONS 95). The evaluator keeps such a field as a symbol in its set, so
+    /// that a field written from it is that same set (`b: a`); as a pattern it is the set.
+    pub fn as_pattern(&mut self, s: V) -> V {
+        if let V::Res(t, set) = &s {
+            let mut root = *t;
+            while let Term::Field(b, _) = &self.cx.terms[root as usize] {
+                root = *b;
+            }
+            if matches!(self.cx.terms[root as usize], Term::Sym(_)) && !self.input_terms.contains(&root) {
+                self.mode_tests += 1;
+                if !self.reads_input(*t) {
+                    return (**set).clone();
+                }
+            }
+        }
+        s
+    }
+
     /// The name of the file whose value is a set of maps of the symbol `t`
     /// (`{ k: v for [k, v] in [[Str, Int32]; _] }`, a map whose term is a symbol of its own).
     /// Of several names of one such set (`prices: Prices: {}`), the one the exported struct
@@ -4243,4 +4658,30 @@ fn own_ptr(v: &V) -> Option<usize> {
         V::Rec(fs) => Rc::as_ptr(fs) as *const u8 as usize,
         _ => return None,
     })
+}
+
+/// A value known in kind (`Ev::given_known_in_kind`): a known scalar, a struct, a list whose
+/// members are written out, or a text that arrives (nothing in it to combine on again; a
+/// struct that combines with itself on a text it makes shorter is still too deep, as it was
+/// not built before).
+fn known_in_kind(v: &V) -> bool {
+    match v {
+        V::Val(_) => true,
+        V::Struct(_) => true,
+        V::List(l) => l.tail.is_none(),
+        V::Res(_, set) => matches!(&**set, V::Ty(d) if matches!(**d, crate::value::Desc::Str)) || matches!(&**set, V::Regex(_)),
+        _ => false,
+    }
+}
+
+/// Whether a set is of plain values: numbers, texts, Bools, tags and keywords
+/// (`Ev::build_from_itself`).
+fn plain_desc(d: &Desc) -> bool {
+    match d {
+        Desc::Rational | Desc::F64 | Desc::F32 | Desc::Str | Desc::Tags | Desc::Keyword | Desc::Never | Desc::Range { .. } => true,
+        Desc::Single(v) => !matches!(v, Value::Map(_)),
+        Desc::Tag(_, payload) => payload.is_none(),
+        Desc::Union(ds) => ds.iter().all(|d| plain_desc(d)),
+        _ => false,
+    }
 }

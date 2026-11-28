@@ -20,7 +20,7 @@ gentle way in: it shows each idea working before the book defines it.
   9. [Texts](#9-texts)
   10. [Rust](#10-rust)
   11. [A library](#11-a-library)
-- [Programs on events](#programs-on-events): six small pages, [`examples/events/`](events/)
+- [Programs on events](#programs-on-events): eight small pages, [`examples/events/`](events/)
 - [The larger examples](#the-larger-examples)
   - [Units](#units)
   - [A sensor](#a-sensor)
@@ -815,54 +815,57 @@ let s = scale.settle();          // only `double` is worked out again
 changed. `triple` does not read `a`, so changing `a` leaves it alone. That is what
 "reactive" means here.
 
-The second struct remembers something from one settle to the next:
+The second part remembers something from one event to the next: it is a program on events.
 
 ```
-counter: {
-    clicks: [Int32; _],     // given by Rust: what happened since the last settle
-    count: in 0..=99,      // kept
-    next:   { count: (^count + clicks.len) % 100 },    // after 99 it starts again at 0
-    big:    next.count > 50,
+Click:  { id };                           // handed in by Rust
+Shown:  { id, count: Int64, big: Bool };  // sent out after each click
+screen: Entity: { id };                   // outside the program: where Rust shows it
+
+Counter: EventHandler: {
+    receive: Click,
+    count:   received.len % 100,
+    big:     count > 50,
+    send:    match receive { None => None, _ => Shown: { to: screen, count, big } },
 };
-export counter;
+counter: Counter: { id };
 ```
 
-`next` is a field with a special meaning to Rust: it says what `count` will be at the next
-settle. So `count` is **kept**: Rust gives only its first value. Nothing is changed in
-place. `count` is the old value, `next.count` is a new one.
+`Counter` is an `EventHandler`, a thing that handles events. It hears `Click`s (`receive`),
+and `received` is every click it heard, newest first: the list grows, and the program is
+worked out again from it, so nothing is changed in place. The count is how many clicks there
+have been, round again after 99. `send` is what it sends at each click: a `Shown` to
+`screen`, a thing outside the program. Before any click `receive` is `None`, and it sends
+nothing. `counter` is one counter, with an `id` of its own, so it has an input of its own.
 
-One sign is new. Inside the braces of `next`, the name `count` would mean the field being
-written there, the new count. `^count` means "the `count` outside these braces": the kept
-one.
+In Rust the program on events is one type, `App`: `App::new()` makes it, `app.handle(e)`
+hands it one event, and each answers with what the program sent outside:
 
 ```
 $ cargo run -p graph --example tour_rust
 a = 1, b = 1: double = 2, triple = 3
 a = 4:        double = 8, triple = 3
-              worked out again: double true, triple false
-a first count of 500: refused as out of range: Some(true)
-3 clicks: the count is now 98, big = true
-0 clicks: the count is now 98, big = true
-4 clicks: the count is now 2, big = false
+              differs from before: double true, triple false
+at the start: 0 sent
+3 clicks: count 3, big = false
+50 clicks: count 53, big = true
+47 clicks: count 0, big = false
+1 clicks: count 1, big = false
 ```
 
-Rust's first count is tested like any input it gives: 500 is not in `0..=99`, so
-`Counter::new` refuses it (it returns a `Result`, and the error names the reason,
-`Counter::COUNT_OUT_OF_RANGE`). After that `count` needs no test: the compiler has checked
-that `next.count` is in `0..=99` whenever the kept `count` is.
+Three clicks make 3; fifty more make 53, which is big; forty-seven more take it past 99 and
+round to 0.
 
-The counter started at 95. Three clicks made it 98; four more took it past 99 and round to 2.
-
-The same file still loads in the REPL, where you give the fields with `:` as always. And
-`cargo graph expand examples/tour/10_rust.notebook` prints the Rust that the compiler writes,
-if you want to see `Scale` and `Counter` themselves.
+The same file still loads in the REPL, where a counter is tried with what it received written
+out by hand. And `cargo graph expand examples/tour/10_rust.notebook` prints the Rust that the
+compiler writes, if you want to see `Scale` and `App` themselves.
 
 ```
 $ cargo graph repl examples/tour/10_rust.notebook
 > (scale: { a: 1.5f64, b: 1f64 }).double
 3f64
-> (counter: { clicks: [5, 6], count: 99 }).next.count
-1
+> (Counter: { received: [Click; 102] }).count
+2
 ```
 
 ### 11. A library
@@ -907,43 +910,54 @@ section opens the library and shows how.
 ## Programs on events
 
 A program that runs on events never changes: what grows is what it has been told. Each click,
-file read or tick of a clock arrives as an **event**, and the program is worked out again
-from every event so far. The book's chapter "State: events in, events out" is the full
-account; these six notebooks show one piece each, and each ends with a page to click. Open
-them from the web REPL's Examples menu ("Events 1" to "Events 6"), or run one in a terminal,
-where each line typed is an event handed in:
+file read or tick of a clock arrives as an **event**. A thing that hears events is an
+`EventHandler`: it writes `receive`, the kinds of event it hears, and `send`, what it sends
+at each step; the library keeps `received`, every event it heard, newest first, and `sent`,
+every event it sent. A thing with only an `id` hears nothing: an id is identity, not
+listening.
+
+```
+Counter: EventHandler: { receive: OnClick, count: received.len };
+counter: Counter: { id };
+```
+
+At each step `receive` is the event the step is about, and before any event it is `None`, so
+a field's start value goes in a `None =>` arm; `history[1]` is the thing one event ago. An
+event sent with a `to` goes there (a handler, a topic, or a thing outside such as `files` or
+`clock`); with no `to`, it goes outside, to the host. A value is watched by putting
+`Changed: { of: value }` in a `receive`: each time the value changes, the handler hears a
+`Changed` with `old` and `new`.
+
+The book's chapter "State: events in, events out" is the full account; these eight notebooks
+show one piece each, and each has a page to click in the Application tab. Open them from the
+web REPL's Examples menu ("Events 1" to "Events 8"), or run one in a terminal, where each
+line typed is an event handed in:
 
 | Notebook | The piece |
 | --- | --- |
-| [`01_receivers`](events/01_receivers.notebook) | `Receiver`: a counter hears its own mail, and a channel (`listens_to`) |
-| [`02_senders`](events/02_senders.notebook) | `Sender`: one event to another thing, several back to the sender |
-| [`03_machines`](events/03_machines.notebook) | `Machine`: a thermostat with two kept fields, `Init`, `before` and `states` |
-| [`04_watching`](events/04_watching.notebook) | `Watch` and `When`: the runtime watches a value and sends what changed |
-| [`05_outside`](events/05_outside.notebook) | a file read and its answer, a timer while a door is open |
-| [`06_lists`](events/06_lists.notebook) | rows that are things (`id[n]`), an `OrderedMap`, a row that fades out |
+| [`01_inputs`](events/01_inputs.notebook) | things that handle events: a counter, a button for another thing; a topic and a log of its newest hundred |
+| [`02_on`](events/02_on.notebook) | `send`: one event to another thing, one back to itself by naming itself, stepping over another thing's list, choosing where by matching |
+| [`03_series`](events/03_series.notebook) | a value step by step: a door with `history[1]`, two doors, a smoothed reading over a topic (`Recurrence`) |
+| [`04_watching`](events/04_watching.notebook) | `Changed`: an alarm as a value becomes true, every change into a topic |
+| [`05_outside`](events/05_outside.notebook) | a file read and its answer, a timer that watches a door and runs while it is open |
+| [`06_rows`](events/06_rows.notebook) | a form of three boxes; rows keyed by place, `OrderedMap`, a row that fades out |
+| [`07_thermostat`](events/07_thermostat.notebook) | a watcher raising alarms into a topic, passed on to `log` outside |
+| [`08_rate`](events/08_rate.notebook) | rates on a handler: `quiet` (a search that waits), `at_most` (a pointer trail), `in_groups_of` |
 
 ```
-$ cargo graph run examples/events/02_senders.notebook
+$ cargo graph run examples/events/02_on.graph
 Pressed: { to: bonus }
 Pressed: { to: bell }
 :show score.points
 1
 :show bell.dings
 2
-:log
-…
-host → Pressed: { to: bonus }
-bonus → Point: { to: score }
-…
-host → Pressed: { to: bell }
-bell → Ding: { to: bell }
-bell → Ding: { to: bell }
-…
 ```
 
-(The page's commands, printed after each event, and the page's own watches in the log are
-left out above.) A press on `bonus` sends the score one `Point`; a press on the bell sends the
-bell itself two `Ding`s, since an event with no `to` goes back to its sender.
+(The page's commands, printed after each event, are left out above.) A press on `bonus`
+sends the score one `Point`, and `echo`, which steps over what the bonus received, sends the
+bell a `Pressed` too; a press on the bell sends the bell itself a `Ding` (`Ding: { to: bell }`:
+a thing that sends to itself names itself). So two presses ring the bell twice.
 
 ## The larger examples
 
@@ -1083,32 +1097,32 @@ It has four parts.
 
    A raw count of 2111 is about 49.8 kPa.
 
-4. **The monitor**, the struct Rust runs. It is `counter` of step 10 grown up:
+4. **The monitor**, a `Recurrence` over the mean of each window Rust hands in:
 
    ```
-   monitor: {
-       samples: Window,                  // given by Rust at each settle
-       sensor:  channel: { cal: calibration[0], count: samples.sum.f64 / samples.len.f64 },
+   adc:   [Samples; _];                  // Rust hands each window in here
+   means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
-       avg:     F64,                 // kept: the smoothed pressure
-       last:    F64,                 // kept: the pressure at the settle before
-       alarm:   Bool,                    // kept: whether the pressure is above the limit
-
-       p:       sensor.pressure.amount,
-       smooth:  avg + (p - avg) * 0.25,
-       rate:    p - last,
-       high:    smooth > limit,
-
-       events:  Events: match [high, alarm] { … },
-
-       next:    { avg: smooth, last: p, alarm: high },
+   Monitor: Recurrence: {
+       steps:    [F64; _],
+       pressure: match steps { [] => 50f64, [mean, ..] => (channel: { … }).pressure.amount },
+       smooth:   match steps { [] => 50f64, [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25 },
+       rate:     match steps { [] => 0f64,  [_, ..] => pressure - history[1].pressure },
    };
+   monitor: Monitor: { steps: means };
+
+   measured:  EventHandler: { received: adc, send: match receive { None => None, _ => Measured: { to: display, … } } };
+   limit_log: EventHandler: { id, receive: Changed: { of: monitor.smooth > limit }, send: match receive {
+       Changed: { new: true }  => Log: { … "warn" … },
+       Changed: { new: false } => Log: { … "info" … },
+       _                       => None,
+   } };
    ```
 
-   `samples` is the input. `avg`, `last` and `alarm` are kept, because `next` names them.
-   `events` matches on the pair `[high, alarm]`: "high now, and not before" gives a warning,
-   "not high now, but before" gives the all-clear, and anything else gives an empty list. So
-   each crossing is reported once.
+   `history[1]` is the monitor one window ago. An empty window has no mean, so it is left out
+   of `means` and changes nothing. `measured` steps over `adc` and answers each window;
+   `limit_log` watches the comparison and hears a `Changed` each time it changes, so each
+   crossing is reported once.
 
 ```
 $ cargo run -p graph --example sensor
@@ -1121,7 +1135,7 @@ settle  5:   3 samples  p =  98.01 kPa  smooth =  82.84 kPa  rate =   -0.22 kPa
           event [warn] pressure 82.8 kPa is above 80 kPa
 settle  6:   1 samples  p =  97.97 kPa  smooth =  86.62 kPa  rate =   -0.04 kPa
 settle  7:   2 samples  p =  33.24 kPa  smooth =  73.28 kPa  rate =  -64.72 kPa
-          event [info] pressure is back below the limit
+          event [info] pressure is below the limit
 settle  8:   1 samples  p =  33.24 kPa  smooth =  63.27 kPa  rate =   +0.00 kPa
 settle  9:   3 samples  p =  33.41 kPa  smooth =  55.80 kPa  rate =   +0.16 kPa
 settle 10:   1 samples  p =  33.30 kPa  smooth =  50.18 kPa  rate =   -0.11 kPa
@@ -1328,6 +1342,7 @@ For a program that builds, `lint` prints nothing.
 | Repeating is a name that mentions itself | `Ints: [] \| [Int32, ..Ints];` | 7 |
 | Operators are fields | `a + b` reads `add` | 8 |
 | Known now or known later, one language | the compiler works out what is known; Rust gives the rest | 10 |
+| A thing that hears events is an `EventHandler` | it writes `receive` and `send`; it reads `received`, `sent` and `history[1]` | 10, events |
 
 From here: read [the book](../book/src/SUMMARY.md) from the start. Its examples are these, and
 you have now seen each of them run.

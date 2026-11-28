@@ -307,8 +307,8 @@ fn a_field_that_reads_its_own_name_warns_where_an_outer_one_is() {
 
 #[test]
 fn a_copied_field_that_hides_an_outer_name_warns() {
-    // `total` beside `..before` is the copied `before.total`; outside, the machine's own
-    let src = "Tick: { id };\nC: Machine: {\n    on: [Tick],\n    { total: Int, seen: Int }: match event {\n        Init    => { total: 5, seen: 0 },\n        _: Tick => { ..before, seen: total + 1 },\n    },\n};\nc: (C: { events_in: [Tick, Tick] }).seen;";
+    // `total` beside `..before` is the copied `before.total`; outside, the struct's own
+    let src = "before: { total: 5, seen: 0 };\nC: { total: Int, next: { ..before, seen: total + 1 } };\nc: (C: { total: 9 }).next.seen;";
     let w = warnings_of(src);
     assert!(w.iter().any(|w| w.starts_with("W-COPY-HIDES") && w.contains("`before.total`")), "{w:?}");
     shows(src, "c", "6");

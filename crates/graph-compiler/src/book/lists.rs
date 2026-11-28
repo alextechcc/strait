@@ -551,7 +551,42 @@ impl Ev {
         Ok(acc)
     }
 
-    /// `xs[from..to]`, `xs[..to]`, `xs[from..]`: the part of the list at those positions.
+    /// `xs[from..]` of a list not known when compiling, from a position not known either that
+    /// is known to be one of the list's or its end (`0 <= from <= xs.len`, as for `k` of
+    /// `for k in 0..xs.len + 1`): the members from there on, a part of the list as the
+    /// program runs. `None` when `from` is not known to be there.
+    fn rest_from_unknown(&mut self, b: &V, from: &V) -> R<Option<V>> {
+        use crate::cx::{Op, Term};
+        use crate::facts::V3;
+        let b = self.settle_list(b)?;
+        let V::Res(t, set) = &b else { return Ok(None) };
+        let Some(member) = self.res_member_set(set) else { return Ok(None) };
+        let Some(ft) = self.term_of(from) else { return Ok(None) };
+        let t = *t;
+        let len = self.cx.len_term(t);
+        let zero = self.cx.const_term(Value::int(0));
+        let d = self.cx.d_bool.clone();
+        let lo = self.cx.term(Term::Prim(Op::Le, vec![zero, ft]), d.clone());
+        let hi = self.cx.term(Term::Prim(Op::Le, vec![ft, len]), d.clone());
+        // (a whole number below `len + 1` is at most `len`)
+        let below_end = |ev: &mut Self| {
+            let one = ev.cx.const_term(Value::int(1));
+            let ld = ev.cx.term_desc[len as usize].clone();
+            let end = ev.cx.term(Term::Prim(Op::Add, vec![len, one]), ld);
+            let lt = ev.cx.term(Term::Prim(Op::Lt, vec![ft, end]), d.clone());
+            ev.cx.whole(ft, false) && ev.prove_in_arm(lt) == V3::Yes
+        };
+        if self.prove_in_arm(lo) != V3::Yes || (self.prove_in_arm(hi) != V3::Yes && !below_end(self)) {
+            return Ok(None);
+        }
+        let ld = self.cx.term_desc[t as usize].clone();
+        let m = self.cx.term(Term::Prim(Op::List(crate::value::ListOp::Slice), vec![t, ft, len]), ld);
+        Ok(Some(self.res_list(m, member)?))
+    }
+
+    /// `xs[from..to]`, `xs[..to]`, `xs[from..]`: the part of the list at those positions, as
+    /// many of them as it has (`notices[0..100]` of a shorter list is all of it), as a position
+    /// past the end is `None`.
     pub fn slice(&mut self, b: V, from: Option<V>, to: Option<V>, span: Span) -> R<V> {
         let a = match from {
             Some(f) => {
@@ -559,10 +594,15 @@ impl Ev {
                 match self.known_position(&f, span)? {
                     Some(k) => k,
                     None => {
+                        if to.is_none() {
+                            if let Some(part) = self.rest_from_unknown(&b, &f)? {
+                                return Ok(part);
+                            }
+                        }
                         return unsupported(
                             span,
                             "a part of a list at positions not known when compiling",
-                        )
+                        );
                     }
                 }
             }
@@ -582,15 +622,27 @@ impl Ev {
             }
             _ => None,
         };
+        let b_len_of = b.clone();
         let mut cur = b;
         for _ in 0..if skipped.is_some() { 0 } else { a } {
             cur = match self.get_field(cur, "rest", span) {
+                // past the end: none of these positions is there
+                Err(e) if e.code == "E-NO-FIELD" && matches!(self.get_field(b_len_of.clone(), "len", span), Ok(V::Val(_))) => {
+                    return Ok(list_of(Vec::new()));
+                }
                 Err(e) if e.code == "E-NO-FIELD" => {
+                    // a list not known when compiling, known to have these positions or to
+                    // end at the first: the members from there on, as the program runs
+                    if to.is_none() {
+                        if let Some(part) = self.rest_from_unknown(&b_len_of, &V::Val(Value::int(a as i64)))? {
+                            return Ok(part);
+                        }
+                    }
                     return err(
                         "E-NO-FIELD",
                         span,
                         "the list is not known to have these positions",
-                    )
+                    );
                 }
                 other => other?,
             };
@@ -624,13 +676,8 @@ impl Ev {
                 None if !matches!(self.get_field(cur.clone(), "len", span), Ok(V::Val(_))) => {
                     return unsupported(span, "a part of a list whose length is not known when compiling");
                 }
-                None => {
-                    return err(
-                        "E-NO-FIELD",
-                        span,
-                        "the list is not known to have these positions",
-                    )
-                }
+                // past the end: the positions there are
+                None => break,
             }
         }
         Ok(list_of(items))

@@ -2,24 +2,30 @@
 //
 // The program runs on events (book, "State: events in, events out"): the server hands it each
 // event a browser reports and sends every browser the commands that change the page. Each
-// item is a thing of its own (it hears its own `Toggle`); the board keeps the order of the
-// items, a `Machine` stepping on `Add`, `Up` and `Delete`. Rust hands in one more event: how
-// many browsers are watching.
+// item is a thing that handles events (an `EventHandler`: it hears its own `Toggle`); the
+// board keeps the order of the items, a `Recurrence` over the topic `moves` (`Add`, `Up` and
+// `Delete`). Rust hands in one more
+// event, into the topic `watching`: how many browsers are watching.
 
 include "../../graph-html/html.graph";
 
 // ---- the events ------------------------------------------------------------------------
 // `Add` is sent by the form: the words typed are its `value`. `Up` and `Delete` name the item
-// by its number (`which`) and go to the channel `"order"`, which the board hears; `Toggle`
-// goes to the item clicked. (A channel, not `to: board`: an item's view that held the board
-// would hold the whole board, items and all, in each of its buttons.)
+// by its number (`which`); they and `Add` go to the topic `moves`, which the board's order is
+// worked out from. (A topic, not `to: board`: an item's view that held the board would hold
+// the whole board, items and all, in each of its buttons.) `Toggle` goes to the item clicked:
+// it has no `to`, so the page hands it to the nearest thing around its button that handles
+// events: the item.
 
 Add:    { id, value: Str };
 Up:     { id, which: Int32 };
 Delete: { id, which: Int32 };
 Toggle: { id };
-// handed in by the server when a browser comes or goes, to the channel "watching"
+/// What changes the order of the board, newest first.
+moves: [Add | Up | Delete; _];
+/// Handed in by the server when a browser comes or goes: how many are watching now.
 Watching: { id, now: Int32 };
+watching: [Watching; _];
 
 // The order with `which` swapped with the one before it; the same order when it is first,
 // or not there. A struct that combines with itself, each time with a shorter list.
@@ -36,13 +42,14 @@ moved: {
 };
 
 // ---- one item --------------------------------------------------------------------------
-// A thing: done when it was toggled an odd number of times. Its box for a note stays as it
-// is when the item moves (the browser moves the element itself).
+// A thing that handles events: done when it was toggled an odd number of times. Its box for
+// a note stays as it is when the item moves (the browser moves the element itself).
 
-Item: Receiver: Component: {
-    n:     Int32,
-    words: Str,
-    done:  [t for t: Toggle in events_in].len % 2 == 1,
+Item: EventHandler: Component: {
+    receive: Toggle,
+    n:       Int32,
+    words:   Str,
+    done:    received.len % 2 == 1,
     view: li: {
         id:    f"item-{n}",
         class: "list-row items-center",
@@ -69,37 +76,35 @@ Item: Receiver: Component: {
                 class:   "btn btn-sm",
                 title:   "Move up",
                 body:    "↑",
-                onclick: Up: { to: "order", which: n },
+                onclick: Up: { to: moves, which: n },
             },
             button: {
                 class:   "btn btn-sm btn-error btn-soft",
                 title:   "Delete",
                 body:    "✕",
-                onclick: Delete: { to: "order", which: n },
+                onclick: Delete: { to: moves, which: n },
             },
         ],
     },
 };
 
 // ---- the board -------------------------------------------------------------------------
-// Its order is a `Machine`: an `Add` with words puts a new item last, `Up` moves one up,
-// `Delete` takes one out. The kind holds that logic (a history can be given to it by hand,
-// below); the board, the one thing of that kind, adds its items and its view. Item `n`'s
-// words are the first three's, then each `Add`'s.
+// Its order is a `Recurrence` over the moves: an `Add` with words puts a new item last, `Up`
+// moves one up, `Delete` takes one out. The kind holds that logic (a history can be given to
+// it by hand, below); the board, the one thing of that kind, adds its items and its view.
+// Item `n`'s words are the first three's, then each `Add`'s.
 
 first_words: ["Write the page as structs", "Run it on events", "Open it in two windows"];
 
-Board: Machine: {
-    on: [Add, Up, Delete],
-    { order: [Int32; _], made: Int32 }: match event {
-        Init => { order: [0, 1, 2], made: 3 },
+/// The order after one more move.
+order_step: {
+    before: { order: [Int32; _], made: Int32 },
+    move:   Add | Up | Delete,
+    after: match move {
         adding: Add => match adding.value.trim {
             ""    => before,
             typed => { order: [..before.order, before.made], made: before.made + 1 },
         },
-        // (each field written: `{ ..before, order: … }` means the same, but a copy of the
-        // board brings every field of it along, and the evaluator is then past its budget;
-        // TODO.md)
         moving: Up => {
             order: (moved: { order: before.order, which: moving.which }).list,
             made:  before.made,
@@ -114,14 +119,23 @@ Board: Machine: {
     },
 };
 
-board: Board: Receiver: Component: {
+Board: Recurrence: {
+    steps: [Add | Up | Delete; _],
+    state: match steps {
+        []      => { order: [0, 1, 2], made: 3 },
+        [m, ..] => (order_step: { before: history[1].state, move: m }).after,
+    },
+    order: state.order,
+};
+
+board: Board: Component: {
     id,
-    listens_to: ["order"],
+    steps: moves,
     // (not `words`: inside `Item`'s braces that is the item's own field)
     said: [
         ..first_words,
         ..[
-            w.value.trim for w: Add in events_in,
+            w.value.trim for w: Add in steps.reversed,
             keep in match w.value.trim { "" => [], _ => [w] },
         ],
     ],
@@ -155,7 +169,7 @@ board: Board: Receiver: Component: {
             form: {
                 key:      "add",
                 class:    "join w-full",
-                onsubmit: Add,
+                onsubmit: Add: { to: moves },
                 body: [
                     {
                         ..text_input,
@@ -177,10 +191,7 @@ board: Board: Receiver: Component: {
 };
 
 // How many browsers are watching: the newest count the server handed in.
-viewers: Receiver: {
-    listens_to: ["watching"],
-    now:        [w.now for w: Watching in events_in][-1] ?? 0,
-};
+viewers: { now: match watching { [w, ..] => w.now, [] => 0 } };
 
 // ---- the page ----------------------------------------------------------------------------
 // The whole document is the page, so a change anywhere in it is sent as commands.
@@ -207,12 +218,12 @@ page: BrowserPage: {
     }.view,
 };
 
-// a history by hand, worked out when compiling: an item added, the third moved up, the first
-// deleted, and an empty `Add` that changes nothing
-check: (Board: { events_in: [
-    Add:    { value: "  Buy milk " },
-    Up:     { which: 2 },
-    Delete: { which: 0 },
+// a history by hand, worked out when compiling (newest first): an item added, the third
+// moved up, the first deleted, and an empty `Add` that changes nothing
+check: (Board: { steps: [
     Add:    { value: "  " },
+    Delete: { which: 0 },
+    Up:     { which: 2 },
+    Add:    { value: "  Buy milk " },
 ] }).order;
 check: [2, 1, 3];

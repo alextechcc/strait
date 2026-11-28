@@ -6,6 +6,15 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2021"
 
+# Debug info: line tables only (file and line in a backtrace or a profile, no variables).
+# Full debug info made each test binary 250 MB, and building and linking it slower.
+# No LTO, not even within a crate: rustc's default for an optimized crate split in many
+# codegen units is a ThinLTO pass over them, which took two thirds of an incremental rebuild
+# of the compiler (10 of 13 s) for about a tenth of the tests' speed.
+[profile.dev]
+debug = "line-tables-only"
+lto = "off"
+
 # The `graph!` macro runs the language's compiler each time a crate that uses it is
 # built. Optimizing those crates makes every such build faster.
 [profile.dev.package.graph-syntax]

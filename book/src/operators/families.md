@@ -87,9 +87,9 @@ A **structure** is a struct that says what holds of the operators of some set of
 | `samples` | some known values to try the laws on |
 | `laws` | the laws it promises, each by name: `{ add_associative: true, … }` |
 
-`has` is a struct that answers, and not the set itself, because a field narrowed to a set
-is a value of that set not known yet ([Structs say what is
-known](../names/structs-say-what-is-known.md)).
+`has` is a struct that answers, and not the set itself: a family is a struct of values,
+and whether a field may now hold the set itself (a field nobody narrows further is its set,
+[Given and computed fields](../structs/given-and-computed-fields.md)) is OPEN_QUESTIONS 93.
 
 Each family is the one before it with more laws. `:` of two structs has the fields of both,
 so `:` of two families has the laws of both, and the whole tree is written with `:`:

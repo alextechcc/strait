@@ -9,7 +9,7 @@ use quote::{format_ident, quote, ToTokens};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-mod app;
+mod events;
 mod book;
 mod lazy;
 pub mod interface;
@@ -19,7 +19,7 @@ pub mod runner;
 mod tidy;
 use post::*;
 
-pub use app::hearing;
+pub use events::hearing;
 pub use book::{expand, library_anchors, std_features};
 pub use graph_compiler::Source;
 
@@ -3477,7 +3477,8 @@ impl<'c> Gen<'c> {
         self.module_reset();
         // the program's paths are written from the invocation, one module out
         let decls = shift_relative(r?, 1);
-        let helpers: Vec<TokenStream> = dedup_fns(inner)
+        // (two that say the same are written once by `tidy`'s `share_fns`)
+        let helpers: Vec<TokenStream> = inner
             .into_iter()
             .map(|h| shift_relative(h, 1))
             .collect();
@@ -10420,10 +10421,9 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         });
     }
     // what no struct's module holds (the structs' helpers are in their modules)
-    let mut helpers = dedup_fns(std::mem::take(&mut g.out.helpers));
-    // a step two structs make the same way, written once for both
-    let (items, shared) = post::share_steps(items);
-    helpers.extend(shared);
+    // (a step two structs make the same way is written once for both by `tidy`'s
+    // `share_fns`)
+    let helpers = std::mem::take(&mut g.out.helpers);
     let _ = std::mem::take(&mut g.out.emitted);
     c.exports = exports;
     // only for Rust tooling (`cfg(rust_analyzer)`): the navigation, and what got no Rust

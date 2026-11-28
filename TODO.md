@@ -3,6 +3,121 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
+## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
+
+- **Built** (IMPLEMENTATION_LOG, "EventHandler in the evaluator"): `EventHandler` (renamed from
+  `HandleEvents`) in `events.graph`: a thing writes `receive` (the kinds it hears) and `send`
+  (present only when written); the library keeps `received`, `steps` (what its rate leaves of
+  `received`), `sent` and `history`. The runtime narrows `receive` to `steps[0]` at each step
+  (`None` before any; a value given its steps by hand the same; a definition checked: the newest
+  of its steps or `None`, with what its arms say of lengths known in them). Rates (`quiet`,
+  `at_most`, `in_groups_of`) on the handler. `received` narrowed to another list steps over it.
+  No `to` goes outside; only `EventHandler`s take events (an `id` is identity: sending to anything
+  else is `E-EVENTS-NOT-HANDLER`; an `Entity`, or an address carried as data, is outside).
+  `EventMapping`, `EventOnChange`, `Start`/`start`, `runs`/`RunDone` removed. Watching a value is a
+  `Changed` with `of` narrowed in `receive` (designer's last refinement: no `Watcher`): the runtime
+  delivers `Changed: { of, old, new, …the subscription's other fields }` once an event's cascade has
+  settled, `old` `None` at the first look. The page (`BrowserPage`) is an `EventHandler` that
+  watches each part of its view with `Changed`s and sends a `Patch` per part that changed.
+  Elements hear events only when narrowed by `EventHandler` (by the designer; nothing in
+  `html.graph`'s `Element` changed).
+- **Left:**
+  - **`history` is the walk, read a member at a time** (a walk of a range whose members are
+    copies of a value is laid out lazily), not the design's recursive form: reading one step back
+    is one copy, as the recursive form was meant to give. Two counters, 64 clicks: 20 MB (436 MB
+    laid out whole); TodoMVC: 5 todos 398 MB, 40 clicks more 731 MB, its ten checks passing (was
+    930 MB at 5 todos and past 2.5 GB within the clicks). The recursive form builds and runs (54
+    MB) but a definition checked with its steps not known asks `history` again inside itself and
+    `history[1].target < x` is `E-NO-FIELD` (a field of the rest asked again is any value).
+    Memory still grows with events (~8 MB a click on TodoMVC): the keep policy.
+  - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
+    `Recurrence` whose rate is found by walking the value (`[ms for "quiet": ms in h]`) over a topic
+    is `E-NEVER` in a definition checked (the copies' slices of a list not known).
+  - `BrowserPage` lost its condition `(view is Shown): true` (a copy of a page one step ago would
+    hold `view` as given and the condition might not hold, `E-NEVER`).
+  - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
+    whole `history` out (get_field checks every field is not empty): `kept_agrees`' keyed rows read
+    `todos.view.html` instead of `page.view.html`.
+  - The lint (`cargo graph lint`, no event) stops on six event examples the runtime runs
+    (cargo-graph's `examples.rs` WAITING; 02 builds since a set of lists is walked as every list
+    in it, branch `ev-static`): 05, `state/counter` and 07 read `history[1]` in an arm of `match
+    receive` where the page needs the field as a run-time value, and nothing in the library ties
+    `receive` to `steps`, so nothing says `history[1]` is there (a design question: say it in
+    `EventHandler`, or write such folds as `match steps { [] => …, [e, ..] => … }`); 08's rates
+    need a whole `Recurrence` history walked over a list given while running (slices at
+    run-time positions) and `Batch`'s range end `(len - len % n) / n` known whole;
+    `state/viewer`'s `joined_texts`, asked again inside an arm chosen as the program runs, is a
+    template over a list in `List` whose list patterns read `first`; the tour's `W-UNUSED` on an
+    event's `to`; TodoMVC's REPL check overflows its stack.
+  - A `Changed`'s `old` and `new` are `_` in the library, so the page's handler is checked with
+    `inside_changes` over any lists (`nodes_of` of `_`); with `new` in the set its `of` is in,
+    a text part like `f"{n} points"` would be one text node, patched, never added or removed.
+  - `receive: None` (a thing that only looks at the start) is refused; the page sends no
+    `Insert` when a plain `for` list on it grows, it changes the text of an item instead
+    (01's log, 03's moves); hosts still find "the nearest thing around an element" by its id,
+    not by its being an `EventHandler` (graph_html::run, branch `he-rust`).
+  - The browser events of elements (an element narrowed by `EventHandler` hearing `Change`,
+    `KeyDown`; its `state`), the `Host` declaration (a spot is left in `html.graph`), the generated
+    Rust (typed `In`, `Outputs`): branch `he-rust`.
+- Earlier bullets of this section (in_events/out_events, `HandleEvents`) are superseded by the
+  names above.
+
+## Out lists, and callbacks for what goes outside (designer, 2026-11-28; build after ev2-match and ev2-todo)
+
+- Evaluator side built (branch `he-core`): `send`/`sent` on `EventHandler`, an event with no `to`
+  goes outside, a `to` inside goes into that thing's `received` in the same run. The callbacks
+  (`Outputs`, typed `In`): branch `he-rust`.
+
+- **Out is a computed event list, the mirror of In.** In: a list of events nobody narrows (the
+  runtime adds to it). Out: a list of events the program computes, newest first (`out: match
+  [history[1].hot, hot] { [false, true] => [TooHot: { to: pager }, ..history[1].out], _ =>
+  history[1].out }`); after each run the runtime sends what is new at its front. Which lists are
+  inputs and which outputs follows from narrowing alone, no names.
+- **An out list only grows at the front**: each run's list is the last run's with zero or more
+  events added; dropping or reordering is an error (when compiling where provable, else E-EVENTS
+  from `handle`). The keep policy then stores nothing: the new front is sent and forgotten.
+- **Where an out event goes:** its `to`; with no `to`, outside (to Rust). Events for things inside
+  go into their input in the same run (direct updates in generated Rust); events for outside things
+  reach Rust.
+- ~~`EventMapping` and `EventOnChange` stay as library shorthand that builds an out list~~ removed
+  (designer, same day): `EventHandler` and `Changed` do both.
+- **Rust gets outside events through callbacks, never an allocated `Vec`** (no_std): `handle(&mut
+  self, e: In, out: &mut impl Outputs)` where the generated `trait Outputs` has one method per
+  outside kind (`fn too_hot(&mut self, e: TooHot)`), plus an impl for `FnMut(Out)` for hosts that
+  want one enum. Hosts (cargo graph run, the web REPL, graph_html::run, htmx-demo) implement it.
+
+## The Rust side of `EventHandler` (branch `he-rust`, 2026-11-28) — what is left
+
+Built: typed `In` by path, `Outputs` callbacks, `const fn new` and `start`, `Changed` in the
+generator, `graph_runtime::host`, `graph_html::BrowserApp` / `serve` / the page script, host
+declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
+
+- (Built: the library's `Host`, the browser's in `html.graph`, elements that hear as
+  `EventHandler`s, the hosts routing to the nearest one: IMPLEMENTATION_LOG.)
+- **Elements as things** (design option D+E) so a page lowers to `targets/events/page.rs`:
+  an element that hears is an `EventHandler` (`title_box: input: EventHandler: { id, receive:
+  KeyDown: { key: "Enter" } }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
+  names it by. Today's `html.graph` keeps handlers and watches parts at DOM positions.
+- **The generator**: nested things and things made while running (`todos.rs`, the page's
+  paths), nested fields in `LISTEN`, `only` from a narrowed `receive`, two hosts in one program,
+  arms with the same body joined (`panel.rs`).
+- **The evaluator**: a command to a host's thing is outside (handed to the host), not into the
+  thing's `received`; then `events_agree`'s knob case runs on it too.
+- **The hosts that run the evaluator** (`cargo graph run`, `graph_html::run`, htmx-demo, the
+  REPL's page runtime) on the runtime's new API; htmx-demo could instead be a generated page
+  app on `graph_html::serve`.
+
+## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
+
+- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,
+  `Throttle`, `Batch`; `After`/`Tick` in the clock's library; the hosts (`cargo graph run`,
+  the web page and Events pane) carry out `After`; browser events carry `time_ms`; the
+  generator lowers the three to plain state (target `events/search.rs`); the book's
+  "Sending" page, `examples/events/08_rate`, DESIGN_EVENTS ("Rates"). IMPLEMENTATION_LOG.
+- Left: `Throttle.passed` walks its fold's `history` (each step reads every earlier one
+  again in the evaluator: fine for examples, slow for long runs; the cost work on ev2-fix);
+  the explainer page (the published artifact) is not updated.
+
 ## One evaluator
 
 The parser and one evaluator are the interpreter, the REPL, the JIT and the compiler. It is
@@ -41,13 +156,32 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
   the mode and pass switches, warnings from passes, `LRU`.
 
-## Examples to write on the new events design (for the examples+book agent)
+## Found while writing the event examples on the new design (ev2-examples, 2026-11-27)
 
-- **A thermostat that emits an alarm log** (designer, 2026-11-27): a `Series` over `SetTarget |
-  Reading` with `target`, `reading`, `heating`; a `When` sending `Alarm { text, celsius }` to
-  an outside `log` thing when the reading goes over a limit (and one when it comes back), so
-  Rust gets each alarm from `handle`; optionally the same alarms kept as a topic read by an
-  in-program log of the newest 100.
+- ~~**A `Recurrence` field worked out from `history[1]`, read where its steps are not known,
+  overflows the stack**~~ Fixed (branch `ev2-series`, IMPLEMENTATION_LOG "A Recurrence read before
+  its steps"): the three repros build and run, `x: front_door.state == Open` waits while
+  compiling (`E-NOT-KNOWN`) and is `true`/`false` while running, and
+  `crates/graph/examples/state/counter.graph` (a `Recurrence` on a page) builds and updates. How
+  the set of such a field is found is OPEN_QUESTIONS 120. Left to the examples work:
+  `examples/events/03_series` can show the doors' states on its page directly; the tour's step
+  10 can count as a `Recurrence` of `Int`s; TodoMVC and the board still wait on their own
+  redesign.
+- **The generator: a list pattern on some members of an input** (`means: [… for s: { counts:
+  [_, ..] } in adc]`, the sensor) is `E-UNSUPPORTED` in `graph!`, so `sensor.rs` and the
+  sensor tests are still built only with the feature `events-app` (`tests/all/sensor.rs`
+  also still hands in the earlier `In`s: `In::Adc(Samples { … })` now).
+- **`match` over a list of a choice of kinds is not seen to be covered** by an arm per kind
+  and `[]`: `match inbox { [o: Order, ..] => …, [c: Complaint, ..] => …, [] => None }` over
+  `[Order | Complaint; _]` is `E-MATCH` ("do not cover everything"). The examples write
+  `_ => None` as the last arm.
+- **A statement named as a library statement narrows it, silently**: `Field: Component: {…}`
+  narrows the prelude's algebraic `Field`, and `card: …` html.graph's daisyUI `card`; with
+  `html.graph` included, `s`, `a`, `label`, `title`, `summary` and the other elements are
+  names too, so `[s, _] => s` in a pattern reads the element `s` (`E-MATCH`, no arm fits).
+  *Recommended:* a warning for a statement that narrows a statement of the library or of an
+  included file without saying so; and an `E-MATCH` whose arm reads a name of an included
+  file saying so (as `W-PATTERN-READS` does).
 
 ## Rate shaping on EventMapping (designer approved 2026-11-28; build after the EventMapping rename lands on events-v2)
 
@@ -112,93 +246,121 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
-- **`Machine.on` as a set** (`on: Push | Lock | Unlock`) instead of a list: blocked on question 95.
-- **Exact `before` for a `Machine` that reads other things** ("what a step sees"). The kept
-  program gives what compiling again gives: a machine's kept field that reads another thing
-  is worked out again when that thing changes (its key holds the thing's value), so it sees
-  it as it is after the run.
+**he-core (2026-11-28):** TodoMVC and the board are on `EventHandler`; TodoMVC's graph-web slow
+checks pass but for the three longest, past the memory cap (the `history` cost, under
+"EventHandler" above). **ev2-todo (2026-11-28, stopped part-way):** TodoMVC is on the new design (rows are things
+keyed by place; IMPLEMENTATION_LOG). Left: a page's memory grows with its runs (each
+`EventOnChange`'s `seen.history` made whole each run; the recursive `Recurrence` fixes the
+cost but breaks 8 `events` checks), so `todomvc.mjs` stops after ~13 events; `kept_agrees`'
+TodoMVC case and cargo-graph's `WAITING` entry for todomvc; the board and the three
+earlier-design targets; the rest of the slow tier's 22 (listed in the log entry).
 
-Built in the evaluator (2026-11-27): the library (`events.graph`: `Receiver`, `Sender`,
-`Watch`, `When`, `Machine`, the log, the outside world's entities) and the runtime
-(`graph_compiler::book::events::App`: `new`, `handle`, `reply`), cases 1 to 10 and 12.
-Points found while building it: OPEN_QUESTIONS 99. Still to do:
+**The new design in the evaluator** (2026-11-27, branch `nd-runtime`): the library
+(`events.graph`: `Event`, `Address`, `EventMapping`, `Recurrence`, `runs`/`RunDone`, `EventOnChange`,
+`start`/`Start`, `files`, `clock`, `browser`) and the runtime (`graph_compiler::book::events`,
+`book/inputs.rs`): inputs (a list of events nothing narrows on a thing the program makes) and
+topics (one made at a statement) given every event sent to them, newest first, with its
+`place`; `EventMapping`s answering in the design's order; `RunDone` after each run that went inside;
+`Start`; replies; the limit; a `Recurrence` one step ago as it was then; a thing with two inputs
+addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the oracle
+(`App::recompiling`) agree on every case. `html.graph`'s page is a thing with an input and
+`EventMapping`s, its parts watched by `EventOnChange`s. Left:
 
-- **The generator writes the `App`** (`crates/graph-codegen/src/app.rs`): built for ten of
-  the eleven targets (`crates/graph-codegen/tests/targets/README.md`, "The generator against
-  these rules"), with things made while the program runs (todos), a run-time queue with the
-  per-event limit as `graph_runtime::Cascade`, watches that look again until nothing changes,
-  a parity as a flipped `bool`, a watch's memory a plain value where its first look is known
-  when compiling. Still to do: the page (`events_page.rs`: `BrowserPage`'s parts, which needs
-  the lowering to work out `html.graph`'s `parts_of`, `Diff`, `text_changes` and
-  `attribute_change`, and `Command` as `graph_html::patch::Command`); things made while
-  running that send, listen to a channel, watch or are `Machine`s; a watched value that is
-  also the watch's memory (rule 17's single field). The old state model is gone (ev-rustapp-3): no kept fields or
-  `next`, no Steps or Messages runner; the sensor, the tour's Rust step and the web sensor are
-  on events. Done in ev-rustapp-4: the log's order worked out when compiling (breadth first,
-  no run-time queue unless events may answer each other without end), watches looking again
-  in place, a `Machine` on one kind taking its fields, plain watch memories when `old` is
-  read, exact whole-number arithmetic (ranges; checked operations that refuse), a bounded
-  list set with no store a pool, and TodoMVC's model (a `Machine` whose state is a list).
-  Left for the generator, against the targets: the htmx board (`events_board.rs`: a struct
-  that names itself, `moved`, walked over a run-time list; `keep in`, a `for` of two parts;
-  an `OrderedMap` keyed by a kept list with `id[k]`); the page (`events_page.rs`, `events_watching.rs`); getters for what a
-  program on events shows when nothing sends it out (a question for the designer).
-- **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
-  list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
-  still to do, the compiler saying which parts can change (so the others are not watched);
-  the runtime forgetting the watches of a row that left (OPEN_QUESTIONS 99, 5c); the hosts switching to
-  it (`graph-html`'s `App` with `Fields`, `Reducer`, `EventLog` still runs the REPL's and the
-  demo's pages; `live.js` to apply `Patch`es with `GraphPatch.apply`).
-- **The runners on events:** the notebook's runner (Application tab) runs a program's
-  generated `App` (Events); cargo-graph, the web REPL's pages and `htmx-demo` hand events to
-  the evaluator's runtime. Left: the lint says the `to` of an event sent and the `id` of a
-  thing nothing addresses are read by nothing (`W-UNUSED`, `examples.rs`' `WARNED`); a
-  statement whose value holds `Sender`s (a tried machine's `states`) is walked as live.
-- **What a step sees, for a machine that reads other things** (OPEN_QUESTIONS 99, point 8):
-  its earlier states are worked out with every other thing as it is now.
-- **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps
-  only what its readers still need. The generated Rust keeps only the running values (the
-  targets show it). The evaluator's runtime keeps one program for a run (2026-11-27,
-  `ev-speed`, `book/vol.rs`): the log grows in it and a step works out what the event
-  changed (IMPLEMENTATION_LOG, "One program kept for a run on events"). Left:
-  - The log itself is kept whole (a receiver made later walks it from the start), and a
-    machine's states as values (their fields let go of two steps back): memory still grows
-    slowly with the log.
-  - A new state of a machine (`before` after a step) is a new value whose every field is
-    worked out (a struct needed has every field worked out), each walk of its `events_in`
-    from the start: a step costs the machine's history in walks (`filter`, `edited` of
-    TodoMVC), cheap per event but not constant.
-  - Twins are what the kept program reuses; a value with no key (a struct still a set, a
-    literal that is not only `name: value` statements) is worked out again each time.
-  - Each library construct states how it steps, in the language, next to its definition.
-  - An optimizer pass for plain comprehensions (a scan keeps its last member, a window a
-    buffer), written in the language once the program can be read as a value.
+- **The pieces renamed** (designer, 2026-11-27/28; branch `ev2-names`): `On` is
+  `EventMapping` (`each`, `event: each[0]`, `send`), `Series` is `Recurrence`, `When` and
+  `Watch` are one `EventOnChange` (`value`, `send`, with `old` and `new`). `was` and `becomes`
+  on `EventOnChange` are built (question 95 decided for the set, OPEN_QUESTIONS 121). Left: the
+  generator's lowering of `EventOnChange`'s nested `seen` (a `Recurrence` with its own id) and
+  of `event` was changed without running the agreement tests (the designer asked this branch
+  to skip the test suites): the coordinator's run after the merge is the check. The example
+  files `02_on` and `03_series` keep their names (other tests and the web's list name them).
+- **The keep policy** (DESIGN_EVENTS section 5, "What is kept"): every input keeps every
+  event for now; the policy (a count, the newest few, a flipped bool, dropping deleted rows,
+  `W-KEEPS-ALL`, `// silence:`) is built next, by another agent.
+- **The generator** (`crates/graph-codegen/src/app.rs`) still lowers the earlier pieces
+  (`Receiver`, `Sender`, `Machine`, a global log): its event targets' tests are ignored
+  ("waits for the new design's lowering") until it lowers inputs, `EventMapping` and `Recurrence` against
+  the new targets (`crates/graph-codegen/tests/targets/events/README.md`).
+- **The hosts** are on the new design (2026-11-27, branch `ev2-hosts`): `graph_html::run`,
+  `cargo graph run`, `htmx-demo` (its board a `Recurrence` over the topic `moves`), the web
+  REPL's pages and its Events pane. **The examples** (`examples/events`,
+  `crates/graph/examples/state`, the web examples, TodoMVC) **and the book's other chapters**
+  (the sensor, Copying, Taking apart) still write the earlier pieces: their tests are ignored
+  with "waits for the examples" (`kept_agrees.rs`'s TodoMVC and state examples, graph-web's
+  `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`, `todomvc`, the
+  TodoMVC parts of `application` and `pages`).
+- **A page's start costs an event per part** (`htmx-demo`: 28 s to start in a debug build,
+  7 s a click): each `EventOnChange` on a part looks first with `old: None`, one event each into the
+  page, each a round of the kept program. A piece of `html.graph`'s own whose first look sends
+  nothing (OPEN_QUESTIONS 102.8 (b)) was tried and is past the evaluator's budget as a
+  definition (its `same` over values not known); the htmx-demo tests are in the slow tier.
+- **The hosts** (the web REPL, `htmx-demo`, `cargo graph run`) still run the earlier pieces
+  in places: their tests on events are ignored with a note. The examples and the book moved
+  (ev2-examples) but for **TodoMVC** (`crates/graph-web/examples/todomvc.notebook`) and **the
+  board** (`crates/htmx-demo/src/board.graph`), whose lists of todos are `Machine`s: as a
+  `Recurrence` on a page they meet the overflow under "Found while writing the event examples",
+  and both are mostly typing and clicks, whose events are being redesigned. The web's browser
+  suite of the event examples (`crates/graph-web/tests/browser/event_examples.mjs`) still
+  opens the six earlier notebooks by their ids and looks for the page in the last cell's
+  frame: the page is now in the Application tab, and the ids are `ev-inputs` … `ev-thermostat`.
+- **`history` deeper than one step of a value that reads the world** (`history[2]` of a
+  `When`) is the copy as written, worked out now (OPEN_QUESTIONS 102.2).
+- **The design's `Recurrence`** (recursive `history`) does not build as a definition; the library
+  writes it with a `for` (OPEN_QUESTIONS 102.3).
+- **Done (ev2-hosts): the page on the new runtime.** Reading the page after the first `Patch`
+  (`E-NO-FIELD … repr`: the library's `List` was worked out again each round, because a
+  name made inside its braces, `i` of `for i in 0..len`, was counted as a mention of the
+  element `i`; `vol.rs` now counts the names a statement may read, `strict::stmt_free_names`);
+  the keyed list's watch (a hook written in a view has an `at` nothing gives, and a handler
+  a `value` the browser fills: `plain_node` holds a hook with no place yet, `at: []`, and a
+  handler as its kind alone); the kept program's agreement on case 11 (the same cause).
+- **Done (ev2-cost): the keyed list on the page within budget.** The cause was not `esc`
+  itself but what the kept program counted as changing each round: `split_from`'s `{ start }`
+  (`start: ^start`, its own field) was read as the topic `start`, so `split`, `replace`, `esc`,
+  `Html` and every element were worked out again each round, and an `esc` key held the round's
+  `replace` (IMPLEMENTATION_LOG, ev2-cost). The keyed list, `kept_agrees`' page and todos
+  cases and `events_6_rows_of_their_own` run (before the merge of the renamed pieces, below).
+- **Done (ev2-fix): the renamed pieces' regressions.** A page's `EventOnChange`s update
+  again (case 11, `run`'s three, the keyed list, the kept-agrees cases, the state chapter);
+  cargo-graph's layout, `run` and the event targets pass (IMPLEMENTATION_LOG, ev2-fix).
+- **A `Recurrence`'s cost each round.** `history[1]` still needs the whole `history`, each
+  copy checked to have a value. Steps a request now grow slowly (thermostat: 31 000 at the
+  start, 123 000 after 12 readings, where it was 1.4 million), but the kept program's memory
+  still grows with the readings: about 1.2 GB after 12 readings in a debug build. The walk
+  made again while values wait (ev2-fix) adds to it: one walk alone reached 490 MB after 16
+  readings, but that walk gives the page's parts no past. *Next:* why the structs kept grow
+  each round (`GRAPH_BUDGET_REPORT`: 50 000 → 180 000 over 12 readings); the evaluator's
+  cost of a list member known to have a value (a copy of a value with a value, given other
+  steps), or the design's recursive `history` (OPEN_QUESTIONS 102.3). `event_examples.mjs`'
+  "reads 31°" waits on it.
+- **`event_examples.mjs`**: `ev-on`'s check now follows the example (one `Ding` a press);
+  `ev-series` showed an id with `{m.new}` (an id has no `display`: now `{m.new:?}`), and its
+  page updates. The browser checks were not run on ev2-fix. `htmx-demo`'s slow tests not run.
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
-- **Library helpers over the history**: the latest value, changes only, count since the last
-  reset.
+- **Speed**: a newest-first input is a new list each event, so a walk of it that only grew
+  is no longer reused (`walk_again` looks for a walk the new list begins with); the keep
+  policy is what bounds it.
 
 ## The Application tab on the new design (designer, 2026-11-27; for the hosts agent)
 
-- **HTML programs run through the Events runner.** The separate `Page` runner kind goes: a page
-  is events like any other (clicks come in as `In`, page commands go out to `browser`), as
-  `crates/graph-codegen/tests/targets/events/page.rs` shows. The tab shows the generated Rust for
-  TodoMVC and the other page examples, and the page it shows is driven by what that Rust sends.
-  The refusal text naming `Receiver`/`Sender` goes.
-- **Done (events-pane):** see every message, one level less nesting, the Events pane. The tab
-  has a top bar (what the program is, the chooser of what runs it), then the Events pane: a
-  picker of the kinds the app takes, a form made from the picked kind's shape, **Send** (Enter);
-  the page itself, live, for a page on events (both copies kept the same); the log, always
-  open, two columns (Sent | Emitted), a row a settle, newest on top, sliding in. The pane is
-  driven by a source (`rustSource`: the runner's `In`/`Out`; `pageSource`: `/api/flow`'s
-  `events`, from `graph_codegen::hearing`, and the page's answers), so moving the hosts onto the
-  new runtime changes the source, not the pane.
-- **The HTML updates live from the generated program's page commands**: still to do with the
-  move above (today the page a cell shows is driven by the language's runtime; the Rust
-  source's rows have no page commands yet: `rustSource` puts what goes to `browser` in `page`
-  once the Rust sends them).
+- **Done (ev2-hosts):** the `Page` runner kind is gone (a page is a program on events like any
+  other); a program whose page no cell names is run as the app's own page (the result
+  `app-page`, shown in the Events pane as "The page", clicked there), and a program on events
+  with no page is run the same way, by its inputs alone; the Events pane's kinds come from the
+  runtime's inputs (`App::input_kinds`), each kind's "to" its own input first (a `Samples` to
+  `adc`), the kinds only the program sends itself (written only as a piece's `send`: the
+  page's watches, a topic its pieces fill) listed apart under "sent inside the
+  app"; an event sent from the pane is handed into the input picked (`handle_into`); the page
+  updates from the commands the program sends.
+- **Left:** the tab shows the generated Rust for a page program and the page it shows is driven
+  by what that Rust sends: waits for the generator's lowering of the new design (`rustSource`
+  puts what goes to `browser` in `page` once the Rust sends it). Undo, replay and Reset exist
+  only for the Rust source; the language's runtime source has none yet. The kinds a thing made
+  while running takes (a row's `Delete`) are listed only once the runtime has met that thing
+  (`/api/flow` asks the program at its start).
 - **Designed well:** review the tab as a whole for clarity (layout, labels, what is shown
-  first), with the browser suites updated to match (partly done with the Events pane).
+  first), with the browser suites updated to match.
 
 ## Traps met while writing the event examples (ev-review, 2026-11-27)
 
@@ -255,3 +417,45 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 - `for` over a set that can be listed (`A | B`): the book allows it, but the compiler gives
   `E-NOT-LIST`.
 - A set used as the pattern for a walked name (`for (topics): list in events`) is not built.
+
+- **Remove `Sound` (OPEN_QUESTIONS 93, decided 2026-11-28).** The prelude line, the
+  evaluator's lookup by name (`eval.rs`, `lib_by_name.get("Sound")`), the frozen-names list,
+  the book (Rules "The default module's rule", Conditions, When a program does not build,
+  The prelude, and the pages writing `type: c`), tests and the error corpus: each
+  `type: c` becomes `c: true`; `html.graph`'s `type_` may become `type`. Remove
+  `module_rule` and the "default module's rule" with it (question 111: there is no single
+  rule; a struct's statements about the structs it holds, at any depth, are rules, and
+  `graphlang.graph` is such a struct). Each `type: c` becomes `Checked: { valid_if: c }` (prelude:
+  `Checked: { valid_if: true };`) or `c: true` (OPEN_QUESTIONS 93; programs-as-data design, step 1).
+
+- **Rename library sets so each completes "x is …"** (designer, 2026-11-28; the book's Style
+  page, "Names of sets"). Rename in the library, the evaluator and generator where a name is
+  read, the runtime JS (`graph-patch.js`, `live.js`) where a command's name crosses, the
+  book, the examples and notebooks (`cargo graph program`), OPEN_QUESTIONS and DESIGN_*:
+
+  | Now | New | Why |
+  |---|---|---|
+  | `Memoize`, `Recompute`, `Keeping` | `Memoized`, `Recomputed`, `Memoization` | verbs; a gerund |
+  | `Debounce`, `Throttle`, `Batch` (events.graph) | `Debounced`, `Throttled`, `Batched` | verbs; each is its list, debounced / throttled / in groups: `(Debounced: { list, ms }).settled` |
+  | `After` (asks the clock for a `Tick`) | `TickRequest` | a preposition |
+  | `Only` | `Closed` | "s is Closed": it has no other fields |
+  | `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg` (operator families) | `Addable`, `Subtractable`, `Multipliable`, `Dividable`, `Modular`, `Negatable` | verbs (Rust's trait names); `Modular` for `%` since "-able" has no word there |
+  | `PartialEq` | `Equatable` (today's `Equatable`, the struct case of the same set, merges into it; `EqualByFields` narrows it) | a Rust abbreviation |
+  | `PartialOrd` | `Comparable` | a Rust abbreviation; `cmp` may answer `Unordered` |
+  | `ToEven`, `AwayFromZero` (rounding) | `TiesToEven`, `TiesAwayFromZero` | prepositions; IEEE 754's own names |
+  | `Insert`, `Remove`, `SetText`, `SetAttribute`, `AddClass`, `RemoveAfter` (html.graph commands) | `Insertion`, `Removal`, `TextChange`, `AttributeChange`, `ClassAddition`, `DelayedRemoval` | verbs; a command is a noun ("c is Removal"); `Move`, `FadeOut`, `Patch` already read as nouns |
+  | `Check` (design page) | `Checked` | built with `Sound`'s removal |
+  | files `Read`, `Write` (named in events.graph's comments, if built) | `FileRead`, `FileWrite` | verbs |
+
+  Kept: nouns (`Int32`, `Ring`, `Element`, `Union`, `EventHandler`, `Diff`, `Hook`,
+  `Template`, `Recurrence`, `Tick`, the algebraic structures), adjectives and participles
+  (`Keyed`, `Shown`, `Missing`, `Connected`, `Stateful`, `Same`, `Less`, `Greater`,
+  `NotUnique`), and DOM event kinds, whose names are the spec's (`Click`, `Submit`,
+  `KeyDown`). Sets added later follow the same rule.
+
+- **Say "not known" nowhere** (designer, 2026-11-28; CLAUDE.md "Everything boils down to
+  sets"). The book has about 25 uses of "not known" in 16 pages, plus test names such as
+  `a_value_not_known_is_in_a_union_its_set_lies_in`: reword each in terms of the set the value
+  is in ("a text in `Str`", "a number in `Int32`"). Do it with the rename pass, and check the
+  evaluator for places that widen a value to its whole kind where more of its set is known
+  (templates' constant parts first: `f"{points} points"` is never empty).

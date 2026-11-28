@@ -1,0 +1,3 @@
+OnClick: { id };
+Counter: EventHandler: { receive: OnClick, count: received.len };
+counter: Counter: { id };

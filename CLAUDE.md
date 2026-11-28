@@ -5,6 +5,10 @@ means. Read the pages you touch before changing anything.
 
 ## Absolutely minimal magic
 
+- Everything boils down to sets. There is no "not known yet", "unknown" or "pending" value: a
+  value not narrowed to one member is the set it is in, and the evaluator keeps all it
+  knows about that set (`f"{points} points"` is the texts ending in " points", never all of
+  `Str`; a span keeps its bounds). Do not describe, implement or test anything as "not known".
 - No field is magic. Every field of the library is written in the language itself
   (`prelude.graph`, `html.graph`, …). There are no compiler-provided fields: a struct's
   members are walked with `for [name, value] in s`, as anything iterable is.
@@ -15,15 +19,28 @@ means. Read the pages you touch before changing anything.
   for the designer, never added quietly.
 - The evaluator must not answer a library field natively as a shortcut, even when the
   answer is the same. If the written definition is too slow, fix the evaluator's cost, not
-  the definition's meaning.
+  the definition's meaning. **One exception (designer, 2026-11-28):** the evaluator may use a
+  Rust primitive type and its operations (`f32`, `f64`, `i8`…`i128`, `u8`…`u128`, `bool`)
+  for a value whose set is exactly that type's set and whose written operations give exactly
+  what the primitive gives (IEEE `F64` arithmetic as `f64`, `Int32` arithmetic as checked
+  `i32`). The written definition stays the meaning; agreement tests check the two match.
 - Generated Rust may use the idiomatic Rust equivalent (`str::split`, `format!`, a `Vec`)
   where it does exactly what the written definition says; tests must check the two agree.
 - No special-case rules: fix the core definition instead of adding an exception.
 - No rule of the core may depend on how a name is spelt (capitals, prefixes, suffixes, "a
-  prelude name"). Rules over name patterns are for users to write (`for k in r"…"`), never
-  built into the language or the prelude's default rule.
-- Never describe the language with the words "function" or "call": computations are
-  structs narrowed with `:`, whose fields are worked out (`&` and `->` are being removed: `:` is the only narrowing operator).
+  prelude name"). Rules over name patterns are for users to write (`for k in r"…"`).
+- There is no special module rule. A rule is a statement a struct makes about the structs
+  it holds, at any depth: they are already refined to have those properties. `graphlang.graph`
+  (prelude, `main.graph`, postlude) is a struct like any other, so its statements about what
+  it holds are how the prelude gives every value the fields it should have. The
+  compiler never finds a rule by its name.
+- A set's name completes "x is …" (`Range`, `Checked`, `Keyed`; not `Check`, `Memoize`): the
+  book's Style page, "Names of sets".
+- Never describe the language with the words "function" or "call": a computation is a
+  field that is worked out. Prefer giving a value the right type class and reading a field
+  of it (`text.chars`, `a.add`, `s.len`) over narrowing a separate struct with givens just to
+  get one field out (`(split: { text, at }).parts`); keep the narrowed struct for work with no
+  natural owner. (`&` and `->` are being removed: `:` is the only narrowing operator.)
 
 ## Inputs from Rust
 
@@ -69,7 +86,8 @@ Run every cargo build, test and program capped, one at a time:
 ```
 flock /home/alex/.claude/jobs/8d19ff31/tmp/cargo.lock \
   systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
-  timeout 2400 nice -n 19 cargo … -j 2        # tests: -- --test-threads=2
+  timeout 2400 nice -n 19 env GRAPH_MAX_MEMORY_MB=2500 cargo … -j 4
+# fast tier: -- --test-threads=8 · slow tier: -- --test-threads=2 --ignored slow::
 ```
 
 Never `pkill -f cargo` (it kills your own shell); stop processes by PID.

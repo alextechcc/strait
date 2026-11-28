@@ -2084,7 +2084,7 @@ against what they replace. Decide then whether `Self` stays a provided name of i
 
 ---
 
-## 70. The default module's rule: how it is attached (decided 2026-11-23)
+## 70. The default module's rule: how it is attached (decided 2026-11-23; replaced 2026-11-28, see question 111)
 
 **What it is about.** Types are data: a struct type says what its values must be in a Bool
 field `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`), and one rule, written in the
@@ -4040,6 +4040,12 @@ optimizer agent, DESIGN_OPTIMIZER.md):
   the Rust outputs, and a user's own field called `memoize` must not be misread; say how.
 - **Names:** `depth` is the designer's; LRU caches usually say `capacity`. `PositiveInt` is not
   in the prelude yet (`Int: > 0`).
+- **Names in `build` (designer, 2026-11-28):** `rust` is the Rust type that holds a set's values
+  (`Int32.build.rust: "i32"`, `Cents.build.rust: "i64"`; replaces `export Int32 = i32`; the
+  evaluator may compute with that primitive where the set is exactly its set, see CLAUDE.md),
+  `visible: true` is visibility to Rust (replacing the earlier `build.rust: Visible`), `memoize`
+  is independent of types: any definition's results kept per value or in an LRU table keyed by its
+  given fields (`fib.build.memoize: LRU: { capacity: 1000 }`), `parallel` as designed.
 - **Decided (designer, same day): `export` goes; the group is called `build`.** "yes do this, get
   rid of export, do visibility as a setting, and yes build is good". Every implementation setting
   sits under one field `build` (not `optim`): `memoize`, `parallel`, the Rust type that keeps a
@@ -4804,7 +4810,40 @@ id: Id }` names the things. Book: Structs, "Sameness and brands" and "Identity".
 
 ---
 
-## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type`?
+## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type` (decided 2026-11-28: no separate description; a type is read as a value)
+
+**Decided (designer, 2026-11-28).** A type and a value are one thing: `{ x: Int32 }` is a
+type, narrowed to `{ x: 3 }` it is data, and since question 95 a field nobody narrows is its
+set, so a type is read as any value is (`Between.lo` is `Int32`; `for` walks a type's
+fields). There is no separate description of types: no `.type`, no `shape`, no
+`reify`/`reflect` (briefly decided the same day, then withdrawn). What could not be read
+becomes fields written in the prelude:
+
+- **`|` reads `either` and `:` reads `both`**, as `+` reads `add` (question 124). When a type
+  writes neither, `a | b` is `Union: { id, any_of: [a, b] }` (`any_of`, not `one_of`: `|`
+  lets a value be in both, and the words match JSON Schema's `anyOf`/`allOf`), and `:`
+  agrees field by field. `Ev.any_of` lists a union's alternatives; the prelude says each
+  other field of a `Union` is the `either` of that field over the alternatives, so
+  `Ev.target` keeps its meaning. The list holds the sets themselves (a value nobody
+  narrowed is its set).
+- **Conditions are operator structs.** `lo <= hi` over unknowns is the prelude's comparison
+  given its two sides (the residual); refined, it is `true`. `Checked: { valid_if: true }` makes a
+  checked type from a plain one: `Range: Span: Checked: { valid_if: lo <= hi }`. Conditions that must be read one by one are
+  named fields (`wide: w > 0, tall: h > 0, valid_if: wide and tall`). `lo <= hi: true` stays
+  as the short form nobody reads.
+- **`Sound` goes**, with the evaluator's `module_rule`: `Checked` says explicitly what the rule
+  over the spelling `type` said. There is no single module rule (question 111).
+- **The program's text** is the one other thing that is data (statements, places), for the
+  parser and the editor; `file.program` is the program a text means, and `include` is
+  reading a file, parsing it and taking that field.
+
+The design, with a lexer and a parser built this way, is the "Programs as Data" page
+(claude.ai artifact GzZcXXNKv94KEEiFcKe2gq). Not built. The text below is the question as it
+was asked.
+
+*(Since question 95 was decided, 2026-11-28, a field nobody narrows holds its set: what this
+question says about fields that "cannot hold a set today" is about the book before that; the
+question of reading a set's description as data stands.)*
 
 **What it is.** Everything to the right of `:` is a set: `Int32`, `> 0`, `{ x: Int32 }`,
 `OnClick | OnKey`. A program can use a set (narrow by it, `match` on it) but cannot look at
@@ -4972,7 +5011,7 @@ Nothing is on hold for it: `OrderedMap` is built and used narrowed.
 
 ---
 
-## 95. A field nothing narrows: one member not known yet, or the set itself? (raised 2026-11-27)
+## 95. A field nothing narrows: one member not known yet, or the set itself? (raised 2026-11-27; decided 2026-11-28 by the designer: the set itself; built)
 
 **What it is.** A field written with a set, and narrowed by nothing more:
 
@@ -5102,8 +5141,41 @@ who reads a definition. Reading 2 trades all three for not writing a default, an
 narrows, not only the fields that want it. (C) gives the `li: {}` behaviour exactly where it is
 asked for.
 
-**On hold:** the change asked for on 2026-11-27 (an un-narrowed field holds its set, `match`
-by containment). Nothing was changed in the evaluator or the book.
+**Decided (designer, 2026-11-28): the set itself.** "There is no such thing as 'not specified
+yet'"; "yes we need to do it". Built on branch `ev2-q95` as (B), with the rule for inputs made
+exact so that it is not a rule about who uses a definition:
+
+- **A field nobody narrows is its set.** A `match` takes the first arm whose pattern holds the
+  whole value, and `x is P` is `true` when all of `x` is in `P` (`none_given.out` is `""`; `(T:
+  { was: _, x: 3, w: x is was }).w` is `true`). *Amended the same day (question 123): a set
+  flows through the arms in order, each arm taking the part of what is left that its pattern
+  holds, and the `match` is the union of what they give; `none_given.out` is `Str | ""`,
+  `clamp.value` is `Int8`.* A name read as a pattern is the set it holds
+  (`old is was`). A computation over a set is the set of what it gives; a field written from
+  another is the same set (`b: a`, so `a - b` is 0), and both are kept as what is left.
+- **Inputs are the fields a host narrows**: Rust, for what a struct it runs reads that the
+  program leaves a set (its fields, and the names and struct fields of the file it reads, as
+  before); the event runtime, for a list of events nobody narrows. What the compiler makes
+  for Rust is the struct narrowed by those values, worked out once for every value: a test
+  over an input is made as the program runs, as before, and generated Rust is unchanged. Read
+  in the program itself (another statement, the REPL), the same field is its set.
+- **Questions about a value's narrowings read each field nobody narrows as one member to
+  choose**: whether a struct has a value (some narrowing of its sets leaves one: "a struct
+  with an empty field is empty" asks it, so `cmp: { left: _, right: _, value: match … { …, _ =>
+  never } }` still has a value), whether a struct is in a struct set (`2.mul is Operator`),
+  and what is left of a struct for Rust (`:left`, which shows the run-time `match`).
+
+The consequences listed above, as first built (question 123 replaced the first two): `sign.word`
+read in the program was `"negative"`, while Rust's `sign` kept the three-way test; a `match`
+that covers every member but holds the whole set in no arm had no value read on the set
+(`E-MATCH` where it is read, not where it is defined); a struct that combines with itself on a set (`fib.value` with `n` nobody narrows)
+stops as on values not known (`again`), with the set its statements say. Narrowing a struct
+recomputes its computed fields, so `given` is still a narrowing of `T`.
+
+In the evaluator: `Ev::reads_input`, `Ev::as_pattern`, `Ev::choosing`, and the memo key of a
+field worked out with a test that depends on the way it is read (`memo_key`,
+`depends_on_reading`); `book/src/compile-and-run-time/what-arrives-while-the-program-runs.md`
+states the rule.
 
 ---
 
@@ -5298,6 +5370,11 @@ can find the list: question 99, 5c), so the page and the commands name each row 
 `keyed_rows` over the rows kept, it keeps them.
 
 ## 99. Events: points found while building the runtime (raised 2026-11-27; built with the answers below, yours to confirm)
+
+*Superseded in the evaluator on 2026-11-27 by the design as rewritten (inputs, topics, `On`,
+`Series`): `Receiver`, `Sender`, `Machine`, `Handling` and the channels below are gone; what
+building the new design decided is question 102. Kept for the generator and the hosts, which
+still run these pieces.*
 
 **What it is.** Building `DESIGN_EVENTS.md` in the evaluator (`book/events.rs`, the library's
 `events.graph`) needed answers the design does not give, or gives in a way the language as
@@ -5675,7 +5752,10 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
 `sqrt`, π, e, `sin`, `C64`, `Interval`, `F64Interval`, `Decimal`'s Rust form
 (`rust_decimal`), the `Places` Rust form (an integer of hundredths), `Float64` from Rust (7).
 
-## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5)
+## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28)
+
+**Decided (the designer):** "the evaluator can use rust types which perfectly match any of the primitives, like, f32, f64, i32, any of the primitives are fair game if they reflect the same set." Wider than option (b): any Rust primitive whose set and operations match the written definition exactly; agreement tests check them. Recorded in CLAUDE.md.
+
 
 **What it is.** Since numbers stage 1, `F64` is a prelude struct and its operators are
 written in the prelude as IEEE 754 says: `a + b` is the exact sum of what the two hold, put
@@ -5710,7 +5790,7 @@ for Rust pays nothing: it is `f64` arithmetic.
 ```
 total: 0.1f64 + 0.2f64;          // the evaluator runs ieee_add, nearest, Float64's test
 shown: f"{total}";                // and shortest, reads_as: "0.30000000000000004"
-room: ExpFilter: Receiver: { … }; // `cargo graph run`: three such per event
+room: ExpFilter: { steps: kitchen, … }; // `cargo graph run`: three such per event
 ```
 
 **What other languages do.** Interpreters and compilers for languages whose floats are IEEE
@@ -5775,7 +5855,15 @@ way (syntax question K).
 
 **Recommendation: (a).** Built: `main`, `postlude`; the lint is not built yet.
 
-## 111. The default rule (`Sound`) is found by its name: say it on the include instead? (raised 2026-11-27)
+## 111. The default rule (`Sound`) is found by its name: say it on the include instead? (raised 2026-11-27; answered 2026-11-28: no single rule)
+
+**Answered by the designer, 2026-11-28: there is no single module rule.** A rule is a
+statement a struct makes about the structs it holds, at any depth: that they are already
+refined to have those properties. `graphlang.graph` (the prelude, the program as
+`main.graph`, the postlude) is a struct like any other, so its statements about what it
+holds reach every value of the program; that is how inherent fields such as `reify` and
+`reflect` (question 93) are added. Nothing is attached to an include and nothing is found by
+name: `module_rule` and the "default module's rule" go, and `Sound` goes with question 93.
 
 **What it is.** The evaluator gives every struct of the program the rule the prelude calls
 `Sound` (`eval.rs`, `module_rule`, by the name). CLAUDE.md now says no rule of the core may
@@ -6042,3 +6130,448 @@ read the definition of. (c) is the largest change, and touches every pattern mat
 library yet".
 
 **On hold:** nothing; the card's label goes when the fields are written.
+||||||| 5af4368
+
+---
+
+## 102. Events, the new design: what building the runtime decided (raised 2026-11-27 on branch `nd-runtime`; built as below, for the designer to confirm)
+
+*(Names since 2026-11-27/28, "Decided: the event pieces renamed" below: `On` is `EventMapping`,
+`Series` is `Recurrence`, and `When` and `Watch` are one `EventOnChange`. Points 4 and 8 are
+about the old pieces; what they decided carries over as said there.)*
+
+**What it is.** `DESIGN_EVENTS.md` (inputs as lists of events nothing narrows, topics, `On` as
+the one emitting piece, `Series` with `history`) was built in the evaluator
+(`graph-compiler/src/book/events.rs`, `inputs.rs`, the library's `events.graph`). Its open
+question "a thing with two inputs" had to be answered, and six other points the design does
+not settle came up. Each is answered as below so the twelve cases run.
+
+### 1. A thing with two inputs (the design's open question; decided here: address the list itself)
+
+`to: thing` puts an event into the thing's input. A thing could have two lists of events that
+nothing narrows:
+
+```graph
+Push: { id }; Ring: { id };
+door: { id, pushes: [Push; _], rings: [Ring; _], n: pushes.len * 10 + rings.len };
+```
+
+*Options.* (a) Allow one input per thing: the program above does not build. (b) Address the
+list itself, `Push: { to: door.pushes }`, which needs no new rule: an address is already "a
+thing or a list of events" (`Address: Entity | [Event; _]`), and a topic is addressed exactly so
+(`to: notices`). *Other languages.* Actors (Erlang, Akka) have one mailbox per actor and
+choose by pattern inside it, which is (a); Go and CSP give a process several channels, each
+named where it is sent to, which is (b).
+
+*Built: (b).* `to: door.pushes` and `to: door.rings` each go into that list; `to: door` with
+two inputs is the error `E-EVENTS-TWO-INPUTS`, naming both lists and saying to write one. A
+host names them `door → pushes` and `door → rings` (a thing with one input is named by its id
+alone). An event with no `to` sent from inside such a thing has the same error. Removed from
+the design's open list.
+
+### 2. `history[1]` of a value that reads more than its steps: as it was then
+
+`Series` as the design writes it, `history: [s, ..(…{ ..s, steps: rest }.history)]`, makes the
+value one step ago by copying the value with one step fewer. For a door or a filter, which are
+worked out from their steps alone, that copy is the value as it was. A `When` is not:
+
+```graph
+When: Series: { steps: runs, condition: Bool, …,
+    fire: On: { steps, send: match [history[1].condition ?? false, condition] { … } } };
+```
+
+`condition` reads the world (`state == Open`), not `runs`, so the copy with one `RunDone` fewer
+has the condition *now*, the two sides are always equal, and the `When` never sends. The
+design's prose ("the value one step ago", "the program as it was just after the event before
+its own", "the compiler keeps one earlier value per `history[1]`") means the value as it was
+at its previous step.
+
+*Built.* For each `Series` reached from the program's statements, the runtime keeps its fields
+(but `steps`, `history` and the `On`s it holds) as plain data at its last two steps, with how
+many steps it had and the place of the newest (`inputs.rs`, `Past`). A copy of that value that
+gives only its `steps`, when those are the steps it had at one of those steps, is the value
+with those fields given as they were. For a value worked out from its steps alone this is the
+value the copy works out (and saves working the fold out again); for a `When` it is the
+condition at the end of the run before. Deeper (`history[2]`) of a value that reads the world
+is the copy as written (worked out now), and so is `history[1]` read by a host (`app.show`), which
+reads the statement as a new value of it, not the one the runtime looked at. *Other options:* (a) time as part of meaning: every
+input read inside the copy cut to the events before that step (exact, but a new rule of the
+core and a second program per step); (b) `When`/`Watch` written so they need no past (not
+possible in the language: a value of the world at an earlier time is not data any input holds).
+*Recommendation:* keep it, and say in the book that `history[1]` of a thing the runtime runs is
+the value as it was.
+
+### 3. `Series` written with a `for`
+
+The design's recursive `history` does not build as a definition: checked with its steps not
+known (`Door`'s `[Event; _]`), `history[1]` of a list that spreads a copy's `history` is a value
+the evaluator cannot see a field of (`E-NO-FIELD: nothing says history[1] (a value) has a field
+state`). Built as the nearest form the evaluator accepts, with the same members:
+
+```graph
+Series: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
+```
+
+`history[k]` is the value given its steps but the newest `k`; `history[0]` is a copy equal to
+the value, `history[-1]` the value with no steps. *Recommendation:* keep it in the library (it
+is no more than the design's: each member a copy with fewer steps), or teach the evaluator to
+see the first member of the recursive form.
+
+### 4. The first look of `When` and `Watch`
+
+As the design writes them, `history[1]` at the first `RunDone` is the value before any step,
+not `None`, so `When`'s `?? false` and `Watch`'s `None =>` arm never match: a condition true at
+`Start` never sends, and the first `DoorMoved` never has `old: None`. The prose says the
+opposite. *Built:* each has a field `seen: match steps { [] => None, _ => condition }` (`value`
+for `Watch`), the condition as that value saw it; before any run it is `None`. `When` compares
+`history[1].seen ?? false`, `Watch` matches `history[1].seen` against `None`. No rule is
+special: the base case of the fold says "nothing seen yet". A condition true at the start
+sends at the end of the `Start` run (case 10 sends `StopTimer`, case 12 `Cooled`).
+
+### 5. An event outside an input's set is refused
+
+Case 2 sent `Increment` to case 1's counter, whose input is `[OnClick; _]`. *Built:* the error
+`E-EVENTS-REFUSED`, naming the event and what the input takes (the design now gives the counter
+`[OnClick | Increment; _]`). *Other option:* drop it, or send `Unhandled` (the design's open
+question "events nobody takes"). *Recommendation:* keep the error: it is a mistake in the
+program, found at the first such event.
+
+### 6. What an arrived event keeps of its `to`
+
+An event that went into a topic does not keep `to: notices`: the list would hold the event that
+holds the list. *Built:* an arrived event keeps a `to` that names a thing (as `{ id }`), and
+none that names a list; every arrived event has its `place`.
+
+### 7. What is a thing, and what is an input
+
+*Built:* a struct is a thing when its `id` was made under a statement no other statement
+narrows (`counter` of `counter: Counter: { id }`, a row `todos → rows → 3`; not `OnClick`,
+`Patch` or `Door`, which other statements narrow, nor a statement of an included file that
+makes no id). A field of a thing is an input when what its statements say together is
+`[E; _]` with `E` inside `Event` and nothing gives it; a statement is a topic when its value
+is such a list. A `Series`' `steps: List` left un-narrowed on a thing is not an input (a list
+of anything is not a list of events): a thing that wants its steps as its input says what they
+are (`Door`'s `steps: [Event; _]`).
+
+### 8. The page's parts, and how `Watch` is written
+
+`html.graph` puts a library `Watch` on each part of a view. Its first look sends
+`{ old: None, new }` for every part at the start, one event each into the page, each asking
+for no command (`text_changes` and the others give none when `old` is `None`): correct, but a
+page of many parts begins with as many events (the limit is per handed-in event, 500 by
+default). Two changes to `Watch` as the design writes it were needed for the page:
+
+- It compares with the library's `same` (`(same: { a: was, b: ^value }).value`) where the
+  design writes `==`: a watched value may be a struct with no `eq` (a part's nodes are
+  elements), and `==` is refused on it.
+- Its `send` is written `(match …): Event | None`. Checked as a definition with a value not
+  known (the page's parts), the copy `{ ..on_change, old, new: value }` replaces `old` and
+  `new`, and `:` takes the `match` to be wider than `On`'s `send: Event | None`
+  (`E-NARROW`); narrowed by `Event | None` it is not.
+
+*Options:* (a) as built; (b) a field of `Watch` saying what the first look sends, or a piece
+of `html.graph`'s own whose first look sends nothing (tried: its definition met the same
+`E-NARROW`, before the narrowing above); (c) the check of `:` seeing that a copy of an
+`Event` is an `Event`. *Recommendation:* (c) in the core, then (b) if the events at the start
+cost. The page (`BrowserPage`) is a thing whose input takes what its parts see and whose
+`On`s send the first page on `Start`, the whole page on `Connected` (a topic `connected` in
+`html.graph`), and a `Patch` for each change.
+
+### 9. A part of a list past its end
+
+Case 3 reads `notices[0..100]`, "the newest hundred", of a topic that has fewer. As built, a
+part at positions a list does not have was an error (`E-NO-FIELD: the list is not known to have
+these positions`). *Built:* a part is the members at those positions that the list has
+(`xs[..3]` of a list of two is both, `xs[5..]` of it is `[]`), as a position past the end is
+`None` (`xs[5]`). A list whose length is not known when compiling is unchanged (its part is
+worked out as the program runs). *Other languages:* Python and Rust's `iter().take(n)` clamp;
+Rust's `xs[..n]` panics. *Recommendation:* keep it (the book's Lists table says so now).
+
+## 120. A `Series` field read before its steps: the set it is in (raised 2026-11-27 on branch `ev2-series`; built as below, for the designer to confirm)
+
+*(`Series` is now `Recurrence`: "Decided: the event pieces renamed", below.)*
+
+**What it is.** A `Series` field such as a counter's `count` is worked out from `history[1]`,
+the same value given one step fewer:
+
+```graph
+Click: { id, n: Int32 };
+Counter: Series: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
+counter: Counter: { id };
+x: counter.count > 50;      // read where the steps are not known: when the program is checked
+```
+
+When the program is checked, `counter`'s steps are not known, so neither is `count`; but `x`
+and a page part showing `count` still need to know what kind of value it is (`> 50` needs a
+number, `f"{count}"` a number or a text). Sets-and-self says two things that meet here:
+
+- "A name that mentions itself holds what can be built in finitely many steps: start from
+  what its statement gives without mentioning the name, then build again from that."
+- "A struct may combine with itself. Each computed field must then say what set it is in"
+  (`fact: { n: Nat, value: Int: match n { … (fact: { n: m - 1 }).value } }`; without `Int:`
+  it does not build, and a test checks that).
+
+The design's and the book's `Series` (State, "Series") write no set: `count: match steps { … }`.
+
+**Built.** `history[1]` of a value is a copy of it, `{ ..s, steps: ^steps[1..] }`, and a copy
+keeps the place of what it copies (book, Identity). So a field asked again of a *copy of its
+own value* is read as the field mentioning itself: its set is what its statements build,
+starting from none of it (`count` asked again holds nothing: `0`), then from what was built
+(`0 | (0 + Int32) % 100`, which is `-99..99`), until nothing new is built; a bound that keeps
+moving is let go (`n: … history[1].n + 1` builds `0`, `0 | 1`, `0..2`, …, then `Int: >= 0`).
+This is done only when what is built is plain values (numbers, texts, tags); otherwise the field
+is any value, as before. A struct that combines with itself by making a *new* value of its
+definition (`fact: { n: m - 1 }`) is unchanged: it must say the set of each computed field.
+While compiling, `x` is then "not known: it waits for a value that arrives" (`E-NOT-KNOWN` from
+`show`), and at run time it is `true` or `false`.
+
+*Other languages.* Haskell and OCaml infer the type of a recursive function from its body
+(a least solution of the type equations); Rust and Scala ask a recursive function to write its
+return type. Abstract interpreters (and Rust's const evaluation) compute a least fixpoint with
+widening for intervals, as built here.
+
+*Options.* (a) as built: copies build their set, new values of the definition say it; (b)
+every field of a struct that combines with itself builds its set, and the sentence "each
+computed field must then say what set it is in" goes (the `fact` test flips); (c) every
+`Series` field writes its set (`count: Int: match …`), in the design, the book and the
+examples. *Consequences.* (a) keeps both book sentences and every program as written; the line
+between a copy and a new value is one more thing to learn. (b) is the simplest rule but makes
+the book's `fact` example build without `Int:`. (c) needs no inference but adds a set to every
+fold. *Recommendation:* (a), and say in Sets-and-self that a field read of a copy of its own
+value mentions itself (and so is built), where a new value of the definition combines with
+itself (and so says its set).
+
+## Decided by the designer, 2026-11-27/28: the event pieces renamed, `When` and `Watch` merged (built on branch `ev2-names`)
+
+**What was decided.** Three pieces of `events.graph` get new names, and two become one:
+
+- **`On` → `EventMapping`** (first `EventMapper`, then `EventMap`, then `EventMapping`: "Map
+  reads like OrderedMap"): `EventMapping: { each: [Event; _], event: each[0], send: Event |
+  None }`. For each event the list `each` gains it sends `send`, worked out with `event`, the
+  newest. The field was `steps`.
+
+  ```graph
+  copy: EventMapping: { each: search.events.input, send: SetValue: { to: echo, value: event.target.value } };
+  ```
+- **`Watch` and `When` → `EventOnChange`**: `EventOnChange: { value, send }`, with `old` and
+  `new` readable in `send`; it sends each time `value` changes; the first look has `old:
+  None`, so a value already wanted at the start sends (as decided for `When`).
+
+  ```graph
+  door_log: EventOnChange: { value: front_door.state, send: DoorMoved: { to: notices, old, new } };
+  hot:      room.reading > 30;
+  heat:     EventOnChange: { value: hot, send: match [old, new] { [false, true] => TooHot, [true, false] => Cooled, _ => None } };
+  ```
+- **`Series` → `Recurrence`**: a value defined step by step from its earlier steps, with base
+  cases as patterns and `history[k]` reaching back any number of steps. `steps` and `history`
+  stay.
+
+**What building it chose** (each for the designer to confirm):
+
+1. **`event` before any event is `None`**, as `each[0]` of an empty list is (the book's Lists
+   table: a position past the end is `None`). `send` is a field and has a value at every
+   moment, as every field does (question 2: a struct with an empty field is empty), so a `send`
+   that reads the event's fields matches on it: `send: match event { l: Load => Read: { to:
+   files, path: l.path }, _ => None }`. A `send` that does not read the event needs no `match`
+   (`send: Point: { to: score }`), which is most of them. The recommendation that `send` be
+   worked out with `each` known non-empty does not fit the evaluator: its arm narrowing (`[c,
+   ..]` knowing `len >= 1`) applies inside an arm, while `send` is a field worked out whenever
+   the struct is (the runtime's first look at the program has every input empty). Writing
+   `event: match each { [e, ..] => e, [] => never }` was tried: `event` then has no value at the
+   start, and the whole piece is empty (`E-NEVER`). Question 122 asks whether to do more.
+2. **`old` and `new` are compared with the library's `same`**, as `Watch` did, not `==`: a
+   watched value may be a struct with no `eq` (a page part's nodes).
+3. **`EventOnChange` keeps what it saw in a `Recurrence` of its own**, `seen: Recurrence: { id:
+   id[0], steps: runs, now: match steps { [] => None, _ => value } }`, and `old` is
+   `seen.history[1].now`. Two other forms were tried. (a) `EventOnChange` itself a
+   `Recurrence` (as `When` and `Watch` were), with `old: history[1].seen`: every copy in
+   `history` then carries the program's `send`, which reads `old`, which reads the next copy;
+   with a `send` that matches on `old` the evaluator works the copies out again and again
+   (past its memory, not its step budget). (b) `seen` with no id: two `EventOnChange`s whose
+   values are equal at some moment (the front door and the garage both `Closed`) have equal
+   `seen`s, which are one value (DESIGN_EVENTS, "equal values are one value"), and one reads
+   the other's history. `id: id[0]` makes each `seen` a thing of its own, one per
+   `EventOnChange` (question 96: `id[k]` is one per key and value).
+4. **`was` and `becomes` are not built**: question 121.
+5. **The pieces are found by what they are**: the runtime and the generator find the library's
+   `EventMapping` and `Recurrence` by their definitions (the literal each is written with), as
+   they found `On` and `Series`; `EventOnChange` is library code they know nothing of.
+
+## 121. `EventOnChange`'s `was` and `becomes`: a field nobody narrows as its whole set (raised 2026-11-28 on branch `ev2-names`; decided with question 95 and built 2026-11-28: (a))
+
+**What it is.** The designer's `EventOnChange` has two more fields:
+
+```graph
+EventOnChange: { value: _, was: _, becomes: _, send: Event | None, … };
+too_hot: EventOnChange: { value: hot, becomes: true, send: TooHot };
+opened:  EventOnChange: { value: front_door.state, becomes: Open, send: Opened };
+any:     EventOnChange: { value: front_door.state, send: DoorMoved: { old, new } };   // any change
+```
+
+It sends when `value` changes from something in `was` into something in `becomes`; leaving
+either out means any value, because "a field nobody narrows is its whole set". The library
+would test `old is was` and `new is becomes`.
+
+**Why it is not built.** The evaluator reads a field nobody narrows as one member of its set,
+not known yet (question 95, reading 1, which is on hold): `was` left out is "some value",
+so `old is was` is never decided, and the runtime cannot send or not send. Checked: with `T:
+{ was: _, x: 3, w: x is was }`, `(T: {}).w` is "not known when compiling"; even `T: { was: 1..5
+}` gives that, since `was` is then one member of `1..5`. Only a single value (`becomes: true`,
+`becomes: Open`) decides.
+
+**Options.** (a) Wait for question 95: once a field nobody narrows holds its set and `is`
+tests containment, add the two fields and the two tests to the library (a few lines) and write
+the examples with `becomes:`. (b) Build them now with a usual value (CUE's default, question
+95's (C)): against the designer's "no defaults". (c) Keep `send` saying which changes matter
+(`match new { true => TooHot, _ => None }`, `match [old, new] { … }`), as built: it needs no new
+rule, and is what `was`/`becomes` would be short for.
+
+*Other languages.* Elm and React effects compare old and new in the callback (c); RxJS's
+`distinctUntilChanged` followed by `filter` is (c) as two operators; CUE would use a default
+(b).
+
+**Recommendation: (c) now, (a) when question 95 is decided for reading 2.** The examples and
+the book are written with (c).
+
+**Built (2026-11-28, branch `ev2-q95`): (a).** Question 95 is decided for the set. The library's
+`EventOnChange` has `was: _` and `becomes: _`, and `fire` sends when `old` and `new` differ,
+`old is was` and `new is becomes`. The book's pages (State: "Watching values", "The outside
+world") and the evaluator's examples (`examples/events/04`, `05`, `07`) write `becomes: true`,
+`becomes: Open`; the programs the generator's targets are written for
+(`crates/graph/tests/programs/events/`) keep `send: match new { … }`, which still means the same.
+
+## 122. `EventMapping`'s `event` before any event: worked out where `each` is known not empty? (raised 2026-11-28 on branch `ev2-names`)
+
+**What it is.** `event` is `each[0]`, `None` before any event. A `send` that reads the event's
+fields must then say what it is when there is none:
+
+```graph
+read: EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } };
+// wished for:
+read: EventMapping: { each: loads, send: Read: { to: files, path: event.path } };   // E-NO-FIELD: `None` has no `path`
+```
+
+**Options.** (a) As built: `event` may be `None`, and a `send` reading its fields matches on it
+(or on its kind, which also picks the events it answers). (b) A rule that a piece's `send` is
+worked out only where `each` is not empty, stated in the library as a condition the evaluator
+reads (`send` narrowed by `each is [_, ..]`). This needs the evaluator to work a field out
+under a fact about another (today only an arm's own body is), and the runtime's first look
+(every input empty) to leave `send` alone, which question 2 (a struct with an empty field is
+empty) does not allow without saying when a field is "not asked". (c) `each` of a piece never
+empty (a piece made on the first event): a new notion of a value that starts later.
+
+*Other languages.* Rx's `map` and Elm's `update` are only ever called with an event: the
+callback is a function, so "no event yet" never arises; here `send` is a field of a value that
+exists before any event, so it does.
+
+**Recommendation: (a)**, as built; most `send`s read no field of the event (`send: Point: { to:
+score }`), and those that do usually choose by kind anyway.
+
+## 123. A `match` on a set: which arm, and what value? (raised and decided 2026-11-28 by the designer; built on branch `ev2-match`)
+
+**What it is.** Question 95 made a field nobody narrows its set. A `match` on such a field
+then has a set to choose an arm for, not one value. As first built, the `match` took the first
+arm whose pattern holds the *whole* set:
+
+```graph
+clamp: { n: Int32, value: Int8: match n { m: Int8 => m, > 127 => 127, _ => -128 } };
+sign:  { n: Int32, word: match n { 0 => "zero", > 0 => "positive", _ => "negative" } };
+fact:  { n: Nat, value: Int: match n { 0 | 1 => 1, m: > 1 => m * (fact: { n: m - 1 }).value } };
+```
+
+Read in the program, `clamp.value` was `-128` (only `_` holds all of `Int32`), `sign.word` was
+`"negative"`, and `fact.value` had no value at all (`E-MATCH`: neither arm holds all of `Nat`),
+while the same definitions run from Rust, with `n` an input, give `Int8`, the three words, and
+`Int`. The designer: "match matches subsets, the result of matching should be that subset, why
+can't first still win? it matches against subsets".
+
+**Options.**
+
+- **(a) The whole set goes to the first arm that holds all of it** (as first built). Simple to
+  say; but a `match` that covers every member (`true => …, false => …` on a `Bool`) has no
+  value on the set, a recursive definition has none, and the answer read in the program
+  differs from the one Rust gets (`-128` against `Int8`).
+- **(b) The set flows through the arms in order.** Each arm takes the part of what is still
+  left that its pattern holds; a name the arm makes is that part; an arm left nothing gives
+  nothing; the `match` is the union of what each arm gives for its part. First still wins
+  on an overlap, since what an arm above took is no longer left. Coverage is as before: what
+  is left after the last arm must be nothing (`E-MATCH`). For one value nothing changes: the
+  whole value is the part the first arm that holds it takes.
+- **(c) Every arm whose pattern meets the set gives its value** (no order): breaks "first
+  wins" on overlaps (`a: <= 5 => …, b: >= 3 => …` would give the second arm 3 to 5 too).
+
+**What other languages do.** TypeScript's distributive conditional types take a union member
+by member (`T extends string ? A : B` over `string | number` is `A | B`), which is (b) for a
+union with two arms. Abstract interpretation (the analysers of Astrée, Rust's own exhaustiveness
+checker over constructor sets) splits a value's set along the arms of a `match` in order, each
+arm seeing what the arms above did not take: (b). Type narrowing in TypeScript and Kotlin does
+the same on `if`/`when` chains: inside each branch the variable is the part not taken above.
+
+**Consequences of (b).** The set read in the program is the set of what Rust may get: `ty` and
+`:type` agree (`clamp.value` is `Int8`, `fact.value` is `Int`, `sign.word` is `"zero" |
+"positive" | "negative"`). `x is P` on a set is `true | false` when part of the set is in `P`.
+Question 95's `none_given.out` is `Str | ""`, and a `match` that covers every member has a value
+on the set. A field read in the program is still not one value where it is a set
+(`E-NOT-KNOWN`, "a set of many values").
+
+**Decided (designer, 2026-11-28): (b).** Built: a field nobody narrows is kept as a symbol in
+its set, so the arms' tests over it are the tests made for an input, each arm worked out
+knowing its own test holds and those above do not; read as a set, the choice they make is the
+union of the arms' values. An arm whose test cannot hold once the arms above have not
+(`3` after `<= 5`) is left out. A set held as a set, with no symbol (`match Int32 { … }`), is
+split the same way: each arm given its part, what it took taken away from what is left, the
+values joined. A struct that combines with itself over a set (`fact`) stops as it does on an
+input: asked again inside an arm, a field is the set its statements say. Book: Match, Given and
+computed fields, What arrives while the program runs.
+
+---
+
+## 124. `both` and `either`: `:` and `|` as operators a type may write (raised 2026-11-28 by the designer)
+
+**What it is.** `a + b` reads the field `add`; the proposal is that `a: b` reads `both` and
+`a | b` reads `either`, so a type can say how its values combine, and the type system
+narrows with the same operation users call. These are a lattice's meet and join; the book
+uses the plain words, which are also the evaluator's own names (`Both`, `Either`).
+
+```graph
+Span:  { lo: _, hi: _ };                              // plain data
+Span:  { both: { left: _, right: _, value: match [left, right] {
+            [a: Span, b: Span] => Span: { lo: [a.lo, b.lo].max, hi: [a.hi, b.hi].min },
+            _ => never } } };
+Range: Span: Checked: { valid_if: lo <= hi };
+
+w: Range: { lo: 0, hi: 10 };
+w: Range: { lo: 5, hi: 20 };       // both → { lo: 5, hi: 10 }
+w: Range: { lo: 15, hi: 20 };      // both → { lo: 15, hi: 10 }: the Checked fails, empty
+```
+
+With `has` (a struct standing for the values it holds), the compiler's number sets
+(`numset.rs`: intervals, remainders) become prelude code, `Within` and `Congruent`, with the Rust
+kept as a tested fast path.
+
+**What other languages do.** CUE has types and values in one lattice with `&` as the meet,
+but no user-defined meet. Prolog's attributed variables (`attr_unify_hook`) and constraint
+domains (CLP(FD)) let a library decide how its values unify. CRDTs and Bloom^L merge by a
+join, ordered by information (so their "join" is graphlang's `both`).
+
+**Consequences.**
+
+- Pieces combine in any order and may repeat, so a type's `both` and `either` must be
+  idempotent, commutative and associative, and `either` exact (never bigger than the two).
+  The prelude states these as laws, as its operator families do, tested on samples; a type
+  that breaks them does not build.
+- **A default and a type's own.** Two copies of a field must agree, so the prelude cannot
+  give every value a `both` that a type then replaces. (a) The core's meaning of `:` is
+  field-by-field agreement, and a `both` a type writes decides instead, as `+` reads `add`;
+  (b) every value gets one from `graphlang.graph` and a type's own is narrower.
+  **Recommendation: (a).**
+- **A struct that stands for a set** (`has`): `n: Within: { lo: 0, hi: 9 }` makes `n` a number
+  in the span rather than a span. (a) Opt-in: only a type that writes `has` is read so;
+  (b) never, number sets stay Rust. **Recommendation: (a)**, said in the book as its own
+  reading.
+- Generated Rust: when everything is known, `both` runs while compiling and leaves nothing;
+  on inputs it is generated code like any field.
+
+**Recommendation: adopt it**, starting with `Checked`, `Union`, `either`/`both` with the
+fallbacks, then `Span`/`Range`, then the number sets in the prelude with `numset.rs` as the
+fast path.

@@ -1,7 +1,7 @@
 // Target: the Events runner cell, over the sensor's monitor (`events_monitor.rs`). A program on
-// events is its `App`: made at the first run (`App::new()` hands in `Start`) and kept; each run
-// hands it one event and gives what the program sent outside because of it (at the first run,
-// what `Start` sent first). `graph_codegen::runner::cell(Some(Kind::Events), …)` writes this
+// events is its `App`: made at the first run (`App::new()`, the program before any event) and
+// kept; each run hands it one event and gives what the program sent outside because of it,
+// collected from the callbacks (`handle(event, out)`). `graph_codegen::runner::cell(Some(Kind::Events), …)` writes this
 // (`the_events_cell_matches_its_target`).
 
 use graph_ui::runner;
@@ -17,14 +17,9 @@ pub struct App {
 impl App {
     /// `event` is handed in; the answer is what the program sent outside.
     pub fn run(&mut self, event: In) -> Result<Vec<Out>, String> {
-        let (program, mut sent) = match &mut self.program {
-            Some(p) => (p, Vec::new()),
-            None => {
-                let (p, start) = notebook::App::new();
-                (self.program.insert(p), start)
-            }
-        };
-        sent.extend(program.handle(event));
+        let program = self.program.get_or_insert_with(notebook::App::new);
+        let mut sent = Vec::new();
+        program.handle(event, &mut |o| sent.push(o));
         Ok(sent)
     }
 }

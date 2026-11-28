@@ -467,15 +467,30 @@ impl NumSet {
                     }
                     out.push(a.clone());
                 }
-                Step::Every { .. } => {
-                    let mut x = a.clone();
-                    while &x <= b {
-                        out.push(x.clone());
-                        if out.len() > most {
+                Step::Every { m, res } => {
+                    // Counted before they are listed: the members of `[a, b]` leaving the
+                    // remainder `r0` are `r0 + m * k` for the whole `k` from `k_lo` to
+                    // `k_hi`. (Listing up to `most + 1` members one `next` at a time, to
+                    // find there were too many, took a seventh of the compiler's time.)
+                    let start = out.len();
+                    for r0 in res {
+                        let k_lo = ((a - r0) / m).ceil().to_integer();
+                        let k_hi = ((b - r0) / m).floor().to_integer();
+                        if k_hi < k_lo {
+                            continue;
+                        }
+                        let n = (&k_hi - &k_lo + 1u32).to_usize()?;
+                        if n > most || out.len() + n > most {
                             return None;
                         }
-                        x = self.step.next(&x, true);
+                        let mut y = r0 + m * Rat::from_integer(k_lo);
+                        for _ in 0..n {
+                            let next = &y + m;
+                            out.push(y);
+                            y = next;
+                        }
                     }
+                    out[start..].sort();
                 }
             }
             if out.len() > most {

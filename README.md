@@ -192,26 +192,59 @@ than a few tenths of a second goes there, unless it is the only check of a featu
 
 Each crate's integration tests are one binary, `tests/all/main.rs` with a module per file
 (the compiler's are `tests/sections/main.rs`): one link per crate rather than one per file.
-The dependencies are optimized in the dev profile (`Cargo.toml`): unoptimized, `num-bigint`
-took most of the time of every evaluation.
+The `graph` crate has two, `all` and `rust` (the Rust chapter, whose modules are files of
+`tests/all`): each `graph!` runs the compiler while its binary is built, so the two halves of
+the expansions are built side by side.
 
-Run either tier with a memory cap and few jobs, so that a test that goes wrong cannot take
-the whole machine with it:
+What makes a change quick to test is in `Cargo.toml` and `crates/graph-compiler/Cargo.toml`:
+
+- the compiler, the code generator and the dependencies are optimized in the dev profile
+  (unoptimized, `num-bigint` took most of the time of every evaluation);
+- no LTO, not even within a crate (`lto = "off"`): rustc's default ThinLTO over the codegen
+  units of an optimized crate took 10 of the 13 seconds of an incremental rebuild of the
+  compiler;
+- debug info is line tables only (backtraces and profiles keep files and lines);
+- `memchr` and `libc` are given the features the rest of the workspace turns on, so that the
+  compiler is built once for both `graph!` (the host) and the tests, not twice.
+
+Run either tier with a memory cap, so that a test that goes wrong cannot take the whole
+machine with it, and one build at a time:
 
 ```
 systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
-    timeout 1800 nice -n 19 cargo test -j 2 --workspace -- --test-threads=2
+    timeout 1800 nice -n 19 cargo test -j 4 --workspace -- --test-threads=8
 systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
-    timeout 1800 nice -n 19 cargo test -j 2 --workspace -- --test-threads=2 --ignored slow::
+    timeout 1800 nice -n 19 cargo test -j 4 --workspace -- --test-threads=2 --ignored slow::
 ```
 
 (the same wrapper for one crate, `-p graph-compiler`, or for running `cargo-graph` itself).
+
+Measured under that cap (2026-11-28, 16 cores; the peaks are the scope's memory not counting
+the file cache):
+
+| | `-j 2` | `-j 4` | `-j 8` |
+|---|---|---|---|
+| rebuild after a one-line change to the compiler | 23 s, 1.3 GB | 17 s, 1.4 GB | 16 s, 1.6 GB |
+| build the tests from nothing | 114 s, 1.5 GB | 59 s, 2.0 GB | 35 s, 2.7 GB |
+
+| tests | 1 thread | 2 threads | 4 | 8 |
+|---|---|---|---|---|
+| fast tier | | 34 s, 0.7 GB | | 14 s, 1.1 GB |
+| slow tier | 245 s, 2.4 GB | 148 s, 2.3 GB | 124 s, 2.6 GB (fails, see below) | |
+
+`GRAPH_MAX_MEMORY_MB` (below) is a cap on the whole test process, every thread of it: keep
+the default (2500) for tests, not a smaller one meant for one program (at 800, eight threads
+of the fast tier trip it). For the same reason the slow tier runs on two threads: at four, heavy
+checks side by side (the units library's laws, the htmx demo's sessions) take the one process
+past 2500 MB, and they stop with `E-TOO-BIG`.
+
 The compiler also stops itself: every compile, and every value asked of a program (the REPL,
 the web page), has a budget of work (`Budget` in `crates/graph-compiler/src/book/eval.rs`:
 20 million steps, 4 million terms, 2 million structs alive, several times what the largest
 example needs). Past it the work stops with `E-TOO-BIG`, naming where it was, in `graph!`,
 `cargo graph`, the REPL and the web REPL alike, so every test that compiles a program is
-bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set another budget;
+bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set another budget,
+`GRAPH_MAX_MEMORY_MB` the most memory the process may hold (2500 MB);
 `GRAPH_BUDGET_REPORT=1` prints what each compile used.
 
 - `crates/graph-compiler/tests/sections/`: the book's claims on the evaluator, one binary
@@ -230,7 +263,8 @@ bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set an
   and `units.rs` run programs from Rust; `sensor.rs`, `reactive_page.rs`, `page_stack.rs`
   and `examples.rs` run the examples (and check what they print); `many_expansions.rs`
   builds many `graph!` with `extern` items in one crate, and one refused, without crashing
-  rustc.
+  rustc. The Rust chapter's files but `target_rules.rs`, the `*_rust.rs` files and the
+  `export_*.rs` files are built as a second binary, `tests/rust/main.rs`.
 - `crates/graph-syntax/tests/book_parse.rs`: every program of the book parses.
 - `crates/graph-std/tests/all/`: the stores agree with the definitions they keep.
 - `crates/graph-codegen/tests/targets.rs`: hand-written targets for the generated Rust;

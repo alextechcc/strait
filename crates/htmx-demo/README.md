@@ -25,15 +25,15 @@ What to click:
 
 | File | What it is |
 | --- | --- |
-| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it hears its own `Toggle`); the board, whose order is a `Machine` stepping on `Add`, `Up` and `Delete`; and the page, a `BrowserPage`. A `check` at its end gives the board a history by hand when compiling. |
+| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it hears its own `Toggle`); the board, whose order is a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`); and the page, a `BrowserPage`. A `check` at its end gives the board a history by hand when compiling. |
 | `src/main.rs` | The host: the program on events (`graph_html::run::Running`), a route for events, a stream of changes, the assets. |
 | `src/tests.rs` | The routes asked as a browser asks them. |
 
 The page is not a template with holes and nobody escapes anything: `span: { body: words }` is
 an element with a text inside, and a text is escaped where it is written.
 
-Each button holds an event, `onclick: Toggle` or `onclick: Up: { to: "order", which: n }` (a
-channel the board listens to); the event is not written into the HTML, only that the button
+Each button holds an event, `onclick: Toggle` or `onclick: Up: { to: moves, which: n }` (a
+topic the board's order is worked out from); the event is not written into the HTML, only that the button
 listens (`<button onclick>`).
 `graph-patch.js` (`GraphPatch.events('/event')`) posts the button's path in the page, the
 event's name and the element's value. The server finds the button in the page as it is now
@@ -50,12 +50,13 @@ sent them over one server-sent event stream (`/changes`). The first thing a brow
 there is the board as it is, to morph into.
 
 How many browsers are watching is the one event Rust hands in of its own
-(`Watching: { to: "watching", now: 2 }`); a receiver of that channel keeps the newest.
+(`Watching: { to: watching, now: 2 }`, into the topic `watching`); `viewers` reads the newest.
 
 The program runs on the language's evaluator, on a thread of its own
-(`graph_html::run::OnThread`; the evaluator is not `Send`). It works the program out again
-for each event of the log, so an event takes a few tenths of a second, more as the log grows
-(a demo); the generated `App` of a program on events is to replace it.
+(`graph_html::run::OnThread`; the evaluator is not `Send`). It keeps the program for the
+whole run, its inputs growing in it, and an event takes a few seconds in a debug build (each
+part of the page is watched, and looks at the end of each run); the generated `App` of a
+program on events is to replace it.
 
 Everything the page loads is served by the application from the copies in
 `crates/graph-html/vendor` (daisyUI, Tailwind's browser build, htmx, idiomorph); nothing is

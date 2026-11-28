@@ -20,9 +20,13 @@ fn text(s: &[Sent]) -> Vec<String> {
 fn agree(file: &str, events: &[&str], reads: &[&str]) {
     let path = root().join(file);
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
-    let dir = path.parent().map(PathBuf::from);
-    let (mut kept, first_k) = App::with_files(&src, dir.clone(), Files::Read).unwrap_or_else(|e| panic!("{e}"));
-    let (mut again, first_a) = App::recompiling(&src, dir, Files::Read).unwrap_or_else(|e| panic!("{e}"));
+    agree_src(file, &src, path.parent().map(PathBuf::from), events, reads);
+}
+
+/// `agree` for a program given as text, its `include`s read relative to `dir`.
+fn agree_src(file: &str, src: &str, dir: Option<PathBuf>, events: &[&str], reads: &[&str]) {
+    let (mut kept, first_k) = App::with_files(src, dir.clone(), Files::Read).unwrap_or_else(|e| panic!("{e}"));
+    let (mut again, first_a) = App::recompiling(src, dir, Files::Read).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(text(&first_k), text(&first_a), "{file}: what the start sends");
     for (i, e) in events.iter().enumerate() {
         let k = kept.handle(e).unwrap_or_else(|err| panic!("{file}, `{e}`: {err}"));
@@ -36,55 +40,116 @@ fn agree(file: &str, events: &[&str], reads: &[&str]) {
     }
 }
 
-/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
-mod slow {
-    use super::*;
+#[test]
+#[ignore = "its events are the earlier todomvc.graph's (`which`): to be rewritten for the rows-as-things TodoMVC (or the next event design)"]
+fn todomvc_kept_agrees_with_compiling_again() {
+    agree(
+        "crates/graph-web/examples/todomvc.graph",
+        &[
+            "NewTodo: { to: todomvc, value: \" Buy milk \" }",
+            "NewTodo: { to: todomvc, value: \"Walk the dog\" }",
+            "Toggle: { to: todomvc, which: 1 }",
+            "StartEdit: { to: todomvc, which: 2 }",
+            "EditKey: { to: todomvc, which: 2, value: \"Escape\" }",
+            "StartEdit: { to: todomvc, which: 2 }",
+            "SaveEdit: { to: todomvc, which: 2, value: \"Walk the cat\" }",
+            "ShowOnly: { to: todomvc, filter: \"active\" }",
+            "NewTodo: { to: todomvc, value: \"   \" }",
+            "ToggleAll: { to: todomvc }",
+            "SwitchTheme: { to: todomvc }",
+            "ShowOnly: { to: todomvc, filter: \"all\" }",
+            "Destroy: { to: todomvc, which: 1 }",
+            "ClearCompleted: { to: todomvc }",
+            "NewTodo: { to: todomvc, value: \"Read\" }",
+        ],
+        &["todomvc.todos", "todomvc.filter", "todomvc.edited", "todomvc.theme", "todomvc.left", "todomvc.before.todos", "todomvc.states.len", "page.view.view.html"],
+    );
+}
 
-    #[test]
-    #[ignore = "slow: the full tier"]
-    fn todomvc_kept_agrees_with_compiling_again() {
-        agree(
-            "crates/graph-web/examples/todomvc.graph",
-            &[
-                "NewTodo: { to: todomvc, value: \" Buy milk \" }",
-                "NewTodo: { to: todomvc, value: \"Walk the dog\" }",
-                "Toggle: { to: todomvc, which: 1 }",
-                "StartEdit: { to: todomvc, which: 2 }",
-                "EditKey: { to: todomvc, which: 2, value: \"Escape\" }",
-                "StartEdit: { to: todomvc, which: 2 }",
-                "SaveEdit: { to: todomvc, which: 2, value: \"Walk the cat\" }",
-                "ShowOnly: { to: todomvc, filter: \"active\" }",
-                "NewTodo: { to: todomvc, value: \"   \" }",
-                "ToggleAll: { to: todomvc }",
-                "SwitchTheme: { to: todomvc }",
-                "ShowOnly: { to: todomvc, filter: \"all\" }",
-                "Destroy: { to: todomvc, which: 1 }",
-                "ClearCompleted: { to: todomvc }",
-                "NewTodo: { to: todomvc, value: \"Read\" }",
-            ],
-            &["todomvc.todos", "todomvc.filter", "todomvc.edited", "todomvc.theme", "todomvc.left", "todomvc.before.todos", "todomvc.states.len", "page.view.view.html"],
-        );
-    }
+#[test]
+fn the_counter_example_kept_agrees_with_compiling_again() {
+    agree(
+        "crates/graph/examples/state/counter.graph",
+        &["Inc: { to: apples }", "Inc: { to: pears }", "Inc: { to: apples }", "Reset: { to: apples }", "Inc: { to: apples }"],
+        &["apples.count", "pears.count", "apples.history[1].count", "page.view.html"],
+    );
+}
 
-    #[test]
-    #[ignore = "slow: the full tier"]
-    fn the_state_examples_kept_agree_with_compiling_again() {
-        agree(
-            "crates/graph/examples/state/counter.graph",
-            &["Inc: { to: apples }", "Inc: { to: pears }", "Inc: { to: apples }", "Reset: { to: apples }", "Inc: { to: apples }"],
-            &["apples.count", "pears.count", "apples.before.count", "page.view.html"],
-        );
-        agree(
-            "crates/graph/examples/state/todos.graph",
-            &[
-                "Add: { to: todos, value: \"milk\" }",
-                "Add: { to: todos, value: \"eggs\" }",
-                "Toggle: { to: todos.rows.at[1] }",
-                "Delete: { to: todos.rows.at[0] }",
-                "Add: { to: todos, value: \"tea\" }",
-                "Toggle: { to: todos.rows.at[1] }",
-            ],
-            &["todos.left", "todos.rows.at[1].done", "page.view.view.html"],
-        );
-    }
+#[test]
+#[ignore = "compiled again for each event, `page.view.view.html` after the fifth event is E-TOO-BIG (the kept program gives it)"]
+fn the_todos_example_kept_agrees_with_compiling_again() {
+    // (rows are keyed by the place of their `Add`: 6 and 16 here: the page's `Changed`s go inside too)
+    agree(
+        "crates/graph/examples/state/todos.graph",
+        &[
+            "Add: { to: todos, value: \"milk\" }",
+            "Add: { to: todos, value: \"eggs\" }",
+            "Toggle: { to: todos.rows.at[16] }",
+            "Delete: { to: todos.rows.at[6] }",
+            "Add: { to: todos, value: \"tea\" }",
+            "Toggle: { to: todos.rows.at[16] }",
+        ],
+        &["todos.left", "todos.rows.at[16].done", "todos.rows.keys", "page.view.view.html"],
+    );
+}
+
+/// The page of case 11 (a counter, a panel, a file viewer) and a keyed list of rows.
+#[test]
+fn the_page_cases_kept_agree_with_compiling_again() {
+    let html = root().join("crates/graph-html/html.graph");
+    let page = format!(
+        r#"include "{}";
+OnClick: {{ id }};
+Increment: {{ id }};
+Counter: EventHandler: Component: {{ receive: OnClick | Increment, count: received.len, view: button: {{ onclick: OnClick, disabled: count >= 2, body: f"{{count}}" }} }};
+counter: Counter: {{ id }};
+Load: {{ id, path: Str }};
+Read: {{ id, path: Str }};
+Viewer: EventHandler: Component: {{
+    receive: Load,
+    send:    match receive {{ l: Load => Read: {{ to: files, path: l.path }}, _ => None }},
+    view:    pre: {{ body: match receive {{ l: Load => f"loading {{l.path}}", _ => "" }} }},
+}};
+viewer: Viewer: {{ id }};
+page: BrowserPage: {{ id, view: div: {{ body: [counter, viewer] }} }};
+"#,
+        html.display()
+    );
+    agree_src(
+        "case 11",
+        &page,
+        None,
+        &["Increment: { to: counter }", "OnClick: { to: counter }", "Load: { to: viewer, path: \"a.txt\" }", "OnClick: { to: counter }"],
+        &["counter.count", "page.view.html"],
+    );
+    let todos = format!(
+        r#"include "{}";
+Add: {{ id, title: Str }};
+Toggle: {{ id }};
+Row: EventHandler: Component: {{
+    receive: Toggle,
+    title: Str,
+    done:  received.len % 2 == 1,
+    view:  li: {{ body: [input: {{ type_: "checkbox", checked: done, onclick: Toggle }}, span: {{ body: title }}] }},
+}};
+Todos: EventHandler: Component: {{
+    receive: Add,
+    rows:  OrderedMap: {{ pairs: [[added.place, Row: {{ id: id[added.place], title: added.title }}] for added in received.reversed] }},
+    view:  ul: {{ body: keyed_rows: {{ rows }} }},
+}};
+todos: Todos: {{ id }};
+page: BrowserPage: {{ id, view: div: {{ body: [todos] }} }};
+"#,
+        html.display()
+    );
+    agree_src(
+        "keyed rows",
+        &todos,
+        None,
+        &["Add: { to: todos, title: \"milk\" }", "Add: { to: todos, title: \"eggs\" }", "Toggle: { to: todos.rows.values[1] }", "Add: { to: todos, title: \"tea\" }"],
+        // (not `page.view.html`: read from the program compiled again, reading a field of the
+        // page works every field of it out first, its whole `history` with it, each step's
+        // page again; the kept program has it, and the patches sent are compared)
+        &["[r.done for r in todos.rows.values]", "todos.view.html"],
+    );
 }

@@ -7,5 +7,5 @@ of [Case study: units](../units/README.md). It lives with the examples (`crates/
 
 The machine has a 12-bit converter. At each step, Rust hands the program the raw counts it
 read since the last one, as one event. The program turns them into a pressure, smooths it,
-works out how fast it changes, and sends what it measured; it sends a log line when the
-pressure crosses a limit, once for each crossing.
+works out how fast it changes, and sends what it measured; it sends a log line each time the
+pressure goes above a limit, and each time it comes back below.

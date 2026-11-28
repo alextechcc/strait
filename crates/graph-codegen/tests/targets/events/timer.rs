@@ -1,35 +1,30 @@
-//! Target: a timer that runs only while a door is open, two `When`s on the door's state
-//! (DESIGN_EVENTS.md, rewritten 2026-11-27, case 10). Hand-written first; the generator is
-//! to be changed to match.
+//! Target: a garage door that runs a timer while it is open (the events design of
+//! 2026-11-28: a handler hears a value's changes with `Changed: { of: … }`). Hand-written
+//! first; the generator is to be changed to match.
 //!
-//! - **`TimedDoor` is a `Door`** (`door.rs`): one `State`, stepped in place.
-//! - **A `When` looks after each run**, through `RunDone` on `runs`: it sends as its
-//!   condition goes from `false` (or no earlier look) to `true`. Both conditions here read
-//!   only the garage's state, a `Copy` value that changes only inside a run, and after every
-//!   run each `When` has seen it as it is. So what a `When` saw last is the state at the start
-//!   of the next run: a local `before`, and nothing is stored for either `When`. Comparing
-//!   `before` with the state after the step is both looks at once; the two conditions cannot
-//!   both become true, so one `match` on the new state sends at most one of them.
-//! - **The first look is at `Start`**, with no earlier look: the garage is `Closed`, so
-//!   `stop_timer`'s condition becomes true and `new()` sends `StopTimer` (known when
-//!   compiling).
-//! - **What a `When` sends to a thing outside is an `Out`**: `clock` is known, so no `to`;
-//!   `every_ms: 1000` is a `const`. Each kind that goes out and is also an event of the
-//!   program is its struct (`StartTimer`).
-//! - **The clock's `Tick`s go back to whoever started it**: only the garage, so the host hands
-//!   them into the garage's input (`In::Garage(Event::Tick)`); a tick changes no state, and
-//!   with no change no `When` sends. What a `When` sends goes outside and changes nothing
-//!   inside, so the run it starts has nothing for the `When`s to see: no second look.
+//! - **`Changed: { of: garage.state }` in `timer`'s `receive`**: the library's `Changed`
+//!   (`{ id, of, old, new }`) reaches `timer` whenever `garage.state` changes, once the event
+//!   that changed it has been handled. In Rust nothing is built: the value it had before the
+//!   event is a local (`was`: it changes only inside `handle`, so the value at the start is
+//!   the one last compared), compared in the one arm that can change it, and the change goes
+//!   straight into `timer`'s update, the arm of its `match` that `new` takes.
+//! - **The first look is `start`**: the runtime looks at each watched value once before any
+//!   event (`old` is `None`), so `timer` hears the garage `Closed` and sends `StopTimer`.
+//!   Every value is known then, so `start` only sends constants; a host calls it once.
+//! - **What `timer` sends goes through `Outputs`**: `clock` is outside, so `start_timer` and
+//!   `stop_timer`; `START_TIMER` is known when compiling.
+//! - **The clock's `Tick`s come back to whoever started it**: `In::Timer(Tick)`, which changes
+//!   nothing here.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
-Door: Series: {
-    steps: [Event; _],
-    state: match steps {
-        []      => Closed,
-        [e, ..] => match [history[1].state, e] {
+Door: EventHandler: {
+    receive: Push | Lock | Unlock,
+    state: match receive {
+        None => Closed,
+        e    => match [history[1].state, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -38,17 +33,33 @@ Door: Series: {
         },
     },
 };
+garage: Door: { id };
 
 Tick:       { id };
 StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started it
 StopTimer:  { id };
-
-TimedDoor: Door: {
-    start_timer: When: { condition: state == Open,   send: StartTimer: { to: clock, every_ms: 1000 } },
-    stop_timer:  When: { condition: state == Closed, send: StopTimer: { to: clock } },
+timer: EventHandler: {
+    id,
+    receive: (Changed: { of: garage.state }) | Tick,
+    send: match receive {
+        Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
+        Changed: { new: Closed } => StopTimer: { to: clock },
+        _                        => None,
+    },
 };
-garage: TimedDoor: { id };
 "#;
+
+/// `Push | Lock | Unlock`: what a door hears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DoorEvent {
+    Push,
+    Lock,
+    Unlock,
+}
+
+/// `Tick`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Tick;
 
 /// `StartTimer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,19 +67,12 @@ pub struct StartTimer {
     pub every_ms: i64,
 }
 
-/// What `start_timer` sends.
-const START_TIMER: StartTimer = StartTimer { every_ms: 1000 };
+/// `StopTimer`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct StopTimer;
 
-/// An event of the program: what an input nobody narrows takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Event {
-    Push,
-    Lock,
-    Unlock,
-    Tick,
-    StartTimer(StartTimer),
-    StopTimer,
-}
+/// What `timer` sends as the garage opens.
+const START_TIMER: StartTimer = StartTimer { every_ms: 1000 };
 
 /// `Closed | Open | Locked`: a door's `state`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -81,29 +85,48 @@ pub enum State {
 
 impl State {
     /// `Door`'s step: the state after `e`, from the state one step ago.
-    const fn step(self, e: Event) -> State {
+    const fn step(self, e: DoorEvent) -> State {
         match (self, e) {
-            (State::Closed, Event::Push) => State::Open,
-            (State::Open, Event::Push) => State::Closed,
-            (State::Closed, Event::Lock) => State::Locked,
-            (State::Locked, Event::Unlock) => State::Closed,
+            (State::Closed, DoorEvent::Push) => State::Open,
+            (State::Open, DoorEvent::Push) => State::Closed,
+            (State::Closed, DoorEvent::Lock) => State::Locked,
+            (State::Locked, DoorEvent::Unlock) => State::Closed,
             (s, _) => s,
         }
     }
 }
 
-/// An event handed in: one variant per input of the program.
+/// An event handed in, by the path of what hears it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum In {
-    /// Into `garage`'s input; the clock's `Tick`s come here.
-    Garage(Event),
+    /// Into `garage`.
+    Garage(DoorEvent),
+    /// Into `timer`: the clock's `Tick`s.
+    Timer(Tick),
 }
 
-/// An event the program sends to the outside world: to `clock`, from the garage.
+/// What the program sends to its outside things: one method per kind.
+pub trait Outputs {
+    /// `StartTimer: { to: clock, every_ms }`, from `timer`.
+    fn start_timer(&mut self, e: StartTimer);
+    /// `StopTimer: { to: clock }`, from `timer`.
+    fn stop_timer(&mut self, e: StopTimer);
+}
+
+/// Every event sent outside, as one value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Out {
     StartTimer(StartTimer),
-    StopTimer,
+    StopTimer(StopTimer),
+}
+
+impl<F: FnMut(Out)> Outputs for F {
+    fn start_timer(&mut self, e: StartTimer) {
+        self(Out::StartTimer(e));
+    }
+    fn stop_timer(&mut self, e: StopTimer) {
+        self(Out::StopTimer(e));
+    }
 }
 
 /// The program running.
@@ -114,25 +137,33 @@ pub struct App {
 }
 
 impl App {
-    /// Hands in `Start`: the `When`s look for the first time, and the garage is closed.
+    /// The program before any event: the garage closed.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        (Self::default(), vec![Out::StopTimer])
+    pub const fn new() -> Self {
+        Self { garage: State::Closed }
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        let In::Garage(e) = event;
-        let before = self.garage;
-        self.garage = before.step(e);
-        // the `When`s look: a condition that became true sends
-        if self.garage == before {
-            return Vec::new();
-        }
-        match self.garage {
-            State::Open => vec![Out::StartTimer(START_TIMER)],
-            State::Closed => vec![Out::StopTimer],
-            State::Locked => Vec::new(),
+    /// Sends what the program sends before any event: the first look at `garage.state`.
+    pub fn start(&mut self, out: &mut impl Outputs) {
+        out.stop_timer(StopTimer);
+    }
+
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, out: &mut impl Outputs) {
+        match e {
+            In::Garage(e) => {
+                let was = self.garage;
+                self.garage = was.step(e);
+                // `timer` hears `garage.state`'s change
+                if self.garage != was {
+                    match self.garage {
+                        State::Open => out.start_timer(START_TIMER),
+                        State::Closed => out.stop_timer(StopTimer),
+                        State::Locked => {}
+                    }
+                }
+            }
+            In::Timer(Tick) => {}
         }
     }
 }
@@ -145,22 +176,25 @@ mod scenarios {
     /// change nothing.
     #[test]
     fn the_timer_runs_while_the_door_is_open() {
-        let (mut app, start) = App::new();
-        assert_eq!(start, [Out::StopTimer]);
+        let mut app = App::new();
+        let mut first = Vec::new();
+        app.start(&mut |o| first.push(o));
+        assert_eq!(first, [Out::StopTimer(StopTimer)]);
         let script = [
-            (Event::Push, vec![Out::StartTimer(StartTimer { every_ms: 1000 })]),
-            (Event::Tick, vec![]),
-            (Event::Lock, vec![]),
-            (Event::Tick, vec![]),
-            (Event::Push, vec![Out::StopTimer]),
-            (Event::Lock, vec![]),
-            (Event::Push, vec![]),
-            (Event::Unlock, vec![Out::StopTimer]),
-            (Event::StopTimer, vec![]),
-            (Event::Push, vec![Out::StartTimer(START_TIMER)]),
+            (In::Garage(DoorEvent::Push), vec![Out::StartTimer(StartTimer { every_ms: 1000 })]),
+            (In::Timer(Tick), vec![]),
+            (In::Garage(DoorEvent::Lock), vec![]),
+            (In::Timer(Tick), vec![]),
+            (In::Garage(DoorEvent::Push), vec![Out::StopTimer(StopTimer)]),
+            (In::Garage(DoorEvent::Lock), vec![]),
+            (In::Garage(DoorEvent::Push), vec![]),
+            (In::Garage(DoorEvent::Unlock), vec![Out::StopTimer(StopTimer)]),
+            (In::Garage(DoorEvent::Push), vec![Out::StartTimer(START_TIMER)]),
         ];
-        for (e, out) in script {
-            assert_eq!(app.handle(In::Garage(e)), out, "{e:?}");
+        for (e, sent) in script {
+            let mut out = Vec::new();
+            app.handle(e, &mut |o| out.push(o));
+            assert_eq!(out, sent, "{e:?}");
         }
         assert_eq!(app.garage, State::Open);
     }

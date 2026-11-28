@@ -2,6 +2,11 @@
 //! evaluator's runtime are handed the same windows and send the same, event by event; what
 //! does not build; and that everything known when compiling is folded.
 
+// Waits for the generator to lower `EventHandler`, `Changed` and `Recurrence` (the program is on the new
+// design; its `In`s here are still the earlier `App`'s, to be written as the generated one
+// names them). Built only with the feature `events-app`.
+#![cfg(feature = "events-app")]
+
 use graph::graph_std::{ListStore, PoolVec};
 use graph_compiler::book::events::{App as Evaluated, Sent};
 

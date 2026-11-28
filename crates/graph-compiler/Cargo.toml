@@ -17,6 +17,13 @@ num-integer = "0.1"
 stacker = "0.1"
 regex = "1"
 regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "dfa-build", "dfa-search", "unicode", "perf"] }
+# Not used here: these two lines give `memchr` and `libc` the features the rest of the
+# workspace turns on (axum's `memchr/default`, rustyline's `libc/extra_traits`). The compiler
+# is built for the `graph!` macro (on the host) and for the tests; with the same features on
+# both sides it, and everything under it, is built once rather than twice.
+memchr = "2"
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", features = ["extra_traits"] }
 
 [dev-dependencies]
 # the library's own tests compare its text operations with the run-time ones

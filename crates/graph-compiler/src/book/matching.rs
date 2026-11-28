@@ -21,6 +21,12 @@ fn range_of(v: &V) -> Option<(Option<Rat>, Option<Rat>, bool)> {
     }
 }
 
+/// A set kept as a set: not one value, and no symbol stands for it (a field nobody narrows
+/// is a symbol in its set, `V::Res`).
+fn is_plain_set(v: &V) -> bool {
+    !v.is_value() && !matches!(v, V::Lazy(_))
+}
+
 fn any_list(n: usize, open: bool) -> V {
     V::List(Rc::new(ListV {
         items: vec![V::Any; n],
@@ -73,6 +79,7 @@ impl Ev {
                 // in its value (`Missing`, `Int`, an outer `x`)
                 if arm && self.pattern_reads(&n.name, env)? {
                     let s = self.lookup(n, env)?;
+                    let s = self.as_pattern(s);
                     self.lint_read_from_elsewhere(n, env);
                     return self.fits(v, &s, n.span);
                 }
@@ -89,6 +96,7 @@ impl Ev {
             P::Any => Ok(Fit::Yes),
             P::Test(e) => {
                 let s = self.eval_pattern_set(e, env)?;
+                let s = self.as_pattern(s);
                 // a set written empty fits nothing anywhere: a mistake (section 4)
                 if s.is_never() && self.same_everywhere(e, env) {
                     return Err(super::Error::new(
@@ -103,7 +111,8 @@ impl Ev {
             P::Within { pattern, set } => {
                 // `p: A: B` asks whether the value is in `A: B`: the sets are met first
                 // (so `k: Int32: > 5` asks `> 5` only of numbers)
-                let mut s = self.eval(set, env)?;
+                let s = self.eval(set, env)?;
+                let mut s = self.as_pattern(s);
                 let mut pattern = pattern;
                 let mut sets: Vec<&ast::Expr> = vec![set];
                 while let P::Within {
@@ -452,16 +461,21 @@ impl Ev {
         Ok(match &p.kind {
             P::Name(n) => {
                 if self.pattern_reads(&n.name, env)? {
-                    self.lookup(n, env)?
+                    let s = self.lookup(n, env)?;
+                    self.as_pattern(s)
                 } else {
                     V::Any
                 }
             }
             P::Any => V::Any,
-            P::Test(e) => self.eval_pattern_set(e, env)?,
+            P::Test(e) => {
+                let s = self.eval_pattern_set(e, env)?;
+                self.as_pattern(s)
+            }
             P::Within { pattern, set } => {
                 let a = self.pat_set(pattern, env)?;
                 let b = self.eval(set, env)?;
+                let b = self.as_pattern(b);
                 self.meet(a, b, set.span)?
             }
             P::List { items, rest } => {
@@ -703,9 +717,12 @@ impl Ev {
         // the arms are tried top to bottom, and the first the value fits is taken (section 5)
         let n = arms.len();
         let mut fits = Vec::with_capacity(n);
+        // the arms that hold part of a set kept as a set, with no symbol of its own
+        let mut partly = Vec::with_capacity(n);
         for i in 0..n {
             if is_default[i] {
                 fits.push(Fit::Yes);
+                partly.push(false);
                 continue;
             }
             let mut scratch = Vec::new();
@@ -713,6 +730,7 @@ impl Ev {
             // a name said twice in the pattern is one name: the pieces must be the same value
             // (section 4: a pattern means the same in every place)
             let f = self.repeated_names_fit(f, &scratch, arms[i].span)?;
+            partly.push(f == Fit::Partly && is_plain_set(&sv));
             let f = if f == Fit::Partly { Fit::No } else { f };
             fits.push(f);
         }
@@ -785,7 +803,19 @@ impl Ev {
                 e.1 |= taken_here;
             }
         }
+        // A field nobody narrows is its set (OPEN_QUESTIONS 95), and a set flows through the
+        // arms in order (OPEN_QUESTIONS 123): each arm takes the part of what is still left
+        // that its pattern holds, a name it makes is that part, and the `match` is the union
+        // of what each arm gives for its part. A field nobody narrows is kept as a symbol in
+        // its set, so the arms' tests over it are the same tests as over an input, one value
+        // given later: the value is the choice made by those tests, which read as a set is
+        // that union (each arm worked out knowing its test holds and those above do not). A
+        // set held as a set, with no symbol, is split here (`split_set`).
         let tests: Vec<usize> = (0..reached).filter(|&k| matches!(fits[k], Fit::Test(_))).collect();
+        // a set with no term of its own (`match Int32 { … }`) that an arm holds part of
+        if partly[..reached].iter().any(|p| *p) {
+            return self.split_set(&sv, subject, arms, &is_default, env, span);
+        }
         // decided while compiling: the first arm that fits, with none above it to ask
         if tests.is_empty() {
             return match first_yes {
@@ -864,15 +894,32 @@ impl Ev {
             // each arm asked in turn: `if t1 then r1 else if t2 then r2 … else` the first arm
             // that fits every value left, or the last arm asked when the arms cover the value
             let mut results: Vec<(Option<crate::value::TermId>, V)> = Vec::new();
+            // inside an arm, its test holds and the tests of the arms above it do not
+            // (section 5): known there, as the facts the arm is worked out with
+            let mut above: Vec<(crate::value::TermId, bool)> = Vec::new();
             for &k in &tests {
                 let Fit::Test(t) = fits[k] else {
                     unreachable!()
                 };
-                let r = self.take_nth(&sv, arms, k, &is_default, &fits, env)?;
+                // an arm the arms above leave nothing gives nothing (OPEN_QUESTIONS 123): its
+                // test never holds where it is asked
+                if self.left_nothing(&above, t) {
+                    continue;
+                }
+                let mut known = above.clone();
+                known.push((t, true));
+                self.arm_known = known;
+                let r = self.take_nth(&sv, arms, k, &is_default, &fits, env);
+                self.arm_known.clear();
+                let r = r?;
                 results.push((Some(t), r));
+                above.push((t, false));
             }
             if let Some(y) = first_yes {
-                let r = self.take_nth(&sv, arms, y, &is_default, &fits, env)?;
+                self.arm_known = above.clone();
+                let r = self.take_nth(&sv, arms, y, &is_default, &fits, env);
+                self.arm_known.clear();
+                let r = r?;
                 results.push((None, r));
             }
             let mut acc: Option<V> = None;
@@ -885,6 +932,170 @@ impl Ev {
             Ok(acc.unwrap_or(V::Never))
         })();
         self.residual -= 1;
+        r
+    }
+
+    /// Whether the test `t` never holds once the facts `above` (the tests of the arms above,
+    /// none of which held) are known: the arm is left nothing.
+    fn left_nothing(&mut self, above: &[(crate::value::TermId, bool)], t: crate::value::TermId) -> bool {
+        if above.is_empty() {
+            return false;
+        }
+        let m = self.cx.mark();
+        for &(a, truth) in above {
+            self.cx.learn(a, truth, false);
+        }
+        let r = self.cx.contradictory() || self.cx.prove(t) == V3::No;
+        self.cx.reset(m);
+        r
+    }
+
+    /// A set kept as a set, with no symbol of its own (`match Int32 { … }`), flowing through
+    /// the arms in order (OPEN_QUESTIONS 123): each arm takes the part of what is still left
+    /// that its pattern holds, a name it makes is that part, an arm left nothing gives
+    /// nothing, and the value is the union of what the arms give. What is left after the last
+    /// arm must be empty (section 5). A field of a definition asked again inside an arm is
+    /// asked of sets again (`over_set`, `again`), as inside a choice made as the program runs.
+    fn split_set(
+        &mut self,
+        sv: &V,
+        subject: &ast::Expr,
+        arms: &[ast::Arm],
+        is_default: &[bool],
+        env: &Env,
+        span: Span,
+    ) -> R<V> {
+        self.over_set += 1;
+        let r = (|| -> R<V> {
+            let mut left = sv.clone();
+            let mut taken: Vec<V> = Vec::new();
+            let mut out: Vec<V> = Vec::new();
+            for (i, arm) in arms.iter().enumerate() {
+                if left.is_never() {
+                    break;
+                }
+                if is_default[i] {
+                    out.push(self.take_default(&left, arm, env)?);
+                    left = V::Never;
+                    break;
+                }
+                let f = self.walk(&left, &arm.pattern, env, &mut Vec::new(), true)?;
+                if f == Fit::No {
+                    continue;
+                }
+                let s = self.pat_set(&arm.pattern, env)?;
+                let part = if f == Fit::Yes { left.clone() } else { self.narrow(&left, &s, arm.span)? };
+                if !part.is_never() {
+                    out.push(self.take_arm(&part, arm, env)?);
+                }
+                left = if f == Fit::Yes { V::Never } else { self.minus(left, &s)? };
+                taken.push(s);
+            }
+            // (a part taken from the middle of a set can be taken away once an arm below has
+            // taken one of its ends)
+            if !left.is_never() {
+                for s in &taken {
+                    left = self.minus(left, s)?;
+                }
+            }
+            if !left.is_never() && !self.includes(&left, &V::union(taken.clone()))? {
+                let ra: Vec<&ast::Arm> = arms.iter().collect();
+                let missing = self.not_covered(sv, &left, &ra, env)?;
+                let set = self.set_text(sv, 0);
+                let mut e = super::Error::new(
+                    "E-MATCH",
+                    span,
+                    format!(
+                        "the arms of this `match` do not cover everything {} could be{missing}",
+                        super::eval::quoted(subject)
+                    ),
+                );
+                if set.len() <= 60 {
+                    e = e.with_because(format!("{} is in `{set}`", super::eval::quoted(subject)));
+                }
+                return Err(e.with_help(
+                    "add an arm for what is left, an arm that is only a name such as `_`, or `_ => never` to give no value there",
+                ));
+            }
+            Ok(V::union(out))
+        })();
+        self.over_set -= 1;
+        r
+    }
+
+    /// `f` worked out inside an arm: its test holds there and those of the arms above it do
+    /// not (section 5). What that says of the lengths of lists is known there to the reads of
+    /// a member by its position (`arm_lengths`, `prove_in_arm`); a field worked out meanwhile
+    /// may hold what only that makes so (a member known to be there), so it is worked out
+    /// again where it is read after.
+    pub(crate) fn with_arm_facts(&mut self, known: &[(crate::value::TermId, bool)], f: impl FnOnce(&mut Self) -> R<V>) -> R<V> {
+        if known.is_empty() {
+            return f(self);
+        }
+        let start = self.arm_lengths.len();
+        for &(t, truth) in known {
+            self.note_lengths(t, truth);
+        }
+        let r = self.forgetting_after(f);
+        self.arm_lengths.truncate(start);
+        r
+    }
+
+    /// Notes what a test's holding (or not) says of numbers: its comparisons of exact numbers
+    /// (a list pattern's `len`), each part of an `and` that holds. What it says of kinds and
+    /// fields is in the values the arm's pattern names.
+    fn note_lengths(&mut self, t: crate::value::TermId, truth: bool) {
+        use crate::cx::{Op, Term};
+        match self.cx.terms[t as usize].clone() {
+            Term::Select(a, b, f) if truth && self.cx.term_const_bool(f) == Some(false) => {
+                self.note_lengths(a, true);
+                self.note_lengths(b, true);
+            }
+            Term::Select(a, tt, b) if !truth && self.cx.term_const_bool(tt) == Some(true) => {
+                self.note_lengths(a, false);
+                self.note_lengths(b, false);
+            }
+            // (`if a then false else true` is `not a`; `if a then true else false` is `a`)
+            Term::Select(a, x, y) if self.cx.term_const_bool(x) == Some(false) && self.cx.term_const_bool(y) == Some(true) => {
+                self.note_lengths(a, !truth)
+            }
+            Term::Select(a, x, y) if self.cx.term_const_bool(x) == Some(true) && self.cx.term_const_bool(y) == Some(false) => {
+                self.note_lengths(a, truth)
+            }
+            Term::Prim(Op::Not, a) => self.note_lengths(a[0], !truth),
+            Term::Prim(Op::Lt | Op::Le | Op::Eq, a) if self.cx.is_exact(a[0]) && self.cx.is_exact(a[1]) => {
+                self.arm_lengths.push((t, truth));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `goal` holds, with what the arms being worked out say of lengths known.
+    pub(crate) fn prove_in_arm(&mut self, goal: crate::value::TermId) -> V3 {
+        let m = self.cx.mark();
+        for (t, truth) in self.arm_lengths.clone() {
+            self.cx.learn(t, truth, false);
+        }
+        let r = self.cx.prove(goal);
+        self.cx.reset(m);
+        r
+    }
+
+    /// `f`, with the fields worked out meanwhile forgotten after (worked out again where they
+    /// are read next).
+    pub(crate) fn forgetting_after<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let start = self.arm_memo.len();
+        self.arm_scopes += 1;
+        let r = f(self);
+        self.arm_scopes -= 1;
+        for (sv, name) in self.arm_memo.drain(start..).collect::<Vec<_>>() {
+            if let Some(sv) = sv.upgrade() {
+                let done = matches!(sv.memo.borrow().get(&name), Some(Slot::Done(_)));
+                if done {
+                    sv.memo.borrow_mut().remove(&name);
+                }
+            }
+        }
         r
     }
 
@@ -1055,9 +1266,10 @@ impl Ev {
     /// - one an included file says something about (`item` from `html.graph`);
     /// - one of the file's own names whose value is one ordinary value (a number, a text, a
     ///   list, a struct with nothing left to give, a value not known yet, or a name still
-    ///   being worked out): `xs: [name for name in [1, 2]]; name: xs.len;`. A set or a tag
-    ///   (`None`, `Int32`, `Small: Int: < 10`, `Point: { x: Int32 }`) is what a pattern is
-    ///   for testing against, and is meant.
+    ///   being worked out): `xs: [name for name in [1, 2]]; name: xs.len;`. A set, a tag or
+    ///   a struct with an id of its own (`None`, `Int32`, `Small: Int: < 10`, `Point: { x:
+    ///   Int32 }`, a kind of event `Push: { id }`) is what a pattern is for testing against,
+    ///   and is meant.
     ///
     /// Told by where the name is defined and what its value is, never by how it is spelt.
     /// (The library's names are the language's words, and are meant.) To test against one
@@ -1177,6 +1389,12 @@ impl Ev {
             V::Val(Value::Tag(..)) => false,
             V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Lazy(_) => true,
             V::List(_) => v.is_value(),
+            // a struct with an id of its own is a kind (`Push: { id }`) or a thing: a pattern
+            // that names it tests for that identity, as one that names a tag does
+            V::Struct(sv) if sv.fields().iter().any(|f| f == "id") && {
+                let sv = sv.clone();
+                matches!(self.field(&sv, "id", Span::call_site()), Ok(V::Val(Value::Tag(..))))
+            } => false,
             V::Struct(_) => self.known_struct(v, 0),
             _ => false,
         }
@@ -1391,6 +1609,7 @@ impl Ev {
     }
 
     fn take_arm(&mut self, sv: &V, arm: &ast::Arm, env: &Env) -> R<V> {
+        let known = std::mem::take(&mut self.arm_known);
         let mut binds = Vec::new();
         self.walk(sv, &arm.pattern, env, &mut binds, true)?;
         let mut m: HashMap<String, V> = HashMap::new();
@@ -1403,17 +1622,18 @@ impl Ev {
         }
         let env2 = push(env, Frame::Local(m));
         self.note_never_arm(arm);
-        self.eval(&arm.result, &env2)
+        self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
     }
 
     fn take_default(&mut self, sv: &V, arm: &ast::Arm, env: &Env) -> R<V> {
+        let known = std::mem::take(&mut self.arm_known);
         let mut m = HashMap::new();
         if let ast::PatternKind::Name(n) = &arm.pattern.kind {
             m.insert(n.name.clone(), sv.clone());
         }
         let env2 = push(env, Frame::Local(m));
         self.note_never_arm(arm);
-        self.eval(&arm.result, &env2)
+        self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
     }
 
     /// An arm whose result is `never`, taken: kept for the message of an operator with no

@@ -34,13 +34,24 @@ warning[W-ARM-NEVER]: this arm is never taken: the arm `> 0` (line 1) above it f
 
 As the program runs, a `match` is Rust's: the arms in the order written.
 
-- **An arm fits when the value is known to be in the arm's set.** The test is made on the
-  value itself, by the compiler if the value is known then and as the program runs if
-  not.
 - **The arms are tried top to bottom, and the first the value fits is taken**, as in Rust,
   Haskell, OCaml and Elm. Two arms may overlap: a value in both takes the one written
   first. Inside an arm, the value is known to be in the arm's set and in none of the sets of
-  the arms above it.
+  the arms above it. The test is made by the compiler when the value is known, and as the
+  program runs when it is an input, one value the host gives
+  ([What arrives while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)).
+- **A set flows through the arms in order.** A field nobody narrows is its set
+  ([Given and computed fields](../structs/given-and-computed-fields.md)), and a `match` on
+  a set splits it: each arm takes the part of what is still left that its pattern holds,
+  a name the arm makes is that part, and an arm left nothing gives nothing. The `match` is
+  the union of what each arm gives for its part. First still wins: a part two arms hold
+  goes to the one written first. Read in the program, `sign.word` is
+  `"zero" | "positive" | "negative"`: `0` takes `0` from `Int32`, `> 0` the numbers above
+  it, and `_` the rest. With `clamp` ([What arrives while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)),
+  `m: Int8 => m` takes the `Int8`s (so `m` is an `Int8`), `> 127` what is above them, `_`
+  what is below, and `clamp.value` is `Int8 | 127 | -128`, which is `Int8`. For one value
+  this is the rule above: the whole value goes to the first arm that holds it. Run from
+  Rust, `n` is an input, and the `match` gives the same set.
 - **An arm that is only `_`, or only a new name, fits every value.** Written last, it takes
   every value no arm above it fits, and inside it the value is known to be in none of their
   sets.
@@ -55,8 +66,11 @@ As the program runs, a `match` is Rust's: the arms in the order written.
   the part. `[a, a]` asks for two equal members. An arm that can never match, whatever it
   is given (`number: Number` where `number` is a struct), does not build
   (`E-PATTERN-NEVER`, [Taking apart](../data/taking-apart.md)).
-- **The arms must cover everything the value is known to be**: its set, narrowed by what
-  the struct says about it. A value known to be 5 needs only an arm for 5. To give no
+- **The arms must cover everything the value may be**: its set, narrowed by what the
+  struct says about it, as an input may be any of it. What is left of the set after the
+  last arm must be nothing: `match n { 0 => "zero", > 0 => "positive", < 0 => "negative" }`
+  covers `Int32`, and `match n { m: Int8 => m, > 127 => 127 }` does not build (`E-MATCH`:
+  no arm takes the numbers below -128). A value known to be 5 needs only an arm for 5. To give no
   result for some values, say so: narrow the input (`n: Int32: > 0`), or write
   `_ => never`. Then those values have no struct ([Given and computed fields](../structs/given-and-computed-fields.md)), and Rust's door refuses them
   ([Rust](../rust/README.md)).
@@ -84,7 +98,8 @@ If the value matched is written with a struct, put it in parentheses, since `{` 
 value starts the arms.
 
 `x is P` asks the same question as a `match` with one arm, and gives a Bool: it is short for
-`match x { P => true, _ => false }`. Any pattern can stand after `is`:
+`match x { P => true, _ => false }`. On a set it is `true` when all of it is in `P`, `false`
+when none of it is, and `true | false` when part of it is. Any pattern can stand after `is`:
 
 ```graph
 adult: age is Adult;

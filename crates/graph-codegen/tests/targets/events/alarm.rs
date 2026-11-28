@@ -1,58 +1,45 @@
-//! Target: an alarm when the room gets too hot, and a log of the door's moves
-//! (DESIGN_EVENTS.md, rewritten 2026-11-27, case 12: two `When`s and a `Watch`).
-//! Hand-written first; the generator is to be changed to match.
+//! Target: a room's alarm and a door's log, over values' changes (the events design of
+//! 2026-11-28). Hand-written first; the generator is to be changed to match.
 //!
-//! The room is `filter.rs`'s (`ExpFilter` over the topic `kitchen`, numbers `F64`: `f64`),
-//! the front door is `door.rs`'s.
-//!
-//! - **`When` and `Watch` look after each run**, in the order they are written (`hot_alert`,
-//!   `cooled`, `door_log`), inline at the end of `handle`. Nothing of them is ever a value:
-//!   no `RunDone` is stored, and `runs` keeps nothing.
-//! - **What a `When` saw last** (`history[1].condition`): the two conditions read the room's
-//!   value, which a run can change, so each `When` keeps the `bool` it saw, and the run
-//!   compares the condition now with it. (Working the condition out again from the value
-//!   before the run would cost a second comparison and a kept `f64` for a `bool`.)
-//! - **What a `Watch` saw last** (`history[1].value`): the door's state is a `Copy` value
-//!   that changes only inside a run, so what the watch saw is the state at the start of the
-//!   run: a local `door`, nothing stored. Its event reads `old`, which is that local.
-//! - **The first look is at `Start`**, every value known: `hot_alert` sees `false` and sends
-//!   nothing, `cooled` sees `true` and sends `Cooled`, `door_log` has no earlier look and
-//!   sends `DoorMoved: { old: None, new: Closed }` into `notices`. So `new()` sends `Cooled`,
-//!   starts each `When`'s `bool` with what it saw (no `Option`), and starts the log with that
-//!   move.
-//! - **What a watch sends inside starts a new run**, which ends with another look. A
-//!   `DoorMoved` into `notices` changes only the log, which no `When` or `Watch` reads, so
-//!   the second look sees nothing new and is not written: the move is pushed in place.
-//! - **`notices[0..100]` keeps the newest hundred** moves (`log.rs`), each a `Copy` struct.
-//! - `pager` is no thing of the program with an input: `TooHot` and `Cooled` are `Out`s.
-//! - `f64` arithmetic cannot fail, so `handle` is no `Result`. A NaN reading makes the room
-//!   NaN, which is neither `> 30` nor `<= 30`: both conditions are `false`.
-//!
-//! (The design sends `DoorMoved` to case 3's `notices: [Notice; _]`, which a `DoorMoved` does
-//! not fit; here `notices` is `[DoorMoved; _]`. Report, "Choices".)
+//! - **A handler that hears `Changed: { of: v }` stores nothing of `v`**: the value before
+//!   the event is worked out at the start of the arm that can change it (from what is kept:
+//!   `room.value` before the step, `front_door.state`), compared after, and the change goes
+//!   straight into the handler's update. `room.value > 30` and `room.value <= 30` are two
+//!   values, each compared on its own (with a NaN neither holds).
+//! - **Only the arms that can change a value look at it**: a door's event cannot change the
+//!   room, nor a reading the door.
+//! - **An event to a list inside is a direct update**: `door_log`'s `DoorMoved` goes into
+//!   `notices`, so it is pushed into `log`'s window in place (`fn log`, also the arm of
+//!   `In::Notices`). `TooHot` and `Cooled` go to `pager`, outside: `Outputs`.
+//! - **The first look is `start`, and what it changes is known when compiling**: before any
+//!   event the runtime looks at each watched value once (`old` is `None`): the room is 20,
+//!   so `cooled` hears `new: true` and sends `Cooled` (in `start`, which a host calls once),
+//!   and `door_log` sends `DoorMoved: { old: None, new: Closed }` into `notices`, which is in
+//!   the log from the start (`new`).
 
 use std::collections::VecDeque;
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
-ExpFilter: Series: {
+ExpFilter: EventHandler: {
+    receive:   Reading,
     smoothing: F64,
     initial:   F64,
-    value: match steps {
-        []      => initial,
-        [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
+    value: match receive {
+        None       => initial,
+        r: Reading => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2.f64, initial: 20.f64 };
+room:    ExpFilter: { received: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
-Door: Series: {
-    steps: [Event; _],
-    state: match steps {
-        []      => Closed,
-        [e, ..] => match [history[1].state, e] {
+Door: EventHandler: {
+    receive: Push | Lock | Unlock,
+    state: match receive {
+        None => Closed,
+        e    => match [history[1].state, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -66,12 +53,15 @@ front_door: Door: { id };
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: When: { condition: room.value > 30,  send: TooHot: { to: pager } };
-cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
+hot_alert: EventHandler: { id, receive: Changed: { of: room.value > 30 },
+    send: match receive { Changed: { new: true } => TooHot: { to: pager }, _ => None } };
+cooled:    EventHandler: { id, receive: Changed: { of: room.value <= 30 },
+    send: match receive { Changed: { new: true } => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  Watch: { value: front_door.state, on_change: DoorMoved: { to: notices } };
+door_log:  EventHandler: { id, receive: Changed: { of: front_door.state },
+    send: match receive { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, None => None } };
 log:       { moves: notices[0..100] };
 "#;
 
@@ -84,13 +74,21 @@ const SMOOTHING: f64 = 0.2;
 const KEEP: f64 = 1.0 - SMOOTHING;
 /// `room.initial`.
 const INITIAL: f64 = 20.0;
-/// What both `When`s compare the room with.
+/// What both watched values compare the room with.
 const TOO_HOT: f64 = 30.0;
 
 /// `Reading`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reading {
     pub value: f64,
+}
+
+/// `Push | Lock | Unlock`: what a door hears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DoorEvent {
+    Push,
+    Lock,
+    Unlock,
 }
 
 /// `Closed | Open | Locked`: a door's `state`.
@@ -102,6 +100,19 @@ pub enum State {
     Locked,
 }
 
+impl State {
+    /// `Door`'s step: the state after `e`, from the state one step ago.
+    const fn step(self, e: DoorEvent) -> State {
+        match (self, e) {
+            (State::Closed, DoorEvent::Push) => State::Open,
+            (State::Open, DoorEvent::Push) => State::Closed,
+            (State::Closed, DoorEvent::Lock) => State::Locked,
+            (State::Locked, DoorEvent::Unlock) => State::Closed,
+            (s, _) => s,
+        }
+    }
+}
+
 /// `DoorMoved`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DoorMoved {
@@ -109,49 +120,47 @@ pub struct DoorMoved {
     pub new: State,
 }
 
-/// An event of the program: what an input nobody narrows takes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event {
-    Reading(Reading),
-    Push,
-    Lock,
-    Unlock,
-    TooHot,
-    Cooled,
-    DoorMoved(DoorMoved),
-}
+/// `TooHot`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TooHot;
 
-impl State {
-    /// `Door`'s step: the state after `e`, from the state one step ago.
-    const fn step(self, e: Event) -> State {
-        match (self, e) {
-            (State::Closed, Event::Push) => State::Open,
-            (State::Open, Event::Push) => State::Closed,
-            (State::Closed, Event::Lock) => State::Locked,
-            (State::Locked, Event::Unlock) => State::Closed,
-            (s, _) => s,
-        }
-    }
-}
+/// `Cooled`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Cooled;
 
-/// An event handed in: one variant per input and topic of the program.
+/// An event handed in, by the path of what hears it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum In {
-    /// A reading into the topic `kitchen`.
+    /// Into `kitchen`.
     Kitchen(Reading),
-    /// Into `front_door`'s input.
-    FrontDoor(Event),
-    /// A move into the topic `notices`.
+    /// Into `front_door`.
+    FrontDoor(DoorEvent),
+    /// Into `notices`.
     Notices(DoorMoved),
 }
 
-/// An event the program sends to the outside world: to `pager`.
+/// What the program sends to its outside things: one method per kind.
+pub trait Outputs {
+    /// `TooHot: { to: pager }`, from `hot_alert`.
+    fn too_hot(&mut self, e: TooHot);
+    /// `Cooled: { to: pager }`, from `cooled`.
+    fn cooled(&mut self, e: Cooled);
+}
+
+/// Every event sent outside, as one value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Out {
-    /// From `hot_alert`.
-    TooHot,
-    /// From `cooled`.
-    Cooled,
+    TooHot(TooHot),
+    Cooled(Cooled),
+}
+
+impl<F: FnMut(Out)> Outputs for F {
+    fn too_hot(&mut self, e: TooHot) {
+        self(Out::TooHot(e));
+    }
+    fn cooled(&mut self, e: Cooled) {
+        self(Out::Cooled(e));
+    }
 }
 
 /// The program running.
@@ -161,54 +170,51 @@ pub struct App {
     room_value: f64,
     /// `front_door.state`.
     front_door: State,
-    /// `hot_alert`: its condition when it last looked.
-    hot_alert: bool,
-    /// `cooled`: its condition when it last looked.
-    cooled: bool,
     /// `log.moves`: the newest hundred moves, newest first.
     log_moves: VecDeque<DoorMoved>,
 }
 
 impl App {
-    /// Hands in `Start`: the watches look for the first time.
+    /// The program before any event, after the first look: `door_log`'s first move is in the
+    /// log.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
+    pub fn new() -> Self {
         let mut log_moves = VecDeque::with_capacity(LOG_MOVES);
         log_moves.push_front(DoorMoved { old: None, new: State::Closed });
-        let app = Self { room_value: INITIAL, front_door: State::Closed, hot_alert: false, cooled: true, log_moves };
-        (app, vec![Out::Cooled])
+        Self { room_value: INITIAL, front_door: State::Closed, log_moves }
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        // what `door_log` saw when it last looked
-        let door = self.front_door;
-        match event {
-            In::Kitchen(r) => self.room_value = self.room_value * SMOOTHING + r.value * KEEP,
-            In::FrontDoor(e) => self.front_door = self.front_door.step(e),
+    /// Sends what the program sends before any event: the first look at `room.value <= 30`.
+    pub fn start(&mut self, out: &mut impl Outputs) {
+        out.cooled(Cooled);
+    }
+
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, out: &mut impl Outputs) {
+        match e {
+            In::Kitchen(r) => {
+                let was = self.room_value;
+                self.room_value = was * SMOOTHING + r.value * KEEP;
+                // `hot_alert` and `cooled` hear their values' changes
+                let (hot_was, hot) = (was > TOO_HOT, self.room_value > TOO_HOT);
+                if hot && !hot_was {
+                    out.too_hot(TooHot);
+                }
+                let (cool_was, cool) = (was <= TOO_HOT, self.room_value <= TOO_HOT);
+                if cool && !cool_was {
+                    out.cooled(Cooled);
+                }
+            }
+            In::FrontDoor(e) => {
+                let was = self.front_door;
+                self.front_door = was.step(e);
+                // `door_log` hears the state's change
+                if self.front_door != was {
+                    self.log(DoorMoved { old: Some(was), new: self.front_door });
+                }
+            }
             In::Notices(m) => self.log(m),
         }
-
-        // the watches, in the order they are written
-        let mut out = Vec::new();
-        let hot = self.room_value > TOO_HOT;
-        if hot != self.hot_alert {
-            self.hot_alert = hot;
-            if hot {
-                out.push(Out::TooHot);
-            }
-        }
-        let cool = self.room_value <= TOO_HOT;
-        if cool != self.cooled {
-            self.cooled = cool;
-            if cool {
-                out.push(Out::Cooled);
-            }
-        }
-        if self.front_door != door {
-            self.log(DoorMoved { old: Some(door), new: self.front_door });
-        }
-        out
     }
 
     /// A move into `notices`: the log's window takes it.
@@ -232,49 +238,51 @@ mod scenarios {
         DoorMoved { old, new }
     }
 
-    /// The `When`s send as the room gets hot and as it cools; the watch logs each move of
-    /// the door, the first with no `old`.
-    #[test]
-    fn the_alarm_and_the_door_log() {
-        let (mut app, start) = App::new();
-        assert_eq!(start, [Out::Cooled]);
-        assert_eq!(app.log_moves, [moved(None, State::Closed)]);
-        // 20 → 28 → 36 → 44: hot once
-        assert_eq!(app.handle(reading(30.0)), []);
-        assert_eq!(app.handle(reading(38.0)), [Out::TooHot]);
-        assert_eq!(app.handle(reading(46.0)), []);
-        // 44 * 0.2 + 26 * 0.8 = 29.6: cooled
-        assert_eq!(app.handle(reading(26.0)), [Out::Cooled]);
-        assert_eq!(app.handle(In::FrontDoor(Event::Push)), []);
-        assert_eq!(app.handle(In::FrontDoor(Event::Unlock)), []);
-        assert_eq!(app.handle(In::FrontDoor(Event::Push)), []);
-        assert_eq!(
-            app.log_moves,
-            [moved(Some(State::Open), State::Closed), moved(Some(State::Closed), State::Open), moved(None, State::Closed)]
-        );
-        // handed straight into the topic
-        app.handle(In::Notices(moved(None, State::Locked)));
-        assert_eq!(app.log_moves[0], moved(None, State::Locked));
-        // a NaN: neither condition holds, so neither sends, and each remembers `false`
-        assert_eq!(app.handle(reading(f64::NAN)), []);
-        assert!(!app.hot_alert && !app.cooled);
+    fn sent(app: &mut App, e: In) -> Vec<Out> {
+        let mut out = Vec::new();
+        app.handle(e, &mut |o| out.push(o));
+        out
     }
 
-    /// After a NaN the room stays NaN, and nothing is sent again.
+    /// The pager hears as the room gets hot and as it cools; the log gets each move of the
+    /// door.
+    #[test]
+    fn the_alarm_and_the_door_log() {
+        let mut app = App::new();
+        let mut first = Vec::new();
+        app.start(&mut |o| first.push(o));
+        assert_eq!(first, [Out::Cooled(Cooled)]);
+        assert_eq!(app.log_moves, [moved(None, State::Closed)]);
+        // 20 → 28 → 36 → 44: hot once
+        assert_eq!(sent(&mut app, reading(30.0)), []);
+        assert_eq!(sent(&mut app, reading(38.0)), [Out::TooHot(TooHot)]);
+        assert_eq!(sent(&mut app, reading(46.0)), []);
+        // 44 * 0.2 + 26 * 0.8 = 29.6: cooled
+        assert_eq!(sent(&mut app, reading(26.0)), [Out::Cooled(Cooled)]);
+        assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Push)), []);
+        assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Unlock)), []);
+        assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Push)), []);
+        assert_eq!(app.log_moves, [moved(Some(State::Open), State::Closed), moved(Some(State::Closed), State::Open), moved(None, State::Closed)]);
+        // handed straight into the list
+        sent(&mut app, In::Notices(moved(None, State::Locked)));
+        assert_eq!(app.log_moves[0], moved(None, State::Locked));
+    }
+
+    /// A NaN: neither value holds, so nothing is sent, then or after.
     #[test]
     fn a_nan_room_sends_nothing() {
-        let (mut app, _) = App::new();
-        assert_eq!(app.handle(reading(f64::NAN)), []);
-        assert_eq!(app.handle(reading(50.0)), []);
-        assert_eq!(app.handle(reading(0.0)), []);
+        let mut app = App::new();
+        assert_eq!(sent(&mut app, reading(f64::NAN)), []);
+        assert_eq!(sent(&mut app, reading(50.0)), []);
+        assert_eq!(sent(&mut app, reading(0.0)), []);
     }
 
     /// The log keeps the newest hundred moves.
     #[test]
     fn the_log_keeps_the_newest_hundred() {
-        let (mut app, _) = App::new();
+        let mut app = App::new();
         for _ in 0..150 {
-            app.handle(In::FrontDoor(Event::Push));
+            app.handle(In::FrontDoor(DoorEvent::Push), &mut |_| {});
         }
         assert_eq!(app.log_moves.len(), LOG_MOVES);
         assert_eq!(app.log_moves[0], moved(Some(State::Open), State::Closed));

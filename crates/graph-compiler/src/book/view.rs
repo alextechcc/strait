@@ -899,9 +899,7 @@ impl Ev {
     /// A value not known, or a set: written as its set.
     fn view_set(&mut self, v: &V) -> Shape {
         let unknown = match v {
-            V::Res(..) | V::Choice(..) | V::Guarded(..) => {
-                "this is not known when compiling: it waits for a value that arrives while the program runs"
-            }
+            V::Res(..) | V::Choice(..) | V::Guarded(..) => self.not_one_value(v),
             _ => "this is a set of many values, not one value",
         };
         Shape::Leaf {

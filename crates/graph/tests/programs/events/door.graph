@@ -1,0 +1,21 @@
+Push: { id }; Lock: { id }; Unlock: { id };
+Closed: id; Open: id; Locked: id;
+
+Door: EventHandler: {
+    receive: Push | Lock | Unlock,
+    state: match receive {
+        None => Closed,
+        e    => match [history[1].state, e] {
+            [Closed, Push]   => Open,
+            [Open,   Push]   => Closed,
+            [Closed, Lock]   => Locked,
+            [Locked, Unlock] => Closed,
+            [s, _]           => s,
+        },
+    },
+};
+front_door: Door: { id };
+back_door:  Door: { id };
+
+check: (Door: { received: [Lock, Push, Push] }).state;
+check: Locked;

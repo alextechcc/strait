@@ -36,7 +36,7 @@ pub struct RegexV {
 const MAX_PAIRS: usize = 200_000;
 
 /// A set of texts as a regex, when it is one the compiler can write so.
-fn text_pattern(v: &V) -> Option<String> {
+pub(crate) fn text_pattern(v: &V) -> Option<String> {
     match v {
         V::Regex(r) => Some(format!("(?:{})", r.src)),
         V::Val(Value::Str(s)) => Some(regex::escape(s)),

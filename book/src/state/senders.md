@@ -1,87 +1,194 @@
-# Senders
+# Sending: `send`
+
+Nobody writes a list of everything a thing emits. A handler writes **`send`**: what this
+step sends, worked out from the event the step is about (`receive`), as any field is. It is
+an event, `None` (nothing), or a list of events, sent in written order; a thing that sends
+nothing writes no `send` at all. The library keeps **`sent`**, every event the thing sent,
+newest first (`[..send, ..history[1].sent]`): it is read-only and only grows at the front.
 
 ```graph
-Sender: s: { events_out: [Event; _], handled: (Handling: { of: s }).handled };
+Load:          { id, path: Str };
+Read:          { id, path: Str };                     // to files
+ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent the Read
+ReadFailed:    { id, request: Read, error: Str };
+
+Viewer: EventHandler: {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
+    shown: match receive {
+        l: Load          => f"loading {l.path}",
+        r: ReadCompleted => r.contents,
+        f: ReadFailed    => f"could not read: {f.error}",
+        None             => "",
+    },
+};
+viewer: Viewer: { id };
 ```
 
-A sender sends `events_out`, the events caused by the newest event it handles, each time it
-handles one. It is written for the newest event only, most often as a `match` on
-`events_in[-1]`, and is a list: one event, several, or none (`[]`). However often
-`events_out` is worked out, it is sent once, for the event that caused it. What a sender
-handles (`handled`) is every event it receives, or for a [Machine](machines.md) its steps.
+On each `Load` the viewer sends a `Read` to `files`; the host's answer comes back into the
+viewer's input, and the viewer shows it. Waiting is a state: the newest event is a `Load`.
+`send` has a value before any event too (`receive` is `None`, and the arm `_` sends nothing):
+what it is then is sent at the thing's first look ([A run](a-run.md)).
 
-`Sender` comes after `Receiver` (`Receiver: Sender:`): it says nothing of `events_in`, and
-`:` may only say more.
+## Where an event goes
 
-## One event, or none
+| `to` names | The event goes |
+| --- | --- |
+| a handler (an `EventHandler` with an input of its own) | into its `received`, in the same run |
+| a topic (`notices`) | into the topic |
+| a thing outside (an `Entity` nobody handles: `files`, `clock`, `browser`, `pager`, a client) | outside: `app.handle(e)` returns it |
+| nothing (no `to`) | outside, to the host |
 
-A panel that turns clicks into `Increment`s for a counter:
+A thing that sends to another names it, as a button's handler names a counter:
 
 ```graph
 OnClick:   { id };
 Increment: { id };
-Counter:   Receiver: { count: [i for i: Increment in events_in].len };
-counter:   Counter: { id };
 
-Panel: Receiver: Sender: {
-    target: Address,
-    events_out: match events_in[-1] {
-        _: OnClick => [Increment: { to: target }],
-        _          => [],
-    },
-};
-panel: Panel: { id, target: counter };
-```
-
-A click on the panel sends one `Increment` to the counter; anything else the panel hears
-sends nothing. The kind does not know who hears it: the instance fills in `target`, an
-ordinary field.
-
-## Several, and back to the sender
-
-An event sent with no `to` goes back to the thing that sent it. A doorbell that rings twice
-for each press:
-
-```graph
-Press: { id };
-Ding:  { id };
-bell: Receiver: Sender: {
+score: EventHandler: { id, receive: Increment, points: received.len };
+panel: EventHandler: {
     id,
-    dings:      [d for d: Ding in events_in].len,
-    events_out: match events_in[-1] { _: Press => [Ding, Ding], _ => [] },
+    receive: OnClick,
+    send:    match receive { _: OnClick => Increment: { to: score }, _ => None },
 };
 ```
 
-One `Press` sends the bell two `Ding`s, so `bell.dings` is 2. A thing never writes its own
-address: it could not, since a thing that held itself would be a value without end. A
-sender that leaves out `to` needs an id of its own to be sent back to; without one it does
-not build ("give it `{ id }`").
-
-## Passing it on
-
-Sending one event to several places is a list made with `for`, and passing an event on is a
-copy with a new `to`:
+**An event with no `to` goes outside.** To send to itself, a thing names itself. Inside a
+definition with several instances, the value being defined is named
+([Naming the value being defined](../names/naming-the-value.md)) and each instance sends to
+itself:
 
 ```graph
-Reading: { id, value: Int32 };
-Display: Receiver: { shown: events_in[-1].value ?? 0 };
-kitchen: Display: { id };
-hall:    Display: { id };
+Pressed: { id };
+Ding:    { id };
+Rang:    { id };
 
-relay: Receiver: Sender: {
-    listens_to: ["sensor"],
-    events_out: match events_in[-1] {
-        r: Reading => [{ ..r, to: screen } for screen in [kitchen, hall]],
-        _          => [],
+bell: EventHandler: {
+    id,
+    receive: Pressed | Ding,
+    dings:   [d for d: Ding in received].len,
+    send:    match receive { _: Pressed => Ding: { to: bell }, _ => None },
+};
+loud: EventHandler: {
+    id,
+    receive: Pressed,
+    send:    match receive { _: Pressed => Rang, _ => None },
+};
+
+Bell: b: EventHandler: {
+    receive: Pressed | Ding,
+    send:    match receive { _: Pressed => Ding: { to: b }, _ => None },
+};
+front_bell: Bell: { id };
+back_bell:  Bell: { id };
+```
+
+A press of `bell` sends the bell a `Ding`, which sends nothing, so it ends there; a press of
+`loud` sends `Rang` outside. A reply to an event sent outside goes back into the input of
+whoever sent the request ([The outside world](the-outside-world.md)).
+
+## Stepping over another list
+
+`received` narrowed to another list makes a thing step over that list: it takes a step for
+each event the list gains, and has no input of its own (an event sent to it is refused,
+`E-EVENTS`). A handler routes by matching, and forwarding is a copy with a new `to`:
+
+```graph
+Alarm:   { id, level: Int32 };
+Reading: { id, room: Entity, value: Int32 };
+pager:   Entity: { id };
+notices: [Event; _];
+Room: EventHandler: {
+    receive: Reading,
+    last:    match receive { r: Reading => r.value, None => 0 },
+};
+hall: Room: { id };
+
+incoming: [Event; _];
+route: EventHandler: {
+    received: incoming,
+    send: match receive {
+        None       => None,
+        a: Alarm   => { ..a, to: pager },
+        r: Reading => { ..r, to: r.room },
+        e          => { ..e, to: notices },
     },
 };
 ```
 
-A `Reading` sent to `"sensor"` reaches both displays. Since each event says its own `to`,
-a `match` can also choose where each kind goes.
+`route` hears what goes into the topic `incoming`: an alarm goes on to the pager outside, a
+reading into the room it names (`hall` takes `Reading`s), anything else into `notices`.
 
-## Replies
+## Rates: `quiet`, `at_most`, `in_groups_of`
 
-The log keeps who sent each event (`from`), so an answer to a request goes back to whoever
-asked, with no address written in the request: a file read by `files` comes back to the
-thing that asked for it ([The outside world](the-outside-world.md)).
+Some events come faster than what answers them should go out: a key per letter typed, a
+move per pixel the pointer goes. A **rate**, written on the handler, says which of the events
+of `received` it takes a step on. Each is written only when wanted: a field not written does
+not apply, and there is no default.
+
+| Written | Takes a step | `receive` |
+| --- | --- | --- |
+| `quiet: 300` | once `received` has been quiet that many milliseconds | the newest event |
+| `at_most: 50` | at most once each that many milliseconds, by the events' own times | the event that passed |
+| `in_groups_of: 10` | once each that many events | the group, newest first |
+
+```graph
+Typed:  { id, text: Str };
+Query:  { id, text: Str };
+Moved:  { id, x: Int32, y: Int32, time_ms: Int64 };
+Point:  { id, x: Int32, y: Int32 };
+Sample: { id, celsius: Int64 };
+Total:  { id, celsius: Int64 };
+finder: Entity: { id };
+screen: Entity: { id };
+
+typed:   [Typed; _];
+pointer: [Moved; _];
+samples: [Sample; _];
+totals:  [Total; _];
+
+search: EventHandler: {
+    received: typed,
+    quiet: 300,
+    send: match receive { t: Typed => Query: { to: finder, text: t.text }, _ => None },
+};
+follow: EventHandler: {
+    received: pointer,
+    at_most: 50,
+    send: match receive { m: Moved => Point: { to: screen, x: m.x, y: m.y }, _ => None },
+};
+summed: EventHandler: {
+    received:     samples,
+    in_groups_of: 3,
+    send: match receive {
+        [c, b, a] => Total: { to: totals, celsius: a.celsius + b.celsius + c.celsius },
+        _         => None,
+    },
+};
+```
+
+- **`quiet`** needs the clock. For each event the handler sends the clock an
+  `After: { ms }`, which asks for one `Tick` that many milliseconds later; a new `After` from
+  the same sender replaces the one waiting, so the `Tick` that comes answers the newest event,
+  and the handler takes its step with it. Typing `a`, `ap`, `app` quickly sends one `Query`
+  for `"app"`.
+- **`at_most`** reads each event's own time, its field `time_ms` (milliseconds): an event
+  passes when that many milliseconds have gone by since the newest one that passed, and the
+  first passes. A browser's events carry `time_ms` when their kind has one nothing gives; an
+  event of a kind with no `time_ms` cannot be throttled (reading it is `E-NO-FIELD`).
+- **`in_groups_of`** takes a step when a group is whole: the newest events that do not make
+  a group yet wait for the next.
+
+One rate a handler. `steps` is what it steps over: `received`, or what its rate leaves of it.
+Each rate is library code of its own, which any program can use on any list:
+`(Debounce: { list, ms }).settled`, `(Throttle: { list, ms }).passed`,
+`(Batch: { list, size }).groups`.
+
+```graph
+check_batch: (Batch: { list: [5, 4, 3, 2, 1], size: 2 }).groups;
+check_batch: [[4, 3], [2, 1]];
+```
+
+In Rust each rate is plain state: the newest event waiting and the clock's `Tick` an `In` of
+its own (`quiet`), the time of the newest event that passed (`at_most`), a fixed buffer and
+a count (`in_groups_of`: an array, no allocation).

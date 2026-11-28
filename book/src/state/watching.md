@@ -1,69 +1,109 @@
-# Watching values
+# Watching: `Changed`
 
-Events are tied to the runtime: an `onclick` says "browser, when the user clicks this, send me
-`OnClick`", never *when*. Three rules:
-
-1. **Only the runtime decides when.** It delivers events: those handed in, and those things
-   send each other.
-2. **A thing may answer the newest event it received** (`events_out`), once per event.
-3. **Anything that should hold for a while is declared as a value, and the runtime watches
-   it.**
+What should hold for a while is declared as a plain value, and a handler that cares about it
+watches it. The library has one kind of event for that:
 
 ```graph
-Watch: { value: _, on_change: Event };
+Changed: { id, of: _, old: _, new: _ };
 ```
 
-A `Watch` asks the runtime: remember `value`, and after each handed-in event, if it changed,
-send `on_change: { old, new }` to the thing that declared this watch (the nearest value with
-an id of its own around it). The first time, `old` is `None`. A watch with no thing around it
-is refused, with a hint to give the thing `{ id }`.
-
-```graph
-DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
-door_log: Receiver: Sender: {
-    id,
-    watch:      Watch: { value: front_door.state, on_change: DoorMoved },
-    events_out: match events_in[-1] { m: DoorMoved => [{ ..m, to: "doors" }], _ => [] },
-};
-moves: Receiver: {
-    listens_to: ["doors"],
-    seen:       [[m.old, m.new] for m: DoorMoved in events_in],
-};
-```
-
-After launch `moves.seen` is `[[None, Closed]]`; after a push on the front door it gains
-`[Closed, Open]`. A push on the back door, or a lock while the front door is open, moves
-nothing the watch sees.
-
-## When a condition becomes true
-
-```graph
-ConditionChanged: { id, old: Bool | None, new: Bool };
-When: Receiver: Sender: {
-    condition: Bool,
-    send:      Event,
-    watch:     Watch: { value: condition, on_change: ConditionChanged },
-    events_out: match events_in[-1] {
-        c: ConditionChanged => match c.new { true => [send], false => [] },
-        _                   => [],
-    },
-};
-```
-
-`When` is library code over a `Watch`: it sends `send` each time `condition` becomes true.
-An alarm when the filtered room temperature of [Machines](machines.md) passes 30:
+A handler watches a value by putting a `Changed` with `of` narrowed into its `receive`:
+`receive: Changed: { of: room.value > 30 }`. Once an event and everything it caused are
+handled ([A run](a-run.md)), the runtime looks at each value watched, and when it differs
+from what it was at the last look, it adds `Changed: { of, old, new }` to that handler's
+`received`: `old` is what the value was, `new` what it is. The first look is when the app is
+made (or when the handler is first met, a row made while the program runs), and there was
+nothing before it, so it has `old: None`. Which changes matter are patterns in `send`:
 
 ```graph
 TooHot: { id };
 Cooled: { id };
-pager:  Entity: { id };  // outside: someone's phone
+pager:  Entity: { id };
 
-hot_alert: When: { id, condition: room.value > 30, send: TooHot: { to: pager } };
-cooled:    When: { id, condition: room.value <= 30, send: Cooled: { to: pager } };
+alarm: EventHandler: {
+    id,
+    receive: Changed: { of: room.value > 30 },
+    send: match receive {
+        Changed: { new: true }  => TooHot: { to: pager },
+        Changed: { new: false } => Cooled: { to: pager },
+        _                       => None,
+    },
+};
+too_hot: EventHandler: {
+    id,
+    receive: Changed: { of: room.value > 30 },
+    send: match receive {
+        Changed: { old: false, new: true } => TooHot: { to: pager },
+        _ => None,
+    },
+};
+
+DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
+notices:   [DoorMoved; _];
+door_log: EventHandler: {
+    id,
+    receive: Changed: { of: front_door.state },
+    send: match receive {
+        c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
+        _          => None,
+    },
+};
 ```
 
-`room.value > 30` is a plain value, always valid, and knows nothing about sending. `TooHot`
-is sent once when the reading crosses 30 and `Cooled` once when it drops back, whichever
-event moved it. Nothing here hears the sensor or redoes the filter's arithmetic.
+`room.value > 30` is a plain value and knows nothing about sending; the handlers watch it.
+`alarm` sends at the start, where the room is not hot: the first look is a change from
+nothing to `false`. `too_hot` sends only as the value goes from `false` to `true`, so nothing
+at the start (`old` is `None` there). `door_log` writes every move of the front door into a
+topic, the first look too: a change from nothing to `Closed`.
 
-When the watches look, and in what order, is [A run](a-run.md).
+**This is the one thing the runtime provides for watching: a step when a watched value
+changed.** It finds what is watched by structure, a `Changed` with `of` narrowed in a
+`receive`, never by names. Everything else (which changes matter, what is sent) is written
+in the program. A watcher has an input, so it needs an `id` of its own, as any handler that
+is sent events does.
+
+- **Once everything is handled.** Two events in one run that change a value and change it
+  again make one `Changed`, from what it was before the run to what it is after; a value
+  that changes and changes back makes none.
+- **Its own events and a value's changes together**: a union in `receive`. A `|` binds less
+  tightly than a narrowing, so `A | Changed: { … }` reads as `(A | Changed): { … }`: write
+  the parentheses, `receive: Tick | (Changed: { of: garage.state })`
+  ([The outside world](the-outside-world.md)).
+- **More of the change**: other fields the subscription narrows come with each `Changed`
+  (the page watches each of its parts with an `at` saying where it is,
+  [The page](the-page.md)).
+
+## A change inside a thing
+
+A handler that sends as its own value changes watches nothing: `send` compares the thing one
+step ago with the thing now.
+
+```graph
+SetTarget:   { id, celsius: Int32 };
+Temperature: { id, celsius: Int32 };
+
+Thermostat: EventHandler: {
+    receive: SetTarget | Temperature,
+    temp: match receive {
+        r: Temperature => r.celsius,
+        None           => 20,
+        _              => history[1].temp,
+    },
+    target: match receive {
+        t: SetTarget => t.celsius,
+        None         => 20,
+        _            => history[1].target,
+    },
+    hot: temp > 30,
+    send: match [history[1].hot, hot] {
+        [false, true] => TooHot: { to: pager },
+        [true, false] => Cooled: { to: pager },
+        _             => None,
+    },
+};
+hall: Thermostat: { id };
+```
+
+Each field keeps what it was (`history[1]`) unless the event is the one it is about. `send`
+sends `TooHot` as the hall goes over 30 degrees and `Cooled` as it comes back; before any
+event there is no thing one step ago, and nothing is sent.

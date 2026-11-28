@@ -94,6 +94,10 @@ pub struct Live {
     pub left_out: usize,
 }
 
+/// The id of the result that is the program's page when no cell names it: the Application
+/// tab shows it ("The page"), and its events are kept under it as a cell's are.
+pub const APP_PAGE: &str = "app-page";
+
 /// The events handed in to the pages kept, by the id of the cell that shows each.
 pub type Kept = std::collections::HashMap<String, Vec<crate::live::Handed>>;
 
@@ -103,18 +107,23 @@ pub type Kept = std::collections::HashMap<String, Vec<crate::live::Handed>>;
 /// `BrowserPage` is started to find out.)
 /// The program started is given back, for the first page to run on.
 fn page_ids(src: &str) -> (std::collections::HashSet<String>, Option<graph_html::run::Running>) {
-    if !src.contains("BrowserPage") {
+    // (a program with no list of any length takes no event)
+    if !src.contains("BrowserPage") && !src.contains("EventHandler") && !(src.contains("; _]") && src.contains("{ id")) {
         return Default::default();
     }
     match graph_html::run::Running::new(src, None, crate::files()) {
-        Ok((run, first)) => {
-            let ids = first
+        Ok((mut run, first)) => {
+            let ids: std::collections::HashSet<String> = first
                 .into_iter()
                 .filter_map(|o| match o {
                     graph_html::run::Out::Patch { page, .. } => Some(page),
                     _ => None,
                 })
                 .collect();
+            // a program that takes events but shows no page: run all the same, by no page
+            if ids.is_empty() && run.app().inputs().is_empty() {
+                return Default::default();
+            }
             (ids, Some(run))
         }
         Err(_) => Default::default(),
@@ -539,6 +548,29 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
     // part of it: a question that names a thing would be a second thing with its id), its
     // events handed in again
     let src = repl.program_text();
+    // a program whose page no cell names is shown by the Application tab: its page is the
+    // result `APP_PAGE` (the first page the program sends at the start, by name)
+    // (one that takes events and shows no page is run by its inputs alone: root "")
+    if pages.is_empty() && started.is_some() {
+        let mut ids: Vec<&String> = pages_of.iter().filter(|n| n.chars().all(|c| c.is_alphanumeric() || c == '_')).collect();
+        ids.sort();
+        let root = ids.first().map(|r| r.to_string()).unwrap_or_default();
+        {
+            pages.push((results.len(), root.clone()));
+            results.push(CellResult {
+                id: APP_PAGE.into(),
+                output: match root.as_str() {
+                    "" => "a program on events".to_string(),
+                    r => format!("{r}: a page on events"),
+                },
+                error: false,
+                html: None,
+                template: None,
+                live: None,
+                views: Vec::new(),
+            });
+        }
+    }
     for (at, root) in pages {
         let r = &mut results[at];
         let none = Vec::new();
@@ -550,10 +582,11 @@ pub fn run_answering(base: &str, cells: Vec<Cell>, kept: &Kept, only: &[String])
         }
         match start_live(started.take(), &src, &root, had) {
             Ok((page, l)) => {
+                let page = Some(page).filter(|h| !h.is_empty());
                 if l.left_out > 0 {
                     r.output = format!("{}\n({} of the events handed in before were left out: they no longer fit the program, or took too long to hand in again)", r.output, l.left_out);
                 }
-                r.html = Some(page);
+                r.html = page;
                 r.template = None;
                 r.live = Some(l);
             }

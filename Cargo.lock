@@ -274,6 +274,8 @@ dependencies = [
  "graph-runtime",
  "graph-std",
  "graph-syntax",
+ "libc",
+ "memchr",
  "num-bigint",
  "num-integer",
  "num-rational",
@@ -289,6 +291,7 @@ name = "graph-html"
 version = "0.1.0"
 dependencies = [
  "graph-compiler",
+ "graph-runtime",
 ]
 
 [[package]]

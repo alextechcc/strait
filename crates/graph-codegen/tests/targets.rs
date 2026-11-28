@@ -259,35 +259,11 @@ mod typed;
 #[path = "targets/span.rs"]
 mod span;
 
-#[path = "targets/events_counter.rs"]
-mod events_counter;
-
-#[path = "targets/events_door.rs"]
-mod events_door;
-
 #[path = "targets/events_panel.rs"]
 mod events_panel;
 
-#[path = "targets/events_form.rs"]
-mod events_form;
-
-#[path = "targets/events_viewer.rs"]
-mod events_viewer;
-
 #[path = "targets/events_todos.rs"]
 mod events_todos;
-
-#[path = "targets/events_http.rs"]
-mod events_http;
-
-#[path = "targets/events_timer.rs"]
-mod events_timer;
-
-#[path = "targets/events_filter.rs"]
-mod events_filter;
-
-#[path = "targets/events_alarm.rs"]
-mod events_alarm;
 
 #[path = "targets/events_page.rs"]
 mod events_page;
@@ -310,8 +286,8 @@ mod events_board;
 #[path = "targets/events_watching.rs"]
 mod events_watching;
 
-// ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `On`,
-// `Series`, `When`/`Watch`, the keep policy): `targets/events/`, README "Targets for the new
+// ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `EventMapping`,
+// `Recurrence`, `EventOnChange`, the keep policy): `targets/events/`, README "Targets for the new
 // design". They replace the `events_*` targets above that are marked so there.
 
 #[path = "targets/events/counter.rs"]
@@ -344,6 +320,9 @@ mod ev_http;
 #[path = "targets/events/timer.rs"]
 mod ev_timer;
 
+#[path = "targets/events/search.rs"]
+mod ev_search;
+
 #[path = "targets/events/alarm.rs"]
 mod ev_alarm;
 
@@ -352,3 +331,9 @@ mod ev_router;
 
 #[path = "targets/events/page.rs"]
 mod ev_page;
+
+#[path = "targets/events/knob.rs"]
+mod ev_knob;
+
+#[path = "targets/events/elements.rs"]
+mod ev_elements;

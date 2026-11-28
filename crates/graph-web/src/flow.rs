@@ -1016,13 +1016,20 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
     }))
 }
 
-/// What a program on events can be handed, as the Events pane offers it: each kind of event
-/// the program writes (`graph_codegen::hearing`: as `App`'s `In` has them) with the editor of
-/// each of its fields (the field's set, as an input's is) and where each starts, and `to`: the
-/// editor of an address (one of the things with an id of their own, or a topic's text). An
-/// empty list of kinds when there is none, or the program has no thing.
+/// What a program on events can be handed, as the Events pane offers it: the program's
+/// inputs as the runtime finds them (`App::input_kinds`: a thing's input by the thing's id
+/// path, a topic by its statement), and each kind of event they take with the editor of each
+/// of its fields (the field's set, as an input's is), where each starts (its `to`, the first
+/// input that takes it), and whether it is only sent inside the program (`inside`: written
+/// only as what a piece sends, its `send`, as the page's watches send theirs) or
+/// can come from outside. An empty list of kinds when the program takes no event.
 fn hearing(p: &graph_compiler::book::BookProgram, src: &str) -> Value {
-    let Ok(prog) = ast::parse_program_str(src) else { return json!({ "kinds": [] }) };
+    let none = json!({ "kinds": [] });
+    let Ok(prog) = ast::parse_program_str(src) else { return none };
+    // (a program with no list of any length takes no event)
+    if !src.contains("; _]") {
+        return none;
+    }
     // the files it includes, and those they include, each once
     let mut included = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -1040,16 +1047,38 @@ fn hearing(p: &graph_compiler::book::BookProgram, src: &str) -> Value {
             }
         }
     }
-    let Ok((kinds, things)) = graph_codegen::hearing(&prog, included) else { return json!({ "kinds": [] }) };
-    if things.is_empty() {
-        return json!({ "kinds": [] });
+    let Ok((mut app, _)) = graph_compiler::book::events::App::with_files(src, None, crate::files()) else { return none };
+    let Ok(inputs) = app.input_kinds() else { return none };
+    if inputs.is_empty() {
+        return none;
+    }
+    let own: Vec<&ast::Item> = prog.items.iter().collect();
+    let all: Vec<&ast::Item> = own.iter().copied().chain(included.iter()).collect();
+    let defs = event_kinds(&all);
+    let (sent_inside, elsewhere) = where_written(&all);
+    // each kind an input takes, in the order met: the program's own kinds for an input that
+    // takes any event
+    let mut kinds: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+    for (input, takes) in &inputs {
+        let names: Vec<String> = match takes {
+            Some(ks) => ks.clone(),
+            None => event_kinds(&own).into_iter().map(|(k, _)| k).collect(),
+        };
+        for k in names {
+            let Some((_, fields)) = defs.iter().find(|(n, _)| *n == k) else { continue };
+            match kinds.iter_mut().find(|(n, _, _)| *n == k) {
+                Some((_, _, ins)) => ins.push(input.clone()),
+                None => kinds.push((k.clone(), fields.clone(), vec![input.clone()])),
+            }
+        }
     }
     let kinds: Vec<Value> = kinds
         .iter()
-        .map(|(kind, fields)| {
+        .map(|(kind, fields, ins)| {
             let mut uis = Vec::new();
             let mut start = serde_json::Map::new();
-            for f in fields.iter().filter(|f| *f != "to") {
+            start.insert("to".into(), json!(ins[0]));
+            for f in fields {
                 let (ui, at) = match p.tree(&format!("{kind}.{f}"), 1, 50) {
                     Ok(t) if t.kind == "set" && t.shape.is_some() => {
                         let shape = t.shape.unwrap();
@@ -1064,10 +1093,76 @@ fn hearing(p: &graph_compiler::book::BookProgram, src: &str) -> Value {
                 }
                 uis.push(json!([f, ui]));
             }
-            json!({ "name": kind, "fields": uis, "start": start })
+            let inside = sent_inside.contains(kind) && !elsewhere.contains(kind);
+            json!({ "name": kind, "fields": uis, "start": start, "inputs": ins, "inside": inside })
         })
         .collect();
-    let mut to: Vec<Value> = things.iter().map(|t| json!([t, { "kind": "unit" }])).collect();
-    to.push(json!(["Topic", { "kind": "str", "pattern": null }]));
-    json!({ "kinds": kinds, "to": { "kind": "enum", "name": "To", "variants": to } })
+    let to: Vec<Value> = inputs.iter().map(|(n, _)| json!([n, { "kind": "unit" }])).collect();
+    json!({ "kinds": kinds, "to": { "kind": "enum", "name": "Input", "variants": to } })
+}
+
+/// The kinds of event the statements `items` write: a statement whose value is written in
+/// braces with an `id` of its own (`Increment: { id }`), with its other fields (but `to` and
+/// `place`, which the runtime reads and gives).
+fn event_kinds(items: &[&ast::Item]) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for i in items {
+        let ast::Item::Statement(s) = i else { continue };
+        let Some(n) = s.left.as_name() else { continue };
+        let ExprKind::Struct { entries } = &s.right.kind else { continue };
+        let names: Vec<String> = entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Statement(f) => f.left.as_name().map(|n| n.name.clone()),
+                _ => None,
+            })
+            .collect();
+        if !names.iter().any(|f| f == "id") || out.iter().any(|(k, _)| *k == n.name) {
+            continue;
+        }
+        out.push((n.name.clone(), names.into_iter().filter(|f| !matches!(f.as_str(), "id" | "to" | "place")).collect()));
+    }
+    out
+}
+
+/// The names written as what a piece sends (in a field `send`), and those
+/// written anywhere else but a set of lists (`[Tick; _]`).
+fn where_written(items: &[&ast::Item]) -> (std::collections::HashSet<String>, std::collections::HashSet<String>) {
+    use std::collections::{HashMap, HashSet};
+    fn names(e: &ast::Expr, into: &mut HashMap<String, i64>, by: i64) {
+        e.each(&mut |x| {
+            if let ExprKind::Name(n) = &x.kind {
+                *into.entry(n.name.clone()).or_default() += by;
+            }
+        });
+    }
+    // every name written, less those in what pieces send and in sets of lists
+    let mut counts: HashMap<String, i64> = HashMap::new();
+    let mut sent: HashMap<String, i64> = HashMap::new();
+    for i in items {
+        let ast::Item::Statement(s) = i else { continue };
+        names(&s.right, &mut counts, 1);
+        s.right.each(&mut |x| match &x.kind {
+            ExprKind::Struct { entries } => {
+                for en in entries {
+                    if let Entry::Statement(f) = en {
+                        if f.left.as_name().is_some_and(|n| n.name == "send") {
+                            names(&f.right, &mut sent, 1);
+                        }
+                    }
+                }
+            }
+            ExprKind::Repeat { group, .. } => {
+                let mut taken = HashMap::new();
+                names(group, &mut taken, 1);
+                for (k, n) in taken {
+                    *counts.entry(k).or_default() -= n;
+                }
+            }
+            _ => {}
+        });
+    }
+    let inside: HashSet<String> = sent.iter().filter(|(_, n)| **n > 0).map(|(k, _)| k.clone()).collect();
+    let elsewhere = counts.iter().filter(|(k, n)| **n - sent.get(*k).copied().unwrap_or(0) > 0).map(|(k, _)| k.clone()).collect();
+    (inside, elsewhere)
 }

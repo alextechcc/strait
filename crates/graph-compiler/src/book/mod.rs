@@ -30,6 +30,7 @@ pub(crate) mod explain;
 pub(crate) mod externs;
 pub(crate) mod forc;
 pub mod include;
+pub(crate) mod inputs;
 pub(crate) mod left;
 pub(crate) mod lints;
 pub mod library;
@@ -335,7 +336,10 @@ fn check_one_here(ev: &mut Ev, i: usize, seen: &mut HashSet<Vec<usize>>) -> Resu
     // what an export holds is read by Rust: every field worked out while checking it is read
     let root = ev.unused.exported.contains(&name) as u32;
     ev.unused_all += root;
+    // (whether it has a value is whether some narrowing of its sets leaves one: `choosing`)
+    ev.choosing += 1;
     let checked = ev.check(&v, &name, seen);
+    ev.choosing -= 1;
     ev.unused_all -= root;
     for x in &mut ev.needs_itself[needs_before..] {
         x.2.get_or_insert(i);

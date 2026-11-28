@@ -3548,3 +3548,1015 @@ Decided (c) by the designer: the root reads a tuning file as more statements of 
   as inputs change), `graph-web/tests/all/tabs.rs` (the `tuning.graph` tab), `cargo-graph`
   (`--tuning`). Book: What the compiler makes ("A tuning file"), Files and Rust items
   (`include [a, b]`), The prelude (the root's line).
+
+## 2026-11-27 — The new events design in the evaluator: inputs, topics, `On`, `Series` (branch `nd-runtime`)
+
+`DESIGN_EVENTS.md` as approved (inputs as lists of events nothing narrows, topics, emitting
+declared by pieces on `On`, `Series` with `history`, newest first, places) replaces the
+earlier pieces in the evaluator. Points decided while building: OPEN_QUESTIONS 102.
+
+- **The library** (`events.graph`): `Event`, `Address: Entity | [Event; _]`, `On`, `Series`,
+  `runs`/`RunDone`, `When` and `Watch` written on `On` over `runs`, `files`, `clock`,
+  `browser`, `start`/`Start`. Gone: the global `events`, `Receiver`, `Sender`, `Hearing`,
+  `Handling`, `Machine`, `Init`, `Arrived`, `Topic`, `ConditionChanged`, `Connected` (now in
+  `html.graph`, with a topic `connected`). `Series` is written with a `for`
+  (`history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1]`): the design's recursive
+  form does not build as a definition (102.3). `When` and `Watch` have a field `seen`, `None`
+  before any run, so a condition true at the start sends and the first `Watch` has
+  `old: None` (102.4).
+- **Inputs and topics** (`book/inputs.rs`): while a program runs on events, a field of a
+  thing (a struct whose `id` was made under a statement no other narrows) whose statements
+  say together `[E; _]` with every member a struct with an `id`, and that nothing gives, is
+  that thing's input; a statement whose value is such a list is a topic. The evaluator asks
+  the runtime for their values (`input_field` at the end of `field_statements`, `topic_value`
+  in `name_value`): a list of the events sent there, newest first, each with its `place`, kept
+  by address so `to: notices` names the topic. Reading one is reading what the runtime gives
+  (`vol_read_root`): `vol.rs` follows several roots now, and works out again each round the
+  program's things, the topics and the names leading to them.
+- **The runtime** (`book/events.rs`, rewritten): an event goes into the input its `to`
+  names (a thing's one input, a list itself), else into the input of the nearest thing around
+  the piece that sent it; a thing with no input is outside, and what is sent there is what
+  `handle` gives, with `from` for `reply`. Each `On` reached from the statements (written
+  order, depth first) whose `steps` gained a member emits its `send`, worked out in the
+  program just after its event; a `RunDone` goes into `runs` at the end of each run that put
+  something inside, and what it causes is a new run; `Start` into `start` at `App::new`.
+  Places count the events that go inside (`Start` 0, its `RunDone` 1). The host API:
+  `handle(text)`, `handle_into(input, text)` (inputs named by path: `front_door`, `kitchen`,
+  `todos → rows → 3`, `door → rings` for a thing with two), `inputs()`, `reply`, `show`,
+  `log`, `set_limit`. Errors: `E-EVENTS-LIMIT`, `E-EVENTS-REFUSED` (an event outside an
+  input's set), `E-EVENTS-TWO-INPUTS` (`to: thing` with two inputs: name the list, 102.1).
+- **A thing one step ago** (102.2): the runtime keeps each `Series`' fields (but `steps`,
+  `history` and the `On`s it holds) as plain data at its last two steps; a copy of it given
+  only `steps`, the steps it had then (same length, same newest place), is the value with
+  those fields (`as_it_was` in `make_struct`). `history[1].seen` of a `When` is the condition
+  at the end of the run before; a door's `history[1].state` is its state one step ago without
+  working the fold out again.
+- **What the evaluator needed** (each general): a part of a list past its end is the members
+  it has (`notices[0..100]`, OPEN_QUESTIONS 102.9); a topic read by name is the list the
+  runtime gave, as it is (else the name gives a new copy and `to: notices` names nothing); a
+  walk of a `for` is not taken up again inside a struct that reads an input itself (`vol.rs`,
+  `reads_root_around`: a `Series`' `history` holds that struct's steps); a twin whose memo
+  holds a struct is not refreshed in place (the struct reads the twin's fields later); the
+  runtime reads one field at a time (`one_field`: `get_field` works every field of a struct
+  out first, a `Series`' whole history with it), and forgets what was worked out of a
+  `Series` before it is known to be one it runs; values made from an event's data are in the
+  library's `Sound` as written ones are. `Watch` compares with `same` and its `send` is
+  narrowed to `Event | None` (102.8).
+- **The page**: `html.graph`'s `BrowserPage` is a thing whose input takes what its parts see
+  and whose `On`s send the whole page on `Start` and on `Connected`, and a `Patch` per change;
+  its parts are watched by the library's `Watch` (a first look, `old: None`, asks for no
+  command).
+- **The oracle**: `App::recompiling` compiles the program again for each event with the
+  inputs so far; `the_kept_program_agrees_with_compiling_again_for_each_case`
+  (graph-compiler) and `the_page_cases_kept_agree_with_compiling_again` (graph-html) compare
+  what is sent, the run and values read after each event.
+- **Tests**: `graph-compiler/tests/events.rs` (the twelve cases but the page, the router, the
+  two `check`s, the run's order, what a step sees, no `to`, replies, places, two inputs,
+  `When` and `Watch` timing, the limit, the agreement); `graph-html/tests/page_events.rs`,
+  `run.rs` (case 11, clicks through the host, keyed rows), `kept_agrees.rs`.
+- **Ignored, with notes** (they run the earlier pieces): the generator's event targets'
+  scenarios (`graph-codegen/tests/targets/events_*.rs`, `scale_counter.rs`) and
+  `targets_compare`'s event targets, "waits for the new design's lowering"; `cargo graph run`,
+  the web REPL's runner and TodoMVC, `htmx-demo`, the REPL's runner forms, "waits for the
+  hosts and examples"; the book's sensor chapter; `graph`'s `events_rust.rs`, `sensor.rs`
+  and the `sensor`/`tour_rust` examples are built only with the feature `earlier-events`.
+  Of this design's own: the host `graph_html::run`'s tests, the keyed list on the page, and
+  the page's kept-against-compiled check (TODO.md, "The page on the new runtime, left").
+- **Left for others**: the keep policy (every input keeps everything for now), the
+  generator's lowering of the new pieces, the hosts, the examples and the rest of the book
+  (their tests on events are ignored with a note).
+
+## 2026-11-27 — The new events design in the generator (branch `ev2-gen`)
+
+`crates/graph-codegen/src/events.rs` replaces `app.rs` (the earlier pieces' lowering, which
+found nothing once the library lost `Receiver`, `Sender` and `Machine`) and lowers the new
+design to the hand-written targets (`tests/targets/events/`, README "Targets for the new
+design", rules N1–N10).
+
+- **How it works.** It reads the program and the library as written and works each value out
+  when compiling where it is known, as Rust where it is not, at a moment: before any event
+  (`Init`), from what is kept (`Now`), as an event arrives in an input (`Arm`), or as the
+  program was at the start of the run (`Before`). Reading an input registers what is kept of
+  it (the keep policy): `len` a count, `is [.., P, ..]` a `bool`, `xs[0..n]` a window, a
+  `match` on the newest member its value (a `Series`' `history[1]` is that value before the
+  event, so the fold is a step in place, a `const fn` on a generated type). The library's
+  pieces are found by their literals (`On`, `Series`, `Entity`, `format`, `same`), as the
+  runtime finds them; `When` and `Watch` are lowered from their library text as a `Series`
+  and an `On` over `runs`. A name in a pattern that names something where it is written is a
+  test of it (as the evaluator's `pattern_reads`).
+- **Choices** (each general): an instance's numbers are `const`s named for the field
+  (`SMOOTHING`, `INITIAL`; `1 - smoothing` written `(1.0 - SMOOTHING)`); a value of `runs` (a
+  `When`'s or `Watch`'s `seen`) is not stored when it reads only `Copy` + `Eq` kept values:
+  one step ago it is its arm worked out on a copy of those taken at the start of `handle`
+  (the timer's `let garage = self.garage;`, the watch's `old`); else it is stored, and kept as
+  its value when it is never `None` after `new()` (the alarm's `hot_alert: bool`); `new()`
+  hands in `Start` and does the first look with every value known (`vec![Out::Cooled]`, the
+  log's first move); a look whose events would change what the looks read is not built; the
+  event handed in is moved where it is read once, else matched by reference. The program's
+  own statements are the root's (or, for a root that only includes a file, that file's);
+  files they include are read as the library; a topic is a list of events (kinds or `Event`);
+  a program is on events when something reads an input or a thing has one.
+- **Tests.** `crates/graph/tests/all/events_agree.rs`: each case's program (a file under
+  `tests/programs/events/`, checked equal to the target's `PROGRAM`) is run as `graph!`'s
+  `App`, as the target and on the evaluator's runtime, compared event by event (what is sent,
+  and every kept value, by `Debug` against the target and by `show` against the evaluator).
+  Ten cases agree (counter, log, door, filter, form, viewer, http, timer, alarm, router);
+  `http` runs on the evaluator with a client it names (the evaluator has no host-made
+  entity). `targets_compare`'s `ev_*_against_its_target` hold the ratios: counter 0.95, log
+  1.03, door 1.00, filter 0.93, form 1.00, viewer 0.77, http 1.03, timer 0.98, alarm 1.14,
+  router 1.11.
+- **Targets changed**: `filter.rs`, `alarm.rs` on `F64` (`0.2f64`; after numbers stage 1
+  was merged, the lowering reads `F64`, `0.2f64` and `x.f64` as Rust's `f64`); the views of `counter.rs`, `form.rs`, `todos.rs` left out and `viewer.rs`'s text a
+  field `shown` (a view needs `html.graph`, and costs nothing with no page).
+- **Removed**: the earlier-design targets the new ones replace and pass (`events_counter`,
+  `_door`, `_form`, `_viewer`, `_http`, `_timer`, `_filter`, `_alarm`), their
+  `targets_compare` checks, and `crates/graph/tests/all/events_rust.rs`.
+- **Left**: N3b's `Body` (the viewer keeps its text, formatted per event), N3d/N3f/N8 and
+  things made while running (`todos.rs`), N9/N10 (`page.rs`, `panel.rs`: views need
+  `html.graph`'s elements); their `ev_*` checks are ignored with that note. The earlier
+  targets with no new one (`events_monitor`, `_order`, `_rally`, `_mirror`, `_todomvc`,
+  `_board`, `_watching`, `scale_counter`) keep their ignored checks.
+
+## 2026-11-27 — The hosts on the new events design (branch `ev2-hosts`)
+
+The hosts move from the earlier pieces (string channels such as `"watching"`, `Receiver`,
+`Machine`) to inputs, topics and the runtime's API (`handle`, `handle_into`, `inputs`,
+`reply`, `show`, `program`, `value_of`, `log`).
+
+- **The page on the runtime (the evaluator and `html.graph`)**:
+  - `vol.rs` worked out again each round every name whose statements mention a name that can
+    change, and counted every spelling as a mention: `i` of `for i in 0..len` in the
+    library's `List` was taken for `html.graph`'s element `i`, so `List` and `Cons` were made
+    again each round, and a list held from an earlier round no longer had the pieces of the
+    `Cons` it was fitted against: its `repr` was worked out, and failed on members that give
+    none (`E-NO-FIELD … repr`, the page read after its first `Patch`). A statement's mentions
+    are now the names it may read (not a field of its own braces, a `for`'s name or a name a
+    pattern makes). This also fixed the kept program's agreement on case 11. (`numbers-1` made
+    the same fix, `strict::stmt_free_names`; the merge keeps that one.)
+  - The keyed list's watch gave no answer: a hook written in a view (`on_removed: FadeOut:
+    { ms: 200 }`) has an `at` nothing gives, and a handler (`onsubmit: Add`) a `value` the
+    browser fills, so `same` over two plain nodes was a value not known. `plain_node` (what a
+    command puts in and a watch remembers) holds a hook's commands with no place yet
+    (`unplaced`: `at: []`, which `removal` gives when the element leaves) and each handler as
+    its kind alone (`plain_field`: all a browser is told of it). Browser event data is still
+    read in one place (`graph_html::run::event_text`), for the redesign of library-provided
+    events.
+- **`graph_html::run`**: `Running::handle_into`; its five tests, the keyed list on the page and
+  the page cases kept-against-compiled run.
+- **`cargo graph run`**: already on the runtime; its tests write their own programs (two
+  counters on a page, a file viewer, a timer `:tick` answers) instead of the state examples.
+- **`htmx-demo`**: `board.graph` on the new design: `Add`, `Up`, `Delete` go to a topic
+  `moves` (an item's view would otherwise hold the whole board), the board's order is a
+  `Series` over it (`order_step`), each item's input its `Toggle`s, `Watching` into the topic
+  `watching`. Its tests are all in the slow tier: the start takes 28 s in a debug build (each
+  part's `Watch` looks first, one event each; TODO.md).
+- **The web REPL**: the `Page` runner kind is gone (`graph_codegen::runner::Kind`); a program
+  whose page no cell names is run as the app's page (the result `app-page`, the Events pane's
+  "The page"), and one on events with no page by its inputs alone; the Events pane's kinds
+  come from the runtime (`App::input_kinds`: each input and the kinds it takes), each going to
+  its own input first, the kinds only sent inside (written only as a piece's `send` or
+  `on_change`) listed apart; the pane hands an event into the input picked (`/api/page_event`
+  `into`, kept for replay in `Handed`).
+- **Choices** (no new rule of the core): the "sent inside" test reads the program's text
+  (a kind written only as what a piece sends); the app's page is the first page the program
+  sends at its start, by name; a program on events is run by the notebook only when it writes
+  a list of any length and an `{ id`.
+- **Tried and dropped**: a watch of `html.graph`'s own whose first look sends nothing (a page
+  starts with one event per part otherwise): checked as a definition, its `same` over values
+  not known is past the evaluator's budget.
+- **Browser suites** (a server of this branch): `events` (rewritten: a program of its own,
+  clicked in the Application tab's page) and `pages`' plain page pass; `application` passes
+  but its TodoMVC part (its sensor part is a program of its own, run by the language's
+  runtime); `regressions` passes but "going to a name … scrolls the Notebook" (the sensor
+  example's exports). `htmx-demo`'s slow tests pass one at a time (two at once pass 3 GB).
+- **After merging events-v2 at dd1bac0**: the runner kinds test and "a program on events
+  exports nothing" run (the generator lowers the new design); the keyed list on the page and
+  the page cases kept-against-compiled are `E-TOO-BIG` again in the kept program (they passed
+  before the merge; not the scope of names) and are ignored with that note; the same breaks
+  `events.mjs` from a row's delete on, and `event_examples.mjs` (rewritten to the new ids) has
+  five failures (TODO.md).
+- **Waiting**: on the examples (TodoMVC, the state examples, the sensor: `kept_agrees`'s two,
+  graph-web's `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`,
+  `todomvc`, and the TodoMVC parts of `application` and `pages`); on the Rust source of a
+  page and a program on events in the Application tab (Undo, replay, Reset and the Custom
+  runner in `application`).
+## 2026-11-27 — The examples and the book on the new events design (branch `ev2-examples`)
+
+The examples and the book's pages that still wrote the earlier pieces (`Receiver`, `Sender`,
+`Machine`, `Init`, `before`, `events_in`, `listens_to`) are written on DESIGN_EVENTS.md:
+inputs, topics, `On`, `When`, `Watch`, `Series`.
+
+- **`examples/events/`, seven notebooks** (programs beside them by `cargo graph program`),
+  each with a page for the Application tab (no display-only last cell): 1 inputs and topics
+  (two counters, a button for another thing, a topic and its log `notices[0..100]`); 2 `On`
+  (one event to another thing, one back to itself, a desk choosing where by matching,
+  forwarding as a copy with a new `to`); 3 `Series` (a door with `history[1]` and a
+  `check`, two doors, a smoothed reading over a topic; the page lists the doors' moves
+  through a `Watch`); 4 `When` and `Watch` (an alarm as the room gets too hot, every change
+  into a topic); 5 the outside world (a file read and its reply, a garage's timer by two
+  `When`s to `clock`); 6 a form of three boxes and a todo list keyed by `Add.place`; 7 the
+  designer's thermostat: two `When`s sending `Alarm { text, celsius }` into a topic, which the
+  page lists (the newest hundred) and an `On` passes on to `log`, a thing outside. Small
+  components are shown as cells where they are made (one counter, one row). The examples
+  with library events (the file read, the timer, typing) are kept small: how library events
+  reach programs is being redesigned.
+- **The sensor** (`crates/graph/examples/sensor`, the web's `sensor.notebook`, the book's
+  chapter): `adc` a topic; `means` the mean of each window that has counts (an empty window
+  is left out and changes nothing); `Monitor` a `Series` over the means; `measured` an `On`
+  over `adc`; `above`/`below` two `When`s. **The tour's step 10**: the counter is its
+  input's length (`steps.len % 100`) with an `On` sending `Shown` to `screen` (as a `Series`
+  of `Int`s it meets the overflow below). **`crates/graph/examples/state`**: the counters a `Series`, the rows and the
+  viewer on inputs and `On`.
+- **The book**: In Rust rewritten from the new targets (`In` per input, `State::step`, a
+  `When` as a local, rows in a `BTreeMap` by place); Series gains "What is kept"; the sensor
+  chapter; Copying, Taking apart (a frame from a square or a rectangle instead of a step with
+  `before`), When a program does not build (`W-COPY-HIDES`), Rust, Not built yet.
+- **A small fix in the evaluator's lint** (`matching.rs`, `value_not_set`): `W-PATTERN-READS`
+  no longer warns on a kind of event in a pattern (`[Closed, Push]`, `[.., Delete, ..]`): a
+  struct with an id of its own is tested for that identity, as a tag is (test in
+  `s03_name_patterns.rs`).
+- **Tests** (fast tier green; the slow examples check green): `graph`'s `event_examples.rs` runs the seven notebooks (but for the clicks and
+  the page) and the sensor on the evaluator's runtime; `tour_rust` runs the generated `App` (the
+  generator merged meanwhile) and prints its `.out`; the feature `earlier-events` is
+  `events-app`, now only for the sensor's Rust (`sensor.rs`, the sensor tests), which waits
+  for the generator to lower `means`, a list pattern on some members of an input; `cargo-graph`'s examples check skips
+  `state/counter.graph`, `events/03_series.graph` and TodoMVC (`WAITING`), and the web's
+  no-internals check `ev-series`; the web's Examples menu names the new notebooks.
+- **Found** (TODO.md, "Found while writing the event examples"): a `Series` field worked out
+  from `history[1]`, read where its steps are not known (a statement, any page part showing
+  it), overflows the stack when the program is checked, so no page shows a door's state yet
+  and the thermostat is no `Series`; a `match` with an arm per kind and `[]` is not seen to
+  be covered; a statement named as a library one (`Field`, `card`) narrows it silently.
+- **Left**: TodoMVC and the board (`htmx-demo`), whose lists are `Machine`s of todos: as a
+  `Series` they meet the overflow above, and both are mostly typing and clicks, whose events
+  are being redesigned; the sensor's Rust (`sensor.rs`, its `.out` written for the generated `App` to come;
+  `tests/all/sensor.rs` still hands in the earlier `In`s) and `state.rs` (the host
+  `graph_html::run`).
+
+## 2026-11-27 — A Series read before its steps (branch `ev2-series`)
+
+A `Series` field worked out from `history[1]` and read where its steps are not known (a
+statement, a page part, `App::new`'s check) overflowed the stack. Three causes, each fixed in
+the evaluator's general rules, nothing for `Series` or `history` by name:
+
+- **The kind check re-entered itself** (`eval.rs`, `kind_of_given`): whether a struct
+  combining with itself is given values known in kind read its other fields, whose own check
+  read the first field again, before either was marked as being worked out. A field whose
+  check is under way is now not known in kind; and the check reads only the fields the struct
+  is given (`field_is_given`), not ones worked out from the others (a copy's `history`, a
+  component's `view`).
+- **`history` could not be made, nor read at a position** with `steps` not known: `xs[k..]` of
+  a list not known, at a `k` proven to be one of its positions or its end, is a run-time slice
+  (`lists.rs`, `rest_from_unknown`; also for a known `k`), and a slice's length is the span it
+  covers wherever it is read (`len_term`, which list patterns now share); the end of a range
+  walked is learned with its numbers seen at a narrower set taken as themselves (`uncast`);
+  a template's body is made into its run-time form while its facts hold. A member at a known
+  position of a walk of a range whose end arrives (`history[1]`) is worked out by itself, the
+  walk's body for that `k` (`residual.rs`, `range_member`), when it is known to be there: what
+  an arm's list pattern says of lengths (`[c, ..]`: `steps.len >= 1`) is known to those reads
+  inside the arm (`matching.rs`, `with_arm_facts`, `prove_in_arm`), and the fields worked out
+  in the arm are forgotten after it (they may hold what only the arm makes so).
+- **The copy's record held records of itself**: a struct value of a definition one of whose
+  fields is being worked out, given values not known in kind, has no run-time record of its
+  own (`record_term`): the walk that makes it is kept (the deferred walk), its fields worked
+  out where read.
+
+With those, a field asked again of a copy of its own value (`count` of `history[1]`) is a
+field mentioning itself: its set is what its statements build from none of it, again and again
+until nothing new is built, a moving range bound let go (`build_from_itself`; plain values
+only; a struct making a new value of its definition still says its set). OPEN_QUESTIONS 120
+asks the designer to confirm. While only the set a field says is worked out (`declare`), a
+walk of `_` is `_`. The run-time path (known steps, the kept program in `vol.rs`) takes none of
+these branches: no arm of a run-time choice, no value not known.
+
+- **Tests**: graph-compiler `sections/events.rs`: a `Series` of `Int`s, a statement reading a
+  door (waits while compiling, `true`/`false` running), a field beside a count; graph's
+  `event_examples.rs`: the three on the runtime and `state/counter.graph` (a `Series` on a
+  page) building and sending its patches; graph-html's kept-agrees test for the counter
+  (split from the todos one, which still waits for the keyed list's watch); `cargo-graph`'s
+  examples check no longer skips `state/counter.graph` and `events/03_series.graph`, nor the
+  web's no-internals check `ev-series`. Fast tier green; slow tier: the failures are those of
+  `events-v2` before this branch (checked on it): earlier-design programs (`Receiver`,
+  `Machine`: the codegen board/rally/watching scenarios, TodoMVC, the runner), the keyed page
+  (`state_prints_its_out_file`), `ev-series`' notebook page (`f"{m.new}"` of a tag: an id has
+  no `display`), the board's `E-TOO-BIG`, and `ev-outside` in `flow_speed` (now `E-NARROW` on
+  `When`'s `send`, OPEN_QUESTIONS 102.8, where it was `E-NOT-LIST`).
+
+## 2026-11-28 — The event pieces renamed: `EventMapping`, `EventOnChange`, `Recurrence` (branch `ev2-names`)
+
+The designer's decision of 2026-11-27/28 (OPEN_QUESTIONS, "Decided: the event pieces
+renamed"): `On` is `EventMapping: { each, event: each[0], send }` (named `EventMapper`, then
+`EventMap`, on the way), `Series` is `Recurrence`, and `When` and `Watch` are one
+`EventOnChange: { value, send }` with `old` and `new` readable in `send`.
+
+- **Library** (`events.graph`): the three pieces. `EventOnChange` keeps what it saw in a
+  `Recurrence` of its own with `id: id[0]` (one per value of the piece) and compares with
+  `same`; its first look has `old: None`. Why that form and not the others tried (the piece
+  itself a `Recurrence`; `seen` with no id) is OPEN_QUESTIONS' decided section, point 3.
+- **Runtime** (`book/events.rs`, `library_tests.rs`): finds `EventMapping` and `Recurrence`
+  by their library literals, as it found `On` and `Series`; reads `each` for what a piece
+  answers.
+- **Evaluator, two fixes the new piece met**: `field_of_struct` held its look at a struct's
+  memo across working a field out again (`match sv.memo.borrow().get(f)` kept the borrow for
+  the whole `match`), which panicked with "RefCell already borrowed" when a `send` reading
+  `old` filled another field of the same struct; and `check_refine` no longer calls a value
+  wider than its declared set while only declared sets are worked out (`declare`), where a
+  `match` stands as `_` (an `EventOnChange` with a `match` in its `send` inside a
+  `Recurrence`, `TimedDoor`, was `E-NARROW`; OPEN_QUESTIONS 102.8's (c), in part).
+- **Generator** (`graph-codegen/src/events.rs`): `EventMapping`'s `each` is the input it is the
+  arm of, and `each[0]` there is the handed-in event; `history[1]` read where the walk works a
+  value out is the value at the start of the run; a comparison whose side is a comparison is
+  put in parentheses (`same` of two tests made `a == b == c`). The timer's generated `handle`
+  was looked at (`pretty`): two `if`s on the state before and after.
+- **Everything that wrote the old pieces**: `html.graph` (the page's parts, `BrowserPage`'s
+  three mappings), the event examples and their notebooks (`02_on` and `03_series` keep their
+  file names), the state and sensor examples, the tour's Rust, the htmx board, the codegen
+  targets' programs and docs (rules N5, N7), the tests' programs, the book (State chapter:
+  "Sending: EventMapping", "Watching values" rewritten; the sensor; A run; In Rust; Not built
+  yet), DESIGN_EVENTS (its library, names table, twelve cases), TODO, OPEN_QUESTIONS (102 and
+  120 noted; 121 `was`/`becomes`, waiting for question 95; 122 `event` before any event). The
+  earlier design's targets (`events_watching.rs`, `events_mirror.rs`, the README's rules 17–18)
+  describe pieces of that design and keep their words.
+- **Not built**: `was` and `becomes` (an un-narrowed field is one member not known yet, so
+  `old is was` never decides: question 121). `event` may be `None`, so a `send` reading its
+  fields matches on it (question 122).
+- **Tests**: not run on this branch, at the designer's request (2026-11-28: "skip the tests in
+  the rewriter agent"); `cargo check --workspace --all-targets` is clean. Before that request,
+  small programs on the runtime (the timer, the alarm, a change counter, `heat` with `match
+  [old, new]`) sent what the design says. The coordinator runs the suites after the merge.
+
+## 2026-11-28 — The kept program's cost: what changes each round (branch `ev2-cost`)
+
+The keyed list on the page (`page_events.rs`) cost 1 million steps a request and 20 million
+(`E-TOO-BIG`) at its first `Add` in the kept program. Counting the fields worked out and the
+twins' keys in one request (`GRAPH_BUDGET_REPORT`, a counter of fields by literal) showed
+`esc: { of: "li" }` made 438 times with 438 new keys, each holding the value of `replace`:
+**`replace` was worked out again every round.** Why: `split_from`'s `{ cs, bs, at: …, start }`
+is `start: ^start` (its own field), and the names a definition mentions (`strict.rs`,
+`free_in`) counted every `^name` as a mention, so `split_from` "read" the topic `start`;
+`split`, `replace`, `esc`, `Html`, every element and `Component` followed. A twin's key then
+held the round's values of those names, so nothing on the page was the twin of the round
+before. Fixes, all in the evaluator's general rules (no name, no html):
+
+- **`^name`** (`strict.rs`): a mention only when fewer scopes inside the statement make
+  `name` than it skips (the names around a place are counted per scope).
+- **Scope** (`vol.rs`): a library definition sees library names alone (`Recurrence`'s `s`,
+  `holds`' `a` are no html elements); a literal of the program sees the program's name before
+  the library's of the same spelling (the file's `Add` event, not the prelude's `Add` set,
+  whose key-less value made every literal mentioning `Add` key-less); the library's `main`
+  (its braces read in the program) sees the program's names.
+- **Things** (`vol.rs`): the seeds of what is worked out again are the statements that write
+  an `id` (and are narrowed by none), not every statement: `Shown`, `Path`, the elements
+  are definitions.
+- With the page no longer made new each round, three holes the old over-counting had hidden:
+  a struct with no key (`VKey::Shape`) now holds the values of the names of its round its
+  literals mention (a topic by its length), so `EventOnChange`'s definition is another value
+  when `runs` grew and the parts holding its values are made again; `same_kept` tells no two
+  structs of a literal of its round apart (walks are reused by it); and a twin found from an
+  earlier round is the value only when every struct its fields hold whose own work read the
+  log is unchanged (`held_still`: a list's rows, things whose inputs grew, held by a thing
+  whose input did not — `events.rs` case 8). A `Recurrence`'s past is kept under the value it
+  stands for among the twins, settled first (case 10's timer).
+- A member of a list needed whole is not looked for among the twins (`value_state`): its key
+  works out its given fields, dearer than its state (a `Recurrence`'s `history`, each round).
+
+**Measured** (before the merge of events-v2's renamed pieces):
+
+| | before | after |
+| --- | --- | --- |
+| keyed list on the page, a request (debug) | 1.0 M steps, the first `Add` past 20 M | 22 000–900 000 (growing with the runs) |
+| `06_rows`, 6 `Add`s (`cargo graph run`, release) | 59.8 s, `E-TOO-BIG` from the 4th | 5.8 s |
+| sensor, 40 windows (release) | 1.76 s | 1.51 s (same output) |
+| thermostat, 12 readings (release) | — | 7.4 s (15.9 s without the `value_state` change) |
+| thermostat, 200 readings | out of 3 GB | out of 3 GB |
+| graph-compiler sections (debug, 2 threads) | 5.5 s | 5.6 s |
+
+Tests: page_events' keyed list, kept_agrees' page and todos cases (its events rekeyed to the
+`Add` places, 9 and 14) and `events_6_rows_of_their_own` un-ignored and passing; the fast tier
+green before the merge; `events.mjs` passes; `event_examples.mjs` 47 checks pass, 3 fail
+(TODO.md). **After merging events-v2** (the renamed pieces, merged untested): the failures are
+events-v2's own (the same tests fail there: case 11, `run`'s three, the state chapter, …),
+and the keyed list and todos case fail with them (TODO.md).
+
+**Left**: a `Recurrence`'s `history` is needed whole at each `history[1]`, each copy checked
+field by field, so a page's request grows with its runs (TODO.md).
+
+## 2026-11-28 — Rates on `EventMapping`: `quiet`, `at_most`, `in_groups_of` (branch `ev2-rate`)
+
+The designer's "Rate shaping on EventMapping" (TODO.md): three optional fields, each written
+only when wanted, over library list pieces of their own.
+
+- **Library** (`events.graph`): `EventMapping: m: { each, rates, rate, heard, events, event,
+  send }`. `rates` reads the fields written by walking the piece's own names
+  (`[ms for "quiet": ms in m]`, …): a struct pattern on `m` (`match m { { quiet: ms } => … }`)
+  or `m.quiet` works every field of `m` out first, `send` among them, which reads `event`,
+  which reads `rates`: the field under way was taken as empty and `events` came out `[]`.
+  `rate` is `Debounce: { list: each, ms }`, `Throttle: { … }` or `Batch: { list, size }`
+  (`None` with no rate; two rates fit no arm: one a piece). `heard` is the list answered
+  (`each`, `settled`, `passed`, `groups`); `events` the newest group or `[newest]`; `event`
+  its first. `Debounce` is a thing (`id: id[0]`) whose input takes the clock's answers and
+  whose own mapping sends `After: { to: clock, ms }` per event; a `Tick` settles the newest
+  member before it (`newest_before`). `Throttle` folds a `Recurrence` of two plain values
+  (`passes`, `last`), `passed` the steps whose copy passes. `Batch` slices whole groups.
+  `Tick: { id }` and `After: { id, ms: Int64 }` are in the clock's library (a program that
+  writes its own `Tick` keeps it).
+- **Forms the evaluator could not take** (each tried once, under the budget): a `Recurrence`
+  whose value is a list it grows from its own `history[1]` (`passed: [e, ..history[1].passed]`)
+  ran out of memory (its set built from itself without end); a member bound by `[e, ..]` of
+  a list worked out under the arm's facts is empty once it leaves the arm (`newest_before`
+  and `events` index instead: `list[0]`, `heard[0]`); a recursive piece given `list: list[1..]`
+  reads its own field (`^list[1..]`, as the prelude writes it).
+- **Runtime** (`book/events.rs`): a mapping answers what `heard` gains; a list of events
+  gains when its newest member is another (by `place`, read alone: the length of `passed`
+  walks the whole history), a list of lists (groups) when it is longer. The walk enters an
+  `EventMapping` through the fields its definition writes (its `rate`: the `Debounce`'s own
+  mapping, the `Throttle`'s `Recurrence`), never through those it is given.
+- **Hosts**: `cargo graph run` keeps one `After` per sender, `:tick` answers each once;
+  `graph_html::run`'s `BrowserEvent` carries `time_ms` (the DOM `timeStamp`, rounded; given
+  to the handler as `value` is, when its kind has a `time_ms` nothing gave; `graph-patch.js`
+  sends it); the web page (`live.rs`, `live.js`) keeps one `After` per sender, fires it once
+  (`setTimeout`), and hands in a `Tick` only for an `After` still kept; the Events pane starts
+  timers with no page too.
+- **Generator** (`graph-codegen/src/events.rs`): a mapping's `event`/`events` are worked out
+  as the library says (no rate: `each[0]`; a rate: what it answers with), and a rate is plain
+  state: `quiet` an `Option<E>` waiting, `Out::After` per event, an `In` variant named for
+  the mapping whose arm sends with the event taken; `at_most` an `Option<i64>`,
+  `is_none_or(|t| e.time_ms - t >= AT_MOST)`; `in_groups_of` a `[E; N]` and a `usize`
+  (`const IN_GROUPS_OF: usize`, the event's struct `Default`). Target
+  `tests/targets/events/search.rs` (hand-written first), ratio 1.04.
+- **Choices**: an event's time is its `time_ms` (one name for every kind; the clock's `Tick`
+  has none; a kind without it cannot be throttled, `E-NO-FIELD`); groups newest first, each
+  newest first, whole groups only; `After` replaced per sender, by the host.
+- **Examples and book**: `examples/events/08_rate` (a search box that waits, a pointer trail
+  through the Events pane, readings in threes; `[newest, middle, oldest]`, since `a` and `b`
+  are the page's elements and a name in a pattern that names something tests it); the web's
+  Examples menu; the book's "Sending: EventMapping", "Rates"; DESIGN_EVENTS "Rates".
+- **Tests run** (only these): `graph-codegen` targets `ev_search`; `cargo-graph`
+  `targets_compare::ev_` (search passes; alarm 1.18 and timer 1.05 are over their ceilings
+  with no rate in them, from the rename on events-v2); `graph` `events_agree::` (all eleven,
+  search new: generated, target and evaluator, with ticks and times), `event_examples::events_8`,
+  `book_examples::the_rates_on_the_sending_page_run`; `graph-compiler` `sections events::`
+  (one failure, the timer in the kept-against-compiled agreement: compiled again, step 2
+  sends no `StopTimer`; the same with events-v2's own runtime and library, so it is the
+  rename's `EventOnChange` breakage on events-v2, being fixed on ev2-fix).
+- **Left**: `Throttle.passed` walks its fold's history each step (fine for examples); the
+  published explainer page.
+
+## 2026-11-28 — `fn`s that say the same, written once, on the parsed Rust (branch `ev2-share`)
+
+Two passes wrote a step once where the generator wrote it twice: `dedup_fns` (free `fn`s of
+the helpers with the same text under two names) and `share_steps` (a free `fn` the same in
+two structs' modules, moved out). Both compared token text, so two `fn`s that differed only
+in a parameter's name were kept apart, and they ran once, so `c` calling `a` and `d` calling
+`b` stayed apart after `a` and `b` merged. Worse, `dedup_fns` then renamed **every**
+identifier spelt like a merged `fn` across all helpers: a field `p.small`, a local `small`
+or a method `x.small()` would have been renamed with the `fn` `small` (a wrong program, or
+one that does not compile). And the event generator's `App` went through neither.
+
+Now one pass, `post::share_fns`, on the parsed Rust (`syn`), runs at the end of `tidy` on
+every module of the expansion (the structs' modules, the helpers, an included file's
+module) and on the event generator's `App` (`events::app`, `share_tokens`):
+
+- **What is the same.** Two free `fn`s of one module, or two inherent methods of one type,
+  whose signatures and bodies are the same up to a consistent renaming of their parameters
+  and locals (a walk that knows the scopes: `let`, closures, `match` arms, `if let`, `for`,
+  the names a `format!` text reads, `matches!`'s pattern), and up to the names of `fn`s
+  already found the same. Merging is repeated until nothing more merges. A bare name in a
+  pattern that may not match (`None`, a constant) is compared as written; a body the walk
+  cannot follow (an unknown macro, an item inside it) is compared as written but for its
+  own name. Docs and `#[…]`s other than docs are part of what is compared; `const` is not
+  (the kept one is `const` when one merged into it was).
+- **What is pointed at the kept one.** Only paths that resolve to the merged `fn`: a call or
+  a `fn` used as a value not hidden by a local, `self::f`, `super::f` and `use super::{f}`
+  in a module inside, and for a method `self.m()` inside its type's `impl`, `Self::m` and
+  `T::m`. A method named any other way in its module (a call on a value whose type the pass
+  does not know) is not merged. A `pub` `fn` or method, or one the program exports, keeps
+  its name and is never removed; the first `fn` of a group is kept with its name, and the
+  others' docs are added to its own where they say something else.
+- **Across modules** (`share_steps`'s rule, kept): a private free `fn` the same in two
+  modules that both already import from the module around (`use super::…`), naming nothing
+  else of its own module (nor a method of a trait only its module imports), is written once
+  around them and imported by name.
+- A private free `fn` nothing names is not written (as `dedup_fns` did).
+
+Step impls of two state types are not shared: each step's body names its own type's
+variants, so no two are the same up to the type's name, and no target has two (`door`,
+`timer` and `alarm` have one each).
+
+**Measured.** Every codegen target's generated Rust (`targets_compare`, with
+`TARGETS_DUMP`), and that of every example program that compiles (`pretty`), is byte for byte
+what it was before: the generator writes no two `fn`s that say the same in them today
+(`clamp`'s two `int8`s are in modules that import nothing, where the targets keep a helper
+in each: README, "A helper two structs need is written in each"). So the ratios and the
+ceilings are unchanged (generated/target): `pace` 1.00, `step_run` 0.97, `tagged` 0.66,
+`card` 0.96, `page` 0.84, `clamp` 1.19, `lists` 1.09, `choices` 1.07, `shares` 1.14, `sets`
+1.37, `fields_by_name` 1.51, `ordered_map` 1.30, `positions` 1.01, `price` 1.01,
+`listed_struct` 1.09, `file_inputs` 1.04, `overlap` 1.02, `members` 1.15, `picks` 1.12,
+`order` 1.08, `counter` 1.13, `span` 1.13, `typed` 1.12, `trip` 1.23, `unique` 1.23,
+`thermostat_ui` 1.11; events `counter` 0.95, `log` 1.03, `door` 1.00, `filter` 0.93, `form`
+1.00, `viewer` 0.77, `http` 1.03, `router` 1.11, `timer` 1.05, `alarm` 1.18, and after
+merging events-v2 `search` 1.04, as ev2-rate left it. (`ev_timer`
+and `ev_alarm` were already over their ceilings, 0.99 and 1.15, on events-v2 before this
+branch.) What changed is that the sharing is right where it fires and fires wherever two
+`fn`s say the same, in any module and in an `App`.
+
+Tests: post.rs's unit tests (`share_…`: alpha-equivalent `fn`s merged and a text's
+`{x}` followed; a field, a local and another type's method spelt like a merged `fn` left
+alone; a `match` arm's binding and a constant in a pattern kept apart; the fixpoint; a
+type's own methods merged but not another type's, nor a method called on a value of unknown
+type; a `fn` two importing modules write moved out, and not from a module that imports
+nothing), `graph-codegen --test targets`, `targets_compare`, `events_agree`, `round5_rust`.
+||||||| e8a78a5
+
+## 2026-11-28 — A field nobody narrows is its set (branch `ev2-q95`, OPEN_QUESTIONS 95 and 121)
+
+The designer decided question 95 for the set: "There is no such thing as 'not specified
+yet'". `body: Str | None` that nothing narrows holds the set `Str | None`; a `match` takes the
+first arm whose pattern holds the whole value; `x is P` is `true` when all of `x` is in `P`.
+
+**The rule for inputs** (book: Compile time and run time, "What arrives while the program
+runs"). An input is a field nobody narrows that a host narrows to one value each time: Rust,
+for what a struct it runs reads that the program leaves a set (as before: its fields, the names
+and struct fields of the file it reads), and the event runtime, for a list of events nobody
+narrows. What the compiler makes for Rust is the struct narrowed by those values, worked out
+once for every value, so a test over an input is still made as the program runs and generated
+Rust is unchanged. Read in the program itself, the same field is its set.
+
+**In the evaluator** (`book/eval.rs`, `matching.rs`, `strict.rs`, `sets.rs`, `left.rs`):
+
+- A field nobody narrows is still kept as a symbol in its set, so a field written from it is the
+  same set (`b: a`, `a - b` is 0) and a computation over it is what is left. Only the questions
+  that tell a set from a value change.
+- `eval_match`: a test not decided while compiling over a term that reads no input
+  (`reads_input`) is about a set: the arm is not taken (`Fit::No`). `is` is a `match`. A name
+  read as a pattern is the set it holds (`as_pattern`: `old is was`). An arm taken over a set
+  after skipped arms counts as inside a choice for `again` (`over_set`), so a struct that
+  combines with itself on a set (`fib` with `n` nobody narrows) stops as before.
+- `reads_input`: lowered for Rust, every symbol; otherwise only the terms of lists of events
+  (`input_terms`, registered in `make_member`).
+- Questions about a value's narrowings read each field nobody narrows as one member to choose
+  (`choosing`): whether a struct has a value (`struct_state`, `check`: some narrowing leaves
+  one, so an operator `{ left: _, right: _, value: match … { …, _ => never } }` still has a
+  value), whether a struct is in a struct set (`fits_struct`), and `what_is_left`. `need` of a
+  struct whose emptiness depends only on sets is the same question.
+- The memo: a field whose work met a test that depends on how a field nobody narrows is read
+  (`depends_on_reading`) is kept under a key for that way to read (`memo_key`: the set; or one
+  member, `choosing` and lowered for Rust alike); any other under its name, shared. (Keeping
+  everything apart changed which name an input of the generated Rust got: `till`'s input was
+  `items` instead of `menu_pairs`.)
+- Messages: a value worked out from a set that is not one value says so ("worked out from a
+  field nobody narrows"), and "waits for a value that arrives while the program runs" is kept
+  for inputs (`not_one_value`).
+
+**`EventOnChange`** has `was: _` and `becomes: _` (`events.graph`); `fire` sends when `old`
+and `new` differ, `old is was` and `new is becomes`. The book (State: "Watching values", "The
+outside world") and `examples/events/04`, `05`, `07` (notebooks and programs) write
+`becomes: true`, `becomes: Open`. The programs of the generator's event targets
+(`crates/graph/tests/programs/events/`) keep `send: match new { … }`, which means the same.
+
+**Book**: Given and computed fields (the set reading, `Note`), What arrives while the program
+runs (inputs), Compile time and run time, Types and interfaces, Match (an arm holds the whole
+value; `sign.word` is `"negative"` read in the program), Structs Rust runs, Seeing what is left
+and A REPL, State, Lists not known yet, and wording on four other pages; the open-question
+entry in Limits is gone.
+||||||| e8a78a5
+
+## 2026-11-28 — The renamed pieces' regressions: a Recurrence nested in a page part (branch `ev2-fix`)
+
+After `EventOnChange` replaced `Watch`/`When` (ev2-names, merged untested), a page's
+`EventOnChange`s sent their first look and then nothing: `old` was `new`. Three causes, each
+fixed in the runtime's or the evaluator's general rules (nothing found by its name):
+
+- **The walker skipped `seen`** (`events.rs`, `Walker::value`). `seen: Recurrence: { id:
+  id[0], … }` is anchored at its `EventOnChange`, which on a page is a member of the parts
+  list, a value with no place of its own: its id is `_ → seen → 0`, rooted at no statement,
+  so the walker took it for a thing living elsewhere. Now an id made at a place no statement
+  names is a thing that lives where the walk reaches it, known by the walk's path.
+- **What reads a Recurrence was worked out before it got its past.** The parts list is
+  checked for empty members, each `EventOnChange` worked out whole (`old`, `send`), before the
+  walk reaches the `seen` inside and gives it its past; registering it cleared only its own
+  memo (and `send`, a given field, is kept). Now, while the walk looks and the runtime has
+  pasts kept (`Inputs::finding`), a step-ago copy of a `Recurrence` not yet given its past (a
+  copy itself never is) is not known yet: `E-PENDING`, kept in its memo only until the look
+  ends (`Inputs::waiting`, `forget_waiting`), taken as having a value by the check for empty
+  fields. The walk is made again while something waited and it gave new pasts, at most four
+  times, then once as the values are (so what waited, a page's parts, is walked too).
+- **The past was kept under another struct than the one read.** In the recompiling mode a
+  `seen` was registered under itself while reads went through its twin, made earlier; the
+  twin is now settled first in both modes (ev2-cost did it in the kept one only). And an
+  earlier value of a thing at the same named place (`apples` read through the page) finds
+  that thing's past by the place (`Inputs::past_places`; `Place::named`): it is the same
+  thing (book, Identity).
+
+**Generator** (`graph-codegen/src/events.rs`): `if c { if d { … } }` with nothing else is one
+`if c && d { … }` (an inner `if let P = s` is `matches!(s, P)`), and `!(a == b)` is `a != b`:
+an `EventOnChange` with a `match new` is one `if`, as `When` was. The timer 1.05 → 0.98, the
+alarm 1.18 → within its 1.15 ceiling; no ceiling raised.
+
+**Examples and book**: laid out (`cargo graph fmt`) where the rename left them unlaid; the
+notebooks' programs written again (`01_inputs` and `06_rows` had lost a `;`). `03_series`
+showed an id with `{m.new}` (an id has no `display`): `{m.new:?}`, and its page updates.
+`event_examples.mjs`' bell check follows the example (one `Ding` a press). The state
+chapter's watching page sends two `TooHot`s (`too_hot` and `heat`).
+
+**Cost**: thermostat steps a request 31 000 → 123 000 over 12 readings (1.4 million before);
+memory still grows with the readings (TODO.md).
+
+**Tests**: graph-compiler sections `events` (36), graph-html `all` (30), graph's
+`events_agree`, `event_examples`, `book_examples`, cargo-graph's `run`, `layout`,
+`targets_compare::ev_` and `examples` (20): all pass after merging events-v2 (question 95).
+Not run: the fast and slow tiers, the browser checks.
+
+## 2026-11-28 — Ten fast-tier failures on events-v2 (branch `ev2-ten`)
+
+- **`:type` and what is left read over inputs.** Question 95 made a field nobody narrows its
+  set when read in the program, so `type_of` shows that set; the REPL's `:type` and
+  `:assert-type` are about "every value it may be once its inputs are given" (book, A REPL),
+  as `:left` is. They now build with `Source::over_inputs()` (`Ev::choosing` from the start,
+  so a statement's value, worked out once, is read that way too), and `steps` (the graph
+  view of what is left) reads as `what_is_left` does. `error_sets`' `:type parse_port.value`
+  again shows `UInt16` and the three errors.
+- **Book unit tests** (`book::tests`): read in the program, `clamp.value` is `-128`,
+  `fact.value` is `E-MATCH` (no arm holds all of `Nat`), a `match` on `on: Bool` is
+  `E-MATCH`; their old answers are now asked over inputs (`ty_given`), and the residual term
+  is read as Rust's.
+- Out-of-date tests: tidy's private unnamed `fn f` (made `pub`), the frozen names (ev2-rate's
+  six), the book reader's part boundary.
+
+## 2026-11-28 — The edit→test loop: builds once, no LTO, faster number sets, two graph binaries (branch `ev2-speed`)
+
+The designer's first priority: tests that do not take hours. Measured first, under the caps of
+`CLAUDE.md` (one cargo at a time, 3 GB scope, `nice`), then changed what the numbers pointed at.
+
+**Where the time went** (`cargo build --timings`, `-Z time-passes`, `perf` on frame-pointer
+builds of the slowest test binaries):
+
+- *The compiler was built twice.* `axum` turns on `memchr/default` and `rustyline` turns on
+  `libc/extra_traits` for the tests' side, not for `graph!`'s (the host); with different
+  features, `memchr`, `libc`, `regex`, `stacker`, `graph-compiler` and `graph-codegen` were each
+  built twice, at opt-level 2, and after a one-line change both copies were rebuilt at once.
+  `crates/graph-compiler/Cargo.toml` now names `memchr` and `libc` with those features, so both
+  sides agree and each is built once.
+- *Local ThinLTO.* rustc's default for an optimized crate split in codegen units (`lto =
+  false`) is a ThinLTO pass over them: 10 of the 13 s of an incremental rebuild of the
+  compiler. `lto = "off"` in the dev profile: the compiler rebuilds in 11 s instead of 29 s at
+  `-j 2`, for about a tenth of the tests' speed.
+- *Full debug info* made each test binary 250 MB (`target/` 9–10 GB); line tables only
+  (backtraces and `perf` keep files and lines): `target/` 3–3.6 GB.
+- *`graph`'s test binary* spent 16 of its 19 s in macro expansion (the compiler running in
+  247 `graph!`s; linking took 0.1 s, so `mold` would not help: the nightly already links with
+  `rust-lld`). It is now two binaries, `all` and `rust` (the Rust chapter, its modules still
+  files of `tests/all`), built side by side: about 8 s each.
+- *The evaluator*: `NumSet::members` took 14 % of the compiler's sections: `NumSet::new`
+  asks whether a set has at most 64 members by listing up to 65 of them, each with a
+  `next` of four `BigRational` operations (each a `gcd` of shifts). It now counts the members
+  of each remainder first (`floor((b - r)/m) - ceil((a - r)/m) + 1`) and lists them only when
+  there are few; `biguint_shr2` fell from 8.7 % to 1.9 %. The prover's maps (`Cx`: the terms'
+  intern table, the truths, the memos) and the unused-field sets are hashed with the
+  evaluator's `FxHasher` instead of SipHash (they are never iterated). What is left is spread
+  thin: a third of the time is `malloc`/`free`/`memcpy` (cloning pieces, environments, field
+  names), and each test thread parses the library again (`LIBRARY_PROGRAM` is per thread;
+  libtest runs each test on a new thread): 8–10 % of the compiler's sections. jemalloc or
+  tcmalloc preloaded made the four slowest binaries 8–10 % faster, not enough to add.
+- *The fast tier* is 45 s of test CPU over ~1900 tests, run binary after binary: at 2 threads
+  most of its wall time; at 8 threads 14 s.
+
+**Before and after** (wall clock, same caps; "before" is the branch point `e8a78a5`, or the
+events-v2 tip where marked; the after numbers are after merging events-v2):
+
+| | before | after, `-j 2`, 2 threads | after, `-j 4`, 8 threads |
+|---|---|---|---|
+| rebuild after a one-line change in `book/eval.rs` | 76 s | 23 s | 17 s |
+| rebuild after a one-line change in `graph-codegen` | 62 s | 20 s | |
+| that change to the fast tier's result | ~106 s (76 + 30) | 56 s | 30 s |
+| the fast tier, built | 30 s (36 s at the events-v2 tip) | 34 s | 14 s |
+| the tests built from nothing | 252 s (210 s again) | 114 s | 59 s (`-j 8`: 35 s) |
+| the slow tier | 261 s at 1 thread (222 s at the tip) | 245 s at 1 thread, 148 s at 2 | |
+| `target/` | 9.8 GB | 3.6 GB | |
+
+Memory (the scope's peak without the file cache): a rebuild 1.3 GB at `-j 2`, 1.4 GB at
+`-j 4`, 1.6 GB at `-j 8`; a build from nothing 1.5 / 2.0 / 2.7 GB; the fast tier 0.7 GB at 2
+threads, 1.1 GB at 8, 1.5 GB at 16 (no faster than 8); the slow tier 2.3 GB at 2 threads.
+The old profile at `-j 4` was killed by the 3 GB cap (twice the compiler, full debug info).
+`GRAPH_MAX_MEMORY_MB` caps a whole test process: at 800, 8 threads of the fast tier trip it
+(9 checks stop with `E-TOO-BIG`), so tests keep the default 2500; at 4 threads the slow tier
+trips even that (heavy checks side by side), at 2 it does not.
+
+Not kept: `mold` (linking is 0.1 s of a binary), a preloaded allocator (8–10 %), `sccache`
+(the workspace's crates are incremental, which it does not cache; its server would run the
+next build's compiles outside that build's memory scope), a shared target directory (branches
+would overwrite each other's workspace crates), opt-level 1 for the compiler (expansion and
+the tests are evaluation-bound).
+
+**Recommended resource rule** (for the designer to decide; `CLAUDE.md` unchanged): builds
+`-j 4` in the 3 GB scope (`-j 8` fits a build from nothing at 2.7 GB); the fast tier
+`--test-threads=8` with `GRAPH_MAX_MEMORY_MB=2500`; the slow tier `--test-threads=2`.
+README, "Tests", has the commands and the tables.
+
+**Tests**: the fast tier passes at 2 and 8 threads after merging events-v2 (as at the tip);
+the slow tier fails the same 22 checks as the events-v2 tip (the htmx demo's sessions,
+TodoMVC, the `Machine` the examples still name, three events agreement scenarios), no other.
+
+## 2026-11-28 — TodoMVC on the new events design (branch `ev2-todo`, stopped part-way)
+
+Stopped at the coordinator's request (the event design changes next: `HandleEvents`).
+
+- **TodoMVC** (`crates/graph-web/examples/todomvc.notebook`, program regenerated): the list
+  (`Todos`) hears `NewTodo | ShowOnly | SwitchTheme`; each todo (`Todo: Recurrence: Component`)
+  is a thing made in a `for`, keyed by its `NewTodo`'s `place`, hearing its own `Toggle`,
+  `StartEdit`, `SaveEdit`, `EditKey`, `Destroy`; `done` steps (`history[1].done`); `MarkAll`
+  (carrying `done: left > 0`) and `ClearCompleted` go to the topic `every_todo`, which each todo
+  answers with an `EventMapping` (a `Mark`, or `Destroy` when done). Every feature kept. Traps
+  met: `s` in a pattern is html.graph's element (`saved`, `show`, `flip`); `keyed_rows: { rows:
+  shown }` reads keyed_rows' own `shown` (renamed `visible`); a kind's cell ending without `;`
+  is shown and fails (`open: Bool` is its whole set, Q95).
+- **Tests**: graph-web `todomvc.rs` rewritten (rows found by position, keys are places): all
+  nine slow checks pass, `add_toggle_and_count` un-ignored. `html_graph`'s
+  `an_attribute_or_a_body…` asks types `over_inputs()` (Q95): passes. `todomvc.mjs` rewritten
+  (rows by `nth-of-type`): passes to "editing the first", then the page child stops (out of
+  memory) after ~13 events.
+- **The cause of the memory** (measured, `cargo graph run`, debug): every `EventOnChange`'s
+  `seen` makes its whole `history` each run, each copy's `steps` a copied slice and a twin key
+  over it: one `EventOnChange` over 64 runs reaches 460 MB; a page (`01_inputs`) 2.6 GB at 32
+  clicks. The design's recursive `Recurrence` (`history: [s, ..match steps { [] => [], _ =>
+  ({ ..s, steps: ^steps[1..] }).history }]`) builds now and brings the 64-run case to 20 MB
+  (TodoMVC 16 events 1745 → 245 MB), but breaks 8 of graph-compiler's `events` checks (doors,
+  filter, timer, alarm, kept-agrees): not committed. What is left: the twins' keys of list
+  slices (`twins.rs`, `value_key`), O(n) per copy.
+- **Not done**: the board (htmx-demo; its one failing slow check is `watching_is_handed_in…`),
+  the three earlier-design codegen targets, the other slow-tier failures (ev-rate's `E-NEVER`,
+  ev-outside's `E-NOT-LIST`, page_example's `E-NARROW`, page_speed, runner's `Machine` program,
+  waiting, `state_prints_its_out_file`), the other browser suites.
+||||||| 5a4e7e3
+
+## 2026-11-28 — A `match` on a set gives each arm its part (branch `ev2-match`, OPEN_QUESTIONS 123)
+
+The designer, on question 95 as built ("an arm is taken when its pattern holds the whole
+value", so `clamp.value` read in the program was `-128` and `fact.value` over `Nat` was
+`E-MATCH`): "match matches subsets, the result of matching should be that subset, why can't
+first still win?". Decided: **a set flows through the arms in order; each arm takes the part
+of what is still left that its pattern holds; a name the arm makes is that part; the `match`
+is the union of what each arm gives for its part.** First wins on overlaps; an arm left
+nothing gives nothing; what is left after the last arm must be nothing (`E-MATCH`). One value:
+unchanged.
+
+**In the evaluator** (`book/matching.rs`):
+
+- A field nobody narrows is a symbol in its set, so the arms' tests over it are the tests made
+  for an input: `eval_match` no longer turns a test over a term that reads no input into "not
+  taken". The arms are the chain of choices already made for inputs, each worked out knowing
+  its own test holds and those above do not (`take_nth` narrows the value by the arms above,
+  a `Within` pattern by its own set, so `m` of `m: Int8` is the `Int8` part); read as a set the
+  choice is the union. Recursion over a set stops as on an input (`residual`, `again`): the
+  field asked again is the set its statements say. A match test no longer counts as depending
+  on how a field is read (`mode_tests`): it is the same test either way.
+- An arm whose test cannot hold once the tests above have not (`3` after `<= 5`) is left out of
+  the chain (`left_nothing`, asked of the facts).
+- A set held as a set, with no symbol (`match Int32 { … }`, `Fit::Partly`), is split in
+  `split_set`: each arm gets `narrow(left, arm's set)`, what it took is subtracted with `minus`
+  (twice, so a part from the middle comes off once an end has), the results joined with
+  `V::union`; `over_set` now marks only these arms, for `again`.
+
+**Answers now** (read in the program = over inputs): `clamp.value` `Int8`; `fact.value` `Int`
+(`Nat` and all of `Int`, with `value: Int:`); `sign.word` `"zero" | "positive" | "negative"`;
+`none_given.out` `Str | ""`; `n is < 4` on `Int32` `true | false`; `p is [x, x]` on
+`[Int32, Int32]` `true | false`; the map tests' `0f64 | F64` and `Int32` again.
+
+**Tests**: `book::tests` — ev2-ten's `ty` expectations now equal `ty_given` (clamp, fact,
+spread/walked/later/joined, `on: Bool`, `xs`), and `a_set_flows_through_the_arms` (clamp on a
+field and on `Int32` itself, fact over `Int`, an overlap `<= 5` / `b: >= 3` where `b` is 6 to
+10, a middle arm left nothing, a name bound to its part read in its arm, `is` on a set, a
+`match` that leaves a part uncovered, the book's `sign` and `Note`). Sections: q95's whole-set
+expectations restored to the parts' union (`errors_and_left`, `s04_fields_by_name`,
+`s05_match::a_field_nothing_narrows_holds_its_set`, `s05_regex_and_is`, `s10_library`).
+Run: graph-compiler lib and sections, graph-repl, graph-html, graph's `book_examples`,
+`events_agree`, `event_examples`: all pass. Not run: the full tiers.
+
+**Book**: Match (the rule, with `sign` and `clamp`; coverage; `is` on a set), Given and computed
+fields (`Note`), What arrives while the program runs (`clamp`). OPEN_QUESTIONS 95 amended, 123
+records the decision.
+
+## 2026-11-28 — EventHandler in the evaluator (branch `he-core`)
+
+The settled events design (TODO "EventHandler"; the designer's refinements of the same day:
+`HandleEvents` named `EventHandler`; `runs`, `RunDone` and the `Watcher` dropped for `Changed`
+in `receive`; an `id` is identity only).
+
+- **Library** (`events.graph`): `EventHandler: h: { received, rates, rate, steps, receive, sent,
+  history }`. A thing writes `receive` (the kinds) and `send` (present only when written; an
+  event, `None` or a list). Rates (`quiet`, `at_most`, `in_groups_of`) moved from
+  `EventMapping` onto the handler, applying to `received`; `Debounce` is an `EventHandler`
+  (the clock's `Tick`s are what it hears; its `list` is `^received`, else it read its own).
+  `Changed: { id, of, old, new }`. Removed: `EventMapping`, `EventOnChange`, `Start`/`start`,
+  `runs`/`RunDone`. `EventHandler` writes its own `history` (a narrowing of `Recurrence` walked
+  for its rate is `E-NEVER` over a topic in a definition checked); a copy in it writes `steps`
+  and, with no rate, `received` (one step ago it had heard one event fewer, so `sent` is kept
+  whole).
+- **Evaluator** (`inputs.rs`, `eval.rs`): `receive` of a value made with `EventHandler` is
+  narrowed to `steps[0]` (the hook is at the start of the field's statements, so what it says
+  is worked out only by `hearing`, for one thing at a time); with steps not known it is the
+  newest when there is one (a choice on `0 < len`), else `None`, and the arms know the length.
+  `received` nobody narrows takes what `receive` says (not in a copy one step ago). Only a
+  handler's `received` is an input. Also, met on the way and fixed in the evaluator's general
+  rules: a record of a copy inside its own record has no run-time form (stack overflow on a
+  page); a choice test `if a then false else true` is known in its arms (`note_lengths`); a
+  walk of a range whose members are copies of a value is laid out a member at a time as read
+  (`history[1]` one copy); a list asked again keeps its known members, a field of any value is
+  any value; a copy of a value one step ago is a copy of it as written (`was_given`); a template
+  made inside one since dropped is made again (`self_call`'s index panic).
+- **Runtime** (`events.rs`): handlers found by their library literal; a step for each event a
+  handler's `steps` gains; the first look of a handler met with nothing received (receive
+  `None`) replaces `Start`; `send` lists sent in order; no `to` goes outside; `to` a handler
+  goes into its `received`, to an `Entity` (or an address carried as data) outside, anything
+  else `E-EVENTS-NOT-HANDLER`; refusal by what the thing hears. Watching: after the cascade,
+  each `Changed` with `of` narrowed in a handler's `receive` is looked at as data; a change
+  delivers `Changed: { …the subscription's fields, of, old, new }` (old `None` first), until
+  nothing changes. Found by structure, never by names.
+- **html.graph**: `BrowserPage` is an `EventHandler`: its first look sends the whole page,
+  `joined` steps over `connected`, and `receive: in parts` watches each part (texts,
+  attributes, keyed lists, as `Changed` subscriptions with `at` and `part`); `part_changes`
+  turns a heard `Changed` into the commands. The `Host` declaration's spot is left (he-rust).
+  Its condition `(view is Shown): true` is gone (a copy one step ago held `view` as given).
+- **Examples, book, docs** (two agents, then fixes): the eight events notebooks, the tour's
+  step 10, `state/*`, the sensor, `tests/programs/events/*`, TodoMVC (each todo a handler that
+  answers `every_todo` by a handler stepping over it, `Mark: { to: todo }`), the board (items
+  handlers); the book's State chapter (retitled pages: "Handlers and topics", "Sending: send",
+  "Step by step: history", "Watching: Changed"), the sensor chapter, Not built yet;
+  DESIGN_EVENTS; WALKTHROUGH.
+- **Memory**: two counters, 64 clicks: 436 MB with `history` laid out whole each step, 20 MB
+  read a member at a time; 128 clicks were 1655 MB. TodoMVC: 5 todos 398 MB, then 40 clicks
+  731 MB (was 930 MB at 5 todos, past 2.5 GB within the clicks; ev2-todo: 1745 MB after 16
+  events). The recursive form (`[h, ..copy.history]`) gave 54 MB but `E-NO-FIELD` in
+  definitions checked (thermostat).
+- **Tests**: graph-compiler lib and sections (events rewritten to the new rules: handler-only
+  inputs, no-to outside, `Changed`, sent, places from 0) 729 pass; graph-html all pass (the
+  keyed rows' oracle reads `todos.view.html`: the recompiled page's field read works its whole
+  history out); graph `book_examples`, `event_examples`, `events_agree` (evaluator side; the
+  generated side behind `events-app` until he-rust) pass; graph-syntax `book_parse`; graph-web
+  `flow`, TodoMVC's ten (slow) checks; cargo-graph `run` and `examples` (seven examples WAITING
+  for the lint, TODO). Not run: the full tiers.
+
+## 2026-11-28 — The Rust side of `EventHandler`: typed In by path, Outputs callbacks, hosts (branch `he-rust`)
+
+Built against the design of the day (TODO.md "HandleEvents" — named `EventHandler` —, "Out
+lists, and callbacks"; `Changed: { of }` in a `receive` in place of watchers; `runs`, `Start`
+gone) and he-core's library as it stood (its `events.graph` used locally, not committed here).
+
+- **Targets first** (`graph-codegen/tests/targets/events/`, README "Targets for `EventHandler`,
+  `Changed` and hosts", rules H1–H9): every target on `EventHandler` (`receive`, `send`,
+  `received`, `history`); `In` by path carrying the kind's struct (a unit struct for a kind
+  with no fields: `In::Counter(OnClick)`); `trait Outputs` with one method per kind sent
+  outside (`fn reply(&mut self, to: Entity, e: Reply)` when the `to` is chosen at run time),
+  `enum Out` and `impl<F: FnMut(Out)> Outputs for F` (and `impl Outputs for ()` when empty:
+  `Fn*` traits are fundamental, so the two impls do not overlap); `pub const fn new()`; the
+  first look before any event (`old: None`) is `start(&mut self, out)` (timer, alarm, knob).
+  New: `page.rs` (`impl graph_html::BrowserApp`: `LISTEN`, the routing `match (at, event)`,
+  commands to the host's sink, `Milestone` to the user's `Outputs`; elements as things with
+  `data-at` paths) and `knob.rs` (a device library's host, `knob::DeviceApp`, the same shape).
+- **Runtime and html**: `graph_runtime::host` (`Step` — a name or a key —, `Listen` — path
+  with `None` for a key, kind, tests, fields read —, `read_path` against `LISTEN`);
+  `graph_html::app` (`BrowserApp<O = ()>` with `LISTEN`, `start`, `browser(at, event,
+  commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O)`; the library's kinds
+  `Click`, `Input`, `Change`, `KeyDown`, `Submit`, `DblClick`, `FocusOut`, `Connected` with
+  `Target { value, checked }` at the crate root; `reported` reads `{ at, type, fields }` keeping
+  only the fields `LISTEN` names; `serve(app, addr)` / `serve_with(app, addr, outputs)`, one
+  loop on `std::net`, the page as server-sent commands, a browser that connects handed in at
+  `[connected]` and answered alone; `listen.js`, one listener per kind listed, the key tests
+  in the browser). `examples/page_app.rs` serves the page target with a pager of its own;
+  `tests/browser/serve.mjs` passes (11 checks).
+- **Generator** (`events.rs`): reads `EventHandler` by its literal as the runtime does — a
+  handler's `received` nobody narrows is its input, of the kinds its `receive` names (a
+  `Changed` part is delivered inside, no part of `In`); `receive` is the step's event (`None`
+  before any), a `match` on it kept as each arrives; `steps` is `received` (or the list it is
+  narrowed to); a handler with `send` sends at each step; rates as before, the quiet rate's
+  `Tick` back into `In::<handler>(Tick)`. `Changed: { of: v }`: `v` worked out now and at the
+  start of `handle` (nothing stored), the change delivered straight into the handler as one
+  event, or one arm per value where its `send` tests them (`Changed: { new: Open }`), a `Bool`
+  that matters one way written `became`; the first look in `new()`/`start()`. Hosts: a library's
+  `Host` declaration makes its kinds and named sets the crate's types (paths written relative,
+  so an extern crate or a local module both resolve); a command to a host's thing goes to the
+  host's sink with the thing's path; `handle`/`start` take each host's sink before `out`; `impl
+  #rust<O> for App` with `LISTEN` and the routing. Also: a count is one per input (a watch and
+  the walk reaching it two ways kept it twice), a small start literal takes the events'
+  `Int32`, operands parenthesised only when they are operations.
+- **Tests**: targets 27 (`ev_`), runner cells (the Events cell keeps `App::new()` and collects
+  what `handle` sends), graph-runtime `host`, graph-html `app`; `targets_compare`'s `ev_` (13,
+  panel and knob added; ratios 0.81–1.15) pass on he-core's library; `events_agree` rewritten
+  to the new interface with a knob case (generated against target through `DeviceApp`).
+- **Not built**: things made while running and nested things (`todos.rs`; the page's
+  `counter → plus`, `todos → rows → k → done_box`); the page itself: he-core's `html.graph`
+  keeps handlers (`onclick: Toggle`) and a `BrowserPage` that watches parts at DOM positions, so
+  the generator has nothing yet to lower to `page.rs` (elements as things, design option D+E,
+  is the designer's open call); a host's nested fields in `LISTEN` (`target.value`: one level
+  is recorded) and the `only` tests from a narrowed `receive`; two hosts in one program; the
+  evaluator treating a command to a host's thing as outside (knob's agreement is generated
+  against target only); the hosts that run the evaluator (`cargo graph run`, `graph_html::run`,
+  htmx-demo, the REPL's page runtime) wait on he-core's runtime API.
+
+## 2026-11-28 — he-rust after he-core: the merge, elements that hear, the browser's Host (branch `he-rust`)
+
+- **Merge** of events-v2 (he-core): the agreement tests keep both sides (the generated
+  three-way checks and he-core's evaluator-alone `evaluated`), the `events-app` gates on
+  `events_agree` and `tour_rust` taken off; `tour_rust` on `handle(e, out)`. The generator reads
+  a handler's `history` as the runtime gives it (`EventHandler` no longer narrows
+  `Recurrence`). All twelve programs agree three ways (generated, target, evaluator), the knob
+  generated against target; `targets_compare`'s `ev_` pass (the six events-v2 failures were the
+  generator before this branch).
+- **Browser events, decided**: an element that hears is an `EventHandler` narrowing `receive`.
+  `html.graph`: `Target`, `Click`, `DblClick`, `Input`, `Change`, `KeyDown` (`key`), `Submit`,
+  `FocusOut`, `BrowserEvent`, `ElementCommand`, and `browser: Host: { id, rust:
+  "graph_html::BrowserApp", things: Element | VoidElement, events: BrowserEvent, commands:
+  ElementCommand }` (moved from `events.graph`'s `browser: Entity`); `events.graph`: `Host:
+  Entity: { rust, things, events, commands }`. An element that hears is written `hears`; an
+  `EventHandler`'s fields are no attributes (`handler_fields` in `NotAttr`) and no part of a
+  plain node.
+- **graph_html::run**: a browser's report goes to the nearest `EventHandler` around the element
+  (not the page, which hears its parts) whose `receive` takes it, as the library's event
+  (`Click: { to, target: { value, checked }, time_ms }`, `KeyDown` with its `key`); the runtime's
+  `E-EVENTS-REFUSED` moves it to the next one out. An element's handler field (`onclick:
+  Toggle`) still works, its `to` the nearest `EventHandler` (an `id` alone is identity only).
+  A thing a page holds by its id (`{ id }`) is read as the thing. graph-patch.js and the REPL's
+  live.js report events on elements written `hears`.
+- **Generator**: reads the browser's `Host` from `html.graph` — elements that hear get `In`
+  variants of `graph_html`'s kinds, `LISTEN` (a narrowed kind's tests as `only`, the tested field
+  crossing), the routing; a narrowed kind is tested in its arm. Target `events/elements.rs`
+  (three ways, and `targets_compare`).
+- **Left**: the page lowering (a `BrowserPage`'s parts, `Diff` and `keyed_changes` to commands at
+  `const` paths, `targets/events/page.rs`), things made while running (`todos.rs`), nested
+  element handlers (`counter → plus`: the evaluator keeps only top-level things as inputs) and
+  nested fields in `LISTEN` (`target.value`); htmx-demo still on `graph_html::run` (the old
+  handler route); he-core's two leftovers (a plain `for` list growing patches text; `BrowserPage`
+  without its `(view is Shown)` condition).
+
+## 2026-11-28 — the remaining failures after he-rust (branch `ev-fix2`)
+
+- **TodoMVC (`E-NO-FIELD … received`)**: `field_is_given` counted a field as given when its
+  statement named none of its own braces' names, so `Todo`'s `editing` (reading only
+  `received`, which is `EventHandler`'s) was asked again inside a choice as a template of the
+  `Todo` braces alone (`self_call`), which have no `received`. A name of any piece of the
+  struct now counts. All ten TodoMVC slow checks pass, the notebook one too.
+- **A browser's report in the notebook and in htmx-demo**: both took only the first candidate
+  (`event_for`), the library's `Click` to the nearest `EventHandler`; a row that hears only
+  `Toggle` refused it. `Running::events_for` and `handle_first_taken` (what `interact` does)
+  now serve both: the next one out, then the element's handler field.
+- **htmx-demo's `Watching` count** never reached the page: a struct found again in a later
+  round (`twin_still`) worked out again only the fields that read the log themselves; a page's
+  text `f"{viewers.now}"` reads the topic through the struct its text is made by, which nothing
+  holds. Fields that read the log and hold a plain value are now worked out again too
+  (`vol.rs`, `log_fields`). htmx-demo's seven slow checks pass.
+- **Codegen targets** `events_rally`, `events_board`, `events_watching`: programs on
+  `EventHandler` (topics for the board's channels, `Changed` watchers for `When`/`Watch`), each
+  agreeing with the evaluator, with what no input takes refused. Their Rust keeps the earlier
+  interface (`In { to }`) until written again on the design's (`In` by path, `Outputs`).
+- **Runner tests** (REPL forms, web runner) on `EventHandler`; the generator widens a run-time
+  `Int32` where an `Int64` is wanted (`i64::from`).
+- **Left**: the static check of a page whose element has one text not known when compiling
+  (`h2: { body: f"{points} points" }`): `nodes_of` on a `Str` set gives `[] | [Str]` (each arm
+  its part, Q123), and a later `for` clause cannot walk a union of lists (`E-NOT-LIST`,
+  examples 02; 05, 07 and 08 fail their static checks with other errors). The examples and
+  notebook slow checks stop on it.
+
+## 2026-11-28 — A set of lists walked as every list in it; the texts a template writes (branch `ev-static`)
+
+A page whose element holds a text with holes (`h2: { body: f"{points} points" }`, even a
+two-line counter) failed its static check (`cargo graph lint`, no event) with `E-NOT-LIST` in
+`html.graph`'s `nodes_of`. Found: the page's handler is checked with a `Changed` whose `old`
+and `new` are `_` (the library's `Changed: { id, of: _, old: _, new: _ }`), so the diff walks
+the nodes of any lists: a later `in` part met `_`, a symbol in `_`, and a choice between a list
+of commands and a set of lists. None of these is one list, and only a choice between lists
+written out was walked. Two changes, in the evaluator's core:
+
+- **A set of lists is walked as every list in it** (`forc.rs`, `walk_lists`), in any `in` part:
+  a choice between sets of lists, each side; a union whose lists have their members in one set
+  (or are no longer than one), one set of lists of the alternatives' lengths (`[] | [Str]` is
+  `[Str; 0..=1]`, kept as `[Str; _]` with its `len` in `0..=1`; `merged_lists`), so a page's
+  texts do not multiply the cases; any other union, each alternative, the walk the union of what
+  each gives; a list written member by member whose members are sets or whose rest is a set,
+  member by member then its rest; any other set (`[T; _]`, `_`), some member of it, the lists
+  made lists of what it gives (as long as those walked when each member gives one). A walk
+  whose part is a set of lists is the set of lists of its parts in turn (`seq`). The first `in`
+  part takes the same road for a union, a choice, or a set walked with more `in` parts.
+- **A text with holes is in the set of texts its pieces write** (`residual.rs`, `res_format` and
+  `template_set`): its written pieces in turn, each hole `{}` of a text the texts of that text's
+  set, any other hole any text, kept as a regex. `f"{n} points"` is in `r"(?s:.*) points"`, so
+  `match t { "" => [], w: Str => [w] }` takes only the second arm (one text node), and
+  `f"{n}"` with `n: Str` still may be `""` (both arms). A regex past 400 characters (a page's
+  HTML, templates in templates) is kept as the texts with its first and last written characters
+  (or the texts that are not empty), a wider set, so the cost does not grow with the page.
+
+Which page needed which: `examples/events/02_on` and the counter page build with the walking
+alone (the `[] | [Str]` the earlier note blamed is a choice made by an input, which was walked
+already); the template's set makes a text part one text node instead of two cases, and is what
+a `Changed` whose `new` is in its `of`'s set would need to patch the text without adding or
+removing it. Book: For, "Lists not known yet"; Library, "Texts with holes". Tests:
+graph-compiler `sections` (`s07_lists_not_known`: a set of lists walked as every list in it, a
+text with holes in the texts its pieces write).
+
+**Left** (cargo-graph's `examples.rs` WAITING, TODO.md): 05, 07 and `state/counter` read
+`history[1]` in an arm of `match receive` where a page needs the field as a run-time value;
+nothing in the library ties `receive` to `steps` (the runtime narrows it), so nothing says
+`history[1]` is there and it is `Prim(At)` in `_` (a design question, not fixed here). 08's
+rates: `Throttle` walks a whole `Recurrence` history over a list given while running (slices at
+run-time positions, not built) and `Batch`'s range end `(len - len % n) / n` is not known to be
+whole. `state/viewer`: `joined_texts`, asked again inside an arm chosen as the program runs, is a
+template over a list in `List`, whose list patterns read `first` (not built).

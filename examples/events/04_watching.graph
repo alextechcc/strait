@@ -1,27 +1,30 @@
 // Generated from `04_watching.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 4 of 6: watching values
+//! # Events 4 of 8: watching values with `Changed`
 //!
-//! The program never says *when* something happens: the runtime decides. Something that
-//! should hold for a while is declared as a value, and the runtime watches it: after each
-//! event sent in, a `Watch` whose `value` changed sends its `on_change`, with the value
-//! before (`old`) and now (`new`). `When` is built on it: it sends an event each time a
-//! condition becomes true. (Book: State, "Watching values".)
+//! The program never says *when* something happens. What should hold for a while is
+//! written as a plain value, and a thing that handles events watches it: it puts a `Changed`
+//! with `of` narrowed to the value into its `receive`. Once an event and everything it caused
+//! are handled, the runtime looks at each value watched, and when it is not what it was the
+//! last time, it adds `Changed: { of, old, new }` to the watcher's `received`. At the first
+//! look there was nothing before: `old` is `None`. Which changes matter are patterns in
+//! `send`. (Book: State, "Watching values".)
 
 include "../../crates/graph-html/html.graph";
 
 //! ## A room
 //!
-//! Two buttons warm the room and cool it. The temperature is worked out from how many of
+//! Two buttons warm the room and cool it. Its temperature is worked out from how many of
 //! each it heard: no earlier value of itself is needed.
 
 Warmer: { id };
 Cooler: { id };
 
-room: Receiver: Component: {
+room: EventHandler: Component: {
     id,
-    temperature: 20 + [w for w: Warmer in events_in].len - [
+    receive: Warmer | Cooler,
+    temperature: 20 + [w for w: Warmer in received].len - [
         c
-        for c: Cooler in events_in
+        for c: Cooler in received
     ].len,
     view: p: { body: [
         f"{temperature}° ",
@@ -32,28 +35,35 @@ room: Receiver: Component: {
 
 //! ## When it gets too hot
 //!
-//! `room.temperature > 22` is a plain value, true or false; `When` asks the runtime to watch
-//! it, and sends `TooHot` to the alerts each time it becomes true.
+//! `hot` is a plain value, true or false, and knows nothing about sending. `too_hot`
+//! watches it, and sends `TooHot` to the alarm each time it changes into true: the pattern
+//! `Changed: { new: true }`. (A watcher has an `id`: it takes events, the `Changed`s.)
 
 TooHot: { id };
 
-alerts:  Receiver: Component: { id, view: p: { body: f"too hot {events_in.len} times" } };
-too_hot: When: { id, condition: room.temperature > 22, send: TooHot: { to: alerts } };
+alarm: EventHandler: Component: {
+    id,
+    receive: TooHot,
+    view:    p: { body: f"too hot {received.len} times" },
+};
+hot: room.temperature > 22;
+too_hot: EventHandler: {
+    id,
+    receive: Changed: { of: hot },
+    send:    match receive { Changed: { new: true } => TooHot: { to: alarm }, _ => None },
+};
 
 //! ## Every change
 //!
-//! A `Watch` works for any value. Each change of the temperature comes to `changes` as a
-//! `Changed`, which shows the newest.
+//! A watcher need send nothing: what it heard is its `received`, a list like any other.
+//! `temperatures` watches the room's temperature, and the log lists its newest hundred
+//! changes. The first, `old: None`, is the first look.
 
-Changed: { id, old: Int | None, new: Int };
+temperatures: EventHandler: { id, receive: Changed: { of: room.temperature } };
 
-changes: Receiver: Component: {
-    id,
-    watch: Watch: { value: room.temperature, on_change: Changed },
-    view: p: { body: match events_in[-1] {
-        c: Changed => f"was {c.old ?? \"nothing\"}, now {c.new}",
-        _          => "",
-    } },
-};
+log: Component: { view: ul: { body: [
+    li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }
+    for c in temperatures.received[0..100]
+] } };
 
-page: BrowserPage: { id, view: div: { body: [room, alerts, changes] } };
+page: BrowserPage: { id, view: div: { body: [room, alarm, log] } };

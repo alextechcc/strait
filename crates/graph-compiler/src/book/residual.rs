@@ -34,6 +34,16 @@ pub struct DeferredMap {
     member: V,
 }
 
+/// A walk of a range whose end arrives while the program runs, `[e for k in from..to]` with
+/// one `in` part: what is needed to work out one member by itself (`Ev::range_walks`).
+#[derive(Clone)]
+pub struct RangeWalk {
+    f: AstRef<ast::For>,
+    env: Env,
+    from: TermId,
+    to: TermId,
+}
+
 impl DeferredMap {
     pub(crate) fn env(&self) -> &Env {
         &self.env
@@ -114,6 +124,29 @@ impl Ev {
     /// value are in it as constants (a store leaves them out). The definition it comes from
     /// is kept in `record_defs`, for the Rust boundary to find the struct's store.
     pub fn record_term(&mut self, sv: &Rc<StructV>, span: Span) -> R<TermId> {
+        // A struct value of a definition one of whose fields is being worked out, given values
+        // not known when compiling (`{ ..s, steps: steps[k..] }` while a field of `s` is
+        // worked out): the value combining with itself (section 8). Its record would hold
+        // records of itself without end, so it has no run-time form of its own: the walk that
+        // makes it is kept, and its fields are worked out where they are read.
+        if self.combines_with_itself(sv) && !self.given_known(sv, span) {
+            return unsupported(span, "a struct that combines with itself on values not known, as a run-time step");
+        }
+        // A copy of a value whose record is being made, inside that record (`history` of a
+        // value step by step holds copies of it, each holding copies again): the same, with no
+        // end, so it has no run-time form of its own either.
+        let keys = sv.lit_keys();
+        let copy = sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }));
+        if copy && self.recording.contains(&keys) {
+            return unsupported(span, "a copy of a value inside that value's record, as a run-time step");
+        }
+        self.recording.push(keys);
+        let r = self.record_fields(sv, span);
+        self.recording.pop();
+        r
+    }
+
+    fn record_fields(&mut self, sv: &Rc<StructV>, span: Span) -> R<TermId> {
         let mut es = Vec::new();
         let mut entries = std::collections::BTreeMap::new();
         for f in super::show::sorted_fields(sv.fields()) {
@@ -184,11 +217,15 @@ impl Ev {
             .collect();
         self.cx.building.push(tpl);
         let m = self.cx.mark();
-        let r = build(self, tpl, ps);
+        // (the value's fields are worked out as it is made into the body, so the facts the
+        // body learned, `k < xs.len + 1` of a member of a range, hold there too)
+        let r = build(self, tpl, ps).and_then(|v| {
+            let body = self.materialize(&v, span)?;
+            Ok((v, body))
+        });
         self.cx.reset(m);
         self.cx.building.pop();
-        let v = r?;
-        let body = self.materialize(&v, span)?;
+        let (v, body) = r?;
         if result.is_none() {
             self.cx.templates[tpl].result = self.cx.term_desc[body as usize].clone();
         }
@@ -476,7 +513,15 @@ impl Ev {
                             all.push(e);
                         }
                     }
-                    for e in all {
+                    // (and inside a sum: `xs.len + 1` with `xs.len` seen at a narrower set)
+                    let mut all2 = all.clone();
+                    for &e in &all {
+                        let u = ev.uncast(e);
+                        if !all2.contains(&u) {
+                            all2.push(u);
+                        }
+                    }
+                    for e in all2 {
                         let below = ev.cx.term(Term::Prim(Op::Lt, vec![ps[0], e]), b.clone());
                         ev.cx.learn(below, true, false);
                     }
@@ -495,6 +540,7 @@ impl Ev {
                 self.cx.templates.truncate(mark);
                 let d = Rc::new(Desc::VecT(vec![], None));
                 let t = self.fresh_sym(d);
+                self.keep_range_walk(t, f, env, coll);
                 let member = self.deferred_member(f, env, coll, &coll_member, span)?;
                 self.deferred_maps.insert(
                     t,
@@ -510,6 +556,7 @@ impl Ev {
         args.extend(self.cx.templates[mtpl].captured.clone());
         let d = Rc::new(Desc::VecT(vec![], Some(rd)));
         let t = self.cx.term(Term::Each(EachKind::Map, mtpl, args), d);
+        self.keep_range_walk(t, f, env, coll);
         let m = self.top_ref(body);
         let made = self.res_list(t, m)?;
         // (round 5) a walk that keeps every member is as long as its list: what the list's
@@ -525,6 +572,73 @@ impl Ev {
         let mut parts = vec![(**every).clone()];
         parts.extend(lens);
         Ok(V::Res(t, Rc::new(V::Inter(Rc::new(parts)))))
+    }
+
+    /// Keeps a walk of a range whose end arrives while the program runs (`RangeWalk`), by the
+    /// term of the list it makes.
+    fn keep_range_walk(&mut self, t: TermId, f: &ast::For, env: &Env, coll: TermId) {
+        if f.clauses.len() != 1 {
+            return;
+        }
+        if let Term::Prim(Op::List(ListOp::Range), r) = &self.cx.terms[coll as usize] {
+            let (from, to) = (r[0], r[1]);
+            self.range_walks.insert(t, RangeWalk { f: AstRef(f as *const _), env: env.clone(), from, to });
+        }
+    }
+
+    /// `xs[i]` of a walk of a range whose end arrives while the program runs, at a position
+    /// known to be one of the walk's (`from + i < to`): the member worked out by itself, the
+    /// walk's body for `k` = `from + i` (as a member of a list is worked out where it is
+    /// read). `None` when `xs` is no such walk or the position is not known to be there.
+    pub fn range_member(&mut self, t: TermId, i: &V, _span: Span) -> R<Option<V>> {
+        use crate::facts::V3;
+        let Some(w) = self.range_walks.get(&t).cloned() else { return Ok(None) };
+        let V::Val(Value::Num(i)) = i else { return Ok(None) };
+        if !crate::value::is_whole(i) || num_traits::Signed::is_negative(i) {
+            return Ok(None);
+        }
+        let k = match &self.cx.terms[w.from as usize] {
+            Term::Const(Value::Num(a)) => a + i,
+            _ => return Ok(None),
+        };
+        let kt = self.cx.const_term(Value::Num(k.clone()));
+        let to = self.uncast(w.to);
+        let b = self.cx.d_bool.clone();
+        let there = self.cx.term(Term::Prim(Op::Lt, vec![kt, to]), b);
+        if self.prove_in_arm(there) != V3::Yes {
+            return Ok(None);
+        }
+        self.range_member_at(&w, k)
+    }
+
+    /// The body of a kept walk of a range (`RangeWalk`) for the number `k`.
+    fn range_member_at(&mut self, w: &RangeWalk, k: num_rational::BigRational) -> R<Option<V>> {
+        let f = w.f.get();
+        let pattern = self.clause_pattern(&f.clauses[0]);
+        let mut binds = Vec::new();
+        if self.walk(&V::Val(Value::Num(k)), pattern, &w.env, &mut binds, true)? != Fit::Yes {
+            return Ok(None);
+        }
+        let names: HashMap<String, V> = binds.into_iter().collect();
+        let env2 = push(&w.env, Frame::Local(names));
+        self.eval(&f.body, &env2).map(Some)
+    }
+
+    /// A sum of numbers with each number seen at a narrower set (`Cast`) replaced by the number
+    /// itself: the same number, which the prover sees as the same.
+    fn uncast(&mut self, t: TermId) -> TermId {
+        match self.cx.terms[t as usize].clone() {
+            Term::Cast(u) => self.uncast(u),
+            Term::Prim(op @ (Op::Add | Op::Sub | Op::Neg), a) => {
+                let k: Vec<TermId> = a.iter().map(|x| self.uncast(*x)).collect();
+                if k == a {
+                    return t;
+                }
+                let d = self.cx.term_desc[t as usize].clone();
+                self.cx.term(Term::Prim(op, k), d)
+            }
+            _ => t,
+        }
     }
 
     /// What a kept walk (`DeferredMap`) makes of a member not known: its body, for a member
@@ -865,7 +979,7 @@ impl Ev {
 
     /// The parts of a set of lists that say what its `len` is (`{ len: <= 4 }` of
     /// `[Int32; <= 4]`).
-    fn len_parts(&mut self, s: &V) -> Vec<V> {
+    pub(crate) fn len_parts(&mut self, s: &V) -> Vec<V> {
         let parts: Vec<V> = match s {
             V::Inter(ps) => ps.iter().cloned().collect(),
             other => vec![other.clone()],
@@ -1169,18 +1283,25 @@ impl Ev {
         Ok(V::Res(t, Rc::new(V::Ty(Rc::new(Desc::Str)))))
     }
 
-    /// `format` with values not known when compiling: Rust's `format!` at run time. The text
-    /// must be known; each hole that is not known is left to Rust with its spec.
+    /// `format` of holes whose values are sets of more than one member: Rust's `format!` at
+    /// run time. The text must be one text; each hole whose value is a set is left to Rust
+    /// with its spec. The result is in the set of texts the template writes: its written
+    /// pieces in turn with each hole's texts between them (`f"{n} points"` is in the texts
+    /// ending in " points", never ""), kept as a regex (`template_set`).
     pub fn res_format(&mut self, text: &str, with: &[V], span: Span) -> R<V> {
         use graph_syntax::fmtspec::{self, Kind, Piece};
         let pieces = fmtspec::split(text).map_err(|m| super::library::format_error(m, span))?;
         let mut lit = String::new();
         let mut holes = Vec::new();
         let mut next = 0usize;
+        // the set of texts written, as regex pieces: a written piece as itself, a hole as the
+        // texts its value writes
+        let mut shape: Vec<TemplatePiece> = Vec::new();
         for p in pieces {
             let (arg, spec) = match p {
                 Piece::Lit(s) => {
                     lit.push_str(&fmtspec::escape(&s));
+                    shape.push(TemplatePiece::Written(s));
                     continue;
                 }
                 Piece::Hole { arg, spec } => (arg, spec),
@@ -1211,9 +1332,16 @@ impl Ev {
             if matches!(v, V::Val(_)) {
                 if let Some(k) = self.format_one(v, &spec, span)? {
                     lit.push_str(&fmtspec::escape(&k));
+                    shape.push(TemplatePiece::Written(k));
                     continue;
                 }
             }
+            // a hole `{}` of a text writes the text itself, so it writes the texts of its set;
+            // any other hole writes some text
+            shape.push(match super::regex::text_pattern(v) {
+                Some(p) if spec.is_plain() && super::opfields::all_texts(match v { V::Res(_, s) => s, other => other }) => TemplatePiece::Texts(p),
+                _ => TemplatePiece::Texts(ANY_TEXT.into()),
+            });
             if matches!(spec.kind, Kind::DebugLowerHex | Kind::DebugUpperHex) {
                 return unsupported(span, "`{:x?}` of a value not known when compiling");
             }
@@ -1295,18 +1423,59 @@ impl Ev {
                 lit.replace("{{", "{").replace("}}", "}").as_str(),
             ))));
         }
+        let set = self.template_set(&shape, span)?;
         // `"{}"` of one value that is a text: that value
         if lit == "{}"
             && holes.len() == 1
             && matches!(&*self.cx.term_desc[holes[0] as usize], Desc::Str)
         {
-            return Ok(V::Res(holes[0], Rc::new(V::Ty(Rc::new(Desc::Str)))));
+            return Ok(V::Res(holes[0], Rc::new(set)));
         }
         let mut kids = vec![self.cx.const_term(Value::Str(Rc::from(lit.as_str())))];
         kids.extend(holes);
         let d = Rc::new(Desc::Str);
-        let t = self.cx.term(Term::Prim(Op::Format, kids), d.clone());
-        Ok(V::Res(t, Rc::new(V::Ty(d))))
+        let t = self.cx.term(Term::Prim(Op::Format, kids), d);
+        Ok(V::Res(t, Rc::new(set)))
+    }
+
+    /// The set of texts a template writes, from its pieces in turn: `Str` when that is every
+    /// text, else a regex. A regex longer than `MAX_TEMPLATE_PATTERN` (a page's HTML, written
+    /// by templates inside templates) is kept as the texts that begin and end with its first
+    /// and last written characters (or, with none at either end, the texts that are not
+    /// empty): a wider set, still one the value is in, so that the cost of building it does
+    /// not grow with the page.
+    fn template_set(&mut self, shape: &[TemplatePiece], span: Span) -> R<V> {
+        let mut pat = String::new();
+        for p in shape {
+            match p {
+                TemplatePiece::Written(s) => pat.push_str(&regex::escape(s)),
+                // texts of any kind side by side are texts of any kind
+                TemplatePiece::Texts(t) if t == ANY_TEXT && pat.ends_with(ANY_TEXT) => {}
+                TemplatePiece::Texts(t) => pat.push_str(t),
+            }
+        }
+        if pat.len() > MAX_TEMPLATE_PATTERN {
+            // the template's first written characters, some text, its last ones
+            let keep = MAX_TEMPLATE_PATTERN / 8;
+            let first: String = match shape.first() {
+                Some(TemplatePiece::Written(s)) => s.chars().take(keep).collect(),
+                _ => String::new(),
+            };
+            let last: String = match shape.last() {
+                Some(TemplatePiece::Written(s)) if shape.len() > 1 => {
+                    let n = s.chars().count();
+                    s.chars().skip(n.saturating_sub(keep)).collect()
+                }
+                _ => String::new(),
+            };
+            let written = shape.iter().any(|p| matches!(p, TemplatePiece::Written(s) if !s.is_empty()));
+            let middle = if first.is_empty() && last.is_empty() && written { "(?s:.+)" } else { ANY_TEXT };
+            pat = format!("{}{middle}{}", regex::escape(&first), regex::escape(&last));
+        }
+        if pat == ANY_TEXT {
+            return Ok(V::Ty(Rc::new(Desc::Str)));
+        }
+        self.regex_value(&pat, span)
     }
 
     // ------------------------------------------------------------------ structs that combine with themselves
@@ -1362,8 +1531,9 @@ impl Ev {
         let tpl = match self.self_tpls.get(&key).copied() {
             // worked out before, and it has no run-time form
             Some(usize::MAX) => return Ok(None),
-            Some(t) => t,
-            None => {
+            // (made inside a template since dropped: made again)
+            Some(t) if t < self.cx.templates.len() => t,
+            Some(_) | None => {
                 // the sets the definition says the given fields are in
                 let mut sets = Vec::new();
                 let probe = def.fresh(&self.made);
@@ -1784,3 +1954,17 @@ pub fn sum_bounds(md: &Desc, kmin: &crate::value::Rat, kmax: &crate::value::Rat)
         _ => V::Ty(range(None, None, true)),
     }
 }
+
+/// A piece of a template as a set of texts (`res_format`).
+enum TemplatePiece {
+    /// Written as it is.
+    Written(String),
+    /// Some text of this set, as a regex.
+    Texts(String),
+}
+
+/// Every text, as a regex (`Str`).
+const ANY_TEXT: &str = "(?s:.*)";
+
+/// The longest regex a template's set of texts is kept as (`template_set`).
+const MAX_TEMPLATE_PATTERN: usize = 400;
