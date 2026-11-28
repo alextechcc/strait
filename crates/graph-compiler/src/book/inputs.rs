@@ -102,7 +102,7 @@ pub fn canonical(sv: &Rc<StructV>) -> Rc<StructV> {
 impl Ev {
     /// The member set of `v` when it is a list of events not known (`[OnClick; _]`): every
     /// member a struct with an `id` (as `Event: { id: Id }` says).
-    fn events_listed(&mut self, v: &V) -> R<Option<V>> {
+    pub(crate) fn events_listed(&mut self, v: &V) -> R<Option<V>> {
         let V::ListSet(ls) = v else { return Ok(None) };
         fn events(v: &V) -> bool {
             match v {

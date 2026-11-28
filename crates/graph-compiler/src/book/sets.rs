@@ -1511,6 +1511,9 @@ impl Ev {
         let (mut fields, later): (Vec<String>, Vec<String>) = fields.into_iter().partition(held);
         fields.extend(later);
         self.assuming.push(key);
+        // (whether it is in the set is asked of its narrowings, as whether it has a value
+        // is: `choosing`)
+        self.choosing += 1;
         let r = (|| -> R<Fit> {
             let mut acc = Fit::Yes;
             for f in &fields {
@@ -1585,6 +1588,7 @@ impl Ev {
             }
             Ok(acc)
         })();
+        self.choosing -= 1;
         self.assuming.pop();
         r
     }

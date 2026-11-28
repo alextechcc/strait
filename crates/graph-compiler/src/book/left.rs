@@ -895,6 +895,15 @@ impl BookProgram {
     /// What is left of the value at `path`, written as source in the language (section 13):
     /// the constants it uses first, then `name: what is left;`.
     pub fn what_is_left(&self, path: &str) -> Result<String, Error> {
+        // what is left is what Rust is left with: the value narrowed by its inputs, each field
+        // nobody narrows one value given later (`Ev::choosing`, OPEN_QUESTIONS 95)
+        self.ev.borrow_mut().choosing += 1;
+        let r = self.what_is_left_given(path);
+        self.ev.borrow_mut().choosing -= 1;
+        r
+    }
+
+    fn what_is_left_given(&self, path: &str) -> Result<String, Error> {
         let (v, inst) = self.writer_value(path)?;
         let mut ev = self.ev.borrow_mut();
         let mut syms = HashMap::new();

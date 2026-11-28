@@ -105,7 +105,8 @@ impl Ev {
             P::Within { pattern, set } => {
                 // `p: A: B` asks whether the value is in `A: B`: the sets are met first
                 // (so `k: Int32: > 5` asks `> 5` only of numbers)
-                let mut s = self.eval(set, env)?;
+                let s = self.eval(set, env)?;
+                let mut s = self.as_pattern(s);
                 let mut pattern = pattern;
                 let mut sets: Vec<&ast::Expr> = vec![set];
                 while let P::Within {
@@ -468,6 +469,7 @@ impl Ev {
             P::Within { pattern, set } => {
                 let a = self.pat_set(pattern, env)?;
                 let b = self.eval(set, env)?;
+                let b = self.as_pattern(b);
                 self.meet(a, b, set.span)?
             }
             P::List { items, rest } => {
@@ -795,10 +797,12 @@ impl Ev {
         // pattern holds the whole value. A test not decided while compiling, over a value
         // that reads no input (`reads_input`), is about a set, not about one value given
         // later: not every member is known to fit, so the arm is not taken.
+        let mut over_set = false;
         for f in fits.iter_mut() {
             if let Fit::Test(t) = *f {
                 if !self.reads_input(t) {
                     *f = Fit::No;
+                    over_set = true;
                 }
             }
         }
@@ -808,6 +812,12 @@ impl Ev {
         // decided while compiling: the first arm that fits, with none above it to ask
         if tests.is_empty() {
             return match first_yes {
+                Some(y) if over_set => {
+                    self.over_set += 1;
+                    let r = self.take_nth(&sv, arms, y, &is_default, &fits, env);
+                    self.over_set -= 1;
+                    r
+                }
                 Some(y) => self.take_nth(&sv, arms, y, &is_default, &fits, env),
                 // the arms must cover everything the value is known to be (section 5)
                 None => {

@@ -95,9 +95,11 @@ fn is_is_reserved() {
 }
 
 #[test]
-fn is_on_a_value_not_known_is_a_run_time_bool() {
-    assert_eq!(
-        type_of("S: { n: Int32, small: n is < 4 };", "S.small"),
-        "true | false"
-    );
+fn is_on_a_set_asks_whether_all_of_it_is_inside() {
+    // a field nobody narrows is its set (OPEN_QUESTIONS #95): not every `Int32` is below 4
+    assert_eq!(type_of("S: { n: Int32, small: n is < 4 };", "S.small"), "false");
+    assert_eq!(type_of("S: { n: Int8, small: n is Int32 };", "S.small"), "true");
+    // for Rust, `n` is an input, and the test is made as the program runs
+    let left = program("S: { n: Int32, small: n is < 4 };").what_is_left("S").unwrap();
+    assert!(left.contains("n < 4") || left.contains("n is < 4"), "{left}");
 }
