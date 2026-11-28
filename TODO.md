@@ -22,17 +22,14 @@ Work that is decided and waiting to be built. Open design questions go in
   Elements hear events only when narrowed by `EventHandler` (by the designer; nothing in
   `html.graph`'s `Element` changed).
 - **Left:**
-  - **`history` is not written recursively.** The design's form
-    (`[h, ..match steps { [] => [], _ => ({ ..h, steps: ^steps[1..] }).history }]`) builds and runs,
-    but a definition checked with its steps not known (every handler, when the app is made) asks
-    `history` again inside itself; the evaluator's answer for a field asked again is a value not
-    known (a symbol), so `history[1].x` is `E-NO-FIELD` there. The `for` form stays. Its cost: each
-    step lays out the whole `history` (a `for` over a known range is worked out whole), so a
-    handler reading `history[1]` costs O(n) a step: two counters, 64 clicks, 436 MB in a debug
-    build; 128 clicks 1655 MB; TodoMVC 930 MB after 5 todos and past the 2.5 GB cap within the next
-    clicks. *Next:* the evaluator's answer for `history` asked again (keep the list's known first
-    member and a member set of the definition), or a `for` over a known range of struct values
-    laid out a member at a time as read.
+  - **`history` is the walk, read a member at a time** (a walk of a range whose members are
+    copies of a value is laid out lazily), not the design's recursive form: reading one step back
+    is one copy, as the recursive form was meant to give. Two counters, 64 clicks: 20 MB (436 MB
+    laid out whole); TodoMVC: 5 todos 398 MB, 40 clicks more 731 MB, its ten checks passing (was
+    930 MB at 5 todos and past 2.5 GB within the clicks). The recursive form builds and runs (54
+    MB) but a definition checked with its steps not known asks `history` again inside itself and
+    `history[1].target < x` is `E-NO-FIELD` (a field of the rest asked again is any value).
+    Memory still grows with events (~8 MB a click on TodoMVC): the keep policy.
   - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
     `Recurrence` whose rate is found by walking the value (`[ms for "quiet": ms in h]`) over a topic
     is `E-NEVER` in a definition checked (the copies' slices of a list not known).
@@ -41,6 +38,15 @@ Work that is decided and waiting to be built. Open design questions go in
   - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
     whole `history` out (get_field checks every field is not empty): `kept_agrees`' keyed rows read
     `todos.view.html` instead of `page.view.html`.
+  - The lint (`cargo graph lint`, no event) stops on seven event examples the runtime runs
+    (cargo-graph's `examples.rs` WAITING: 02 and `state/viewer` `E-NOT-LIST` in `nodes_of`; 05,
+    `state/counter` and 07 `history[1]` read in a definition narrowed by EventHandler and
+    Component; 08 `E-NEVER`; the tour's `W-UNUSED` on an event's `to`; TodoMVC's REPL check
+    overflows its stack).
+  - `receive: None` (a thing that only looks at the start) is refused; the page sends no
+    `Insert` when a plain `for` list on it grows, it changes the text of an item instead
+    (01's log, 03's moves); hosts still find "the nearest thing around an element" by its id,
+    not by its being an `EventHandler` (graph_html::run, branch `he-rust`).
   - The browser events of elements (an element narrowed by `EventHandler` hearing `Change`,
     `KeyDown`; its `state`), the `Host` declaration (a spot is left in `html.graph`), the generated
     Rust (typed `In`, `Outputs`): branch `he-rust`.
