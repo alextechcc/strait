@@ -239,7 +239,7 @@ impl App {
             }
             ("GET", "/api/tree") => {
                 let q = form(&req.query);
-                self.tree(&s, get(&q, "given").unwrap_or("[]"), get(&q, "asks").unwrap_or("[]"), get(&q, "loaded_key").unwrap_or(""))
+                self.tree(&mut s, get(&q, "given").unwrap_or("[]"), get(&q, "asks").unwrap_or("[]"), get(&q, "loaded_key").unwrap_or(""))
             }
             ("GET", "/api/export") => {
                 let mut r = Response::plain(200, &s.repl.program_text());
@@ -247,6 +247,7 @@ impl App {
                 r
             }
             ("POST", "/api/definition") => self.definition(&s, &form(&req.body)),
+            ("POST", "/api/inspect") => self.inspect(&s, &form(&req.body)),
             // every name the notebook sees, each in its group, with what uses it (the Docs pane)
             ("POST", "/api/outline") => self.outline(&s, &form(&req.body)),
             ("GET", "/api/defs") => self.defs(&s, get(&form(&req.query), "of").unwrap_or("")),
@@ -466,6 +467,48 @@ impl App {
         }
     }
 
+    /// The hover card (`inspect.rs`): the name at a place of a cell (`cells`, `cell`,
+    /// `offset`, as `/api/definition` takes them) or a `path` from it, at a `level` (1–4),
+    /// a `depth` (`fit` or a number), with the folds `open`ed (JSON list of paths), within a
+    /// `budget` (JSON `{ lines, members, width }`), at a `time` (`now`, `compile` or JSON
+    /// `{ "step": k }`), with its `history` when asked. "Now" is the program with the values
+    /// the session's inputs were last given, and the events its page on events was handed
+    /// (or, for a program the Events pane runs in Rust, the `events` sent, as the language
+    /// writes them).
+    pub(crate) fn inspect(&self, s: &Session, f: &[(String, String)]) -> Response {
+        let cells: Value = match get(f, "cells").map(serde_json::from_str) {
+            Some(Ok(v @ Value::Array(_))) => v,
+            _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
+        };
+        let size: usize = cells.as_array().map_or(0, |a| a.iter().map(|c| c["code"].as_str().map_or(0, str::len)).sum());
+        if size + s.repl.base().len() > self.limits.max_program {
+            return Response::json(json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }));
+        }
+        let num = |k: &str| get(f, k).and_then(|x| x.parse::<usize>().ok()).unwrap_or(0);
+        let parse = |k: &str| get(f, k).and_then(|x| serde_json::from_str::<Value>(x).ok()).unwrap_or(Value::Null);
+        let bad: Vec<&String> = s.outputs.iter().filter(|(_, r)| r["error"] == true).map(|(id, _)| id).collect();
+        // the events of the page on events the notebook shows (the session keeps them)
+        let handed = lock(&s.live).pages.values().next().map(|l| l["handed"].clone()).unwrap_or(json!([]));
+        let events: Vec<Value> = parse("events").as_array().cloned().unwrap_or_default().into_iter().filter(|e| e.is_string()).take(10_000).collect();
+        let time = match get(f, "time") {
+            Some("compile") => json!("compile"),
+            Some(t) if t.starts_with('{') => parse("time"),
+            _ => json!("now"),
+        };
+        let job = json!({
+            "job": "inspect", "base": s.repl.base(), "cells": cells, "cell": num("cell"), "offset": num("offset"), "bad": bad,
+            "path": get(f, "path").unwrap_or(""),
+            "level": get(f, "level").and_then(|l| l.parse::<u64>().ok()).unwrap_or(2), "depth": get(f, "depth").and_then(|d| d.parse::<u64>().ok()),
+            "open": parse("open"), "budget": parse("budget"), "time": time,
+            "history": get(f, "history") == Some("true"), "copy": get(f, "copy") == Some("true"),
+            "given": s.given_src, "handed": handed, "events": events,
+        });
+        match self.job_for(s, job) {
+            Ok(v) => Response::json(v),
+            Err(e) => Response::json(json!({ "found": false, "error": e })),
+        }
+    }
+
     /// The outline of the notebook's program (`docs::outline_json`): the statements of its
     /// cells after the session's files, with `include "file";` for a library the Docs pane
     /// shows (`file`) that the notebook does not include, so that its names are among them.
@@ -618,7 +661,7 @@ impl App {
 
     /// The cells' previews: the tree of every name, with the values given (`given`: JSON
     /// `[[path, text, kind]]`).
-    pub(crate) fn tree(&self, s: &Session, given: &str, asks: &str, loaded_key: &str) -> Response {
+    pub(crate) fn tree(&self, s: &mut Session, given: &str, asks: &str, loaded_key: &str) -> Response {
         let given: Value = serde_json::from_str(given).unwrap_or(json!([]));
         if given.to_string().len() > 64 << 10 {
             return Response::json(json!({ "error": "too much given" }));
@@ -695,6 +738,7 @@ impl App {
                 }
                 v["cells"] = Value::Object(at);
                 v["lines"] = Value::Object(lines);
+                s.given_src = v["given_src"].as_str().unwrap_or("").to_string();
                 Response::json(v)
             }
             Err(e) => Response::json(json!({ "error": e, "names": [], "loaded": [] })),

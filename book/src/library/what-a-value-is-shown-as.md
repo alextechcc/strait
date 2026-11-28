@@ -37,3 +37,60 @@ trip:  { ..line_plot, x: hours, y: km, title: "Distance", x_title: "h", y_title:
 ranges. Each has a title, the titles of its axes, a `width` and a `height`, with usual
 values, so it is copied with `..` and the fields that differ are written ([Copying](../set-operations/copying.md)).
 `trip.spec` is the chart as a struct, to read or to change: `{ ..trip.spec, mark: "area" }`.
+
+## Written in full: `{:#?}`
+
+The view `{:?}` writes a value on one line, shallow. `{:#?}` (the REPL's `:full`) writes all of
+it, laid out for reading, the way the notebook's hover card prints a value:
+
+- The value breaks one field a line. Anything nested stays on one line when it fits 80
+  characters, and otherwise breaks the same way.
+- Inside each struct the given fields come first, then the computed ones, each group in the
+  order a `for` walks (names that are numbers first, then alphabetical). Fields have no order of
+  their own, so this is the same struct.
+- A list of plain values (numbers, texts, Bools, tags) fills each line, in columns as wide as
+  its widest member.
+- A float keeps its suffix: `98.03.float` is a float, `98.03` an exact number.
+
+```graph
+Room:     { w: Int32, h: Int32, area: w * h };
+kitchen:  Room: { w: 3, h: 4 };
+full:     f"{kitchen:#?}";
+cal:      [{ offset: 12, gain: 1.0021 }, { offset: -7, gain: 0.9987 }];
+cal_full: f"{cal:#?}";
+squares:  [n * n for n in 0..30];
+sq_full:  f"{squares:#?}";
+```
+
+`full` is the text
+
+```text
+{
+    h: 4,
+    w: 3,
+    area: 12,
+}
+```
+
+`cal_full` keeps each member on its line, since each fits:
+
+```text
+[
+    { gain: 1.0021, offset: 12 },
+    { gain: 0.9987, offset: -7 },
+]
+```
+
+and `sq_full` fills its lines:
+
+```text
+[
+      0,   1,   4,   9,  16,  25,  36,  49,  64,  81, 100, 121, 144, 169, 196,
+    225, 256, 289, 324, 361, 400, 441, 484, 529, 576, 625, 676, 729, 784, 841,
+]
+```
+
+The card prints a value the same way, with its own width, the positions of a list's members in
+a grey gutter, and one more shorthand: a value already printed on the card is written "same as"
+where it was printed. `{:#?}` and the card's Copy write it out again: what they write is the
+value, in full, as the language writes it.

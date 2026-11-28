@@ -57,7 +57,8 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   level below it, one depth at a time, as long as the whole text stays within about 160
   characters. A depth that would go over is not written: each struct there is `{…}`, and
   each list `[… 3 members]`. A long list is written as its first members and `… 90 more`.
-  `{:#?}` writes all of it. The REPL ([Seeing what is left](../left/README.md)) answers with the view.
+  `{:#?}` writes all of it, laid out one field a line with what fits on one line kept on one
+  ([What a value is shown as](what-a-value-is-shown-as.md)). The REPL ([Seeing what is left](../left/README.md)) answers with the view.
 - **`display` is chosen, never made up.** Numbers, texts and Bools have it. A struct has it
   only when it gives it, as a text computed from its fields, so `{}` of a struct without one
   does not build. A quantity ([Case study: units](../units/README.md)) could give

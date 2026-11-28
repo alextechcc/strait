@@ -84,6 +84,9 @@ pub(crate) struct Session {
     pub(crate) live: Arc<Mutex<crate::live::Pages>>,
     /// The session's mark on the warm workers it used (`App::job_warm`).
     pub(crate) warm: u64,
+    /// The statements the values given to its inputs add to the program (the last
+    /// `/api/tree`): what the hover card reads as the program now.
+    pub(crate) given_src: String,
 }
 
 /// The next session's `warm` mark.
@@ -108,6 +111,7 @@ impl Session {
             flow: None,
             flow_known: None,
             runner_rust: None,
+            given_src: String::new(),
             rust: None,
             live: Default::default(),
             warm: NEXT_WARM.fetch_add(1, Ordering::SeqCst),

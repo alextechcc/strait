@@ -688,8 +688,11 @@ pub(crate) fn tree_job(
         format!("{:x}", h.finish())
     };
     let same = !loaded_key.is_empty() && loaded_key == key;
+    // the statements the values given add to the program (what the hover card reads "now")
+    let given_src = with(&values).get(src.len()..).unwrap_or("").to_string();
     Ok(json!({
         "names": names_v,
+        "given_src": given_src,
         "loaded": if same { Value::Null } else { base_v },
         "loaded_key": key,
         "loaded_same": same,

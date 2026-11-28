@@ -125,6 +125,24 @@ impl PageRun {
     pub fn on(run: Running, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
         let mut p = PageRun { run, root: root.to_string(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new() };
         p.page_id = p.run.show(&format!("{root}.id")).map_err(|e| format!("`{root}` is not a page that runs on events: {e}"))?;
+        p.hand_in(handed, budget)
+    }
+
+    /// The program `src` started and the events `handed` handed in again, as a page's are,
+    /// for what reads its values after them (the hover card): no page need be named.
+    pub fn replay(src: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
+        let (run, _first) = Running::new(src, None, crate::files())?;
+        let p = PageRun { run, root: String::new(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new() };
+        p.hand_in(handed, budget)
+    }
+
+    /// The program after every event handed in so far.
+    pub fn program(&mut self) -> Result<&graph_compiler::book::BookProgram, String> {
+        self.run.app().program().map_err(|e| e.to_string())
+    }
+
+    fn hand_in(self, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
+        let mut p = self;
         let started = Instant::now();
         let mut left_out = 0;
         // what an old index names, after some were left out

@@ -51,6 +51,7 @@ pub mod notebook;
 // the server, by what each part does
 mod flow;
 mod http;
+mod inspect;
 mod routes;
 mod runner;
 mod session;

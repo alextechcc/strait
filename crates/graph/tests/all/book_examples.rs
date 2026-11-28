@@ -943,6 +943,18 @@ fn s10_fields_a_value_has() {
     shows(&format!("{src}r: \"x\".display;"), "r", "\"x\"");
 }
 
+/// "What a value is shown as", "Written in full": `{:#?}` laid out as the card lays a value out.
+#[test]
+fn s10_written_in_full() {
+    let src = "Room:     { w: Int32, h: Int32, area: w * h };\nkitchen:  Room: { w: 3, h: 4 };\nfull:     f\"{kitchen:#?}\";\n\
+               cal:      [{ offset: 12, gain: 1.0021 }, { offset: -7, gain: 0.9987 }];\ncal_full: f\"{cal:#?}\";\n\
+               squares:  [n * n for n in 0..30];\nsq_full:  f\"{squares:#?}\";\n";
+    let text = |s: &str| format!("{s:?}");
+    shows(src, "full", &text("{\n    h: 4,\n    w: 3,\n    area: 12,\n}"));
+    shows(src, "cal_full", &text("[\n    { gain: 1.0021, offset: 12 },\n    { gain: 0.9987, offset: -7 },\n]"));
+    shows(src, "sq_full", &text("[\n      0,   1,   4,   9,  16,  25,  36,  49,  64,  81, 100, 121, 144, 169, 196,\n    225, 256, 289, 324, 361, 400, 441, 484, 529, 576, 625, 676, 729, 784, 841,\n]"));
+}
+
 #[test]
 fn s10_texts_with_holes() {
     let src = r#"n: 3; total: 12; w: 6;

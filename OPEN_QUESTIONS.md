@@ -5802,3 +5802,83 @@ structs have `build`; a list or number set that needs a store is wrapped in a st
 Keep `export X = path;` for stores only.
 
 **Recommendation: (a)**: the same line for every set, and `export` can go entirely.
+
+---
+
+## Decided 2026-11-27 (the designer): how the hover card prints a value (built)
+
+The notebook's hover card prints a value in full and sorts its fields into given, computed
+and the library's (design: "The hover card", second draft; `crates/graph-compiler/src/book/inspect.rs`,
+`POST /api/inspect`). The designer approved the design and all its recommendations
+("just do this design and follow all recommendations"). Four of its questions are settled:
+
+1. **`.float` stays on floats, in grey.** In the language `1.0021` is an exact number and a
+   `Float64` is written `98.03.float`; without the suffix the two look alike and copied text
+   would mean something else (Rust's `{:?}` keeps `1.0` apart from `1` for the same reason).
+   The card greys the suffix so the eye skips it; the text stays the language.
+2. **`{:#?}` is the card's layout.** The REPL's `:full`, `format`'s `{:#?}` and the card's
+   Copy write a value the same way: the value breaks one field a line, given fields before
+   computed ones (each group in the order `for` walks), anything nested on one line when it
+   fits 80 characters, a list of plain values (numbers, texts, Bools, tags) filling its lines
+   in columns. Rust's `{:#?}` puts every field on its own line; Python's `pprint` and Prettier
+   keep what fits on one line, which is what this follows. "same as …" (a value printed
+   already) is the card's own shorthand and is **not** part of `{:#?}`: Copy and `{:#?}` write
+   the value out in full. The book's page "What a value is shown as" says so.
+3. **A field whose value is a named set is written by its name**, with the definition in the
+   note: `cal: Calibration` (note: `Calibration: { offset: Int, gain: Rational }`), `on:
+   [Samples]`. The name is the set exactly: the compiler finds the definition whose value has
+   the same pieces, not a name that looks alike.
+5. **History is newest first now**, before `Series` replaces `Machine` (DESIGN_EVENTS: a history
+   counts back from now). Today's `Machine` keeps `states` oldest first; the card reads them
+   through one source (`inspect.rs`, `HistorySource`: a `Series`'s `history`, else a
+   `Machine`'s `states` reversed), so `Series` drops in there alone. The `states` field itself
+   is still printed in its own order.
+
+Question 4 (a number's fields) is question 118 below.
+
+---
+
+## 118. Writing a number's fields in the library: `abs`, `floor`, `round`, `float`, `repr`… (raised 2026-11-27 with the hover card)
+
+**What it is.** A number has fields: `abs` `floor` `ceil` `round` `float` `float32` (and
+`repr` `display`). The book's "What a value already has" says they are provided by the
+compiler, because a number is not a struct: a field written in the library would have no name
+for the number it belongs to. That goes against "no field is magic": every other field of the
+library (a list's `sum`, a machine's `steps`, the operators in `number_operators`) is written
+in the language. The hover card shows the gap rather than hiding it: at level 3 a number's
+fields are listed under "not written in the library yet: the compiler gives them".
+
+```graph
+x: -2.5;
+x.abs      // 2.5: worked out by the compiler, no statement of the library says so
+x.floor    // -3
+3.float    // 3.float
+```
+
+**What other languages do.** Rust writes `f64::abs` as a method of the primitive type in its
+standard library (`impl f64 { pub fn abs(self) -> f64 }`): `self` names the number. Haskell's
+`abs` is a method of the `Num` class with an instance per number type. Python's `abs` calls the
+number's `__abs__`. Each has a name for "the value this belongs to".
+
+**Options.**
+- (a) **A name for the value a field belongs to**, as a struct's fields read each other: a
+  definition the library narrows every number by, `number_fields: n: { abs: match n { x: >= 0
+  => x, x => -x }, floor: …, float: … }`, with `n` the number (as `m:` names a machine in
+  `Machine: m: { … }`). The compiler reads a number's field from it as it reads a list's from
+  `Cons`. `floor` and `float` still need a step the language has no notation for (exact to
+  whole, exact to float), written once as the leaf the operators already are (`x + y` in
+  `number_operators` is the arithmetic itself).
+- (b) **Keep them provided**, and say so in the book and the card (today).
+- (c) **Make numbers structs** (the prelude's note on `Add`: "if every value becomes a struct,
+  the part before the last `|` goes"): every value has fields written in the library, at the
+  cost of a number fitting struct patterns.
+
+**Consequences.** (a) closes the gap for `abs`, `round`'s choice of halves and `repr`; the leaves
+that stay are the same kind as `+`. (b) costs nothing now and keeps a field the language cannot
+read the definition of. (c) is the largest change, and touches every pattern match.
+
+**Recommendation: (a)**, with the leaves (`floor`, the float conversions) written as
+`number_operators`' arithmetic is. Until then the card labels these fields "not written in the
+library yet".
+
+**On hold:** nothing; the card's label goes when the fields are written.

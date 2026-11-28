@@ -13,7 +13,10 @@
 //! `[… 3 members]`). Only the entries opened go one depth deeper. An entry no longer written
 //! out than its collapse marker is always written out. A long list writes its first
 //! [`MEMBERS`] members and `… N more`, and a text is cut at [`TEXT`] characters. The full
-//! view (`{:#?}`, the REPL's `:full`) writes everything.
+//! view (`{:#?}`, the REPL's `:full`) writes everything, laid out as the notebook's card
+//! lays it out (`inspect.rs`): one field a line at the top, given fields before computed
+//! ones, a nested value on one line when it fits [`PRETTY_WIDTH`], a list of plain values
+//! filling its lines.
 
 use super::eval::{err, Ev, R};
 use super::show::{fmt_value, sorted_fields};
@@ -28,6 +31,9 @@ pub const BUDGET: usize = 160;
 pub const MEMBERS: usize = 10;
 /// How many characters of a text the bounded view writes before `…`.
 pub const TEXT: usize = 60;
+/// How wide `{:#?}` lays a value out, in characters: a nested value that fits stays on one
+/// line.
+pub const PRETTY_WIDTH: usize = 80;
 /// A whole number with fewer members than this is edited as a choice of them.
 pub const SMALL_CHOICE: usize = 16;
 
@@ -252,6 +258,10 @@ impl Ev {
 
     /// The view of a value: bounded (`{:?}`, the REPL) or full (`{:#?}`, `:full`).
     pub fn view_text(&mut self, v: &V, b: Bounds, span: Span) -> R<String> {
+        // `{:#?}` is laid out as the notebook's card lays a value out (`inspect.rs`)
+        if !b.bounded && b.known {
+            return self.pretty_text(v, PRETTY_WIDTH, span);
+        }
         let mut a = Arena {
             nodes: vec![],
             given: Default::default(),

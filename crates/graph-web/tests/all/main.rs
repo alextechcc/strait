@@ -10,6 +10,7 @@ mod examples;
 mod flow;
 mod flow_speed;
 mod inline;
+mod inspect;
 mod inputs;
 mod jupyter;
 mod library;

@@ -128,12 +128,15 @@ fn display_is_opt_in() {
 #[test]
 fn full_view_writes_everything() {
     let src = quantities();
+    // laid out as the card lays a value out: one field a line, a nested value on one line
+    // when it fits, a list of plain values filling its lines
     let t = full(&src, "trip");
-    assert!(t.contains("unit: { dims: { A: 0,"), "{t}");
-    assert_eq!(
-        full("xs: [x for x in 0..25];", "xs").matches(", ").count(),
-        24
-    );
+    assert!(t.starts_with("{\n    "), "{t}");
+    assert!(t.contains("dims: { A: 0,"), "{t}");
+    let xs = full("xs: [x for x in 0..40];", "xs");
+    let members: Vec<&str> = xs.split([',', '\n', '[', ']']).map(str::trim).filter(|m| !m.is_empty()).collect();
+    assert_eq!(members.len(), 40, "{xs}");
+    assert!(xs.lines().count() > 3 && xs.lines().all(|l| l.len() <= 80), "{xs}");
     let long = "y".repeat(80);
     assert_eq!(full(&format!("t: \"{long}\";"), "t"), format!("\"{long}\""));
     // `{:#?}`

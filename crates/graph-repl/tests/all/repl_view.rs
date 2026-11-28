@@ -40,7 +40,7 @@ fn the_repl_answers_with_the_view() {
     assert!(a.starts_with("{ amount: 50, dims: {"), "{a}");
     assert!(!a.contains("add:"), "{a}");
     let f = r.line(":full speed");
-    assert!(f.contains("unit: { dims: { A: 0,"), "{f}");
+    assert!(f.starts_with("{\n    ") && f.contains("dims: { A: 0,"), "{f}");
     assert_eq!(r.line("p: { x: 1, y: 2 };"), "");
     assert_eq!(r.line("p"), "{ x: 1, y: 2 }");
 }

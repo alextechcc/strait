@@ -364,6 +364,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
                 &strs(&job["bad"]),
             ))
         }
+        "inspect" => crate::inspect::job(job),
         "tree" => tree_job(
             &src,
             &strs(&job["names"]),

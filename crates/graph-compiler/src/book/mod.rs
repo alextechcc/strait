@@ -56,6 +56,7 @@ pub(crate) mod unused;
 pub(crate) mod val;
 pub(crate) mod vol;
 pub mod view;
+pub mod inspect;
 
 #[cfg(test)]
 mod library_tests;

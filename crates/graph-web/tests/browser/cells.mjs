@@ -11,7 +11,7 @@
 //   editor and its comments, and shows what it showed before;
 // - there is no Runtime button: the cells are always written in, the inputs always given,
 //   gives each input its editor at the end of its line, and narrows every hint in place;
-//   it is the same editor: hover cards (on words and on values), the menu work in it;
+//   it is the same editor: hover cards (on words and on values, levels), the menu work in it;
 // - a list's editor: an empty row last that typing makes a member, Enter to the next row,
 //   Backspace in an empty row takes it out, Alt+↑/↓ moves one, × removes one, the limit
 //   shown quietly and the empty row shut at it, lines pasted are members, a list of structs
@@ -206,15 +206,15 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   const kat = await page.evaluate(() => { const pre = [...document.querySelectorAll(".cell .ed .cm-content")].pop(); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const i = n.data.indexOf("kitchen"); if (i >= 0) { const rg = document.createRange(); rg.setStart(n, i + 2); rg.setEnd(n, i + 3); const q = rg.getBoundingClientRect(); return { x:q.left + 1, y:q.top + q.height / 2 }; } } return null; });
   await page.mouse.move(kat.x, kat.y); await page.mouse.move(kat.x + 1, kat.y); await page.waitForTimeout(2200);
   const card = page.locator("#hovercard");
-  if (await card.locator('button[data-f="own"][aria-pressed="false"]').count()) await card.locator('button[data-f="own"]').click();
-  await page.waitForTimeout(200);
-  check((await card.textContent()).includes("area") && !(await card.textContent()).includes("provided by the compiler"), `${label}: a card shows its own fields`);
-  await card.locator('button[data-f="all"]').click(); await page.waitForTimeout(300);
+  await page.waitForTimeout(400);
   const ct = await card.textContent();
-  check(ct.includes("from Room") && ct.includes("provided by the compiler"), `${label}: all fields, each with where it comes from`);
-  await card.locator('button[data-f="own"]').click();
+  check(ct.includes("area") && ct.includes("w * h") && /Room, cell \d/.test(ct), `${label}: a card shows the computed field with its formula and where it is written (${ct.slice(0, 160)})`);
+  check(!ct.includes("provided by the compiler"), `${label}: the card guesses no field's origin`);
+  await card.locator('[data-level="1"]').click(); await page.waitForTimeout(900);
+  check(!(await card.locator(".hc-body").textContent()).includes("area"), `${label}: level 1 shows only what was given`);
+  await card.locator('[data-level="2"]').click(); await page.waitForTimeout(900);
+  check((await card.locator(".hc-body").textContent()).includes("area"), `${label}: level 2 adds the computed field`);
   await page.keyboard.press("Escape");
-
   // the prelude is a read-only tab after the notebook; a library name's definition is there
   check(JSON.stringify((await page.locator("#tabbar .tab").allTextContents()).slice(0, 2)) === JSON.stringify(["notebook", "prelude.graph"]), `${label}: prelude.graph is the first tab after the notebook`);
   const pta = page.locator(".cell .cm-content").last();
