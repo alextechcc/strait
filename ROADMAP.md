@@ -14,7 +14,7 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   examples 05, 07, state/counter, the two notebook slow tests, the hover card's thermostat
   test. Then check whether OPEN_QUESTIONS 120 is moot.
 - [~] `graph-embedded-gui` (the designer's checkout) on the EventHandler design, with the
-  checkout's generator changes ported (branch `egui`).
+  checkout's generator changes ported (branch `embedded-display`).
 - [ ] Merge both, full tiers, deploy v92, sync the designer's checkout (held until the GUI
   work is in).
 
