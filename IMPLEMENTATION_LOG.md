@@ -3490,8 +3490,8 @@ building are question 102).
 
   | | base | first build | now |
   | --- | --- | --- | --- |
-  | sensor, 40 windows of samples | 0.18 s | 1.6 s | 0.53 s (2.9×) |
-  | filter, 200 readings | 0.77 s | 3.4 s | 1.45 s (1.9×) |
+  | sensor, 40 windows of samples | 0.18 s | 1.6 s | 0.49 s (2.7×) |
+  | filter, 200 readings | 0.75 s | 3.4 s | 1.36 s (1.8×) |
   | a program's first build on a thread | 2.2 ms | 9.2 ms | 3.9 ms |
 
   What changed: a float's `display` and `repr` are no longer data fields of its struct (they
@@ -3508,7 +3508,7 @@ building are question 102).
   about 0.7 ms more. The target the coordinator set (1.3× the base) is not reached; question
   118 asks the designer whether the evaluator may use Rust's `f64` under the tested
   equivalence (NUMBERS_PROPOSAL 4.5), with these numbers. The compiler's test sections take
-  about 5 s (4.4 s on the base). The agreement tests (about 6 000 operations) take about
+  5.4 s (4.4 s on the base). The agreement tests (about 6 000 operations) take about
   100 s and are in the full tier.
 
 ## 2026-11-27 — A program's tuning file (branch `tuning-file`, OPEN_QUESTIONS 113)

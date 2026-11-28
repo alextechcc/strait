@@ -5696,8 +5696,8 @@ cheap as it was found to be (question 102, IMPLEMENTATION_LOG):
 | --- | --- | --- |
 | a new float (`x * 0.3f64`) | too little to measure (a line of such a program costs 0.04 ms, as a line of exact arithmetic does) | about 0.45 ms |
 | showing one (`display`) | too little to measure | about 0.7 ms |
-| `cargo graph run` of the sensor example (40 events) | 0.18 s | 0.53 s |
-| the same of the filter (200 events) | 0.77 s | 1.45 s |
+| `cargo graph run` of the sensor example (40 events) | 0.18 s | 0.49 s |
+| the same of the filter (200 events) | 0.75 s | 1.36 s |
 
 A float made costs about 40 small structs (a `floor_log`, a power of two, the float's
 `binary` for the membership test, the operator's own structs), each about 4 µs of the
