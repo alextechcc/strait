@@ -3665,8 +3665,8 @@ design", rules N1–N10).
   entity). `targets_compare`'s `ev_*_against_its_target` hold the ratios: counter 0.95, log
   1.03, door 1.00, filter 0.93, form 1.00, viewer 0.77, http 1.03, timer 0.98, alarm 1.14,
   router 1.11.
-- **Targets changed**: `filter.rs`, `alarm.rs` on `Float64`/`0.2.float` (the library has no
-  `F64`); the views of `counter.rs`, `form.rs`, `todos.rs` left out and `viewer.rs`'s text a
+- **Targets changed**: `filter.rs`, `alarm.rs` on `F64` (`0.2f64`; after numbers stage 1
+  was merged, the lowering reads `F64`, `0.2f64` and `x.f64` as Rust's `f64`); the views of `counter.rs`, `form.rs`, `todos.rs` left out and `viewer.rs`'s text a
   field `shown` (a view needs `html.graph`, and costs nothing with no page).
 - **Removed**: the earlier-design targets the new ones replace and pass (`events_counter`,
   `_door`, `_form`, `_viewer`, `_http`, `_timer`, `_filter`, `_alarm`), their

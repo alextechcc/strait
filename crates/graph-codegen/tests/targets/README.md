@@ -564,8 +564,7 @@ Not built: N3b's `Body`, N3d/N3f/N8 and things made while running (`todos.rs`: "
 elements). Their `ev_*` checks are ignored with that note.
 
 Programs changed to run on the library as built (each target says so): `filter.rs` and
-`alarm.rs` are on `Float64` (`0.2.float`; NUMBERS_PROPOSAL's `F64` is not in the library);
-`counter.rs`, `form.rs` and `todos.rs` leave out their views and `viewer.rs` reads its text
+`alarm.rs` are on `F64` (`0.2f64`, numbers stage 1); `counter.rs`, `form.rs` and `todos.rs` leave out their views and `viewer.rs` reads its text
 as a field `shown` (a view needs `html.graph`, and a page part no page reads costs nothing).
 
 ### Points the agreement tests must settle (with nd-runtime)
