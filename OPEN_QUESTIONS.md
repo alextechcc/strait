@@ -4827,8 +4827,8 @@ becomes fields written in the prelude:
   `Ev.target` keeps its meaning. The list holds the sets themselves (a value nobody
   narrowed is its set).
 - **Conditions are operator structs.** `lo <= hi` over unknowns is the prelude's comparison
-  given its two sides (the residual); refined, it is `true`. `Check: { cond: true }` makes a
-  checked type from a plain one: `Range: Span: Check: { cond: lo <= hi }`; `Checks: { conds:
+  given its two sides (the residual); refined, it is `true`. `Check: { valid_if: true }` makes a
+  checked type from a plain one: `Range: Span: Check: { valid_if: lo <= hi }`; `Checks: { valid_if_all:
   [true; _] }` keeps several readable one by one. `lo <= hi: true` stays as the short form
   nobody reads.
 - **`Sound` goes**, with the evaluator's `module_rule`: `Check` says explicitly what the rule
@@ -6454,7 +6454,7 @@ Span:  { lo: _, hi: _ };                              // plain data
 Span:  { both: { left: _, right: _, value: match [left, right] {
             [a: Span, b: Span] => Span: { lo: [a.lo, b.lo].max, hi: [a.hi, b.hi].min },
             _ => never } } };
-Range: Span: Check: { cond: lo <= hi };
+Range: Span: Check: { valid_if: lo <= hi };
 
 w: Range: { lo: 0, hi: 10 };
 w: Range: { lo: 5, hi: 20 };       // both → { lo: 5, hi: 10 }
