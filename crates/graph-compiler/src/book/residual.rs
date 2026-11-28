@@ -34,6 +34,16 @@ pub struct DeferredMap {
     member: V,
 }
 
+/// A walk of a range whose end arrives while the program runs, `[e for k in from..to]` with
+/// one `in` part: what is needed to work out one member by itself (`Ev::range_walks`).
+#[derive(Clone)]
+pub struct RangeWalk {
+    f: AstRef<ast::For>,
+    env: Env,
+    from: TermId,
+    to: TermId,
+}
+
 impl DeferredMap {
     pub(crate) fn env(&self) -> &Env {
         &self.env
@@ -114,6 +124,18 @@ impl Ev {
     /// value are in it as constants (a store leaves them out). The definition it comes from
     /// is kept in `record_defs`, for the Rust boundary to find the struct's store.
     pub fn record_term(&mut self, sv: &Rc<StructV>, span: Span) -> R<TermId> {
+        // A struct value of a definition one of whose fields is being worked out, given values
+        // not known when compiling (`{ ..s, steps: steps[k..] }` while a field of `s` is
+        // worked out): the value combining with itself (section 8). Its record would hold
+        // records of itself without end, so it has no run-time form of its own: the walk that
+        // makes it is kept, and its fields are worked out where they are read.
+        if self.combines_with_itself(sv) && !self.given_known(sv, span) {
+            return unsupported(span, "a struct that combines with itself on values not known, as a run-time step");
+        }
+        self.record_fields(sv, span)
+    }
+
+    fn record_fields(&mut self, sv: &Rc<StructV>, span: Span) -> R<TermId> {
         let mut es = Vec::new();
         let mut entries = std::collections::BTreeMap::new();
         for f in super::show::sorted_fields(sv.fields()) {
@@ -184,11 +206,15 @@ impl Ev {
             .collect();
         self.cx.building.push(tpl);
         let m = self.cx.mark();
-        let r = build(self, tpl, ps);
+        // (the value's fields are worked out as it is made into the body, so the facts the
+        // body learned, `k < xs.len + 1` of a member of a range, hold there too)
+        let r = build(self, tpl, ps).and_then(|v| {
+            let body = self.materialize(&v, span)?;
+            Ok((v, body))
+        });
         self.cx.reset(m);
         self.cx.building.pop();
-        let v = r?;
-        let body = self.materialize(&v, span)?;
+        let (v, body) = r?;
         if result.is_none() {
             self.cx.templates[tpl].result = self.cx.term_desc[body as usize].clone();
         }
@@ -476,7 +502,15 @@ impl Ev {
                             all.push(e);
                         }
                     }
-                    for e in all {
+                    // (and inside a sum: `xs.len + 1` with `xs.len` seen at a narrower set)
+                    let mut all2 = all.clone();
+                    for &e in &all {
+                        let u = ev.uncast(e);
+                        if !all2.contains(&u) {
+                            all2.push(u);
+                        }
+                    }
+                    for e in all2 {
                         let below = ev.cx.term(Term::Prim(Op::Lt, vec![ps[0], e]), b.clone());
                         ev.cx.learn(below, true, false);
                     }
@@ -495,6 +529,7 @@ impl Ev {
                 self.cx.templates.truncate(mark);
                 let d = Rc::new(Desc::VecT(vec![], None));
                 let t = self.fresh_sym(d);
+                self.keep_range_walk(t, f, env, coll);
                 let member = self.deferred_member(f, env, coll, &coll_member, span)?;
                 self.deferred_maps.insert(
                     t,
@@ -510,6 +545,7 @@ impl Ev {
         args.extend(self.cx.templates[mtpl].captured.clone());
         let d = Rc::new(Desc::VecT(vec![], Some(rd)));
         let t = self.cx.term(Term::Each(EachKind::Map, mtpl, args), d);
+        self.keep_range_walk(t, f, env, coll);
         let m = self.top_ref(body);
         let made = self.res_list(t, m)?;
         // (round 5) a walk that keeps every member is as long as its list: what the list's
@@ -525,6 +561,68 @@ impl Ev {
         let mut parts = vec![(**every).clone()];
         parts.extend(lens);
         Ok(V::Res(t, Rc::new(V::Inter(Rc::new(parts)))))
+    }
+
+    /// Keeps a walk of a range whose end arrives while the program runs (`RangeWalk`), by the
+    /// term of the list it makes.
+    fn keep_range_walk(&mut self, t: TermId, f: &ast::For, env: &Env, coll: TermId) {
+        if f.clauses.len() != 1 {
+            return;
+        }
+        if let Term::Prim(Op::List(ListOp::Range), r) = &self.cx.terms[coll as usize] {
+            let (from, to) = (r[0], r[1]);
+            self.range_walks.insert(t, RangeWalk { f: AstRef(f as *const _), env: env.clone(), from, to });
+        }
+    }
+
+    /// `xs[i]` of a walk of a range whose end arrives while the program runs, at a position
+    /// known to be one of the walk's (`from + i < to`): the member worked out by itself, the
+    /// walk's body for `k` = `from + i` (as a member of a list is worked out where it is
+    /// read). `None` when `xs` is no such walk or the position is not known to be there.
+    pub fn range_member(&mut self, t: TermId, i: &V, _span: Span) -> R<Option<V>> {
+        use crate::facts::V3;
+        let Some(w) = self.range_walks.get(&t).cloned() else { return Ok(None) };
+        let V::Val(Value::Num(i)) = i else { return Ok(None) };
+        if !crate::value::is_whole(i) || num_traits::Signed::is_negative(i) {
+            return Ok(None);
+        }
+        let k = match &self.cx.terms[w.from as usize] {
+            Term::Const(Value::Num(a)) => a + i,
+            _ => return Ok(None),
+        };
+        let kt = self.cx.const_term(Value::Num(k.clone()));
+        let to = self.uncast(w.to);
+        let b = self.cx.d_bool.clone();
+        let there = self.cx.term(Term::Prim(Op::Lt, vec![kt, to]), b);
+        if self.prove_in_arm(there) != V3::Yes {
+            return Ok(None);
+        }
+        let f = w.f.get();
+        let pattern = self.clause_pattern(&f.clauses[0]);
+        let mut binds = Vec::new();
+        if self.walk(&V::Val(Value::Num(k)), pattern, &w.env, &mut binds, true)? != Fit::Yes {
+            return Ok(None);
+        }
+        let names: HashMap<String, V> = binds.into_iter().collect();
+        let env2 = push(&w.env, Frame::Local(names));
+        self.eval(&f.body, &env2).map(Some)
+    }
+
+    /// A sum of numbers with each number seen at a narrower set (`Cast`) replaced by the number
+    /// itself: the same number, which the prover sees as the same.
+    fn uncast(&mut self, t: TermId) -> TermId {
+        match self.cx.terms[t as usize].clone() {
+            Term::Cast(u) => self.uncast(u),
+            Term::Prim(op @ (Op::Add | Op::Sub | Op::Neg), a) => {
+                let k: Vec<TermId> = a.iter().map(|x| self.uncast(*x)).collect();
+                if k == a {
+                    return t;
+                }
+                let d = self.cx.term_desc[t as usize].clone();
+                self.cx.term(Term::Prim(op, k), d)
+            }
+            _ => t,
+        }
     }
 
     /// What a kept walk (`DeferredMap`) makes of a member not known: its body, for a member

@@ -216,6 +216,9 @@ pub struct Ev {
     pub declare: u32,
     /// Fields being worked out: (literal, field).
     pub active: Vec<(usize, String)>,
+    /// Fields of struct values (the value's address, the field) whose question "is what this
+    /// value is given known in kind?" is being answered (`given_known_in_kind`).
+    pub in_kind: Vec<(usize, String)>,
     pub depth: u32,
     /// The deepest `depth` allowed now (`strict.rs` lowers it while deciding emptiness).
     pub depth_limit: u32,
@@ -273,6 +276,21 @@ pub struct Ev {
     /// run-time form (a component for each row): kept by the term that stands for the list,
     /// and worked out where that list is walked in its turn (`residual.rs`, `for_residual`).
     pub deferred_maps: HashMap<TermId, super::residual::DeferredMap>,
+    /// Walks of a range whose end arrives while the program runs (`[e for k in 0..xs.len]`),
+    /// kept by the term that stands for the list: a member at a position known is worked out
+    /// by itself, `e` for that `k` (`residual.rs`, `range_member`).
+    pub range_walks: HashMap<TermId, super::residual::RangeWalk>,
+    /// How many arms are being worked out with their facts known, and the fields worked out
+    /// meanwhile (`matching.rs`, `with_arm_facts`).
+    pub arm_scopes: u32,
+    /// The fields of structs that combine with themselves whose set is being built, and what
+    /// has been built so far (`build_from_itself`).
+    pub fixing: HashMap<(Vec<usize>, String), V>,
+    /// The facts the arm about to be taken is worked out with (`matching.rs`), and what the
+    /// arms being worked out say of lengths.
+    pub arm_known: Vec<(TermId, bool)>,
+    pub arm_lengths: Vec<(TermId, bool)>,
+    pub arm_memo: Vec<(std::rc::Weak<StructV>, String)>,
     /// The names of the program come first in `defs`; the library's follow.
     pub n_user: usize,
     /// Whether a list that ends fits a struct set, by (list, position, set): a list is asked
@@ -474,6 +492,7 @@ impl Ev {
             residual: 0,
             declare: 0,
             active: vec![],
+            in_kind: vec![],
             depth: 0,
             depth_limit: MAX_DEPTH,
             pat_memo: HashMap::new(),
@@ -491,6 +510,12 @@ impl Ev {
             working: vec![],
             busy_seen: 0,
             deferred_maps: HashMap::new(),
+            range_walks: HashMap::new(),
+            arm_scopes: 0,
+            fixing: HashMap::new(),
+            arm_known: Vec::new(),
+            arm_lengths: Vec::new(),
+            arm_memo: Vec::new(),
             n_user: 0,
             list_fits: HashMap::new(),
             lib_by_name: HashMap::new(),
@@ -2868,6 +2893,21 @@ impl Ev {
     /// worked out where it is (`html_part: { of: [x, y] }` inside a walk of a list that arrives: its
     /// shape is known, so the combining ends); one given a value that arrives (`fact & { n:
     /// m - 1 }`) is left for run time.
+    ///
+    /// The question is asked of `f` of `sv` before `f` is worked out, and reads the value's
+    /// other fields, whose own question may read `f` again (a `Series`' `history` copies the
+    /// value with fewer steps, and its `count` reads `history`): a field whose question is
+    /// still being answered is not known in kind, so the struct is left for run time (a
+    /// field that needs itself has no value, section 8; here the question is cut, not the
+    /// value).
+    fn kind_of_given(&mut self, sv: &Rc<StructV>, f: &str, keys: &[usize], span: Span) -> bool {
+        let me = (Rc::as_ptr(sv) as usize, f.to_string());
+        self.in_kind.push(me);
+        let r = self.given_known_in_kind(sv, keys, span);
+        self.in_kind.pop();
+        r
+    }
+
     fn given_known_in_kind(&mut self, sv: &Rc<StructV>, keys: &[usize], span: Span) -> bool {
         let names: Vec<String> = sv
             .pieces
@@ -2881,19 +2921,35 @@ impl Ev {
         if names.is_empty() {
             return false;
         }
+        let me = Rc::as_ptr(sv) as usize;
         for n in names {
+            if self.in_kind.iter().any(|(p, g)| *p == me && *g == n) {
+                return false;
+            }
             let Ok(v) = self.field(sv, &n, span) else { return false };
-            let ok = match &v {
-                V::Val(_) => true,
-                V::Struct(_) => true,
-                V::List(l) => l.tail.is_none(),
-                // a text that arrives: nothing in it to combine on again (a struct that
-                // combines with itself on a text it makes shorter is still too deep, as it
-                // was not built before)
-                V::Res(_, set) => matches!(&**set, V::Ty(d) if matches!(**d, crate::value::Desc::Str)) || matches!(&**set, V::Regex(_)),
-                _ => false,
-            };
-            if !ok {
+            if !known_in_kind(&v) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether a field of one of the definitions a struct value is made of is being worked
+    /// out (`active`).
+    pub(crate) fn combines_with_itself(&self, sv: &StructV) -> bool {
+        sv.pieces.iter().any(|p| match p {
+            Piece::Lit { lit, .. } => self.active.iter().any(|(k, _)| *k == lit.key),
+            _ => false,
+        })
+    }
+
+    /// Whether every field a struct value is given (`field_is_given`) is known in kind, as
+    /// `given_known_in_kind` asks.
+    pub(crate) fn given_known(&mut self, sv: &Rc<StructV>, span: Span) -> bool {
+        let given: Vec<String> = sv.fields().into_iter().filter(|g| self.field_is_given(sv, g)).collect();
+        for g in given {
+            let Ok(v) = self.field(sv, &g, span) else { return false };
+            if !known_in_kind(&v) {
                 return false;
             }
         }
@@ -2980,7 +3036,19 @@ impl Ev {
             && keys
                 .iter()
                 .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && f2 == f))
-            && !self.given_known_in_kind(sv, &keys, span);
+            && !self.kind_of_given(sv, f, &keys, span);
+        // the same field asked again while the set it is in is being built (below): what has
+        // been built so far
+        let fix_key = {
+            let mut k = keys.clone();
+            k.sort();
+            (k, f.to_string())
+        };
+        if again {
+            if let Some(so_far) = self.fixing.get(&fix_key).cloned() {
+                return self.built_so_far(so_far);
+            }
+        }
         sv.memo.borrow_mut().insert(f.to_string(), Slot::Busy);
         self.lenient += 1;
         if again {
@@ -2990,7 +3058,27 @@ impl Ev {
             self.active.push((*k, f.to_string()));
         }
         self.vol_push();
-        let r = self.field_statements(sv, f, span, false);
+        let mut r = self.field_statements(sv, f, span, false);
+        // A field asked again on values not known, of a copy of the value it is a field of
+        // (`{ ..s, steps: rest }`, which is `s` given a part of what it was given: a copy keeps
+        // the place of what it copies): the field mentions itself, so it holds what can be
+        // built in finitely many steps (section 8, "A name that mentions itself"), starting
+        // from none of it and building again from what was built. A struct that combines with
+        // itself by making a new value of its definition (`fact: { n: m - 1 }`) says the set
+        // each computed field is in instead (`again` above, `self_call`).
+        let mentions_itself = again
+            && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
+        if mentions_itself && matches!(r, Ok(V::Any)) {
+            // (worked out in full: none of it only as the set it says it is in)
+            let declaring = std::mem::take(&mut self.declare);
+            let built = self.build_from_itself(sv, f, &fix_key, span);
+            self.declare = declaring;
+            match built {
+                Ok(Some(b)) => r = Ok(b),
+                Ok(None) => {}
+                Err(e) => r = Err(e),
+            }
+        }
         let (read_log, read_root) = self.vol_pop2();
         if read_log {
             sv.read_log.borrow_mut().get_or_insert_with(Default::default).insert(f.to_string());
@@ -3076,7 +3164,75 @@ impl Ev {
         sv.memo
             .borrow_mut()
             .insert(f.to_string(), Slot::Done(v.clone()));
+        if self.arm_scopes > 0 {
+            self.arm_memo.push((Rc::downgrade(sv), f.to_string()));
+        }
         Ok(v)
+    }
+
+    /// What a field of a struct that combines with itself builds (section 8, "A name that
+    /// mentions itself"): its statements worked out with the field, asked again, holding
+    /// nothing, then what that built, and so on until nothing new is built. A bound of a
+    /// range that keeps moving is let go (the range grows without end). Built so only when
+    /// what is built is plain values (numbers, texts, tags: what a step carries from one
+    /// value to the next); otherwise, or when nothing settles, `None`: the field is any
+    /// value, as its statements say. Not built (`E-UNSUPPORTED`) when the statements cannot
+    /// be worked out on these values (they read what a value not known may not have): that
+    /// is told where the field is read.
+    fn build_from_itself(&mut self, sv: &Rc<StructV>, f: &str, key: &(Vec<usize>, String), span: Span) -> R<Option<V>> {
+        const ROUNDS: usize = 12;
+        const LET_GO_AFTER: usize = 3;
+        let mut so_far = V::Never;
+        for round in 0..ROUNDS {
+            // (what is worked out meanwhile may hold what was built so far: forgotten after)
+            self.fixing.insert(key.clone(), so_far.clone());
+            let r = self.forgetting_after(|ev| ev.field_statements(sv, f, span, false));
+            self.fixing.remove(key);
+            let v = match r {
+                Ok(v) => v,
+                Err(e) => {
+                    return unsupported(
+                        span,
+                        &format!("the set `{f}` is in, built from itself on values not known (building it met: {})", e.message),
+                    )
+                }
+            };
+            let got = self.top_ref(v);
+            if !plain_desc(&self.to_desc(&got)) {
+                return Ok(None);
+            }
+            if self.includes(&got, &so_far)? {
+                return Ok(Some(so_far));
+            }
+            let next = V::union(vec![so_far.clone(), got]);
+            so_far = if round >= LET_GO_AFTER { self.let_go_of_moving_bounds(&so_far, next) } else { next };
+        }
+        Ok(None)
+    }
+
+    /// `next` with each bound of its range that moved since `before` let go of.
+    fn let_go_of_moving_bounds(&mut self, before: &V, next: V) -> V {
+        let (a, b) = (self.to_desc(before), self.to_desc(&next));
+        match (&*a, &*b) {
+            (Desc::Range { lo: l0, hi: h0, .. }, Desc::Range { lo: l1, hi: h1, whole }) => {
+                let lo = if l0 == l1 { l1.clone() } else { None };
+                let hi = if h0 == h1 { h1.clone() } else { None };
+                V::Ty(range(lo, hi, *whole))
+            }
+            (_, Desc::Range { whole, .. }) => V::Ty(range(None, None, *whole)),
+            _ => next,
+        }
+    }
+
+    /// The field asked again while the set it is in is being built: one value of what has
+    /// been built so far (none, the first time: that way the field is not reached).
+    fn built_so_far(&mut self, so_far: V) -> R<V> {
+        if so_far.is_never() {
+            return Ok(V::Never);
+        }
+        let d = self.to_desc(&so_far);
+        let t = self.fresh_sym(d);
+        self.view(t, so_far)
     }
 
     /// The meet of the statements about `f`. With `others`, only those not being worked out
@@ -3769,6 +3925,9 @@ impl Ev {
         }
         // a list not known when compiling: a position read as the program runs
         if let V::Res(t, set) = &b {
+            if let Some(v) = self.range_member(*t, &i, span)? {
+                return Ok(v);
+            }
             if self.res_member_set(set).is_some() {
                 let (t, set) = (*t, set.clone());
                 return self.res_index(t, &set, &i, span);
@@ -4274,4 +4433,30 @@ fn own_ptr(v: &V) -> Option<usize> {
         V::Rec(fs) => Rc::as_ptr(fs) as *const u8 as usize,
         _ => return None,
     })
+}
+
+/// A value known in kind (`Ev::given_known_in_kind`): a known scalar, a struct, a list whose
+/// members are written out, or a text that arrives (nothing in it to combine on again; a
+/// struct that combines with itself on a text it makes shorter is still too deep, as it was
+/// not built before).
+fn known_in_kind(v: &V) -> bool {
+    match v {
+        V::Val(_) => true,
+        V::Struct(_) => true,
+        V::List(l) => l.tail.is_none(),
+        V::Res(_, set) => matches!(&**set, V::Ty(d) if matches!(**d, crate::value::Desc::Str)) || matches!(&**set, V::Regex(_)),
+        _ => false,
+    }
+}
+
+/// Whether a set is of plain values: numbers, texts, Bools, tags and keywords
+/// (`Ev::build_from_itself`).
+fn plain_desc(d: &Desc) -> bool {
+    match d {
+        Desc::Rational | Desc::F64 | Desc::F32 | Desc::Str | Desc::Tags | Desc::Keyword | Desc::Never | Desc::Range { .. } => true,
+        Desc::Single(v) => !matches!(v, Value::Map(_)),
+        Desc::Tag(_, payload) => payload.is_none(),
+        Desc::Union(ds) => ds.iter().all(|d| plain_desc(d)),
+        _ => false,
+    }
 }

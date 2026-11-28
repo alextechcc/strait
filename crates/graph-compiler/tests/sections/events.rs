@@ -678,3 +678,66 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
         &["hall.last", "notices.len"],
     );
 }
+
+// ------------------------------------------------------------------ a Series read while its steps are not known
+
+/// A `Series` field worked out from `history[1]`, read where its steps are not known (when
+/// the program is checked, before any event), waits for its steps, as any field reading an
+/// input not given yet: `history[1]` of a value whose steps are not known is the value being
+/// worked out, not a new one to work out again.
+const COUNT_SERIES: &str = r#"
+Click: { id, n: Int32 };
+Counter: Series: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
+counter: Counter: { id };
+"#;
+
+#[test]
+fn a_series_of_ints_read_before_its_steps() {
+    if let Err(e) = Source::text(COUNT_SERIES).evaluate() {
+        panic!("{e}");
+    }
+    assert_eq!(value(COUNT_SERIES, "(Counter: { steps: [Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).count"), "13");
+    let (mut a, _) = app(COUNT_SERIES);
+    assert_eq!(show(&mut a, "counter.count"), "0");
+    handle(&mut a, "Click: { to: counter, n: 70 }");
+    handle(&mut a, "Click: { to: counter, n: 45 }");
+    assert_eq!(show(&mut a, "counter.count"), "15");
+    assert_eq!(show(&mut a, "counter.history[1].count"), "70");
+}
+
+#[test]
+fn a_statement_reading_a_series_waits_while_compiling() {
+    let src = format!("{DOOR}\nx: front_door.state == Open;\n");
+    let p = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    match p.show("x") {
+        Err(e) => assert_eq!(e.code, "E-NOT-KNOWN", "{e}"),
+        Ok(x) => panic!("x is not known while compiling: {x}"),
+    }
+    let (mut a, _) = app(&src);
+    assert_eq!(show(&mut a, "x"), "false");
+    handle(&mut a, "Push: { to: front_door }");
+    assert_eq!(show(&mut a, "x"), "true");
+    handle(&mut a, "Push: { to: front_door }");
+    assert_eq!(show(&mut a, "x"), "false");
+}
+
+const BIG_SERIES: &str = r#"
+Push: { id };
+T: Series: { steps: [Push; _], n: match steps { [] => 0, [_, ..] => history[1].n + 1 }, big: n > 3 };
+t: T: { id };
+"#;
+
+#[test]
+fn a_field_beside_a_series_count_reads_it() {
+    if let Err(e) = Source::text(BIG_SERIES).evaluate() {
+        panic!("{e}");
+    }
+    assert_eq!(value(BIG_SERIES, "(T: { steps: [Push, Push, Push, Push] }).big"), "true");
+    let (mut a, _) = app(BIG_SERIES);
+    assert_eq!(show(&mut a, "[t.n, t.big]"), "[0, false]");
+    for _ in 0..4 {
+        handle(&mut a, "Push: { to: t }");
+    }
+    assert_eq!(show(&mut a, "[t.n, t.big]"), "[4, true]");
+}
+

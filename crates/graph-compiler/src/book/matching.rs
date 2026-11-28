@@ -864,15 +864,27 @@ impl Ev {
             // each arm asked in turn: `if t1 then r1 else if t2 then r2 … else` the first arm
             // that fits every value left, or the last arm asked when the arms cover the value
             let mut results: Vec<(Option<crate::value::TermId>, V)> = Vec::new();
+            // inside an arm, its test holds and the tests of the arms above it do not
+            // (section 5): known there, as the facts the arm is worked out with
+            let mut above: Vec<(crate::value::TermId, bool)> = Vec::new();
             for &k in &tests {
                 let Fit::Test(t) = fits[k] else {
                     unreachable!()
                 };
-                let r = self.take_nth(&sv, arms, k, &is_default, &fits, env)?;
+                let mut known = above.clone();
+                known.push((t, true));
+                self.arm_known = known;
+                let r = self.take_nth(&sv, arms, k, &is_default, &fits, env);
+                self.arm_known.clear();
+                let r = r?;
                 results.push((Some(t), r));
+                above.push((t, false));
             }
             if let Some(y) = first_yes {
-                let r = self.take_nth(&sv, arms, y, &is_default, &fits, env)?;
+                self.arm_known = above.clone();
+                let r = self.take_nth(&sv, arms, y, &is_default, &fits, env);
+                self.arm_known.clear();
+                let r = r?;
                 results.push((None, r));
             }
             let mut acc: Option<V> = None;
@@ -885,6 +897,75 @@ impl Ev {
             Ok(acc.unwrap_or(V::Never))
         })();
         self.residual -= 1;
+        r
+    }
+
+    /// `f` worked out inside an arm: its test holds there and those of the arms above it do
+    /// not (section 5). What that says of the lengths of lists is known there to the reads of
+    /// a member by its position (`arm_lengths`, `prove_in_arm`); a field worked out meanwhile
+    /// may hold what only that makes so (a member known to be there), so it is worked out
+    /// again where it is read after.
+    pub(crate) fn with_arm_facts(&mut self, known: &[(crate::value::TermId, bool)], f: impl FnOnce(&mut Self) -> R<V>) -> R<V> {
+        if known.is_empty() {
+            return f(self);
+        }
+        let start = self.arm_lengths.len();
+        for &(t, truth) in known {
+            self.note_lengths(t, truth);
+        }
+        let r = self.forgetting_after(f);
+        self.arm_lengths.truncate(start);
+        r
+    }
+
+    /// Notes what a test's holding (or not) says of numbers: its comparisons of exact numbers
+    /// (a list pattern's `len`), each part of an `and` that holds. What it says of kinds and
+    /// fields is in the values the arm's pattern names.
+    fn note_lengths(&mut self, t: crate::value::TermId, truth: bool) {
+        use crate::cx::{Op, Term};
+        match self.cx.terms[t as usize].clone() {
+            Term::Select(a, b, f) if truth && self.cx.term_const_bool(f) == Some(false) => {
+                self.note_lengths(a, true);
+                self.note_lengths(b, true);
+            }
+            Term::Select(a, tt, b) if !truth && self.cx.term_const_bool(tt) == Some(true) => {
+                self.note_lengths(a, false);
+                self.note_lengths(b, false);
+            }
+            Term::Prim(Op::Not, a) => self.note_lengths(a[0], !truth),
+            Term::Prim(Op::Lt | Op::Le | Op::Eq, a) if self.cx.is_exact(a[0]) && self.cx.is_exact(a[1]) => {
+                self.arm_lengths.push((t, truth));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `goal` holds, with what the arms being worked out say of lengths known.
+    pub(crate) fn prove_in_arm(&mut self, goal: crate::value::TermId) -> V3 {
+        let m = self.cx.mark();
+        for (t, truth) in self.arm_lengths.clone() {
+            self.cx.learn(t, truth, false);
+        }
+        let r = self.cx.prove(goal);
+        self.cx.reset(m);
+        r
+    }
+
+    /// `f`, with the fields worked out meanwhile forgotten after (worked out again where they
+    /// are read next).
+    pub(crate) fn forgetting_after<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let start = self.arm_memo.len();
+        self.arm_scopes += 1;
+        let r = f(self);
+        self.arm_scopes -= 1;
+        for (sv, name) in self.arm_memo.drain(start..).collect::<Vec<_>>() {
+            if let Some(sv) = sv.upgrade() {
+                let done = matches!(sv.memo.borrow().get(&name), Some(Slot::Done(_)));
+                if done {
+                    sv.memo.borrow_mut().remove(&name);
+                }
+            }
+        }
         r
     }
 
@@ -1398,6 +1479,7 @@ impl Ev {
     }
 
     fn take_arm(&mut self, sv: &V, arm: &ast::Arm, env: &Env) -> R<V> {
+        let known = std::mem::take(&mut self.arm_known);
         let mut binds = Vec::new();
         self.walk(sv, &arm.pattern, env, &mut binds, true)?;
         let mut m: HashMap<String, V> = HashMap::new();
@@ -1410,17 +1492,18 @@ impl Ev {
         }
         let env2 = push(env, Frame::Local(m));
         self.note_never_arm(arm);
-        self.eval(&arm.result, &env2)
+        self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
     }
 
     fn take_default(&mut self, sv: &V, arm: &ast::Arm, env: &Env) -> R<V> {
+        let known = std::mem::take(&mut self.arm_known);
         let mut m = HashMap::new();
         if let ast::PatternKind::Name(n) = &arm.pattern.kind {
             m.insert(n.name.clone(), sv.clone());
         }
         let env2 = push(env, Frame::Local(m));
         self.note_never_arm(arm);
-        self.eval(&arm.result, &env2)
+        self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
     }
 
     /// An arm whose result is `never`, taken: kept for the message of an operator with no
