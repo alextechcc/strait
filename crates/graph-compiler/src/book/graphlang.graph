@@ -1815,3 +1815,56 @@ list_moves: { cur: List, want: List, moved: match [cur, want] {
     },
     _ => [],
 } };
+
+// ======================================================================== the program
+//
+// Every program is this file with the program in the middle (DESIGN_OPTIMIZER.md): the
+// prelude above, the program, then the postlude, which reads the program as data and says how
+// it is to be made. Nothing here is worked out in order: the three parts are one library, and
+// the postlude is worked out only when the code generator reads it.
+
+/// The program being compiled (`main.graph`), as one struct: a field for each name its own
+/// file defines, holding the program's own value of it (as `include "file" as name;` makes
+/// one). The postlude reads the program through it.
+include "main.graph" as main;
+
+// ======================================================================== the postlude
+
+// ---- build settings: what a struct may say about how it is made, never what it means, each
+// a field of its `build` (`App: { …, build: { memoize: Recompute } }`), written beside the
+// definition or later, as a profiler would (`App: { build: { memoize: Memoize } };`). Left
+// alone, a setting is its whole set, and the postlude's pass for it chooses.
+
+/// A struct's fields, each kept once worked out, until a given it reads changes.
+Memoize: id;
+/// A struct's fields, each worked out again at each read.
+Recompute: id;
+/// How a struct keeps its fields once worked out: its `build.memoize`.
+Keeping: Memoize | Recompute;
+
+/// What the code generator reads: the passes' choices for the program (`main`). Each pass is
+/// a struct the generator narrows with what it asks about and reads `value` of.
+postlude: {
+    /// The fields said to the compiler, not to Rust: a struct's `build`, which holds its
+    /// implementation settings, is not one of its outputs.
+    properties: ["build"],
+    /// How the steps of a struct Rust runs are kept, given the struct's settings (its `build`;
+    /// `{}` when it writes none), for each kind of step the Rust generator tells apart:
+    /// `few`, a few operations on a value Rust passes by value (a number, a Bool, an id);
+    /// `more`, more work on such a value (a walk of a list, a text made); `lent`, a value Rust
+    /// lends (a text, a list, a struct), which must be kept to be lent. The struct's own
+    /// `memoize`, when it says one, is the choice; else this pass chooses: a cell costs
+    /// about as much as a few operations, so those are worked out again.
+    keeping: {
+        build: {},
+        asked: match "memoize" is in [k for k: _ in build] {
+            true  => match build.memoize { k: Keeping => k, _ => None },
+            false => None,
+        },
+        value: {
+            few:  asked ?? Recompute,
+            more: asked ?? Memoize,
+            lent: Memoize,
+        },
+    },
+};

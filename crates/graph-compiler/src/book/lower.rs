@@ -371,7 +371,9 @@ pub(crate) fn compile_program(
         struct_tys: vec![],
         first_field_span: None,
         implied_pending: vec![],
+        properties: vec![],
     };
+    lw.properties = postlude_properties(lw.ev)?;
     let r = lw.run();
     // the lowering is part of the compile's request (`eval::Budget`)
     if let Some(e) = lw.ev.budget_error() {
@@ -432,6 +434,64 @@ enum Given {
     Store(usize),
 }
 
+/// The postlude's value of `expr` (`graphlang.graph`), read in the library's own scope.
+fn postlude_value(ev: &mut Ev, expr: &str) -> Result<V, Error> {
+    let e = ast::parse_expr_str(expr)?;
+    let env = ev.lib_env.clone();
+    let saved = ev.save();
+    let r = ev.eval(&e, &env).and_then(|v| ev.need(v, e.span));
+    ev.restore(saved);
+    r
+}
+
+/// Whether the program's own struct `name` writes a field `build` (its names only: none of its
+/// values is worked out).
+fn writes_build(ev: &mut Ev, name: &str) -> bool {
+    let own = ev.defs[..ev.n_user].iter().any(|d| !d.lib && d.scope == 0 && d.name == name);
+    let Some(i) = ev.by_name.get(name).copied().filter(|_| own) else { return false };
+    let saved = ev.save();
+    let r = ev.name_value(i);
+    ev.restore(saved);
+    matches!(r, Ok(V::Struct(sv)) if sv.has("build"))
+}
+
+/// The implementation properties the postlude names (`postlude.properties`).
+fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
+    let v = postlude_value(ev, "postlude.properties")?;
+    let mut out = Vec::new();
+    for m in ev.list_items(&v, Span::call_site())?.unwrap_or_default() {
+        if let V::Val(Value::Str(s)) = ev.need(m, Span::call_site())? {
+            out.push(s.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// The postlude's choice of how the steps of the struct the program calls `name` are kept
+/// (`postlude.keeping`, `graphlang.graph`): the generator obeys it.
+fn postlude_keeping(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Keeping, Error> {
+    // the struct's settings, its `build`, as the program's `main` holds it; a struct that
+    // writes none (or one of an included file, not a field of `main`) leaves every choice
+    // to the pass
+    let build = if writes_build(ev, name) { format!("main.{name}.build") } else { "{}".to_string() };
+    let v = postlude_value(ev, &format!("(postlude.keeping: {{ build: {build} }}).value"))?;
+    let V::Struct(sv) = &v else {
+        return Err(Error::new("E-POSTLUDE", span, format!("`postlude.keeping` of `{name}` is not a struct")));
+    };
+    let mut one = |f: &str| -> Result<crate::Keep, Error> {
+        match ev.field(sv, f, span)? {
+            V::Val(Value::Tag(d, None)) if d.name == "Memoize" => Ok(crate::Keep::Memoize),
+            V::Val(Value::Tag(d, None)) if d.name == "Recompute" => Ok(crate::Keep::Recompute),
+            other => Err(Error::new(
+                "E-POSTLUDE",
+                span,
+                format!("`postlude.keeping` of `{name}` gives its `{f}` as `{}`, not `Memoize` or `Recompute`", ev.set_text(&other, 0)),
+            )),
+        }
+    };
+    Ok(crate::Keeping { few: one("few")?, more: one("more")?, lent: one("lent")? })
+}
+
 struct Lower<'a> {
     ev: &'a mut Ev,
     stores: Vec<StoreDef>,
@@ -488,6 +548,9 @@ struct Lower<'a> {
     first_field_span: Option<Span>,
     /// The names `E-IMPLIED` found (`unlisted_inputs`).
     implied_pending: Vec<String>,
+    /// The implementation properties (`postlude.properties`, `graphlang.graph`): a field of
+    /// one of these names is said to the compiler, not an output.
+    properties: Vec<String>,
 }
 
 /// The store lines of the library (`export List = graph_std::VecList<_>;`).
@@ -814,6 +877,7 @@ impl Lower<'_> {
                                     check_fields: vec![],
                                     known_structs: vec![],
                                     listed: vec![],
+                                    keeping: postlude_keeping(self.ev, &name, span)?,
                                     span,
                                 },
                             ));
@@ -1120,7 +1184,7 @@ impl Lower<'_> {
         };
         // fields whose statements name no other field first: a given struct gets its term
         // before a computed field copies it into a new value (`a: Quantity` in an arm)
-        let all = fresh.fields();
+        let all: Vec<String> = fresh.fields().into_iter().filter(|f| !self.properties.contains(f)).collect();
         let mut order: Vec<String> = Vec::new();
         let mut later: Vec<String> = Vec::new();
         for f in &all {
@@ -1683,6 +1747,7 @@ impl Lower<'_> {
             check_fields: vec![],
             known_structs,
             listed,
+            keeping: postlude_keeping(self.ev, &name, span)?,
             span,
         };
         for (t, csp, field) in cond_terms {

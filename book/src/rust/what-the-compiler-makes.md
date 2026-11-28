@@ -169,6 +169,25 @@ fn out(amount: &BigRational, by: i32) -> BigRational {
 }
 ```
 
+## How a struct Rust runs keeps its steps: `build`
+
+An output of a struct Rust runs is worked out when it is read. Whether it is then kept, in a
+cell, until an input it reads changes, or worked out again at each read, is the struct's
+`memoize`, one of its implementation settings, which a struct writes in one field, `build`:
+`Memoize` or `Recompute`. A setting changes what the Rust costs, never what it gives. A
+struct that says none leaves the choice to the postlude
+([The prelude](../library/prelude.md)), which keeps a walk of a list or a text made, and works
+a few operations on numbers out again (a cell costs about as much as they do). A text, a
+list or a struct Rust is lent is always kept, to be lent.
+
+```graph
+App: { n: Int32, m: Int32, double: n * 2, total: double + m, label: f"{n} items" };
+export App;
+App: { build: { memoize: Memoize } };  // later, by hand or by a profiler
+```
+
+`build` is said to the compiler: it is not an output, and Rust has no getter for it.
+
 Values known when the program is compiled are worked out then: by this compiler, or by
 Rust `const` code it writes, which Rust runs in a `const {}` block. Which of the two is
 the compiler's choice; the answer is the same.

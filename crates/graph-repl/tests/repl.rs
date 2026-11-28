@@ -370,8 +370,8 @@ fn completes_and_answers_in_the_holes_of_a_text() {
     ] {
         assert_eq!(r.complete(line, line.len()).1, ["width"], "{line}");
     }
-    // (the prelude's `power` is the one name of the library starting so)
-    assert_eq!(r.complete("f\"{a} {p", 8).1, ["power"]);
+    // (`p` itself is written whole; the library's `postlude` and `power` are the other names)
+    assert_eq!(r.complete("f\"{a} {p", 8).1, ["postlude", "power"]);
     assert!(r
         .complete("f\"{a} {spl", 10)
         .1

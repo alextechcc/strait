@@ -52,7 +52,7 @@ use std::rc::Rc;
 
 /// The library's statements, in the book's notation: `prelude.graph`, then the event system,
 /// `events.graph` (one library, read as one text).
-pub const LIBRARY_SOURCE: &str = concat!(include_str!("prelude.graph"), include_str!("events.graph"));
+pub const LIBRARY_SOURCE: &str = concat!(include_str!("graphlang.graph"), include_str!("events.graph"));
 
 thread_local! {
     /// `LIBRARY_SOURCE` read: it is the same text for every program, so it is read once in a

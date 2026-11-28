@@ -29,27 +29,17 @@ REPL shows `match "my_counter" == topic_filter { … }`. What is left to build:
 
 ## One root file: `graphlang.graph`
 
-Replace the prelude and the postlude with one file that wraps every program:
+Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the prelude,
+`include "main.graph" as main;` (the program as one struct, its own values) and the postlude
+(`postlude: { … }`), with the first pass, `memoize` (`postlude.keeping`). Left:
 
-```graph
-// graphlang.graph
-… everything the prelude has today …
-program: include "main.graph" as program_file;   // the app, as one struct
-sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s.events_out];
-… what the postlude would read (question 79's export and mode data) …
-```
-
-- The event system is in it from the start (built as `events.graph`, read after the
-  prelude as one library: `Receiver`, `Sender`, `Watch`, `When`, `Machine`, the log), and
-  `In`/`Out` for the Rust interface. One file for now; split later into builtin modules it
-  includes (`types.graph`, `events.graph`, …).
-- No stages: the language has no order, so "before" and "after" were never real.
-- The library can read the program: `Receiver`, the collector and `program` are names in
-  one file.
-- To settle while building: (1) `main.graph` sees the names around it, so reading `sent`
-  from the app needs a lint (or a scope it cannot reach); (2) the `Sound` rule the compiler
-  applies to every struct today is written on the include instead, so it is visible;
-  (3) targets differ by the libraries `main.graph` includes (`html.graph`), not by the root.
+- The three points, recommended in DESIGN_OPTIMIZER.md section 2 and questions 110 to 112:
+  a lint when a program reads `main` or `postlude`; the `Sound` rule said on the include
+  (`include "main.graph" as main: Sound;`) instead of found by its name; libraries adding
+  passes (question 47).
+- `events.graph` as an `include` of `graphlang.graph` once the library's files are split.
+- The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
+  the mode and pass switches, warnings from passes, `LRU`.
 
 ## Optimizer passes in the language (design: DESIGN_OPTIMIZER.md, agent `opt-passes`)
 
