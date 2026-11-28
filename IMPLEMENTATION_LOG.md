@@ -3392,13 +3392,20 @@ compiler's sections binary), then:
 - **Two tiers.** A slow check is a test in a module named `slow` (in the file it belongs
   with), `#[ignore = "slow: the full tier"]`: the fast tier, `cargo test --workspace`, counts
   it as ignored; the full tier adds `cargo test --workspace -- --ignored slow::`, which runs
-  exactly those (84 tests: rustc builds of runner cells and `no_std`, every example through
+  exactly those (85 tests: rustc builds of runner cells and `no_std`, every example through
   every pane, the speed budgets, `work_without_end_stops_with_e_too_big`, TodoMVC sessions,
   the assistant's timeouts, the events agreement scenarios). Every feature keeps a quick test
   in the fast tier. README, "Tests", says how to choose.
 
-Measured with the caps of `CLAUDE.md` (`-j 2`, 3 GB): the fast tier runs in 22.5 s at
-`--test-threads=2` and 9.9 s at 8 (1704 tests); the slow checks in 160 s. Building the tests
-after touching the compiler took 39 s before and 21 s after. `every_notebook_has_its_program_beside_it`
-fails on the branch as it was merged (two notebooks' programs out of date), not because of
-this work.
+Measured with the caps of `CLAUDE.md` (`-j 2`, 3 GB), wall clock:
+
+| | before | after |
+|---|---|---|
+| building the tests from nothing | 234 s | 251 s (the optimized dependencies, once) |
+| building them again after touching the compiler | 39 s | 21 s |
+| the fast tier at `--test-threads=2` | 432 s (everything) | 22.6 s (1715 tests) |
+| the fast tier at `--test-threads=8` | | 9.9 s |
+| the slow checks at `--test-threads=2` | | 160 s (85 tests) |
+
+What keeps the fast tier above ten seconds at two threads is the evaluator's ordinary work,
+spread over 1700 tests (a median test of the sections takes 4 ms, html.graph's take 0.3 s).
