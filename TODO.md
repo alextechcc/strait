@@ -63,6 +63,29 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - Build and test in full; update DESIGN_EVENTS.md, the book's events chapter, examples (a debounced
   search box, a throttled pointer trail, batched readings), and the explainer page.
 
+## no_std and no allocator (designer, 2026-11-28)
+
+- Every program must be buildable for `no_std` with no allocator. Anything that allocates must be
+  customisable or refinable (a `build` setting, a narrower set, a bound), never fixed in the generator.
+- **Event lists stay conceptually unbounded** (an input is every event so far). What is real is what
+  the program reads: the keep policy keeps only that (a count, the newest, `xs[0..100]` as a fixed
+  ring, a fold's state). So the illusion holds: a program never says "at most 10 queued"; it says
+  what it reads, and storage follows. On no_std, reading the whole list (`W-KEEPS-ALL`) is an error,
+  not a warning, with a fix that changes what is read (`xs[0..10]`), not a storage knob that would
+  silently drop events.
+- **Two kinds of memory to keep apart:** (1) history kept for reading: decided by reads, as above;
+  (2) events in flight: the run's cascade (events sent inside a run, not yet handled) and the host's
+  inbox. (2) is real and needs a bound on no_std: the generator works out the largest cascade when it
+  can, else a `build` setting (e.g. `build.max_in_flight`) bounds it, and going past it is the
+  existing `E-EVENTS-LIMIT` error from `handle`, never a silent drop. The host's inbox is the host's
+  (its channel); the generated `App` takes one event at a time.
+- Other allocations to make refinable: texts (`String` → a fixed-capacity text when the set bounds
+  its length), lists in values (`Vec` → arrays/`heapless` when a set bounds them, as `[UInt16; <= 8]`
+  already becomes a pool), `OrderedMap` rows (a fixed table when the keys are bounded), `Out` vectors
+  from `handle` (a bounded buffer or a callback), rationals (`BigRational` → `Ratio<i64>` when bounded).
+- Target: a no_std build of the sensor and the thermostat as checked examples (the book's sensor
+  chapter already keeps a window of eight in a fixed pool).
+
 ## Optimizer passes in the language (design: DESIGN_OPTIMIZER.md, agent `opt-passes`)
 
 - **Configurable:** passes are chosen and tuned by the program (per mode, per definition), as
