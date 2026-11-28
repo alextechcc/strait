@@ -14,6 +14,12 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.graph-codegen]
 opt-level = 2
+# The libraries the compiler leans on are optimized too: exact numbers (`num-bigint`), the
+# parser's tokens (`proc-macro2`), the automata of `r"…"` sets (`regex-automata`), … In a debug
+# build without this, `BigUint`'s shifts and gcd took most of the time of a small program's
+# evaluation (every test, and every `graph!` expansion, pays it). They are built once.
+[profile.dev.package."*"]
+opt-level = 2
 
 [workspace.dependencies]
 proc-macro2 = { version = "1", features = ["span-locations"] }
