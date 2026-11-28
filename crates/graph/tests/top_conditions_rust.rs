@@ -36,7 +36,7 @@ fn a_condition_at_the_top_narrows_in_rust_as_in_the_evaluator() {
         let g = top::Fib::new(top::FibInputs { n });
         let src = format!("{TOP}x: (Fib: {{ n: {n} }}).out;");
         assert_eq!(g.out().to_string(), support::value(&src, "x"), "{n}");
-        assert_eq!(g.out(), n * 2);
+        assert_eq!(i64::from(g.out()), i64::from(n) * 2);
     }
 }
 
@@ -46,6 +46,6 @@ fn a_condition_in_braces_narrows_in_rust_as_in_the_evaluator() {
         let g = braces::Fib::new(braces::FibInputs { n });
         let src = format!("{BRACES}x: (Fib: {{ n: {n} }}).out;");
         assert_eq!(g.out().to_string(), support::value(&src, "x"), "{n}");
-        assert_eq!(g.out(), n);
+        assert_eq!(i64::from(g.out()), i64::from(n));
     }
 }

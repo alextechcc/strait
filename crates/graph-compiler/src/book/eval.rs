@@ -3192,17 +3192,21 @@ impl Ev {
         }
         let field = self.get_field(v.clone(), &f.name, f.span)?;
         let given = if rest.is_empty() {
-            if !field.is_never() && self.meet(field.clone(), x.clone(), c.span)?.is_never() {
-                let ast::Left::Condition(l) = &c.left else { unreachable!() };
-                let why = match self.short_value(&field) {
-                    Some(s) => format!(": {} is `{s}`, but it needs to be in the set {}", quoted(l), quoted(&c.right)),
-                    None => format!(": {} and {} have nothing in common", quoted(l), quoted(&c.right)),
-                };
-                return err(
-                    "E-NEVER",
-                    c.span,
-                    format!("the condition `{}` does not hold{why}", super::condition_text(c)),
-                );
+            if !field.is_never() {
+                let m = self.meet(field.clone(), x.clone(), c.span)?;
+                if let Some(at) = self.leaves_nothing(&m, &x, 0) {
+                    let ast::Left::Condition(l) = &c.left else { unreachable!() };
+                    let why = match (at.is_empty(), self.short_value(&field)) {
+                        (true, Some(s)) => format!(": {} is `{s}`, but it needs to be in the set {}", quoted(l), quoted(&c.right)),
+                        (true, None) => format!(": {} and {} have nothing in common", quoted(l), quoted(&c.right)),
+                        (false, _) => format!(": it leaves `{}{at}` with no value", l),
+                    };
+                    return err(
+                        "E-NEVER",
+                        c.span,
+                        format!("the condition `{}` does not hold{why}", super::condition_text(c)),
+                    );
+                }
             }
             x
         } else {
@@ -3217,6 +3221,36 @@ impl Ev {
             &self.made,
         ));
         Ok(Some(self.meet(v, piece, c.span)?))
+    }
+
+    /// Where `m`, a field met with the struct `x` a condition gives it, has no value: `""`
+    /// for `m` itself, `.f.g` for a field the braces of `x` write, read as far as `x` says.
+    fn leaves_nothing(&mut self, m: &V, x: &V, depth: usize) -> Option<String> {
+        if m.is_never() {
+            return Some(String::new());
+        }
+        let (V::Struct(_), V::Struct(xs)) = (m, x) else {
+            return None;
+        };
+        if depth > 16 {
+            return None;
+        }
+        for n in xs.fields() {
+            self.lenient += 1;
+            let fm = self.get_field(m.clone(), &n, Span::call_site());
+            let fx = self.get_field(x.clone(), &n, Span::call_site());
+            self.lenient -= 1;
+            match (fm, fx) {
+                (Err(e), _) if e.code == "E-NEVER" => return Some(format!(".{n}")),
+                (Ok(fm), Ok(fx)) => {
+                    if let Some(at) = self.leaves_nothing(&fm, &fx, depth + 1) {
+                        return Some(format!(".{n}{at}"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// The conditions of a struct value, each worked out in its own piece's scope.

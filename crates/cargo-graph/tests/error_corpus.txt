@@ -509,6 +509,31 @@ error[E-NEVER]: the condition `used <= limit: true` does not hold: `used <= limi
   | ^^^^^^^^^^^^^^^^^^^
 
 
+## condition on a path leaves nothing
+
+Rect: { w: Int32, h: Int32, area: w * h };
+r: Rect: { w: 3, h: 4 };
+r.area: 13;
+
+error[E-NEVER]: the condition `r.area: 13` does not hold: `r.area` is `12`, but it needs to be in the set `13`
+ --> program.graph:3:1
+  |
+3 | r.area: 13;
+  | ^^^^^^^^^^
+
+
+## condition that cannot be seen to hold
+
+b: Int32;
+b + 1: 10;
+
+error[E-NEVER]: the compiler cannot see that the condition `b + 1: 10` holds
+ --> program.graph:2:1
+  |
+2 | b + 1: 10;
+  | ^^^^^^^^^
+
+
 ## a rule refuses a field
 
 Deep: { k: (Int: > 5) | Deep for k in Str };
