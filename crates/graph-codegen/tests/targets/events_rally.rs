@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 pub const PROGRAM: &str = r#"Ball: { id, n: Int };
 left: EventHandler: {
     id,
-    receive: Ball,
+    receive: None | Ball,
     send: match receive {
         b: Ball => match b.n > 0 { true => Ball: { to: right, n: b.n - 1 }, false => None },
         None    => None,
@@ -27,7 +27,7 @@ left: EventHandler: {
 };
 right: EventHandler: {
     id,
-    receive: Ball,
+    receive: None | Ball,
     send: match receive {
         b: Ball => match b.n > 0 { true => Ball: { to: left, n: b.n - 1 }, false => None },
         None    => None,

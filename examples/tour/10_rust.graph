@@ -41,7 +41,7 @@ screen: Entity: { id };                   // outside the program: where Rust sho
 
 /// A count of clicks, from 0 to 99 and round again.
 Counter: EventHandler: {
-    receive: Click,
+    receive: None | Click,
     count:   received.len % 100,
     big:     count > 50,
     send:    match receive { None => None, _ => Shown: { to: screen, count, big } },

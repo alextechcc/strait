@@ -331,7 +331,12 @@ impl Ev {
             match st {
                 State::Full => {}
                 State::Empty(why) => {
-                    return Ok(State::Empty(if why.starts_with("its field") {
+                    // (why a field it read is empty, when that was said: a thing's `receive`
+                    // before its first event, which its other fields are worked out from)
+                    let said = self.field_said(sv, &f, true);
+                    return Ok(State::Empty(if let Some((g, said)) = said {
+                        format!("its field `{g}` is empty: {said}")
+                    } else if why.starts_with("its field") {
                         format!("its field `{f}` is empty ({why})")
                     } else {
                         format!("its field `{f}` is empty")

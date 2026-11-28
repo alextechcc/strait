@@ -8,7 +8,7 @@
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Typed: { id, text: Str };
-Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text, None => "" } };
+Field: EventHandler: { receive: None | Typed, text: match receive { t: Typed => t.text, None => "" } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };

@@ -1,6 +1,6 @@
 Reading: { id, value: F64 };
 ExpFilter: EventHandler: {
-    receive:   Reading,
+    receive:   None | Reading,
     smoothing: F64,
     initial:   F64,
     value: match receive {
