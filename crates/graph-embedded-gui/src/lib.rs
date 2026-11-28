@@ -1,7 +1,10 @@
 //! Replays typed display commands through embedded-graphics.
 //!
 //! Use [paint] to replay clipped regions on a retained RGB565 target. Run the compiled
-//! Graphlang demo with `cargo run -p graph-embedded-gui --features desktop`.
+//! Graphlang demo with `cargo run -p graph-embedded-gui --features desktop`. Nothing here
+//! needs `std` or an allocator.
+
+#![no_std]
 
 use embedded_graphics::{
     draw_target::{DrawTarget, DrawTargetExt},

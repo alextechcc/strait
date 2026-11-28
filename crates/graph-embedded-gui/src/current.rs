@@ -20,7 +20,11 @@ const _: [&str; 4] = [
 mod model {
     use super::graph;
 
-    graph! { include "current-native.graph"; }
+    graph! {
+        include "current-native.graph";
+
+        export initial_current;
+    }
 }
 
 mod layout {
@@ -58,7 +62,9 @@ mod layout {
     }
 }
 
-pub(crate) use model::{initial_current, App, In, Out, To};
+#[cfg(test)]
+pub(crate) use model::Out;
+pub(crate) use model::{initial_current, App, CurrentSample, Draw, In, Outputs, Repaint};
 
 const fn rectangle(bounds: layout::PixelBounds) -> Rectangle {
     Rectangle::new(
@@ -149,36 +155,76 @@ fn paint_run<D: DrawTarget<Color = Rgb565>>(
     paint(display, &[Region { clip, commands }])
 }
 
-/// Replay the app's draw events and return the number of regions and pixels painted.
-pub(crate) fn paint_events<D: DrawTarget<Color = Rgb565>>(
+/// Paint one `Draw` the app sent and return the number of regions and pixels painted.
+pub(crate) fn paint_draw<D: DrawTarget<Color = Rgb565>>(
     display: &mut D,
-    events: &[Out],
+    draw: &Draw,
 ) -> Result<(usize, u64), D::Error> {
-    let mut regions = 0;
-    let mut pixels = 0;
-    for Out::Draw { previous, text } in events {
-        let Some(previous) = previous else {
-            let area = paint_frame(display, VIEWPORT, text)?;
+    let Draw { previous, text } = draw;
+    let Some(previous) = previous else {
+        let area = paint_frame(display, VIEWPORT, text)?;
+        return Ok((usize::from(area != 0), area));
+    };
+
+    // The app formats an ASCII integer and a fixed suffix. Treat cells vacated by a
+    // shorter readout as spaces. The final extra cell closes any trailing run.
+    let (mut regions, mut pixels) = (0, 0);
+    let cells = previous.len().max(text.len());
+    let mut start = None;
+    for cell in 0..=cells {
+        let old = previous.as_bytes().get(cell).copied().unwrap_or(b' ');
+        let new = text.as_bytes().get(cell).copied().unwrap_or(b' ');
+        if old != new {
+            start.get_or_insert(cell);
+        } else if let Some(start) = start.take() {
+            let area = paint_run(display, text, start, cell)?;
             regions += usize::from(area != 0);
             pixels += area;
-            continue;
-        };
-
-        // The app formats an ASCII integer and a fixed suffix. Treat cells vacated by a
-        // shorter readout as spaces. The final extra cell closes any trailing run.
-        let cells = previous.len().max(text.len());
-        let mut start = None;
-        for cell in 0..=cells {
-            let old = previous.as_bytes().get(cell).copied().unwrap_or(b' ');
-            let new = text.as_bytes().get(cell).copied().unwrap_or(b' ');
-            if old != new {
-                start.get_or_insert(cell);
-            } else if let Some(start) = start.take() {
-                let area = paint_run(display, text, start, cell)?;
-                regions += usize::from(area != 0);
-                pixels += area;
-            }
         }
     }
     Ok((regions, pixels))
+}
+
+/// The display, as the program's outside thing `display`: each `Draw` the app sends is
+/// painted as it is sent. It counts what it painted, and keeps the first error the display
+/// gave (after which it paints nothing more).
+pub(crate) struct Panel<'d, D: DrawTarget<Color = Rgb565>> {
+    display: &'d mut D,
+    regions: usize,
+    pixels: u64,
+    error: Option<D::Error>,
+}
+
+impl<'d, D: DrawTarget<Color = Rgb565>> Panel<'d, D> {
+    pub(crate) fn new(display: &'d mut D) -> Self {
+        Self {
+            display,
+            regions: 0,
+            pixels: 0,
+            error: None,
+        }
+    }
+
+    /// The regions and pixels painted, or the display's first error.
+    pub(crate) fn finish(self) -> Result<(usize, u64), D::Error> {
+        match self.error {
+            Some(error) => Err(error),
+            None => Ok((self.regions, self.pixels)),
+        }
+    }
+}
+
+impl<D: DrawTarget<Color = Rgb565>> Outputs for Panel<'_, D> {
+    fn draw(&mut self, e: Draw) {
+        if self.error.is_some() {
+            return;
+        }
+        match paint_draw(self.display, &e) {
+            Ok((regions, pixels)) => {
+                self.regions += regions;
+                self.pixels += pixels;
+            }
+            Err(error) => self.error = Some(error),
+        }
+    }
 }

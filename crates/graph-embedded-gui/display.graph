@@ -239,48 +239,43 @@ paint_region: {
     },
 };
 
-SceneChanged: { id, old: List | None, new: List };
-Repaint:      { id };
-Draw:         { id, regions: List };
+Repaint: { id };
+Draw:    { id, regions: List };
 
-/// A display with a fixed viewport and background. The initial watch paints the viewport.
-/// Later changes to `view` repaint dirty regions. A `Repaint` sent to the screen paints it whole.
-Screen: Receiver: Sender: {
+/// A display with a fixed viewport and background, an `EventHandler` that sends `target`
+/// what to paint. It watches its paint list (`items`): the first look, with nothing before
+/// it, paints the viewport whole; each later change repaints the dirty regions. A `Repaint`
+/// sent to the screen paints it whole.
+Screen: EventHandler: {
     viewport:   Rect,
     background: Rgb565,
     target:     Entity,
     view:       List,
     items:      (paint_list: { view }).items,
-    watch:      Watch: { value: items, on_change: SceneChanged },
-    events_out: match events_in[-1] {
-        _: Repaint => [Draw: {
-            to:      target,
-            regions: [(paint_region: { clip: viewport, background, items }).region],
-        }],
-        change: SceneChanged => match change.old {
-            None => [Draw: {
-                to: target,
-                regions: [(paint_region: {
-                    clip: viewport,
-                    background,
-                    items: change.new,
-                }).region],
-            }],
+    whole: Draw: {
+        to:      target,
+        regions: [(paint_region: { clip: viewport, background, items }).region],
+    },
+    receive: Repaint | (Changed: { of: items }),
+    send: match receive {
+        _: Repaint => whole,
+        change: Changed => match change.old {
+            None => whole,
             before: List => match (damage: {
                 before,
                 after: change.new,
                 viewport,
             }).regions {
-                [] => [],
-                dirty => [Draw: {
+                [] => None,
+                dirty => Draw: {
                     to: target,
                     regions: [
                         (paint_region: { clip, background, items: change.new }).region
                         for clip in dirty
                     ],
-                }],
+                },
             },
         },
-        _ => [],
+        _ => None,
     },
 };

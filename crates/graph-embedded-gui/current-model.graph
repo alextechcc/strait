@@ -1,12 +1,17 @@
+//! The current sensor's kinds, shared by `current.graph` (the generic display, on the
+//! evaluator) and `current-native.graph` (compiled by `graph!`). Each program makes its own
+//! `sensor: CurrentSensor: { id }`.
+
 initial_current: 0;
 
+/// A reading of the sensor, in milliamps.
 CurrentSample: { id, milliamps: Int32 };
-CurrentSensor: Machine: {
-    on: [CurrentSample],
-    { current: Int32 }: match event {
-        Init                  => { current: initial_current },
-        sample: CurrentSample => { current: sample.milliamps },
+
+/// The current the sensor read last: `initial_current` before any reading.
+CurrentSensor: EventHandler: {
+    receive: CurrentSample,
+    current: match receive {
+        None                  => initial_current,
+        sample: CurrentSample => sample.milliamps,
     },
 };
-sensor:  CurrentSensor: Receiver: { id };
-display: Entity: { id };

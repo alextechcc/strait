@@ -2,8 +2,8 @@
 
 mod current;
 
-use current::{initial_current, paint_events, App, In, Out, To, VIEWPORT};
-use embedded_graphics::{geometry::Point, pixelcolor::Rgb565};
+use current::{initial_current, App, CurrentSample, In, Panel, Repaint, VIEWPORT};
+use embedded_graphics::{draw_target::DrawTarget, geometry::Point, pixelcolor::Rgb565};
 use embedded_graphics_simulator::{
     sdl2::Keycode, OutputSettingsBuilder, SimulatorDisplay, SimulatorEvent, Window,
 };
@@ -12,20 +12,30 @@ use std::{error::Error, thread, time::Duration};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn start() -> Result<(App, SimulatorDisplay<Rgb565>)> {
-    let (app, startup) = App::new();
     if VIEWPORT.top_left != Point::zero() || VIEWPORT.is_zero_sized() {
         return Err("expected a nonempty viewport starting at (0, 0)".into());
     }
+    let mut app = App::new();
     let mut display = SimulatorDisplay::new(VIEWPORT.size);
-    paint_events(&mut display, &startup)?;
+    let mut panel = Panel::new(&mut display);
+    app.start(&mut panel);
+    panel.finish()?;
     Ok((app, display))
 }
 
-fn sample(app: &mut App, milliamps: i32) -> Vec<Out> {
-    app.handle(In::CurrentSample {
-        to: To::Sensor,
-        milliamps,
-    })
+/// Hand `e` in, painting what the app sends on `display`: the regions and pixels painted.
+fn handle<D: DrawTarget<Color = Rgb565>>(
+    app: &mut App,
+    display: &mut D,
+    e: In,
+) -> std::result::Result<(usize, u64), D::Error> {
+    let mut panel = Panel::new(display);
+    app.handle(e, &mut panel);
+    panel.finish()
+}
+
+fn sample(milliamps: i32) -> In {
+    In::Sensor(CurrentSample { milliamps })
 }
 
 fn main() -> Result<()> {
@@ -33,7 +43,7 @@ fn main() -> Result<()> {
     let settings = OutputSettingsBuilder::new().scale(4).build();
     let mut window = Window::new("Graphlang current sensor", &settings);
     window.update(&display);
-    println!("1: 125 mA   2: 129 mA   3: 9 mA   Up/Down: +/-1 mA   Esc: quit");
+    println!("1: 125 mA   2: 129 mA   3: 9 mA   Up/Down: +/-1 mA   R: repaint   Esc: quit");
 
     let mut current = initial_current;
     loop {
@@ -47,6 +57,14 @@ fn main() -> Result<()> {
                 } => {
                     return Ok(());
                 }
+                SimulatorEvent::KeyDown {
+                    keycode: Keycode::R,
+                    ..
+                } => {
+                    let (regions, pixels) = handle(&mut app, &mut display, In::Screen(Repaint))?;
+                    println!("repaint | {regions} region(s), {pixels} px");
+                    changed |= pixels != 0;
+                }
                 SimulatorEvent::KeyDown { keycode, .. } => {
                     current = match keycode {
                         Keycode::Num1 => 125,
@@ -56,8 +74,7 @@ fn main() -> Result<()> {
                         Keycode::Down => current.saturating_sub(1),
                         _ => continue,
                     };
-                    let events = sample(&mut app, current);
-                    let (regions, pixels) = paint_events(&mut display, &events)?;
+                    let (regions, pixels) = handle(&mut app, &mut display, sample(current))?;
                     println!("{current} mA | {regions} dirty region(s), {pixels} px");
                     changed |= pixels != 0;
                 }
@@ -74,22 +91,35 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::current::{Draw, Out};
     use embedded_graphics::geometry::OriginDimensions;
 
+    /// What the app sends for `e`, as values.
+    fn sent(app: &mut App, e: In) -> Vec<Out> {
+        let mut out = Vec::new();
+        app.handle(e, &mut |o| out.push(o));
+        out
+    }
+
+    fn draw(previous: Option<&str>, text: &str) -> Out {
+        Out::Draw(Draw {
+            previous: previous.map(str::to_string),
+            text: text.to_string(),
+        })
+    }
+
+    /// The first look draws the whole readout; each change of the current draws the old and
+    /// new text, a reading that changes nothing draws nothing, and `Repaint` the whole frame.
     #[test]
-    fn direct_scene_change_matches_the_watch_output() {
-        let (mut watched, _) = App::new();
-        let (mut direct, _) = App::new();
-        let old = initial_current;
-        let new = 125;
-        assert_eq!(
-            sample(&mut watched, new),
-            direct.handle(In::CurrentChanged {
-                to: To::Screen,
-                old: Some(old),
-                new,
-            })
-        );
+    fn samples_send_the_readouts_drawing_commands() {
+        let mut app = App::new();
+        let mut first = Vec::new();
+        app.start(&mut |o| first.push(o));
+        assert_eq!(first, [draw(None, &format!("{initial_current} mA"))]);
+        assert_eq!(sent(&mut app, sample(125)), [draw(Some("0 mA"), "125 mA")]);
+        assert_eq!(sent(&mut app, sample(125)), []);
+        assert_eq!(sent(&mut app, sample(-9)), [draw(Some("125 mA"), "-9 mA")]);
+        assert_eq!(sent(&mut app, In::Screen(Repaint)), [draw(None, "-9 mA")]);
     }
 
     #[test]
@@ -104,18 +134,15 @@ mod tests {
             (92349, 2, 120),
             (i32::MIN, 4, 660),
         ] {
-            let events = sample(&mut app, reading);
-            assert_eq!(events.is_empty(), expected_pixels == 0);
             assert_eq!(
-                paint_events(&mut display, &events)?,
+                handle(&mut app, &mut display, sample(reading))?,
                 (expected_regions, expected_pixels),
                 "wrong damage for {reading} mA"
             );
 
-            let events = app.handle(In::Repaint { to: To::Screen });
             let mut full = SimulatorDisplay::new(display.size());
             assert_eq!(
-                paint_events(&mut full, &events)?,
+                handle(&mut app, &mut full, In::Screen(Repaint))?,
                 (
                     1,
                     u64::from(VIEWPORT.size.width) * u64::from(VIEWPORT.size.height)

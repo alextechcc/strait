@@ -4,29 +4,31 @@
 include "current-model.graph";
 include "current-layout.graph";
 
-export initial_current;
+sensor:  CurrentSensor: { id };
+display: Entity: { id };
 
-CurrentChanged: { id, old: Int32 | None, new: Int32 };
-Repaint:        { id };
-Draw:           { id, previous: Str | None, text: Str };
+Repaint: { id };
+Draw:    { id, previous: Str | None, text: Str };
 
-screen: Receiver: Sender: {
+/// Sends the display the readout each time the sensor's current changes (the first look,
+/// with nothing before it, is a full frame), and a full frame when asked to repaint.
+screen: EventHandler: {
     id,
-    watch: Watch: { value: sensor.current, on_change: CurrentChanged },
-    events_out: match events_in[-1] {
-        change: CurrentChanged => [Draw: {
+    receive: Repaint | (Changed: { of: sensor.current }),
+    send: match receive {
+        change: Changed => Draw: {
             to: display,
             previous: match change.old {
-                None => None,
-                _    => (current_label: { milliamps: change.old ?? initial_current }).text,
+                None       => None,
+                old: Int32 => (current_label: { milliamps: old }).text,
             },
             text: (current_label: { milliamps: change.new }).text,
-        }],
-        _: Repaint => [Draw: {
-            to: display,
+        },
+        _: Repaint => Draw: {
+            to:       display,
             previous: None,
-            text: (current_label: { milliamps: sensor.current }).text,
-        }],
-        _ => [],
+            text:     (current_label: { milliamps: sensor.current }).text,
+        },
+        _ => None,
     },
 };
