@@ -7,3 +7,5 @@ description = "A UI library for the graph language: HTML primitives, a renderer,
 [dependencies]
 # a program on events (`run`) runs on the language's evaluator
 graph-compiler.workspace = true
+# paths through ids and `Listen`, shared by every host
+graph-runtime.workspace = true

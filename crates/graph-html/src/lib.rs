@@ -17,14 +17,19 @@
 //!   in a browser.
 //! - [`run`]: a program on events with the pages it shows ([`run::Running`]): what each page
 //!   is sent (a `Patch`, as [`patch::Command`]s), and the event a browser reports (a click
-//!   on an element, found in the page as it is now and handed in).
+//!   on an element, found in the page as it is now and handed in), on the evaluator.
+//! - [`app`]: the browser as a host for a program written as Rust: [`BrowserApp`], which the
+//!   generator implements (`LISTEN` and the routing from an element's path to its thing),
+//!   and [`serve`], the loop (a page app's whole `main`).
 
+pub mod app;
 pub mod assets;
 pub mod commands;
 pub mod patch;
 pub mod run;
 
-pub use run::{BrowserEvent, OnThread, Out, Running};
+pub use app::{serve, serve_with, BrowserApp, BrowserEvent, ElementCommand, Listen, Step};
+pub use run::{OnThread, Out, Running};
 
 /// Writes `s` escaped for HTML: `&`, `<`, `>` and `"` as the library's `esc` writes them
 /// (`tests/html_graph.rs` checks that the two agree), and `'` as `&#39;`.
