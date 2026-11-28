@@ -319,8 +319,8 @@ fn s4_taking_apart_inside_braces() {
     let t = "T: { { a: Int32, b: Int32 }: { a: 1, b: 2 }, c: a + b };  // T is { a: 1, b: 2, c: 3 }\n";
     shows(t, "T", "{ a: 1, b: 2, c: 3 }");
     let frame = "\
-Square: { side: Int32 };
-Rect:   { w: Int32, h: Int32 };
+Square: { id, side: Int32 };
+Rect:   { id, w: Int32, h: Int32 };
 Frame: {
     shape: Square | Rect,
     { w: Int32, h: Int32 }: match shape {
@@ -1692,7 +1692,6 @@ fn s11_the_units_library_is_the_book() {
 }
 
 #[test]
-#[ignore = "waits for the book's sensor chapter to move to the new events design"]
 fn s14_the_sensor_is_the_example_and_builds() {
     let pages = chapter("sensor");
     let pages: Vec<&str> = pages.iter().map(String::as_str).collect();

@@ -129,8 +129,8 @@ whole value, and the fields are taken apart from it once. Here a frame's width a
 from a square or a rectangle:
 
 ```graph
-Square: { side: Int32 };
-Rect:   { w: Int32, h: Int32 };
+Square: { id, side: Int32 };
+Rect:   { id, w: Int32, h: Int32 };
 Frame: {
     shape: Square | Rect,
     { w: Int32, h: Int32 }: match shape {
