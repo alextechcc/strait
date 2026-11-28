@@ -451,15 +451,9 @@ impl Ev {
             // a field that holds a struct is empty when that struct is (at any depth); what
             // it says only about its own open fields narrows it, not its owner
             V::Struct(inner) => {
-                // (a program kept for a run of events: the value needed before with the same
-                // definition and values, which has its state already, `vol.rs`)
-                let twin;
-                let inner = if self.vol_on() {
-                    twin = self.twin(inner.clone(), span)?;
-                    &twin
-                } else {
-                    inner
-                };
+                // (not looked for among the values needed before, `twins.rs`: making a key
+                // works out the fields it is given, which costs more than the state does for
+                // a member of a list needed whole, a `Series`' `history` each round)
                 let key = self.definition_key(inner);
                 if let Some(found) = key.as_ref().and_then(|k| self.open_memo.get(k)) {
                     return Ok(match found {
