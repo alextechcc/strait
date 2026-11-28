@@ -1034,8 +1034,11 @@ impl Ev {
                     if skip.contains(f) || !lit.written.contains(f) {
                         continue;
                     }
+                    // (a name of the struct is one of its braces' or of any other piece of
+                    // it: `received` in the braces of `Todo: EventHandler: { … }` is
+                    // `EventHandler`'s field, so a field reading it is worked out from it)
                     let group_names = group.names.borrow();
-                    let is_one = |n: &str| group_names.contains(n) || lit.written.contains(n);
+                    let is_one = |n: &str| group_names.contains(n) || lit.written.contains(n) || sv.has(n);
                     for st in &lit.stmts {
                         match &st.left {
                             ast::Left::Pattern(ast::Pattern {
