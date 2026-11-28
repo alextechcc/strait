@@ -132,7 +132,18 @@ impl Ev {
         if self.combines_with_itself(sv) && !self.given_known(sv, span) {
             return unsupported(span, "a struct that combines with itself on values not known, as a run-time step");
         }
-        self.record_fields(sv, span)
+        // A copy of a value whose record is being made, inside that record (`history` of a
+        // value step by step holds copies of it, each holding copies again): the same, with no
+        // end, so it has no run-time form of its own either.
+        let keys = sv.lit_keys();
+        let copy = sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }));
+        if copy && self.recording.contains(&keys) {
+            return unsupported(span, "a copy of a value inside that value's record, as a run-time step");
+        }
+        self.recording.push(keys);
+        let r = self.record_fields(sv, span);
+        self.recording.pop();
+        r
     }
 
     fn record_fields(&mut self, sv: &Rc<StructV>, span: Span) -> R<TermId> {
@@ -597,6 +608,11 @@ impl Ev {
         if self.prove_in_arm(there) != V3::Yes {
             return Ok(None);
         }
+        self.range_member_at(&w, k)
+    }
+
+    /// The body of a kept walk of a range (`RangeWalk`) for the number `k`.
+    fn range_member_at(&mut self, w: &RangeWalk, k: num_rational::BigRational) -> R<Option<V>> {
         let f = w.f.get();
         let pattern = self.clause_pattern(&f.clauses[0]);
         let mut binds = Vec::new();

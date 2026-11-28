@@ -179,6 +179,104 @@ impl Ev {
         Ok(Some(self.input_value(InputId::Thing(id.clone(), f.to_string()), member)))
     }
 
+    /// Whether `sv` is made with the library's `EventHandler`.
+    pub(crate) fn handles_events_pub(&mut self, sv: &Rc<StructV>) -> bool {
+        self.handles_events(sv)
+    }
+
+    fn handles_events(&mut self, sv: &Rc<StructV>) -> bool {
+        let key = match self.handler_key {
+            Some(k) => k,
+            None => {
+                let k = super::events::library_literal(self, "EventHandler");
+                self.handler_key = Some(k);
+                k
+            }
+        };
+        key.is_some_and(|key| sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key)))
+    }
+
+    /// The `receive` of a value made with the library's `EventHandler`: what it hears is a
+    /// set nobody narrows to one value (the kinds it writes, `hearing`), an input narrowed at
+    /// each step to the event the step is about, the newest of its `steps` (`steps[0]`:
+    /// `None` before any). While the program runs the runtime narrows it so, as it gives
+    /// `received`; a value whose steps are given in the program (`(Door: { received: [Push]
+    /// }).state`) is narrowed the same way; one whose steps are not known (a definition
+    /// checked) is the newest of them when there is one, in what it hears, else `None`.
+    pub(crate) fn receive_field(&mut self, sv: &Rc<StructV>, f: &str) -> R<Option<V>> {
+        if f != "receive" || self.hearing.contains(&(Rc::as_ptr(sv) as usize)) || !self.handles_events(sv) {
+            return Ok(None);
+        }
+        let steps = self.field(sv, "steps", Span::call_site())?;
+        // steps not known when compiling: the newest when there is one (and then there is one
+        // step at least, as inside `[e, ..]`: what reads one step ago knows it is there), else
+        // `None`
+        if let V::Res(t, set) = &steps {
+            if let Some(member) = self.res_member_set(set) {
+                let lt = self.cx.len_term(*t);
+                let b = self.cx.d_bool.clone();
+                let z = self.cx.const_term(Value::int(0));
+                let some = self.cx.term(crate::cx::Term::Prim(crate::cx::Op::Lt, vec![z, lt]), b);
+                // (what it hears, where that is worked out: not for a copy of it, one step ago,
+                // nor while only the set a field says is asked)
+                let copy = sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }));
+                let hears = if copy || self.declare > 0 || self.residual > 0 || self.over_set > 0 { None } else { self.hearing(sv).ok() };
+                let member = match hears {
+                    Some(hears) if !super::events::watches(self, &hears)? => self.meet(member, hears, Span::call_site())?,
+                    _ => member,
+                };
+                let d = self.to_desc(&member);
+                let t1 = self.cx.index_term(*t, z, d);
+                let newest = self.view(t1, member)?;
+                let none = self.none_value();
+                return Ok(Some(self.choice(some, newest, none)));
+            }
+        }
+        let n = V::Val(Value::Num(crate::value::Rat::from_integer(0.into())));
+        Ok(Some(self.index(steps, n, Span::call_site())?))
+    }
+
+    /// What a value made with `EventHandler` hears: what its `receive` says (`Event`, narrowed
+    /// by the kinds the thing writes; the runtime finds the values it watches in it).
+    pub(crate) fn hearing(&mut self, sv: &Rc<StructV>) -> R<V> {
+        self.hearing.push(Rc::as_ptr(sv) as usize);
+        let r = self.field_statements(sv, "receive", Span::call_site(), false);
+        self.hearing.pop();
+        // (a set made of a list, `in parts`: the union of its members)
+        match r? {
+            V::Listed(l) => {
+                let ms = self.listed_members(&l, Span::call_site())?;
+                Ok(match self.list_items(&ms, Span::call_site())? {
+                    Some(items) => V::union(items),
+                    None => V::Listed(l),
+                })
+            }
+            other => Ok(other),
+        }
+    }
+
+    /// The `received` of a value made with `EventHandler`, when nothing narrows it to a list
+    /// (`said`, a set of lists): its members are what the thing hears. As an input, it takes
+    /// those events and no others. (Not for a copy of it, one step ago, nor where what it hears
+    /// is not worked out in full; nor for a thing that watches values, whose `Changed`s change
+    /// as it runs.)
+    pub(crate) fn received_field(&mut self, sv: &Rc<StructV>, f: &str, said: V) -> R<V> {
+        if f != "received" || !matches!(said, V::ListSet(_)) || !self.handles_events(sv) {
+            return Ok(said);
+        }
+        let copy = sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }));
+        if copy || self.declare > 0 || self.residual > 0 || self.over_set > 0 {
+            return Ok(said);
+        }
+        let Ok(hears) = self.hearing(sv) else { return Ok(said) };
+        if super::events::watches(self, &hears)? {
+            return Ok(said);
+        }
+        let V::ListSet(ls) = &said else { return Ok(said) };
+        let member = self.meet(ls.member.clone(), hears, Span::call_site())?;
+        Ok(V::ListSet(Rc::new(ListSetV { source: ls.source.clone(), member, source_name: ls.source_name.clone() })))
+    }
+
     /// The statement `i`, whose value is `v`, when it is a topic: what the runtime gives it.
     pub fn topic_value(&mut self, i: usize, v: &V) -> R<Option<V>> {
         if self.ins.is_none() || !matches!(v, V::ListSet(_)) {
@@ -231,7 +329,7 @@ impl Ev {
             let pending = ins.finding.is_some_and(|key| {
                 written.len() == 1
                     && written.contains("steps")
-                    && copied.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key))
+                    && copied.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key || Some(lit.key) == self.handler_key.flatten()))
                     && !copied.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }))
             });
             if pending {

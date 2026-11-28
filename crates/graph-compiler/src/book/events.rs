@@ -255,8 +255,11 @@ pub struct App {
     log: Vec<Entry>,
     /// How many events have gone inside (the next place).
     places: usize,
-    /// How many members each `EventMapping` had in its `each` when it last looked.
+    /// What each `EventHandler`'s `steps` were when it last looked.
     heard: HashMap<String, Heard>,
+    /// Each value watched with `Changed` (by the thing that watches it and the place of the
+    /// `Changed` in what it hears), as it was the last time the runtime looked.
+    watched: HashMap<String, Data>,
     /// What each `Recurrence` the runtime runs was at its last steps: its number of steps, and
     /// its fields as plain data.
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
@@ -283,8 +286,9 @@ fn events_error(message: String) -> Error {
 }
 
 impl App {
-    /// Starts the program written in `source`: it is compiled, and `Start` goes into `start`.
-    /// Gives the app and what the program sent at launch.
+    /// Starts the program written in `source`: it is compiled, and each `EventHandler` takes
+    /// its first look (`receive` is `None`), each value watched its first `Changed`. Gives the
+    /// app and what the program sent at launch.
     pub fn new(source: &str) -> Result<(App, Vec<Sent>), Error> {
         App::with_files(source, None, Files::Read)
     }
@@ -313,6 +317,7 @@ impl App {
             log: Vec::new(),
             places: 0,
             heard: HashMap::new(),
+            watched: HashMap::new(),
             pasts: HashMap::new(),
             known: Known::default(),
             limit: DEFAULT_LIMIT,
@@ -323,7 +328,7 @@ impl App {
         };
         // the program with no event yet: whatever does not build is found here
         app.program_at(0)?;
-        let out = app.hand_in("Start", &[], Some(Target::Input(InputId::Topic("start".into()))))?;
+        let out = app.run(0, true, "the start")?;
         Ok((app, out))
     }
 
@@ -478,27 +483,30 @@ impl App {
         };
         let start = self.log.len();
         self.push(entry);
+        self.run(start, false, &format!("the event handed in as `{event}`"))
+    }
+
+    /// Handles every event of the run from `start` on, and everything they cause, in order;
+    /// once nothing is left, each value watched that changed sends its `Changed`, and what
+    /// that causes is handled the same way. `first`: the program's first look, before any
+    /// event. Gives the events sent outside.
+    fn run(&mut self, start: usize, first: bool, what: &str) -> Result<Vec<Sent>, Error> {
+        if first {
+            self.look(0, None)?;
+        }
         let mut k = start;
-        let mut run_from = start;
         loop {
             while k < self.log.len() {
                 if self.log.len() - start > self.limit {
-                    return Err(self.too_many(start, event));
+                    return Err(self.too_many(start, what));
                 }
                 self.step(k)?;
                 k += 1;
             }
-            // a run that put an event inside ends with a `RunDone`, which starts another
-            // when it causes anything
-            if !self.log[run_from..].iter().any(|e| matches!(e.target, Target::Input(_))) {
-                break;
-            }
-            let done = self.runtime_event("RunDone", "runs")?;
-            self.push(done);
-            run_from = self.log.len();
-            self.step(k)?;
-            k += 1;
-            if self.log.len() == run_from {
+            // everything is handled: the values watched are looked at
+            let before = self.log.len();
+            self.watch()?;
+            if self.log.len() == before {
                 break;
             }
         }
@@ -535,24 +543,13 @@ impl App {
         self.log.push(e);
     }
 
-    /// The event the runtime adds (`RunDone`, `Start`): the library's kind, into the
-    /// library's topic.
-    fn runtime_event(&mut self, kind: &str, topic: &str) -> R<Entry> {
-        let n = self.log.len();
-        self.program_at(n)?;
-        let p = &self.at.as_ref().unwrap().1;
-        let h = p.eval_expr(kind, &[])?;
-        let event = p.request(|ev| data_of(ev, h.0.clone(), 0))?;
-        Ok(Entry { place: None, from: None, reply_to: None, event, target: Target::Input(InputId::Topic(topic.into())) })
-    }
-
-    fn too_many(&self, start: usize, what: &str) -> Error {
+    fn too_many(&self, start: usize, what_: &str) -> Error {
         let last: Vec<String> = self.log[self.log.len().saturating_sub(3)..].iter().map(|e| event_text(&e.event, None)).collect();
         Error::new(
             "E-EVENTS-LIMIT",
             sp(),
             format!(
-                "the event handed in as `{what}` caused more than {} events: a cascade that does not end (the last were {})",
+                "{what_} caused more than {} events: a cascade that does not end (the last were {})",
                 self.limit,
                 last.join(", ")
             ),
@@ -569,9 +566,9 @@ impl App {
         }
     }
 
-    /// Handles the event at `k`: each `EventMapping` whose `each` gained a member emits its `send`,
-    /// added to the run after everything already there; each `Recurrence` that took a step keeps
-    /// its fields as they are now.
+    /// Handles the event at `k`: each `EventHandler` whose `steps` gained a member takes a
+    /// step, and what it sends is added to the run after everything already there; each
+    /// `Recurrence` that took a step keeps its fields as they are now.
     fn step(&mut self, k: usize) -> R<()> {
         // an event no input the program has met takes, or one sent outside, changes nothing:
         // the program after it is the one before it
@@ -579,9 +576,15 @@ impl App {
             self.valid_to = k + 1;
             return Ok(());
         }
-        self.program_at(k + 1)?;
-        let (p_len, p) = self.at.take().unwrap();
         let place = self.log[k].place;
+        self.look(k + 1, place)
+    }
+
+    /// The program with the run's first `n` events looks: each `EventHandler` that took a step
+    /// (the event at `place`, `None` for the first look) sends what it sends.
+    fn look(&mut self, n: usize, place: Option<usize>) -> R<()> {
+        self.program_at(n)?;
+        let (p_len, p) = self.at.take().unwrap();
         let mut st = Stepping {
             heard: std::mem::take(&mut self.heard),
             pasts: std::mem::take(&mut self.pasts),
@@ -594,6 +597,27 @@ impl App {
         self.pasts = st.pasts;
         self.known = st.known;
         self.walked_once = true;
+        for e in r? {
+            self.push(e);
+        }
+        Ok(())
+    }
+
+    /// Once everything is handled: each value a thing watches (a `Changed` in what its
+    /// `receive` says, with `of` narrowed) that is not what it was the last time it was looked
+    /// at sends `Changed: { of, old, new }` into that thing's `received` (`old` is `None` the
+    /// first time).
+    fn watch(&mut self) -> R<()> {
+        let n = self.log.len();
+        self.program_at(n)?;
+        let (p_len, p) = self.at.take().unwrap();
+        let mut known = std::mem::take(&mut self.known);
+        let mut watched = std::mem::take(&mut self.watched);
+        let (walked, live_names, pasts) = (self.walked.as_ref().unwrap(), &self.live_names, &self.pasts);
+        let r = p.request(|ev| changes(ev, walked, live_names, pasts, &mut watched, &mut known));
+        self.at = Some((p_len, p));
+        self.known = known;
+        self.watched = watched;
         for e in r? {
             self.push(e);
         }
@@ -719,22 +743,22 @@ struct Stepping {
 }
 
 impl Stepping {
-    /// The step of the event at `place` (`None`: one the runtime handed in that went
-    /// outside), in the program just after it: the `EventMapping`s that answer, and the
-    /// `Recurrence`s that keep their fields. Gives the events sent.
+    /// The step of the event at `place` (`None`: the first look, before any event), in the
+    /// program just after it: the `EventHandler`s that take a step send, and the `Recurrence`s
+    /// keep their fields. Gives the events sent.
     fn run(&mut self, ev: &mut Ev, walked: &HashSet<String>, live_names: &HashSet<String>, place: Option<usize>) -> R<Vec<Entry>> {
         let (ons, series) = walk(ev, walked, live_names, &self.pasts)?;
         let mut sent = Vec::new();
         for on in &ons {
-            // the list whose new members it answers: `each`, or what its rate leaves of it
-            let each = one_field(ev, &on.value, "heard")?;
+            // what it steps over: `received`, or what its rate leaves of it
+            let steps = one_field(ev, &on.value, "steps")?;
             // a list of events has gained one when its newest is another (read alone: the
             // length of a list a rate leaves may need all of it worked out); any other list
             // (groups) when it is longer
-            let newest = ev.newest_place(&each)?;
+            let newest = ev.newest_place(&steps)?;
             let now = match newest {
                 Some(p) => Heard::Newest(p),
-                None => Heard::Len(list_len(ev, &each)?),
+                None => Heard::Len(list_len(ev, &steps)?),
             };
             let gained = match self.heard.insert(on.key.clone(), now) {
                 Some(Heard::Newest(b)) => newest != Some(b),
@@ -742,22 +766,41 @@ impl Stepping {
                     Heard::Len(n) => n > b,
                     Heard::Newest(_) => true,
                 },
-                // an `EventMapping` first met answers its newest only when that is this event: what
-                // came before it was there is not answered
-                None => place.is_some() && newest == place,
+                // first met: it looks once with nothing heard yet (`receive` is `None`), or
+                // takes the step of this event when it is its newest; what came before it was
+                // there is not answered
+                None => now == Heard::Len(0) || (place.is_some() && newest == place),
             };
             if !gained {
                 continue;
             }
+            // (`send` is there only when written)
+            let V::Struct(sv) = &on.value else { continue };
+            if !sv.has("send") {
+                continue;
+            }
             let send = one_field(ev, &on.value, "send")?;
             let send = ev.need(send, sp())?;
-            if let V::Val(t) = &send {
-                if ev.library_tag("None").is_some_and(|n| super::ops::same_value(t, &n)) {
+            let what = format!("`{}`'s `send`", on.key);
+            let events = match &send {
+                V::Val(t) if ev.library_tag("None").is_some_and(|n| super::ops::same_value(t, &n)) => continue,
+                V::List(_) | V::Gen(..) | V::Seq(_) => {
+                    let n = list_len(ev, &send)?;
+                    let mut xs = Vec::with_capacity(n);
+                    for i in 0..n {
+                        xs.push(ev.index(send.clone(), num(i), sp())?);
+                    }
+                    xs
+                }
+                _ => vec![send.clone()],
+            };
+            for e in events {
+                let e = ev.need(e, sp())?;
+                if matches!(&e, V::Val(t) if ev.library_tag("None").is_some_and(|n| super::ops::same_value(t, &n))) {
                     continue;
                 }
+                sent.push(entry_of(ev, e, on.thing.clone(), None, &mut self.known, &what)?);
             }
-            let e = entry_of(ev, send, on.thing.clone(), None, &mut self.known, &format!("`{}`'s `send`", on.key))?;
-            sent.push(e);
         }
         if let Some(ins) = &ev.ins {
             self.known.add(ins);
@@ -782,14 +825,131 @@ impl Stepping {
     }
 }
 
+/// The members of a set of events (what a thing hears): each alternative of a union, each
+/// member of a set made of a list (`in parts`), or the set itself.
+fn alternatives(ev: &mut Ev, v: &V) -> R<Vec<V>> {
+    Ok(match v {
+        V::Union(xs) => {
+            let mut out = Vec::new();
+            for x in xs.iter() {
+                out.extend(alternatives(ev, x)?);
+            }
+            out
+        }
+        V::Listed(l) => {
+            let ms = ev.listed_members(l, sp())?;
+            match ev.list_items(&ms, sp())? {
+                Some(items) => items,
+                None => Vec::new(),
+            }
+        }
+        other => vec![other.clone()],
+    })
+}
+
+/// Whether what a thing hears holds a `Changed` with `of` narrowed: a value it watches.
+pub(crate) fn watches(ev: &mut Ev, hears: &V) -> R<bool> {
+    let Some(changed) = library_kind(ev, "Changed") else { return Ok(false) };
+    for alt in alternatives(ev, hears)? {
+        let V::Struct(a) = &alt else { continue };
+        if !a.has("of") || !a.has("id") {
+            continue;
+        }
+        if let Ok(V::Val(t)) = one_field(ev, &alt, "id").and_then(|x| ev.need(x, sp())) {
+            if super::ops::same_value(&t, &changed) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// The id of a kind of event the library writes (`Changed: { id, … }`).
+fn library_kind(ev: &mut Ev, name: &str) -> Option<Value> {
+    let &i = ev.lib_by_name.get(name)?;
+    let v = ev.name_value(i).ok()?;
+    match one_field(ev, &v, "id").and_then(|x| ev.need(x, sp())) {
+        Ok(V::Val(t @ Value::Tag(..))) => Some(t),
+        _ => None,
+    }
+}
+
+/// The `Changed`s the values watched send (`App::watch`): for each thing that handles events
+/// and has an input, each `Changed` in what its `receive` says whose `of` is a value, when that
+/// value is not what it was the last time (`watched`; the first time, `old` is `None`).
+fn changes(
+    ev: &mut Ev,
+    walked: &HashSet<String>,
+    live_names: &HashSet<String>,
+    pasts: &HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
+    watched: &mut HashMap<String, Data>,
+    known: &mut Known,
+) -> R<Vec<Entry>> {
+    let (ons, _) = walk(ev, walked, live_names, pasts)?;
+    let (Some(changed), Some(none)) = (library_kind(ev, "Changed"), ev.library_tag("None")) else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for on in &ons {
+        let V::Struct(sv) = &on.value else { continue };
+        if !sv.has("id") {
+            continue;
+        }
+        let Ok(V::Val(id @ Value::Tag(..))) = one_field(ev, &on.value, "id").and_then(|x| ev.need(x, sp())) else { continue };
+        let hears = ev.hearing(sv)?;
+        for alt in alternatives(ev, &hears)? {
+            let V::Struct(a) = &alt else { continue };
+            if !a.has("of") || !a.has("id") {
+                continue;
+            }
+            match one_field(ev, &alt, "id").and_then(|x| ev.need(x, sp())) {
+                Ok(V::Val(t)) if super::ops::same_value(&t, &changed) => {}
+                _ => continue,
+            }
+            // a value not narrowed (`of` left as any value) is no value to watch
+            let Ok(of) = one_field(ev, &alt, "of") else { continue };
+            let Ok(new) = data_of(ev, of, 1) else { continue };
+            // the other fields it is narrowed by say which watch it is (`at` of a page's
+            // part), and go with what it hears
+            let mut extra = Vec::new();
+            for f in field_order(a) {
+                if ["id", "of", "old", "new"].contains(&f.as_str()) {
+                    continue;
+                }
+                let Ok(x) = one_field(ev, &alt, &f) else { continue };
+                if let Ok(d) = data_of(ev, x, 1) {
+                    extra.push((f, d));
+                }
+            }
+            let key = format!("{}#{}", on.key, Data::Struct(extra.clone()));
+            let old = watched.get(&key).cloned();
+            if old.as_ref() == Some(&new) {
+                continue;
+            }
+            watched.insert(key, new.clone());
+            let target = thing_target(ev, &id, &on.value, known, &format!("`{}`", on.key))?;
+            if target == Target::Outside {
+                return Err(events_error(format!("`{}` watches a value with `Changed`, but has no list of events nothing narrows to take it in", on.key)));
+            }
+            let mut fields = vec![("id".to_string(), Data::Id(changed.clone()))];
+            fields.extend(extra);
+            fields.push(("of".into(), new.clone()));
+            fields.push(("old".into(), old.unwrap_or_else(|| Data::Id(none.clone()))));
+            fields.push(("new".into(), new));
+            out.push(Entry { place: None, from: None, reply_to: None, event: Data::Struct(fields), target });
+        }
+    }
+    Ok(out)
+}
+
 /// The fields of a `Recurrence` as it is now, as plain data, for its value one step later
-/// (`inputs.rs`, `Past`): every field but those the library's `Recurrence` writes (its steps and
-/// its history) and the pieces it holds (`EventMapping`s), each worked out; one that cannot be kept as
-/// data is left out (it is worked out again where it is read).
+/// (`inputs.rs`, `Past`): every field but those the library's `Recurrence` and `EventHandler`
+/// write (its steps, its history, what it heard and sent: worked out again from its steps where
+/// they are read) and the things that handle events it holds, each worked out; one that cannot
+/// be kept as data is left out (it is worked out again where it is read).
 fn past_fields(ev: &mut Ev, v: &V) -> R<Vec<(String, Data)>> {
     let V::Struct(sv) = v else { return Ok(Vec::new()) };
-    let own = library_written(ev, "Recurrence");
-    let on = library_literal(ev, "EventMapping");
+    let mut own = library_written(ev, "Recurrence");
+    own.extend(library_written(ev, "EventHandler"));
+    let on = library_literal(ev, "EventHandler");
     let mut out = Vec::new();
     for f in field_order(sv) {
         if own.contains(&f) {
@@ -825,7 +985,7 @@ fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usi
             if made_with(sv, on) {
                 return Ok(None);
             }
-            let series = made_with(sv, library_literal(ev, "Recurrence"));
+            let series = made_with(sv, library_literal(ev, "Recurrence")) || made_with(sv, on);
             let mut fs = Vec::new();
             for f in field_order(sv) {
                 if series && own.contains(&f) {
@@ -1153,37 +1313,36 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
         },
         None => None,
     };
+    // (the thing it is sent to, when it is one: what it hears says which events it takes)
+    let mut to_thing = None;
     let target = match target {
         Some(t) => t,
         None if sv.has("to") => {
             let to = ev.get_field(v.clone(), "to", sp())?;
+            if let V::Struct(t) = &to {
+                if ev.handles_events_pub(t) {
+                    to_thing = Some(t.clone());
+                }
+            }
             address_target(ev, to, known, what)?
         }
-        // no `to`: into the input of the nearest thing around the piece that sent it
-        None => match (&from, &reply_to) {
-            (Some(_), Some(i)) => Target::Input(i.clone()),
-            (Some((id, _)), None) => {
-                return Err(events_error(format!(
-                    "{what} sends `{}` with no `to`, which goes into the input of the nearest thing around it, and `{}` has none (a list of events nothing narrows)",
-                    event_text(&event, None),
-                    Data::Id(id.clone())
-                )))
-            }
-            (None, _) => {
-                return Err(events_error(format!(
-                    "{what} sends `{}` with no `to`, which goes into the input of the nearest thing around it, and nothing around it has an id: give the event a `to`",
-                    event_text(&event, None)
-                )))
-            }
-        },
+        // no `to`: outside the program, to the host
+        None => Target::Outside,
     };
     // an event that went into a list keeps no `to` naming the list (the list holds it)
     if let (Target::Input(_), Data::Struct(fs)) = (&target, &mut event) {
         fs.retain(|(n, d)| n != "to" || matches!(d, Data::Struct(_)));
     }
-    // what the input takes: an event outside its set is refused
+    // what the input takes: an event outside its set is refused (for a thing that handles
+    // events, outside what its `receive` says it hears)
     if let Target::Input(i) = &target {
-        let takes = ev.ins.as_ref().and_then(|ins| ins.takes(i)).cloned();
+        let takes = match &to_thing {
+            Some(t) => match ev.hearing(t) {
+                Ok(h) if !watches(ev, &h)? => Some(h),
+                _ => None,
+            },
+            None => ev.ins.as_ref().and_then(|ins| ins.takes(i)).cloned(),
+        };
         if let Some(set) = takes {
             if matches!(ev.condition_fit(&v, &set, sp())?, super::val::Fit::No) {
                 let shown = ev.set_text(&set, 0);
@@ -1193,7 +1352,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
                     format!("{what} sends `{}` into `{}`, which takes `{shown}`", event_text(&event, None), known.name(i)),
                 )
                 .with_because("an input is a list of the events its set says; an event outside it does not fit")
-                .with_help("widen the input's set (`[OnClick | Increment; _]`), or send the event elsewhere"));
+                .with_help("widen what it hears (`receive: OnClick | Increment`), or send the event elsewhere"));
             }
         }
     }
@@ -1335,7 +1494,7 @@ fn never_live(ev: &Ev) -> (HashSet<String>, HashSet<String>) {
             names.extend(super::strict::stmt_free_names(st));
         }
     }
-    let mut live: HashSet<String> = ["EventMapping", "Recurrence"].iter().map(|s| s.to_string()).collect();
+    let mut live: HashSet<String> = ["EventHandler", "Recurrence"].iter().map(|s| s.to_string()).collect();
     loop {
         let more: Vec<String> = refs
             .iter()
@@ -1385,7 +1544,7 @@ fn narrowed_in(st: &ast::Statement, out: &mut HashSet<String>) {
 }
 
 /// The key of the struct literal a library definition is written with (`EventMapping`).
-fn library_literal(ev: &Ev, name: &str) -> Option<usize> {
+pub(crate) fn library_literal(ev: &Ev, name: &str) -> Option<usize> {
     let &i = ev.lib_by_name.get(name)?;
     for s in &ev.defs[i].sources {
         let (Source::Stmt(st) | Source::Pat(st)) = s;
@@ -1459,7 +1618,7 @@ fn walk(
             live_names,
             pasts,
             fields: HashMap::new(),
-            on: library_literal(ev, "EventMapping"),
+            on: library_literal(ev, "EventHandler"),
             series,
             ons: Vec::new(),
             found: Vec::new(),
@@ -1606,19 +1765,18 @@ impl Walker<'_> {
                         return Ok(());
                     }
                 }
-                // an `EventMapping` is walked only through the fields its definition writes (the
-                // pieces its rate is made with), not those it is given: its list of events and
-                // what it sends hold no pieces
-                let only = if made_with(sv, self.on) {
+                // a thing that handles events: its fields are walked as any value's (the pieces
+                // its rate is made with, those it holds)
+                if made_with(sv, self.on) {
                     if !self.seen.insert(path.clone()) {
                         return Ok(());
                     }
                     self.ons.push(LiveOn { key: path.clone(), value: v.clone(), thing: thing.clone() });
-                    self.on
-                } else {
-                    None
-                };
-                if made_with(sv, self.series) && self.seen.insert(path.clone()) {
+                }
+                let only = None;
+                // (a thing that handles events is one step by step too; it was marked seen above)
+                let handler = made_with(sv, self.on);
+                if handler || (made_with(sv, self.series) && self.seen.insert(path.clone())) {
                     // this value, one step ago, is as it was then
                     if let Some(kept) = self.pasts.get(&path) {
                         let pasts: Vec<Past> = kept

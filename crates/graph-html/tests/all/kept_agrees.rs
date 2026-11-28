@@ -100,14 +100,14 @@ fn the_page_cases_kept_agree_with_compiling_again() {
         r#"include "{}";
 OnClick: {{ id }};
 Increment: {{ id }};
-Counter: Component: {{ steps: [OnClick | Increment; _], count: steps.len, view: button: {{ onclick: OnClick, disabled: count >= 2, body: f"{{count}}" }} }};
+Counter: EventHandler: Component: {{ receive: OnClick | Increment, count: received.len, view: button: {{ onclick: OnClick, disabled: count >= 2, body: f"{{count}}" }} }};
 counter: Counter: {{ id }};
 Load: {{ id, path: Str }};
 Read: {{ id, path: Str }};
-Viewer: Component: {{
-    steps: [Event; _],
-    read:  EventMapping: {{ each: steps, send: match event {{ l: Load => Read: {{ to: files, path: l.path }}, _ => None }} }},
-    view:  pre: {{ body: match steps {{ [l: Load, ..] => f"loading {{l.path}}", _ => "" }} }},
+Viewer: EventHandler: Component: {{
+    receive: Load,
+    send:    match receive {{ l: Load => Read: {{ to: files, path: l.path }}, _ => None }},
+    view:    pre: {{ body: match receive {{ l: Load => f"loading {{l.path}}", _ => "" }} }},
 }};
 viewer: Viewer: {{ id }};
 page: BrowserPage: {{ id, view: div: {{ body: [counter, viewer] }} }};
@@ -125,15 +125,15 @@ page: BrowserPage: {{ id, view: div: {{ body: [counter, viewer] }} }};
         r#"include "{}";
 Add: {{ id, title: Str }};
 Toggle: {{ id }};
-Row: Component: {{
-    steps: [Toggle; _],
+Row: EventHandler: Component: {{
+    receive: Toggle,
     title: Str,
-    done:  steps.len % 2 == 1,
+    done:  received.len % 2 == 1,
     view:  li: {{ body: [input: {{ type_: "checkbox", checked: done, onclick: Toggle }}, span: {{ body: title }}] }},
 }};
-Todos: Component: {{
-    steps: [Add; _],
-    rows:  OrderedMap: {{ pairs: [[added.place, Row: {{ id: id[added.place], title: added.title }}] for added in steps.reversed] }},
+Todos: EventHandler: Component: {{
+    receive: Add,
+    rows:  OrderedMap: {{ pairs: [[added.place, Row: {{ id: id[added.place], title: added.title }}] for added in received.reversed] }},
     view:  ul: {{ body: keyed_rows: {{ rows }} }},
 }};
 todos: Todos: {{ id }};
