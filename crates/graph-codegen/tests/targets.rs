@@ -337,3 +337,6 @@ mod ev_knob;
 
 #[path = "targets/events/elements.rs"]
 mod ev_elements;
+
+#[path = "targets/events/readout.rs"]
+mod ev_readout;

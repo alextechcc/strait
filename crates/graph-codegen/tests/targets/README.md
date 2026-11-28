@@ -429,6 +429,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/search.rs` | rates on `EventHandler`; the clock's `Tick` back into `In::Search(Tick)` |
 | `events/page.rs` | `impl graph_html::BrowserApp`: `LISTEN`, the routing `match (at, event)`, commands to the host, `Milestone` to `Outputs` |
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
+| `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 
 ### The rules H1–H9
 
@@ -467,7 +468,10 @@ H6. **`Changed: { of: v }`**: `v` is worked out at the start of each arm that ca
     has seen the value as it is), compared after the arm's updates, and the change goes
     straight into the handler's update: its `match` on `receive`, `old` and `new` the two
     values; a `Changed` value is built only where one is read whole. A value that changes
-    with every event of an arm (a flipped `bool`) is not compared.
+    with every event of an arm (a flipped `bool`) is not compared. `old` is `None` only at
+    the first look (`start`); in `handle` it is the value before, of the value's own type
+    (`Some(…)` only where an `Option` field is given it), so a `match` on it takes its arm
+    when compiling (`readout.rs`).
 H7. **Where an event goes**: a thing inside, a direct update in the arm; an outside thing,
     its `Outputs` method; a command (the host's `commands`) to the host or one of its things,
     the host's sink; chosen at run time, a `match` on the `Entity` (N4).

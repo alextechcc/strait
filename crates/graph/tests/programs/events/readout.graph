@@ -1,0 +1,31 @@
+CurrentSample: { id, milliamps: Int32 };
+CurrentSensor: EventHandler: {
+    receive: CurrentSample,
+    current: match receive { None => 0, s: CurrentSample => s.milliamps },
+};
+sensor:  CurrentSensor: { id };
+display: Entity: { id };
+
+label:   { milliamps: Int32, text: f"{milliamps} mA" };
+Repaint: { id };
+Draw:    { id, previous: Str | None, text: Str };
+screen: EventHandler: {
+    id,
+    receive: Repaint | (Changed: { of: sensor.current }),
+    send: match receive {
+        c: Changed => Draw: {
+            to: display,
+            previous: match c.old {
+                None       => None,
+                old: Int32 => (label: { milliamps: old }).text,
+            },
+            text: (label: { milliamps: c.new }).text,
+        },
+        _: Repaint => Draw: {
+            to:       display,
+            previous: None,
+            text:     (label: { milliamps: sensor.current }).text,
+        },
+        _ => None,
+    },
+};
