@@ -83,10 +83,9 @@ room:    Smoothed: { steps: kitchen };
 
 //! ## On a page
 //!
-//! The buttons push and lock the doors. What each door did is listed: a thing that watches a
-//! door's state (Events 4) hears a `Changed` each time it changes, and sends it into a topic,
-//! `moves`. (A page that shows a door's `state` itself does not build yet: TODO.md, "Found
-//! while writing the event examples".)
+//! Each door's state is shown beside its buttons, which push and lock it. What each door did
+//! is listed: a thing that watches a door's state (Events 4) hears a `Changed` each time it
+//! changes, and sends it into a topic, `moves`.
 
 Moved: { id, door: Str, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 moves: [Moved; _];
@@ -110,13 +109,13 @@ back_moves: EventHandler: {
 
 doors: Component: { view: div: { body: [
     p: { body: [
-        "front: ",
+        f"front ({front_door.state:?}): ",
         button: { onclick: Push: { to: front_door }, body: "push" },
         button: { onclick: Lock: { to: front_door }, body: "lock" },
         button: { onclick: Unlock: { to: front_door }, body: "unlock" },
     ] },
     p: { body: [
-        "back: ",
+        f"back ({back_door.state:?}): ",
         button: { onclick: Push: { to: back_door }, body: "push" },
         button: { onclick: Lock: { to: back_door }, body: "lock" },
         button: { onclick: Unlock: { to: back_door }, body: "unlock" },
