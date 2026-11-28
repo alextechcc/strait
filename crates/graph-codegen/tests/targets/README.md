@@ -433,8 +433,8 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 ### The rules H1–H9
 
 H1. **`In`, typed by path through ids.** One variant per thing that hears events from outside
-    (a thing made at a statement with an `id` and a `receive`, an element, a thing in a keyed
-    collection), and per list no thing owns (`notices: [Notice; _]`, `signals: [Signal;
+    (a thing narrowed by `EventHandler`, with its `id`: an `id` alone makes nothing hear; an
+    element that is an `EventHandler`, a handler in a keyed collection), and per list no thing owns (`notices: [Notice; _]`, `signals: [Signal;
     _]`), named for its path in UpperCamel (`Counter`, `TodosRows`, `CounterPlus`); a key on
     the path is carried first (`TodosRows(Place, RowEvent)`). The variant carries what the
     thing hears: one kind's struct (a unit struct for a kind with no fields: `In::Counter(
@@ -473,7 +473,8 @@ H7. **Where an event goes**: a thing inside, a direct update in the arm; an outs
     the host's sink; chosen at run time, a `match` on the `Entity` (N4).
 H8. **For each `Host` a program includes**, the generator writes `impl<O: Outputs>
     #rust<O> for App` (the `rust` path of the declaration): `const LISTEN: &'static
-    [Listen]`, one `Listen` per (thing, kind) the program hears from the host, with the
+    [Listen]`, one `Listen` per (thing, kind) the program hears from the host — only the host's
+    things that are `EventHandler`s —, with the
     path (`None` where a key goes), the tests the kind is narrowed by (`only`), and the fields
     read (`fields`); and the method named for the host statement, a `match (at, event)` from
     each path (constants named for the program's names, `Step::Key(k)` for a key) to its

@@ -80,8 +80,8 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   `KeyDown`, `Submit`, `DblClick`, `FocusOut`, `Connected`, each with `target` and `time_ms`)
   and `ElementCommand` (the commands) declared there.
 - **Elements as things** (design option D+E) so a page lowers to `targets/events/page.rs`:
-  an element that hears is a thing (`title_box: input: { id, receive: KeyDown: { key: "Enter"
-  } }`), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
+  an element that hears is an `EventHandler` (`title_box: input: EventHandler: { id, receive:
+  KeyDown: { key: "Enter" } }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
   names it by. Today's `html.graph` keeps handlers and watches parts at DOM positions.
 - **The generator**: nested things and things made while running (`todos.rs`, the page's
   paths), nested fields in `LISTEN`, `only` from a narrowed `receive`, two hosts in one program,

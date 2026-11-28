@@ -1006,7 +1006,8 @@ impl<'a> L<'a> {
         // the inputs: the program's things' lists of events nothing gives, then the topics
         for (name, _) in l.roots.clone() {
             let Ok(V::Obj(o)) = l.root(name) else { continue };
-            if !o.own_id {
+            // only an `EventHandler` hears events (an `id` alone makes nothing hear)
+            if !o.own_id || (l.m.lit_handler != 0 && !l.is_handler(&o)) {
                 continue;
             }
             for f in o.names() {
@@ -3519,7 +3520,7 @@ impl<'a> L<'a> {
         let ins: Vec<usize> = self.inputs.borrow().iter().enumerate().filter(|(_, x)| x.owner.as_ref().is_some_and(|o| Rc::ptr_eq(o, thing))).map(|(n, _)| n).collect();
         match ins.as_slice() {
             [i] => Ok(*i),
-            [] => not_built(format!("an event to `{}`, which has no input", thing.path.join("."))),
+            [] => Err(Error::new("E-EVENTS-NOT-HANDLER", sp(), format!("an event to `{}`, which hears nothing: only an `EventHandler` hears events (or send it to a thing outside)", thing.path.join(".")))),
             _ => Err(Error::new("E-EVENTS-TWO-INPUTS", sp(), format!("`{}` has more than one input: name the list (`to: {}.…`)", thing.path.join("."), thing.path.join(".")))),
         }
     }
