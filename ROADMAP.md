@@ -9,7 +9,7 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 1. Now
 
-- [~] `receive: None | …`: handlers write `None` themselves; `received` worked out from
+- [x] `receive: None | …` (merged 8f69623; question 126 decided (a)): handlers write `None` themselves; `received` worked out from
   `receive`, so `history[1]` is proven in an event's arm (branch `ev-none`). Unblocks
   examples 05, 07, state/counter, the two notebook slow tests, the hover card's thermostat
   test. Then check whether OPEN_QUESTIONS 120 is moot.
