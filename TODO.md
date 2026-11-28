@@ -3,6 +3,63 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
+## HandleEvents: one type for things that handle events (designer, 2026-11-28; build with the out lists below, after ev2-todo)
+
+- A thing that handles events is a `HandleEvents`: `in_events` (the list nobody narrows: what is
+  sent to it, newest first), `out_events` (the list it computes: what it sends, newest first),
+  and `history` (`history[1]` is the thing one event ago). Both lists only grow at the front.
+  ```graph
+  Thermostat: HandleEvents: {
+      in_events:  [SetTarget | Reading; _],
+      temp:       [r for r: Reading in in_events][0].celsius ?? 20,
+      hot:        temp > 30,
+      out_events: match [history[1].hot, hot] {
+          [false, true] => [TooHot: { to: pager }, ..history[1].out_events],
+          _             => history[1].out_events,
+      },
+  };
+  ```
+- **Addressing is a path through ids, both ways** (designer): Rust hands an event to one thing by
+  its path, typed in the generated `In` (`In::Counter(Increment)`, `In::TodosRows(4, Toggle)` for
+  `todos → rows → 4`), as the program's `to:` does; inputs owned by no thing (OS signals, HTTP
+  requests, clock) are top-level lists nobody narrows (`signals: [Signal; _]`), added to by name —
+  the mirror of outside things that receive what the program sends. No global log, no keying.
+- **`send`, not a hand-written `out_events`** (designer: why repeat `..history[1].out_events`):
+  a thing writes only what this step sends, `send: match … { … => TooHot: { to: pager }, _ =>
+  None }` (an event, `None`, or a list); the library keeps `out_events: [..send, ..history[1].
+  out_events]`, read-only. Growing at the front is then true by construction (no error case).
+  `send` is present only when written (as `on_removed`), so an unwritten `send` is not its set.
+- **Final names (designer, same day): `receive` / `send`, `received` / `sent`.** A thing writes
+  `receive: SetTarget | Reading` (the kinds it hears; the input: the runtime narrows it to one event
+  each step; before any event it is `None`, so start values go in a `None =>` arm — answers
+  question 122) and `send` (this step's event, `None`, or a list). The library keeps `received`
+  and `sent`, newest first, read-only. Supersedes `in_events` / `out_events` above. Elements narrow
+  `receive` to say which browser events they hear (`receive: Change | (KeyDown: { key: "Enter" })`).
+- `Recurrence` stays the general step-by-step value over any list (the designer: it should be
+  over anything); `HandleEvents` is written in the library on it (`steps` is `in_events`). Rename
+  `steps` → `in_events` and `out` → `out_events` wherever a thing handles events (examples, book,
+  DESIGN_EVENTS, generator, runtime — found by structure, never by the names).
+
+## Out lists, and callbacks for what goes outside (designer, 2026-11-28; build after ev2-match and ev2-todo)
+
+- **Out is a computed event list, the mirror of In.** In: a list of events nobody narrows (the
+  runtime adds to it). Out: a list of events the program computes, newest first (`out: match
+  [history[1].hot, hot] { [false, true] => [TooHot: { to: pager }, ..history[1].out], _ =>
+  history[1].out }`); after each run the runtime sends what is new at its front. Which lists are
+  inputs and which outputs follows from narrowing alone, no names.
+- **An out list only grows at the front**: each run's list is the last run's with zero or more
+  events added; dropping or reordering is an error (when compiling where provable, else E-EVENTS
+  from `handle`). The keep policy then stores nothing: the new front is sent and forgotten.
+- **Where an out event goes:** its `to`; with no `to`, outside (to Rust). Events for things inside
+  go into their input in the same run (direct updates in generated Rust); events for outside things
+  reach Rust.
+- `EventMapping` and `EventOnChange` stay as library shorthand that builds an out list; not
+  primitives.
+- **Rust gets outside events through callbacks, never an allocated `Vec`** (no_std): `handle(&mut
+  self, e: In, out: &mut impl Outputs)` where the generated `trait Outputs` has one method per
+  outside kind (`fn too_hot(&mut self, e: TooHot)`), plus an impl for `FnMut(Out)` for hosts that
+  want one enum. Hosts (cargo graph run, the web REPL, graph_html::run, htmx-demo) implement it.
+
 ## Rate shaping on EventMapping (designer approved 2026-11-28) — built (branch `ev2-rate`)
 
 - Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,

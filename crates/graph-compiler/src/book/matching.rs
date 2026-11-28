@@ -21,6 +21,12 @@ fn range_of(v: &V) -> Option<(Option<Rat>, Option<Rat>, bool)> {
     }
 }
 
+/// A set kept as a set: not one value, and no symbol stands for it (a field nobody narrows
+/// is a symbol in its set, `V::Res`).
+fn is_plain_set(v: &V) -> bool {
+    !v.is_value() && !matches!(v, V::Lazy(_))
+}
+
 fn any_list(n: usize, open: bool) -> V {
     V::List(Rc::new(ListV {
         items: vec![V::Any; n],
@@ -711,9 +717,12 @@ impl Ev {
         // the arms are tried top to bottom, and the first the value fits is taken (section 5)
         let n = arms.len();
         let mut fits = Vec::with_capacity(n);
+        // the arms that hold part of a set kept as a set, with no symbol of its own
+        let mut partly = Vec::with_capacity(n);
         for i in 0..n {
             if is_default[i] {
                 fits.push(Fit::Yes);
+                partly.push(false);
                 continue;
             }
             let mut scratch = Vec::new();
@@ -721,6 +730,7 @@ impl Ev {
             // a name said twice in the pattern is one name: the pieces must be the same value
             // (section 4: a pattern means the same in every place)
             let f = self.repeated_names_fit(f, &scratch, arms[i].span)?;
+            partly.push(f == Fit::Partly && is_plain_set(&sv));
             let f = if f == Fit::Partly { Fit::No } else { f };
             fits.push(f);
         }
@@ -793,34 +803,22 @@ impl Ev {
                 e.1 |= taken_here;
             }
         }
-        // A field nobody narrows is its set (OPEN_QUESTIONS 95): an arm is taken when its
-        // pattern holds the whole value. A test not decided while compiling, over a value
-        // that reads no input (`reads_input`), is about a set, not about one value given
-        // later: not every member is known to fit, so the arm is not taken.
-        let mut over_set = false;
-        for f in fits.iter_mut() {
-            if let Fit::Test(t) = *f {
-                if self.depends_on_reading(t) {
-                    self.mode_tests += 1;
-                }
-                if !self.reads_input(t) {
-                    *f = Fit::No;
-                    over_set = true;
-                }
-            }
-        }
-        let first_yes = (0..n).find(|&i| fits[i] == Fit::Yes);
-        let reached = first_yes.map_or(n, |y| y + 1);
+        // A field nobody narrows is its set (OPEN_QUESTIONS 95), and a set flows through the
+        // arms in order (OPEN_QUESTIONS 123): each arm takes the part of what is still left
+        // that its pattern holds, a name it makes is that part, and the `match` is the union
+        // of what each arm gives for its part. A field nobody narrows is kept as a symbol in
+        // its set, so the arms' tests over it are the same tests as over an input, one value
+        // given later: the value is the choice made by those tests, which read as a set is
+        // that union (each arm worked out knowing its test holds and those above do not). A
+        // set held as a set, with no symbol, is split here (`split_set`).
         let tests: Vec<usize> = (0..reached).filter(|&k| matches!(fits[k], Fit::Test(_))).collect();
+        // a set with no term of its own (`match Int32 { … }`) that an arm holds part of
+        if partly[..reached].iter().any(|p| *p) {
+            return self.split_set(&sv, subject, arms, &is_default, env, span);
+        }
         // decided while compiling: the first arm that fits, with none above it to ask
         if tests.is_empty() {
             return match first_yes {
-                Some(y) if over_set => {
-                    self.over_set += 1;
-                    let r = self.take_nth(&sv, arms, y, &is_default, &fits, env);
-                    self.over_set -= 1;
-                    r
-                }
                 Some(y) => self.take_nth(&sv, arms, y, &is_default, &fits, env),
                 // the arms must cover everything the value is known to be (section 5)
                 None => {
@@ -903,6 +901,11 @@ impl Ev {
                 let Fit::Test(t) = fits[k] else {
                     unreachable!()
                 };
+                // an arm the arms above leave nothing gives nothing (OPEN_QUESTIONS 123): its
+                // test never holds where it is asked
+                if self.left_nothing(&above, t) {
+                    continue;
+                }
                 let mut known = above.clone();
                 known.push((t, true));
                 self.arm_known = known;
@@ -929,6 +932,94 @@ impl Ev {
             Ok(acc.unwrap_or(V::Never))
         })();
         self.residual -= 1;
+        r
+    }
+
+    /// Whether the test `t` never holds once the facts `above` (the tests of the arms above,
+    /// none of which held) are known: the arm is left nothing.
+    fn left_nothing(&mut self, above: &[(crate::value::TermId, bool)], t: crate::value::TermId) -> bool {
+        if above.is_empty() {
+            return false;
+        }
+        let m = self.cx.mark();
+        for &(a, truth) in above {
+            self.cx.learn(a, truth, false);
+        }
+        let r = self.cx.contradictory() || self.cx.prove(t) == V3::No;
+        self.cx.reset(m);
+        r
+    }
+
+    /// A set kept as a set, with no symbol of its own (`match Int32 { … }`), flowing through
+    /// the arms in order (OPEN_QUESTIONS 123): each arm takes the part of what is still left
+    /// that its pattern holds, a name it makes is that part, an arm left nothing gives
+    /// nothing, and the value is the union of what the arms give. What is left after the last
+    /// arm must be empty (section 5). A field of a definition asked again inside an arm is
+    /// asked of sets again (`over_set`, `again`), as inside a choice made as the program runs.
+    fn split_set(
+        &mut self,
+        sv: &V,
+        subject: &ast::Expr,
+        arms: &[ast::Arm],
+        is_default: &[bool],
+        env: &Env,
+        span: Span,
+    ) -> R<V> {
+        self.over_set += 1;
+        let r = (|| -> R<V> {
+            let mut left = sv.clone();
+            let mut taken: Vec<V> = Vec::new();
+            let mut out: Vec<V> = Vec::new();
+            for (i, arm) in arms.iter().enumerate() {
+                if left.is_never() {
+                    break;
+                }
+                if is_default[i] {
+                    out.push(self.take_default(&left, arm, env)?);
+                    left = V::Never;
+                    break;
+                }
+                let f = self.walk(&left, &arm.pattern, env, &mut Vec::new(), true)?;
+                if f == Fit::No {
+                    continue;
+                }
+                let s = self.pat_set(&arm.pattern, env)?;
+                let part = if f == Fit::Yes { left.clone() } else { self.narrow(&left, &s, arm.span)? };
+                if !part.is_never() {
+                    out.push(self.take_arm(&part, arm, env)?);
+                }
+                left = if f == Fit::Yes { V::Never } else { self.minus(left, &s)? };
+                taken.push(s);
+            }
+            // (a part taken from the middle of a set can be taken away once an arm below has
+            // taken one of its ends)
+            if !left.is_never() {
+                for s in &taken {
+                    left = self.minus(left, s)?;
+                }
+            }
+            if !left.is_never() && !self.includes(&left, &V::union(taken.clone()))? {
+                let ra: Vec<&ast::Arm> = arms.iter().collect();
+                let missing = self.not_covered(sv, &left, &ra, env)?;
+                let set = self.set_text(sv, 0);
+                let mut e = super::Error::new(
+                    "E-MATCH",
+                    span,
+                    format!(
+                        "the arms of this `match` do not cover everything {} could be{missing}",
+                        super::eval::quoted(subject)
+                    ),
+                );
+                if set.len() <= 60 {
+                    e = e.with_because(format!("{} is in `{set}`", super::eval::quoted(subject)));
+                }
+                return Err(e.with_help(
+                    "add an arm for what is left, an arm that is only a name such as `_`, or `_ => never` to give no value there",
+                ));
+            }
+            Ok(V::union(out))
+        })();
+        self.over_set -= 1;
         r
     }
 

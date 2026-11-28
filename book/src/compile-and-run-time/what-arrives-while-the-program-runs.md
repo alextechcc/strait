@@ -51,8 +51,11 @@ clamp: {
 
 When `n` is known to the compiler, the compiler picks the arm and the others are gone.
 When it is an input, the test happens as the program runs. Read with `n` nobody narrows,
-`n` is the set `Int32`: no arm but the last holds all of it, so `clamp.value` is `-128`.
-Either way a value of a set is really in it; nothing is assumed.
+`n` is the set `Int32`, which flows through the arms in order
+([Match](../match/README.md)): the first takes the `Int8`s, and `m` is that part; the
+second takes what is above 127, the last what is left, below -128. `clamp.value` is the
+union of what they give, `Int8 | 127 | -128`, which is `Int8`: the same set as for every
+`n` Rust may give. Either way a value of a set is really in it; nothing is assumed.
 
 The same goes for conditions. `Span: { lo: 2, hi: 9 }` is checked by the compiler. A
 `Span` whose fields are inputs is checked by a `match` you write.

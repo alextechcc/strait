@@ -563,9 +563,8 @@ fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
     let src = "s: { incoming: [[Str, F64]; _],\n     rates: { k: v for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0f64, m => match (get: { from: m, at: \"usd\" }).value { Missing => 0.0f64, x => x } } };\n";
     let t = type_of(src, "s.rates");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
-    // (`incoming` nobody narrows is its set, OPEN_QUESTIONS 95: the arm `x` holds the whole
-    // of what `get` gives, `Missing` too)
-    assert_eq!(type_of(src, "s.use"), "F64 | Missing");
+    // (`incoming` nobody narrows is its set, OPEN_QUESTIONS 95: each arm takes its part, #123)
+    assert_eq!(type_of(src, "s.use"), "0f64 | F64");
 }
 
 #[test]
@@ -675,9 +674,9 @@ fn an_ordered_map_from_pairs_that_arrive_is_read_with_get() {
     let src = "s: { entries: [[Str, Int32]; _], key: Str,\n     m: OrderedMap: { pairs: entries },\n     price: match m.at { NotUnique => -2, found => match (get: { from: found, at: key }).value { Missing => -1, c => c } } };\n";
     let t = type_of(src, "s.m.at");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
-    // (`entries` nobody narrows is its set, OPEN_QUESTIONS 95: the arm `c` holds the whole
-    // of what `get` gives, `Missing` too; each set of entries below picks its arm)
-    assert_eq!(type_of(src, "s.price"), "Int32 | Missing");
+    // (`entries` nobody narrows is its set, OPEN_QUESTIONS 95: each arm takes its part, #123;
+    // each set of entries below picks its arm)
+    assert_eq!(type_of(src, "s.price"), "Int32");
     for (entries, key, price) in [
         ("[[\"tea\", 3], [\"milk\", 2]]", "milk", "2"),
         ("[[\"tea\", 3]]", "milk", "-1"),

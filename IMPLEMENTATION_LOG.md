@@ -4287,3 +4287,51 @@ Stopped at the coordinator's request (the event design changes next: `HandleEven
   the three earlier-design codegen targets, the other slow-tier failures (ev-rate's `E-NEVER`,
   ev-outside's `E-NOT-LIST`, page_example's `E-NARROW`, page_speed, runner's `Machine` program,
   waiting, `state_prints_its_out_file`), the other browser suites.
+||||||| 5a4e7e3
+
+## 2026-11-28 — A `match` on a set gives each arm its part (branch `ev2-match`, OPEN_QUESTIONS 123)
+
+The designer, on question 95 as built ("an arm is taken when its pattern holds the whole
+value", so `clamp.value` read in the program was `-128` and `fact.value` over `Nat` was
+`E-MATCH`): "match matches subsets, the result of matching should be that subset, why can't
+first still win?". Decided: **a set flows through the arms in order; each arm takes the part
+of what is still left that its pattern holds; a name the arm makes is that part; the `match`
+is the union of what each arm gives for its part.** First wins on overlaps; an arm left
+nothing gives nothing; what is left after the last arm must be nothing (`E-MATCH`). One value:
+unchanged.
+
+**In the evaluator** (`book/matching.rs`):
+
+- A field nobody narrows is a symbol in its set, so the arms' tests over it are the tests made
+  for an input: `eval_match` no longer turns a test over a term that reads no input into "not
+  taken". The arms are the chain of choices already made for inputs, each worked out knowing
+  its own test holds and those above do not (`take_nth` narrows the value by the arms above,
+  a `Within` pattern by its own set, so `m` of `m: Int8` is the `Int8` part); read as a set the
+  choice is the union. Recursion over a set stops as on an input (`residual`, `again`): the
+  field asked again is the set its statements say. A match test no longer counts as depending
+  on how a field is read (`mode_tests`): it is the same test either way.
+- An arm whose test cannot hold once the tests above have not (`3` after `<= 5`) is left out of
+  the chain (`left_nothing`, asked of the facts).
+- A set held as a set, with no symbol (`match Int32 { … }`, `Fit::Partly`), is split in
+  `split_set`: each arm gets `narrow(left, arm's set)`, what it took is subtracted with `minus`
+  (twice, so a part from the middle comes off once an end has), the results joined with
+  `V::union`; `over_set` now marks only these arms, for `again`.
+
+**Answers now** (read in the program = over inputs): `clamp.value` `Int8`; `fact.value` `Int`
+(`Nat` and all of `Int`, with `value: Int:`); `sign.word` `"zero" | "positive" | "negative"`;
+`none_given.out` `Str | ""`; `n is < 4` on `Int32` `true | false`; `p is [x, x]` on
+`[Int32, Int32]` `true | false`; the map tests' `0f64 | F64` and `Int32` again.
+
+**Tests**: `book::tests` — ev2-ten's `ty` expectations now equal `ty_given` (clamp, fact,
+spread/walked/later/joined, `on: Bool`, `xs`), and `a_set_flows_through_the_arms` (clamp on a
+field and on `Int32` itself, fact over `Int`, an overlap `<= 5` / `b: >= 3` where `b` is 6 to
+10, a middle arm left nothing, a name bound to its part read in its arm, `is` on a set, a
+`match` that leaves a part uncovered, the book's `sign` and `Note`). Sections: q95's whole-set
+expectations restored to the parts' union (`errors_and_left`, `s04_fields_by_name`,
+`s05_match::a_field_nothing_narrows_holds_its_set`, `s05_regex_and_is`, `s10_library`).
+Run: graph-compiler lib and sections, graph-repl, graph-html, graph's `book_examples`,
+`events_agree`, `event_examples`: all pass. Not run: the full tiers.
+
+**Book**: Match (the rule, with `sign` and `clamp`; coverage; `is` on a set), Given and computed
+fields (`Note`), What arrives while the program runs (`clamp`). OPEN_QUESTIONS 95 amended, 123
+records the decision.

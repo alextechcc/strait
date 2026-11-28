@@ -5112,7 +5112,10 @@ exact so that it is not a rule about who uses a definition:
 
 - **A field nobody narrows is its set.** A `match` takes the first arm whose pattern holds the
   whole value, and `x is P` is `true` when all of `x` is in `P` (`none_given.out` is `""`; `(T:
-  { was: _, x: 3, w: x is was }).w` is `true`). A name read as a pattern is the set it holds
+  { was: _, x: 3, w: x is was }).w` is `true`). *Amended the same day (question 123): a set
+  flows through the arms in order, each arm taking the part of what is left that its pattern
+  holds, and the `match` is the union of what they give; `none_given.out` is `Str | ""`,
+  `clamp.value` is `Int8`.* A name read as a pattern is the set it holds
   (`old is was`). A computation over a set is the set of what it gives; a field written from
   another is the same set (`b: a`, so `a - b` is 0), and both are kept as what is left.
 - **Inputs are the fields a host narrows**: Rust, for what a struct it runs reads that the
@@ -5127,10 +5130,10 @@ exact so that it is not a rule about who uses a definition:
   never } }` still has a value), whether a struct is in a struct set (`2.mul is Operator`),
   and what is left of a struct for Rust (`:left`, which shows the run-time `match`).
 
-The consequences listed above, as built: `sign.word` read in the program is `"negative"`, while
-Rust's `sign` keeps the three-way test; a `match` that covers every member but holds the whole
-set in no arm has no value read on the set (`E-MATCH` where it is read, not where it is
-defined); a struct that combines with itself on a set (`fib.value` with `n` nobody narrows)
+The consequences listed above, as first built (question 123 replaced the first two): `sign.word`
+read in the program was `"negative"`, while Rust's `sign` kept the three-way test; a `match`
+that covers every member but holds the whole set in no arm had no value read on the set
+(`E-MATCH` where it is read, not where it is defined); a struct that combines with itself on a set (`fib.value` with `n` nobody narrows)
 stops as on values not known (`again`), with the set its statements say. Narrowing a struct
 recomputes its computed fields, so `given` is still a narrowing of `T`.
 
@@ -6334,3 +6337,59 @@ exists before any event, so it does.
 **Recommendation: (a)**, as built; most `send`s read no field of the event (`send: Point: { to:
 score }`), and those that do usually choose by kind anyway.
 
+## 123. A `match` on a set: which arm, and what value? (raised and decided 2026-11-28 by the designer; built on branch `ev2-match`)
+
+**What it is.** Question 95 made a field nobody narrows its set. A `match` on such a field
+then has a set to choose an arm for, not one value. As first built, the `match` took the first
+arm whose pattern holds the *whole* set:
+
+```graph
+clamp: { n: Int32, value: Int8: match n { m: Int8 => m, > 127 => 127, _ => -128 } };
+sign:  { n: Int32, word: match n { 0 => "zero", > 0 => "positive", _ => "negative" } };
+fact:  { n: Nat, value: Int: match n { 0 | 1 => 1, m: > 1 => m * (fact: { n: m - 1 }).value } };
+```
+
+Read in the program, `clamp.value` was `-128` (only `_` holds all of `Int32`), `sign.word` was
+`"negative"`, and `fact.value` had no value at all (`E-MATCH`: neither arm holds all of `Nat`),
+while the same definitions run from Rust, with `n` an input, give `Int8`, the three words, and
+`Int`. The designer: "match matches subsets, the result of matching should be that subset, why
+can't first still win? it matches against subsets".
+
+**Options.**
+
+- **(a) The whole set goes to the first arm that holds all of it** (as first built). Simple to
+  say; but a `match` that covers every member (`true => …, false => …` on a `Bool`) has no
+  value on the set, a recursive definition has none, and the answer read in the program
+  differs from the one Rust gets (`-128` against `Int8`).
+- **(b) The set flows through the arms in order.** Each arm takes the part of what is still
+  left that its pattern holds; a name the arm makes is that part; an arm left nothing gives
+  nothing; the `match` is the union of what each arm gives for its part. First still wins
+  on an overlap, since what an arm above took is no longer left. Coverage is as before: what
+  is left after the last arm must be nothing (`E-MATCH`). For one value nothing changes: the
+  whole value is the part the first arm that holds it takes.
+- **(c) Every arm whose pattern meets the set gives its value** (no order): breaks "first
+  wins" on overlaps (`a: <= 5 => …, b: >= 3 => …` would give the second arm 3 to 5 too).
+
+**What other languages do.** TypeScript's distributive conditional types take a union member
+by member (`T extends string ? A : B` over `string | number` is `A | B`), which is (b) for a
+union with two arms. Abstract interpretation (the analysers of Astrée, Rust's own exhaustiveness
+checker over constructor sets) splits a value's set along the arms of a `match` in order, each
+arm seeing what the arms above did not take: (b). Type narrowing in TypeScript and Kotlin does
+the same on `if`/`when` chains: inside each branch the variable is the part not taken above.
+
+**Consequences of (b).** The set read in the program is the set of what Rust may get: `ty` and
+`:type` agree (`clamp.value` is `Int8`, `fact.value` is `Int`, `sign.word` is `"zero" |
+"positive" | "negative"`). `x is P` on a set is `true | false` when part of the set is in `P`.
+Question 95's `none_given.out` is `Str | ""`, and a `match` that covers every member has a value
+on the set. A field read in the program is still not one value where it is a set
+(`E-NOT-KNOWN`, "a set of many values").
+
+**Decided (designer, 2026-11-28): (b).** Built: a field nobody narrows is kept as a symbol in
+its set, so the arms' tests over it are the tests made for an input, each arm worked out
+knowing its own test holds and those above do not; read as a set, the choice they make is the
+union of the arms' values. An arm whose test cannot hold once the arms above have not
+(`3` after `<= 5`) is left out. A set held as a set, with no symbol (`match Int32 { … }`), is
+split the same way: each arm given its part, what it took taken away from what is left, the
+values joined. A struct that combines with itself over a set (`fact`) stops as it does on an
+input: asked again inside an arm, a field is the set its statements say. Book: Match, Given and
+computed fields, What arrives while the program runs.

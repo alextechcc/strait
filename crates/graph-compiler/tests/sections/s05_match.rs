@@ -358,9 +358,11 @@ fn field_of_anything_cannot_be_read() {
 }
 
 // ---------------------------------------------------------------------------------------
-// A field nothing narrows is its set (OPEN_QUESTIONS #95, decided 2026-11-28): a `match`
-// takes the first arm whose pattern holds the whole value. What Rust is left with, where
-// each field nobody narrows is an input it gives, is still the test made as the program runs.
+// A field nothing narrows is its set (OPEN_QUESTIONS #95, decided 2026-11-28), and a set
+// flows through the arms of a `match` in order (#123): each arm takes the part of what is
+// still left that its pattern holds, and the value is the union of what the arms give. What
+// Rust is left with, where each field nobody narrows is an input it gives, is the test made
+// as the program runs, with the same set.
 // ---------------------------------------------------------------------------------------
 
 const OPTIONAL_BODY: &str = "\
@@ -378,40 +380,44 @@ fn a_field_nothing_narrows_is_an_input_to_rust() {
     assert!(left.contains("match (body is Str)"), "{left}");
 }
 
-/// The designer's reading (OPEN_QUESTIONS #95, option B): the field holds its set, and the
-/// first arm that holds the whole set is taken.
+/// The designer's reading (OPEN_QUESTIONS #95, option B, and #123): the field holds its set,
+/// which flows through the arms: each takes its part, and the value is the union.
 #[test]
 fn a_field_nothing_narrows_holds_its_set() {
     shows(OPTIONAL_BODY, "given.out", "\"milk\"");
-    shows(OPTIONAL_BODY, "none_given.out", "\"\"");
-    // a union of several sets: no arm holds all of it but the last
-    shows(
-        "U: { v: Int32 | Str | None, w: match v { Int32 => \"n\", Str => \"s\", _ => \"other\" } };\n\
-         u: U: {};",
-        "u.w",
-        "\"other\"",
+    // `Str` to the first arm (`b` is all of `Str`), `None` to `_`
+    assert_eq!(type_of(OPTIONAL_BODY, "none_given.out"), "Str | \"\"");
+    // a union of several sets: each arm takes its part
+    assert_eq!(
+        type_of(
+            "U: { v: Int32 | Str | None, w: match v { Int32 => \"n\", Str => \"s\", _ => \"other\" } };\n\
+             u: U: {};",
+            "u.w"
+        ),
+        "\"n\" | \"s\" | \"other\""
     );
-    // an arm that holds the whole set, first or after a narrower one
+    // an arm that holds the whole set takes all of it, and the arms below get nothing
     shows(
         "A: { v: Str | None, w: match v { Str | None => \"all\", Str => \"s\", _ => \"\" } };\n\
          a: A: {};",
         "a.w",
         "\"all\"",
     );
-    shows(
-        "A: { v: Str | None, w: match v { Str => \"s\", Str | None => \"all\", _ => \"\" } };\n\
-         a: A: {};",
-        "a.w",
-        "\"all\"",
+    // after a narrower arm, it takes what is left
+    assert_eq!(
+        type_of(
+            "A: { v: Str | None, w: match v { Str => \"s\", Str | None => \"all\", _ => \"\" } };\n\
+             a: A: {};",
+            "a.w"
+        ),
+        "\"s\" | \"all\""
     );
-    // a struct pattern holds a set of structs only when it holds every one of them
-    shows(
-        "P: { p: { x: Int32 } | None, w: match p { { x: Int32 } => \"point\", _ => \"none\" } };\n\
-         q: P: {};\n\
-         r: P: { p: { x: 3 } };",
-        "q.w",
-        "\"none\"",
-    );
+    // a struct pattern takes the structs of the set it holds
+    let p = "P: { p: { x: Int32 } | None, w: match p { { x: Int32 } => \"point\", _ => \"none\" } };\n\
+             q: P: {};\n\
+             r: P: { p: { x: 3 } };";
+    assert_eq!(type_of(p, "q.w"), "\"point\" | \"none\"");
+    shows(p, "r.w", "\"point\"");
     // narrowing, then matching
     shows(
         "N: { v: Str | None, w: match v { b: Str => b, _ => \"\" } };\n\
