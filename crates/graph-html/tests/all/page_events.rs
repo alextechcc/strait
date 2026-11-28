@@ -7,7 +7,7 @@ use graph_compiler::book::events::{App, Sent};
 use graph_html::commands;
 use graph_html::patch::{Dom, Node};
 
-const HTML: &str = include_str!("../html.graph");
+const HTML: &str = include_str!("../../html.graph");
 
 const PAGE: &str = r#"
 OnClick: { id };

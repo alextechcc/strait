@@ -10,8 +10,7 @@
 //! sections/`, one module per section) check claim by claim is not checked again
 //! here: this file is about the examples themselves building.
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod book_support;
+use crate::book_support as book_support;
 use book_support::*;
 
 // ---------------------------------------------------------------- 2. Basic syntax
@@ -1157,7 +1156,7 @@ fn s10_values_by_key_in_order_from_rust() {
 
 // ---------------------------------------------------------------- 11. Case study: units
 
-const UNITS: &str = include_str!("../examples/units/units.graph");
+const UNITS: &str = include_str!("../../examples/units/units.graph");
 
 #[test]
 fn s11_units_examples() {
@@ -1539,7 +1538,7 @@ fn state_program(paths: &[&str]) -> String {
                 let b = match (b.contains("include \"html.graph\";"), included) {
                     (true, false) => {
                         included = true;
-                        b.replace("include \"html.graph\";", include_str!("../../graph-html/html.graph"))
+                        b.replace("include \"html.graph\";", include_str!("../../../graph-html/html.graph"))
                     }
                     _ => b.replace("include \"html.graph\";", ""),
                 };
@@ -1672,16 +1671,16 @@ fn s11_the_units_library_is_the_book() {
     // its use (`s11_units_examples`), and `at-run-time` is `pace`
     files_are_blocks(
         &["units/quantities.md", "units/operators.md"],
-        &[include_str!("../examples/units/units.graph")],
+        &[include_str!("../../examples/units/units.graph")],
     );
     files_are_blocks(
         &["units/at-run-time.md"],
-        &[include_str!("../examples/units_book/pace.graph")],
+        &[include_str!("../../examples/units_book/pace.graph")],
     );
     // and each example includes the library
     for f in [
-        include_str!("../examples/units_book/pace.graph"),
-        include_str!("../examples/sensor/sensor.graph"),
+        include_str!("../../examples/units_book/pace.graph"),
+        include_str!("../../examples/sensor/sensor.graph"),
     ] {
         assert!(f.contains("include \"../units/units.graph\";"), "{f}");
     }
@@ -1691,7 +1690,7 @@ fn s11_the_units_library_is_the_book() {
 fn s14_the_sensor_is_the_example_and_builds() {
     let pages = chapter("sensor");
     let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
-    files_are_blocks(&pages, &[include_str!("../examples/sensor/sensor.graph")]);
+    files_are_blocks(&pages, &[include_str!("../../examples/sensor/sensor.graph")]);
     // through the Rust boundary, which reads its `export` lines as `graph!` does
     if let Err(d) =
         graph_compiler::Source::text("include \"examples/sensor/sensor.graph\";").lower()
@@ -1709,9 +1708,9 @@ fn s15_the_reactive_page_is_the_example_and_builds() {
     blocks_are_in(
         &pages,
         &[
-            include_str!("../examples/reactive_page/page.graph"),
-            include_str!("../../graph-html/html.graph"),
-            include_str!("../../graph-compiler/src/book/prelude.graph"),
+            include_str!("../../examples/reactive_page/page.graph"),
+            include_str!("../../../graph-html/html.graph"),
+            include_str!("../../../graph-compiler/src/book/prelude.graph"),
         ],
     );
     // through the Rust boundary, which reads its `export` lines as `graph!` does

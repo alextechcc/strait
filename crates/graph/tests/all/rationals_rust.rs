@@ -3,8 +3,7 @@
 //! integers hold every step of the work, or a `BigRational` when nothing bounds it. Each
 //! answer Rust gives is the evaluator's.
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod support;
+use crate::book_support as support;
 
 use graph_std::{BigInt, BigRational, Ratio};
 

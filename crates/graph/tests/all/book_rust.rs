@@ -3,8 +3,7 @@
 //! that the generated code is specialised (one `f64` division for `pace`, a Rust `match` for
 //! a choice of structs).
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod book_support;
+use crate::book_support as book_support;
 
 use graph::graph_std::{FromKnown, Known, Store};
 

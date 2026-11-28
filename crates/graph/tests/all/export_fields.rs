@@ -5,8 +5,7 @@
 //! listed; `export App: { … };` is `App: { … }; export App;`. Each answer Rust gives is the
 //! evaluator's.
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod support;
+use crate::book_support as support;
 
 // ---------------------------------------------------------------- a listed struct
 

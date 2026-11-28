@@ -47,3 +47,9 @@ mod s13_left;
 // not a section: what an error says
 mod messages;
 mod s04_fields_by_name;
+mod dependent_in;
+mod errors_and_left;
+mod events;
+mod include;
+mod run;
+mod speed;

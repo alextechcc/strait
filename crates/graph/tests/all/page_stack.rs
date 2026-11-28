@@ -3,7 +3,7 @@
 
 #[test]
 fn the_page_compiles_on_an_8_mib_stack() {
-    let src = include_str!("../examples/reactive_page/page.graph");
+    let src = include_str!("../../examples/reactive_page/page.graph");
     let r = std::thread::Builder::new()
         .stack_size(8 << 20)
         .spawn(move || {

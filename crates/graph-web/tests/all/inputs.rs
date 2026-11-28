@@ -558,7 +558,7 @@ fn a_value_an_editor_cannot_write_or_the_program_refuses_is_not_taken() {
 fn structs_choices_maps_and_lists_of_structs_from_their_editors() {
     let app = app();
     let mut sid = None;
-    let src = include_str!("../examples/inputs.graph");
+    let src = include_str!("../../examples/inputs.graph");
     let cells = json!([{ "id": "a", "code": src }]).to_string();
     let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
     assert_eq!(r["results"][0]["error"], false, "{r}");

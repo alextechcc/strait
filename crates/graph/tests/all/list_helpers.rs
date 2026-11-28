@@ -1,8 +1,7 @@
 //! The library's iteration helpers (book section 10): `enumerated`, `pairs` and `zip`, each a
 //! list, so they chain; mapping and choosing stay `for`.
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod book_support;
+use crate::book_support as book_support;
 use book_support::*;
 
 #[test]

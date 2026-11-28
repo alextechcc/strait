@@ -8,7 +8,7 @@ use graph_compiler::book::BookProgram;
 use graph_html::commands;
 use graph_html::patch::{diff, Command, Dom, Node, Step, Value};
 
-const HTML: &str = include_str!("../html.graph");
+const HTML: &str = include_str!("../../html.graph");
 
 /// A todo page, for the commands of its parts: a title, a count, and keyed rows, each row
 /// fading out as it leaves when it is done.

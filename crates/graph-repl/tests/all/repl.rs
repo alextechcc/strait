@@ -7,11 +7,11 @@ use graph_repl::repl::Repl;
 const FILES: &[(&str, &str)] = &[
     (
         "crates/graph/examples/units/units.graph",
-        include_str!("../../graph/examples/units/units.graph"),
+        include_str!("../../../graph/examples/units/units.graph"),
     ),
     (
         "crates/graph/examples/units_book/pace.graph",
-        include_str!("../../graph/examples/units_book/pace.graph"),
+        include_str!("../../../graph/examples/units_book/pace.graph"),
     ),
 ];
 

@@ -3,8 +3,7 @@
 //! the evaluator gives for the same pairs known when compiling. The hand-written target is
 //! `crates/graph-codegen/tests/targets/ordered_map.rs`.
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod book_support;
+use crate::book_support as book_support;
 use book_support::*;
 
 const TILL: &str = r#"

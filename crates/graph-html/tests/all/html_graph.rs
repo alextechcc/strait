@@ -1,7 +1,7 @@
 //! `html.graph`, the HTML library in the book's notation: elements as structs, each `Html`
 //! with its text in `html`, and the daisyUI components.
 
-const HTML: &str = include_str!("../html.graph");
+const HTML: &str = include_str!("../../html.graph");
 
 fn program(src: &str) -> Result<graph_compiler::book::BookProgram, String> {
     graph_compiler::Source::text(&format!("{HTML}\n{src}"))
@@ -244,7 +244,7 @@ fn html_of_document(expr: &str) -> String {
 #[test]
 fn the_vendored_files_are_the_ones_recorded() {
     // `vendor/SHA256SUMS` names every file `assets` serves, and no file is empty
-    let sums = include_str!("../vendor/SHA256SUMS");
+    let sums = include_str!("../../vendor/SHA256SUMS");
     for a in graph_html::assets::ALL {
         assert!(sums.lines().any(|l| l.ends_with(&format!("  {}", a.name))), "{} is not in SHA256SUMS", a.name);
         assert!(a.bytes.len() > 500, "{}", a.name);

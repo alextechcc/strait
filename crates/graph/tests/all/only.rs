@@ -2,8 +2,7 @@
 //! fields") in the Rust `graph!` writes: a plain Rust struct, a choice of two such structs a
 //! plain `enum` with no field to tell them apart, and the same answers as the evaluator.
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod book_support;
+use crate::book_support as book_support;
 use book_support::*;
 
 /// What `graph!` makes of a program, as text.

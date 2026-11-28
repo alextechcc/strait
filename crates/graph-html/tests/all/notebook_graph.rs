@@ -1,8 +1,8 @@
 //! `notebook.graph`: what a notebook shows besides HTML. A value says how it is shown with
 //! `content_type` and `value`; a plot is a Vega-Lite spec, data and nothing else.
 
-const NOTEBOOK: &str = include_str!("../notebook.graph");
-const HTML: &str = include_str!("../html.graph");
+const NOTEBOOK: &str = include_str!("../../notebook.graph");
+const HTML: &str = include_str!("../../html.graph");
 
 fn show_in(lib: &str, src: &str, expr: &str) -> String {
     let p = graph_compiler::Source::text(&format!("{lib}\n{src}\nasked: {expr};"))

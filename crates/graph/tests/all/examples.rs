@@ -1,23 +1,23 @@
 //! The Rust examples print what their `.out` files say (`examples/*.out`): each example's
 //! `run` is what its `main` prints.
 
-#[path = "../examples/tour_rust.rs"]
+#[path = "../../examples/tour_rust.rs"]
 #[allow(dead_code)]
 mod tour_rust;
 
-#[path = "../examples/units_book.rs"]
+#[path = "../../examples/units_book.rs"]
 #[allow(dead_code)]
 mod units_book;
 
-#[path = "../examples/sensor.rs"]
+#[path = "../../examples/sensor.rs"]
 #[allow(dead_code)]
 mod sensor;
 
-#[path = "../examples/state.rs"]
+#[path = "../../examples/state.rs"]
 #[allow(dead_code)]
 mod state;
 
-#[path = "../examples/reactive_page.rs"]
+#[path = "../../examples/reactive_page.rs"]
 #[allow(dead_code)]
 mod reactive_page;
 
@@ -40,7 +40,7 @@ fn tour_rust_prints_its_out_file() {
     same(
         "tour_rust",
         &tour_rust::run(),
-        include_str!("../examples/tour_rust.out"),
+        include_str!("../../examples/tour_rust.out"),
     );
 }
 
@@ -49,7 +49,7 @@ fn units_book_prints_its_out_file() {
     same(
         "units_book",
         &units_book::run(),
-        include_str!("../examples/units_book.out"),
+        include_str!("../../examples/units_book.out"),
     );
 }
 
@@ -58,7 +58,7 @@ fn sensor_prints_its_out_file() {
     same(
         "sensor",
         &sensor::run(),
-        include_str!("../examples/sensor.out"),
+        include_str!("../../examples/sensor.out"),
     );
 }
 
@@ -67,11 +67,11 @@ fn reactive_page_prints_its_out_file() {
     same(
         "reactive_page",
         &reactive_page::run(),
-        include_str!("../examples/reactive_page.out"),
+        include_str!("../../examples/reactive_page.out"),
     );
 }
 
 #[test]
 fn state_prints_its_out_file() {
-    same("state", &state::run(), include_str!("../examples/state.out"));
+    same("state", &state::run(), include_str!("../../examples/state.out"));
 }

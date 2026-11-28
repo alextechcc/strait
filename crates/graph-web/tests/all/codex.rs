@@ -42,7 +42,7 @@ fn setup(name: &str, scripts: &[(&str, &str)]) -> Setup {
     std::fs::create_dir_all(dir.join("home")).unwrap();
     // a stand-in for the login file (the fake never reads it)
     std::fs::write(dir.join("auth.json"), "{}").unwrap();
-    std::fs::write(dir.join("models.json"), include_str!("codex/models.json")).unwrap();
+    std::fs::write(dir.join("models.json"), include_str!("../codex/models.json")).unwrap();
     for (file, text) in scripts {
         std::fs::write(dir.join(file), text).unwrap();
     }
@@ -194,8 +194,8 @@ fn options(s: &Setup) -> Value {
     }
 }
 
-const TURN_1: &str = include_str!("codex/turn-1.jsonl");
-const TURN_2: &str = include_str!("codex/turn-2.jsonl");
+const TURN_1: &str = include_str!("../codex/turn-1.jsonl");
+const TURN_2: &str = include_str!("../codex/turn-2.jsonl");
 
 #[test]
 fn a_turn_runs_codex_in_the_sandbox_and_a_follow_up_resumes_its_thread() {
@@ -447,7 +447,7 @@ fn recorded_codex_output_becomes_the_turns_events() {
     );
     assert!(translate("not json").is_empty());
     // the model catalog as `codex debug models` prints it
-    let m = codex::parse_catalog(include_str!("codex/models.json"));
+    let m = codex::parse_catalog(include_str!("../codex/models.json"));
     assert_eq!(m.len(), 2);
     assert_eq!(m[0].default_effort, "low");
 }

@@ -32,7 +32,7 @@ fn code_within(src: String, secs: u64) -> String {
         .unwrap_or_else(|_| panic!("still compiling after {secs} s"))
 }
 
-const UNITS: &str = include_str!("../../graph/examples/units/units.graph");
+const UNITS: &str = include_str!("../../../graph/examples/units/units.graph");
 
 #[test]
 fn a_quantity_divided_by_another_is_checked_once() {

@@ -4,8 +4,7 @@
 //! of a plain struct type with the library's name (`Unit`), not one per leaf. Constants are
 //! not fields of `…Outputs`. Each constant is the evaluator's value.
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod support;
+use crate::book_support as support;
 
 /// The evaluator's value at `path` of `src`, as the language writes it, without the quotes
 /// of a text.

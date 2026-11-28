@@ -4,8 +4,7 @@
 //! answers as the evaluator. The hand-written target is
 //! `crates/graph-codegen/tests/targets/fields_by_name.rs`.
 
-#[path = "../../graph-compiler/tests/sections/support.rs"]
-mod book_support;
+use crate::book_support as book_support;
 use book_support::*;
 
 fn expand(src: &str) -> String {
