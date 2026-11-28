@@ -103,106 +103,112 @@ fn every_expansion_builds_and_runs() {
     assert_eq!(*k.same(), Token(3));
 }
 
-/// A crate whose first `graph!` is refused (with `extern` items), followed by more: rustc
-/// must report the refusal and the other expansions' outcome, and not crash; and each
-/// refusal points at the tokens of the program it is about. Before the
-/// thread was cleaned when an expansion ended, the second expansion dropped the first one's
-/// tokens and rustc stopped with "use-after-free in `proc_macro` handle".
-#[test]
-fn an_error_leaves_nothing_behind() {
-    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let tmp = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let krate = tmp.join("graph_error_then_more");
-    std::fs::create_dir_all(krate.join("src")).unwrap();
-    let path = |c: &str| here.join("..").join(c).display().to_string();
-    std::fs::write(
-        krate.join("Cargo.toml"),
-        format!(
-            "[package]\nname = \"graph_error_then_more\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    /// A crate whose first `graph!` is refused (with `extern` items), followed by more: rustc
+    /// must report the refusal and the other expansions' outcome, and not crash; and each
+    /// refusal points at the tokens of the program it is about. Before the
+    /// thread was cleaned when an expansion ended, the second expansion dropped the first one's
+    /// tokens and rustc stopped with "use-after-free in `proc_macro` handle".
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn an_error_leaves_nothing_behind() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let tmp = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let krate = tmp.join("graph_error_then_more");
+        std::fs::create_dir_all(krate.join("src")).unwrap();
+        let path = |c: &str| here.join("..").join(c).display().to_string();
+        std::fs::write(
+            krate.join("Cargo.toml"),
+            format!(
+                "[package]\nname = \"graph_error_then_more\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\
              [workspace]\n[dependencies]\ngraph = {{ path = {:?} }}\n\
              graph-runtime = {{ path = {:?} }}\ngraph-std = {{ path = {:?} }}\n",
-            path("graph"),
-            path("graph-runtime"),
-            path("graph-std"),
-        ),
-    )
-    .unwrap();
-    // the workspace's versions of the other crates, so no index is needed
-    std::fs::copy(here.join("../../Cargo.lock"), krate.join("Cargo.lock")).unwrap();
-    let program = |body: &str| {
-        format!(
-            "graph::graph! {{\n extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;\n \
-             extern Token = crate::Token;\n {body}\n}}"
+                path("graph"),
+                path("graph-runtime"),
+                path("graph-std"),
+            ),
         )
-    };
-    let src = format!(
-        "pub fn hypot(a: f64, b: f64) -> f64 {{ (a * a + b * b).sqrt() }}\n\
+        .unwrap();
+        // the workspace's versions of the other crates, so no index is needed
+        std::fs::copy(here.join("../../Cargo.lock"), krate.join("Cargo.lock")).unwrap();
+        let program = |body: &str| {
+            format!(
+                "graph::graph! {{\n extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;\n \
+             extern Token = crate::Token;\n {body}\n}}"
+            )
+        };
+        let src = format!(
+            "pub fn hypot(a: f64, b: f64) -> f64 {{ (a * a + b * b).sqrt() }}\n\
          #[derive(Clone, Debug, PartialEq)]\n\
          pub struct Token;\n\
          mod a {{ {} }}\nmod b {{ {} }}\nmod c {{ {} }}\nmod d {{ {} }}\nmod e {{ {} }}\n",
-        program("odd: Int8: > 200; export odd;"),
-        program("tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value }; export tri;"),
-        program("kept: { t: Token, same: t }; export kept;"),
-        // an error of another code, at a token inside a statement
-        program("box: { w: 1, reversed: 2 }; export box;"),
-        // an error in an included file: Rust points at the `include` statement
-        program("include \"bad.graph\";\n y: 1; export y;"),
-    );
-    std::fs::write(krate.join("src/lib.rs"), &src).unwrap();
-    std::fs::write(
-        krate.join("bad.graph"),
-        "// nothing is in it\nnone: Int8: > 200;\n",
-    )
-    .unwrap();
-    // the line of `src/lib.rs` (1-based) that starts with `text`, and the column after the
-    // space it is written with
-    let line_of = |text: &str| {
-        src.lines()
-            .position(|l| l.trim_start().starts_with(text))
-            .map(|i| i + 1)
-            .unwrap_or_else(|| panic!("{text}"))
-    };
-    let out = std::process::Command::new(env!("CARGO"))
-        .args(["build", "--offline", "--quiet"])
-        .current_dir(&krate)
-        .env("CARGO_TARGET_DIR", tmp.join("graph_error_then_more_target"))
-        .env_remove("RUSTC_WRAPPER")
-        .output()
-        .expect("cargo runs");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        !out.status.success(),
-        "the refused program must not build:\n{err}"
-    );
-    assert!(err.contains("E-NEVER"), "the refusal is reported:\n{err}");
-    for crash in ["use-after-free", "internal compiler error", "panicked"] {
-        assert!(!err.contains(crash), "rustc crashed ({crash}):\n{err}");
-    }
-    // the other two expansions built: the three refusals are the only errors rustc reports
-    let errors: Vec<&str> = err
-        .lines()
-        .filter(|l| l.starts_with("error") && !l.contains("could not compile"))
-        .collect();
-    assert_eq!(errors.len(), 3, "{err}");
-    // each points at the tokens it is about, not at the whole `graph!`: the statement whose
-    // set is empty, the struct with a field that may not be named so, and the `include` of the file with
-    // the error
-    for (code, at) in [
-        (
-            "E-NEVER: `odd` has no value",
-            format!("src/lib.rs:{}:2", line_of("odd:")),
-        ),
-        ("E-RESERVED", format!("src/lib.rs:{}:7", line_of("box:"))),
-        (
-            "E-NEVER: `none` has no value",
-            format!("src/lib.rs:{}:2", line_of("include")),
-        ),
-    ] {
-        let i = err.find(code).unwrap_or_else(|| panic!("{code}:\n{err}"));
-        let next = err[i..].lines().find(|l| l.trim_start().starts_with("-->"));
-        assert!(
-            next.is_some_and(|l| l.trim_end().ends_with(&at)),
-            "{code} at {at}:\n{err}"
+            program("odd: Int8: > 200; export odd;"),
+            program("tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value }; export tri;"),
+            program("kept: { t: Token, same: t }; export kept;"),
+            // an error of another code, at a token inside a statement
+            program("box: { w: 1, reversed: 2 }; export box;"),
+            // an error in an included file: Rust points at the `include` statement
+            program("include \"bad.graph\";\n y: 1; export y;"),
         );
+        std::fs::write(krate.join("src/lib.rs"), &src).unwrap();
+        std::fs::write(
+            krate.join("bad.graph"),
+            "// nothing is in it\nnone: Int8: > 200;\n",
+        )
+        .unwrap();
+        // the line of `src/lib.rs` (1-based) that starts with `text`, and the column after the
+        // space it is written with
+        let line_of = |text: &str| {
+            src.lines()
+                .position(|l| l.trim_start().starts_with(text))
+                .map(|i| i + 1)
+                .unwrap_or_else(|| panic!("{text}"))
+        };
+        let out = std::process::Command::new(env!("CARGO"))
+            .args(["build", "--offline", "--quiet"])
+            .current_dir(&krate)
+            .env("CARGO_TARGET_DIR", tmp.join("graph_error_then_more_target"))
+            .env_remove("RUSTC_WRAPPER")
+            .output()
+            .expect("cargo runs");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success(),
+            "the refused program must not build:\n{err}"
+        );
+        assert!(err.contains("E-NEVER"), "the refusal is reported:\n{err}");
+        for crash in ["use-after-free", "internal compiler error", "panicked"] {
+            assert!(!err.contains(crash), "rustc crashed ({crash}):\n{err}");
+        }
+        // the other two expansions built: the three refusals are the only errors rustc reports
+        let errors: Vec<&str> = err
+            .lines()
+            .filter(|l| l.starts_with("error") && !l.contains("could not compile"))
+            .collect();
+        assert_eq!(errors.len(), 3, "{err}");
+        // each points at the tokens it is about, not at the whole `graph!`: the statement whose
+        // set is empty, the struct with a field that may not be named so, and the `include` of the file with
+        // the error
+        for (code, at) in [
+            (
+                "E-NEVER: `odd` has no value",
+                format!("src/lib.rs:{}:2", line_of("odd:")),
+            ),
+            ("E-RESERVED", format!("src/lib.rs:{}:7", line_of("box:"))),
+            (
+                "E-NEVER: `none` has no value",
+                format!("src/lib.rs:{}:2", line_of("include")),
+            ),
+        ] {
+            let i = err.find(code).unwrap_or_else(|| panic!("{code}:\n{err}"));
+            let next = err[i..].lines().find(|l| l.trim_start().starts_with("-->"));
+            assert!(
+                next.is_some_and(|l| l.trim_end().ends_with(&at)),
+                "{code} at {at}:\n{err}"
+            );
+        }
     }
 }

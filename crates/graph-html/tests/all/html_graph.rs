@@ -45,47 +45,217 @@ fn a_text_is_escaped_where_it_is_written_and_an_html_is_not() {
     );
 }
 
-#[test]
-fn what_is_inside_is_a_text_a_number_an_element_or_a_list_of_them() {
-    assert_eq!(
-        html("", "ul: { body: [li: { body: w } for w in [\"a\", \"b\"]] }"),
-        "<ul><li>a</li><li>b</li></ul>"
-    );
-    assert_eq!(
-        html("", "p: { body: [\"n = \", 42, br, [\"nested \", b: { body: \"list\" }]] }"),
-        "<p>n = 42<br>nested <b>list</b></p>"
-    );
-    // nothing inside, and the elements that never have anything inside
-    assert_eq!(html("", "div: { id: \"empty\" }"), "<div id=\"empty\"></div>");
-    assert_eq!(html("", "img: { src: \"/cat.png\", alt: \"A cat\" }"), "<img alt=\"A cat\" src=\"/cat.png\">");
-}
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
 
-#[test]
-fn a_field_is_an_attribute_named_with_dashes() {
-    // `_` is `-`; a `_` at the end is left out (for `type`, `for`, `min`, `max`)
-    assert_eq!(
-        html("", "input: { type_: \"number\", min_: 0, max_: 10, data_user_id: \"u1\", hx_post: \"/save\" }"),
-        "<input data-user-id=\"u1\" hx-post=\"/save\" max=\"10\" min=\"0\" type=\"number\">"
-    );
-    assert_eq!(html("", "label: { for_: \"q\", body: \"Find\" }"), "<label for=\"q\">Find</label>");
-    // `true` is written alone, `false` is left out
-    assert_eq!(
-        html("", "input: { type_: \"checkbox\", checked: true, disabled: false }"),
-        "<input checked type=\"checkbox\">"
-    );
-    assert_eq!(show("", "(attr_name: { of: \"aria_label\" }).name"), "\"aria-label\"");
-}
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn what_is_inside_is_a_text_a_number_an_element_or_a_list_of_them() {
+        assert_eq!(
+            html("", "ul: { body: [li: { body: w } for w in [\"a\", \"b\"]] }"),
+            "<ul><li>a</li><li>b</li></ul>"
+        );
+        assert_eq!(
+            html("", "p: { body: [\"n = \", 42, br, [\"nested \", b: { body: \"list\" }]] }"),
+            "<p>n = 42<br>nested <b>list</b></p>"
+        );
+        // nothing inside, and the elements that never have anything inside
+        assert_eq!(html("", "div: { id: \"empty\" }"), "<div id=\"empty\"></div>");
+        assert_eq!(html("", "img: { src: \"/cat.png\", alt: \"A cat\" }"), "<img alt=\"A cat\" src=\"/cat.png\">");
+    }
 
-#[test]
-fn an_attribute_with_a_set_refuses_what_is_outside_it() {
-    assert_eq!(
-        html("", "button: { hx_post: \"/x\", hx_swap: \"morph\", body: \"Go\" }"),
-        "<button hx-post=\"/x\" hx-swap=\"morph\">Go</button>"
-    );
-    let wrong = program("asked: (button: { hx_swap: \"morf\", body: \"Go\" }).html;");
-    assert!(wrong.is_err(), "`hx_swap: \"morf\"` builds");
-    let wrong = program("asked: (form: { method: \"push\" }).html;");
-    assert!(wrong.is_err(), "`method: \"push\"` builds");
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_field_is_an_attribute_named_with_dashes() {
+        // `_` is `-`; a `_` at the end is left out (for `type`, `for`, `min`, `max`)
+        assert_eq!(
+            html("", "input: { type_: \"number\", min_: 0, max_: 10, data_user_id: \"u1\", hx_post: \"/save\" }"),
+            "<input data-user-id=\"u1\" hx-post=\"/save\" max=\"10\" min=\"0\" type=\"number\">"
+        );
+        assert_eq!(html("", "label: { for_: \"q\", body: \"Find\" }"), "<label for=\"q\">Find</label>");
+        // `true` is written alone, `false` is left out
+        assert_eq!(
+            html("", "input: { type_: \"checkbox\", checked: true, disabled: false }"),
+            "<input checked type=\"checkbox\">"
+        );
+        assert_eq!(show("", "(attr_name: { of: \"aria_label\" }).name"), "\"aria-label\"");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn an_attribute_with_a_set_refuses_what_is_outside_it() {
+        assert_eq!(
+            html("", "button: { hx_post: \"/x\", hx_swap: \"morph\", body: \"Go\" }"),
+            "<button hx-post=\"/x\" hx-swap=\"morph\">Go</button>"
+        );
+        let wrong = program("asked: (button: { hx_swap: \"morf\", body: \"Go\" }).html;");
+        assert!(wrong.is_err(), "`hx_swap: \"morf\"` builds");
+        let wrong = program("asked: (form: { method: \"push\" }).html;");
+        assert!(wrong.is_err(), "`method: \"push\"` builds");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_body_holding_what_is_not_html_does_not_build() {
+        for wrong in ["p: { body: true }", r#"p: { body: ["a", Missing] }"#, "div: { body: None }"] {
+            assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
+        }
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_text_is_escaped_in_a_body_and_in_a_hole_and_html_is_not_escaped_twice() {
+        let src = r#"evil: "<script>alert(1)</script>";"#;
+        assert_eq!(html(src, "p: { body: evil }"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
+        assert_eq!(html(src, r#"Html: t"<b>{evil}</b>""#), "<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>");
+        // an `Html` in a hole, or in a body, is put in as it is
+        let src = r#"amp: "&"; bold: Html: t"<b>{amp}</b>"; item: li: { body: "<i>" };"#;
+        assert_eq!(html(src, r#"Html: t"<p>{bold}</p>""#), "<p><b>&amp;</b></p>");
+        assert_eq!(html(src, r#"Html: t"<ul>{item}</ul>""#), "<ul><li>&lt;i&gt;</li></ul>");
+        assert_eq!(html(src, "p: { body: bold }"), "<p><b>&amp;</b></p>");
+        // a number in a hole keeps its format
+        assert_eq!(html("x: 2.25;", r#"Html: t"<i>{x:.1}</i>""#), "<i>2.2</i>");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn anything_with_a_view_goes_where_an_element_goes() {
+        let src = "Shout: Component: { words: Str, view: strong: { body: words.upper } };";
+        assert_eq!(html(src, r#"p: { body: ["He said ", Shout: { words: "hi" }] }"#), "<p>He said <strong>HI</strong></p>");
+        assert_eq!(html(src, r#"Shout: { words: "hi" }"#), "<strong>HI</strong>");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn components_write_daisyui_classes() {
+        assert_eq!(html("", "btn"), "<button class=\"btn\"></button>");
+        assert_eq!(
+            html("", "{ ..btn, color: \"primary\", size: \"lg\", look: \"outline\", class: \"w-full\", body: \"Save\" }"),
+            "<button class=\"btn btn-primary btn-lg btn-outline w-full\">Save</button>"
+        );
+        assert_eq!(
+            html("", "{ ..btn, body: \"Save\", attrs: { id: \"save\", hx_post: \"/save\", hx_swap: \"none\" } }"),
+            "<button class=\"btn\" hx-post=\"/save\" hx-swap=\"none\" id=\"save\">Save</button>"
+        );
+        assert_eq!(html("", "{ ..badge, color: \"accent\", body: 3 }"), "<span class=\"badge badge-accent\">3</span>");
+        assert_eq!(
+            html("", "{ ..alert, color: \"warning\", look: \"soft\", body: \"Careful\" }"),
+            "<div class=\"alert alert-warning alert-soft\" role=\"alert\">Careful</div>"
+        );
+        assert_eq!(
+            html("", "{ ..card, title: \"Hi\", body: p: { body: \"there\" }, actions: [{ ..btn, body: \"OK\" }] }"),
+            "<div class=\"card bg-base-100 shadow-sm\"><div class=\"card-body\"><h2 class=\"card-title\">Hi</h2><p>there</p>\
+         <div class=\"card-actions justify-end\"><button class=\"btn\">OK</button></div></div></div>"
+        );
+        // a part left empty is not written
+        assert_eq!(
+            html("", "{ ..card, body: \"x\" }"),
+            "<div class=\"card bg-base-100 shadow-sm\"><div class=\"card-body\">x</div></div>"
+        );
+        assert_eq!(
+            html("", "{ ..menu, items: [[\"Home\", \"/\"], [\"About\", \"/about\"]], active: \"/about\", direction: \"horizontal\" }"),
+            "<ul class=\"menu menu-horizontal\"><li><a href=\"/\">Home</a></li><li><a class=\"menu-active\" href=\"/about\">About</a></li></ul>"
+        );
+        assert_eq!(
+            html("", "{ ..tabs, items: [[\"A\", \"/a\"], [\"B\", \"/b\"]], active: \"/a\", look: \"lift\" }"),
+            "<div class=\"tabs tabs-lift\" role=\"tablist\"><a class=\"tab tab-active\" href=\"/a\" role=\"tab\">A</a><a class=\"tab\" href=\"/b\" role=\"tab\">B</a></div>"
+        );
+        assert_eq!(
+            html("", "{ ..data_table, head: [\"n\", \"word\"], rows: [[1, \"one\"], [2, \"two\"]], zebra: true, size: \"sm\" }"),
+            "<div class=\"overflow-x-auto\"><table class=\"table table-zebra table-sm\"><thead><tr><th>n</th><th>word</th></tr></thead>\
+         <tbody><tr><td>1</td><td>one</td></tr><tr><td>2</td><td>two</td></tr></tbody></table></div>"
+        );
+        assert_eq!(
+            html("", "{ ..text_input, name: \"q\", label: \"Find\", color: \"primary\" }"),
+            "<label class=\"input input-primary\"><span class=\"label\">Find</span><input name=\"q\" placeholder=\"\" type=\"text\" value=\"\"></label>"
+        );
+        assert_eq!(
+            html("", "{ ..select_input, name: \"unit\", options: [[\"m\", \"meters\"], [\"km\", \"kilometers\"]], selected: \"km\" }"),
+            "<select class=\"select\" name=\"unit\"><option value=\"m\">meters</option><option selected value=\"km\">kilometers</option></select>"
+        );
+        assert_eq!(
+            html("", "{ ..toggle, name: \"on\", checked: true, color: \"success\" }"),
+            "<input checked class=\"toggle toggle-success\" name=\"on\" type=\"checkbox\">"
+        );
+        assert_eq!(html("", "{ ..checkbox, name: \"ok\", size: \"xs\" }"), "<input class=\"checkbox checkbox-xs\" name=\"ok\" type=\"checkbox\">");
+        assert_eq!(
+            html("", "{ ..modal, id: \"ask\", title: \"Sure?\", body: \"It cannot be undone.\" }"),
+            "<dialog class=\"modal\" id=\"ask\"><div class=\"modal-box\"><h3 class=\"text-lg font-bold\">Sure?</h3>It cannot be undone.\
+         <div class=\"modal-action\"><form method=\"dialog\"><button class=\"btn\">Close</button></form></div></div></dialog>"
+        );
+        assert_eq!(
+            html("", "{ ..stats, body: [{ ..stat, title: \"Users\", value: 3, desc: \"today\" }] }"),
+            "<div class=\"stats shadow\"><div class=\"stat\"><div class=\"stat-title\">Users</div><div class=\"stat-value\">3</div><div class=\"stat-desc\">today</div></div></div>"
+        );
+        assert_eq!(
+            html("", "{ ..progress_bar, value: 30, color: \"accent\" }"),
+            "<progress class=\"progress progress-accent\" max=\"100\" value=\"30\"></progress>"
+        );
+        assert_eq!(html("", "{ ..loading, look: \"dots\", size: \"lg\" }"), "<span class=\"loading loading-dots loading-lg\"></span>");
+        assert_eq!(html("", "{ ..divider, body: \"or\" }"), "<div class=\"divider\">or</div>");
+        assert_eq!(
+            html("", "{ ..navbar, start: a: { href: \"/\", body: \"Home\" } }"),
+            "<div class=\"navbar bg-base-100 shadow-sm\"><div class=\"navbar-start\"><a href=\"/\">Home</a></div>\
+         <div class=\"navbar-center\"></div><div class=\"navbar-end\"></div></div>"
+        );
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_wrong_variant_does_not_build() {
+        for wrong in [
+            "{ ..btn, color: \"prinary\" }",
+            "{ ..btn, size: \"huge\" }",
+            "{ ..badge, look: \"link\" }",
+            "{ ..alert, color: \"primary\" }",
+            "{ ..tabs, look: \"outline\" }",
+            "{ ..text_input, kind: \"checkbox\" }",
+            "{ ..toggle, checked: \"yes\" }",
+        ] {
+            assert!(program(&format!("asked: {wrong};")).is_err(), "`{wrong}` builds");
+        }
+        // the right ones do
+        program("asked: [{ ..btn, color: \"primary\" }, { ..btn, size: \"xl\" }, { ..alert, color: \"error\" }];").unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    /// The escaping of `html.graph` (`esc`), written once in the language, agrees with the Rust
+    /// side's (`graph_html::patch::Escaped`, and `graph_html::escape` on every character both
+    /// escape).
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn esc_writes_what_the_rust_side_writes() {
+        for text in ["plain", "a: b", "<b>bold</b>", "say \"hi\"", "&amp;", "1 < 2 > 0"] {
+            let out = show("", &format!("(esc: {{ of: {text:?} }}).html"));
+            let mut rust = String::new();
+            graph_html::escape(text, &mut rust);
+            assert_eq!(out, format!("{rust:?}"), "{text}");
+            assert_eq!(out, format!("{:?}", graph_html::patch::Escaped(text).to_string()), "{text}");
+        }
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn an_attribute_or_a_body_chosen_as_the_page_runs_builds() {
+        // a Bool attribute that arrives (`checked: on`), and a `body` that is a `match` between
+        // two lists of elements on a value that arrives: each is worked out when compiling for
+        // a value not known, and written out for each value
+        let src = "tick: { on: Bool, view: input: { type_: \"checkbox\", checked: on } };\n\
+               row: { editing: Bool, view: li: { body: match editing {\n\
+                   true  => [p: { body: \"a\" }],\n\
+                   false => [span: { body: \"b\" }, b: { body: \"c\" }],\n\
+               } } };\n\
+               both: { on: Bool, view: div: { body: [..match on { true => [], _ => [hr] }, br] } };";
+        let p = program(src).unwrap_or_else(|e| panic!("{e}"));
+        for path in ["tick.view.html", "row.view.html", "both.view.html"] {
+            assert_eq!(p.type_of(path).unwrap(), "Str", "{path}");
+        }
+        assert_eq!(html(src, "(tick: { on: true }).view"), "<input checked type=\"checkbox\">");
+        assert_eq!(html(src, "(tick: { on: false }).view"), "<input type=\"checkbox\">");
+        assert_eq!(html(src, "(row: { editing: true }).view"), "<li><p>a</p></li>");
+        assert_eq!(html(src, "(row: { editing: false }).view"), "<li><span>b</span><b>c</b></li>");
+        assert_eq!(html(src, "(both: { on: false }).view"), "<div><hr><br></div>");
+    }
 }
 
 #[test]
@@ -97,125 +267,6 @@ fn an_element_is_html_and_its_html_is_made_from_what_is_inside_it() {
     // `key` is not written out
     assert_eq!(html(src, "list"), r#"<ul id="list"><li>x</li><li>y</li></ul>"#);
     assert_eq!(show(src, "list.body[0].html"), r#""<li>x</li>""#);
-}
-
-#[test]
-fn a_body_holding_what_is_not_html_does_not_build() {
-    for wrong in ["p: { body: true }", r#"p: { body: ["a", Missing] }"#, "div: { body: None }"] {
-        assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
-    }
-}
-
-#[test]
-fn a_text_is_escaped_in_a_body_and_in_a_hole_and_html_is_not_escaped_twice() {
-    let src = r#"evil: "<script>alert(1)</script>";"#;
-    assert_eq!(html(src, "p: { body: evil }"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
-    assert_eq!(html(src, r#"Html: t"<b>{evil}</b>""#), "<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>");
-    // an `Html` in a hole, or in a body, is put in as it is
-    let src = r#"amp: "&"; bold: Html: t"<b>{amp}</b>"; item: li: { body: "<i>" };"#;
-    assert_eq!(html(src, r#"Html: t"<p>{bold}</p>""#), "<p><b>&amp;</b></p>");
-    assert_eq!(html(src, r#"Html: t"<ul>{item}</ul>""#), "<ul><li>&lt;i&gt;</li></ul>");
-    assert_eq!(html(src, "p: { body: bold }"), "<p><b>&amp;</b></p>");
-    // a number in a hole keeps its format
-    assert_eq!(html("x: 2.25;", r#"Html: t"<i>{x:.1}</i>""#), "<i>2.2</i>");
-}
-
-#[test]
-fn anything_with_a_view_goes_where_an_element_goes() {
-    let src = "Shout: Component: { words: Str, view: strong: { body: words.upper } };";
-    assert_eq!(html(src, r#"p: { body: ["He said ", Shout: { words: "hi" }] }"#), "<p>He said <strong>HI</strong></p>");
-    assert_eq!(html(src, r#"Shout: { words: "hi" }"#), "<strong>HI</strong>");
-}
-
-#[test]
-fn components_write_daisyui_classes() {
-    assert_eq!(html("", "btn"), "<button class=\"btn\"></button>");
-    assert_eq!(
-        html("", "{ ..btn, color: \"primary\", size: \"lg\", look: \"outline\", class: \"w-full\", body: \"Save\" }"),
-        "<button class=\"btn btn-primary btn-lg btn-outline w-full\">Save</button>"
-    );
-    assert_eq!(
-        html("", "{ ..btn, body: \"Save\", attrs: { id: \"save\", hx_post: \"/save\", hx_swap: \"none\" } }"),
-        "<button class=\"btn\" hx-post=\"/save\" hx-swap=\"none\" id=\"save\">Save</button>"
-    );
-    assert_eq!(html("", "{ ..badge, color: \"accent\", body: 3 }"), "<span class=\"badge badge-accent\">3</span>");
-    assert_eq!(
-        html("", "{ ..alert, color: \"warning\", look: \"soft\", body: \"Careful\" }"),
-        "<div class=\"alert alert-warning alert-soft\" role=\"alert\">Careful</div>"
-    );
-    assert_eq!(
-        html("", "{ ..card, title: \"Hi\", body: p: { body: \"there\" }, actions: [{ ..btn, body: \"OK\" }] }"),
-        "<div class=\"card bg-base-100 shadow-sm\"><div class=\"card-body\"><h2 class=\"card-title\">Hi</h2><p>there</p>\
-         <div class=\"card-actions justify-end\"><button class=\"btn\">OK</button></div></div></div>"
-    );
-    // a part left empty is not written
-    assert_eq!(
-        html("", "{ ..card, body: \"x\" }"),
-        "<div class=\"card bg-base-100 shadow-sm\"><div class=\"card-body\">x</div></div>"
-    );
-    assert_eq!(
-        html("", "{ ..menu, items: [[\"Home\", \"/\"], [\"About\", \"/about\"]], active: \"/about\", direction: \"horizontal\" }"),
-        "<ul class=\"menu menu-horizontal\"><li><a href=\"/\">Home</a></li><li><a class=\"menu-active\" href=\"/about\">About</a></li></ul>"
-    );
-    assert_eq!(
-        html("", "{ ..tabs, items: [[\"A\", \"/a\"], [\"B\", \"/b\"]], active: \"/a\", look: \"lift\" }"),
-        "<div class=\"tabs tabs-lift\" role=\"tablist\"><a class=\"tab tab-active\" href=\"/a\" role=\"tab\">A</a><a class=\"tab\" href=\"/b\" role=\"tab\">B</a></div>"
-    );
-    assert_eq!(
-        html("", "{ ..data_table, head: [\"n\", \"word\"], rows: [[1, \"one\"], [2, \"two\"]], zebra: true, size: \"sm\" }"),
-        "<div class=\"overflow-x-auto\"><table class=\"table table-zebra table-sm\"><thead><tr><th>n</th><th>word</th></tr></thead>\
-         <tbody><tr><td>1</td><td>one</td></tr><tr><td>2</td><td>two</td></tr></tbody></table></div>"
-    );
-    assert_eq!(
-        html("", "{ ..text_input, name: \"q\", label: \"Find\", color: \"primary\" }"),
-        "<label class=\"input input-primary\"><span class=\"label\">Find</span><input name=\"q\" placeholder=\"\" type=\"text\" value=\"\"></label>"
-    );
-    assert_eq!(
-        html("", "{ ..select_input, name: \"unit\", options: [[\"m\", \"meters\"], [\"km\", \"kilometers\"]], selected: \"km\" }"),
-        "<select class=\"select\" name=\"unit\"><option value=\"m\">meters</option><option selected value=\"km\">kilometers</option></select>"
-    );
-    assert_eq!(
-        html("", "{ ..toggle, name: \"on\", checked: true, color: \"success\" }"),
-        "<input checked class=\"toggle toggle-success\" name=\"on\" type=\"checkbox\">"
-    );
-    assert_eq!(html("", "{ ..checkbox, name: \"ok\", size: \"xs\" }"), "<input class=\"checkbox checkbox-xs\" name=\"ok\" type=\"checkbox\">");
-    assert_eq!(
-        html("", "{ ..modal, id: \"ask\", title: \"Sure?\", body: \"It cannot be undone.\" }"),
-        "<dialog class=\"modal\" id=\"ask\"><div class=\"modal-box\"><h3 class=\"text-lg font-bold\">Sure?</h3>It cannot be undone.\
-         <div class=\"modal-action\"><form method=\"dialog\"><button class=\"btn\">Close</button></form></div></div></dialog>"
-    );
-    assert_eq!(
-        html("", "{ ..stats, body: [{ ..stat, title: \"Users\", value: 3, desc: \"today\" }] }"),
-        "<div class=\"stats shadow\"><div class=\"stat\"><div class=\"stat-title\">Users</div><div class=\"stat-value\">3</div><div class=\"stat-desc\">today</div></div></div>"
-    );
-    assert_eq!(
-        html("", "{ ..progress_bar, value: 30, color: \"accent\" }"),
-        "<progress class=\"progress progress-accent\" max=\"100\" value=\"30\"></progress>"
-    );
-    assert_eq!(html("", "{ ..loading, look: \"dots\", size: \"lg\" }"), "<span class=\"loading loading-dots loading-lg\"></span>");
-    assert_eq!(html("", "{ ..divider, body: \"or\" }"), "<div class=\"divider\">or</div>");
-    assert_eq!(
-        html("", "{ ..navbar, start: a: { href: \"/\", body: \"Home\" } }"),
-        "<div class=\"navbar bg-base-100 shadow-sm\"><div class=\"navbar-start\"><a href=\"/\">Home</a></div>\
-         <div class=\"navbar-center\"></div><div class=\"navbar-end\"></div></div>"
-    );
-}
-
-#[test]
-fn a_wrong_variant_does_not_build() {
-    for wrong in [
-        "{ ..btn, color: \"prinary\" }",
-        "{ ..btn, size: \"huge\" }",
-        "{ ..badge, look: \"link\" }",
-        "{ ..alert, color: \"primary\" }",
-        "{ ..tabs, look: \"outline\" }",
-        "{ ..text_input, kind: \"checkbox\" }",
-        "{ ..toggle, checked: \"yes\" }",
-    ] {
-        assert!(program(&format!("asked: {wrong};")).is_err(), "`{wrong}` builds");
-    }
-    // the right ones do
-    program("asked: [{ ..btn, color: \"primary\" }, { ..btn, size: \"xl\" }, { ..alert, color: \"error\" }];").unwrap_or_else(|e| panic!("{e}"));
 }
 
 #[test]
@@ -254,40 +305,4 @@ fn the_vendored_files_are_the_ones_recorded() {
 #[test]
 fn the_drawing_of_a_graph_builds() {
     program("").unwrap_or_else(|e| panic!("{e}"));
-}
-
-/// The escaping of `html.graph` (`esc`), written once in the language, agrees with the Rust
-/// side's (`graph_html::patch::Escaped`, and `graph_html::escape` on every character both
-/// escape).
-#[test]
-fn esc_writes_what_the_rust_side_writes() {
-    for text in ["plain", "a: b", "<b>bold</b>", "say \"hi\"", "&amp;", "1 < 2 > 0"] {
-        let out = show("", &format!("(esc: {{ of: {text:?} }}).html"));
-        let mut rust = String::new();
-        graph_html::escape(text, &mut rust);
-        assert_eq!(out, format!("{rust:?}"), "{text}");
-        assert_eq!(out, format!("{:?}", graph_html::patch::Escaped(text).to_string()), "{text}");
-    }
-}
-
-#[test]
-fn an_attribute_or_a_body_chosen_as_the_page_runs_builds() {
-    // a Bool attribute that arrives (`checked: on`), and a `body` that is a `match` between
-    // two lists of elements on a value that arrives: each is worked out when compiling for
-    // a value not known, and written out for each value
-    let src = "tick: { on: Bool, view: input: { type_: \"checkbox\", checked: on } };\n\
-               row: { editing: Bool, view: li: { body: match editing {\n\
-                   true  => [p: { body: \"a\" }],\n\
-                   false => [span: { body: \"b\" }, b: { body: \"c\" }],\n\
-               } } };\n\
-               both: { on: Bool, view: div: { body: [..match on { true => [], _ => [hr] }, br] } };";
-    let p = program(src).unwrap_or_else(|e| panic!("{e}"));
-    for path in ["tick.view.html", "row.view.html", "both.view.html"] {
-        assert_eq!(p.type_of(path).unwrap(), "Str", "{path}");
-    }
-    assert_eq!(html(src, "(tick: { on: true }).view"), "<input checked type=\"checkbox\">");
-    assert_eq!(html(src, "(tick: { on: false }).view"), "<input type=\"checkbox\">");
-    assert_eq!(html(src, "(row: { editing: true }).view"), "<li><p>a</p></li>");
-    assert_eq!(html(src, "(row: { editing: false }).view"), "<li><span>b</span><b>c</b></li>");
-    assert_eq!(html(src, "(both: { on: false }).view"), "<div><hr><br></div>");
 }

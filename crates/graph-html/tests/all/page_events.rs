@@ -147,69 +147,75 @@ fn commands_sent(app: &mut App, sent: &[Sent]) -> Vec<graph_html::patch::Command
     all
 }
 
-#[test]
-fn a_keyed_list_on_the_page_is_changed_row_by_row() {
-    use graph_html::patch::{Command, Step};
-    let (mut app, first) = App::new(&format!("{HTML}\n{TODO_PAGE}")).unwrap_or_else(|e| panic!("{e}"));
-    let mut page = Dom::page::<Node>(&[]);
-    carry_out(&mut app, &mut page, &first);
-    assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
-    // the rows sit in the page's div, then the todo list's div, its second node, `ul`, after
-    // the `ul`'s head
-    let ul = vec![Step::Place(0), Step::Place(0), Step::Place(1)];
-    let row = |k: &str| {
-        let mut at = ul.clone();
-        at.push(Step::Key(k.into()));
-        at
-    };
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
 
-    // each add is one `Insert`, by place after the head, of the row with its key
-    for (n, title) in ["milk", "eggs", "tea"].iter().enumerate() {
-        let out = app.handle(&format!("Add: {{ to: todos, title: \"{title}\" }}")).unwrap();
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_keyed_list_on_the_page_is_changed_row_by_row() {
+        use graph_html::patch::{Command, Step};
+        let (mut app, first) = App::new(&format!("{HTML}\n{TODO_PAGE}")).unwrap_or_else(|e| panic!("{e}"));
+        let mut page = Dom::page::<Node>(&[]);
+        carry_out(&mut app, &mut page, &first);
+        assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
+        // the rows sit in the page's div, then the todo list's div, its second node, `ul`, after
+        // the `ul`'s head
+        let ul = vec![Step::Place(0), Step::Place(0), Step::Place(1)];
+        let row = |k: &str| {
+            let mut at = ul.clone();
+            at.push(Step::Key(k.into()));
+            at
+        };
+
+        // each add is one `Insert`, by place after the head, of the row with its key
+        for (n, title) in ["milk", "eggs", "tea"].iter().enumerate() {
+            let out = app.handle(&format!("Add: {{ to: todos, title: \"{title}\" }}")).unwrap();
+            let cmds = commands_sent(&mut app, &out);
+            let inserts: Vec<&Command> = cmds.iter().filter(|c| matches!(c, Command::Insert { .. })).collect();
+            assert_eq!(inserts.len(), 1, "{cmds:?}");
+            let Command::Insert { at, html } = inserts[0] else { unreachable!() };
+            let mut want = ul.clone();
+            want.push(Step::Place(1 + n as u32));
+            assert_eq!(at, &want, "{cmds:?}");
+            assert!(html.contains(&format!("data-key=\"{n}\"")) && html.contains(title), "{html}");
+            // and the count: nothing else
+            assert_eq!(cmds.len(), 2, "{cmds:?}");
+            carry_out(&mut app, &mut page, &out);
+            assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled(), "after adding {title}");
+        }
+
+        // a toggle is the row's own part: its box, by key, and the count
+        let out = app.handle("Toggle: { to: todos.rows.at[1] }").unwrap();
         let cmds = commands_sent(&mut app, &out);
-        let inserts: Vec<&Command> = cmds.iter().filter(|c| matches!(c, Command::Insert { .. })).collect();
-        assert_eq!(inserts.len(), 1, "{cmds:?}");
-        let Command::Insert { at, html } = inserts[0] else { unreachable!() };
-        let mut want = ul.clone();
-        want.push(Step::Place(1 + n as u32));
-        assert_eq!(at, &want, "{cmds:?}");
-        assert!(html.contains(&format!("data-key=\"{n}\"")) && html.contains(title), "{html}");
-        // and the count: nothing else
+        let mut box_at = row("1");
+        box_at.push(Step::Place(0));
+        assert!(cmds.contains(&Command::SetAttribute { at: box_at, name: "checked".into(), value: graph_html::patch::Value::On }), "{cmds:?}");
         assert_eq!(cmds.len(), 2, "{cmds:?}");
         carry_out(&mut app, &mut page, &out);
-        assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled(), "after adding {title}");
+        assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
+
+        // a delete: the row leaves by its `on_removed`, found by its key
+        let out = app.handle("Delete: { to: todos.rows.at[0] }").unwrap();
+        let cmds = commands_sent(&mut app, &out);
+        assert!(cmds.contains(&Command::FadeOut { at: row("0"), ms: 200 }), "{cmds:?}");
+        assert!(!cmds.iter().any(|c| matches!(c, Command::Insert { .. } | Command::Remove { .. })), "{cmds:?}");
+        carry_out(&mut app, &mut page, &out);
+        assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
+
+        // a second `Delete` to the same row changes nothing shown; a row added after a delete
+        // goes after the rows kept
+        assert!(app.handle("Delete: { to: todos.rows.at[0] }").unwrap().is_empty());
+        let out = app.handle("Add: { to: todos, title: \"jam\" }").unwrap();
+        let cmds = commands_sent(&mut app, &out);
+        let mut want = ul.clone();
+        want.push(Step::Place(3));
+        assert!(cmds.iter().any(|c| matches!(c, Command::Insert { at, .. } if at == &want)), "{cmds:?}");
+        carry_out(&mut app, &mut page, &out);
+        assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
+        // a row that stays and changed inside, after others moved: its own command, by key
+        let out = app.handle("Toggle: { to: todos.rows.at[3] }").unwrap();
+        carry_out(&mut app, &mut page, &out);
+        assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
     }
-
-    // a toggle is the row's own part: its box, by key, and the count
-    let out = app.handle("Toggle: { to: todos.rows.at[1] }").unwrap();
-    let cmds = commands_sent(&mut app, &out);
-    let mut box_at = row("1");
-    box_at.push(Step::Place(0));
-    assert!(cmds.contains(&Command::SetAttribute { at: box_at, name: "checked".into(), value: graph_html::patch::Value::On }), "{cmds:?}");
-    assert_eq!(cmds.len(), 2, "{cmds:?}");
-    carry_out(&mut app, &mut page, &out);
-    assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
-
-    // a delete: the row leaves by its `on_removed`, found by its key
-    let out = app.handle("Delete: { to: todos.rows.at[0] }").unwrap();
-    let cmds = commands_sent(&mut app, &out);
-    assert!(cmds.contains(&Command::FadeOut { at: row("0"), ms: 200 }), "{cmds:?}");
-    assert!(!cmds.iter().any(|c| matches!(c, Command::Insert { .. } | Command::Remove { .. })), "{cmds:?}");
-    carry_out(&mut app, &mut page, &out);
-    assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
-
-    // a second `Delete` to the same row changes nothing shown; a row added after a delete
-    // goes after the rows kept
-    assert!(app.handle("Delete: { to: todos.rows.at[0] }").unwrap().is_empty());
-    let out = app.handle("Add: { to: todos, title: \"jam\" }").unwrap();
-    let cmds = commands_sent(&mut app, &out);
-    let mut want = ul.clone();
-    want.push(Step::Place(3));
-    assert!(cmds.iter().any(|c| matches!(c, Command::Insert { at, .. } if at == &want)), "{cmds:?}");
-    carry_out(&mut app, &mut page, &out);
-    assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
-    // a row that stays and changed inside, after others moved: its own command, by key
-    let out = app.handle("Toggle: { to: todos.rows.at[3] }").unwrap();
-    carry_out(&mut app, &mut page, &out);
-    assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 }

@@ -26,12 +26,19 @@ fn check(features: &[&str]) {
     );
 }
 
-#[test]
-fn builds_with_alloc_and_without_std() {
-    check(&["--features", "alloc"]);
-}
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
 
-#[test]
-fn builds_with_neither() {
-    check(&[]);
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn builds_with_alloc_and_without_std() {
+        check(&["--features", "alloc"]);
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn builds_with_neither() {
+        check(&[]);
+    }
 }

@@ -92,28 +92,34 @@ mod scenarios {
     use super::*;
     use graph_compiler::book::events::App as Evaluated;
 
-    #[test]
-    fn the_app_and_the_evaluator_agree() {
-        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
-        let (mut app, start) = App::new();
-        assert!(start.is_empty());
-        assert!(app.handle(In::Ball { to: To::Left, n: 3 }).unwrap().is_empty());
-        assert!(ev.handle("Ball: { to: left, n: 3 }").unwrap().is_empty());
-        assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
-        assert_eq!(app.hits_count, 4);
-        app.set_limit(6);
-        ev.set_limit(6);
-        assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_ok());
-        assert!(ev.handle("Ball: { to: left, n: 5 }").is_ok());
-        assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
-        app.set_limit(5);
-        ev.set_limit(5);
-        assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_err());
-        assert!(ev.handle("Ball: { to: left, n: 5 }").is_err());
-        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
-        let (mut app, _) = App::new();
-        let stop = app.handle(In::Ball { to: To::Right, n: 1000 }).unwrap_err();
-        assert_eq!(ev.handle("Ball: { to: right, n: 1000 }").unwrap_err().code, "E-EVENTS-LIMIT");
-        assert_eq!((stop.limit, stop.event.as_str()), (EVENT_LIMIT, "Ball { to: Right, n: 1000 }"));
+    /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+    mod slow {
+        use super::*;
+
+        #[test]
+        #[ignore = "slow: the full tier"]
+        fn the_app_and_the_evaluator_agree() {
+            let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+            let (mut app, start) = App::new();
+            assert!(start.is_empty());
+            assert!(app.handle(In::Ball { to: To::Left, n: 3 }).unwrap().is_empty());
+            assert!(ev.handle("Ball: { to: left, n: 3 }").unwrap().is_empty());
+            assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
+            assert_eq!(app.hits_count, 4);
+            app.set_limit(6);
+            ev.set_limit(6);
+            assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_ok());
+            assert!(ev.handle("Ball: { to: left, n: 5 }").is_ok());
+            assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
+            app.set_limit(5);
+            ev.set_limit(5);
+            assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_err());
+            assert!(ev.handle("Ball: { to: left, n: 5 }").is_err());
+            let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+            let (mut app, _) = App::new();
+            let stop = app.handle(In::Ball { to: To::Right, n: 1000 }).unwrap_err();
+            assert_eq!(ev.handle("Ball: { to: right, n: 1000 }").unwrap_err().code, "E-EVENTS-LIMIT");
+            assert_eq!((stop.limit, stop.event.as_str()), (EVENT_LIMIT, "Ball { to: Right, n: 1000 }"));
+        }
     }
 }

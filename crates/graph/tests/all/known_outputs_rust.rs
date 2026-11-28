@@ -234,29 +234,35 @@ fn pace_src() -> String {
     )
 }
 
-#[test]
-fn every_known_struct_of_pace_is_the_evaluators() {
-    use graph_std::Ratio;
-    use units::*;
-    let src = pace_src();
-    // one constant per known struct, usable where Rust needs one
-    const SPEED: Unit = Pace::SPEED_UNIT;
-    assert_eq!((SPEED.short_name, SPEED.scale), ("km/h", Ratio::new(5, 18)));
-    check_unit(&src, "run.speed.unit", Pace::SPEED_UNIT);
-    check_dims(&src, "run.speed.dims", Pace::SPEED_DIMS);
-    check_unit(&src, "run.distance.unit", Pace::DISTANCE_UNIT);
-    check_dims(&src, "run.distance.dims", Pace::DISTANCE_DIMS);
-    check_unit(&src, "run.taken.unit", Pace::TAKEN_UNIT);
-    check_dims(&src, "run.taken.dims", Pace::TAKEN_DIMS);
-    // read like the other outputs, through a getter of the struct
-    let g = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
-    assert_eq!(format!("{}.float", g.speed().amount), evaluated(&src, "run.speed.amount"));
-    assert_eq!(
-        (g.speed_unit(), g.speed_dims(), g.distance_unit(), g.distance_dims(), g.taken_unit(), g.taken_dims()),
-        (Pace::SPEED_UNIT, Pace::SPEED_DIMS, Pace::DISTANCE_UNIT, Pace::DISTANCE_DIMS, Pace::TAKEN_UNIT, Pace::TAKEN_DIMS)
-    );
-    // one `Unit` and one `Dims` type for every quantity, and nothing of them in a value
-    assert_eq!(std::mem::size_of::<Pace>(), 32);
-    assert_eq!(std::mem::size_of::<PaceOutputs>(), 8);
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn every_known_struct_of_pace_is_the_evaluators() {
+        use graph_std::Ratio;
+        use units::*;
+        let src = pace_src();
+        // one constant per known struct, usable where Rust needs one
+        const SPEED: Unit = Pace::SPEED_UNIT;
+        assert_eq!((SPEED.short_name, SPEED.scale), ("km/h", Ratio::new(5, 18)));
+        check_unit(&src, "run.speed.unit", Pace::SPEED_UNIT);
+        check_dims(&src, "run.speed.dims", Pace::SPEED_DIMS);
+        check_unit(&src, "run.distance.unit", Pace::DISTANCE_UNIT);
+        check_dims(&src, "run.distance.dims", Pace::DISTANCE_DIMS);
+        check_unit(&src, "run.taken.unit", Pace::TAKEN_UNIT);
+        check_dims(&src, "run.taken.dims", Pace::TAKEN_DIMS);
+        // read like the other outputs, through a getter of the struct
+        let g = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
+        assert_eq!(format!("{}.float", g.speed().amount), evaluated(&src, "run.speed.amount"));
+        assert_eq!(
+            (g.speed_unit(), g.speed_dims(), g.distance_unit(), g.distance_dims(), g.taken_unit(), g.taken_dims()),
+            (Pace::SPEED_UNIT, Pace::SPEED_DIMS, Pace::DISTANCE_UNIT, Pace::DISTANCE_DIMS, Pace::TAKEN_UNIT, Pace::TAKEN_DIMS)
+        );
+        // one `Unit` and one `Dims` type for every quantity, and nothing of them in a value
+        assert_eq!(std::mem::size_of::<Pace>(), 32);
+        assert_eq!(std::mem::size_of::<PaceOutputs>(), 8);
+    }
 }
 

@@ -36,48 +36,55 @@ fn agree(file: &str, events: &[&str], reads: &[&str]) {
     }
 }
 
-#[test]
-fn todomvc_kept_agrees_with_compiling_again() {
-    agree(
-        "crates/graph-web/examples/todomvc.graph",
-        &[
-            "NewTodo: { to: todomvc, value: \" Buy milk \" }",
-            "NewTodo: { to: todomvc, value: \"Walk the dog\" }",
-            "Toggle: { to: todomvc, which: 1 }",
-            "StartEdit: { to: todomvc, which: 2 }",
-            "EditKey: { to: todomvc, which: 2, value: \"Escape\" }",
-            "StartEdit: { to: todomvc, which: 2 }",
-            "SaveEdit: { to: todomvc, which: 2, value: \"Walk the cat\" }",
-            "ShowOnly: { to: todomvc, filter: \"active\" }",
-            "NewTodo: { to: todomvc, value: \"   \" }",
-            "ToggleAll: { to: todomvc }",
-            "SwitchTheme: { to: todomvc }",
-            "ShowOnly: { to: todomvc, filter: \"all\" }",
-            "Destroy: { to: todomvc, which: 1 }",
-            "ClearCompleted: { to: todomvc }",
-            "NewTodo: { to: todomvc, value: \"Read\" }",
-        ],
-        &["todomvc.todos", "todomvc.filter", "todomvc.edited", "todomvc.theme", "todomvc.left", "todomvc.before.todos", "todomvc.states.len", "page.view.view.html"],
-    );
-}
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
 
-#[test]
-fn the_state_examples_kept_agree_with_compiling_again() {
-    agree(
-        "crates/graph/examples/state/counter.graph",
-        &["Inc: { to: apples }", "Inc: { to: pears }", "Inc: { to: apples }", "Reset: { to: apples }", "Inc: { to: apples }"],
-        &["apples.count", "pears.count", "apples.before.count", "page.view.html"],
-    );
-    agree(
-        "crates/graph/examples/state/todos.graph",
-        &[
-            "Add: { to: todos, value: \"milk\" }",
-            "Add: { to: todos, value: \"eggs\" }",
-            "Toggle: { to: todos.rows.at[1] }",
-            "Delete: { to: todos.rows.at[0] }",
-            "Add: { to: todos, value: \"tea\" }",
-            "Toggle: { to: todos.rows.at[1] }",
-        ],
-        &["todos.left", "todos.rows.at[1].done", "page.view.view.html"],
-    );
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn todomvc_kept_agrees_with_compiling_again() {
+        agree(
+            "crates/graph-web/examples/todomvc.graph",
+            &[
+                "NewTodo: { to: todomvc, value: \" Buy milk \" }",
+                "NewTodo: { to: todomvc, value: \"Walk the dog\" }",
+                "Toggle: { to: todomvc, which: 1 }",
+                "StartEdit: { to: todomvc, which: 2 }",
+                "EditKey: { to: todomvc, which: 2, value: \"Escape\" }",
+                "StartEdit: { to: todomvc, which: 2 }",
+                "SaveEdit: { to: todomvc, which: 2, value: \"Walk the cat\" }",
+                "ShowOnly: { to: todomvc, filter: \"active\" }",
+                "NewTodo: { to: todomvc, value: \"   \" }",
+                "ToggleAll: { to: todomvc }",
+                "SwitchTheme: { to: todomvc }",
+                "ShowOnly: { to: todomvc, filter: \"all\" }",
+                "Destroy: { to: todomvc, which: 1 }",
+                "ClearCompleted: { to: todomvc }",
+                "NewTodo: { to: todomvc, value: \"Read\" }",
+            ],
+            &["todomvc.todos", "todomvc.filter", "todomvc.edited", "todomvc.theme", "todomvc.left", "todomvc.before.todos", "todomvc.states.len", "page.view.view.html"],
+        );
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_state_examples_kept_agree_with_compiling_again() {
+        agree(
+            "crates/graph/examples/state/counter.graph",
+            &["Inc: { to: apples }", "Inc: { to: pears }", "Inc: { to: apples }", "Reset: { to: apples }", "Inc: { to: apples }"],
+            &["apples.count", "pears.count", "apples.before.count", "page.view.html"],
+        );
+        agree(
+            "crates/graph/examples/state/todos.graph",
+            &[
+                "Add: { to: todos, value: \"milk\" }",
+                "Add: { to: todos, value: \"eggs\" }",
+                "Toggle: { to: todos.rows.at[1] }",
+                "Delete: { to: todos.rows.at[0] }",
+                "Add: { to: todos, value: \"tea\" }",
+                "Toggle: { to: todos.rows.at[1] }",
+            ],
+            &["todos.left", "todos.rows.at[1].done", "page.view.view.html"],
+        );
+    }
 }

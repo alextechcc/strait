@@ -291,26 +291,32 @@ fn fake_worker(name: &str, body: &str) -> std::path::PathBuf {
     p
 }
 
-#[test]
-fn a_compile_that_never_ends_is_killed_and_frees_its_slot() {
-    let limits = Limits {
-        timeout: Duration::from_millis(500),
-        max_running: 2,
-        ..Limits::default()
-    };
-    // a worker that never answers: each compile is killed at the time limit, and its slot
-    // given back (with two slots, a third compile would be "busy" if one were kept)
-    let app = App::with_worker(limits, fake_worker("hang.sh", "exec sleep 600"));
-    let mut sid = None;
-    for _ in 0..4 {
-        let out = line(&app, &mut sid, "1 + 1");
-        assert!(out.contains("given up"), "{out}");
-    }
-    // a worker that dies (as on an abort or a stack overflow)
-    let app = App::with_worker(limits, fake_worker("crash.sh", "kill -SEGV $$"));
-    for _ in 0..4 {
-        let out = line(&app, &mut sid, "1 + 1");
-        assert!(out.contains("the compile stopped"), "{out}");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_compile_that_never_ends_is_killed_and_frees_its_slot() {
+        let limits = Limits {
+            timeout: Duration::from_millis(500),
+            max_running: 2,
+            ..Limits::default()
+        };
+        // a worker that never answers: each compile is killed at the time limit, and its slot
+        // given back (with two slots, a third compile would be "busy" if one were kept)
+        let app = App::with_worker(limits, fake_worker("hang.sh", "exec sleep 600"));
+        let mut sid = None;
+        for _ in 0..4 {
+            let out = line(&app, &mut sid, "1 + 1");
+            assert!(out.contains("given up"), "{out}");
+        }
+        // a worker that dies (as on an abort or a stack overflow)
+        let app = App::with_worker(limits, fake_worker("crash.sh", "kill -SEGV $$"));
+        for _ in 0..4 {
+            let out = line(&app, &mut sid, "1 + 1");
+            assert!(out.contains("the compile stopped"), "{out}");
+        }
     }
 }
 

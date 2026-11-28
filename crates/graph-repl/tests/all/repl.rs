@@ -182,33 +182,39 @@ fn defs_lists_the_names_defined() {
     assert!(d[0].runs && d[0].group == "typed");
 }
 
-#[test]
-fn defs_groups_the_names_of_files_loaded() {
-    let files = vec![
-        ("units.graph".to_string(), FILES[0].1.to_string()),
-        (
-            "mine.graph".to_string(),
-            "mine: metre;\ndouble: { x: Float64, y: x * 2.0 };\n".to_string(),
-        ),
-    ];
-    let mut r = Repl::with_files_in(&files, graph_repl::repl::Files::Refused).expect("loads");
-    assert_eq!(r.line("trip: Kilometres: { amount: 12.5 };"), "");
-    let d = r.defs("");
-    assert_eq!(d[0].name, "trip");
-    assert_eq!(d[0].group, "typed");
-    let groups: Vec<&str> = d.iter().map(|x| x.group.as_str()).collect();
-    let first_mine = groups.iter().position(|g| *g == "mine.graph").unwrap();
-    assert!(groups[1..first_mine].iter().all(|g| *g == "units.graph"));
-    assert!(d
-        .iter()
-        .any(|x| x.name == "Kilometres" && x.group == "units.graph"));
-    assert!(d.iter().any(|x| x.name == "double" && x.runs), "{d:?}");
-    // every answer is one line
-    assert!(d.iter().all(|x| !x.answer.contains('\n')));
-    let text = r.line(":defs");
-    assert!(text.starts_with("typed:\n  trip: "), "{text}");
-    assert!(text.contains("\nunits.graph:\n  Dims: "), "{text}");
-    assert!(text.contains("\nmine.graph:\n  mine: "), "{text}");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn defs_groups_the_names_of_files_loaded() {
+        let files = vec![
+            ("units.graph".to_string(), FILES[0].1.to_string()),
+            (
+                "mine.graph".to_string(),
+                "mine: metre;\ndouble: { x: Float64, y: x * 2.0 };\n".to_string(),
+            ),
+        ];
+        let mut r = Repl::with_files_in(&files, graph_repl::repl::Files::Refused).expect("loads");
+        assert_eq!(r.line("trip: Kilometres: { amount: 12.5 };"), "");
+        let d = r.defs("");
+        assert_eq!(d[0].name, "trip");
+        assert_eq!(d[0].group, "typed");
+        let groups: Vec<&str> = d.iter().map(|x| x.group.as_str()).collect();
+        let first_mine = groups.iter().position(|g| *g == "mine.graph").unwrap();
+        assert!(groups[1..first_mine].iter().all(|g| *g == "units.graph"));
+        assert!(d
+            .iter()
+            .any(|x| x.name == "Kilometres" && x.group == "units.graph"));
+        assert!(d.iter().any(|x| x.name == "double" && x.runs), "{d:?}");
+        // every answer is one line
+        assert!(d.iter().all(|x| !x.answer.contains('\n')));
+        let text = r.line(":defs");
+        assert!(text.starts_with("typed:\n  trip: "), "{text}");
+        assert!(text.contains("\nunits.graph:\n  Dims: "), "{text}");
+        assert!(text.contains("\nmine.graph:\n  mine: "), "{text}");
+    }
 }
 
 #[test]

@@ -1204,31 +1204,37 @@ fn order_against_its_target() {
     }
 }
 
-/// The web REPL's `error_sets` example: a text read as a number, its errors as data.
-#[test]
-fn port_parser_against_its_target() {
-    check_with(
-        "port_parser",
-        &expand_text(&event_program("port_parser")),
-        PORT_PARSER,
-        &[
-            // (codegen loop 5) the result named for the export's field, built in its own
-            // `enum`; `.int` matched once where it is read; one cell
-            "pub enum PortParserResult {",
-            "pub const MAXIMUM:",
-            "cells[result]",
-            ".is_empty()",
-            // (codegen loop 6) the range test and conversion one `try_from`; the result's
-            // work written in its cell
-            "pub const MAXIMUM: i32 = 65535;",
-            "match u16::try_from(x) { Ok(i) => PortParserResult::UInt16(i),",
-            "const EMPTY_INPUT: EmptyInput = EmptyInput {",
-            "PortParserResult::EmptyInput(EMPTY_INPUT)",
-        ],
-    );
-    let code = expand_text(&event_program("port_parser"));
-    for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue", "fn result(port_text", "&String"] {
-        assert!(!code.contains(gone), "{gone} in\n{code}");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    /// The web REPL's `error_sets` example: a text read as a number, its errors as data.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn port_parser_against_its_target() {
+        check_with(
+            "port_parser",
+            &expand_text(&event_program("port_parser")),
+            PORT_PARSER,
+            &[
+                // (codegen loop 5) the result named for the export's field, built in its own
+                // `enum`; `.int` matched once where it is read; one cell
+                "pub enum PortParserResult {",
+                "pub const MAXIMUM:",
+                "cells[result]",
+                ".is_empty()",
+                // (codegen loop 6) the range test and conversion one `try_from`; the result's
+                // work written in its cell
+                "pub const MAXIMUM: i32 = 65535;",
+                "match u16::try_from(x) { Ok(i) => PortParserResult::UInt16(i),",
+                "const EMPTY_INPUT: EmptyInput = EmptyInput {",
+                "PortParserResult::EmptyInput(EMPTY_INPUT)",
+            ],
+        );
+        let code = expand_text(&event_program("port_parser"));
+        for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue", "fn result(port_text", "&String"] {
+            assert!(!code.contains(gone), "{gone} in\n{code}");
+        }
     }
 }
 

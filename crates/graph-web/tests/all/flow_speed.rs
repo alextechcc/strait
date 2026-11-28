@@ -40,55 +40,61 @@ const FIRST: Duration = Duration::from_millis(5000);
 const RUST: Duration = Duration::from_secs(20);
 const EDIT: Duration = Duration::from_millis(1000);
 
-#[test]
-fn the_runner_tabs_questions_are_quick_on_every_example() {
-    let app = App::with_worker(Limits { timeout: Duration::from_secs(120), ..Limits::default() }, env!("CARGO_BIN_EXE_graph-web"));
-    let scale = if cfg!(debug_assertions) { 10 } else { 1 };
-    let show = std::env::var("FLOW_SPEED").is_ok();
-    let mut slow = Vec::new();
-    for ex in EXAMPLES {
-        let cells = example_notebook(ex.id).expect("its cells");
-        let sent: Vec<Value> = cells
-            .iter()
-            .enumerate()
-            .map(|(k, c)| if c.markdown { json!({ "id": format!("c{k}"), "code": c.code, "type": "markdown" }) } else { json!({ "id": format!("c{k}"), "code": c.code }) })
-            .collect();
-        let mut sid = None;
-        let (_, t_nb) = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&Value::Array(sent).to_string())));
-        let (r, t_runner) = req(&app, &mut sid, "POST", "/api/runner", "build=0");
-        let (f, t_flow) = req(&app, &mut sid, "POST", "/api/flow", "given=%5B%5D");
-        assert!(f["error"].is_null(), "{}: {f}", ex.id);
-        // a value given to the first input that has a start
-        let first = f["inputs"].as_array().into_iter().flatten().find(|i| i["start"].is_array());
-        let given = first.map(|i| json!([[i["path"], i["start"][0], "ui"]])).unwrap_or(json!([]));
-        let (f2, t_flow2) = req(&app, &mut sid, "POST", "/api/flow", &format!("given={}", enc(&given.to_string())));
-        // and the value given again, changed (an edit): what is kept is not worked out again
-        let again = first.map(|i| json!([[i["path"], i["start"][0], "ui"], ["__none", 0, "ui"]])).unwrap_or(json!([["__none", 0, "ui"]]));
-        let (f3, t_flow3) = req(&app, &mut sid, "POST", "/api/flow", &format!("given={}", enc(&again.to_string())));
-        assert!(f3["error"].is_null(), "{}: {f3}", ex.id);
-        assert!(f2["error"].is_null(), "{}: {f2}", ex.id);
-        let (_, t_tree) = req(&app, &mut sid, "GET", "/api/tree", "");
-        let row = format!(
-            "{:<11} notebook {:>6} ms  runner {:>6} ms  flow {:>6} ms  flow given {:>6} ms  flow edited {:>6} ms  tree {:>6} ms  ({} inputs, {} structs)",
-            ex.id,
-            t_nb.as_millis(),
-            t_runner.as_millis(),
-            t_flow.as_millis(),
-            t_flow2.as_millis(),
-            t_flow3.as_millis(),
-            t_tree.as_millis(),
-            f["inputs"].as_array().map_or(0, Vec::len),
-            f["structs"].as_array().map_or(0, Vec::len),
-        );
-        if show {
-            eprintln!("{row}");
-        }
-        let _ = r;
-        for (what, t, budget) in [("runner", t_runner, RUST), ("flow", t_flow, FIRST), ("flow given", t_flow2, FIRST), ("flow edited", t_flow3, EDIT), ("tree", t_tree, FIRST)] {
-            if t > budget * scale {
-                slow.push(format!("{} {what}: {} ms (budget {} ms)", ex.id, t.as_millis(), (budget * scale).as_millis()));
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_runner_tabs_questions_are_quick_on_every_example() {
+        let app = App::with_worker(Limits { timeout: Duration::from_secs(120), ..Limits::default() }, env!("CARGO_BIN_EXE_graph-web"));
+        let scale = if cfg!(debug_assertions) { 10 } else { 1 };
+        let show = std::env::var("FLOW_SPEED").is_ok();
+        let mut slow = Vec::new();
+        for ex in EXAMPLES {
+            let cells = example_notebook(ex.id).expect("its cells");
+            let sent: Vec<Value> = cells
+                .iter()
+                .enumerate()
+                .map(|(k, c)| if c.markdown { json!({ "id": format!("c{k}"), "code": c.code, "type": "markdown" }) } else { json!({ "id": format!("c{k}"), "code": c.code }) })
+                .collect();
+            let mut sid = None;
+            let (_, t_nb) = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&Value::Array(sent).to_string())));
+            let (r, t_runner) = req(&app, &mut sid, "POST", "/api/runner", "build=0");
+            let (f, t_flow) = req(&app, &mut sid, "POST", "/api/flow", "given=%5B%5D");
+            assert!(f["error"].is_null(), "{}: {f}", ex.id);
+            // a value given to the first input that has a start
+            let first = f["inputs"].as_array().into_iter().flatten().find(|i| i["start"].is_array());
+            let given = first.map(|i| json!([[i["path"], i["start"][0], "ui"]])).unwrap_or(json!([]));
+            let (f2, t_flow2) = req(&app, &mut sid, "POST", "/api/flow", &format!("given={}", enc(&given.to_string())));
+            // and the value given again, changed (an edit): what is kept is not worked out again
+            let again = first.map(|i| json!([[i["path"], i["start"][0], "ui"], ["__none", 0, "ui"]])).unwrap_or(json!([["__none", 0, "ui"]]));
+            let (f3, t_flow3) = req(&app, &mut sid, "POST", "/api/flow", &format!("given={}", enc(&again.to_string())));
+            assert!(f3["error"].is_null(), "{}: {f3}", ex.id);
+            assert!(f2["error"].is_null(), "{}: {f2}", ex.id);
+            let (_, t_tree) = req(&app, &mut sid, "GET", "/api/tree", "");
+            let row = format!(
+                "{:<11} notebook {:>6} ms  runner {:>6} ms  flow {:>6} ms  flow given {:>6} ms  flow edited {:>6} ms  tree {:>6} ms  ({} inputs, {} structs)",
+                ex.id,
+                t_nb.as_millis(),
+                t_runner.as_millis(),
+                t_flow.as_millis(),
+                t_flow2.as_millis(),
+                t_flow3.as_millis(),
+                t_tree.as_millis(),
+                f["inputs"].as_array().map_or(0, Vec::len),
+                f["structs"].as_array().map_or(0, Vec::len),
+            );
+            if show {
+                eprintln!("{row}");
+            }
+            let _ = r;
+            for (what, t, budget) in [("runner", t_runner, RUST), ("flow", t_flow, FIRST), ("flow given", t_flow2, FIRST), ("flow edited", t_flow3, EDIT), ("tree", t_tree, FIRST)] {
+                if t > budget * scale {
+                    slow.push(format!("{} {what}: {} ms (budget {} ms)", ex.id, t.as_millis(), (budget * scale).as_millis()));
+                }
             }
         }
+        assert!(slow.is_empty(), "{slow:?}");
     }
-    assert!(slow.is_empty(), "{slow:?}");
 }

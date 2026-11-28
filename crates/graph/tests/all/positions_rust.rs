@@ -47,21 +47,27 @@ fn evaluated(ys: &[i32], i: i32, n: Option<i32>, field: &str) -> String {
     value(&src, "v")
 }
 
-#[test]
-fn the_evaluator_and_rust_agree_on_positions() {
-    use ends::*;
-    for ys in [&[][..], &[9][..], &[5, 6, 7][..]] {
-        for i in [-4, -3, -1, 0, 1, 2, 3, i32::MIN, i32::MAX] {
-            for n in [None, Some(3)] {
-                let g = Ends::new(EndsInputs { ys: ys.to_vec().into(), i, n });
-                for (field, got) in [
-                    ("first", g.first()),
-                    ("last", g.last()),
-                    ("back", g.back()),
-                    ("at", g.at()),
-                    ("or_n", g.or_n()),
-                ] {
-                    assert_eq!(got.to_string(), evaluated(ys, i, n, field), "{field} of {ys:?}, i {i}, n {n:?}");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_evaluator_and_rust_agree_on_positions() {
+        use ends::*;
+        for ys in [&[][..], &[9][..], &[5, 6, 7][..]] {
+            for i in [-4, -3, -1, 0, 1, 2, 3, i32::MIN, i32::MAX] {
+                for n in [None, Some(3)] {
+                    let g = Ends::new(EndsInputs { ys: ys.to_vec().into(), i, n });
+                    for (field, got) in [
+                        ("first", g.first()),
+                        ("last", g.last()),
+                        ("back", g.back()),
+                        ("at", g.at()),
+                        ("or_n", g.or_n()),
+                    ] {
+                        assert_eq!(got.to_string(), evaluated(ys, i, n, field), "{field} of {ys:?}, i {i}, n {n:?}");
+                    }
                 }
             }
         }

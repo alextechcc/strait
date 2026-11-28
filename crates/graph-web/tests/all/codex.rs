@@ -356,26 +356,32 @@ fn a_turn_runs_codex_in_the_sandbox_and_a_follow_up_resumes_its_thread() {
     );
 }
 
-#[test]
-fn stop_kills_the_container() {
-    let s = setup("stop", &[("script.jsonl", "{\"type\":\"thread.started\",\"thread_id\":\"019ab0c1-5d2e-7f30-8a41-5b6c7d8e9f01\"}\nSLEEP\n")]);
-    options(&s);
-    let (_, v) = answer(&s, &chat("a", "wait", None));
-    let turn = v["turn"].as_u64().unwrap();
-    std::thread::sleep(Duration::from_millis(800));
-    let (_, st) = answer(
-        &s,
-        &Request {
-            method: "POST".into(),
-            path: "/api/assistant/stop".into(),
-            session: Some("a".into()),
-            ..Request::default()
-        },
-    );
-    assert_eq!(st["stopped"], true);
-    let evs = events(&s, "a", turn);
-    assert_eq!(of(&evs, "error")[0]["message"], "stopped");
-    assert!(read(&s.dir, "kills").contains(&format!("kill newlang-codex-{turn}")));
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn stop_kills_the_container() {
+        let s = setup("stop", &[("script.jsonl", "{\"type\":\"thread.started\",\"thread_id\":\"019ab0c1-5d2e-7f30-8a41-5b6c7d8e9f01\"}\nSLEEP\n")]);
+        options(&s);
+        let (_, v) = answer(&s, &chat("a", "wait", None));
+        let turn = v["turn"].as_u64().unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        let (_, st) = answer(
+            &s,
+            &Request {
+                method: "POST".into(),
+                path: "/api/assistant/stop".into(),
+                session: Some("a".into()),
+                ..Request::default()
+            },
+        );
+        assert_eq!(st["stopped"], true);
+        let evs = events(&s, "a", turn);
+        assert_eq!(of(&evs, "error")[0]["message"], "stopped");
+        assert!(read(&s.dir, "kills").contains(&format!("kill newlang-codex-{turn}")));
+    }
 }
 
 #[test]

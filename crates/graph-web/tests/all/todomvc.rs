@@ -70,22 +70,171 @@ fn count(app: &mut Running) -> String {
     html[at..].split('>').nth(1).unwrap().split('<').next().unwrap().to_string()
 }
 
-#[test]
-fn starts_empty_with_the_daisyui_parts() {
-    run(|| {
-        let mut app = start();
-        let html = html(&mut app);
-        assert_eq!(model(&mut app), "{ editing: Nobody, filter: \"all\", theme: \"light\", todos: [] }");
-        assert!(html.contains("data-theme=\"light\""), "{html}");
-        assert!(html.contains("class=\"card "), "a daisyUI card: {html}");
-        assert!(html.contains("class=\"btn btn-primary join-item\""), "{html}");
-        assert!(html.contains("class=\"toggle toggle-sm\""), "{html}");
-        assert!(html.contains("Nothing to do yet."));
-        // a handler is written alone: the browser knows the element listens
-        assert!(html.contains("<form data-key=\"new\" class=\"join tm-entry\" onsubmit>"), "{html}");
-        // no list, no footer, no "toggle all" while there is nothing
-        assert!(!html.contains("todo-list") && !html.contains("todo-count") && !html.contains("toggle-all"), "{html}");
-    })
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn starts_empty_with_the_daisyui_parts() {
+        run(|| {
+            let mut app = start();
+            let html = html(&mut app);
+            assert_eq!(model(&mut app), "{ editing: Nobody, filter: \"all\", theme: \"light\", todos: [] }");
+            assert!(html.contains("data-theme=\"light\""), "{html}");
+            assert!(html.contains("class=\"card "), "a daisyUI card: {html}");
+            assert!(html.contains("class=\"btn btn-primary join-item\""), "{html}");
+            assert!(html.contains("class=\"toggle toggle-sm\""), "{html}");
+            assert!(html.contains("Nothing to do yet."));
+            // a handler is written alone: the browser knows the element listens
+            assert!(html.contains("<form data-key=\"new\" class=\"join tm-entry\" onsubmit>"), "{html}");
+            // no list, no footer, no "toggle all" while there is nothing
+            assert!(!html.contains("todo-list") && !html.contains("todo-count") && !html.contains("toggle-all"), "{html}");
+        })
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn toggle_all_then_back() {
+        run(|| {
+            let mut app = start();
+            add(&mut app, "a1");
+            add(&mut app, "a2");
+            click(&mut app, &["2", "done"]);
+            // one is not done: all are done
+            click(&mut app, &["toggle-all"]);
+            assert_eq!(rows(&mut app), ["[x] a1", "[x] a2"]);
+            assert_eq!(count(&mut app), "0 items left");
+            assert!(html(&mut app).contains("tm-all btn-success"));
+            // all are done: none are
+            click(&mut app, &["toggle-all"]);
+            assert_eq!(rows(&mut app), ["a1", "a2"]);
+        })
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn edit_keep_cancel_and_empty_deletes() {
+        run(|| {
+            let mut app = start();
+            add(&mut app, "Walk the dog");
+            add(&mut app, "Read");
+            // double-click: the row is a box with the words, which takes the focus
+            send(&mut app, &["1", "title"], "dblclick", None);
+            assert_eq!(rows(&mut app), ["(editing)", "Read"]);
+            let html = html(&mut app);
+            assert!(html.contains("value=\"Walk the dog\""), "{html}");
+            assert!(html.contains("autofocus") && html.contains("onkeydown"), "{html}");
+            // a key that is not Escape changes nothing
+            assert!(send(&mut app, &["1", "edit", "box"], "keydown", Some("a")).is_empty());
+            // Enter sends the form: the words are kept, trimmed
+            send(&mut app, &["1", "edit"], "submit", Some("  Walk the cat "));
+            assert_eq!(rows(&mut app), ["Walk the cat", "Read"]);
+            // the box is gone, so a late "focus left" has nowhere to go
+            let page = graph_html::run::path_of(&html, &["1", "edit", "box"]).unwrap();
+            let late = BrowserEvent { at: page, name: "focusout".into(), value: Some("lost".into()) };
+            assert!(app.interact("page", &late).is_err());
+            // Escape forgets what was typed
+            send(&mut app, &["2", "title"], "dblclick", None);
+            send(&mut app, &["2", "edit", "box"], "keydown", Some("Escape"));
+            assert_eq!(rows(&mut app), ["Walk the cat", "Read"]);
+            // leaving the box keeps its words
+            send(&mut app, &["2", "title"], "dblclick", None);
+            send(&mut app, &["2", "edit", "box"], "focusout", Some("Read a book"));
+            assert_eq!(rows(&mut app), ["Walk the cat", "Read a book"]);
+            // empty words delete the todo
+            send(&mut app, &["1", "title"], "dblclick", None);
+            send(&mut app, &["1", "edit"], "submit", Some("   "));
+            assert_eq!(rows(&mut app), ["Read a book"]);
+            assert!(model(&mut app).contains("editing: Nobody"));
+        })
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn filters_delete_and_clear_completed() {
+        run(|| {
+            let mut app = start();
+            for w in ["one", "two", "three"] {
+                add(&mut app, w);
+            }
+            click(&mut app, &["2", "done"]);
+            click(&mut app, &["filters", "active"]);
+            assert_eq!(rows(&mut app), ["one", "three"]);
+            assert!(html(&mut app).contains("data-key=\"active\" class=\"tab tab-active\""), "{}", html(&mut app));
+            click(&mut app, &["filters", "completed"]);
+            assert_eq!(rows(&mut app), ["[x] two"]);
+            // ticking a row off in "completed" takes it out of the list shown
+            click(&mut app, &["2", "done"]);
+            assert_eq!(rows(&mut app), Vec::<String>::new());
+            click(&mut app, &["filters", "all"]);
+            assert_eq!(rows(&mut app), ["one", "two", "three"]);
+            click(&mut app, &["1", "destroy"]);
+            assert_eq!(rows(&mut app), ["two", "three"]);
+            click(&mut app, &["3", "done"]);
+            click(&mut app, &["clear"]);
+            assert_eq!(rows(&mut app), ["two"]);
+            assert!(!html(&mut app).contains("Clear completed"));
+            assert_eq!(count(&mut app), "1 item left");
+        })
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_row_that_changes_is_patched_in_place() {
+        run(|| {
+            let mut app = start();
+            add(&mut app, "one");
+            add(&mut app, "two");
+            // ticking a row changes its class, its box and the counter: no row is written again
+            let ops = click(&mut app, &["2", "done"]);
+            assert!(ops.iter().all(|c| !matches!(c, Command::Insert { html, .. } if html.contains("tm-row"))), "{ops:?}");
+            assert!(
+                ops.iter().any(|c| matches!(c, Command::SetAttribute { name, value: Value::Text(value), .. } if name == "class" && value.contains("tm-done"))),
+                "{ops:?}"
+            );
+        })
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_theme_switches() {
+        run(|| {
+            let mut app = start();
+            click(&mut app, &["theme"]);
+            assert!(html(&mut app).contains("data-theme=\"dark\""));
+            assert!(html(&mut app).contains("aria-label=\"Dark theme\" checked"));
+            click(&mut app, &["theme"]);
+            assert!(html(&mut app).contains("data-theme=\"light\""));
+        })
+    }
+
+    /// The history at the end of the file holds: `check` is the list's todos after it and the
+    /// todos stated, so it has a value only when they are the same.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_history_in_the_file_holds() {
+        run(|| {
+            let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/todomvc.graph");
+            let text = std::fs::read_to_string(&file).unwrap();
+            let program = graph_compiler::Source::text(&text)
+                .relative_to(file.parent().map(PathBuf::from))
+                .evaluate()
+                .unwrap_or_else(|e| panic!("{e}"));
+            let check = program.view("check").unwrap_or_else(|e| panic!("{e}"));
+            assert!(check.contains("title: \"Read\"") && check.contains("number: 6"), "{check}");
+            // a history stated wrongly has no value
+            let wrong = text.replace("check: [{ number: 6,", "check: [{ number: 7,");
+            assert_ne!(wrong, text);
+            let program = graph_compiler::Source::text(&wrong)
+                .relative_to(file.parent().map(PathBuf::from))
+                .evaluate();
+            match program {
+                Err(_) => {}
+                Ok(p) => assert!(p.view("check").is_err(), "a wrong history is refused"),
+            }
+        })
+    }
 }
 
 #[test]
@@ -109,143 +258,6 @@ fn add_toggle_and_count() {
         assert!(row[..row.find("</li>").unwrap()].contains("<input data-key=\"done\" aria-label=\"Done\" checked"), "{row}");
         click(&mut app, &["1", "done"]);
         assert_eq!(rows(&mut app), ["Buy milk", "Walk the dog"]);
-    })
-}
-
-#[test]
-fn toggle_all_then_back() {
-    run(|| {
-        let mut app = start();
-        add(&mut app, "a1");
-        add(&mut app, "a2");
-        click(&mut app, &["2", "done"]);
-        // one is not done: all are done
-        click(&mut app, &["toggle-all"]);
-        assert_eq!(rows(&mut app), ["[x] a1", "[x] a2"]);
-        assert_eq!(count(&mut app), "0 items left");
-        assert!(html(&mut app).contains("tm-all btn-success"));
-        // all are done: none are
-        click(&mut app, &["toggle-all"]);
-        assert_eq!(rows(&mut app), ["a1", "a2"]);
-    })
-}
-
-#[test]
-fn edit_keep_cancel_and_empty_deletes() {
-    run(|| {
-        let mut app = start();
-        add(&mut app, "Walk the dog");
-        add(&mut app, "Read");
-        // double-click: the row is a box with the words, which takes the focus
-        send(&mut app, &["1", "title"], "dblclick", None);
-        assert_eq!(rows(&mut app), ["(editing)", "Read"]);
-        let html = html(&mut app);
-        assert!(html.contains("value=\"Walk the dog\""), "{html}");
-        assert!(html.contains("autofocus") && html.contains("onkeydown"), "{html}");
-        // a key that is not Escape changes nothing
-        assert!(send(&mut app, &["1", "edit", "box"], "keydown", Some("a")).is_empty());
-        // Enter sends the form: the words are kept, trimmed
-        send(&mut app, &["1", "edit"], "submit", Some("  Walk the cat "));
-        assert_eq!(rows(&mut app), ["Walk the cat", "Read"]);
-        // the box is gone, so a late "focus left" has nowhere to go
-        let page = graph_html::run::path_of(&html, &["1", "edit", "box"]).unwrap();
-        let late = BrowserEvent { at: page, name: "focusout".into(), value: Some("lost".into()) };
-        assert!(app.interact("page", &late).is_err());
-        // Escape forgets what was typed
-        send(&mut app, &["2", "title"], "dblclick", None);
-        send(&mut app, &["2", "edit", "box"], "keydown", Some("Escape"));
-        assert_eq!(rows(&mut app), ["Walk the cat", "Read"]);
-        // leaving the box keeps its words
-        send(&mut app, &["2", "title"], "dblclick", None);
-        send(&mut app, &["2", "edit", "box"], "focusout", Some("Read a book"));
-        assert_eq!(rows(&mut app), ["Walk the cat", "Read a book"]);
-        // empty words delete the todo
-        send(&mut app, &["1", "title"], "dblclick", None);
-        send(&mut app, &["1", "edit"], "submit", Some("   "));
-        assert_eq!(rows(&mut app), ["Read a book"]);
-        assert!(model(&mut app).contains("editing: Nobody"));
-    })
-}
-
-#[test]
-fn filters_delete_and_clear_completed() {
-    run(|| {
-        let mut app = start();
-        for w in ["one", "two", "three"] {
-            add(&mut app, w);
-        }
-        click(&mut app, &["2", "done"]);
-        click(&mut app, &["filters", "active"]);
-        assert_eq!(rows(&mut app), ["one", "three"]);
-        assert!(html(&mut app).contains("data-key=\"active\" class=\"tab tab-active\""), "{}", html(&mut app));
-        click(&mut app, &["filters", "completed"]);
-        assert_eq!(rows(&mut app), ["[x] two"]);
-        // ticking a row off in "completed" takes it out of the list shown
-        click(&mut app, &["2", "done"]);
-        assert_eq!(rows(&mut app), Vec::<String>::new());
-        click(&mut app, &["filters", "all"]);
-        assert_eq!(rows(&mut app), ["one", "two", "three"]);
-        click(&mut app, &["1", "destroy"]);
-        assert_eq!(rows(&mut app), ["two", "three"]);
-        click(&mut app, &["3", "done"]);
-        click(&mut app, &["clear"]);
-        assert_eq!(rows(&mut app), ["two"]);
-        assert!(!html(&mut app).contains("Clear completed"));
-        assert_eq!(count(&mut app), "1 item left");
-    })
-}
-
-#[test]
-fn a_row_that_changes_is_patched_in_place() {
-    run(|| {
-        let mut app = start();
-        add(&mut app, "one");
-        add(&mut app, "two");
-        // ticking a row changes its class, its box and the counter: no row is written again
-        let ops = click(&mut app, &["2", "done"]);
-        assert!(ops.iter().all(|c| !matches!(c, Command::Insert { html, .. } if html.contains("tm-row"))), "{ops:?}");
-        assert!(
-            ops.iter().any(|c| matches!(c, Command::SetAttribute { name, value: Value::Text(value), .. } if name == "class" && value.contains("tm-done"))),
-            "{ops:?}"
-        );
-    })
-}
-
-#[test]
-fn the_theme_switches() {
-    run(|| {
-        let mut app = start();
-        click(&mut app, &["theme"]);
-        assert!(html(&mut app).contains("data-theme=\"dark\""));
-        assert!(html(&mut app).contains("aria-label=\"Dark theme\" checked"));
-        click(&mut app, &["theme"]);
-        assert!(html(&mut app).contains("data-theme=\"light\""));
-    })
-}
-
-/// The history at the end of the file holds: `check` is the list's todos after it and the
-/// todos stated, so it has a value only when they are the same.
-#[test]
-fn the_history_in_the_file_holds() {
-    run(|| {
-        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/todomvc.graph");
-        let text = std::fs::read_to_string(&file).unwrap();
-        let program = graph_compiler::Source::text(&text)
-            .relative_to(file.parent().map(PathBuf::from))
-            .evaluate()
-            .unwrap_or_else(|e| panic!("{e}"));
-        let check = program.view("check").unwrap_or_else(|e| panic!("{e}"));
-        assert!(check.contains("title: \"Read\"") && check.contains("number: 6"), "{check}");
-        // a history stated wrongly has no value
-        let wrong = text.replace("check: [{ number: 6,", "check: [{ number: 7,");
-        assert_ne!(wrong, text);
-        let program = graph_compiler::Source::text(&wrong)
-            .relative_to(file.parent().map(PathBuf::from))
-            .evaluate();
-        match program {
-            Err(_) => {}
-            Ok(p) => assert!(p.view("check").is_err(), "a wrong history is refused"),
-        }
     })
 }
 
@@ -328,69 +340,75 @@ mod notebook {
         a["html"].as_str().unwrap_or_else(|| panic!("{a}")).to_string()
     }
 
-    #[test]
-    fn the_example_is_clicked_in_the_notebook_and_keeps_its_todos_when_run_again() {
-        // (a debug build takes about 20 s to run this notebook; a release build, a few)
-        let limits = Limits { timeout: std::time::Duration::from_secs(180), ..Limits::default() };
-        let app = App::with_worker(limits, env!("CARGO_BIN_EXE_graph-web"));
-        let mut sid = None;
-        let cells = cells();
-        let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
-        let (cell, html) = page_of(&run);
-        assert!(html.contains("data-key=\"new\"") && html.contains("Nothing to do yet."), "{html}");
-        // the history in the file holds: its cell shows the model, no error
-        assert!(run["results"].as_array().unwrap().iter().any(|r| r["output"].as_str().is_some_and(|o| o.contains("title: \"Read\""))));
+    /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+    mod slow {
+        use super::*;
 
-        let a = event(&app, &mut sid, &cell, &html, &["new"], "submit", Some("Buy milk"));
-        let html = page(&a);
-        assert!(html.contains(">Buy milk<") && html.contains("1 item left"), "{html}");
-        // the answer is the commands that change the page, and the event handed in
-        assert!(a["changes"].as_array().is_some_and(|c| !c.is_empty()), "{a}");
-        assert!(a["event"].as_str().is_some_and(|e| e.contains("onsubmit") && e.contains("Buy milk")), "{a}");
-        let html = page(&event(&app, &mut sid, &cell, &html, &["new"], "submit", Some("Walk the dog")));
-        let html = page(&event(&app, &mut sid, &cell, &html, &["1", "done"], "click", None));
-        assert!(html.contains("1 item left") && html.contains("tm-done"), "{html}");
-        let html = page(&event(&app, &mut sid, &cell, &html, &["2", "title"], "dblclick", None));
-        assert!(html.contains("value=\"Walk the dog\""), "{html}");
-        let editing = html.clone();
-        let html = page(&event(&app, &mut sid, &cell, &html, &["2", "edit"], "submit", Some("Walk the cat")));
-        assert!(html.contains(">Walk the cat<"), "{html}");
-        let html = page(&event(&app, &mut sid, &cell, &html, &["filters", "completed"], "click", None));
-        assert!(html.contains(">Buy milk<") && !html.contains(">Walk the cat<"), "{html}");
-        // an element no longer there: refused, and nothing is handed in
-        let refused = event(&app, &mut sid, &cell, &editing, &["2", "edit", "box"], "focusout", Some("x"));
-        assert!(refused["error"].is_string(), "{refused}");
+        #[test]
+        #[ignore = "slow: the full tier"]
+        fn the_example_is_clicked_in_the_notebook_and_keeps_its_todos_when_run_again() {
+            // (a debug build takes about 20 s to run this notebook; a release build, a few)
+            let limits = Limits { timeout: std::time::Duration::from_secs(180), ..Limits::default() };
+            let app = App::with_worker(limits, env!("CARGO_BIN_EXE_graph-web"));
+            let mut sid = None;
+            let cells = cells();
+            let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
+            let (cell, html) = page_of(&run);
+            assert!(html.contains("data-key=\"new\"") && html.contains("Nothing to do yet."), "{html}");
+            // the history in the file holds: its cell shows the model, no error
+            assert!(run["results"].as_array().unwrap().iter().any(|r| r["output"].as_str().is_some_and(|o| o.contains("title: \"Read\""))));
 
-        // the notebook run again (as after an edit): the page is started again with the
-        // events handed in
-        let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
-        let (_, html) = page_of(&run);
-        assert!(html.contains(">Buy milk<") && html.contains("data-key=\"completed\" class=\"tab tab-active\""), "{html}");
-        // and is clicked on from there
-        let html = page(&event(&app, &mut sid, &cell, &html, &["clear"], "click", None));
-        assert!(!html.contains(">Buy milk<") && !html.contains("Nothing to do yet."), "{html}");
-        let html = page(&event(&app, &mut sid, &cell, &html, &["filters", "all"], "click", None));
-        assert!(html.contains(">Walk the cat<") && html.contains("1 item left"), "{html}");
-        // the log comes with each answer (the output's Graph view): every event so far
-        let a = event(&app, &mut sid, &cell, &html, &["theme"], "click", None);
-        let state = a["state"].as_str().unwrap_or_else(|| panic!("{a}"));
-        assert!(state.contains("SwitchTheme") && state.contains("Walk the cat"), "{state}");
-        let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
-        let shown = run["results"].as_array().unwrap().iter().find(|r| r["live"] == true).unwrap();
-        // (handing the events in again may take longer than a run may: those left out are
-        // counted in the cell's output; a debug build hands in about four a second)
-        let state = shown["state"].as_str().unwrap_or("");
-        let output = shown["output"].as_str().unwrap_or("");
-        assert!(state.contains("NewTodo") && (state.contains("SwitchTheme") || output.contains("were left out")), "{shown}");
+            let a = event(&app, &mut sid, &cell, &html, &["new"], "submit", Some("Buy milk"));
+            let html = page(&a);
+            assert!(html.contains(">Buy milk<") && html.contains("1 item left"), "{html}");
+            // the answer is the commands that change the page, and the event handed in
+            assert!(a["changes"].as_array().is_some_and(|c| !c.is_empty()), "{a}");
+            assert!(a["event"].as_str().is_some_and(|e| e.contains("onsubmit") && e.contains("Buy milk")), "{a}");
+            let html = page(&event(&app, &mut sid, &cell, &html, &["new"], "submit", Some("Walk the dog")));
+            let html = page(&event(&app, &mut sid, &cell, &html, &["1", "done"], "click", None));
+            assert!(html.contains("1 item left") && html.contains("tm-done"), "{html}");
+            let html = page(&event(&app, &mut sid, &cell, &html, &["2", "title"], "dblclick", None));
+            assert!(html.contains("value=\"Walk the dog\""), "{html}");
+            let editing = html.clone();
+            let html = page(&event(&app, &mut sid, &cell, &html, &["2", "edit"], "submit", Some("Walk the cat")));
+            assert!(html.contains(">Walk the cat<"), "{html}");
+            let html = page(&event(&app, &mut sid, &cell, &html, &["filters", "completed"], "click", None));
+            assert!(html.contains(">Buy milk<") && !html.contains(">Walk the cat<"), "{html}");
+            // an element no longer there: refused, and nothing is handed in
+            let refused = event(&app, &mut sid, &cell, &editing, &["2", "edit", "box"], "focusout", Some("x"));
+            assert!(refused["error"].is_string(), "{refused}");
 
-        // a new notebook, and the example again: its page is clicked as before (the pages the
-        // session's clicks reach are the ones its runs start)
-        post(&app, &mut sid, "/api/reset", &[]);
-        let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
-        let (cell, html) = page_of(&run);
-        assert!(html.contains("Nothing to do yet."), "{html}");
-        let html = page(&event(&app, &mut sid, &cell, &html, &["new"], "submit", Some("After a reset")));
-        assert!(html.contains(">After a reset<"), "{html}");
+            // the notebook run again (as after an edit): the page is started again with the
+            // events handed in
+            let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
+            let (_, html) = page_of(&run);
+            assert!(html.contains(">Buy milk<") && html.contains("data-key=\"completed\" class=\"tab tab-active\""), "{html}");
+            // and is clicked on from there
+            let html = page(&event(&app, &mut sid, &cell, &html, &["clear"], "click", None));
+            assert!(!html.contains(">Buy milk<") && !html.contains("Nothing to do yet."), "{html}");
+            let html = page(&event(&app, &mut sid, &cell, &html, &["filters", "all"], "click", None));
+            assert!(html.contains(">Walk the cat<") && html.contains("1 item left"), "{html}");
+            // the log comes with each answer (the output's Graph view): every event so far
+            let a = event(&app, &mut sid, &cell, &html, &["theme"], "click", None);
+            let state = a["state"].as_str().unwrap_or_else(|| panic!("{a}"));
+            assert!(state.contains("SwitchTheme") && state.contains("Walk the cat"), "{state}");
+            let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
+            let shown = run["results"].as_array().unwrap().iter().find(|r| r["live"] == true).unwrap();
+            // (handing the events in again may take longer than a run may: those left out are
+            // counted in the cell's output; a debug build hands in about four a second)
+            let state = shown["state"].as_str().unwrap_or("");
+            let output = shown["output"].as_str().unwrap_or("");
+            assert!(state.contains("NewTodo") && (state.contains("SwitchTheme") || output.contains("were left out")), "{shown}");
+
+            // a new notebook, and the example again: its page is clicked as before (the pages the
+            // session's clicks reach are the ones its runs start)
+            post(&app, &mut sid, "/api/reset", &[]);
+            let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
+            let (cell, html) = page_of(&run);
+            assert!(html.contains("Nothing to do yet."), "{html}");
+            let html = page(&event(&app, &mut sid, &cell, &html, &["new"], "submit", Some("After a reset")));
+            assert!(html.contains(">After a reset<"), "{html}");
+        }
     }
 }
 

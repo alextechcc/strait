@@ -180,27 +180,33 @@ fn list_and_a_struct_written_out() {
 // The same finding: `List: { first: 10 }` and a set that mentions itself written by the
 // program overflowed the stack (freeing a long chain of struct values). They are an answer
 // or an error now, never a crash.
-#[test]
-fn list_and_a_struct_with_first_only_does_not_crash() {
-    for src in [
-        "c: List: { first: 10 };\n",
-        "L: { len: 0 } | { first: _, rest: L, len: rest.len + 1 };\n",
-        "xs: List;\n",
-    ] {
-        let name = &src[..1];
-        let r = std::thread::Builder::new()
-            .stack_size(8 << 20)
-            .spawn({
-                let src = src.to_string();
-                let name = name.to_string();
-                move || match crate::support::source(&src).evaluate() {
-                    Ok(p) => p.show(&name).map(|_| ()).map_err(|e| e.code),
-                    Err(e) => Err(e.code),
-                }
-            })
-            .unwrap()
-            .join();
-        assert!(r.is_ok(), "`{src}` crashed");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn list_and_a_struct_with_first_only_does_not_crash() {
+        for src in [
+            "c: List: { first: 10 };\n",
+            "L: { len: 0 } | { first: _, rest: L, len: rest.len + 1 };\n",
+            "xs: List;\n",
+        ] {
+            let name = &src[..1];
+            let r = std::thread::Builder::new()
+                .stack_size(8 << 20)
+                .spawn({
+                    let src = src.to_string();
+                    let name = name.to_string();
+                    move || match crate::support::source(&src).evaluate() {
+                        Ok(p) => p.show(&name).map(|_| ()).map_err(|e| e.code),
+                        Err(e) => Err(e.code),
+                    }
+                })
+                .unwrap()
+                .join();
+            assert!(r.is_ok(), "`{src}` crashed");
+        }
     }
 }
 

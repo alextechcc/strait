@@ -71,7 +71,13 @@ fn reactive_page_prints_its_out_file() {
     );
 }
 
-#[test]
-fn state_prints_its_out_file() {
-    same("state", &state::run(), include_str!("../../examples/state.out"));
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn state_prints_its_out_file() {
+        same("state", &state::run(), include_str!("../../examples/state.out"));
+    }
 }

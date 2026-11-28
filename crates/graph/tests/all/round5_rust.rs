@@ -138,48 +138,55 @@ fn order_agrees_with_the_evaluator() {
     }
 }
 
-#[test]
-fn port_parser_agrees_with_the_evaluator() {
-    use port_parser::*;
-    let shown = |r: &PortParserResult| match r {
-        PortParserResult::UInt16(p) => p.to_string(),
-        PortParserResult::EmptyInput(e) => format!("{{ expected: {:?}, kind: {:?} }}", e.expected, EmptyInput::KIND),
-        PortParserResult::NotInteger(e) => format!("{{ kind: {:?}, text: {:?} }}", NotInteger::KIND, e.text),
-        PortParserResult::OutOfRange(e) => format!(
-            "{{ kind: {:?}, maximum: {}, minimum: {}, number: {} }}",
-            OutOfRange::KIND,
-            OutOfRange::MAXIMUM,
-            OutOfRange::MINIMUM,
-            e.number
-        ),
-    };
-    let mut g = PortParser::new(PortParserInputs::default());
-    for text in ["8080", "", "hello", "70000", "-1", "0", "65535", "65536", "+80", "1.5", "-9223372036854775808"] {
-        g.set_port_text(text);
-        let src = format!("{}port_text: {text:?};\n", program("port_parser"));
-        assert_eq!(shown(g.result()), evaluated(&src, "PortParser.result"), "{text:?}");
-    }
-}
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
 
-#[test]
-fn trip_agrees_with_the_evaluator() {
-    use trip::*;
-    let units = std::fs::read_to_string(format!("{}/examples/units/units.graph", env!("CARGO_MANIFEST_DIR"))).unwrap();
-    for (d, w, o) in [(12.5, 500.0, 21.0), (0.25, 300.0, -40.0), (-0.0, -0.0, -0.0), (0.1, 0.2, 0.3)] {
-        let g = Trip::new(TripInputs { distance_amount: d, walk_amount: w, outside_amount: o });
-        let f = graph::graph_std::text::repr_f64;
-        // (a negative number written as the negation of one)
-        let written = |x: f64| if x.is_sign_negative() { format!("-({})", f(-x)) } else { f(x) };
-        let facts = format!(
-            "trip: {{ distance: {{ amount: {} }}, walk: {{ amount: {} }}, outside: {{ amount: {} }} }};\n",
-            written(d),
-            written(w),
-            written(o)
-        );
-        let src = format!("{units}\n{}{facts}", program("trip"));
-        assert_eq!(f(g.whole().amount), evaluated(&src, "trip.whole.amount"), "{facts}");
-        assert_eq!(g.longer().to_string(), evaluated(&src, "trip.longer"), "{facts}");
-        assert_eq!(f(g.in_metres()), evaluated(&src, "trip.in_metres"), "{facts}");
-        assert_eq!(f(g.in_kelvin()), evaluated(&src, "trip.in_kelvin"), "{facts}");
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn port_parser_agrees_with_the_evaluator() {
+        use port_parser::*;
+        let shown = |r: &PortParserResult| match r {
+            PortParserResult::UInt16(p) => p.to_string(),
+            PortParserResult::EmptyInput(e) => format!("{{ expected: {:?}, kind: {:?} }}", e.expected, EmptyInput::KIND),
+            PortParserResult::NotInteger(e) => format!("{{ kind: {:?}, text: {:?} }}", NotInteger::KIND, e.text),
+            PortParserResult::OutOfRange(e) => format!(
+                "{{ kind: {:?}, maximum: {}, minimum: {}, number: {} }}",
+                OutOfRange::KIND,
+                OutOfRange::MAXIMUM,
+                OutOfRange::MINIMUM,
+                e.number
+            ),
+        };
+        let mut g = PortParser::new(PortParserInputs::default());
+        for text in ["8080", "", "hello", "70000", "-1", "0", "65535", "65536", "+80", "1.5", "-9223372036854775808"] {
+            g.set_port_text(text);
+            let src = format!("{}port_text: {text:?};\n", program("port_parser"));
+            assert_eq!(shown(g.result()), evaluated(&src, "PortParser.result"), "{text:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn trip_agrees_with_the_evaluator() {
+        use trip::*;
+        let units = std::fs::read_to_string(format!("{}/examples/units/units.graph", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        for (d, w, o) in [(12.5, 500.0, 21.0), (0.25, 300.0, -40.0), (-0.0, -0.0, -0.0), (0.1, 0.2, 0.3)] {
+            let g = Trip::new(TripInputs { distance_amount: d, walk_amount: w, outside_amount: o });
+            let f = graph::graph_std::text::repr_f64;
+            // (a negative number written as the negation of one)
+            let written = |x: f64| if x.is_sign_negative() { format!("-({})", f(-x)) } else { f(x) };
+            let facts = format!(
+                "trip: {{ distance: {{ amount: {} }}, walk: {{ amount: {} }}, outside: {{ amount: {} }} }};\n",
+                written(d),
+                written(w),
+                written(o)
+            );
+            let src = format!("{units}\n{}{facts}", program("trip"));
+            assert_eq!(f(g.whole().amount), evaluated(&src, "trip.whole.amount"), "{facts}");
+            assert_eq!(g.longer().to_string(), evaluated(&src, "trip.longer"), "{facts}");
+            assert_eq!(f(g.in_metres()), evaluated(&src, "trip.in_metres"), "{facts}");
+            assert_eq!(f(g.in_kelvin()), evaluated(&src, "trip.in_kelvin"), "{facts}");
+        }
     }
 }

@@ -173,55 +173,61 @@ fn cells_run_together_and_only_expressions_answer() {
         .contains("Content-Disposition: attachment; filename=\"session.graph\""));
 }
 
-#[test]
-fn every_example_types_into_cells_that_build() {
-    let app = app();
-    let ex = req(&app, &mut None, "GET", "/api/examples", &[]);
-    for e in ex["examples"].as_array().unwrap() {
-        let id = e["id"].as_str().unwrap();
-        let mut sid = None;
-        let r = req(&app, &mut sid, "GET", &format!("/api/example?id={id}"), &[]);
-        let cells: Vec<String> = r["cells"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c.as_str().unwrap().to_string())
-            .collect();
-        assert!(!cells.is_empty(), "{id}");
-        let ids: Vec<String> = (0..cells.len()).map(|k| format!("c{k}")).collect();
-        let pairs: Vec<(&str, &str)> = ids
-            .iter()
-            .map(String::as_str)
-            .zip(cells.iter().map(String::as_str))
-            .collect();
-        let r = run(&app, &mut sid, &pairs);
-        for x in r["results"].as_array().unwrap() {
-            assert_eq!(x["error"], false, "example {id}: {x}");
-        }
-        // the same session as typing its statements a line at a time
-        let typed = req(&app, &mut sid, "GET", "/api/session", &[])["typed"].clone();
-        let mut other = None;
-        for c in &cells {
-            // a cell's last statement is written without its `;`, to be shown: typed, it
-            // takes its `;` again
-            for (_, st) in graph_web::examples::statements(c) {
-                // a REPL command (`:type …`, `:assert-type …` in a `.repl` example) answers
-                // when typed: its answer is not an error, and it is not a statement kept
-                if st.trim_start().starts_with(':') {
-                    let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
-                    let out = o["output"].as_str().unwrap_or("");
-                    assert!(!out.is_empty() && !out.starts_with("error"), "example {id}: typing `{st}`: {out}");
-                    continue;
-                }
-                let st = if st.trim_end().ends_with(';') { st } else { format!("{st};") };
-                let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
-                // a statement that builds answers nothing, or the warnings of its line
-                let out = o["output"].as_str().unwrap_or("error");
-                assert!(out.is_empty() || out.starts_with("warning "), "example {id}: typing `{st}`: {out}");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn every_example_types_into_cells_that_build() {
+        let app = app();
+        let ex = req(&app, &mut None, "GET", "/api/examples", &[]);
+        for e in ex["examples"].as_array().unwrap() {
+            let id = e["id"].as_str().unwrap();
+            let mut sid = None;
+            let r = req(&app, &mut sid, "GET", &format!("/api/example?id={id}"), &[]);
+            let cells: Vec<String> = r["cells"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.as_str().unwrap().to_string())
+                .collect();
+            assert!(!cells.is_empty(), "{id}");
+            let ids: Vec<String> = (0..cells.len()).map(|k| format!("c{k}")).collect();
+            let pairs: Vec<(&str, &str)> = ids
+                .iter()
+                .map(String::as_str)
+                .zip(cells.iter().map(String::as_str))
+                .collect();
+            let r = run(&app, &mut sid, &pairs);
+            for x in r["results"].as_array().unwrap() {
+                assert_eq!(x["error"], false, "example {id}: {x}");
             }
+            // the same session as typing its statements a line at a time
+            let typed = req(&app, &mut sid, "GET", "/api/session", &[])["typed"].clone();
+            let mut other = None;
+            for c in &cells {
+                // a cell's last statement is written without its `;`, to be shown: typed, it
+                // takes its `;` again
+                for (_, st) in graph_web::examples::statements(c) {
+                    // a REPL command (`:type …`, `:assert-type …` in a `.repl` example) answers
+                    // when typed: its answer is not an error, and it is not a statement kept
+                    if st.trim_start().starts_with(':') {
+                        let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
+                        let out = o["output"].as_str().unwrap_or("");
+                        assert!(!out.is_empty() && !out.starts_with("error"), "example {id}: typing `{st}`: {out}");
+                        continue;
+                    }
+                    let st = if st.trim_end().ends_with(';') { st } else { format!("{st};") };
+                    let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
+                    // a statement that builds answers nothing, or the warnings of its line
+                    let out = o["output"].as_str().unwrap_or("error");
+                    assert!(out.is_empty() || out.starts_with("warning "), "example {id}: typing `{st}`: {out}");
+                }
+            }
+            let typed2 = req(&app, &mut other, "GET", "/api/session", &[])["typed"].clone();
+            assert_eq!(typed, typed2, "example {id}");
         }
-        let typed2 = req(&app, &mut other, "GET", "/api/session", &[])["typed"].clone();
-        assert_eq!(typed, typed2, "example {id}");
     }
 }
 

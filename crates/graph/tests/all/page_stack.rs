@@ -25,26 +25,32 @@ fn the_page_compiles_on_an_8_mib_stack() {
     r.unwrap().expect("the page compiles");
 }
 
-/// The same, as `reactive_page.rs` writes it: the file included, a scope of its own.
-#[test]
-fn the_included_page_compiles_on_an_8_mib_stack() {
-    let r = std::thread::Builder::new()
-        .stack_size(8 << 20)
-        .spawn(move || {
-            let ts: proc_macro2::TokenStream = "include \"examples/reactive_page/page.graph\";"
-                .parse()
-                .expect("tokens");
-            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let mut c = graph_compiler::Source::tokens(ts)
-                .relative_to(Some(dir))
-                .lower()
-                .map_err(|d| d.message)?;
-            graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
-                .map(|_| ())
-                .map_err(|d| d.message)
-        })
-        .unwrap()
-        .join();
-    assert!(r.is_ok(), "the compile overflowed its stack");
-    r.unwrap().expect("the page compiles");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    /// The same, as `reactive_page.rs` writes it: the file included, a scope of its own.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_included_page_compiles_on_an_8_mib_stack() {
+        let r = std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn(move || {
+                let ts: proc_macro2::TokenStream = "include \"examples/reactive_page/page.graph\";"
+                    .parse()
+                    .expect("tokens");
+                let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+                let mut c = graph_compiler::Source::tokens(ts)
+                    .relative_to(Some(dir))
+                    .lower()
+                    .map_err(|d| d.message)?;
+                graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
+                    .map(|_| ())
+                    .map_err(|d| d.message)
+            })
+            .unwrap()
+            .join();
+        assert!(r.is_ok(), "the compile overflowed its stack");
+        r.unwrap().expect("the page compiles");
+    }
 }

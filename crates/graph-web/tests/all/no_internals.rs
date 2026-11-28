@@ -44,30 +44,36 @@ fn the_examples_show_no_internals() {
     }
 }
 
-#[test]
-fn the_example_programs_show_no_internals() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph/examples");
-    for p in [
-        "units_book/pace.graph",
-        "sensor/sensor.graph",
-        "reactive_page/page.graph",
-    ] {
-        let path = format!("{dir}/{p}");
-        let text = std::fs::read_to_string(&path).expect("the program");
-        // an included file is written in its place (the REPL here reads no files)
-        let mut src = String::new();
-        for l in text.lines() {
-            if let Some(f) = l.trim().strip_prefix("include \"") {
-                let f = f.trim_end_matches("\";");
-                let base = std::path::Path::new(&path).parent().unwrap();
-                src.push_str(&std::fs::read_to_string(base.join(f)).expect("the file"));
-                src.push('\n');
-            } else if !l.trim_start().starts_with("export") {
-                src.push_str(l);
-                src.push('\n');
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_example_programs_show_no_internals() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph/examples");
+        for p in [
+            "units_book/pace.graph",
+            "sensor/sensor.graph",
+            "reactive_page/page.graph",
+        ] {
+            let path = format!("{dir}/{p}");
+            let text = std::fs::read_to_string(&path).expect("the program");
+            // an included file is written in its place (the REPL here reads no files)
+            let mut src = String::new();
+            for l in text.lines() {
+                if let Some(f) = l.trim().strip_prefix("include \"") {
+                    let f = f.trim_end_matches("\";");
+                    let base = std::path::Path::new(&path).parent().unwrap();
+                    src.push_str(&std::fs::read_to_string(base.join(f)).expect("the file"));
+                    src.push('\n');
+                } else if !l.trim_start().starts_with("export") {
+                    src.push_str(l);
+                    src.push('\n');
+                }
             }
+            let mut r = Repl::with_source(&src).unwrap_or_else(|e| panic!("{p}: {e}"));
+            walk(p, &mut r);
         }
-        let mut r = Repl::with_source(&src).unwrap_or_else(|e| panic!("{p}: {e}"));
-        walk(p, &mut r);
     }
 }

@@ -189,15 +189,59 @@ fn an_element_leaves_by_its_on_removed() {
     assert!(matches!(p.look(&html).unwrap(), graph_compiler::book::data::Look::Text(t) if t == "<li>b</li>"));
 }
 
-#[test]
-fn an_on_removed_that_is_not_a_command_does_not_build() {
-    for wrong in ["li: { on_removed: 3, body: \"x\" }", "li: { on_removed: [Remove, \"no\"], body: \"x\" }"] {
-        let r = graph_compiler::Source::text(&format!("{HTML}\nasked: ({wrong}).html;")).evaluate();
-        assert!(r.is_err(), "`{wrong}` builds");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn an_on_removed_that_is_not_a_command_does_not_build() {
+        for wrong in ["li: { on_removed: 3, body: \"x\" }", "li: { on_removed: [Remove, \"no\"], body: \"x\" }"] {
+            let r = graph_compiler::Source::text(&format!("{HTML}\nasked: ({wrong}).html;")).evaluate();
+            assert!(r.is_err(), "`{wrong}` builds");
+        }
+        for right in ["li: { on_removed: Remove, body: \"x\" }", "li: { on_removed: [AddClass: { name: \"x\" }, RemoveAfter: { ms: 1 }] }", "img: { on_removed: FadeOut: { ms: 5 } }"] {
+            let r = graph_compiler::Source::text(&format!("{HTML}\nasked: ({right}).html;")).evaluate();
+            assert!(r.is_ok(), "`{right}` does not build: {:?}", r.err().map(|e| e.to_string()));
+        }
     }
-    for right in ["li: { on_removed: Remove, body: \"x\" }", "li: { on_removed: [AddClass: { name: \"x\" }, RemoveAfter: { ms: 1 }] }", "img: { on_removed: FadeOut: { ms: 5 } }"] {
-        let r = graph_compiler::Source::text(&format!("{HTML}\nasked: ({right}).html;")).evaluate();
-        assert!(r.is_ok(), "`{right}` does not build: {:?}", r.err().map(|e| e.to_string()));
+
+    /// The meaning of the page's commands: for pairs of pages, what each part asks for gives the
+    /// same page as `Diff` of the whole page, and both give the new page.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_commands_of_the_parts_give_the_same_page_as_the_diff() {
+        let p = program(TODO);
+        let mut rng = Rng(11);
+        let mut asked = 0;
+        for _ in 0..24 {
+            let ((old, was_keys), (new, now_keys)) = (todo_page(&mut rng), todo_page(&mut rng));
+            let kept: Vec<u64> = now_keys.iter().copied().filter(|k| was_keys.contains(k)).collect();
+            let (was, now) = (nodes_of(&p, &format!("({old}).view")), nodes_of(&p, &format!("({new}).view")));
+            let parts = todo_parts(&p, &old, &new, &kept);
+            let whole = commands_of(&p, &format!("(Diff: {{ from: ({old}).view, to: ({new}).view }}).changes"));
+            let want = Dom::page(&now).settled();
+            assert_eq!(carried_out(&was, &parts), want, "the parts' commands {parts:?}\nfrom {old}\nto {new}");
+            assert_eq!(carried_out(&was, &whole), want, "the diff's commands {whole:?}\nfrom {old}\nto {new}");
+            asked += parts.len();
+        }
+        assert!(asked > 24, "the pages hardly changed");
+    }
+
+    /// `graph_html::patch::diff` is `Diff` written again in Rust: for pairs of pages the two give
+    /// the same commands, and the commands give the new page.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn rust_diff_gives_the_commands_diff_gives() {
+        let p = program("");
+        let mut rng = Rng(5);
+        for _ in 0..60 {
+            let (old, new) = (random_page(&mut rng), random_page(&mut rng));
+            let (was, now) = (nodes_of(&p, &old), nodes_of(&p, &new));
+            let language = commands_of(&p, &format!("(Diff: {{ from: {old}, to: {new} }}).changes"));
+            assert_eq!(diff(&was, &now), language, "from {old}\nto {new}");
+            assert_eq!(carried_out(&was, &language), Dom::page(&now).settled(), "from {old}\nto {new}");
+        }
     }
 }
 
@@ -252,27 +296,6 @@ fn todo_parts(p: &BookProgram, old: &str, new: &str, kept: &[u64]) -> Vec<Comman
     asked.iter().flat_map(|e| commands_of(p, e)).collect()
 }
 
-/// The meaning of the page's commands: for pairs of pages, what each part asks for gives the
-/// same page as `Diff` of the whole page, and both give the new page.
-#[test]
-fn the_commands_of_the_parts_give_the_same_page_as_the_diff() {
-    let p = program(TODO);
-    let mut rng = Rng(11);
-    let mut asked = 0;
-    for _ in 0..24 {
-        let ((old, was_keys), (new, now_keys)) = (todo_page(&mut rng), todo_page(&mut rng));
-        let kept: Vec<u64> = now_keys.iter().copied().filter(|k| was_keys.contains(k)).collect();
-        let (was, now) = (nodes_of(&p, &format!("({old}).view")), nodes_of(&p, &format!("({new}).view")));
-        let parts = todo_parts(&p, &old, &new, &kept);
-        let whole = commands_of(&p, &format!("(Diff: {{ from: ({old}).view, to: ({new}).view }}).changes"));
-        let want = Dom::page(&now).settled();
-        assert_eq!(carried_out(&was, &parts), want, "the parts' commands {parts:?}\nfrom {old}\nto {new}");
-        assert_eq!(carried_out(&was, &whole), want, "the diff's commands {whole:?}\nfrom {old}\nto {new}");
-        asked += parts.len();
-    }
-    assert!(asked > 24, "the pages hardly changed");
-}
-
 /// A page made from a seed, written in the language, with no `on_removed` (which Rust's
 /// `diff` does not read).
 fn random_page(rng: &mut Rng) -> String {
@@ -316,21 +339,6 @@ fn random_page(rng: &mut Rng) -> String {
         format!("{kind}: {{ {} }}", fields.join(", "))
     }
     tree(rng, 2, "", true)
-}
-
-/// `graph_html::patch::diff` is `Diff` written again in Rust: for pairs of pages the two give
-/// the same commands, and the commands give the new page.
-#[test]
-fn rust_diff_gives_the_commands_diff_gives() {
-    let p = program("");
-    let mut rng = Rng(5);
-    for _ in 0..60 {
-        let (old, new) = (random_page(&mut rng), random_page(&mut rng));
-        let (was, now) = (nodes_of(&p, &old), nodes_of(&p, &new));
-        let language = commands_of(&p, &format!("(Diff: {{ from: {old}, to: {new} }}).changes"));
-        assert_eq!(diff(&was, &now), language, "from {old}\nto {new}");
-        assert_eq!(carried_out(&was, &language), Dom::page(&now).settled(), "from {old}\nto {new}");
-    }
 }
 
 /// The ```graph blocks of a page of the book.

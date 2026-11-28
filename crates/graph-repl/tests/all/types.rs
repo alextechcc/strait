@@ -26,40 +26,47 @@ fn type_inspection_shows_inferred_alternatives_without_inputs() {
     assert_eq!(r.line(":type (parse_port: { text: \"8080\" }).value"), "8080");
 }
 
-#[test]
-fn type_assertions_check_both_directions_and_do_not_narrow() {
-    let mut r = parser();
-    let before = r.line(":type parse_port.value");
-    let typed = r.typed().to_vec();
-    // Alternative order and named numeric sets do not change the inferred set.
-    let exact = r.line(":assert-type parse_port.value = ExpectedErrors | UInt16");
-    assert!(exact.starts_with("ok:"), "{exact}");
-    for expected in [
-        "UInt16 | (Error: { kind: \"empty\" | \"not_integer\" })",
-        "UInt16 | Error",
-        "UInt16 | { kind: \"different\" }",
-        "UInt16 | { kind: Str }",
-    ] {
-        let answer = r.line(&format!(":assert-type parse_port.value = {expected}"));
-        assert!(answer.starts_with("error E-TYPE-ASSERT:"), "{answer}");
-    }
-    assert_eq!(r.line(":type parse_port.value"), before);
-    assert_eq!(r.typed(), typed);
-}
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
 
-#[test]
-fn type_assertions_check_payload_fields_and_bounds() {
-    let mut r = parser();
-    let exact = r.line(":assert-type (parse_port.value: Error) = ExpectedErrors");
-    assert!(exact.starts_with("ok:"), "{exact}");
-    let others = "ExpectedErrors: { kind: \"empty\" | \"not_integer\" }";
-    for wrong in [
-        "{ kind: \"out_of_range\", number: Str, minimum: 0, maximum: 65535 }",
-        "{ kind: \"out_of_range\", number: Int64, minimum: 0, maximum: 65534 }",
-        "{ kind: \"out_of_range\", number: Int64, maximum: 65535 }",
-    ] {
-        let answer = r.line(&format!(":assert-type (parse_port.value: Error) = ({others}) | ({wrong})"));
-        assert!(answer.starts_with("error E-TYPE-ASSERT:"), "{answer}");
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn type_assertions_check_both_directions_and_do_not_narrow() {
+        let mut r = parser();
+        let before = r.line(":type parse_port.value");
+        let typed = r.typed().to_vec();
+        // Alternative order and named numeric sets do not change the inferred set.
+        let exact = r.line(":assert-type parse_port.value = ExpectedErrors | UInt16");
+        assert!(exact.starts_with("ok:"), "{exact}");
+        for expected in [
+            "UInt16 | (Error: { kind: \"empty\" | \"not_integer\" })",
+            "UInt16 | Error",
+            "UInt16 | { kind: \"different\" }",
+            "UInt16 | { kind: Str }",
+        ] {
+            let answer = r.line(&format!(":assert-type parse_port.value = {expected}"));
+            assert!(answer.starts_with("error E-TYPE-ASSERT:"), "{answer}");
+        }
+        assert_eq!(r.line(":type parse_port.value"), before);
+        assert_eq!(r.typed(), typed);
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn type_assertions_check_payload_fields_and_bounds() {
+        let mut r = parser();
+        let exact = r.line(":assert-type (parse_port.value: Error) = ExpectedErrors");
+        assert!(exact.starts_with("ok:"), "{exact}");
+        let others = "ExpectedErrors: { kind: \"empty\" | \"not_integer\" }";
+        for wrong in [
+            "{ kind: \"out_of_range\", number: Str, minimum: 0, maximum: 65535 }",
+            "{ kind: \"out_of_range\", number: Int64, minimum: 0, maximum: 65534 }",
+            "{ kind: \"out_of_range\", number: Int64, maximum: 65535 }",
+        ] {
+            let answer = r.line(&format!(":assert-type (parse_port.value: Error) = ({others}) | ({wrong})"));
+            assert!(answer.starts_with("error E-TYPE-ASSERT:"), "{answer}");
+        }
     }
 }
 

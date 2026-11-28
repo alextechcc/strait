@@ -497,69 +497,272 @@ fn calls_outside_the_schema_are_refused() {
     );
 }
 
-#[test]
-fn a_server_still_loading_is_waited_for() {
-    let loading =
-        "{\"error\":{\"code\":503,\"message\":\"Loading model\",\"type\":\"unavailable_error\"}}"
-            .to_string();
-    let s = setup(
-        vec![Reply::Status(503, loading), answer("", "awake")],
-        |_| {},
-    );
-    let evs = run(&s, &chat_req("f", cells(), "hi"));
-    assert!(
-        of(&evs, "status").iter().any(
-            |v| v["state"] == "waking" && v["text"].as_str().unwrap().contains("Loading model")
-        ),
-        "{evs:?}"
-    );
-    assert_eq!(of(&evs, "done")[0]["text"], "awake");
-}
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
 
-#[test]
-fn a_server_that_never_answers_is_given_up() {
-    let s = setup(vec![Reply::Hang(Duration::from_secs(8))], |c| {
-        c.timeouts.first_token = Duration::from_secs(1)
-    });
-    let t = Instant::now();
-    let evs = run(&s, &chat_req("g", cells(), "hi"));
-    assert!(t.elapsed() < Duration::from_secs(5));
-    let err = of(&evs, "error");
-    assert!(
-        err[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("took too long"),
-        "{err:?}"
-    );
-}
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_server_still_loading_is_waited_for() {
+        let loading =
+            "{\"error\":{\"code\":503,\"message\":\"Loading model\",\"type\":\"unavailable_error\"}}"
+                .to_string();
+        let s = setup(
+            vec![Reply::Status(503, loading), answer("", "awake")],
+            |_| {},
+        );
+        let evs = run(&s, &chat_req("f", cells(), "hi"));
+        assert!(
+            of(&evs, "status").iter().any(
+                |v| v["state"] == "waking" && v["text"].as_str().unwrap().contains("Loading model")
+            ),
+            "{evs:?}"
+        );
+        assert_eq!(of(&evs, "done")[0]["text"], "awake");
+    }
 
-#[test]
-fn a_server_that_is_not_running_is_said_plainly() {
-    // a port nothing listens on
-    let free = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let s = setup(vec![], |c| {
-        c.url = format!("http://127.0.0.1:{free}");
-        c.wake_for = Duration::from_secs(2);
-    });
-    let evs = run(&s, &chat_req("h", cells(), "hi"));
-    let err = of(&evs, "error");
-    assert!(
-        err[0]["message"]
-            .as_str()
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_server_that_never_answers_is_given_up() {
+        let s = setup(vec![Reply::Hang(Duration::from_secs(8))], |c| {
+            c.timeouts.first_token = Duration::from_secs(1)
+        });
+        let t = Instant::now();
+        let evs = run(&s, &chat_req("g", cells(), "hi"));
+        assert!(t.elapsed() < Duration::from_secs(5));
+        let err = of(&evs, "error");
+        assert!(
+            err[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("took too long"),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_server_that_is_not_running_is_said_plainly() {
+        // a port nothing listens on
+        let free = TcpListener::bind("127.0.0.1:0")
             .unwrap()
-            .contains("docker compose"),
-        "{err:?}"
-    );
-    let st = s.asst.status(&Request {
-        session: Some("h".into()),
-        ..Request::default()
-    });
-    assert_eq!(st["state"], "offline");
+            .local_addr()
+            .unwrap()
+            .port();
+        let s = setup(vec![], |c| {
+            c.url = format!("http://127.0.0.1:{free}");
+            c.wake_for = Duration::from_secs(2);
+        });
+        let evs = run(&s, &chat_req("h", cells(), "hi"));
+        let err = of(&evs, "error");
+        assert!(
+            err[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("docker compose"),
+            "{err:?}"
+        );
+        let st = s.asst.status(&Request {
+            session: Some("h".into()),
+            ..Request::default()
+        });
+        assert_eq!(st["state"], "offline");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_browser_gone_does_not_stop_the_turn() {
+        let s = setup(vec![slow(60, Duration::from_millis(50))], |_| {});
+        let t = start(&s, &chat_req("i", cells(), "think")).unwrap();
+        let began = Instant::now();
+        let mut out = Leaving(Vec::new(), Instant::now());
+        listen_on(&s, "i", t, 0, &mut out);
+        // the stream ends when the browser goes …
+        assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
+        assert_eq!(turn_of(&s, "i")["running"], true);
+        // … and the turn goes on to its end, the model's answer whole
+        assert!(until(15, || turn_of(&s, "i")["running"] == false));
+        assert!(!s.mock.client_left.load(Ordering::SeqCst));
+        let evs = listen(&s, "i", t, 0);
+        let (_, kind, done) = evs.last().unwrap();
+        assert_eq!(kind, "done");
+        assert_eq!(done["text"], "Finished.");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_stream_broken_again_and_again_gives_every_event_once() {
+        let s = setup(vec![slow(80, Duration::from_millis(20))], |_| {});
+        let t = start(&s, &chat_req("q", cells(), "think")).unwrap();
+        let mut got: Vec<(u64, String, Value)> = Vec::new();
+        let mut breaks = 0;
+        loop {
+            let after = got.last().map_or(0, |e| e.0);
+            // each stream breaks after a few hundred bytes, often in the middle of an event
+            let mut out = Breaking(Vec::new(), 300 + 37 * breaks);
+            listen_on(&s, "q", t, after, &mut out);
+            let evs = numbered(&out.0);
+            got.extend(evs);
+            if got.last().is_some_and(|e| e.1 == "done") {
+                break;
+            }
+            breaks += 1;
+            assert!(breaks < 500, "{got:?}");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(breaks > 2, "the stream should have broken a few times: {breaks}");
+        // the numbers go 1, 2, 3, … with none missing and none twice
+        for (k, e) in got.iter().enumerate() {
+            assert_eq!(e.0, k as u64 + 1, "{got:?}");
+        }
+        let thinking: String = got
+            .iter()
+            .filter(|e| e.1 == "thinking")
+            .map(|e| e.2["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(thinking, steps_text(80));
+        // read again from the start: the same events
+        assert_eq!(listen(&s, "q", t, 0), got);
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_finished_turn_is_forgotten_after_a_while() {
+        let s = setup(vec![answer("", "hi")], |c| {
+            c.keep_for = Duration::from_millis(800)
+        });
+        let t = start(&s, &chat_req("x", cells(), "hi")).unwrap();
+        assert_eq!(listen(&s, "x", t, 0).last().unwrap().1, "done");
+        assert_eq!(turn_of(&s, "x")["turn"], t);
+        std::thread::sleep(Duration::from_millis(1000));
+        assert_eq!(turn_of(&s, "x")["turn"], Value::Null);
+        let (code, v) = answer_of(
+            &s,
+            &get_req("x", "/api/assistant/events", &format!("turn={t}&after=0")),
+        );
+        assert_eq!(code, 404);
+        assert!(v["error"].as_str().unwrap().contains("no longer kept"));
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn stop_ends_a_turn_and_one_turn_runs_per_session() {
+        let s = setup(vec![slow_answer()], |_| {});
+        let t = start(&s, &chat_req("j", cells(), "think")).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        // a second request of the same session is refused while the first runs
+        let e = start(&s, &chat_req("j", cells(), "again")).unwrap_err();
+        assert_eq!(e.0, 409);
+        assert!(e.1.contains("already has a request running"), "{e:?}");
+        let (_, v) = answer_of(
+            &s,
+            &Request {
+                method: "POST".into(),
+                path: "/api/assistant/stop".into(),
+                session: Some("j".into()),
+                ..Request::default()
+            },
+        );
+        assert_eq!(v["stopped"], true);
+        let began = Instant::now();
+        let evs: Vec<(String, Value)> = listen(&s, "j", t, 0)
+            .into_iter()
+            .map(|(_, k, v)| (k, v))
+            .collect();
+        assert!(began.elapsed() < Duration::from_secs(3));
+        assert_eq!(of(&evs, "error")[0]["message"], "stopped");
+        // the model's answer was given up too
+        assert!(until(5, || s.mock.client_left.load(Ordering::SeqCst)));
+        // and the session may ask again
+        assert!(until(5, || turn_of(&s, "j")["running"] == false));
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_queue_and_the_turns_kept_are_bounded() {
+        let s = setup(
+            vec![slow(40, Duration::from_millis(50)), answer("", "second")],
+            |c| {
+                c.max_queue = 1;
+                c.max_kept = 3;
+            },
+        );
+        let a = start(&s, &chat_req("k1", cells(), "first")).unwrap();
+        assert!(until(5, || s.asst.status(&Request::default())["busy"] == true));
+        let b = start(&s, &chat_req("k2", cells(), "second")).unwrap();
+        // the queue holds one: a third is refused, plainly
+        let e = start(&s, &chat_req("k3", cells(), "third")).unwrap_err();
+        assert_eq!(e.0, 429);
+        assert!(e.1.contains("requests are waiting"), "{e:?}");
+        let evs: Vec<(String, Value)> = listen(&s, "k2", b, 0)
+            .into_iter()
+            .map(|(_, k, v)| (k, v))
+            .collect();
+        assert!(
+            of(&evs, "status")
+                .iter()
+                .any(|v| v["state"] == "queued" && v["position"] == 1),
+            "{evs:?}"
+        );
+        assert_eq!(of(&evs, "done")[0]["text"], "second");
+        assert_eq!(listen(&s, "k1", a, 0).last().unwrap().1, "done");
+        // three sessions' turns are kept (k3 was refused, so it has none); a fourth session
+        // is refused while they are kept
+        start(&s, &chat_req("k3", cells(), "x")).unwrap();
+        let e = start(&s, &chat_req("k4", cells(), "x")).unwrap_err();
+        assert_eq!(e.0, 503, "{e:?}");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_newer_stream_of_a_turn_pushes_out_the_oldest() {
+        let s = setup(vec![slow(60, Duration::from_millis(50))], |c| {
+            c.max_streams_per_turn = 1
+        });
+        let t = start(&s, &chat_req("w", cells(), "think")).unwrap();
+        let s = Arc::new(s);
+        let s2 = s.clone();
+        let first = std::thread::spawn(move || {
+            let began = Instant::now();
+            listen(&s2, "w", t, 0);
+            began.elapsed()
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        let second = listen(&s, "w", t, 0);
+        assert!(first.join().unwrap() < Duration::from_secs(2));
+        assert_eq!(second.last().unwrap().1, "done");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn turns_wait_their_place_in_the_queue() {
+        let s = Arc::new(setup(
+            vec![
+                Reply::Sse(
+                    (0..20)
+                        .map(|k| delta(json!({ "content": format!("{k} ") })))
+                        .chain([finish("stop")])
+                        .collect(),
+                    Duration::from_millis(50),
+                ),
+                answer("", "second"),
+            ],
+            |_| {},
+        ));
+        let s2 = s.clone();
+        let h = std::thread::spawn(move || run(&s2, &chat_req("k1", cells(), "first")));
+        std::thread::sleep(Duration::from_millis(400));
+        let evs = run(&s, &chat_req("k2", cells(), "second"));
+        assert!(
+            of(&evs, "status")
+                .iter()
+                .any(|v| v["state"] == "queued" && v["position"] == 1),
+            "{evs:?}"
+        );
+        assert_eq!(of(&evs, "done")[0]["text"], "second");
+        let first = h.join().unwrap();
+        assert!(of(&first, "error").is_empty());
+    }
 }
 
 /// A browser that goes away after a while.
@@ -631,60 +834,6 @@ fn turn_of(s: &Setup, session: &str) -> Value {
 }
 
 #[test]
-fn a_browser_gone_does_not_stop_the_turn() {
-    let s = setup(vec![slow(60, Duration::from_millis(50))], |_| {});
-    let t = start(&s, &chat_req("i", cells(), "think")).unwrap();
-    let began = Instant::now();
-    let mut out = Leaving(Vec::new(), Instant::now());
-    listen_on(&s, "i", t, 0, &mut out);
-    // the stream ends when the browser goes …
-    assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
-    assert_eq!(turn_of(&s, "i")["running"], true);
-    // … and the turn goes on to its end, the model's answer whole
-    assert!(until(15, || turn_of(&s, "i")["running"] == false));
-    assert!(!s.mock.client_left.load(Ordering::SeqCst));
-    let evs = listen(&s, "i", t, 0);
-    let (_, kind, done) = evs.last().unwrap();
-    assert_eq!(kind, "done");
-    assert_eq!(done["text"], "Finished.");
-}
-
-#[test]
-fn a_stream_broken_again_and_again_gives_every_event_once() {
-    let s = setup(vec![slow(80, Duration::from_millis(20))], |_| {});
-    let t = start(&s, &chat_req("q", cells(), "think")).unwrap();
-    let mut got: Vec<(u64, String, Value)> = Vec::new();
-    let mut breaks = 0;
-    loop {
-        let after = got.last().map_or(0, |e| e.0);
-        // each stream breaks after a few hundred bytes, often in the middle of an event
-        let mut out = Breaking(Vec::new(), 300 + 37 * breaks);
-        listen_on(&s, "q", t, after, &mut out);
-        let evs = numbered(&out.0);
-        got.extend(evs);
-        if got.last().is_some_and(|e| e.1 == "done") {
-            break;
-        }
-        breaks += 1;
-        assert!(breaks < 500, "{got:?}");
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    assert!(breaks > 2, "the stream should have broken a few times: {breaks}");
-    // the numbers go 1, 2, 3, … with none missing and none twice
-    for (k, e) in got.iter().enumerate() {
-        assert_eq!(e.0, k as u64 + 1, "{got:?}");
-    }
-    let thinking: String = got
-        .iter()
-        .filter(|e| e.1 == "thinking")
-        .map(|e| e.2["text"].as_str().unwrap())
-        .collect();
-    assert_eq!(thinking, steps_text(80));
-    // read again from the start: the same events
-    assert_eq!(listen(&s, "q", t, 0), got);
-}
-
-#[test]
 fn a_turn_runs_to_its_end_with_no_one_listening_and_a_reload_finds_it() {
     let prop = json!({ "cell_id": "c1", "new_text": "point: { x: 3, y: 4, doubled: x * 2 };", "why": "adds a field doubling x" }).to_string();
     let s = setup(
@@ -720,110 +869,6 @@ fn a_turn_runs_to_its_end_with_no_one_listening_and_a_reload_finds_it() {
     );
     assert_eq!(code, 404);
     assert_eq!(turn_of(&s, "other")["turn"], Value::Null);
-}
-
-#[test]
-fn a_finished_turn_is_forgotten_after_a_while() {
-    let s = setup(vec![answer("", "hi")], |c| {
-        c.keep_for = Duration::from_millis(800)
-    });
-    let t = start(&s, &chat_req("x", cells(), "hi")).unwrap();
-    assert_eq!(listen(&s, "x", t, 0).last().unwrap().1, "done");
-    assert_eq!(turn_of(&s, "x")["turn"], t);
-    std::thread::sleep(Duration::from_millis(1000));
-    assert_eq!(turn_of(&s, "x")["turn"], Value::Null);
-    let (code, v) = answer_of(
-        &s,
-        &get_req("x", "/api/assistant/events", &format!("turn={t}&after=0")),
-    );
-    assert_eq!(code, 404);
-    assert!(v["error"].as_str().unwrap().contains("no longer kept"));
-}
-
-#[test]
-fn stop_ends_a_turn_and_one_turn_runs_per_session() {
-    let s = setup(vec![slow_answer()], |_| {});
-    let t = start(&s, &chat_req("j", cells(), "think")).unwrap();
-    std::thread::sleep(Duration::from_millis(500));
-    // a second request of the same session is refused while the first runs
-    let e = start(&s, &chat_req("j", cells(), "again")).unwrap_err();
-    assert_eq!(e.0, 409);
-    assert!(e.1.contains("already has a request running"), "{e:?}");
-    let (_, v) = answer_of(
-        &s,
-        &Request {
-            method: "POST".into(),
-            path: "/api/assistant/stop".into(),
-            session: Some("j".into()),
-            ..Request::default()
-        },
-    );
-    assert_eq!(v["stopped"], true);
-    let began = Instant::now();
-    let evs: Vec<(String, Value)> = listen(&s, "j", t, 0)
-        .into_iter()
-        .map(|(_, k, v)| (k, v))
-        .collect();
-    assert!(began.elapsed() < Duration::from_secs(3));
-    assert_eq!(of(&evs, "error")[0]["message"], "stopped");
-    // the model's answer was given up too
-    assert!(until(5, || s.mock.client_left.load(Ordering::SeqCst)));
-    // and the session may ask again
-    assert!(until(5, || turn_of(&s, "j")["running"] == false));
-}
-
-#[test]
-fn the_queue_and_the_turns_kept_are_bounded() {
-    let s = setup(
-        vec![slow(40, Duration::from_millis(50)), answer("", "second")],
-        |c| {
-            c.max_queue = 1;
-            c.max_kept = 3;
-        },
-    );
-    let a = start(&s, &chat_req("k1", cells(), "first")).unwrap();
-    assert!(until(5, || s.asst.status(&Request::default())["busy"] == true));
-    let b = start(&s, &chat_req("k2", cells(), "second")).unwrap();
-    // the queue holds one: a third is refused, plainly
-    let e = start(&s, &chat_req("k3", cells(), "third")).unwrap_err();
-    assert_eq!(e.0, 429);
-    assert!(e.1.contains("requests are waiting"), "{e:?}");
-    let evs: Vec<(String, Value)> = listen(&s, "k2", b, 0)
-        .into_iter()
-        .map(|(_, k, v)| (k, v))
-        .collect();
-    assert!(
-        of(&evs, "status")
-            .iter()
-            .any(|v| v["state"] == "queued" && v["position"] == 1),
-        "{evs:?}"
-    );
-    assert_eq!(of(&evs, "done")[0]["text"], "second");
-    assert_eq!(listen(&s, "k1", a, 0).last().unwrap().1, "done");
-    // three sessions' turns are kept (k3 was refused, so it has none); a fourth session
-    // is refused while they are kept
-    start(&s, &chat_req("k3", cells(), "x")).unwrap();
-    let e = start(&s, &chat_req("k4", cells(), "x")).unwrap_err();
-    assert_eq!(e.0, 503, "{e:?}");
-}
-
-#[test]
-fn a_newer_stream_of_a_turn_pushes_out_the_oldest() {
-    let s = setup(vec![slow(60, Duration::from_millis(50))], |c| {
-        c.max_streams_per_turn = 1
-    });
-    let t = start(&s, &chat_req("w", cells(), "think")).unwrap();
-    let s = Arc::new(s);
-    let s2 = s.clone();
-    let first = std::thread::spawn(move || {
-        let began = Instant::now();
-        listen(&s2, "w", t, 0);
-        began.elapsed()
-    });
-    std::thread::sleep(Duration::from_millis(500));
-    let second = listen(&s, "w", t, 0);
-    assert!(first.join().unwrap() < Duration::from_secs(2));
-    assert_eq!(second.last().unwrap().1, "done");
 }
 
 #[test]
@@ -875,36 +920,6 @@ fn a_run_with_a_bad_edit_is_a_result_the_model_can_fix() {
     assert!(!text.contains("after the expression"), "{text}");
     assert_eq!(r[1]["ok"], true, "{:?}", r[1]);
     assert_eq!(of(&evs, "done")[0]["text"], "fixed");
-}
-
-#[test]
-fn turns_wait_their_place_in_the_queue() {
-    let s = Arc::new(setup(
-        vec![
-            Reply::Sse(
-                (0..20)
-                    .map(|k| delta(json!({ "content": format!("{k} ") })))
-                    .chain([finish("stop")])
-                    .collect(),
-                Duration::from_millis(50),
-            ),
-            answer("", "second"),
-        ],
-        |_| {},
-    ));
-    let s2 = s.clone();
-    let h = std::thread::spawn(move || run(&s2, &chat_req("k1", cells(), "first")));
-    std::thread::sleep(Duration::from_millis(400));
-    let evs = run(&s, &chat_req("k2", cells(), "second"));
-    assert!(
-        of(&evs, "status")
-            .iter()
-            .any(|v| v["state"] == "queued" && v["position"] == 1),
-        "{evs:?}"
-    );
-    assert_eq!(of(&evs, "done")[0]["text"], "second");
-    let first = h.join().unwrap();
-    assert!(of(&first, "error").is_empty());
 }
 
 #[test]

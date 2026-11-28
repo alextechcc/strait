@@ -357,37 +357,43 @@ program! { rally {
     right: Receiver: Sender: { id, events_out: match events_in[-1] { b: Ball => match b.n > 0 { true => [Ball: { to: left, n: b.n - 1 }], false => [] }, _ => [] } };
     hits: Receiver: { listens_to: [left, right], count: events_in.len };
 }
-    /// Two things that answer each other: each event to one is answered while `n` lasts; past
-    /// the limit for one handed-in event, `handle` stops with an error naming it, as the
-    /// evaluator does.
-    #[test]
-    fn the_app_and_the_evaluator_agree() {
-        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
-        let (mut app, _) = App::new();
-        assert!(app.handle(In::Ball { to: To::Left, n: 3 }).unwrap().is_empty());
-        assert!(ev.handle("Ball: { to: left, n: 3 }").unwrap().is_empty());
-        assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
-        assert_eq!(app.hits_count, 4);
-        // a limit of its own: a run of 6 events fits 6, not 5
-        app.set_limit(6);
-        ev.set_limit(6);
-        assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_ok());
-        assert!(ev.handle("Ball: { to: left, n: 5 }").is_ok());
-        assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
-        app.set_limit(5);
-        ev.set_limit(5);
-        assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_err());
-        assert!(ev.handle("Ball: { to: left, n: 5 }").is_err());
-        // (after a cascade stops, what was left of it is in the evaluator's log, unhandled,
-        // and dropped by the app: the two are compared afresh)
-        let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
-        let (mut app, _) = App::new();
-        // the evaluator's limit and the app's are the same
-        let stop = app.handle(In::Ball { to: To::Right, n: 1000 }).unwrap_err();
-        let e = ev.handle("Ball: { to: right, n: 1000 }").unwrap_err();
-        assert_eq!(e.code, "E-EVENTS-LIMIT");
-        assert_eq!(stop.limit, graph_runtime::EVENT_LIMIT);
-        assert_eq!(stop.event, "Ball { to: Right, n: 1000 }");
+    /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+    mod slow {
+        use super::*;
+
+        /// Two things that answer each other: each event to one is answered while `n` lasts; past
+        /// the limit for one handed-in event, `handle` stops with an error naming it, as the
+        /// evaluator does.
+        #[test]
+        #[ignore = "slow: the full tier"]
+        fn the_app_and_the_evaluator_agree() {
+            let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+            let (mut app, _) = App::new();
+            assert!(app.handle(In::Ball { to: To::Left, n: 3 }).unwrap().is_empty());
+            assert!(ev.handle("Ball: { to: left, n: 3 }").unwrap().is_empty());
+            assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
+            assert_eq!(app.hits_count, 4);
+            // a limit of its own: a run of 6 events fits 6, not 5
+            app.set_limit(6);
+            ev.set_limit(6);
+            assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_ok());
+            assert!(ev.handle("Ball: { to: left, n: 5 }").is_ok());
+            assert_eq!(app.hits_count.to_string(), ev.show("hits.count").unwrap());
+            app.set_limit(5);
+            ev.set_limit(5);
+            assert!(app.handle(In::Ball { to: To::Left, n: 5 }).is_err());
+            assert!(ev.handle("Ball: { to: left, n: 5 }").is_err());
+            // (after a cascade stops, what was left of it is in the evaluator's log, unhandled,
+            // and dropped by the app: the two are compared afresh)
+            let (mut ev, _) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+            let (mut app, _) = App::new();
+            // the evaluator's limit and the app's are the same
+            let stop = app.handle(In::Ball { to: To::Right, n: 1000 }).unwrap_err();
+            let e = ev.handle("Ball: { to: right, n: 1000 }").unwrap_err();
+            assert_eq!(e.code, "E-EVENTS-LIMIT");
+            assert_eq!(stop.limit, graph_runtime::EVENT_LIMIT);
+            assert_eq!(stop.event, "Ball { to: Right, n: 1000 }");
+        }
     }
 }
 

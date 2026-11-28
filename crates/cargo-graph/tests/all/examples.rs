@@ -104,58 +104,64 @@ fn repl_of(file: &Path, text: &str) -> Result<graph_repl::repl::Repl, String> {
     )
 }
 
-#[test]
-fn every_example_program_does_what_it_shows() {
-    let files = examples();
-    // the root's examples, the case studies and the web's page at least
-    assert!(files.len() >= 8, "{files:?}");
-    let mut seen_refused = 0;
-    for f in &files {
-        let name = f.strip_prefix(root()).unwrap_or(f).display().to_string();
-        let text = std::fs::read_to_string(f).unwrap();
-        let refused = REFUSED.iter().find(|(file, _, _)| *file == name);
-        let last = code(&text).last().map(|(_, l)| *l).unwrap_or("");
-        if let Some(&(_, want, line)) = refused {
-            seen_refused += 1;
-            let (ok, out) = lint(f);
-            assert!(!ok, "{name} should be refused:\n{out}");
-            assert!(
-                out.contains(&format!("error[{want}]:")),
-                "{name}: wants {want}:\n{out}"
-            );
-            assert!(
-                out.contains(&format!("{}:{line}:", f.display())),
-                "{name}: refused at line {line}:\n{out}"
-            );
-        } else if !last.ends_with(';') && !last.ends_with('}') {
-            // cells and then questions: the statements load, the questions are answered
-            let lines = code(&text);
-            let first_q = lines
-                .iter()
-                .rposition(|(_, l)| l.ends_with(';'))
-                .map_or(0, |i| i + 1);
-            let end = lines[first_q - 1].0;
-            let src: String = text.lines().take(end).collect::<Vec<_>>().join("\n");
-            let mut r = repl_of(f, &src).unwrap_or_else(|e| panic!("{name} loads: {e}"));
-            for (_, q) in &lines[first_q..] {
-                let a = r.line(q);
-                assert!(!a.starts_with("error"), "{name}: `{q}`: {a}");
-                assert!(!a.is_empty(), "{name}: `{q}` has an answer");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn every_example_program_does_what_it_shows() {
+        let files = examples();
+        // the root's examples, the case studies and the web's page at least
+        assert!(files.len() >= 8, "{files:?}");
+        let mut seen_refused = 0;
+        for f in &files {
+            let name = f.strip_prefix(root()).unwrap_or(f).display().to_string();
+            let text = std::fs::read_to_string(f).unwrap();
+            let refused = REFUSED.iter().find(|(file, _, _)| *file == name);
+            let last = code(&text).last().map(|(_, l)| *l).unwrap_or("");
+            if let Some(&(_, want, line)) = refused {
+                seen_refused += 1;
+                let (ok, out) = lint(f);
+                assert!(!ok, "{name} should be refused:\n{out}");
+                assert!(
+                    out.contains(&format!("error[{want}]:")),
+                    "{name}: wants {want}:\n{out}"
+                );
+                assert!(
+                    out.contains(&format!("{}:{line}:", f.display())),
+                    "{name}: refused at line {line}:\n{out}"
+                );
+            } else if !last.ends_with(';') && !last.ends_with('}') {
+                // cells and then questions: the statements load, the questions are answered
+                let lines = code(&text);
+                let first_q = lines
+                    .iter()
+                    .rposition(|(_, l)| l.ends_with(';'))
+                    .map_or(0, |i| i + 1);
+                let end = lines[first_q - 1].0;
+                let src: String = text.lines().take(end).collect::<Vec<_>>().join("\n");
+                let mut r = repl_of(f, &src).unwrap_or_else(|e| panic!("{name} loads: {e}"));
+                for (_, q) in &lines[first_q..] {
+                    let a = r.line(q);
+                    assert!(!a.starts_with("error"), "{name}: `{q}`: {a}");
+                    assert!(!a.is_empty(), "{name}: `{q}` has an answer");
+                }
+            } else if let Some((_, code)) = WARNED.iter().find(|(file, _)| *file == name) {
+                let (ok, out) = lint(f);
+                let warnings: Vec<&str> = out.lines().filter(|l| l.starts_with("warning[") || l.starts_with("error[")).collect();
+                assert!(ok && !warnings.is_empty(), "{name} should build with warnings:\n{out}");
+                assert!(warnings.iter().all(|w| w.starts_with(&format!("warning[{code}]"))), "{name}: only {code}:\n{out}");
+            } else {
+                let (ok, out) = lint(f);
+                assert!(
+                    ok && out.trim().is_empty(),
+                    "{name} should build quietly:\n{out}"
+                );
             }
-        } else if let Some((_, code)) = WARNED.iter().find(|(file, _)| *file == name) {
-            let (ok, out) = lint(f);
-            let warnings: Vec<&str> = out.lines().filter(|l| l.starts_with("warning[") || l.starts_with("error[")).collect();
-            assert!(ok && !warnings.is_empty(), "{name} should build with warnings:\n{out}");
-            assert!(warnings.iter().all(|w| w.starts_with(&format!("warning[{code}]"))), "{name}: only {code}:\n{out}");
-        } else {
-            let (ok, out) = lint(f);
-            assert!(
-                ok && out.trim().is_empty(),
-                "{name} should build quietly:\n{out}"
-            );
         }
+        assert_eq!(seen_refused, REFUSED.len(), "every refused example was found");
     }
-    assert_eq!(seen_refused, REFUSED.len(), "every refused example was found");
 }
 
 /// Every notebook among the examples, and the program beside it (`cargo graph program`)
