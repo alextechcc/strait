@@ -1336,7 +1336,7 @@ fn name_in(e: &ast::Expr) -> Option<&str> {
 }
 
 /// Whether a statement writes `id` (makes an id) anywhere.
-fn makes_id(st: &ast::Statement) -> bool {
+pub(crate) fn makes_id(st: &ast::Statement) -> bool {
     let mut found = false;
     st.each_expr(&mut |e| {
         if matches!(e.kind, ast::ExprKind::Id { .. }) {

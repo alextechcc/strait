@@ -76,25 +76,24 @@ fn the_counter_example_kept_agrees_with_compiling_again() {
 }
 
 #[test]
-#[ignore = "waits: the todos are a keyed list on the page, whose watch gives no event (TODO.md); its events name rows by place now (todos.rows.at[4], not at[1])"]
 fn the_todos_example_kept_agrees_with_compiling_again() {
+    // (rows are keyed by the place of their `Add`: 9 and 14 here)
     agree(
         "crates/graph/examples/state/todos.graph",
         &[
             "Add: { to: todos, value: \"milk\" }",
             "Add: { to: todos, value: \"eggs\" }",
-            "Toggle: { to: todos.rows.at[1] }",
-            "Delete: { to: todos.rows.at[0] }",
+            "Toggle: { to: todos.rows.at[14] }",
+            "Delete: { to: todos.rows.at[9] }",
             "Add: { to: todos, value: \"tea\" }",
-            "Toggle: { to: todos.rows.at[1] }",
+            "Toggle: { to: todos.rows.at[14] }",
         ],
-        &["todos.left", "todos.rows.at[1].done", "page.view.view.html"],
+        &["todos.left", "todos.rows.at[14].done", "todos.rows.keys", "page.view.view.html"],
     );
 }
 
 /// The page of case 11 (a counter, a panel, a file viewer) and a keyed list of rows.
 #[test]
-#[ignore = "past the budget since numbers stage 1 (0227946): each request of the kept program works the escaping of every element out again (`esc`, `replace`, `split` char by char), thousands of times, so a request costs some 3.5 million steps a row (TODO.md)"]
 fn the_page_cases_kept_agree_with_compiling_again() {
     let html = root().join("crates/graph-html/html.graph");
     let page = format!(

@@ -380,7 +380,7 @@ impl Ev {
                         k.push("\u{0}copied".into());
                     }
                     // a definition that reads the event runtime's log is of its round (`vol.rs`)
-                    if !self.reset_mentioned(lit, skip).is_empty() {
+                    if !self.reset_mentioned(lit, skip, env).is_empty() {
                         k.push(format!("\u{0}round {}", self.vol.round));
                     }
                     key.push((lit.key, k));
@@ -777,20 +777,48 @@ impl Ev {
 }
 
 pub(crate) fn free_in_stmt(st: &ast::Statement, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
-    free_in(&st.right, bound, free);
-    match &st.left {
-        ast::Left::Condition(c) => free_in(c, bound, free),
-        ast::Left::Pattern(p) => free_in_pat(p, bound, free),
-    }
+    free_in_stmt_at(st, &levels_of(bound), free);
 }
 
 /// The names an expression mentions that are not made inside it or in `bound`.
 pub(crate) fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
+    free_at(e, &levels_of(bound), free);
+}
+
+/// The names made around a place, each with how many scopes around it make it (one scope,
+/// `bound`, to begin with): `^name` skips as many of them as it has `^`s (section 3).
+type Levels = std::collections::BTreeMap<String, u32>;
+
+fn levels_of(bound: &BTreeSet<String>) -> Levels {
+    bound.iter().map(|n| (n.clone(), 1)).collect()
+}
+
+/// `levels` with one scope more, which makes `names`.
+fn scope_in<'a>(levels: &Levels, names: impl IntoIterator<Item = &'a str>) -> Levels {
+    let mut inner = levels.clone();
+    let mut seen = BTreeSet::new();
+    for n in names {
+        if seen.insert(n) {
+            *inner.entry(n.to_string()).or_default() += 1;
+        }
+    }
+    inner
+}
+
+fn free_in_stmt_at(st: &ast::Statement, levels: &Levels, free: &mut BTreeSet<String>) {
+    free_at(&st.right, levels, free);
+    match &st.left {
+        ast::Left::Condition(c) => free_at(c, levels, free),
+        ast::Left::Pattern(p) => free_in_pat(p, levels, free),
+    }
+}
+
+fn free_at(e: &ast::Expr, bound: &Levels, free: &mut BTreeSet<String>) {
     use ast::ExprKind as K;
-    let f = |x: &ast::Expr, free: &mut BTreeSet<String>| free_in(x, bound, free);
+    let f = |x: &ast::Expr, free: &mut BTreeSet<String>| free_at(x, bound, free);
     match &e.kind {
         K::Name(n) => {
-            if !bound.contains(&n.name) {
+            if !bound.contains_key(&n.name) {
                 free.insert(n.name.clone());
             }
         }
@@ -804,9 +832,13 @@ pub(crate) fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeS
         | K::Subject
         | K::FieldName(_) => {}
         K::Section(x) => f(x, free),
-        // `^name`: a name around this place, past the nearest (always counted as mentioned)
-        K::Outer { name, .. } => {
-            free.insert(name.name.clone());
+        // `^name`: the `name` past the `up` nearest scopes that make it: made here when more
+        // scopes around make it than that (`{ start }` in braces inside braces that make
+        // `start` is the outer braces' `start`), else a name from outside
+        K::Outer { name, up } => {
+            if bound.get(&name.name).copied().unwrap_or(0) <= *up {
+                free.insert(name.name.clone());
+            }
         }
         K::Is { value, pattern } => {
             f(value, free);
@@ -857,40 +889,42 @@ pub(crate) fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeS
         }
         K::Struct { entries } => {
             // the braces make their fields
-            let mut inner = bound.clone();
+            let mut names: Vec<String> = Vec::new();
             for en in entries {
                 if let ast::Entry::Statement(s) = en {
                     if let ast::Left::Pattern(p) = &s.left {
-                        inner.extend(p.names().iter().map(|n| n.name.clone()));
+                        names.extend(p.names().iter().map(|n| n.name.clone()));
                     }
                 }
             }
+            let inner = scope_in(bound, names.iter().map(String::as_str));
             for en in entries {
                 match en {
-                    ast::Entry::Statement(s) => free_in_stmt(s, &inner, free),
-                    ast::Entry::Copy { from, .. } => free_in(from, &inner, free),
+                    ast::Entry::Statement(s) => free_in_stmt_at(s, &inner, free),
+                    ast::Entry::Copy { from, .. } => free_at(from, &inner, free),
                 }
             }
         }
         K::ListFor(fo) | K::StructFor(fo) => {
             // a `for` is one scope: the names its patterns make
-            let mut inner = bound.clone();
+            let mut names: Vec<String> = Vec::new();
             for c in &fo.clauses {
-                inner.extend(c.pattern.names().iter().map(|n| n.name.clone()));
+                names.extend(c.pattern.names().iter().map(|n| n.name.clone()));
             }
+            let inner = scope_in(bound, names.iter().map(String::as_str));
             for ast::Clause { pattern, list, .. } in &fo.clauses {
-                free_in(list, &inner, free);
+                free_at(list, &inner, free);
                 free_in_pat(pattern, &inner, free);
             }
-            free_in(&fo.body, &inner, free);
+            free_at(&fo.body, &inner, free);
         }
         K::Match { subject, arms } => {
             f(subject, free);
             for a in arms {
-                let mut inner = bound.clone();
-                inner.extend(a.pattern.names().iter().map(|n| n.name.clone()));
+                let names: Vec<String> = a.pattern.names().iter().map(|n| n.name.clone()).collect();
+                let inner = scope_in(bound, names.iter().map(String::as_str));
                 free_in_pat(&a.pattern, &inner, free);
-                free_in(&a.result, &inner, free);
+                free_at(&a.result, &inner, free);
             }
         }
     }
@@ -898,14 +932,14 @@ pub(crate) fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeS
 
 /// The names a pattern looks up (in its sets and tests; a bare name is made, or is a
 /// top-level name, which is no name of the place).
-fn free_in_pat(p: &ast::Pattern, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
+fn free_in_pat(p: &ast::Pattern, bound: &Levels, free: &mut BTreeSet<String>) {
     use ast::PatternKind as P;
     match &p.kind {
         P::Name(_) | P::Any => {}
-        P::Test(e) => free_in(e, bound, free),
+        P::Test(e) => free_at(e, bound, free),
         P::Within { pattern, set } => {
             free_in_pat(pattern, bound, free);
-            free_in(set, bound, free);
+            free_at(set, bound, free);
         }
         P::List { items, rest } => {
             for i in items {
