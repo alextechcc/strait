@@ -4828,9 +4828,9 @@ becomes fields written in the prelude:
   narrowed is its set).
 - **Conditions are operator structs.** `lo <= hi` over unknowns is the prelude's comparison
   given its two sides (the residual); refined, it is `true`. `Check: { valid_if: true }` makes a
-  checked type from a plain one: `Range: Span: Check: { valid_if: lo <= hi }`; `Checks: { valid_if_all:
-  [true; _] }` keeps several readable one by one. `lo <= hi: true` stays as the short form
-  nobody reads.
+  checked type from a plain one: `Range: Span: Check: { valid_if: lo <= hi }`. Conditions that must be read one by one are
+  named fields (`wide: w > 0, tall: h > 0, valid_if: wide and tall`). `lo <= hi: true` stays
+  as the short form nobody reads.
 - **`Sound` goes**, with the evaluator's `module_rule`: `Check` says explicitly what the rule
   over the spelling `type` said. There is no single module rule (question 111).
 - **The program's text** is the one other thing that is data (statements, places), for the
