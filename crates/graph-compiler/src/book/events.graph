@@ -2,75 +2,99 @@
 
 // The event system (book, "State"; `DESIGN_EVENTS.md`), read with the prelude as one library.
 // Rust hands a program one event at a time and gets back the events it sends to the world
-// outside it. Everything here is written in the language; the runtime does what no text
-// can: it puts each event into the input or topic it is sent to (an input is a list of events
-// nothing narrows, on a thing the program makes; a topic is one made at a statement), it lets
-// each `EventMapping` reached from the program's statements answer the events its `each`
-// gains, and it adds a `Start` to `start` when the app is made and a `RunDone` to `runs` after
-// each run.
+// outside it. Everything here is written in the language; the runtime does only what no text
+// can: it puts each event into the list it is sent to (a thing's `received`, or a topic: a list
+// of events nothing narrows), it gives each `EventHandler` a step for each event the list it
+// steps over gains and hands on what it sends, and it gives each `Watcher` a step when its
+// `value` has changed.
 
 // ---- what travels, and where
 
 /// Anything that happens: a value carrying the id of its kind (`Read: { id, path: Str }`).
-/// Sent, it says where it goes, in its `to`: `Read: { to: files, path: "a.txt" }`. Arriving,
-/// it is given its `place` in the whole run, which never changes.
+/// Sent, it says where it goes, in its `to`: `Read: { to: files, path: "a.txt" }`; with no
+/// `to`, it goes outside the program, to the host. Arriving, it is given its `place` in the
+/// whole run, which never changes.
 ///
 /// ```
-/// (Start: { place: 0 }) is Event
+/// (Tick: { place: 0 }) is Event
 /// ```
 Event: { id: Id };
 
-/// Where an event goes: a thing (into its input), or a list of events itself (a topic, or one
-/// input of a thing that has more than one).
+/// Where an event goes: a thing (into its `received`), or a list of events itself (a topic).
 Address: Entity | [Event; _];
 
-// ---- the one piece that emits
+// ---- a thing that handles events
 
-/// For each event the list `each` gains, sends `send` (`None`: nothing), worked out with
-/// `event`, the newest. Before any event `event` is `None`, as a position past the end of a
-/// list is, and `send` has a value then too, as every field does: a `send` that reads the
-/// event's fields matches on it (`match event { l: Load => Read: { … }, _ => None }`). The
-/// event goes where its `to` says; with no `to`, into the input of the nearest thing around
-/// the piece that has an id. A reply to an event sent outside goes back to whoever sent the
-/// request.
+/// A thing that handles events. It writes `receive`, the kinds of event it hears
+/// (`receive: SetTarget | Reading`), and, when it sends anything, `send`: what this step sends
+/// (an event, `None`, or a list of events). The library keeps the rest:
+///
+/// - `received`: every event it heard, newest first. Nobody narrows it, so it is the thing's
+///   input: the runtime adds each event sent to the thing. Narrowed to another list
+///   (`received: search.received`), the thing steps over that list instead.
+/// - `receive`: what it hears. Nobody narrows it to one value, so it is its set: the kinds the
+///   thing writes. It is an input as `received` is: while the program runs, the runtime narrows
+///   it at each step to the event the step is about, the newest of `steps` (`steps[0]`), and
+///   before any event to `None`, so start values go in a `None =>` arm.
+/// - `sent`: every event it sent, newest first (`[..send, ..history[1].sent]`): read-only, it
+///   only grows at the front.
+/// - `history[1]`: the thing one event ago (`Recurrence`).
 ///
 /// A rate, written only when wanted (a field not written does not apply), says which of the
-/// events it answers, one rate a piece:
+/// events of `received` it steps on, one rate a thing:
 ///
-/// - `quiet: 300`: once `each` has been quiet that many milliseconds, with the newest event
-///   as `event` (`Debounce`);
+/// - `quiet: 300`: once `received` has been quiet that many milliseconds, with the newest
+///   event as `receive` (`Debounce`);
 /// - `at_most: 50`: at most one each that many milliseconds, by the events' own times, their
 ///   `time_ms` (`Throttle`);
-/// - `in_groups_of: 10`: once each that many events, with `events` the group, newest first,
-///   and `event` its newest (`Batch`).
+/// - `in_groups_of: 10`: once each that many events, with `receive` the group, newest first
+///   (`Batch`).
 ///
-/// `heard` is the list whose new members it answers: `each`, or what its rate leaves of it.
-EventMapping: m: {
-    each:   [Event; _],
+/// The runtime gives the thing a step for each event its `steps` gains (what its rate leaves
+/// of `received`), and sends what `send` is then; before any event it looks once, with
+/// `receive` `None`, and sends what `send` is then.
+///
+/// ```
+/// (EventHandler: { received: [] }).sent
+/// ```
+EventHandler: h: Recurrence: {
+    received: [Event; _],
     // the rate written, if any: each a list of the one value written, or none (a field not
-    // written does not apply); one rate a piece, so two written fit no arm below
-    rates:  [[ms for "quiet": ms in m], [ms for "at_most": ms in m], [n for "in_groups_of": n in m]],
-    rate:   match rates {
+    // written does not apply); one rate a thing, so two written fit no arm below
+    rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
+    rate:     match rates {
         [[], [], []]   => None,
-        [[ms], [], []] => Debounce: { list: each, ms },
-        [[], [ms], []] => Throttle: { list: each, ms },
-        [[], [], [n]]  => Batch: { list: each, size: n },
+        [[ms], [], []] => Debounce: { list: received, ms },
+        [[], [ms], []] => Throttle: { list: received, ms },
+        [[], [], [n]]  => Batch: { list: received, size: n },
     },
-    heard:  match rates {
-        [[], [], []]  => each,
+    // what it steps over: `received`, or what its rate leaves of it
+    steps:    match rates {
+        [[], [], []]  => received,
         [[_], [], []] => rate.settled,
         [[], [_], []] => rate.passed,
         [[], [], [_]] => rate.groups,
     },
-    // the events answered last: the newest group, or the newest event alone
-    events: match [rates, heard[0]] {
-        [_, None]              => [],
-        [[[], [], [_]], group] => group,
-        [_, newest]            => [newest],
+    // (the runtime gives it `steps[0]` at each step, `None` before any)
+    receive:  Event,
+    // (`send` is present only when written: a thing that sends nothing has none)
+    sent:     match h {
+        { send: many: List } => [..many, ..(history[1].sent ?? [])],
+        { send: None }       => history[1].sent ?? [],
+        { send: one }        => [one, ..(history[1].sent ?? [])],
+        _                    => [],
     },
-    event:  events[0],
-    send:   Event | None,
 };
+
+// ---- watching a value
+
+/// A value that changed: the kind a thing hears to watch a value, by narrowing `of` in its
+/// `receive` (`receive: Changed: { of: room.temp }`). The runtime looks at each value so
+/// watched once an event and everything it caused are handled, and when it is not what it was
+/// the last time it looked, it adds `Changed: { of, old, new }` to the `received` of the thing
+/// that watches it (`old` is `None` the first time it looks). Which changes matter are patterns
+/// on it in `send` (`match receive { Changed: { new: true } => TooHot, _ => None }`).
+Changed: { id, of: _, old: _, new: _ };
 
 // ---- rates: which members of a list pass, as lists of their own
 
@@ -88,7 +112,8 @@ Debounce: {
     ms:      Int64,
     // its input: the clock's answers (a `Tick`, or the program's own kind of that name)
     ticks:   [Event; _],
-    wake:    EventMapping: { each: list, send: After: { to: clock, ms: ^ms } },
+    // (an `After` for each new member: its answer goes back to this, the nearest thing around)
+    wake:    EventHandler: { received: list, send: match receive { None => None, _ => After: { to: clock, ms: ^ms } } },
     settled: [(newest_before: { list, place: t.place }).event for t in ticks],
 };
 
@@ -153,45 +178,6 @@ Batch: {
 /// ```
 Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
 
-// ---- looking at values: built on `EventMapping` and `Recurrence`
-
-/// The runtime adds one `RunDone` here at the end of each run.
-runs: [RunDone; _];
-RunDone: { id };
-
-/// Sends `send` each time `value` changes from something in `was` into something in `becomes`,
-/// looking at the end of each run: `old` is what it was at the end of the run before (before
-/// any run, `None`, so the first look sends when `None` is in `was`), `new` what it is now. A
-/// field nobody narrows is its whole set, so `was` or `becomes` left out is any value: with
-/// both left out, every change sends. `send` may read `old` and `new`.
-///
-/// ```
-/// (EventOnChange: { value: 1 }).old is (EventOnChange: { value: 1 }).was
-/// ```
-EventOnChange: {
-    value:   _,
-    was:     _,
-    becomes: _,
-    send:    Event | None,
-    // the value as each run left it (none before any run): a thing of its own, one per value
-    // of `EventOnChange` (`id[0]`), so two looks at equal values keep their own histories
-    seen: Recurrence: {
-        id:    id[0],
-        steps: runs,
-        now:   match steps { [] => None, _ => value },
-    },
-    old: seen.history[1].now,
-    new: value,
-    // (`same`, not `==`: a value of any kind, a struct with no `eq` too)
-    fire: EventMapping: {
-        each: runs,
-        send: match [(same: { a: old, b: new }).value, old is was, new is becomes] {
-            [false, true, true] => ^send,
-            _                   => None,
-        },
-    },
-};
-
 // ---- the outside world: things that live outside the program, addressed like any thing
 
 /// The files of the computer the program runs on: `Read`, `Write`.
@@ -207,6 +193,8 @@ After: { id, ms: Int64 };
 /// The browser showing the page: `Patch`.
 browser: Entity: { id };
 
-/// The runtime adds one `Start` here when the app is made.
-start: [Start; _];
-Start: { id };
+
+/// A library with a Rust side: the trait its crate has (`rust`), the things of the library that
+/// live outside the program (`things`), what they report (`events`) and what they are sent
+/// (`commands`). (For the generator, local copy only.)
+Host: { rust: Str, things: _, events: _, commands: _ };

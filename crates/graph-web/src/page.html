@@ -3701,7 +3701,7 @@ const roundText = t => String(t).replace(/(?<![\w."])-?\d+\.\d{4,}(?:e[-+]?\d+)?
 // What can be sent and what each settle gave come from a source, so that what runs the
 // program changes the data, not the pane:
 // - the Rust that runs it (a runner of kind Events): its `In`, one value a Send
-//   (`app.handle(event)`), and the `Out`s each answers;
+//   (`app.handle(event, out)`), and the `Out`s it sent through its callback (`Outputs`);
 // - the page on events a cell shows (the language's own runtime): the kinds of event the
 //   program writes (`/api/flow`'s `events`), sent as the program writes them.
 // A source: { key, what, kinds: [{ name, ui, start }], defs, ready (why it cannot be sent
@@ -3736,7 +3736,7 @@ function rustSource(r) {
     : [{ name: ui.name || "event", ui, whole:true }];
   return {
     key: "rust:" + JSON.stringify(ui ?? null), defs, kinds, ready,
-    what: "run by the generated Rust: each Send is one app.handle(event)",
+    what: "run by the generated Rust: each Send is one app.handle(event, out), what it sends collected from its Outputs",
     async send(k, v) {
       const kd = kinds[k], msg = kd.whole ? v : kd.ui ? { [kd.name]: v } : kd.name;
       const res = await sendMessage(msg);
