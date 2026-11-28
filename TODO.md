@@ -381,3 +381,28 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   rule; a struct's statements about the structs it holds, at any depth, are rules, and
   `graphlang.graph` is such a struct). Each `type: c` becomes `Checked: { valid_if: c }` (prelude:
   `Checked: { valid_if: true };`) or `c: true` (OPEN_QUESTIONS 93; programs-as-data design, step 1).
+
+- **Rename library sets so each completes "x is …"** (designer, 2026-11-28; the book's Style
+  page, "Names of sets"). Rename in the library, the evaluator and generator where a name is
+  read, the runtime JS (`graph-patch.js`, `live.js`) where a command's name crosses, the
+  book, the examples and notebooks (`cargo graph program`), OPEN_QUESTIONS and DESIGN_*:
+
+  | Now | New | Why |
+  |---|---|---|
+  | `Memoize`, `Recompute`, `Keeping` | `Memoized`, `Recomputed`, `Memoization` | verbs; a gerund |
+  | `Debounce`, `Throttle`, `Batch` (events.graph) | `Debounced`, `Throttled`, `Batched` | verbs; each is its list, debounced / throttled / in groups: `(Debounced: { list, ms }).settled` |
+  | `After` (asks the clock for a `Tick`) | `TickRequest` | a preposition |
+  | `Only` | `Closed` | "s is Closed": it has no other fields |
+  | `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg` (operator families) | `Addable`, `Subtractable`, `Multipliable`, `Dividable`, `Modular`, `Negatable` | verbs (Rust's trait names); `Modular` for `%` since "-able" has no word there |
+  | `PartialEq` | `Equatable` (today's `Equatable`, the struct case of the same set, merges into it; `EqualByFields` narrows it) | a Rust abbreviation |
+  | `PartialOrd` | `Comparable` | a Rust abbreviation; `cmp` may answer `Unordered` |
+  | `ToEven`, `AwayFromZero` (rounding) | `TiesToEven`, `TiesAwayFromZero` | prepositions; IEEE 754's own names |
+  | `Insert`, `Remove`, `SetText`, `SetAttribute`, `AddClass`, `RemoveAfter` (html.graph commands) | `Insertion`, `Removal`, `TextChange`, `AttributeChange`, `ClassAddition`, `DelayedRemoval` | verbs; a command is a noun ("c is Removal"); `Move`, `FadeOut`, `Patch` already read as nouns |
+  | `Check` (design page) | `Checked` | built with `Sound`'s removal |
+  | files `Read`, `Write` (named in events.graph's comments, if built) | `FileRead`, `FileWrite` | verbs |
+
+  Kept: nouns (`Int32`, `Ring`, `Element`, `Union`, `EventHandler`, `Diff`, `Hook`,
+  `Template`, `Recurrence`, `Tick`, the algebraic structures), adjectives and participles
+  (`Keyed`, `Shown`, `Missing`, `Connected`, `Stateful`, `Same`, `Less`, `Greater`,
+  `NotUnique`), and DOM event kinds, whose names are the spec's (`Click`, `Submit`,
+  `KeyDown`). Sets added later follow the same rule.
