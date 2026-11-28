@@ -6526,7 +6526,7 @@ computed fields, What arrives while the program runs.
 
 ---
 
-## 124. `both` and `either`: `:` and `|` as operators a type may write (raised 2026-11-28 by the designer)
+## 124. `both` and `either`: `:` and `|` as operators a type may write (raised 2026-11-28 by the designer; decided the same day: adopted, H (a), I (a); DESIGN_TYPES.md)
 
 **What it is.** `a + b` reads the field `add`; the proposal is that `a: b` reads `both` and
 `a | b` reads `either`, so a type can say how its values combine, and the type system
@@ -6575,3 +6575,24 @@ join, ordered by information (so their "join" is graphlang's `both`).
 **Recommendation: adopt it**, starting with `Checked`, `Union`, `either`/`both` with the
 fallbacks, then `Span`/`Range`, then the number sets in the prelude with `numset.rs` as the
 fast path.
+
+---
+
+## Decided 2026-11-28: programs as data (the designer took every recommendation)
+
+The "Programs as Data" design (DESIGN_TYPES.md) and its questions, all as recommended:
+
+- **124 H (a):** a struct that writes `has` stands for the set of values it holds; opt-in.
+- **124 I (a):** `:` is field-by-field agreement unless a type writes its own `both`, which
+  decides, as `+` reads `add`.
+- **D (b):** places in the program's text are relative to their statement's `at`, with a
+  library field for the absolute place.
+- **E (a):** the primitives exception extends to texts: `Str` as Rust `String`, a one-char
+  text as `char`, slices as views, with agreement tests; `chars` gives Unicode scalar values.
+- **F (a):** a new event cancels the kept program's round still running; its requests are
+  answered "content modified".
+- **G (a, then b):** the hand-written Rust parser stays as stage 0 and the agreement check
+  until `parse.graph` has been stable a while; then the generated parser is checked in and
+  the hand-written one deleted.
+- **Names:** the rename table in TODO.md as proposed (`Modular` for `%`, `Dividable` for
+  `/`, …).

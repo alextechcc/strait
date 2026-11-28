@@ -1,0 +1,91 @@
+# Roadmap
+
+Every section of work, in order, with its state. Decided 2026-11-28 by the designer: all
+recommended paths. Design: DESIGN_EVENTS.md (events), DESIGN_TYPES.md (types and programs
+as data), DESIGN_OPTIMIZER.md (passes). Details of each item: TODO.md. Mark an item `[x]`
+with its merge commit when it lands on `book-implementation-wip`.
+
+States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
+
+## 1. Now
+
+- [~] `receive: None | …`: handlers write `None` themselves; `received` worked out from
+  `receive`, so `history[1]` is proven in an event's arm (branch `ev-none`). Unblocks
+  examples 05, 07, state/counter, the two notebook slow tests, the hover card's thermostat
+  test. Then check whether OPEN_QUESTIONS 120 is moot.
+- [~] `graph-embedded-gui` (the designer's checkout) on the EventHandler design, with the
+  checkout's generator changes ported (branch `egui`).
+- [ ] Merge both, full tiers, deploy v92, sync the designer's checkout (held until the GUI
+  work is in).
+
+## 2. Events: what is left of the design (DESIGN_EVENTS.md)
+
+- [ ] The page lowered to Rust (a `BrowserPage` → `page.rs`-style code).
+- [ ] TodoMVC rows made while running (`todos.rs`).
+- [ ] Element handlers nested in another struct (`counter → plus`).
+- [ ] Nested event fields (`target.value`) in `LISTEN`.
+- [ ] htmx-demo on the new route.
+- [ ] The board, rally and watching targets on the design's Rust interface (`In` by path,
+  `Outputs`).
+- [ ] The keep policy: history memory (TodoMVC ~8 MB a click); `history` in the recursive
+  form.
+- [ ] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
+  of a list given while running (`state/viewer`).
+- [ ] `Changed`'s `old`/`new` narrowed so a page patches a text node, never adds/removes it.
+- [ ] `cargo graph lint` accepts the 7 examples that run; the TodoMVC and events browser
+  suites confirmed.
+
+## 3. Cleanups decided 2026-11-28
+
+- [ ] Remove `Sound` and `module_rule`; `Checked: { valid_if: true }`; each `type: c` becomes
+  `Checked: { valid_if: c }` or `c: true` (DESIGN_TYPES §4–5).
+- [ ] The rename pass: every set's name completes "x is …" (TODO.md table: `Memoized`,
+  `Recomputed`, `Memoization`, `Debounced`, `Throttled`, `Batched`, `TickRequest`, `Closed`,
+  `Addable`, `Subtractable`, `Multipliable`, `Dividable`, `Modular`, `Negatable`,
+  `Equatable`, `Comparable`, `TiesToEven`, `TiesAwayFromZero`, `Insertion`, `Removal`,
+  `TextChange`, `AttributeChange`, `ClassAddition`, `DelayedRemoval`, `FileRead`,
+  `FileWrite`). After §1 merges.
+- [ ] "Not known" said nowhere (book, test names); find where the evaluator widens a value's
+  set (templates were the first). With the rename pass.
+- [ ] `export` → `build` (OPEN_QUESTIONS 79, 117, 118): `build.rust` (the representation, and
+  the evaluator's Rust primitives where a set is exactly a primitive's), `build.visible`,
+  `build.memoize` (`Memoized | Recomputed | LRU`), `build.parallel` on rayon.
+
+## 4. Types as data (DESIGN_TYPES §2–4)
+
+- [ ] `Checked` (shared with §3's `Sound` removal).
+- [ ] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
+  field-by-field agreement; `Union`'s rule that its other fields are the `either` over the
+  alternatives (`Ev.any_of`, `Ev.target`).
+- [ ] A type's own `both`/`either`, laws checked on samples; `Span`, `Range`.
+- [ ] Number sets in the prelude (`Within`, `Congruent`, `has`), `numset.rs` as the tested
+  fast path.
+
+## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
+
+- [ ] The prelude's operator tables (`binary`, `prefix`, `postfix`, `surround`, `rank`,
+  `symbols`); the Rust parser checked against them (decided 2026-11-25).
+- [ ] Evaluator speed: texts as `String`/`char` with views (decided E), tail steps as loops,
+  regex automata stepped a char at a time. Measure lexing 60,000 chars first.
+- [ ] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
+  D), and a converter from the Rust tree for agreement tests.
+- [ ] `parse.graph`: statements, lexer over `Lexeme.any_of`, descent and precedence climbing,
+  recovery, places, messages.
+- [ ] Agreement on every program in the repository and the fixpoint; then the compiler reads
+  through `parse.graph` (the Rust parser stays as stage 0, decided G).
+
+## 6. Programs as data: tooling (DESIGN_TYPES §8)
+
+- [ ] Names and scopes; diagnostics as values with fixes; `check` per definition.
+- [ ] The hover card in graphlang (`tooling.graph`), checked against `inspect.rs`.
+- [ ] Cancelling a round (decided F).
+- [ ] The `graph_lsp` host (stdio, JSON-RPC) and `cargo graph lsp`; the other queries.
+- [ ] The web REPL on `tooling.graph`; the tree-sitter grammar and highlights printer.
+- [ ] The Rust generated from `parse.graph` replaces the evaluated parser.
+
+## 7. The compiler, longer term (DESIGN_OPTIMIZER.md)
+
+- [ ] More optimizer passes in graphlang (one basic pass is built).
+- [ ] An execution strategy for parallel work (rayon), fully controllable from tuning files.
+- [ ] `no_std` with no allocator: anything that allocates can be refined.
+- [ ] Rust output written in graphlang from `build`.
