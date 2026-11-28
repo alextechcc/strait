@@ -804,7 +804,7 @@ struct uses (no syntax, but a hidden rule); (3) keep the book as written. Recomm
 
 ---
 
-## Decided 2026-11-27: a condition at the top of a file narrows, as one in braces does
+## Decided 2026-11-27: a condition at the top of a file narrows, as one in braces does (built)
 
 Today a statement whose left side is not a name (a condition, book "Conditions") narrows the
 names it mentions inside braces (`Span: { lo: Int32, hi: Int32, lo <= hi: true }`), but at the
@@ -813,8 +813,19 @@ compiler cannot see that the condition … holds") instead of narrowing `fib`. A
 so **a top-level condition narrows its names as one in braces does** (the designer: "add it
 yes"). `fib.optim.memoize: LRU: { depth: 1000 };` then means `fib: { optim: { memoize: LRU: {
 depth: 1000 } } };`, which is what a tuning file wants (CUE `fib: optim: memoize: …`, TOML and
-Nix dotted keys). A condition that leaves nothing is still `E-NEVER`. Being built (agent
-`top-conditions`).
+Nix dotted keys). A condition that leaves nothing is still `E-NEVER`.
+
+**Built** (branch `top-conditions`, book "Conditions"). A condition `a.b.c: X` narrows `a`,
+in braces and at the top of a file alike, where `a` is a name its own scope writes and is a
+struct: one more piece `{ b: { c: X } }` (narrowing `b`, or adding it where `a` has none, so
+`App.build.memoize: Memoize;` works), with `X` read where the condition is written (`p.x: x` is the file's `x`, not a field reading
+itself). Any other condition is checked as before. Within the existing rules for files, a
+condition narrows only its own file's names: a file that includes another cannot add a
+piece to an included definition (book, "Files and Rust items"), so a separate tuning file
+that *includes* the program does not narrow it (its condition is checked, and "cannot see
+that the condition holds" while the setting is open), and an included file cannot see the
+names of the one including it. Tuning from a separate file therefore needs its own
+decision (question 113).
 
 ## Decided 2026-11-27: two copies in one pair of braces must agree
 
@@ -5662,8 +5673,13 @@ that hides it there (book, "Where a name is looked for").
 ```graph
 // tuning.graph, written by a profiler
 include "app.graph";
-App.build.memoize: Memoize;   // today: a new App, hiding app.graph's, in tuning.graph only
+App.build.memoize: Memoize;   // today: only checked, and refused while memoize is open
 ```
+
+A path condition is not a statement about a name, so it makes no new `App` there either:
+since `top-conditions` it narrows only a name its own file writes, and in `tuning.graph`
+it is checked, failing with "the compiler cannot see that the condition … holds" and a
+`because:` saying a file cannot add a piece to a definition it includes.
 
 **What other languages do.** GCC/Clang `-fprofile-use` read a profile file beside the code;
 Rust's PGO likewise; Halide writes a schedule apart from the algorithm; C# `[MethodImpl]`

@@ -650,6 +650,29 @@ impl Statement {
         self.right.each(f);
     }
 
+    /// A condition whose left is a path from a name (`a.b.c: x`): the name, and the fields
+    /// read from it in order. Such a condition narrows the name (book, "Conditions").
+    pub fn condition_path(&self) -> Option<(&Name, Vec<&Name>)> {
+        let Left::Condition(e) = &self.left else {
+            return None;
+        };
+        let mut fields = Vec::new();
+        let mut at = e;
+        loop {
+            match &at.kind {
+                ExprKind::Field { base, name } => {
+                    fields.push(name);
+                    at = base;
+                }
+                ExprKind::Name(n) if !fields.is_empty() => {
+                    fields.reverse();
+                    return Some((n, fields));
+                }
+                _ => return None,
+            }
+        }
+    }
+
     /// The name, when the statement is `Name: id`: it makes a value unique to that place,
     /// known by that name.
     pub fn tag_name(&self) -> Option<&Name> {

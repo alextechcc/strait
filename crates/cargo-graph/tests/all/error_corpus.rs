@@ -54,6 +54,8 @@ const CORPUS: &[(&str, &str)] = &[
     ("type rule false, number", "Positive: { value: Int32, type: value > 0 };\nmy_number: Positive: { value: -1 };\n"),
     ("struct condition false", "S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S: { lo: 9, hi: 2 };\n"),
     ("top-level condition false", "limit: 10;\nused: 12;\nused <= limit: true;\n"),
+    ("condition on a path leaves nothing", "Rect: { w: Int32, h: Int32, area: w * h };\nr: Rect: { w: 3, h: 4 };\nr.area: 13;\n"),
+    ("condition that cannot be seen to hold", "b: Int32;\nb + 1: 10;\n"),
     ("a rule refuses a field", "Deep: { k: (Int: > 5) | Deep for k in Str };\nsmall: Deep: { a: 3 };\n"),
     ("division by zero", "a: 5 / 0;\n"),
     ("result outside Int32", "a: Int32: 2000000000;\nb: Int32: a + a;\n"),

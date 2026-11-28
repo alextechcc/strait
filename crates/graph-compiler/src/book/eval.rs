@@ -1021,6 +1021,25 @@ impl Ev {
                 }
             }
         }
+        // a condition of the same file that reads a path from this name narrows it, as one
+        // in braces narrows a field (book, "Conditions"); one that cannot is still checked
+        // where it is written (`check_names`)
+        if !def.lib {
+            for ci in 0..self.conds.len() {
+                if self.cond_scopes[ci] != def.scope {
+                    continue;
+                }
+                let c = self.conds[ci].clone();
+                let Some((root, fields)) = c.condition_path() else { continue };
+                if root.name != def.name {
+                    continue;
+                }
+                let x = self.eval(&c.right, &file)?;
+                if let Some(n) = self.narrow_by_path(acc.clone(), &c, &fields, x)? {
+                    acc = n;
+                }
+            }
+        }
         // the library's provided part: fields worked out from the others (section 10)
         if def.lib {
             let pf = super::library::provided_fields(&def.name);
@@ -3074,6 +3093,22 @@ impl Ev {
                 self.check_refine(sv, f, r, &said)?;
             }
         }
+        // a condition of any piece that reads a path from this field narrows it (book,
+        // "Conditions"); one that cannot is still checked as the struct's condition
+        for i in 0..sv.pieces.len() {
+            let Piece::Lit { lit, env, group, .. } = sv.pieces[i].clone() else { continue };
+            for c in &lit.conds {
+                let Some((root, fields)) = c.condition_path() else { continue };
+                if root.name != f {
+                    continue;
+                }
+                let env2 = push(&env, Frame::Struct { group: group.clone(), this: sv.clone() });
+                let x = self.eval(&c.right, &env2)?;
+                if let Some(n) = self.narrow_by_path(acc.clone(), c, &fields, x)? {
+                    acc = n;
+                }
+            }
+        }
         // the rules last: what was said of the field is then what a rule refuses
         for p in sv.pieces.clone() {
             if let Piece::Rule(r) = p {
@@ -3186,6 +3221,109 @@ impl Ev {
             return Ok(Fit::No);
         }
         self.fits(a, b, span)
+    }
+
+    /// What the condition `c`, `a.b.c: x`, leaves of `v`, the value of `a` (book,
+    /// "Conditions"): the values whose `b.c` is in `x`. Where `v` is a struct, that is `v`
+    /// with one more piece, `{ b: { c: x } }`, which combines with its others as pieces of one
+    /// definition do (narrowing `b` where `v` writes it, adding it where `v` has no `b`), with
+    /// `x` read where the condition is written. `None` where the condition can only be checked
+    /// (`v` a list, a number or a value not known; `b` a field every value has, which no piece
+    /// writes), which it still is. A condition that leaves nothing of a field is told as one
+    /// that does not hold.
+    pub fn narrow_by_path(&mut self, v: V, c: &ast::Statement, fields: &[&ast::Name], x: V) -> R<Option<V>> {
+        let Some((f, rest)) = fields.split_first() else {
+            return Ok(Some(x));
+        };
+        let V::Struct(sv) = &v else {
+            return Ok(None);
+        };
+        if !sv.has(&f.name) {
+            // a field the value has without any piece writing it (`len`, `graph`) is not
+            // narrowed by a piece; one it does not have is added, as `{ b: … }` adds it
+            self.lenient += 1;
+            let has = self.get_field(v.clone(), &f.name, f.span);
+            self.lenient -= 1;
+            match has {
+                Err(e) if e.code == "E-NO-FIELD" => {}
+                _ => return Ok(None),
+            }
+            let mut given = x;
+            for g in rest.iter().rev() {
+                given = V::Struct(StructV::new(
+                    vec![Piece::Given { name: g.name.clone(), val: given }],
+                    None,
+                    &self.made,
+                ));
+            }
+            let piece = V::Struct(StructV::new(
+                vec![Piece::Given { name: f.name.clone(), val: given }],
+                None,
+                &self.made,
+            ));
+            return Ok(Some(self.meet(v, piece, c.span)?));
+        }
+        let field = self.get_field(v.clone(), &f.name, f.span)?;
+        let given = if rest.is_empty() {
+            if !field.is_never() {
+                let m = self.meet(field.clone(), x.clone(), c.span)?;
+                if let Some(at) = self.leaves_nothing(&m, &x, 0) {
+                    let ast::Left::Condition(l) = &c.left else { unreachable!() };
+                    let why = match (at.is_empty(), self.short_value(&field)) {
+                        (true, Some(s)) => format!(": {} is `{s}`, but it needs to be in the set {}", quoted(l), quoted(&c.right)),
+                        (true, None) => format!(": {} and {} have nothing in common", quoted(l), quoted(&c.right)),
+                        (false, _) => format!(": it leaves `{}{at}` with no value", l),
+                    };
+                    return err(
+                        "E-NEVER",
+                        c.span,
+                        format!("the condition `{}` does not hold{why}", super::condition_text(c)),
+                    );
+                }
+            }
+            x
+        } else {
+            match self.narrow_by_path(field, c, rest, x)? {
+                Some(n) => n,
+                None => return Ok(None),
+            }
+        };
+        let piece = V::Struct(StructV::new(
+            vec![Piece::Given { name: f.name.clone(), val: given }],
+            None,
+            &self.made,
+        ));
+        Ok(Some(self.meet(v, piece, c.span)?))
+    }
+
+    /// Where `m`, a field met with the struct `x` a condition gives it, has no value: `""`
+    /// for `m` itself, `.f.g` for a field the braces of `x` write, read as far as `x` says.
+    fn leaves_nothing(&mut self, m: &V, x: &V, depth: usize) -> Option<String> {
+        if m.is_never() {
+            return Some(String::new());
+        }
+        let (V::Struct(_), V::Struct(xs)) = (m, x) else {
+            return None;
+        };
+        if depth > 16 {
+            return None;
+        }
+        for n in xs.fields() {
+            self.lenient += 1;
+            let fm = self.get_field(m.clone(), &n, Span::call_site());
+            let fx = self.get_field(x.clone(), &n, Span::call_site());
+            self.lenient -= 1;
+            match (fm, fx) {
+                (Err(e), _) if e.code == "E-NEVER" => return Some(format!(".{n}")),
+                (Ok(fm), Ok(fx)) => {
+                    if let Some(at) = self.leaves_nothing(&fm, &fx, depth + 1) {
+                        return Some(format!(".{n}{at}"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// The conditions of a struct value, each worked out in its own piece's scope.
