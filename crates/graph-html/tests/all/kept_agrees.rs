@@ -146,6 +146,9 @@ page: BrowserPage: {{ id, view: div: {{ body: [todos] }} }};
         &todos,
         None,
         &["Add: { to: todos, title: \"milk\" }", "Add: { to: todos, title: \"eggs\" }", "Toggle: { to: todos.rows.values[1] }", "Add: { to: todos, title: \"tea\" }"],
-        &["[r.done for r in todos.rows.values]", "page.view.html"],
+        // (not `page.view.html`: read from the program compiled again, reading a field of the
+        // page works every field of it out first, its whole `history` with it, each step's
+        // page again; the kept program has it, and the patches sent are compared)
+        &["[r.done for r in todos.rows.values]", "todos.view.html"],
     );
 }

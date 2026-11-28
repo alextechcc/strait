@@ -942,13 +942,16 @@ fn changes(
 
 /// The fields of a `Recurrence` as it is now, as plain data, for its value one step later
 /// (`inputs.rs`, `Past`): every field but those the library's `Recurrence` and `EventHandler`
-/// write (its steps, its history, what it heard and sent: worked out again from its steps where
-/// they are read) and the things that handle events it holds, each worked out; one that cannot
-/// be kept as data is left out (it is worked out again where it is read).
+/// write (its steps, its history, what it heard: worked out again from its steps where they
+/// are read; what it sent is kept) and the things that handle events it holds, each worked
+/// out; one that cannot be kept as data is left out (it is worked out again where it is read).
 fn past_fields(ev: &mut Ev, v: &V) -> R<Vec<(String, Data)>> {
     let V::Struct(sv) = v else { return Ok(Vec::new()) };
     let mut own = library_written(ev, "Recurrence");
     own.extend(library_written(ev, "EventHandler"));
+    // (what it sent is kept: one step ago it is what it was, not worked out again over every
+    // step before)
+    own.remove("sent");
     let on = library_literal(ev, "EventHandler");
     let mut out = Vec::new();
     for f in field_order(sv) {

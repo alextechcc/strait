@@ -772,7 +772,7 @@ inside_parts: {
 members_parts: { at: Path, members: List, start: Nat, parts: match members {
     [] => [],
     [rows_shown: keyed_rows, ..later] => [
-        keyed_parts: { at, before: start, pairs: rows_shown.pairs },
+        ..(keyed_parts: { at, before: start, pairs: rows_shown.pairs }).parts,
         ..(members_parts: { at, members: later, start: ^start + rows_shown.shown.len }).parts,
     ],
     [node, ..later] => [
@@ -783,8 +783,8 @@ members_parts: { at: Path, members: List, start: Nat, parts: match members {
 
 /// The parts of a keyed list whose rows sit inside the element at `at`, after `before` other
 /// nodes, `pairs` each `[key, row as shown]`: one watch on the rows, for which the page asks
-/// `keyed_changes` when they change, and in `rows` the parts of each row, found by its key
-/// (`[..at, { key }]`), so a row put in or taken out moves no other row's watches.
+/// `keyed_changes` when they change, then the parts of each row, found by its key (`[..at,
+/// { key }]`), so a row put in or taken out moves no other row's watches.
 keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
     rows_at: at,
     // (each row as a plain node: what the watch remembers holds no thing's own fields)
@@ -794,16 +794,10 @@ keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
         before: ^before,
         part:   "keyed",
     },
-    // (named by the key's text: a field's name is a text, and a key a number or a text, as
-    // a browser's `data-key` is)
-    named:   [[f"{row_key}", row_key, shown_row] for [row_key, shown_row] in pairs],
-    rows:    {
-        row_name: (node_parts: {
-            at:   [..rows_at, { key: row_key }],
-            node: (shown_of: { of: shown_row }).shown,
-        }).parts
-        for [row_name, row_key, shown_row] in named
-    },
+    parts:   [watch, ..[
+        part for [row_key, shown_row] in pairs,
+        part in (node_parts: { at: [..rows_at, { key: row_key }], node: (shown_of: { of: shown_row }).shown }).parts,
+    ]],
 };
 
 
