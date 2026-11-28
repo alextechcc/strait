@@ -457,30 +457,30 @@ error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
   = help: did you mean `y`?
 
 
-## type rule false (Sound)
+## checked type false
 
-Span: { lo: Int32, hi: Int32, type: lo <= hi };
+Span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi };
 t: Span: { lo: 9, hi: 2 };
 
-error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
+error[E-NEVER]: `t` is not `Checked`: its `valid_if`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
  --> program.graph:2:1
   |
 2 | t: Span: { lo: 9, hi: 2 };
   | ^
-  = because: `Sound` (prelude) says every member named `type` is in the set `true`
+  = because: `Checked` (prelude) says `valid_if` is in the set `true`
 
 
-## type rule false, number
+## checked type false, number
 
-Positive: { value: Int32, type: value > 0 };
+Positive: Checked: { value: Int32, valid_if: value > 0 };
 my_number: Positive: { value: -1 };
 
-error[E-NEVER]: `my_number` is not `Sound`: its `type`, `value > 0`, is `-1 > 0`, which is false, but it needs to be in the set `true`
+error[E-NEVER]: `my_number` is not `Checked`: its `valid_if`, `value > 0`, is `-1 > 0`, which is false, but it needs to be in the set `true`
  --> program.graph:2:1
   |
 2 | my_number: Positive: { value: -1 };
   | ^^^^^^^^^
-  = because: `Sound` (prelude) says every member named `type` is in the set `true`
+  = because: `Checked` (prelude) says `valid_if` is in the set `true`
 
 
 ## struct condition false

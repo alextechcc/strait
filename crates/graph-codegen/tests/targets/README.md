@@ -89,7 +89,7 @@ A list with no member twice (OPEN_QUESTIONS 88, 2026-11-25), written first:
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `unique.rs` | `Users` (`ids.is_unique: true`, a `HashSet`), `Tags` (`type: names.is_unique`, texts), `Samples` (floats: a sort by `total_cmp` and a scan) | — | — |
+| `unique.rs` | `Users` (`ids.is_unique: true`, a `HashSet`), `Tags` (`Checked: { valid_if: names.is_unique }`, texts), `Samples` (floats: a sort by `total_cmp` and a scan) | — | — |
 
 The generator now gives a plain condition the inputs it reads that are not `Copy` borrowed
 (since codegen loop 4, as the slice: `condition(inputs.ids.as_slice())`), so a check does not

@@ -328,17 +328,17 @@ Nothing. The sets and structures are known when the program is compiled, as ever
 
 These are open questions for the designer (`OPEN_QUESTIONS.md`, question 73).
 
-## To come: the laws as a family's own `type`
+## To come: the laws as a family's own check
 
 Decided, and waiting for a way to name the value being defined (`OPEN_QUESTIONS.md`, 72 and
-73). `holds` will then not be something a program asks for. The root of the families says
-that its `type` is whether its laws hold, and the prelude's rule says a `type` is `true`
-([Rules](../for/rules.md)):
+73). `holds` will then not be something a program asks for. The root of the families is
+`Checked`, and its `valid_if` is whether its laws hold
+([Conditions](../set-operations/conditions.md)):
 
 ```text
-Equivalence: s: { has: { x: _, value: _ }, samples: List,
+Equivalence: s: Checked: { has: { x: _, value: _ }, samples: List,
     laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
-    type: (holds: { of: s }).value,
+    valid_if: (holds: { of: s }).value,
 };
 ```
 

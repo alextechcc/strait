@@ -2,13 +2,13 @@
 //! the prelude (each member compared with `==` to those after it), is in Rust a `HashSet`
 //! that stops at the first repeat (whole numbers, texts) or a sort and a scan (floats). Rust
 //! and the evaluator agree on lists with and without repeats, as a condition at the door of
-//! `new` and `update`, as a `type`, as an output, and for a list of known length whose
+//! `new` and `update`, as a `Checked` type's `valid_if`, as an output, and for a list of known length whose
 //! members Rust gives (`[a, b, c].is_unique`).
 
 mod unique {
     graph::graph! {
         Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
-        Tags:    { names: [Str; _], type: names.is_unique, count: names.len };
+        Tags:    Checked: { names: [Str; _], valid_if: names.is_unique, count: names.len };
         Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
         Fresh:   { xs: [Int32; _], fresh: xs.is_unique };
         Pairs:   { ps: [[Int32, Int32]; _], fresh: ps.is_unique };
@@ -19,7 +19,7 @@ mod unique {
 use unique::*;
 
 const USERS: &str = "Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len };";
-const TAGS: &str = "Tags: { names: [Str; _], type: names.is_unique, count: names.len };";
+const TAGS: &str = "Tags: Checked: { names: [Str; _], valid_if: names.is_unique, count: names.len };";
 
 /// What the evaluator says of `xs.is_unique`, the list written in the language.
 fn evaluated(list: &str) -> bool {

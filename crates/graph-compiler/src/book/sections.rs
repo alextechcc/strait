@@ -11,7 +11,7 @@
 //! - anything else is worked out for a value that is known, at Rust's door for a value that
 //!   arrives, and is "cannot tell" for the sets the compiler is asked about.
 //!
-//! The same recogniser reads a predicate over a named field (`type: value % 1 == 0 and
+//! The same recogniser reads a predicate over a named field (`valid_if: value % 1 == 0 and
 //! value >= 0`): `recognise_num` takes what stands for the subject as a test of an
 //! expression.
 

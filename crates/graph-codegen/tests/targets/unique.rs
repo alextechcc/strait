@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
-//! Tags:    { names: [Str; _], type: names.is_unique, count: names.len };
+//! Tags:    Checked: { names: [Str; _], valid_if: names.is_unique, count: names.len };
 //! Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
 //! export Users; export Tags; export Samples;
 //! ```
@@ -16,8 +16,8 @@
 //!
 //! The test reads one input, the list, so it is a condition of the struct (`new` and `update`
 //! refuse a list with a repeat, naming the struct and the list), and it reads the list where
-//! it is, borrowed: a check does not copy the `Vec`. The `type` form refuses the same lists;
-//! its refusal says that `type` would be empty.
+//! it is, borrowed: a check does not copy the `Vec`. The `Checked` form refuses the same lists;
+//! its refusal says that `valid_if` would be empty.
 
 #![allow(unused_imports)]
 
@@ -100,7 +100,7 @@ mod users {
     graph_runtime::impl_graph!(Users, UsersInputs, UsersOutputs, Refusal, result);
 }
 
-// ================================================================ Tags: texts, the `type` form
+// ================================================================ Tags: texts, the `Checked` form
 
 mod tags {
     use super::Refusal;
@@ -125,18 +125,18 @@ mod tags {
     }
 
     impl Tags {
-        /// `type`, known when compiling (it is `true` for every `Tags` there is).
-        pub const TYPE: bool = true;
-        /// `type` is empty: `names.is_unique` does not hold.
-        pub const TYPE_EMPTY: Refusal =
-            Refusal::new("Tags", "names", "`type` is empty: `names.is_unique` does not hold", 2, 28);
+        /// `valid_if`, known when compiling (it is `true` for every `Tags` there is).
+        pub const VALID_IF: bool = true;
+        /// `valid_if` is empty: `names.is_unique` does not hold.
+        pub const VALID_IF_EMPTY: Refusal =
+            Refusal::new("Tags", "names", "`valid_if` is empty: `names.is_unique` does not hold", 2, 37);
 
         /// # Errors
         ///
-        /// [`Self::TYPE_EMPTY`] when a name is there twice.
+        /// [`Self::VALID_IF_EMPTY`] when a name is there twice.
         pub fn new(inputs: TagsInputs) -> Result<Self, Refusal> {
             if !condition(inputs.names.as_slice()) {
-                return Err(Self::TYPE_EMPTY);
+                return Err(Self::VALID_IF_EMPTY);
             }
             Ok(Self { inputs })
         }
@@ -148,7 +148,7 @@ mod tags {
         ///
         /// # Errors
         ///
-        /// [`Self::TYPE_EMPTY`] when a name is there twice.
+        /// [`Self::VALID_IF_EMPTY`] when a name is there twice.
         pub fn update(&mut self, f: impl FnOnce(&mut TagsInputs)) -> Result<(), Refusal> {
             let mut next = self.inputs.clone();
             f(&mut next);
@@ -159,13 +159,13 @@ mod tags {
         ///
         /// # Errors
         ///
-        /// [`Self::TYPE_EMPTY`] when a name is there twice; the struct keeps the old `names`.
+        /// [`Self::VALID_IF_EMPTY`] when a name is there twice; the struct keeps the old `names`.
         pub fn set_names(&mut self, v: impl Into<graph_std::VecList<String>>) -> Result<(), Refusal> {
             let v = v.into();
             self.update(|i| i.names = v)
         }
-        pub const fn r#type(&self) -> bool {
-            Self::TYPE
+        pub const fn valid_if(&self) -> bool {
+            Self::VALID_IF
         }
         pub fn count(&self) -> i64 {
             self.inputs.names.len() as i64
@@ -274,12 +274,12 @@ fn a_list_with_a_repeat_is_refused_naming_the_list() {
 }
 
 #[test]
-fn texts_and_the_type_form() {
+fn texts_and_the_checked_form() {
     let names = |v: &[&str]| -> graph_std::VecList<String> {
         v.iter().map(|s| s.to_string()).collect::<Vec<_>>().into()
     };
     assert!(Tags::new(TagsInputs { names: names(&["a", "b"]) }).is_ok());
-    assert_eq!(Tags::new(TagsInputs { names: names(&["a", "b", "a"]) }).unwrap_err(), Tags::TYPE_EMPTY);
+    assert_eq!(Tags::new(TagsInputs { names: names(&["a", "b", "a"]) }).unwrap_err(), Tags::VALID_IF_EMPTY);
 }
 
 #[test]

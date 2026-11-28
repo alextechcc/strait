@@ -43,7 +43,7 @@ Interaction: { name: Str, value: Str };
 //   `Html` is written as its `html`. Anything else in a `body` does not build.
 // - Every other field is an attribute. A field name is written as the attribute's name with
 //   `_` for `-` (`hx_post` is `hx-post`, `data_id` is `data-id`), and a `_` at the end is
-//   left out, for the names the language keeps for itself (`type_`, `for_`, `min_`, `max_`).
+//   left out, for the names the language keeps for itself (`for_`, `min_`, `max_`).
 // - An attribute that is `true` is written alone (`disabled`), one that is `false` is left
 //   out, and a number is written as it is.
 // - `key` is not written out: it is what the element is known by among its neighbours when
@@ -1275,7 +1275,7 @@ text_input: Component: {
         "text", "number", "email", "password", "search", "tel", "url", "date", "time",
     ]: true,
     color is Color: true, size is Size: true,
-    box: input: attrs: { type_: kind, name, value, placeholder },
+    box: input: attrs: { type: kind, name, value, placeholder },
     view: ^label: {
         class: (classes: { base: "input", more: [
             (variant: { name: "input", of: color }).class,
@@ -1313,7 +1313,7 @@ toggle: Component: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
     view: input: attrs: {
-        type_: "checkbox",
+        type: "checkbox",
         name,
         checked,
         class: (classes: { base: "toggle", more: [
@@ -1327,7 +1327,7 @@ checkbox: Component: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
     view: input: attrs: {
-        type_: "checkbox",
+        type: "checkbox",
         name,
         checked,
         class: (classes: { base: "checkbox", more: [

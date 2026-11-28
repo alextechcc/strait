@@ -1555,7 +1555,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
             return Some("a value is written as text by its `display` (for people) or `repr` (as written in the language), or in a hole: `f\"{x}\"` (section 10)");
         }
         "typeof" | "kind" | "class" if kind != "struct" => {
-            return Some("the set a value is known to be in is what the REPL answers for its name; a check of your own is a field you write, `type: value >= 0`");
+            return Some("the set a value is known to be in is what the REPL answers for its name; a check of your own is a condition you write, `Checked: { valid_if: value >= 0 }`");
         }
         _ => {}
     }

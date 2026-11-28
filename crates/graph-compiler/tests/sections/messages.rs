@@ -201,14 +201,14 @@ fn the_field_named_is_the_one_the_emptiness_starts_at() {
 // ---------------------------------------------------------------- the values that decided it
 
 #[test]
-fn a_type_that_is_false_names_the_rule_and_the_values() {
+fn a_check_that_is_false_names_the_condition_and_the_values() {
     says(
-        "Positive: { value: Int32, type: value > 0 };\nmy_number: Positive: { value: -1 };",
+        "Positive: Checked: { value: Int32, valid_if: value > 0 };\nmy_number: Positive: { value: -1 };",
         &[
-            "`my_number` is not `Sound`",
-            "its `type`, `value > 0`, is `-1 > 0`, which is false",
+            "`my_number`",
+            "`value > 0`",
+            "`-1 > 0`, which is false",
             "it needs to be in the set `true`",
-            "`Sound` (prelude) says every member named `type` is in the set `true`",
         ],
     );
     // a rule of the program is named by its definition, at any depth of the value

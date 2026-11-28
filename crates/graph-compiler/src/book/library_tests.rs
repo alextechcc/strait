@@ -203,13 +203,13 @@ fn store_answers_of_list_fields_agree_with_the_written_ones() {
 fn the_names_every_program_sees_are_frozen() {
     const NAMES: &[&str] = &[
         "AbelianGroup", "Add", "AddGroup", "AddMonoid", "AddSemigroup", "Bool",
-        "BooleanAlgebra", "CommutativeRing", "Cons", "Div", "Empty", "Equivalence",
+        "BooleanAlgebra", "Checked", "CommutativeRing", "Cons", "Div", "Empty", "Equivalence",
         "Entity", "EqualByFields", "Equatable", "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
         "Int32", "Int64", "Int8", "IntegralDomain", "Lattice", "Less", "List", "ListChanges", "Literal",
         "Missing", "Module", "Mul", "MulMonoid", "MulSemigroup", "Nat", "Neg", "None",
         "NotANumber", "NotUnique", "Only", "Operator", "OrderedField",
         "OrderedByFields", "OrderedMap", "OrderedRing", "PartialEq", "PartialOrd", "PartialOrder", "Rational", "Rem", "Ring",
-        "Same", "Semiring", "Sound", "Str", "Sub", "Id", "Template", "TotalOrder", "UInt16",
+        "Same", "Semiring", "Str", "Sub", "Id", "Template", "TotalOrder", "UInt16",
         "UInt32", "UInt64", "UInt8", "Unordered", "VectorSpace", "bool_operators", "bools",
         "contains", "data", "ends_with", "esc", "format", "get", "holds",
         "html_part", "html_text", "insert", "integers", "join", "law", "list_moves", "list_operators",
@@ -291,12 +291,12 @@ fn is_unique_compares_with_eq() {
 }
 
 /// A list with no repeat, said as a condition of the struct that holds it: a list with a
-/// repeat is refused, and the refusal names the list. The `type` form refuses the same lists.
+/// repeat is refused, and the refusal names the list. The `Checked` form refuses the same lists.
 #[test]
 fn a_list_with_no_repeat_is_a_condition_of_its_struct() {
     for def in [
         "Users: { ids: [Int32; _], ids.is_unique: true };",
-        "Users: { ids: [Int32; _], type: ids.is_unique };",
+        "Users: Checked: { ids: [Int32; _], valid_if: ids.is_unique };",
     ] {
         let ok = program(&format!("{def}\nu: Users: {{ ids: [3, 1, 2] }};\nn: u.ids.len;"));
         assert_eq!(show(&ok, "n"), "3");

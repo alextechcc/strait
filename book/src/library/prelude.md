@@ -17,8 +17,9 @@ It names the operators a value has (`Add`, `PartialOrd`, …) and the laws they 
 ([Operators and their families](../operators/families.md)).
 
 It states the sets of numbers as patterns (`Int: Rational: % 1 == 0;`, with the Rust form of
-each sized one), and the default module's rule, `Sound`: every struct written in a program
-has a `type` that is `true` when it has one ([Rules](../for/rules.md)).
+each sized one), and `Checked`, the struct a type narrows to check its values
+([Conditions](../set-operations/conditions.md)). No rule is given to every struct
+([Rules](../for/rules.md)).
 
 The program comes in as two files read as one, `main.graph` and its tuning file
 `tuning.graph`, one struct:

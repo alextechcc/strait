@@ -28,11 +28,10 @@ These names are **reserved**: no struct of yours may have a field called `min`,
 them, which is what [Operators](../operators/README.md) is for.
 `first`, `rest` and `len` are what make a struct a list.
 
-`type` is not among them: it is a field name like any other, and the prelude's rule
-([Rules](../for/rules.md), "The default module's rule") says it is `true`. A struct type
-computes in its `type` whether a struct is what it should be:
-`Span: { lo: Int32, hi: Int32, type: lo <= hi }` holds only the spans whose `lo` is at most
-their `hi`. The set a value is known
+`type` is not among them: it is a field name like any other, of any value. A struct type
+checks its values with the prelude's `Checked` ([Conditions](../set-operations/conditions.md)):
+`Span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi }` holds only the spans whose `lo`
+is at most their `hi`. The set a value is known
 to be in is not a field: the REPL says it when asked for the value ([A REPL](../left/a-repl.md)).
 
 Numbers, text, Bools and ids are not structs. They have the fields above, but do not fit

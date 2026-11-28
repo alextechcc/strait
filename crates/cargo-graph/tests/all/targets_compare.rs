@@ -1206,7 +1206,7 @@ fn span_against_its_target() {
 
 const UNIQUE_FORMS: &str = r#"
 Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
-Tags:    { names: [Str; _], type: names.is_unique, count: names.len };
+Tags:    Checked: { names: [Str; _], valid_if: names.is_unique, count: names.len };
 Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
 export Users; export Tags; export Samples;
 "#;

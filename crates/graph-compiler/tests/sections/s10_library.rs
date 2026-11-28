@@ -209,10 +209,9 @@ fn library_field_names_are_reserved() {
     ] {
         rejected(&format!("s: {{ {f}: 1 }};"));
     }
-    // `type` is not the library's: a struct may have one, and the default module's rule
-    // says it is `true`
+    // `type` is not the library's: a struct may have one, of any value
     shows("s: { type: true };", "s.type", "true");
-    does_not_build("s: { type: 1 };");
+    shows("s: { type: 1 };", "s.type", "1");
 }
 
 #[test]

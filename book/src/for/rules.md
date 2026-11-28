@@ -53,38 +53,21 @@ empty, the error names the field where it is given, and reading the name is the 
 error for a field that is not there. That is how the prelude's `Only` says a struct has no
 fields but its own ([Saying a struct has no other fields](../structs/saying-a-struct-has-no-other-fields.md)).
 
-## The default module's rule
+## What a rule is about
 
-Every struct written in a program is in one rule, which the [prelude](../library/prelude.md)
-writes:
+A rule is a statement a struct makes about the structs it holds, at any depth: `Deep` says
+it of every member it has and of theirs. No rule is given to every struct. The file every
+program is compiled in, `graphlang.graph` (the prelude, the program, the postlude:
+[The prelude](../library/prelude.md)), is a struct like any other, and what it says of the
+structs it holds it says in its own statements.
 
-```graph
-Sound: { k: true for k in r"type" };
-```
-
-Any member named `type` is `true`. That is how a type checks its values: a struct type
-computes a Bool in its `type`, and a struct whose `type` works out to `false` has a field
-with no value, so it is empty and does not build:
+A type that checks its values does not need a rule: it says so itself, by narrowing the
+prelude's `Checked` with its condition ([Conditions](../set-operations/conditions.md)):
 
 ```graph
-Span: { lo: Int32, hi: Int32, type: lo <= hi };
+Span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi };
 s:    Span: { lo: 2, hi: 9 };  // fine
 ```
-
-```text
-t: Span: { lo: 9, hi: 2 };
-error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
-  = because: `Sound` (prelude) says every member named `type` is in the set `true`
-```
-
-The rule reaches every depth because every struct written in the program holds it: a
-`Span` inside a list or inside another struct is checked where it is written. Numbers,
-texts, Bools and ids are not structs and are not given it; a struct with no `type` has
-nothing for it to say, and a misspelt field is still an error, since the rule is about the
-name `type` only. In Rust, a `type` that depends on an input is a test at the door: `new`
-refuses the inputs that make it `false` ([Structs Rust runs](../rust/structs-rust-runs.md)).
-
-The prelude's own structs are not in the rule: the prelude is where it is stated.
 
 ## In Rust
 
