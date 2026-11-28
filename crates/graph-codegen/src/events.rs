@@ -418,6 +418,21 @@ impl<'a> Model<'a> {
         parts.iter().all(|p| matches!(&p.kind, ast::ExprKind::Name(n) if n.name == "Event" || self.kind_of.contains_key(n.name.as_str())))
     }
 
+    /// Whether a part of a `receive` is the library's `None`: what the thing is before any
+    /// event (`receive: None | Push`), the program's start (`App::new`), which nothing hands
+    /// in (no variant of `In`).
+    fn is_start(&self, e: &ast::Expr) -> bool {
+        matches!(&e.kind, ast::ExprKind::Name(n) if n.name == "None" && !self.user.contains_key("None"))
+    }
+
+    /// The parts of a `receive` that are events: all but `None` (`is_start`).
+    fn heard_parts<'e>(&self, e: &'e ast::Expr) -> Vec<&'e ast::Expr> {
+        let mut parts = Vec::new();
+        flatten_either(e, &mut parts);
+        parts.retain(|p| !self.is_start(p));
+        parts
+    }
+
     /// Whether a part of a `receive` is a narrowing of `Changed` (`Changed: { of: room.temp }`):
     /// what the program delivers to itself when a watched value changes, never handed in.
     fn is_changed(&self, e: &ast::Expr) -> bool {
@@ -1034,11 +1049,7 @@ impl<'a> L<'a> {
                         let p_env = heard.as_ref().map_or_else(|| p.env.clone(), |(_, env)| env.clone());
                         // a handler that hears only changes of values is handed nothing from
                         // outside
-                        let inside_only = heard.is_some() && {
-                            let mut parts = Vec::new();
-                            flatten_either(member, &mut parts);
-                            parts.iter().all(|x| l.m.is_changed(x))
-                        };
+                        let inside_only = heard.is_some() && l.m.heard_parts(member).iter().all(|x| l.m.is_changed(x));
                         let path = if o.names().iter().filter(|g| matches!(o.entry(g), Some((x, _, true)) if list_set(x).is_some())).count() > 1 { format!("{name}_{f}") } else { name.to_string() };
                         l.inputs.borrow_mut().push(Input {
                             // as the runtime names it: the thing, or the thing → the list
@@ -2481,8 +2492,7 @@ impl<'a> L<'a> {
     /// The type of an event of the set `e`: one kind, a choice of kinds (an `enum` named for
     /// `owner`), or any event (`Event`, every kind the program declares).
     fn kinds_ty(&self, e: &'a ast::Expr, env: &Env<'a>, owner: &str) -> R<Ty> {
-        let mut parts = Vec::new();
-        flatten_either(e, &mut parts);
+        let parts = self.m.heard_parts(e);
         let mut kinds = Vec::new();
         let mut all = false;
         for p in parts {

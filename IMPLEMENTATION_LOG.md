@@ -4696,3 +4696,60 @@ type's own operators decided and waiting), When a program does not build, The pr
 value already has, Waiting on an open question, HTML as values. Tests: graph-compiler
 `sections` (`s07_rules`: checked types, `type` an ordinary name; `s03_either_and_both`;
 `messages`), the error corpus, graph `unique_rust` and `library`.
+
+## 2026-11-28 — `receive` names `None` itself (branch `ev-none`)
+
+The designer decided (OPEN_QUESTIONS, "Decided 2026-11-28: `receive` names `None` itself"):
+a thing that handles events writes `None` in what it hears, `receive: None | Push`, as `send`
+is an event or `None`. Narrowing only makes a set smaller, so a `receive: Push` leaves the
+start out. Until now the evaluator gave `receive` the newest step or `None` whatever the thing
+wrote.
+
+- **The evaluator's `receive`** (`inputs.rs`, `receive_field`) is the newest step met with what
+  the thing writes; before any step it is `None` only when the thing hears `None`. Read where
+  its steps are not known, it is "the newest step, there being one" alone when `None` is left
+  out. With no step and no `None`, it has no value, and why is kept (`Ev::field_why`) and said
+  where it is needed: the struct (`strict.rs`) and the program's start (`mod.rs`,
+  `empty_field_error`): "`echo.receive` has no value: before its first event `receive` is
+  `None`, and the thing hears `Ping`, which leaves it out: write `receive: None | Ping` …". A
+  program that holds such a thing does not start; whether it could, its first step an event,
+  is question 12's (an empty value nothing reads), not decided here.
+- **Every program moved** to `receive: None | …` (a kind narrowed in brackets: `None |
+  (Changed: { of: hot })`): `html.graph`'s `BrowserPage` (`None | in parts`), the examples and
+  their notebooks, the tour, `crates/graph/examples/state`, graph-web's TodoMVC and sensor, the
+  htmx demo, the targets' programs and tests, the book and `DESIGN_EVENTS.md`. A thing that
+  writes no `receive` hears anything, `None` with it. The examples were already laid out
+  (`cargo graph fmt` changes none); the libraries and `crates/graph/tests/programs` were never
+  laid out and are left as they are (their layout is not this change's).
+- **Generated Rust**: `None` is the start, `App::new`, never handed in: codegen's `heard_parts`
+  leaves it out of `In` and of a handler's "hears only changes" test. The hand-written targets
+  lead as before (their programs gained `None |`; no Rust changed).
+- **Two evaluator fixes** the static checks of Events 5, 7 and `state/counter` needed (each
+  reads `history[1]` in an event's arm of `match receive`, shown on a page):
+  - What a thing hears (`hearing`) is worked out in a context of its own (`save`/`restore`):
+    the page, asked what it hears while its own `history` was worked out, read the counter it
+    shows, whose `history` was then taken for the page's asked again (both are fields of
+    `EventHandler`'s literal) and was only the set its statements say.
+  - A field worked out while only the sets fields say are asked (`declare`, where a `match`
+    is `_`) is kept for that way to read alone (`memo_key`, `\u{4}`), not as the field's value:
+    a thermostat's `target` worked out so was `_`, and `reading < target` then had no `cmp`.
+    A field being worked out the usual way is still busy when asked so.
+- The tie between `receive` and `steps` is not written in `events.graph`: written there as a
+  value (`receive: match steps { … }`) a thing's `None | Push` is wider (`E-NARROW`, question
+  49), and the steps worked out from `receive` would need the evaluator to work backwards
+  (question 50). Question 126 (raised as 125, renumbered at the merge) was decided (a).
+
+The hover card's running-program test (`graph-web inspect::a_running_event_program_now`) runs
+again, on `ev-thermostat` (07, `SetTarget` and `Reading`): the card's history (`inspect.rs`,
+`history_source`) now reads a value made with the library's `Recurrence` or `EventHandler`
+(`steps` and `history`, newest first; the value before any step has no event), where it read
+only the earlier `Series` and `Machine`. While compiling, the card shows each field's set
+(`target: F64 | 20f64`, waiting for the events) and the value it starts at (`20f64`). Events
+7's notebook now says the alarm log and the page before the watcher that reads `hall`, so its
+statements build typed one at a time (graph-web's `every_example_types_into_cells_that_build`).
+
+Removed from cargo-graph's `examples.rs` WAITING: 05, 07 and `state/counter`. Tests:
+graph-compiler `sections` (`a_receive_without_none_has_no_value_before_an_event`), graph-web
+`inspect`. **Left:** graph-web's two slow notebook tests now pass Events 7 and stop at Events 8
+(`ev-rate`, cell c8: `E-NEVER` in the rates), which fails the same way before this change (it
+is in the lint's WAITING for its rates).

@@ -13,14 +13,14 @@ const HTML: &str = include_str!("../../html.graph");
 const PAGE: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: EventHandler: Component: { receive: OnClick | Increment, count: received.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
+Counter: EventHandler: Component: { receive: None | OnClick | Increment, count: received.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
 counter: Counter: { id };
 panel: Component: { view: button: { onclick: Increment: { to: counter }, body: "+1" } };
 Load: { id, path: Str };
 Read: { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 Viewer: EventHandler: Component: {
-    receive: Load | ReadCompleted,
+    receive: None | Load | ReadCompleted,
     send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
     view:    pre: { body: match receive {
         l: Load          => f"loading {l.path}",
@@ -110,7 +110,7 @@ Add: { id, title: Str };
 Toggle: { id };
 Delete: { id };
 Row: EventHandler: Component: {
-    receive:   Toggle | Delete,
+    receive:   None | Toggle | Delete,
     title:   Str,
     done:    [t for t: Toggle in received].len % 2 == 1,
     deleted: received is [.., Delete, ..],
@@ -121,7 +121,7 @@ Row: EventHandler: Component: {
     ] },
 };
 Todos: EventHandler: Component: {
-    receive: Add,
+    receive: None | Add,
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.title }] for added in received.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,

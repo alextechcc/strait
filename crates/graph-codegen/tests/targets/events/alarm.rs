@@ -22,7 +22,7 @@ use std::collections::VecDeque;
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
 ExpFilter: EventHandler: {
-    receive:   Reading,
+    receive:   None | Reading,
     smoothing: F64,
     initial:   F64,
     value: match receive {
@@ -36,7 +36,7 @@ room:    ExpFilter: { received: kitchen, smoothing: 0.2f64, initial: 20f64 };
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 Door: EventHandler: {
-    receive: Push | Lock | Unlock,
+    receive: None | Push | Lock | Unlock,
     state: match receive {
         None => Closed,
         e    => match [history[1].state, e] {
@@ -53,14 +53,14 @@ front_door: Door: { id };
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: EventHandler: { id, receive: Changed: { of: room.value > 30 },
+hot_alert: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }),
     send: match receive { Changed: { new: true } => TooHot: { to: pager }, _ => None } };
-cooled:    EventHandler: { id, receive: Changed: { of: room.value <= 30 },
+cooled:    EventHandler: { id, receive: None | (Changed: { of: room.value <= 30 }),
     send: match receive { Changed: { new: true } => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  EventHandler: { id, receive: Changed: { of: front_door.state },
+door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state }),
     send: match receive { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, None => None } };
 log:       { moves: notices[0..100] };
 "#;

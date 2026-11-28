@@ -270,6 +270,10 @@ pub struct Ev {
     /// out; kept by name in `never_why_of` when the name is `never`.
     pub never_why: Option<String>,
     pub never_why_of: HashMap<usize, String>,
+    /// Why a field of a struct value is empty, where that is more than "it is `never`": by
+    /// the struct's address and the field (`inputs.rs`: a thing's `receive` before its first
+    /// event when it does not hear `None`), said where the struct is needed (`strict.rs`).
+    pub field_why: HashMap<(usize, String), (std::rc::Weak<StructV>, String)>,
     /// Unions made of two sides' different answers to one operator (by the address of the
     /// union's alternatives), with which side gave which: said where such a value is used
     /// as one value (`opfields.rs`, `combine_answers`).
@@ -625,6 +629,7 @@ impl Ev {
             why_none: Vec::new(),
             never_why: None,
             never_why_of: HashMap::new(),
+            field_why: HashMap::new(),
             two_answers: HashMap::new(),
             literals: Default::default(),
         };
@@ -3022,6 +3027,11 @@ impl Ev {
     /// read alike). A value that met no such test is kept under the field's name, the same
     /// for every way.
     pub fn memo_key(&self, f: &str) -> String {
+        // (worked out while only the sets fields say are asked, `declare`, a `match` is `_`:
+        // kept for that way to read alone)
+        if self.declare > 0 {
+            return format!("\u{4}{f}");
+        }
         // (lowered for Rust, every field nobody narrows is read as one value given later, as
         // inside `choosing`: the two read alike)
         if self.choosing > 0 || self.for_rust {
@@ -3089,6 +3099,12 @@ impl Ev {
                 Some(Slot::Done(v)) => return Ok(v.clone()),
                 Some(Slot::Failed(e)) => return Err(e.clone()),
                 Some(Slot::Busy) => true,
+                // (asked while only sets are asked, `declare`: a field being worked out the
+                // way it is read there otherwise is being worked out)
+                None if self.declare > 0 => {
+                    let m = if self.choosing > 0 || self.for_rust { "\u{1}" } else { "\u{3}" };
+                    matches!(memo.get(&format!("{m}{f}")), Some(Slot::Busy))
+                }
                 None => false,
             }
         };
@@ -3200,7 +3216,7 @@ impl Ev {
                 // (`inputs.rs`, `as_it_was`)
                 sv.memo.borrow_mut().remove(&mk);
                 if e.code != "E-DEPTH" {
-                    let key = if self.mode_tests != tests_before { mk.clone() } else { f.to_string() };
+                    let key = if self.mode_tests != tests_before || self.declare > 0 { mk.clone() } else { f.to_string() };
                     if e.code == super::inputs::PENDING {
                         if let Some(ins) = self.ins.as_mut() {
                             ins.waiting.push((Rc::downgrade(sv), key.clone()));
@@ -3266,7 +3282,7 @@ impl Ev {
         if let Some(p) = parent {
             self.place_at(&v, || format!("{} → {f}", p.name));
         }
-        let key = if self.mode_tests != tests_before { mk.clone() } else { f.to_string() };
+        let key = if self.mode_tests != tests_before || self.declare > 0 { mk.clone() } else { f.to_string() };
         {
             let mut memo = sv.memo.borrow_mut();
             memo.remove(&mk);
@@ -4226,6 +4242,22 @@ impl Ev {
 
     /// An empty set where a value is needed: an error, or, while a field is worked out, an
     /// empty field (the error comes where the field is needed).
+    /// Why the field `f` of `sv` is empty, when that was said (`field_why`), and with it the
+    /// field; `any` also takes another field of `sv` said so.
+    pub(crate) fn field_said(&self, sv: &Rc<StructV>, f: &str, any: bool) -> Option<(String, String)> {
+        let at = Rc::as_ptr(sv) as usize;
+        let alive = |w: &std::rc::Weak<StructV>| w.upgrade().is_some_and(|x| Rc::ptr_eq(&x, sv));
+        if let Some((w, why)) = self.field_why.get(&(at, f.to_string())) {
+            if alive(w) {
+                return Some((f.to_string(), why.clone()));
+            }
+        }
+        if !any {
+            return None;
+        }
+        self.field_why.iter().find(|((p, _), (w, _))| *p == at && alive(w)).map(|((_, g), (_, why))| (g.clone(), why.clone()))
+    }
+
     pub fn empty_needed<T: Default>(&mut self, span: Span, msg: impl Into<String>) -> R<T> {
         if self.lenient > 0 {
             Ok(T::default())

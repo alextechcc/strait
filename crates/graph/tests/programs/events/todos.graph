@@ -3,13 +3,13 @@ Toggle: { id };
 Delete: { id };
 
 Row: EventHandler: {
-    receive: Toggle | Delete,
+    receive: None | Toggle | Delete,
     title:   Str,
     done:    [t for t: Toggle in received].len % 2 == 1,
     deleted: received is [.., Delete, ..],
 };
 Todos: EventHandler: {
-    receive: Add,
+    receive: None | Add,
     rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed] },
 };
 todos: Todos: { id };

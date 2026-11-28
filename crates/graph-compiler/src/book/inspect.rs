@@ -1175,8 +1175,15 @@ impl Ev {
     }
 
     fn history_source(&mut self, v: &V) -> R<Option<HistorySource>> {
-        if !matches!(v, V::Struct(_)) {
-            return Ok(None);
+        let V::Struct(sv) = v else { return Ok(None) };
+        // made with the library's `Recurrence` or `EventHandler`: `steps` and `history`, newest
+        // first, `history` one longer (the value before any step)
+        for name in ["Recurrence", "EventHandler"] {
+            if let Some(k) = super::events::library_literal(self, name) {
+                if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == k)) {
+                    return Ok(Some(HistorySource::Series));
+                }
+            }
         }
         if self.lib_by_name.contains_key("Series") && self.fits_library(v, "Series") {
             return Ok(Some(HistorySource::Series));
@@ -1203,6 +1210,10 @@ impl Ev {
         if !newest_first {
             steps.reverse();
             values.reverse();
+        }
+        // (the value before any step has no event: `None`)
+        if values.len() == steps.len() + 1 {
+            steps.push(self.none_value());
         }
         Ok(Some(steps.into_iter().zip(values).collect()))
     }

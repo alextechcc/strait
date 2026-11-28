@@ -823,7 +823,7 @@ Shown:  { id, count: Int64, big: Bool };  // sent out after each click
 screen: Entity: { id };                   // outside the program: where Rust shows it
 
 Counter: EventHandler: {
-    receive: Click,
+    receive: None | Click,
     count:   received.len % 100,
     big:     count > 50,
     send:    match receive { None => None, _ => Shown: { to: screen, count, big } },
@@ -917,7 +917,7 @@ every event it sent. A thing with only an `id` hears nothing: an id is identity,
 listening.
 
 ```
-Counter: EventHandler: { receive: OnClick, count: received.len };
+Counter: EventHandler: { receive: None | OnClick, count: received.len };
 counter: Counter: { id };
 ```
 
@@ -1112,7 +1112,7 @@ It has four parts.
    monitor: Monitor: { steps: means };
 
    measured:  EventHandler: { received: adc, send: match receive { None => None, _ => Measured: { to: display, … } } };
-   limit_log: EventHandler: { id, receive: Changed: { of: monitor.smooth > limit }, send: match receive {
+   limit_log: EventHandler: { id, receive: None | (Changed: { of: monitor.smooth > limit }), send: match receive {
        Changed: { new: true }  => Log: { … "warn" … },
        Changed: { new: false } => Log: { … "info" … },
        _                       => None,

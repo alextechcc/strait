@@ -42,7 +42,7 @@ StopTimer:  { id };
 garage: Door: { id };
 timer: EventHandler: {
     id,
-    receive: Tick | (Changed: { of: garage.state }),
+    receive: None | Tick | (Changed: { of: garage.state }),
     send: match receive {
         Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
         Changed: { new: Closed } => StopTimer: { to: clock },

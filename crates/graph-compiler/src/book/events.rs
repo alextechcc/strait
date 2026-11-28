@@ -1374,7 +1374,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
                     format!("{what} sends `{}` into `{}`, which takes `{shown}`", event_text(&event, None), known.name(i)),
                 )
                 .with_because("an input is a list of the events its set says; an event outside it does not fit")
-                .with_help("widen what it hears (`receive: OnClick | Increment`), or send the event elsewhere"));
+                .with_help("widen what it hears (`receive: None | OnClick | Increment`), or send the event elsewhere"));
             }
         }
     }

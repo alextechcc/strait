@@ -276,7 +276,7 @@ const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count
 /// A program on events (DESIGN_EVENTS.md): a thing that handles its `Add`s, a topic Rust
 /// hands readings into, a thing that watches a value (`Changed`) and sends to a topic of the
 /// program's own.
-const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { receive: Add, total: received.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, receive: Changed: { of: acc.total }, send: match receive { c: Changed => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
+const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { receive: None | Add, total: received.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, receive: None | (Changed: { of: acc.total }), send: match receive { c: Changed => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
 
 /// The Events pane's kinds come from the runtime's inputs: each kind with the input it goes
 /// into first (its `to`), and the kinds only the program sends to itself told apart.
@@ -308,7 +308,7 @@ fn the_events_pane_lists_each_input_with_the_kinds_it_takes() {
 fn the_runner_says_which_kinds_fit() {
     let app = app();
     // (a thing that handles its `Add`s)
-    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: EventHandler: { receive: Add, count: received.len };\ntotal: Total: { id };\n");
+    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: EventHandler: { receive: None | Add, count: received.len };\ntotal: Total: { id };\n");
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert_eq!(r["choice"], "auto");
     assert_eq!(r["kind"], "Events", "{r}");

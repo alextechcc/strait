@@ -13,7 +13,7 @@
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"OnClick: { id };
-Counter: EventHandler: { receive: OnClick, count: received.len };
+Counter: EventHandler: { receive: None | OnClick, count: received.len };
 counter: Counter: { id };
 "#;
 

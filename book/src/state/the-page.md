@@ -22,7 +22,7 @@ include "html.graph";
 
 Clicked: { id };
 Clicks: EventHandler: Component: {
-    receive: Clicked,
+    receive: None | Clicked,
     count:   received.len,
     view:    button: { onclick: Clicked, body: f"{count} clicks" },
 };
@@ -52,7 +52,7 @@ Add:    { id, title: Str };
 Toggle: { id };
 Delete: { id };
 Row: EventHandler: Component: {
-    receive: Toggle | Delete,
+    receive: None | Toggle | Delete,
     title:   Str,
     done:    [t for t: Toggle in received].len % 2 == 1,
     deleted: received is [.., _: Delete, ..],
@@ -66,7 +66,7 @@ Row: EventHandler: Component: {
     },
 };
 Todos: EventHandler: Component: {
-    receive: Add,
+    receive: None | Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.title }]
         for added in received.reversed
@@ -99,7 +99,7 @@ compiler warns, `W-PATTERN-READS`.)
 An element that hears events is an `EventHandler` that narrows its `receive` to what it hears,
 the library's kinds of browser event (`Click`, `DblClick`, `Input`, `Change`, `KeyDown`,
 `Submit`, `FocusOut`, each with the element's `target` and the event's `time_ms`):
-`title_box: input: EventHandler: { id, receive: Change | (KeyDown: { key: "Enter" }) }`. An
+`title_box: input: EventHandler: { id, receive: None | Change | (KeyDown: { key: "Enter" }) }`. An
 `id` alone makes nothing hear: it is identity only. Such an element is written `hears`, and
 the host hands what the browser reports on it, or on an element inside it, to the nearest
 `EventHandler` around whose `receive` takes it (the runtime refuses the others, and the next
@@ -124,7 +124,7 @@ include "html.graph";
 
 Typed: { id, value: Str };
 Greeting: EventHandler: Component: {
-    receive: Typed,
+    receive: None | Typed,
     typed:   match receive { t: Typed => t.value, None => "" },
     view:    p: { body: [input: { oninput: Typed, value: typed }, f"Hello, {typed}"] },
 };
@@ -136,7 +136,7 @@ always means what the page now says it means; an element no longer there hands n
 
 **Not built yet**: an element that hears the browser's events itself, narrowed by
 `EventHandler` with the browser's kinds in its `receive`
-(`title_box: input: EventHandler: { id, receive: Change }`), is being built separately; a
+(`title_box: input: EventHandler: { id, receive: None | Change }`), is being built separately; a
 plain element (`span: { id, … }`) hears nothing. Until then the handler fields above are how
 a page hears the browser.
 

@@ -15,7 +15,7 @@ ReadFailed:    { id, request: Read, error: Str };
 //! and what it sends for an `Open` is a `Read` for `files`.
 
 Viewer: EventHandler: Component: {
-    receive: Open | ReadCompleted | ReadFailed,
+    receive: None | Open | ReadCompleted | ReadFailed,
     send:    match receive { o: Open => Read: { to: files, path: o.value }, _ => None },
     shown: match receive {
         o: Open          => f"loading {o.value}",

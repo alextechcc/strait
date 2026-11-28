@@ -22,7 +22,7 @@ is left out of the Rust items.
   generator implements. Being built separately.
 - **Elements that hear the browser's events themselves** ([The page](../state/the-page.md)):
   an element narrowed by `EventHandler`, with the browser's kinds in its `receive`
-  (`title_box: input: EventHandler: { id, receive: Change }`), and its `state`, are being
+  (`title_box: input: EventHandler: { id, receive: None | Change }`), and its `state`, are being
   built separately. Today a page hears the browser through its elements' handler fields
   (`onclick: Inc`), which the host hands to the event's `to` or to the nearest thing around
   the element.

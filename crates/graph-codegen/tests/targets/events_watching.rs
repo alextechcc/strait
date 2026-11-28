@@ -34,7 +34,7 @@ pub const PROGRAM: &str = r#"Warmer: { id };
 Cooler: { id };
 room: EventHandler: Component: {
     id,
-    receive: Warmer | Cooler,
+    receive: None | Warmer | Cooler,
     temperature: 20 + [w for w: Warmer in received].len - [
         c
         for c: Cooler in received
@@ -46,15 +46,15 @@ room: EventHandler: Component: {
     ] },
 };
 TooHot: { id };
-alerts:  EventHandler: Component: { id, receive: TooHot, view: p: { body: f"too hot {received.len} times" } };
+alerts:  EventHandler: Component: { id, receive: None | TooHot, view: p: { body: f"too hot {received.len} times" } };
 too_hot: EventHandler: {
     id,
-    receive: Changed: { of: room.temperature > 22 },
+    receive: None | (Changed: { of: room.temperature > 22 }),
     send: match receive { Changed: { old: false, new: true } => TooHot: { to: alerts }, _ => None },
 };
 changes: EventHandler: Component: {
     id,
-    receive: Changed: { of: room.temperature },
+    receive: None | (Changed: { of: room.temperature }),
     view: p: { body: match receive {
         c: Changed => f"was {c.old ?? \"nothing\"}, now {c.new}",
         None       => "",

@@ -17,7 +17,7 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
 ExpFilter: EventHandler: {
-    receive:   Reading,
+    receive:   None | Reading,
     smoothing: F64,
     initial:   F64,
     value: match receive {

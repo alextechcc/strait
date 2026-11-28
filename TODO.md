@@ -38,17 +38,15 @@ Work that is decided and waiting to be built. Open design questions go in
   - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
     whole `history` out (get_field checks every field is not empty): `kept_agrees`' keyed rows read
     `todos.view.html` instead of `page.view.html`.
-  - The lint (`cargo graph lint`, no event) stops on six event examples the runtime runs
-    (cargo-graph's `examples.rs` WAITING; 02 builds since a set of lists is walked as every list
-    in it, branch `ev-static`): 05, `state/counter` and 07 read `history[1]` in an arm of `match
-    receive` where the page needs the field as a run-time value, and nothing in the library ties
-    `receive` to `steps`, so nothing says `history[1]` is there (a design question: say it in
-    `EventHandler`, or write such folds as `match steps { [] => …, [e, ..] => … }`); 08's rates
-    need a whole `Recurrence` history walked over a list given while running (slices at
-    run-time positions) and `Batch`'s range end `(len - len % n) / n` known whole;
-    `state/viewer`'s `joined_texts`, asked again inside an arm chosen as the program runs, is a
-    template over a list in `List` whose list patterns read `first`; the tour's `W-UNUSED` on an
-    event's `to`; TodoMVC's REPL check overflows its stack.
+  - The lint (`cargo graph lint`, no event) stops on four event examples the runtime runs
+    (cargo-graph's `examples.rs` WAITING; 05, 07 and `state/counter` build since `receive`
+    names `None` itself, branch `ev-none`): 08's rates need a whole `Recurrence` history walked
+    over a list given while running (slices at run-time positions) and `Batch`'s range end
+    `(len - len % n) / n` known whole; `state/viewer`'s `joined_texts`, asked again inside an
+    arm chosen as the program runs, is a template over a list in `List` whose list patterns
+    read `first`; the tour's `W-UNUSED` on an event's `to`; TodoMVC's REPL check overflows its
+    stack. `receive`'s tie to `steps` is the evaluator's and the runtime's, not written in
+    `events.graph` (OPEN_QUESTIONS 126, decided (a): said in words, the runtime narrows `receive` as a host narrows an input).
   - A `Changed`'s `old` and `new` are `_` in the library, so the page's handler is checked with
     `inside_changes` over any lists (`nodes_of` of `_`); with `new` in the set its `of` is in,
     a text part like `f"{n} points"` would be one text node, patched, never added or removed.
@@ -96,7 +94,7 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   `EventHandler`s, the hosts routing to the nearest one: IMPLEMENTATION_LOG.)
 - **Elements as things** (design option D+E) so a page lowers to `targets/events/page.rs`:
   an element that hears is an `EventHandler` (`title_box: input: EventHandler: { id, receive:
-  KeyDown: { key: "Enter" } }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
+  None | (KeyDown: { key: "Enter" }) }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
   names it by. Today's `html.graph` keeps handlers and watches parts at DOM positions.
 - **The generator**: nested things and things made while running (`todos.rs`, the page's
   paths), nested fields in `LISTEN`, `only` from a narrowed `receive`, two hosts in one program,
@@ -471,7 +469,6 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   evaluator for places that widen a value to its whole kind where more of its set is known
   (templates' constant parts first: `f"{points} points"` is never empty).
 
-- **The hover card's running-program test** (`graph-web inspect::a_running_event_program_now`)
-  ran on the `Machine` thermostat (`ev-machines`), which the EventHandler design removed. Move
-  it to `ev-thermostat` (07) once 07's static check passes (the `receive` / `None` question:
-  how `receive` is tied to `received` so `history[1]` exists in an event's arm).
+- ~~**The hover card's running-program test**~~ (done on branch `ev-none`):
+  `graph-web inspect::a_running_event_program_now` runs on `ev-thermostat` (07), with
+  `SetTarget` and `Reading`, now that 07's static check passes.

@@ -101,12 +101,12 @@ fn the_page_cases_kept_agree_with_compiling_again() {
         r#"include "{}";
 OnClick: {{ id }};
 Increment: {{ id }};
-Counter: EventHandler: Component: {{ receive: OnClick | Increment, count: received.len, view: button: {{ onclick: OnClick, disabled: count >= 2, body: f"{{count}}" }} }};
+Counter: EventHandler: Component: {{ receive: None | OnClick | Increment, count: received.len, view: button: {{ onclick: OnClick, disabled: count >= 2, body: f"{{count}}" }} }};
 counter: Counter: {{ id }};
 Load: {{ id, path: Str }};
 Read: {{ id, path: Str }};
 Viewer: EventHandler: Component: {{
-    receive: Load,
+    receive: None | Load,
     send:    match receive {{ l: Load => Read: {{ to: files, path: l.path }}, _ => None }},
     view:    pre: {{ body: match receive {{ l: Load => f"loading {{l.path}}", _ => "" }} }},
 }};
@@ -127,13 +127,13 @@ page: BrowserPage: {{ id, view: div: {{ body: [counter, viewer] }} }};
 Add: {{ id, title: Str }};
 Toggle: {{ id }};
 Row: EventHandler: Component: {{
-    receive: Toggle,
+    receive: None | Toggle,
     title: Str,
     done:  received.len % 2 == 1,
     view:  li: {{ body: [input: {{ type_: "checkbox", checked: done, onclick: Toggle }}, span: {{ body: title }}] }},
 }};
 Todos: EventHandler: Component: {{
-    receive: Add,
+    receive: None | Add,
     rows:  OrderedMap: {{ pairs: [[added.place, Row: {{ id: id[added.place], title: added.title }}] for added in received.reversed] }},
     view:  ul: {{ body: keyed_rows: {{ rows }} }},
 }};

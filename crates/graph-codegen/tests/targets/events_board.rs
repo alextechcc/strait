@@ -52,7 +52,7 @@ moved: {
 };
 
 Item: EventHandler: {
-    receive: Toggle,
+    receive: None | Toggle,
     n:       Int32,
     words:   Str,
     done:    received.len % 2 == 1,
