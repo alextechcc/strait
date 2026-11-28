@@ -4381,6 +4381,56 @@ impl Ev {
         er.made_insts.contains(&t) && !er.struct_values.iter().any(|sv| sv.inst.get() == Some(t))
     }
 
+    /// Whether the term `t` reads an input: a value Rust gives the program (book, "Structs
+    /// Rust runs"; OPEN_QUESTIONS 95). A field nobody narrows is its set; only what Rust
+    /// narrows when it runs the program (what an exported or lowered struct reads that the
+    /// program leaves a set) is one value given later, so only while the program is being
+    /// lowered for Rust is anything an input. Then every symbol is one, except a field of a
+    /// struct made where it is read (`anonymous`), which nothing Rust gives narrows. A test
+    /// over a term that reads no input is decided by containment (`eval_match`).
+    pub fn reads_input(&self, t: TermId) -> bool {
+        if !self.for_rust {
+            return false;
+        }
+        let mut stack = vec![t];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            match &self.cx.terms[x as usize] {
+                Term::Sym(_) => {
+                    let set = match &self.export_reads {
+                        Some(er) => er.made_insts.contains(&x) && !er.struct_values.iter().any(|sv| sv.inst.get() == Some(x)),
+                        None => false,
+                    };
+                    if !set {
+                        return true;
+                    }
+                }
+                Term::Port(_) | Term::Param(..) => return true,
+                other => stack.extend(other.children()),
+            }
+        }
+        false
+    }
+
+    /// A value read as a pattern (`old is was`): a field nobody narrows, read as one, is its
+    /// set (OPEN_QUESTIONS 95). The evaluator keeps such a field as a symbol in its set, so
+    /// that a field written from it is that same set (`b: a`); as a pattern it is the set.
+    pub fn as_pattern(&self, s: V) -> V {
+        if let V::Res(t, set) = &s {
+            let mut root = *t;
+            while let Term::Field(b, _) = &self.cx.terms[root as usize] {
+                root = *b;
+            }
+            if matches!(self.cx.terms[root as usize], Term::Sym(_)) && !self.reads_input(*t) {
+                return (**set).clone();
+            }
+        }
+        s
+    }
+
     /// The name of the file whose value is a set of maps of the symbol `t`
     /// (`{ k: v for [k, v] in [[Str, Int32]; _] }`, a map whose term is a symbol of its own).
     /// Of several names of one such set (`prices: Prices: {}`), the one the exported struct

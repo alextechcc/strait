@@ -73,6 +73,7 @@ impl Ev {
                 // in its value (`Missing`, `Int`, an outer `x`)
                 if arm && self.pattern_reads(&n.name, env)? {
                     let s = self.lookup(n, env)?;
+                    let s = self.as_pattern(s);
                     self.lint_read_from_elsewhere(n, env);
                     return self.fits(v, &s, n.span);
                 }
@@ -89,6 +90,7 @@ impl Ev {
             P::Any => Ok(Fit::Yes),
             P::Test(e) => {
                 let s = self.eval_pattern_set(e, env)?;
+                let s = self.as_pattern(s);
                 // a set written empty fits nothing anywhere: a mistake (section 4)
                 if s.is_never() && self.same_everywhere(e, env) {
                     return Err(super::Error::new(
@@ -452,13 +454,17 @@ impl Ev {
         Ok(match &p.kind {
             P::Name(n) => {
                 if self.pattern_reads(&n.name, env)? {
-                    self.lookup(n, env)?
+                    let s = self.lookup(n, env)?;
+                    self.as_pattern(s)
                 } else {
                     V::Any
                 }
             }
             P::Any => V::Any,
-            P::Test(e) => self.eval_pattern_set(e, env)?,
+            P::Test(e) => {
+                let s = self.eval_pattern_set(e, env)?;
+                self.as_pattern(s)
+            }
             P::Within { pattern, set } => {
                 let a = self.pat_set(pattern, env)?;
                 let b = self.eval(set, env)?;
@@ -785,6 +791,19 @@ impl Ev {
                 e.1 |= taken_here;
             }
         }
+        // A field nobody narrows is its set (OPEN_QUESTIONS 95): an arm is taken when its
+        // pattern holds the whole value. A test not decided while compiling, over a value
+        // that reads no input (`reads_input`), is about a set, not about one value given
+        // later: not every member is known to fit, so the arm is not taken.
+        for f in fits.iter_mut() {
+            if let Fit::Test(t) = *f {
+                if !self.reads_input(t) {
+                    *f = Fit::No;
+                }
+            }
+        }
+        let first_yes = (0..n).find(|&i| fits[i] == Fit::Yes);
+        let reached = first_yes.map_or(n, |y| y + 1);
         let tests: Vec<usize> = (0..reached).filter(|&k| matches!(fits[k], Fit::Test(_))).collect();
         // decided while compiling: the first arm that fits, with none above it to ask
         if tests.is_empty() {
