@@ -371,7 +371,7 @@ impl<'a> Model<'a> {
             let rust = rust.as_str().to_string();
             let krate = rust.rsplit_once("::").map_or(String::new(), |(c, _)| c.to_string());
             let things_lit = match &things.kind {
-                ast::ExprKind::Name(t) => self.lib.get(t.name.as_str()).and_then(|v| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0),
+                ast::ExprKind::Name(t) => self.defs(t.name.as_str(), false).and_then(|(v, _)| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0),
                 _ => 0,
             };
             let mut ty_of = |e: &'a ast::Expr, m: &mut Model<'a>| -> (String, Vec<usize>) {
@@ -382,7 +382,7 @@ impl<'a> Model<'a> {
                 }
                 // a named set of kinds: the crate's `enum`
                 let mut kinds = Vec::new();
-                if let Some(sts) = m.lib.get(x.name.as_str()) {
+                if let Some((sts, _)) = m.defs(x.name.as_str(), false) {
                     for s in sts {
                         let mut parts = Vec::new();
                         flatten_either(&s.right, &mut parts);
