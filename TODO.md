@@ -3,52 +3,55 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
-## HandleEvents: one type for things that handle events (designer, 2026-11-28; build with the out lists below, after ev2-todo)
+## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 
-- A thing that handles events is a `HandleEvents`: `in_events` (the list nobody narrows: what is
-  sent to it, newest first), `out_events` (the list it computes: what it sends, newest first),
-  and `history` (`history[1]` is the thing one event ago). Both lists only grow at the front.
-  ```graph
-  Thermostat: HandleEvents: {
-      in_events:  [SetTarget | Reading; _],
-      temp:       [r for r: Reading in in_events][0].celsius ?? 20,
-      hot:        temp > 30,
-      out_events: match [history[1].hot, hot] {
-          [false, true] => [TooHot: { to: pager }, ..history[1].out_events],
-          _             => history[1].out_events,
-      },
-  };
-  ```
-- **Addressing is a path through ids, both ways** (designer): Rust hands an event to one thing by
-  its path, typed in the generated `In` (`In::Counter(Increment)`, `In::TodosRows(4, Toggle)` for
-  `todos → rows → 4`), as the program's `to:` does; inputs owned by no thing (OS signals, HTTP
-  requests, clock) are top-level lists nobody narrows (`signals: [Signal; _]`), added to by name —
-  the mirror of outside things that receive what the program sends. No global log, no keying.
-- **`send`, not a hand-written `out_events`** (designer: why repeat `..history[1].out_events`):
-  a thing writes only what this step sends, `send: match … { … => TooHot: { to: pager }, _ =>
-  None }` (an event, `None`, or a list); the library keeps `out_events: [..send, ..history[1].
-  out_events]`, read-only. Growing at the front is then true by construction (no error case).
-  `send` is present only when written (as `on_removed`), so an unwritten `send` is not its set.
-- **Final names (designer, same day): `receive` / `send`, `received` / `sent`.** A thing writes
-  `receive: SetTarget | Reading` (the kinds it hears; the input: the runtime narrows it to one event
-  each step; before any event it is `None`, so start values go in a `None =>` arm — answers
-  question 122) and `send` (this step's event, `None`, or a list). The library keeps `received`
-  and `sent`, newest first, read-only. Supersedes `in_events` / `out_events` above. Elements narrow
-  `receive` to say which browser events they hear (`receive: Change | (KeyDown: { key: "Enter" })`).
-- **Fewer pieces (designer, same day: "isn't eventmapping and eventonchange very easy to do with
-  handleevents"):** remove `EventMapping`, `EventOnChange` and `Start`. `received` narrowed to
-  another list makes a thing step over that list (`copy: HandleEvents: { received:
-  search.received, send: SetValue: { to: echo, value: receive.target.value } }`); a change is
-  `match [history[1].x, x]` in `send`, over `runs` when watching another thing's value; startup is
-  the `None` arm of `receive`. The rate fields (`quiet`, `at_most`, `in_groups_of`) move onto
-  `HandleEvents`, applying to `received`. What is left: `HandleEvents`, `Recurrence`, `Event`,
-  `Entity`, `Host`, `runs`, the outside things.
-- `Recurrence` stays the general step-by-step value over any list (the designer: it should be
-  over anything); `HandleEvents` is written in the library on it (`steps` is `in_events`). Rename
-  `steps` → `in_events` and `out` → `out_events` wherever a thing handles events (examples, book,
-  DESIGN_EVENTS, generator, runtime — found by structure, never by the names).
+- **Built** (IMPLEMENTATION_LOG, "EventHandler in the evaluator"): `EventHandler` (renamed from
+  `HandleEvents`) in `events.graph`: a thing writes `receive` (the kinds it hears) and `send`
+  (present only when written); the library keeps `received`, `steps` (what its rate leaves of
+  `received`), `sent` and `history`. The runtime narrows `receive` to `steps[0]` at each step
+  (`None` before any; a value given its steps by hand the same; a definition checked: the newest
+  of its steps or `None`, with what its arms say of lengths known in them). Rates (`quiet`,
+  `at_most`, `in_groups_of`) on the handler. `received` narrowed to another list steps over it.
+  No `to` goes outside; only `EventHandler`s take events (an `id` is identity: sending to anything
+  else is `E-EVENTS-NOT-HANDLER`; an `Entity`, or an address carried as data, is outside).
+  `EventMapping`, `EventOnChange`, `Start`/`start`, `runs`/`RunDone` removed. Watching a value is a
+  `Changed` with `of` narrowed in `receive` (designer's last refinement: no `Watcher`): the runtime
+  delivers `Changed: { of, old, new, …the subscription's other fields }` once an event's cascade has
+  settled, `old` `None` at the first look. The page (`BrowserPage`) is an `EventHandler` that
+  watches each part of its view with `Changed`s and sends a `Patch` per part that changed.
+  Elements hear events only when narrowed by `EventHandler` (by the designer; nothing in
+  `html.graph`'s `Element` changed).
+- **Left:**
+  - **`history` is not written recursively.** The design's form
+    (`[h, ..match steps { [] => [], _ => ({ ..h, steps: ^steps[1..] }).history }]`) builds and runs,
+    but a definition checked with its steps not known (every handler, when the app is made) asks
+    `history` again inside itself; the evaluator's answer for a field asked again is a value not
+    known (a symbol), so `history[1].x` is `E-NO-FIELD` there. The `for` form stays. Its cost: each
+    step lays out the whole `history` (a `for` over a known range is worked out whole), so a
+    handler reading `history[1]` costs O(n) a step: two counters, 64 clicks, 436 MB in a debug
+    build; 128 clicks 1655 MB; TodoMVC 930 MB after 5 todos and past the 2.5 GB cap within the next
+    clicks. *Next:* the evaluator's answer for `history` asked again (keep the list's known first
+    member and a member set of the definition), or a `for` over a known range of struct values
+    laid out a member at a time as read.
+  - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
+    `Recurrence` whose rate is found by walking the value (`[ms for "quiet": ms in h]`) over a topic
+    is `E-NEVER` in a definition checked (the copies' slices of a list not known).
+  - `BrowserPage` lost its condition `(view is Shown): true` (a copy of a page one step ago would
+    hold `view` as given and the condition might not hold, `E-NEVER`).
+  - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
+    whole `history` out (get_field checks every field is not empty): `kept_agrees`' keyed rows read
+    `todos.view.html` instead of `page.view.html`.
+  - The browser events of elements (an element narrowed by `EventHandler` hearing `Change`,
+    `KeyDown`; its `state`), the `Host` declaration (a spot is left in `html.graph`), the generated
+    Rust (typed `In`, `Outputs`): branch `he-rust`.
+- Earlier bullets of this section (in_events/out_events, `HandleEvents`) are superseded by the
+  names above.
 
 ## Out lists, and callbacks for what goes outside (designer, 2026-11-28; build after ev2-match and ev2-todo)
+
+- Evaluator side built (branch `he-core`): `send`/`sent` on `EventHandler`, an event with no `to`
+  goes outside, a `to` inside goes into that thing's `received` in the same run. The callbacks
+  (`Outputs`, typed `In`): branch `he-rust`.
 
 - **Out is a computed event list, the mirror of In.** In: a list of events nobody narrows (the
   runtime adds to it). Out: a list of events the program computes, newest first (`out: match
@@ -61,14 +64,14 @@ Work that is decided and waiting to be built. Open design questions go in
 - **Where an out event goes:** its `to`; with no `to`, outside (to Rust). Events for things inside
   go into their input in the same run (direct updates in generated Rust); events for outside things
   reach Rust.
-- `EventMapping` and `EventOnChange` stay as library shorthand that builds an out list; not
-  primitives.
+- ~~`EventMapping` and `EventOnChange` stay as library shorthand that builds an out list~~ removed
+  (designer, same day): `EventHandler` and `Changed` do both.
 - **Rust gets outside events through callbacks, never an allocated `Vec`** (no_std): `handle(&mut
   self, e: In, out: &mut impl Outputs)` where the generated `trait Outputs` has one method per
   outside kind (`fn too_hot(&mut self, e: TooHot)`), plus an impl for `FnMut(Out)` for hosts that
   want one enum. Hosts (cargo graph run, the web REPL, graph_html::run, htmx-demo) implement it.
 
-## Rate shaping on EventMapping (designer approved 2026-11-28) — built (branch `ev2-rate`)
+## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
 
 - Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,
   `Throttle`, `Batch`; `After`/`Tick` in the clock's library; the hosts (`cargo graph run`,
@@ -170,7 +173,9 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
-**ev2-todo (2026-11-28, stopped part-way):** TodoMVC is on the new design (rows are things
+**he-core (2026-11-28):** TodoMVC and the board are on `EventHandler`; TodoMVC's graph-web slow
+checks pass but for the three longest, past the memory cap (the `history` cost, under
+"EventHandler" above). **ev2-todo (2026-11-28, stopped part-way):** TodoMVC is on the new design (rows are things
 keyed by place; IMPLEMENTATION_LOG). Left: a page's memory grows with its runs (each
 `EventOnChange`'s `seen.history` made whole each run; the recursive `Recurrence` fixes the
 cost but breaks 8 `events` checks), so `todomvc.mjs` stops after ~13 events; `kept_agrees`'
