@@ -473,7 +473,9 @@ mod tests {
         assert!(chapters().iter().any(|(n, t)| n == "match" && *t == "Match"));
         assert!(search_book("match arms").contains("match/arms-over-structs: Arms over structs"));
         assert!(read_book("match", 1).starts_with("match (Match)"));
-        assert!(read_book("match", 1).contains("(page match/failures-are-values)"));
+        // a chapter is read with its pages after it, a part at a time
+        assert!(read_book("match", 1).contains("(page match/arms-over-structs)"));
+        assert!((1..=4).any(|k| read_book("match", k).contains("(page match/failures-are-values)")));
         assert!(read_book("set-operations/copying", 1).starts_with("set-operations/copying (Copying)"));
         assert!(read_book("getting-started/basic-syntax.md", 1).contains("Comments are `//`"));
         assert!(read_book("99", 1).contains("the book has no chapter or page"));

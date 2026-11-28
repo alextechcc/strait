@@ -4037,10 +4037,11 @@ mod tests {
         prettyplease::unparse(&f)
     }
 
-    /// `(&x).m()` of a method that borrows its receiver is `x.m()`.
+    /// `(&x).m()` of a method that borrows its receiver is `x.m()`. (The `fn`s of these
+    /// tests are `pub`: a private `fn` nothing names is not written, `post::share_fns`.)
     #[test]
     fn a_borrow_a_method_makes_anyway_is_not_written() {
-        let out = tidied(quote! { fn f(x: &V) -> usize { (&x.ys).as_slice().len() } }, &[]);
+        let out = tidied(quote! { pub fn f(x: &V) -> usize { (&x.ys).as_slice().len() } }, &[]);
         assert!(out.contains("x.ys.as_slice().len()"), "{out}");
     }
 
@@ -4129,9 +4130,9 @@ mod tests {
     /// hole with a spec (`{:>4}`) keeps the text.
     #[test]
     fn a_text_made_to_be_written_is_not_made() {
-        let out = tidied(quote! { fn f(k: &K) -> String { format!("key {}", k.key.to_string()) } }, &[]);
+        let out = tidied(quote! { pub fn f(k: &K) -> String { format!("key {}", k.key.to_string()) } }, &[]);
         assert!(out.contains("format!(\"key {}\", k.key)"), "{out}");
-        let out = tidied(quote! { fn f(k: &K) -> String { format!("key {:>4}", k.key.to_string()) } }, &[]);
+        let out = tidied(quote! { pub fn f(k: &K) -> String { format!("key {:>4}", k.key.to_string()) } }, &[]);
         assert!(out.contains("to_string"), "{out}");
     }
 
