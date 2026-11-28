@@ -45,7 +45,11 @@ pub fn run() -> String {
     let (mut app, start) = App::new();
     writeln!(out, "at the start: {} sent", start.len()).unwrap();
     for n in [3, 50, 47, 1] {
-        let sent = app.handle(In::Counter(Click { n }));
+        // `n` clicks, one event each; what the last sent
+        let mut sent = Vec::new();
+        for _ in 0..n {
+            sent = app.handle(In::Counter);
+        }
         writeln!(out, "{n} clicks: {}", shown(sent)).unwrap();
     }
     out

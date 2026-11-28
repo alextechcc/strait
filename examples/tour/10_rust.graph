@@ -27,26 +27,22 @@ export scale;
 
 //! ## A thing that remembers
 //!
-//! A `Series` is a value that follows from itself one step ago: `[]` is where it starts,
-//! and for the newest step, `[c, ..]`, `history[1]` is the value one step ago. `counter` is
-//! a thing (`{ id }`), so its `steps` is its input: what Rust hands it. Its `On` sends
-//! `Shown` to `screen`, a thing outside the program, after each click. In Rust the program
-//! is one `App`: `App::new()` hands in the start, `app.handle(In::Counter(Click { n: 3 }))`
-//! one event, and each answers with what was sent outside.
+//! `counter` is a thing (`{ id }`), so its `steps`, a list of events nothing narrows, is its
+//! input: what Rust hands it, newest first. Its count is how many clicks it has been handed,
+//! round again after 99; its `On` sends `Shown` to `screen`, a thing outside the program,
+//! after each click. In Rust the program is one `App`: `App::new()` hands in the start,
+//! `app.handle(In::Counter)` one click, and each answers with what was sent outside.
 
-Click:  { id, n: Int32 };                 // handed in by Rust: `n` clicks
-Shown:  { id, count: Int64, big: Bool };  // sent out after each step
+Click:  { id };                           // handed in by Rust
+Shown:  { id, count: Int64, big: Bool };  // sent out after each click
 screen: Entity: { id };                   // outside the program: where Rust shows it
 
 /// A count of clicks, from 0 to 99 and round again.
-Counter: Series: {
+Counter: {
     steps: [Click; _],
-    count: match steps {
-        [] => 0,
-        // after 99 it starts again at 0
-        [c, ..] => (history[1].count + c.n) % 100,
-    },
-    shown: On: { steps, send: Shown: { to: screen, count, big: count > 50 } },
+    count: steps.len % 100,
+    big:   count > 50,
+    shown: On: { steps, send: Shown: { to: screen, count, big } },
 };
 counter: Counter: { id };
 
@@ -61,15 +57,11 @@ try_scale: scale: { a: 1.5.float, b: 1.float };
 //! try_scale.triple
 //! ```
 //!
-//! A `Series` is tried with its steps written out, newest first. Two clicks and then 99
-//! more go round to 1, and the count one step before was 2.
+//! A counter is tried with its steps written out: a hundred and two clicks go round to 2.
 
-try_count: (Counter: { steps: [Click: { n: 99 }, Click: { n: 2 }] }).count;
-
-try_before: (Counter: { steps: [Click: { n: 99 }, Click: { n: 2 }] }).history[1].count;
+try_count: (Counter: { steps: [Click; 102] }).count;
 
 //! ```
 //! try_count
-//! try_before
-//! (Counter: { steps: [Click: { n: 60 }] }).count
+//! (Counter: { steps: [Click; 60] }).big
 //! ```

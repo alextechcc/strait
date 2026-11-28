@@ -63,8 +63,6 @@ const WAITING: &[(&str, &str)] = &[
     // the same, met by `lint` through the `Watch`es on the doors' states (the program runs:
     // `graph`'s `event_examples.rs`)
     ("examples/events/03_series.graph", "a Watch on a Series, linted"),
-    // the same: a `Series` of `Int`s as a thing
-    ("examples/tour/10_rust.graph", "a Series of Ints"),
 ];
 
 fn examples() -> Vec<PathBuf> {

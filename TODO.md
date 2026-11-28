@@ -51,7 +51,7 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   Counter: Series: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
   counter: Counter: { id };
   ```
-  (the tour's step 10, `examples/tour/10_rust`, does not build for it). Two more:
+  (the tour's step 10 counts with `steps.len % 100` for it). Two more:
   ```graph
   Push: { id }; Closed: id; Open: id;
   Door: Series: { steps: [Push; _], state: match steps {

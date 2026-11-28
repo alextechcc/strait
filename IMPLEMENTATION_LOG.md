@@ -3548,8 +3548,9 @@ inputs, topics, `On`, `When`, `Watch`, `Series`.
 - **The sensor** (`crates/graph/examples/sensor`, the web's `sensor.notebook`, the book's
   chapter): `adc` a topic; `means` the mean of each window that has counts (an empty window
   is left out and changes nothing); `Monitor` a `Series` over the means; `measured` an `On`
-  over `adc`; `above`/`below` two `When`s. **The tour's step 10**: the counter a `Series`
-  with an `On` (it does not build yet: the overflow below). **`crates/graph/examples/state`**: the counters a `Series`, the rows and the
+  over `adc`; `above`/`below` two `When`s. **The tour's step 10**: the counter is its
+  input's length (`steps.len % 100`) with an `On` sending `Shown` to `screen` (as a `Series`
+  of `Int`s it meets the overflow below). **`crates/graph/examples/state`**: the counters a `Series`, the rows and the
   viewer on inputs and `On`.
 - **The book**: In Rust rewritten from the new targets (`In` per input, `State::step`, a
   `When` as a local, rows in a `BTreeMap` by place); Series gains "What is kept"; the sensor
@@ -3562,8 +3563,7 @@ inputs, topics, `On`, `When`, `Watch`, `Series`.
 - **Tests**: `graph`'s `event_examples.rs` runs the seven notebooks (but for the clicks and
   the page) and the sensor on the evaluator's runtime; the feature `earlier-events` is `events-app` (the Rust examples on
   events wait for the generator's lowering); `cargo-graph`'s examples check skips
-  `state/counter.graph`, `events/03_series.graph` and `tour/10_rust.graph` (`WAITING`: the
-  overflow below); the web's Examples menu names the new notebooks.
+  `state/counter.graph` and `events/03_series.graph` (`WAITING`: the overflow below); the web's Examples menu names the new notebooks.
 - **Found** (TODO.md, "Found while writing the event examples"): a `Series` field worked out
   from `history[1]`, read where its steps are not known (a statement, any page part showing
   it), overflows the stack when the program is checked, so no page shows a door's state yet
