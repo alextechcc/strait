@@ -133,8 +133,9 @@ impl Running {
     }
 
     /// Every event a browser's report could hand in, the nearest `EventHandler` around the
-    /// element first (the runtime refuses one whose `receive` does not take it).
-    fn events_for(&mut self, page: &str, e: &BrowserEvent) -> R<Vec<String>> {
+    /// element first (the runtime refuses one whose `receive` does not take it). `Err` when
+    /// the page has no such element now, or nothing around it hears the report.
+    pub fn events_for(&mut self, page: &str, e: &BrowserEvent) -> R<Vec<String>> {
         let p = self.app.program().map_err(|e| e.to_string())?;
         let texts = event_texts(p, page, e)?;
         if texts.is_empty() {
@@ -147,13 +148,22 @@ impl Running {
     /// in, as text (a host may keep it, to hand it in again to a program started afresh), and
     /// what it caused.
     pub fn interact(&mut self, page: &str, e: &BrowserEvent) -> R<(String, Vec<Out>)> {
+        let texts = self.events_for(page, e)?;
+        self.handle_first_taken(texts)
+    }
+
+    /// Hands in the first of `texts` (as [`Running::events_for`] gives them) that the thing it
+    /// is sent to takes: one whose `receive` does not take it is refused, and the next is
+    /// tried. Gives the event handed in and what it caused; `Err` when every one is refused
+    /// (the last refusal), or one does not build.
+    pub fn handle_first_taken(&mut self, texts: Vec<String>) -> R<(String, Vec<Out>)> {
         let mut refused = String::new();
-        for text in self.events_for(page, e)? {
+        for text in texts {
             match self.handle(&text) {
                 Ok(out) => return Ok((text, out)),
                 // not what that one hears: the next around
-                Err(why) if why.contains("E-EVENTS-REFUSED") => refused = why,
-                Err(why) => return Err(why),
+                Err(why) if why.contains("E-EVENTS-REFUSED") => refused = format!("{text}: {why}"),
+                Err(why) => return Err(format!("{text}: {why}")),
             }
         }
         Err(refused)

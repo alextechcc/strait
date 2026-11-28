@@ -4487,3 +4487,31 @@ gone) and he-core's library as it stood (its `events.graph` used locally, not co
   nested fields in `LISTEN` (`target.value`); htmx-demo still on `graph_html::run` (the old
   handler route); he-core's two leftovers (a plain `for` list growing patches text; `BrowserPage`
   without its `(view is Shown)` condition).
+
+## 2026-11-28 — the remaining failures after he-rust (branch `ev-fix2`)
+
+- **TodoMVC (`E-NO-FIELD … received`)**: `field_is_given` counted a field as given when its
+  statement named none of its own braces' names, so `Todo`'s `editing` (reading only
+  `received`, which is `EventHandler`'s) was asked again inside a choice as a template of the
+  `Todo` braces alone (`self_call`), which have no `received`. A name of any piece of the
+  struct now counts. All ten TodoMVC slow checks pass, the notebook one too.
+- **A browser's report in the notebook and in htmx-demo**: both took only the first candidate
+  (`event_for`), the library's `Click` to the nearest `EventHandler`; a row that hears only
+  `Toggle` refused it. `Running::events_for` and `handle_first_taken` (what `interact` does)
+  now serve both: the next one out, then the element's handler field.
+- **htmx-demo's `Watching` count** never reached the page: a struct found again in a later
+  round (`twin_still`) worked out again only the fields that read the log themselves; a page's
+  text `f"{viewers.now}"` reads the topic through the struct its text is made by, which nothing
+  holds. Fields that read the log and hold a plain value are now worked out again too
+  (`vol.rs`, `log_fields`). htmx-demo's seven slow checks pass.
+- **Codegen targets** `events_rally`, `events_board`, `events_watching`: programs on
+  `EventHandler` (topics for the board's channels, `Changed` watchers for `When`/`Watch`), each
+  agreeing with the evaluator, with what no input takes refused. Their Rust keeps the earlier
+  interface (`In { to }`) until written again on the design's (`In` by path, `Outputs`).
+- **Runner tests** (REPL forms, web runner) on `EventHandler`; the generator widens a run-time
+  `Int32` where an `Int64` is wanted (`i64::from`).
+- **Left**: the static check of a page whose element has one text not known when compiling
+  (`h2: { body: f"{points} points" }`): `nodes_of` on a `Str` set gives `[] | [Str]` (each arm
+  its part, Q123), and a later `for` clause cannot walk a union of lists (`E-NOT-LIST`,
+  examples 02; 05, 07 and 08 fail their static checks with other errors). The examples and
+  notebook slow checks stop on it.

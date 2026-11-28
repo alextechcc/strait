@@ -1,30 +1,46 @@
-//! Target: two things that answer each other (`rally` in `crates/graph/tests/events_rust.rs`).
-//! Hand-written first; the generator is to be changed to match.
+//! Target: two things that answer each other (`rally` in `crates/graph/tests/events_rust.rs`),
+//! on the events design of 2026-11-28 (`EventHandler`). Hand-written first; the generator is
+//! to be changed to match.
 //!
-//! `left` and `right` send a `Ball` back and forth while its `n` lasts; `hits` listens to
-//! both and counts. How long a rally goes on is known only as the program runs, so the
-//! events wait in a run-time queue, handled in the log's order, and one handed-in event may
-//! cause at most `limit` events (`graph_runtime::EVENT_LIMIT`, as the evaluator's): past it,
-//! `handle` stops with a `graph_runtime::Cascade` naming the event, a bug in the program
-//! rather than an event it handles. Nothing hears `Start`, so `new()` sends nothing and
-//! handles no queue. Nothing goes outside: `Out` is empty and nothing is pushed to it.
+//! `left` and `right` send a `Ball` back and forth while its `n` lasts; `hits` counts what
+//! both heard (`left.received.len + right.received.len`: one count, since nothing reads either
+//! alone). How long a rally goes on is known only as the program runs, so the events wait in
+//! a run-time queue, handled in the log's order, and one handed-in event may cause at most
+//! `limit` events (`graph_runtime::EVENT_LIMIT`, as the evaluator's): past it, `handle` stops
+//! with a `graph_runtime::Cascade` naming the event, a bug in the program rather than an
+//! event it handles. Before any event each sends what its `send` is with `receive` `None`:
+//! nothing, so `new()` sends nothing and handles no queue. Nothing goes outside: `Out` is
+//! empty and nothing is pushed to it.
 
 use graph_runtime::{Cascade, EVENT_LIMIT};
 use std::collections::VecDeque;
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Ball: { id, n: Int };
-left: Receiver: Sender: { id, events_out: match events_in[-1] { b: Ball => match b.n > 0 { true => [Ball: { to: right, n: b.n - 1 }], false => [] }, _ => [] } };
-right: Receiver: Sender: { id, events_out: match events_in[-1] { b: Ball => match b.n > 0 { true => [Ball: { to: left, n: b.n - 1 }], false => [] }, _ => [] } };
-hits: Receiver: { listens_to: [left, right], count: events_in.len };
+left: EventHandler: {
+    id,
+    receive: Ball,
+    send: match receive {
+        b: Ball => match b.n > 0 { true => Ball: { to: right, n: b.n - 1 }, false => None },
+        None    => None,
+    },
+};
+right: EventHandler: {
+    id,
+    receive: Ball,
+    send: match receive {
+        b: Ball => match b.n > 0 { true => Ball: { to: left, n: b.n - 1 }, false => None },
+        None    => None,
+    },
+};
+hits: { count: left.received.len + right.received.len };
 "#;
 
-/// The things an event can be handed to, and the channels.
+/// The things an event can be handed to.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum To {
     Left,
     Right,
-    Topic(String),
 }
 
 /// An event handed in.
@@ -45,7 +61,7 @@ pub struct App {
 }
 
 impl App {
-    /// Hands in `Start`: nothing hears it.
+    /// The program before any event: nothing is sent.
     #[must_use]
     pub fn new() -> (Self, Vec<Out>) {
         (Self { hits_count: 0, limit: EVENT_LIMIT }, Vec::new())
@@ -64,7 +80,7 @@ impl App {
         while let Some(e) = queue.pop_front() {
             handled += 1;
             match e {
-                // `hits` hears what is sent to either, then the one it is sent to answers
+                // `hits` counts what either heard, then the one it is sent to answers
                 In::Ball { to: To::Left, n } => {
                     self.hits_count += 1;
                     if n > 0 {
@@ -77,7 +93,6 @@ impl App {
                         queue.push_back(In::Ball { to: To::Left, n: n - 1 });
                     }
                 }
-                In::Ball { to: To::Topic(_), .. } => {}
             }
             if handled + queue.len() > self.limit {
                 return Err(Cascade { event: handed, limit: self.limit });

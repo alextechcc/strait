@@ -384,7 +384,7 @@ impl Ev {
                 if s.kept_round.get() == self.vol.round || s.still_round.get() == self.vol.round {
                     return true;
                 }
-                (s.root_fields.borrow().is_none() || self.own_unchanged(&s, span)) && self.held_still(&s, span, depth + 1)
+                self.own_unchanged(&s, span) && self.held_still(&s, span, depth + 1)
             }
             V::List(l) => l.items.iter().all(|x| self.value_still(x, span, depth + 1)) && l.tail.as_ref().is_none_or(|x| self.value_still(x, span, depth + 1)),
             _ => true,
@@ -394,10 +394,7 @@ impl Ev {
     /// Whether `t`'s own fields that read the log are what it holds (nothing is changed: a
     /// value held by another is that value, whatever round it is of).
     fn own_unchanged(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
-        let fields: Vec<String> = match t.root_fields.borrow().as_ref() {
-            Some(fs) => fs.to_vec(),
-            None => return true,
-        };
+        let fields = log_fields(t);
         for f in fields {
             let held = match t.memo.borrow().get(&f) {
                 Some(Slot::Done(v)) => v.clone(),
@@ -416,10 +413,10 @@ impl Ev {
 
     /// `twin_still` for `t`'s own fields that read the log.
     fn own_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
-        let fields: Vec<String> = match t.root_fields.borrow().as_ref() {
-            Some(fs) => fs.to_vec(),
-            None => return true,
-        };
+        let fields = log_fields(t);
+        if fields.is_empty() {
+            return true;
+        }
         let mut now_all = Vec::new();
         let mut changed = false;
         for f in fields {
@@ -619,6 +616,34 @@ impl Ev {
                 _ => false,
             })
     }
+}
+
+/// The fields of `t` worked out again to know whether it is the value still in a later round:
+/// those whose own work read an input or a topic (`StructV::root_fields`), and those whose
+/// work read anything that follows from the log and that hold no struct. (A field that read
+/// the log through a struct it does not hold, `f"{incs.len}"`, whose text is worked out by a
+/// struct of its own, has nothing else to be looked at by: what it holds is a plain value.)
+fn log_fields(t: &StructV) -> Vec<String> {
+    fn plain(v: &V) -> bool {
+        match v {
+            V::Val(_) => true,
+            V::List(l) => l.items.iter().all(plain) && l.tail.as_ref().is_none_or(|x| plain(x)),
+            _ => false,
+        }
+    }
+    let mut fields: Vec<String> = t.root_fields.borrow().as_ref().map(|fs| fs.to_vec()).unwrap_or_default();
+    if let Some(reads) = t.read_log.borrow().as_ref() {
+        let given = t.key_given.borrow();
+        let memo = t.memo.borrow();
+        let mut more: Vec<String> = reads
+            .iter()
+            .filter(|f| !fields.contains(f) && !given.contains(f) && matches!(memo.get(f.as_str()), Some(Slot::Done(v)) if plain(v)))
+            .cloned()
+            .collect();
+        more.sort();
+        fields.extend(more);
+    }
+    fields
 }
 
 /// Whether a struct whose braces `env` is in reads an input or a topic itself

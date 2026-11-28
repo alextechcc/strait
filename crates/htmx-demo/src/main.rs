@@ -136,13 +136,17 @@ async fn event(State(server): State<Server>, Form(posted): Form<Posted>) -> (Sta
         Ok(e) => e,
         Err(why) => return (StatusCode::BAD_REQUEST, why),
     };
-    let found = server.with_run(move |run| run.event_for("page", &e).map(|text| (run.handle(&text).map(commands), text))).await;
+    // (the nearest `EventHandler` around the element whose `receive` takes it, else the
+    // element's handler field)
+    let found = server
+        .with_run(move |run| run.events_for("page", &e).map(|texts| run.handle_first_taken(texts).map(|(_, out)| commands(out))))
+        .await;
     match found {
-        Ok((Ok(changes), _)) => {
+        Ok(Ok(changes)) => {
             server.publish(changes);
             (StatusCode::NO_CONTENT, String::new())
         }
-        Ok((Err(e), text)) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{text}: {e}")),
+        Ok(Err(e)) => (StatusCode::UNPROCESSABLE_ENTITY, e),
         Err(e) => (StatusCode::NOT_FOUND, e),
     }
 }

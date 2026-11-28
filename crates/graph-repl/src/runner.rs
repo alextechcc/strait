@@ -375,7 +375,7 @@ mod forms {
     /// A program on events with no `export` line is run as it is: no name is tried for one.
     #[test]
     fn a_program_on_events_exports_nothing() {
-        let src = "Add: { id, n: Int32 };\nTotal: { steps: [Add; _], count: steps.len };\ntotal: Total: { id };\n";
+        let src = "Add: { id, n: Int32 };\nTotal: EventHandler: { receive: Add, count: received.len };\ntotal: Total: { id };\n";
         let r = runner_rust(src, Files::Refused).unwrap();
         assert!(r.exports.is_empty() && r.runs.is_empty(), "{:?}", r.exports);
         assert_eq!(graph_codegen::runner::auto(&r.kinds), Some(Kind::Events));

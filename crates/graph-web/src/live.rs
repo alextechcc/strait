@@ -173,9 +173,12 @@ impl PageRun {
     }
 
     /// Hands in what a browser reports.
+    /// (the nearest `EventHandler` around the element whose `receive` takes it: `interact`
+    /// tries each around, outermost last, and the element's handler field)
     pub fn event(&mut self, e: &BrowserEvent) -> Result<Answer, String> {
-        let text = self.run.event_for(&self.root, e)?;
-        self.handle(&text)
+        let before = self.run.app().log_len();
+        let (text, out) = self.run.interact(&self.root, e)?;
+        Ok(self.handed_in(before, None, text, out))
     }
 
     /// Hands in an event written as the program writes it.
@@ -195,12 +198,18 @@ impl PageRun {
             Some(i) => self.run.handle_into(i, text)?,
             None => self.run.handle(text)?,
         };
-        self.handed.push(Handed { event: text.to_string(), reply_to: None, into: into.map(str::to_string) });
+        Ok(self.handed_in(before, into, text.to_string(), out))
+    }
+
+    /// Keeps the event `text` handed in (into the input `into`, when given), whose log held
+    /// `before` events, and carries out what it caused (`out`).
+    fn handed_in(&mut self, before: usize, into: Option<&str>, text: String, out: Vec<Out>) -> Answer {
+        self.handed.push(Handed { event: text.clone(), reply_to: None, into: into.map(str::to_string) });
         self.sent.push(Vec::new());
-        let mut a = Answer { handed: text.to_string(), ..Answer::default() };
+        let mut a = Answer { handed: text, ..Answer::default() };
         self.carry_out(out, &mut a);
         self.settled(before, &mut a);
-        Ok(a)
+        a
     }
 
     /// A `Tick` for the timer or `After` the `i`-th event the `k`-th handed in sent: handed in

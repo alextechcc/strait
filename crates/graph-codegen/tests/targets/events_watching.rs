@@ -1,39 +1,43 @@
-//! Target: a `When` and a `Watch` on one value, shown on a page (`examples/events/
-//! 04_watching.graph`, the events notebook's fourth step). Hand-written first; the generator
-//! is to be changed to match.
+//! Target: two watches on one value, shown on a page (`examples/events/04_watching.graph`, the
+//! events notebook's fourth step), on the events design of 2026-11-28 (`EventHandler`,
+//! `Changed`). Hand-written first; the generator is to be changed to match.
 //!
-//! The room's temperature is `20 + warmers - coolers`; `too_hot` sends `TooHot` to `alerts`
-//! when it goes above 22; `changes` watches it and shows what it was and is now, `c.old ??
-//! "nothing"` the first time. The page shows the three.
+//! The room's temperature is `20 + warmers - coolers`; `too_hot` watches `room.temperature >
+//! 22` and sends `TooHot` to `alerts` when it goes from `false` to `true`; `changes` watches
+//! the temperature and shows what it was and is now, `c.old ?? "nothing"` the first time. The
+//! page shows the three.
 //!
 //! - **The temperature is one `i64`**, stepped by each `Warmer` and `Cooler` (two counts of
 //!   events read only as their difference are one number).
 //! - **A watch on a value the program keeps needs no memory of its own.** After every run each
 //!   watch has seen the value as it is, so the value before a run (a local) is what the watch
-//!   remembers: the `When`'s condition before is `temperature > 22` of it, the `Watch`'s
-//!   `old` is it. Nothing is an `Option`: both first looks are in `new()`, where every value
-//!   is known. The `When` sends when the condition became true (`TooHot` to `alerts`, a
-//!   direct update: one more event heard).
-//! - **`changes`' text is kept as the text it shows** (rule 11: a `match events_in[-1]` read
-//!   later): set by each event it hears, `""` for one that is no `Changed`. `alerts` keeps
-//!   its count of events heard.
+//!   remembers: `too_hot`'s `old` is `temperature > 22` of it, `changes`' `old` is it. Nothing
+//!   is an `Option`: both first looks are in `new()`, where every value is known. `too_hot`
+//!   sends when the value became true (`TooHot` to `alerts`, a direct update: one more event
+//!   heard).
+//! - **`changes`' text is kept as the text it shows** (a `match receive` read later): set by
+//!   each `Changed` it hears. `alerts` keeps its count of events heard.
 //! - **The page as in `events_page.rs`**: the first page is a `const`, and the watch's first
 //!   `Changed` (`"was nothing, now 20"`, known) is a second `const` command, sent after it as
 //!   the evaluator does. Each part that can change is a `const` path, compared and sent
 //!   after the watches, in the page's order. The room's text `f"{temperature}° "` and the
 //!   alerts' `f"too hot {n} times"` change exactly when their numbers do: the numbers are
 //!   compared, the texts written only then.
+//! - **Each input takes only the kinds it says** (`room` its `Warmer`s and `Cooler`s, `alerts`
+//!   its `TooHot`s, the topic `connected` a browser's `Connected`; `changes` and `too_hot` only
+//!   the runtime's `Changed`): anything else is refused by the runtime, and is not handed in.
 
 use graph_html::patch::{Command, Escaped, Step};
 
 /// The program this is the target of (after `html.graph`).
 pub const PROGRAM: &str = r#"Warmer: { id };
 Cooler: { id };
-room: Receiver: Component: {
+room: EventHandler: Component: {
     id,
-    temperature: 20 + [w for w: Warmer in events_in].len - [
+    receive: Warmer | Cooler,
+    temperature: 20 + [w for w: Warmer in received].len - [
         c
-        for c: Cooler in events_in
+        for c: Cooler in received
     ].len,
     view: p: { body: [
         f"{temperature}° ",
@@ -42,15 +46,18 @@ room: Receiver: Component: {
     ] },
 };
 TooHot: { id };
-alerts:  Receiver: Component: { id, view: p: { body: f"too hot {events_in.len} times" } };
-too_hot: When: { id, condition: room.temperature > 22, send: TooHot: { to: alerts } };
-Changed: { id, old: Int | None, new: Int };
-changes: Receiver: Component: {
+alerts:  EventHandler: Component: { id, receive: TooHot, view: p: { body: f"too hot {received.len} times" } };
+too_hot: EventHandler: {
     id,
-    watch: Watch: { value: room.temperature, on_change: Changed },
-    view: p: { body: match events_in[-1] {
+    receive: Changed: { of: room.temperature > 22 },
+    send: match receive { Changed: { old: false, new: true } => TooHot: { to: alerts }, _ => None },
+};
+changes: EventHandler: Component: {
+    id,
+    receive: Changed: { of: room.temperature },
+    view: p: { body: match receive {
         c: Changed => f"was {c.old ?? \"nothing\"}, now {c.new}",
-        _          => "",
+        None       => "",
     } },
 };
 page: BrowserPage: { id, view: div: { body: [room, alerts, changes] } };
@@ -84,16 +91,13 @@ pub enum Id {
     Host(u64),
 }
 
-/// The things in the program an event can be handed to, and the channels.
+/// The inputs of the program an event can be handed into.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum To {
     Room,
     Alerts,
-    TooHot,
-    Changes,
-    Page,
-    /// A channel: the page hears `"connected"`.
-    Topic(String),
+    /// The topic `connected`, which the page steps over (`joined`).
+    Connected,
 }
 
 /// An event handed in: the program's kinds, and `Connected`, which the host hands in when a
@@ -103,7 +107,6 @@ pub enum In {
     Warmer { to: To },
     Cooler { to: To },
     TooHot { to: To },
-    Changed { to: To, old: Option<i64>, new: i64 },
     Connected { to: To, conn: Id },
 }
 
@@ -117,8 +120,8 @@ pub enum Out {
 impl Out {
     /// Who sent it: where the host's answer goes.
     #[must_use]
-    pub const fn from(&self) -> To {
-        To::Page
+    pub const fn from(&self) -> Id {
+        Id::Page
     }
 }
 
@@ -127,7 +130,7 @@ impl Out {
 pub struct App {
     /// `room.temperature`.
     room_temperature: i64,
-    /// `alerts`' `events_in.len`.
+    /// `alerts`' `received.len`.
     alerts_heard: i64,
     /// `changes`' text.
     changes_text: String,
@@ -142,7 +145,8 @@ fn changed(old: Option<i64>, new: i64) -> String {
 }
 
 impl App {
-    /// Hands in `Start`: the page is sent whole, then the watch's first look shows in it.
+    /// The program before any event, after its first look: the page is sent whole, then the
+    /// watch's first look shows in it.
     #[must_use]
     pub fn new() -> (Self, Vec<Out>) {
         let app = Self { room_temperature: 20, alerts_heard: 0, changes_text: FIRST_CHANGE.to_string() };
@@ -155,37 +159,24 @@ impl App {
     pub fn handle(&mut self, event: In) -> Vec<Out> {
         let mut out = Vec::new();
         let (temperature, alerts) = (self.room_temperature, self.alerts_heard);
-        // what `changes` shows after this run, when it heard something
-        let mut changes = None;
         match event {
             In::Warmer { to: To::Room } => self.room_temperature += 1,
             In::Cooler { to: To::Room } => self.room_temperature -= 1,
-            In::Warmer { to: To::Alerts }
-            | In::Cooler { to: To::Alerts }
-            | In::TooHot { to: To::Alerts }
-            | In::Changed { to: To::Alerts, .. }
-            | In::Connected { to: To::Alerts, .. } => self.alerts_heard += 1,
-            In::Changed { to: To::Changes, old, new } => changes = Some(changed(old, new)),
-            In::Warmer { to: To::Changes }
-            | In::Cooler { to: To::Changes }
-            | In::TooHot { to: To::Changes }
-            | In::Connected { to: To::Changes, .. } => changes = Some(String::new()),
+            In::TooHot { to: To::Alerts } => self.alerts_heard += 1,
             // the page answers a `Connected` with the page as it is now
-            In::Connected { to, .. } if matches!(&to, To::Page) || matches!(&to, To::Topic(t) if t == "connected") => {
+            In::Connected { to: To::Connected, .. } => {
                 out.push(Out::Patch { changes: vec![Command::Insert { at: vec![Step::Place(0)], html: self.page_html() }] });
             }
-            // heard and answered with nothing, or heard by nobody
-            _ => {}
+            other => unreachable!("refused by the runtime: {other:?}"),
         }
 
-        // the watches: `too_hot` sends `TooHot` to `alerts` when the condition became
-        // true, and `changes`' watch sends it `Changed` when the temperature moved
+        // the watches: `too_hot` sends `TooHot` to `alerts` when its value went from `false`
+        // to `true`, and `changes` hears a `Changed` when the temperature moved
         if self.room_temperature > TOO_HOT_ABOVE && temperature <= TOO_HOT_ABOVE {
             self.alerts_heard += 1;
         }
-        if self.room_temperature != temperature {
-            changes = Some(format!("was {temperature}, now {}", self.room_temperature));
-        }
+        // what `changes` shows after this run, when it heard something
+        let changes = (self.room_temperature != temperature).then(|| format!("was {temperature}, now {}", self.room_temperature));
 
         // the page's parts that changed, in the page's order
         if self.room_temperature != temperature {
@@ -252,7 +243,7 @@ mod scenarios {
     fn same(app_out: &[Out], ev: &mut Evaluated, sent: &[Sent], what: &str) {
         assert_eq!(app_out, evaluated(ev, sent, what).as_slice(), "{what}");
         for (o, s) in app_out.iter().zip(sent) {
-            assert_eq!(o.from(), To::Page, "{what}");
+            assert_eq!(o.from(), Id::Page, "{what}");
             assert_eq!(s.from.as_ref().and_then(|f| f.id_name()).as_deref(), Some("page"), "{what}");
         }
     }
@@ -261,10 +252,7 @@ mod scenarios {
         match to {
             To::Room => "room".into(),
             To::Alerts => "alerts".into(),
-            To::TooHot => "too_hot".into(),
-            To::Changes => "changes".into(),
-            To::Page => "page".into(),
-            To::Topic(t) => format!("{t:?}"),
+            To::Connected => "connected".into(),
         }
     }
 
@@ -273,10 +261,6 @@ mod scenarios {
             In::Warmer { to } => format!("Warmer: {{ to: {} }}", to_text(to)),
             In::Cooler { to } => format!("Cooler: {{ to: {} }}", to_text(to)),
             In::TooHot { to } => format!("TooHot: {{ to: {} }}", to_text(to)),
-            In::Changed { to, old, new } => {
-                let old = old.map_or("None".to_string(), |o| o.to_string());
-                format!("Changed: {{ to: {}, old: {old}, new: {new} }}", to_text(to))
-            }
             In::Connected { to, conn } => {
                 assert_eq!(conn, &Id::Page);
                 format!("Connected: {{ to: {}, conn: page.id }}", to_text(to))
@@ -297,7 +281,6 @@ mod scenarios {
             let (mut app, start) = App::new();
             same(&start, &mut ev, &first, "Start");
 
-            let connected = || In::Connected { to: To::Topic("connected".into()), conn: Id::Page };
             let script = [
                 In::Warmer { to: To::Room },
                 In::Warmer { to: To::Room },
@@ -309,21 +292,10 @@ mod scenarios {
                 In::Cooler { to: To::Room },
                 // too hot again
                 In::Warmer { to: To::Room },
-                connected(),
-                // `changes` hears an event that is no `Changed`: its text goes, and comes back
-                In::Warmer { to: To::Changes },
-                In::Changed { to: To::Changes, old: None, new: 5 },
-                In::Changed { to: To::Changes, old: Some(4), new: 5 },
+                In::Connected { to: To::Connected, conn: Id::Page },
                 In::Cooler { to: To::Room },
                 // `alerts` counts what it hears
                 In::TooHot { to: To::Alerts },
-                In::Warmer { to: To::Alerts },
-                // heard and answered with nothing, or heard by nobody
-                In::TooHot { to: To::Room },
-                In::Warmer { to: To::TooHot },
-                In::Warmer { to: To::Page },
-                In::Cooler { to: To::Topic("nowhere".into()) },
-                In::Connected { to: To::Page, conn: Id::Page },
             ];
             for rust in script {
                 let e = text(&rust);
@@ -332,6 +304,18 @@ mod scenarios {
                 same(&a, &mut ev, &b, &e);
                 assert_eq!(app.room_temperature.to_string(), ev.show("room.temperature").unwrap(), "{e}");
             }
+            // what no input takes is refused, and changes nothing
+            for e in [
+                "Warmer: { to: alerts }",
+                "TooHot: { to: room }",
+                "Warmer: { to: changes }",
+                "Warmer: { to: too_hot }",
+                "Warmer: { to: page }",
+                "Connected: { to: page, conn: page.id }",
+            ] {
+                assert!(ev.handle(e).is_err(), "{e}");
+            }
+            assert_eq!(app.room_temperature.to_string(), ev.show("room.temperature").unwrap());
         }
     }
 

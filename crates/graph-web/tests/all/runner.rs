@@ -178,16 +178,17 @@ mod slow {
         assert!(ran(&out).is_empty(), "{out}");
 
         // a program on events: the Events cell keeps its `App` and hands it one event a run
-        let program = "Add: { id, n: Int32 };\nTotal: { id, total: Int64 };\nscreen: Entity: { id };\nAcc: Machine: Sender: { on: [Add], { total: Int64 }: match event { Init => { total: 0 }, a: Add => { total: match before.total + a.n { t: Int64 => t, _ => 0 } } }, events_out: [Total: { to: screen, total }] };\nacc: Acc: Receiver: { id };";
+        // (`acc` hears `Add`, so `In::Acc(Add)` hands one into it; it sends its total each time)
+        let program = "Add: { id, n: Int32 };\nTotal: { id, total: Int64 };\nscreen: Entity: { id };\nacc: EventHandler: {\n    id,\n    receive: Add,\n    total: match receive { None => 0, a: Add => match history[1].total + a.n { t: Int64 => t, _ => 0 } },\n    send: match receive { None => None, _ => Total: { to: screen, total } },\n};";
         let mut sid = notebook(&app, program);
         let r = runner(&app, &mut sid, &[]);
         assert_eq!(r["kind"], "Events", "{r}");
         assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
-        assert!(r["cell"].as_str().unwrap().contains("program.handle(event)"), "{}", r["cell"]);
-        let add = |sid: &mut Option<String>, n: i32| runner(&app, sid, &[("run", &json!({ "event": { "Add": { "to": "Acc", "n": n } } }).to_string())])["run"].clone();
+        assert!(r["cell"].as_str().unwrap().contains("program.handle(event, "), "{}", r["cell"]);
+        let add = |sid: &mut Option<String>, n: i32| runner(&app, sid, &[("run", &json!({ "event": { "Acc": { "n": n } } }).to_string())])["run"].clone();
         let totals = |out: &Value| -> Vec<Value> { out["output"]["Ok"].as_array().unwrap_or_else(|| panic!("{out}")).iter().map(|o| o["Total"]["total"].clone()).collect() };
-        // the first run hands in `Start` first: what it sent comes before the event's answer
-        assert_eq!(totals(&add(&mut sid, 2)), [json!(0), json!(2)]);
+        // nothing is sent before any event (`send` is `None` there): each run gives the total
+        assert_eq!(totals(&add(&mut sid, 2)), [json!(2)]);
         assert_eq!(totals(&add(&mut sid, 3)), [json!(5)]);
     }
 
