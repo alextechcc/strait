@@ -3,6 +3,26 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
+## Out lists, and callbacks for what goes outside (designer, 2026-11-28; build after ev2-match and ev2-todo)
+
+- **Out is a computed event list, the mirror of In.** In: a list of events nobody narrows (the
+  runtime adds to it). Out: a list of events the program computes, newest first (`out: match
+  [history[1].hot, hot] { [false, true] => [TooHot: { to: pager }, ..history[1].out], _ =>
+  history[1].out }`); after each run the runtime sends what is new at its front. Which lists are
+  inputs and which outputs follows from narrowing alone, no names.
+- **An out list only grows at the front**: each run's list is the last run's with zero or more
+  events added; dropping or reordering is an error (when compiling where provable, else E-EVENTS
+  from `handle`). The keep policy then stores nothing: the new front is sent and forgotten.
+- **Where an out event goes:** its `to`; with no `to`, outside (to Rust). Events for things inside
+  go into their input in the same run (direct updates in generated Rust); events for outside things
+  reach Rust.
+- `EventMapping` and `EventOnChange` stay as library shorthand that builds an out list; not
+  primitives.
+- **Rust gets outside events through callbacks, never an allocated `Vec`** (no_std): `handle(&mut
+  self, e: In, out: &mut impl Outputs)` where the generated `trait Outputs` has one method per
+  outside kind (`fn too_hot(&mut self, e: TooHot)`), plus an impl for `FnMut(Out)` for hosts that
+  want one enum. Hosts (cargo graph run, the web REPL, graph_html::run, htmx-demo) implement it.
+
 ## Rate shaping on EventMapping (designer approved 2026-11-28) — built (branch `ev2-rate`)
 
 - Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,
