@@ -187,6 +187,18 @@ impl Ev {
         // one `in` part: what `walk_set` gives, which keeps the lengths of those walked
         if k == 0 && f.clauses.len() == 1 {
             let pattern = self.clause_pattern(&f.clauses[0]);
+            // a value not known among sets of lists, in a set that holds other values too
+            // (`_`, a field asked again inside itself): walked as the lists of its set, as a
+            // later `in` part walks it (below, some member of it) and as `_` is walked
+            let l = match &l {
+                V::Res(_, s)
+                    if self.res_member_set(s).is_none() && super::sets::may_hold_non_list(s) =>
+                {
+                    let every = self.every_list_set()?;
+                    self.meet((**s).clone(), every, span)?
+                }
+                _ => l,
+            };
             return self.walk_set(f, pattern, env, l, span);
         }
         let member_set = match &l {

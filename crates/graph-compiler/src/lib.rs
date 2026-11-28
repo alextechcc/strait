@@ -6,6 +6,7 @@ pub mod book;
 pub mod cx;
 pub mod facts;
 pub mod graph;
+pub mod guard;
 pub mod source;
 pub mod support;
 pub mod types;

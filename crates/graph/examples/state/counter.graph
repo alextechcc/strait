@@ -20,7 +20,7 @@ Inc:   { id };
 Reset: { id };
 
 Counter: EventHandler: Component: {
-    receive: Inc | Reset,
+    receive: None | Inc | Reset,
     count: match receive {
         _: Inc => [history[1].count + 1, 999].min,
         _      => 0,  // a reset, or no event yet

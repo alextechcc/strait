@@ -23,7 +23,7 @@ Increment: { id };
 
 Counter: EventHandler: Component: {
     name:    Str,
-    receive: OnClick | Increment,
+    receive: None | OnClick | Increment,
     count:   received.len,
     view:    button: { onclick: OnClick, body: f"{name}: {count}" },
 };

@@ -118,3 +118,57 @@ fn a_text_written_with_holes_is_in_the_texts_its_written_pieces_say() {
     let src = format!("{NODES}n: Str;\nout: (nodes: {{ of: f\"{{n}}\" }}).out;");
     assert_eq!(type_of(&src, "out"), "[] | [Str]");
 }
+
+#[test]
+fn a_part_of_a_list_at_positions_chosen_while_running() {
+    // either end, or both, worked out as the program runs: as many members as the list has
+    let src = "f: { xs: [Int; _], a: Nat, b: Nat, p: xs[a..b], r: xs[a..], s: xs[..b] };\n\
+               g: (f: { xs: [1, 2, 3, 4, 5, 6, 7], a: 2, b: 4 });\n\
+               h: (f: { xs: [1, 2, 3], a: 2, b: 9 });\n\
+               e: (f: { xs: [1, 2, 3], a: 5, b: 1 });";
+    builds(src);
+    shows(src, "g.p", "[3, 4]");
+    shows(src, "g.r", "[3, 4, 5, 6, 7]");
+    shows(src, "h.p", "[3]");
+    shows(src, "h.s", "[1, 2, 3]");
+    shows(src, "e.p", "[]");
+    // a whole number of `n`s divided by `n` is whole (`a` less `a % b` is whole `b`s): the
+    // range of the groups ends at a whole number, and each group is a part of the list
+    let groups = "g: { xs: [Int; _], n: Nat: >= 1, groups: [xs[xs.len % n + k * n .. xs.len % n + (k + 1) * n] for k in 0..(xs.len - xs.len % n) / n] };\n\
+                  a: (g: { xs: [5, 4, 3, 2, 1], n: 2 }).groups;";
+    builds(groups);
+    shows(groups, "a", "[[4, 3], [2, 1]]");
+    // an end not known to be 0 or more is not built (one known below 0 has no value)
+    let e = source("f: { xs: [Int; _], i: Int, p: xs[i..] };\nq: (f: { xs: [1], i: 0 }).p;").evaluate();
+    assert!(e.is_ok() || e.as_ref().err().unwrap().code == "E-UNSUPPORTED");
+}
+
+#[test]
+fn two_sets_of_lists_of_any_length_meet_member_by_member() {
+    let src = "A: { n: Int }; B: { m: Int8 };\nxs: [A; _]: [B; _];";
+    assert_eq!(type_of(src, "xs"), type_of("A: { n: Int }; B: { m: Int8 };\nxs: [A: B; _];", "xs"));
+    assert_eq!(type_of("xs: [Int; _]: [Str; _];", "xs"), "[]");
+}
+
+#[test]
+fn a_list_pattern_splits_a_list_in_a_set() {
+    // the written members first, then the list given while running: `[a, b, ..]` reads the
+    // first member of the rest
+    let src = "f: { xs: [Str; _], out: match [\"a\", ..xs] { [w: Str, v: Str, ..r] => 1, [one, ..r] => 2, [] => 3 } };\n\
+               a: (f: { xs: [\"b\"] }).out;\nb: (f: { xs: [] }).out;";
+    builds(src);
+    shows(src, "a", "1");
+    shows(src, "b", "2");
+    // `List` asked again inside itself, taken apart by list patterns: `first` is there for
+    // the lists of one member or more
+    let joined = "joined: { parts: List, nodes: match parts {\n\
+                    [] => [],\n\
+                    [w: Str, v: Str, ..later] => (joined: { parts: [f\"{w}{v}\", ..later] }).nodes,\n\
+                    [one, ..later] => [one, ..(joined: { parts: later }).nodes],\n\
+                  } };\n\
+                  xs: [Str; _];\n\
+                  f: { ys: [Str; _], out: (joined: { parts: [\"a\", ..ys] }).nodes };\n\
+                  a: (f: { ys: [\"b\", \"c\"] }).out;";
+    builds(joined);
+    shows(joined, "a", "[\"abc\"]");
+}

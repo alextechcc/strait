@@ -21,7 +21,7 @@ pub const PROGRAM: &str = r#"Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
 Door: EventHandler: {
-    receive: Push | Lock | Unlock,
+    receive: None | Push | Lock | Unlock,
     state: match receive {
         None => Closed,
         e    => match [history[1].state, e] {
@@ -40,7 +40,7 @@ StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started 
 StopTimer:  { id };
 timer: EventHandler: {
     id,
-    receive: (Changed: { of: garage.state }) | Tick,
+    receive: None | (Changed: { of: garage.state }) | Tick,
     send: match receive {
         Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
         Changed: { new: Closed } => StopTimer: { to: clock },

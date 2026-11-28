@@ -6700,3 +6700,97 @@ The "Programs as Data" design (DESIGN_TYPES.md) and its questions, all as recomm
   the hand-written one deleted.
 - **Names:** the rename table in TODO.md as proposed (`Modular` for `%`, `Dividable` for
   `/`, …).
+
+## Decided 2026-11-28: `receive` names `None` itself (designer; built on branch `ev-none`)
+
+**What it was.** A thing that handles events (`EventHandler`) writes `receive`, the set of
+what it hears, and reads it in a `match` as the event of each step; before any event it is
+`None`, so start values go in a `None =>` arm. But narrowing only makes a set smaller: if
+`receive` is `None` before the first event and a thing writes `receive: Push`, that narrowing
+removes `None`, and the first step (the runtime's first look, the page sent whole) has no
+value at all. The evaluator hid this: it gave `receive` the newest step or `None` whatever the
+thing wrote.
+
+**Decided: the thing writes `None` in the set itself**, `receive: None | Push`, as `send` is
+"an event, or `None`". It is the honest set, and nothing is added for it.
+
+**Built.**
+
+- The evaluator's `receive` (`inputs.rs`) is the newest of the thing's steps, or `None` before
+  any, met with what the thing writes: read where its steps are not known it is "the newest
+  step, there being one, or `None` when it hears `None`"; with no step and no `None` in what it
+  hears, it is `never`, and why is kept with it (`Ev::field_why`) and said wherever the thing
+  is needed (`E-NEVER`: "… write `receive: None | Push` …").
+- A thing whose `receive` leaves out `None` has no value before its first event, so a
+  program that holds one has a name with no value at its start (`App::new`), which does not
+  build: ``E-NEVER: `echo.receive` has no value: before its first event `receive` is `None`,
+  and the thing hears `Ping`, which leaves it out: write `receive: None | Ping` …``. Whether
+  such a program could start anyway, with its first step an event, is question 12's (an empty
+  value nothing reads); nothing is added for it. The static check (`cargo graph lint`) sees the
+  thing's `receive` as "the newest step, there being one", and does not refuse it.
+- Every program moved to `receive: None | …` (the library's `BrowserPage`, `None | in parts`;
+  the examples, the tour, the book, the targets' programs, the tests); a thing that writes no
+  `receive` hears anything, `None` with it.
+- The generated Rust: `None` is the start, `App::new`, not a variant of `In` (codegen
+  `heard_parts`).
+- Two evaluator fixes the static checks of Events 5, 7 and `state/counter` needed (each read
+  `history[1]` in an event's arm of `match receive`, on a page): what a thing hears is worked
+  out apart from what is being worked out when it is asked (a page asked what it hears while
+  its own `history` was worked out took the `history` of a counter it shows for its own asked
+  again); and a field worked out while only the sets fields say are asked (`declare`, where a
+  `match` is `_`) is kept for that way to read alone, not as the field's value.
+
+**Not done: the tie stated in the language** (question 125).
+
+## 126. Can `EventHandler` say in the language which value `receive` is given? (raised 2026-11-28 on branch `ev-none` as 125, renumbered; decided the same day: (a))
+
+**What it is.** At each step `receive` is the newest of the thing's `steps`, and `None`
+before any. The library says so in prose; the evaluator (`inputs.rs`, `receive_field`) and the
+runtime give it so, as they give `received`. Two ways to write it in `events.graph` were
+tried, and each meets a decided rule:
+
+```graph
+// (1) `receive` worked out from the steps
+EventHandler: h: { …, receive: match steps { [] => None, [newest, ..] => newest } };
+Door: EventHandler: { receive: None | Push | Lock | Unlock, … };
+// E-NARROW: `EventHandler` says `receive` is `match steps { … }`, and `None | Push | …`
+// is wider (question 49: `B` in `A: B` may say more about a field, not less, and a set says
+// less than the one value worked out there, the newest step)
+
+// (2) the steps worked out from `receive`
+EventHandler: h: { …, received: match receive { None => [], newest => [newest, ..history[1].received] } };
+(Door: { received: [Push, Lock] }).state
+// `receive` is no longer worked out from what was given: the evaluator would have to work
+// backwards, from `received` to `receive` (question 50)
+```
+
+**Options.**
+
+- **(a) As built:** `receive` is an input the runtime gives, as `received` is; the evaluator
+  gives it the same way where steps are given in the program, and the library says so in
+  words. The tie is not written in the language.
+- **(b) A field the thing does not write:** the library writes the step's event in a field of
+  its own (`event: match steps { [] => None, [newest, ..] => newest }`, as `EventMapping` once
+  had), and `receive` stays the set the thing hears, which `event` is narrowed by. Programs
+  would `match event` instead of `match receive`.
+- **(c) `:` judged by sets for a value worked out:** a set written for a field the left side
+  works out is checked against the set that value is in (the newest step's set, `None |
+  Event`), not against the value; then (1) builds. This changes question 49 for every computed
+  field (`B: A: { x: Int32 }` where `A` works `x` out as an `Int32`).
+
+*Other languages.* Elm's `update : Msg -> Model -> Model` and Redux reducers are given the
+message as an argument; the set of messages is a type, and the "before any message" is
+`init`, written apart. Rx's `startWith(None)` puts the start into the stream itself, as (1)
+does.
+
+**Recommendation: (b)** if the tie should be in the language: it says everything (1) says,
+breaks no rule, and keeps `receive` the honest set; otherwise (a).
+
+**Decided (a)** (coordinator, under the designer's "take every recommended path"; the
+recommendation was "(b) if the tie should be in the language, otherwise (a)"). `receive` is an
+input the runtime narrows at each step, as question 95 says an input is (a field nobody
+narrows that a host narrows): that is the language's own account of inputs, not a rule the
+language lacks. (a) keeps `match receive`, which the designer chose ("you should say
+`receive: SetTarget | Reading` then `match receive`"), where (b) would move every program to
+`match event`. The library says the tie in words beside `receive`.
+

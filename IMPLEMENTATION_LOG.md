@@ -4696,3 +4696,128 @@ type's own operators decided and waiting), When a program does not build, The pr
 value already has, Waiting on an open question, HTML as values. Tests: graph-compiler
 `sections` (`s07_rules`: checked types, `type` an ordinary name; `s03_either_and_both`;
 `messages`), the error corpus, graph `unique_rust` and `library`.
+
+## 2026-11-28 — `receive` names `None` itself (branch `ev-none`)
+
+The designer decided (OPEN_QUESTIONS, "Decided 2026-11-28: `receive` names `None` itself"):
+a thing that handles events writes `None` in what it hears, `receive: None | Push`, as `send`
+is an event or `None`. Narrowing only makes a set smaller, so a `receive: Push` leaves the
+start out. Until now the evaluator gave `receive` the newest step or `None` whatever the thing
+wrote.
+
+- **The evaluator's `receive`** (`inputs.rs`, `receive_field`) is the newest step met with what
+  the thing writes; before any step it is `None` only when the thing hears `None`. Read where
+  its steps are not known, it is "the newest step, there being one" alone when `None` is left
+  out. With no step and no `None`, it has no value, and why is kept (`Ev::field_why`) and said
+  where it is needed: the struct (`strict.rs`) and the program's start (`mod.rs`,
+  `empty_field_error`): "`echo.receive` has no value: before its first event `receive` is
+  `None`, and the thing hears `Ping`, which leaves it out: write `receive: None | Ping` …". A
+  program that holds such a thing does not start; whether it could, its first step an event,
+  is question 12's (an empty value nothing reads), not decided here.
+- **Every program moved** to `receive: None | …` (a kind narrowed in brackets: `None |
+  (Changed: { of: hot })`): `html.graph`'s `BrowserPage` (`None | in parts`), the examples and
+  their notebooks, the tour, `crates/graph/examples/state`, graph-web's TodoMVC and sensor, the
+  htmx demo, the targets' programs and tests, the book and `DESIGN_EVENTS.md`. A thing that
+  writes no `receive` hears anything, `None` with it. The examples were already laid out
+  (`cargo graph fmt` changes none); the libraries and `crates/graph/tests/programs` were never
+  laid out and are left as they are (their layout is not this change's).
+- **Generated Rust**: `None` is the start, `App::new`, never handed in: codegen's `heard_parts`
+  leaves it out of `In` and of a handler's "hears only changes" test. The hand-written targets
+  lead as before (their programs gained `None |`; no Rust changed).
+- **Two evaluator fixes** the static checks of Events 5, 7 and `state/counter` needed (each
+  reads `history[1]` in an event's arm of `match receive`, shown on a page):
+  - What a thing hears (`hearing`) is worked out in a context of its own (`save`/`restore`):
+    the page, asked what it hears while its own `history` was worked out, read the counter it
+    shows, whose `history` was then taken for the page's asked again (both are fields of
+    `EventHandler`'s literal) and was only the set its statements say.
+  - A field worked out while only the sets fields say are asked (`declare`, where a `match`
+    is `_`) is kept for that way to read alone (`memo_key`, `\u{4}`), not as the field's value:
+    a thermostat's `target` worked out so was `_`, and `reading < target` then had no `cmp`.
+    A field being worked out the usual way is still busy when asked so.
+- The tie between `receive` and `steps` is not written in `events.graph`: written there as a
+  value (`receive: match steps { … }`) a thing's `None | Push` is wider (`E-NARROW`, question
+  49), and the steps worked out from `receive` would need the evaluator to work backwards
+  (question 50). Question 126 (raised as 125, renumbered at the merge) was decided (a).
+
+The hover card's running-program test (`graph-web inspect::a_running_event_program_now`) runs
+again, on `ev-thermostat` (07, `SetTarget` and `Reading`): the card's history (`inspect.rs`,
+`history_source`) now reads a value made with the library's `Recurrence` or `EventHandler`
+(`steps` and `history`, newest first; the value before any step has no event), where it read
+only the earlier `Series` and `Machine`. While compiling, the card shows each field's set
+(`target: F64 | 20f64`, waiting for the events) and the value it starts at (`20f64`). Events
+7's notebook now says the alarm log and the page before the watcher that reads `hall`, so its
+statements build typed one at a time (graph-web's `every_example_types_into_cells_that_build`).
+
+Removed from cargo-graph's `examples.rs` WAITING: 05, 07 and `state/counter`. Tests:
+graph-compiler `sections` (`a_receive_without_none_has_no_value_before_an_event`), graph-web
+`inspect`. **Left:** graph-web's two slow notebook tests now pass Events 7 and stop at Events 8
+(`ev-rate`, cell c8: `E-NEVER` in the rates), which fails the same way before this change (it
+is in the lint's WAITING for its rates).
+
+## 2026-11-28 — Parts of a list at positions chosen while running; list patterns on a list in a set (branch `eval-lists`)
+
+Two gaps found on `ev-static` stopped `examples/events/08_rate` and
+`crates/graph/examples/state/viewer` in their static check (`cargo graph lint`, no event).
+Everything below is in the evaluator's core; no program and no library definition changed.
+
+**Parts at run-time positions** (`lists.rs`, `part_as_it_runs`, replacing `rest_from_unknown`):
+`xs[a..b]`, `xs[a..]`, `xs[..b]` of a list that arrives in one `Vec`, with either end (or both,
+or a known end of a list whose length is not known) worked out as the program runs, is a
+`Slice` of the list as it runs: as many members as the list has, as the book says of a list
+written out. An end known to be within the list (`k` of `for k in 0..xs.len + 1`) is taken as
+it is; any other is cut at the list's end (`select(a <= len, a, len)`), and the end is cut at
+the start where it may come before it (not when it is the list's end). An end not known to be
+a whole number from 0 on is "not built" rather than an error (choice, recorded here: a written
+end below 0 has no value, so one that may be below 0 would make a part that may have none;
+deciding that needs facts the prover does not have, `ends_with` giving `len >= 1` in
+`html.graph`'s `attr_name`, whose `dashed.chars[..dashed.len - 1]` was "not built" before too).
+
+**A whole number of `n`s divided by `n` is whole** (`facts.rs`, `Cx::multiple_of`, used by
+`Cx::whole` and by run-time division in `ops.rs`): the sum a term is (`lin`), with each
+`a % m` counted as `a` (the prelude's law `rem_divides` on the exact numbers: `a` less `a % b`
+is whole `b`s), must be whole `m`s: `(len - len % n) / n` is whole, so `Batch`'s range of
+groups ends at a whole number. The number sets alone cannot see it (`len` and `len % n` are
+not independent); this is the smallest general fix.
+
+**Lists in sets** (`sets.rs`, `matching.rs`, `forc.rs`):
+
+- `[A; _]: [B; _]` (two sets of lists of any length) is `[A: B; _]`, and `[]` when no member
+  is in both. `Throttle`'s `list: [Event; _]` given `pointer: [Moved; _]` was two sets side by
+  side, and its `Recurrence`'s `history` had no value.
+- A list written with members and a rest (`[_, _, .._]`, a list pattern's shape) met with
+  `List` is the members and the rest met with `List`; so `List` (a field asked again inside its
+  own definition, `joined_texts`'s `parts`) split by `[w, v, ..later]` is the lists of two
+  members or more, and `first` is there (question 123: a match on a set splits it).
+- A list with written members and then a list in a set, narrowed by a list pattern's shape
+  asking for more members than are written, narrows its rest by what is left of the shape
+  (`["a", ..xs]` by `[_, _, .._]` is `["a", ..(xs: [_, .._])]`).
+- A value not known in a set holding other values too (`_`, a field asked again inside
+  itself), among sets of lists walked by a first `in` part, is walked as the lists of its set,
+  as later `in` parts and `_` itself already were (`ev-static`). A field written `x: _` and
+  walked on its own is still `E-NOT-LIST`.
+
+**Walks of a kept walk** (`residual.rs`, `for_deferred`): `[h.steps[0] for h: { passes: true }
+in fold.history]`, a walk whose pattern may leave members out of a walk whose members are
+structs (`Recurrence`'s `history`), keeps the members whose made struct fits first (a
+`Filter`, as for any walk as the program runs), then writes each kept one, worked out once,
+with the test known to hold (`matching.rs`: a pattern's test the arm's facts decide is
+decided, so the kept member is not narrowed again). The facts a member of a range that ends
+as the program runs has (`learn_range_member`, from `for_residual`) are learned there too, so
+`^steps[k..]` in a history copy is the part as it is, not cut.
+
+**Rust**: neither example reaches Rust (a `BrowserPage` is not lowered yet, ROADMAP §2), and
+no target covers a part at run-time positions, so the generator was not changed. What it writes
+today for `export Part: { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] }` is correct but not
+yet what a Rust programmer writes: `xs.as_slice()[lo as usize..hi as usize].to_vec()` copied
+into the output type, each end `if a <= n { a } else { n }`; `(len - len % 3) / 3` is refused
+("exact division at run time"). TODO.md has these.
+
+**Tests**: graph-compiler `sections` (`s07_lists_not_known`: a part at positions chosen while
+running, groups of `n`, two sets of lists meeting member by member, a list pattern splitting a
+list in a set and `List` asked again). cargo-graph's `examples.rs` WAITING: 08 and
+`state/viewer` removed. Run: graph-compiler lib and sections, graph `event` and
+`book_examples`, graph-html, cargo-graph `examples` (with the slow one), graph-web `examples`
+and its slow tests: all pass but `notebook::slow::every_example_types_into_cells_that_build`,
+which now passes every events notebook (08 included) and stops at TodoMVC typed a line at a
+time: `ShowOnly: { id, filter: Filter };` is typed before `Filter` is defined (`E-NAME`), an
+order in `todomvc.notebook` since d6332a3, hidden until now by the stop at 08.

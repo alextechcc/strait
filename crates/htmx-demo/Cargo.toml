@@ -7,6 +7,8 @@ description = "A shared to-do list: the page is a graph program made of HTML ele
 [dependencies]
 # the program on events, and the page it shows
 graph-html.workspace = true
+# the process memory guard (`graph_compiler::guard`)
+graph-compiler.workspace = true
 # an event is read from a form
 serde = { version = "1", features = ["derive"] }
 # the web side, pinned

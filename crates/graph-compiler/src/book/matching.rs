@@ -128,6 +128,16 @@ impl Ev {
                 let pattern: &ast::Pattern = pattern;
                 self.never_matches(pattern, &s, &sets, p, env, arm)?;
                 let f = self.fits(v, &s, set.span)?;
+                // a test the facts of the arm around already decide (a member of a walk known
+                // to be kept): the value is wholly in the set, or not at all
+                let f = match f {
+                    Fit::Test(c) if arm => match self.prove_in_arm(c) {
+                        V3::Yes => Fit::Yes,
+                        V3::No => Fit::No,
+                        V3::Unknown => f,
+                    },
+                    _ => f,
+                };
                 if f == Fit::No {
                     self.walk(&V::Never, pattern, env, out, arm)?;
                     return Ok(Fit::No);
@@ -442,8 +452,26 @@ impl Ev {
             // a test with its subject left out (`.x > 2`) has been asked of the value; what
             // it says is about what is read from the value, so the value is kept as it is
             V::Struct(_) | V::List(_) if matches!(s, V::Sect(_)) => Ok(v.clone()),
-            V::List(_) if matches!(s, V::List(l) if l.items.iter().all(|i| matches!(i, V::Any))) => {
-                Ok(v.clone())
+            V::List(l) if matches!(s, V::List(sh) if sh.items.iter().all(|i| matches!(i, V::Any))) => {
+                // a list pattern's shape (`[_, _, .._]`): the members written are there; where
+                // the shape asks for more members than are written before the list's rest, the
+                // rest is narrowed by what is left of the shape (`["a", ..xs]` by `[_, _, .._]`
+                // is `["a", ..(xs: [_, .._])]`), position by position as `:` is
+                let V::List(sh) = s else { unreachable!() };
+                match &l.tail {
+                    Some(t) if sh.items.len() > l.items.len() => {
+                        let left = V::List(Rc::new(ListV {
+                            items: sh.items[l.items.len()..].to_vec(),
+                            tail: sh.tail.clone(),
+                        }));
+                        let t = self.narrow(t, &left, span)?;
+                        if t.is_never() {
+                            return Ok(V::Never);
+                        }
+                        Ok(V::List(Rc::new(ListV { items: l.items.clone(), tail: Some(t) })))
+                    }
+                    _ => Ok(v.clone()),
+                }
             }
             _ => {
                 let r = self.meet(v.clone(), s.clone(), span)?;

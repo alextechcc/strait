@@ -8,7 +8,7 @@ Changed: { id, of: _, old: _, new: _ };
 ```
 
 A handler watches a value by putting a `Changed` with `of` narrowed into its `receive`:
-`receive: Changed: { of: room.value > 30 }`. Once an event and everything it caused are
+`receive: None | (Changed: { of: room.value > 30 })`. Once an event and everything it caused are
 handled ([A run](a-run.md)), the runtime looks at each value watched, and when it differs
 from what it was at the last look, it adds `Changed: { of, old, new }` to that handler's
 `received`: `old` is what the value was, `new` what it is. The first look is when the app is
@@ -22,7 +22,7 @@ pager:  Entity: { id };
 
 alarm: EventHandler: {
     id,
-    receive: Changed: { of: room.value > 30 },
+    receive: None | (Changed: { of: room.value > 30 }),
     send: match receive {
         Changed: { new: true }  => TooHot: { to: pager },
         Changed: { new: false } => Cooled: { to: pager },
@@ -31,7 +31,7 @@ alarm: EventHandler: {
 };
 too_hot: EventHandler: {
     id,
-    receive: Changed: { of: room.value > 30 },
+    receive: None | (Changed: { of: room.value > 30 }),
     send: match receive {
         Changed: { old: false, new: true } => TooHot: { to: pager },
         _ => None,
@@ -42,7 +42,7 @@ DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked
 notices:   [DoorMoved; _];
 door_log: EventHandler: {
     id,
-    receive: Changed: { of: front_door.state },
+    receive: None | (Changed: { of: front_door.state }),
     send: match receive {
         c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
         _          => None,
@@ -67,7 +67,7 @@ is sent events does.
   that changes and changes back makes none.
 - **Its own events and a value's changes together**: a union in `receive`. A `|` binds less
   tightly than a narrowing, so `A | Changed: { … }` reads as `(A | Changed): { … }`: write
-  the parentheses, `receive: Tick | (Changed: { of: garage.state })`
+  the parentheses, `receive: None | Tick | (Changed: { of: garage.state })`
   ([The outside world](the-outside-world.md)).
 - **More of the change**: other fields the subscription narrows come with each `Changed`
   (the page watches each of its parts with an `at` saying where it is,
@@ -83,7 +83,7 @@ SetTarget:   { id, celsius: Int32 };
 Temperature: { id, celsius: Int32 };
 
 Thermostat: EventHandler: {
-    receive: SetTarget | Temperature,
+    receive: None | SetTarget | Temperature,
     temp: match receive {
         r: Temperature => r.celsius,
         None           => 20,

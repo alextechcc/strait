@@ -551,36 +551,65 @@ impl Ev {
         Ok(acc)
     }
 
-    /// `xs[from..]` of a list not known when compiling, from a position not known either that
-    /// is known to be one of the list's or its end (`0 <= from <= xs.len`, as for `k` of
-    /// `for k in 0..xs.len + 1`): the members from there on, a part of the list as the
-    /// program runs. `None` when `from` is not known to be there.
-    fn rest_from_unknown(&mut self, b: &V, from: &V) -> R<Option<V>> {
+    /// `xs[from..to]` of a list that arrives while the program runs (kept in one `Vec`), with
+    /// ends that may be worked out as it runs too (`None` for an end not written: the start,
+    /// or the list's end): the part at those positions, as many as the list has (section 4,
+    /// Lists), a part of the list as the program runs. An end past the list's end is its end,
+    /// and a part whose end comes before its start has no members. A position is a whole
+    /// number from 0 on, as one known when compiling is; an end not known to be is not built.
+    /// An end known to be within the list is taken as it is (`k` of `for k in 0..xs.len + 1`,
+    /// the slice Rust writes `&xs[k..]`), any other is cut at the list's end as it runs.
+    /// `None` when the list is not one that arrives in one `Vec`.
+    fn part_as_it_runs(&mut self, b: &V, from: Option<&V>, to: Option<&V>, span: Span) -> R<Option<V>> {
         use crate::cx::{Op, Term};
         use crate::facts::V3;
         let b = self.settle_list(b)?;
         let V::Res(t, set) = &b else { return Ok(None) };
         let Some(member) = self.res_member_set(set) else { return Ok(None) };
-        let Some(ft) = self.term_of(from) else { return Ok(None) };
         let t = *t;
         let len = self.cx.len_term(t);
-        let zero = self.cx.const_term(Value::int(0));
+        let ld = self.cx.term_desc[len as usize].clone();
         let d = self.cx.d_bool.clone();
-        let lo = self.cx.term(Term::Prim(Op::Le, vec![zero, ft]), d.clone());
-        let hi = self.cx.term(Term::Prim(Op::Le, vec![ft, len]), d.clone());
-        // (a whole number below `len + 1` is at most `len`)
-        let below_end = |ev: &mut Self| {
+        let zero = self.cx.const_term(Value::int(0));
+        // an end, as a whole number from 0 on, cut at the list's end
+        let end = |ev: &mut Self, v: Option<&V>, default: crate::value::TermId| -> R<crate::value::TermId> {
+            let Some(v) = v else { return Ok(default) };
+            let x = ev.materialize(v, span)?;
+            // (where an end is not a whole number from 0 on the part has no value, as for an
+            // end known when compiling; a part that may have none is not built)
+            if !ev.cx.whole(x, true) {
+                return unsupported(span, "a part of a list at an end not known to be a whole number");
+            }
+            let from_0 = ev.cx.term(Term::Prim(Op::Le, vec![zero, x]), d.clone());
+            if ev.prove_in_arm(from_0) != V3::Yes {
+                return unsupported(span, "a part of a list at an end not known to be 0 or more");
+            }
+            let within = ev.cx.term(Term::Prim(Op::Le, vec![x, len]), d.clone());
+            // (a whole number below `len + 1` is at most `len`)
             let one = ev.cx.const_term(Value::int(1));
-            let ld = ev.cx.term_desc[len as usize].clone();
-            let end = ev.cx.term(Term::Prim(Op::Add, vec![len, one]), ld);
-            let lt = ev.cx.term(Term::Prim(Op::Lt, vec![ft, end]), d.clone());
-            ev.cx.whole(ft, false) && ev.prove_in_arm(lt) == V3::Yes
+            let after = ev.cx.term(Term::Prim(Op::Add, vec![len, one]), ld.clone());
+            let below = ev.cx.term(Term::Prim(Op::Lt, vec![x, after]), d.clone());
+            if ev.prove_in_arm(within) == V3::Yes || ev.prove_in_arm(below) == V3::Yes {
+                return Ok(x);
+            }
+            Ok(ev.cx.select(within, x, len, ld.clone()))
         };
-        if self.prove_in_arm(lo) != V3::Yes || (self.prove_in_arm(hi) != V3::Yes && !below_end(self)) {
-            return Ok(None);
+        let lo = end(self, from, zero)?;
+        let hi = end(self, to, len)?;
+        // a part whose end is before its start: none of its positions (a start is at most
+        // the list's end, as it was cut there)
+        let ordered = self.cx.term(Term::Prim(Op::Le, vec![lo, hi]), d.clone());
+        let hi = if hi == len || self.prove_in_arm(ordered) == V3::Yes {
+            hi
+        } else {
+            self.cx.select(ordered, hi, lo, ld.clone())
+        };
+        let whole_list = lo == zero && hi == len;
+        if whole_list {
+            return Ok(Some(b.clone()));
         }
-        let ld = self.cx.term_desc[t as usize].clone();
-        let m = self.cx.term(Term::Prim(Op::List(crate::value::ListOp::Slice), vec![t, ft, len]), ld);
+        let td = self.cx.term_desc[t as usize].clone();
+        let m = self.cx.term(Term::Prim(Op::List(crate::value::ListOp::Slice), vec![t, lo, hi]), td);
         Ok(Some(self.res_list(m, member)?))
     }
 
@@ -588,24 +617,31 @@ impl Ev {
     /// many of them as it has (`notices[0..100]` of a shorter list is all of it), as a position
     /// past the end is `None`.
     pub fn slice(&mut self, b: V, from: Option<V>, to: Option<V>, span: Span) -> R<V> {
-        let a = match from {
-            Some(f) => {
-                let f = self.need(f, span)?;
-                match self.known_position(&f, span)? {
-                    Some(k) => k,
-                    None => {
-                        if to.is_none() {
-                            if let Some(part) = self.rest_from_unknown(&b, &f)? {
-                                return Ok(part);
-                            }
-                        }
-                        return unsupported(
-                            span,
-                            "a part of a list at positions not known when compiling",
-                        );
-                    }
-                }
+        let from = match from {
+            Some(f) => Some(self.need(f, span)?),
+            None => None,
+        };
+        let to = match to {
+            Some(z) => Some(self.need(z, span)?),
+            None => None,
+        };
+        // an end worked out as the program runs, of a list that arrives: the part as it runs
+        let runs = |v: &Option<V>| matches!(v, Some(x) if !matches!(x, V::Val(_)));
+        if runs(&from) || runs(&to) {
+            if let Some(part) = self.part_as_it_runs(&b, from.as_ref(), to.as_ref(), span)? {
+                return Ok(part);
             }
+        }
+        let a = match &from {
+            Some(f) => match self.known_position(f, span)? {
+                Some(k) => k,
+                None => {
+                    return unsupported(
+                        span,
+                        "a part of a list at positions not known when compiling",
+                    );
+                }
+            },
             None => 0,
         };
         // a list kept as members is cut at position `a` at once, not by walking `rest` a step
@@ -631,12 +667,9 @@ impl Ev {
                     return Ok(list_of(Vec::new()));
                 }
                 Err(e) if e.code == "E-NO-FIELD" => {
-                    // a list not known when compiling, known to have these positions or to
-                    // end at the first: the members from there on, as the program runs
-                    if to.is_none() {
-                        if let Some(part) = self.rest_from_unknown(&b_len_of, &V::Val(Value::int(a as i64)))? {
-                            return Ok(part);
-                        }
+                    // a list not known when compiling: the part as the program runs
+                    if let Some(part) = self.part_as_it_runs(&b_len_of, from.as_ref(), to.as_ref(), span)? {
+                        return Ok(part);
                     }
                     return err(
                         "E-NO-FIELD",
@@ -651,7 +684,6 @@ impl Ev {
             cur = s;
         }
         let Some(to) = to else { return Ok(cur) };
-        let to = self.need(to, span)?;
         // the first members of a list with no end, as many as a value that arrives says:
         // worked out as the program runs from the description (section 8)
         if !matches!(to, V::Val(_)) && matches!(cur, V::Gen(..)) && self.list_ends(&cur)? == Some(false) {
@@ -674,6 +706,10 @@ impl Ev {
                 Some(x) => items.push(x),
                 // a list whose length is not known when compiling may have them as it runs
                 None if !matches!(self.get_field(cur.clone(), "len", span), Ok(V::Val(_))) => {
+                    let to = Some(to.clone());
+                    if let Some(part) = self.part_as_it_runs(&b_len_of, from.as_ref(), to.as_ref(), span)? {
+                        return Ok(part);
+                    }
                     return unsupported(span, "a part of a list whose length is not known when compiling");
                 }
                 // past the end: the positions there are

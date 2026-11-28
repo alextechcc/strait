@@ -9,7 +9,7 @@ CurrentSample: { id, milliamps: Int32 };
 
 /// The current the sensor read last: `initial_current` before any reading.
 CurrentSensor: EventHandler: {
-    receive: CurrentSample,
+    receive: None | CurrentSample,
     current: match receive {
         None                  => initial_current,
         sample: CurrentSample => sample.milliamps,

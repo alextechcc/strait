@@ -584,6 +584,11 @@ impl Ev {
                 }
             }
         }
+        // why it is empty, said where that was found (a thing's `receive` before its first
+        // event, when it does not hear `None`)
+        if let Some((_, why)) = self.field_said(sv, &cur, false) {
+            return chain(Error::new("E-NEVER", at, format!("`{path}.{cur}` has no value: {why}")));
+        }
         let e = match sts.len() {
             0 => Error::new("E-NEVER", at, format!("`{path}.{cur}` has no value: its set is empty (`never`)")),
             1 => {

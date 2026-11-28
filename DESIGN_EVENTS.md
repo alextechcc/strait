@@ -41,7 +41,7 @@ front, by construction: nothing can drop or reorder an event. There is no global
 
 ```graph
 Thermostat: EventHandler: {
-    receive: SetTarget | Reading,
+    receive: None | SetTarget | Reading,
     temp:    match receive { r: Reading => r.celsius,   None => 20, _ => history[1].temp },
     target:  match receive { t: SetTarget => t.celsius, None => 20, _ => history[1].target },
     hot:     temp > 30,
@@ -81,7 +81,7 @@ EventHandler: h: {
         [[], [_], []] => rate.passed,
         [[], [], [_]] => rate.groups,
     },
-    receive:  _,                                // narrowed to `steps[0]` at each step, `None` before any
+    receive:  _,                                // narrowed to `steps[0]` at each step, `None` before any (when written in it)
     sent:     match [x for "send": x in h] {    // `send` is present only when written
         []           => [],
         [many: List] => [..many, ..(history[1].sent ?? [])],
@@ -191,7 +191,7 @@ handler reads the thing one step ago as `history[1]`, with a `None =>` arm for t
 
 ```graph
 Door: EventHandler: {
-    receive: Push | Lock | Unlock,
+    receive: None | Push | Lock | Unlock,
     state: match receive {
         None => Closed,
         e    => match [history[1].state, e] {
@@ -219,7 +219,11 @@ It reads as Haskell's `door (e : older) = step (door older) e`, with `receive` f
 `history[1]` for the result over the older steps.
 
 - **The start is `None`.** `receive` is `None` before any event, so a `None =>` arm says what
-  each field starts as. There is no start event and no `Init`.
+  each field starts as. There is no start event and no `Init`. `None` is written in the set,
+  `receive: None | Push`, as `send` is an event or `None` (designer, 2026-11-28): narrowing
+  only makes a set smaller, so a `receive: Push` leaves the start out, and a program holding
+  such a thing does not start (`E-NEVER`: "write `receive: None | Push`"). In Rust, `None` is
+  `App::new`, not a variant of `In`.
 - **Patterns on `steps` work too**, with a base case for each history too short to go on:
   `count: match steps { [] => 0, [c, ..] => history[1].count + c.n }`.
 - **`steps`, `received`, `sent` and `history` all count back from now.** Lists shown in the
@@ -299,7 +303,7 @@ when wanted: `quiet: 300` (once `received` has been quiet that many ms; `receive
 `receive`:
 
 ```graph
-alarm: EventHandler: { id, receive: Changed: { of: room.value > 30 }, send: match receive {
+alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), send: match receive {
     Changed: { new: true }  => TooHot: { to: pager },
     Changed: { new: false } => Cooled: { to: pager },
     _                       => None,
@@ -313,7 +317,7 @@ and when it differs from what it was at the last look it adds `Changed: { of, ol
 for watching: a step when a watched value changed, found by structure** (a `Changed` with `of`
 narrowed in a `receive`), never by names. Which changes matter are patterns in `send`. A
 watcher has an input, so it needs an `id`. `A | B: { … }` reads as `(A | B): { … }`, so a
-handler that hears its own events too writes `receive: Tick | (Changed: { of: garage.state })`.
+handler that hears its own events too writes `receive: None | Tick | (Changed: { of: garage.state })`.
 
 **A run** is one handed-in event and everything it causes:
 
@@ -367,7 +371,7 @@ gone, so a quick re-add of the same key does not collide with it.
 
 **The browser's events.** Decided: an element hears events only when narrowed by
 `EventHandler`, and says what it hears with `receive` (`title_box: input: EventHandler: { id,
-receive: Change | (KeyDown: { key: "Enter" | "Escape" }) }`); the browser listens for exactly
+receive: None | Change | (KeyDown: { key: "Enter" | "Escape" }) }`); the browser listens for exactly
 those kinds, and only the fields read cross. Being built separately; until then an element's
 handler field (`onclick: Inc`) holds the event, and the host hands it to its `to`, else to the
 nearest thing around the element, which must be a handler.
@@ -377,15 +381,15 @@ nearest thing around the element, which must be a handler.
 **1. A click counter.**
 ```graph
 OnClick: { id };
-Counter: EventHandler: { receive: OnClick, count: received.len };
+Counter: EventHandler: { receive: None | OnClick, count: received.len };
 counter: Counter: { id };
 ```
 
 **2. A button that counts on another counter.**
 ```graph
 Increment: { id };
-Counter: EventHandler: { receive: OnClick | Increment, count: received.len };
-panel: EventHandler: { id, receive: OnClick, send: match receive { _: OnClick => Increment: { to: counter }, _ => None } };
+Counter: EventHandler: { receive: None | OnClick | Increment, count: received.len };
+panel: EventHandler: { id, receive: None | OnClick, send: match receive { _: OnClick => Increment: { to: counter }, _ => None } };
 ```
 The panel says where its event goes. Case 1's counter, which hears only `OnClick`, refuses the
 `Increment` (`E-EVENTS-REFUSED`).
@@ -424,7 +428,7 @@ A `Recurrence` over a topic: it takes no events itself.
 **6. A form with three independent fields.**
 ```graph
 Typed: { id, text: Str };
-Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text, None => "" } };
+Field: EventHandler: { receive: None | Typed, text: match receive { t: Typed => t.text, None => "" } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };
@@ -438,7 +442,7 @@ ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent t
 ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: EventHandler: {
-    receive: Load | ReadCompleted | ReadFailed,
+    receive: None | Load | ReadCompleted | ReadFailed,
     send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
     shown:   match receive {
         l: Load          => f"loading {l.path}",
@@ -458,13 +462,13 @@ Toggle: { id };           // to a row
 Delete: { id };           // to a row (not `Remove`: that is the page's command)
 
 Row: EventHandler: {
-    receive: Toggle | Delete,
+    receive: None | Toggle | Delete,
     title:   Str,
     done:    [t for t: Toggle in received].len % 2 == 1,
     deleted: received is [.., Delete, ..],
 };
 Todos: EventHandler: {
-    receive: Add,
+    receive: None | Add,
     rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed] },
     shown:   [r.title for r: { deleted: false } in rows.values],
 };
@@ -493,7 +497,7 @@ StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started 
 StopTimer:  { id };
 
 garage: Door: { id };
-timer:  EventHandler: { id, receive: Tick | (Changed: { of: garage.state }), send: match receive {
+timer:  EventHandler: { id, receive: None | Tick | (Changed: { of: garage.state }), send: match receive {
     Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
     Changed: { new: Closed } => StopTimer: { to: clock },
     _                        => None,
@@ -518,7 +522,7 @@ A thing shown on the page is a component: `Counter: EventHandler: Component: { �
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-alarm: EventHandler: { id, receive: Changed: { of: room.value > 30 }, send: match receive {
+alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), send: match receive {
     Changed: { new: true }  => TooHot: { to: pager },
     Changed: { new: false } => Cooled: { to: pager },
     _                       => None,
@@ -526,7 +530,7 @@ alarm: EventHandler: { id, receive: Changed: { of: room.value > 30 }, send: matc
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];                          // this program's topic holds door moves
-door_log:  EventHandler: { id, receive: Changed: { of: front_door.state }, send: match receive {
+door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state }), send: match receive {
     c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
     _          => None,
 } };
@@ -553,7 +557,7 @@ route: EventHandler: { received: incoming, send: match receive {
 ```graph
 Hello:   { id };
 Ping:    { id };
-greeter: EventHandler: { id, receive: Ping, send: match receive { None => Hello, _ => None } };
+greeter: EventHandler: { id, receive: None | Ping, send: match receive { None => Hello, _ => None } };
 ```
 
 A handler that hears nothing at all (`receive: None`, as the page of 2026-11-28 writes it) does
@@ -588,8 +592,8 @@ things (and a handler that is sent events needs one anyway).
   as `Unhandled: { event }` for the host to log.
 - **Printing a handler.** A walk of a thing's fields meets `history`, `received` and `sent`;
   printing should show them only when asked.
-- **Questions 118, 120, 122** (the evaluator's floats, a field's inferred set, the event
-  before any event): the designer's call.
+- **Questions 118, 120, 122, 125** (the evaluator's floats, a field's inferred set, the event
+  before any event, `receive`'s tie to `steps` written in the language): the designer's call.
 
 ### Decided along the way
 

@@ -13,7 +13,7 @@ ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent t
 ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: EventHandler: {
-    receive: Load | ReadCompleted | ReadFailed,
+    receive: None | Load | ReadCompleted | ReadFailed,
     send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
     shown: match receive {
         l: Load          => f"loading {l.path}",
@@ -45,10 +45,10 @@ A thing that sends to another names it, as a button's handler names a counter:
 OnClick:   { id };
 Increment: { id };
 
-score: EventHandler: { id, receive: Increment, points: received.len };
+score: EventHandler: { id, receive: None | Increment, points: received.len };
 panel: EventHandler: {
     id,
-    receive: OnClick,
+    receive: None | OnClick,
     send:    match receive { _: OnClick => Increment: { to: score }, _ => None },
 };
 ```
@@ -65,18 +65,18 @@ Rang:    { id };
 
 bell: EventHandler: {
     id,
-    receive: Pressed | Ding,
+    receive: None | Pressed | Ding,
     dings:   [d for d: Ding in received].len,
     send:    match receive { _: Pressed => Ding: { to: bell }, _ => None },
 };
 loud: EventHandler: {
     id,
-    receive: Pressed,
+    receive: None | Pressed,
     send:    match receive { _: Pressed => Rang, _ => None },
 };
 
 Bell: b: EventHandler: {
-    receive: Pressed | Ding,
+    receive: None | Pressed | Ding,
     send:    match receive { _: Pressed => Ding: { to: b }, _ => None },
 };
 front_bell: Bell: { id };
@@ -99,7 +99,7 @@ Reading: { id, room: Entity, value: Int32 };
 pager:   Entity: { id };
 notices: [Event; _];
 Room: EventHandler: {
-    receive: Reading,
+    receive: None | Reading,
     last:    match receive { r: Reading => r.value, None => 0 },
 };
 hall: Room: { id };

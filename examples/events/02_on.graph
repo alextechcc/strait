@@ -20,14 +20,14 @@ Pressed: { id };
 
 score: EventHandler: Component: {
     id,
-    receive: Point,
+    receive: None | Point,
     points:  received.len,
     view:    h2: { body: f"{points} points" },
 };
 
 bonus: EventHandler: Component: {
     id,
-    receive: Pressed,
+    receive: None | Pressed,
     send:    match receive { _: Pressed => Point: { to: score }, _ => None },
     view:    button: { onclick: Pressed, body: "+1 point" },
 };
@@ -42,7 +42,7 @@ Ding: { id };
 
 bell: EventHandler: Component: {
     id,
-    receive: Pressed | Ding,
+    receive: None | Pressed | Ding,
     send:    match receive { _: Pressed => Ding: { to: bell }, _ => None },
     dings:   [d for d: Ding in received].len,
     view:    button: { onclick: Pressed, body: f"ring ({dings} dings)" },
@@ -71,7 +71,7 @@ inbox:     [Order | Complaint; _];
 
 Tray: EventHandler: Component: {
     name:    Str,
-    receive: Order | Complaint,
+    receive: None | Order | Complaint,
     view:    p: { body: f"{name}: {received.len}" },
 };
 kitchen: Tray: { id, name: "kitchen" };
