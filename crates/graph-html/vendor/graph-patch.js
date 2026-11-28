@@ -249,7 +249,10 @@
     }
     function on(name) {
       root.addEventListener(name, function (event) {
-        var element = event.target.closest && event.target.closest("[on" + name + "]");
+        // an element with a handler for this event, or one that hears events (an
+        // `EventHandler`, written `hears`: the host gives the event to the nearest one around
+        // that takes it)
+        var element = event.target.closest && event.target.closest("[on" + name + "], [hears]");
         if (!element || element.graphLeaving) return;
         var value = null;
         if (name === "submit") {

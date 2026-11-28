@@ -13,7 +13,8 @@
 (function () {
   "use strict";
   var HANDLERS = ["click", "dblclick", "input", "change", "submit", "keydown", "focusout"];
-  var LISTENS = HANDLERS.map(function (n) { return "[on" + n + "]"; }).join(",");
+  // (an element that hears events, an `EventHandler`, is written `hears`)
+  var LISTENS = HANDLERS.map(function (n) { return "[on" + n + "]"; }).concat(["[hears]"]).join(",");
   // the timers running, by cell: { "k,i": interval }
   var timers = {};
 
@@ -141,7 +142,7 @@
   function pressed(doc) {
     ["click", "submit", "change"].forEach(function (name) {
       doc.addEventListener(name, function (event) {
-        var el = event.target.closest && event.target.closest("[on" + name + "]");
+        var el = event.target.closest && event.target.closest("[on" + name + "], [hears]");
         if (!el || el.graphLeaving) return;
         if (name === "submit") el = el.querySelector("button, input[type=submit]") || el;
         el.setAttribute("data-graph-busy", "");
