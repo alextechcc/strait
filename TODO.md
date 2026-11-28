@@ -406,3 +406,10 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   (`Keyed`, `Shown`, `Missing`, `Connected`, `Stateful`, `Same`, `Less`, `Greater`,
   `NotUnique`), and DOM event kinds, whose names are the spec's (`Click`, `Submit`,
   `KeyDown`). Sets added later follow the same rule.
+
+- **Say "not known" nowhere** (designer, 2026-11-28; CLAUDE.md "Everything boils down to
+  sets"). The book has about 25 uses of "not known" in 16 pages, plus test names such as
+  `a_value_not_known_is_in_a_union_its_set_lies_in`: reword each in terms of the set the value
+  is in ("a text in `Str`", "a number in `Int32`"). Do it with the rename pass, and check the
+  evaluator for places that widen a value to its whole kind where more of its set is known
+  (templates' constant parts first: `f"{points} points"` is never empty).
