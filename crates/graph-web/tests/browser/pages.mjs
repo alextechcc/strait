@@ -13,7 +13,7 @@
 //   or `page_count` anywhere, and the runner takes nothing besides the program's inputs;
 // - TodoMVC: a todo added and ticked in the cell's page (a page on events: the Application
 //   tab runs generated Rust, which has no events yet);
-// - the Rust section holds no input control and no output value; nothing throws.
+// - the runner's Rust section holds no input control and no output value; nothing throws.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT || "playwright-core");
@@ -32,7 +32,7 @@ async function open() {
   const until = async (f, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await page.waitForTimeout(150); } return false; };
   return { ctx, page, errors, until };
 }
-// the Rust section: no control of an input, no value of an output
+// the runner's Rust section (in Rust: Impls): no control of an input, no value of an output
 const rustHoldsNoValues = page => page.evaluate(() => {
   const d = document.getElementById("rprust");
   return !!d && !d.querySelector(".row.inp, .inslot, .inbox, input.v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state");
@@ -72,7 +72,7 @@ const rustHoldsNoValues = page => page.evaluate(() => {
   await count.fill("-3");
   await page.waitForTimeout(1500);
   check(await cellRow("count").locator("input.vnum").inputValue() === "4", "plain page: a count outside its set typed into the page is not taken");
-  check(await rustHoldsNoValues(page), "plain page: the Rust section holds no input control and no output value");
+  check(await rustHoldsNoValues(page), "plain page: the runner's Rust section holds no input control and no output value");
   check(await page.locator("#apexports .ap-rustgave").count() === 0, `plain page: the Rust and the notebook agree (no difference shown) ${await page.locator("#apexports .ap-out:has(.ap-rustgave)").evaluateAll(rs => rs.map(r => r.dataset.o + ": " + r.querySelector(".ap-rustgave").textContent + " / " + r.querySelector(".ap-val").textContent.slice(0, 80)))}`);
   check(errors.length === 0, `plain page: nothing throws ${JSON.stringify(errors)}`);
   await ctx.close();
@@ -89,7 +89,7 @@ const rustHoldsNoValues = page => page.evaluate(() => {
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText())), "todomvc: a todo added in the cell's page");
   await cellFrame().locator("#todo-list li input[type=checkbox]").first().click();
   check(await until(async () => await cellFrame().locator("#todo-list li.tm-done").count() === 1), "todomvc: a todo ticked in the cell's page");
-  check(await rustHoldsNoValues(page), "todomvc: the Rust section holds no input control and no output value");
+  check(await rustHoldsNoValues(page), "todomvc: the runner's Rust section holds no input control and no output value");
   check(errors.length === 0, `todomvc: nothing throws ${JSON.stringify(errors)}`);
   await ctx.close();
 }

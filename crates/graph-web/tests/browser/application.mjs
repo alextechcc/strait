@@ -32,12 +32,15 @@
 //   channel "adc"), Enter and Send send it; the log, always open, has a row a settle, newest
 //   on top, the event sent on the left and what the app emitted on the right; Undo, replay to
 //   here, Reset;
-// - the Rust is under a closed curtain, read-only; Edit makes it Custom; picking a kind puts
-//   it aside (and it can be restored); "Back to the generated Rust";
+// - the Application tab shows no Rust: its top bar links to Rust: Impls, whose last section
+//   is the runner ("the runner: how the app is run"), read-only; Edit makes it Custom; a
+//   change of the program says the generated Rust changed, with the change, and "Take the
+//   generated one"; picking a kind puts a Custom runner aside (and it can be restored);
+//   "Back to the generated Rust";
 // - TodoMVC's page, an output of its export, can be clicked in the tab; its Events pane lists
 //   the kinds of event the program writes, sends one with its fields (Enter), shows the page's
 //   commands on demand, and lists the page's own clicks too, newest first;
-// - the Rust section holds no input control and no output value: what a run gives (a
+// - the runner's section holds no input control and no output value: what a run gives (a
 //   refusal, its state, what it printed) is under the outputs, a parameter of the runner
 //   that is no input of the program (the room's `h`) a row of "The runner also takes";
 //   where the Rust's answer differs from the notebook's it is said at the output;
@@ -81,11 +84,16 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   const tabOpen = () => page.evaluate(() => [...document.querySelectorAll("#work .dv-tab")].some(t => /Application/.test(t.textContent)));
   const toNotebook = async () => { if (phone) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); } };
   const toApp = async () => { await toNotebook(); await page.click("#rnopen"); await page.waitForTimeout(400); };
+  // Rust: Impls, at the runner, from the Application tab's link
+  const toImpls = async () => { await toApp(); await page.click("#aprustlink"); await page.waitForTimeout(400); };
+  const implsActive = () => page.evaluate(() => [...document.querySelectorAll("#work .dv-tab")].some(t => /Rust: Impls/.test(t.textContent) && t.closest(".dv-active-tab")));
   const program = async text => { await toNotebook(); await page.locator(".cell .cm-content").first().fill(text); };
   const out = async () => ((await page.locator(".cell .out").first().innerText()) || "").trim();
   const tap = async l => { if (phone) await l.tap(); else await l.click(); };
-  // the Rust section: no control of an input, no value of an output (those are the export's)
-  const rustHoldsNoValues = () => page.evaluate(() => !document.getElementById("rprust").querySelector(".row.inp, .inslot, .inbox, input.v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state"));
+  // the runner's section (in Rust: Impls): no control of an input, no value of an output
+  // (those are the export's); and the Application tab: no Rust code
+  const rustHoldsNoValues = () => page.evaluate(() => !document.getElementById("rprust").querySelector(".row.inp, .inslot, .inbox, input.v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state")
+    && !!document.querySelector('.rustpane[data-id="rustimpls"] #rprust') && !document.getElementById("apbody").querySelector("#rned, #rnta, .cm-editor, #rnedit, #rndefault, #rpdiff"));
 
   // ---- open at first; closed, opened again from the Panels menu and from the strip
   check(await tabOpen(), `${label}: the Application tab is open at first`);
@@ -138,9 +146,23 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await tap(tabRow("level").locator(".ap-n"));
   check(await until(async () => await cellRow("level").isVisible() && (phone || await page.evaluate(() => document.activeElement?.closest?.("#cells .row.inp")?.dataset.p) === "level")), `${label}: an input's name goes to its control at its cell`);
   await toApp();
-  check(await page.locator("#rprust").evaluate(d => !d.open) && await page.locator("#rnta .cm-content").evaluate(t => t.readOnly), `${label}: the Rust is under a closed curtain, read-only`);
-  check(await rustHoldsNoValues(), `${label}: the Rust section holds no input control and no output value`);
   check(await page.locator("#apexports .ap-rustgave").count() === 0, `${label}: the Rust's run and the notebook agree: no difference shown`);
+  check(await until(async () => /run by the generated Rust ↗/.test(await page.textContent("#aprustlink"))) && await page.locator("#aprustlink").isVisible(), `${label}: the Application tab says what runs it, a link (${await page.textContent("#aprustlink")})`);
+  await page.click("#aprustlink"); await page.waitForTimeout(400);
+  check(await implsActive() && await page.locator("#rprust").isVisible() && /^The runner: how the app is run \(generated\)/.test(await page.textContent("#rprustsum")), `${label}: the link opens Rust: Impls at the runner's section (${await page.textContent("#rprustsum")})`);
+  check(await page.locator("#rnta .cm-content").evaluate(t => t.readOnly) && /fn main|Thermostat/.test(await page.locator("#rnta .cm-content").evaluate(t => t.value)), `${label}: the runner's Rust is there, read-only`);
+  check(await rustHoldsNoValues(), `${label}: the runner's section holds no input control and no output value, the Application tab no Rust`);
+  // Edit: one's own; the program changed: the generated base changed, said with the change;
+  // "Take the generated one"
+  await page.click("#rnedit");
+  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && !(await page.locator("#rnta .cm-content").evaluate(t => t.readOnly))), `${label}: Edit makes the runner one's own (Custom)`);
+  await program(THERMO.replace("boost: level * 10", "boost: level * 20"));
+  await toImpls();
+  check(await until(async () => await page.locator("#rpdiff").isVisible() && /changed since you edited it/.test(await page.textContent("#rpdiff")), 240000), `${label}: the generated Rust changed: said, at the runner (${await page.textContent("#rpdiff")})`);
+  await page.click("#rpdiffshow");
+  check(/level \* 20|20/.test(await page.locator("#rpdiff pre").innerText()), `${label}: with the change, on demand`);
+  await page.click("#rptake");
+  check(await until(async () => /\(generated\)/.test(await page.textContent("#rprustsum")) && await page.locator("#rpdiff").isHidden() && await page.locator("#rnta .cm-content").evaluate(t => t.readOnly)), `${label}: "Take the generated one"`);
 
   // ---- a value outside the set cannot be given
   await program('low: Int32: > 0;\neven: Int32: % 2 == 0;\ncode: Str: r"[A-Z]{3}";\npair: { low, even, code, twice: low * 2 };\npair.twice');
@@ -252,29 +274,34 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await page.click("#evreset");
   check(await until(async () => await page.locator("#evlog .ev-row").count() === 0 && await page.locator("#evempty").isVisible()), `${label}: Reset`);
 
-  // ---- Edit: Custom, put aside, brought back, and the generated Rust again
-  await page.click("#rprustsum");
+  // ---- Edit: Custom, put aside, brought back, and the generated Rust again (the runner in
+  // Rust: Impls; the kind is picked in the Application tab)
+  await toImpls();
+  check(await implsActive() && /generated: Events/.test(await page.textContent("#rprustsum")), `${label}: the sensor's runner, in Rust: Impls (${await page.textContent("#rprustsum")})`);
   await page.click("#rnedit");
   check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && !(await page.locator("#rnta .cm-content").evaluate(t => t.readOnly))), `${label}: Edit makes the Rust one's own (Custom)`);
   await page.locator("#rnta .cm-content").evaluate(t => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
   await page.keyboard.type("\n// mine\n");
   await page.waitForTimeout(1500);
+  await toApp();
+  check(/run by your own Rust/.test(await page.textContent("#aprustlink")), `${label}: the Application tab says the app is run by one's own Rust`);
   await page.selectOption("#rpkind", "Events");
   check(await until(async () => /generated: Events/.test(await page.textContent("#rprustsum")) && /restore/.test(await page.locator('#rpkind option[value="custom"]').textContent())), `${label}: picking a kind puts it aside, to restore`);
   await page.selectOption("#rpkind", "custom");
   check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && (await page.locator("#rnta .cm-content").evaluate(t => t.value)).includes("// mine")), `${label}: and it is brought back as it was`);
+  await toImpls();
   await page.click("#rndefault");
   check(await until(async () => /generated: Events/.test(await page.textContent("#rprustsum"))), `${label}: "Back to the generated Rust"`);
-  check(await page.locator("#rprust").evaluate(d => d.open) && await rustHoldsNoValues(), `${label}: the Rust section, open, holds no input control and no output value`);
+  check(await page.locator("#rprust").isVisible() && await rustHoldsNoValues(), `${label}: the runner's section, shown, holds no input control and no output value`);
 
   // ---- a parameter of the runner that is no input of the program: a row of its own,
-  // labelled the runner's, never under the Rust's curtain
+  // labelled the runner's, never in the runner's Rust section
   await toNotebook();
   await page.selectOption("#examples", "room");
   await toApp();
   check(await until(async () => await page.locator('#aprunner .row.inp[data-p="h"]').isVisible(), 240000), `${label}: the room's runner takes wide's h: a row of "The runner also takes", shown`);
   check(/wide/.test(await page.locator('#aprunner .row.inp[data-p="h"] .ap-of').innerText()), `${label}: labelled as the field of wide the runner runs`);
-  check(await rustHoldsNoValues(), `${label}: and not in the Rust section`);
+  check(await rustHoldsNoValues(), `${label}: and not in the runner's Rust section`);
 
   if (phone) check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing is wider than the phone`);
   check(errors.length === 0, `${label}: nothing throws ${JSON.stringify(errors)}`);
