@@ -274,6 +274,8 @@ dependencies = [
  "graph-runtime",
  "graph-std",
  "graph-syntax",
+ "libc",
+ "memchr",
  "num-bigint",
  "num-integer",
  "num-rational",
