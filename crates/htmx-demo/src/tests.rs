@@ -157,7 +157,7 @@ mod slow {
         let mut shown = Dom::page(before.as_slice());
         let add = on_board(&[Step::Key("add".into())]);
         for (at, name, value) in [(item(1, TOGGLE), "click", None), (add, "submit", Some("one more")), (item(3, UP), "click", None), (item(0, DELETE), "click", None)] {
-            let e = BrowserEvent { at, name: name.to_string(), value: value.map(String::from) };
+            let e = BrowserEvent { at, name: name.to_string(), value: value.map(String::from), time_ms: None };
             let changes = server.with_run(move |run| run.interact("page", &e).map(|(_, out)| commands(out))).await.unwrap();
             shown.apply(&changes);
         }

@@ -3,6 +3,17 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
+## Rate shaping on EventMapping (designer approved 2026-11-28) — built (branch `ev2-rate`)
+
+- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,
+  `Throttle`, `Batch`; `After`/`Tick` in the clock's library; the hosts (`cargo graph run`,
+  the web page and Events pane) carry out `After`; browser events carry `time_ms`; the
+  generator lowers the three to plain state (target `events/search.rs`); the book's
+  "Sending" page, `examples/events/08_rate`, DESIGN_EVENTS ("Rates"). IMPLEMENTATION_LOG.
+- Left: `Throttle.passed` walks its fold's `history` (each step reads every earlier one
+  again in the evaluator: fine for examples, slow for long runs; the cost work on ev2-fix);
+  the explainer page (the published artifact) is not updated.
+
 ## One evaluator
 
 The parser and one evaluator are the interpreter, the REPL, the JIT and the compiler. It is
@@ -107,8 +118,8 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
 
 - **The pieces renamed** (designer, 2026-11-27/28; branch `ev2-names`): `On` is
   `EventMapping` (`each`, `event: each[0]`, `send`), `Series` is `Recurrence`, `When` and
-  `Watch` are one `EventOnChange` (`value`, `send`, with `old` and `new`). Left: the designer's
-  `was` and `becomes` sets on `EventOnChange` wait for question 95 (OPEN_QUESTIONS 121); the
+  `Watch` are one `EventOnChange` (`value`, `send`, with `old` and `new`). `was` and `becomes`
+  on `EventOnChange` are built (question 95 decided for the set, OPEN_QUESTIONS 121). Left: the
   generator's lowering of `EventOnChange`'s nested `seen` (a `Recurrence` with its own id) and
   of `event` was changed without running the agreement tests (the designer asked this branch
   to skip the test suites): the coordinator's run after the merge is the check. The example
@@ -159,27 +170,22 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   `Html` and every element were worked out again each round, and an `esc` key held the round's
   `replace` (IMPLEMENTATION_LOG, ev2-cost). The keyed list, `kept_agrees`' page and todos
   cases and `events_6_rows_of_their_own` run (before the merge of the renamed pieces, below).
-- **After merging events-v2's renamed pieces (068af38, run with no tests)**: on events-v2
-  itself `page_events`' case 11, `graph_html::run`'s three tests, `kept_agrees`' counter,
-  the state chapter, `a_series_on_a_page_builds_and_updates` and the sections' kept-agrees
-  fail; the page's `EventOnChange`s send their first look and then nothing (`old` is `new`:
-  the `seen` of a page part is not given its past). The keyed list and the todos case fail
-  the same way on ev2-cost after the merge. cargo-graph's layout, `run` (`E-SYNTAX …
-  event`) and the two event targets fail there too (not looked at).
-- **A `Recurrence`'s `history` is needed whole each round** (`history[1]` needs the list, and
-  each copy in it is checked to have a value, its fields worked out): each `EventOnChange` of
-  a page costs a little more each run, so a page's request grows with the runs so far
-  (thermostat: 30 000 steps a request at the start, 1.4 million after 12 readings; 200
-  readings run out of 3 GB, before and after ev2-cost; `event_examples.mjs`' "reads 31°"
-  fails so). *Next:* the evaluator's cost of a list member known to have a value (a copy of a
-  value with a value, given other steps), or the design's recursive `history` (OPEN_QUESTIONS
-  102.3).
-- **`event_examples.mjs`** (a server of ev2-cost before the merge): `ev-inputs`, `ev-outside`,
-  `ev-watching` (its "cooler" too), `ev-rows` pass; `ev-on`'s bell expects "ring (2 dings)"
-  where the example (and `event_examples.rs`) sends one `Ding` a press: the check or the
-  example is wrong; `ev-series`' page is not shown; `ev-thermostat`'s "reads 31°" runs the
-  server out of memory (the `history` cost above). `events.mjs` passes. `htmx-demo`'s slow
-  tests were not run (after the merge its page meets the regression above).
+- **Done (ev2-fix): the renamed pieces' regressions.** A page's `EventOnChange`s update
+  again (case 11, `run`'s three, the keyed list, the kept-agrees cases, the state chapter);
+  cargo-graph's layout, `run` and the event targets pass (IMPLEMENTATION_LOG, ev2-fix).
+- **A `Recurrence`'s cost each round.** `history[1]` still needs the whole `history`, each
+  copy checked to have a value. Steps a request now grow slowly (thermostat: 31 000 at the
+  start, 123 000 after 12 readings, where it was 1.4 million), but the kept program's memory
+  still grows with the readings: about 1.2 GB after 12 readings in a debug build. The walk
+  made again while values wait (ev2-fix) adds to it: one walk alone reached 490 MB after 16
+  readings, but that walk gives the page's parts no past. *Next:* why the structs kept grow
+  each round (`GRAPH_BUDGET_REPORT`: 50 000 → 180 000 over 12 readings); the evaluator's
+  cost of a list member known to have a value (a copy of a value with a value, given other
+  steps), or the design's recursive `history` (OPEN_QUESTIONS 102.3). `event_examples.mjs`'
+  "reads 31°" waits on it.
+- **`event_examples.mjs`**: `ev-on`'s check now follows the example (one `Ding` a press);
+  `ev-series` showed an id with `{m.new}` (an id has no `display`: now `{m.new:?}`), and its
+  page updates. The browser checks were not run on ev2-fix. `htmx-demo`'s slow tests not run.
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
 - **Speed**: a newest-first input is a new list each event, so a walk of it that only grew

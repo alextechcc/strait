@@ -31,6 +31,11 @@ use proc_macro2::Span;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+/// The code of a value not known yet while the runtime finds the values it runs
+/// (`Inputs::finding`): no memo keeps it, and a struct checked for empty fields takes the
+/// field as having a value.
+pub const PENDING: &str = "E-PENDING";
+
 /// An input: a thing's field (by the thing's id), or a topic (by its statement's name).
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum InputId {
@@ -60,6 +65,18 @@ pub struct Inputs {
     /// The values the runtime runs, by address (each as its own twin), with what their
     /// fields were at their last steps, and the field that holds their steps.
     pub pasts: HashMap<usize, (Rc<Vec<Past>>, Rc<str>)>,
+    /// The values of `pasts` whose place is named (`Place::named`), by the place's key: an
+    /// earlier value of the same thing, at the same place, is that thing too (book,
+    /// "Identity").
+    pub past_places: HashMap<u64, usize>,
+    /// While the runtime looks for the values it runs (`events.rs`, `walk`) and has kept
+    /// the past of some: the key of the library's `Recurrence` literal. A value made with it
+    /// that has not been given its past yet may be one the walk has not reached, so its
+    /// value one step ago is not known yet (`as_it_was`).
+    pub finding: Option<usize>,
+    /// The fields whose answer, while the runtime looked, was that they wait for it
+    /// (`PENDING`): worked out again once it has looked (`forget_waiting`).
+    pub waiting: Vec<(std::rc::Weak<StructV>, String)>,
 }
 
 impl Inputs {
@@ -73,6 +90,18 @@ impl Inputs {
             self.by_ptr.insert(Rc::as_ptr(l) as usize, id.clone());
         }
         self.given.insert(id, v);
+    }
+
+    /// Forgets the answers of the fields that waited for the runtime to look
+    /// (`waiting`): each is worked out again where it is next read.
+    pub fn forget_waiting(&mut self) {
+        for (sv, f) in self.waiting.drain(..) {
+            let Some(sv) = sv.upgrade() else { continue };
+            let mut memo = sv.memo.borrow_mut();
+            if matches!(memo.get(&f), Some(Slot::Failed(e)) if e.code == PENDING) {
+                memo.remove(&f);
+            }
+        }
     }
 
     /// The set of events the input takes, once it has been met.
@@ -102,7 +131,7 @@ pub fn canonical(sv: &Rc<StructV>) -> Rc<StructV> {
 impl Ev {
     /// The member set of `v` when it is a list of events not known (`[OnClick; _]`): every
     /// member a struct with an `id` (as `Event: { id: Id }` says).
-    fn events_listed(&mut self, v: &V) -> R<Option<V>> {
+    pub(crate) fn events_listed(&mut self, v: &V) -> R<Option<V>> {
         let V::ListSet(ls) = v else { return Ok(None) };
         fn events(v: &V) -> bool {
             match v {
@@ -185,9 +214,29 @@ impl Ev {
     /// were at one of its steps: the value as it was then (`Past`), its fields given as they
     /// were. `made` is the copy as written, `copied` the value copied, `written` what the
     /// copy writes.
+    ///
+    /// While the runtime is still finding the values it runs (`finding`), a copy of a
+    /// `Recurrence` not given its past yet is not known yet (`E-PENDING`, kept only while it
+    /// looks): what reads it (an `EventOnChange`'s `old`, worked out when a list holding it is
+    /// checked for empty members) is worked out again once the walk has reached it.
     pub fn as_it_was(&mut self, made: &Rc<StructV>, copied: &Rc<StructV>, written: &std::collections::BTreeSet<String>) -> R<Option<V>> {
         let Some(ins) = &self.ins else { return Ok(None) };
-        let Some((pasts, steps)) = ins.pasts.get(&(Rc::as_ptr(&canonical(copied)) as usize)).cloned() else {
+        let by_place = || {
+            let place = copied.place.borrow();
+            let p = place.as_ref().filter(|p| p.named())?;
+            ins.pasts.get(ins.past_places.get(&p.key)?)
+        };
+        let Some((pasts, steps)) = ins.pasts.get(&(Rc::as_ptr(&canonical(copied)) as usize)).or_else(by_place).cloned() else {
+            // (a copy itself, a value one step ago, is never one the runtime runs)
+            let pending = ins.finding.is_some_and(|key| {
+                written.len() == 1
+                    && written.contains("steps")
+                    && copied.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key))
+                    && !copied.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }))
+            });
+            if pending {
+                return super::eval::err(PENDING, Span::call_site(), "a value the runtime runs, one step ago, before the runtime has found it");
+            }
             return Ok(None);
         };
         if written.len() != 1 || !written.contains(&*steps) {

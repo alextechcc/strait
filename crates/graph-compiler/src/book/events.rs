@@ -22,8 +22,9 @@
 //!   `handle` gives back, and the host's answer (`reply`) goes into the input of whoever sent
 //!   the request.
 //! - **`EventMapping`**: each `EventMapping` reached from the program's statements (in written
-//!   order, depth first) whose `each` gained an event emits its `send`, worked out with that
-//!   event newest (`event`).
+//!   order, depth first) whose `heard` gained a member emits its `send`, worked out in the
+//!   program just after it (`event`). `heard` is `each`, or what the rate written on the piece
+//!   (`quiet`, `at_most`, `in_groups_of`) leaves of it: the library says which.
 //! - **`RunDone` and `Start`**: `Start` goes into `start` when the app is made, and a `RunDone`
 //!   into `runs` at the end of each run that put an event inside the program.
 //! - **A thing one step ago**: each `Recurrence` reached from the statements is, one step ago, as
@@ -55,12 +56,13 @@
 //! statement narrows (`counter: Counter: { id }` narrows `Counter`) is a definition, not a
 //! thing, and is not walked; nor is one that names nothing leading to `EventMapping` or
 //! `Recurrence`. The walk does not enter a struct whose `id` was made elsewhere (an event, or a
-//! thing that lives at its own place and is found there), a copy of a value it is inside
-//! (`history`), or an `EventMapping` (a piece, not a place pieces sit).
+//! thing that lives at its own place and is found there), or a copy of a value it is inside
+//! (`history`); it enters an `EventMapping` only through the fields its definition writes (the
+//! pieces its rate is made with), never those it is given (`each`, `send`).
 
 use super::eval::{Ev, IdKey, Source, R};
 use super::include::Files;
-use super::inputs::{canonical, given_list, InputId, Inputs, Past};
+use super::inputs::{given_list, InputId, Inputs, Past};
 use super::val::{Piece, StructV, V};
 use super::BookProgram;
 use crate::value::{Rat, TagDef, Value};
@@ -78,6 +80,14 @@ pub const DEFAULT_LIMIT: usize = 500;
 /// How many of a `Recurrence`' last steps the runtime keeps its fields for (`history[1]` reads
 /// the last).
 const PASTS_KEPT: usize = 2;
+
+/// What an `EventMapping`'s `heard` was when it last looked: the place of its newest event, or
+/// its length (a list of lists, or an empty one).
+#[derive(Clone, Copy, PartialEq)]
+enum Heard {
+    Newest(usize),
+    Len(usize),
+}
 
 /// Where an event goes.
 #[derive(Clone, PartialEq)]
@@ -246,7 +256,7 @@ pub struct App {
     /// How many events have gone inside (the next place).
     places: usize,
     /// How many members each `EventMapping` had in its `each` when it last looked.
-    heard: HashMap<String, usize>,
+    heard: HashMap<String, Heard>,
     /// What each `Recurrence` the runtime runs was at its last steps: its number of steps, and
     /// its fields as plain data.
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
@@ -632,6 +642,7 @@ impl App {
                     }
                     if let Some(ins) = ev.ins.as_mut() {
                         ins.pasts.clear();
+                        ins.past_places.clear();
                     }
                     ev.vol_new_round();
                     Ok(())
@@ -702,7 +713,7 @@ impl App {
 
 /// What one step works with: what the runtime remembers, lent for the step.
 struct Stepping {
-    heard: HashMap<String, usize>,
+    heard: HashMap<String, Heard>,
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
     known: Known,
 }
@@ -715,13 +726,25 @@ impl Stepping {
         let (ons, series) = walk(ev, walked, live_names, &self.pasts)?;
         let mut sent = Vec::new();
         for on in &ons {
-            let each = one_field(ev, &on.value, "each")?;
-            let len = list_len(ev, &each)?;
-            let gained = match self.heard.insert(on.key.clone(), len) {
-                Some(b) => len > b,
+            // the list whose new members it answers: `each`, or what its rate leaves of it
+            let each = one_field(ev, &on.value, "heard")?;
+            // a list of events has gained one when its newest is another (read alone: the
+            // length of a list a rate leaves may need all of it worked out); any other list
+            // (groups) when it is longer
+            let newest = ev.newest_place(&each)?;
+            let now = match newest {
+                Some(p) => Heard::Newest(p),
+                None => Heard::Len(list_len(ev, &each)?),
+            };
+            let gained = match self.heard.insert(on.key.clone(), now) {
+                Some(Heard::Newest(b)) => newest != Some(b),
+                Some(Heard::Len(b)) => match now {
+                    Heard::Len(n) => n > b,
+                    Heard::Newest(_) => true,
+                },
                 // an `EventMapping` first met answers its newest only when that is this event: what
                 // came before it was there is not answered
-                None => len > 0 && place.is_some() && ev.newest_place(&each)? == place,
+                None => place.is_some() && newest == place,
             };
             if !gained {
                 continue;
@@ -1423,38 +1446,77 @@ fn walk(
     live_names: &HashSet<String>,
     pasts: &HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
 ) -> R<(Vec<LiveOn>, Vec<LiveRecurrence>)> {
-    let mut w = Walker {
-        walked,
-        live_names,
-        pasts,
-        fields: HashMap::new(),
-        on: library_literal(ev, "EventMapping"),
-        series: library_literal(ev, "Recurrence"),
-        ons: Vec::new(),
-        found: Vec::new(),
-        seen: HashSet::new(),
-    };
-    let mut done = HashSet::new();
-    for i in 0..ev.n_user {
-        let name = ev.defs[i].name.clone();
-        if !w.walked.contains(&name) || !done.insert(name.clone()) {
-            continue;
+    let series = library_literal(ev, "Recurrence");
+    // A `Recurrence` the runtime has a past for may be read before the walk reaches it (a
+    // list holding it is checked for empty members first, its fields worked out): while the
+    // walk looks, its value one step ago waits (`inputs.rs`, `as_it_was`). The walk is made
+    // again while it gives values their pasts, and once more as the values are, so that what
+    // waited (a page's parts, waiting for a count) is walked too.
+    let mut looks = if pasts.is_empty() { 0 } else { MAX_LOOKS };
+    loop {
+        let mut w = Walker {
+            walked,
+            live_names,
+            pasts,
+            fields: HashMap::new(),
+            on: library_literal(ev, "EventMapping"),
+            series,
+            ons: Vec::new(),
+            found: Vec::new(),
+            seen: HashSet::new(),
+        };
+        let looking = looks > 0;
+        let before = ev.ins.as_ref().map_or(0, |i| i.pasts.len());
+        if let Some(ins) = ev.ins.as_mut() {
+            ins.finding = if looking { series } else { None };
         }
-        let Ok(v) = ev.name_value(i) else { continue };
-        let mut holders = Vec::new();
-        w.value(ev, v, &name, &name, &mut holders, None, 0)?;
+        let r = w.statements(ev);
+        let mut waited = false;
+        if let Some(ins) = ev.ins.as_mut() {
+            ins.finding = None;
+            waited = !ins.waiting.is_empty();
+            ins.forget_waiting();
+        }
+        r?;
+        // (nothing waited: nothing read a value before it was given its past, so this walk
+        // is the program as it is)
+        if !looking || !waited {
+            return Ok((w.ons, w.found));
+        }
+        let gave = ev.ins.as_ref().map_or(0, |i| i.pasts.len()) > before;
+        looks = if gave { looks - 1 } else { 0 };
     }
-    Ok((w.ons, w.found))
+}
+
+/// How many times at most the walk looks for the values the runtime runs while what reads
+/// them waits (`walk`): each look reaches what waited for the look before.
+const MAX_LOOKS: usize = 4;
+
+impl Walker<'_> {
+    /// Walks the program's statements that may hold pieces, in written order.
+    fn statements(&mut self, ev: &mut Ev) -> R<()> {
+        let mut done = HashSet::new();
+        for i in 0..ev.n_user {
+            let name = ev.defs[i].name.clone();
+            if !self.walked.contains(&name) || !done.insert(name.clone()) {
+                continue;
+            }
+            let Ok(v) = ev.name_value(i) else { continue };
+            let mut holders = Vec::new();
+            self.value(ev, v, &name, &name, &mut holders, None, 0)?;
+        }
+        Ok(())
+    }
 }
 
 impl Walker<'_> {
     /// Whether the field `f` of `sv` may hold a piece: what it is written as names a
     /// definition that leads to `EventMapping` or `Recurrence`, or it was given as a value.
-    fn may_live(&mut self, sv: &StructV, f: &str) -> bool {
+    fn may_live(&mut self, sv: &StructV, f: &str, only: Option<usize>) -> bool {
         for p in &sv.pieces {
             match p {
                 Piece::Lit { lit, skip, .. } => {
-                    if skip.contains(f) || !lit.written.contains(f) {
+                    if skip.contains(f) || !lit.written.contains(f) || only.is_some_and(|k| k != lit.key) {
                         continue;
                     }
                     let live_names = self.live_names;
@@ -1478,7 +1540,7 @@ impl Walker<'_> {
                     }
                 }
                 Piece::Given { name, .. } | Piece::Provided { name, .. } => {
-                    if name == f {
+                    if name == f && only.is_none() {
                         return true;
                     }
                 }
@@ -1526,6 +1588,13 @@ impl Walker<'_> {
                             }
                             thing = Some((t, v.clone()));
                         }
+                        // an id made at a place no statement names (an `id[k]` in the braces
+                        // of a list's member, `seen` of an `EventOnChange` among a page's
+                        // parts): no statement makes the thing, so it lives where it is
+                        // reached, and is known by the path that reaches it
+                        V::Val(t @ Value::Tag(..)) if !names_statement(ev, &id_root(&t)) => {
+                            thing = Some((t, v.clone()));
+                        }
                         // an event, a thing that lives elsewhere, or a kind's id not given
                         _ => return Ok(()),
                     }
@@ -1537,12 +1606,18 @@ impl Walker<'_> {
                         return Ok(());
                     }
                 }
-                if made_with(sv, self.on) {
-                    if self.seen.insert(path.clone()) {
-                        self.ons.push(LiveOn { key: path, value: v.clone(), thing });
+                // an `EventMapping` is walked only through the fields its definition writes (the
+                // pieces its rate is made with), not those it is given: its list of events and
+                // what it sends hold no pieces
+                let only = if made_with(sv, self.on) {
+                    if !self.seen.insert(path.clone()) {
+                        return Ok(());
                     }
-                    return Ok(());
-                }
+                    self.ons.push(LiveOn { key: path.clone(), value: v.clone(), thing: thing.clone() });
+                    self.on
+                } else {
+                    None
+                };
                 if made_with(sv, self.series) && self.seen.insert(path.clone()) {
                     // this value, one step ago, is as it was then
                     if let Some(kept) = self.pasts.get(&path) {
@@ -1555,17 +1630,23 @@ impl Walker<'_> {
                             .collect();
                         // (the value it stands for among those needed before is settled
                         // first: a copy of it reads that one's past, `inputs.rs`)
-                        let canon = if ev.vol_on() { ev.twin(sv.clone(), sp())? } else { canonical(sv) };
+                        let canon = ev.twin(sv.clone(), sp())?;
                         let key = Rc::as_ptr(&canon) as usize;
-                        if let Some(ins) = ev.ins.as_mut() {
+                        // (given its past by an earlier look of this walk: as it is)
+                        let new = ev.ins.as_ref().is_some_and(|i| !i.pasts.contains_key(&key));
+                        if let (true, Some(ins)) = (new, ev.ins.as_mut()) {
                             ins.pasts.insert(key, (Rc::new(pasts), Rc::from("steps")));
-                        }
-                        // what was worked out of it before it was known to be one the runtime
-                        // runs (a list holding it is checked for empty members, field by field)
-                        // is worked out again: its value one step ago is as it was
-                        for s in [sv.clone(), canon] {
-                            let given = s.key_given.borrow().clone();
-                            s.memo.borrow_mut().retain(|f, _| given.contains(f));
+                            if let Some(p) = canon.place.borrow().as_ref().filter(|p| p.named()) {
+                                ins.past_places.insert(p.key, key);
+                            }
+                            // what was worked out of it before it was known to be one the
+                            // runtime runs (a list holding it is checked for empty members,
+                            // field by field) is worked out again: its value one step ago is as
+                            // it was
+                            for s in [sv.clone(), canon] {
+                                let given = s.key_given.borrow().clone();
+                                s.memo.borrow_mut().retain(|f, _| given.contains(f));
+                            }
                         }
                     }
                     self.found.push(LiveRecurrence { key: path.clone(), value: v.clone() });
@@ -1574,7 +1655,7 @@ impl Walker<'_> {
                     holders.push(p);
                 }
                 for f in field_order(sv) {
-                    if !self.may_live(sv, &f) {
+                    if !self.may_live(sv, &f, only) {
                         continue;
                     }
                     let Ok(mut x) = ev.field(sv, &f, sp()) else { continue };
@@ -1627,6 +1708,11 @@ fn seq_items(ev: &mut Ev, seq: &super::val::SeqV) -> Option<Vec<V>> {
         }
     }
     Some(out)
+}
+
+/// Whether `name` is a statement's, the program's or the library's.
+fn names_statement(ev: &Ev, name: &str) -> bool {
+    ev.by_name.contains_key(name) || ev.lib_by_name.contains_key(name)
 }
 
 /// The statement an id was made under: the first step of its path (`todos` of

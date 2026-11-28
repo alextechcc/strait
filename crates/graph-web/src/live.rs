@@ -9,7 +9,9 @@
 //! the browser, which the page carries out (`GraphPatch.apply`), and the log. What the
 //! program sends `files` is carried out here (a file the notebook can include, read by its
 //! name), and a timer (`StartTimer` to `clock`) is kept by the page, which sends a `Tick`
-//! back each time it fires.
+//! back each time it fires; an `After` (to `clock`) once, after its `ms`. A new `After` from
+//! the same sender replaces the one waiting: the page forgets it, and a `Tick` for an `After`
+//! no longer kept (replaced, or answered) is handed in to nothing.
 //!
 //! What the session keeps is the truth: the program, and the events handed in so far
 //! ([`Handed`]). The child process (`graph-web --page`) is only where the program stays
@@ -81,6 +83,8 @@ pub struct Answer {
     /// stopped.
     pub started: Vec<((usize, usize), u64)>,
     pub stopped: Vec<(usize, usize)>,
+    /// `After`s asked for (fired once, after their `ms`), each named as a timer is.
+    pub after: Vec<((usize, usize), u64)>,
     /// The event handed in as the log writes it (`Clicked: { to: pears }`), and the rest of
     /// what the log gained for it, in order (`counter → Notice: { … }`): the settle.
     pub shown: String,
@@ -98,6 +102,7 @@ impl Answer {
             "timers": {
                 "start": self.started.iter().map(|((k, i), ms)| json!({ "timer": [k, i], "every_ms": ms })).collect::<Vec<_>>(),
                 "stop": self.stopped.iter().map(|(k, i)| json!([k, i])).collect::<Vec<_>>(),
+                "after": self.after.iter().map(|((k, i), ms)| json!({ "timer": [k, i], "ms": ms })).collect::<Vec<_>>(),
             },
         })
     }
@@ -118,6 +123,8 @@ pub struct PageRun {
     sent: Vec<Vec<Sent>>,
     /// The timers running: the event that started each, and who it answers.
     timers: Vec<(usize, usize)>,
+    /// The `After`s waiting, at most one per sender.
+    afters: Vec<(usize, usize)>,
 }
 
 impl PageRun {
@@ -131,7 +138,7 @@ impl PageRun {
 
     /// `start`, on a program started already (nothing handed in but `Start`).
     pub fn on(run: Running, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
-        let mut p = PageRun { run, root: root.to_string(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new() };
+        let mut p = PageRun { run, root: root.to_string(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new(), afters: Vec::new() };
         // (a program on events with no page: `root` is empty, and it shows nothing)
         if !root.is_empty() {
             p.page_id = p.run.show(&format!("{root}.id")).map_err(|e| format!("`{root}` is not a page that runs on events: {e}"))?;
@@ -196,10 +203,22 @@ impl PageRun {
         Ok(a)
     }
 
+    /// A `Tick` for the timer or `After` the `i`-th event the `k`-th handed in sent: handed in
+    /// when it is kept (an `After` once: it is forgotten), else to nothing (an `After` replaced
+    /// or answered, a timer stopped: what the page asked for before it heard).
+    pub fn tick(&mut self, (k, i): (usize, usize)) -> Result<Answer, String> {
+        if !self.afters.contains(&(k, i)) && !self.timers.contains(&(k, i)) {
+            return Ok(Answer { handed: "Tick (for nothing waiting)".into(), ..Answer::default() });
+        }
+        self.reply((k, i), "Tick")
+    }
+
     /// Hands in `text` as the answer to the `i`-th event the `k`-th handed in sent outside
     /// (a timer's `Tick`).
     pub fn reply(&mut self, (k, i): (usize, usize), text: &str) -> Result<Answer, String> {
         let to = self.sent.get(k).and_then(|s| s.get(i)).cloned().ok_or("no such event was sent")?;
+        // an `After` is answered once
+        self.afters.retain(|&t| t != (k, i));
         let before = self.run.app().log_len();
         let out = self.run.reply(&to, text)?;
         self.handed.push(Handed { event: text.to_string(), reply_to: Some((k, i)), into: None });
@@ -282,6 +301,13 @@ impl PageRun {
                     self.timers.push((k, i));
                     a.started.push(((k, i), every_ms(&s)));
                 }
+                ("After", "clock") => {
+                    let gone: Vec<(usize, usize)> = self.afters.iter().copied().filter(|&(j, n)| self.sent[j][n].from == s.from).collect();
+                    self.afters.retain(|t| !gone.contains(t));
+                    a.stopped.extend(gone);
+                    self.afters.push((k, i));
+                    a.after.push(((k, i), after_ms(&s)));
+                }
                 ("StopTimer", "clock") => {
                     let gone: Vec<(usize, usize)> = self.timers.iter().copied().filter(|&(j, n)| self.sent[j][n].from == s.from).collect();
                     self.timers.retain(|t| !gone.contains(t));
@@ -291,6 +317,11 @@ impl PageRun {
             }
         }
     }
+}
+
+/// How long an `After` asks to wait (none less than nothing).
+fn after_ms(s: &Sent) -> u64 {
+    s.field("ms").map(|d| d.to_string()).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0).max(0.0) as u64
 }
 
 /// How often a `StartTimer` asks to fire (at least `MIN_TIMER_MS`).
@@ -366,8 +397,9 @@ fn serve() -> i32 {
         } else if let Some(p) = page.as_mut() {
             let done = if let Some(e) = request.get("event") {
                 let value = e["value"].as_str().map(str::to_string);
+                let time = e["time_ms"].as_i64();
                 graph_html::run::BrowserEvent::from_json_path(e["at"].as_str().unwrap_or(""), e["name"].as_str().unwrap_or(""), value)
-                    .and_then(|e| p.event(&e))
+                    .and_then(|e| p.event(&e.at_time(time)))
             } else if let Some(t) = request.get("handle").and_then(Value::as_str) {
                 match request.get("into").and_then(Value::as_str) {
                     Some(i) => p.handle_into(i, t),
@@ -376,7 +408,7 @@ fn serve() -> i32 {
             } else if let Some(t) = request.get("tick").and_then(Value::as_array) {
                 let k = t.first().and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
                 let i = t.get(1).and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
-                p.reply((k, i), "Tick")
+                p.tick((k, i))
             } else {
                 Err("not a request".into())
             };
@@ -508,6 +540,9 @@ impl App {
             let mut e = json!({ "at": get(f, "at").unwrap_or(""), "name": get(f, "name").unwrap_or("") });
             if let Some(v) = get(f, "value") {
                 e["value"] = json!(v);
+            }
+            if let Some(t) = get(f, "time_ms").and_then(|t| t.parse::<i64>().ok()) {
+                e["time_ms"] = json!(t);
             }
             json!({ "event": e })
         };

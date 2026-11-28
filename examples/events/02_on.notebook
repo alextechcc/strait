@@ -1,4 +1,4 @@
-//! # Events 2 of 7: sending with `EventMapping`
+//! # Events 2 of 8: sending with `EventMapping`
 //!
 //! Nobody writes a list of what a thing sends. A thing holds **pieces** that say *when* an
 //! event is sent, as a button says `onclick: OnClick`. The one the library starts from is
@@ -39,7 +39,10 @@ Ding: { id };
 bell: Component: {
     id,
     steps: [Pressed | Ding; _],
-    ring:  EventMapping: { each: steps, send: match event { _: Pressed => Ding, _ => None } },
+    ring: EventMapping: {
+        each: steps,
+        send: match event { _: Pressed => Ding, _ => None },
+    },
     dings: [d for d: Ding in steps].len,
     view:  button: { onclick: Pressed, body: f"ring ({dings} dings)" },
 };

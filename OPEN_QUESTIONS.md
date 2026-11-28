@@ -4806,6 +4806,10 @@ id: Id }` names the things. Book: Structs, "Sameness and brands" and "Identity".
 
 ## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type`?
 
+*(Since question 95 was decided, 2026-11-28, a field nobody narrows holds its set: what this
+question says about fields that "cannot hold a set today" is about the book before that; the
+question of reading a set's description as data stands.)*
+
 **What it is.** Everything to the right of `:` is a set: `Int32`, `> 0`, `{ x: Int32 }`,
 `OnClick | OnKey`. A program can use a set (narrow by it, `match` on it) but cannot look at
 it: it cannot ask which alternatives `Ev` has, which fields `Point` writes, or which id (kind)
@@ -4972,7 +4976,7 @@ Nothing is on hold for it: `OrderedMap` is built and used narrowed.
 
 ---
 
-## 95. A field nothing narrows: one member not known yet, or the set itself? (raised 2026-11-27)
+## 95. A field nothing narrows: one member not known yet, or the set itself? (raised 2026-11-27; decided 2026-11-28 by the designer: the set itself; built)
 
 **What it is.** A field written with a set, and narrowed by nothing more:
 
@@ -5102,8 +5106,38 @@ who reads a definition. Reading 2 trades all three for not writing a default, an
 narrows, not only the fields that want it. (C) gives the `li: {}` behaviour exactly where it is
 asked for.
 
-**On hold:** the change asked for on 2026-11-27 (an un-narrowed field holds its set, `match`
-by containment). Nothing was changed in the evaluator or the book.
+**Decided (designer, 2026-11-28): the set itself.** "There is no such thing as 'not specified
+yet'"; "yes we need to do it". Built on branch `ev2-q95` as (B), with the rule for inputs made
+exact so that it is not a rule about who uses a definition:
+
+- **A field nobody narrows is its set.** A `match` takes the first arm whose pattern holds the
+  whole value, and `x is P` is `true` when all of `x` is in `P` (`none_given.out` is `""`; `(T:
+  { was: _, x: 3, w: x is was }).w` is `true`). A name read as a pattern is the set it holds
+  (`old is was`). A computation over a set is the set of what it gives; a field written from
+  another is the same set (`b: a`, so `a - b` is 0), and both are kept as what is left.
+- **Inputs are the fields a host narrows**: Rust, for what a struct it runs reads that the
+  program leaves a set (its fields, and the names and struct fields of the file it reads, as
+  before); the event runtime, for a list of events nobody narrows. What the compiler makes
+  for Rust is the struct narrowed by those values, worked out once for every value: a test
+  over an input is made as the program runs, as before, and generated Rust is unchanged. Read
+  in the program itself (another statement, the REPL), the same field is its set.
+- **Questions about a value's narrowings read each field nobody narrows as one member to
+  choose**: whether a struct has a value (some narrowing of its sets leaves one: "a struct
+  with an empty field is empty" asks it, so `cmp: { left: _, right: _, value: match … { …, _ =>
+  never } }` still has a value), whether a struct is in a struct set (`2.mul is Operator`),
+  and what is left of a struct for Rust (`:left`, which shows the run-time `match`).
+
+The consequences listed above, as built: `sign.word` read in the program is `"negative"`, while
+Rust's `sign` keeps the three-way test; a `match` that covers every member but holds the whole
+set in no arm has no value read on the set (`E-MATCH` where it is read, not where it is
+defined); a struct that combines with itself on a set (`fib.value` with `n` nobody narrows)
+stops as on values not known (`again`), with the set its statements say. Narrowing a struct
+recomputes its computed fields, so `given` is still a narrowing of `T`.
+
+In the evaluator: `Ev::reads_input`, `Ev::as_pattern`, `Ev::choosing`, and the memo key of a
+field worked out with a test that depends on the way it is read (`memo_key`,
+`depends_on_reading`); `book/src/compile-and-run-time/what-arrives-while-the-program-runs.md`
+states the rule.
 
 ---
 
@@ -6230,7 +6264,7 @@ itself (and so says its set).
    `EventMapping` and `Recurrence` by their definitions (the literal each is written with), as
    they found `On` and `Series`; `EventOnChange` is library code they know nothing of.
 
-## 121. `EventOnChange`'s `was` and `becomes`: a field nobody narrows as its whole set (raised 2026-11-28 on branch `ev2-names`; waits for question 95)
+## 121. `EventOnChange`'s `was` and `becomes`: a field nobody narrows as its whole set (raised 2026-11-28 on branch `ev2-names`; decided with question 95 and built 2026-11-28: (a))
 
 **What it is.** The designer's `EventOnChange` has two more fields:
 
@@ -6265,6 +6299,13 @@ rule, and is what `was`/`becomes` would be short for.
 
 **Recommendation: (c) now, (a) when question 95 is decided for reading 2.** The examples and
 the book are written with (c).
+
+**Built (2026-11-28, branch `ev2-q95`): (a).** Question 95 is decided for the set. The library's
+`EventOnChange` has `was: _` and `becomes: _`, and `fire` sends when `old` and `new` differ,
+`old is was` and `new is becomes`. The book's pages (State: "Watching values", "The outside
+world") and the evaluator's examples (`examples/events/04`, `05`, `07`) write `becomes: true`,
+`becomes: Open`; the programs the generator's targets are written for
+(`crates/graph/tests/programs/events/`) keep `send: match new { … }`, which still means the same.
 
 ## 122. `EventMapping`'s `event` before any event: worked out where `each` is known not empty? (raised 2026-11-28 on branch `ev2-names`)
 

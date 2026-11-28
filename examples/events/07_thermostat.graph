@@ -1,5 +1,5 @@
 // Generated from `07_thermostat.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 7 of 7: a thermostat with an alarm log
+//! # Events 7 of 8: a thermostat with an alarm log
 //!
 //! The pieces together. A thermostat is told the temperature wanted and the temperature
 //! read. Two `EventOnChange`s raise an alarm as the reading goes over a limit and as it
@@ -39,14 +39,16 @@ Alarm:  { id, text: Str, celsius: F64 };
 alarms: [Alarm; _];
 limit:  30f64;
 
-hot:     hall.reading > limit;
+hot: hall.reading > limit;
 too_hot: EventOnChange: {
-    value: hot,
-    send:  match new { true => Alarm: { to: alarms, text: "too hot", celsius: hall.reading }, _ => None },
+    value:   hot,
+    becomes: true,
+    send:    Alarm: { to: alarms, text: "too hot", celsius: hall.reading },
 };
 normal: EventOnChange: {
-    value: hot,
-    send:  match new { false => Alarm: { to: alarms, text: "normal", celsius: hall.reading }, _ => None },
+    value:   hot,
+    becomes: false,
+    send:    Alarm: { to: alarms, text: "normal", celsius: hall.reading },
 };
 
 //! ## Out to Rust

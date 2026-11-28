@@ -106,6 +106,7 @@ fn leftmost(e: &ast::Expr) -> &ast::Expr {
 pub struct Ctx {
     pub lenient: u32,
     pub residual: u32,
+    pub over_set: u32,
     pub declare: u32,
     pub active: Vec<(usize, String)>,
 }
@@ -206,6 +207,10 @@ pub struct Ev {
     pub lenient: u32,
     /// Above zero inside the arm of a `match` decided as the program runs.
     pub residual: u32,
+    /// Above zero inside the arm of a `match` decided over a set (an arm above it held only
+    /// part of the value, OPEN_QUESTIONS 95): a field of a definition asked again there is
+    /// asked of sets again, as inside a choice made as the program runs (`again`).
+    pub over_set: u32,
     /// The next `for` walks for a struct (`{ e for p in s }`): a set that can be listed is
     /// walked in any order there, since a struct's fields have none.
     pub walk_in_braces: bool,
@@ -396,6 +401,19 @@ pub struct Ev {
     /// Whether the program is being made into Rust (`lower.rs`): a value said to be `in` a
     /// list not known is then seen through the list's members only where its test is made.
     pub for_rust: bool,
+    /// Above zero while a question is asked of a value's narrowings rather than of the value
+    /// (OPEN_QUESTIONS 95): whether a struct has a value (some narrowing of its sets leaves
+    /// one, `strict.rs`), whether a struct is in a struct set (`fits_struct`), and what is
+    /// left of a value for Rust (`left.rs`, each field nobody narrows one value given later).
+    /// Every field nobody narrows is then one member to choose, not the set (`reads_input`),
+    /// and the fields worked out meanwhile are kept apart from their values (`memo_key`).
+    pub choosing: u32,
+    /// How many tests a field nobody narrows decides one way read as its set and another
+    /// read as one value given later have been met (`depends_on_reading`, `memo_key`).
+    pub mode_tests: u64,
+    /// The terms of the lists of events nobody narrows (`make_member`): inputs the event
+    /// runtime narrows, whoever reads them (`reads_input`).
+    pub input_terms: std::collections::HashSet<TermId>,
     /// How deep `twins.rs` is in structs given to structs.
     pub key_depth: u32,
     /// The event runtime's log, when this evaluator is kept for a run (`vol.rs`).
@@ -510,6 +528,7 @@ impl Ev {
             walk_in_braces: false,
             rule_refusals: HashMap::new(),
             residual: 0,
+            over_set: 0,
             declare: 0,
             active: vec![],
             in_kind: vec![],
@@ -581,6 +600,9 @@ impl Ev {
             listed_tested: false,
             listed_seen: Vec::new(),
             for_rust: false,
+            choosing: 0,
+            mode_tests: 0,
+            input_terms: std::collections::HashSet::new(),
             key_depth: 0,
             vol: Default::default(),
             ins: None,
@@ -907,6 +929,7 @@ impl Ev {
         Ctx {
             lenient: std::mem::take(&mut self.lenient),
             residual: std::mem::take(&mut self.residual),
+            over_set: std::mem::take(&mut self.over_set),
             declare: std::mem::take(&mut self.declare),
             active: std::mem::take(&mut self.active),
         }
@@ -914,6 +937,7 @@ impl Ev {
     pub fn restore(&mut self, c: Ctx) {
         self.lenient = c.lenient;
         self.residual = c.residual;
+        self.over_set = c.over_set;
         self.declare = c.declare;
         self.active = c.active;
     }
@@ -2638,7 +2662,7 @@ impl Ev {
         let made = StructV::new(pieces, None, &self.made);
         *made.place.borrow_mut() = copied_place;
         // a value the event runtime runs, one step ago: as it was then (`inputs.rs`)
-        if let (Some(c), Some(true)) = (&copied_struct, self.ins.as_ref().map(|i| !i.pasts.is_empty())) {
+        if let (Some(c), Some(true)) = (&copied_struct, self.ins.as_ref().map(|i| !i.pasts.is_empty() || i.finding.is_some())) {
             if let Some(was) = self.as_it_was(&made, c, &lit_rc.written)? {
                 return Ok(was);
             }
@@ -2757,12 +2781,17 @@ impl Ev {
             _ => {
                 // a list in `List` is kept by the list store, which answers its `len`
                 // (section 10, "Stores"): it is not unfolded one `rest` at a time
+                // a list of events nobody narrows is an input the event runtime narrows
+                let events = self.events_listed(&s)?.is_some();
                 let s = match self.every_list(&s)? {
                     Some(ls) => ls,
                     None => s,
                 };
                 let d = self.to_desc(&s);
                 let t = self.origin_term(&o, d);
+                if events {
+                    self.input_terms.insert(t);
+                }
                 self.view(t, s)?
             }
         })
@@ -3000,6 +3029,42 @@ impl Ev {
         r
     }
 
+    /// The key a field's value is kept under in its struct's memo when working it out met a
+    /// test that a field nobody narrows decides one way read as its set and another read as
+    /// one value given later (`depends_on_reading`): a key for each way to read (the set, in
+    /// the program; one member to choose, `choosing`, or an input, lowered for Rust, which
+    /// read alike). A value that met no such test is kept under the field's name, the same
+    /// for every way.
+    pub fn memo_key(&self, f: &str) -> String {
+        // (lowered for Rust, every field nobody narrows is read as one value given later, as
+        // inside `choosing`: the two read alike)
+        if self.choosing > 0 || self.for_rust {
+            format!("\u{1}{f}")
+        } else {
+            format!("\u{3}{f}")
+        }
+    }
+
+    /// Whether a test over the term `t` is decided one way for a set and another for a value
+    /// given later (`reads_input` depends on where it is asked): it reads a symbol that is not
+    /// a list of events. A field worked out with such a test is kept under the key of the way
+    /// it was read (`memo_key`); one worked out with none is the same either way, and is kept
+    /// under its name, for every way to read (`mode_tests`).
+    pub fn depends_on_reading(&self, t: TermId) -> bool {
+        let mut stack = vec![t];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) || self.input_terms.contains(&x) {
+                continue;
+            }
+            match &self.cx.terms[x as usize] {
+                Term::Sym(_) | Term::Port(_) | Term::Param(..) => return true,
+                other => stack.extend(other.children()),
+            }
+        }
+        false
+    }
+
     fn field_of_struct(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
         if !sv.has(f) {
             // a name no one gave, under a rule: what the rule says such a field is, not
@@ -3023,12 +3088,25 @@ impl Ev {
         }
         // (the slot looked at is let go before anything is worked out: a field being worked
         // out, read again, works its statements out, which may fill other fields of `sv`)
-        let busy = match sv.memo.borrow().get(f) {
-            Some(Slot::Done(v)) => return Ok(v.clone()),
-            Some(Slot::Failed(e)) => return Err(e.clone()),
-            Some(Slot::Busy) => true,
-            None => false,
+        let mk = self.memo_key(f);
+        let busy = {
+            let memo = sv.memo.borrow();
+            let (slot, own) = match memo.get(&mk) {
+                Some(x) => (Some(x), true),
+                None => (memo.get(f), false),
+            };
+            // (a value kept for this way to read only says so to what reads it, `mode_tests`)
+            if own && !matches!(slot, Some(Slot::Busy)) {
+                self.mode_tests += 1;
+            }
+            match slot {
+                Some(Slot::Done(v)) => return Ok(v.clone()),
+                Some(Slot::Failed(e)) => return Err(e.clone()),
+                Some(Slot::Busy) => true,
+                None => false,
+            }
         };
+        let tests_before = self.mode_tests;
         // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
         // itself": a field whose value needs itself has none. When its other statements (those
         // not being worked out) give it a known value, that is its value.
@@ -3063,7 +3141,7 @@ impl Ev {
                 _ => None,
             })
             .collect();
-        let again = self.residual > 0
+        let again = (self.residual > 0 || self.over_set > 0)
             && keys
                 .iter()
                 .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && f2 == f))
@@ -3089,7 +3167,7 @@ impl Ev {
         // each computed field is in instead (`again`, `self_call`).
         let mentions_itself = again
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
-        sv.memo.borrow_mut().insert(f.to_string(), Slot::Busy);
+        sv.memo.borrow_mut().insert(mk.clone(), Slot::Busy);
         self.lenient += 1;
         for k in &keys {
             self.active.push((*k, f.to_string()));
@@ -3131,13 +3209,20 @@ impl Ev {
                 // the error is the field's answer, kept as a value is (otherwise each place
                 // that asks, and catches it, works the field out again, and a chain of
                 // such fields is worked out a number of times that grows with its length);
-                // going too deep is not kept: it depends on how deep the question was asked
-                if e.code == "E-DEPTH" {
-                    sv.memo.borrow_mut().remove(f);
-                } else {
+                // going too deep is not kept: it depends on how deep the question was asked;
+                // a value the runtime has not found yet is kept only while it looks
+                // (`inputs.rs`, `as_it_was`)
+                sv.memo.borrow_mut().remove(&mk);
+                if e.code != "E-DEPTH" {
+                    let key = if self.mode_tests != tests_before { mk.clone() } else { f.to_string() };
+                    if e.code == super::inputs::PENDING {
+                        if let Some(ins) = self.ins.as_mut() {
+                            ins.waiting.push((Rc::downgrade(sv), key.clone()));
+                        }
+                    }
                     sv.memo
                         .borrow_mut()
-                        .insert(f.to_string(), Slot::Failed(e.clone()));
+                        .insert(key, Slot::Failed(e.clone()));
                 }
                 return Err(e);
             }
@@ -3189,11 +3274,14 @@ impl Ev {
         if let Some(p) = parent {
             self.place_at(&v, || format!("{} → {f}", p.name));
         }
-        sv.memo
-            .borrow_mut()
-            .insert(f.to_string(), Slot::Done(v.clone()));
+        let key = if self.mode_tests != tests_before { mk.clone() } else { f.to_string() };
+        {
+            let mut memo = sv.memo.borrow_mut();
+            memo.remove(&mk);
+            memo.insert(key.clone(), Slot::Done(v.clone()));
+        }
         if self.arm_scopes > 0 {
-            self.arm_memo.push((Rc::downgrade(sv), f.to_string()));
+            self.arm_memo.push((Rc::downgrade(sv), key));
         }
         Ok(v)
     }
@@ -4404,6 +4492,71 @@ impl Ev {
         }
         let Some(er) = &self.export_reads else { return false };
         er.made_insts.contains(&t) && !er.struct_values.iter().any(|sv| sv.inst.get() == Some(t))
+    }
+
+    /// Whether the term `t` reads an input: a value the host narrows to one value when it
+    /// runs the program (book, "Inputs"; OPEN_QUESTIONS 95). A field nobody narrows is its
+    /// set; the host narrows two kinds of them:
+    ///
+    /// - a list of events nobody narrows, which the event runtime gives every event sent to
+    ///   it (`input_terms`, read where it is, by any statement);
+    /// - while the program is lowered for Rust, what the struct being lowered reads that the
+    ///   program leaves a set: its fields, and the names and struct fields of the file it
+    ///   reads (every field nobody narrows then).
+    ///
+    /// Inside the question whether a struct has a value, or is in a struct set (`choosing`),
+    /// every field nobody narrows is one member to choose. A test over a term that reads no
+    /// input is decided by containment (`eval_match`).
+    pub fn reads_input(&self, t: TermId) -> bool {
+        if self.choosing > 0 || self.for_rust {
+            return true;
+        }
+        let mut stack = vec![t];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            if self.input_terms.contains(&x) {
+                return true;
+            }
+            stack.extend(self.cx.terms[x as usize].children());
+        }
+        false
+    }
+
+    /// Why a value worked out from what is not one value is not one value: it waits for an
+    /// input (a value the host gives as the program runs), or it is worked out from a field
+    /// nobody narrows, which is its set (OPEN_QUESTIONS 95).
+    pub fn not_one_value(&self, v: &V) -> &'static str {
+        let t = match v {
+            V::Res(t, _) | V::Choice(t, ..) | V::Guarded(t, _) => Some(*t),
+            _ => None,
+        };
+        if t.is_some_and(|t| self.reads_input(t)) {
+            "this is not known when compiling: it waits for a value that arrives while the program runs"
+        } else {
+            "this is a set of many values, not one value: it is worked out from a field nobody narrows, which is its whole set"
+        }
+    }
+
+    /// A value read as a pattern (`old is was`): a field nobody narrows, read as one, is its
+    /// set (OPEN_QUESTIONS 95). The evaluator keeps such a field as a symbol in its set, so
+    /// that a field written from it is that same set (`b: a`); as a pattern it is the set.
+    pub fn as_pattern(&mut self, s: V) -> V {
+        if let V::Res(t, set) = &s {
+            let mut root = *t;
+            while let Term::Field(b, _) = &self.cx.terms[root as usize] {
+                root = *b;
+            }
+            if matches!(self.cx.terms[root as usize], Term::Sym(_)) && !self.input_terms.contains(&root) {
+                self.mode_tests += 1;
+                if !self.reads_input(*t) {
+                    return (**set).clone();
+                }
+            }
+        }
+        s
     }
 
     /// The name of the file whose value is a set of maps of the symbol `t`

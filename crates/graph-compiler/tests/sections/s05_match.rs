@@ -358,8 +358,9 @@ fn field_of_anything_cannot_be_read() {
 }
 
 // ---------------------------------------------------------------------------------------
-// A field nothing narrows (OPEN_QUESTIONS #95): one member not known yet (the book now), or
-// the set itself, chosen between by containment (the designer's sentence of 2026-11-27)
+// A field nothing narrows is its set (OPEN_QUESTIONS #95, decided 2026-11-28): a `match`
+// takes the first arm whose pattern holds the whole value. What Rust is left with, where
+// each field nobody narrows is an input it gives, is still the test made as the program runs.
 // ---------------------------------------------------------------------------------------
 
 const OPTIONAL_BODY: &str = "\
@@ -368,18 +369,18 @@ given:      T: { body: \"milk\" };
 none_given: T: {};
 ";
 
-/// The book now: a field written with a set holds one member of it, not known yet, so a
-/// `match` on it is left for when it is known, and its set is what each arm may give.
+/// Run from Rust, the field is an input: one value Rust gives, so what is left is the test
+/// made as the program runs, and its set is what each arm may give.
 #[test]
-fn a_field_nothing_narrows_is_one_member_not_known_yet() {
+fn a_field_nothing_narrows_is_an_input_to_rust() {
     shows(OPTIONAL_BODY, "given.out", "\"milk\"");
-    assert_eq!(type_of(OPTIONAL_BODY, "none_given.out"), "Str | \"\"");
+    let left = program(OPTIONAL_BODY).what_is_left("T").unwrap();
+    assert!(left.contains("match (body is Str)"), "{left}");
 }
 
 /// The designer's reading (OPEN_QUESTIONS #95, option B): the field holds its set, and the
 /// first arm that holds the whole set is taken.
 #[test]
-#[ignore = "OPEN_QUESTIONS #95: a field nothing narrows holds its set, and `match` chooses by containment"]
 fn a_field_nothing_narrows_holds_its_set() {
     shows(OPTIONAL_BODY, "given.out", "\"milk\"");
     shows(OPTIONAL_BODY, "none_given.out", "\"\"");
@@ -419,10 +420,12 @@ fn a_field_nothing_narrows_holds_its_set() {
         "m.w",
         "\"tea\"",
     );
-    shows(
-        "N: { v: Str | None, w: match v { b: Str => b, _ => \"\" } };\n\
-         n: N: { v: Str };",
-        "n.w",
-        "Str",
+    assert_eq!(
+        type_of(
+            "N: { v: Str | None, w: match v { b: Str => b, _ => \"\" } };\n\
+             n: N: { v: Str };",
+            "n.w"
+        ),
+        "Str"
     );
 }

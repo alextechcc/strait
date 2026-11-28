@@ -15,10 +15,7 @@ Viewer: Component: {
     steps: [Open | ReadCompleted | ReadFailed; _],
     read: EventMapping: {
         each: steps,
-        send: match event {
-            o: Open => Read: { to: files, path: o.value },
-            _       => None,
-        },
+        send: match event { o: Open => Read: { to: files, path: o.value }, _ => None },
     },
     shown: match steps {
         [o: Open, ..]          => f"loading {o.value}",

@@ -308,11 +308,10 @@ impl Ev {
                     None => err("E-NOT-KNOWN", span, "this list is not known when compiling"),
                 },
             },
-            V::Res(..) | V::Choice(..) => err(
-                "E-NOT-KNOWN",
-                span,
-                "this is not known when compiling: it waits for a value that arrives while the program runs",
-            ),
+            V::Res(..) | V::Choice(..) => {
+                let why = self.not_one_value(v);
+                err("E-NOT-KNOWN", span, why)
+            }
             V::Union(alts) => {
                 // when the program runs every value used is one value (section 6)
                 if let Some(why) = self.two_answers.get(&(std::rc::Rc::as_ptr(alts) as usize)) {

@@ -1614,6 +1614,30 @@ fn state_program(paths: &[&str]) -> String {
     out
 }
 
+/// The rates on the sending page (`quiet`, `at_most`, `in_groups_of`), run on the runtime:
+/// the clock's `Tick` answers the newest `After`.
+#[test]
+fn the_rates_on_the_sending_page_run() {
+    use graph_compiler::book::events::App;
+    let src = state_program(&["state/senders.md"]);
+    let (mut a, _) = App::new(&src).unwrap_or_else(|e| panic!("{e}\n{src}"));
+    let texts = |s: Vec<graph_compiler::book::events::Sent>| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let mut after = None;
+    for t in ["a", "ap", "app"] {
+        let out = a.handle_into("typed", &format!("Typed: {{ text: {t:?} }}")).unwrap();
+        assert_eq!(texts(out.clone()), vec!["After: { to: clock, ms: 300 }"]);
+        after = out.into_iter().next();
+    }
+    assert_eq!(texts(a.reply(&after.unwrap(), "Tick").unwrap()), vec!["Query: { to: finder, text: \"app\" }"]);
+    let moves: Vec<usize> = [0, 20, 50, 80, 101].iter().map(|t| a.handle_into("pointer", &format!("Moved: {{ x: 1, y: 2, time_ms: {t} }}")).unwrap().len()).collect();
+    assert_eq!(moves, vec![1, 0, 1, 0, 1]);
+    for c in [1, 2, 6, 4] {
+        a.handle_into("samples", &format!("Sample: {{ celsius: {c} }}")).unwrap();
+    }
+    assert_eq!(a.show("[t.celsius for t in totals]").unwrap(), "[9]");
+    assert_eq!(a.show("summed.events.len").unwrap(), "3");
+}
+
 #[test]
 fn the_state_chapter_runs() {
     use graph_compiler::book::events::App;
@@ -1675,7 +1699,8 @@ fn the_state_chapter_runs() {
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Push: { to: back_door }");
     assert_eq!(a.show("[[m.old, m.new] for m in notices.reversed]").unwrap(), "[[None, Closed], [Closed, Open]]");
-    assert_eq!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }"), vec!["TooHot: { to: pager }"]);
+    // (`too_hot` and `heat` each send one)
+    assert_eq!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }"), vec!["TooHot: { to: pager }", "TooHot: { to: pager }"]);
     assert!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }").is_empty());
     // the outside world: a timer while the door is open, a client
     let (mut a, first) = start(&["state/machines.md", "state/the-outside-world.md"]);

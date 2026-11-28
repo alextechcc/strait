@@ -33,19 +33,18 @@ measured: EventMapping: {
 };
 
 above: EventOnChange: {
-    value: monitor.smooth > limit,
-    send:  match new {
-        true => Log: {
-            to:      console,
-            level:   "warn",
-            message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-        },
-        _ => None,
+    value:   monitor.smooth > limit,
+    becomes: true,
+    send: Log: {
+        to:      console,
+        level:   "warn",
+        message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
     },
 };
 below: EventOnChange: {
-    value: monitor.smooth > limit,
-    send:  match new { false => Log: { to: console, level: "info", message: "pressure is below the limit" }, _ => None },
+    value:   monitor.smooth > limit,
+    becomes: false,
+    send:    Log: { to: console, level: "info", message: "pressure is below the limit" },
 };
 ```
 

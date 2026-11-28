@@ -62,8 +62,12 @@ fn one_of_some_names_is_the_union_of_their_fields() {
 
 #[test]
 fn a_name_chosen_as_the_program_runs_reads_the_field_it_names() {
+    // (read with `c` nobody narrows, `w` has no value: no arm holds the whole of `Bool`,
+    // OPEN_QUESTIONS 95; for Rust `c` is an input and the arm is chosen as the program runs)
     let src = "s: { a: 1, b: 2 };\nf: { c: Bool, v: s[match c { true => \"a\", false => \"b\" }] };\nw: f.v;";
-    assert_eq!(type_of(src, "w"), "1 | 2");
+    assert_eq!(source(src).evaluate().err().map(|e| e.code), Some("E-MATCH"));
+    let left = program("s: { a: 1, b: 2 };\nf: { c: Bool, v: s[match c { true => \"a\", false => \"b\" }] };").what_is_left("f").unwrap();
+    assert!(left.contains("match c"), "{left}");
     shows(
         "s: { a: 1, b: 2 };\nf: { c: Bool, v: s[match c { true => \"a\", false => \"b\" }] };\nw: (f: { c: false }).v;",
         "w",
@@ -94,7 +98,9 @@ fn any_text_must_be_narrowed_first() {
     assert!(e.help.as_deref().is_some_and(|h| h.contains("`get`")), "{e:?}");
     // narrowed with a `match`, as a position is
     let src = with("f: { k: Str, v: match k { n: (\"x\" | \"y\") => point[n], _ => 0 } };\nw: f.v;");
-    assert_eq!(type_of(&src, "w"), "3 | 4 | 0");
+    // (a field nobody narrows is its set, OPEN_QUESTIONS 95: no arm but the last holds all
+    // of `Str`)
+    assert_eq!(type_of(&src, "w"), "0");
     shows(
         &with("f: { k: Str, v: match k { n: (\"x\" | \"y\") => point[n], _ => 0 } };\nw: (f: { k: \"q\" }).v;"),
         "w",

@@ -83,6 +83,18 @@ impl Ev {
                 if self.cx.prove(c) == V3::Yes {
                     return Ok(V::Struct(sv));
                 }
+                // whether it is empty depends only on sets (fields nobody narrows, no input,
+                // OPEN_QUESTIONS 95): it has a value when some narrowing of them leaves one
+                if self.depends_on_reading(c) {
+                    self.mode_tests += 1;
+                }
+                if !self.reads_input(c) {
+                    if self.cx.prove(c) == V3::No {
+                        self.empty_needed::<()>(span, "this struct has no value: no narrowing of its sets leaves one")?;
+                        return Ok(V::Never);
+                    }
+                    return Ok(V::Struct(sv));
+                }
                 if self.lenient > 0 {
                     return Ok(guard(c, V::Struct(sv)));
                 }
@@ -240,9 +252,12 @@ impl Ev {
         self.checking.push(keys);
         self.checking_structs.push(sv.clone());
         self.vol_push();
+        // (whether some narrowing of its sets leaves a value: `choosing`)
+        self.choosing += 1;
         let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || {
             self.struct_state_inner(sv, span)
         });
+        self.choosing -= 1;
         if self.vol_pop() {
             sv.state_read_log.set(true);
         }
@@ -306,9 +321,10 @@ impl Ev {
             self.depth_limit = saved;
             let st = match r {
                 Ok(x) => x,
-                // not built yet, or worked out without end (a struct that combines with
-                // itself on values not known, section 8): not decided here
-                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" => continue,
+                // not built yet, worked out without end (a struct that combines with
+                // itself on values not known, section 8), or a value the runtime has not
+                // found yet (`inputs.rs`): not decided here
+                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" || e.code == super::inputs::PENDING => continue,
                 Err(e) => return Err(e),
             };
             let (v, st) = st;

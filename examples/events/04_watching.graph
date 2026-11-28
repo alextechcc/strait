@@ -1,11 +1,12 @@
 // Generated from `04_watching.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 4 of 7: watching values
+//! # Events 4 of 8: watching values
 //!
 //! The program never says *when* something happens. What should hold for a while is
 //! written as a plain value, and a piece looks at it after each run: `EventOnChange` sends
-//! its `send` each time a value changes, worked out with what it was (`old`) and what it is
-//! (`new`), so it can say which changes matter. It is written on `EventMapping` and `Recurrence`
-//! in the library. (Book: State, "Watching values".)
+//! its `send` each time a value changes from something in `was` into something in `becomes`
+//! (left out, each is every value), worked out with what it was (`old`) and what it is
+//! (`new`). It is written on `EventMapping` and `Recurrence` in the library. (Book: State,
+//! "Watching values".)
 
 include "../../crates/graph-html/html.graph";
 
@@ -32,7 +33,7 @@ room: Component: {
 //!
 //! `room.temperature > 22` is a plain value, true or false, and knows nothing about
 //! sending. An `EventOnChange` looks at it after each run, and sends `TooHot` to the alarm
-//! each time it changes and is now true.
+//! each time it changes and becomes true.
 
 TooHot: { id };
 
@@ -42,7 +43,7 @@ alarm: Component: {
     view:  p: { body: f"too hot {steps.len} times" },
 };
 hot:     room.temperature > 22;
-too_hot: EventOnChange: { value: hot, send: match new { true => TooHot: { to: alarm }, _ => None } };
+too_hot: EventOnChange: { value: hot, becomes: true, send: TooHot: { to: alarm } };
 
 //! ## Every change
 //!
@@ -52,7 +53,10 @@ too_hot: EventOnChange: { value: hot, send: match new { true => TooHot: { to: al
 
 Changed: { id, old: Int | None, new: Int };
 changes: [Changed; _];
-watch:   EventOnChange: { value: room.temperature, send: Changed: { to: changes, old, new } };
+watch: EventOnChange: {
+    value: room.temperature,
+    send:  Changed: { to: changes, old, new },
+};
 
 log: Component: { view: ul: { body: [
     li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }

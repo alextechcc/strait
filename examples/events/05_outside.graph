@@ -1,5 +1,5 @@
 // Generated from `05_outside.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 5 of 7: the outside world
+//! # Events 5 of 8: the outside world
 //!
 //! Files, the clock and the browser are things outside the program, addressed like any
 //! thing: `files`, `clock`, `browser`. A request is an event sent to one of them, and the
@@ -25,10 +25,7 @@ viewer: Component: {
     steps: [Load | ReadCompleted | ReadFailed; _],
     read: EventMapping: {
         each: steps,
-        send: match event {
-            l: Load => Read: { to: files, path: l.value },
-            _       => None,
-        },
+        send: match event { l: Load => Read: { to: files, path: l.value }, _ => None },
     },
     shown: match steps {
         [l: Load, ..]          => f"loading {l.value}",
@@ -67,14 +64,16 @@ Garage: Recurrence: Component: {
         },
     },
     start_timer: EventOnChange: {
-        value: state,
-        send:  match new { Open => StartTimer: { to: clock, every_ms: 1000 }, _ => None },
+        value:   state,
+        becomes: Open,
+        send:    StartTimer: { to: clock, every_ms: 1000 },
     },
     stop_timer: EventOnChange: {
-        value: state,
-        send:  match new { Closed => StopTimer: { to: clock }, _ => None },
+        value:   state,
+        becomes: Closed,
+        send:    StopTimer: { to: clock },
     },
-    seconds:    [t for t: Tick in steps].len,
+    seconds: [t for t: Tick in steps].len,
     view: p: { body: [
         button: { onclick: Push, body: "push" },
         f" open for {seconds} s in all",

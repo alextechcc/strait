@@ -26,9 +26,11 @@ const EXAMPLES = [
   }],
   ["ev-on", "h2", async (f, see) => {
     await f.locator("button", { hasText: "+1 point" }).click();
-    await see("1 points", "the bonus's On sends the score one Point");
+    await see("1 points", "the bonus's EventMapping sends the score one Point");
     await f.locator("button", { hasText: "ring" }).click();
-    await see("ring (2 dings)", "the bell sends itself two Dings");
+    await see("ring (1 dings)", "a press of the bell sends the bell one Ding");
+    await f.locator("button", { hasText: "ring" }).click();
+    await see("ring (2 dings)", "each press one Ding, and a Ding sends nothing");
   }],
   ["ev-series", "button", async (f, see) => {
     await f.locator("button", { hasText: "push" }).first().click();
