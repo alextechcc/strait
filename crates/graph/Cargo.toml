@@ -33,8 +33,3 @@ proc-macro2.workspace = true
 [[example]]
 name = "sensor"
 required-features = ["events-app"]
-
-
-[[example]]
-name = "tour_rust"
-required-features = ["events-app"]
