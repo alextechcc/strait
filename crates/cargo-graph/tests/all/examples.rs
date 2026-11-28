@@ -59,8 +59,6 @@ const WAITING: &[(&str, &str)] = &[
     // programs on `EventHandler` that run on the runtime (`graph/tests/all/event_examples.rs`)
     // but that the lint, checking them with no event, stops on
     ("crates/graph-web/examples/todomvc.graph", "builds and lints; asked its values in a REPL with no event, the REPL's stack overflows"),
-    ("examples/events/08_rate.graph", "E-NEVER and E-UNSUPPORTED in the rates: `Throttle` walks a whole `Recurrence` history over a list given while running (slices at run-time positions), `Batch` a range ending at `(len - len % n) / n`"),
-    ("crates/graph/examples/state/viewer.graph", "E-NO-FIELD `first` in html.graph's `joined_texts`: asked again inside an arm chosen as the program runs, it is a template over a list in `List`, and a list pattern reads `first` of it"),
     ("examples/tour/10_rust.graph", "W-UNUSED: `to` added to `Shown` (the runtime reads an event's `to`; the lint of a file that exports does not see it)"),
 ];
 

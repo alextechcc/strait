@@ -38,14 +38,20 @@ Work that is decided and waiting to be built. Open design questions go in
   - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
     whole `history` out (get_field checks every field is not empty): `kept_agrees`' keyed rows read
     `todos.view.html` instead of `page.view.html`.
-  - The lint (`cargo graph lint`, no event) stops on four event examples the runtime runs
+  - The lint (`cargo graph lint`, no event) stops on two event examples the runtime runs
     (cargo-graph's `examples.rs` WAITING; 05, 07 and `state/counter` build since `receive`
-    names `None` itself, branch `ev-none`): 08's rates need a whole `Recurrence` history walked
-    over a list given while running (slices at run-time positions) and `Batch`'s range end
-    `(len - len % n) / n` known whole; `state/viewer`'s `joined_texts`, asked again inside an
-    arm chosen as the program runs, is a template over a list in `List` whose list patterns
-    read `first`; the tour's `W-UNUSED` on an event's `to`; TodoMVC's REPL check overflows its
-    stack. `receive`'s tie to `steps` is the evaluator's and the runtime's, not written in
+    names `None` itself, branch `ev-none`; 08 and `state/viewer` since parts of a list at
+    run-time positions and list patterns on a list in a set, branch `eval-lists`): the tour's
+    `W-UNUSED` on an event's `to`; TodoMVC's REPL check overflows its stack.
+  - Left by `eval-lists` (IMPLEMENTATION_LOG): the Rust of a part at run-time positions is
+    `xs.as_slice()[a..b].to_vec()` copied into the output type, each end cut with an
+    `if a <= n { a } else { n }` (a target first: `a.min(n)`, and the part lent as `&xs[a..b]`
+    where the output can be a slice); `(len - len % n) / n` is whole but the generator still
+    refuses "exact division at run time" for it (a whole quotient is Rust's `/`); a part whose
+    end may be below 0 or not whole is "not built" (its value is none there, as for a written
+    end, which needs the prover to see such facts as `ends_with` giving `len >= 1`); top-level
+    inputs (`xs: [Int64; _];` at the top of a file) are sets, not symbols, so `xs[a..b]` and
+    `xs[a]` there are still not built. `receive`'s tie to `steps` is the evaluator's and the runtime's, not written in
     `events.graph` (OPEN_QUESTIONS 126, decided (a): said in words, the runtime narrows `receive` as a host narrows an input).
   - A `Changed`'s `old` and `new` are `_` in the library, so the page's handler is checked with
     `inside_changes` over any lists (`nodes_of` of `_`); with `new` in the set its `of` is in,

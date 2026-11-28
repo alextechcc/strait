@@ -30,7 +30,9 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 - [ ] The keep policy: history memory (TodoMVC ~8 MB a click); `history` in the recursive
   form.
 - [~] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
-  of a list given while running (`state/viewer`); branch `eval-lists`.
+  of a list given while running (`state/viewer`); branch `eval-lists`: built, 08 and
+  `state/viewer` lint clean; left: the generated Rust of such slices (`.min`, `&xs[a..b]`, a
+  whole quotient's `/`), TODO.md.
 - [ ] `Changed`'s `old`/`new` narrowed so a page patches a text node, never adds/removes it.
 - [ ] `cargo graph lint` accepts the 7 examples that run; the TodoMVC and events browser
   suites confirmed.

@@ -596,9 +596,10 @@ impl Ev {
         };
         let lo = end(self, from, zero)?;
         let hi = end(self, to, len)?;
-        // a part whose end is before its start: none of its positions
+        // a part whose end is before its start: none of its positions (a start is at most
+        // the list's end, as it was cut there)
         let ordered = self.cx.term(Term::Prim(Op::Le, vec![lo, hi]), d.clone());
-        let hi = if self.prove_in_arm(ordered) == V3::Yes {
+        let hi = if hi == len || self.prove_in_arm(ordered) == V3::Yes {
             hi
         } else {
             self.cx.select(ordered, hi, lo, ld.clone())
