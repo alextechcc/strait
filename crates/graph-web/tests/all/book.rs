@@ -62,7 +62,7 @@ fn an_include_is_resolved() {
     assert!(!text.contains("{{#include"), "the include is replaced");
     // the library is the prelude and the event system, each whole on the page
     for file in [
-        include_str!("../../../graph-compiler/src/book/prelude.graph"),
+        include_str!("../../../graph-compiler/src/book/graphlang.graph"),
         include_str!("../../../graph-compiler/src/book/events.graph"),
     ] {
         assert!(text.contains(file.trim()), "the library's whole text is in the page");

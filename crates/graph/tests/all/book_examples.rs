@@ -1710,7 +1710,7 @@ fn s15_the_reactive_page_is_the_example_and_builds() {
         &[
             include_str!("../../examples/reactive_page/page.graph"),
             include_str!("../../../graph-html/html.graph"),
-            include_str!("../../../graph-compiler/src/book/prelude.graph"),
+            include_str!("../../../graph-compiler/src/book/graphlang.graph"),
         ],
     );
     // through the Rust boundary, which reads its `export` lines as `graph!` does

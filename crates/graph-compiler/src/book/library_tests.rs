@@ -220,6 +220,8 @@ fn the_names_every_program_sees_are_frozen() {
         "Address", "Arrived", "ConditionChanged", "Connected", "Event", "Handling", "Hearing", "Init", "Machine",
         "Receiver", "Sender", "Start", "Topic", "Watch", "When", "browser", "clock", "events",
         "files",
+        // the program and the postlude (`graphlang.graph`)
+        "Keeping", "Memoize", "Recompute", "main", "postlude",
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();

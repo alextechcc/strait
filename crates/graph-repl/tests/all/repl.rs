@@ -370,7 +370,8 @@ fn completes_and_answers_in_the_holes_of_a_text() {
     ] {
         assert_eq!(r.complete(line, line.len()).1, ["width"], "{line}");
     }
-    assert_eq!(r.complete("f\"{a} {p", 8).1, Vec::<String>::new());
+    // (`p` itself is written whole; the library's `postlude` is the one other name)
+    assert_eq!(r.complete("f\"{a} {p", 8).1, ["postlude"]);
     assert!(r
         .complete("f\"{a} {spl", 10)
         .1
