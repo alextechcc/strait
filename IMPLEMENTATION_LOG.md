@@ -4335,3 +4335,60 @@ Run: graph-compiler lib and sections, graph-repl, graph-html, graph's `book_exam
 **Book**: Match (the rule, with `sign` and `clamp`; coverage; `is` on a set), Given and computed
 fields (`Note`), What arrives while the program runs (`clamp`). OPEN_QUESTIONS 95 amended, 123
 records the decision.
+
+## 2026-11-28 — The Rust side of `EventHandler`: typed In by path, Outputs callbacks, hosts (branch `he-rust`)
+
+Built against the design of the day (TODO.md "HandleEvents" — named `EventHandler` —, "Out
+lists, and callbacks"; `Changed: { of }` in a `receive` in place of watchers; `runs`, `Start`
+gone) and he-core's library as it stood (its `events.graph` used locally, not committed here).
+
+- **Targets first** (`graph-codegen/tests/targets/events/`, README "Targets for `EventHandler`,
+  `Changed` and hosts", rules H1–H9): every target on `EventHandler` (`receive`, `send`,
+  `received`, `history`); `In` by path carrying the kind's struct (a unit struct for a kind
+  with no fields: `In::Counter(OnClick)`); `trait Outputs` with one method per kind sent
+  outside (`fn reply(&mut self, to: Entity, e: Reply)` when the `to` is chosen at run time),
+  `enum Out` and `impl<F: FnMut(Out)> Outputs for F` (and `impl Outputs for ()` when empty:
+  `Fn*` traits are fundamental, so the two impls do not overlap); `pub const fn new()`; the
+  first look before any event (`old: None`) is `start(&mut self, out)` (timer, alarm, knob).
+  New: `page.rs` (`impl graph_html::BrowserApp`: `LISTEN`, the routing `match (at, event)`,
+  commands to the host's sink, `Milestone` to the user's `Outputs`; elements as things with
+  `data-at` paths) and `knob.rs` (a device library's host, `knob::DeviceApp`, the same shape).
+- **Runtime and html**: `graph_runtime::host` (`Step` — a name or a key —, `Listen` — path
+  with `None` for a key, kind, tests, fields read —, `read_path` against `LISTEN`);
+  `graph_html::app` (`BrowserApp<O = ()>` with `LISTEN`, `start`, `browser(at, event,
+  commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O)`; the library's kinds
+  `Click`, `Input`, `Change`, `KeyDown`, `Submit`, `DblClick`, `FocusOut`, `Connected` with
+  `Target { value, checked }` at the crate root; `reported` reads `{ at, type, fields }` keeping
+  only the fields `LISTEN` names; `serve(app, addr)` / `serve_with(app, addr, outputs)`, one
+  loop on `std::net`, the page as server-sent commands, a browser that connects handed in at
+  `[connected]` and answered alone; `listen.js`, one listener per kind listed, the key tests
+  in the browser). `examples/page_app.rs` serves the page target with a pager of its own;
+  `tests/browser/serve.mjs` passes (11 checks).
+- **Generator** (`events.rs`): reads `EventHandler` by its literal as the runtime does — a
+  handler's `received` nobody narrows is its input, of the kinds its `receive` names (a
+  `Changed` part is delivered inside, no part of `In`); `receive` is the step's event (`None`
+  before any), a `match` on it kept as each arrives; `steps` is `received` (or the list it is
+  narrowed to); a handler with `send` sends at each step; rates as before, the quiet rate's
+  `Tick` back into `In::<handler>(Tick)`. `Changed: { of: v }`: `v` worked out now and at the
+  start of `handle` (nothing stored), the change delivered straight into the handler as one
+  event, or one arm per value where its `send` tests them (`Changed: { new: Open }`), a `Bool`
+  that matters one way written `became`; the first look in `new()`/`start()`. Hosts: a library's
+  `Host` declaration makes its kinds and named sets the crate's types (paths written relative,
+  so an extern crate or a local module both resolve); a command to a host's thing goes to the
+  host's sink with the thing's path; `handle`/`start` take each host's sink before `out`; `impl
+  #rust<O> for App` with `LISTEN` and the routing. Also: a count is one per input (a watch and
+  the walk reaching it two ways kept it twice), a small start literal takes the events'
+  `Int32`, operands parenthesised only when they are operations.
+- **Tests**: targets 27 (`ev_`), runner cells (the Events cell keeps `App::new()` and collects
+  what `handle` sends), graph-runtime `host`, graph-html `app`; `targets_compare`'s `ev_` (13,
+  panel and knob added; ratios 0.81–1.15) pass on he-core's library; `events_agree` rewritten
+  to the new interface with a knob case (generated against target through `DeviceApp`).
+- **Not built**: things made while running and nested things (`todos.rs`; the page's
+  `counter → plus`, `todos → rows → k → done_box`); the page itself: he-core's `html.graph`
+  keeps handlers (`onclick: Toggle`) and a `BrowserPage` that watches parts at DOM positions, so
+  the generator has nothing yet to lower to `page.rs` (elements as things, design option D+E,
+  is the designer's open call); a host's nested fields in `LISTEN` (`target.value`: one level
+  is recorded) and the `only` tests from a narrowed `receive`; two hosts in one program; the
+  evaluator treating a command to a host's thing as outside (knob's agreement is generated
+  against target only); the hosts that run the evaluator (`cargo graph run`, `graph_html::run`,
+  htmx-demo, the REPL's page runtime) wait on he-core's runtime API.

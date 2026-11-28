@@ -2535,7 +2535,7 @@ impl<'a> L<'a> {
     /// A kind's Rust type: its struct, or the crate's type of a host's kind.
     fn kind_path(&self, k: usize) -> TokenStream {
         match &self.m.kinds[k].rust {
-            Some(p) => syn::parse_str::<syn::Path>(p).map(|p| quote!(::#p)).unwrap_or_else(|_| quote!(())),
+            Some(p) => syn::parse_str::<syn::Path>(p).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(())),
             None => {
                 let n = format_ident!("{}", self.m.kinds[k].name);
                 quote!(#n)
@@ -2547,7 +2547,7 @@ impl<'a> L<'a> {
     fn enum_path(&self, x: usize) -> TokenStream {
         let ke = self.kind_enums.borrow();
         match &ke[x].external {
-            Some(p) => syn::parse_str::<syn::Path>(p).map(|p| quote!(::#p)).unwrap_or_else(|_| quote!(())),
+            Some(p) => syn::parse_str::<syn::Path>(p).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(())),
             None => {
                 let n = format_ident!("{}", ke[x].name);
                 quote!(#n)
@@ -4241,7 +4241,7 @@ impl<'a> L<'a> {
             .filter(|&h| self.hosts_used.borrow().contains(&h) || self.inputs.borrow().iter().any(|i| i.owner.as_ref().is_some_and(|o| self.host_of(o) == Some(h))))
             .collect();
         let sink_ty = |h: usize| {
-            let c = syn::parse_str::<syn::Path>(&self.m.hosts[h].commands).map(|p| quote!(::#p)).unwrap_or_else(|_| quote!(()));
+            let c = syn::parse_str::<syn::Path>(&self.m.hosts[h].commands).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(()));
             quote!(&mut impl FnMut(&[::graph_runtime::host::Step], #c))
         };
         let params = |code: &TokenStream| -> Vec<TokenStream> {
@@ -4312,7 +4312,7 @@ impl<'a> L<'a> {
             return not_built("a program that includes two hosts");
         }
         let host = &self.m.hosts[h];
-        let path = |p: &str| syn::parse_str::<syn::Path>(p).map(|p| quote!(::#p)).unwrap_or_else(|_| quote!(()));
+        let path = |p: &str| syn::parse_str::<syn::Path>(p).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(()));
         let (rust, events, commands) = (path(&host.rust), path(&host.events), path(&host.commands));
         let n = ident(host.name);
         let mut listens = Vec::new();

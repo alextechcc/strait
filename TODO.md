@@ -68,6 +68,30 @@ Work that is decided and waiting to be built. Open design questions go in
   outside kind (`fn too_hot(&mut self, e: TooHot)`), plus an impl for `FnMut(Out)` for hosts that
   want one enum. Hosts (cargo graph run, the web REPL, graph_html::run, htmx-demo) implement it.
 
+## The Rust side of `EventHandler` (branch `he-rust`, 2026-11-28) — what is left
+
+Built: typed `In` by path, `Outputs` callbacks, `const fn new` and `start`, `Changed` in the
+generator, `graph_runtime::host`, `graph_html::BrowserApp` / `serve` / the page script, host
+declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
+
+- **The library's `Host`**: `Host` itself (in `events.graph`) and `browser: Host: { rust:
+  "graph_html::BrowserApp", things: Element, events: BrowserEvent, commands: ElementCommand }`
+  in `html.graph`, with `BrowserEvent` (the kinds `graph_html` has: `Click`, `Input`, `Change`,
+  `KeyDown`, `Submit`, `DblClick`, `FocusOut`, `Connected`, each with `target` and `time_ms`)
+  and `ElementCommand` (the commands) declared there.
+- **Elements as things** (design option D+E) so a page lowers to `targets/events/page.rs`:
+  an element that hears is a thing (`title_box: input: { id, receive: KeyDown: { key: "Enter"
+  } }`), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
+  names it by. Today's `html.graph` keeps handlers and watches parts at DOM positions.
+- **The generator**: nested things and things made while running (`todos.rs`, the page's
+  paths), nested fields in `LISTEN`, `only` from a narrowed `receive`, two hosts in one program,
+  arms with the same body joined (`panel.rs`).
+- **The evaluator**: a command to a host's thing is outside (handed to the host), not into the
+  thing's `received`; then `events_agree`'s knob case runs on it too.
+- **The hosts that run the evaluator** (`cargo graph run`, `graph_html::run`, htmx-demo, the
+  REPL's page runtime) on the runtime's new API; htmx-demo could instead be a generated page
+  app on `graph_html::serve`.
+
 ## Rate shaping on EventMapping (designer approved 2026-11-28) — built (branch `ev2-rate`)
 
 - Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,

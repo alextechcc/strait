@@ -948,12 +948,12 @@ fn ev_knob_against_its_target() {
         &[
             APP,
             &[
-                "Volume(::knob::KnobEvent),",
-                "impl<O: Outputs> ::knob::DeviceApp<O> for App {",
+                "Volume(knob::KnobEvent),",
+                "impl<O: Outputs> knob::DeviceApp<O> for App {",
                 "kind: \"Turned\",",
                 "fields: &[\"position\"],",
                 "([VOLUME], e) => In::Volume(e),",
-                "device(&[VOLUME], ::knob::SetLed { on: false });",
+                "device(&[VOLUME], knob::SetLed { on: false });",
                 "volume_level: i32,",
             ],
         ]
@@ -970,7 +970,7 @@ fn ev_todos_against_its_target() {
 #[test]
 #[ignore = "waits for `html.graph`'s elements as things (branch he-core) and the browser's `Host`"]
 fn ev_page_against_its_target() {
-    check_events("page", 2.0, &["impl<O: Outputs> ::graph_html::BrowserApp<O> for App {"]);
+    check_events("page", 2.0, &["impl<O: Outputs> graph_html::BrowserApp<O> for App {"]);
 }
 
 // The ceilings of the new design's programs: where the generator is, each ratio rounded up.

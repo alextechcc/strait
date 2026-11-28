@@ -45,6 +45,9 @@ mod router_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/search.rs"]
 mod search_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/knob.rs"]
+mod knob_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -611,5 +614,39 @@ mod search {
             moved(6, 101),
             reading(4),
         ]);
+    }
+}
+
+// ------------------------------------------------------------------ a device library's host
+
+mod device {
+    // the device library's crate, as the target writes it by hand
+    use super::knob_target::knob;
+    graph::graph! { include "tests/programs/events/device.graph"; }
+    use super::knob_target as target;
+
+    /// The generated `impl knob::DeviceApp` and the target's: the same `LISTEN`, and for each
+    /// event at a path the same commands and outputs (the evaluator has no host to send a
+    /// command to a thing of: TODO).
+    #[test]
+    fn the_generated_app_and_the_target_agree() {
+        use knob::DeviceApp;
+        assert_eq!(target::LIBRARY, include_str!("../programs/events/knob.graph"));
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/device.graph"));
+        assert_eq!(format!("{:?}", <self::App as DeviceApp<fn(self::Out)>>::LISTEN), format!("{:?}", <target::App as DeviceApp<fn(target::Out)>>::LISTEN));
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        let (mut gc, mut tc, mut go, mut to) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        DeviceApp::start(&mut g, &mut |at: &[knob::Step], c| gc.push((at.to_vec(), c)), &mut |o: self::Out| go.push(format!("{o:?}")));
+        DeviceApp::start(&mut t, &mut |at: &[knob::Step], c| tc.push((at.to_vec(), c)), &mut |o: target::Out| to.push(format!("{o:?}")));
+        assert_eq!((&gc, &go), (&tc, &to), "the first look");
+        let volume = [knob::Step::Name("volume")];
+        let turn = |position| knob::KnobEvent::Turned(knob::Turned { position });
+        for e in [knob::KnobEvent::Pressed, turn(50), turn(90), knob::KnobEvent::Pressed, turn(95), turn(10), turn(81)] {
+            DeviceApp::device(&mut g, &volume, e, &mut |at: &[knob::Step], c| gc.push((at.to_vec(), c)), &mut |o: self::Out| go.push(format!("{o:?}")));
+            DeviceApp::device(&mut t, &volume, e, &mut |at: &[knob::Step], c| tc.push((at.to_vec(), c)), &mut |o: target::Out| to.push(format!("{o:?}")));
+            assert_eq!((&gc, &go), (&tc, &to), "{e:?}");
+        }
+        assert_eq!(go.len(), 2, "two pages: past 80 twice");
+        assert_eq!(format!("{g:?}"), format!("{t:?}"));
     }
 }
