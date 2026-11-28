@@ -25,9 +25,9 @@ written in the language itself, then emits code for what is left.
 
 **The principle: every decision is a setting you may narrow later.** Each choice a pass
 makes (keep a step or work it out again, parallel or sequential, where rayon goes, a
-threshold, an int width, an enum's layout) is a setting in a struct's `build`: un-narrowed by default,
-which means the pass chooses, and narrowed by refining the struct, in plain graphlang, in a
-file of its own, never touching the program's definitions. A profiler writes the same kind
+threshold, an int width, an enum's layout) is a setting in a struct's `build`: un-narrowed
+by default, which means the pass chooses, and narrowed by refining the struct, in plain
+graphlang, in a file of its own, never touching the program's definitions. A profiler writes the same kind
 of file. The program says what things are; the tuning file says how they are made; the
 tests check both builds agree.
 
@@ -36,8 +36,8 @@ tests check both builds agree.
 Report: { rows: [Row; _], scores: [(score: { of: r }).value for r in rows],
           total: scores.sum, title: f"{rows.len} rows" };
 Search: { query: Str, names: [Str; _], found: [n for n: == query in names].len };
-export Report;
-export Search;
+Report.build.rust: Visible;           // Rust sees it (today `export Report;`)
+Search.build.rust: Visible;
 
 // tuning.graph: how it is made, by hand or by a profiler
 Report.build.memoize:  Memoize;        // keep each step

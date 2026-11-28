@@ -176,7 +176,7 @@ list or a struct Rust is lent is always kept, to be lent.
 ```graph
 App: { n: Int32, m: Int32, double: n * 2, total: double + m, label: f"{n} items" };
 export App;
-App: { build: { memoize: Memoize } };   // later, by hand or by a profiler
+App: { build: { memoize: Memoize } };  // later, by hand or by a profiler
 ```
 
 `build` is said to the compiler: it is not an output, and Rust has no getter for it.
