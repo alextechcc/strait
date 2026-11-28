@@ -776,6 +776,29 @@ impl Ev {
     }
 }
 
+/// The names a statement mentions that are not made inside it: the names around it it may
+/// read. A field that reads a name of its own spelling (`count: count + 1`) is counted as
+/// reading that name outside too, which only counts more.
+pub(crate) fn statement_free_names(st: &ast::Statement) -> BTreeSet<String> {
+    let mut free = BTreeSet::new();
+    free_in_stmt(st, &BTreeSet::new(), &mut free);
+    let mut own = |e: &ast::Expr| {
+        if let ast::ExprKind::Struct { entries } = &e.kind {
+            for en in entries {
+                let ast::Entry::Statement(s) = en else { continue };
+                let ast::Left::Pattern(p) = &s.left else { continue };
+                for n in p.names() {
+                    if expr_uses(&s.right, &n.name) {
+                        free.insert(n.name.clone());
+                    }
+                }
+            }
+        }
+    };
+    st.each_expr(&mut own);
+    free
+}
+
 fn free_in_stmt(st: &ast::Statement, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
     free_in(&st.right, bound, free);
     match &st.left {

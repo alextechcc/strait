@@ -90,7 +90,6 @@ fn the_state_examples_kept_agree_with_compiling_again() {
 
 /// The page of case 11 (a counter, a panel, a file viewer) and a keyed list of rows.
 #[test]
-#[ignore = "the kept program sends nothing for the first event of case 11 where compiling again sends its SetText (twins of the page across rounds, TODO.md); graph-compiler's agreement test covers every case without a page"]
 fn the_page_cases_kept_agree_with_compiling_again() {
     let html = root().join("crates/graph-html/html.graph");
     let page = format!(

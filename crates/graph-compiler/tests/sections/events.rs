@@ -678,3 +678,4 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
         &["hall.last", "notices.len"],
     );
 }
+

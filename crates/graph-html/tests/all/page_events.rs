@@ -147,7 +147,6 @@ fn commands_sent(app: &mut App, sent: &[Sent]) -> Vec<graph_html::patch::Command
 }
 
 #[test]
-#[ignore = "waits for the keyed list's watch: its `same` over rows as shown gives no answer, so its `send` is no event (OPEN_QUESTIONS 102.8, TODO.md)"]
 fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     use graph_html::patch::{Command, Step};
     let (mut app, first) = App::new(&format!("{HTML}\n{TODO_PAGE}")).unwrap_or_else(|e| panic!("{e}"));

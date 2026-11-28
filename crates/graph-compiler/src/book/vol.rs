@@ -220,15 +220,13 @@ impl Ev {
     fn names_leading_to(&self, roots: &[usize]) -> Vec<usize> {
         let mut mentions: Vec<HashSet<String>> = Vec::with_capacity(self.defs.len());
         for d in &self.defs {
+            // (the names it may read: not a field of its own braces, a `for`'s name or a
+            // name a pattern makes, which only share a spelling with a statement: `i` of
+            // `for i in 0..len` is not the element `i`)
             let mut names = HashSet::new();
             for s in &d.sources {
                 let (super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) = s;
-                st.each_expr(&mut |e| match &e.kind {
-                    ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } => {
-                        names.insert(n.name.clone());
-                    }
-                    _ => {}
-                });
+                names.extend(super::strict::statement_free_names(st));
             }
             mentions.push(names);
         }
