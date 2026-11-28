@@ -332,8 +332,10 @@ mod slow {
 }
 
 // The floats' agreement with Rust: thousands of operations, worked out as the prelude writes
-// them (the full tier: `cargo test … -- --ignored slow`).
-mod slow_floats {
+// them (the full tier: `cargo test … -- --ignored slow::`).
+mod floats {
+    use super::*;
+    mod slow {
     use super::*;
 
     // ---------------------------------------------------------------- Rust's floats
@@ -366,6 +368,17 @@ mod slow_floats {
     /// statements each (a program is one request of the compiler's budget), and the ones that
     /// disagree.
     fn disagreements(items: &[(String, String, String)]) -> Vec<String> {
+        // the written operators recurse deeply: on a thread with room for them
+        let items = items.to_vec();
+        std::thread::Builder::new()
+            .stack_size(256 << 20)
+            .spawn(move || disagreements_here(&items))
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    fn disagreements_here(items: &[(String, String, String)]) -> Vec<String> {
         let mut wrong = Vec::new();
         for chunk in items.chunks(60) {
             let src: String = chunk.iter().map(|(n, e, _)| format!("{n}: {e};\n")).collect();
@@ -510,4 +523,5 @@ mod slow_floats {
         let wrong = disagreements(&items);
         assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), items.len(), wrong.join("\n"));
     }
+}
 }

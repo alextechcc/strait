@@ -531,7 +531,7 @@ impl Ev {
             "rem" => Op::Rem,
             _ => return Ok(V::Never),
         };
-        let mut term_of = |ev: &mut Ev, v: &V| -> Option<crate::value::TermId> {
+        let term_of = |ev: &mut Ev, v: &V| -> Option<crate::value::TermId> {
             match v {
                 V::Res(t, _) if *ev.cx.term_desc[*t as usize] == k.desc() => Some(*t),
                 V::Val(_) => ev.float_of_holds(k, v).map(|f| ev.cx.const_term(f)),
