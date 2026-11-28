@@ -24,9 +24,9 @@ Locked: id;
 
 Door: EventHandler: {
     receive: Push | Lock | Unlock,
-    state:   match receive {
+    state: match receive {
         None => Closed,
-        e    => match [history[1].state, e] {
+        e => match [history[1].state, e] {
             [Closed, Push]   => Open,
             [Open, Push]     => Closed,
             [Closed, Lock]   => Locked,
@@ -92,7 +92,7 @@ moves: [Moved; _];
 front_moves: EventHandler: {
     id,
     receive: Changed: { of: front_door.state },
-    send:    match receive {
+    send: match receive {
         c: Changed => Moved: { to: moves, door: "front", old: c.old, new: c.new },
         _          => None,
     },
@@ -100,7 +100,7 @@ front_moves: EventHandler: {
 back_moves: EventHandler: {
     id,
     receive: Changed: { of: back_door.state },
-    send:    match receive {
+    send: match receive {
         c: Changed => Moved: { to: moves, door: "back", old: c.old, new: c.new },
         _          => None,
     },

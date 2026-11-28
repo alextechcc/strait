@@ -20,22 +20,34 @@ TooHot: { id };
 Cooled: { id };
 pager:  Entity: { id };
 
-alarm: EventHandler: { id, receive: Changed: { of: room.value > 30 }, send: match receive {
-    Changed: { new: true }  => TooHot: { to: pager },
-    Changed: { new: false } => Cooled: { to: pager },
-    _                       => None,
-} };
-too_hot: EventHandler: { id, receive: Changed: { of: room.value > 30 }, send: match receive {
-    Changed: { old: false, new: true } => TooHot: { to: pager },
-    _                                  => None,
-} };
+alarm: EventHandler: {
+    id,
+    receive: Changed: { of: room.value > 30 },
+    send: match receive {
+        Changed: { new: true }  => TooHot: { to: pager },
+        Changed: { new: false } => Cooled: { to: pager },
+        _                       => None,
+    },
+};
+too_hot: EventHandler: {
+    id,
+    receive: Changed: { of: room.value > 30 },
+    send: match receive {
+        Changed: { old: false, new: true } => TooHot: { to: pager },
+        _ => None,
+    },
+};
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  EventHandler: { id, receive: Changed: { of: front_door.state }, send: match receive {
-    c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
-    _          => None,
-} };
+door_log: EventHandler: {
+    id,
+    receive: Changed: { of: front_door.state },
+    send: match receive {
+        c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
+        _          => None,
+    },
+};
 ```
 
 `room.value > 30` is a plain value and knows nothing about sending; the handlers watch it.
@@ -72,10 +84,18 @@ Temperature: { id, celsius: Int32 };
 
 Thermostat: EventHandler: {
     receive: SetTarget | Temperature,
-    temp:    match receive { r: Temperature => r.celsius, None => 20, _ => history[1].temp },
-    target:  match receive { t: SetTarget => t.celsius,   None => 20, _ => history[1].target },
-    hot:     temp > 30,
-    send:    match [history[1].hot, hot] {
+    temp: match receive {
+        r: Temperature => r.celsius,
+        None           => 20,
+        _              => history[1].temp,
+    },
+    target: match receive {
+        t: SetTarget => t.celsius,
+        None         => 20,
+        _            => history[1].target,
+    },
+    hot: temp > 30,
+    send: match [history[1].hot, hot] {
         [false, true] => TooHot: { to: pager },
         [true, false] => Cooled: { to: pager },
         _             => None,

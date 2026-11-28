@@ -15,7 +15,7 @@ ReadFailed:    { id, request: Read, error: Str };
 Viewer: EventHandler: {
     receive: Load | ReadCompleted | ReadFailed,
     send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
-    shown:   match receive {
+    shown: match receive {
         l: Load          => f"loading {l.path}",
         r: ReadCompleted => r.contents,
         f: ReadFailed    => f"could not read: {f.error}",
@@ -46,10 +46,11 @@ OnClick:   { id };
 Increment: { id };
 
 score: EventHandler: { id, receive: Increment, points: received.len };
-panel: EventHandler: { id, receive: OnClick, send: match receive {
-    _: OnClick => Increment: { to: score },
-    _          => None,
-} };
+panel: EventHandler: {
+    id,
+    receive: OnClick,
+    send:    match receive { _: OnClick => Increment: { to: score }, _ => None },
+};
 ```
 
 **An event with no `to` goes outside.** To send to itself, a thing names itself. Inside a
@@ -68,12 +69,16 @@ bell: EventHandler: {
     dings:   [d for d: Ding in received].len,
     send:    match receive { _: Pressed => Ding: { to: bell }, _ => None },
 };
-loud: EventHandler: { id, receive: Pressed, send: match receive { _: Pressed => Rang, _ => None } };
+loud: EventHandler: {
+    id,
+    receive: Pressed,
+    send:    match receive { _: Pressed => Rang, _ => None },
+};
 
-Bell: b: EventHandler: { receive: Pressed | Ding, send: match receive {
-    _: Pressed => Ding: { to: b },
-    _          => None,
-} };
+Bell: b: EventHandler: {
+    receive: Pressed | Ding,
+    send:    match receive { _: Pressed => Ding: { to: b }, _ => None },
+};
 front_bell: Bell: { id };
 back_bell:  Bell: { id };
 ```
@@ -93,16 +98,22 @@ Alarm:   { id, level: Int32 };
 Reading: { id, room: Entity, value: Int32 };
 pager:   Entity: { id };
 notices: [Event; _];
-Room:    EventHandler: { receive: Reading, last: match receive { r: Reading => r.value, None => 0 } };
-hall:    Room: { id };
+Room: EventHandler: {
+    receive: Reading,
+    last:    match receive { r: Reading => r.value, None => 0 },
+};
+hall: Room: { id };
 
 incoming: [Event; _];
-route: EventHandler: { received: incoming, send: match receive {
-    None       => None,
-    a: Alarm   => { ..a, to: pager },
-    r: Reading => { ..r, to: r.room },
-    e          => { ..e, to: notices },
-} };
+route: EventHandler: {
+    received: incoming,
+    send: match receive {
+        None       => None,
+        a: Alarm   => { ..a, to: pager },
+        r: Reading => { ..r, to: r.room },
+        e          => { ..e, to: notices },
+    },
+};
 ```
 
 `route` hears what goes into the topic `incoming`: an alarm goes on to the pager outside, a
@@ -138,13 +149,13 @@ totals:  [Total; _];
 
 search: EventHandler: {
     received: typed,
-    quiet:    300,
-    send:     match receive { t: Typed => Query: { to: finder, text: t.text }, _ => None },
+    quiet: 300,
+    send: match receive { t: Typed => Query: { to: finder, text: t.text }, _ => None },
 };
 follow: EventHandler: {
     received: pointer,
-    at_most:  50,
-    send:     match receive { m: Moved => Point: { to: screen, x: m.x, y: m.y }, _ => None },
+    at_most: 50,
+    send: match receive { m: Moved => Point: { to: screen, x: m.x, y: m.y }, _ => None },
 };
 summed: EventHandler: {
     received:     samples,

@@ -17,7 +17,7 @@ ReadFailed:    { id, request: Read, error: Str };
 Viewer: EventHandler: Component: {
     receive: Open | ReadCompleted | ReadFailed,
     send:    match receive { o: Open => Read: { to: files, path: o.value }, _ => None },
-    shown:   match receive {
+    shown: match receive {
         o: Open          => f"loading {o.value}",
         r: ReadCompleted => r.contents,
         f: ReadFailed    => f"could not read: {f.error}",

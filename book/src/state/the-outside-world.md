@@ -40,11 +40,15 @@ StartTimer: { id, every_ms: Int64 };  // to clock; Ticks go to whoever started i
 StopTimer:  { id };
 
 garage: Door: { id };
-timer:  EventHandler: { id, receive: Tick | (Changed: { of: garage.state }), send: match receive {
-    Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
-    Changed: { new: Closed } => StopTimer: { to: clock },
-    _                        => None,
-} };
+timer: EventHandler: {
+    id,
+    receive: Tick | (Changed: { of: garage.state }),
+    send: match receive {
+        Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
+        Changed: { new: Closed } => StopTimer: { to: clock },
+        _                        => None,
+    },
+};
 ```
 
 The change of state is the request, so nothing has to be cancelled by hand. At the start the
@@ -57,11 +61,14 @@ into the timer's input, which hears them (`Tick | …`); a tick changes no state
 Request: { id, conn: Entity, method: Str, path: Str };  // conn is the client
 Reply:   { id, status: Int32, body: Str };              // to the client
 
-http:  [Request; _];
-hello: EventHandler: { received: http, send: match receive {
-    r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-    _          => None,
-} };
+http: [Request; _];
+hello: EventHandler: {
+    received: http,
+    send: match receive {
+        r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
+        _          => None,
+    },
+};
 ```
 
 The host adds each request to the topic `http`, and `hello` steps over it. Each reply goes

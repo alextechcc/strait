@@ -26,7 +26,7 @@ measured: EventHandler: {
     received: adc,
     send: match receive {
         None => None,
-        _    => Measured: {
+        _ => Measured: {
             to:       display,
             pressure: monitor.pressure,
             smooth:   monitor.smooth,
@@ -44,8 +44,12 @@ limit_log: EventHandler: {
             level:   "warn",
             message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
         },
-        Changed: { new: false } => Log: { to: console, level: "info", message: "pressure is below the limit" },
-        _                       => None,
+        Changed: { new: false } => Log: {
+            to:      console,
+            level:   "info",
+            message: "pressure is below the limit",
+        },
+        _ => None,
     },
 };
 ```
