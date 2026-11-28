@@ -297,19 +297,25 @@ fn a_list_with_no_repeat_is_a_condition_of_its_struct() {
     }
 }
 
-/// `is_unique` of a few hundred members is worked out within the budget: each member is
-/// compared with those after it, a walk with a pattern (`[m for m: == first in rest]`).
-#[test]
-fn is_unique_of_a_few_hundred_members() {
-    let p = "P: EqualByFields: { a: Int32, b: Int32 };\n";
-    // each member made from `i`; the second list ends with the member of `i` 0 again
-    for (n, member) in [(300, "i"), (300, "f\"u{i}\""), (300, "[i, 1]"), (200, "P: { a: i, b: 1 }")] {
-        let again = member.replace("{i}", "0").replace('i', "0");
-        let src = format!(
-            "{p}xs: [{member} for i in 0..{n}];\nr: xs.is_unique;\nq: [..xs, {again}].is_unique;"
-        );
-        let pr = program(&src);
-        assert_eq!(show(&pr, "r"), "true", "{n} of {member}");
-        assert_eq!(show(&pr, "q"), "false", "{n} of {member} and {again}");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    /// `is_unique` of a few hundred members is worked out within the budget: each member is
+    /// compared with those after it, a walk with a pattern (`[m for m: == first in rest]`).
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn is_unique_of_a_few_hundred_members() {
+        let p = "P: EqualByFields: { a: Int32, b: Int32 };\n";
+        // each member made from `i`; the second list ends with the member of `i` 0 again
+        for (n, member) in [(300, "i"), (300, "f\"u{i}\""), (300, "[i, 1]"), (200, "P: { a: i, b: 1 }")] {
+            let again = member.replace("{i}", "0").replace('i', "0");
+            let src = format!(
+                "{p}xs: [{member} for i in 0..{n}];\nr: xs.is_unique;\nq: [..xs, {again}].is_unique;"
+            );
+            let pr = program(&src);
+            assert_eq!(show(&pr, "r"), "true", "{n} of {member}");
+            assert_eq!(show(&pr, "q"), "false", "{n} of {member} and {again}");
+        }
     }
 }

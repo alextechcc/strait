@@ -284,48 +284,54 @@ mod scenarios {
         }
     }
 
-    /// The Rust and the evaluator agree, event by event: every command sent to the browser,
-    /// and the values the page shows.
-    #[test]
-    fn the_app_and_the_evaluator_agree() {
-        let (mut ev, first) = Evaluated::new(&format!("include {HTML:?};\n{PROGRAM}")).unwrap_or_else(|e| panic!("{e}"));
-        let (mut app, start) = App::new();
-        same(&start, &mut ev, &first, "Start");
+    /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+    mod slow {
+        use super::*;
 
-        let connected = || In::Connected { to: To::Topic("connected".into()), conn: Id::Page };
-        let script = [
-            In::Warmer { to: To::Room },
-            In::Warmer { to: To::Room },
-            // 23: too hot
-            In::Warmer { to: To::Room },
-            // still too hot: nothing more is sent to `alerts`
-            In::Warmer { to: To::Room },
-            In::Cooler { to: To::Room },
-            In::Cooler { to: To::Room },
-            // too hot again
-            In::Warmer { to: To::Room },
-            connected(),
-            // `changes` hears an event that is no `Changed`: its text goes, and comes back
-            In::Warmer { to: To::Changes },
-            In::Changed { to: To::Changes, old: None, new: 5 },
-            In::Changed { to: To::Changes, old: Some(4), new: 5 },
-            In::Cooler { to: To::Room },
-            // `alerts` counts what it hears
-            In::TooHot { to: To::Alerts },
-            In::Warmer { to: To::Alerts },
-            // heard and answered with nothing, or heard by nobody
-            In::TooHot { to: To::Room },
-            In::Warmer { to: To::TooHot },
-            In::Warmer { to: To::Page },
-            In::Cooler { to: To::Topic("nowhere".into()) },
-            In::Connected { to: To::Page, conn: Id::Page },
-        ];
-        for rust in script {
-            let e = text(&rust);
-            let a = app.handle(rust);
-            let b = ev.handle(&e).unwrap_or_else(|err| panic!("{e}: {err}"));
-            same(&a, &mut ev, &b, &e);
-            assert_eq!(app.room_temperature.to_string(), ev.show("room.temperature").unwrap(), "{e}");
+        /// The Rust and the evaluator agree, event by event: every command sent to the browser,
+        /// and the values the page shows.
+        #[test]
+        #[ignore = "slow: the full tier"]
+        fn the_app_and_the_evaluator_agree() {
+            let (mut ev, first) = Evaluated::new(&format!("include {HTML:?};\n{PROGRAM}")).unwrap_or_else(|e| panic!("{e}"));
+            let (mut app, start) = App::new();
+            same(&start, &mut ev, &first, "Start");
+
+            let connected = || In::Connected { to: To::Topic("connected".into()), conn: Id::Page };
+            let script = [
+                In::Warmer { to: To::Room },
+                In::Warmer { to: To::Room },
+                // 23: too hot
+                In::Warmer { to: To::Room },
+                // still too hot: nothing more is sent to `alerts`
+                In::Warmer { to: To::Room },
+                In::Cooler { to: To::Room },
+                In::Cooler { to: To::Room },
+                // too hot again
+                In::Warmer { to: To::Room },
+                connected(),
+                // `changes` hears an event that is no `Changed`: its text goes, and comes back
+                In::Warmer { to: To::Changes },
+                In::Changed { to: To::Changes, old: None, new: 5 },
+                In::Changed { to: To::Changes, old: Some(4), new: 5 },
+                In::Cooler { to: To::Room },
+                // `alerts` counts what it hears
+                In::TooHot { to: To::Alerts },
+                In::Warmer { to: To::Alerts },
+                // heard and answered with nothing, or heard by nobody
+                In::TooHot { to: To::Room },
+                In::Warmer { to: To::TooHot },
+                In::Warmer { to: To::Page },
+                In::Cooler { to: To::Topic("nowhere".into()) },
+                In::Connected { to: To::Page, conn: Id::Page },
+            ];
+            for rust in script {
+                let e = text(&rust);
+                let a = app.handle(rust);
+                let b = ev.handle(&e).unwrap_or_else(|err| panic!("{e}: {err}"));
+                same(&a, &mut ev, &b, &e);
+                assert_eq!(app.room_temperature.to_string(), ev.show("room.temperature").unwrap(), "{e}");
+            }
         }
     }
 

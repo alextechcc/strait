@@ -232,56 +232,62 @@ mod scenarios {
         format!("[{}]", xs.collect::<Vec<_>>().join(", "))
     }
 
-    /// The Rust and the evaluator agree, event by event: nothing is sent, the board's order,
-    /// counts and rows are the same, and so is the count of viewers.
-    #[test]
-    fn the_app_and_the_evaluator_agree() {
-        let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
-        let (mut app, start) = App::new();
-        assert!(first.is_empty() && start.is_empty());
-        let order = || To::Topic("order".into());
-        let script = [
-            In::Add { to: To::Board, value: "  Buy milk ".into() },
-            In::Toggle { to: To::BoardItem(1) },
-            In::Up { to: order(), which: 3 },
-            In::Up { to: order(), which: 3 },
-            In::Up { to: order(), which: 3 },
-            In::Up { to: order(), which: 3 },
-            In::Delete { to: order(), which: 0 },
-            In::Add { to: order(), value: "  ".into() },
-            In::Add { to: order(), value: "Sweep".into() },
-            In::Toggle { to: To::BoardItem(4) },
-            In::Toggle { to: To::BoardItem(4) },
-            In::Toggle { to: To::BoardItem(3) },
-            In::Up { to: To::Board, which: 2 },
-            In::Up { to: To::Board, which: 7 },
-            In::Delete { to: To::Board, which: 7 },
-            In::Watching { to: To::Topic("watching".into()), now: 2 },
-            In::Watching { to: To::Board, now: 5 },
-            In::Watching { to: To::Topic("watching".into()), now: 1 },
-            // heard and changing nothing, or heard by nobody
-            In::Toggle { to: To::Board },
-            In::Add { to: To::BoardItem(2), value: "x".into() },
-            In::Add { to: To::Topic("all".into()), value: "y".into() },
-            In::Delete { to: To::Topic("watching".into()), which: 2 },
-        ];
-        for rust in script {
-            let e = text(&rust);
-            assert!(app.handle(rust).is_empty());
-            assert!(ev.handle(&e).unwrap_or_else(|err| panic!("{e}: {err}")).is_empty());
-            let mut show = |path: &str| ev.show(path).unwrap_or_else(|err| panic!("{e}: {path}: {err}"));
-            assert_eq!(list(app.board_order().map(|k| k.to_string())), show("board.order"), "{e}");
-            assert_eq!(app.board_made.to_string(), show("board.made"), "{e}");
-            assert_eq!(app.board_left().to_string(), show("board.left"), "{e}");
-            assert_eq!(app.board_all().to_string(), show("board.all"), "{e}");
-            assert_eq!(app.viewers_now.to_string(), show("viewers.now"), "{e}");
-            for (i, item) in app.board_items.iter().enumerate() {
-                let at = format!("board.items.values[{i}]");
-                assert_eq!(item.n.to_string(), show(&format!("{at}.n")), "{e}: row {i}");
-                assert_eq!(format!("{:?}", item.words), show(&format!("{at}.words")), "{e}: row {i}");
-                assert_eq!(item.done.to_string(), show(&format!("{at}.done")), "{e}: row {i}");
+    /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+    mod slow {
+        use super::*;
+
+        /// The Rust and the evaluator agree, event by event: nothing is sent, the board's order,
+        /// counts and rows are the same, and so is the count of viewers.
+        #[test]
+        #[ignore = "slow: the full tier"]
+        fn the_app_and_the_evaluator_agree() {
+            let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+            let (mut app, start) = App::new();
+            assert!(first.is_empty() && start.is_empty());
+            let order = || To::Topic("order".into());
+            let script = [
+                In::Add { to: To::Board, value: "  Buy milk ".into() },
+                In::Toggle { to: To::BoardItem(1) },
+                In::Up { to: order(), which: 3 },
+                In::Up { to: order(), which: 3 },
+                In::Up { to: order(), which: 3 },
+                In::Up { to: order(), which: 3 },
+                In::Delete { to: order(), which: 0 },
+                In::Add { to: order(), value: "  ".into() },
+                In::Add { to: order(), value: "Sweep".into() },
+                In::Toggle { to: To::BoardItem(4) },
+                In::Toggle { to: To::BoardItem(4) },
+                In::Toggle { to: To::BoardItem(3) },
+                In::Up { to: To::Board, which: 2 },
+                In::Up { to: To::Board, which: 7 },
+                In::Delete { to: To::Board, which: 7 },
+                In::Watching { to: To::Topic("watching".into()), now: 2 },
+                In::Watching { to: To::Board, now: 5 },
+                In::Watching { to: To::Topic("watching".into()), now: 1 },
+                // heard and changing nothing, or heard by nobody
+                In::Toggle { to: To::Board },
+                In::Add { to: To::BoardItem(2), value: "x".into() },
+                In::Add { to: To::Topic("all".into()), value: "y".into() },
+                In::Delete { to: To::Topic("watching".into()), which: 2 },
+            ];
+            for rust in script {
+                let e = text(&rust);
+                assert!(app.handle(rust).is_empty());
+                assert!(ev.handle(&e).unwrap_or_else(|err| panic!("{e}: {err}")).is_empty());
+                let mut show = |path: &str| ev.show(path).unwrap_or_else(|err| panic!("{e}: {path}: {err}"));
+                assert_eq!(list(app.board_order().map(|k| k.to_string())), show("board.order"), "{e}");
+                assert_eq!(app.board_made.to_string(), show("board.made"), "{e}");
+                assert_eq!(app.board_left().to_string(), show("board.left"), "{e}");
+                assert_eq!(app.board_all().to_string(), show("board.all"), "{e}");
+                assert_eq!(app.viewers_now.to_string(), show("viewers.now"), "{e}");
+                for (i, item) in app.board_items.iter().enumerate() {
+                    let at = format!("board.items.values[{i}]");
+                    assert_eq!(item.n.to_string(), show(&format!("{at}.n")), "{e}: row {i}");
+                    assert_eq!(format!("{:?}", item.words), show(&format!("{at}.words")), "{e}: row {i}");
+                    assert_eq!(item.done.to_string(), show(&format!("{at}.done")), "{e}: row {i}");
+                }
             }
+            assert_eq!(list(app.board_order().map(|k| k.to_string())), "[3, 2, 1, 4]");
         }
-        assert_eq!(list(app.board_order().map(|k| k.to_string())), "[3, 2, 1, 4]");
     }
 }
