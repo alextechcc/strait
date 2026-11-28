@@ -151,6 +151,12 @@ pub trait BrowserApp<O: ?Sized = ()> {
     /// Where the page listens, and what crosses: only what the program reads.
     const LISTEN: &'static [Listen];
 
+    /// What the program sends before any event (the first look at the values it watches);
+    /// the host calls it once, before any browser connects.
+    fn start(&mut self, commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O) {
+        let _ = (commands, out);
+    }
+
     /// An event the element at `at` reported (or, at `[connected]`, a browser that opened the
     /// page). The commands the program sends the browser go to `commands`, with the path of
     /// the thing each is sent to (empty: the browser itself, as a `Patch` of the page is);
@@ -267,6 +273,8 @@ pub fn serve<A: BrowserApp>(app: A, addr: impl ToSocketAddrs) -> io::Result<()> 
 /// Serves `app` at `addr`, what it sends its own outside things going to `out`.
 pub fn serve_with<A: BrowserApp<O>, O>(mut app: A, addr: impl ToSocketAddrs, mut out: O) -> io::Result<()> {
     let listener = TcpListener::bind(addr)?;
+    // no browser has the page yet: it is sent whole to each as it connects
+    app.start(&mut |_, _| {}, &mut out);
     let mut browsers: Vec<TcpStream> = Vec::new();
     for conn in listener.incoming() {
         let Ok(mut conn) = conn else { continue };

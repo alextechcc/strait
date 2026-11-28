@@ -8,8 +8,11 @@
 //!   event is a local (`was`: it changes only inside `handle`, so the value at the start is
 //!   the one last compared), compared in the one arm that can change it, and the change goes
 //!   straight into `timer`'s update, the arm of its `match` that `new` takes.
+//! - **The first look is `start`**: the runtime looks at each watched value once before any
+//!   event (`old` is `None`), so `timer` hears the garage `Closed` and sends `StopTimer`.
+//!   Every value is known then, so `start` only sends constants; a host calls it once.
 //! - **What `timer` sends goes through `Outputs`**: `clock` is outside, so `start_timer` and
-//!   `stop_timer`; `START_TIMER` is known when compiling. Nothing is sent before any event.
+//!   `stop_timer`; `START_TIMER` is known when compiling.
 //! - **The clock's `Tick`s come back to whoever started it**: `In::Timer(Tick)`, which changes
 //!   nothing here.
 
@@ -140,6 +143,11 @@ impl App {
         Self { garage: State::Closed }
     }
 
+    /// Sends what the program sends before any event: the first look at `garage.state`.
+    pub fn start(&mut self, out: &mut impl Outputs) {
+        out.stop_timer(StopTimer);
+    }
+
     /// Hands in one event and handles what it causes; what goes outside goes to `out`.
     pub fn handle(&mut self, e: In, out: &mut impl Outputs) {
         match e {
@@ -169,6 +177,9 @@ mod scenarios {
     #[test]
     fn the_timer_runs_while_the_door_is_open() {
         let mut app = App::new();
+        let mut first = Vec::new();
+        app.start(&mut |o| first.push(o));
+        assert_eq!(first, [Out::StopTimer(StopTimer)]);
         let script = [
             (In::Garage(DoorEvent::Push), vec![Out::StartTimer(StartTimer { every_ms: 1000 })]),
             (In::Timer(Tick), vec![]),

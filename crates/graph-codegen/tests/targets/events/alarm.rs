@@ -11,7 +11,11 @@
 //! - **An event to a list inside is a direct update**: `door_log`'s `DoorMoved` goes into
 //!   `notices`, so it is pushed into `log`'s window in place (`fn log`, also the arm of
 //!   `In::Notices`). `TooHot` and `Cooled` go to `pager`, outside: `Outputs`.
-//! - Nothing is sent before any event: a value has not changed until an event changes it.
+//! - **The first look is `start`, and what it changes is known when compiling**: before any
+//!   event the runtime looks at each watched value once (`old` is `None`): the room is 20,
+//!   so `cooled` hears `new: true` and sends `Cooled` (in `start`, which a host calls once),
+//!   and `door_log` sends `DoorMoved: { old: None, new: Closed }` into `notices`, which is in
+//!   the log from the start (`new`).
 
 use std::collections::VecDeque;
 
@@ -54,7 +58,7 @@ hot_alert: EventHandler: { id, receive: Changed: { of: room.value > 30 },
 cooled:    EventHandler: { id, receive: Changed: { of: room.value <= 30 },
     send: match receive { Changed: { new: true } => Cooled: { to: pager }, _ => None } };
 
-DoorMoved: { id, old: Closed | Open | Locked, new: Closed | Open | Locked };
+DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
 door_log:  EventHandler: { id, receive: Changed: { of: front_door.state },
     send: match receive { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, None => None } };
@@ -112,7 +116,7 @@ impl State {
 /// `DoorMoved`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DoorMoved {
-    pub old: State,
+    pub old: Option<State>,
     pub new: State,
 }
 
@@ -171,10 +175,18 @@ pub struct App {
 }
 
 impl App {
-    /// The program before any event.
+    /// The program before any event, after the first look: `door_log`'s first move is in the
+    /// log.
     #[must_use]
     pub fn new() -> Self {
-        Self { room_value: INITIAL, front_door: State::Closed, log_moves: VecDeque::with_capacity(LOG_MOVES) }
+        let mut log_moves = VecDeque::with_capacity(LOG_MOVES);
+        log_moves.push_front(DoorMoved { old: None, new: State::Closed });
+        Self { room_value: INITIAL, front_door: State::Closed, log_moves }
+    }
+
+    /// Sends what the program sends before any event: the first look at `room.value <= 30`.
+    pub fn start(&mut self, out: &mut impl Outputs) {
+        out.cooled(Cooled);
     }
 
     /// Hands in one event and handles what it causes; what goes outside goes to `out`.
@@ -198,7 +210,7 @@ impl App {
                 self.front_door = was.step(e);
                 // `door_log` hears the state's change
                 if self.front_door != was {
-                    self.log(DoorMoved { old: was, new: self.front_door });
+                    self.log(DoorMoved { old: Some(was), new: self.front_door });
                 }
             }
             In::Notices(m) => self.log(m),
@@ -222,7 +234,7 @@ mod scenarios {
         In::Kitchen(Reading { value })
     }
 
-    fn moved(old: State, new: State) -> DoorMoved {
+    fn moved(old: Option<State>, new: State) -> DoorMoved {
         DoorMoved { old, new }
     }
 
@@ -237,7 +249,10 @@ mod scenarios {
     #[test]
     fn the_alarm_and_the_door_log() {
         let mut app = App::new();
-        assert!(app.log_moves.is_empty());
+        let mut first = Vec::new();
+        app.start(&mut |o| first.push(o));
+        assert_eq!(first, [Out::Cooled(Cooled)]);
+        assert_eq!(app.log_moves, [moved(None, State::Closed)]);
         // 20 → 28 → 36 → 44: hot once
         assert_eq!(sent(&mut app, reading(30.0)), []);
         assert_eq!(sent(&mut app, reading(38.0)), [Out::TooHot(TooHot)]);
@@ -247,10 +262,10 @@ mod scenarios {
         assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Push)), []);
         assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Unlock)), []);
         assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Push)), []);
-        assert_eq!(app.log_moves, [moved(State::Open, State::Closed), moved(State::Closed, State::Open)]);
+        assert_eq!(app.log_moves, [moved(Some(State::Open), State::Closed), moved(Some(State::Closed), State::Open), moved(None, State::Closed)]);
         // handed straight into the list
-        sent(&mut app, In::Notices(moved(State::Closed, State::Locked)));
-        assert_eq!(app.log_moves[0], moved(State::Closed, State::Locked));
+        sent(&mut app, In::Notices(moved(None, State::Locked)));
+        assert_eq!(app.log_moves[0], moved(None, State::Locked));
     }
 
     /// A NaN: neither value holds, so nothing is sent, then or after.
@@ -270,6 +285,6 @@ mod scenarios {
             app.handle(In::FrontDoor(DoorEvent::Push), &mut |_| {});
         }
         assert_eq!(app.log_moves.len(), LOG_MOVES);
-        assert_eq!(app.log_moves[0], moved(State::Open, State::Closed));
+        assert_eq!(app.log_moves[0], moved(Some(State::Open), State::Closed));
     }
 }

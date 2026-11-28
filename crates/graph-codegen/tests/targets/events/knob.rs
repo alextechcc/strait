@@ -11,7 +11,9 @@
 //!   }`, a command (the host's `commands`) to one of its things, so it goes to the host's sink
 //!   with the knob's path; `TooLoud: { to: pager }` goes to `Outputs`.
 //! - **`Changed: { of: volume.muted }`**: `muted` is a flipped `bool`, which changes with every
-//!   press, so the press's arm sends without comparing.
+//!   press, so the press's arm sends without comparing. The first look (before any event,
+//!   `old` `None`) sends `SetLed: { on: false }`: `start`, which the host trait has too, and
+//!   the host calls once.
 //!
 //! `knob` below stands for the device library's crate, as it would be written by hand: its
 //! kinds and its host trait, of the shape every host trait has (`graph_runtime::host`).
@@ -70,6 +72,10 @@ pub mod knob {
     pub trait DeviceApp<O: ?Sized = ()> {
         /// The knobs the program reads, and what crosses.
         const LISTEN: &'static [Listen];
+        /// What the program sends before any event; the host calls it once.
+        fn start(&mut self, commands: &mut impl FnMut(&[Step], SetLed), out: &mut O) {
+            let _ = (commands, out);
+        }
         /// An event the knob at `at` reported; the commands go to `commands`, with the path
         /// of the knob each is for.
         fn device(&mut self, at: &[Step], event: KnobEvent, commands: &mut impl FnMut(&[Step], SetLed), out: &mut O);
@@ -131,6 +137,11 @@ impl App {
         Self { volume_level: 0, volume_muted: false }
     }
 
+    /// Sends what the program sends before any event: the first look at `volume.muted`.
+    pub fn start(&mut self, device: &mut impl FnMut(&[Step], SetLed), _out: &mut impl Outputs) {
+        device(&[VOLUME], SetLed { on: false });
+    }
+
     /// Hands in one event and handles what it causes: commands to the knobs go to `device`,
     /// what goes to the program's own outside things to `out`.
     pub fn handle(&mut self, e: In, device: &mut impl FnMut(&[Step], SetLed), out: &mut impl Outputs) {
@@ -159,6 +170,10 @@ impl<O: Outputs> DeviceApp<O> for App {
         Listen { at: &[Some(VOLUME)], kind: "Pressed", only: &[], fields: &[] },
     ];
 
+    fn start(&mut self, commands: &mut impl FnMut(&[Step], SetLed), out: &mut O) {
+        App::start(self, commands, out);
+    }
+
     fn device(&mut self, at: &[Step], event: KnobEvent, commands: &mut impl FnMut(&[Step], SetLed), out: &mut O) {
         let e = match at {
             [VOLUME] => In::Volume(event),
@@ -184,6 +199,10 @@ mod scenarios {
     #[test]
     fn the_knob_drives_its_led_and_the_pager() {
         let mut app = App::new();
+        let mut first = Vec::new();
+        let mut nothing: fn(Out) = |_| {};
+        DeviceApp::start(&mut app, &mut |to: &[Step], c| first.push((to.to_vec(), c)), &mut nothing);
+        assert_eq!(first, [(vec![VOLUME], SetLed { on: false })]);
         let turn = |position| KnobEvent::Turned(Turned { position });
         assert_eq!(sent(&mut app, &[VOLUME], KnobEvent::Pressed), (vec![(vec![VOLUME], SetLed { on: true })], vec![]));
         assert_eq!(sent(&mut app, &[VOLUME], KnobEvent::Pressed).0, [(vec![VOLUME], SetLed { on: false })]);

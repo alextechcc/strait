@@ -423,7 +423,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/viewer.rs` | `send` in the arm; `out.read(Read)`; a host implementing `Outputs` by hand |
 | `events/todos.rs` | `In::TodosRows(k, RowEvent)` by path; places from 0, one per event handed in |
 | `events/http.rs` | a `to` chosen at run time is the method's first argument (`reply(to, Reply)`) |
-| `events/timer.rs` | `Changed: { of: garage.state }`: compared in the arm that can change it, nothing stored |
+| `events/timer.rs` | `Changed: { of: garage.state }`: compared in the arm that can change it, nothing stored; the first look is `start` (`StopTimer`) |
 | `events/alarm.rs` | two `Changed`s on `f64` tests, each compared on its own; a change into a list inside |
 | `events/router.rs` | forwarding to an `Entity` chosen at run time: a direct update or an `Outputs` method |
 | `events/search.rs` | rates on `EventHandler`; the clock's `Tick` back into `In::Search(Tick)` |
@@ -452,7 +452,11 @@ H3. **`Outputs`: one method per kind sent to an outside thing** (an `Entity` wit
     Outputs for F` lets a host take one `enum`. With no method, `impl Outputs for ()` too.
     Nothing is collected or allocated (`no_std`).
 H4. **`new` is the program before any event**, a `const fn` where every kept value's start is
-    a constant; nothing is sent before an event (no `Start`). `handle(&mut self, e: In, out:
+    a constant. What is sent before any event (the `None` arm of a `send`, the first look at
+    a watched value, `old` `None`) is known when compiling: `pub fn start(&mut self, out)`
+    sends those constants (written only when something is sent), and what the first look
+    sends inside is already in `new`'s values (`alarm.rs`'s first move in the log); a host
+    calls `start` once (the host traits have it, a default that sends nothing). `handle(&mut self, e: In, out:
     &mut impl Outputs)`; a program that includes a host takes the host's command sink before
     `out`, named for the host (`browser`, `device`): `&mut impl FnMut(&[Step], Command)`,
     each command with the path of the thing it is sent to (empty: the host itself).
