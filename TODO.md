@@ -49,6 +49,20 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   Rust gets each alarm from `handle`; optionally the same alarms kept as a topic read by an
   in-program log of the newest 100.
 
+## Rate shaping on EventMapping (designer approved 2026-11-28; build after the EventMapping rename lands on events-v2)
+
+- Optional fields on `EventMapping`, each written only when wanted (a field not written does not apply):
+  `quiet: 300` (debounce: send once the list has been quiet that many ms, with the newest event),
+  `at_most: 50` (throttle: at most one per that many ms, by the events' own times; leading edge),
+  `in_groups_of: 10` (batch: send once per N events, `events` the group inside `send`).
+- The same as library list pieces over `Recurrence` and the clock, which the fields use:
+  `Debounce: { list, ms }.settled`, `Throttle: { list, ms }.passed`, `Batch: { list, size }.groups`.
+- Debounce needs the clock: a one-shot `After: { id, ms }` in the clock's library (a new `After` from
+  the same sender replaces the old), answered by a `Tick`; hosts (cargo graph run, the web REPL,
+  the page host) and the generator support it.
+- Build and test in full; update DESIGN_EVENTS.md, the book's events chapter, examples (a debounced
+  search box, a throttled pointer trail, batched readings), and the explainer page.
+
 ## Optimizer passes in the language (design: DESIGN_OPTIMIZER.md, agent `opt-passes`)
 
 - **Configurable:** passes are chosen and tuned by the program (per mode, per definition), as
