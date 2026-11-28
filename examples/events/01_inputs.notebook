@@ -1,0 +1,60 @@
+//! # Events 1 of 7: inputs and topics
+//!
+//! A program that runs on events never changes: what grows is what it has been told. Each
+//! click arrives as an **event**, and a thing hears through its **input**: a list of events
+//! that nothing narrows, newest first. (Book: State, "Inputs and topics".)
+//!
+//! `page` is shown in the Application tab: click its buttons. Each click is handed to the
+//! program as an event, and the page is sent only what changed.
+
+include "../../crates/graph-html/html.graph";
+
+//! ## A counter
+//!
+//! `OnClick` is a kind of event with nothing in it but its id. `steps` is a list of events
+//! that nothing narrows: on a thing the program makes, that is its input. A counter's count
+//! is how many events it has heard. Its button's click has no `to`, so it goes into the
+//! input of the nearest thing around the button: this counter.
+
+OnClick:   { id };
+Increment: { id };
+
+Counter: Component: {
+    name:  Str,
+    steps: [OnClick | Increment; _],
+    count: steps.len,
+    view:  button: { onclick: OnClick, body: f"{name}: {count}" },
+};
+
+//! A counter on its own, as it is shown before anything is sent to it:
+
+one_counter: Counter: { name: "one" }
+
+//! `{ id }` makes each counter a thing of its own, with its own input.
+
+apples: Counter: { id, name: "apples" };
+pears:  Counter: { id, name: "pears" };
+
+//! ## A button for another thing
+//!
+//! A handler can say where its event goes. This button has no logic around it: its
+//! `Increment` goes into the apples' input.
+
+more_apples: Component: { view: button: { onclick: Increment: { to: apples }, body: "+1 apple" } };
+
+//! ## A topic, and a log of it
+//!
+//! A list of events made at a statement is a **topic**: anything can send to it, and
+//! anything can read it. The log shows the newest hundred: newest first, that is a slice
+//! from the front, `notices[0..100]`.
+
+Notice:  { id, text: Str };
+notices: [Notice; _];
+
+log: Component: { view: div: { body: [
+    button: { onclick: Notice: { to: notices, text: "hello" }, body: "say hello" },
+    button: { onclick: Notice: { to: notices, text: "bye" }, body: "say bye" },
+    ul:     { body: [li: { body: n.text } for n in notices[0..100]] },
+] } };
+
+page: BrowserPage: { id, view: div: { body: [apples, pears, more_apples, log] } };

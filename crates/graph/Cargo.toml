@@ -17,16 +17,17 @@ graph-syntax.workspace = true
 proc-macro2.workspace = true
 
 [features]
-# Programs on events written with the earlier pieces (`Receiver`, `Sender`, `Machine`, a
-# global log), which the library no longer has: their examples and tests build only with
-# this feature, which nothing turns on, until they move to the new design (inputs, `On`,
-# `Series`; DESIGN_EVENTS.md).
-earlier-events = []
+# Programs on events run from Rust through the `App` `graph!` writes (the sensor, the tour's
+# step 10): their examples and tests build only with this feature, which nothing turns on,
+# until the generator lowers inputs, `On` and `Series` (DESIGN_EVENTS.md). The programs
+# themselves are on the new design and are run on the evaluator's runtime meanwhile
+# (`tests/all/event_examples.rs`).
+events-app = []
 
 [[example]]
 name = "sensor"
-required-features = ["earlier-events"]
+required-features = ["events-app"]
 
 [[example]]
 name = "tour_rust"
-required-features = ["earlier-events"]
+required-features = ["events-app"]

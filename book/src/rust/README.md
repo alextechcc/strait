@@ -8,7 +8,7 @@ export Reading = crate::Reading;                   // your Rust type keeps its v
 export total: { a: Int32, b: Int32, sum: a + b };  // defined and exported at once
 ```
 
-A program on events (one whose statements make `Receiver`s or `Sender`s) is one more Rust
+A program on events (one with an input or a topic, [State](../state/README.md)) is one more Rust
 item with no `export` line: its `App`, which Rust hands events to and which gives back what it
 sends outside ([State: In Rust](../state/in-rust.md)). Its fields are not Rust's to read.
 

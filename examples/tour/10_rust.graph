@@ -27,29 +27,28 @@ export scale;
 
 //! ## A thing that remembers
 //!
-//! A `Machine` is a value that follows from itself one event earlier: `before` is the
-//! value the event arrived to, `event` the event, and `Init`'s arm the start. `counter` is
-//! a thing (`{ id }`) that receives what is sent to it, and sends `Shown` to `screen`, a
-//! thing outside the program, after each step. In Rust the program is one `App`:
-//! `App::new()` hands in the start, `app.handle(In::Click { to: To::Counter, n: 3 })` one
-//! event, and each answers with what was sent outside.
+//! A `Series` is a value that follows from itself one step ago: `[]` is where it starts,
+//! and for the newest step, `[c, ..]`, `history[1]` is the value one step ago. `counter` is
+//! a thing (`{ id }`), so its `steps` is its input: what Rust hands it. Its `On` sends
+//! `Shown` to `screen`, a thing outside the program, after each click. In Rust the program
+//! is one `App`: `App::new()` hands in the start, `app.handle(In::Counter(Click { n: 3 }))`
+//! one event, and each answers with what was sent outside.
 
 Click:  { id, n: Int32 };                 // handed in by Rust: `n` clicks
 Shown:  { id, count: Int64, big: Bool };  // sent out after each step
 screen: Entity: { id };                   // outside the program: where Rust shows it
 
 /// A count of clicks, from 0 to 99 and round again.
-Counter: Machine: Sender: {
-    on: [Click],
-    { count: Int64 }: match event {
-        Init => { count: 0 },
+Counter: Series: {
+    steps: [Click; _],
+    count: match steps {
+        []      => 0,
         // after 99 it starts again at 0
-        c: Click => { count: (before.count + c.n) % 100 },
+        [c, ..] => (history[1].count + c.n) % 100,
     },
-    big:        count > 50,
-    events_out: [Shown: { to: screen, count, big }],
+    shown: On: { steps, send: Shown: { to: screen, count, big: count > 50 } },
 };
-counter: Counter: Receiver: { id };
+counter: Counter: { id };
 
 //! ## Trying them here
 //!
@@ -62,16 +61,15 @@ try_scale: scale: { a: 1.5.float, b: 1.float };
 //! try_scale.triple
 //! ```
 //!
-//! A machine is tried with a history written out: `Init` comes first, then each event.
-//! Two clicks and then 99 more go round to 1, and the count one event before was 2. (Read
-//! in parentheses, the tried counter is a value, not a thing of the program that sends.)
+//! A `Series` is tried with its steps written out, newest first. Two clicks and then 99
+//! more go round to 1, and the count one step before was 2.
 
-try_count: (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).count;
+try_count: (Counter: { steps: [Click: { n: 99 }, Click: { n: 2 }] }).count;
 
-try_before: (Counter: { events_in: [Click: { n: 2 }, Click: { n: 99 }] }).before.count;
+try_before: (Counter: { steps: [Click: { n: 99 }, Click: { n: 2 }] }).history[1].count;
 
 //! ```
 //! try_count
 //! try_before
-//! (Counter: { events_in: [Click: { n: 60 }] }).big
+//! (Counter: { steps: [Click: { n: 60 }] }).count
 //! ```

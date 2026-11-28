@@ -6,13 +6,11 @@ What a program exports by its own `export` line and that needs one of these does
 the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
 is left out of the Rust items.
 
-- **The `App` of a program on events, the rest** ([In Rust](../state/in-rust.md)): `graph!`
-  writes the `App` of the counter, the panel and its log, the doors, the form, the file
-  viewer, the timed door, the HTTP endpoint, the filter, the alarm and the todo list, with a
-  run-time queue and its limit where events answer events. Not yet: the page
-  (`BrowserPage`'s watches over a view, and its commands as `graph_html::patch::Command`s),
-  and things made while the program runs that send, listen to a channel, watch or are
-  `Machine`s.
+- **The `App` of a program on events** ([In Rust](../state/in-rust.md)): the generator is
+  being moved to inputs, topics, `On` and `Series`; the Rust it is to write is written by hand
+  first (`crates/graph-codegen/tests/targets/events/`). Until then `graph!` writes no `App` for
+  a program on events, and the Rust examples on events (the sensor, the tour's step 10) wait
+  for it.
 - **Watching only what can change, and forgetting a row that left** ([The
   page](../state/the-page.md)): `BrowserPage` watches every text, attribute and
   keyed list of its view, where the compiler could say which of them can change at all; and
@@ -26,9 +24,9 @@ is left out of the Rust items.
   their element is then followed as one part, by key (TodoMVC's `"empty"` and `"foot"`).
 - **A program on events that is fast to run** ([In Rust](../state/in-rust.md)): the runtime
   the REPL, `cargo graph run` and the web demo use works the whole program out again for each
-  event of the log (only the statements whose definitions can hold a receiver, a sender or a
-  watch are walked), so an event costs a few tenths of a second, more as the log grows. The
-  generated `App` keeps only what it needs, updated in place.
+  event (only the statements that lead to an input, a topic or an `On` are walked), so an
+  event costs a few tenths of a second, more as the inputs grow. The generated `App` keeps
+  only what it needs, updated in place.
 - **One step ago, further back** ([Series](../state/machines.md)): a `Series` the runtime
   runs is, one step ago, as it was then (`history[1]`); two or more steps back
   (`history[2]`) it is worked out again from its steps, so a value that reads the rest of

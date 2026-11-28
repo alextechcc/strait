@@ -92,72 +92,65 @@ limit: 80.float
 
 //! ## The monitor
 //!
-//! A `Machine`: its pressure, smoothed pressure and rate follow from what they were one
-//! window earlier (`before`) and the window (`event`), starting at 50 kPa (`Init`). An
-//! empty window changes nothing. After each step it sends what it measured.
+//! Rust hands each window into `adc`, a topic. `means` is the mean count of each window,
+//! newest first; an empty window has no mean, so it is left out and changes nothing. The
+//! monitor is a `Series` over the means: its pressure, smoothed pressure and rate follow
+//! from what they were one window earlier (`history[1]`), starting at 50 kPa (`[]`).
 
-Monitor: Machine: Sender: {
-    on: [Samples],
-    { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
-        Init => { pressure: 50.float, smooth: 50.float, rate: 0.float },
-        s: Samples => match s.counts {
-            [] => before,
-            counts => {
-                pressure: (channel: {
-                    cal:   calibration[0],
-                    count: counts.sum.float / counts.len.float,
-                }).pressure.amount,  // kPa
-                smooth: before.smooth + (pressure - before.smooth) * 0.25,
-                rate:   pressure - before.pressure,
-            },
-        },
+adc: [Samples; _];
+
+means: [s.counts.sum.float / s.counts.len.float for s: { counts: [_, ..] } in adc];
+
+Monitor: Series: {
+    steps:    [Float64; _],
+    pressure: match steps {
+        []         => 50.float,
+        [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,  // kPa
     },
-    events_out: match event {
-        _: Samples => [Measured: { to: display, pressure, smooth, rate }],
-        _          => [],
+    smooth: match steps {
+        []      => 50.float,
+        [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
+    },
+    rate: match steps {
+        []      => 0.float,
+        [_, ..] => pressure - history[1].pressure,
     },
 };
-monitor: Monitor: Receiver: { listens_to: ["adc"] };
+monitor: Monitor: { steps: means };
+
+//! After each window it sends what it measured: an `On` over `adc`.
+
+measured: On: { steps: adc, send: Measured: {
+    to:       display,
+    pressure: monitor.pressure,
+    smooth:   monitor.smooth,
+    rate:     monitor.rate,
+} };
 
 //! ## The alarm
 //!
-//! The runtime watches whether the smoothed pressure is above the limit, and tells the
-//! alarm each time that changes; the alarm logs only a real crossing (the first look, at
-//! the start, has no `old`).
+//! Two `When`s: a line as the smoothed pressure goes above the limit, and one as it is
+//! below. A condition true at the start sends at once, so the console is told at the start
+//! that the pressure is below the limit.
 
-HighChanged: { id, old: Bool | None, new: Bool };
-alarm: Receiver: Sender: {
-    id,
-    watch: Watch: { value: monitor.smooth > limit, on_change: HighChanged },
-    events_out: match events_in[-1] {
-        c: HighChanged => match [c.old, c.new] {
-            [false, true] => [Log: {
-                to:      console,
-                level:   "warn",
-                message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-            }],
-            [true, false] => [Log: {
-                to:      console,
-                level:   "info",
-                message: "pressure is back below the limit",
-            }],
-            _ => [],
-        },
-        _ => [],
-    },
-};
+above: When: { condition: monitor.smooth > limit, send: Log: {
+    to:      console,
+    level:   "warn",
+    message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+} };
+below: When: { condition: monitor.smooth <= limit, send: Log: {
+    to:      console,
+    level:   "info",
+    message: "pressure is below the limit",
+} };
 
 //! ## Trying it
 //!
-//! A machine is tried with a history written out: three windows, the last a jump. Its
-//! `states` are its value after each step, oldest first (`Init`'s first); here, the
-//! smoothed pressure of each.
+//! A `Series` is tried with its steps written out, newest first: three means, the newest a
+//! jump. Its `history` is its value after each step, newest first; here, the smoothed
+//! pressure of each, oldest first.
 
 smoothed: [
     m.smooth
-    for m in (Monitor: { events_in: [
-        Samples: { counts: [2110, 2114, 2109] },
-        Samples: { counts: [2112, 2108] },
-        Samples: { counts: [3900, 3910, 3895, 3905] },
-    ] }).states
+    for m in (Monitor: { steps: [3902.float, 2110.float, 2111.float] }).history.reversed
 ]

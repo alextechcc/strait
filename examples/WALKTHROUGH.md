@@ -20,7 +20,7 @@ gentle way in: it shows each idea working before the book defines it.
   9. [Texts](#9-texts)
   10. [Rust](#10-rust)
   11. [A library](#11-a-library)
-- [Programs on events](#programs-on-events): six small pages, [`examples/events/`](events/)
+- [Programs on events](#programs-on-events): seven small pages, [`examples/events/`](events/)
 - [The larger examples](#the-larger-examples)
   - [Units](#units)
   - [A sensor](#a-sensor)
@@ -907,29 +907,31 @@ section opens the library and shows how.
 ## Programs on events
 
 A program that runs on events never changes: what grows is what it has been told. Each click,
-file read or tick of a clock arrives as an **event**, and the program is worked out again
-from every event so far. The book's chapter "State: events in, events out" is the full
-account; these six notebooks show one piece each, and each ends with a page to click. Open
-them from the web REPL's Examples menu ("Events 1" to "Events 6"), or run one in a terminal,
-where each line typed is an event handed in:
+file read or tick of a clock arrives as an **event**, and a thing hears through its
+**input**: a list of events that nothing narrows, newest first. The book's chapter "State:
+events in, events out" is the full account; these seven notebooks show one piece each, and
+each has a page to click in the Application tab. Open them from the web REPL's Examples menu
+("Events 1" to "Events 7"), or run one in a terminal, where each line typed is an event
+handed in:
 
 | Notebook | The piece |
 | --- | --- |
-| [`01_receivers`](events/01_receivers.notebook) | `Receiver`: a counter hears its own mail, and a channel (`listens_to`) |
-| [`02_senders`](events/02_senders.notebook) | `Sender`: one event to another thing, several back to the sender |
-| [`03_machines`](events/03_machines.notebook) | `Machine`: a thermostat with two kept fields, `Init`, `before` and `states` |
-| [`04_watching`](events/04_watching.notebook) | `Watch` and `When`: the runtime watches a value and sends what changed |
+| [`01_inputs`](events/01_inputs.notebook) | inputs: a counter, a button for another thing; a topic and a log of its newest hundred |
+| [`02_on`](events/02_on.notebook) | `On`: one event to another thing, one back to itself, choosing where by matching |
+| [`03_series`](events/03_series.notebook) | `Series`: a door with `history[1]`, a smoothed reading over a topic |
+| [`04_watching`](events/04_watching.notebook) | `When` and `Watch`: an alarm as a value becomes true, every change into a topic |
 | [`05_outside`](events/05_outside.notebook) | a file read and its answer, a timer while a door is open |
-| [`06_lists`](events/06_lists.notebook) | rows that are things (`id[n]`), an `OrderedMap`, a row that fades out |
+| [`06_rows`](events/06_rows.notebook) | a form of three boxes; rows keyed by place, `OrderedMap`, a row that fades out |
+| [`07_thermostat`](events/07_thermostat.notebook) | two `When`s raising alarms into a topic, passed on to `log` outside |
 
 ```
-$ cargo graph run examples/events/02_senders.notebook
+$ cargo graph run examples/events/02_on.graph
 Pressed: { to: bonus }
 Pressed: { to: bell }
 :show score.points
 1
 :show bell.dings
-2
+1
 :log
 …
 host → Pressed: { to: bonus }
@@ -937,13 +939,13 @@ bonus → Point: { to: score }
 …
 host → Pressed: { to: bell }
 bell → Ding: { to: bell }
-bell → Ding: { to: bell }
 …
 ```
 
 (The page's commands, printed after each event, and the page's own watches in the log are
 left out above.) A press on `bonus` sends the score one `Point`; a press on the bell sends the
-bell itself two `Ding`s, since an event with no `to` goes back to its sender.
+bell itself a `Ding`, since an event with no `to` goes into the input of the thing around the
+piece that sent it.
 
 ## The larger examples
 
@@ -1083,32 +1085,28 @@ It has four parts.
 
    A raw count of 2111 is about 49.8 kPa.
 
-4. **The monitor**, the struct Rust runs. It is `counter` of step 10 grown up:
+4. **The monitor**, a `Series` over the mean of each window Rust hands in:
 
    ```
-   monitor: {
-       samples: Window,                  // given by Rust at each settle
-       sensor:  channel: { cal: calibration[0], count: samples.sum.float / samples.len.float },
+   adc:   [Samples; _];                  // Rust hands each window in here
+   means: [s.counts.sum.float / s.counts.len.float for s: { counts: [_, ..] } in adc];
 
-       avg:     Float64,                 // kept: the smoothed pressure
-       last:    Float64,                 // kept: the pressure at the settle before
-       alarm:   Bool,                    // kept: whether the pressure is above the limit
-
-       p:       sensor.pressure.amount,
-       smooth:  avg + (p - avg) * 0.25,
-       rate:    p - last,
-       high:    smooth > limit,
-
-       events:  Events: match [high, alarm] { … },
-
-       next:    { avg: smooth, last: p, alarm: high },
+   Monitor: Series: {
+       steps:    [Float64; _],
+       pressure: match steps { [] => 50.float, [mean, ..] => (channel: { … }).pressure.amount },
+       smooth:   match steps { [] => 50.float, [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25 },
+       rate:     match steps { [] => 0.float,  [_, ..] => pressure - history[1].pressure },
    };
+   monitor: Monitor: { steps: means };
+
+   measured: On: { steps: adc, send: Measured: { to: display, … } };
+   above:    When: { condition: monitor.smooth > limit,  send: Log: { … "warn" … } };
+   below:    When: { condition: monitor.smooth <= limit, send: Log: { … "info" … } };
    ```
 
-   `samples` is the input. `avg`, `last` and `alarm` are kept, because `next` names them.
-   `events` matches on the pair `[high, alarm]`: "high now, and not before" gives a warning,
-   "not high now, but before" gives the all-clear, and anything else gives an empty list. So
-   each crossing is reported once.
+   `history[1]` is the monitor one window ago. An empty window has no mean, so it is left out
+   of `means` and changes nothing. `measured` answers each window; each `When` sends as its
+   condition becomes true, so each crossing is reported once.
 
 ```
 $ cargo run -p graph --example sensor
@@ -1121,7 +1119,7 @@ settle  5:   3 samples  p =  98.01 kPa  smooth =  82.84 kPa  rate =   -0.22 kPa
           event [warn] pressure 82.8 kPa is above 80 kPa
 settle  6:   1 samples  p =  97.97 kPa  smooth =  86.62 kPa  rate =   -0.04 kPa
 settle  7:   2 samples  p =  33.24 kPa  smooth =  73.28 kPa  rate =  -64.72 kPa
-          event [info] pressure is back below the limit
+          event [info] pressure is below the limit
 settle  8:   1 samples  p =  33.24 kPa  smooth =  63.27 kPa  rate =   +0.00 kPa
 settle  9:   3 samples  p =  33.41 kPa  smooth =  55.80 kPa  rate =   +0.16 kPa
 settle 10:   1 samples  p =  33.30 kPa  smooth =  50.18 kPa  rate =   -0.11 kPa

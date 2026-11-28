@@ -1,9 +1,9 @@
 //! # Two counters on events
 //!
 //! Two counters, each a thing of its own with a "+1" and a "reset" button. A counter is a
-//! `Machine`: its count after an event follows from its count before it. The page is a
+//! `Series`: its count after an event follows from its count one step ago. The page is a
 //! `BrowserPage`: it sends the whole page at the start, then what changed, one command per
-//! part. (Book: State, "Machines" and "The page".)
+//! part. (Book: State, "Series" and "The page".)
 //!
 //! ## The HTML library
 //!
@@ -13,19 +13,17 @@ include "../../../graph-html/html.graph";
 
 //! ## The events, and the counter
 //!
-//! A button holds the event a click sends. It has no `to`, so it goes to the nearest thing
-//! around the button: the counter it is in.
+//! A button holds the event a click sends. It has no `to`, so it goes into the input of the
+//! nearest thing around the button: the counter it is in.
 
-Count: 0..=999;
 Inc:   { id };
 Reset: { id };
 
-Counter: Machine: Component: {
-    on: [Inc, Reset],
-    { count: Count }: match event {
-        Init     => { count: 0 },
-        _: Inc   => { count: [before.count + 1, 999].min },
-        _: Reset => { count: 0 },
+Counter: Series: Component: {
+    steps: [Inc | Reset; _],
+    count: match steps {
+        [_: Inc, ..] => [history[1].count + 1, 999].min,
+        _            => 0,  // a reset, or no step yet
     },
     view: div: {
         class: "counter",
@@ -39,16 +37,16 @@ Counter: Machine: Component: {
 
 //! ## Two counters, and the page
 //!
-//! Each counter receives what is sent to it: it has an id of its own.
+//! Each counter has an id of its own, so each has its own input.
 
-apples: Counter: Receiver: { id };
-pears:  Counter: Receiver: { id };
+apples: Counter: { id };
+pears:  Counter: { id };
 page:   BrowserPage: { id, view: div: { id: "app", body: [apples, pears] } };
 
-//! ## A history by hand
+//! ## Steps by hand
 //!
-//! The kind holds the logic, so a test gives it a history: two "+1", a reset, one more "+1"
-//! leave 1.
+//! The kind holds the logic, so a test gives it its steps, newest first: two "+1", a reset,
+//! one more "+1" leave 1.
 
-check: (Counter: { events_in: [Inc, Inc, Reset, Inc] }).count;
+check: (Counter: { steps: [Inc, Reset, Inc, Inc] }).count;
 check: 1;

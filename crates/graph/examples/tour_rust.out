@@ -1,9 +1,8 @@
 a = 1, b = 1: double = 2, triple = 3
 a = 4:        double = 8, triple = 3
               differs from before: double true, triple false
-at the start: count 0, big = false
+at the start: 0 sent
 3 clicks: count 3, big = false
 50 clicks: count 53, big = true
 47 clicks: count 0, big = false
 1 clicks: count 1, big = false
-5 clicks to "all": 0 sent

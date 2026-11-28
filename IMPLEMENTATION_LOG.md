@@ -3524,3 +3524,52 @@ earlier pieces in the evaluator. Points decided while building: OPEN_QUESTIONS 1
 - **Left for others**: the keep policy (every input keeps everything for now), the
   generator's lowering of the new pieces, the hosts, the examples and the rest of the book
   (their tests on events are ignored with a note).
+
+## 2026-11-27 — The examples and the book on the new events design (branch `ev2-examples`)
+
+The examples and the book's pages that still wrote the earlier pieces (`Receiver`, `Sender`,
+`Machine`, `Init`, `before`, `events_in`, `listens_to`) are written on DESIGN_EVENTS.md:
+inputs, topics, `On`, `When`, `Watch`, `Series`.
+
+- **`examples/events/`, seven notebooks** (programs beside them by `cargo graph program`),
+  each with a page for the Application tab (no display-only last cell): 1 inputs and topics
+  (two counters, a button for another thing, a topic and its log `notices[0..100]`); 2 `On`
+  (one event to another thing, one back to itself, a desk choosing where by matching,
+  forwarding as a copy with a new `to`); 3 `Series` (a door with `history[1]` and a
+  `check`, two doors, a smoothed reading over a topic; the page lists the doors' moves
+  through a `Watch`); 4 `When` and `Watch` (an alarm as the room gets too hot, every change
+  into a topic); 5 the outside world (a file read and its reply, a garage's timer by two
+  `When`s to `clock`); 6 a form of three boxes and a todo list keyed by `Add.place`; 7 the
+  designer's thermostat: two `When`s sending `Alarm { text, celsius }` into a topic, which the
+  page lists (the newest hundred) and an `On` passes on to `log`, a thing outside. Small
+  components are shown as cells where they are made (one counter, one row). The examples
+  with library events (the file read, the timer, typing) are kept small: how library events
+  reach programs is being redesigned.
+- **The sensor** (`crates/graph/examples/sensor`, the web's `sensor.notebook`, the book's
+  chapter): `adc` a topic; `means` the mean of each window that has counts (an empty window
+  is left out and changes nothing); `Monitor` a `Series` over the means; `measured` an `On`
+  over `adc`; `above`/`below` two `When`s. **The tour's step 10**: the counter a `Series`
+  with an `On` (it does not build yet: the overflow below). **`crates/graph/examples/state`**: the counters a `Series`, the rows and the
+  viewer on inputs and `On`.
+- **The book**: In Rust rewritten from the new targets (`In` per input, `State::step`, a
+  `When` as a local, rows in a `BTreeMap` by place); Series gains "What is kept"; the sensor
+  chapter; Copying, Taking apart (a frame from a square or a rectangle instead of a step with
+  `before`), When a program does not build (`W-COPY-HIDES`), Rust, Not built yet.
+- **A small fix in the evaluator's lint** (`matching.rs`, `value_not_set`): `W-PATTERN-READS`
+  no longer warns on a kind of event in a pattern (`[Closed, Push]`, `[.., Delete, ..]`): a
+  struct with an id of its own is tested for that identity, as a tag is (test in
+  `s03_name_patterns.rs`).
+- **Tests**: `graph`'s `event_examples.rs` runs the seven notebooks (but for the clicks and
+  the page) and the sensor on the evaluator's runtime; the feature `earlier-events` is `events-app` (the Rust examples on
+  events wait for the generator's lowering); `cargo-graph`'s examples check skips
+  `state/counter.graph`, `events/03_series.graph` and `tour/10_rust.graph` (`WAITING`: the
+  overflow below); the web's Examples menu names the new notebooks.
+- **Found** (TODO.md, "Found while writing the event examples"): a `Series` field worked out
+  from `history[1]`, read where its steps are not known (a statement, any page part showing
+  it), overflows the stack when the program is checked, so no page shows a door's state yet
+  and the thermostat is no `Series`; a `match` with an arm per kind and `[]` is not seen to
+  be covered; a statement named as a library one (`Field`, `card`) narrows it silently.
+- **Left**: TodoMVC and the board (`htmx-demo`), whose lists are `Machine`s of todos: as a
+  `Series` they meet the overflow above, and both are mostly typing and clicks, whose events
+  are being redesigned; the sensor's and the tour's Rust (`sensor.rs`, `tour_rust.rs`, their
+  `.out`s written for the generated `App` to come) and `state.rs` (the host `graph_html::run`).

@@ -124,33 +124,29 @@ narrowed by what the pattern says of it:
 T: { { a: Int32, b: Int32 }: { a: 1, b: 2 }, c: a + b };  // T is { a: 1, b: 2, c: 3 }
 ```
 
-The right may be anything whose value has those fields, a `match` among them. That is how a
-value is worked out from the one before it, field by field: each arm is the whole value, most
-often the one before with one field changed (`{ ..before, x: … }`,
-[Copying](../set-operations/copying.md)), and the fields are taken apart from it once. Here
-the step of a thermostat, with the value before it and the event given by hand (a `Machine`
-gives both, [State](../state/README.md)):
+The right may be anything whose value has those fields, a `match` among them: each arm is the
+whole value, and the fields are taken apart from it once. Here a frame's width and height,
+from a square or a rectangle:
 
 ```graph
-Init:      id;
-SetTarget: { value: Int32 };
-Thermo: {
-    before: { target: Int32, temperature: Int32 } | None,
-    event:  Init | SetTarget,
-    { target: Int32, temperature: Int32 }: match event {
-        Init         => { target: 20, temperature: 20 },
-        t: SetTarget => { ..before, target: t.value },
+Square: { side: Int32 };
+Rect:   { w: Int32, h: Int32 };
+Frame: {
+    shape: Square | Rect,
+    { w: Int32, h: Int32 }: match shape {
+        s: Square => { w: s.side, h: s.side },
+        r: Rect   => r,
     },
-    heating: temperature < target,
+    area: w * h,
 };
-t0: Thermo: { before: None, event: Init };
-t1: Thermo: { before: t0, event: SetTarget: { value: 25 } };  // target 25, temperature 20
+square: Frame: { shape: Square: { side: 3 } };   // w 3, h 3, area 9
+wide:   Frame: { shape: Rect: { w: 4, h: 2 } };  // area 8
 ```
 
-`target` and `temperature` are fields of `Thermo` like any other, `heating` reads them, and
-an arm that gives `before` (`_ => before`) keeps every field as it was. In Rust each field so
-taken apart is worked out on its own from the `match`, as if it had been written with a
-`match` of its own.
+`w` and `h` are fields of `Frame` like any other, `area` reads them, and an arm that gives a
+value with those fields (`r: Rect => r`) gives them as they are. In Rust each field so taken
+apart is worked out on its own from the `match`, as if it had been written with a `match` of
+its own.
 
 These are the only patterns that name things. They are used in four places and mean the
 same in each: the left of a statement, the arm of a `match`, between `for` and `in`

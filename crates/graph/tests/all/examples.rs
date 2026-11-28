@@ -1,7 +1,7 @@
 //! The Rust examples print what their `.out` files say (`examples/*.out`): each example's
 //! `run` is what its `main` prints.
 
-#[cfg(feature = "earlier-events")] // (written with the earlier event pieces: waits for the examples to move)
+#[cfg(feature = "events-app")] // (waits for the generator to lower inputs, `On` and `Series`)
 #[path = "../../examples/tour_rust.rs"]
 #[allow(dead_code)]
 mod tour_rust;
@@ -10,7 +10,7 @@ mod tour_rust;
 #[allow(dead_code)]
 mod units_book;
 
-#[cfg(feature = "earlier-events")] // (written with the earlier event pieces: waits for the examples to move)
+#[cfg(feature = "events-app")] // (waits for the generator to lower inputs, `On` and `Series`)
 #[path = "../../examples/sensor.rs"]
 #[allow(dead_code)]
 mod sensor;
@@ -37,7 +37,7 @@ fn same(name: &str, got: &str, want: &str) {
     }
 }
 
-#[cfg(feature = "earlier-events")] // (written with the earlier event pieces: waits for the examples to move)
+#[cfg(feature = "events-app")] // (waits for the generator to lower inputs, `On` and `Series`)
 #[test]
 fn tour_rust_prints_its_out_file() {
     same(
@@ -56,7 +56,7 @@ fn units_book_prints_its_out_file() {
     );
 }
 
-#[cfg(feature = "earlier-events")] // (written with the earlier event pieces: waits for the examples to move)
+#[cfg(feature = "events-app")] // (waits for the generator to lower inputs, `On` and `Series`)
 #[test]
 fn sensor_prints_its_out_file() {
     same(

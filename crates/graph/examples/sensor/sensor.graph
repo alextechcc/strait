@@ -1,7 +1,7 @@
 // A sensor: windows of raw counts handed in by Rust, a pressure sent out, smoothed, with a log
 // line when it crosses a limit (book/src/sensor). Run it: `cargo run -p graph --example sensor`
 // (sensor.rs; output in sensor.out), or `cargo graph run` on this file with lines like
-// `Samples: { to: "adc", counts: [2110, 2114] }`. In plain words: examples/WALKTHROUGH.md,
+// `Samples: { to: adc, counts: [2110, 2114] }`. In plain words: examples/WALKTHROUGH.md,
 // "A sensor". Built on the units library:
 
 include "../units/units.graph";
@@ -54,9 +54,9 @@ export Window = graph_std::PoolVec<u16, 8>;
 
 // ---------------------------------------------------------------- the events
 
-// what Rust hands in at each step, to the channel "adc": the raw counts read since the last
+// what Rust hands in at each step: the raw counts read since the last
 Samples: { id, counts: Window };
-// what the program sends out: each step's pressures, and a log line at each crossing
+// what the program sends out: each step's pressures, and a log line as it crosses the limit
 Measured: { id, pressure: Float64, smooth: Float64, rate: Float64 };
 Log:      { id, level: Str, message: Str };
 // the things outside they go to
@@ -67,50 +67,46 @@ limit: 80.float;
 
 // ---------------------------------------------------------------- the monitor
 
-// the pressure of the newest window, smoothed, and how fast it changes; it starts at 50 kPa
-Monitor: Machine: Sender: {
-    on: [Samples],
-    { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
-        Init => { pressure: 50.float, smooth: 50.float, rate: 0.float },
-        s: Samples => match s.counts {
-            // an empty window changes nothing
-            [] => before,
-            counts => {
-                pressure: (channel: {
-                    cal:   calibration[0],
-                    count: counts.sum.float / counts.len.float,
-                }).pressure.amount,
-                smooth: before.smooth + (pressure - before.smooth) * 0.25,
-                rate:   pressure - before.pressure,
-            },
-        },
-    },
-    events_out: match event {
-        _: Samples => [Measured: { to: display, pressure, smooth, rate }],
-        _          => [],
-    },
-};
-monitor: Monitor: Receiver: { listens_to: ["adc"] };
+// Rust hands each window in here
+adc: [Samples; _];
 
-// once per crossing: the runtime watches whether the smoothed pressure is above the limit
-HighChanged: { id, old: Bool | None, new: Bool };
-alarm: Receiver: Sender: {
-    id,
-    watch: Watch: { value: monitor.smooth > limit, on_change: HighChanged },
-    events_out: match events_in[-1] {
-        c: HighChanged => match [c.old, c.new] {
-            [false, true] => [Log: {
-                to:      console,
-                level:   "warn",
-                message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-            }],
-            [true, false] => [Log: {
-                to:      console,
-                level:   "info",
-                message: "pressure is back below the limit",
-            }],
-            _ => [],
-        },
-        _ => [],
+// the mean count of each window; an empty window has none, and is left out
+means: [s.counts.sum.float / s.counts.len.float for s: { counts: [_, ..] } in adc];
+
+// the pressure of the newest mean, smoothed, and how fast it changes; it starts at 50 kPa
+Monitor: Series: {
+    steps:    [Float64; _],
+    pressure: match steps {
+        []         => 50.float,
+        [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
+    },
+    smooth: match steps {
+        []      => 50.float,
+        [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
+    },
+    rate: match steps {
+        []      => 0.float,
+        [_, ..] => pressure - history[1].pressure,
     },
 };
+monitor: Monitor: { steps: means };
+
+// what it measured, after each window
+measured: On: { steps: adc, send: Measured: {
+    to:       display,
+    pressure: monitor.pressure,
+    smooth:   monitor.smooth,
+    rate:     monitor.rate,
+} };
+
+// a log line as the smoothed pressure goes above the limit, and as it comes back below
+above: When: { condition: monitor.smooth > limit, send: Log: {
+    to:      console,
+    level:   "warn",
+    message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+} };
+below: When: { condition: monitor.smooth <= limit, send: Log: {
+    to:      console,
+    level:   "info",
+    message: "pressure is below the limit",
+} };

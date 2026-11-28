@@ -48,12 +48,13 @@ const UNITS_TOUR: &str = include_str!("../../../examples/tour/11_units.notebook"
 const TOUR: &str = "examples/tour";
 
 // Programs on events (`examples/events/`): one piece each, with a page to click.
-const EV_RECEIVERS: &str = include_str!("../../../examples/events/01_receivers.notebook");
-const EV_SENDERS: &str = include_str!("../../../examples/events/02_senders.notebook");
-const EV_MACHINES: &str = include_str!("../../../examples/events/03_machines.notebook");
+const EV_INPUTS: &str = include_str!("../../../examples/events/01_inputs.notebook");
+const EV_ON: &str = include_str!("../../../examples/events/02_on.notebook");
+const EV_SERIES: &str = include_str!("../../../examples/events/03_series.notebook");
 const EV_WATCHING: &str = include_str!("../../../examples/events/04_watching.notebook");
 const EV_OUTSIDE: &str = include_str!("../../../examples/events/05_outside.notebook");
-const EV_LISTS: &str = include_str!("../../../examples/events/06_lists.notebook");
+const EV_ROWS: &str = include_str!("../../../examples/events/06_rows.notebook");
+const EV_THERMOSTAT: &str = include_str!("../../../examples/events/07_thermostat.notebook");
 
 const EVENTS: &str = "examples/events";
 
@@ -126,26 +127,26 @@ pub const EXAMPLES: &[Example] = &[
         dir: TOUR,
     },
     Example {
-        id: "ev-receivers",
-        title: "Events 1: receivers, own mail and a channel (click it)",
-        source: EV_RECEIVERS,
+        id: "ev-inputs",
+        title: "Events 1: inputs and topics, a counter and a log (click it)",
+        source: EV_INPUTS,
         dir: EVENTS,
     },
     Example {
-        id: "ev-senders",
-        title: "Events 2: senders, one event, several, back to the sender",
-        source: EV_SENDERS,
+        id: "ev-on",
+        title: "Events 2: sending with On, back to itself, choosing where",
+        source: EV_ON,
         dir: EVENTS,
     },
     Example {
-        id: "ev-machines",
-        title: "Events 3: a machine, a thermostat with Init and before",
-        source: EV_MACHINES,
+        id: "ev-series",
+        title: "Events 3: a Series, a door and a smoothed reading",
+        source: EV_SERIES,
         dir: EVENTS,
     },
     Example {
         id: "ev-watching",
-        title: "Events 4: watching values, Watch and When",
+        title: "Events 4: watching values, When and Watch",
         source: EV_WATCHING,
         dir: EVENTS,
     },
@@ -156,9 +157,15 @@ pub const EXAMPLES: &[Example] = &[
         dir: EVENTS,
     },
     Example {
-        id: "ev-lists",
-        title: "Events 6: things in a list, id[n], OrderedMap, on_removed",
-        source: EV_LISTS,
+        id: "ev-rows",
+        title: "Events 6: a form, and rows of their own keyed by place",
+        source: EV_ROWS,
+        dir: EVENTS,
+    },
+    Example {
+        id: "ev-thermostat",
+        title: "Events 7: a thermostat with an alarm log",
+        source: EV_THERMOSTAT,
         dir: EVENTS,
     },
     Example {

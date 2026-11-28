@@ -205,6 +205,9 @@ fn a_name_of_the_file_that_is_one_value_read_in_a_pattern_says_so() {
         "Small: Int: < 10;\nx: match 3 { Small => 1, _ => 0 };",
         "Point: { x: Int32 };\nx: match 3 { Point => 1, _ => 0 };",
         "Words: [Str; _];\nx: match 3 { Words => 1, _ => 0 };",
+        // a kind of event: a struct with an id of its own (a door's `[Closed, Push]`)
+        "Push: { id };\nx: match [Push] { [Push] => 1, _ => 0 };",
+        "Push: { id };\nxs: [Push]; x: xs is [.., Push, ..];",
     ] {
         let p = program(src);
         assert!(!p.warnings().iter().any(|w| w.code == "W-PATTERN-READS"), "{src}: {:?}", p.warnings());

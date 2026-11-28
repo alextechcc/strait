@@ -1,0 +1,177 @@
+//! The programs on events among the examples (`examples/events/`, the sensor), each run on the
+//! evaluator's runtime (`graph_compiler::book::events::App`) as a host would: events handed
+//! into their inputs, what goes outside read, and the values the notebook's prose says.
+
+use graph_compiler::book::events::{App, Sent};
+use graph_compiler::book::include::Files;
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The app of a program file (a notebook's program beside it), and what it sent at the start.
+fn start(file: &str) -> (App, Vec<String>) {
+    let path = root().join(file);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
+    match App::with_files(&text, path.parent().map(Path::to_path_buf), Files::Read) {
+        Ok((a, first)) => (a, texts(&first)),
+        Err(e) => panic!("{file}: {e}"),
+    }
+}
+
+fn texts(s: &[Sent]) -> Vec<String> {
+    s.iter().map(|x| x.to_string()).collect()
+}
+
+/// What was sent outside but the page's commands.
+fn not_page(s: &[String]) -> Vec<String> {
+    s.iter().filter(|x| !x.starts_with("Patch:")).cloned().collect()
+}
+
+fn handle(app: &mut App, event: &str) -> Vec<String> {
+    not_page(&texts(&app.handle(event).unwrap_or_else(|e| panic!("{event}: {e}"))))
+}
+
+fn show(app: &mut App, expr: &str) -> String {
+    app.show(expr).unwrap_or_else(|e| panic!("{expr}: {e}"))
+}
+
+#[test]
+fn events_1_inputs_and_topics() {
+    let (mut a, first) = start("examples/events/01_inputs.graph");
+    assert!(first.iter().any(|s| s.contains("apples: 0")), "{first:?}");
+    handle(&mut a, "OnClick: { to: apples }");
+    handle(&mut a, "OnClick: { to: apples }");
+    handle(&mut a, "Increment: { to: apples }");
+    assert_eq!(show(&mut a, "[apples.count, pears.count]"), "[3, 0]");
+    handle(&mut a, "Notice: { to: notices, text: \"hello\" }");
+    handle(&mut a, "Notice: { to: notices, text: \"bye\" }");
+    // newest first
+    assert_eq!(show(&mut a, "[n.text for n in notices[0..100]]"), r#"["bye", "hello"]"#);
+}
+
+#[test]
+fn events_2_sending_with_on() {
+    let (mut a, _) = start("examples/events/02_on.graph");
+    handle(&mut a, "Pressed: { to: bonus }");
+    handle(&mut a, "Pressed: { to: bonus }");
+    assert_eq!(show(&mut a, "score.points"), "2");
+    // the bell sends itself one `Ding`, which sends nothing
+    handle(&mut a, "Pressed: { to: bell }");
+    assert_eq!(show(&mut a, "bell.dings"), "1");
+    // the desk sends each order to the kitchen and each complaint to the manager
+    handle(&mut a, "Order: { to: inbox, dish: \"soup\" }");
+    handle(&mut a, "Complaint: { to: inbox, text: \"cold\" }");
+    handle(&mut a, "Order: { to: inbox, dish: \"tea\" }");
+    assert_eq!(show(&mut a, "[kitchen.steps.len, manager.steps.len]"), "[2, 1]");
+}
+
+#[test]
+fn events_3_a_series_a_door_and_a_smoothed_reading() {
+    let (mut a, _) = start("examples/events/03_series.graph");
+    handle(&mut a, "Push: { to: front_door }");
+    assert_eq!(show(&mut a, "[front_door.state, front_door.history[1].state, back_door.state]"), "[Open, Closed, Closed]");
+    // a door must be closed to lock, and a push while locked changes nothing
+    handle(&mut a, "Lock: { to: front_door }");
+    handle(&mut a, "Push: { to: front_door }");
+    handle(&mut a, "Lock: { to: front_door }");
+    handle(&mut a, "Push: { to: front_door }");
+    assert_eq!(show(&mut a, "front_door.state"), "Locked");
+    assert_eq!(show(&mut a, "front_door.history[-1].state"), "Closed");
+    handle(&mut a, "Lock: { to: back_door }");
+    // what the page lists: each door's moves, the first look of each included
+    assert_eq!(
+        show(&mut a, "[[m.door, m.new] for m in moves.reversed]"),
+        r#"[["front", Closed], ["back", Closed], ["front", Open], ["front", Closed], ["front", Locked], ["back", Locked]]"#
+    );
+    handle(&mut a, "Reading: { to: kitchen, value: 25 }");
+    assert_eq!(show(&mut a, "room.value"), "21");
+}
+
+#[test]
+fn events_5_a_file_read_and_a_timer() {
+    let (mut a, first) = start("examples/events/05_outside.graph");
+    assert_eq!(not_page(&first), vec!["StopTimer: { to: clock }"]);
+    let out = a.handle("Load: { to: viewer, value: \"a.txt\" }").unwrap();
+    let read: Vec<&Sent> = out.iter().filter(|s| s.kind() == "Read").collect();
+    assert_eq!(read.len(), 1, "{out:?}");
+    assert_eq!(show(&mut a, "viewer.shown"), r#""loading a.txt""#);
+    a.reply(read[0], "ReadCompleted: { request, contents: \"hello\" }").unwrap();
+    assert_eq!(show(&mut a, "viewer.shown"), r#""a.txt has 5 characters""#);
+    // the timer runs while the garage is open
+    assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
+    handle(&mut a, "Tick: { to: garage }");
+    handle(&mut a, "Tick: { to: garage }");
+    assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);
+    assert_eq!(show(&mut a, "garage.seconds"), "2");
+}
+
+#[test]
+fn events_4_watching_values() {
+    let (mut a, _) = start("examples/events/04_watching.graph");
+    for _ in 0..3 {
+        handle(&mut a, "Warmer: { to: room }");
+    }
+    // 23°: too hot once
+    assert_eq!(show(&mut a, "[room.temperature, alarm.steps.len]"), "[23, 1]");
+    handle(&mut a, "Cooler: { to: room }");
+    handle(&mut a, "Warmer: { to: room }");
+    assert_eq!(show(&mut a, "alarm.steps.len"), "2");
+    // every change, the first with nothing before it
+    assert_eq!(
+        show(&mut a, "[[c.old, c.new] for c in changes.reversed]"),
+        "[[None, 20], [20, 21], [21, 22], [22, 23], [23, 22], [22, 23]]"
+    );
+}
+
+#[test]
+fn events_6_a_form_and_rows_of_their_own() {
+    let (mut a, _) = start("examples/events/06_rows.graph");
+    handle(&mut a, "Typed: { to: name, value: \"Ann\" }");
+    handle(&mut a, "Typed: { to: email, value: \"ann@example.org\" }");
+    handle(&mut a, "Typed: { to: city, value: \"Oslo\" }");
+    assert_eq!(show(&mut a, "contact.view.html"), r#""<p>Ann &lt;ann@example.org&gt; lives in Oslo</p>""#);
+    handle(&mut a, "Add: { to: todos, value: \"milk\" }");
+    handle(&mut a, "Add: { to: todos, value: \"eggs\" }");
+    let keys = show(&mut a, "todos.rows.keys");
+    let first: String = keys.trim_matches(['[', ']']).split(',').next().unwrap().trim().to_string();
+    handle(&mut a, &format!("Toggle: {{ to: todos.rows.at[{first}] }}"));
+    assert_eq!(show(&mut a, "todos.left"), "1");
+    handle(&mut a, &format!("Delete: {{ to: todos.rows.at[{first}] }}"));
+    assert_eq!(show(&mut a, "[r.title for r in todos.kept.values]"), r#"["eggs"]"#);
+}
+
+#[test]
+fn events_7_a_thermostat_sends_its_alarms_to_the_log() {
+    let (mut a, first) = start("examples/events/07_thermostat.graph");
+    // the condition true at the start sends at once
+    assert_eq!(not_page(&first), vec!["Alarm: { to: log, text: \"normal\", celsius: 20.float }"]);
+    handle(&mut a, "SetTarget: { to: hall, celsius: 22.float }");
+    handle(&mut a, "Reading: { to: hall, celsius: 19.float }");
+    assert_eq!(show(&mut a, "hall.heating"), "true");
+    assert_eq!(handle(&mut a, "Reading: { to: hall, celsius: 31.float }"), vec!["Alarm: { to: log, text: \"too hot\", celsius: 31.float }"]);
+    assert!(handle(&mut a, "Reading: { to: hall, celsius: 32.float }").is_empty());
+    assert_eq!(handle(&mut a, "Reading: { to: hall, celsius: 25.float }"), vec!["Alarm: { to: log, text: \"normal\", celsius: 25.float }"]);
+    // the same alarms, newest first, in the topic the page lists
+    assert_eq!(show(&mut a, "[alarm.text for alarm in alarms]"), r#"["normal", "too hot", "normal"]"#);
+}
+
+#[test]
+fn the_sensor_measures_each_window_and_logs_as_it_crosses_the_limit() {
+    let (mut a, first) = start("crates/graph/examples/sensor/sensor.graph");
+    assert_eq!(first, vec!["Log: { to: console, level: \"info\", message: \"pressure is below the limit\" }"]);
+    let out = handle(&mut a, "Samples: { to: adc, counts: [2110, 2114, 2105] }");
+    assert!(out.len() == 1 && out[0].starts_with("Measured: { to: display"), "{out:?}");
+    // an empty window changes nothing, and is still answered
+    let before = show(&mut a, "monitor.smooth");
+    assert_eq!(handle(&mut a, "Samples: { to: adc, counts: [] }").len(), 1);
+    assert_eq!(show(&mut a, "monitor.smooth"), before);
+    // high windows: the smoothed pressure goes above the limit, once
+    let mut logs = Vec::new();
+    for _ in 0..6 {
+        logs.extend(handle(&mut a, "Samples: { to: adc, counts: [3700, 3710] }").into_iter().filter(|s| s.starts_with("Log:")));
+    }
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    assert!(logs[0].contains("\"warn\"") && logs[0].contains("is above 80 kPa"), "{logs:?}");
+}

@@ -5,8 +5,8 @@
 
 // Written with the earlier pieces of the event system (`Receiver`, `Machine`, …): waits for
 // these programs to move to the new design (inputs, `On`, `Series`), and for the generator to
-// lower it. Built only with the feature `earlier-events`.
-#![cfg(feature = "earlier-events")]
+// lower it. Built only with the feature `events-app`.
+#![cfg(feature = "events-app")]
 
 /// A program written once: `graph!` makes its Rust, and `PROGRAM` is its text for the
 /// evaluator. The scenarios are a module inside, where the app's fields can be read.
