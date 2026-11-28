@@ -125,7 +125,7 @@ measured: EventHandler: {
     received: adc,
     send: match receive {
         None => None,
-        _    => Measured: {
+        _ => Measured: {
             to:       display,
             pressure: monitor.pressure,
             smooth:   monitor.smooth,
