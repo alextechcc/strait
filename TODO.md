@@ -35,6 +35,14 @@ Work that is decided and waiting to be built. Open design questions go in
   question 122) and `send` (this step's event, `None`, or a list). The library keeps `received`
   and `sent`, newest first, read-only. Supersedes `in_events` / `out_events` above. Elements narrow
   `receive` to say which browser events they hear (`receive: Change | (KeyDown: { key: "Enter" })`).
+- **Fewer pieces (designer, same day: "isn't eventmapping and eventonchange very easy to do with
+  handleevents"):** remove `EventMapping`, `EventOnChange` and `Start`. `received` narrowed to
+  another list makes a thing step over that list (`copy: HandleEvents: { received:
+  search.received, send: SetValue: { to: echo, value: receive.target.value } }`); a change is
+  `match [history[1].x, x]` in `send`, over `runs` when watching another thing's value; startup is
+  the `None` arm of `receive`. The rate fields (`quiet`, `at_most`, `in_groups_of`) move onto
+  `HandleEvents`, applying to `received`. What is left: `HandleEvents`, `Recurrence`, `Event`,
+  `Entity`, `Host`, `runs`, the outside things.
 - `Recurrence` stays the general step-by-step value over any list (the designer: it should be
   over anything); `HandleEvents` is written in the library on it (`steps` is `in_events`). Rename
   `steps` → `in_events` and `out` → `out_events` wherever a thing handles events (examples, book,
