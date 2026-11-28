@@ -28,7 +28,7 @@ means. Read the pages you touch before changing anything.
 - There is no special module rule. A rule is a statement a struct makes about the structs
   it holds, at any depth: they are already refined to have those properties. `graphlang.graph`
   (prelude, `main.graph`, postlude) is a struct like any other, so its statements about what
-  it holds are how inherent fields such as `reify` and `reflect` reach every value. The
+  it holds are how the prelude gives every value the fields it should have. The
   compiler never finds a rule by its name.
 - Never describe the language with the words "function" or "call": a computation is a
   field that is worked out. Prefer giving a value the right type class and reading a field

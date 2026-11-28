@@ -379,5 +379,5 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   `type: c` becomes `c: true`; `html.graph`'s `type_` may become `type`. Remove
   `module_rule` and the "default module's rule" with it (question 111: there is no single
   rule; a struct's statements about the structs it holds, at any depth, are rules, and
-  `graphlang.graph` is such a struct). `reify` / `reflect` later come from `graphlang.graph`'s
-  statements (programs-as-data design, step 6).
+  `graphlang.graph` is such a struct). Each `type: c` becomes `Check: { cond: c }` (prelude:
+  `Check: { cond: true };`) or `c: true` (OPEN_QUESTIONS 93; programs-as-data design, step 1).
