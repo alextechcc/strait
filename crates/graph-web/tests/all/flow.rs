@@ -273,9 +273,10 @@ fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
 
 const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
 
-/// A program on events (DESIGN_EVENTS.md): a thing whose input is its `Add`s, a topic Rust
-/// hands readings into, an `EventOnChange` that sends to a topic of the program's own.
-const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: { steps: [Add; _], total: steps.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventOnChange: { value: acc.total, send: Moved: { to: moves, old, new } };\n";
+/// A program on events (DESIGN_EVENTS.md): a thing that handles its `Add`s, a topic Rust
+/// hands readings into, a thing that watches a value (`Changed`) and sends to a topic of the
+/// program's own.
+const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { receive: Add, total: received.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, receive: Changed: { of: acc.total }, send: match receive { c: Changed => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
 
 /// The Events pane's kinds come from the runtime's inputs: each kind with the input it goes
 /// into first (its `to`), and the kinds only the program sends to itself told apart.
@@ -306,8 +307,8 @@ fn the_events_pane_lists_each_input_with_the_kinds_it_takes() {
 #[test]
 fn the_runner_says_which_kinds_fit() {
     let app = app();
-    // (a thing whose input is its `Add`s: a program the generator lowers)
-    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: { steps: [Add; _], count: steps.len };\ntotal: Total: { id };\n");
+    // (a thing that handles its `Add`s)
+    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: EventHandler: { receive: Add, count: received.len };\ntotal: Total: { id };\n");
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert_eq!(r["choice"], "auto");
     assert_eq!(r["kind"], "Events", "{r}");

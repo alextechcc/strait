@@ -34,8 +34,8 @@ pub fn run() -> String {
         &[1497],
         &[1502],
     ];
-    // the program, started: `Start` is handed in, and `below` looks for the first time: the
-    // pressure starts below the limit, which it says once
+    // the program, started: `limit_log` looks for the first time (a `Changed` from nothing):
+    // the pressure starts below the limit, which it says once
     let (mut app, start) = App::new();
     assert_eq!(start.len(), 1);
     for (i, r) in readings.iter().enumerate() {
