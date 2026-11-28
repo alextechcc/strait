@@ -79,7 +79,7 @@ manager: Tray: { id, name: "manager" };
 
 desk: EventHandler: {
     received: inbox,
-    send:     match receive {
+    send: match receive {
         o: Order     => { ..o, to: kitchen },
         c: Complaint => { ..c, to: manager },
         _            => None,
