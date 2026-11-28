@@ -59,6 +59,22 @@ fn camel(s: &str) -> String {
     graph_compiler::book::lower::upper_camel(s)
 }
 
+/// A kind's name as a method's: `TooHot` is `too_hot`.
+fn snake(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c.is_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 const KEYWORDS: &[&str] = &[
     "as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "async", "await", "dyn", "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "gen",
 ];
@@ -2240,9 +2256,8 @@ impl<'a> L<'a> {
             return Ok(Ty::Kinds(self.kind_enum("Event", kinds)));
         }
         if kinds.len() == 1 {
-            if !self.m.kinds[kinds[0]].fields.is_empty() {
-                self.structs.borrow_mut().insert(kinds[0]);
-            }
+            // one kind is its struct (a unit struct when it has no fields)
+            self.structs.borrow_mut().insert(kinds[0]);
             return Ok(Ty::Kind(kinds[0]));
         }
         Ok(Ty::Kinds(self.kind_enum(&format!("{owner}Event"), kinds)))
@@ -3298,30 +3313,26 @@ impl<'a> L<'a> {
                 None => outs.push(OutV { kind: e.kind, to: carried }),
             }
         }
-        let n = format_ident!("{}", self.m.kinds[e.kind].name);
+        // every kind sent outside is a struct, the argument of its `Outputs` method
+        self.structs.borrow_mut().insert(e.kind);
         let kd = &self.m.kinds[e.kind];
+        let n = format_ident!("{}", kd.name);
+        let method = ident(&snake(kd.name));
         let carries_to = self.outs.borrow().iter().find(|o| o.kind == e.kind).is_some_and(|o| o.to);
-        let tok = if kd.fields.is_empty() && !carries_to {
-            quote!(Out::#n)
-        } else if self.structs.borrow().contains(&e.kind) && !carries_to {
-            let b = self.event_rust(&e, &Ty::Kind(e.kind))?;
-            quote!(Out::#n(#b))
+        let value = if kd.fields.is_empty() { quote!(#n) } else { self.event_rust(&e, &Ty::Kind(e.kind))? };
+        let call = if carries_to {
+            let t = match to {
+                Some(t) => t.ts.clone(),
+                None => return not_built("an event sent outside both to a place known and to one chosen at run time"),
+            };
+            quote!(out.#method(#t, #value);)
         } else {
-            let mut fs = Vec::new();
-            if carries_to {
-                let t = match to {
-                    Some(t) => t.ts.clone(),
-                    None => return not_built("an event sent outside both to a place known and to one chosen at run time"),
-                };
-                fs.push(quote!(to: #t));
-            }
-            fs.extend(self.event_fields(&e)?);
-            quote!(Out::#n { #(#fs),* })
+            quote!(out.#method(#value);)
         };
         if self.statics_on() {
-            self.static_out.borrow_mut().push(tok);
+            self.static_out.borrow_mut().push(call);
         } else {
-            code.push(quote!(out.push(#tok);));
+            code.push(call);
         }
         Ok(())
     }
@@ -3339,7 +3350,10 @@ impl<'a> L<'a> {
         let var = self.inputs.borrow()[i].var.borrow().clone().unwrap_or_else(|| "e".into());
         let vid = ident(&var);
         let (pat, ev) = match &ty {
-            Ty::Kind(k) if self.m.kinds[*k].fields.is_empty() => (quote!(In::#variant), V::Kind(*k)),
+            Ty::Kind(k) if self.m.kinds[*k].fields.is_empty() => {
+                let n = format_ident!("{}", self.m.kinds[*k].name);
+                (quote!(In::#variant(#n)), V::Kind(*k))
+            }
             _ => (quote!(In::#variant(#vid)), V::ev(quote!(#vid), ty.clone())),
         };
         for owned in [true, false] {
@@ -3359,7 +3373,13 @@ impl<'a> L<'a> {
             self.owned.set(false);
             let all: TokenStream = body.iter().cloned().collect();
             let pat = if mentions(&all, &var) { pat } else { quote!(In::#variant(_)) };
-            let pat = if matches!(ev, V::Kind(_)) { quote!(In::#variant) } else { pat };
+            let pat = match &ev {
+                V::Kind(k) => {
+                    let n = format_ident!("{}", self.m.kinds[*k].name);
+                    quote!(In::#variant(#n))
+                }
+                _ => pat,
+            };
             return Ok((pat, body));
         }
         unreachable!()
@@ -3675,9 +3695,14 @@ impl<'a> L<'a> {
                 let id = ident(f);
                 fs.push(quote!(pub #id: #rt,));
             }
-            let d = self.derives(copy, eq, buffered.contains(&k));
             let text = format!("`{}`.", kd.name);
-            items.push(quote!(#[doc = #text] #d pub struct #n { #(#fs)* }));
+            if fs.is_empty() {
+                let d = self.derives(true, true, true);
+                items.push(quote!(#[doc = #text] #d pub struct #n;));
+            } else {
+                let d = self.derives(copy, eq, buffered.contains(&k));
+                items.push(quote!(#[doc = #text] #d pub struct #n { #(#fs)* }));
+            }
         }
         // the kinds' `enum`s
         for (x, en) in self.kind_enums.borrow().iter().enumerate() {
@@ -3711,13 +3736,8 @@ impl<'a> L<'a> {
             let d = format!("Into `{}`.", self.inputs.borrow()[i].name);
             in_copy &= self.copy(&ty);
             in_eq &= self.eq(&ty);
-            in_vs.push(match &ty {
-                Ty::Kind(k) if self.m.kinds[*k].fields.is_empty() => quote!(#[doc = #d] #v,),
-                _ => {
-                    let t = self.rust_ty(&ty);
-                    quote!(#[doc = #d] #v(#t),)
-                }
-            });
+            let t = self.rust_ty(&ty);
+            in_vs.push(quote!(#[doc = #d] #v(#t),));
         }
         for r in self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Quiet(_))) {
             let v = format_ident!("{}", camel(&r.name));
@@ -3726,36 +3746,36 @@ impl<'a> L<'a> {
         }
         let d = self.derives(in_copy, in_eq, false);
         items.push(quote!(#[doc = "An event handed in: one variant per input of the program."] #d pub enum In { #(#in_vs)* }));
-        // `Out`
+        // `Outputs`: one method per kind sent outside; `Out`, one variant per method
         let mut out_vs = Vec::new();
+        let mut methods = Vec::new();
+        let mut through = Vec::new();
         let (mut out_copy, mut out_eq) = (true, true);
         for o in self.outs.borrow().iter() {
             let kd = &self.m.kinds[o.kind];
             let n = format_ident!("{}", kd.name);
-            if kd.fields.is_empty() && !o.to {
-                out_vs.push(quote!(#n,));
-            } else if self.structs.borrow().contains(&o.kind) && !o.to {
-                out_copy &= self.copy(&Ty::Kind(o.kind));
-                out_eq &= self.eq(&Ty::Kind(o.kind));
-                out_vs.push(quote!(#n(#n),));
+            let m = ident(&snake(kd.name));
+            out_copy &= self.copy(&Ty::Kind(o.kind));
+            out_eq &= self.eq(&Ty::Kind(o.kind));
+            let d = format!("A `{}`.", kd.name);
+            if o.to {
+                self.entity_used.set(true);
+                out_vs.push(quote!(#n(Entity, #n),));
+                methods.push(quote!(#[doc = #d] fn #m(&mut self, to: Entity, e: #n);));
+                through.push(quote!(fn #m(&mut self, to: Entity, e: #n) { self(Out::#n(to, e)); }));
             } else {
-                let mut fs = Vec::new();
-                if o.to {
-                    fs.push(quote!(to: Entity));
-                }
-                for (f, set) in &kd.fields {
-                    let t = self.set_ty(set, &Env::default(), f)?;
-                    out_copy &= self.copy(&t);
-                    out_eq &= self.eq(&t);
-                    let rt = self.rust_ty(&t);
-                    let id = ident(f);
-                    fs.push(quote!(#id: #rt));
-                }
-                out_vs.push(quote!(#n { #(#fs),* },));
+                out_vs.push(quote!(#n(#n),));
+                methods.push(quote!(#[doc = #d] fn #m(&mut self, e: #n);));
+                through.push(quote!(fn #m(&mut self, e: #n) { self(Out::#n(e)); }));
             }
         }
+        items.push(quote!(#[doc = "What the program sends to its outside things: one method per kind."] pub trait Outputs { #(#methods)* }));
         let d = self.derives(out_copy, out_eq, false);
-        items.push(quote!(#[doc = "An event the program sends to the outside world."] #d pub enum Out { #(#out_vs)* }));
+        items.push(quote!(#[doc = "Every event sent outside, as one value."] #d pub enum Out { #(#out_vs)* }));
+        items.push(quote!(impl<F: FnMut(Out)> Outputs for F { #(#through)* }));
+        if methods.is_empty() {
+            items.push(quote!(impl Outputs for () {}));
+        }
         // `App`
         let (mut copy, mut eq) = (rate_copy, rate_eq);
         for &k in &stored {
@@ -3766,65 +3786,50 @@ impl<'a> L<'a> {
         let d = self.derives(copy, eq, all_default);
         let app = if fields.is_empty() { quote!(pub struct App;) } else { quote!(pub struct App { #(#fields)* }) };
         items.push(quote!(#[doc = "The program running."] #d #app));
-        // `new()`
-        let made = if fields.is_empty() {
-            quote!(Self)
-        } else if all_default {
-            quote!(Self::default())
+        // `new()`: the program before any event, a `const fn` where every start is a constant
+        let made = if fields.is_empty() { quote!(Self) } else { quote!(Self { #(#inits),* }) };
+        let constant = inits.iter().all(const_init);
+        let new_fn = if constant {
+            quote!(#[doc = "The program before any event."] #[must_use] pub const fn new() -> Self { #made })
         } else {
-            quote!(Self { #(#inits),* })
+            quote!(#[doc = "The program before any event."] #[must_use] pub fn new() -> Self { #made })
         };
-        let first = if first.is_empty() { quote!(Vec::new()) } else { quote!(vec![#(#first),*]) };
+        // what is sent before any event, when anything is
+        let start_fn = if first.is_empty() {
+            quote!()
+        } else {
+            quote!(#[doc = "Sends what the program sends before any event."] pub fn start(&mut self, out: &mut impl Outputs) { #(#first)* })
+        };
         // `handle`
         let mut snaps = Vec::new();
         for &k in self.snapshots.borrow().iter() {
             let id = self.kept_ident(k);
             snaps.push(quote!(let #id = self.#id;));
         }
-        let all_code: TokenStream = arms.iter().flat_map(|(_, b)| b.iter().cloned()).chain(looks.iter().cloned()).collect();
-        let pushes = mentions(&all_code, "out");
         let body = if arms.len() == 1 {
             let (p, b) = &arms[0];
             if b.iter().all(|x| x.is_empty()) {
-                quote!(let #p = event;)
-            } else if matches!(p.clone().into_iter().last(), Some(TokenTree::Group(_))) {
-                quote!(let #p = event; #(#b)*)
+                quote!(let #p = e;)
             } else {
-                quote!(#(#b)*)
+                quote!(let #p = e; #(#b)*)
             }
         } else {
             let arms = arms.iter().map(|(p, b)| arm_code(p, b));
-            quote!(match event { #(#arms)* })
+            quote!(match e { #(#arms)* })
         };
-        let (mut start_out, mut end_out) = if pushes { (quote!(let mut out = Vec::new();), quote!(out)) } else { (quote!(), quote!(Vec::new())) };
-        let mut body = body;
-        // a run that only sends gives what it sends
-        if arms.len() == 1 && looks.is_empty() {
-            if let Some(sent) = pushed_only(&arms[0].1) {
-                let (p, _) = &arms[0];
-                let bind = if matches!(p.clone().into_iter().last(), Some(TokenTree::Group(_))) { quote!(let #p = event;) } else { quote!() };
-                body = bind;
-                start_out = quote!();
-                end_out = quote!(vec![#(#sent),*]);
-            }
-        }
-        let unused = if arms.iter().all(|(p, _)| !matches!(p.clone().into_iter().last(), Some(TokenTree::Group(_)))) && arms.len() == 1 { quote!(let _ = event;) } else { quote!() };
+        let all_code: TokenStream = quote!(#body #(#looks)*);
+        let out_name = if mentions(&all_code, "out") { quote!(out) } else { quote!(_out) };
         items.push(quote! {
             impl App {
-                #[doc = "Hands in `Start`, and gives what the program sent."]
-                #[must_use]
-                pub fn new() -> (Self, Vec<Out>) {
-                    (#made, #first)
-                }
+                #new_fn
 
-                #[doc = "Hands in one event, handles what it causes, and gives what was sent outside."]
-                pub fn handle(&mut self, event: In) -> Vec<Out> {
-                    #unused
+                #start_fn
+
+                #[doc = "Hands in one event and handles what it causes; what goes outside goes to `out`."]
+                pub fn handle(&mut self, e: In, #out_name: &mut impl Outputs) {
                     #(#snaps)*
-                    #start_out
                     #body
                     #(#looks)*
-                    #end_out
                 }
             }
         });
@@ -3832,18 +3837,39 @@ impl<'a> L<'a> {
     }
 }
 
-/// The events of statements that only push to `out`.
-fn pushed_only(code: &[TokenStream]) -> Option<Vec<TokenStream>> {
-    let mut out = Vec::new();
-    for c in code {
-        let t: Vec<TokenTree> = c.clone().into_iter().collect();
-        match t.as_slice() {
-            [] => {}
-            [TokenTree::Ident(o), TokenTree::Punct(d), TokenTree::Ident(push), TokenTree::Group(g), TokenTree::Punct(semi)] if o == "out" && d.as_char() == '.' && push == "push" && semi.as_char() == ';' => out.push(g.stream()),
-            _ => return None,
+/// Whether a field's start, as written, can be in a `const fn`: literals, paths and struct
+/// literals, and the `const` constructors of the stores (`String::new`, `BTreeMap::new`).
+fn const_init(ts: &TokenStream) -> bool {
+    const CONST_NEW: &[&str] = &["String", "BTreeMap", "Vec"];
+    let tt: Vec<TokenTree> = ts.clone().into_iter().collect();
+    for (i, t) in tt.iter().enumerate() {
+        match t {
+            TokenTree::Group(g) => {
+                if !const_init(&g.stream()) {
+                    return false;
+                }
+                // a call: only a store's `new`
+                if g.delimiter() == Delimiter::Parenthesis && i > 0 {
+                    if let TokenTree::Ident(f) = &tt[i - 1] {
+                        let is_new = f == "new" && i >= 4 && matches!(&tt[i - 4], TokenTree::Ident(s) if CONST_NEW.iter().any(|c| s == c));
+                        let is_variant = f.to_string().chars().next().is_some_and(char::is_uppercase);
+                        if !is_new && !is_variant {
+                            return false;
+                        }
+                    }
+                }
+            }
+            TokenTree::Punct(p) if p.as_char() == '!' => return false,
+            TokenTree::Punct(p) if p.as_char() == '.' && !matches!(tt.get(i + 1), Some(TokenTree::Literal(_))) => {
+                // a method call or a field read
+                if matches!(tt.get(i + 1), Some(TokenTree::Ident(_))) {
+                    return false;
+                }
+            }
+            _ => {}
         }
     }
-    (!out.is_empty()).then_some(out)
+    true
 }
 
 /// A `match` arm of `handle`: one statement written alone.
