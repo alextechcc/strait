@@ -1,0 +1,3 @@
+OnClick: { id };
+Counter: { steps: [OnClick; _], count: steps.len};
+counter: Counter: { id };

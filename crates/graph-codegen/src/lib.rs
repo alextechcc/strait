@@ -9,7 +9,7 @@ use quote::{format_ident, quote, ToTokens};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-mod app;
+mod events;
 mod book;
 mod lazy;
 pub mod interface;
@@ -19,7 +19,7 @@ pub mod runner;
 mod tidy;
 use post::*;
 
-pub use app::hearing;
+pub use events::hearing;
 pub use book::{expand, library_anchors};
 pub use graph_compiler::Source;
 

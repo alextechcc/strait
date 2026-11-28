@@ -324,7 +324,7 @@ fn events_monitor_against_its_target() {
         &example("sensor", "sensor.graph"),
         EVENTS_MONITOR,
         &[
-            APP,
+            EARLIER_APP,
             &[
                 // the program's name for its pool, its size a named constant
                 "pub type Window = graph_std::PoolVec<u16, WINDOW_LEN>;",
@@ -794,8 +794,8 @@ fn expand_text(src: &str) -> String {
     prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
 }
 
-/// What every `App` has: the interface of events in, events out.
-const APP: &[&str] = &[
+/// What every `App` of the earlier pieces has (`To`, the receivers).
+const EARLIER_APP: &[&str] = &[
     "pub enum To {",
     "pub enum In {",
     "pub enum Out {",
@@ -805,104 +805,130 @@ const APP: &[&str] = &[
 
 fn check_app(name: &str, ceiling: f64, wanted: &[&str]) {
     let code = expand_text(&event_program(name));
-    check_code(name, &code, ceiling, &[APP, wanted].concat());
+    check_code(name, &code, ceiling, &[EARLIER_APP, wanted].concat());
+}
+
+/// What every `App` of the new design has (DESIGN_EVENTS.md): an `In` variant per input, an
+/// `Out` of what goes outside, `new()` handing in `Start`, `handle` one event.
+const APP: &[&str] = &["pub enum In {", "pub enum Out {", "pub fn new() -> (Self, Vec<Out>)", "pub fn handle(&mut self, event: In) -> Vec<Out>"];
+
+/// A program of the new design against its target (`targets/events/{name}.rs`).
+fn check_events(name: &str, ceiling: f64, wanted: &[&str]) {
+    let path = format!("events/{name}");
+    let code = expand_text(&event_program(&path));
+    assert!(!code.contains("compile_error"), "{name}: {code}");
+    check_code(&path, &code, ceiling, &[APP, wanted].concat());
+}
+
+// The new design's programs (README, "Targets for the new design"): each generated `App`
+// within a ceiling of its target's lines, with what the target has that the generator must
+// keep writing. `crates/graph/tests/all/events_agree.rs` runs each against its target and
+// the evaluator.
+
+#[test]
+fn ev_counter_against_its_target() {
+    // N1, N2, N3a: a unit `In` variant, a count, an empty `Out`
+    check_events("counter", EV_COUNTER, &["Counter,", "counter_count: i64,", "self.counter_count += 1;", "pub enum Out {}"]);
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_counter_against_its_target() {
-    check_app(
-        "events_counter",
-        EVENTS_COUNTER,
+fn ev_log_against_its_target() {
+    // N3e: the newest hundred, of only the field read, moved in
+    check_events("log", EV_LOG, &["const LOG_LINES: usize = 100;", "log_lines: ::std::collections::VecDeque<String>,", "self.log_lines.push_front(n.text);", "VecDeque::with_capacity(LOG_LINES)"]);
+}
+
+#[test]
+fn ev_door_against_its_target() {
+    // N3c: one step for both doors, a `const fn` of the value one step ago
+    check_events(
+        "door",
+        EV_DOOR,
         &[
-            // the panel's `Increment` is a direct update of the count
-            "In::OnClick { to: To::Panel } => self.counter_count += 1,",
-            "counter_count: i64,",
-            "shown_watch: i64,",
-            "out.push(Out::Show { count: new });",
+            "pub enum State { #[default] Closed, Open, Locked, }",
+            "const fn step(self, e: Event) -> State",
+            "(State::Closed, Event::Push) => State::Open,",
+            "In::FrontDoor(e) => self.front_door = self.front_door.step(e),",
+            "In::BackDoor(e) => self.back_door = self.back_door.step(e),",
         ],
     );
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_door_against_its_target() {
-    check_app(
-        "events_door",
-        EVENTS_DOOR,
-        &[
-            "pub enum DoorState { Closed, Open, Locked, }",
-            "pub enum DoorEvent { Push, Lock, Unlock, }",
-            "pub const INIT: Self = DoorState::Closed;",
-            "pub const fn step(self, event: DoorEvent) -> Self",
-            "self.front_door = self.front_door.step(DoorEvent::Push);",
-        ],
+fn ev_filter_against_its_target() {
+    // N3c, N6: the instance's values `const`s, the step one line of `f64`
+    check_events("filter", EV_FILTER, &["const SMOOTHING: f64 = 0.2;", "const INITIAL: f64 = 20.0;", "self.room_value = self.room_value * SMOOTHING + r.value * (1.0 - SMOOTHING);"]);
+}
+
+#[test]
+fn ev_form_against_its_target() {
+    // N3b: the newest event's text, moved in
+    check_events("form", EV_FORM, &["In::Name(t) => self.name_text = t.text,", "email_text: String,"]);
+}
+
+#[test]
+fn ev_viewer_against_its_target() {
+    // N2, N5: an `On` is an arm; `Out::Read(Read)` with no `to`
+    check_events("viewer", EV_VIEWER, &["Read(Read),", "out.push(Out::Read(Read { path: l.path.clone() }));", "In::Viewer(e)"]);
+}
+
+#[test]
+fn ev_http_against_its_target() {
+    // N2, N4: a `to` chosen at run time carried by the `Out`; `Reply` no struct
+    check_events("http", EV_HTTP, &["pub struct Entity(pub u64);", "Reply { to: Entity, status: i32, body: String }", "pub struct App;"]);
+}
+
+#[test]
+fn ev_timer_against_its_target() {
+    // N6, N7: the `When`s' memories the state at the start of the run; the first look in `new()`
+    check_events("timer", EV_TIMER, &["let garage = self.garage;", "vec![Out::StopTimer]", "StartTimer(StartTimer),", "garage: State,"]);
+}
+
+#[test]
+fn ev_alarm_against_its_target() {
+    // N3e, N7: a `When` on an `f64` keeps the `bool` it saw; the `Watch`'s `old` the state at
+    // the start of the run; its event into a topic, pushed in place
+    check_events(
+        "alarm",
+        EV_ALARM,
+        &["hot_alert: bool,", "cooled: true,", "vec![Out::Cooled]", "let front_door = self.front_door;", "DoorMoved { old: Some(front_door), new: self.front_door }", "const LOG_MOVES: usize = 100;"],
     );
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_panel_against_its_target() {
-    check_app("events_panel", EVENTS_PANEL, &["log_lines: Vec<Kind>,", "self.log_lines.push(Kind::OnClick);"]);
+fn ev_router_against_its_target() {
+    // N4, N5: a `match` on the `Entity`, a thing with an input a direct update, the rest out
+    check_events("router", EV_ROUTER, &["pub enum Entity { Kitchen, Hall, Pager, Host(u64), }", "Entity::Kitchen =>", "Reading(Reading),", "self.noticed += 1"]);
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_form_against_its_target() {
-    check_app("events_form", EVENTS_FORM, &["In::Typed { to: To::Name, text } => self.name_text = text,"]);
+#[ignore = "waits for the generator: a view's handlers (N10) need `html.graph`'s elements"]
+fn ev_panel_against_its_target() {
+    check_events("panel", 2.0, &["pub const PANEL_CLICK: In = In::Counter(CounterEvent::Increment);"]);
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_viewer_against_its_target() {
-    check_app(
-        "events_viewer",
-        EVENTS_VIEWER,
-        &["self.viewer_shown = format!(\"loading {path}\");", "out.push(Out::Read { path });", "pub const fn from(&self) -> To"],
-    );
+#[ignore = "waits for the generator: things made while running (N3d, N3f, N4, N8)"]
+fn ev_todos_against_its_target() {
+    check_events("todos", 2.0, &["todos_rows: BTreeMap<Place, Row>,"]);
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_timer_against_its_target() {
-    check_app(
-        "events_timer",
-        EVENTS_TIMER,
-        &["let before = self.garage;", "self.garage = before.step(DoorEvent::Push);", "out.push(Out::StartTimer { every_ms: 1000 })"],
-    );
+#[ignore = "waits for the generator: the page (N9, N10)"]
+fn ev_page_against_its_target() {
+    check_events("page", 2.0, &["FIRST_PAGE"]);
 }
 
-#[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_http_against_its_target() {
-    check_app("events_http", EVENTS_HTTP, &["Reply { to: Id, status: i32, body: String }", "Host(u64)"]);
-}
-
-#[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_filter_against_its_target() {
-    check_app(
-        "events_filter",
-        EVENTS_FILTER,
-        &[
-            // the library's `Numeric`, exact or a float of either kind
-            "Reading { to: To, value: ::graph_std::Numeric }",
-            "pub fn exp_filter_step(",
-            "-> Result<Vec<Out>, ::graph_runtime::Refusal>",
-            "None => return Err(*self.refused.insert(ROOM_VALUE_NONE)),",
-        ],
-    );
-}
-
-#[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_alarm_against_its_target() {
-    check_app(
-        "events_alarm",
-        EVENTS_ALARM,
-        &["self.room.cmp_ratio(30, 1)", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
-    );
-}
+// The ceilings of the new design's programs: where the generator is, each ratio rounded up.
+const EV_COUNTER: f64 = 2.0;
+const EV_LOG: f64 = 2.0;
+const EV_DOOR: f64 = 2.0;
+const EV_FILTER: f64 = 2.0;
+const EV_FORM: f64 = 2.0;
+const EV_VIEWER: f64 = 2.0;
+const EV_HTTP: f64 = 2.0;
+const EV_TIMER: f64 = 2.0;
+const EV_ALARM: f64 = 2.0;
+const EV_ROUTER: f64 = 2.0;
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
@@ -930,40 +956,6 @@ fn events_todomvc_against_its_target() {
     );
 }
 
-#[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_todos_against_its_target() {
-    check_app(
-        "events_todos",
-        EVENTS_TODOS,
-        &[
-            // things made while running: a `Vec` by key, each what it keeps
-            "TodosRow(usize)",
-            "todos_rows: Vec<Row>,",
-            "self.todos_rows.push(Row { title, done: false, deleted: false",
-            "if let Some(row) = self.todos_rows.get_mut(n) { row.done = !row.done; }",
-            "if let Some(row) = self.todos_rows.get_mut(n) { row.deleted = true; }",
-        ],
-    );
-}
-
-// The ceilings of the programs on events: where the generator is, each the ratio rounded up
-// (codegen loop 4: the `App` derives `Default` when each field starts at its type's default;
-// codegen loop 5: a target is counted without the `PROGRAM` it holds, so each is higher with
-// the same generated code; ev-rustapp-4: an arm of one statement written alone, lowered where
-// the generator came closer).
-const EVENTS_COUNTER: f64 = 1.02;
-// (ev-rustapp-4: the first look's `DoorMoved` sent by `new()` as a constant, the watch's memory
-// a plain state: one line more than its `Option`)
-const EVENTS_DOOR: f64 = 1.26;
-const EVENTS_PANEL: f64 = 0.98;
-const EVENTS_FORM: f64 = 0.98;
-const EVENTS_VIEWER: f64 = 1.02;
-const EVENTS_TIMER: f64 = 1.34;
-const EVENTS_HTTP: f64 = 1.18;
-const EVENTS_FILTER: f64 = 0.75;
-const EVENTS_ALARM: f64 = 0.86;
-const EVENTS_TODOS: f64 = 1.08;
 // ev-rustapp-4: a step on one kind given its fields, the watch's memory plain, the alarm's
 // handling one method; the log's order worked out when compiling (no queue); the watches
 // looking again in place; a queue with nothing at the start in `handle` alone

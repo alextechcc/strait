@@ -2669,7 +2669,7 @@ pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> To
             })
         }
         let exports = exports(&p.items);
-        super::app::app(&p).map(|a| (a, exports))
+        super::events::app(&p).map(|a| (a, exports))
     });
     let r = match app {
         Ok((Some(app), false)) => Ok(app),

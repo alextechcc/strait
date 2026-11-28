@@ -2,7 +2,8 @@
 //! file): a module per subject. `book_examples` builds the book's examples; `book_rust`,
 //! `book_lists_rust`, `rust_behaviour`, `door_checks`, `target_rules` and `module_paths` check
 //! the book's Rust chapter; `worked_examples_rust`, `features`, `library`, `list_helpers`,
-//! `fstrings` and `units` run programs from Rust; `sensor`, `reactive_page`, `page_stack` and
+//! `fstrings` and `units` run programs from Rust; `events_agree` runs the programs on events
+//! three ways (the generated `App`, its hand-written target and the evaluator's runtime); `sensor`, `reactive_page`, `page_stack` and
 //! `examples` run the examples. The slow checks are in `slow` modules (the full tier: README,
 //! "Tests").
 
@@ -15,6 +16,7 @@ mod book_rust;
 mod components;
 mod demand;
 mod door_checks;
+mod events_agree;
 mod events_rust;
 mod examples;
 mod export_errors;
