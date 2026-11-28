@@ -419,7 +419,7 @@ fn events_order_against_its_target() {
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
+#[ignore = "waits for the target on the design's interface (In by path, Outputs): its program is on EventHandler, its Rust on the earlier interface"]
 fn events_rally_against_its_target() {
     check_app("events_rally", EVENTS_RALLY, &["hits_count: i64,"]);
 }

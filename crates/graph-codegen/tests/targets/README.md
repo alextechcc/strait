@@ -686,8 +686,12 @@ the earlier agreement tests (`crates/graph/tests/events_rust.rs`).
 `events_http.rs`, `events_timer.rs`, `events_filter.rs`, `events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
 `Receiver`, `Sender`, `Machine`); `events/` replaces them, and they go once the generator and
 `targets_compare.rs` move. `events_monitor.rs` (the runner cell's), `events_order.rs`,
-`events_rally.rs`, `events_mirror.rs`, `events_todomvc.rs`, `events_board.rs` and
-`events_watching.rs` are on the earlier pieces too and have no new target yet.
+`events_mirror.rs` and `events_todomvc.rs` are on the earlier pieces too and have no new
+target yet. `events_rally.rs`, `events_board.rs` and `events_watching.rs` run programs on
+`EventHandler` (topics for the board's channels, `Changed` for the watches), each checked
+against the evaluator event by event, what no input takes refused; their Rust keeps the
+earlier interface (`In { to }`, `handle(e) -> Vec<Out>`) until each is written again on the
+design's (`In` by path, `Outputs`).
 
 A program on events is one `App`: `App::new() -> (App, Vec<Out>)` hands in `Start`,
 `app.handle(e: In) -> Vec<Out>` hands in one event and gives what was sent outside; one
