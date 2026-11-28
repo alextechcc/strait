@@ -32,9 +32,9 @@ A `match` takes the first arm whose pattern holds the whole value
 ([Match](../match/README.md)), and `x is P` is `true` when all of `x` is in `P`:
 
 ```graph
-Note: { body: Str | None, out: match body { b: Str => b, _ => "" } };
-empty: Note: {};                 // empty.out is "": not all of `Str | None` is a `Str`
-milk:  Note: { body: "milk" };   // milk.out is "milk"
+Note:  { body: Str | None, out: match body { b: Str => b, _ => "" } };
+empty: Note: {};                // empty.out is "": not all of `Str | None` is a `Str`
+milk:  Note: { body: "milk" };  // milk.out is "milk"
 ```
 
 A program Rust runs gives some of these fields their values: they are its inputs

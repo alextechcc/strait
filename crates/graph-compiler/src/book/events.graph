@@ -71,14 +71,21 @@ EventOnChange: {
     send:    Event | None,
     // the value as each run left it (none before any run): a thing of its own, one per value
     // of `EventOnChange` (`id[0]`), so two looks at equal values keep their own histories
-    seen:  Recurrence: { id: id[0], steps: runs, now: match steps { [] => None, _ => value } },
-    old:   seen.history[1].now,
-    new:   value,
+    seen: Recurrence: {
+        id:    id[0],
+        steps: runs,
+        now:   match steps { [] => None, _ => value },
+    },
+    old: seen.history[1].now,
+    new: value,
     // (`same`, not `==`: a value of any kind, a struct with no `eq` too)
-    fire:  EventMapping: { each: runs, send: match [(same: { a: old, b: new }).value, old is was, new is becomes] {
-        [false, true, true] => ^send,
-        _                   => None,
-    } },
+    fire: EventMapping: {
+        each: runs,
+        send: match [(same: { a: old, b: new }).value, old is was, new is becomes] {
+            [false, true, true] => ^send,
+            _                   => None,
+        },
+    },
 };
 
 // ---- the outside world: things that live outside the program, addressed like any thing

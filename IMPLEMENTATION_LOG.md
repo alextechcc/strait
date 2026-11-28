@@ -3940,3 +3940,55 @@ and the keyed list and todos case fail with them (TODO.md).
 
 **Left**: a `Recurrence`'s `history` is needed whole at each `history[1]`, each copy checked
 field by field, so a page's request grows with its runs (TODO.md).
+
+## 2026-11-28 — A field nobody narrows is its set (branch `ev2-q95`, OPEN_QUESTIONS 95 and 121)
+
+The designer decided question 95 for the set: "There is no such thing as 'not specified
+yet'". `body: Str | None` that nothing narrows holds the set `Str | None`; a `match` takes the
+first arm whose pattern holds the whole value; `x is P` is `true` when all of `x` is in `P`.
+
+**The rule for inputs** (book: Compile time and run time, "What arrives while the program
+runs"). An input is a field nobody narrows that a host narrows to one value each time: Rust,
+for what a struct it runs reads that the program leaves a set (as before: its fields, the names
+and struct fields of the file it reads), and the event runtime, for a list of events nobody
+narrows. What the compiler makes for Rust is the struct narrowed by those values, worked out
+once for every value, so a test over an input is still made as the program runs and generated
+Rust is unchanged. Read in the program itself, the same field is its set.
+
+**In the evaluator** (`book/eval.rs`, `matching.rs`, `strict.rs`, `sets.rs`, `left.rs`):
+
+- A field nobody narrows is still kept as a symbol in its set, so a field written from it is the
+  same set (`b: a`, `a - b` is 0) and a computation over it is what is left. Only the questions
+  that tell a set from a value change.
+- `eval_match`: a test not decided while compiling over a term that reads no input
+  (`reads_input`) is about a set: the arm is not taken (`Fit::No`). `is` is a `match`. A name
+  read as a pattern is the set it holds (`as_pattern`: `old is was`). An arm taken over a set
+  after skipped arms counts as inside a choice for `again` (`over_set`), so a struct that
+  combines with itself on a set (`fib` with `n` nobody narrows) stops as before.
+- `reads_input`: lowered for Rust, every symbol; otherwise only the terms of lists of events
+  (`input_terms`, registered in `make_member`).
+- Questions about a value's narrowings read each field nobody narrows as one member to choose
+  (`choosing`): whether a struct has a value (`struct_state`, `check`: some narrowing leaves
+  one, so an operator `{ left: _, right: _, value: match … { …, _ => never } }` still has a
+  value), whether a struct is in a struct set (`fits_struct`), and `what_is_left`. `need` of a
+  struct whose emptiness depends only on sets is the same question.
+- The memo: a field whose work met a test that depends on how a field nobody narrows is read
+  (`depends_on_reading`) is kept under a key for that way to read (`memo_key`: the set; or one
+  member, `choosing` and lowered for Rust alike); any other under its name, shared. (Keeping
+  everything apart changed which name an input of the generated Rust got: `till`'s input was
+  `items` instead of `menu_pairs`.)
+- Messages: a value worked out from a set that is not one value says so ("worked out from a
+  field nobody narrows"), and "waits for a value that arrives while the program runs" is kept
+  for inputs (`not_one_value`).
+
+**`EventOnChange`** has `was: _` and `becomes: _` (`events.graph`); `fire` sends when `old`
+and `new` differ, `old is was` and `new is becomes`. The book (State: "Watching values", "The
+outside world") and `examples/events/04`, `05`, `07` (notebooks and programs) write
+`becomes: true`, `becomes: Open`. The programs of the generator's event targets
+(`crates/graph/tests/programs/events/`) keep `send: match new { … }`, which means the same.
+
+**Book**: Given and computed fields (the set reading, `Note`), What arrives while the program
+runs (inputs), Compile time and run time, Types and interfaces, Match (an arm holds the whole
+value; `sign.word` is `"negative"` read in the program), Structs Rust runs, Seeing what is left
+and A REPL, State, Lists not known yet, and wording on four other pages; the open-question
+entry in Limits is gone.
