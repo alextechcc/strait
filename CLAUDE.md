@@ -30,6 +30,8 @@ means. Read the pages you touch before changing anything.
   (prelude, `main.graph`, postlude) is a struct like any other, so its statements about what
   it holds are how the prelude gives every value the fields it should have. The
   compiler never finds a rule by its name.
+- A set's name completes "x is …" (`Range`, `Checked`, `Keyed`; not `Check`, `Memoize`): the
+  book's Style page, "Names of sets".
 - Never describe the language with the words "function" or "call": a computation is a
   field that is worked out. Prefer giving a value the right type class and reading a field
   of it (`text.chars`, `a.add`, `s.len`) over narrowing a separate struct with givens just to

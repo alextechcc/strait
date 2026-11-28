@@ -4827,11 +4827,11 @@ becomes fields written in the prelude:
   `Ev.target` keeps its meaning. The list holds the sets themselves (a value nobody
   narrowed is its set).
 - **Conditions are operator structs.** `lo <= hi` over unknowns is the prelude's comparison
-  given its two sides (the residual); refined, it is `true`. `Check: { valid_if: true }` makes a
-  checked type from a plain one: `Range: Span: Check: { valid_if: lo <= hi }`. Conditions that must be read one by one are
+  given its two sides (the residual); refined, it is `true`. `Checked: { valid_if: true }` makes a
+  checked type from a plain one: `Range: Span: Checked: { valid_if: lo <= hi }`. Conditions that must be read one by one are
   named fields (`wide: w > 0, tall: h > 0, valid_if: wide and tall`). `lo <= hi: true` stays
   as the short form nobody reads.
-- **`Sound` goes**, with the evaluator's `module_rule`: `Check` says explicitly what the rule
+- **`Sound` goes**, with the evaluator's `module_rule`: `Checked` says explicitly what the rule
   over the spelling `type` said. There is no single module rule (question 111).
 - **The program's text** is the one other thing that is data (statements, places), for the
   parser and the editor; `file.program` is the program a text means, and `include` is
@@ -6454,15 +6454,15 @@ Span:  { lo: _, hi: _ };                              // plain data
 Span:  { both: { left: _, right: _, value: match [left, right] {
             [a: Span, b: Span] => Span: { lo: [a.lo, b.lo].max, hi: [a.hi, b.hi].min },
             _ => never } } };
-Range: Span: Check: { valid_if: lo <= hi };
+Range: Span: Checked: { valid_if: lo <= hi };
 
 w: Range: { lo: 0, hi: 10 };
 w: Range: { lo: 5, hi: 20 };       // both → { lo: 5, hi: 10 }
-w: Range: { lo: 15, hi: 20 };      // both → { lo: 15, hi: 10 }: the Check fails, empty
+w: Range: { lo: 15, hi: 20 };      // both → { lo: 15, hi: 10 }: the Checked fails, empty
 ```
 
 With `has` (a struct standing for the values it holds), the compiler's number sets
-(`numset.rs`: intervals, remainders) become prelude code, `Within` and `Rem`, with the Rust
+(`numset.rs`: intervals, remainders) become prelude code, `Within` and `Congruent`, with the Rust
 kept as a tested fast path.
 
 **What other languages do.** CUE has types and values in one lattice with `&` as the meet,
@@ -6488,6 +6488,6 @@ join, ordered by information (so their "join" is graphlang's `both`).
 - Generated Rust: when everything is known, `both` runs while compiling and leaves nothing;
   on inputs it is generated code like any field.
 
-**Recommendation: adopt it**, starting with `Check`, `Union`, `either`/`both` with the
+**Recommendation: adopt it**, starting with `Checked`, `Union`, `either`/`both` with the
 fallbacks, then `Span`/`Range`, then the number sets in the prelude with `numset.rs` as the
 fast path.

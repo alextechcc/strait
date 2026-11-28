@@ -8,6 +8,14 @@ a closing bracket is the same as none. The formatter only writes a text back whe
 read as the same program (the same tokens, the same syntax tree and the same comments), and
 a test lays out every example and every block of this book that way.
 
+## Names of sets
+
+A set's name completes "x is …": `x is Int32`, `r is Range`, `t is Checked`, `e is Click`.
+So a set is named with a noun (`Range`, `Token`, `Element`) or with an adjective or past
+participle (`Checked`, `Stateful`, `Keyed`, `Shown`), never with a verb (`Check`,
+`Memoize`) or a preposition alone. A field is named for what it holds (`valid_if`, `count`,
+`rows`).
+
 ## Lines
 
 - A line of code is at most 90 characters, its comment included.
