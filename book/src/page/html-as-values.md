@@ -96,8 +96,20 @@ Element: e: Html: {
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
-NotAttr: in [..[field for field: _ in Element], ..handler_fields, "body", "key", "on_removed"];
-handler_fields: [..[field for field: _ in EventHandler], "send", "quiet", "at_most", "in_groups_of"];
+NotAttr: in [
+    ..[field for field: _ in Element],
+    ..handler_fields,
+    "body",
+    "key",
+    "on_removed",
+];
+handler_fields: [
+    ..[field for field: _ in EventHandler],
+    "send",
+    "quiet",
+    "at_most",
+    "in_groups_of",
+];
 ```
 
 (An element with nothing inside, such as `br`, is a `VoidElement`: `"<{}{}>"`, its name and its
