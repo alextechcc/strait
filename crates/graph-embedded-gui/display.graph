@@ -256,7 +256,7 @@ Screen: EventHandler: {
         to:      target,
         regions: [(paint_region: { clip: viewport, background, items }).region],
     },
-    receive: Repaint | (Changed: { of: items }),
+    receive: None | Repaint | (Changed: { of: items }),
     send: match receive {
         _: Repaint => whole,
         change: Changed => match change.old {

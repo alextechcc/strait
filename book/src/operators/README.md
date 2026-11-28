@@ -78,9 +78,9 @@ field the operator reads, its `rank` (a `UInt8`; higher binds tighter) and its
 ```graph
 // { associativity: LeftAssociative, field: "add", rank: 9 }
 plus:  operators.binary["+"];
-times: operators.binary["*"].rank;  // 10: `*` binds tighter than `+`
+times: operators.binary["*"].rank;   // 10: `*` binds tighter than `+`
 minus: operators.prefix["-"].field;  // "neg"
-loose: operators.binary[":"].rank;  // 1: `:` is the loosest
+loose: operators.binary[":"].rank;   // 1: `:` is the loosest
 ```
 
 From the loosest to the tightest:
