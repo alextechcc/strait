@@ -41,19 +41,27 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 pub struct Handed {
     pub event: String,
     pub reply_to: Option<(usize, usize)>,
+    /// The input it was handed into, by the runtime's name for it (`moves`,
+    /// `todos → rows → 4`), when it was given one rather than read from its `to`.
+    pub into: Option<String>,
 }
 
 impl Handed {
     pub fn json(&self) -> Value {
-        match self.reply_to {
+        let mut v = match self.reply_to {
             Some((k, i)) => json!({ "event": self.event, "reply_to": [k, i] }),
             None => json!({ "event": self.event }),
+        };
+        if let Some(i) = &self.into {
+            v["into"] = json!(i);
         }
+        v
     }
     pub fn from_json(v: &Value) -> Option<Handed> {
         let event = v["event"].as_str()?.to_string();
         let reply_to = v["reply_to"].as_array().and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
-        Some(Handed { event, reply_to })
+        let into = v["into"].as_str().map(str::to_string);
+        Some(Handed { event, reply_to, into })
     }
     pub fn list(v: &Value) -> Vec<Handed> {
         v.as_array().map(|a| a.iter().filter_map(Handed::from_json).collect()).unwrap_or_default()
@@ -124,7 +132,10 @@ impl PageRun {
     /// `start`, on a program started already (nothing handed in but `Start`).
     pub fn on(run: Running, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
         let mut p = PageRun { run, root: root.to_string(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new() };
-        p.page_id = p.run.show(&format!("{root}.id")).map_err(|e| format!("`{root}` is not a page that runs on events: {e}"))?;
+        // (a program on events with no page: `root` is empty, and it shows nothing)
+        if !root.is_empty() {
+            p.page_id = p.run.show(&format!("{root}.id")).map_err(|e| format!("`{root}` is not a page that runs on events: {e}"))?;
+        }
         let started = Instant::now();
         let mut left_out = 0;
         // what an old index names, after some were left out
@@ -135,7 +146,10 @@ impl PageRun {
                 break;
             }
             let r = match h.reply_to {
-                None => p.handle(&h.event).map(|_| ()),
+                None => match &h.into {
+                    Some(i) => p.handle_into(i, &h.event).map(|_| ()),
+                    None => p.handle(&h.event).map(|_| ()),
+                },
                 Some((j, i)) => match moved.get(&j) {
                     Some(&j) => p.reply((j, i), &h.event).map(|_| ()),
                     None => Err("what it answers was left out".into()),
@@ -159,9 +173,22 @@ impl PageRun {
 
     /// Hands in an event written as the program writes it.
     pub fn handle(&mut self, text: &str) -> Result<Answer, String> {
+        self.hand_in(None, text)
+    }
+
+    /// Hands `text` into the input named `into` (the runtime's name: `moves`,
+    /// `todos → rows → 4`): what the Events pane sends.
+    pub fn handle_into(&mut self, into: &str, text: &str) -> Result<Answer, String> {
+        self.hand_in(Some(into), text)
+    }
+
+    fn hand_in(&mut self, into: Option<&str>, text: &str) -> Result<Answer, String> {
         let before = self.run.app().log_len();
-        let out = self.run.handle(text)?;
-        self.handed.push(Handed { event: text.to_string(), reply_to: None });
+        let out = match into {
+            Some(i) => self.run.handle_into(i, text)?,
+            None => self.run.handle(text)?,
+        };
+        self.handed.push(Handed { event: text.to_string(), reply_to: None, into: into.map(str::to_string) });
         self.sent.push(Vec::new());
         let mut a = Answer { handed: text.to_string(), ..Answer::default() };
         self.carry_out(out, &mut a);
@@ -175,7 +202,7 @@ impl PageRun {
         let to = self.sent.get(k).and_then(|s| s.get(i)).cloned().ok_or("no such event was sent")?;
         let before = self.run.app().log_len();
         let out = self.run.reply(&to, text)?;
-        self.handed.push(Handed { event: text.to_string(), reply_to: Some((k, i)) });
+        self.handed.push(Handed { event: text.to_string(), reply_to: Some((k, i)), into: None });
         self.sent.push(Vec::new());
         let mut a = Answer { handed: format!("{text} (answering {to})"), ..Answer::default() };
         self.carry_out(out, &mut a);
@@ -197,6 +224,9 @@ impl PageRun {
     /// The page as it is now, as HTML.
     pub fn html(&mut self) -> Result<String, String> {
         let root = self.root.clone();
+        if root.is_empty() {
+            return Ok(String::new());
+        }
         self.run.page_html(&root)
     }
 
@@ -272,7 +302,8 @@ fn every_ms(s: &Sent) -> u64 {
 /// The child's side (`graph-web --page`): reads one request a line, answers one line each.
 /// `{"mount": {"src", "root", "handed", "tabs"}}` starts the program and hands the events in
 /// again; `{"event": {"at", "name", "value"}}` hands in what a browser reports;
-/// `{"handle": "Event: { … }"}` an event written as the program writes it; `{"tick": [k, i]}`
+/// `{"handle": "Event: { … }"}` an event written as the program writes it (with `"into"`, into
+/// that input); `{"tick": [k, i]}`
 /// a timer's `Tick`. Each answers `{"html", "log", "handed", "timers", …}` (with the event's
 /// `changes` and what it `sent`) or `{"error"}`.
 pub fn page_main() -> i32 {
@@ -338,7 +369,10 @@ fn serve() -> i32 {
                 graph_html::run::BrowserEvent::from_json_path(e["at"].as_str().unwrap_or(""), e["name"].as_str().unwrap_or(""), value)
                     .and_then(|e| p.event(&e))
             } else if let Some(t) = request.get("handle").and_then(Value::as_str) {
-                p.handle(t)
+                match request.get("into").and_then(Value::as_str) {
+                    Some(i) => p.handle_into(i, t),
+                    None => p.handle(t),
+                }
             } else if let Some(t) = request.get("tick").and_then(Value::as_array) {
                 let k = t.first().and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
                 let i = t.get(1).and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
@@ -451,7 +485,8 @@ impl App {
 
     /// `POST /api/page_event`: an event for the page a cell shows (`cell`): what the browser
     /// reports (the element's path `at`, the event's `name` and `value`, as `graph-patch.js`
-    /// reads them), an event written as the program writes it (`handle`), or a timer's `Tick`
+    /// reads them), an event written as the program writes it (`handle`, into the input
+    /// `into` when given), or a timer's `Tick`
     /// (`tick`: `[k, i]`). Answers the commands for the page (`changes`), the page's `html`,
     /// the log (`state`), what else was sent and the timers to start and stop; or `error`
     /// (an element no longer there, an event that does not build: nothing was handed in).
@@ -463,7 +498,10 @@ impl App {
             return Response::json(json!({ "error": "this cell shows no page on events; run the notebook" }));
         };
         let request = if let Some(t) = get(f, "handle") {
-            json!({ "handle": t })
+            match get(f, "into") {
+                Some(i) => json!({ "handle": t, "into": i }),
+                None => json!({ "handle": t }),
+            }
         } else if let Some(t) = get(f, "tick") {
             json!({ "tick": serde_json::from_str::<Value>(t).unwrap_or(Value::Null) })
         } else {

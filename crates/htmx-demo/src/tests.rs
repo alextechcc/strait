@@ -183,20 +183,20 @@ mod slow {
         let snapshot = server.with_run(|run| run.page_html("board")).await.unwrap();
         assert!(snapshot.starts_with("<div class=\"flex flex-col gap-4\" id=\"board\">"), "{snapshot}");
     }
-}
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
-async fn ticking_an_item_sends_the_texts_and_the_class_that_changed() {
-    let server = Server::new();
-    let mut changes = server.changes.subscribe();
-    let (status, body) = event(&server, &item(2, TOGGLE), "click", None).await;
-    assert_eq!((status, body.as_str()), (StatusCode::NO_CONTENT, ""));
-    let sent = next(&mut changes);
-    assert!(sent.starts_with("[{\"target\":\"\",\"changes\":["), "{sent}");
-    // the two numbers, the box and the line through the words: nothing written again
-    assert!(sent.contains("\"text\":\"2 of 3\"") && sent.contains("\"text\":\"1\""), "{sent}");
-    assert!(sent.contains("\"text\":\"☑\""), "{sent}");
-    assert!(sent.contains("line-through"), "{sent}");
-    assert!(!sent.contains("\"command\":\"Insert\"") && !sent.contains("\"command\":\"Remove\""), "{sent}");
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "slow: the full tier"]
+    async fn ticking_an_item_sends_the_texts_and_the_class_that_changed() {
+        let server = Server::new();
+        let mut changes = server.changes.subscribe();
+        let (status, body) = event(&server, &item(2, TOGGLE), "click", None).await;
+        assert_eq!((status, body.as_str()), (StatusCode::NO_CONTENT, ""));
+        let sent = next(&mut changes);
+        assert!(sent.starts_with("[{\"target\":\"\",\"changes\":["), "{sent}");
+        // the two numbers, the box and the line through the words: nothing written again
+        assert!(sent.contains("\"text\":\"2 of 3\"") && sent.contains("\"text\":\"1\""), "{sent}");
+        assert!(sent.contains("\"text\":\"☑\""), "{sent}");
+        assert!(sent.contains("line-through"), "{sent}");
+        assert!(!sent.contains("\"command\":\"Insert\"") && !sent.contains("\"command\":\"Remove\""), "{sent}");
+    }
 }

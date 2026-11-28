@@ -167,7 +167,7 @@ board: Board: Component: {
             form: {
                 key:      "add",
                 class:    "join w-full",
-                onsubmit: Add,
+                onsubmit: Add: { to: moves },
                 body: [
                     {
                         ..text_input,

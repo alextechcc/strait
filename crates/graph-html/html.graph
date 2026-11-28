@@ -410,9 +410,10 @@ unplaced: { of: _, hook: match of {
     many: List => [{ ..one, at: [] } for one in many],
     one        => { ..one, at: [] },
 } };
-/// An element as a plain node (`plain_node`), but for its hook.
+/// An element as a plain node (`plain_node`), but for its hook: each handler as its kind
+/// alone (`plain_field`).
 plain_element: { el: { element: Str }, node: {
-        ..el,
+        ..{ name: (plain_field: { of: given }).value for name: given in el },
         body: [(plain_node: { of: one }).node for one in (inside_of: { of: el }).nodes],
         with: match el.element is Void {
             true  => [el.element, (attrs_of: { of: el }).attrs],
@@ -425,6 +426,17 @@ plain_element: { el: { element: Str }, node: {
         },
     },
 };
+/// A field of an element as a plain node holds it: a handler (an event, `onclick: Toggle`) as
+/// its kind alone, which is all a browser is told of it (`onclick`, written alone), so that
+/// what the browser fills in when it reports it (`value`) is no part of what is watched.
+///
+/// ```
+/// (plain_field: { of: 3 }).value
+/// ```
+plain_field: { of: _, value: match of {
+    handler: { id: Id } => { id: handler.id },
+    other               => other,
+} };
 /// Plain nodes (`plain_node`) of a list of nodes. (Its field is not `nodes`: inside its
 /// braces `{ of: nodes }` would read it.)
 plain_nodes: { of: List, plain: [(plain_node: { of: one }).node for one in of] };

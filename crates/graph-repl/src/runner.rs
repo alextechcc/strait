@@ -359,7 +359,7 @@ mod forms {
     /// The sensor of the book's case study is a program on events: its expansion has an
     /// `App`, so it fits Events, and the Events cell is Rust.
     #[test]
-    #[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
+    #[ignore = "waits for the examples (the sensor on the new design) and the generator's lowering of it"]
     fn the_sensor_is_on_events_and_fits_events() {
         let src = by_name(include_str!("../../graph/examples/sensor/sensor.graph"));
         let r = runner_rust(&src, Files::Given(FILES)).unwrap();
@@ -374,15 +374,15 @@ mod forms {
 
     /// A program on events with no `export` line is run as it is: no name is tried for one.
     #[test]
-    #[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
+    #[ignore = "waits for the generator's lowering of the new design: the expansion of a program on events has no `App` yet"]
     fn a_program_on_events_exports_nothing() {
-        let src = "Add: { id, n: Int32 };\nTotal: Receiver: { count: events_in.len };\ntotal: Total: { id };\n";
+        let src = "Add: { id, n: Int32 };\nTotal: { steps: [Add; _], count: steps.len };\ntotal: Total: { id };\n";
         let r = runner_rust(src, Files::Refused).unwrap();
         assert!(r.exports.is_empty() && r.runs.is_empty(), "{:?}", r.exports);
         assert_eq!(graph_codegen::runner::auto(&r.kinds), Some(Kind::Events));
     }
 
-    /// A struct with no thing that receives or sends fits no kind: the plain cell runs it.
+    /// A struct with no input or topic fits no kind: the plain cell runs it.
     #[test]
     fn the_counter_update_is_a_plain_struct() {
         let src = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
@@ -391,11 +391,11 @@ mod forms {
         assert!(r.default_cell.contains("step: Option<Step>,"), "{}", r.default_cell);
     }
 
-    /// TodoMVC is a program on events whose `App` is not built yet (its list is a `Machine`
-    /// of rows made while it runs, on a page): the answer says what is not built. When it
-    /// is, it fits Events.
+    /// TodoMVC is a program on events whose `App` is not built yet (its rows are things made
+    /// while it runs, on a page): the answer says what is not built. When it is, it fits
+    /// Events.
     #[test]
-    #[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
+    #[ignore = "waits for the examples (TodoMVC on the new design) and the generator's lowering of it"]
     fn todomvc_has_no_app_yet() {
         let src = by_name(include_str!("../../graph-web/examples/todomvc.graph"));
         match runner_rust(&src, Files::Given(FILES)) {
