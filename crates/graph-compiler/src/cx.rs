@@ -3,6 +3,7 @@
 
 use crate::value::*;
 use proc_macro2::Span;
+use crate::book::val::{FastMap, FastSet};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -231,25 +232,25 @@ pub struct Cx {
     pub terms: Vec<Term>,
     pub term_desc: Vec<Rc<Desc>>,
     /// Each term once: keyed by the term and the number of its type (`desc_id`).
-    pub intern: std::collections::HashMap<(Term, u32), TermId>,
+    pub intern: FastMap<(Term, u32), TermId>,
     /// Types numbered by sameness: a cache by allocation (each `Rc` seen is kept alive so its
     /// address stays its own), then by value.
-    pub desc_by_ptr: std::collections::HashMap<*const Desc, u32>,
+    pub desc_by_ptr: FastMap<*const Desc, u32>,
     pub desc_by_value: BTreeMap<Rc<Desc>, u32>,
     pub desc_kept: Vec<Rc<Desc>>,
     pub gfacts: Vec<Fact>,
     /// `prove` of a term with no local facts, while `gfacts` has this length: facts only
     /// grow, so an answer stays right until one is added.
-    pub prove_memo: std::collections::HashMap<TermId, crate::facts::V3>,
+    pub prove_memo: FastMap<TermId, crate::facts::V3>,
     pub prove_memo_at: usize,
     /// `lin` of each term, once worked out.
-    pub lin_memo: std::cell::RefCell<std::collections::HashMap<TermId, crate::facts::Lin>>,
+    pub lin_memo: std::cell::RefCell<FastMap<TermId, crate::facts::Lin>>,
     /// For a test `TagIs(x, Alt(i))` of which set of lists a value is (`[Int32; _] |
     /// [Str; _]`): the type of that alternative, so the code generator finds its variant.
-    pub alt_descs: std::collections::HashMap<TermId, Rc<Desc>>,
+    pub alt_descs: FastMap<TermId, Rc<Desc>>,
     /// Casts that read one variant of a choice of values (the variant proven to be there):
     /// a read, not a computation.
-    pub variant_casts: std::collections::HashSet<TermId>,
+    pub variant_casts: FastSet<TermId>,
     /// `repr_of`, kept: the types with a Rust representation, and those without.
     pub repr_memo: std::collections::BTreeMap<Rc<Desc>, crate::graph::Repr>,
     pub repr_none: std::collections::BTreeSet<Rc<Desc>>,
@@ -259,7 +260,7 @@ pub struct Cx {
     /// For each exact term that may not be whole: how large the integers of its numerator,
     /// its denominator and the work making it can be (`facts::RatBound`), or `None` when
     /// nothing bounds them.
-    pub rat_bounds: std::collections::HashMap<TermId, Option<crate::facts::RatBound>>,
+    pub rat_bounds: FastMap<TermId, Option<crate::facts::RatBound>>,
     /// For each type of such terms, the largest integer any of them needs (`None`: one of them
     /// is not bounded). Its Rust form is the narrowest `Ratio` that holds it, or a
     /// `BigRational` (`graph::Cx::repr_of`).
@@ -267,8 +268,8 @@ pub struct Cx {
     pub lfacts: Vec<Fact>,
     /// The first truth fact on each term, kept beside the facts so `learn` need not scan them:
     /// global ones for good, local ones with the index of their fact, undone by `reset`.
-    pub gtruth: std::collections::HashMap<TermId, bool>,
-    pub ltruth: std::collections::HashMap<TermId, bool>,
+    pub gtruth: FastMap<TermId, bool>,
+    pub ltruth: FastMap<TermId, bool>,
     pub ltruth_log: Vec<(usize, TermId)>,
     /// Whether a contradiction is among the global facts; the first local one's index.
     pub gcontra: bool,
@@ -295,18 +296,18 @@ pub struct Cx {
     pub sized: Vec<(String, Rc<Desc>)>,
     /// A name for a term the program reaches through a field: the first field it was read
     /// as (`db`, `class`), for the Rust local or field that holds it.
-    pub term_names: std::collections::HashMap<TermId, String>,
+    pub term_names: FastMap<TermId, String>,
     /// Names of `term_names` given by a field of one of the library's definitions that the
     /// program reads (`menu.at`): a field of the program's own that names the term later
     /// (`written: (join: …).text`) takes their place.
-    pub weak_names: std::collections::HashSet<TermId>,
+    pub weak_names: FastSet<TermId>,
     /// Names for a choice not yet written as a term, by its condition and its two sides
     /// (`side_key_…`): the field it was given as, put on the `Select` when it is made.
-    pub choice_names: std::collections::HashMap<(TermId, String, String), String>,
+    pub choice_names: FastMap<(TermId, String, String), String>,
     /// Operand `i` of the operation `t`, a known value the program reaches through a name:
     /// that name as written (`cal.offset`, `limit`), for the Rust constant it becomes. On
     /// the use, not the term: one interned constant serves every place it is written.
-    pub operand_names: std::collections::HashMap<(TermId, u8), String>,
+    pub operand_names: FastMap<(TermId, u8), String>,
 }
 
 impl Cx {

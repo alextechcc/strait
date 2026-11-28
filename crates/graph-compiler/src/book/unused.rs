@@ -7,7 +7,7 @@
 //! shown. Nothing is decided from how a name is spelt.
 
 use super::eval::Ev;
-use super::val::{Lit, Piece, StructV, V};
+use super::val::{FastSet, Lit, Piece, StructV, V};
 use super::Error;
 use graph_syntax::book as ast;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -16,19 +16,19 @@ use std::rc::Rc;
 #[derive(Default)]
 pub struct Unused {
     /// (literal, field): a field some value made from that literal was read by the program.
-    pub reads: HashSet<(usize, String)>,
+    pub reads: FastSet<(usize, String)>,
     /// For a literal on the right of `A: B`: how `A` is written, and its fields (a field of
     /// `A` written in `B` narrows it; any other is added).
     pub refines: HashMap<usize, (String, BTreeSet<String>)>,
     /// The literals on the right of a `:` whose left is a struct of an included file or of
     /// the library: their added fields are not measured.
-    pub not_measured: HashSet<usize>,
+    pub not_measured: FastSet<usize>,
     /// (literal, field): a field of the left of `A: B` that `B` gives (an input of `A`).
-    pub given: HashSet<(usize, String)>,
+    pub given: FastSet<(usize, String)>,
     /// The literals written in the program's own file, as they were met.
     pub own: Vec<(Rc<Lit>, proc_macro2::Span)>,
     /// Their keys.
-    pub own_keys: HashSet<usize>,
+    pub own_keys: FastSet<usize>,
     /// The names the program exports (`export name;`): what Rust reads.
     pub exported: HashSet<String>,
     /// Whether the program's own file exports anything. What is read is measured from the

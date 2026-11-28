@@ -419,6 +419,8 @@ impl std::hash::Hasher for FxHasher {
 
 /// A map hashed with [`FxHasher`].
 pub type FastMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
+/// A set hashed with [`FxHasher`].
+pub type FastSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
 
 pub struct StructV {
     pub pieces: Vec<Piece>,
