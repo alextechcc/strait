@@ -666,10 +666,12 @@ mod device {
         assert_eq!(go.len(), 2, "two pages: past 80 twice");
         // (what is kept differs in form: the generator counts the presses where the target
         // flips a `bool`, TODO "the generator")
+    }
+}
+
 // ------------------------------------------------------------------ the evaluator alone
 
-/// Each program's steps on the evaluator alone (the generated side waits for the generator's
-/// lowering of `EventHandler`, branch he-rust), checked against what they must send and keep.
+/// Each program's steps on the evaluator alone, checked against what they must send and keep.
 mod evaluated {
     use super::{same_value, texts, Evaluated, Sent, AFTER};
 

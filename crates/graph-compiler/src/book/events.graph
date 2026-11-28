@@ -190,6 +190,19 @@ Batch: {
 /// ```
 Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
 
+// ---- a library with a Rust side
+
+/// The host of a library whose things live outside the program (a browser's elements, a
+/// device's knobs), declared as data: the trait its crate has (`rust`), the definition of its
+/// things (`things`), the set of what they report (`events`) and of what they are sent
+/// (`commands`). A program that includes the library is given that trait by the generator:
+/// what it listens to, and the way from a thing's path to the handler that hears it.
+///
+/// ```
+/// (Host: { rust: "knob::DeviceApp", things: _, events: _, commands: _ }).rust
+/// ```
+Host: { rust: Str, things: _, events: _, commands: _ };
+
 // ---- the outside world: things that live outside the program, addressed like any thing
 
 /// The files of the computer the program runs on: `Read`, `Write`.

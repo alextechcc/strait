@@ -1190,7 +1190,7 @@ impl<'a> L<'a> {
             return self.handler_field(o, name);
         }
         // a `Recurrence`' history: the value after each step, kept as the fold needs it
-        if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
+        if name == "history" && (o.lits().any(|l| l == self.m.lit_recurrence) || self.is_handler(&o)) {
             return Ok(V::History(o.clone()));
         }
         let Some((e, p, set)) = o.entry(name) else {
@@ -1577,7 +1577,7 @@ impl<'a> L<'a> {
                         }
                     }
                 }
-                if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
+                if name == "history" && (o.lits().any(|l| l == self.m.lit_recurrence) || self.is_handler(&o)) {
                     return Ok(V::History(o));
                 }
                 self.field(&o, name)

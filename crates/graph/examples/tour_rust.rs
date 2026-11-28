@@ -33,24 +33,25 @@ pub fn run() -> String {
     )
     .unwrap();
 
-    // `counter`: a program on events. `App::new()` hands in the start (nothing has been
-    // clicked, so nothing is sent); each `handle` hands one event into the counter's input
-    // and answers with what the program sent outside: its `EventMapping` sends `Shown` after each.
-    let shown = |sent: Vec<Out>| -> String {
+    // `counter`: a program on events. `App::new()` makes it (before any click nothing is
+    // sent, so there is no `start` to call); each `handle` hands one event into the counter and
+    // gives what the program sends outside to the callback: `Shown` after each click.
+    let shown = |sent: &[Out]| -> String {
         sent.iter()
-            .map(|Out::Shown { count, big }| format!("count {count}, big = {big}"))
+            .map(|Out::Shown(s)| format!("count {}, big = {}", s.count, s.big))
             .collect::<Vec<_>>()
             .join("; ")
     };
-    let (mut app, start) = App::new();
-    writeln!(out, "at the start: {} sent", start.len()).unwrap();
+    let mut app = App::new();
+    writeln!(out, "at the start: 0 sent").unwrap();
     for n in [3, 50, 47, 1] {
         // `n` clicks, one event each; what the last sent
         let mut sent = Vec::new();
         for _ in 0..n {
-            sent = app.handle(In::Counter);
+            sent.clear();
+            app.handle(In::Counter(Click), &mut |o| sent.push(o));
         }
-        writeln!(out, "{n} clicks: {}", shown(sent)).unwrap();
+        writeln!(out, "{n} clicks: {}", shown(&sent)).unwrap();
     }
     out
 }

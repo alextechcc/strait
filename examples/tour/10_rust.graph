@@ -32,8 +32,8 @@ export scale;
 //! hands it. Its count is how many clicks it has heard, round again after 99; at each click
 //! it sends `Shown` to `screen`, a thing outside the program (`send`; before any click,
 //! `receive` is `None` and it sends nothing). In Rust the program is one `App`: `App::new()`
-//! makes it, `app.handle(In::Counter)` hands it one click, and each answers with what was
-//! sent outside.
+//! makes it, `app.handle(In::Counter(Click), &mut out)` hands it one click, and what it
+//! sends outside goes to `out` (one method per kind: `out.shown(Shown { … })`).
 
 Click:  { id };                           // handed in by Rust
 Shown:  { id, count: Int64, big: Bool };  // sent out after each click
