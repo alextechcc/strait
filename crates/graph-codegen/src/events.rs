@@ -113,8 +113,8 @@ struct HostDef<'a> {
     name: &'a str,
     /// The trait's path (the library's kinds are in its crate, next to it).
     rust: String,
-    /// The literal of the things' definition (`Knob`).
-    things: usize,
+    /// The literals of the things' definitions (`Knob`; `Element | VoidElement`).
+    things: Vec<usize>,
     /// The events' Rust type (`knob::KnobEvent`) and the commands' (`knob::SetLed`).
     events: String,
     commands: String,
@@ -369,10 +369,15 @@ impl<'a> Model<'a> {
             let ast::ExprKind::Text(rust) = &rust.kind else { continue };
             let rust = rust.as_str().to_string();
             let krate = rust.rsplit_once("::").map_or(String::new(), |(c, _)| c.to_string());
-            let things_lit = match &things.kind {
-                ast::ExprKind::Name(t) => self.defs(t.name.as_str(), false).and_then(|(v, _)| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0),
-                _ => 0,
-            };
+            let mut things_parts = Vec::new();
+            flatten_either(things, &mut things_parts);
+            let things_lit: Vec<usize> = things_parts
+                .iter()
+                .filter_map(|t| match &t.kind {
+                    ast::ExprKind::Name(t) => self.defs(t.name.as_str(), false).and_then(|(v, _)| v.iter().find_map(|st| first_literal(&st.right))).map(key),
+                    _ => None,
+                })
+                .collect();
             let ty_of = |e: &'a ast::Expr, m: &mut Model<'a>| -> (String, Vec<usize>) {
                 let ast::ExprKind::Name(x) = &e.kind else { return (String::new(), Vec::new()) };
                 let path = format!("{krate}::{}", x.name);
@@ -1036,7 +1041,8 @@ impl<'a> L<'a> {
                         };
                         let path = if o.names().iter().filter(|g| matches!(o.entry(g), Some((x, _, true)) if list_set(x).is_some())).count() > 1 { format!("{name}_{f}") } else { name.to_string() };
                         l.inputs.borrow_mut().push(Input {
-                            name: path.replace('_', " → ").replace(" → ", if path == name { "" } else { " → " }),
+                            // as the runtime names it: the thing, or the thing → the list
+                            name: if path == name { name.to_string() } else { format!("{name} → {f}") },
                             variant: format_ident!("{}", camel(&path)),
                             member,
                             member_env: p_env,
@@ -2493,6 +2499,15 @@ impl<'a> L<'a> {
                     V::Kind(k) => kinds.push(k),
                     _ => return not_built(format!("a list of `{}`, which is no kind of event", n.name)),
                 },
+                // a kind narrowed by tests of its fields (`KeyDown: { key: "Enter" }`): of that
+                // kind (the tests are the host's to make: `Listen`'s `only`)
+                ast::ExprKind::Binary { op: ast::BinOp::Both, left, .. } => match &left.kind {
+                    ast::ExprKind::Name(n) => match self.lookup(&n.name, 0, env)? {
+                        V::Kind(k) => kinds.push(k),
+                        _ => return not_built(format!("`{}` narrowed, which is no kind of event", n.name)),
+                    },
+                    _ => return not_built("a list of events of this set"),
+                },
                 _ => return not_built("a list of events of this set"),
             }
         }
@@ -2696,6 +2711,9 @@ impl<'a> L<'a> {
         match t {
             Ty::F64 => false,
             Ty::Opt(x) | Ty::Deque(x) => self.eq(x),
+            // a host's kind: its crate's type, which derives `Eq` and `Hash` (a convention of the
+            // host crates, as of the generated kinds)
+            Ty::Kind(k) if self.m.kinds[*k].rust.is_some() => true,
             Ty::Kind(k) => self.m.kinds[*k].fields.iter().all(|(f, s)| self.set_ty(s, &Env::default(), f).map(|t| self.eq(&t)).unwrap_or(false)),
             Ty::Kinds(e) => {
                 let kinds = self.kind_enums.borrow()[*e].kinds.clone();
@@ -3575,7 +3593,7 @@ impl<'a> L<'a> {
 
     /// The host whose thing `o` is.
     fn host_of(&self, o: &Obj<'a>) -> Option<usize> {
-        self.m.hosts.iter().position(|h| h.things != 0 && o.lits().any(|l| l == h.things))
+        self.m.hosts.iter().position(|h| o.lits().any(|l| h.things.contains(&l)))
     }
 
     /// The `const` of a name along a path (`VOLUME`: `Step::Name("volume")`).
@@ -3712,6 +3730,22 @@ impl<'a> L<'a> {
             let mut body = self.with_prelude(code);
             // the values handlers watch that this arm can change, looked at after it
             body.extend(self.watches(Some(&written))?);
+            // a kind the thing hears only when its fields pass tests (`KeyDown: { key: "Enter" }`):
+            // the arm takes only those
+            if let Ty::Kind(k) = &ty {
+                let member = self.inputs.borrow()[i].member;
+                let tests: Vec<TokenStream> = narrowing_of(member, self.m.kinds[*k].name)
+                    .into_iter()
+                    .map(|(f, vs)| {
+                        let f = ident(&f);
+                        quote!(#(#vid.#f == #vs)||*)
+                    })
+                    .collect();
+                if !tests.is_empty() && !body.is_empty() {
+                    let cond = if tests.len() == 1 { tests[0].clone() } else { quote!(#((#tests))&&*) };
+                    body = vec![quote!(if #cond { #(#body)* })];
+                }
+            }
             let all: TokenStream = body.iter().cloned().collect();
             if owned && !self.copy(&ty) && !moves_once(&all, &var) {
                 continue;
@@ -4085,6 +4119,12 @@ impl<'a> L<'a> {
                 }
             }
         }
+        // each host's trait: what the program listens to, and the routing to its things
+        // (written first: the names along its paths are constants)
+        let host_ids: Vec<usize> = (0..self.m.hosts.len())
+            .filter(|&h| self.hosts_used.borrow().contains(&h) || self.inputs.borrow().iter().any(|i| i.owner.as_ref().is_some_and(|o| self.host_of(o) == Some(h))))
+            .collect();
+        let host_impls = host_ids.iter().map(|&h| self.host_impl(h, &host_ids, !first.is_empty())).collect::<R<Vec<_>>>()?;
         // the constants
         let consts = self.consts.borrow().clone();
         for (c, t, v, d) in &consts {
@@ -4318,10 +4358,7 @@ impl<'a> L<'a> {
                 }
             }
         });
-        // each host's trait: what the program listens to, and the routing to its things
-        for &h in &hosts {
-            items.push(self.host_impl(h, &hosts, !first.is_empty())?);
-        }
+        items.extend(host_impls);
         Ok(quote!(#(#items)*))
     }
 
@@ -4350,10 +4387,19 @@ impl<'a> L<'a> {
                 Ty::Kinds(x) => self.kind_enums.borrow()[*x].kinds.clone(),
                 _ => return not_built("a host's thing that hears this"),
             };
+            let member = self.inputs.borrow()[i].member;
             for &k in &kinds {
                 let kname = self.m.kinds[k].name;
-                let fields: Vec<String> = self.host_fields.borrow().get(&k).map(|f| f.iter().cloned().collect()).unwrap_or_default();
-                listens.push(quote!(::graph_runtime::host::Listen { at: &[#(Some(#steps)),*], kind: #kname, only: &[], fields: &[#(#fields),*] }));
+                let only = narrowing_of(member, kname);
+                let mut fields: Vec<String> = self.host_fields.borrow().get(&k).map(|f| f.iter().cloned().collect()).unwrap_or_default();
+                // a field tested crosses too: the program's own test reads it
+                for (f, _) in &only {
+                    if !fields.contains(f) {
+                        fields.push(f.clone());
+                    }
+                }
+                let only = only.iter().map(|(f, vs)| quote!((#f, &[#(#vs),*])));
+                listens.push(quote!(::graph_runtime::host::Listen { at: &[#(Some(#steps)),*], kind: #kname, only: &[#(#only),*], fields: &[#(#fields),*] }));
             }
             match &ty {
                 // the thing hears every event of the host
@@ -4393,6 +4439,35 @@ impl<'a> L<'a> {
             }
         })
     }
+}
+
+/// The tests a `receive` narrows the kind `kind` by (`KeyDown: { key: "Enter" | "Escape" }`):
+/// each field and the texts it may be.
+fn narrowing_of(receive: &ast::Expr, kind: &str) -> Vec<(String, Vec<String>)> {
+    let mut parts = Vec::new();
+    flatten_either(receive, &mut parts);
+    let mut out = Vec::new();
+    for p in parts {
+        let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &p.kind else { continue };
+        if !matches!(&left.kind, ast::ExprKind::Name(n) if n.name == kind) {
+            continue;
+        }
+        let ast::ExprKind::Struct { entries } = &right.kind else { continue };
+        for en in entries {
+            let ast::Entry::Statement(st) = en else { continue };
+            let Some(f) = st.left.as_name() else { continue };
+            let mut vs = Vec::new();
+            flatten_either(&st.right, &mut vs);
+            let texts: Vec<String> = vs.iter().filter_map(|v| match &v.kind {
+                ast::ExprKind::Text(t) => Some(t.as_str().to_string()),
+                _ => None,
+            }).collect();
+            if texts.len() == vs.len() {
+                out.push((f.name.clone(), texts));
+            }
+        }
+    }
+    out
 }
 
 /// Whether a pattern names nothing: only `_`, paths and unit structs (`In::Panel(Press)`).

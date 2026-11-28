@@ -334,3 +334,6 @@ mod ev_page;
 
 #[path = "targets/events/knob.rs"]
 mod ev_knob;
+
+#[path = "targets/events/elements.rs"]
+mod ev_elements;

@@ -873,7 +873,7 @@ ElementCommand: Command;
 
 /// The browser as a host (the Rust side: `graph_html::BrowserApp`, which the generator
 /// implements for a program that includes this library).
-browser: Host: { id, rust: "graph_html::BrowserApp", things: Element, events: BrowserEvent, commands: ElementCommand };
+browser: Host: { id, rust: "graph_html::BrowserApp", things: Element | VoidElement, events: BrowserEvent, commands: ElementCommand };
 
 // ---- the commands of each part ---------------------------------------------------------
 // Each part of a view that can change asks for its own commands, given its value before

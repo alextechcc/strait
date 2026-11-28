@@ -779,6 +779,20 @@ fn event_program(name: &str) -> String {
     text[start..end].to_string()
 }
 
+/// A program in a file (its `include`s read relative to it) expanded as `graph!` would.
+fn expand_file(path: &str) -> String {
+    let src = std::fs::read_to_string(path).expect(path);
+    let dir = std::path::Path::new(path).parent().map(|p| p.to_path_buf());
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || graph_codegen::expand(graph_compiler::Source::text(&src).relative_to(dir), graph_codegen::Tooling::Without).to_string())
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
+}
+
 /// A program written as text (`f"…"` is no Rust token) expanded as `graph!` would.
 fn expand_text(src: &str) -> String {
     let src = src.to_string();
@@ -962,6 +976,30 @@ fn ev_knob_against_its_target() {
 }
 
 #[test]
+fn ev_elements_against_its_target() {
+    // the browser's `Host` read from `html.graph`: elements that are `EventHandler`s, a narrowed
+    // kind tested in its arm and in `LISTEN`'s `only`
+    let dir = format!("{}/../graph/tests/programs/events/elements.graph", env!("CARGO_MANIFEST_DIR"));
+    let code = expand_file(&dir);
+    assert!(!code.contains("compile_error"), "elements: {code}");
+    check_code(
+        "events/elements",
+        &code,
+        EV_ELEMENTS,
+        &[
+            APP,
+            &[
+                "TitleBox(graph_html::KeyDown),",
+                "impl<O: Outputs> graph_html::BrowserApp<O> for App {",
+                "only: &[(\"key\", &[\"Enter\", \"Escape\"])],",
+                "if e.key == \"Enter\" || e.key == \"Escape\" {",
+            ],
+        ]
+        .concat(),
+    );
+}
+
+#[test]
 #[ignore = "waits for the generator: things made while running (keyed by place)"]
 fn ev_todos_against_its_target() {
     check_events("todos", 2.0, &["todos_rows: BTreeMap<Place, Row>,"]);
@@ -977,6 +1015,9 @@ fn ev_page_against_its_target() {
 const EV_COUNTER: f64 = 1.00;
 const EV_PANEL: f64 = 1.04;
 const EV_KNOB: f64 = 1.10;
+// (the generated code names `graph_runtime::host` and `graph_html` items by their paths, which
+// prettyplease lays out over several lines; the target `use`s them)
+const EV_ELEMENTS: f64 = 1.59;
 const EV_LOG: f64 = 1.04;
 const EV_DOOR: f64 = 1.06;
 const EV_FILTER: f64 = 0.97;

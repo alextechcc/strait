@@ -52,6 +52,9 @@ mod search_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/knob.rs"]
 mod knob_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/elements.rs"]
+mod elements_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -666,6 +669,43 @@ mod device {
         assert_eq!(go.len(), 2, "two pages: past 80 twice");
         // (what is kept differs in form: the generator counts the presses where the target
         // flips a `bool`, TODO "the generator")
+    }
+}
+
+// ------------------------------------------------------------------ elements that hear
+
+mod elements {
+    graph::graph! { include "tests/programs/events/elements.graph"; }
+    use super::elements_target as target;
+    use graph_html::{app::reported, BrowserApp, Step};
+
+    /// The browser's host (`html.graph`'s `browser: Host`), three ways: what the page script
+    /// sends, read against the generated `LISTEN` and the target's (the same), routed by each,
+    /// and the evaluator handed the same events into the same elements.
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/elements.graph"));
+        let listen = <self::App as BrowserApp<()>>::LISTEN;
+        assert_eq!(format!("{listen:?}"), format!("{:?}", <target::App as BrowserApp<()>>::LISTEN));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/events");
+        let (mut ev, _) = super::Evaluated::with_files(target::PROGRAM, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        let script = [
+            (r#"{"at":["plus"],"type":"Click","fields":{}}"#, "plus", "Click: { target: { value: \"\", checked: false }, time_ms: 0 }"),
+            (r#"{"at":["title_box"],"type":"KeyDown","fields":{"key":"Enter"}}"#, "title_box", "KeyDown: { key: \"Enter\", target: { value: \"\", checked: false }, time_ms: 0 }"),
+            (r#"{"at":["plus"],"type":"Click","fields":{}}"#, "plus", "Click: { target: { value: \"\", checked: false }, time_ms: 0 }"),
+        ];
+        for (json, into, text) in script {
+            let (at, e) = reported(listen, json).unwrap();
+            g.browser(&at, e.clone(), &mut |_: &[Step], _| {}, &mut ());
+            t.browser(&at, e, &mut |_: &[Step], _| {}, &mut ());
+            ev.handle_into(into, text).unwrap_or_else(|e| panic!("{into} ← {text}: {e}"));
+            assert_eq!(format!("{g:?}"), format!("{t:?}"), "{json}");
+        }
+        assert_eq!(ev.show("[count, entered]").unwrap(), "[2, 1]");
+        assert_eq!(format!("{g:?}"), "App { count: 2, entered: 1 }");
+        // another key never crosses
+        assert_eq!(reported(listen, r#"{"at":["title_box"],"type":"KeyDown","fields":{"key":"a"}}"#), None);
     }
 }
 
