@@ -37,7 +37,7 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 3. Cleanups decided 2026-11-28
 
-- [ ] Remove `Sound` and `module_rule`; `Checked: { valid_if: true }`; each `type: c` becomes
+- [~] Remove `Sound` and `module_rule` (branch `types-1`); `Checked: { valid_if: true }`; each `type: c` becomes
   `Checked: { valid_if: c }` or `c: true` (DESIGN_TYPES §4–5).
 - [ ] The rename pass: every set's name completes "x is …" (TODO.md table: `Memoized`,
   `Recomputed`, `Memoization`, `Debounced`, `Throttled`, `Batched`, `TickRequest`, `Closed`,
@@ -53,8 +53,8 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 4. Types as data (DESIGN_TYPES §2–4)
 
-- [ ] `Checked` (shared with §3's `Sound` removal).
-- [ ] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
+- [~] `Checked` (shared with §3's `Sound` removal; branch `types-1`).
+- [~] `|` reads `either`, `:` reads `both` (branch `types-1`); fallbacks `Union: { id, any_of }` and
   field-by-field agreement; `Union`'s rule that its other fields are the `either` over the
   alternatives (`Ev.any_of`, `Ev.target`).
 - [ ] A type's own `both`/`either`, laws checked on samples; `Span`, `Range`.
@@ -63,7 +63,7 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 
-- [ ] The prelude's operator tables (`binary`, `prefix`, `postfix`, `surround`, `rank`,
+- [~] The prelude's operator tables (branch `op-tables`) (`binary`, `prefix`, `postfix`, `surround`, `rank`,
   `symbols`); the Rust parser checked against them (decided 2026-11-25).
 - [ ] Evaluator speed: texts as `String`/`char` with views (decided E), tail steps as loops,
   regex automata stepped a char at a time. Measure lexing 60,000 chars first.
