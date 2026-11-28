@@ -4828,7 +4828,16 @@ section for such things; the fields are written in the prelude. `type` keeps its
 the names are taken: a struct cannot have its own field `reify` or `reflect`. They replace
 the `shape` proposal and can take over `Only`'s `of`, the `notation` list of `data` and
 `by_fields`, and a `repr` derive; whether they also replace `graph` (the one provided field
-left) is open. Not built. The text below is the question as it was asked.
+left) is open.
+
+**`Sound` goes (designer, the same day).** `type: lo <= hi` put the check part of a type's
+description into the value as a field that could only ever read `true`; the check now lives
+in `Span.reify` (a `{ test }` form), the condition is written `lo <= hi: true` (the book
+already said both refuse the same values), and "is this a Span?" is `x is Span`. Dropping it
+also removes a rule over the spelling `"type"` in the default rule and the evaluator's
+lookup of `Sound` by name (CLAUDE.md), takes `type` out of `for` walks, and frees `type` as
+an ordinary name (`html.graph`'s `type_`). The default rule then carries only `reify` and
+`reflect`. Not built. The text below is the question as it was asked.
 
 *(Since question 95 was decided, 2026-11-28, a field nobody narrows holds its set: what this
 question says about fields that "cannot hold a set today" is about the book before that; the
