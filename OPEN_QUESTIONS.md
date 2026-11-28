@@ -4810,37 +4810,36 @@ id: Id }` names the things. Book: Structs, "Sameness and brands" and "Identity".
 
 ---
 
-## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type` (decided 2026-11-28: `.reify` and `.reflect` from the default rule)
+## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type` (decided 2026-11-28: no separate description; a type is read as a value)
 
-**Decided (designer, 2026-11-28).** Neither `.type` nor a `shape` struct.
-`graphlang.graph`, the struct holding the prelude, the program and the postlude, states of
-every value it holds, at any depth, that it has two fields (a rule is just such a statement;
-question 111), in the standard direction of the words (3-Lisp,
-normalization by evaluation):
+**Decided (designer, 2026-11-28).** A type and a value are one thing: `{ x: Int32 }` is a
+type, narrowed to `{ x: 3 }` it is data, and since question 95 a field nobody narrows is its
+set, so a type is read as any value is (`Between.lo` is `Int32`; `for` walks a type's
+fields). There is no separate description of types: no `.type`, no `shape`, no
+`reify`/`reflect` (briefly decided the same day, then withdrawn). What could not be read
+becomes fields written in the prelude:
 
-- `Ev.reify`: set → data, the set's description in the set-theory forms (`{ any_of }`,
-  `{ all_of }`, `{ field, is }`, `{ test }`, `{ ref }`, …; see the "Programs as Data"
-  design page);
-- `d.reflect`: data → set, the set a description means (a form is matched by its `id`,
-  never by its field names).
+- **`|` reads `either` and `:` reads `both`**, as `+` reads `add` (question 124). When a type
+  writes neither, `a | b` is `Union: { id, any_of: [a, b] }` (`any_of`, not `one_of`: `|`
+  lets a value be in both, and the words match JSON Schema's `anyOf`/`allOf`), and `:`
+  agrees field by field. `Ev.any_of` lists a union's alternatives; the prelude says each
+  other field of a `Union` is the `either` of that field over the alternatives, so
+  `Ev.target` keeps its meaning. The list holds the sets themselves (a value nobody
+  narrowed is its set).
+- **Conditions are operator structs.** `lo <= hi` over unknowns is the prelude's comparison
+  given its two sides (the residual); refined, it is `true`. `Check: { cond: true }` makes a
+  checked type from a plain one: `Range: Span: Check: { cond: lo <= hi }`; `Checks: { conds:
+  [true; _] }` keeps several readable one by one. `lo <= hi: true` stays as the short form
+  nobody reads.
+- **`Sound` goes**, with the evaluator's `module_rule`: `Check` says explicitly what the rule
+  over the spelling `type` said. There is no single module rule (question 111).
+- **The program's text** is the one other thing that is data (statements, places), for the
+  parser and the editor; `file.program` is the program a text means, and `include` is
+  reading a file, parsing it and taking that field.
 
-The work under them is one piece only the compiler provides, listed in the prelude's
-section for such things; the fields are written in the prelude. `type` keeps its meaning
-(see `Sound` below). As with `build` (question 115),
-the names are taken: a struct cannot have its own field `reify` or `reflect`. They replace
-the `shape` proposal and can take over `Only`'s `of`, the `notation` list of `data` and
-`by_fields`, and a `repr` derive; whether they also replace `graph` (the one provided field
-left) is open.
-
-**`Sound` goes (designer, the same day).** `type: lo <= hi` put the check part of a type's
-description into the value as a field that could only ever read `true`; the check now lives
-in `Span.reify` (a `{ test }` form), the condition is written `lo <= hi: true` (the book
-already said both refuse the same values), and "is this a Span?" is `x is Span`. Dropping it
-also removes a rule over the spelling `"type"` in the default rule and the evaluator's
-lookup of `Sound` by name (CLAUDE.md), takes `type` out of `for` walks, and frees `type` as
-an ordinary name (`html.graph`'s `type_`). There is no single module rule: `reify` and
-`reflect` come from `graphlang.graph`'s statements about what it holds, as any struct may
-state things about the structs it holds (question 111). Not built. The text below is the question as it was asked.
+The design, with a lexer and a parser built this way, is the "Programs as Data" page
+(claude.ai artifact GzZcXXNKv94KEEiFcKe2gq). Not built. The text below is the question as it
+was asked.
 
 *(Since question 95 was decided, 2026-11-28, a field nobody narrows holds its set: what this
 question says about fields that "cannot hold a set today" is about the book before that; the
@@ -6440,3 +6439,55 @@ split the same way: each arm given its part, what it took taken away from what i
 values joined. A struct that combines with itself over a set (`fact`) stops as it does on an
 input: asked again inside an arm, a field is the set its statements say. Book: Match, Given and
 computed fields, What arrives while the program runs.
+
+---
+
+## 124. `both` and `either`: `:` and `|` as operators a type may write (raised 2026-11-28 by the designer)
+
+**What it is.** `a + b` reads the field `add`; the proposal is that `a: b` reads `both` and
+`a | b` reads `either`, so a type can say how its values combine, and the type system
+narrows with the same operation users call. These are a lattice's meet and join; the book
+uses the plain words, which are also the evaluator's own names (`Both`, `Either`).
+
+```graph
+Span:  { lo: _, hi: _ };                              // plain data
+Span:  { both: { left: _, right: _, value: match [left, right] {
+            [a: Span, b: Span] => Span: { lo: [a.lo, b.lo].max, hi: [a.hi, b.hi].min },
+            _ => never } } };
+Range: Span: Check: { cond: lo <= hi };
+
+w: Range: { lo: 0, hi: 10 };
+w: Range: { lo: 5, hi: 20 };       // both → { lo: 5, hi: 10 }
+w: Range: { lo: 15, hi: 20 };      // both → { lo: 15, hi: 10 }: the Check fails, empty
+```
+
+With `has` (a struct standing for the values it holds), the compiler's number sets
+(`numset.rs`: intervals, remainders) become prelude code, `Within` and `Rem`, with the Rust
+kept as a tested fast path.
+
+**What other languages do.** CUE has types and values in one lattice with `&` as the meet,
+but no user-defined meet. Prolog's attributed variables (`attr_unify_hook`) and constraint
+domains (CLP(FD)) let a library decide how its values unify. CRDTs and Bloom^L merge by a
+join, ordered by information (so their "join" is graphlang's `both`).
+
+**Consequences.**
+
+- Pieces combine in any order and may repeat, so a type's `both` and `either` must be
+  idempotent, commutative and associative, and `either` exact (never bigger than the two).
+  The prelude states these as laws, as its operator families do, tested on samples; a type
+  that breaks them does not build.
+- **A default and a type's own.** Two copies of a field must agree, so the prelude cannot
+  give every value a `both` that a type then replaces. (a) The core's meaning of `:` is
+  field-by-field agreement, and a `both` a type writes decides instead, as `+` reads `add`;
+  (b) every value gets one from `graphlang.graph` and a type's own is narrower.
+  **Recommendation: (a).**
+- **A struct that stands for a set** (`has`): `n: Within: { lo: 0, hi: 9 }` makes `n` a number
+  in the span rather than a span. (a) Opt-in: only a type that writes `has` is read so;
+  (b) never, number sets stay Rust. **Recommendation: (a)**, said in the book as its own
+  reading.
+- Generated Rust: when everything is known, `both` runs while compiling and leaves nothing;
+  on inputs it is generated code like any field.
+
+**Recommendation: adopt it**, starting with `Check`, `Union`, `either`/`both` with the
+fallbacks, then `Span`/`Range`, then the number sets in the prelude with `numset.rs` as the
+fast path.
