@@ -27,10 +27,8 @@ fn walk(what: &str, r: &mut Repl) {
     }
 }
 
-/// The examples that wait for the evaluator: `:left` of a `Watch` on a `Series` read where
-/// its steps are not known overflows the stack (TODO.md, "Found while writing the event
-/// examples").
-const WAITING: &[&str] = &["ev-series"];
+/// The examples that wait for the evaluator (none now).
+const WAITING: &[&str] = &[];
 
 #[test]
 fn the_examples_show_no_internals() {

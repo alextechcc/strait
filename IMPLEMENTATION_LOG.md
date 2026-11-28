@@ -3834,4 +3834,10 @@ these branches: no arm of a run-time choice, no value not known.
   `event_examples.rs`: the three on the runtime and `state/counter.graph` (a `Series` on a
   page) building and sending its patches; graph-html's kept-agrees test for the counter
   (split from the todos one, which still waits for the keyed list's watch); `cargo-graph`'s
-  examples check no longer skips `state/counter.graph` and `events/03_series.graph`.
+  examples check no longer skips `state/counter.graph` and `events/03_series.graph`, nor the
+  web's no-internals check `ev-series`. Fast tier green; slow tier: the failures are those of
+  `events-v2` before this branch (checked on it): earlier-design programs (`Receiver`,
+  `Machine`: the codegen board/rally/watching scenarios, TodoMVC, the runner), the keyed page
+  (`state_prints_its_out_file`), `ev-series`' notebook page (`f"{m.new}"` of a tag: an id has
+  no `display`), the board's `E-TOO-BIG`, and `ev-outside` in `flow_speed` (now `E-NARROW` on
+  `When`'s `send`, OPEN_QUESTIONS 102.8, where it was `E-NOT-LIST`).
