@@ -96,6 +96,16 @@ compiler warns, `W-PATTERN-READS`.)
 
 ## Clicks
 
+An element that hears events is an `EventHandler` that narrows its `receive` to what it hears,
+the library's kinds of browser event (`Click`, `DblClick`, `Input`, `Change`, `KeyDown`,
+`Submit`, `FocusOut`, each with the element's `target` and the event's `time_ms`):
+`title_box: input: EventHandler: { id, receive: Change | (KeyDown: { key: "Enter" }) }`. An
+`id` alone makes nothing hear: it is identity only. Such an element is written `hears`, and
+the host hands what the browser reports on it, or on an element inside it, to the nearest
+`EventHandler` around whose `receive` takes it (the runtime refuses the others, and the next
+one out is tried). From Rust that `graph!` generates, the browser listens only for the kinds
+and keys each element says, and only the fields the program reads cross.
+
 An element's handler field holds an event: `button: { onclick: Clicked }`. It is written
 alone in the HTML (`<button onclick>`), so the browser knows the element listens; the event
 stays in the program. The browser reports a click by where the element is (its path from the
@@ -103,9 +113,8 @@ place the page is shown in), the event's name and the element's value, and the h
 (`graph_html::run`) finds the element in the page as it is now and hands its event in:
 
 - to its `to`, when it has one (`onclick: Increment: { to: counter }`);
-- else into the input of the nearest thing around the element, a value with an id of its
-  own (`clicks` above, a row of a keyed list), which must be a handler (else the event is
-  refused, `E-EVENTS-NOT-HANDLER`);
+- else into the input of the nearest `EventHandler` around the element (`clicks` above, a
+  row of a keyed list);
 - given what the element sends as `value`, when the event has a field `value` nothing gave:
   the text typed (`oninput`, `onchange`, `onfocusout`), the first box of a form
   (`onsubmit`), or the key pressed (`onkeydown`).
