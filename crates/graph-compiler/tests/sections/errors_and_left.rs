@@ -497,13 +497,13 @@ a: A: { x: 2f64 };\nb: B: { x: 3f64 };\nr: a + b;";
 #[test]
 fn the_default_arm_of_a_whole_number_after_a_fractional_bound() {
     // `m` is an Int32 above 5/2: 3 is one of them
-    // (what Rust is left with, `n` an input: each arm may be taken)
+    // (`n` nobody narrows is its set, and each arm takes its part, OPEN_QUESTIONS 95, 123)
     let src = "Small: Rational: <= 5/2;\nf: { n: Int32, w: match n { Small => 0, m => match m { 3 => 1, _ => 2 } } };\n";
-    assert_eq!(type_of(src, "f.w"), "2");
+    assert_eq!(type_of(src, "f.w"), "0 | 1 | 2");
     assert_eq!(shows_given(src, "f", "n: 3", "w"), "1");
     assert_eq!(shows_given(src, "f", "n: 2", "w"), "0");
     let src = "Big: Rational: >= 5/2;\nf: { n: Int32, w: match n { Big => 0, m => match m { 2 => 1, _ => 2 } } };\n";
-    assert_eq!(type_of(src, "f.w"), "2");
+    assert_eq!(type_of(src, "f.w"), "0 | 1 | 2");
     assert_eq!(shows_given(src, "f", "n: 2", "w"), "1");
     assert_eq!(shows_given(src, "f", "n: 3", "w"), "0");
 }
@@ -533,8 +533,9 @@ fn a_name_said_twice_in_a_pattern_is_one_value() {
     assert_eq!(show("a: [1, 2] is [x, x];", "a"), "false");
     assert_eq!(show("a: [2, 2] is [x, x];", "a"), "true");
     assert_eq!(show("c: match [1, 2] { [x, x] => 1, _ => 0 };", "c"), "0");
-    // (`p` nobody narrows is its set, OPEN_QUESTIONS 95: not all of it is two equal members)
-    assert_eq!(type_of("f: { p: [Int32, Int32], w: p is [x, x] };", "f.w"), "false");
+    // (`p` nobody narrows is its set, OPEN_QUESTIONS 95: part of it is two equal members, and
+    // part is not, #123)
+    assert_eq!(type_of("f: { p: [Int32, Int32], w: p is [x, x] };", "f.w"), "true | false");
 }
 
 #[test]

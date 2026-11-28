@@ -95,9 +95,10 @@ fn is_is_reserved() {
 }
 
 #[test]
-fn is_on_a_set_asks_whether_all_of_it_is_inside() {
-    // a field nobody narrows is its set (OPEN_QUESTIONS #95): not every `Int32` is below 4
-    assert_eq!(type_of("S: { n: Int32, small: n is < 4 };", "S.small"), "false");
+fn is_on_a_set_gives_what_each_part_gives() {
+    // a field nobody narrows is its set (OPEN_QUESTIONS #95), and `is` is a `match`: the part
+    // below 4 gives `true`, the rest `false` (#123); all of an `Int8` is in `Int32`
+    assert_eq!(type_of("S: { n: Int32, small: n is < 4 };", "S.small"), "true | false");
     assert_eq!(type_of("S: { n: Int8, small: n is Int32 };", "S.small"), "true");
     // for Rust, `n` is an input, and the test is made as the program runs
     let left = program("S: { n: Int32, small: n is < 4 };").what_is_left("S").unwrap();
