@@ -330,6 +330,29 @@ impl<'a> Model<'a> {
         self.lit_changed != 0 && self.chain_has(e, self.lit_changed, false, 0)
     }
 
+    /// The values a `receive` watches: the `of` of each `Changed` it narrows.
+    fn watched(&self, receive: &'a ast::Expr) -> Vec<&'a ast::Expr> {
+        let mut parts = Vec::new();
+        flatten_either(receive, &mut parts);
+        let mut out = Vec::new();
+        for p in parts.into_iter().filter(|p| self.is_changed(p)) {
+            let mut pieces = Vec::new();
+            flatten_both(p, &mut pieces);
+            for x in pieces {
+                if let ast::ExprKind::Struct { entries } = &x.kind {
+                    for en in entries {
+                        if let ast::Entry::Statement(st) = en {
+                            if st.left.as_name().is_some_and(|n| n.name == "of") {
+                                out.push(&st.right);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// The statements of a name: the program's, else the library's.
     fn defs(&self, name: &str, lib_only: bool) -> Option<(&Vec<&'a ast::Statement>, bool)> {
         if !lib_only {
@@ -678,6 +701,8 @@ struct Input<'a> {
     var: RefCell<Option<String>>,
     /// An event went into it at `Start`: it is never empty after.
     started: Cell<bool>,
+    /// The values whose changes its handler hears (`Changed: { of: … }` in its `receive`).
+    watches: Vec<(&'a ast::Expr, Env<'a>)>,
 }
 
 /// An `EventMapping` reached from the program's statements.
@@ -922,6 +947,7 @@ impl<'a> L<'a> {
                             runtime: inside_only,
                             var: RefCell::new(None),
                             started: Cell::new(false),
+                            watches: heard.as_ref().map(|(r, env)| l.m.watched(r).into_iter().map(|x| (x, env.clone())).collect()).unwrap_or_default(),
                         });
                     }
                 }
@@ -937,6 +963,7 @@ impl<'a> L<'a> {
                 runtime: *runtime,
                 var: RefCell::new(None),
                 started: Cell::new(false),
+                watches: Vec::new(),
             });
         }
         Ok(l)
@@ -1774,6 +1801,22 @@ impl<'a> L<'a> {
                 })
             }
             P::Name(n) => Ok(Fit::Yes(vec![(n.name.clone(), v.clone())])),
+            // `Changed: { new: Open }`: an event of a kind whose fields fit these
+            P::Within { pattern, set } if matches!((&set.kind, v), (ast::ExprKind::Struct { .. }, V::Event(_))) => {
+                let (ast::ExprKind::Struct { entries }, V::Event(ev)) = (&set.kind, v) else { unreachable!() };
+                for en in entries {
+                    let ast::Entry::Statement(st) = en else { return not_built("this pattern on an event") };
+                    let Some(f) = st.left.as_name() else { return not_built("this pattern on an event") };
+                    let want = self.eval(&st.right, env)?;
+                    let have = self.event_field(ev, &f.name)?;
+                    match self.fit_set(&have, &want)? {
+                        SetFit::No => return Ok(Fit::No),
+                        SetFit::Yes => {}
+                        SetFit::Rust(..) => return not_built("a test of a field of an event worked out at run time"),
+                    }
+                }
+                self.fit(v, pattern, env)
+            }
             P::Within { pattern, set } => {
                 let s = self.eval(set, env)?;
                 match self.fit_set(v, &s)? {
@@ -2664,7 +2707,8 @@ impl<'a> L<'a> {
                     Some(b) => quote!(#en::#n(#b)),
                 })
             }
-            _ => body.ok_or(()).or_else(|_| not_built(format!("a `{}` as a value", kd.name))),
+            // a kind with no fields is a unit struct
+            _ => Ok(body.unwrap_or_else(|| quote!(#n))),
         }
     }
 
@@ -2973,7 +3017,7 @@ impl<'a> L<'a> {
         let ons: Vec<(Rc<Obj<'a>>, Option<Rc<Obj<'a>>>)> = self.ons.borrow().iter().map(|o| (o.obj.clone(), o.near.clone())).collect();
         let mut out = Vec::new();
         for (o, near) in ons {
-            let each = if self.is_handler(&o) { "steps" } else { "each" };
+            let each = if self.is_handler(&o) { "received" } else { "each" };
             if let V::Input(j) = self.at(Moment::Now, || self.field(&o, each))? {
                 if j == i {
                     out.push((o, near));
@@ -3068,7 +3112,20 @@ impl<'a> L<'a> {
                 #(#sub)*
             }
         }]);
-        Ok((quote!(In::#v), body))
+        let t = self.tick();
+        Ok((quote!(In::#v(#t)), body))
+    }
+
+    /// The clock's `Tick` (the library's kind), as a unit struct.
+    fn tick(&self) -> TokenStream {
+        match self.m.kind_of.get("Tick") {
+            Some(&k) => {
+                self.structs.borrow_mut().insert(k);
+                let n = format_ident!("{}", self.m.kinds[k].name);
+                quote!(#n)
+            }
+            None => quote!(()),
+        }
     }
 
     /// What `send` of mapping `o` sends, worked out with `events` the events it answers.
@@ -3528,6 +3585,94 @@ impl<'a> L<'a> {
         Ok(self.with_prelude(code))
     }
 
+    /// The values handlers watch (`Changed: { of: v }`), looked at once an event and all it
+    /// caused are handled: each worked out now and as it was at the start of `handle` (from what
+    /// is kept: nothing is stored for it), and when they differ the change goes straight into
+    /// the handler, one arm per value it can now be where that is a choice of a few. At the
+    /// first look (`new()`), `old` is `None`.
+    fn watches(&self) -> R<Vec<TokenStream>> {
+        let Some(&changed) = self.m.kind_of.get("Changed") else { return Ok(Vec::new()) };
+        let ws: Vec<(usize, &'a ast::Expr, Env<'a>)> =
+            self.inputs.borrow().iter().enumerate().flat_map(|(i, inp)| inp.watches.iter().map(move |(x, env)| (i, *x, env.clone()))).collect();
+        let mut code = Vec::new();
+        for (i, x, env) in ws {
+            let new = self.at(Moment::Now, || self.eval(x, &env))?;
+            let ty = self.ty_of(&new)?;
+            if self.statics_on() {
+                // the first look: every value known
+                let ev = EvV { kind: changed, fields: vec![("new".into(), new), ("old".into(), V::NoneV)], whole: None, to: None };
+                self.deliver(i, V::Event(Rc::new(ev)), &mut code)?;
+                continue;
+            }
+            let prev = self.snapshot_mode.replace(true);
+            let old = self.at(Moment::Before, || self.eval(x, &env));
+            self.snapshot_mode.set(prev);
+            let old = old?;
+            if new.known() && old.known() {
+                continue;
+            }
+            let new_ts = self.to_rust(&new, &ty)?;
+            let old_ts = self.to_rust(&old, &ty)?;
+            // an operand that is itself a comparison is put in parentheses
+            let (new_op, old_op) = (operand_of(&new_ts), operand_of(&old_ts));
+            let old_v = V::rust(quote!(Some(#old_ts)), Ty::Opt(Box::new(ty.clone())));
+            // the change as one event, its `new` worked out at run time, where the handler can
+            // take it so; else one arm per value it can be, where that is a few
+            {
+                let ev = EvV { kind: changed, fields: vec![("new".into(), V::rust(new_ts.clone(), ty.clone())), ("old".into(), old_v.clone())], whole: None, to: None };
+                let mut sub = Vec::new();
+                if self.deliver(i, V::Event(Rc::new(ev)), &mut sub).is_ok() {
+                    if !sub.is_empty() {
+                        code.push(quote!(if #new_op != #old_op { #(#sub)* }));
+                    }
+                    continue;
+                }
+            }
+            let values: Option<Vec<(TokenStream, V<'a>)>> = match &ty {
+                Ty::Bool => Some(vec![(quote!(true), V::Bool(true)), (quote!(false), V::Bool(false))]),
+                Ty::Tags(set) => Some(set.iter().map(|&t| (self.tag_path(set, t), V::Tag(t))).collect()),
+                _ => None,
+            };
+            let body = match values {
+                Some(vs) => {
+                    let mut arms = Vec::new();
+                    for (pat, v) in vs {
+                        let ev = EvV { kind: changed, fields: vec![("new".into(), v), ("old".into(), old_v.clone())], whole: None, to: None };
+                        let mut sub = Vec::new();
+                        self.deliver(i, V::Event(Rc::new(ev)), &mut sub)?;
+                        if !sub.is_empty() {
+                            arms.push((pat, sub));
+                        }
+                    }
+                    if arms.is_empty() {
+                        continue;
+                    }
+                    // a `Bool` that matters one way: it became that
+                    if let (Ty::Bool, [(p, sub)]) = (&ty, arms.as_slice()) {
+                        let became = if p.to_string() == "true" { quote!(#new_op && !#old_op) } else { quote!(!#new_op && #old_op) };
+                        code.push(quote!(if #became { #(#sub)* }));
+                        continue;
+                    }
+                    if arms.len() < match &ty { Ty::Bool => 2, Ty::Tags(set) => set.len(), _ => 0 } {
+                        arms.push((quote!(_), Vec::new()));
+                    }
+                    vec![match_code(&new_ts, arms)]
+                }
+                None => {
+                    let ev = EvV { kind: changed, fields: vec![("new".into(), new.clone()), ("old".into(), old_v)], whole: None, to: None };
+                    let mut sub = Vec::new();
+                    self.deliver(i, V::Event(Rc::new(ev)), &mut sub)?;
+                    sub
+                }
+            };
+            if body.is_empty() {
+                continue;
+            }
+            code.push(quote!(if #new_op != #old_op { #(#body)* }));
+        }
+        Ok(self.with_prelude(code))
+    }
+
     /// `new()`: `Start` into `start`, then the first look, with every value known.
     fn start(&self) -> R<()> {
         let inits: Vec<V<'a>> = self.kept.borrow().iter().map(|k| k.init.clone()).collect();
@@ -3539,6 +3684,7 @@ impl<'a> L<'a> {
                 self.deliver(s, V::Kind(k), &mut code)?;
             }
             self.looks()?;
+            self.watches()?;
             if let Some(r) = self.runtime_input("runs") {
                 self.inputs.borrow()[r].started.set(true);
             }
@@ -3615,6 +3761,7 @@ impl<'a> L<'a> {
                 self.quiet_arm(r)?;
             }
             self.looks()?;
+            self.watches()?;
             if (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len()) == n {
                 break;
             }
@@ -3633,7 +3780,8 @@ impl<'a> L<'a> {
         for r in self.quiet_rates() {
             arms.push(self.quiet_arm(r)?);
         }
-        let looks = self.looks()?;
+        let mut looks = self.looks()?;
+        looks.extend(self.watches()?);
         self.write(arms, looks, first)
     }
 
@@ -3844,8 +3992,9 @@ impl<'a> L<'a> {
         }
         for r in self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Quiet(_))) {
             let v = format_ident!("{}", camel(&r.name));
-            let d = format!("The clock's `Tick`, answering `{}`'s `After`.", r.name);
-            in_vs.push(quote!(#[doc = #d] #v,));
+            let d = format!("Into `{}`: the clock's `Tick`, answering its `After`.", r.name);
+            let t = self.tick();
+            in_vs.push(quote!(#[doc = #d] #v(#t),));
         }
         let d = self.derives(in_copy, in_eq, false);
         items.push(quote!(#[doc = "An event handed in: one variant per input of the program."] #d pub enum In { #(#in_vs)* }));
@@ -3937,6 +4086,17 @@ impl<'a> L<'a> {
             }
         });
         Ok(quote!(#(#items)*))
+    }
+}
+
+/// `ts` as an operand of a comparison or a `!`: in parentheses when it is an operation of its
+/// own (`a > b`), else as it is.
+fn operand_of(ts: &TokenStream) -> TokenStream {
+    let op = ts.clone().into_iter().any(|t| matches!(t, TokenTree::Punct(p) if "<>=!&|+-*/%".contains(p.as_char())));
+    if op {
+        quote!((#ts))
+    } else {
+        ts.clone()
     }
 }
 

@@ -40,7 +40,7 @@ StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started 
 StopTimer:  { id };
 timer: EventHandler: {
     id,
-    receive: Changed: { of: garage.state } | Tick,
+    receive: (Changed: { of: garage.state }) | Tick,
     send: match receive {
         Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
         Changed: { new: Closed } => StopTimer: { to: clock },
