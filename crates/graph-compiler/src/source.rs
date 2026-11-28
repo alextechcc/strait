@@ -23,6 +23,7 @@ pub struct Source<'a> {
     dir: Option<PathBuf>,
     files: Files,
     noting_uses: bool,
+    over_inputs: bool,
     /// The `// silence:` comments of tokens read from a text (`with_text`).
     silences: Vec<ast::Silence>,
 }
@@ -40,6 +41,7 @@ impl<'a> Source<'a> {
             dir: None,
             files: Files::Read,
             noting_uses: false,
+            over_inputs: false,
             silences: Vec::new(),
         }
     }
@@ -51,6 +53,7 @@ impl<'a> Source<'a> {
             dir: None,
             files: Files::Read,
             noting_uses: false,
+            over_inputs: false,
             silences: Vec::new(),
         }
     }
@@ -86,6 +89,15 @@ impl<'a> Source<'a> {
         self
     }
 
+    /// For `evaluate`: each field nobody narrows read as one value given later, as what is
+    /// left for Rust reads it (`Ev::choosing`, OPEN_QUESTIONS 95), so a value's set is every
+    /// value it may be once its inputs are given (the REPL's `:type`). Without it, a field
+    /// nobody narrows is its set.
+    pub fn over_inputs(mut self) -> Self {
+        self.over_inputs = true;
+        self
+    }
+
     /// The program's values: every name worked out, so that whatever does not build is found
     /// here (book section 3).
     pub fn evaluate(self) -> Result<BookProgram, Error> {
@@ -102,6 +114,7 @@ impl<'a> Source<'a> {
             self.dir.as_deref(),
             self.files,
             self.noting_uses,
+            self.over_inputs,
         )?;
         if let Some(src) = src {
             bp.source = src;

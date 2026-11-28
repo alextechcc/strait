@@ -219,6 +219,9 @@ fn the_names_every_program_sees_are_frozen() {
         // the event system (`events.graph`)
         "Address", "Event", "EventMapping", "EventOnChange", "Recurrence", "RunDone", "Start", "browser", "clock",
         "files", "runs", "start",
+        // (rate shaping: `EventMapping`'s `quiet`, `at_most` and `in_groups_of`, and the
+        // clock's events)
+        "After", "Batch", "Debounce", "Throttle", "Tick", "newest_before",
         // the numbers (NUMBERS_PROPOSAL stage 1)
         "AwayFromZero", "BFloat16", "BinaryFloats", "Cents", "Decimal", "Dyadic", "F32", "F64",
         "Float16", "Infinity", "MinusInfinity", "MinusZero", "Places", "ToEven", "bfloat16",

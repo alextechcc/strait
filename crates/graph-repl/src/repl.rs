@@ -256,6 +256,17 @@ impl Repl {
             .evaluate()
     }
 
+    /// `build`, with each field nobody narrows read as one value given later, as what is left
+    /// for Rust reads it (`Source::over_inputs`, OPEN_QUESTIONS 95): for `:type`, the set of
+    /// every value an expression may be once its inputs are given.
+    fn build_over_inputs(&self, extra: Option<&str>) -> Result<BookProgram, Error> {
+        graph_compiler::Source::text(&self.program(extra))
+            .relative_to(self.dir.clone())
+            .files(self.files)
+            .over_inputs()
+            .evaluate()
+    }
+
     /// The statements of the program (base and typed), parsed.
     fn statements(&self) -> Vec<ast::Item> {
         ast::parse_program_str(&self.program(None))
@@ -375,7 +386,7 @@ impl Repl {
                 }
                 let expr = rest.trim_end_matches(';');
                 let stmt = format!("{ANSWER}: {expr};");
-                match self.build(Some(&stmt)).and_then(|p| p.type_of(ANSWER)) {
+                match self.build_over_inputs(Some(&stmt)).and_then(|p| p.type_of(ANSWER)) {
                     Ok(s) => s,
                     Err(e) => error_text(&e),
                 }
@@ -386,7 +397,7 @@ impl Repl {
                 };
                 let expected = expected.trim().trim_end_matches(';');
                 let stmt = format!("{ANSWER}: {};\n__expected_type: {expected};", expr.trim());
-                match self.build(Some(&stmt)) {
+                match self.build_over_inputs(Some(&stmt)) {
                     Ok(p) => match p.same_type(ANSWER, "__expected_type") {
                         Ok(true) => format!("ok: inferred type is {}", p.type_of(ANSWER).unwrap_or_default()),
                         Ok(false) => format!(
