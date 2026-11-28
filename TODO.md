@@ -344,5 +344,8 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   evaluator's lookup by name (`eval.rs`, `lib_by_name.get("Sound")`), the frozen-names list,
   the book (Rules "The default module's rule", Conditions, When a program does not build,
   The prelude, and the pages writing `type: c`), tests and the error corpus: each
-  `type: c` becomes `c: true`; `html.graph`'s `type_` may become `type`. Then `reify` /
-  `reflect` take the default rule's place (programs-as-data design, step 6).
+  `type: c` becomes `c: true`; `html.graph`'s `type_` may become `type`. Remove
+  `module_rule` and the "default module's rule" with it (question 111: there is no single
+  rule; a struct's statements about the structs it holds, at any depth, are rules, and
+  `graphlang.graph` is such a struct). `reify` / `reflect` later come from `graphlang.graph`'s
+  statements (programs-as-data design, step 6).

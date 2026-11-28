@@ -2084,7 +2084,7 @@ against what they replace. Decide then whether `Self` stays a provided name of i
 
 ---
 
-## 70. The default module's rule: how it is attached (decided 2026-11-23)
+## 70. The default module's rule: how it is attached (decided 2026-11-23; replaced 2026-11-28, see question 111)
 
 **What it is about.** Types are data: a struct type says what its values must be in a Bool
 field `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`), and one rule, written in the
@@ -4812,9 +4812,10 @@ id: Id }` names the things. Book: Structs, "Sameness and brands" and "Identity".
 
 ## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type` (decided 2026-11-28: `.reify` and `.reflect` from the default rule)
 
-**Decided (designer, 2026-11-28).** Neither `.type` nor a `shape` struct. The prelude
-applies a rule to everything the program writes (that is how it adds inherent fields), and
-that rule gives every value two fields, in the standard direction of the words (3-Lisp,
+**Decided (designer, 2026-11-28).** Neither `.type` nor a `shape` struct.
+`graphlang.graph`, the struct holding the prelude, the program and the postlude, states of
+every value it holds, at any depth, that it has two fields (a rule is just such a statement;
+question 111), in the standard direction of the words (3-Lisp,
 normalization by evaluation):
 
 - `Ev.reify`: set → data, the set's description in the set-theory forms (`{ any_of }`,
@@ -4837,9 +4838,9 @@ in `Span.reify` (a `{ test }` form), the condition is written `lo <= hi: true` (
 already said both refuse the same values), and "is this a Span?" is `x is Span`. Dropping it
 also removes a rule over the spelling `"type"` in the default rule and the evaluator's
 lookup of `Sound` by name (CLAUDE.md), takes `type` out of `for` walks, and frees `type` as
-an ordinary name (`html.graph`'s `type_`). The prelude's rule stays, as the way it adds
-inherent fields to the program's values, and now carries `reify` and `reflect`; it is said in
-the language rather than found by its name (question 111). Not built. The text below is the question as it was asked.
+an ordinary name (`html.graph`'s `type_`). There is no single module rule: `reify` and
+`reflect` come from `graphlang.graph`'s statements about what it holds, as any struct may
+state things about the structs it holds (question 111). Not built. The text below is the question as it was asked.
 
 *(Since question 95 was decided, 2026-11-28, a field nobody narrows holds its set: what this
 question says about fields that "cannot hold a set today" is about the book before that; the
@@ -5855,7 +5856,15 @@ way (syntax question K).
 
 **Recommendation: (a).** Built: `main`, `postlude`; the lint is not built yet.
 
-## 111. The default rule (`Sound`) is found by its name: say it on the include instead? (raised 2026-11-27)
+## 111. The default rule (`Sound`) is found by its name: say it on the include instead? (raised 2026-11-27; answered 2026-11-28: no single rule)
+
+**Answered by the designer, 2026-11-28: there is no single module rule.** A rule is a
+statement a struct makes about the structs it holds, at any depth: that they are already
+refined to have those properties. `graphlang.graph` (the prelude, the program as
+`main.graph`, the postlude) is a struct like any other, so its statements about what it
+holds reach every value of the program; that is how inherent fields such as `reify` and
+`reflect` (question 93) are added. Nothing is attached to an include and nothing is found by
+name: `module_rule` and the "default module's rule" go, and `Sound` goes with question 93.
 
 **What it is.** The evaluator gives every struct of the program the rule the prelude calls
 `Sound` (`eval.rs`, `module_rule`, by the name). CLAUDE.md now says no rule of the core may
