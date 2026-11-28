@@ -6116,7 +6116,7 @@ these positions`). *Built:* a part is the members at those positions that the li
 worked out as the program runs). *Other languages:* Python and Rust's `iter().take(n)` clamp;
 Rust's `xs[..n]` panics. *Recommendation:* keep it (the book's Lists table says so now).
 
-## 118. A `Series` field read before its steps: the set it is in (raised 2026-11-27 on branch `ev2-series`; built as below, for the designer to confirm)
+## 120. A `Series` field read before its steps: the set it is in (raised 2026-11-27 on branch `ev2-series`; built as below, for the designer to confirm)
 
 **What it is.** A `Series` field such as a counter's `count` is worked out from `history[1]`,
 the same value given one step fewer:

@@ -3824,7 +3824,7 @@ the evaluator's general rules, nothing for `Series` or `history` by name:
 With those, a field asked again of a copy of its own value (`count` of `history[1]`) is a
 field mentioning itself: its set is what its statements build from none of it, again and again
 until nothing new is built, a moving range bound let go (`build_from_itself`; plain values
-only; a struct making a new value of its definition still says its set). OPEN_QUESTIONS 118
+only; a struct making a new value of its definition still says its set). OPEN_QUESTIONS 120
 asks the designer to confirm. While only the set a field says is worked out (`declare`), a
 walk of `_` is `_`. The run-time path (known steps, the kept program in `vol.rs`) takes none of
 these branches: no arm of a run-time choice, no value not known.

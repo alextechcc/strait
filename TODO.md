@@ -48,7 +48,7 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   its steps"): the three repros build and run, `x: front_door.state == Open` waits while
   compiling (`E-NOT-KNOWN`) and is `true`/`false` while running, and
   `crates/graph/examples/state/counter.graph` (a `Series` on a page) builds and updates. How
-  the set of such a field is found is OPEN_QUESTIONS 118. Left to the examples work:
+  the set of such a field is found is OPEN_QUESTIONS 120. Left to the examples work:
   `examples/events/03_series` can show the doors' states on its page directly; the tour's step
   10 can count as a `Series` of `Int`s; TodoMVC and the board still wait on their own
   redesign.
