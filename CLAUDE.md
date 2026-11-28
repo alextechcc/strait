@@ -26,8 +26,11 @@ means. Read the pages you touch before changing anything.
 - No rule of the core may depend on how a name is spelt (capitals, prefixes, suffixes, "a
   prelude name"). Rules over name patterns are for users to write (`for k in r"…"`), never
   built into the language or the prelude's default rule.
-- Never describe the language with the words "function" or "call": computations are
-  structs narrowed with `:`, whose fields are worked out (`&` and `->` are being removed: `:` is the only narrowing operator).
+- Never describe the language with the words "function" or "call": a computation is a
+  field that is worked out. Prefer giving a value the right type class and reading a field
+  of it (`text.chars`, `a.add`, `s.len`) over narrowing a separate struct with givens just to
+  get one field out (`(split: { text, at }).parts`); keep the narrowed struct for work with no
+  natural owner. (`&` and `->` are being removed: `:` is the only narrowing operator.)
 
 ## Inputs from Rust
 
