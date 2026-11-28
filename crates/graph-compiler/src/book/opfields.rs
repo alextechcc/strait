@@ -60,6 +60,9 @@ pub enum Side {
     List,
     /// A struct: has the operator fields it gives, read like any field.
     Fields,
+    /// One of Rust's floats (`F64`, `F32`): a struct of the prelude kept in its fast form,
+    /// whose operator fields are read from what the prelude writes (`floats.rs`).
+    Float,
     /// Not known to be any of these: not known to have any field.
     Unknown,
 }
@@ -114,7 +117,8 @@ impl Ev {
     /// Which fields a side has (see `Side`).
     pub fn side(&mut self, v: &V) -> Side {
         match v {
-            V::Val(Value::Num(_) | Value::F64(_) | Value::F32(_)) => Side::Number,
+            V::Val(Value::Num(_)) => Side::Number,
+            V::Val(Value::F64(_) | Value::F32(_)) => Side::Float,
             V::Val(Value::Str(_)) => Side::Text,
             V::Val(x @ Value::Tag(..)) => {
                 if self.cx.as_bool(x).is_some() {
@@ -131,8 +135,16 @@ impl Ev {
                 if *self.cx.term_desc[*t as usize] == *self.cx.d_bool {
                     return Side::Bool;
                 }
+                // the number a float that arrives holds, kept as the float's term
+                if matches!(*self.cx.term_desc[*t as usize], crate::value::Desc::F64 | crate::value::Desc::F32)
+                    && super::floats::set_fkind(s).is_none()
+                    && !may_be_non_number(s)
+                {
+                    return Side::Number;
+                }
                 match set_nk(s) {
-                    NK::Exact | NK::F64 | NK::F32 => Side::Number,
+                    NK::Exact => Side::Number,
+                    NK::F64 | NK::F32 => Side::Float,
                     NK::Unknown if !may_be_non_number(s) => Side::Number,
                     _ => {
                         // a text: one of a set of texts (`Str`, `Str: r"…"`, `"a" | "b"`,
@@ -160,6 +172,7 @@ impl Ev {
         }
         let what = match side {
             Side::Number => "a number",
+            Side::Float => "a float",
             Side::Text => "a text",
             Side::Bool => "a Bool",
             Side::Tag => "an id",
@@ -538,6 +551,10 @@ impl Ev {
                 }
             }
             V::Struct(_) => self.neg_answer(&v, span),
+            V::Val(ref x) if super::floats::value_fkind(x).is_some() => {
+                let r = self.neg_answer(&v, span)?;
+                self.float_answer(r, span)
+            }
             other => {
                 let minus_one = V::Val(Value::Num(crate::value::rat(-1)));
                 self.arith(ast::BinOp::Mul, other, minus_one, span)
@@ -636,6 +653,44 @@ impl Ev {
     fn operator_sides(&mut self, op: ast::BinOp, a: V, b: V, span: Span) -> R<V> {
         let name = arith_field(op);
         let (sa, sb) = (self.side(&a), self.side(&b));
+        // a float with a float or a number: the float's operator, as the prelude writes it
+        // for values known when compiling; for one that arrives while the program runs, the
+        // run-time step that agrees with it (Rust's own `f64` arithmetic, `floats.rs`)
+        if (sa == Side::Float || sb == Side::Float)
+            && matches!(sa, Side::Float | Side::Number)
+            && matches!(sb, Side::Float | Side::Number)
+        {
+            // a number whose kind is not known (`Number | F64`): which kind it is is found as
+            // the program runs, each kind answering with its own field
+            for (i, v) in [&a, &b].into_iter().enumerate() {
+                if let Some((c, x, y)) = self.split_kind(v)? {
+                    let (p, q) = if i == 0 {
+                        (
+                            self.operator_v(op, x, b.clone(), span)?,
+                            self.operator_v(op, y, b.clone(), span)?,
+                        )
+                    } else {
+                        (
+                            self.operator_v(op, a.clone(), x, span)?,
+                            self.operator_v(op, a.clone(), y, span)?,
+                        )
+                    };
+                    return Ok(self.choice(c, p, q));
+                }
+            }
+            if self.known(&a) && self.known(&b) {
+                let side = if sa == Side::Float { a.clone() } else { b.clone() };
+                let reasons = self.why_none.len();
+                let r = self.field_answer(&side, name, &a, &b, span)?;
+                let r = self.float_answer(r, span)?;
+                if r.is_never() {
+                    return Ok(self.no_side_answers(name, &a, &b, reasons));
+                }
+                self.why_none.truncate(reasons);
+                return Ok(r);
+            }
+            return self.number_arith(op, a, b, span);
+        }
         // two numbers: both answers are a number's field with the same left and right
         if sa == Side::Number && sb == Side::Number {
             // a number whose kind is not known: which kind it is is found as the program runs
@@ -697,7 +752,7 @@ impl Ev {
         Ok(r)
     }
 
-    /// A number not known when compiling, of a kind not known either (`Rational | Float64`):
+    /// A number not known when compiling, of a kind not known either (`Number | F64`):
     /// the test of its first kind, the number as that kind, and the number as the others.
     fn split_kind(&mut self, v: &V) -> R<Option<(crate::value::TermId, V, V)>> {
         let V::Res(t, s) = v else { return Ok(None) };
@@ -734,7 +789,10 @@ impl Ev {
                 }
                 Ok(V::Never)
             }
-            Side::Fields => self.field_answer(side, name, a, b, span),
+            Side::Fields | Side::Float => {
+                let r = self.field_answer(side, name, a, b, span)?;
+                self.float_answer(r, span)
+            }
             other => self.no_op_field(side, other, name, span),
         }
     }
@@ -889,7 +947,15 @@ impl Ev {
                 return self.no_op_field(v, s, name, span);
             }
         }
-        if sa != Side::Fields && sb != Side::Fields {
+        let floats = (sa == Side::Float || sb == Side::Float)
+            && matches!(sa, Side::Float | Side::Number)
+            && matches!(sb, Side::Float | Side::Number);
+        if floats && !(self.known(&a) && self.known(&b)) {
+            // a float that arrives while the program runs: the run-time comparison, exact
+            // with a number, IEEE's with a float (`floats.rs`)
+            return self.provided_same_kind(op, a, b, span);
+        }
+        if sa != Side::Fields && sb != Side::Fields && !floats {
             // fields the compiler provides on both sides
             let r = self.provided_compare(op, a.clone(), sa, b.clone(), sb, span)?;
             if r.is_never() && !a.is_never() && !b.is_never() {
@@ -899,7 +965,11 @@ impl Ev {
             return Ok(r);
         }
         let reasons = self.why_none.len();
-        let ans = if sa == Side::Fields
+        let ans = if floats {
+            // known floats: the float's `eq` or `cmp`, as the prelude writes it
+            let side = if sa == Side::Float { a.clone() } else { b.clone() };
+            self.field_answer(&side, name, &a, &b, span)?
+        } else if sa == Side::Fields
             && sb == Side::Fields
             && self.same_field_definition(&a, &b, name, span)?
         {
@@ -949,7 +1019,7 @@ impl Ev {
     /// One side's answer for `eq` or `cmp`, when the other side is a struct.
     fn compare_answer(&mut self, side: &V, s: Side, name: &str, a: &V, b: &V, span: Span) -> R<V> {
         match s {
-            Side::Fields => self.field_answer(side, name, a, b, span),
+            Side::Fields | Side::Float => self.field_answer(side, name, a, b, span),
             // a tag is equal only to itself, so a tag's `eq` knows every pair: a struct is
             // not the tag
             Side::Tag | Side::Bool if name == "eq" => Ok(V::Val(self.cx.bool_val(false))),
@@ -1017,7 +1087,7 @@ impl Ev {
     /// A value not known whose set is a union of alternatives of definite kinds: each
     /// alternative with the test that the value is in it (the last needs none: it is what is
     /// left), the value seen as that alternative. `None` when the set is not such a union.
-    fn union_parts(
+    pub(super) fn union_parts(
         &mut self,
         v: &V,
         span: Span,
@@ -1034,9 +1104,8 @@ impl Ev {
             let kind = match a {
                 V::Val(_) | V::Struct(_) | V::List(_) => self.side(a),
                 V::Ty(d) => match &**d {
-                    crate::value::Desc::Range { .. }
-                    | crate::value::Desc::F64
-                    | crate::value::Desc::F32 => Side::Number,
+                    crate::value::Desc::Range { .. } => Side::Number,
+                    crate::value::Desc::F64 | crate::value::Desc::F32 => Side::Float,
                     crate::value::Desc::Str => Side::Text,
                     crate::value::Desc::Tags => Side::Tag,
                     _ => Side::Unknown,

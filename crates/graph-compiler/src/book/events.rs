@@ -1299,19 +1299,16 @@ fn field_order(sv: &StructV) -> Vec<String> {
 /// The program's statements that can hold no piece, whatever the events: those whose
 /// definitions name nothing that leads, through the definitions it names, to `On` or
 /// `Series`. A piece is reached only through a name, so a statement none of whose names leads
-/// there holds none. (A name may be a field rather than a definition; counting it as one only
-/// walks more.) With the definitions that do lead there.
+/// there holds none. A name is counted as it is used (`vol.rs`, `names_leading_to`): one a
+/// definition's own braces, arms or `for`s make is not a mention (a field of a struct it
+/// narrows still is: counting it only walks more). With the definitions that do lead there.
 fn never_live(ev: &Ev) -> (HashSet<String>, HashSet<String>) {
     let mut refs: HashMap<String, HashSet<String>> = HashMap::new();
     for d in &ev.defs {
         let names = refs.entry(d.name.clone()).or_default();
         for s in &d.sources {
             let (Source::Stmt(st) | Source::Pat(st)) = s;
-            st.each_expr(&mut |e| {
-                if let Some(n) = name_in(e) {
-                    names.insert(n.to_string());
-                }
-            });
+            names.extend(super::strict::stmt_free_names(st));
         }
     }
     let mut live: HashSet<String> = ["On", "Series"].iter().map(|s| s.to_string()).collect();

@@ -69,7 +69,7 @@ m:  Unit: { scale: 1, dim: { length: 1, time: 0 } };
 s:  Unit: { scale: 1, dim: { length: 0, time: 1 } };
 Len: in [m, km];
 AnyUnit: in [m, km, s];
-Quantity: { value: Float64, unit: AnyUnit };
+Quantity: { value: F64, unit: AnyUnit };
 Mismatch: id;
 to: { q: Quantity, u: Unit, value: match (same: { a: q.unit.dim, b: u.dim }).value {
     true => Quantity: { value: q.value * (q.unit.scale / u.scale), unit: u },
@@ -78,7 +78,7 @@ to: { q: Quantity, u: Unit, value: match (same: { a: q.unit.dim, b: u.dim }).val
 
 #[test]
 fn a_static_conversion_is_one_multiplication() {
-    let src = format!("{LIB}\nf: {{ d: Float64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: m }}).value.value }};\nexport f;");
+    let src = format!("{LIB}\nf: {{ d: F64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: m }}).value.value }};\nexport f;");
     let out = expand(&src);
     let start = out.find("pub struct F ").expect(&out);
     let f = &out[start..];
@@ -107,7 +107,7 @@ fn a_static_conversion_is_one_multiplication() {
 
 #[test]
 fn a_wrong_static_conversion_does_not_build() {
-    let src = format!("{LIB}\nf: {{ d: Float64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: s }}).value.value }};");
+    let src = format!("{LIB}\nf: {{ d: F64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: s }}).value.value }};");
     let out = expand(&src);
     assert!(
         out.contains("compile_error") && out.contains("E-NO-FIELD"),
@@ -118,7 +118,7 @@ fn a_wrong_static_conversion_does_not_build() {
 #[test]
 #[ignore = "not built: an input that is one of some known structs (`u: Len`, `in [m, km]`) as a Rust `enum`"]
 fn a_run_time_unit_from_a_set_of_one_dimension_needs_no_check() {
-    let src = format!("{LIB}\nf: {{ v: Float64, u: Len, value: (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value.value }};");
+    let src = format!("{LIB}\nf: {{ v: F64, u: Len, value: (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value.value }};");
     let out = expand(&src);
     assert!(
         !out.contains("compile_error") && !out.contains("`f`: E-"),
@@ -131,13 +131,13 @@ fn a_run_time_unit_from_a_set_of_one_dimension_needs_no_check() {
 #[test]
 #[ignore = "not built: an input that is one of some known structs (`u: AnyUnit`), and an output that is a value or a tag"]
 fn a_set_of_mixed_dimensions_requires_the_failure_to_be_handled() {
-    let handled = format!("{LIB}\nf: {{ v: Float64, u: AnyUnit, value: match (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value {{ Mismatch => Mismatch, p => p.value }} }};");
+    let handled = format!("{LIB}\nf: {{ v: F64, u: AnyUnit, value: match (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value {{ Mismatch => Mismatch, p => p.value }} }};");
     let out = expand(&handled);
     assert!(
         !out.contains("compile_error") && !out.contains("`f`: E-"),
         "{out}"
     );
-    let unhandled = format!("{LIB}\nf: {{ v: Float64, u: AnyUnit, value: (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value.value }};");
+    let unhandled = format!("{LIB}\nf: {{ v: F64, u: AnyUnit, value: (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value.value }};");
     let out = expand(&unhandled);
     assert!(out.contains("E-NO-FIELD"), "{out}");
 }
@@ -147,7 +147,7 @@ fn a_set_of_mixed_dimensions_requires_the_failure_to_be_handled() {
 mod written {
     graph::graph! {
         include "examples/units/units.graph";
-        leg: { taken: Hours: { amount: Float64 }, speed: 12.5km / taken };
+        leg: { taken: Hours: { amount: F64 }, speed: 12.5km / taken };
         export leg;
     }
 }
@@ -159,10 +159,10 @@ fn a_quantity_written_with_a_suffix_is_the_same_in_rust_and_the_evaluator() {
     assert_eq!(rust, 50.0);
     // the evaluator gives the same, from the same program
     let units = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/units/units.graph");
-    let leg = "leg: { taken: Hours: { amount: Float64 }, speed: 12.5km / taken };";
+    let leg = "leg: { taken: Hours: { amount: F64 }, speed: 12.5km / taken };";
     let src = format!(
-        "include {units:?};\n{leg}\nr: (leg: {{ taken: Hours: {{ amount: 0.25.float }} }}).speed;\n\
-         ok: r.amount == 50.float and r.unit.short_name == \"km/h\";"
+        "include {units:?};\n{leg}\nr: (leg: {{ taken: Hours: {{ amount: 0.25f64 }} }}).speed;\n\
+         ok: r.amount == 50f64 and r.unit.short_name == \"km/h\";"
     );
     let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(p.show("ok").unwrap(), "true");

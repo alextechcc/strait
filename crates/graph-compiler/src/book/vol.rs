@@ -215,18 +215,18 @@ impl Ev {
     }
 
     /// The names (file's and library's) whose definitions mention, through the names they
-    /// mention, one of the names `roots`. (A name may be a field rather than a definition;
-    /// counting it as one only works more out again.)
+    /// mention, one of the names `roots`. A name is counted as it is used: one a
+    /// definition's own braces, arms or `for`s make is not a mention (a field of a struct it
+    /// narrows still is: counting it only works more out again).
     fn names_leading_to(&self, roots: &[usize]) -> Vec<usize> {
         let mut mentions: Vec<HashSet<String>> = Vec::with_capacity(self.defs.len());
         for d in &self.defs {
-            // (the names it may read: not a field of its own braces, a `for`'s name or a
-            // name a pattern makes, which only share a spelling with a statement: `i` of
-            // `for i in 0..len` is not the element `i`)
+            // the names it uses: a field of its own braces (`F64`'s `holds`) or a name an arm
+            // or a `for` makes is no mention of the definition of that name
             let mut names = HashSet::new();
             for s in &d.sources {
                 let (super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) = s;
-                names.extend(super::strict::statement_free_names(st));
+                names.extend(super::strict::stmt_free_names(st));
             }
             mentions.push(names);
         }
@@ -261,13 +261,10 @@ impl Ev {
         }
         let mut found: Vec<usize> = Vec::new();
         let names = &self.vol.reset_names;
-        let mut look = |e: &ast::Expr| {
-            if let ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } = &e.kind {
-                if let Some(is) = names.get(&n.name) {
-                    found.extend(is);
-                }
-            }
-        };
+        // the names its statements use, but its own fields and the names its arms and `for`s
+        // make (`same`'s `a` is its field, not a name `a` of the program)
+        let bound: BTreeSet<String> = lit.written.iter().cloned().collect();
+        let mut free = BTreeSet::new();
         for st in &lit.stmts {
             if let ast::Left::Pattern(p) = &st.left {
                 let ns = p.names();
@@ -275,13 +272,18 @@ impl Ev {
                     continue;
                 }
             }
-            st.each_expr(&mut look);
+            super::strict::free_in_stmt(st, &bound, &mut free);
         }
         for st in &lit.conds {
-            st.each_expr(&mut look);
+            super::strict::free_in_stmt(st, &bound, &mut free);
         }
         for c in &lit.copies {
-            c.each(&mut look);
+            super::strict::free_in(c, &bound, &mut free);
+        }
+        for n in &free {
+            if let Some(is) = names.get(n) {
+                found.extend(is);
+            }
         }
         found.sort_unstable();
         found.dedup();

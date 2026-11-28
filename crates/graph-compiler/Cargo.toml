@@ -6,7 +6,7 @@ description = "The evaluator of the book's notation, and what it leaves for run 
 
 [dependencies]
 graph-syntax.workspace = true
-# how a text is read as a number (`text.int`, `text.float`): the code the program runs with,
+# how a text is read as a number (`text.int`, `text.f64`): the code the program runs with,
 # so a known text is read the same way
 graph-std.workspace = true
 proc-macro2.workspace = true

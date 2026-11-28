@@ -142,7 +142,7 @@ fn a_name_not_known_in_a_map_from_rust_is_read_with_get() {
 
 #[test]
 fn a_syntax_table_reads_each_operator_by_the_name_its_row_gives() {
-    let src = "Binary:     { left: Numeric, right: Numeric };\n\
+    let src = "Binary:     { left: Number | F64, right: Number | F64 };\n\
                binary_ops: { k: v for [k, v] in [[\"+\", \"add\"], [\"*\", \"mul\"]] };\n\
                binary:     { op: { ..Binary, value: ((left[f] | right[f]): { left, right }).value }\n\
                \x20             for op: f in binary_ops };\n\

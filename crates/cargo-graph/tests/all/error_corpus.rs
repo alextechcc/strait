@@ -85,7 +85,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("for in braces written as a pair", "zeros: { [k, 0] for k in in [\"a\", \"b\"] };\n"),
     ("misspelt id in a pattern", "Missing: id;\nfound: Int32 | Missing;\nx: { f: found, v: match f { Missign => 0, n: Int32 => n } };\n"),
     ("arm never taken", "s: { n: Int32, v: match n { Int32 => 1, other => 2 } };\n"),
-    ("pattern that can never match", "number: { text: Str };\nx: match 3 { number: Numeric => number, _ => 0 };\n"),
+    ("pattern that can never match", "number: { text: Str };\nx: match 3 { number: Number => number, _ => 0 };\n"),
     ("for pattern that can never match", "mode: \"fast\";\nxs: [0 for mode: Int in [1, 2]];\n"),
     ("pattern that reads a value of the file", "xs: [name for name in [1, 2]];\nname: xs.len;\n"),
     ("narrowing written with &", "Room: { w: Int32, h: Int32 };\nk: Room & { w: 3, h: 4 };\n"),

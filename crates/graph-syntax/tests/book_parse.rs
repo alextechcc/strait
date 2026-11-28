@@ -230,7 +230,7 @@ fn minus_signs() {
     // between two values it subtracts
     assert_eq!(ex("a -1"), "(a - 1)");
     assert_eq!(ex("a - -1"), "(a - -1)");
-    assert_eq!(ex("Float64: >= -273.15"), "(Float64: (>= -273.15))");
+    assert_eq!(ex("F64: >= -273.15"), "(F64: (>= -273.15))");
 }
 
 #[test]
@@ -247,9 +247,9 @@ fn numbers_keep_what_was_written() {
     assert_eq!(n("-2.5h"), ("-2.5".into(), Some("h".into())));
     assert_eq!(n("1.5f64"), ("1.5".into(), Some("f64".into())));
     assert_eq!(n("3em"), ("3".into(), Some("em".into())));
-    assert_eq!(ex("1.float"), "1.float");
-    assert_eq!(ex("12.5.float"), "12.5.float");
-    assert_eq!(ex("0.25.float32"), "0.25.float32");
+    assert_eq!(ex("1f64"), "1f64");
+    assert_eq!(ex("12.5f64"), "12.5f64");
+    assert_eq!(ex("0.25f32"), "0.25f32");
     assert_eq!(ex("5km.amount"), "5km.amount");
     // exponents and other bases are not numbers here, and a text takes no suffix
     for s in ["1e5", "2.5E-3", "1e5km", "0x1F", "0b101", "0o17", r#""abc"sql"#] {
@@ -505,7 +505,7 @@ fn left_sides() {
 #[test]
 fn items() {
     let p = prog(
-        "Leaf: id;\ninclude \"geo.graph\";\ninclude \"geo.graph\" as geo;\nextern List = graph_std::VecList;\nextern Readings = firmware::PoolVec<Reading, 64>;\nextern Thing;\nextern hypot: fn (Float64, Float64) => Float64 = libm::hypot;\nextern clock: fn () => Int64;\n",
+        "Leaf: id;\ninclude \"geo.graph\";\ninclude \"geo.graph\" as geo;\nextern List = graph_std::VecList;\nextern Readings = firmware::PoolVec<Reading, 64>;\nextern Thing;\nextern hypot: fn (F64, F64) => F64 = libm::hypot;\nextern clock: fn () => Int64;\n",
     );
     let shown: Vec<String> = p.items.iter().map(|i| i.to_string()).collect();
     assert_eq!(
@@ -517,7 +517,7 @@ fn items() {
             "extern List = graph_std :: VecList;",
             "extern Readings = firmware :: PoolVec < Reading , 64 >;",
             "extern Thing;",
-            "extern hypot: fn (Float64, Float64) => Float64 = libm :: hypot;",
+            "extern hypot: fn (F64, F64) => F64 = libm :: hypot;",
             "extern clock: fn () => Int64;",
         ]
     );

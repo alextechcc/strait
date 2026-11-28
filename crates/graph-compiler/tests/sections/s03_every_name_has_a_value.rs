@@ -48,7 +48,7 @@ fn rule1_an_operator_with_no_answer_does_not_build_where_written() {
     // neither side's `mul` knows a temperature and a length (section 11)
     does_not_build(&units("bad: (DegreesC: { amount: 20 }) * trip;"));
     does_not_build(&units(
-        "s: { k: Float64, bad: (DegreesC: { amount: 20 }) * trip };",
+        "s: { k: F64, bad: (DegreesC: { amount: 20 }) * trip };",
     ));
     builds(&units("ok: trip * 2;"));
 }

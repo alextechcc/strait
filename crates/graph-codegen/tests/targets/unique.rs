@@ -3,7 +3,7 @@
 //! ```text
 //! Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
 //! Tags:    { names: [Str; _], type: names.is_unique, count: names.len };
-//! Samples: { xs: [Float64; _], xs.is_unique: true, count: xs.len };
+//! Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
 //! export Users; export Tags; export Samples;
 //! ```
 //!

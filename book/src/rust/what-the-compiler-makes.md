@@ -8,7 +8,8 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | In the language | In Rust, by default |
 | --- | --- |
 | a known number, text or Bool | a constant |
-| `Int8` … `UInt64`, `Float32`, `Float64`, `Bool`, `Str` | `i8` … `u64`, `f32`, `f64`, `bool`, `String` |
+| `Int8` … `UInt64`, `F32`, `F64`, `Bool`, `Str` | `i8` … `u64`, `f32`, `f64`, `bool`, `String` |
+| an exact number beside an `F64`, known when compiling (`x * 0.2`) | the `f64` nearest it, a constant (`x * 0.2`) |
 | `0..=255`; `1..=31` | `u8`; an integer that holds the range, tested against its two ends when Rust gives it |
 | a known exact number that is not whole, such as `1 / 3` | a constant `Ratio<i32>`, `Ratio<i64>` or `Ratio<i128>` (the narrowest that holds it) |
 | an exact number not known yet whose numerator and denominator the compiler can bound, such as `n / 4` or `cents / people` for `Int32`s | a `Ratio` of the narrowest integers that hold every step of the work |
@@ -33,8 +34,14 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | an exported set that is all of its Rust type, like `Byte: in 0..=255` | the type, named: `pub type Byte = u8;`, and no test |
 | a choice of structs with a field that tells them apart, like `Step` ([Compile time and run time](../compile-and-run-time/README.md)) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
 
+Exact numbers that are not whole come from the `num-rational` crate through graph-std,
+behind its features `rational` (`Ratio`) and `bigrational` (`BigRational`), which the `graph`
+crate passes on: a program whose values are whole numbers, texts and `F64`s depends on no
+number crate. Generated code that keeps a `Ratio` names `graph_std::RationalFeature`, so a
+crate without the feature is told which to switch on.
+
 A choice of values whose Rust types differ is an `enum` with a variant for each kind of value,
-named for its type (`Int32(i32)`, `Float64(f64)`, `Str(String)`, `Bool(bool)`, a struct's
+named for its type (`Int32(i32)`, `F64(f64)`, `Str(String)`, `Bool(bool)`, a struct's
 name, a list's for its members, `Empty` for the list of none, `[]`), and a variant for each
 id, as a programmer would write it.
 An output can mix a success value with error structs: `UInt16 | EmptyInput | NotInteger`
@@ -64,21 +71,21 @@ fn n(x: &OneX) -> i64 {
 }
 ```
 
-`[Int32 | Str; _]` is a `Vec` of such an `enum`, a tag for each member. `[Float64; _] |
-[Str; _]` is an `enum` of `Vec`s, `{ Float64(Vec<f64>), Str(Vec<String>) }`, one tag for the
+`[Int32 | Str; _]` is a `Vec` of such an `enum`, a tag for each member. `[F64; _] |
+[Str; _]` is an `enum` of `Vec`s, `{ F64(Vec<f64>), Str(Vec<String>) }`, one tag for the
 whole list. The empty list is in both sets, so Rust may give it as either variant: the
 program sees one empty list either way, and a `match` on its members takes neither variant's
 arm. A list the program gives to Rust in such a set is in the first variant that holds it, so
 an empty one is in the first variant. The door tests the variant Rust gives against that
-variant's set: `[Float64; <= 3] | [Str; _]` tests the length of the numbers only.
+variant's set: `[F64; <= 3] | [Str; _]` tests the length of the floats only.
 
 A list's Rust form follows the shape it is written in, so a program pays only for what it
 leaves open: a count that is known needs no length kept, a group that repeats is kept as
 groups, so a half group cannot be there to test, and a choice made once for the whole list
 costs one tag, not one for each member. What the Rust type cannot say, such as a length of
 at most 64 kept in a `Vec`, or members `> 0`, is tested when Rust gives the value. Two ways
-of writing one set may get different Rust forms (`[Float64, Float64, Float64; _]` is a `Vec`
-of triples, `[Float64; _]: [_, _, _; _]` a `Vec` of numbers whose length is tested): the
+of writing one set may get different Rust forms (`[F64, F64, F64; _]` is a `Vec`
+of triples, `[F64; _]: [_, _, _; _]` a `Vec` of floats whose length is tested): the
 shape written is how the program says what to keep. The language still sees the list it
 wrote: a `Vec` of triples is a list of numbers whose `len` is three times as many, and
 `[head, ..body, sum]` taking `(Header, Vec<(A, B)>, Checksum)` apart reads the three parts

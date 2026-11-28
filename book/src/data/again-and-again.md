@@ -5,9 +5,9 @@ Lists whose length is a set, written with `;`. `Reading`, `Header` and `Checksum
 `[items; n]` is the members before `;` written out `n` times in a row, as if typed:
 
 ```graph
-zeros:  [0; 4];        // [0, 0, 0, 0]
-twice:  [0, 1; 2];     // [0, 1, 0, 1]
-Point3: [Float64; 3];  // [Float64, Float64, Float64]
+zeros:  [0; 4];     // [0, 0, 0, 0]
+twice:  [0, 1; 2];  // [0, 1, 0, 1]
+Point3: [F64; 3];   // [F64, F64, F64]
 ```
 
 The count is a pattern for a whole number, like any other pattern, and it counts copies of

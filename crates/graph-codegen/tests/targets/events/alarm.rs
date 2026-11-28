@@ -2,7 +2,7 @@
 //! (DESIGN_EVENTS.md, rewritten 2026-11-27, case 12: two `When`s and a `Watch`).
 //! Hand-written first; the generator is to be changed to match.
 //!
-//! The room is `filter.rs`'s (`ExpFilter` over the topic `kitchen`, numbers `F64`: `f64`),
+//! The room is `filter.rs`'s (`ExpFilter` over the topic `kitchen`, numbers `Float64`: `f64`),
 //! the front door is `door.rs`'s.
 //!
 //! - **`When` and `Watch` look after each run**, in the order they are written (`hot_alert`,
@@ -34,17 +34,17 @@
 use std::collections::VecDeque;
 
 /// The program this is the target of.
-pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
+pub const PROGRAM: &str = r#"Reading: { id, value: Float64 };
 ExpFilter: Series: {
-    smoothing: F64,
-    initial:   F64,
+    smoothing: Float64,
+    initial:   Float64,
     value: match steps {
         []      => initial,
         [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2.f64, initial: 20.f64 };
+room:    ExpFilter: { steps: kitchen, smoothing: 0.2.float, initial: 20.float };
 
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;

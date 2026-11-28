@@ -448,8 +448,8 @@ impl fmt::Display for Desc {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Desc::Rational => write!(f, "Rational"),
-            Desc::F64 => write!(f, "Float64"),
-            Desc::F32 => write!(f, "Float32"),
+            Desc::F64 => write!(f, "F64"),
+            Desc::F32 => write!(f, "F32"),
             Desc::Str => write!(f, "Str"),
             Desc::Keyword => write!(f, "Keyword"),
             Desc::Tags => write!(f, "Id"),

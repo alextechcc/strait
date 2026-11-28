@@ -41,7 +41,7 @@ sensitivity: VoltPerKpa: { amount: 0.03 };
 
 channel: {
     cal:      Calibration,
-    count:    Float64,
+    count:    F64,
     volts:    Volts: { amount: (count - cal.offset) * (cal.gain * volts_per_count) },
     pressure: Pressure: ((volts - sensor_zero) / sensitivity),
 };
@@ -57,28 +57,28 @@ export Window = graph_std::PoolVec<u16, 8>;
 // what Rust hands in at each step, to the channel "adc": the raw counts read since the last
 Samples: { id, counts: Window };
 // what the program sends out: each step's pressures, and a log line at each crossing
-Measured: { id, pressure: Float64, smooth: Float64, rate: Float64 };
+Measured: { id, pressure: F64, smooth: F64, rate: F64 };
 Log:      { id, level: Str, message: Str };
 // the things outside they go to
 display: Entity: { id };
 console: Entity: { id };
 
-limit: 80.float;
+limit: 80f64;
 
 // ---------------------------------------------------------------- the monitor
 
 // the pressure of the newest window, smoothed, and how fast it changes; it starts at 50 kPa
 Monitor: Machine: Sender: {
     on: [Samples],
-    { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
-        Init => { pressure: 50.float, smooth: 50.float, rate: 0.float },
+    { pressure: F64, smooth: F64, rate: F64 }: match event {
+        Init => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
         s: Samples => match s.counts {
             // an empty window changes nothing
             [] => before,
             counts => {
                 pressure: (channel: {
                     cal:   calibration[0],
-                    count: counts.sum.float / counts.len.float,
+                    count: counts.sum.f64 / counts.len.f64,
                 }).pressure.amount,
                 smooth: before.smooth + (pressure - before.smooth) * 0.25,
                 rate:   pressure - before.pressure,

@@ -7,8 +7,8 @@
 //!
 //! ```
 //! run: pace: {
-//!     distance: Kilometres: { amount: 10.0.float },
-//!     taken:    Hours: { amount: 0.5.float },
+//!     distance: Kilometres: { amount: 10f64 },
+//!     taken:    Hours: { amount: 0.5f64 },
 //! };
 //! run.speed.amount
 //! run.speed.unit.short_name
@@ -27,10 +27,10 @@ include "../units/units.graph";
 //!
 //! A distance divided by a time: the library's `div` makes the unit of the result.
 
-/// A speed from a distance in kilometres and a time in hours, each a `Float64` amount.
+/// A speed from a distance in kilometres and a time in hours, each an `F64` amount (Rust's `f64`).
 pace: {
-    distance: Kilometres: { amount: Float64 },
-    taken:    Hours: { amount: Float64 },
+    distance: Kilometres: { amount: F64 },
+    taken:    Hours: { amount: F64 },
     speed:    distance / taken,
 };
 export pace;

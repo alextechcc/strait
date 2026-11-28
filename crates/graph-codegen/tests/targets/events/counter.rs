@@ -10,14 +10,15 @@
 //! - **What is kept is what the readers need** (the keep policy): `count` is `steps.len`, so
 //!   the input is one count, `+= 1` per event; the events themselves are never kept.
 //! - **Nothing goes outside**: `Out` is an empty `enum`, and `handle` keeps its `Vec<Out>`
-//!   (which never allocates). The view is a page part: with no page in the program, nothing
-//!   reads it, and it costs nothing (the page is `page.rs`).
+//!   (which never allocates). (The design's counter has a `view`, a page part: it needs
+//!   `html.graph`, and with no page in the program nothing reads it, so it costs nothing; the
+//!   page is `page.rs`.)
 //! - Nothing reads `place`, so places are not counted; no `When` or `Watch`, so nothing looks
 //!   after the run; nothing can fail, so `handle` is no `Result`.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"OnClick: { id };
-Counter: { steps: [OnClick; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: { steps: [OnClick; _], count: steps.len};
 counter: Counter: { id };
 "#;
 

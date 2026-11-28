@@ -216,7 +216,7 @@ fn a_name_in_a_texts_hole_is_read() {
 #[test]
 fn what_each_output_reads() {
     let app = app();
-    let program = "samples: [UInt16; <= 8];\navg: Float64;\nlast: Float64;\nexport Smooth: {\n    avg,\n    last,\n    p: samples.sum.float / samples.len.float,\n    smooth: avg + (p - avg) * 0.25,\n    rate: p - last,\n};\n";
+    let program = "samples: [UInt16; <= 8];\navg: F64;\nlast: F64;\nexport Smooth: {\n    avg,\n    last,\n    p: samples.sum.f64 / samples.len.f64,\n    smooth: avg + (p - avg) * 0.25,\n    rate: p - last,\n};\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
     assert_eq!(input(&f, "samples")["ui"]["max"], 8);

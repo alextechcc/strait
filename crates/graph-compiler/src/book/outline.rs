@@ -21,7 +21,7 @@
 //!   part of a union, or uses it as a field's set or in a pattern) or narrows another set.
 //! - **Interface**: a type that says which operations its values have, and nothing about
 //!   their data: a struct all of whose fields are operations (`text_operators`,
-//!   `EqualByFields`), a union with a struct of operator fields (`Add: Numeric | { add:
+//!   `EqualByFields`), a union with a struct of operator fields (`Add: Number | { add:
 //!   Operator }`), a struct with a field to give that holds an operation
 //!   (`Equivalence`'s `has: { x: _, value: _ }`), and a set that narrows an interface and
 //!   still has fields to give (`Ring: Semiring: AbelianGroup`), unless that interface has
@@ -51,9 +51,7 @@ use std::rc::Rc;
 /// The sets that come with the language (section 2, `Ev::builtin`): the leaves no statement
 /// can write. Each with the kind of value it holds and one line about it.
 pub const LANGUAGE_SETS: &[(&str, &str, &str)] = &[
-    ("Rational", "number", "The exact numbers: `0.1 + 0.2` is `0.3`. Every other set of numbers but the floats is written from it in the library."),
-    ("Float64", "number", "The 64-bit floating-point numbers, as Rust's `f64`. A plain number is never a float: `2.5.float` is the `Float64` nearest `2.5`."),
-    ("Float32", "number", "The 32-bit floating-point numbers, as Rust's `f32`: `2.5.float32`."),
+    ("Number", "number", "Every number: exact, `0.1 + 0.2` is `0.3`. Every set of numbers (`Rational`, `Int`, `Float64`, …) is written from it in the library, and none rounds; Rust's floats are `F64` and `F32`."),
     ("Str", "text", "The texts. Narrow it with a regex: `Str: r\"[a-z]+\"`."),
     ("Id", "id", "Every value the expression `id` makes, of any definition: `{ id: Id }` is any struct with an id of its own."),
 ];
@@ -143,7 +141,7 @@ pub struct Item {
     /// Its fields: its own, then those of what it narrows by and copies in that it does not
     /// write again.
     pub fields: Vec<Field>,
-    /// For a union with a struct of one operator field (`Add: Numeric | { add: Operator }`):
+    /// For a union with a struct of one operator field (`Add: Number | { add: Operator }`):
     /// that field. The family of the operator.
     pub family_of: Option<String>,
     /// For an operation: the fields of other names that are defined as its answer, as
@@ -967,7 +965,7 @@ mod tests {
     fn the_librarys_groups() {
         let o = outline("", Files::Refused).unwrap();
         let g = |n: &str| item(&o, n).group;
-        for t in ["Int", "Nat", "Int32", "Numeric", "Bool", "List", "Cons", "Empty", "Str", "Operator"] {
+        for t in ["Int", "Nat", "Int32", "Rational", "Bool", "List", "Cons", "Empty", "Str", "Operator"] {
             assert_eq!(g(t), Group::Type, "{t}");
         }
         for t in ["text_operators", "number_operators", "Equatable", "EqualByFields", "OrderedByFields", "Add", "PartialEq", "Equivalence", "Ring", "OrderedField"] {

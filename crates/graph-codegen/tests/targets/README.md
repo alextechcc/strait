@@ -506,6 +506,68 @@ N10. **Handlers**: a handler whose event and destination are known when compilin
     matches the path the browser reports, a row's handlers found by its key (`Step::Key`)
     among the rows kept, places inside counting only nodes that are there.
 
+### The generator against these rules (ev2-gen, 2026-11-27)
+
+`crates/graph-codegen/src/events.rs` (it replaces `app.rs`, the earlier pieces' lowering,
+which the library no longer had anything for) lowers the new design. It reads the program and
+the library as written, works values out when compiling where they are known and as Rust
+where they are not, and finds the library's pieces by their literals (`On`, `Series`,
+`Entity`, `format`, `same`), as the runtime does. `When` and `Watch` are not known to it:
+they are lowered from their library text, as a `Series` over `runs` and an `On` over `runs`.
+`crates/graph/tests/all/events_agree.rs` hands each program the same events three ways (the
+generated `App`, the target, the evaluator's runtime) and compares what each sends and every
+kept value; `crates/cargo-graph/tests/all/targets_compare.rs` (`ev_*_against_its_target`)
+holds each ratio under a ceiling.
+
+| target | generated | target | ratio |
+| --- | ---: | ---: | ---: |
+| `events/counter.rs` | 21 | 22 | 0.95 |
+| `events/log.rs` | 34 | 33 | 1.03 |
+| `events/door.rs` | 49 | 49 | 1.00 |
+| `events/filter.rs` | 27 | 29 | 0.93 |
+| `events/form.rs` | 32 | 32 | 1.00 |
+| `events/viewer.rs` | 57 | 74 | 0.77 |
+| `events/http.rs` | 30 | 29 | 1.03 |
+| `events/timer.rs` | 63 | 64 | 0.98 |
+| `events/alarm.rs` | 119 | 104 | 1.14 |
+| `events/router.rs` | 72 | 65 | 1.11 |
+| `events/panel.rs`, `todos.rs`, `page.rs` | — | — | not built |
+
+Built: N1 (inputs and topics; one kind, a choice named for its owner, `Event`), N2 (`Out`,
+wrapping the kind's struct where there is one, a `to` only when chosen at run time and no
+field of the event), N3a, N3b (first clause: the value kept), N3c (a step `const fn` on a
+generated type, shared by every thing of a definition; inline for an `f64`), N3e (the window
+of the fields read, moved in where the event is read once), N4 (known: a direct update or an
+`Out`; chosen at run time: a `match` on `Entity`, an arm per thing with an input), N5, N6
+(an instance's numbers are `const`s named for the field; `1 - smoothing` is written
+`(1.0 - SMOOTHING)`, not a named `KEEP`), N7 (the looks at the end of `handle`, the first in
+`new()` with every value known; a kept `Option` that is never `None` after it kept as its
+value; a value of `runs` that reads only `Copy` + `Eq` kept values is not stored, and one step
+ago is its arm worked out on a copy of those values taken at the start of `handle`; a look
+whose events change what the looks read is refused as not built).
+
+Where the generated code differs from the target (each target left as the ideal):
+
+- `viewer.rs`: the newest event is kept as the text (`viewer_shown: String`, `format!` per
+  event), not as the arm it chose (`Body`, N3b's second clause, not built).
+- `timer.rs`: the two `When`s are two `if`s on the state before and after (`if !(garage ==
+  State::Open) && self.garage == State::Open`), not one `match` after an early return.
+- `alarm.rs`: the `When`s assign their `bool` and compare with a copy (`before_hot_alert`);
+  the window's push is written twice (no `fn log`).
+- `counter.rs`, `form.rs`, `http.rs`: the same items; `handle` of one input is a `let`, and
+  one that only sends gives `vec![…]`.
+- `router.rs`: the handed-in event is matched by reference (`match &e`, `Out::Alarm(*a)`):
+  the generator moves the event only where it is read once.
+
+Not built: N3b's `Body`, N3d/N3f/N8 and things made while running (`todos.rs`: "the field
+`reversed` of an input"), N9/N10 (`page.rs`, `panel.rs`: a view needs `html.graph`'s
+elements). Their `ev_*` checks are ignored with that note.
+
+Programs changed to run on the library as built (each target says so): `filter.rs` and
+`alarm.rs` are on `Float64` (`0.2.float`; NUMBERS_PROPOSAL's `F64` is not in the library);
+`counter.rs`, `form.rs` and `todos.rs` leave out their views and `viewer.rs` reads its text
+as a field `shown` (a view needs `html.graph`, and a page part no page reads costs nothing).
+
 ### Points the agreement tests must settle (with nd-runtime)
 
 - **Places**: N8's counting (`RunDone` takes a place; outside events and runs of only outside
@@ -527,15 +589,16 @@ N10. **Handlers**: a handler whose event and destination are known when compilin
   later) is not in the new design's case 11 and not in the target.
 
 The `events_*.rs` targets of the earlier pieces (`Receiver`, `Sender`, `Machine`, a global
-log) that these replace are marked in the next section; `crates/cargo-graph/tests/
-targets_compare.rs` and `crates/graph/tests/events_rust.rs` still read them until the
-generator moves to the new design.
+log) that these replace are marked in the next section; those whose new target the generator
+builds are removed (ev2-gen: counter, door, form, viewer, http, timer, filter, alarm), with
+the earlier agreement tests (`crates/graph/tests/events_rust.rs`).
 
 ## Event apps of the earlier pieces (replaced by "Targets for the new design")
 
-**Replaced**: `events_counter.rs`, `events_panel.rs`, `events_door.rs`, `events_form.rs`,
-`events_viewer.rs`, `events_todos.rs`, `events_http.rs`, `events_timer.rs`, `events_filter.rs`,
-`events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
+**Replaced** (removed where the new target is built, ev2-gen; `events_panel.rs`,
+`events_todos.rs` and `events_page.rs` are left until theirs are): `events_counter.rs`,
+`events_panel.rs`, `events_door.rs`, `events_form.rs`, `events_viewer.rs`, `events_todos.rs`,
+`events_http.rs`, `events_timer.rs`, `events_filter.rs`, `events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
 `Receiver`, `Sender`, `Machine`); `events/` replaces them, and they go once the generator and
 `targets_compare.rs` move. `events_monitor.rs` (the runner cell's), `events_order.rs`,
 `events_rally.rs`, `events_mirror.rs`, `events_todomvc.rs`, `events_board.rs` and
@@ -558,7 +621,7 @@ it, and the values the program shows. The programs are the cases' as built
 | `events_todos.rs` | 8 | things made at run time: an `OrderedMap` keyed `0..n` in order is a `Vec`; a row is `To::TodosRow(n)`, the receiver chosen at run time, reached by its key; `[t for t: Toggle in events_in].len % 2 == 1` a `bool` flipped, `events_in is [.._, Delete, .._]` a `bool` set |
 | `events_http.rs` | 9 | a `to` chosen at run time (`r.conn`): `enum Id` (the program's named things and `Host(u64)`), a `match` on it collapsing to "out" since no receiver has an id; `App` a unit struct |
 | `events_timer.rs` | 10 | `events_out` over `before.state` and `state`: the state before kept in a local around the step, never stored; a `Machine` that sends answers its steps only (`handled` is its `steps`), so an event that is no step goes to an arm that sends nothing, and `Init` (at `Start`) sends what its `before` of `None` gives |
-| `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; `Numeric` as all three kinds of number, exact as a `BigRational`; a `handle` that fails (`Refusal`) once a value has none |
+| `events_filter.rs` | 5 | a `Machine` over a channel with its instance's parameters folded into its step; readings and state `F64`, so `f64`, with the exact smoothing factor rounded when compiling (`* 0.2`, `* 0.8`); a `handle` that cannot fail |
 | `events_alarm.rs` | 12 | `When` inline after the run: one remembered `bool` per `When`, compared, then `send` when it became `true`; the first look done in `new()`, so the memory is no `Option` and `new()` sends `Cooled` |
 | `events_monitor.rs` | the sensor | a `Machine` over a pool of counts (`PoolVec<u16, 8>`) lent to its step and summed where it is kept; the units folded into one literal; the step's three fields from one `match`, the pressure a `let` the others read; an empty window `before`; a `Watch` whose `old` is read kept as a plain `bool`, its first look done when compiling |
 | `scale_counter.rs` | `scale` + `acc` | a plain struct beside an `App`; `match before.total + a.step { t: Int64 => t, _ => 0 }` is `checked_add`; the step a `const fn` of the one field of the one kind it steps on |
@@ -589,9 +652,11 @@ Interface:
    Senders with no id give none.
 5. **`Id`** (for fields of the set `Id`): one variant per thing the program names, and
    `Host(u64)` for those the host makes while running. Kinds' ids are not in it.
-6. **`handle` fails only where the program can have no value** (here, `Numeric` arithmetic
-   where a `Float32` meets a `Float64`): then it returns `Result<Vec<Out>, Refusal>`, and keeps
-   failing, since every value is a fold over every event so far.
+6. **`handle` fails only where the program can have no value** (whole numbers past the
+   `Int64` the program keeps them in, a step whose `match` has no arm): then it returns
+   `Result<Vec<Out>, Refusal>`, and keeps failing, since every value is a fold over every
+   event so far. Floats never make it fail: every two `F64`s (and an `F32` with an `F64`,
+   and either with an exact number) have a sum.
 
 Routing:
 
@@ -615,7 +680,7 @@ State, kept only as its readers need:
 13. A list read whole (`[e.id for e in events_in]`): a `Vec`, pushed.
 14. `[x for x: K in events_in].len % 2 == 1`: a `bool` flipped by each `K`;
     `events_in is [.._, K, .._]`: a `bool` set by the first `K`.
-15. A `Machine`: its fields (one `Numeric`, one `DoorState`), stepped in place; the
+15. A `Machine`: its fields (one `f64`, one `DoorState`), stepped in place; the
     instance's parameters known when compiling are folded into the step. `before` read by
     `events_out` is a local copy around the step, never stored.
 16. An `OrderedMap` keyed `0..n` in the order added: a `Vec` indexed by the key.
@@ -632,9 +697,11 @@ Values and constants:
 
 19. Everything known when compiling is a literal or a `const`: `smoothing`, `every_ms`,
     `status`, the page's first HTML, each part's path.
-20. `Numeric` is `enum Numeric { Rational(BigRational), Float32(f32), Float64(f64) }` with the
-    evaluator's rules (exact meets float: a float of that kind first; `Float32` and `Float64`
-    do not meet). A program that says `Float64` gets `f64`.
+20. *(Removed with `Number | F64`, NUMBERS_PROPOSAL stage 1.)* A program that says `F64` gets
+    `f64` and Rust's own `f64` operators, which agree with `F64`'s written in the prelude; an
+    exact number beside one is the `f64` nearest it, a constant rounded when compiling. A
+    union of numbers of different Rust forms (`Number | F64`) is an `enum` of one variant
+    per form, by the rule for any union.
 
 What the targets found in the evaluator (2026-11-27): the page's `a: AttributeChanged` arm
 never matches the events its watches send, so no `SetAttribute` is sent (the page target has
@@ -674,10 +741,7 @@ as a flipped `bool`), with these differences:
   The counter's target keeps an `Option`; the generator, following the rule, does not. A
   watched value read by nothing else is still kept beside the program's value (the single
   field is not built).
-- Rule 20: `Numeric` is the library type `graph_std::Numeric` (`plus`, `minus`, `times`,
-  `cmp_ratio`), not an `enum` written per program; arithmetic is `Option`, the step of a
-  state that may have none returns `Option`, and `handle` then returns `Result` and refuses
-  from the first `None` on (`refused`).
+- Rule 20 (removed): `graph_std::Number | F64` is gone; floats are `f64`.
 - Rule 6 holds, and also: where inline delivery would not give the log's order (an answer
   inside before a later event, an answer outside before a later event outside, a later
   event's fields read after an earlier one changed them, events that answer each other, a
@@ -1166,7 +1230,7 @@ beyond it:
 - **Known numbers in float arithmetic not folded**: `(walk * 1.0 + 0.0 - 0.0) / 1000.0`,
   `(outside * 1.0 + 273.15 - 0.0) / 1.0`. `* 1.0`, `/ 1.0` and `- 0.0` are the identity for
   every float and go; `+ 0.0` is not (`-0.0 + 0.0` is `0.0`: the test checks it, and the
-  evaluator writes `0.float` where `walk / 1000.0` would give `-0.float`), so it stays where a
+  evaluator writes `0f64` where `walk / 1000.0` would give `-0f64`), so it stays where a
   `-0.0` can reach an output and goes where it cannot (`longer`: `a - b < 0.0` is `a < b` for
   every pair of floats). The numbers are `const`s named by the path to them (rule 6).
 - **The output struct is named `Kilometres`** (the set `distance` was) where `pace` names it

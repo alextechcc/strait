@@ -336,10 +336,10 @@ The kind holds the logic; each door's `steps` is its own input. `[s, _] => s` is
 
 **5. An exponential filter.**
 ```graph
-Reading: { id, value: Numeric };
+Reading: { id, value: Number | F64 };      // an exact reading or Rust's f64
 ExpFilter: Series: {
-    smoothing: Numeric,
-    initial:   Numeric,
+    smoothing: Rational: >= 0: <= 1,
+    initial:   Number | F64,
     value: match steps {
         []      => initial,
         [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),

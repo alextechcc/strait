@@ -463,8 +463,8 @@ impl Writer<'_> {
                 (Op::Eq, [x, y]) => bin(self, *x, *y, "==", 3),
                 (Op::Not, [x]) => format!("not {}", self.term(*x, 9)),
                 (Op::Neg, [x]) => format!("-{}", self.term(*x, 9)),
-                (Op::ToF64, [x]) => format!("{}.float", self.term(*x, 9)),
-                (Op::ToF32, [x]) => format!("{}.float32", self.term(*x, 9)),
+                (Op::ToF64, [x]) => format!("{}.f64", self.term(*x, 9)),
+                (Op::ToF32, [x]) => format!("{}.f32", self.term(*x, 9)),
                 (Op::Len, [x]) => format!("{}.len", self.term(*x, 9)),
                 (Op::Abs, [x]) => format!("{}.abs", self.term(*x, 9)),
                 (op, args) => self.prim(op, &args, prec),
@@ -477,8 +477,8 @@ impl Writer<'_> {
             Term::TagIs(x, key) => {
                 let set = match key {
                     TagKey::Rational => "Rational".to_string(),
-                    TagKey::F64 => "Float64".to_string(),
-                    TagKey::F32 => "Float32".to_string(),
+                    TagKey::F64 => "F64".to_string(),
+                    TagKey::F32 => "F32".to_string(),
                     TagKey::Str => "Str".to_string(),
                     TagKey::Map => "{}".to_string(),
                     TagKey::User(k) => self

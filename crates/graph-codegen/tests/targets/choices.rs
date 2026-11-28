@@ -6,7 +6,7 @@
 //! maybe:  { x: Int32 | Str | None, n: match x { i & Int32 => i, s & Str => s.len, None => -1 } };
 //! Flag:   Int32 | Bool;
 //! flags:  { xs: [Flag; _], n: xs.len, first: match xs { [x, .._] => x, _ => false } };
-//! column: { xs: [Float64; <= 3] | [Str; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
+//! column: { xs: [F64; <= 3] | [Str; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
 //! ```
 //!
 //! A choice of values is an `enum` with a variant for each kind of value, named for its type,
@@ -69,23 +69,23 @@ impl X {
 /// in both; Rust may give it as either.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ColumnXs {
-    Float64(graph_std::VecList<f64>),
+    F64(graph_std::VecList<f64>),
     Str(graph_std::VecList<String>),
 }
 
-/// `column`'s `xs`: `[Float64; <= 3] | [Str; _]`, at most three numbers.
+/// `column`'s `xs`: `[F64; <= 3] | [Str; _]`, at most three numbers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Xs(ColumnXs);
 impl Xs {
-    /// A value is refused when it is not in `[Float64; <= 3] | [Str; _]`.
+    /// A value is refused when it is not in `[F64; <= 3] | [Str; _]`.
     pub const REFUSAL: Refusal =
-        Refusal::new("[Float64; <= 3] | [Str; _]", "", "more than three `Float64`s", 5, 10);
+        Refusal::new("[F64; <= 3] | [Str; _]", "", "more than three `F64`s", 5, 10);
     /// # Errors
     ///
     /// [`Self::REFUSAL`] when `v` is more than three numbers.
     pub fn new(v: ColumnXs) -> Result<Self, Refusal> {
         match &v {
-            ColumnXs::Float64(items) if items.len() > 3 => Err(Self::REFUSAL),
+            ColumnXs::F64(items) if items.len() > 3 => Err(Self::REFUSAL),
             _ => Ok(Self(v)),
         }
     }
@@ -300,7 +300,7 @@ mod flags {
     graph_runtime::impl_graph!(Flags, FlagsInputs, FlagsOutputs, Infallible, ok);
 }
 
-// ================================================================ column: `[Float64; <= 3] | [Str; _]`
+// ================================================================ column: `[F64; <= 3] | [Str; _]`
 
 mod column {
     use super::{ColumnXs, Xs};
@@ -310,7 +310,7 @@ mod column {
     /// A member of either list.
     #[derive(Clone, Debug, PartialEq)]
     pub enum ColumnFirst {
-        Float64(f64),
+        F64(f64),
         Str(String),
     }
 
@@ -360,8 +360,8 @@ mod column {
 
         pub fn first(&self) -> &ColumnFirst {
             self.first.get_or_init(|| match self.inputs.xs.get() {
-                ColumnXs::Float64(items) => match items.as_slice() {
-                    [x, ..] => ColumnFirst::Float64(*x),
+                ColumnXs::F64(items) => match items.as_slice() {
+                    [x, ..] => ColumnFirst::F64(*x),
                     [] => ColumnFirst::Str("none".into()),
                 },
                 ColumnXs::Str(items) => match items.as_slice() {
@@ -373,7 +373,7 @@ mod column {
 
         pub fn n(&self) -> i64 {
             match self.inputs.xs.get() {
-                ColumnXs::Float64(items) => items.len() as i64,
+                ColumnXs::F64(items) => items.len() as i64,
                 ColumnXs::Str(items) => items.len() as i64,
             }
         }
@@ -426,13 +426,13 @@ fn a_list_whose_members_vary_is_a_vec_of_an_enum() {
 #[test]
 fn one_kind_for_the_whole_list_is_an_enum_of_vecs() {
     let xs = |v| Xs::new(v).unwrap();
-    let mut g = Column::new(ColumnInputs { xs: xs(ColumnXs::Float64(graph_std::VecList::from_vec(vec![1.5, 2.0]))) });
+    let mut g = Column::new(ColumnInputs { xs: xs(ColumnXs::F64(graph_std::VecList::from_vec(vec![1.5, 2.0]))) });
     assert_eq!(g.n(), 2);
-    assert_eq!(g.first(), &ColumnFirst::Float64(1.5));
+    assert_eq!(g.first(), &ColumnFirst::F64(1.5));
     g.set_xs(xs(ColumnXs::Str(graph_std::VecList::from_vec(vec!["a".into()]))));
     assert_eq!(g.first(), &ColumnFirst::Str("a".into()));
     let four = graph_std::VecList::from_vec(vec![1.0; 4]);
-    assert_eq!(Xs::new(ColumnXs::Float64(four)), Err(Xs::REFUSAL));
+    assert_eq!(Xs::new(ColumnXs::F64(four)), Err(Xs::REFUSAL));
     // any number of texts
     let many = graph_std::VecList::from_vec(vec!["b".to_string(); 5]);
     g.update(|i| i.xs = xs(ColumnXs::Str(many)));

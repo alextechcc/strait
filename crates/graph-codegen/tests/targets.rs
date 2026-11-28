@@ -259,35 +259,11 @@ mod typed;
 #[path = "targets/span.rs"]
 mod span;
 
-#[path = "targets/events_counter.rs"]
-mod events_counter;
-
-#[path = "targets/events_door.rs"]
-mod events_door;
-
 #[path = "targets/events_panel.rs"]
 mod events_panel;
 
-#[path = "targets/events_form.rs"]
-mod events_form;
-
-#[path = "targets/events_viewer.rs"]
-mod events_viewer;
-
 #[path = "targets/events_todos.rs"]
 mod events_todos;
-
-#[path = "targets/events_http.rs"]
-mod events_http;
-
-#[path = "targets/events_timer.rs"]
-mod events_timer;
-
-#[path = "targets/events_filter.rs"]
-mod events_filter;
-
-#[path = "targets/events_alarm.rs"]
-mod events_alarm;
 
 #[path = "targets/events_page.rs"]
 mod events_page;

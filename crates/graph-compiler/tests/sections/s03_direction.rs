@@ -70,8 +70,8 @@ fn a_value_not_known_yet_is_never_wider() {
     // `u` is some `Unit`; `unit: u` is tested where it is given, not refused as wider
     builds(
         "Unit: { scale: Rational: > 0 };\nm: Unit: { scale: 1 };\nkm: Unit: { scale: 1000 };\n\
-         AnyUnit: in [m, km];\nQ: { value: Float64, unit: AnyUnit };\n\
-         to: { u: Unit, value: Q: { value: 1.float, unit: u } };",
+         AnyUnit: in [m, km];\nQ: { value: F64, unit: AnyUnit };\n\
+         to: { u: Unit, value: Q: { value: 1f64, unit: u } };",
     );
 }
 

@@ -1,0 +1,15 @@
+Add: { id, title: Str };
+Toggle: { id };
+Delete: { id };
+
+Row: {
+    steps:   [Toggle | Delete; _],
+    title:   Str,
+    done:    [t for t: Toggle in steps].len % 2 == 1,
+    deleted: steps is [.., Delete, ..],
+};
+Todos: {
+    steps: [Add; _],
+    rows:  OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in steps.reversed] },
+};
+todos: Todos: { id };

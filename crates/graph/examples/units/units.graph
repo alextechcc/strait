@@ -43,7 +43,7 @@ Unit: { dims: Dims, scale: Rational: > 0, offset: Rational, short_name: Str };
 /// ```refused
 /// odd: (Metres: { amount: 1 }) + (Seconds: { amount: 1 });
 /// ```
-Quantity: { unit: Unit, dims: unit.dims, amount: Rational | Float64 };
+Quantity: { unit: Unit, dims: unit.dims, amount: Number | F64 };
 
 length_dims:      { ..no_dims, m: 1 };
 time_dims:        { ..no_dims, s: 1 };
@@ -133,8 +133,8 @@ Quantity: {
                 },
                 amount: a.amount * b.amount,
             },
-            [a: Quantity, n: Numeric] => Quantity: { ..a, amount: a.amount * n },
-            [n: Numeric, a: Quantity] => a * n,
+            [a: Quantity, n: Number | F64] => Quantity: { ..a, amount: a.amount * n },
+            [n: Number | F64, a: Quantity] => a * n,
             _ => never,
         },
     },
@@ -155,7 +155,7 @@ Quantity: {
                 },
                 amount: a.amount / b.amount,
             },
-            [a: Quantity, n: Numeric] => Quantity: { ..a, amount: a.amount / n },
+            [a: Quantity, n: Number | F64] => Quantity: { ..a, amount: a.amount / n },
             _ => never,
         },
     },

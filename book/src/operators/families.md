@@ -33,11 +33,11 @@ Each is one line of the prelude. `Operator` is the shape every operator field ha
 
 ```graph
 Operator: { left: _, right: _, value: _ };
-Add:      Numeric | { add: Operator };
+Add:      Number | { add: Operator };
 ```
 
-`{ add: Operator }` is every struct with an `add`. Numbers are named beside it because a
-number is not a struct ([What a value already has](../library/what-a-value-already-has.md)),
+`{ add: Operator }` is every struct with an `add`, an `F64` among them. Numbers are named
+beside it because a number is not a struct ([What a value already has](../library/what-a-value-already-has.md)),
 and has the field all the same. `PartialEq` and `PartialOrd` name numbers, texts, Bools and
 lists that way.
 
@@ -194,16 +194,18 @@ below: (holds: { of: Ring: { ..naturals } }).broken;
 
 Three things this says plainly:
 
-- **A float is in no family.** Its `+` does not group freely, and the float that is not a
-  number is not equal to itself. Floats have the eight operators, and no laws: `Float64` is
-  in `Add` … `PartialOrd`, and there is no `floats`.
+- **An `F64` is in no family.** Its `+` rounds, so it does not group freely, and the `F64`
+  that holds `NotANumber` is not equal to itself. `F64` and `F32` have the eight operators,
+  and no laws: they are in `Add` … `PartialOrd`, and there is no `floats`. (`Float64`, the
+  set of numbers an `f64` holds, is exact, and breaks only `add_closed` and its kin: the sum
+  of two of its members may need more digits.)
 
   ```graph
   floats: Field: {
-      has:     { x: _, value: x is Float64 },
-      zero:    0.float,
-      one:     1.float,
-      samples: [0.1.float, 0.2.float, 0.3.float],
+      has:     { x: _, value: x is F64 },
+      zero:    0f64,
+      one:     1f64,
+      samples: [0.1f64, 0.2f64, 0.3f64],
   };
   broken: (holds: { of: floats }).broken;
   // ["add_associative", "distributive", "mul_associative"]

@@ -1,0 +1,8 @@
+Request: { id, conn: Entity, method: Str, path: Str };
+Reply:   { id, status: Int32, body: Str };
+
+http:  [Request; _];
+hello: On: { steps: http, send: match steps {
+    [r, ..] => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
+    []      => None,
+} };

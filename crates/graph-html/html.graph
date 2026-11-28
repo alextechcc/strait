@@ -242,7 +242,7 @@ attributes_of: { of: {},
                 true            => [[(attr_name: { of: field }).name, true]],
                 false           => [],
                 words: Str      => [[(attr_name: { of: field }).name, words]],
-                number: Numeric => [[(attr_name: { of: field }).name, f"{number}"]],
+                number: Number | F64 | F32 => [[(attr_name: { of: field }).name, f"{number}"]],
                 // a handler: the element listens for the browser's event (below)
                 _: Event        => [[(attr_name: { of: field }).name, true]],
                 _               => [],
@@ -268,7 +268,7 @@ attrs_of: { of: {},
                     text: " {}=\"{}\"",
                     with: [(attr_name: { of: field }).name, words],
                 }],
-                number: Numeric => [Html: {
+                number: Number | F64 | F32 => [Html: {
                     text: " {}=\"{}\"",
                     with: [(attr_name: { of: field }).name, number],
                 }],
@@ -360,7 +360,7 @@ shown_of: { of: _, shown: match of {
 nodes_of: { of: _, nodes: match of {
     ""                   => [],
     words: Str           => [words],
-    number: Numeric      => [f"{number}"],
+    number: Number | F64 | F32 => [f"{number}"],
     many: List           => (joined_texts: {
         parts: [node for one in many, node in (nodes_of: { of: one }).nodes],
     }).nodes,

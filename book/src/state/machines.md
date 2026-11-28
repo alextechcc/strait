@@ -50,25 +50,32 @@ start. A kind folds over whatever series it is given: its input, a topic, a list
 hand in a test.
 
 ```graph
-Reading: { id, value: Numeric };
+Reading: { id, value: F64 };
 ExpFilter: Series: {
-    smoothing: Numeric,
-    initial:   Numeric,
+    smoothing: Rational: >= 0: <= 1,
+    initial:   F64,
     value: match steps {
         []      => initial,
         [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2, initial: 20 };
+room:    ExpFilter: { steps: kitchen, smoothing: 0.2, initial: 20f64 };
 
 check_filter: (ExpFilter: {
     smoothing: 0.2,
-    initial:   0,
-    steps:     [Reading: { value: 1 }, Reading: { value: 1 }],
+    initial:   0f64,
+    steps:     [Reading: { value: 1f64 }, Reading: { value: 1f64 }],
 }).value;
-check_filter: 0.96;
+check_filter: 0.9600000000000001f64;
 ```
+
+The readings and the value are `F64`s, Rust's `f64`; the smoothing factor is an exact number
+(`0.2`), and so is `1 - smoothing`, and each meets an `F64` as its nearest `F64`, as `x * 0.2`
+does in Rust. So the value is what Rust's `f64` arithmetic gives: two readings of 1 from 0
+make `0.9600000000000001f64`, not `0.96`. A filter for exact readings and float readings alike
+writes `Reading: { id, value: Number | F64 }` and `initial: Number | F64`: an exact reading
+keeps the value exact until the first float reading, after which it is an `F64`.
 
 **One step ago is as it was then.** A thing the runtime runs is, one step ago, the value it
 was at its previous step: for a door, which is worked out from its steps alone, that is the

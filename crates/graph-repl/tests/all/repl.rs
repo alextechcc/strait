@@ -71,12 +71,12 @@ fn a_statement_that_breaks_the_program_is_not_added() {
 fn rust_is_the_edge() {
     let mut r = Repl::new();
     assert_eq!(
-        r.line("extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;"),
+        r.line("extern hypot: fn (F64, F64) => F64 = crate::hypot;"),
         ""
     );
     assert_eq!(
-        r.line("(hypot: { of: [3.float, 4.float] }).value"),
-        "(hypot: { of: [3.float, 4.float] }).value, where hypot: a Rust function (crate::hypot), waiting for its Rust"
+        r.line("(hypot: { of: [3f64, 4f64] }).value"),
+        "(hypot: { of: [3f64, 4f64] }).value, where hypot: a Rust function (crate::hypot), waiting for its Rust"
     );
     // a value of a set whose store is your own Rust type waits for that Rust too
     assert_eq!(r.line("Reading: { x: Int32, y: Int32 };"), "");
@@ -126,7 +126,7 @@ fn a_struct_with_an_empty_field_is_never() {
 #[test]
 fn rust_shows_what_graph_writes() {
     let mut r = Repl::new();
-    assert_eq!(r.line("scale: { a: Float64, double: a * 2.0 };"), "");
+    assert_eq!(r.line("scale: { a: F64, double: a * 2.0 };"), "");
     // Rust sees only what is exported (section 12)
     assert!(r.line(":rust").contains("nothing is exported"));
     assert_eq!(r.line("export scale;"), "");
@@ -161,7 +161,7 @@ fn defs_lists_the_names_defined() {
     for l in [
         "Adult: Int: >= 18;",
         "age: Adult;",
-        "scale: { a: Float64, double: a * 2.0 };",
+        "scale: { a: F64, double: a * 2.0 };",
         "n: 3;",
         "age: 30;",
         "Red: id;",
@@ -172,7 +172,7 @@ fn defs_lists_the_names_defined() {
     // Rust runs marked
     assert_eq!(
         r.line(":defs"),
-        "typed:\n  Adult: Int: >= 18\n  age: 30\n  scale: { a: Float64, double: a * 2.float }   (Rust runs it)\n  n: 3\n  Red: an id"
+        "typed:\n  Adult: Int: >= 18\n  age: 30\n  scale: { a: F64, double: a * 2f64 }   (Rust runs it)\n  n: 3\n  Red: an id"
     );
     // by prefix
     assert_eq!(r.line(":defs a"), "typed:\n  age: 30");
@@ -193,7 +193,7 @@ mod slow {
             ("units.graph".to_string(), FILES[0].1.to_string()),
             (
                 "mine.graph".to_string(),
-                "mine: metre;\ndouble: { x: Float64, y: x * 2.0 };\n".to_string(),
+                "mine: metre;\ndouble: { x: F64, y: x * 2.0 };\n".to_string(),
             ),
         ];
         let mut r = Repl::with_files_in(&files, graph_repl::repl::Files::Refused).expect("loads");
@@ -377,7 +377,7 @@ fn completes_and_answers_in_the_holes_of_a_text() {
         assert_eq!(r.complete(line, line.len()).1, ["width"], "{line}");
     }
     // (`p` itself is written whole; the library's `postlude` is the one other name)
-    assert_eq!(r.complete("f\"{a} {p", 8).1, ["postlude"]);
+    assert_eq!(r.complete("f\"{a} {p", 8).1, ["postlude", "power"]);
     assert!(r
         .complete("f\"{a} {spl", 10)
         .1

@@ -1,0 +1,5 @@
+Typed: { id, text: Str };
+Field: { steps: [Typed; _], text: match steps { [t, ..] => t.text, [] => "" }};
+name:  Field: { id };
+email: Field: { id };
+age:   Field: { id };

@@ -162,7 +162,7 @@ mod units {
     graph::graph! {
         Length: id;
         Unit: { scale: Rational: > 0, dim: Length };
-        Quantity: { value: Float64, unit: Unit };
+        Quantity: { value: F64, unit: Unit };
         km: Unit: { scale: 1000, dim: Length };
         m:  Unit: { scale: 1, dim: Length };
         to: { q: Quantity, u: Unit,
@@ -170,7 +170,7 @@ mod units {
               from.dim == u.dim: true,
               factor: from.scale / u.scale,
               value: Quantity: { value: q.value * factor, unit: u } };
-        km_to_m: { d: Float64, value: (to: { q: Quantity: { value: d, unit: km }, u: m }).value.value };
+        km_to_m: { d: F64, value: (to: { q: Quantity: { value: d, unit: km }, u: m }).value.value };
         export km_to_m;
     }
 }
@@ -183,7 +183,7 @@ fn s18_3() {
 
 mod flows {
     graph::graph! {
-        scale_both: { a: Float64, b: Float64, double: a * 2, triple: b * 3 };
+        scale_both: { a: F64, b: F64, double: a * 2, triple: b * 3 };
         export scale_both;
     }
 }

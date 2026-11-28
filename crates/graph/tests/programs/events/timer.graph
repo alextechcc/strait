@@ -1,0 +1,26 @@
+Push: { id }; Lock: { id }; Unlock: { id };
+Closed: id; Open: id; Locked: id;
+
+Door: Series: {
+    steps: [Event; _],
+    state: match steps {
+        []      => Closed,
+        [e, ..] => match [history[1].state, e] {
+            [Closed, Push]   => Open,
+            [Open,   Push]   => Closed,
+            [Closed, Lock]   => Locked,
+            [Locked, Unlock] => Closed,
+            [s, _]           => s,
+        },
+    },
+};
+
+Tick:       { id };
+StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started it
+StopTimer:  { id };
+
+TimedDoor: Door: {
+    start_timer: When: { condition: state == Open,   send: StartTimer: { to: clock, every_ms: 1000 } },
+    stop_timer:  When: { condition: state == Closed, send: StopTimer: { to: clock } },
+};
+garage: TimedDoor: { id };

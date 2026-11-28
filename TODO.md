@@ -113,7 +113,7 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
 - **Done (ev2-hosts): the page on the new runtime.** Reading the page after the first `Patch`
   (`E-NO-FIELD … repr`: the library's `List` was worked out again each round, because a
   name made inside its braces, `i` of `for i in 0..len`, was counted as a mention of the
-  element `i`; `vol.rs` now counts the names a statement may read, `strict::statement_free_names`);
+  element `i`; `vol.rs` now counts the names a statement may read, `strict::stmt_free_names`);
   the keyed list's watch (a hook written in a view has an `at` nothing gives, and a handler
   a `value` the browser fills: `plain_node` holds a hook with no place yet, `at: []`, and a
   handler as its kind alone); the kept program's agreement on case 11 (the same cause).
