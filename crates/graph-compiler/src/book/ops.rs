@@ -80,7 +80,11 @@ pub fn set_nk(v: &V) -> NK {
         }
         // a test with its subject left out says nothing of the kind by itself (`Float64` is
         // `Dyadic` narrowed by one)
-        V::Cmp(..) | V::Any | V::Lazy(_) | V::Sect(_) => NK::Unknown,
+        V::Cmp(..) | V::Any | V::Lazy(_) => NK::Unknown,
+        // a test on a text (`.len <= 80`) holds texts; any other says nothing of the kind by
+        // itself (`Float64` is `Dyadic` narrowed by one)
+        V::Sect(sec) if sec.text_len.is_some() => NK::Not,
+        V::Sect(_) => NK::Unknown,
         _ => NK::Not,
     }
 }

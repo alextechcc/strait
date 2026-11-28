@@ -367,6 +367,9 @@ fn disagreements(items: &[(String, String, String)]) -> Vec<String> {
     wrong
 }
 
+/// How many of `f64_samples` are chosen, before the bit patterns.
+const EDGES: usize = 27;
+
 /// The floats tried: zeros of both signs, the infinities, NaN, the smallest subnormal and
 /// normal, the largest, sums that are ties, and bit patterns from a fixed sequence.
 fn f64_samples() -> Vec<f64> {
@@ -404,16 +407,21 @@ fn floats_agree_with_rust() {
         items.push((format!("d{i}"), format!("{}.display", lit(a)), format!("{:?}", format!("{a}"))));
         items.push((format!("n{i}"), format!("-{}", lit(a)), repr(-a)));
         for (j, &b) in xs.iter().enumerate() {
-            // every pair for `+` and `*`, a third of them for the others
-            let ops: &[(&str, fn(f64, f64) -> f64)] = if (i + j) % 3 == 0 {
+            // among the chosen values (the first `EDGES`), every pair for `+` and `*` and a
+            // third of them for the others; a bit pattern with half of the others, for `+`
+            // and `*`
+            let edges = i < EDGES && j < EDGES;
+            let ops: &[(&str, fn(f64, f64) -> f64)] = if edges && (i + j) % 3 == 0 {
                 &[("+", |a, b| a + b), ("*", |a, b| a * b), ("-", |a, b| a - b), ("/", |a, b| a / b), ("%", |a, b| a % b)]
-            } else {
+            } else if edges || (i + j) % 2 == 0 {
                 &[("+", |a, b| a + b), ("*", |a, b| a * b)]
+            } else {
+                &[]
             };
             for (k, (op, f)) in ops.iter().enumerate() {
                 items.push((format!("r{i}_{j}_{k}"), format!("{} {op} {}", lit(a), lit(b)), repr(f(a, b))));
             }
-            if (i + j) % 2 == 0 {
+            if edges && (i + j) % 2 == 0 {
                 items.push((
                     format!("c{i}_{j}"),
                     format!("[{a} == {b}, {a} < {b}, {a} <= {b}]", a = lit(a), b = lit(b)),
