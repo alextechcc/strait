@@ -3572,6 +3572,11 @@ The hosts move from the earlier pieces (string channels such as `"watching"`, `R
 - **Tried and dropped**: a watch of `html.graph`'s own whose first look sends nothing (a page
   starts with one event per part otherwise): checked as a definition, its `same` over values
   not known is past the evaluator's budget.
+- **Browser suites** (a server of this branch): `events` (rewritten: a program of its own,
+  clicked in the Application tab's page) and `pages`' plain page pass; `application` passes
+  but its TodoMVC part (its sensor part is a program of its own, run by the language's
+  runtime); `regressions` passes but "going to a name … scrolls the Notebook" (the sensor
+  example's exports). `htmx-demo`'s slow tests pass one at a time (two at once pass 3 GB).
 - **Waiting**: on the examples (TodoMVC, the state examples, the sensor: `kept_agrees`'s two,
   graph-web's `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`,
   `todomvc`, and the TodoMVC parts of `application` and `pages`); on the generator's lowering
