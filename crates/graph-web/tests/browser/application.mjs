@@ -126,7 +126,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await page.locator("#apexports .ap-x").count() === 1 && (await page.locator("#apexports .ap-x h3").innerText()).trim() === "Thermostat"), `${label}: one section, named as in the program`);
   check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["celsius","mode","level"]'), `${label}: exactly its listed inputs, in order (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
   check(await until(async () => await tabRow("celsius").locator("input.vnum").inputValue() === "10"), `${label}: the tab's editor follows the cell's control`);
-  check(await until(async () => /^50\b/.test(await outV("Thermostat", "fahrenheit")), 240000), `${label}: an output shows its value (${await outV("Thermostat", "fahrenheit")})`);
+  check(await until(async () => /^50(f64)?\b/.test(await outV("Thermostat", "fahrenheit")), 240000), `${label}: an output shows its value (${await outV("Thermostat", "fahrenheit")})`);
   check(await page.locator("#apexports .ap-out").evaluateAll(rs => rs.map(r => r.dataset.o).join()) === "fahrenheit,on,boost", `${label}: its outputs are the fields it works out`);
   const text = await page.textContent("#apexports");
   check(!/what it takes|STRUCTS RUST RUNS|takes its own fields|cell ↗|Inputs from the notebook/i.test(text), `${label}: no internal labels or "cell ↗" buttons`);
@@ -137,7 +137,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await toApp();
   // a number with many digits is rounded, the whole of it in the tooltip
   await tabRow("celsius").locator("input.vnum").fill("21.123456789"); await tabRow("celsius").locator("input.vnum").press("Enter");
-  check(await until(async () => /^70\.0?2\b/.test(await outV("Thermostat", "fahrenheit")) && /70\.02222/.test(await outRow("Thermostat", "fahrenheit").locator(".ap-val").getAttribute("title") || "")), `${label}: a number is rounded, the whole value on hover (${await outV("Thermostat", "fahrenheit")})`);
+  check(await until(async () => /^70\.0?2(f64)?\b/.test(await outV("Thermostat", "fahrenheit")) && /70\.02222/.test(await outRow("Thermostat", "fahrenheit").locator(".ap-val").getAttribute("title") || "")), `${label}: a number is rounded, the whole value on hover (${await outV("Thermostat", "fahrenheit")})`);
   // an output picked lights the inputs it reads
   if (phone) await outRow("Thermostat", "on").locator(".ap-val").tap(); else await outRow("Thermostat", "on").hover();
   const lit = await page.locator("#apexports .ap-in.ap-lit").evaluateAll(rs => rs.map(r => r.dataset.p).sort().join());

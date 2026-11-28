@@ -3692,7 +3692,8 @@ function roundNum(t) {
   if (s.includes(".") && !s.includes("e")) s = s.replace(/0+$/, "").replace(/\.$/, ".0");
   return s;
 }
-const roundText = t => String(t).replace(/(?<![\w."])-?\d+\.\d{4,}(?:e[-+]?\d+)?(?!\w|\.\d)/g, roundNum);
+// (a float keeps its suffix: `70.0222222202f64` is shown `70.02f64`)
+const roundText = t => String(t).replace(/(?<![\w."])(-?\d+\.\d{4,}(?:e[-+]?\d+)?)(f64|f32)?(?!\w|\.\d)/g, (_, n, sfx) => roundNum(n) + (sfx || ""));
 // ---- the Events pane: the kinds of event the app listens to, one picked and its fields
 // given (an editor made from the kind's shape), and Send; under it the log, newest first, one
 // row a settle: the event sent in (left) and everything the app emitted for it (right).
