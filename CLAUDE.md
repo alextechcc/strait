@@ -5,6 +5,10 @@ means. Read the pages you touch before changing anything.
 
 ## Absolutely minimal magic
 
+- Everything boils down to sets. There is no "not known yet", "unknown" or "pending" value: a
+  value not narrowed to one member is the set it is in, and the evaluator keeps all it
+  knows about that set (`f"{points} points"` is the texts ending in " points", never all of
+  `Str`; a span keeps its bounds). Do not describe, implement or test anything as "not known".
 - No field is magic. Every field of the library is written in the language itself
   (`prelude.graph`, `html.graph`, …). There are no compiler-provided fields: a struct's
   members are walked with `for [name, value] in s`, as anything iterable is.
