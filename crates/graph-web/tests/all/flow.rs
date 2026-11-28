@@ -314,7 +314,7 @@ fn the_runner_says_which_kinds_fit() {
     assert_eq!(r["kind"], "Events", "{r}");
     let fits: Vec<(&str, bool)> = r["kinds"].as_array().unwrap().iter().map(|k| (k["kind"].as_str().unwrap(), k["fits"] == true)).collect();
     assert_eq!(fits, [("Events", true), ("Sources", false)]);
-    assert!(r["cell"].as_str().unwrap().contains("program.handle(event)"), "{r}");
+    assert!(r["cell"].as_str().unwrap().contains("program.handle(event, &mut |o| sent.push(o))"), "{r}");
 }
 
 /// A struct with no input or topic: no kind fits, the plain cell runs it.
