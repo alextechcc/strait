@@ -227,7 +227,7 @@ fn parse_items(ts: TokenStream) -> R<Program> {
     }
     let lines = p.file_docs.borrow();
     let doc = (!lines.is_empty()).then(|| lines.join("\n"));
-    Ok(Program { items, doc, silences: Vec::new() })
+    Ok(Program { items, doc, silences: Vec::new(), parts: Vec::new() })
 }
 
 /// Parses a program from its text. `//` comments are dropped by the Rust tokenizer, except
@@ -516,6 +516,42 @@ impl Parser {
     fn item(&mut self) -> R<Item> {
         let start = self.span();
         if self.eat_word("include") {
+            // `include ["a.graph", "b.graph"]`: the files, read as one file
+            if self.group(Delimiter::Bracket) {
+                let (ts, gspan, _) = self.take_group();
+                let mut files = Vec::new();
+                let mut expect_name = true;
+                for t in ts {
+                    match (&t, expect_name) {
+                        (TokenTree::Literal(l), true) => match text_literal(&l.to_string(), l.span())? {
+                            Some(f) => {
+                                files.push((f, l.span()));
+                                expect_name = false;
+                            }
+                            None => return err(l.span(), "`include [ … ]` lists file names in double quotes"),
+                        },
+                        (TokenTree::Punct(p), false) if p.as_char() == ',' => expect_name = true,
+                        _ => return err(t.span(), "`include [ … ]` lists file names in double quotes, parted by `,`"),
+                    }
+                }
+                if files.is_empty() {
+                    return err(gspan, "`include [ … ]` lists at least one file name");
+                }
+                let (file, file_span) = files.remove(0);
+                let as_name = if self.eat_word("as") {
+                    Some(self.name("the name after `as`")?)
+                } else {
+                    None
+                };
+                let span = join(start, self.end_item("`include`")?);
+                return Ok(Item::Include(Include {
+                    file,
+                    file_span,
+                    more: files,
+                    as_name,
+                    span,
+                }));
+            }
             let (file, file_span) = match self.tok(0) {
                 Some(TokenTree::Literal(l)) => {
                     let s = l.to_string();
@@ -547,6 +583,7 @@ impl Parser {
             return Ok(Item::Include(Include {
                 file,
                 file_span,
+                more: Vec::new(),
                 as_name,
                 span,
             }));

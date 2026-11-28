@@ -5,4 +5,5 @@ mod error_corpus;
 mod examples;
 mod layout;
 mod run;
+mod tuning;
 mod targets_compare;

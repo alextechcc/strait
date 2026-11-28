@@ -20,14 +20,17 @@ It states the sets of numbers as patterns (`Int: Rational: % 1 == 0;`, with the 
 each sized one), and the default module's rule, `Sound`: every struct written in a program
 has a `type` that is `true` when it has one ([Rules](../for/rules.md)).
 
-The program comes in as the file `main.graph`, one struct:
+The program comes in as two files read as one, `main.graph` and its tuning file
+`tuning.graph`, one struct:
 
 ```text
-include "main.graph" as main;
+include ["main.graph", "tuning.graph"] as main;
 ```
 
 `main.app` is the program's `app`, the very value the program has: nothing is worked out
-twice. The **postlude** reads the program through `main` and says how it is to be made, as
+twice. `main.graph` is the program being compiled; `tuning.graph` is more statements of it,
+which say how it is made, where a host was given one ([A tuning
+file](../rust/what-the-compiler-makes.md#a-tuning-file)). The **postlude** reads the program through `main` and says how it is to be made, as
 data the Rust generator obeys. Its parts are fields of one struct, `postlude`, so a program
 sees two names from it, `main` and `postlude`, and its own name of either spelling hides the
 library's. The first part is the choice of how a struct Rust runs keeps its steps, which a

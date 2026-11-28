@@ -1330,6 +1330,35 @@ fn s13_the_errors_the_page_prints() {
     assert!(seen >= 4, "the page prints its errors ({seen})");
 }
 
+/// Rust, "A tuning file": the program and its tuning file build together, the tuning file's
+/// setting narrows the program's `App`; the contradiction prints the error the page prints;
+/// a field of what the program means is warned about.
+#[test]
+fn s12_a_tuning_file() {
+    use graph_compiler::book::include::Files;
+    let blocks = code_blocks(&page("rust/what-the-compiler-makes.md"));
+    let at = blocks.iter().position(|(_, t)| t.starts_with("// app.graph: what the program means")).expect("the page's app");
+    let given = |tuning: &str| {
+        let v: Vec<(&'static str, &'static str)> = vec![("tuning.graph", &*Box::leak(tuning.to_string().into_boxed_str()))];
+        Files::Given(Box::leak(v.into_boxed_slice()))
+    };
+    let (app, tuning) = (&blocks[at].1, &blocks[at + 1].1);
+    let p = source(app).files(given(tuning)).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.show("App.build.memoize").unwrap(), "Recompute");
+    // the contradiction, as the page prints it
+    let (app, tuning, printed) = (&blocks[at + 2].1, &blocks[at + 3].1, &blocks[at + 4].1);
+    let e = match source(app).files(given(tuning)).evaluate() {
+        Ok(_) => panic!("builds"),
+        Err(e) => e,
+    };
+    assert_eq!(e.render(Some("app.graph"), Some(app)).trim_end(), printed.trim_end());
+    // the warning: the first line is the program, the second the tuning file
+    let lint = &blocks[at + 5].1;
+    let (app, tuning) = lint.split_once('\n').unwrap();
+    let p = source(app).files(given(tuning)).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert!(p.warnings().iter().any(|w| w.code == "W-TUNING-MEANING"), "{lint}");
+}
+
 // ---------------------------------------------------------------- the pages of the book
 
 /// The book's directory of pages, `book/src`.

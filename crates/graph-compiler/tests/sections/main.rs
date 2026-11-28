@@ -38,6 +38,7 @@ mod s09_operator_families;
 mod s09_operators;
 mod s10_library;
 mod s10_library_edge_cases;
+mod tuning;
 mod s10_list_shapes;
 mod s10_view;
 mod s11_units;

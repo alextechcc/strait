@@ -170,6 +170,7 @@ pub fn outline(src: &str, files: Files) -> Result<Outline, String> {
     // what names Rust items changes nothing a definition says
     let program = ast::Program {
         silences: program.silences,
+        parts: program.parts,
         items: program
             .items
             .into_iter()

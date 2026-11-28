@@ -5820,7 +5820,7 @@ program without a page. (b) A library widens the postlude's passes (question 47'
 **Recommendation: (a) now, (b) once question 47 is decided**, with the checker of the passes'
 output (DESIGN_OPTIMIZER.md section 3) guarding what a library's pass may say.
 
-## 113. Refining a struct's `build` from another file (raised 2026-11-27 with question 79's memoize; decided (c) the same day)
+## 113. Refining a struct's `build` from another file (raised 2026-11-27 with question 79's memoize; decided (c) the same day; built)
 
 **What it is.** The designer: "write your whole app, and then later, refine your types to
 include these memoize as a profile driven optimizer would emit". Statements about one name
@@ -5853,7 +5853,12 @@ scope rule), and (b) if question 47 is decided that way.
 
 **Decided 2026-11-27 (the designer): (c), "for now".** The root reads a tuning file as more
 statements of `main.graph`, so its path conditions narrow the program's own definitions with
-no new scope rule. Being built (agent `tuning-file`).
+no new scope rule. **Built** (branch `tuning-file`): the root says `include ["main.graph",
+"tuning.graph"] as main;` (`include [a, b]` reads any files as one file); a host says where
+the program's `tuning.graph` is (`cargo graph --tuning <file>`, a notebook's tab of that
+name, a file given by that name), and `graph!` lists its files itself. A tuning file that
+narrows more than a setting (`postlude.properties`) is warned about, `W-TUNING-MEANING`.
+IMPLEMENTATION_LOG, "A program's tuning file".
 
 ## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize)
 
