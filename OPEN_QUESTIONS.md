@@ -5717,7 +5717,10 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
 `sqrt`, π, e, `sin`, `C64`, `Interval`, `F64Interval`, `Decimal`'s Rust form
 (`rust_decimal`), the `Places` Rust form (an integer of hundredths), `Float64` from Rust (7).
 
-## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5)
+## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28)
+
+**Decided (the designer):** "the evaluator can use rust types which perfectly match any of the primitives, like, f32, f64, i32, any of the primitives are fair game if they reflect the same set." Wider than option (b): any Rust primitive whose set and operations match the written definition exactly; agreement tests check them. Recorded in CLAUDE.md.
+
 
 **What it is.** Since numbers stage 1, `F64` is a prelude struct and its operators are
 written in the prelude as IEEE 754 says: `a + b` is the exact sum of what the two hold, put
