@@ -29,6 +29,12 @@ Work that is decided and waiting to be built. Open design questions go in
   None }` (an event, `None`, or a list); the library keeps `out_events: [..send, ..history[1].
   out_events]`, read-only. Growing at the front is then true by construction (no error case).
   `send` is present only when written (as `on_removed`), so an unwritten `send` is not its set.
+- **Final names (designer, same day): `receive` / `send`, `received` / `sent`.** A thing writes
+  `receive: SetTarget | Reading` (the kinds it hears; the input: the runtime narrows it to one event
+  each step; before any event it is `None`, so start values go in a `None =>` arm — answers
+  question 122) and `send` (this step's event, `None`, or a list). The library keeps `received`
+  and `sent`, newest first, read-only. Supersedes `in_events` / `out_events` above. Elements narrow
+  `receive` to say which browser events they hear (`receive: Change | (KeyDown: { key: "Enter" })`).
 - `Recurrence` stays the general step-by-step value over any list (the designer: it should be
   over anything); `HandleEvents` is written in the library on it (`steps` is `in_events`). Rename
   `steps` → `in_events` and `out` → `out_events` wherever a thing handles events (examples, book,
