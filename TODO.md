@@ -3,6 +3,27 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
+## HandleEvents: one type for things that handle events (designer, 2026-11-28; build with the out lists below, after ev2-todo)
+
+- A thing that handles events is a `HandleEvents`: `in_events` (the list nobody narrows: what is
+  sent to it, newest first), `out_events` (the list it computes: what it sends, newest first),
+  and `history` (`history[1]` is the thing one event ago). Both lists only grow at the front.
+  ```graph
+  Thermostat: HandleEvents: {
+      in_events:  [SetTarget | Reading; _],
+      temp:       [r for r: Reading in in_events][0].celsius ?? 20,
+      hot:        temp > 30,
+      out_events: match [history[1].hot, hot] {
+          [false, true] => [TooHot: { to: pager }, ..history[1].out_events],
+          _             => history[1].out_events,
+      },
+  };
+  ```
+- `Recurrence` stays the general step-by-step value over any list (the designer: it should be
+  over anything); `HandleEvents` is written in the library on it (`steps` is `in_events`). Rename
+  `steps` → `in_events` and `out` → `out_events` wherever a thing handles events (examples, book,
+  DESIGN_EVENTS, generator, runtime — found by structure, never by the names).
+
 ## Out lists, and callbacks for what goes outside (designer, 2026-11-28; build after ev2-match and ev2-todo)
 
 - **Out is a computed event list, the mirror of In.** In: a list of events nobody narrows (the
