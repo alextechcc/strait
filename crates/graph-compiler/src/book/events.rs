@@ -1471,12 +1471,16 @@ fn walk(
             ins.finding = if looking { series } else { None };
         }
         let r = w.statements(ev);
+        let mut waited = false;
         if let Some(ins) = ev.ins.as_mut() {
             ins.finding = None;
+            waited = !ins.waiting.is_empty();
             ins.forget_waiting();
         }
         r?;
-        if !looking {
+        // (nothing waited: nothing read a value before it was given its past, so this walk
+        // is the program as it is)
+        if !looking || !waited {
             return Ok((w.ons, w.found));
         }
         let gave = ev.ins.as_ref().map_or(0, |i| i.pasts.len()) > before;
