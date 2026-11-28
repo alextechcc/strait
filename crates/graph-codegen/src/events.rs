@@ -4278,7 +4278,16 @@ impl<'a> L<'a> {
                 quote!(let #p = e; #(#b)*)
             }
         } else {
-            let arms = arms.iter().map(|(p, b)| arm_code(p, b));
+            // arms that do the same and bind nothing are one (`In::Counter(_) | In::Panel(Press)`)
+            let mut joined: Vec<(TokenStream, Vec<TokenStream>)> = Vec::new();
+            for (p, b) in arms.iter() {
+                let text: String = b.iter().map(|x| x.to_string()).collect();
+                match joined.last_mut() {
+                    Some((q, c)) if binds_nothing(p) && binds_nothing(q) && c.iter().map(|x| x.to_string()).collect::<String>() == text => *q = quote!(#q | #p),
+                    _ => joined.push((p.clone(), b.clone())),
+                }
+            }
+            let arms = joined.iter().map(|(p, b)| arm_code(p, b));
             quote!(match e { #(#arms)* })
         };
         let all_code: TokenStream = quote!(#body #(#looks)*);
@@ -4373,6 +4382,15 @@ impl<'a> L<'a> {
             }
         })
     }
+}
+
+/// Whether a pattern names nothing: only `_`, paths and unit structs (`In::Panel(Press)`).
+fn binds_nothing(p: &TokenStream) -> bool {
+    p.clone().into_iter().all(|t| match t {
+        TokenTree::Ident(i) => i.to_string().chars().next().is_some_and(char::is_uppercase),
+        TokenTree::Group(g) => binds_nothing(&g.stream()),
+        _ => true,
+    })
 }
 
 /// `ts` as an operand of a comparison or a `!`: in parentheses when it is an operation of its
