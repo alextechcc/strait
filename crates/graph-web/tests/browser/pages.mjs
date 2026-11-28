@@ -11,8 +11,7 @@
 //   into the page in the tab does the same for `count`;
 // - its export's inputs are `name` and `count`, nothing more: no `page.name`, `page_name`
 //   or `page_count` anywhere, and the runner takes nothing besides the program's inputs;
-// - TodoMVC: a todo added and ticked in the cell's page (a page on events: the Application
-//   tab runs generated Rust, which has no events yet);
+// - TodoMVC: a todo added and ticked in its page, the Application tab's (a page on events);
 // - the runner's Rust section holds no input control and no output value; nothing throws.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -78,17 +77,18 @@ const rustHoldsNoValues = page => page.evaluate(() => {
   await ctx.close();
 }
 
-// ---- TodoMVC: clicked in the cell (a page on events)
+// ---- TodoMVC: clicked in the Application tab's page (a page on events)
 {
   const { ctx, page, errors, until } = await open();
   await page.selectOption("#examples", "todomvc");
-  const cellFrame = () => page.locator("#cells .cell:has(iframe.page)").last().frameLocator("iframe.page");
-  check(await until(async () => await cellFrame().locator("#todoapp").count() === 1, 240000), "todomvc: the page is shown in its cell");
+  await page.click("#rnopen");
+  const cellFrame = () => page.frameLocator("#evpage iframe.page");
+  check(await until(async () => await cellFrame().locator("#todoapp").count() === 1, 240000), "todomvc: the page is shown in the Application tab");
   const add = async (frame, words) => { const box = frame().locator("form input:not([type=checkbox])").first(); await box.fill(words); await box.press("Enter"); };
   await add(cellFrame, "Milk");
-  check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText())), "todomvc: a todo added in the cell's page");
+  check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText())), "todomvc: a todo added in the page");
   await cellFrame().locator("#todo-list li input[type=checkbox]").first().click();
-  check(await until(async () => await cellFrame().locator("#todo-list li.tm-done").count() === 1), "todomvc: a todo ticked in the cell's page");
+  check(await until(async () => await cellFrame().locator("#todo-list li.tm-done").count() === 1), "todomvc: a todo ticked in the page");
   check(await rustHoldsNoValues(page), "todomvc: the runner's Rust section holds no input control and no output value");
   check(errors.length === 0, `todomvc: nothing throws ${JSON.stringify(errors)}`);
   await ctx.close();

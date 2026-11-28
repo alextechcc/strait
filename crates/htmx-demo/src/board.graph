@@ -98,7 +98,7 @@ first_words: ["Write the page as structs", "Run it on events", "Open it in two w
 order_step: {
     before: { order: [Int32; _], made: Int32 },
     move:   Add | Up | Delete,
-    after:  match move {
+    after: match move {
         adding: Add => match adding.value.trim {
             ""    => before,
             typed => { order: [..before.order, before.made], made: before.made + 1 },
