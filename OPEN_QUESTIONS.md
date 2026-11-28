@@ -2084,7 +2084,7 @@ against what they replace. Decide then whether `Self` stays a provided name of i
 
 ---
 
-## 70. The default module's rule: how it is attached (decided 2026-11-23)
+## 70. The default module's rule: how it is attached (decided 2026-11-23; replaced 2026-11-28, see question 111)
 
 **What it is about.** Types are data: a struct type says what its values must be in a Bool
 field `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`), and one rule, written in the
@@ -4040,6 +4040,12 @@ optimizer agent, DESIGN_OPTIMIZER.md):
   the Rust outputs, and a user's own field called `memoize` must not be misread; say how.
 - **Names:** `depth` is the designer's; LRU caches usually say `capacity`. `PositiveInt` is not
   in the prelude yet (`Int: > 0`).
+- **Names in `build` (designer, 2026-11-28):** `rust` is the Rust type that holds a set's values
+  (`Int32.build.rust: "i32"`, `Cents.build.rust: "i64"`; replaces `export Int32 = i32`; the
+  evaluator may compute with that primitive where the set is exactly its set, see CLAUDE.md),
+  `visible: true` is visibility to Rust (replacing the earlier `build.rust: Visible`), `memoize`
+  is independent of types: any definition's results kept per value or in an LRU table keyed by its
+  given fields (`fib.build.memoize: LRU: { capacity: 1000 }`), `parallel` as designed.
 - **Decided (designer, same day): `export` goes; the group is called `build`.** "yes do this, get
   rid of export, do visibility as a setting, and yes build is good". Every implementation setting
   sits under one field `build` (not `optim`): `memoize`, `parallel`, the Rust type that keeps a
@@ -4804,7 +4810,37 @@ id: Id }` names the things. Book: Structs, "Sameness and brands" and "Identity".
 
 ---
 
-## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type`?
+## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type` (decided 2026-11-28: `.reify` and `.reflect` from the default rule)
+
+**Decided (designer, 2026-11-28).** Neither `.type` nor a `shape` struct.
+`graphlang.graph`, the struct holding the prelude, the program and the postlude, states of
+every value it holds, at any depth, that it has two fields (a rule is just such a statement;
+question 111), in the standard direction of the words (3-Lisp,
+normalization by evaluation):
+
+- `Ev.reify`: set → data, the set's description in the set-theory forms (`{ any_of }`,
+  `{ all_of }`, `{ field, is }`, `{ test }`, `{ ref }`, …; see the "Programs as Data"
+  design page);
+- `d.reflect`: data → set, the set a description means (a form is matched by its `id`,
+  never by its field names).
+
+The work under them is one piece only the compiler provides, listed in the prelude's
+section for such things; the fields are written in the prelude. `type` keeps its meaning
+(see `Sound` below). As with `build` (question 115),
+the names are taken: a struct cannot have its own field `reify` or `reflect`. They replace
+the `shape` proposal and can take over `Only`'s `of`, the `notation` list of `data` and
+`by_fields`, and a `repr` derive; whether they also replace `graph` (the one provided field
+left) is open.
+
+**`Sound` goes (designer, the same day).** `type: lo <= hi` put the check part of a type's
+description into the value as a field that could only ever read `true`; the check now lives
+in `Span.reify` (a `{ test }` form), the condition is written `lo <= hi: true` (the book
+already said both refuse the same values), and "is this a Span?" is `x is Span`. Dropping it
+also removes a rule over the spelling `"type"` in the default rule and the evaluator's
+lookup of `Sound` by name (CLAUDE.md), takes `type` out of `for` walks, and frees `type` as
+an ordinary name (`html.graph`'s `type_`). There is no single module rule: `reify` and
+`reflect` come from `graphlang.graph`'s statements about what it holds, as any struct may
+state things about the structs it holds (question 111). Not built. The text below is the question as it was asked.
 
 *(Since question 95 was decided, 2026-11-28, a field nobody narrows holds its set: what this
 question says about fields that "cannot hold a set today" is about the book before that; the
@@ -5717,7 +5753,10 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
 `sqrt`, π, e, `sin`, `C64`, `Interval`, `F64Interval`, `Decimal`'s Rust form
 (`rust_decimal`), the `Places` Rust form (an integer of hundredths), `Float64` from Rust (7).
 
-## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5)
+## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28)
+
+**Decided (the designer):** "the evaluator can use rust types which perfectly match any of the primitives, like, f32, f64, i32, any of the primitives are fair game if they reflect the same set." Wider than option (b): any Rust primitive whose set and operations match the written definition exactly; agreement tests check them. Recorded in CLAUDE.md.
+
 
 **What it is.** Since numbers stage 1, `F64` is a prelude struct and its operators are
 written in the prelude as IEEE 754 says: `a + b` is the exact sum of what the two hold, put
@@ -5817,7 +5856,15 @@ way (syntax question K).
 
 **Recommendation: (a).** Built: `main`, `postlude`; the lint is not built yet.
 
-## 111. The default rule (`Sound`) is found by its name: say it on the include instead? (raised 2026-11-27)
+## 111. The default rule (`Sound`) is found by its name: say it on the include instead? (raised 2026-11-27; answered 2026-11-28: no single rule)
+
+**Answered by the designer, 2026-11-28: there is no single module rule.** A rule is a
+statement a struct makes about the structs it holds, at any depth: that they are already
+refined to have those properties. `graphlang.graph` (the prelude, the program as
+`main.graph`, the postlude) is a struct like any other, so its statements about what it
+holds reach every value of the program; that is how inherent fields such as `reify` and
+`reflect` (question 93) are added. Nothing is attached to an include and nothing is found by
+name: `module_rule` and the "default module's rule" go, and `Sound` goes with question 93.
 
 **What it is.** The evaluator gives every struct of the program the rule the prelude calls
 `Sound` (`eval.rs`, `module_rule`, by the name). CLAUDE.md now says no rule of the core may

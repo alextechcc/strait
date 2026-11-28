@@ -14,21 +14,22 @@
 == todos
     page → browser: [{"command":"Insert","at":[{"place":0}],"html":"\u003cdiv>\u003cform onsubmit>\u003cinput name=\"title\" placeholder=\"What needs doing?\">\u003c/form>\u003cul>\u003c/ul>\u003cp>0 left\u003c/p>\u003c/div>"}]
   submit (page.view.view.body[0].onsubmit): { to: page.view, value: "milk" }
-    page → browser: [{"command":"Insert","at":[{"place":0},{"place":1},{"place":0}],"html":"\u003cli data-key=\"0\">\u003cinput onclick type=\"checkbox\">\u003cspan>milk\u003c/span>\u003cbutton onclick>×\u003c/button>\u003c/li>"}]
+    page → browser: [{"command":"Insert","at":[{"place":0},{"place":1},{"place":0}],"html":"\u003cli data-key=\"6\">\u003cinput onclick type=\"checkbox\">\u003cspan>milk\u003c/span>\u003cbutton onclick>×\u003c/button>\u003c/li>"}]
     page → browser: [{"command":"SetText","at":[{"place":0},{"place":2},{"place":0}],"text":"1 left"}]
   submit (page.view.view.body[0].onsubmit): { to: page.view, value: "eggs" }
-    page → browser: [{"command":"Insert","at":[{"place":0},{"place":1},{"place":1}],"html":"\u003cli data-key=\"1\">\u003cinput onclick type=\"checkbox\">\u003cspan>eggs\u003c/span>\u003cbutton onclick>×\u003c/button>\u003c/li>"}]
+    page → browser: [{"command":"Insert","at":[{"place":0},{"place":1},{"place":1}],"html":"\u003cli data-key=\"16\">\u003cinput onclick type=\"checkbox\">\u003cspan>eggs\u003c/span>\u003cbutton onclick>×\u003c/button>\u003c/li>"}]
     page → browser: [{"command":"SetText","at":[{"place":0},{"place":2},{"place":0}],"text":"2 left"}]
   submit (page.view.view.body[0].onsubmit): { to: page.view, value: "tea" }
-    page → browser: [{"command":"Insert","at":[{"place":0},{"place":1},{"place":2}],"html":"\u003cli data-key=\"2\">\u003cinput onclick type=\"checkbox\">\u003cspan>tea\u003c/span>\u003cbutton onclick>×\u003c/button>\u003c/li>"}]
+    page → browser: [{"command":"Insert","at":[{"place":0},{"place":1},{"place":2}],"html":"\u003cli data-key=\"26\">\u003cinput onclick type=\"checkbox\">\u003cspan>tea\u003c/span>\u003cbutton onclick>×\u003c/button>\u003c/li>"}]
     page → browser: [{"command":"SetText","at":[{"place":0},{"place":2},{"place":0}],"text":"3 left"}]
+  todos.rows.keys = [6, 16, 26]
   click (page.view.view.body[1].body.shown[1].view.body[0].onclick): { to: page.view.view.body[1].body.shown[1] }
-    page → browser: [{"command":"SetAttribute","at":[{"place":0},{"place":1},{"key":"1"},{"place":0}],"name":"checked","value":true}]
+    page → browser: [{"command":"SetAttribute","at":[{"place":0},{"place":1},{"key":"16"},{"place":0}],"name":"checked","value":true}]
     page → browser: [{"command":"SetText","at":[{"place":0},{"place":2},{"place":0}],"text":"2 left"}]
   click (page.view.view.body[1].body.shown[0].view.body[2].onclick): { to: page.view.view.body[1].body.shown[0] }
-    page → browser: [{"command":"FadeOut","at":[{"place":0},{"place":1},{"key":"0"}],"ms":200}]
+    page → browser: [{"command":"FadeOut","at":[{"place":0},{"place":1},{"key":"6"}],"ms":200}]
     page → browser: [{"command":"SetText","at":[{"place":0},{"place":2},{"place":0}],"text":"1 left"}]
-  page: <div><form onsubmit><input name="title" placeholder="What needs doing?"></form><ul><li data-key="1"><input checked onclick type="checkbox"><span>eggs</span><button onclick>×</button></li><li data-key="2"><input onclick type="checkbox"><span>tea</span><button onclick>×</button></li></ul><p>1 left</p></div>
+  page: <div><form onsubmit><input name="title" placeholder="What needs doing?"></form><ul><li data-key="16"><input checked onclick type="checkbox"><span>eggs</span><button onclick>×</button></li><li data-key="26"><input onclick type="checkbox"><span>tea</span><button onclick>×</button></li></ul><p>1 left</p></div>
 == viewer
     page → browser: [{"command":"Insert","at":[{"place":0}],"html":"\u003cdiv>\u003cform onsubmit>\u003cinput name=\"path\" placeholder=\"a file\">\u003c/form>\u003cpre>\u003c/pre>\u003c/div>"}]
   submit (page.view.view.body[0].onsubmit): { to: page.view, value: "note.txt" }
@@ -37,17 +38,16 @@
   answered: ReadCompleted
     page → browser: [{"command":"SetText","at":[{"place":0},{"place":1},{"place":0}],"text":"hello"}]
   log:
-    host → Start: { to: "start" }
     page → Patch: { to: browser, changes: … }
-    host → AttributeChanged: { to: page, at: [{ place: 0 }, { place: 0 }], field: "onsubmit", old: None, new: true }
-    host → AttributeChanged: { to: page, at: [{ place: 0 }, { place: 0 }, { place: 0 }], field: "name", old: None, new: "path" }
-    host → AttributeChanged: { to: page, at: [{ place: 0 }, { place: 0 }, { place: 0 }], field: "placeholder", old: None, new: "a file" }
-    host → InsideChanged: { to: page, at: [{ place: 0 }, { place: 0 }, { place: 0 }], old: None, new: [] }
-    host → InsideChanged: { to: page, at: [{ place: 0 }, { place: 1 }], old: None, new: [] }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 0 }], part: "attribute", field: "onsubmit", of: true, old: None, new: true }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 0 }, { place: 0 }], part: "attribute", field: "name", of: "path", old: None, new: "path" }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 0 }, { place: 0 }], part: "attribute", field: "placeholder", of: "a file", old: None, new: "a file" }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 0 }, { place: 0 }], part: "inside", of: [], old: None, new: [] }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", of: [], old: None, new: [] }
     host → Open: { to: viewer, value: "note.txt" }
     viewer → Read: { to: files, path: "note.txt" }
-    host → InsideChanged: { to: page, at: [{ place: 0 }, { place: 1 }], old: [], new: ["loading note.txt"] }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", of: ["loading note.txt"], old: [], new: ["loading note.txt"] }
     page → Patch: { to: browser, changes: … }
     host → ReadCompleted: { to: viewer, request: { id: Read, path: "note.txt", to: { id: files } }, contents: "hello" }
-    host → InsideChanged: { to: page, at: [{ place: 0 }, { place: 1 }], old: ["loading note.txt"], new: ["hello"] }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", of: ["hello"], old: ["loading note.txt"], new: ["hello"] }
     page → Patch: { to: browser, changes: … }

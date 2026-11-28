@@ -1055,6 +1055,13 @@ impl Ev {
                 self.note_lengths(a, false);
                 self.note_lengths(b, false);
             }
+            // (`if a then false else true` is `not a`; `if a then true else false` is `a`)
+            Term::Select(a, x, y) if self.cx.term_const_bool(x) == Some(false) && self.cx.term_const_bool(y) == Some(true) => {
+                self.note_lengths(a, !truth)
+            }
+            Term::Select(a, x, y) if self.cx.term_const_bool(x) == Some(true) && self.cx.term_const_bool(y) == Some(false) => {
+                self.note_lengths(a, truth)
+            }
             Term::Prim(Op::Not, a) => self.note_lengths(a[0], !truth),
             Term::Prim(Op::Lt | Op::Le | Op::Eq, a) if self.cx.is_exact(a[0]) && self.cx.is_exact(a[1]) => {
                 self.arm_lengths.push((t, truth));

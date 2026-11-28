@@ -8,6 +8,10 @@
 //!
 //! Each program is a file (`tests/programs/events/`), which `graph!` includes; the test checks
 //! it is the target's `PROGRAM`, which the evaluator runs.
+//!
+//! The programs are written on `EventHandler` (`receive`, `send`, `received`, values watched
+//! with `Changed`); `evaluated` (at the end) also runs each program's steps on the evaluator
+//! alone, against the values they must give.
 
 use graph_compiler::book::events::{App as Evaluated, Sent};
 use std::fmt::Debug;
@@ -662,5 +666,234 @@ mod device {
         assert_eq!(go.len(), 2, "two pages: past 80 twice");
         // (what is kept differs in form: the generator counts the presses where the target
         // flips a `bool`, TODO "the generator")
+// ------------------------------------------------------------------ the evaluator alone
+
+/// Each program's steps on the evaluator alone (the generated side waits for the generator's
+/// lowering of `EventHandler`, branch he-rust), checked against what they must send and keep.
+mod evaluated {
+    use super::{same_value, texts, Evaluated, Sent, AFTER};
+
+    fn program(name: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/events").join(format!("{name}.graph"));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+
+    /// The program's app and what it sent at the start, and a step: an event into an input
+    /// by name (the input `AFTER`: the answer to the newest `After` sent), and what it sent.
+    struct Run {
+        app: Evaluated,
+        after: Option<Sent>,
+    }
+
+    impl Run {
+        fn new(src: &str) -> (Run, Vec<String>) {
+            let (app, first) = Evaluated::new(src).unwrap_or_else(|e| panic!("{e}"));
+            (Run { app, after: None }, texts(&first))
+        }
+        fn step(&mut self, input: &str, text: &str) -> Vec<String> {
+            let out = if input == AFTER {
+                let to = self.after.clone().expect("an `After` to answer");
+                self.app.reply(&to, text)
+            } else {
+                self.app.handle_into(input, text)
+            };
+            let out = out.unwrap_or_else(|e| panic!("{input} ← {text}: {e}"));
+            if let Some(a) = out.iter().rev().find(|x| x.kind() == "After") {
+                self.after = Some(a.clone());
+            }
+            texts(&out)
+        }
+        fn show(&mut self, expr: &str) -> String {
+            self.app.show(expr).unwrap_or_else(|e| panic!("{expr}: {e}"))
+        }
+    }
+
+    #[test]
+    fn counter() {
+        let (mut r, first) = Run::new(&program("counter"));
+        assert!(first.is_empty(), "{first:?}");
+        for _ in 0..3 {
+            assert!(r.step("counter", "OnClick").is_empty());
+        }
+        assert_eq!(r.show("counter.count"), "3");
+    }
+
+    #[test]
+    fn log() {
+        let (mut r, _) = Run::new(&program("log"));
+        for n in 0..103 {
+            r.step("notices", &format!("Notice: {{ text: \"n{n}\" }}"));
+        }
+        // past the hundred: the oldest leave
+        assert_eq!(r.show("[log.lines.len, log.lines[0], log.lines[99]]"), r#"[100, "n102", "n3"]"#);
+    }
+
+    #[test]
+    fn door() {
+        let src = program("door");
+        let (mut r, _) = Run::new(&src);
+        for (input, e) in [
+            ("front_door", "Push"),
+            ("back_door", "Lock"),
+            ("back_door", "Push"),
+            ("front_door", "Lock"),
+            ("front_door", "Push"),
+            ("back_door", "Unlock"),
+            ("front_door", "Unlock"),
+            ("front_door", "Lock"),
+        ] {
+            assert!(r.step(input, e).is_empty());
+        }
+        assert_eq!(r.show("[front_door.state, back_door.state, front_door.history[1].state]"), "[Locked, Closed, Closed]");
+        // the program's own `check`s hold (else it would not build)
+        assert!(Evaluated::new(&src.replace("check: Locked;", "check: Open;")).is_err());
+    }
+
+    #[test]
+    fn filter() {
+        let (mut r, _) = Run::new(&program("filter"));
+        for v in [30.0, 30.0, 10.0, -4.5, 0.25] {
+            r.step("kitchen", &format!("Reading: {{ value: {v:?}f64 }}"));
+        }
+        let near = |shown: String, want: f64| {
+            let v: f64 = shown.trim_end_matches("f64").parse().unwrap_or_else(|_| panic!("{shown}"));
+            assert!((v - want).abs() < 1e-9, "{v} is not {want}");
+        };
+        near(r.show("room.value"), 0.0368);
+        near(r.show("room.history[1].value"), -0.816);
+        assert!(same_value(&r.show("room.history[-1].value"), "20f64"));
+    }
+
+    #[test]
+    fn form() {
+        let (mut r, _) = Run::new(&program("form"));
+        for (input, t) in [("name", "A"), ("email", "a@b"), ("name", "Ann"), ("age", "7"), ("age", "")] {
+            r.step(input, &format!("Typed: {{ text: {t:?} }}"));
+        }
+        assert_eq!(r.show("[name.text, email.text, age.text]"), r#"["Ann", "a@b", ""]"#);
+    }
+
+    #[test]
+    fn viewer() {
+        let (mut r, first) = Run::new(&program("viewer"));
+        assert!(first.is_empty(), "{first:?}");
+        assert_eq!(r.step("viewer", "Load: { path: \"a.txt\" }"), vec!["Read: { to: files, path: \"a.txt\" }"]);
+        assert_eq!(r.show("viewer.shown"), r#""loading a.txt""#);
+        assert!(r.step("viewer", "ReadCompleted: { request: Read: { path: \"a.txt\" }, contents: \"hi\" }").is_empty());
+        assert_eq!(r.show("viewer.shown"), r#""hi""#);
+        assert_eq!(r.step("viewer", "Load: { path: \"b\" }"), vec!["Read: { to: files, path: \"b\" }"]);
+        r.step("viewer", "ReadFailed: { request: Read: { path: \"b\" }, error: \"gone\" }");
+        assert_eq!(r.show("viewer.shown"), r#""could not read: gone""#);
+        // a `Read` is not among what the viewer hears
+        let e = r.app.handle_into("viewer", "Read: { path: \"c\" }").unwrap_err();
+        assert_eq!(e.code, "E-EVENTS-REFUSED", "{e}");
+    }
+
+    #[test]
+    fn http() {
+        let (mut r, _) = Run::new(&format!("{}client: Entity: {{ id }};\n", program("http")));
+        for path in ["/a", ""] {
+            let out = r.step("http", &format!("Request: {{ conn: client, method: \"GET\", path: {path:?} }}"));
+            assert_eq!(out, vec![format!("Reply: {{ to: client, status: 200, body: \"hello {path}\" }}")]);
+        }
+    }
+
+    #[test]
+    fn timer() {
+        let (mut r, first) = Run::new(&program("timer"));
+        // closed at the first look
+        assert_eq!(first, vec!["StopTimer: { to: clock }"]);
+        let start = vec!["StartTimer: { to: clock, every_ms: 1000 }".to_string()];
+        let stop = vec!["StopTimer: { to: clock }".to_string()];
+        let none: Vec<String> = vec![];
+        for (input, e, sent) in [
+            ("garage", "Push", &start),
+            ("timer", "Tick", &none),
+            ("garage", "Lock", &none),
+            ("timer", "Tick", &none),
+            ("garage", "Push", &stop),
+            ("garage", "Lock", &none),
+            ("garage", "Push", &none),
+            ("garage", "Unlock", &stop),
+            ("garage", "Push", &start),
+        ] {
+            assert_eq!(&r.step(input, e), sent, "{input} ← {e}");
+        }
+        // two ticks, and six changes of the state, the first look among them
+        assert_eq!(r.show("[garage.state, timer.received.len]"), "[Open, 8]");
+    }
+
+    #[test]
+    fn alarm() {
+        let (mut r, first) = Run::new(&program("alarm"));
+        assert_eq!(first, vec!["Cooled: { to: pager }"]);
+        let reading = |r: &mut Run, v: f64| r.step("kitchen", &format!("Reading: {{ value: {v:?}f64 }}"));
+        assert!(reading(&mut r, 30.0).is_empty());
+        assert_eq!(reading(&mut r, 38.0), vec!["TooHot: { to: pager }"]);
+        assert!(reading(&mut r, 46.0).is_empty());
+        assert_eq!(reading(&mut r, 26.0), vec!["Cooled: { to: pager }"]);
+        r.step("front_door", "Push");
+        r.step("front_door", "Unlock");
+        r.step("front_door", "Push");
+        r.step("notices", "DoorMoved: { old: None, new: Locked }");
+        r.step("front_door", "Lock");
+        assert_eq!(reading(&mut r, 31.0), vec!["TooHot: { to: pager }"]);
+        assert_eq!(
+            r.show("[[m.old, m.new] for m in log.moves.reversed]"),
+            "[[None, Closed], [Closed, Open], [Open, Closed], [None, Locked], [Closed, Locked]]"
+        );
+    }
+
+    #[test]
+    fn router() {
+        let (mut r, _) = Run::new(&program("router"));
+        assert_eq!(r.step("incoming", "Alarm: { level: 3 }"), vec!["Alarm: { to: pager, level: 3 }"]);
+        assert!(r.step("incoming", "Reading: { room: hall, celsius: 21 }").is_empty());
+        assert!(r.step("incoming", "Reading: { room: kitchen, celsius: 19 }").is_empty());
+        assert_eq!(r.step("incoming", "Reading: { room: pager, celsius: 30 }").len(), 1);
+        assert!(r.step("incoming", "Note: { text: \"hi\" }").is_empty());
+        assert!(r.step("kitchen", "Reading: { room: hall, celsius: 5 }").is_empty());
+        assert!(r.step("notices", "Note: { text: \"x\" }").is_empty());
+        assert_eq!(r.show("[kitchen.celsius, hall.celsius, noticed]"), "[5, 21, 2]");
+    }
+
+    #[test]
+    fn rates_at_most_and_in_groups_of() {
+        let (mut r, _) = Run::new(&program("search"));
+        let mut points = Vec::new();
+        for (x, t) in [(1, 0), (2, 20), (3, 49), (4, 50), (5, 80), (6, 101)] {
+            points.extend(r.step("pointer", &format!("Moved: {{ x: {x}, y: {x}, time_ms: {t} }}")));
+        }
+        assert_eq!(points, ["Point: { to: screen, x: 1, y: 1 }", "Point: { to: screen, x: 4, y: 4 }", "Point: { to: screen, x: 6, y: 6 }"]);
+        assert_eq!(r.show("follow.rate.fold.last"), "101");
+        let mut totals = Vec::new();
+        for c in [1, 2, 6, 4] {
+            totals.extend(r.step("readings", &format!("Reading: {{ celsius: {c} }}")));
+        }
+        assert_eq!(totals, ["Total: { to: log, celsius: 9 }"]);
+    }
+
+    #[test]
+    fn rates_quiet() {
+        let (mut r, _) = Run::new(&program("search"));
+        assert_eq!(r.step("typed", "Typed: { text: \"a\" }"), vec!["After: { to: clock, ms: 300 }"]);
+        assert_eq!(r.step("typed", "Typed: { text: \"ap\" }"), vec!["After: { to: clock, ms: 300 }"]);
+        assert_eq!(r.step(AFTER, "Tick"), vec!["Query: { to: finder, text: \"ap\" }"]);
+        // a second Tick settles nothing new
+        assert!(r.step(AFTER, "Tick").is_empty());
+    }
+
+    #[test]
+    fn todos() {
+        let (mut r, _) = Run::new(&program("todos"));
+        r.step("todos", "Add: { title: \"milk\" }");
+        r.step("todos", "Add: { title: \"eggs\" }");
+        r.app.handle("Toggle: { to: todos.rows.at[1] }").unwrap();
+        r.app.handle("Delete: { to: todos.rows.at[0] }").unwrap();
+        r.step("todos", "Add: { title: \"jam\" }");
+        r.step("todos → rows → 4", "Toggle");
+        assert_eq!(r.show("todos.rows.keys"), "[0, 1, 4]");
+        assert_eq!(r.show("[r.done for r in todos.rows.values]"), "[false, true, true]");
+        assert_eq!(r.show("[r.deleted for r in todos.rows.values]"), "[true, false, false]");
     }
 }

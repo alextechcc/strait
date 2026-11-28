@@ -2,8 +2,9 @@
 //
 // The program runs on events (book, "State: events in, events out"): the server hands it each
 // event a browser reports and sends every browser the commands that change the page. Each
-// item is a thing of its own (it hears its own `Toggle`); the board keeps the order of the
-// items, a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`). Rust hands in one more
+// item is a thing that handles events (an `EventHandler`: it hears its own `Toggle`); the
+// board keeps the order of the items, a `Recurrence` over the topic `moves` (`Add`, `Up` and
+// `Delete`). Rust hands in one more
 // event, into the topic `watching`: how many browsers are watching.
 
 include "../../graph-html/html.graph";
@@ -13,7 +14,8 @@ include "../../graph-html/html.graph";
 // by its number (`which`); they and `Add` go to the topic `moves`, which the board's order is
 // worked out from. (A topic, not `to: board`: an item's view that held the board would hold
 // the whole board, items and all, in each of its buttons.) `Toggle` goes to the item clicked:
-// it has no `to`, so it goes to the nearest thing around its button.
+// it has no `to`, so the page hands it to the nearest thing around its button that handles
+// events: the item.
 
 Add:    { id, value: Str };
 Up:     { id, which: Int32 };
@@ -40,14 +42,14 @@ moved: {
 };
 
 // ---- one item --------------------------------------------------------------------------
-// A thing: done when it was toggled an odd number of times. Its box for a note stays as it
-// is when the item moves (the browser moves the element itself).
+// A thing that handles events: done when it was toggled an odd number of times. Its box for
+// a note stays as it is when the item moves (the browser moves the element itself).
 
-Item: Component: {
-    steps: [Toggle; _],
-    n:     Int32,
-    words: Str,
-    done:  steps.len % 2 == 1,
+Item: EventHandler: Component: {
+    receive: Toggle,
+    n:       Int32,
+    words:   Str,
+    done:    received.len % 2 == 1,
     view: li: {
         id:    f"item-{n}",
         class: "list-row items-center",

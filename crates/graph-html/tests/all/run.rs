@@ -57,16 +57,16 @@ fn report(run: &mut Running, page: &mut Dom, e: BrowserEvent) -> (String, Vec<Co
 const COUNTER: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: Component: { steps: [OnClick | Increment; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: EventHandler: Component: { receive: OnClick | Increment, count: received.len, view: button: { onclick: OnClick, body: f"{count}" } };
 counter: Counter: { id };
-panel: Component: {
+panel: EventHandler: Component: {
     id,
-    steps: [OnClick; _],
-    plus:  EventMapping: { each: steps, send: Increment: { to: counter } },
-    view:  button: { onclick: OnClick, body: "+1" },
+    receive: OnClick,
+    send:    match receive { _: OnClick => Increment: { to: counter }, _ => None },
+    view:    button: { onclick: OnClick, body: "+1" },
 };
 Typed: { id, value: Str };
-Field: Component: { steps: [Typed; _], typed: steps[0].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
+Field: EventHandler: Component: { receive: Typed, typed: received[0].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
 name: Field: { id };
 page: BrowserPage: { id, view: div: { body: [counter, panel, name] } };
 "#;
@@ -110,21 +110,21 @@ Add:    { id, value: Str };
 Toggle: { id };
 Delete: { id };
 
-Row: Component: {
-    steps:   [Toggle | Delete; _],
+Row: EventHandler: Component: {
+    receive:   Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in steps].len % 2 == 1,
-    deleted: steps is [.., _: Delete, ..],
+    done:    [t for t: Toggle in received].len % 2 == 1,
+    deleted: received is [.., _: Delete, ..],
     view:    li: { on_removed: FadeOut: { ms: 200 }, body: [
         input: { type_: "checkbox", checked: done, onclick: Toggle },
         span: { body: title },
         button: { onclick: Delete, body: "x" },
     ] },
 };
-Todos: Component: {
-    steps: [Add; _],
+Todos: EventHandler: Component: {
+    receive: Add,
     // (not `a`: with html.graph, `a` is the link element, and a pattern naming it tests for it)
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in steps.reversed] },
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in received.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [
         form: { onsubmit: Add, body: input: { name: "title" } },

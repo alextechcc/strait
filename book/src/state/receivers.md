@@ -1,4 +1,4 @@
-# Inputs and topics
+# Handlers and topics
 
 ## Events and where they go
 
@@ -19,32 +19,78 @@ Where an event goes is an **address**: a thing (into its input), or a list of ev
 Address: Entity | [Event; _];
 ```
 
-## Inputs
+## A thing that handles events
 
-A list of events that nothing narrows, on a thing the program makes, is that thing's
-**input**: every event sent to it, newest first, each with its `place`. Rust hands events into
-inputs, and events sent inside the program go into the input of the thing they are sent to.
-Nothing subscribes and nothing delivers.
+One type handles events: `EventHandler`, written in the library. A thing writes `receive`,
+the kinds of event it hears, as a set (`receive: SetTarget | Reading`), and the library keeps
+the rest:
+
+```graph
+// (its rates, `rates`, `rate` and `steps`, are on the next page)
+EventHandler: h: {
+    received: [Event; _],
+    receive:  _,
+    sent:     match [x for "send": x in h] {
+        []           => [],
+        [many: List] => [..many, ..(history[1].sent ?? [])],
+        [None]       => history[1].sent ?? [],
+        [one]        => [one, ..(history[1].sent ?? [])],
+    },
+    history:  [{
+        ..h,
+        steps:    ^steps[k..],
+        received: match rates { [[], [], []] => ^steps[k..], _ => ^received },
+    } for k in 0..steps.len + 1],
+};
+```
+
+- **`received`** is every event the thing heard, newest first, each with its `place`. Nobody
+  narrows it, so it is the thing's **input**: Rust hands events into it, and an event sent
+  inside the program to the thing goes into it. Nothing subscribes and nothing delivers.
+- **`receive`** is what it hears. Nobody narrows it to one value, so it is its set, the kinds
+  the thing writes. While the program runs, the runtime narrows it at each step to the event
+  the step is about, and before any event to `None`, so start values go in a `None =>` arm.
+- **`sent`** is every event it sent ([Sending](senders.md)), and **`history[1]`** the thing
+  one event ago ([Step by step](machines.md)).
 
 ```graph
 Typed: { id, text: Str };
-Field: { steps: [Typed; _], text: match steps { [t, ..] => t.text, [] => "" } };
+Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text, None => "" } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };
 ```
 
-Each field has its own input. `[t, ..]` is the newest event and the rest; `[]` is no event
-yet.
+Each field has its own input. At each step `receive` is the newest event, a `Typed`, and the
+field's text is what it says; before any, it is `None` and the text is empty.
 
-A thing with two such lists is sent to by naming the list: `to: door.pushes`
-(`OPEN_QUESTIONS.md` 102). An event that does not fit an input's list (an `Increment` sent to
-a counter whose input is `[OnClick; _]`) is refused, with the error `E-EVENTS-REFUSED`.
+By hand (a test, a `check:`), a handler is given what it received, newest first:
+`(Field: { received: [Typed: { text: "Anna" }, Typed: { text: "Ann" }] }).text` is `"Anna"`.
+
+An event that is not in what a thing hears (an `Increment` sent to a counter whose `receive`
+is `OnClick`) is refused, with the error `E-EVENTS-REFUSED`.
+
+## Only a handler takes events
+
+**An `id` is identity only.** A thing takes events only when it is narrowed by
+`EventHandler`; a plain struct with an id and a list of events in it takes nothing, and an
+event sent to it is the error `E-EVENTS-NOT-HANDLER`:
+
+```text
+Push: { id };
+door: { id, pushes: [Push; _] };   // an id and a list: no input
+
+app.handle(Push: { to: door })   → error[E-EVENTS-NOT-HANDLER]
+```
+
+What is sent to an `Entity` the program does not handle (`pager: Entity: { id }`, the
+library's `files`, `clock` and `browser`) goes outside, to the host
+([The outside world](the-outside-world.md)).
 
 ## Topics
 
-A list of events made at a statement is a **topic**: events sent to it go in, and any number
-of things read it.
+A list of events made at a statement, which nobody narrows, is a **topic**: events sent to it
+go in, and any number of things read it.
 
 ```graph
 Notice:  { id, text: Str };
@@ -53,4 +99,7 @@ log:     { lines: [n.text for n in notices[0..100]] };  // the newest hundred
 ```
 
 Newest first makes "the newest hundred" a slice from the front. Rust hands a sensor's
-readings into a topic the same way: `kitchen: [Reading; _];`.
+readings into a topic the same way, `kitchen: [Reading; _];`: the host adds to a topic by its
+name. A topic is a plain list: `log` reads it and takes no events. A handler that should take
+a step for each event a topic gains has its `received` narrowed to that list
+([Sending](senders.md)).

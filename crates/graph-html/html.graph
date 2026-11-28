@@ -674,18 +674,32 @@ Diff: { from: Shown | [], to: Shown,
 
 // ---- the page, on events (book, "State")
 // A page is sent once whole, when the program starts (or a browser connects), and after that
-// each part that can change asks for its own commands: an `EventOnChange` on each text, on each
-// attribute and on each keyed list, which looks at it at the end of each run. A watch's first
-// look (`old: None`) asks for nothing: the page's first `Insert` put the part in.
+// each part that can change asks for its own commands: the page watches each text, each
+// attribute and each keyed list (its `receive` holds a `Changed` for each, with `of` the
+// part's value, `at` where it is and `part` what kind of part it is). The runtime looks at
+// what it watches once an event and everything it caused are handled, and the page hears a
+// `Changed` for each part that changed. A part's first look (`old: None`) asks for nothing:
+// the page's first `Insert` put the part in.
 
-/// What the watch on a text of the page sends: where the text is, and it before and now.
-TextChanged: { id, at: Path, old: Str | None, new: Str };
-/// What the watch on an attribute of the page sends.
-AttributeChanged: { id, at: Path, field: Str, old: _, new: _ };
-/// What the watch on a keyed list of the page sends: the element its rows are in (`at`), how
-/// many nodes come before them there (`before`), and its rows before and now, each `[key,
-/// row as shown]` (the `pairs` of `keyed_rows`).
-KeyedChanged: { id, at: Path, before: Nat, old: _, new: _ };
+/// The commands of a part of the page, as one `Patch` to the browser; `None` for none.
+patch_of: { changes: List, patch: match changes { [] => None, many => Patch: { to: browser, changes: many } } };
+
+/// The commands for a part of the page that changed: `change`, a `Changed` the page heard
+/// (one of its `parts`, with `old` and `new`).
+part_changes: { change: _, changes: match change {
+    { part: "text", at: place_at, old: was, new: now } => (text_changes: { at: place_at, old: was, new: now }).changes,
+    { part: "attribute", at: place_at, field: which, old: was, new: now } => (attribute_change: {
+        at: place_at, field: which, old: was, new: now,
+    }).changes,
+    { part: "inside", at: place_at, old: was, new: now } => (inside_changes: { at: place_at, old: was, new: now }).changes,
+    { part: "keyed", at: place_at, before: count_before, old: was, new: now } => (keyed_changes: {
+        at:     place_at,
+        before: count_before,
+        old:    match was { None => None, rows => OrderedMap: { pairs: rows } },
+        new:    OrderedMap: { pairs: now },
+    }).changes,
+    _ => [],
+} };
 
 /// The parts of the nodes `nodes`, which sit inside the element at `at`: each node's.
 parts_of: {
@@ -705,13 +719,11 @@ node_parts: {
     at:   Path,
     node: _,
     parts: match node {
-        words: Str => [EventOnChange: { value: words, send: TextChanged: { at: ^at, old, new } }],
+        words: Str => [Changed: { of: words, at: ^at, part: "text" }],
         el: { element: Str } => [
             ..[
-                EventOnChange: {
-                    value: (attribute_value: { field, of: given }).value,
-                    send:  AttributeChanged: { at: ^at, field, old, new },
-                } for field: given in el,
+                Changed: { of: (attribute_value: { field, of: given }).value, at: ^at, part: "attribute", field: ^field }
+                for field: given in el,
                 keep in match field is NotAttr { true => [], false => [field] },
             ],
             ..(inside_parts: { at, members: (inside_members: { of: el }).members }).parts,
@@ -751,7 +763,7 @@ inside_parts: {
         [_, true]     => [inside_watch],
         _             => (members_parts: { at, members, start: 0 }).parts,
     },
-    inside_watch: EventOnChange: { value: (plain_nodes: { of: members }).plain, send: InsideChanged: { at: ^at, old, new } },
+    inside_watch: Changed: { of: (plain_nodes: { of: members }).plain, at: ^at, part: "inside" },
 };
 
 /// The parts of `members` inside the element at `at`, the first of them at place `start`:
@@ -760,7 +772,7 @@ inside_parts: {
 members_parts: { at: Path, members: List, start: Nat, parts: match members {
     [] => [],
     [rows_shown: keyed_rows, ..later] => [
-        keyed_parts: { at, before: start, pairs: rows_shown.pairs },
+        ..(keyed_parts: { at, before: start, pairs: rows_shown.pairs }).parts,
         ..(members_parts: { at, members: later, start: ^start + rows_shown.shown.len }).parts,
     ],
     [node, ..later] => [
@@ -770,31 +782,24 @@ members_parts: { at: Path, members: List, start: Nat, parts: match members {
 } };
 
 /// The parts of a keyed list whose rows sit inside the element at `at`, after `before` other
-/// nodes, `pairs` each `[key, row as shown]`: one `EventOnChange` on the rows, which asks
-/// `keyed_changes` when they change, and in `rows` the parts of each row, found by its key
-/// (`[..at, { key }]`), so a row put in or taken out moves no other row's watches.
+/// nodes, `pairs` each `[key, row as shown]`: one watch on the rows, for which the page asks
+/// `keyed_changes` when they change, then the parts of each row, found by its key (`[..at,
+/// { key }]`), so a row put in or taken out moves no other row's watches.
 keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
     rows_at: at,
     // (each row as a plain node: what the watch remembers holds no thing's own fields)
-    watch:   EventOnChange: {
-        value: [[row_key, (plain_node: { of: shown_row }).node] for [row_key, shown_row] in pairs],
-        send:  KeyedChanged: { at: ^at, before: ^before, old, new },
+    watch:   Changed: {
+        of:     [[row_key, (plain_node: { of: shown_row }).node] for [row_key, shown_row] in pairs],
+        at:     ^at,
+        before: ^before,
+        part:   "keyed",
     },
-    // (named by the key's text: a field's name is a text, and a key a number or a text, as
-    // a browser's `data-key` is)
-    named:   [[f"{row_key}", row_key, shown_row] for [row_key, shown_row] in pairs],
-    rows:    {
-        row_name: (node_parts: {
-            at:   [..rows_at, { key: row_key }],
-            node: (shown_of: { of: shown_row }).shown,
-        }).parts
-        for [row_name, row_key, shown_row] in named
-    },
+    parts:   [watch, ..[
+        part for [row_key, shown_row] in pairs,
+        part in (node_parts: { at: [..rows_at, { key: row_key }], node: (shown_of: { of: shown_row }).shown }).parts,
+    ]],
 };
 
-/// What the watch on what is inside an element sends: where the element is, and the nodes
-/// inside it before and now.
-InsideChanged: { id, at: Path, old: List | None, new: List };
 
 /// A thing the host made while running (a client, a tab), arriving as an id: a browser that
 /// connects is sent the whole page.
@@ -803,46 +808,33 @@ Connected: { id, conn: Id };
 connected: [Connected; _];
 
 /// A page shown in a browser (not `Page`: a program's own `page` is named `Page` in Rust):
-/// sent whole to the browser at the start (`Start`) and when one connects (`Connected`), then
-/// each of its parts asks for its own commands as it changes. A page is a thing (`page:
-/// BrowserPage: { id, view: … }`): what its parts' watches see goes into its input, `steps`.
-BrowserPage: {
+/// sent whole to the browser when the program starts (its first look, `receive` `None`) and
+/// when one connects (`joined`, stepping over `connected`); after that it watches each of
+/// its parts (`parts`, each a `Changed` with `of` narrowed) and sends the browser the commands
+/// of each that changed. A page is a thing: `page: BrowserPage: { id, view: … }`.
+BrowserPage: EventHandler: {
     // `view` is what is shown, not narrowed (`view: Shown` would make a new value of a thing
     // shown as the whole page, with ids of its own: `page → view → rows → 1`, not the rows
-    // of `todos`); a condition says it is HTML
-    view:   _,
-    (view is Shown): true,
-    steps:  [TextChanged | AttributeChanged | KeyedChanged | InsideChanged; _],
-    parts:  (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
-    whole:  Patch: { to: browser, changes: (Diff: { from: [], to: view }).changes },
-    first:  EventMapping: { each: start, send: whole },
-    joined: EventMapping: { each: connected, send: whole },
-    patch:  EventMapping: { each: steps, send: match (match event {
-        text: TextChanged => (text_changes: {
-            at:  text.at,
-            old: text.old,
-            new: text.new,
-        }).changes,
-        changed: AttributeChanged => (attribute_change: {
-            at:    changed.at,
-            field: changed.field,
-            old:   changed.old,
-            new:   changed.new,
-        }).changes,
-        listed: KeyedChanged => (keyed_changes: {
-            at:     listed.at,
-            before: listed.before,
-            old:    match listed.old { None => None, was => OrderedMap: { pairs: was } },
-            new:    OrderedMap: { pairs: listed.new },
-        }).changes,
-        inside: InsideChanged => (inside_changes: {
-            at:  inside.at,
-            old: inside.old,
-            new: inside.new,
-        }).changes,
-        _ => [],
-    }) { [] => None, changes => Patch: { to: browser, changes } } },
+    // of `todos`); `parts` and `whole` read it as HTML. (A condition `(view is Shown): true`
+    // is not written: a copy of the page one step ago, `history[1]`, read for `sent`, would
+    // hold `view` as given and the condition might not hold, TODO "a copy of a value with a
+    // condition on a field nobody narrows".)
+    view:    _,
+    parts:   (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
+    receive: in parts,
+    whole:   Patch: { to: browser, changes: (Diff: { from: [], to: view }).changes },
+    send:    match receive {
+        None       => whole,
+        c: Changed => (patch_of: { changes: (part_changes: { change: c }).changes }).patch,
+        _          => None,
+    },
+    joined:  EventHandler: { received: connected, send: match receive { None => None, _ => whole } },
 };
+
+// ---- the browser as a host (the Rust side)
+// (The `Host` declaration of the browser goes here: `browser: Host: { rust: …, things: …,
+// events: …, commands: … }`, the design's "Libraries" section. Built with the generator's
+// host traits.)
 
 // ---- the commands of each part ---------------------------------------------------------
 // Each part of a view that can change asks for its own commands, given its value before

@@ -1,9 +1,9 @@
 //! # Two counters on events
 //!
-//! Two counters, each a thing of its own with a "+1" and a "reset" button. A counter is a
-//! `Recurrence`: its count after an event follows from its count one step ago. The page is a
+//! Two counters, each a thing of its own with a "+1" and a "reset" button. A counter is an
+//! `EventHandler`: its count after an event follows from its count one step ago. The page is a
 //! `BrowserPage`: it sends the whole page at the start, then what changed, one command per
-//! part. (Book: State, "Recurrence" and "The page".)
+//! part. (Book: State, "A thing that handles events" and "The page".)
 //!
 //! ## The HTML library
 //!
@@ -13,17 +13,17 @@ include "../../../graph-html/html.graph";
 
 //! ## The events, and the counter
 //!
-//! A button holds the event a click sends. It has no `to`, so it goes into the input of the
-//! nearest thing around the button: the counter it is in.
+//! A button holds the event a click sends. It has no `to`, so the page hands it to the nearest
+//! thing around the button: the counter it is in.
 
 Inc:   { id };
 Reset: { id };
 
-Counter: Recurrence: Component: {
-    steps: [Inc | Reset; _],
-    count: match steps {
-        [_: Inc, ..] => [history[1].count + 1, 999].min,
-        _            => 0,  // a reset, or no step yet
+Counter: EventHandler: Component: {
+    receive: Inc | Reset,
+    count:   match receive {
+        _: Inc => [history[1].count + 1, 999].min,
+        _      => 0,  // a reset, or no event yet
     },
     view: div: {
         class: "counter",
@@ -37,7 +37,7 @@ Counter: Recurrence: Component: {
 
 //! ## Two counters, and the page
 //!
-//! Each counter has an id of its own, so each has its own input.
+//! Each counter has an id of its own, so each hears its own events.
 
 apples: Counter: { id };
 pears:  Counter: { id };
@@ -45,8 +45,8 @@ page:   BrowserPage: { id, view: div: { id: "app", body: [apples, pears] } };
 
 //! ## Steps by hand
 //!
-//! The kind holds the logic, so a test gives it its steps, newest first: two "+1", a reset,
-//! one more "+1" leave 1.
+//! The kind holds the logic, so a test gives it what it received, newest first: two "+1", a
+//! reset, one more "+1" leave 1.
 
-check: (Counter: { steps: [Inc, Reset, Inc, Inc] }).count;
+check: (Counter: { received: [Inc, Reset, Inc, Inc] }).count;
 check: 1;

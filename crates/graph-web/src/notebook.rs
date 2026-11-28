@@ -108,7 +108,7 @@ pub type Kept = std::collections::HashMap<String, Vec<crate::live::Handed>>;
 /// The program started is given back, for the first page to run on.
 fn page_ids(src: &str) -> (std::collections::HashSet<String>, Option<graph_html::run::Running>) {
     // (a program with no list of any length takes no event)
-    if !src.contains("BrowserPage") && !(src.contains("; _]") && src.contains("{ id")) {
+    if !src.contains("BrowserPage") && !src.contains("EventHandler") && !(src.contains("; _]") && src.contains("{ id")) {
         return Default::default();
     }
     match graph_html::run::Running::new(src, None, crate::files()) {

@@ -124,7 +124,9 @@ one_value:  (same: { a: opened, b: front_door }).value;  // false: it is open no
 ```
 
 The two are kept apart: a program compares values, and only the library compares ids
-(`a.id == b.id`), to say which thing an event is for. An id has `==` (each is equal only to
+(`a.id == b.id`), to say which thing an event is for. An id is identity and nothing more: a
+thing with one takes no events unless it is an `EventHandler`
+([Handlers and topics](../state/receivers.md)). An id has `==` (each is equal only to
 itself) and no `cmp`: ids are not in any order.
 
 ## In Rust

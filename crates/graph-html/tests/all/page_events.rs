@@ -1,6 +1,6 @@
 //! The page on events (DESIGN_EVENTS.md, case 11): `BrowserPage` watches each part of its `view`
-//! (an `EventOnChange` on each), and at the end of each run that changed one, sends the browser a
-//! `Patch` of the commands that turn the page it showed into the one it shows now. Each `Patch` is carried out on a page
+//! (a thing on each that hears `Changed`), and once an event and all it caused are handled,
+//! each part that changed sends the browser a `Patch` of the commands that turn the page it showed into the one it shows now. Each `Patch` is carried out on a page
 //! (`graph_html::patch::Dom`), and the page after it is the program's `view`.
 
 use graph_compiler::book::events::{App, Sent};
@@ -13,19 +13,19 @@ const HTML: &str = include_str!("../../html.graph");
 const PAGE: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: Component: { steps: [OnClick | Increment; _], count: steps.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
+Counter: EventHandler: Component: { receive: OnClick | Increment, count: received.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
 counter: Counter: { id };
 panel: Component: { view: button: { onclick: Increment: { to: counter }, body: "+1" } };
 Load: { id, path: Str };
 Read: { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
-Viewer: Component: {
-    steps: [Event; _],
-    read:  EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } },
-    view:  pre: { body: match steps {
-        [l: Load, ..]          => f"loading {l.path}",
-        [r: ReadCompleted, ..] => r.contents,
-        _                       => "",
+Viewer: EventHandler: Component: {
+    receive: Load | ReadCompleted,
+    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
+    view:    pre: { body: match receive {
+        l: Load          => f"loading {l.path}",
+        r: ReadCompleted => r.contents,
+        None             => "",
     } },
 };
 viewer: Viewer: { id };
@@ -109,20 +109,20 @@ const TODO_PAGE: &str = r#"
 Add: { id, title: Str };
 Toggle: { id };
 Delete: { id };
-Row: Component: {
-    steps:   [Toggle | Delete; _],
+Row: EventHandler: Component: {
+    receive:   Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in steps].len % 2 == 1,
-    deleted: steps is [.., Delete, ..],
+    done:    [t for t: Toggle in received].len % 2 == 1,
+    deleted: received is [.., Delete, ..],
     view:    li: { on_removed: FadeOut: { ms: 200 }, body: [
         input: { type_: "checkbox", checked: done, onclick: Toggle },
         span: { body: title },
         button: { onclick: Delete, body: "x" },
     ] },
 };
-Todos: Component: {
-    steps: [Add; _],
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.title }] for added in steps.reversed] },
+Todos: EventHandler: Component: {
+    receive: Add,
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.title }] for added in received.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,
     view: div: { body: [

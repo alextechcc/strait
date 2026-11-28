@@ -1,28 +1,29 @@
 //! # Events 7 of 8: a thermostat with an alarm log
 //!
 //! The pieces together. A thermostat is told the temperature wanted and the temperature
-//! read. Two `EventOnChange`s raise an alarm as the reading goes over a limit and as it
-//! comes back; each alarm goes into a topic, which the page lists, and is passed on to `log`,
-//! a thing outside the program, so the Rust that runs it is given each alarm.
+//! read. A watcher raises an alarm as the reading goes over a limit and as it comes back;
+//! each alarm goes into a topic, which the page lists, and is passed on to `log`, a thing
+//! outside the program, so the Rust that runs it is given each alarm.
 
 include "../../crates/graph-html/html.graph";
 
 //! ## The thermostat
 //!
-//! What is wanted is the newest `SetTarget`, and what is read the newest `Reading`, each 20°
-//! before the first. `heating` follows from the two.
+//! What is wanted follows the newest `SetTarget`, and what is read the newest `Reading`,
+//! each 20° before the first (the `None` arm: no event yet). An event of the other kind
+//! leaves a value as it was one step ago, `history[1]`. `heating` follows from the two.
 
 SetTarget: { id, celsius: F64 };
 Reading:   { id, celsius: F64 };
 
-Thermostat: {
-    steps:   [SetTarget | Reading; _],
-    target:  [t.celsius for t: SetTarget in steps][0] ?? 20f64,
-    reading: [r.celsius for r: Reading in steps][0] ?? 20f64,
+Thermostat: EventHandler: {
+    receive: SetTarget | Reading,
+    target:  match receive { t: SetTarget => t.celsius, None => 20f64, _ => history[1].target },
+    reading: match receive { r: Reading => r.celsius, None => 20f64, _ => history[1].reading },
     heating: reading < target,
 };
 
-check: (Thermostat: { steps: [
+check: (Thermostat: { received: [
     Reading:   { celsius: 19f64 },
     SetTarget: { celsius: 22f64 },
 ] }).heating;
@@ -30,35 +31,36 @@ check: true;
 
 //! ## The alarms
 //!
-//! `hot` is a plain value; each `EventOnChange` on it sends an `Alarm` as it changes, one
-//! when it is now true and one when it is now false. The first look sends too (there was
-//! nothing before), so the log begins by saying the room is normal.
+//! `hot` is a plain value. The watcher hears a `Changed` each time it changes, and sends an
+//! `Alarm` into the topic `alarms`: "too hot" when it is now true, "normal" when it is now
+//! false. The first look sends too (there was nothing before), so the log begins by saying
+//! the room is normal.
 
 Alarm:  { id, text: Str, celsius: F64 };
 alarms: [Alarm; _];
 limit:  30f64;
 
 hot: hall.reading > limit;
-too_hot: EventOnChange: {
-    value:   hot,
-    becomes: true,
-    send:    Alarm: { to: alarms, text: "too hot", celsius: hall.reading },
-};
-normal: EventOnChange: {
-    value:   hot,
-    becomes: false,
-    send:    Alarm: { to: alarms, text: "normal", celsius: hall.reading },
+watch_hot: EventHandler: {
+    id,
+    receive: Changed: { of: hot },
+    send:    match receive {
+        Changed: { new: true }  => Alarm: { to: alarms, text: "too hot", celsius: hall.reading },
+        Changed: { new: false } => Alarm: { to: alarms, text: "normal", celsius: hall.reading },
+        _                       => None,
+    },
 };
 
 //! ## Out to Rust
 //!
-//! `log` has no input: it is outside the program, and what is sent to it is what
-//! `app.handle(e)` returns. Passing each alarm on is a copy with a new `to`.
+//! `log` is an `Entity`: it is outside the program, and what is sent to it is what
+//! `app.handle(e)` returns. `to_log` steps over the topic (`received: alarms`), and passes
+//! each alarm on: a copy with a new `to`.
 
 log: Entity: { id };
-to_log: EventMapping: {
-    each: alarms,
-    send: match event { alarm: Alarm => { ..alarm, to: log }, _ => None },
+to_log: EventHandler: {
+    received: alarms,
+    send:     match receive { alarm: Alarm => { ..alarm, to: log }, _ => None },
 };
 
 //! ## On a page

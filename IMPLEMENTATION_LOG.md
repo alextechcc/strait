@@ -4336,6 +4336,66 @@ Run: graph-compiler lib and sections, graph-repl, graph-html, graph's `book_exam
 fields (`Note`), What arrives while the program runs (`clamp`). OPEN_QUESTIONS 95 amended, 123
 records the decision.
 
+## 2026-11-28 — EventHandler in the evaluator (branch `he-core`)
+
+The settled events design (TODO "EventHandler"; the designer's refinements of the same day:
+`HandleEvents` named `EventHandler`; `runs`, `RunDone` and the `Watcher` dropped for `Changed`
+in `receive`; an `id` is identity only).
+
+- **Library** (`events.graph`): `EventHandler: h: { received, rates, rate, steps, receive, sent,
+  history }`. A thing writes `receive` (the kinds) and `send` (present only when written; an
+  event, `None` or a list). Rates (`quiet`, `at_most`, `in_groups_of`) moved from
+  `EventMapping` onto the handler, applying to `received`; `Debounce` is an `EventHandler`
+  (the clock's `Tick`s are what it hears; its `list` is `^received`, else it read its own).
+  `Changed: { id, of, old, new }`. Removed: `EventMapping`, `EventOnChange`, `Start`/`start`,
+  `runs`/`RunDone`. `EventHandler` writes its own `history` (a narrowing of `Recurrence` walked
+  for its rate is `E-NEVER` over a topic in a definition checked); a copy in it writes `steps`
+  and, with no rate, `received` (one step ago it had heard one event fewer, so `sent` is kept
+  whole).
+- **Evaluator** (`inputs.rs`, `eval.rs`): `receive` of a value made with `EventHandler` is
+  narrowed to `steps[0]` (the hook is at the start of the field's statements, so what it says
+  is worked out only by `hearing`, for one thing at a time); with steps not known it is the
+  newest when there is one (a choice on `0 < len`), else `None`, and the arms know the length.
+  `received` nobody narrows takes what `receive` says (not in a copy one step ago). Only a
+  handler's `received` is an input. Also, met on the way and fixed in the evaluator's general
+  rules: a record of a copy inside its own record has no run-time form (stack overflow on a
+  page); a choice test `if a then false else true` is known in its arms (`note_lengths`); a
+  walk of a range whose members are copies of a value is laid out a member at a time as read
+  (`history[1]` one copy); a list asked again keeps its known members, a field of any value is
+  any value; a copy of a value one step ago is a copy of it as written (`was_given`); a template
+  made inside one since dropped is made again (`self_call`'s index panic).
+- **Runtime** (`events.rs`): handlers found by their library literal; a step for each event a
+  handler's `steps` gains; the first look of a handler met with nothing received (receive
+  `None`) replaces `Start`; `send` lists sent in order; no `to` goes outside; `to` a handler
+  goes into its `received`, to an `Entity` (or an address carried as data) outside, anything
+  else `E-EVENTS-NOT-HANDLER`; refusal by what the thing hears. Watching: after the cascade,
+  each `Changed` with `of` narrowed in a handler's `receive` is looked at as data; a change
+  delivers `Changed: { …the subscription's fields, of, old, new }` (old `None` first), until
+  nothing changes. Found by structure, never by names.
+- **html.graph**: `BrowserPage` is an `EventHandler`: its first look sends the whole page,
+  `joined` steps over `connected`, and `receive: in parts` watches each part (texts,
+  attributes, keyed lists, as `Changed` subscriptions with `at` and `part`); `part_changes`
+  turns a heard `Changed` into the commands. The `Host` declaration's spot is left (he-rust).
+  Its condition `(view is Shown): true` is gone (a copy one step ago held `view` as given).
+- **Examples, book, docs** (two agents, then fixes): the eight events notebooks, the tour's
+  step 10, `state/*`, the sensor, `tests/programs/events/*`, TodoMVC (each todo a handler that
+  answers `every_todo` by a handler stepping over it, `Mark: { to: todo }`), the board (items
+  handlers); the book's State chapter (retitled pages: "Handlers and topics", "Sending: send",
+  "Step by step: history", "Watching: Changed"), the sensor chapter, Not built yet;
+  DESIGN_EVENTS; WALKTHROUGH.
+- **Memory**: two counters, 64 clicks: 436 MB with `history` laid out whole each step, 20 MB
+  read a member at a time; 128 clicks were 1655 MB. TodoMVC: 5 todos 398 MB, then 40 clicks
+  731 MB (was 930 MB at 5 todos, past 2.5 GB within the clicks; ev2-todo: 1745 MB after 16
+  events). The recursive form (`[h, ..copy.history]`) gave 54 MB but `E-NO-FIELD` in
+  definitions checked (thermostat).
+- **Tests**: graph-compiler lib and sections (events rewritten to the new rules: handler-only
+  inputs, no-to outside, `Changed`, sent, places from 0) 729 pass; graph-html all pass (the
+  keyed rows' oracle reads `todos.view.html`: the recompiled page's field read works its whole
+  history out); graph `book_examples`, `event_examples`, `events_agree` (evaluator side; the
+  generated side behind `events-app` until he-rust) pass; graph-syntax `book_parse`; graph-web
+  `flow`, TodoMVC's ten (slow) checks; cargo-graph `run` and `examples` (seven examples WAITING
+  for the lint, TODO). Not run: the full tiers.
+
 ## 2026-11-28 — The Rust side of `EventHandler`: typed In by path, Outputs callbacks, hosts (branch `he-rust`)
 
 Built against the design of the day (TODO.md "HandleEvents" — named `EventHandler` —, "Out

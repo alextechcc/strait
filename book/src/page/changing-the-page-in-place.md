@@ -234,6 +234,6 @@ two give the same commands for many pairs of pages. It does not read `on_removed
 the program. `graph-patch.js` reports a click by the element's path from the place the page
 is shown in, the same steps a command's `at` has, with the event's name and the element's
 value. The host (`graph_html::run`) finds the element in the page as it is now, reads its
-handler and hands the event in: to its `to`, else to the nearest thing around the element,
-given what the element sends as `value` when the event has a `value` nothing gave
-([The page](../state/the-page.md)).
+handler and hands the event in: to its `to`, else to the nearest thing around the element
+(which must be an `EventHandler`), given what the element sends as `value` when the event
+has a `value` nothing gave ([The page](../state/the-page.md)).

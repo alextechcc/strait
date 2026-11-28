@@ -15,15 +15,26 @@ means. Read the pages you touch before changing anything.
   for the designer, never added quietly.
 - The evaluator must not answer a library field natively as a shortcut, even when the
   answer is the same. If the written definition is too slow, fix the evaluator's cost, not
-  the definition's meaning.
+  the definition's meaning. **One exception (designer, 2026-11-28):** the evaluator may use a
+  Rust primitive type and its operations (`f32`, `f64`, `i8`…`i128`, `u8`…`u128`, `bool`)
+  for a value whose set is exactly that type's set and whose written operations give exactly
+  what the primitive gives (IEEE `F64` arithmetic as `f64`, `Int32` arithmetic as checked
+  `i32`). The written definition stays the meaning; agreement tests check the two match.
 - Generated Rust may use the idiomatic Rust equivalent (`str::split`, `format!`, a `Vec`)
   where it does exactly what the written definition says; tests must check the two agree.
 - No special-case rules: fix the core definition instead of adding an exception.
 - No rule of the core may depend on how a name is spelt (capitals, prefixes, suffixes, "a
-  prelude name"). Rules over name patterns are for users to write (`for k in r"…"`), never
-  built into the language or the prelude's default rule.
-- Never describe the language with the words "function" or "call": computations are
-  structs narrowed with `:`, whose fields are worked out (`&` and `->` are being removed: `:` is the only narrowing operator).
+  prelude name"). Rules over name patterns are for users to write (`for k in r"…"`).
+- There is no special module rule. A rule is a statement a struct makes about the structs
+  it holds, at any depth: they are already refined to have those properties. `graphlang.graph`
+  (prelude, `main.graph`, postlude) is a struct like any other, so its statements about what
+  it holds are how inherent fields such as `reify` and `reflect` reach every value. The
+  compiler never finds a rule by its name.
+- Never describe the language with the words "function" or "call": a computation is a
+  field that is worked out. Prefer giving a value the right type class and reading a field
+  of it (`text.chars`, `a.add`, `s.len`) over narrowing a separate struct with givens just to
+  get one field out (`(split: { text, at }).parts`); keep the narrowed struct for work with no
+  natural owner. (`&` and `->` are being removed: `:` is the only narrowing operator.)
 
 ## Inputs from Rust
 
