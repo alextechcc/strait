@@ -101,6 +101,26 @@ struct KindDef<'a> {
     user: bool,
     /// Its fields but `id`, each with the set it is written with.
     fields: Vec<(&'a str, &'a ast::Expr)>,
+    /// Declared by a library with a Rust side (a `Host`): the crate's type (`knob::Turned`),
+    /// not generated.
+    rust: Option<String>,
+}
+
+/// A library's host (`device: Host: { rust: "knob::DeviceApp", things: Knob, events:
+/// KnobEvent, commands: SetLed }`): the generator implements its trait for the program.
+struct HostDef<'a> {
+    /// The statement's name: the method of the trait, and the name of the command sink.
+    name: &'a str,
+    /// The trait's path, and the crate's (where the library's kinds are).
+    rust: String,
+    krate: String,
+    /// The literal of the things' definition (`Knob`).
+    things: usize,
+    /// The events' Rust type (`knob::KnobEvent`) and the commands' (`knob::SetLed`).
+    events: String,
+    commands: String,
+    /// The kinds of its commands.
+    command_kinds: Vec<usize>,
 }
 
 struct Model<'a> {
@@ -132,6 +152,10 @@ struct Model<'a> {
     /// the runtime adds to them (the library's).
     topics: Vec<(&'a str, &'a ast::Expr, bool)>,
     topic_of: HashMap<&'a str, usize>,
+    /// The hosts of the libraries the program includes, and the named sets of their kinds
+    /// (`KnobEvent`), each the crate's type.
+    hosts: Vec<HostDef<'a>>,
+    host_sets: HashMap<&'a str, (String, Vec<usize>)>,
 }
 
 fn statements<'a>(items: &'a [ast::Item], out: &mut Vec<&'a ast::Statement>) {
@@ -260,6 +284,8 @@ impl<'a> Model<'a> {
             outside_of: HashMap::new(),
             topics: Vec::new(),
             topic_of: HashMap::new(),
+            hosts: Vec::new(),
+            host_sets: HashMap::new(),
         };
         for st in m.order.clone() {
             narrowed_in(&st.right, &mut m.narrowed);
@@ -288,7 +314,7 @@ impl<'a> Model<'a> {
                             })
                             .collect();
                         m.kind_of.insert(name, m.kinds.len());
-                        m.kinds.push(KindDef { name, user: !is_lib, fields });
+                        m.kinds.push(KindDef { name, user: !is_lib, fields, rust: None });
                     }
                     ast::ExprKind::Binary { op: ast::BinOp::Both, .. } if first_literal(&st.right).is_some_and(own_id) && m.chain_has(&st.right, m.lit_entity, is_lib, 0) => {
                         m.outside_of.insert(name, m.outside.len());
@@ -314,7 +340,71 @@ impl<'a> Model<'a> {
                 }
             }
         }
+        m.find_hosts();
         m
+    }
+
+    /// The hosts declared (`x: Host: { rust, things, events, commands }`), their kinds made the
+    /// crate's types.
+    fn find_hosts(&mut self) {
+        let lit_host = self.lib.get("Host").and_then(|v| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0);
+        if lit_host == 0 {
+            return;
+        }
+        let stmts: Vec<&'a ast::Statement> = lib_stmts(&self.lib).into_iter().chain(self.order.iter().copied()).collect();
+        for st in stmts {
+            let Some(n) = st.left.as_name() else { continue };
+            let ast::ExprKind::Binary { op: ast::BinOp::Both, .. } = &st.right.kind else { continue };
+            if !self.chain_has(&st.right, lit_host, true, 0) {
+                continue;
+            }
+            let Some(lit) = first_literal(&st.right) else { continue };
+            let ast::ExprKind::Struct { entries } = &lit.kind else { continue };
+            let field = |f: &str| {
+                entries.iter().find_map(|en| match en {
+                    ast::Entry::Statement(s) if s.left.as_name().is_some_and(|x| x.name == f) => Some(&s.right),
+                    _ => None,
+                })
+            };
+            let (Some(rust), Some(things), Some(events), Some(commands)) = (field("rust"), field("things"), field("events"), field("commands")) else { continue };
+            let ast::ExprKind::Text(rust) = &rust.kind else { continue };
+            let rust = rust.as_str().to_string();
+            let krate = rust.rsplit_once("::").map_or(String::new(), |(c, _)| c.to_string());
+            let things_lit = match &things.kind {
+                ast::ExprKind::Name(t) => self.lib.get(t.name.as_str()).and_then(|v| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0),
+                _ => 0,
+            };
+            let mut ty_of = |e: &'a ast::Expr, m: &mut Model<'a>| -> (String, Vec<usize>) {
+                let ast::ExprKind::Name(x) = &e.kind else { return (String::new(), Vec::new()) };
+                let path = format!("{krate}::{}", x.name);
+                if let Some(&k) = m.kind_of.get(x.name.as_str()) {
+                    return (path, vec![k]);
+                }
+                // a named set of kinds: the crate's `enum`
+                let mut kinds = Vec::new();
+                if let Some(sts) = m.lib.get(x.name.as_str()) {
+                    for s in sts {
+                        let mut parts = Vec::new();
+                        flatten_either(&s.right, &mut parts);
+                        for p in parts {
+                            if let ast::ExprKind::Name(k) = &p.kind {
+                                if let Some(&k) = m.kind_of.get(k.name.as_str()) {
+                                    kinds.push(k);
+                                }
+                            }
+                        }
+                    }
+                }
+                m.host_sets.insert(x.name.as_str(), (path.clone(), kinds.clone()));
+                (path, kinds)
+            };
+            let (events_ty, event_kinds) = ty_of(events, self);
+            let (commands_ty, command_kinds) = ty_of(commands, self);
+            for &k in event_kinds.iter().chain(&command_kinds) {
+                self.kinds[k].rust = Some(format!("{krate}::{}", self.kinds[k].name));
+            }
+            self.hosts.push(HostDef { name: n.name.as_str(), rust, krate, things: things_lit, events: events_ty, commands: commands_ty, command_kinds });
+        }
     }
 
     /// Whether a set is of events: kinds, a choice of kinds, or `Event`.
@@ -741,6 +831,8 @@ struct RateSt<'a> {
 struct KindEnum {
     name: String,
     kinds: Vec<usize>,
+    /// A host's set: the crate's `enum` at this path, not generated.
+    external: Option<String>,
 }
 
 /// One variant of `Out`.
@@ -807,6 +899,9 @@ struct L<'a> {
     /// A value not stored is being worked out as it was at the start of the run.
     snapshot_mode: Cell<bool>,
     entity_used: Cell<bool>,
+    /// The hosts whose command sink the code calls, and the fields of each host kind read.
+    hosts_used: RefCell<BTreeSet<usize>>,
+    host_fields: RefCell<HashMap<usize, BTreeSet<String>>>,
     /// Fields being walked: what a kept value is named for.
     naming: RefCell<Vec<(String, bool)>>,
     depth: Cell<usize>,
@@ -900,6 +995,8 @@ impl<'a> L<'a> {
             owned: Cell::new(false),
             snapshot_mode: Cell::new(false),
             entity_used: Cell::new(false),
+            hosts_used: RefCell::new(BTreeSet::new()),
+            host_fields: RefCell::new(HashMap::new()),
             naming: RefCell::new(Vec::new()),
             depth: Cell::new(0),
             touched: Cell::new(0),
@@ -918,7 +1015,7 @@ impl<'a> L<'a> {
                     // `receive` (the library's `Event` when it writes none)
                     let heard = if f == "received" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
                         match o.entry("receive") {
-                            Some((r, rp, _)) if !rp.lib => Some((r, rp.env.clone())),
+                            Some((r, rp, _)) if rp.lit != l.m.lit_handler => Some((r, rp.env.clone())),
                             _ => None,
                         }
                     } else {
@@ -1499,6 +1596,9 @@ impl<'a> L<'a> {
             V::Rust(r) => match &r.ty {
                 Ty::Kind(k) => {
                     let k = *k;
+                    if self.m.kinds[k].rust.is_some() {
+                        self.host_fields.borrow_mut().entry(k).or_default().insert(name.to_string());
+                    }
                     let Some((_, set)) = self.m.kinds[k].fields.iter().find(|(f, _)| *f == name) else {
                         return not_built(format!("the field `{name}` of a `{}`", self.m.kinds[k].name));
                     };
@@ -1927,14 +2027,11 @@ impl<'a> L<'a> {
         Ok(match (ty, s) {
             (_, V::Set) => SetFit::Yes,
             (Ty::Kinds(e), V::Kind(k)) => {
-                let (name, has) = {
-                    let en = &self.kind_enums.borrow()[*e];
-                    (en.name.clone(), en.kinds.contains(k))
-                };
+                let has = self.kind_enums.borrow()[*e].kinds.contains(k);
                 if !has {
                     return Ok(SetFit::No);
                 }
-                let n = format_ident!("{}", name);
+                let n = self.enum_path(*e);
                 let var = format_ident!("{}", self.m.kinds[*k].name);
                 if self.m.kinds[*k].fields.is_empty() {
                     SetFit::Rust(quote!(#n::#var), None)
@@ -2175,6 +2272,8 @@ impl<'a> L<'a> {
         let owner = match &form {
             Form::Newest(_, env) | Form::Any(_, env) => env.obj().map_or(0, |o| key(&*o)),
             Form::Window(_, Some((_, _, env))) => env.obj().map_or(0, |o| key(&*o)),
+            // a count is one per input (and test): however it is reached
+            Form::Count(_) => usize::MAX - i,
             _ => self.naming.borrow().len(),
         };
         if let Some(&k) = self.kept_of.borrow().get(&(at, owner)) {
@@ -2236,6 +2335,11 @@ impl<'a> L<'a> {
             Form::Newest(e, env) => {
                 let init = self.at(Moment::Init, || self.eval(e, env))?;
                 let mut ty = self.ty_of(&init)?;
+                // a whole number written at the start takes the type the events give it, where it
+                // fits (`None => 0` beside an `Int32`)
+                if matches!(init, V::Int(n, _) if i32::try_from(n).is_ok()) {
+                    ty = Ty::I32;
+                }
                 // the type the newest event gives, until it is the same as the one assumed
                 for _ in 0..4 {
                     self.kept.borrow_mut()[k].ty = ty.clone();
@@ -2381,6 +2485,10 @@ impl<'a> L<'a> {
             }
             match &p.kind {
                 ast::ExprKind::Name(n) if n.name == "Event" => all = true,
+                ast::ExprKind::Name(n) if self.m.host_sets.contains_key(n.name.as_str()) => {
+                    let (path, ks) = self.m.host_sets[n.name.as_str()].clone();
+                    return Ok(Ty::Kinds(self.external_enum(&path, ks)));
+                }
                 ast::ExprKind::Name(n) => match self.lookup(&n.name, 0, env)? {
                     V::Kind(k) => kinds.push(k),
                     _ => return not_built(format!("a list of `{}`, which is no kind of event", n.name)),
@@ -2410,8 +2518,41 @@ impl<'a> L<'a> {
         if let Some(i) = ke.iter().position(|x| x.kinds == kinds) {
             return i;
         }
-        ke.push(KindEnum { name: name.to_string(), kinds });
+        ke.push(KindEnum { name: name.to_string(), kinds, external: None });
         ke.len() - 1
+    }
+
+    /// A host's named set of kinds: the crate's `enum`.
+    fn external_enum(&self, path: &str, kinds: Vec<usize>) -> usize {
+        let mut ke = self.kind_enums.borrow_mut();
+        if let Some(i) = ke.iter().position(|x| x.external.as_deref() == Some(path)) {
+            return i;
+        }
+        ke.push(KindEnum { name: path.to_string(), kinds, external: Some(path.to_string()) });
+        ke.len() - 1
+    }
+
+    /// A kind's Rust type: its struct, or the crate's type of a host's kind.
+    fn kind_path(&self, k: usize) -> TokenStream {
+        match &self.m.kinds[k].rust {
+            Some(p) => syn::parse_str::<syn::Path>(p).map(|p| quote!(::#p)).unwrap_or_else(|_| quote!(())),
+            None => {
+                let n = format_ident!("{}", self.m.kinds[k].name);
+                quote!(#n)
+            }
+        }
+    }
+
+    /// A choice of kinds' Rust type: its `enum`, or a host's.
+    fn enum_path(&self, x: usize) -> TokenStream {
+        let ke = self.kind_enums.borrow();
+        match &ke[x].external {
+            Some(p) => syn::parse_str::<syn::Path>(p).map(|p| quote!(::#p)).unwrap_or_else(|_| quote!(())),
+            None => {
+                let n = format_ident!("{}", ke[x].name);
+                quote!(#n)
+            }
+        }
     }
 
     /// The type of the values of a set written for a field (`Str`, `Closed | Open | None`).
@@ -2579,14 +2720,8 @@ impl<'a> L<'a> {
                 let x = self.rust_ty(x);
                 quote!(Option<#x>)
             }
-            Ty::Kind(k) => {
-                let n = format_ident!("{}", self.m.kinds[*k].name);
-                quote!(#n)
-            }
-            Ty::Kinds(e) => {
-                let n = format_ident!("{}", self.kind_enums.borrow()[*e].name);
-                quote!(#n)
-            }
+            Ty::Kind(k) => self.kind_path(*k),
+            Ty::Kinds(e) => self.enum_path(*e),
             Ty::Entity => quote!(Entity),
             Ty::Deque(x) => {
                 let x = self.rust_ty(x);
@@ -2691,24 +2826,25 @@ impl<'a> L<'a> {
     fn event_rust(&self, e: &EvV<'a>, ty: &Ty) -> R<TokenStream> {
         let kd = &self.m.kinds[e.kind];
         let n = format_ident!("{}", kd.name);
+        let path = self.kind_path(e.kind);
         let body = if kd.fields.is_empty() {
             None
         } else if let (Some(w), true) = (&e.whole, e.fields.is_empty()) {
             Some(self.to_rust(&V::Rust(w.clone()), &Ty::Kind(e.kind))?)
         } else {
             let fs = self.event_fields(e)?;
-            Some(quote!(#n { #(#fs),* }))
+            Some(quote!(#path { #(#fs),* }))
         };
         match ty {
             Ty::Kinds(x) => {
-                let en = format_ident!("{}", self.kind_enums.borrow()[*x].name);
+                let en = self.enum_path(*x);
                 Ok(match body {
                     None => quote!(#en::#n),
                     Some(b) => quote!(#en::#n(#b)),
                 })
             }
             // a kind with no fields is a unit struct
-            _ => Ok(body.unwrap_or_else(|| quote!(#n))),
+            _ => Ok(body.unwrap_or(path)),
         }
     }
 
@@ -3395,6 +3531,18 @@ impl<'a> L<'a> {
         match to {
             V::Input(j) => self.deliver(j, ev, code),
             V::Obj(o) => {
+                // a command of a host, to one of its things: the host's sink
+                if let Some(h) = self.host_of(&o) {
+                    let kind = match (&ev, whole) {
+                        (V::Event(e), _) => Some(e.kind),
+                        (V::Kind(k), _) => Some(*k),
+                        (_, Some(w)) => Some(w.kind),
+                        _ => None,
+                    };
+                    if let Some(k) = kind.filter(|k| self.m.hosts[h].command_kinds.contains(k)) {
+                        return self.host_command(h, &o.path, k, &ev, code);
+                    }
+                }
                 let j = self.only_input(&o)?;
                 self.deliver(j, ev, code)
             }
@@ -3423,6 +3571,42 @@ impl<'a> L<'a> {
             }
             other => not_built(format!("an event to {}", other.describe())),
         }
+    }
+
+    /// The host whose thing `o` is.
+    fn host_of(&self, o: &Obj<'a>) -> Option<usize> {
+        self.m.hosts.iter().position(|h| h.things != 0 && o.lits().any(|l| l == h.things))
+    }
+
+    /// The `const` of a name along a path (`VOLUME`: `Step::Name("volume")`).
+    fn step_const(&self, name: &str) -> Ident {
+        let id = format_ident!("{}", name.to_uppercase());
+        if !self.consts.borrow().iter().any(|(c, ..)| *c == id) {
+            let doc = format!("`{name}`, along a path.");
+            self.consts.borrow_mut().push((id.clone(), quote!(::graph_runtime::host::Step), quote!(::graph_runtime::host::Step::Name(#name)), doc));
+        }
+        id
+    }
+
+    /// A command to a host's thing at `path`: the host's sink, with the thing's path.
+    fn host_command(&self, h: usize, path: &[String], k: usize, ev: &V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        let e = match ev {
+            V::Event(e) => e.clone(),
+            V::Kind(k) => Rc::new(EvV { kind: *k, fields: Vec::new(), whole: None, to: None }),
+            _ => return not_built("a command of a kind chosen at run time"),
+        };
+        let _ = k;
+        let value = self.event_rust(&e, &Ty::Kind(e.kind))?;
+        let steps: Vec<Ident> = path.iter().map(|p| self.step_const(p)).collect();
+        let sink = ident(self.m.hosts[h].name);
+        self.hosts_used.borrow_mut().insert(h);
+        let call = quote!(#sink(&[#(#steps),*], #value););
+        if self.statics_on() {
+            self.static_out.borrow_mut().push(call);
+        } else {
+            code.push(call);
+        }
+        Ok(())
     }
 
     /// The things the program names with an id, and the input of each that has one: the
@@ -3511,7 +3695,7 @@ impl<'a> L<'a> {
         let vid = ident(&var);
         let (pat, ev) = match &ty {
             Ty::Kind(k) if self.m.kinds[*k].fields.is_empty() => {
-                let n = format_ident!("{}", self.m.kinds[*k].name);
+                let n = self.kind_path(*k);
                 (quote!(In::#variant(#n)), V::Kind(*k))
             }
             _ => (quote!(In::#variant(#vid)), V::ev(quote!(#vid), ty.clone())),
@@ -3535,7 +3719,7 @@ impl<'a> L<'a> {
             let pat = if mentions(&all, &var) { pat } else { quote!(In::#variant(_)) };
             let pat = match &ev {
                 V::Kind(k) => {
-                    let n = format_ident!("{}", self.m.kinds[*k].name);
+                    let n = self.kind_path(*k);
                     quote!(In::#variant(#n))
                 }
                 _ => pat,
@@ -3595,6 +3779,8 @@ impl<'a> L<'a> {
         let ws: Vec<(usize, &'a ast::Expr, Env<'a>)> =
             self.inputs.borrow().iter().enumerate().flat_map(|(i, inp)| inp.watches.iter().map(move |(x, env)| (i, *x, env.clone()))).collect();
         let mut code = Vec::new();
+        self.assigned.borrow_mut().clear();
+        self.prelude.borrow_mut().clear();
         for (i, x, env) in ws {
             let new = self.at(Moment::Now, || self.eval(x, &env))?;
             let ty = self.ty_of(&new)?;
@@ -3934,6 +4120,10 @@ impl<'a> L<'a> {
         let structs: Vec<usize> = self.structs.borrow().iter().copied().collect();
         for k in structs {
             let kd = &self.m.kinds[k];
+            // a host's kind is its crate's type
+            if kd.rust.is_some() {
+                continue;
+            }
             let n = format_ident!("{}", kd.name);
             let mut fs = Vec::new();
             let mut copy = true;
@@ -3956,7 +4146,7 @@ impl<'a> L<'a> {
             }
         }
         // the kinds' `enum`s
-        for (x, en) in self.kind_enums.borrow().iter().enumerate() {
+        for (x, en) in self.kind_enums.borrow().iter().enumerate().filter(|(_, en)| en.external.is_none()) {
             let n = format_ident!("{}", en.name);
             let vs = en.kinds.iter().map(|&k| {
                 let v = format_ident!("{}", self.m.kinds[k].name);
@@ -4046,11 +4236,33 @@ impl<'a> L<'a> {
         } else {
             quote!(#[doc = "The program before any event."] #[must_use] pub fn new() -> Self { #made })
         };
+        // the hosts the program includes: each a command sink, before `out`
+        let hosts: Vec<usize> = (0..self.m.hosts.len())
+            .filter(|&h| self.hosts_used.borrow().contains(&h) || self.inputs.borrow().iter().any(|i| i.owner.as_ref().is_some_and(|o| self.host_of(o) == Some(h))))
+            .collect();
+        let sink_ty = |h: usize| {
+            let c = syn::parse_str::<syn::Path>(&self.m.hosts[h].commands).map(|p| quote!(::#p)).unwrap_or_else(|_| quote!(()));
+            quote!(&mut impl FnMut(&[::graph_runtime::host::Step], #c))
+        };
+        let params = |code: &TokenStream| -> Vec<TokenStream> {
+            hosts
+                .iter()
+                .map(|&h| {
+                    let n = self.m.hosts[h].name;
+                    let id = if mentions(code, n) { ident(n) } else { format_ident!("_{}", n) };
+                    let t = sink_ty(h);
+                    quote!(#id: #t,)
+                })
+                .collect()
+        };
         // what is sent before any event, when anything is
+        let first_code: TokenStream = quote!(#(#first)*);
+        let start_params = params(&first_code);
+        let start_out = if mentions(&first_code, "out") { quote!(out) } else { quote!(_out) };
         let start_fn = if first.is_empty() {
             quote!()
         } else {
-            quote!(#[doc = "Sends what the program sends before any event."] pub fn start(&mut self, out: &mut impl Outputs) { #(#first)* })
+            quote!(#[doc = "Sends what the program sends before any event."] pub fn start(&mut self, #(#start_params)* #start_out: &mut impl Outputs) { #(#first)* })
         };
         // `handle`
         let mut snaps = Vec::new();
@@ -4071,6 +4283,7 @@ impl<'a> L<'a> {
         };
         let all_code: TokenStream = quote!(#body #(#looks)*);
         let out_name = if mentions(&all_code, "out") { quote!(out) } else { quote!(_out) };
+        let handle_params = params(&all_code);
         items.push(quote! {
             impl App {
                 #new_fn
@@ -4078,14 +4291,87 @@ impl<'a> L<'a> {
                 #start_fn
 
                 #[doc = "Hands in one event and handles what it causes; what goes outside goes to `out`."]
-                pub fn handle(&mut self, e: In, #out_name: &mut impl Outputs) {
+                pub fn handle(&mut self, e: In, #(#handle_params)* #out_name: &mut impl Outputs) {
                     #(#snaps)*
                     #body
                     #(#looks)*
                 }
             }
         });
+        // each host's trait: what the program listens to, and the routing to its things
+        for &h in &hosts {
+            items.push(self.host_impl(h, &hosts, !first.is_empty())?);
+        }
         Ok(quote!(#(#items)*))
+    }
+
+    /// `impl #rust<O> for App` for host `h`: `LISTEN`, and the host's method, from a thing's path
+    /// and the event to the thing's `In`.
+    fn host_impl(&self, h: usize, hosts: &[usize], start: bool) -> R<TokenStream> {
+        if hosts.len() > 1 {
+            return not_built("a program that includes two hosts");
+        }
+        let host = &self.m.hosts[h];
+        let path = |p: &str| syn::parse_str::<syn::Path>(p).map(|p| quote!(::#p)).unwrap_or_else(|_| quote!(()));
+        let (rust, events, commands) = (path(&host.rust), path(&host.events), path(&host.commands));
+        let n = ident(host.name);
+        let mut listens = Vec::new();
+        let mut arms = Vec::new();
+        let ins: Vec<usize> = (0..self.inputs.borrow().len()).filter(|&i| !self.inputs.borrow()[i].runtime && self.inputs.borrow()[i].owner.as_ref().is_some_and(|o| self.host_of(o) == Some(h))).collect();
+        for i in ins {
+            let (owner, variant) = {
+                let ib = self.inputs.borrow();
+                (ib[i].owner.clone().unwrap(), ib[i].variant.clone())
+            };
+            let steps: Vec<Ident> = owner.path.iter().map(|p| self.step_const(p)).collect();
+            let ty = self.member_ty(i)?;
+            let kinds: Vec<usize> = match &ty {
+                Ty::Kind(k) => vec![*k],
+                Ty::Kinds(x) => self.kind_enums.borrow()[*x].kinds.clone(),
+                _ => return not_built("a host's thing that hears this"),
+            };
+            for &k in &kinds {
+                let kname = self.m.kinds[k].name;
+                let fields: Vec<String> = self.host_fields.borrow().get(&k).map(|f| f.iter().cloned().collect()).unwrap_or_default();
+                listens.push(quote!(::graph_runtime::host::Listen { at: &[#(Some(#steps)),*], kind: #kname, only: &[], fields: &[#(#fields),*] }));
+            }
+            match &ty {
+                // the thing hears every event of the host
+                Ty::Kinds(x) if self.kind_enums.borrow()[*x].external.as_deref() == Some(host.events.as_str()) => {
+                    arms.push(quote!(([#(#steps),*], e) => In::#variant(e)));
+                }
+                Ty::Kind(k) => {
+                    let v = format_ident!("{}", self.m.kinds[*k].name);
+                    arms.push(if self.m.kinds[*k].fields.is_empty() {
+                        let kp = self.kind_path(*k);
+                        quote!(([#(#steps),*], #events::#v) => In::#variant(#kp))
+                    } else {
+                        quote!(([#(#steps),*], #events::#v(c)) => In::#variant(c))
+                    });
+                }
+                _ => return not_built("a host's thing that hears some of its kinds"),
+            }
+        }
+        let step = quote!(::graph_runtime::host::Step);
+        let start_fn = if start {
+            quote!(fn start(&mut self, #n: &mut impl FnMut(&[#step], #commands), out: &mut O) { App::start(self, #n, out); })
+        } else {
+            quote!()
+        };
+        Ok(quote! {
+            impl<O: Outputs> #rust<O> for App {
+                const LISTEN: &'static [::graph_runtime::host::Listen] = &[#(#listens),*];
+                #start_fn
+                fn #n(&mut self, at: &[#step], event: #events, #n: &mut impl FnMut(&[#step], #commands), out: &mut O) {
+                    let e = match (at, event) {
+                        #(#arms,)*
+                        // a thing no longer there, or an event nothing there hears
+                        _ => return,
+                    };
+                    self.handle(e, #n, out);
+                }
+            }
+        })
     }
 }
 
