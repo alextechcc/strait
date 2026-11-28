@@ -4560,3 +4560,53 @@ rates: `Throttle` walks a whole `Recurrence` history over a list given while run
 run-time positions, not built) and `Batch`'s range end `(len - len % n) / n` is not known to be
 whole. `state/viewer`: `joined_texts`, asked again inside an arm chosen as the program runs, is a
 template over a list in `List`, whose list patterns read `first` (not built).
+
+## 2026-11-28 — graph-embedded-gui on `EventHandler` (branch `embedded-display`)
+
+`crates/graph-embedded-gui` came from the designer's checkout, written the night before on the
+earlier event pieces (`Machine`, `Receiver: Sender`, `Watch`, `events_out`, `In { to: To::… }`,
+`handle(e) -> Vec<Out>`). It is a current-sensor display drawn with `embedded-graphics`: a
+128×64 RGB565 panel with a rounded card, the caption `CURRENT` and a readout `125 mA`, repainted
+only where it changed.
+
+- **Two programs, one model.** `current-model.graph` has the sensor's kinds (`CurrentSample`,
+  `CurrentSensor: EventHandler`, its `current` a `match receive` with a `None` arm for
+  `initial_current`); each program makes its own `sensor: CurrentSensor: { id }` and `display:
+  Entity: { id }` (a root that only includes a file has that file's statements as its own, and
+  the files it includes are read as the library is, so a thing made in the model would not be
+  an input). `current.graph`, on the evaluator, uses the generic display library
+  `display.graph`: `Screen` is an `EventHandler` hearing `Repaint | (Changed: { of: items })`,
+  its paint list; the first look (`old` `None`) and a `Repaint` paint the viewport whole, a
+  change the dirty regions `damage` works out (`cargo graph run`: 125 mA repaints 36×10 px,
+  129 one 6×10 cell, a repeated reading nothing). `current-native.graph`, which `graph!`
+  compiles, sends `Draw: { previous, text }` as `Changed: { of: sensor.current }` reaches the
+  screen; the host works out the changed glyph cells natively.
+- **The host is the display.** `src/current.rs`'s `Panel` implements the generated `Outputs`:
+  each `Draw` is painted as it is sent (no `Vec`), counting regions and pixels and keeping the
+  first error the display gives. `main.rs` (feature `desktop`) runs the simulator: `start`
+  paints the first frame, keys 1/2/3/Up/Down hand in samples, R a `Repaint`. `src/lib.rs` (the
+  clipped replay of commands) is `#![no_std]`; the generated app still writes `String`s.
+- **Tests** (headless): the drawing commands for a few samples (first look, a change, a
+  reading that changes nothing, a repaint), and every partial repaint against a full
+  `embedded-graphics` frame, pixel for pixel.
+- **Generator** (`events.rs`, two general fixes, target `events/readout.rs`, agreement case
+  `events_agree::readout`, `targets_compare::ev_readout` at 1.15, prettyplease's layout of the
+  `Draw`s): a field's set that is one of the library's sets with `None` beside
+  it (`previous: Str | None`) is an `Option` of that set's Rust type (it was not built); and
+  `Changed`'s `old` in `handle` is the value before itself, of the value's own type (it was
+  `Some(old)` typed `Option`, so `match c.old { None => None, old: Int32 => … }` was a `match`
+  on a `Some` just made, and bound `old` to the `Option`: `format!("{} mA", Some(x))` did not
+  build). `None` is only the first look's, which `start` sends. README rule H6 says so.
+- **From the checkout's generator diff, not ported:** its numbers stage-1 edits (the branch has
+  them in its own form), and its shared handler methods (`handle_<thing>_<kind>` names when a
+  name clashes, ends in `_step` or is a keyword; sharing only when the watch's `old`/`new` types
+  match the kind's; `worth_a_method` refusing code with `return` or `?`) with their test. They
+  were edits to `app.rs`, the generator of the earlier pieces, deleted in 6ebb6d7; `events.rs`
+  writes a watcher's step once, in the arm that can change the value, and a `Changed` is no
+  part of `In` (H1), so the same step reached both by a watch and by Rust handing the change in
+  cannot arise. The `_step` names were `Machine`'s methods, gone with it.
+- **Found:** `cargo graph lint` refuses `match receive { c: Changed => …, None => … }` on a
+  handler whose `receive` is a `Changed` (`E-MATCH`: "no arm fits `{ id: Id }`"), as it does for
+  `tests/programs/events/alarm.graph` and `device.graph`; the programs here write `_ => None`.
+  `cargo graph run` refuses `export` of a name an included file defines (`E-EXPORT`), which
+  `graph!` and `lint` take, so the export is in `current.rs`. TODO.md has both.

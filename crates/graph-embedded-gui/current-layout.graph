@@ -1,0 +1,13 @@
+PixelBounds: { left: Int32, top: Int32, right: Int32, bottom: Int32 };
+TextLayout:  { x: Int32, y: Int32, color: UInt16 };
+
+viewport:     PixelBounds: { left: 0, top: 0, right: 128, bottom: 64 };
+background:   UInt16: 0;
+card_bounds:  PixelBounds: { left: 4, top: 4, right: 124, bottom: 60 };
+card_radius:  UInt32: 6;
+card_color:   UInt16: 6339;
+caption:      TextLayout: { x: 12, y: 12, color: 65535 };
+caption_text: "CURRENT";
+readout:      TextLayout: { x: 12, y: 32, color: 65535 };
+
+current_label: { milliamps: Int32, text: f"{milliamps} mA" };

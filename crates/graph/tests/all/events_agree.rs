@@ -55,6 +55,9 @@ mod knob_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/elements.rs"]
 mod elements_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/readout.rs"]
+mod readout_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -441,6 +444,40 @@ mod timer {
         }
         let tick = || Step { gen: self::In::Timer(self::Tick), target: target::In::Timer(target::Tick), input: "timer", text: "Tick".into() };
         three.run(vec![step!(Push), tick(), step!(Lock), tick(), step!(Push), step!(Lock), step!(Push), step!(Unlock), step!(Push)]);
+    }
+}
+
+// ------------------------------------------------------------------ a current readout (graph-embedded-gui)
+
+mod readout {
+    use super::*;
+    graph::graph! { include "tests/programs/events/readout.graph"; }
+    use super::readout_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/readout.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App, start), handled!(self::App)),
+            target: (made!(target::App, start), handled!(target::App)),
+            said: |o| match o {
+                self::Out::Draw(d) => {
+                    let previous = d.previous.as_deref().map_or("None".into(), quoted);
+                    format!("Draw: {{ to: display, previous: {previous}, text: {} }}", quoted(&d.text))
+                }
+            },
+            shown: |a| vec![("sensor.current", a.sensor_current.to_string())],
+            same_fields: true,
+        };
+        let sample = |n: i32| Step {
+            gen: self::In::Sensor(self::CurrentSample { milliamps: n }),
+            target: target::In::Sensor(target::CurrentSample { milliamps: n }),
+            input: "sensor",
+            text: format!("CurrentSample: {{ milliamps: {n} }}"),
+        };
+        let repaint = || Step { gen: self::In::Screen(self::Repaint), target: target::In::Screen(target::Repaint), input: "screen", text: "Repaint".into() };
+        three.run(vec![sample(125), sample(125), repaint(), sample(-9), sample(i32::MIN)]);
     }
 }
 

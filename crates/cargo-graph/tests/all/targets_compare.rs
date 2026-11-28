@@ -905,6 +905,24 @@ fn ev_timer_against_its_target() {
 }
 
 #[test]
+fn ev_readout_against_its_target() {
+    // `Str | None` an `Option<String>`; `Changed`'s `old` in `handle` the value before, so the
+    // `match` on it is its second arm when compiling; the first look `start`
+    check_events(
+        "readout",
+        EV_READOUT,
+        &[
+            "pub previous: Option<String>,",
+            "fn draw(&mut self, e: Draw);",
+            "let sensor_current = self.sensor_current;",
+            "if self.sensor_current != sensor_current {",
+            "previous: Some(format!(\"{} mA\", sensor_current)),",
+            "Screen(Repaint),",
+        ],
+    );
+}
+
+#[test]
 fn ev_alarm_against_its_target() {
     // `Changed` on `f64` tests, compared on their own; a change into a list inside, pushed in
     // place; the first look's move already in the log
@@ -1026,6 +1044,8 @@ const EV_VIEWER: f64 = 0.81;
 const EV_HTTP: f64 = 1.15;
 const EV_TIMER: f64 = 0.99;
 const EV_ALARM: f64 = 1.10;
+// (prettyplease lays the `Draw`s out over several lines, the target on one)
+const EV_READOUT: f64 = 1.15;
 const EV_ROUTER: f64 = 1.14;
 const EV_SEARCH: f64 = 1.08;
 

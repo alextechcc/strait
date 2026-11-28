@@ -197,6 +197,20 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - Build and test in full; update DESIGN_EVENTS.md, the book's events chapter, examples (a debounced
   search box, a throttled pointer trail, batched readings), and the explainer page.
 
+## Found bringing graph-embedded-gui onto `EventHandler` (branch `embedded-display`, 2026-11-28)
+
+- **`E-MATCH` on a watcher's `receive`**: `cargo graph lint` says `match receive { c: Changed =>
+  …, None => None }` does not cover `{ id: Id }` when `receive` is a `Changed: { of: … }` (alone
+  or in a union), though `Changed` and `None` are all it can be (`tests/programs/events/alarm.graph`
+  and `device.graph` fail lint so; `Repaint | Ping` with both arms passes). Written `_ => None`
+  until the evaluator narrows `receive` to the `Changed` its `receive` names.
+- **`cargo graph run` and an included `export`**: `export initial_current;` in a file whose
+  `initial_current` comes from an included file is `E-EXPORT` under `run`, while `graph!` and
+  `lint` take it.
+- **graph-embedded-gui on no_std**: the generated app writes `String`s (`format!`) for the
+  readout's `Draw`; a bounded text (the longest `Int32` readout is 14 characters) would let the
+  app itself build with no allocator (see "no_std and no allocator").
+
 ## no_std and no allocator (designer, 2026-11-28)
 
 - Every program must be buildable for `no_std` with no allocator. Anything that allocates must be

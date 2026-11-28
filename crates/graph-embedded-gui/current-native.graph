@@ -1,0 +1,34 @@
+//! The desktop host compiles this app with `graph!`.
+//! A draw carries the old and new readout text. A missing old value requests a full frame.
+
+include "current-model.graph";
+include "current-layout.graph";
+
+sensor:  CurrentSensor: { id };
+display: Entity: { id };
+
+Repaint: { id };
+Draw:    { id, previous: Str | None, text: Str };
+
+/// Sends the display the readout each time the sensor's current changes (the first look,
+/// with nothing before it, is a full frame), and a full frame when asked to repaint.
+screen: EventHandler: {
+    id,
+    receive: Repaint | (Changed: { of: sensor.current }),
+    send: match receive {
+        change: Changed => Draw: {
+            to: display,
+            previous: match change.old {
+                None       => None,
+                old: Int32 => (current_label: { milliamps: old }).text,
+            },
+            text: (current_label: { milliamps: change.new }).text,
+        },
+        _: Repaint => Draw: {
+            to:       display,
+            previous: None,
+            text:     (current_label: { milliamps: sensor.current }).text,
+        },
+        _ => None,
+    },
+};

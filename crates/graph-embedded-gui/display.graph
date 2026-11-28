@@ -1,0 +1,281 @@
+//! A display list with damage tracking. A `Draw` event carries clipped regions to repaint.
+//! Replay each region's commands in order. Map `fill_solid` to `DrawTarget::fill_solid`,
+//! `fill_rounded_rect` to a filled `RoundedRectangle::with_equal_corners`, and
+//! `draw_mono_text` to `Text::with_baseline` using `FONT_6X10` and `Baseline::Top`.
+//! The host can paint into a clipped target or a region buffer and transfer it to the panel.
+
+/// Pixel bounds with inclusive left/top and exclusive right/bottom edges.
+Rect:         { left: Int, top: Int, right: Int, bottom: Int };
+Rgb565:       UInt16;
+glyph_width:  6;
+glyph_height: 10;
+
+/// A filled rounded rectangle. `radius` is in pixels and the fill is opaque.
+RoundedRect: { bounds: Rect, radius: Nat, color: Rgb565 };
+
+/// Transparent single-line text in the ASCII FONT_6X10. Other characters are shown as `?`.
+MonoText: {
+    x:     Int,
+    y:     Int,
+    text:  Str,
+    color: Rgb565,
+    bounds: Rect: {
+        left:   x,
+        top:    y,
+        right:  x + text.len * glyph_width,
+        bottom: y + glyph_height,
+    },
+};
+
+FillSolid:       { kind: "fill_solid", bounds: Rect, color: Rgb565 };
+FillRoundedRect: { kind: "fill_rounded_rect", bounds: Rect, radius: Nat, color: Rgb565 };
+DrawMonoText:    { kind: "draw_mono_text", bounds: Rect, text: Str, color: Rgb565 };
+Drawable:        RoundedRect | MonoText;
+Paint:           FillRoundedRect | DrawMonoText;
+
+paint_list: {
+    view: List,
+    items: [
+        match element {
+            shape: RoundedRect => FillRoundedRect: {
+                bounds: shape.bounds,
+                radius: shape.radius,
+                color:  shape.color,
+            },
+            label: MonoText => DrawMonoText: {
+                bounds: label.bounds,
+                text: (join: {
+                    by: "",
+                    parts: [
+                        match ch is r"[ -~]" { true => ch, false => "?" }
+                        for ch in label.text.chars
+                    ],
+                }).text,
+                color: label.color,
+            },
+        }
+        for element: Drawable in view
+    ],
+};
+
+intersection: {
+    a: Rect,
+    b: Rect,
+    bounds: Rect: {
+        left:   [a.left, b.left].max,
+        top:    [a.top, b.top].max,
+        right:  [a.right, b.right].min,
+        bottom: [a.bottom, b.bottom].min,
+    },
+    value: match bounds.left < bounds.right and bounds.top < bounds.bottom {
+        true  => bounds,
+        false => None,
+    },
+};
+
+/// `of` minus `cut`, in up to four disjoint rectangles.
+subtract: {
+    of:  Rect,
+    cut: Rect,
+    pieces: match (intersection: { a: of, b: cut }).value {
+        None => [of],
+        hit: Rect => [
+            piece for piece in [
+                { ..of, bottom: hit.top },
+                { ..of, top: hit.bottom },
+                { ..of, right: hit.left, top: hit.top, bottom: hit.bottom },
+                { ..of, left: hit.right, top: hit.top, bottom: hit.bottom },
+            ],
+            keep in match piece.left < piece.right and piece.top < piece.bottom {
+                true  => [piece],
+                false => [],
+            },
+        ],
+    },
+};
+
+/// Remove regions already slated for repaint from the next rectangle.
+uncovered: {
+    area:    Rect,
+    covered: List,
+    pieces: List: match covered {
+        [] => [area],
+        [earlier, ..rest] => [
+            piece for remaining in (subtract: { of: area, cut: earlier }).pieces,
+            piece in (uncovered: { area: remaining, covered: rest }).pieces,
+        ],
+    },
+};
+
+/// Consecutive changed glyph cells on one line, including cells vacated by shorter text.
+text_damage: {
+    previous:  DrawMonoText,
+    next:      DrawMonoText,
+    old_chars: previous.text.chars,
+    new_chars: next.text.chars,
+    count:     [old_chars.len, new_chars.len].max,
+    changed:   [(old_chars[i] ?? " ") != (new_chars[i] ?? " ") for i in 0..count],
+    starts: [
+        i for i in 0..count,
+        keep in match [changed[i], match i { 0 => false, _ => changed[i - 1] }] {
+            [true, false] => [i],
+            _             => [],
+        },
+    ],
+    ends: [
+        i for i in 1..(count + 1),
+        keep in match [changed[i - 1], changed[i] ?? false] {
+            [true, false] => [i],
+            _             => [],
+        },
+    ],
+    areas: [
+        Rect: {
+            left:   previous.bounds.left + glyph_width * start_cell,
+            top:    previous.bounds.top,
+            right:  previous.bounds.left + glyph_width * end_cell,
+            bottom: previous.bounds.bottom,
+        }
+        for [start_cell: Int, end_cell: Int] in (zip: { left: starts, right: ends }).value
+    ],
+};
+
+slot_damage: {
+    before: _,
+    after:  _,
+    areas: match [before, after] {
+        [old: Paint, new: Paint] => match (same: { a: old, b: new }).value {
+            true => [],
+            false => match [old, new] {
+                [
+                    previous: DrawMonoText,
+                    next:     DrawMonoText,
+                ] => match previous.bounds.left == next.bounds.left and previous.bounds.top == next.bounds.top and previous.color == next.color {
+                    true  => (text_damage: { previous, next }).areas,
+                    false => [previous.bounds, next.bounds],
+                },
+                _ => [old.bounds, new.bounds],
+            },
+        },
+        _ => [shape.bounds for shape: Paint in [before, after]],
+    },
+};
+
+/// Compare stable paint slots. Insertions, removals and reordering also dirty any slots
+/// whose contents changed. A slot can be empty on either side of the comparison.
+damage: {
+    before:   List,
+    after:    List,
+    viewport: Rect,
+    count:    [before.len, after.len].max,
+    changed: [
+        bounds for slot in 0..count,
+        area in (slot_damage: { before: ^before[slot], after: ^after[slot] }).areas,
+        bounds: Rect in [(intersection: { a: viewport, b: area }).value],
+    ],
+    regions: [
+        part for [slot, area] in changed.enumerated,
+        part in (uncovered: { area, covered: changed[..slot] }).pieces,
+    ],
+};
+
+/// Is a clip safely inside the solid part of a rounded rectangle? Either central strip
+/// suffices. embedded-graphics can shrink oversized corner radii, so this is conservative.
+opaque_cover: {
+    clip:   Rect,
+    shape:  FillRoundedRect,
+    bounds: shape.bounds,
+    covers: clip.left >= bounds.left and clip.top >= bounds.top and clip.right <= bounds.right and clip.bottom <= bounds.bottom and ((
+        clip.left >= bounds.left + shape.radius and clip.right <= bounds.right - shape.radius
+    ) or (
+        clip.top >= bounds.top + shape.radius and clip.bottom <= bounds.bottom - shape.radius
+    )),
+};
+
+/// Give the host only the glyphs the clip can touch. Round the crop out to whole cells.
+clip_text: {
+    label:      DrawMonoText,
+    hit:        Rect,
+    start_cell: ((hit.left - label.bounds.left) / glyph_width).floor,
+    end_cell:   ((hit.right - label.bounds.left) / glyph_width).ceil,
+    paint: DrawMonoText: {
+        bounds: {
+            ..label.bounds,
+            left:  label.bounds.left + glyph_width * start_cell,
+            right: label.bounds.left + glyph_width * end_cell,
+        },
+        text:  (join: { by: "", parts: label.text.chars[start_cell..end_cell] }).text,
+        color: label.color,
+    },
+};
+
+/// Replay intersecting items in paint order. An opaque cover replaces everything below it
+/// with one solid fill. Otherwise the fill restores the screen background.
+paint_region: {
+    clip:       Rect,
+    background: Rgb565,
+    items:      List,
+    visible: [
+        match shape {
+            label: DrawMonoText   => (clip_text: { label, hit }).paint,
+            card: FillRoundedRect => card,
+        } for shape: Paint in items,
+        hit: Rect in [(intersection: { a: clip, b: shape.bounds }).value],
+    ],
+    covers: [
+        [index, shape.color] for [index, shape: FillRoundedRect] in visible.enumerated,
+        keep in match (opaque_cover: { clip, shape }).covers {
+            true  => [index],
+            false => [],
+        },
+    ],
+    base: covers[-1] ?? [-1, background],
+    region: {
+        clip,
+        commands: [
+            FillSolid: { bounds: clip, color: base[1] },
+            ..visible[(base[0] + 1)..],
+        ],
+    },
+};
+
+Repaint: { id };
+Draw:    { id, regions: List };
+
+/// A display with a fixed viewport and background, an `EventHandler` that sends `target`
+/// what to paint. It watches its paint list (`items`): the first look, with nothing before
+/// it, paints the viewport whole; each later change repaints the dirty regions. A `Repaint`
+/// sent to the screen paints it whole.
+Screen: EventHandler: {
+    viewport:   Rect,
+    background: Rgb565,
+    target:     Entity,
+    view:       List,
+    items:      (paint_list: { view }).items,
+    whole: Draw: {
+        to:      target,
+        regions: [(paint_region: { clip: viewport, background, items }).region],
+    },
+    receive: Repaint | (Changed: { of: items }),
+    send: match receive {
+        _: Repaint => whole,
+        change: Changed => match change.old {
+            None => whole,
+            before: List => match (damage: {
+                before,
+                after: change.new,
+                viewport,
+            }).regions {
+                [] => None,
+                dirty => Draw: {
+                    to: target,
+                    regions: [
+                        (paint_region: { clip, background, items: change.new }).region
+                        for clip in dirty
+                    ],
+                },
+            },
+        },
+        _ => None,
+    },
+};

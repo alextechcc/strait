@@ -2572,8 +2572,10 @@ impl<'a> L<'a> {
 
     /// The type of the values of a set written for a field (`Str`, `Closed | Open | None`).
     fn set_ty(&self, e: &'a ast::Expr, env: &Env<'a>, field: &str) -> R<Ty> {
-        if let ast::ExprKind::Name(n) = &e.kind {
-            let t = match n.name.as_str() {
+        // the library's sets a Rust type keeps whole
+        let library = |e: &ast::Expr| {
+            let ast::ExprKind::Name(n) = &e.kind else { return None };
+            match n.name.as_str() {
                 "Str" => Some(Ty::Str),
                 "Int32" => Some(Ty::I32),
                 "Int64" | "Int" => Some(Ty::I64),
@@ -2584,17 +2586,22 @@ impl<'a> L<'a> {
                     Some(Ty::Entity)
                 }
                 _ => None,
-            };
-            if let Some(t) = t {
-                return Ok(t);
             }
+        };
+        if let Some(t) = library(e) {
+            return Ok(t);
         }
         let mut parts = Vec::new();
         flatten_either(e, &mut parts);
         let mut tags = BTreeSet::new();
         let mut none = false;
         let mut kinds = Vec::new();
+        let mut whole = Vec::new();
         for p in parts {
+            if let Some(t) = library(p) {
+                whole.push(t);
+                continue;
+            }
             match self.eval(p, env)? {
                 V::Tag(t) => {
                     tags.insert(t);
@@ -2604,7 +2611,12 @@ impl<'a> L<'a> {
                 _ => return not_built(format!("the set of `{field}`")),
             }
         }
-        let t = if !tags.is_empty() && kinds.is_empty() {
+        let t = if let ([t], true, true) = (whole.as_slice(), tags.is_empty(), kinds.is_empty()) {
+            // one of the library's sets, with `None` beside it (`Str | None`)
+            t.clone()
+        } else if !whole.is_empty() {
+            return not_built(format!("the set of `{field}`"));
+        } else if !tags.is_empty() && kinds.is_empty() {
             let set = Rc::new(tags);
             self.tag_enum_named(&set, &camel(field));
             Ty::Tags(set)
@@ -3855,7 +3867,9 @@ impl<'a> L<'a> {
             let old_ts = self.to_rust(&old, &ty)?;
             // an operand that is itself a comparison is put in parentheses
             let (new_op, old_op) = (operand_of(&new_ts), operand_of(&old_ts));
-            let old_v = V::rust(quote!(Some(#old_ts)), Ty::Opt(Box::new(ty.clone())));
+            // after the first look there was a value before: `old` is that value, of the
+            // value's own type (it is `None` only at the first look, which `start` makes)
+            let old_v = old.clone();
             // the change as one event, its `new` worked out at run time, where the handler can
             // take it so; else one arm per value it can be, where that is a few
             {
