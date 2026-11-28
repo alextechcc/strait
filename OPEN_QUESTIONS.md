@@ -4040,6 +4040,12 @@ optimizer agent, DESIGN_OPTIMIZER.md):
   the Rust outputs, and a user's own field called `memoize` must not be misread; say how.
 - **Names:** `depth` is the designer's; LRU caches usually say `capacity`. `PositiveInt` is not
   in the prelude yet (`Int: > 0`).
+- **Names in `build` (designer, 2026-11-28):** `rust` is the Rust type that holds a set's values
+  (`Int32.build.rust: "i32"`, `Cents.build.rust: "i64"`; replaces `export Int32 = i32`; the
+  evaluator may compute with that primitive where the set is exactly its set, see CLAUDE.md),
+  `visible: true` is visibility to Rust (replacing the earlier `build.rust: Visible`), `memoize`
+  is independent of types: any definition's results kept per value or in an LRU table keyed by its
+  given fields (`fib.build.memoize: LRU: { capacity: 1000 }`), `parallel` as designed.
 - **Decided (designer, same day): `export` goes; the group is called `build`.** "yes do this, get
   rid of export, do visibility as a setting, and yes build is good". Every implementation setting
   sits under one field `build` (not `optim`): `memoize`, `parallel`, the Rust type that keeps a
