@@ -3319,13 +3319,14 @@ braces does".
   "the compiler cannot see that the condition … holds"), and in braces it was the struct's
   condition, so `{ fib: …, fib.optim: { memoize: true }, x: fib.optim.memoize }` was "may
   have no value". One function, `Ev::narrow_by_path`, does it for both: where the value is a
-  struct with the field, it meets it with one more piece, `{ b: … }` (a `Piece::Given`), so
-  the field combines as pieces of one definition do; `X` is worked out where the condition is
+  struct, it meets it with one more piece, `{ b: … }` (a `Piece::Given`), so the field
+  combines as pieces of one definition do, or is added where the struct has none
+  (`App.build.memoize: Memoize;` on an `App` that writes no `build`); `X` is worked out where the condition is
   written (`p.x: x` reads the file's `x`). `compute_def` applies the conditions of a name's
   own file to it; `field_statements` applies a struct's conditions to its field. The
   condition is still checked where it is written, which then holds.
 - **What is only checked, as before:** a path through a list, a number or a value not known
-  (`ids.is_unique: true`, `x.graph: []`), a field the struct does not have, any condition
+  (`ids.is_unique: true`, `x.graph: []`), a field every value has (`p.graph`), any condition
   that is not a path (`lo <= hi: true`, `b + 1: 10`: nothing is solved backwards), and a path
   from a name another file writes: a file cannot add a piece to a definition it includes, so
   that condition is checked and, when it cannot be seen to hold, the error now says why

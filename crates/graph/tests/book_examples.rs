@@ -165,13 +165,14 @@ fn s3_conditions() {
         "5",
     );
     // "A path narrows the name it starts at"
-    let fib = "fib: { n: Int32, optim: { memoize: Bool } };\nfib.optim.memoize: true;\n\
-               on: fib.optim.memoize;  // true\n";
-    shows(fib, "on", "true");
-    let piece = "fib: { n: Int32, optim: { memoize: Bool } };\n\
-                 fib: { optim: { memoize: true } };\non: fib.optim.memoize;\n";
-    shows(piece, "on", "true");
-    does_not_build("fib: { n: Int32, optim: { memoize: Bool } };\nfib.optim.memoize: 3;\n");
+    let server = "server: { port: Int32, log: { level: 0..=3, to: Str } };\n\
+                  server.log.level: 2;\nlevel: server.log.level;  // 2\n";
+    shows(server, "level", "2");
+    let piece = "server: { port: Int32, log: { level: 0..=3, to: Str } };\n\
+                 server: { log: { level: 2 } };\nlevel: server.log.level;\n";
+    shows(piece, "level", "2");
+    does_not_build("server: { port: Int32, log: { level: 0..=3, to: Str } };\nserver.log.level: 7;\n");
+    shows("App: { n: Int32 };\nApp.build.memoize: Memoize;\nk: App.build.memoize;\n", "k", "Memoize");
     does_not_build("b: Int32;\nb + 1: 10;\n");
 }
 

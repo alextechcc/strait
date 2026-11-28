@@ -3224,12 +3224,13 @@ impl Ev {
     }
 
     /// What the condition `c`, `a.b.c: x`, leaves of `v`, the value of `a` (book,
-    /// "Conditions"): the values whose `b.c` is in `x`. Where `v` is a struct with the field
-    /// `b`, that is `v` with one more piece, `{ b: … }`, which combines with its others as
-    /// pieces of one definition do, so the field is narrowed: `{ b: { c: x } }` with `x` read
-    /// where the condition is written. `None` where the condition can only be checked (`v` a
-    /// list, a number, a value not known, or a struct without the field), which it still is.
-    /// A condition that leaves nothing of a field is told as one that does not hold.
+    /// "Conditions"): the values whose `b.c` is in `x`. Where `v` is a struct, that is `v`
+    /// with one more piece, `{ b: { c: x } }`, which combines with its others as pieces of one
+    /// definition do (narrowing `b` where `v` writes it, adding it where `v` has no `b`), with
+    /// `x` read where the condition is written. `None` where the condition can only be checked
+    /// (`v` a list, a number or a value not known; `b` a field every value has, which no piece
+    /// writes), which it still is. A condition that leaves nothing of a field is told as one
+    /// that does not hold.
     pub fn narrow_by_path(&mut self, v: V, c: &ast::Statement, fields: &[&ast::Name], x: V) -> R<Option<V>> {
         let Some((f, rest)) = fields.split_first() else {
             return Ok(Some(x));
@@ -3238,7 +3239,29 @@ impl Ev {
             return Ok(None);
         };
         if !sv.has(&f.name) {
-            return Ok(None);
+            // a field the value has without any piece writing it (`len`, `graph`) is not
+            // narrowed by a piece; one it does not have is added, as `{ b: … }` adds it
+            self.lenient += 1;
+            let has = self.get_field(v.clone(), &f.name, f.span);
+            self.lenient -= 1;
+            match has {
+                Err(e) if e.code == "E-NO-FIELD" => {}
+                _ => return Ok(None),
+            }
+            let mut given = x;
+            for g in rest.iter().rev() {
+                given = V::Struct(StructV::new(
+                    vec![Piece::Given { name: g.name.clone(), val: given }],
+                    None,
+                    &self.made,
+                ));
+            }
+            let piece = V::Struct(StructV::new(
+                vec![Piece::Given { name: f.name.clone(), val: given }],
+                None,
+                &self.made,
+            ));
+            return Ok(Some(self.meet(v, piece, c.span)?));
         }
         let field = self.get_field(v.clone(), &f.name, f.span)?;
         let given = if rest.is_empty() {

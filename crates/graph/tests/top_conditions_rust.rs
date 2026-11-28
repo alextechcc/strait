@@ -49,3 +49,22 @@ fn a_condition_in_braces_narrows_in_rust_as_in_the_evaluator() {
         assert_eq!(i64::from(g.out()), i64::from(n));
     }
 }
+
+mod settings {
+    graph::graph! {
+        App: { n: Int32, total: n * 2 + 1 };
+        App.build.memoize: Recompute;
+        export App;
+    }
+}
+
+#[test]
+fn build_settings_narrowed_later_build_in_rust() {
+    let src = "App: { n: Int32, total: n * 2 + 1 };\nApp.build.memoize: Recompute;\n";
+    for n in [0, 4, -3] {
+        let g = settings::App::new(settings::AppInputs { n });
+        let x = format!("{src}x: (App: {{ n: {n} }}).total;");
+        assert_eq!(g.total().to_string(), support::value(&x, "x"), "{n}");
+    }
+    assert_eq!(support::value(src, "App.build.memoize"), "Recompute");
+}

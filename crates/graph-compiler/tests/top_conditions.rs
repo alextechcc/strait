@@ -80,9 +80,19 @@ fn what_cannot_be_narrowed_is_checked() {
     assert!(compile("used: 3;\nlimit: 10;\nused <= limit: true;\n").is_ok());
     let e = error("b: Int32;\nb + 1: 10;\n");
     assert!(e.contains("cannot see that the condition `b + 1: 10` holds"), "{e}");
-    // a field the struct does not have is not made by a condition
-    let e = error(&format!("{FIB}fib.nope: 3;\n"));
-    assert!(e.contains("nope"), "{e}");
+}
+
+#[test]
+fn a_path_to_a_field_the_struct_lacks_adds_it() {
+    // as `fib: { extra: { depth: 3 } }` would
+    let src = format!("{FIB}fib.extra.depth: 3;\ny: fib.extra.depth;\n");
+    assert_eq!(show(&src, "y"), "3");
+    // a struct's build settings, narrowed later, as a profiler would write them
+    let src = "App: { n: Int32, total: n * 2 };\nApp.build.memoize: Memoize;\nk: App.build.memoize;\n";
+    assert_eq!(show(src, "k"), "Memoize");
+    // a field every value has is not written by a piece: it is checked
+    let e = error("p: { x: 3 };\np.graph: [1];\n");
+    assert!(e.contains("the condition `p.graph: [1]` does not hold"), "{e}");
 }
 
 fn dir() -> std::path::PathBuf {

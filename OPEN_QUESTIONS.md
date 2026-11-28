@@ -817,13 +817,13 @@ Nix dotted keys). A condition that leaves nothing is still `E-NEVER`.
 
 **Built** (branch `top-conditions`, book "Conditions"). A condition `a.b.c: X` narrows `a`,
 in braces and at the top of a file alike, where `a` is a name its own scope writes and is a
-struct with the field `b` (and `b` one with `c`): one more piece `{ b: { c: X } }`, with `X`
-read where the condition is written (`p.x: x` is the file's `x`, not a field reading
+struct: one more piece `{ b: { c: X } }` (narrowing `b`, or adding it where `a` has none, so
+`App.build.memoize: Memoize;` works), with `X` read where the condition is written (`p.x: x` is the file's `x`, not a field reading
 itself). Any other condition is checked as before. Within the existing rules for files, a
 condition narrows only its own file's names: a file that includes another cannot add a
 piece to an included definition (book, "Files and Rust items"), so a separate tuning file
 that *includes* the program does not narrow it (its condition is checked, and "cannot see
-that the condition holds" while `memoize` is open), and an included file cannot see the
+that the condition holds" while the setting is open), and an included file cannot see the
 names of the one including it. Tuning from a separate file therefore needs its own
 decision (question 113).
 
