@@ -8,7 +8,7 @@
 //! - **`In` by path, with the library's kinds**: each element that hears is a thing, so it is
 //!   an `In` variant named for its path (`In::CounterPlus`, `In::TodosRowsDoneBox(k, _)` for
 //!   `todos → rows → k → done_box`), carrying the library's Rust type of the kind it hears
-//!   (`graph_html::app::Click`): a kind declared by a library with a Rust side is that crate's
+//!   (`graph_html::Click`): a kind declared by a library with a Rust side is that crate's
 //!   type, next to its trait.
 //! - **`LISTEN`: only what the program reads**: the elements that hear, each with the kinds
 //!   its narrowed `receive` names, the tests that narrow them (`key: "Enter"`: other keys
@@ -31,7 +31,7 @@
 //!
 //! Places: each event handed in takes the next, `connected`'s too.
 
-use graph_html::app::{BrowserApp, BrowserEvent, Change, Click, Connected, ElementCommand, KeyDown, Listen, Step, CONNECTED};
+use graph_html::{BrowserApp, BrowserEvent, Change, Click, Connected, ElementCommand, KeyDown, Listen, Step};
 use graph_html::patch::{Command, Escaped, Step as At, Value};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -65,6 +65,8 @@ page: BrowserPage: { view: div: { body: [counter.plus, title_box, todos.view] } 
 /// An event's place: how many events arrived before it.
 pub type Place = u64;
 
+/// `connected` (`html.graph`'s list of the browsers that open the page), along a path.
+const CONNECTED: Step = Step::Name("connected");
 /// `counter`, along a path.
 const COUNTER: Step = Step::Name("counter");
 /// `plus`, along a path.
@@ -251,7 +253,8 @@ fn row_html(k: Place, title: &str, done: bool) -> String {
 #[cfg(test)]
 mod scenarios {
     use super::*;
-    use graph_html::app::{reported, Target};
+    use graph_html::app::reported;
+    use graph_html::Target;
 
     /// What one event sends: the browser's commands, and the rest.
     fn sent(app: &mut App, at: &[Step], e: BrowserEvent) -> (Vec<Command>, Vec<Out>) {
