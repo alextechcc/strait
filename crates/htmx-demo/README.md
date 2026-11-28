@@ -25,7 +25,7 @@ What to click:
 
 | File | What it is |
 | --- | --- |
-| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it hears its own `Toggle`); the board, whose order is a `Series` over the topic `moves` (`Add`, `Up` and `Delete`); and the page, a `BrowserPage`. A `check` at its end gives the board a history by hand when compiling. |
+| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it hears its own `Toggle`); the board, whose order is a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`); and the page, a `BrowserPage`. A `check` at its end gives the board a history by hand when compiling. |
 | `src/main.rs` | The host: the program on events (`graph_html::run::Running`), a route for events, a stream of changes, the assets. |
 | `src/tests.rs` | The routes asked as a browser asks them. |
 

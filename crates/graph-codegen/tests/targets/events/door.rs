@@ -1,7 +1,7 @@
 //! Target: a door, two doors (DESIGN_EVENTS.md, rewritten 2026-11-27, case 4). Hand-written
 //! first; the generator is to be changed to match.
 //!
-//! - **A `Series` is a fold.** `state`'s match is the recursion: `[]` is where it starts,
+//! - **A `Recurrence` is a fold.** `state`'s match is the recursion: `[]` is where it starts,
 //!   `[e, ..]` with `history[1].state` is one step from the value one step ago. The deepest
 //!   `history` read is `history[1]` and the deepest pattern `[e, ..]`, so one value is kept
 //!   and each event steps it in place: `self.front_door = self.front_door.step(e)`. The
@@ -22,7 +22,7 @@
 pub const PROGRAM: &str = r#"Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
-Door: Series: {
+Door: Recurrence: {
     steps: [Event; _],
     state: match steps {
         []      => Closed,

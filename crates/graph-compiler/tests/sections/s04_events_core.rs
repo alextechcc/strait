@@ -1,7 +1,7 @@
 //! The core pieces the events design (`DESIGN_EVENTS.md`, 2026-11-27) is written with:
 //! `a ?? b` and fields of `None` (Values that may be missing), and taking apart inside braces
 //! (Taking apart), with the `match` whose arms are struct values built with `..` copies that
-//! a `Series`' step is. Positions counted from the end are in `s04_data`.
+//! a `Recurrence`' step is. Positions counted from the end are in `s04_data`.
 
 use super::support::*;
 
@@ -73,7 +73,7 @@ fn an_arm_names_a_field_whose_pattern_names_nothing_when_the_name_is_new() {
     shows(&format!("{p}x: 99;\nc: match point {{ {{ x: Int32 }} => x, _ => 0 }};"), "c", "99");
 }
 
-/// The step of the design's door, written by hand (a `Series` gives `history[1]` and the newest step).
+/// The step of the design's door, written by hand (a `Recurrence` gives `history[1]` and the newest step).
 const DOOR: &str = "\
 Init: id; Push: id; Lock: id; Unlock: id;
 Closed: id; Open: id; Locked: id;

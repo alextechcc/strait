@@ -3841,3 +3841,46 @@ these branches: no arm of a run-time choice, no value not known.
   (`state_prints_its_out_file`), `ev-series`' notebook page (`f"{m.new}"` of a tag: an id has
   no `display`), the board's `E-TOO-BIG`, and `ev-outside` in `flow_speed` (now `E-NARROW` on
   `When`'s `send`, OPEN_QUESTIONS 102.8, where it was `E-NOT-LIST`).
+
+## 2026-11-28 — The event pieces renamed: `EventMapping`, `EventOnChange`, `Recurrence` (branch `ev2-names`)
+
+The designer's decision of 2026-11-27/28 (OPEN_QUESTIONS, "Decided: the event pieces
+renamed"): `On` is `EventMapping: { each, event: each[0], send }` (named `EventMapper`, then
+`EventMap`, on the way), `Series` is `Recurrence`, and `When` and `Watch` are one
+`EventOnChange: { value, send }` with `old` and `new` readable in `send`.
+
+- **Library** (`events.graph`): the three pieces. `EventOnChange` keeps what it saw in a
+  `Recurrence` of its own with `id: id[0]` (one per value of the piece) and compares with
+  `same`; its first look has `old: None`. Why that form and not the others tried (the piece
+  itself a `Recurrence`; `seen` with no id) is OPEN_QUESTIONS' decided section, point 3.
+- **Runtime** (`book/events.rs`, `library_tests.rs`): finds `EventMapping` and `Recurrence`
+  by their library literals, as it found `On` and `Series`; reads `each` for what a piece
+  answers.
+- **Evaluator, two fixes the new piece met**: `field_of_struct` held its look at a struct's
+  memo across working a field out again (`match sv.memo.borrow().get(f)` kept the borrow for
+  the whole `match`), which panicked with "RefCell already borrowed" when a `send` reading
+  `old` filled another field of the same struct; and `check_refine` no longer calls a value
+  wider than its declared set while only declared sets are worked out (`declare`), where a
+  `match` stands as `_` (an `EventOnChange` with a `match` in its `send` inside a
+  `Recurrence`, `TimedDoor`, was `E-NARROW`; OPEN_QUESTIONS 102.8's (c), in part).
+- **Generator** (`graph-codegen/src/events.rs`): `EventMapping`'s `each` is the input it is the
+  arm of, and `each[0]` there is the handed-in event; `history[1]` read where the walk works a
+  value out is the value at the start of the run; a comparison whose side is a comparison is
+  put in parentheses (`same` of two tests made `a == b == c`). The timer's generated `handle`
+  was looked at (`pretty`): two `if`s on the state before and after.
+- **Everything that wrote the old pieces**: `html.graph` (the page's parts, `BrowserPage`'s
+  three mappings), the event examples and their notebooks (`02_on` and `03_series` keep their
+  file names), the state and sensor examples, the tour's Rust, the htmx board, the codegen
+  targets' programs and docs (rules N5, N7), the tests' programs, the book (State chapter:
+  "Sending: EventMapping", "Watching values" rewritten; the sensor; A run; In Rust; Not built
+  yet), DESIGN_EVENTS (its library, names table, twelve cases), TODO, OPEN_QUESTIONS (102 and
+  120 noted; 121 `was`/`becomes`, waiting for question 95; 122 `event` before any event). The
+  earlier design's targets (`events_watching.rs`, `events_mirror.rs`, the README's rules 17–18)
+  describe pieces of that design and keep their words.
+- **Not built**: `was` and `becomes` (an un-narrowed field is one member not known yet, so
+  `old is was` never decides: question 121). `event` may be `None`, so a `send` reading its
+  fields matches on it (question 122).
+- **Tests**: not run on this branch, at the designer's request (2026-11-28: "skip the tests in
+  the rewriter agent"); `cargo check --workspace --all-targets` is clean. Before that request,
+  small programs on the runtime (the timer, the alarm, a change counter, `heat` with `match
+  [old, new]`) sent what the design says. The coordinator runs the suites after the merge.

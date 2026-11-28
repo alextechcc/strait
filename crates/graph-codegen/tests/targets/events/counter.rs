@@ -13,7 +13,7 @@
 //!   (which never allocates). (The design's counter has a `view`, a page part: it needs
 //!   `html.graph`, and with no page in the program nothing reads it, so it costs nothing; the
 //!   page is `page.rs`.)
-//! - Nothing reads `place`, so places are not counted; no `When` or `Watch`, so nothing looks
+//! - Nothing reads `place`, so places are not counted; no `EventOnChange`, so nothing looks
 //!   after the run; nothing can fail, so `handle` is no `Result`.
 
 /// The program this is the target of.

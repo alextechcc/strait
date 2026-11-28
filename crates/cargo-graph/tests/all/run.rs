@@ -1,5 +1,5 @@
 //! `cargo graph run`: a program on events in a terminal, each line read an event handed in.
-//! The programs are the tests' own, written on the new events design (inputs, `On`, topics),
+//! The programs are the tests' own, written on the new events design (inputs, `EventMapping`, topics),
 //! each in a folder of its own with the files it reads.
 
 use std::io::Write;
@@ -62,7 +62,7 @@ fn each_line_is_an_event_and_what_it_sends_is_printed() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A viewer that reads a file when it is told to (case 7 of the design): its `On` sends a
+/// A viewer that reads a file when it is told to (case 7 of the design): its `EventMapping` sends a
 /// `Read` to `files`, which the host carries out, and the answer comes back into its input.
 const VIEWER: &str = r#"
 Open:          { id, value: Str };
@@ -71,7 +71,7 @@ ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 Viewer: {
     steps: [Event; _],
-    read:  On: { steps, send: match steps { [o: Open, ..] => Read: { to: files, path: o.value }, _ => None } },
+    read:  EventMapping: { each: steps, send: match event { o: Open => Read: { to: files, path: o.value }, _ => None } },
     shown: match steps {
         [o: Open, ..]          => f"loading {o.value}",
         [r: ReadCompleted, ..] => r.contents,
@@ -101,7 +101,7 @@ StartTimer: { id, every_ms: Int64 };
 Watcher: {
     steps: [Go | Tick; _],
     ticks: [t for t: Tick in steps].len,
-    start: On: { steps, send: match steps { [_: Go, ..] => StartTimer: { to: clock, every_ms: 1000 }, _ => None } },
+    start: EventMapping: { each: steps, send: match event { _: Go => StartTimer: { to: clock, every_ms: 1000 }, _ => None } },
 };
 watcher: Watcher: { id };
 "#;

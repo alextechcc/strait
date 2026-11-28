@@ -28,7 +28,7 @@ export scale;
 //!
 //! `counter` is a thing (`{ id }`), so its `steps`, a list of events nothing narrows, is its
 //! input: what Rust hands it, newest first. Its count is how many clicks it has been handed,
-//! round again after 99; its `On` sends `Shown` to `screen`, a thing outside the program,
+//! round again after 99; its `EventMapping` sends `Shown` to `screen`, a thing outside the program,
 //! after each click. In Rust the program is one `App`: `App::new()` hands in the start,
 //! `app.handle(In::Counter)` one click, and each answers with what was sent outside.
 
@@ -41,7 +41,7 @@ Counter: {
     steps: [Click; _],
     count: steps.len % 100,
     big:   count > 50,
-    shown: On: { steps, send: Shown: { to: screen, count, big } },
+    shown: EventMapping: { each: steps, send: Shown: { to: screen, count, big } },
 };
 counter: Counter: { id };
 

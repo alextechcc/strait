@@ -1,31 +1,31 @@
-//! Target: a timer that runs only while a door is open, two `When`s on the door's state
+//! Target: a timer that runs only while a door is open, two `EventOnChange`s on the door's state
 //! (DESIGN_EVENTS.md, rewritten 2026-11-27, case 10). Hand-written first; the generator is
 //! to be changed to match.
 //!
 //! - **`TimedDoor` is a `Door`** (`door.rs`): one `State`, stepped in place.
-//! - **A `When` looks after each run**, through `RunDone` on `runs`: it sends as its
+//! - **An `EventOnChange` looks after each run**, through `RunDone` on `runs`: it sends as its
 //!   condition goes from `false` (or no earlier look) to `true`. Both conditions here read
 //!   only the garage's state, a `Copy` value that changes only inside a run, and after every
-//!   run each `When` has seen it as it is. So what a `When` saw last is the state at the start
-//!   of the next run: a local `before`, and nothing is stored for either `When`. Comparing
+//!   run each `EventOnChange` has seen it as it is. So what an `EventOnChange` saw last is the state at the start
+//!   of the next run: a local `before`, and nothing is stored for either `EventOnChange`. Comparing
 //!   `before` with the state after the step is both looks at once; the two conditions cannot
 //!   both become true, so one `match` on the new state sends at most one of them.
 //! - **The first look is at `Start`**, with no earlier look: the garage is `Closed`, so
 //!   `stop_timer`'s condition becomes true and `new()` sends `StopTimer` (known when
 //!   compiling).
-//! - **What a `When` sends to a thing outside is an `Out`**: `clock` is known, so no `to`;
+//! - **What an `EventOnChange` sends to a thing outside is an `Out`**: `clock` is known, so no `to`;
 //!   `every_ms: 1000` is a `const`. Each kind that goes out and is also an event of the
 //!   program is its struct (`StartTimer`).
 //! - **The clock's `Tick`s go back to whoever started it**: only the garage, so the host hands
 //!   them into the garage's input (`In::Garage(Event::Tick)`); a tick changes no state, and
-//!   with no change no `When` sends. What a `When` sends goes outside and changes nothing
-//!   inside, so the run it starts has nothing for the `When`s to see: no second look.
+//!   with no change no `EventOnChange` sends. What an `EventOnChange` sends goes outside and changes nothing
+//!   inside, so the run it starts has nothing for the `EventOnChange`s to see: no second look.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
-Door: Series: {
+Door: Recurrence: {
     steps: [Event; _],
     state: match steps {
         []      => Closed,
@@ -44,8 +44,8 @@ StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started 
 StopTimer:  { id };
 
 TimedDoor: Door: {
-    start_timer: When: { condition: state == Open,   send: StartTimer: { to: clock, every_ms: 1000 } },
-    stop_timer:  When: { condition: state == Closed, send: StopTimer: { to: clock } },
+    start_timer: EventOnChange: { value: state, send: match new { Open   => StartTimer: { to: clock, every_ms: 1000 }, _ => None } },
+    stop_timer:  EventOnChange: { value: state, send: match new { Closed => StopTimer: { to: clock }, _ => None } },
 };
 garage: TimedDoor: { id };
 "#;
@@ -114,7 +114,7 @@ pub struct App {
 }
 
 impl App {
-    /// Hands in `Start`: the `When`s look for the first time, and the garage is closed.
+    /// Hands in `Start`: the `EventOnChange`s look for the first time, and the garage is closed.
     #[must_use]
     pub fn new() -> (Self, Vec<Out>) {
         (Self::default(), vec![Out::StopTimer])
@@ -125,7 +125,7 @@ impl App {
         let In::Garage(e) = event;
         let before = self.garage;
         self.garage = before.step(e);
-        // the `When`s look: a condition that became true sends
+        // the `EventOnChange`s look: a condition that became true sends
         if self.garage == before {
             return Vec::new();
         }

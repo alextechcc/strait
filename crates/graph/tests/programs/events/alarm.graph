@@ -1,5 +1,5 @@
 Reading: { id, value: F64 };
-ExpFilter: Series: {
+ExpFilter: Recurrence: {
     smoothing: F64,
     initial:   F64,
     value: match steps {
@@ -12,7 +12,7 @@ room:    ExpFilter: { steps: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
-Door: Series: {
+Door: Recurrence: {
     steps: [Event; _],
     state: match steps {
         []      => Closed,
@@ -30,10 +30,10 @@ front_door: Door: { id };
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: When: { condition: room.value > 30,  send: TooHot: { to: pager } };
-cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
+hot_alert: EventOnChange: { value: room.value > 30,  send: match new { true => TooHot: { to: pager }, _ => None } };
+cooled:    EventOnChange: { value: room.value <= 30, send: match new { true => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  Watch: { value: front_door.state, on_change: DoorMoved: { to: notices } };
+door_log:  EventOnChange: { value: front_door.state, send: DoorMoved: { to: notices, old, new } };
 log:       { moves: notices[0..100] };

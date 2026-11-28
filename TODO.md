@@ -43,14 +43,14 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## Found while writing the event examples on the new design (ev2-examples, 2026-11-27)
 
-- ~~**A `Series` field worked out from `history[1]`, read where its steps are not known,
-  overflows the stack**~~ Fixed (branch `ev2-series`, IMPLEMENTATION_LOG "A Series read before
+- ~~**A `Recurrence` field worked out from `history[1]`, read where its steps are not known,
+  overflows the stack**~~ Fixed (branch `ev2-series`, IMPLEMENTATION_LOG "A Recurrence read before
   its steps"): the three repros build and run, `x: front_door.state == Open` waits while
   compiling (`E-NOT-KNOWN`) and is `true`/`false` while running, and
-  `crates/graph/examples/state/counter.graph` (a `Series` on a page) builds and updates. How
+  `crates/graph/examples/state/counter.graph` (a `Recurrence` on a page) builds and updates. How
   the set of such a field is found is OPEN_QUESTIONS 120. Left to the examples work:
   `examples/events/03_series` can show the doors' states on its page directly; the tour's step
-  10 can count as a `Series` of `Int`s; TodoMVC and the board still wait on their own
+  10 can count as a `Recurrence` of `Int`s; TodoMVC and the board still wait on their own
   redesign.
 - **The generator: a list pattern on some members of an input** (`means: [… for s: { counts:
   [_, ..] } in adc]`, the sensor) is `E-UNSUPPORTED` in `graph!`, so `sensor.rs` and the
@@ -95,25 +95,33 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
 **The new design in the evaluator** (2026-11-27, branch `nd-runtime`): the library
-(`events.graph`: `Event`, `Address`, `On`, `Series`, `runs`/`RunDone`, `When`, `Watch`,
+(`events.graph`: `Event`, `Address`, `EventMapping`, `Recurrence`, `runs`/`RunDone`, `EventOnChange`,
 `start`/`Start`, `files`, `clock`, `browser`) and the runtime (`graph_compiler::book::events`,
 `book/inputs.rs`): inputs (a list of events nothing narrows on a thing the program makes) and
 topics (one made at a statement) given every event sent to them, newest first, with its
-`place`; `On`s answering in the design's order; `RunDone` after each run that went inside;
-`Start`; replies; the limit; a `Series` one step ago as it was then; a thing with two inputs
+`place`; `EventMapping`s answering in the design's order; `RunDone` after each run that went inside;
+`Start`; replies; the limit; a `Recurrence` one step ago as it was then; a thing with two inputs
 addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the oracle
 (`App::recompiling`) agree on every case. `html.graph`'s page is a thing with an input and
-`On`s, its parts watched by `Watch`. Left:
+`EventMapping`s, its parts watched by `EventOnChange`s. Left:
 
+- **The pieces renamed** (designer, 2026-11-27/28; branch `ev2-names`): `On` is
+  `EventMapping` (`each`, `event: each[0]`, `send`), `Series` is `Recurrence`, `When` and
+  `Watch` are one `EventOnChange` (`value`, `send`, with `old` and `new`). Left: the designer's
+  `was` and `becomes` sets on `EventOnChange` wait for question 95 (OPEN_QUESTIONS 121); the
+  generator's lowering of `EventOnChange`'s nested `seen` (a `Recurrence` with its own id) and
+  of `event` was changed without running the agreement tests (the designer asked this branch
+  to skip the test suites): the coordinator's run after the merge is the check. The example
+  files `02_on` and `03_series` keep their names (other tests and the web's list name them).
 - **The keep policy** (DESIGN_EVENTS section 5, "What is kept"): every input keeps every
   event for now; the policy (a count, the newest few, a flipped bool, dropping deleted rows,
   `W-KEEPS-ALL`, `// silence:`) is built next, by another agent.
 - **The generator** (`crates/graph-codegen/src/app.rs`) still lowers the earlier pieces
   (`Receiver`, `Sender`, `Machine`, a global log): its event targets' tests are ignored
-  ("waits for the new design's lowering") until it lowers inputs, `On` and `Series` against
+  ("waits for the new design's lowering") until it lowers inputs, `EventMapping` and `Recurrence` against
   the new targets (`crates/graph-codegen/tests/targets/events/README.md`).
 - **The hosts** are on the new design (2026-11-27, branch `ev2-hosts`): `graph_html::run`,
-  `cargo graph run`, `htmx-demo` (its board a `Series` over the topic `moves`), the web
+  `cargo graph run`, `htmx-demo` (its board a `Recurrence` over the topic `moves`), the web
   REPL's pages and its Events pane. **The examples** (`examples/events`,
   `crates/graph/examples/state`, the web examples, TodoMVC) **and the book's other chapters**
   (the sensor, Copying, Taking apart) still write the earlier pieces: their tests are ignored
@@ -121,7 +129,7 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`, `todomvc`, the
   TodoMVC parts of `application` and `pages`).
 - **A page's start costs an event per part** (`htmx-demo`: 28 s to start in a debug build,
-  7 s a click): each `Watch` on a part looks first with `old: None`, one event each into the
+  7 s a click): each `EventOnChange` on a part looks first with `old: None`, one event each into the
   page, each a round of the kept program. A piece of `html.graph`'s own whose first look sends
   nothing (OPEN_QUESTIONS 102.8 (b)) was tried and is past the evaluator's budget as a
   definition (its `same` over values not known); the htmx-demo tests are in the slow tier.
@@ -129,14 +137,14 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   in places: their tests on events are ignored with a note. The examples and the book moved
   (ev2-examples) but for **TodoMVC** (`crates/graph-web/examples/todomvc.notebook`) and **the
   board** (`crates/htmx-demo/src/board.graph`), whose lists of todos are `Machine`s: as a
-  `Series` on a page they meet the overflow under "Found while writing the event examples",
+  `Recurrence` on a page they meet the overflow under "Found while writing the event examples",
   and both are mostly typing and clicks, whose events are being redesigned. The web's browser
   suite of the event examples (`crates/graph-web/tests/browser/event_examples.mjs`) still
   opens the six earlier notebooks by their ids and looks for the page in the last cell's
   frame: the page is now in the Application tab, and the ids are `ev-inputs` … `ev-thermostat`.
 - **`history` deeper than one step of a value that reads the world** (`history[2]` of a
   `When`) is the copy as written, worked out now (OPEN_QUESTIONS 102.2).
-- **The design's `Series`** (recursive `history`) does not build as a definition; the library
+- **The design's `Recurrence`** (recursive `history`) does not build as a definition; the library
   writes it with a `for` (OPEN_QUESTIONS 102.3).
 - **Done (ev2-hosts): the page on the new runtime.** Reading the page after the first `Patch`
   (`E-NO-FIELD … repr`: the library's `List` was worked out again each round, because a
@@ -164,7 +172,7 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   list and `kept_agrees.rs`' page cases are ignored with that note; `events.mjs` gets no
   answer from a row's delete on, and `ev-rows` is not shown, for the same reason.
 - **`event_examples.mjs` on the rewritten examples**: `ev-inputs` and `ev-outside` pass;
-  `ev-series` waits for the `Series` stack overflow (ev2-series); `ev-rows` for the keyed list
+  `ev-series` waits for the `Recurrence` stack overflow (ev2-series); `ev-rows` for the keyed list
   above; `ev-on`'s bell, `ev-watching`'s "cooler" and `ev-thermostat`'s "reads 31°" get no
   answer in time: not looked into yet (likely the same cost: each click works the page's
   escaping out again).
@@ -181,8 +189,8 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   `app-page`, shown in the Events pane as "The page", clicked there), and a program on events
   with no page is run the same way, by its inputs alone; the Events pane's kinds come from the
   runtime's inputs (`App::input_kinds`), each kind's "to" its own input first (a `Samples` to
-  `adc`), the kinds only the program sends itself (written only as a piece's `send` or
-  `on_change`: the page's watches, a topic its pieces fill) listed apart under "sent inside the
+  `adc`), the kinds only the program sends itself (written only as a piece's `send`: the
+  page's watches, a topic its pieces fill) listed apart under "sent inside the
   app"; an event sent from the pane is handed into the input picked (`handle_into`); the page
   updates from the commands the program sends.
 - **Left:** the tab shows the generated Rust for a page program and the page it shows is driven

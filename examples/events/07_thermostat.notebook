@@ -1,9 +1,9 @@
 //! # Events 7 of 7: a thermostat with an alarm log
 //!
 //! The pieces together. A thermostat is told the temperature wanted and the temperature
-//! read. Two `When`s raise an alarm as the reading goes over a limit and as it comes back;
-//! each alarm goes into a topic, which the page lists, and is passed on to `log`, a thing
-//! outside the program, so the Rust that runs it is given each alarm.
+//! read. Two `EventOnChange`s raise an alarm as the reading goes over a limit and as it
+//! comes back; each alarm goes into a topic, which the page lists, and is passed on to `log`,
+//! a thing outside the program, so the Rust that runs it is given each alarm.
 
 include "../../crates/graph-html/html.graph";
 
@@ -30,21 +30,22 @@ check: true;
 
 //! ## The alarms
 //!
-//! `hall.reading > limit` is a plain value; each `When` sends an `Alarm` as its condition
-//! becomes true. A condition true at the start sends at once, so the log begins by saying
-//! the room is normal.
+//! `hot` is a plain value; each `EventOnChange` on it sends an `Alarm` as it changes, one
+//! when it is now true and one when it is now false. The first look sends too (there was
+//! nothing before), so the log begins by saying the room is normal.
 
 Alarm:  { id, text: Str, celsius: F64 };
 alarms: [Alarm; _];
 limit:  30f64;
 
-too_hot: When: {
-    condition: hall.reading > limit,
-    send:      Alarm: { to: alarms, text: "too hot", celsius: hall.reading },
+hot:     hall.reading > limit;
+too_hot: EventOnChange: {
+    value: hot,
+    send:  match new { true => Alarm: { to: alarms, text: "too hot", celsius: hall.reading }, _ => None },
 };
-normal: When: {
-    condition: hall.reading <= limit,
-    send:      Alarm: { to: alarms, text: "normal", celsius: hall.reading },
+normal: EventOnChange: {
+    value: hot,
+    send:  match new { false => Alarm: { to: alarms, text: "normal", celsius: hall.reading }, _ => None },
 };
 
 //! ## Out to Rust
@@ -53,9 +54,9 @@ normal: When: {
 //! `app.handle(e)` returns. Passing each alarm on is a copy with a new `to`.
 
 log: Entity: { id };
-to_log: On: {
-    steps: alarms,
-    send:  match alarms { [alarm, ..] => { ..alarm, to: log }, _ => None },
+to_log: EventMapping: {
+    each: alarms,
+    send: match event { alarm: Alarm => { ..alarm, to: log }, _ => None },
 };
 
 //! ## On a page

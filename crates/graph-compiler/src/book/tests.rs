@@ -333,7 +333,7 @@ fn ids_by_key_and_place() {
     assert_eq!(build_error("k: [{ id: id[[1, 2]] } for w in [\"a\"]];"), "E-ID-KEY");
 }
 
-/// A struct that keeps its earlier values as copies of itself (as a `Series` keeps
+/// A struct that keeps its earlier values as copies of itself (as a `Recurrence` keeps
 /// `history`) is the same thing at every step, its rows the same rows.
 #[test]
 fn a_copy_of_itself_keeps_its_ids() {

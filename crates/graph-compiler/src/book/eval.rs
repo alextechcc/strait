@@ -2895,7 +2895,7 @@ impl Ev {
     /// m - 1 }`) is left for run time.
     ///
     /// The question is asked of `f` of `sv` before `f` is worked out, and reads the value's
-    /// other fields, whose own question may read `f` again (a `Series`' `history` copies the
+    /// other fields, whose own question may read `f` again (a `Recurrence`' `history` copies the
     /// value with fewer steps, and its `count` reads `history`): a field whose question is
     /// still being answered is not known in kind, so the struct is left for run time (a
     /// field that needs itself has no value, section 8; here the question is cut, not the
@@ -2996,31 +2996,34 @@ impl Ev {
         if self.vol.round != 0 && sv.read_log.borrow().as_ref().is_some_and(|r| r.contains(f)) && !sv.key_given.borrow().iter().any(|g| g == f) {
             self.vol_read();
         }
-        match sv.memo.borrow().get(f) {
+        // (the slot looked at is let go before anything is worked out: a field being worked
+        // out, read again, works its statements out, which may fill other fields of `sv`)
+        let busy = match sv.memo.borrow().get(f) {
             Some(Slot::Done(v)) => return Ok(v.clone()),
             Some(Slot::Failed(e)) => return Err(e.clone()),
-            // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
-            // itself": a field whose value needs itself has none. When its other statements
-            // (those not being worked out) give it a known value, that is its value.
-            Some(Slot::Busy) => {
-                self.field_cycles += 1;
-                // a `for` that reads it waits until it is read, as for a name being worked
-                // out (section 8: a list that reads itself by position, here a field's)
-                self.busy_seen += 1;
-                let v = self.field_statements(sv, f, span, true)?;
-                return Ok(match v {
-                    V::Val(_) => v,
-                    _ => {
-                        // inside a choice made as the program runs, the arm this is in is
-                        // empty: kept, so that Rust is not made of what is left (rust-gaps G0)
-                        if self.residual > 0 {
-                            self.needs_itself.push((f.to_string(), span, None));
-                        }
-                        V::Never
+            Some(Slot::Busy) => true,
+            None => false,
+        };
+        // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
+        // itself": a field whose value needs itself has none. When its other statements (those
+        // not being worked out) give it a known value, that is its value.
+        if busy {
+            self.field_cycles += 1;
+            // a `for` that reads it waits until it is read, as for a name being worked out
+            // (section 8: a list that reads itself by position, here a field's)
+            self.busy_seen += 1;
+            let v = self.field_statements(sv, f, span, true)?;
+            return Ok(match v {
+                V::Val(_) => v,
+                _ => {
+                    // inside a choice made as the program runs, the arm this is in is empty:
+                    // kept, so that Rust is not made of what is left (rust-gaps G0)
+                    if self.residual > 0 {
+                        self.needs_itself.push((f.to_string(), span, None));
                     }
-                });
-            }
-            None => {}
+                    V::Never
+                }
+            });
         }
         // A struct that combines with itself (section 8): when the same field of the same
         // definition is asked for again inside a choice made as the program runs, what is
@@ -3402,8 +3405,11 @@ impl Ev {
             if self.meet(a.clone(), b.clone(), Span::call_site())?.is_never() {
                 return Ok(Some((false, a, b)));
             }
-            // a value (one not known yet included) is never wider: it fits, or may fit, or not
-            let wider = !b.is_value()
+            // a value (one not known yet included) is never wider: it fits, or may fit, or not;
+            // nor is what is worked out while only the sets fields say are (`declare`), where
+            // a `match` stands for a value and is `_`
+            let wider = self.declare == 0
+                && !b.is_value()
                 && self.includes(&a, &b).unwrap_or(false)
                 && !self.includes(&b, &a).unwrap_or(true);
             Ok(wider.then_some((true, a, b)))

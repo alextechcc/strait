@@ -1573,7 +1573,7 @@ fn marked_blocks(path: &str, markers: &[&str]) -> Vec<String> {
 }
 
 /// The program a page of the State chapter makes: its `graph` blocks, in order, but for those
-/// that only repeat the library's definitions (`On`, `Series`, …), which the library
+/// that only repeat the library's definitions (`EventMapping`, `Recurrence`, …), which the library
 /// already has.
 fn state_program(paths: &[&str]) -> String {
     let lib = graph_syntax::book::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE).unwrap();

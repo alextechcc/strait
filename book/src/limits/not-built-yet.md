@@ -24,14 +24,14 @@ is left out of the Rust items.
   their element is then followed as one part, by key (TodoMVC's `"empty"` and `"foot"`).
 - **A program on events that is fast to run** ([In Rust](../state/in-rust.md)): the runtime
   the REPL, `cargo graph run` and the web demo use works the whole program out again for each
-  event (only the statements that lead to an input, a topic or an `On` are walked), so an
+  event (only the statements that lead to an input, a topic or an `EventMapping` are walked), so an
   event costs a few tenths of a second, more as the inputs grow. The generated `App` keeps
   only what it needs, updated in place.
-- **One step ago, further back** ([Series](../state/machines.md)): a `Series` the runtime
+- **One step ago, further back** ([Recurrence](../state/machines.md)): a `Recurrence` the runtime
   runs is, one step ago, as it was then (`history[1]`); two or more steps back
   (`history[2]`) it is worked out again from its steps, so a value that reads the rest of
-  the program (a `When`'s condition) sees the program as it is now there.
-- **What is kept** ([Series](../state/machines.md)): every input keeps every event for now;
+  the program (an `EventOnChange`'s value) sees the program as it is now there.
+- **What is kept** ([Recurrence](../state/machines.md)): every input keeps every event for now;
   the keep policy (a count, the newest few, a flipped `bool`, a row dropped once it can no
   longer show) is not built yet.
 - **Refusing a run that can never end when building** ([A run](../state/a-run.md)): a thing
@@ -65,8 +65,8 @@ is left out of the Rust items.
   build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
   the notebook, all of them build.
 - **Each part of a page asking for its own commands, in Rust** ([Changing the page in
-  place](../page/changing-the-page-in-place.md)): on the evaluator, `BrowserPage` puts a
-  `Watch` on each part of its view and sends what each asks for. Rust that `graph!` generates
+  place](../page/changing-the-page-in-place.md)): on the evaluator, `BrowserPage` puts an
+  `EventOnChange` on each part of its view and sends what each asks for. Rust that `graph!` generates
   gives an output's `html`, read back as its tree and compared with `graph_html::patch::diff`,
   which does not read `on_removed`; the compiler giving the commands itself is not wanted now
   (open question 66).

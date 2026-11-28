@@ -5,8 +5,9 @@
 // outside it. Everything here is written in the language; the runtime does what no text
 // can: it puts each event into the input or topic it is sent to (an input is a list of events
 // nothing narrows, on a thing the program makes; a topic is one made at a statement), it lets
-// each `On` reached from the program's statements answer the events its `steps` gain, and it
-// adds a `Start` to `start` when the app is made and a `RunDone` to `runs` after each run.
+// each `EventMapping` reached from the program's statements answer the events its `each`
+// gains, and it adds a `Start` to `start` when the app is made and a `RunDone` to `runs` after
+// each run.
 
 // ---- what travels, and where
 
@@ -25,55 +26,52 @@ Address: Entity | [Event; _];
 
 // ---- the one piece that emits
 
-/// Each time `steps` gains an event, emits `send`, worked out with that event newest (`None`:
-/// nothing). The event goes where its `to` says; with no `to`, into the input of the nearest
-/// thing around the piece that has an id. A reply to an event sent outside goes back to
-/// whoever sent the request.
-On: { steps: [Event; _], send: Event | None };
+/// For each event the list `each` gains, sends `send` (`None`: nothing), worked out with
+/// `event`, the newest. Before any event `event` is `None`, as a position past the end of a
+/// list is, and `send` has a value then too, as every field does: a `send` that reads the
+/// event's fields matches on it (`match event { l: Load => Read: { … }, _ => None }`). The
+/// event goes where its `to` says; with no `to`, into the input of the nearest thing around
+/// the piece that has an id. A reply to an event sent outside goes back to whoever sent the
+/// request.
+EventMapping: { each: [Event; _], event: each[0], send: Event | None };
 
-// ---- state: a value over a series, and its history
+// ---- state: a value defined step by step, and its history
 
-/// A value over `steps` (newest first). `history` is this value after each step, newest
+/// A value over `steps` (newest first), defined from its earlier steps: a `match` on `steps`
+/// with a base case for each pattern that needs one (`[]`) and a case for the newest step,
+/// reading back as many steps as it needs. `history` is this value after each step, newest
 /// first: `history[0]` is this value, `history[1]` the value one step ago (this value given
 /// its steps but the newest), `history[-1]` the value before any step. A thing the runtime
 /// runs is, one step ago, as it was then.
 ///
 /// ```
-/// (Series: { steps: [1, 2] }).history.len
+/// (Recurrence: { steps: [1, 2] }).history.len
 /// ```
-Series: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
+Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
 
-// ---- looking at values: built on `On`
+// ---- looking at values: built on `EventMapping` and `Recurrence`
 
 /// The runtime adds one `RunDone` here at the end of each run.
 runs: [RunDone; _];
 RunDone: { id };
 
-/// Emits `send` each time `condition` becomes true: at the end of a run where it holds and
-/// did not at the end of the run before (before any run, it did not).
-When: Series: {
-    steps:     runs,
-    condition: Bool,
-    send:      Event,
-    // the condition as this value saw it: none before any run
-    seen:      match steps { [] => None, _ => condition },
-    fire:      On: { steps, send: match [history[1].seen ?? false, condition] { [false, true] => ^send, _ => None } },
-};
-
-/// Emits `on_change: { old, new }` each time `value` differs from what it was at the end of the
-/// run before (the first time, `old` is `None`).
-Watch: Series: {
-    steps:     runs,
-    value:     _,
-    on_change: Event,
-    // the value as this value saw it: none before any run
-    seen:      match steps { [] => None, _ => value },
-    // (`same`, not `==`: a value of any kind, a struct with no `eq` too; what it sends is an
-    // event, as `On` says)
-    fire:      On: { steps, send: (match history[1].seen {
-        None => { ..on_change, old: None, new: value },
-        was  => match (same: { a: was, b: ^value }).value { true => None, false => { ..on_change, old: was, new: value } },
-    }): Event | None },
+/// Sends `send` each time `value` changes, looking at the end of each run: `old` is what it
+/// was at the end of the run before (before any run, `None`, so the first look sends), `new`
+/// what it is now. Which changes matter is said in `send`, which reads `old` and `new`
+/// (`match new { true => TooHot, _ => None }`).
+EventOnChange: {
+    value: _,
+    send:  Event | None,
+    // the value as each run left it (none before any run): a thing of its own, one per value
+    // of `EventOnChange` (`id[0]`), so two looks at equal values keep their own histories
+    seen:  Recurrence: { id: id[0], steps: runs, now: match steps { [] => None, _ => value } },
+    old:   seen.history[1].now,
+    new:   value,
+    // (`same`, not `==`: a value of any kind, a struct with no `eq` too)
+    fire:  EventMapping: { each: runs, send: match (same: { a: old, b: new }).value {
+        true  => None,
+        false => ^send,
+    } },
 };
 
 // ---- the outside world: things that live outside the program, addressed like any thing

@@ -1,7 +1,7 @@
 //! Target: a file viewer (DESIGN_EVENTS.md, rewritten 2026-11-27, case 7). Hand-written
 //! first; the generator is to be changed to match.
 //!
-//! - **An `On` is an arm of the input's `match`**: `read` emits on each event the viewer's
+//! - **An `EventMapping` is an arm of the input's `match`**: `read` emits on each event the viewer's
 //!   input gains, worked out with that event newest, so it is written where the event is
 //!   handed in: a `Load` pushes `Out::Read`, every other kind emits `None` (nothing).
 //! - **What goes to a thing outside is an `Out`**: `Read: { to: files, … }` is `Out::Read`.
@@ -30,7 +30,7 @@ ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: {
     steps: [Event; _],
-    read:  On: { steps, send: match steps { [l: Load, ..] => Read: { to: files, path: l.path }, _ => None } },
+    read:  EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } },
     shown: match steps {
         [l: Load, ..]          => f"loading {l.path}",
         [r: ReadCompleted, ..] => r.contents,

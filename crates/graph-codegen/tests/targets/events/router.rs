@@ -1,8 +1,8 @@
 //! Target: choosing where per event (DESIGN_EVENTS.md, rewritten 2026-11-27, "Choosing where
-//! per event"): an `On` that routes by matching, forwarding each event as a copy with a new
+//! per event"): an `EventMapping` that routes by matching, forwarding each event as a copy with a new
 //! `to`. Hand-written first; the generator is to be changed to match.
 //!
-//! - **An `On` over a topic is the topic's arm**, its `match` on the newest event a Rust
+//! - **An `EventMapping` over a topic is the topic's arm**, its `match` on the newest event a Rust
 //!   `match` on the handed-in event; `incoming` itself keeps nothing.
 //! - **Forwarding is a move**: `{ ..a, to: pager }` is the same event with another `to`, so
 //!   the event handed in is moved on, never copied.
@@ -35,11 +35,11 @@ notices: [Event; _];
 noticed: notices.len;
 
 incoming: [Event; _];
-route: On: { steps: incoming, send: match steps {
-    [a: Alarm, ..]   => { ..a, to: pager },
-    [r: Reading, ..] => { ..r, to: r.room },
-    [e, ..]          => { ..e, to: notices },
-    []               => None,
+route: EventMapping: { each: incoming, send: match event {
+    None       => None,
+    a: Alarm   => { ..a, to: pager },
+    r: Reading => { ..r, to: r.room },
+    e          => { ..e, to: notices },
 } };
 "#;
 

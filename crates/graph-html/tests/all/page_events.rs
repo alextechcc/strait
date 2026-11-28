@@ -1,5 +1,5 @@
 //! The page on events (DESIGN_EVENTS.md, case 11): `BrowserPage` watches each part of its `view`
-//! (a `Watch` on each), and at the end of each run that changed one, sends the browser a
+//! (an `EventOnChange` on each), and at the end of each run that changed one, sends the browser a
 //! `Patch` of the commands that turn the page it showed into the one it shows now. Each `Patch` is carried out on a page
 //! (`graph_html::patch::Dom`), and the page after it is the program's `view`.
 
@@ -21,7 +21,7 @@ Read: { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 Viewer: Component: {
     steps: [Event; _],
-    read:  On: { steps, send: match steps { [l: Load, ..] => Read: { to: files, path: l.path }, _ => None } },
+    read:  EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } },
     view:  pre: { body: match steps {
         [l: Load, ..]          => f"loading {l.path}",
         [r: ReadCompleted, ..] => r.contents,

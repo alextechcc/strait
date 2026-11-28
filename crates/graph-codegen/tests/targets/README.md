@@ -405,9 +405,10 @@ target: a cell for `aim`'s `c.target` where the target lends the field.
 ## Targets for the new design (DESIGN_EVENTS.md as rewritten 2026-11-27)
 
 `events/` holds one target per case of the design as approved: inputs are un-narrowed event
-lists, topics are lists made at a statement, `On` is the one piece that emits, state is a
-`Series` with `history`, newest first, `When`/`Watch` look after each run, and what is kept
-follows the keep policy. Each is an `App` with `new() -> (App, Vec<Out>)` (hands in `Start`)
+lists, topics are lists made at a statement, `EventMapping` is the one piece that emits, state
+is a `Recurrence` with `history`, newest first, `EventOnChange`s look after each run, and what
+is kept follows the keep policy. (Pieces renamed by the designer, 2026-11-27/28: `On` is
+`EventMapping`, `Series` is `Recurrence`, `When` and `Watch` are one `EventOnChange`.) Each is an `App` with `new() -> (App, Vec<Out>)` (hands in `Start`)
 and `handle(In) -> Vec<Out>`, and its own unit tests (`cargo test -p graph-codegen --test
 targets ev_`). The tests that feed the same events to a target and to the evaluator's runtime
 and compare every output and readable value are to be added once the new runtime is built
@@ -423,14 +424,14 @@ the HTTP `status` are `Int32` (`i32`); the timer's `every_ms` is `Int64`. No tar
 | `events/counter.rs` | 1 | an input of one fieldless kind is a unit `In` variant; `steps.len` one `i64`; `Out` empty | N1, N2, N3a |
 | `events/panel.rs` | 2 | the panel is nothing in Rust; a handler known when compiling is a `const In` (`PANEL_CLICK`); an input of a choice of kinds carries `CounterEvent` | N1, N3a, N10 |
 | `events/log.rs` | 3 | a topic is an `In` variant; `notices[0..100]` a `VecDeque` window of 100 holding only `n.text` | N1, N3e |
-| `events/door.rs` | 4 | a `Series` fold: one `State`, a `const fn step` with an arm per arm; two doors, one step; `[Event; _]` carries `Event` | N1, N3c, N6 |
-| `events/filter.rs` | 5 | a `Series` over a topic; the instance's values `const`s folded into the step (`KEEP = 1.0 - SMOOTHING`) | N3c, N6 |
+| `events/door.rs` | 4 | a `Recurrence` fold: one `State`, a `const fn step` with an arm per arm; two doors, one step; `[Event; _]` carries `Event` | N1, N3c, N6 |
+| `events/filter.rs` | 5 | a `Recurrence` over a topic; the instance's values `const`s folded into the step (`KEEP = 1.0 - SMOOTHING`) | N3c, N6 |
 | `events/form.rs` | 6 | `[t, ..] => t.text, [] => ""`: one `String` per thing, the text moved in | N3b |
-| `events/viewer.rs` | 7 | an `On` is an arm of its input's `match`; `Out::Read(Read)` with no `to`; the reply into the sender's input; the newest event kept as the view's `match` reads it (`Body`), its text worked out when read | N2, N3b, N5 |
+| `events/viewer.rs` | 7 | an `EventMapping` is an arm of its input's `match`; `Out::Read(Read)` with no `to`; the reply into the sender's input; the newest event kept as the view's `match` reads it (`Body`), its text worked out when read | N2, N3b, N5 |
 | `events/todos.rs` | 8 | places counted because read; rows a `BTreeMap<Place, Row>`, reached by key (`In::TodosRows(k, _)`); `done` a flipped `bool`; `deleted` never stored: the row is dropped | N3d, N3f, N4, N8 |
-| `events/http.rs` | 9 | an `On` over a topic; a `to` chosen at run time carried by the `Out` (`Entity`, the host's number); `Reply` no struct | N2, N4, N5 |
-| `events/timer.rs` | 10 | two `When`s over a `Copy` state: no memory, the state before the run is a local; first look in `new()` (`StopTimer`); a `const` `StartTimer` | N6, N7 |
-| `events/alarm.rs` | 12 | two `When`s on an `f64`, each a remembered `bool`; a `Watch` on a `Copy` state with `old` the local before; its event into a topic, pushed in place (no second look) | N3e, N7 |
+| `events/http.rs` | 9 | an `EventMapping` over a topic; a `to` chosen at run time carried by the `Out` (`Entity`, the host's number); `Reply` no struct | N2, N4, N5 |
+| `events/timer.rs` | 10 | two `EventOnChange`s over a `Copy` state: no memory, the state before the run is a local; first look in `new()` (`StopTimer`); a `const` `StartTimer` | N6, N7 |
+| `events/alarm.rs` | 12 | two `EventOnChange`s on an `f64`, each a remembered `bool`; an `EventOnChange` on a `Copy` state with `old` the local before; its event into a topic, pushed in place (no second look) | N3e, N7 |
 | `events/router.rs` | "choosing where" | forwarding is a move; a `match` on the `Entity` (a thing with an input is a direct update, the rest `Out`); a `to` that is a field of the event is not carried twice | N4, N5 |
 | `events/page.rs` | 11 | the first page a `const` sent as one `Insert`; each changeable part at a `const` path, its `Patch` sent in the arm that changes it; keyed rows `Insert` at the end and `Remove` by key; `checked` a `SetAttribute`; `clicked(at) -> Option<In>` reads a click from the page as it is now | N9, N10 |
 
@@ -460,7 +461,7 @@ N3. **What is kept, per reader of an input** (the keep policy):
        as each event arrives, when it is one field of the event (`t.text` → a `String`
        moved in); else which arm the newest event chose and the fields that arm reads (an
        `enum`, `Body`), the value worked out when read.
-    c. a `Series` with `history[1]`: one value per field, stepped in place by a `const fn`
+    c. a `Recurrence` with `history[1]`: one value per field, stepped in place by a `const fn`
        of the value one step ago and the newest event, one arm per arm of the `match`; a
        kind made several times has one step.
     d. `[t for t: K in steps].len % 2 == 1`: a `bool` flipped by each `K`.
@@ -469,27 +470,27 @@ N3. **What is kept, per reader of an input** (the keep policy):
     f. a value that can no longer change any output (a row whose `deleted` became true and
        is only filtered out): nothing; the thing is dropped (`remove`), and the `bool` that
        says so is never stored. (`steps is [.., K, ..]` read otherwise is a `bool` set once.)
-    An input read by nothing, or only by an `On` through its newest event, keeps nothing.
+    An input read by nothing, or only by an `EventMapping` through its newest event, keeps nothing.
 N4. **Where an event goes.** Known when compiling: a direct update of the thing's kept
     values in the arm, or a push to `out`. Chosen at run time: a `match` on the `Entity`
     (`enum Entity`: a variant per thing the program names, and `Host(u64)`; just `struct
     Entity(u64)` when no thing of the program has an id), an arm per thing with an input (a
     direct update), the rest out; a thing made while running is reached by its key
     (`get_mut`), and a key with no thing takes nothing.
-N5. **An `On` is an arm of its steps' input**: what it emits, worked out with the handed-in
-    event newest, is pushed (or delivered, N4) in that arm; a forward (`{ ..a, to: … }`)
+N5. **An `EventMapping` is an arm of its `each`'s input**: what it emits, worked out with the
+    handed-in event as its `event`, is pushed (or delivered, N4) in that arm; a forward (`{ ..a, to: … }`)
     moves the event.
 N6. **Values known when compiling are `const`s**: an instance's parameters folded into its
-    step (`SMOOTHING`, `KEEP`, `INITIAL`), what a `When` sends (`START_TIMER`), a window's
-    length (`LOG_LINES`), the first page and the paths of its parts.
-N7. **`When` and `Watch` look at the end of `handle`**, in the order written; nothing of
+    step (`SMOOTHING`, `KEEP`, `INITIAL`), what an `EventOnChange` sends (`START_TIMER`), a
+    window's length (`LOG_LINES`), the first page and the paths of its parts.
+N7. **`EventOnChange`s look at the end of `handle`**, in the order written; nothing of
     `runs` is stored. What one saw last: the watched value at the start of the run, a local,
-    when it is `Copy` and changes only inside runs (the door's state; a `When` over it needs
-    no field, a `Watch`'s `old` is that local); else a field (a `When` over an `f64`: the
-    `bool` it saw). The first look is in `new()` with every value known, so the memories are
-    plain values: a `When` whose condition holds sends, a `Watch` sends with `old: None`. What
-    they send starts a new run with another look; that look is written only when what was
-    sent can change something a `When` or `Watch` reads (here it never can).
+    when it is `Copy` and changes only inside runs (the door's state: its `old` is that
+    local); else a field (one over a test of an `f64`: the `bool` it saw). The first look is
+    in `new()` with every value known, so the memories are plain values: the first look has
+    `old: None` and sends what `send` says for it. What they send starts a new run with
+    another look; that look is written only when what was sent can change something an
+    `EventOnChange` reads (here it never can).
 N8. **Places are counted only when read**: `next_place`; `Start` is 0 and its `RunDone` 1, then
     each handed-in event and each event sent inside take the next, and each run's `RunDone`
     the one after. Events sent outside take none, and a run of only outside events adds no
@@ -511,9 +512,10 @@ N10. **Handlers**: a handler whose event and destination are known when compilin
 `crates/graph-codegen/src/events.rs` (it replaces `app.rs`, the earlier pieces' lowering,
 which the library no longer had anything for) lowers the new design. It reads the program and
 the library as written, works values out when compiling where they are known and as Rust
-where they are not, and finds the library's pieces by their literals (`On`, `Series`,
-`Entity`, `format`, `same`), as the runtime does. `When` and `Watch` are not known to it:
-they are lowered from their library text, as a `Series` over `runs` and an `On` over `runs`.
+where they are not, and finds the library's pieces by their literals (`EventMapping`,
+`Recurrence`, `Entity`, `format`, `same`), as the runtime does. `EventOnChange` is not known
+to it: it is lowered from its library text, a `Recurrence` over `runs` and an `EventMapping`
+over `runs`.
 `crates/graph/tests/all/events_agree.rs` hands each program the same events three ways (the
 generated `App`, the target, the evaluator's runtime) and compares what each sends and every
 kept value; `crates/cargo-graph/tests/all/targets_compare.rs` (`ev_*_against_its_target`)
@@ -550,9 +552,11 @@ Where the generated code differs from the target (each target left as the ideal)
 
 - `viewer.rs`: the newest event is kept as the text (`viewer_shown: String`, `format!` per
   event), not as the arm it chose (`Body`, N3b's second clause, not built).
-- `timer.rs`: the two `When`s are two `if`s on the state before and after (`if !(garage ==
-  State::Open) && self.garage == State::Open`), not one `match` after an early return.
-- `alarm.rs`: the `When`s assign their `bool` and compare with a copy (`before_hot_alert`);
+- `timer.rs`: the two `EventOnChange`s are two `if`s on the state before and after (`if
+  !(garage == self.garage) { if let State::Open = self.garage { … } }`), not one `match` after
+  an early return.
+- `alarm.rs`: the `EventOnChange`s assign their `bool` and compare with a copy
+  (`before_hot_alert`);
   the window's push is written twice (no `fn log`).
 - `counter.rs`, `form.rs`, `http.rs`: the same items; `handle` of one input is a `let`, and
   one that only sends gives `vec![…]`.
@@ -572,9 +576,9 @@ as a field `shown` (a view needs `html.graph`, and a page part no page reads cos
 - **Places**: N8's counting (`RunDone` takes a place; outside events and runs of only outside
   events do not) is this file's reading of the design; the keys in `todos.rs` and `page.rs`
   follow it.
-- **The first look**: `When`'s `history[1].condition ?? false` and `Watch`'s `None =>` arm
-  need `history[1]` to be `None` at the first `RunDone`, where `Series` gives the value before
-  any step; the targets follow the prose (a condition true at `Start` sends; the first
+- **The first look**: `EventOnChange`'s `old` needs to be `None` at the first `RunDone`, where
+  `Recurrence` gives the value before any step (its `seen.now` is `None` with no steps); the
+  targets follow the prose (a condition true at `Start` sends; the first
   `DoorMoved` has `old: None`).
 - **Program changes**: case 2's counter takes `[OnClick | Increment; _]` (case 1's
   `[OnClick; _]` does not fit an `Increment`); case 12's `notices` is `[DoorMoved; _]` (the

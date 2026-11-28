@@ -49,7 +49,7 @@ const REFUSED: &[(&str, &str, usize)] = &[
 const WARNED: &[(&str, &str)] = &[
     ("crates/graph-web/examples/error_sets.graph", "W-UNUSED"),
     // not shown on purpose: the `to` of an event sent is said to be read by nothing, though
-    // the runtime reads it (the lint does not see the library's `On` read it); this flips
+    // the runtime reads it (the lint does not see the library's `EventMapping` read it); this flips
     // when it does
     ("crates/graph/examples/sensor/sensor.graph", "W-UNUSED"),
     ("examples/tour/10_rust.graph", "W-UNUSED"),

@@ -18,7 +18,7 @@ comes back in.
 
 ## A file read
 
-The viewer of [Sending: `On`](senders.md) sends `Read: { to: files, path }` on each `Load`:
+The viewer of [Sending: `EventMapping`](senders.md) sends `Read: { to: files, path }` on each `Load`:
 
 ```text
 app.handle(Load: { to: viewer, path: "a.txt" })  → [Read: { to: files, path: "a.txt" }], from viewer
@@ -30,7 +30,7 @@ There are no callbacks or `await`, and a test is a list of steps
 
 ## A timer while a door is open
 
-A garage door, the door of [Series](machines.md), asks the clock for a tick each second
+A garage door, the door of [Recurrence](machines.md), asks the clock for a tick each second
 while it is open:
 
 ```graph
@@ -39,11 +39,8 @@ StartTimer: { id, every_ms: Int64 };  // to clock; Ticks go to whoever started i
 StopTimer:  { id };
 
 TimedDoor: Door: {
-    start_timer: When: {
-        condition: state == Open,
-        send:      StartTimer: { to: clock, every_ms: 1000 },
-    },
-    stop_timer: When: { condition: state == Closed, send: StopTimer: { to: clock } },
+    start_timer: EventOnChange: { value: state, send: match new { Open   => StartTimer: { to: clock, every_ms: 1000 }, _ => None } },
+    stop_timer:  EventOnChange: { value: state, send: match new { Closed => StopTimer: { to: clock }, _ => None } },
 };
 garage: TimedDoor: { id };
 ```
@@ -58,11 +55,11 @@ Request: { id, conn: Entity, method: Str, path: Str };  // conn is the client
 Reply:   { id, status: Int32, body: Str };              // to the client
 
 http: [Request; _];
-hello: On: {
-    steps: http,
-    send: match steps {
-        [r, ..] => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-        []      => None,
+hello: EventMapping: {
+    each: http,
+    send: match event {
+        r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
+        _          => None,
     },
 };
 ```

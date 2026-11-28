@@ -11,9 +11,9 @@ notices: [Event; _];
 noticed: notices.len;
 
 incoming: [Event; _];
-route: On: { steps: incoming, send: match steps {
-    [a: Alarm, ..]   => { ..a, to: pager },
-    [r: Reading, ..] => { ..r, to: r.room },
-    [e, ..]          => { ..e, to: notices },
-    []               => None,
+route: EventMapping: { each: incoming, send: match event {
+    None       => None,
+    a: Alarm   => { ..a, to: pager },
+    r: Reading => { ..r, to: r.room },
+    e          => { ..e, to: notices },
 } };

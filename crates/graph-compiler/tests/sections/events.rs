@@ -1,7 +1,7 @@
 //! The event runtime (`book::events`): the twelve cases of `DESIGN_EVENTS.md`, section 7, and
 //! the router, handed events one at a time and checked against what the program shows and
 //! sends; the run's order, what a step sees, where an event with no `to` goes, replies,
-//! `When` and `Watch`, the limit. The views of the cases are left out here (a page needs
+//! `EventOnChange`, the limit. The views of the cases are left out here (a page needs
 //! `html.graph`; `graph-html`'s tests run case 11 and the clicks).
 //!
 //! Lists of events are newest first; `[e, ..]` is the newest and the rest (the design's bare
@@ -69,7 +69,7 @@ OnClick: { id };
 Increment: { id };
 Counter: { steps: [OnClick | Increment; _], count: steps.len };
 counter: Counter: { id };
-panel: { id, steps: [OnClick; _], plus: On: { steps, send: match steps { [_, ..] => Increment: { to: counter }, [] => None } } };
+panel: { id, steps: [OnClick; _], plus: EventMapping: { each: steps, send: Increment: { to: counter } } };
 "#;
 
 #[test]
@@ -130,7 +130,7 @@ const DOOR: &str = r#"
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
-Door: Series: {
+Door: Recurrence: {
     steps: [Event; _],
     state: match steps {
         []      => Closed,
@@ -188,7 +188,7 @@ fn case_4_doors_step_on_their_own_inputs() {
 
 const FILTER: &str = r#"
 Reading: { id, value: Number | F64 };
-ExpFilter: Series: {
+ExpFilter: Recurrence: {
     smoothing: Rational: >= 0: <= 1,
     initial:   Number | F64,
     value: match steps {
@@ -247,7 +247,7 @@ ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: {
     steps: [Event; _],
-    read:  On: { steps, send: match steps { [l: Load, ..] => Read: { to: files, path: l.path }, _ => None } },
+    read:  EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } },
     shown: match steps {
         [l: Load, ..]          => f"loading {l.path}",
         [r: ReadCompleted, ..] => r.contents,
@@ -328,9 +328,9 @@ Reply:   { id, status: Int32, body: Str };
 client:  Entity: { id };
 
 http:  [Request; _];
-hello: On: { steps: http, send: match steps {
-    [r, ..] => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-    []       => None,
+hello: EventMapping: { each: http, send: match event {
+    r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
+    _          => None,
 } };
 "#;
 
@@ -351,8 +351,8 @@ StartTimer: { id, every_ms: Int64 };
 StopTimer:  { id };
 
 TimedDoor: Door: {
-    start_timer: When: { condition: state == Open,   send: StartTimer: { to: clock, every_ms: 1000 } },
-    stop_timer:  When: { condition: state == Closed, send: StopTimer: { to: clock } },
+    start_timer: EventOnChange: { value: state, send: match new { Open   => StartTimer: { to: clock, every_ms: 1000 }, _ => None } },
+    stop_timer:  EventOnChange: { value: state, send: match new { Closed => StopTimer: { to: clock }, _ => None } },
 };
 garage: TimedDoor: { id };
 "#;
@@ -378,12 +378,12 @@ const ALARM: &str = r#"
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: When: { condition: room.value > 30,  send: TooHot: { to: pager } };
-cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
+hot_alert: EventOnChange: { value: room.value > 30,  send: match new { true => TooHot: { to: pager }, _ => None } };
+cooled:    EventOnChange: { value: room.value <= 30, send: match new { true => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  Watch: { value: front_door.state, on_change: DoorMoved: { to: notices } };
+door_log:  EventOnChange: { value: front_door.state, send: DoorMoved: { to: notices, old, new } };
 log:       { moves: notices[0..100] };
 "#;
 
@@ -432,11 +432,11 @@ hall:    Room: { id };
 notices: [Event; _];
 
 incoming: [Event; _];
-route: On: { steps: incoming, send: match steps {
-    [a: Alarm, ..]   => { ..a, to: pager },
-    [r: Reading, ..] => { ..r, to: r.room },
-    [e, ..]          => { ..e, to: notices },
-    []                => None,
+route: EventMapping: { each: incoming, send: match event {
+    None       => None,
+    a: Alarm   => { ..a, to: pager },
+    r: Reading => { ..r, to: r.room },
+    e          => { ..e, to: notices },
 } };
 "#;
 
@@ -457,9 +457,9 @@ fn the_router_forwards_each_event_by_matching() {
 fn answers_come_before_answers_to_answers() {
     let src = r#"
 Go: { id }; A: { id }; B: { id }; C: { id };
-first:  { id, steps: [Go; _], send: On: { steps, send: match steps { [_, ..] => A: { to: second }, [] => None } },
-          also: On: { steps, send: match steps { [_, ..] => B: { to: third }, [] => None } } };
-second: { id, steps: [A; _], send: On: { steps, send: match steps { [_, ..] => C: { to: third }, [] => None } } };
+first:  { id, steps: [Go; _], send: EventMapping: { each: steps, send: A: { to: second } },
+          also: EventMapping: { each: steps, send: B: { to: third } } };
+second: { id, steps: [A; _], send: EventMapping: { each: steps, send: C: { to: third } } };
 third:  { id, steps: [B | C; _], seen: [e.id for e in steps.reversed] };
 "#;
     let (mut a, _) = app(src);
@@ -475,16 +475,10 @@ fn a_step_sees_the_program_just_after_the_event_before_its_own() {
 Go: { id }; Bump: { id }; Saw: { id, count: Int32 };
 counter: { id, steps: [Bump; _], count: steps.len };
 outside: Entity: { id };
-watcher: { id, steps: [Go; _], tell: On: { steps, send: match steps {
-    [_, ..] => Saw: { to: outside, count: counter.count },
-    []       => None,
-} } };
-panel: { id, steps: [Go; _], press: On: { steps, send: match steps {
-    [_, ..] => Bump: { to: counter },
-    []       => None,
-} } };
-both: { id, steps: [Go; _], fan: On: { steps, send: match steps { [_, ..] => Go: { to: panel }, [] => None } },
-        fan_too: On: { steps, send: match steps { [_, ..] => Go: { to: watcher }, [] => None } } };
+watcher: { id, steps: [Go; _], tell: EventMapping: { each: steps, send: Saw: { to: outside, count: counter.count } } };
+panel: { id, steps: [Go; _], press: EventMapping: { each: steps, send: Bump: { to: counter } } };
+both: { id, steps: [Go; _], fan: EventMapping: { each: steps, send: Go: { to: panel } },
+        fan_too: EventMapping: { each: steps, send: Go: { to: watcher } } };
 "#;
     let (mut a, _) = app(src);
     // `both` sends Go to the panel, then to the watcher; the panel's Bump comes after both,
@@ -498,7 +492,7 @@ both: { id, steps: [Go; _], fan: On: { steps, send: match steps { [_, ..] => Go:
 fn an_event_with_no_to_goes_into_the_nearest_thing_around() {
     let src = r#"
 Go: { id }; Again: { id };
-echo: { id, steps: [Go | Again; _], n: steps.len, back: On: { steps, send: match steps { [_: Go, ..] => Again, _ => None } } };
+echo: { id, steps: [Go | Again; _], n: steps.len, back: EventMapping: { each: steps, send: match event { _: Go => Again, _ => None } } };
 "#;
     let (mut a, _) = app(src);
     handle(&mut a, "Go: { to: echo }");
@@ -508,7 +502,7 @@ echo: { id, steps: [Go | Again; _], n: steps.len, back: On: { steps, send: match
     let lost = r#"
 Go: { id }; Again: { id };
 go: [Go; _];
-back: On: { steps: go, send: match steps { [_, ..] => Again, [] => None } };
+back: EventMapping: { each: go, send: Again };
 "#;
     let (mut a, _) = app(lost);
     let e = a.handle("Go: { to: go }").unwrap_err();
@@ -549,13 +543,13 @@ door: { id, pushes: [Push; _], rings: [Ring; _], n: pushes.len * 10 + rings.len 
 }
 
 #[test]
-fn when_sends_as_a_condition_becomes_true_at_the_end_of_a_run() {
+fn a_change_into_true_sends_at_the_end_of_a_run() {
     let src = r#"
 Bump: { id }; Big: { id }; Small: { id };
 outside: Entity: { id };
 counter: { id, steps: [Bump; _], count: steps.len };
-big:   When: { condition: counter.count >= 2, send: Big: { to: outside } };
-small: When: { condition: counter.count < 2,  send: Small: { to: outside } };
+big:   EventOnChange: { value: counter.count >= 2, send: match new { true => Big: { to: outside }, _ => None } };
+small: EventOnChange: { value: counter.count < 2,  send: match new { true => Small: { to: outside }, _ => None } };
 "#;
     let (mut a, first) = app(src);
     // true when first looked at: sent at the start
@@ -567,27 +561,27 @@ small: When: { condition: counter.count < 2,  send: Small: { to: outside } };
 }
 
 #[test]
-fn a_watch_looks_at_the_end_of_each_run_not_at_each_event() {
+fn a_change_is_looked_at_at_the_end_of_each_run_not_at_each_event() {
     let src = r#"
 Go: { id }; Bump: { id }; Changed: { id, old: _, new: _ };
 outside: Entity: { id };
 counter: { id, steps: [Bump; _], count: steps.len };
-twice: { id, steps: [Go; _], a: On: { steps, send: match steps { [_, ..] => Bump: { to: counter }, [] => None } },
-         b: On: { steps, send: match steps { [_, ..] => Bump: { to: counter }, [] => None } } };
-seen: Watch: { value: counter.count, on_change: Changed: { to: outside } };
+twice: { id, steps: [Go; _], a: EventMapping: { each: steps, send: Bump: { to: counter } },
+         b: EventMapping: { each: steps, send: Bump: { to: counter } } };
+seen: EventOnChange: { value: counter.count, send: Changed: { to: outside, old, new } };
 "#;
     let (mut a, first) = app(src);
     assert_eq!(first, vec!["Changed: { to: outside, old: None, new: 0 }"]);
     // two Bumps in one run: one change, from 0 to 2
     assert_eq!(handle(&mut a, "Go: { to: twice }"), vec!["Changed: { to: outside, old: 0, new: 2 }"]);
-    assert_eq!(show(&mut a, "seen.seen"), "2");
+    assert_eq!(show(&mut a, "seen.seen.now"), "2");
 }
 
 #[test]
 fn a_cascade_that_never_ends_stops_at_the_limit() {
     let src = r#"
 Ping: { id };
-echo: { id, steps: [Ping; _], back: On: { steps, send: Ping } };
+echo: { id, steps: [Ping; _], back: EventMapping: { each: steps, send: Ping } };
 "#;
     let (mut a, _) = app(src);
     a.set_limit(20);
@@ -665,12 +659,12 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
     agree(
         &format!("{DOOR}{TIMED}"),
         &[H("Push: { to: garage }"), H("Tick: { to: garage }"), H("Push: { to: garage }"), H("Tick: { to: garage }"), H("Lock: { to: garage }"), H("Push: { to: garage }")],
-        &["garage.state", "garage.history[1].state", "garage.start_timer.seen"],
+        &["garage.state", "garage.history[1].state", "garage.start_timer.seen.now"],
     );
     agree(
         &alarm(),
         &[H("Reading: { to: kitchen, value: 25 }"), H("Reading: { to: kitchen, value: 35 }"), H("Push: { to: front_door }"), H("Reading: { to: kitchen, value: 36 }"), H("Reading: { to: kitchen, value: 20 }"), H("Push: { to: front_door }")],
-        &["room.value", "hot_alert.seen", "log.moves.len", "[m.new for m in log.moves]"],
+        &["room.value", "hot_alert.seen.now", "log.moves.len", "[m.new for m in log.moves]"],
     );
     agree(
         ROUTER,
@@ -679,15 +673,15 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
     );
 }
 
-// ------------------------------------------------------------------ a Series read while its steps are not known
+// ------------------------------------------------------------------ a Recurrence read while its steps are not known
 
-/// A `Series` field worked out from `history[1]`, read where its steps are not known (when
+/// A `Recurrence` field worked out from `history[1]`, read where its steps are not known (when
 /// the program is checked, before any event), waits for its steps, as any field reading an
 /// input not given yet: `history[1]` of a value whose steps are not known is the value being
 /// worked out, not a new one to work out again.
 const COUNT_SERIES: &str = r#"
 Click: { id, n: Int32 };
-Counter: Series: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
+Counter: Recurrence: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
 counter: Counter: { id };
 "#;
 
@@ -723,7 +717,7 @@ fn a_statement_reading_a_series_waits_while_compiling() {
 
 const BIG_SERIES: &str = r#"
 Push: { id };
-T: Series: { steps: [Push; _], n: match steps { [] => 0, [_, ..] => history[1].n + 1 }, big: n > 3 };
+T: Recurrence: { steps: [Push; _], n: match steps { [] => 0, [_, ..] => history[1].n + 1 }, big: n > 3 };
 t: T: { id };
 "#;
 

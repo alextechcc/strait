@@ -3,7 +3,7 @@
 //! Hand-written first; the generator is to be changed to match.
 //!
 //! The page's meaning is the page after a handed-in event compared with the page before;
-//! `html.graph` puts a `Watch` on each part of the view that can change, and each part asks
+//! `html.graph` puts an `EventOnChange` on each part of the view that can change, and each part asks
 //! for exactly the command it needs. In Rust:
 //!
 //! - **The first page is known when compiling**: `App::new()` sends `FIRST_PAGE`, a `const`,
@@ -47,7 +47,7 @@ ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 Viewer: {
     steps: [Event; _],
-    read:  On: { steps, send: match steps { [l: Load, ..] => Read: { to: files, path: l.path }, _ => None } },
+    read:  EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } },
     view:  pre: { body: match steps {
         [l: Load, ..]          => f"loading {l.path}",
         [r: ReadCompleted, ..] => r.contents,

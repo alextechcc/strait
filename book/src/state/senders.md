@@ -1,17 +1,21 @@
-# Sending: `On`
+# Sending: `EventMapping`
 
 Nobody writes a list of what a thing emits. A thing holds **pieces** that say *when* an event
 is emitted, as a button says `onclick: Increment`. The one piece the library starts from is
-`On`:
+`EventMapping`:
 
 ```graph
-On: { steps: [Event; _], send: Event | None };
+EventMapping: { each: [Event; _], event: each[0], send: Event | None };
 ```
 
-Each time `steps` gains an event, `On` emits `send`, worked out with that event newest
-(`None`: nothing). The event goes where its `to` says; with no `to`, into the input of the
-nearest thing around the piece that has an id. A reply to an event sent outside goes back to
-whoever sent the request.
+For each event the list `each` gains, `EventMapping` sends `send` (`None`: nothing), worked out
+with `event`, the newest. The event goes where its `to` says; with no `to`, into the input of
+the nearest thing around the piece that has an id. A reply to an event sent outside goes back
+to whoever sent the request.
+
+`event` is `each[0]`, so before any event it is `None`, as a position past the end of a list
+is. `send` is a field like any other and has a value then too: a `send` that reads the event's
+fields matches on it, and one that does not (`send: Point: { to: score }`) needs no `match`.
 
 ```graph
 Load:          { id, path: Str };
@@ -20,11 +24,11 @@ ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent t
 
 Viewer: {
     steps: [Event; _],
-    read: On: {
-        steps,
-        send: match steps {
-            [l: Load, ..] => Read: { to: files, path: l.path },
-            _             => None,
+    read: EventMapping: {
+        each: steps,
+        send: match event {
+            l: Load => Read: { to: files, path: l.path },
+            _       => None,
         },
     },
     shown: match steps {
@@ -40,8 +44,8 @@ viewer: Viewer: { id };
 input. Waiting is a state: the newest event is a `Load`.
 
 A piece counts because it is reachable from the program's statements, as a click counts
-because its button is in the page. An `On` can route by matching, and forwarding is a copy
-with a new `to`:
+because its button is in the page. An `EventMapping` can route by matching, and forwarding is
+a copy with a new `to`:
 
 ```graph
 Alarm:   { id, level: Int32 };
@@ -51,16 +55,16 @@ notices: [Event; _];
 hall:    { id, steps: [Reading; _] };
 
 incoming: [Event; _];
-route: On: {
-    steps: incoming,
-    send: match steps {
-        [a: Alarm, ..]   => { ..a, to: pager },
-        [r: Reading, ..] => { ..r, to: r.room },
-        [e, ..]          => { ..e, to: notices },
-        []               => None,
+route: EventMapping: {
+    each: incoming,
+    send: match event {
+        None       => None,
+        a: Alarm   => { ..a, to: pager },
+        r: Reading => { ..r, to: r.room },
+        e          => { ..e, to: notices },
     },
 };
 ```
 
-`When` and `Watch` ([Watching values](watching.md)) are written on `On` in the library, and a
-library makes more pieces the same way.
+`EventOnChange` ([Watching values](watching.md)) is written on `EventMapping` in the library,
+and a library makes more pieces the same way.

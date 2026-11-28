@@ -917,12 +917,12 @@ handed in:
 | Notebook | The piece |
 | --- | --- |
 | [`01_inputs`](events/01_inputs.notebook) | inputs: a counter, a button for another thing; a topic and a log of its newest hundred |
-| [`02_on`](events/02_on.notebook) | `On`: one event to another thing, one back to itself, choosing where by matching |
-| [`03_series`](events/03_series.notebook) | `Series`: a door with `history[1]`, a smoothed reading over a topic |
-| [`04_watching`](events/04_watching.notebook) | `When` and `Watch`: an alarm as a value becomes true, every change into a topic |
+| [`02_on`](events/02_on.notebook) | `EventMapping`: one event to another thing, one back to itself, choosing where by matching |
+| [`03_series`](events/03_series.notebook) | `Recurrence`: a door with `history[1]`, a smoothed reading over a topic |
+| [`04_watching`](events/04_watching.notebook) | `EventOnChange`: an alarm as a value becomes true, every change into a topic |
 | [`05_outside`](events/05_outside.notebook) | a file read and its answer, a timer while a door is open |
 | [`06_rows`](events/06_rows.notebook) | a form of three boxes; rows keyed by place, `OrderedMap`, a row that fades out |
-| [`07_thermostat`](events/07_thermostat.notebook) | two `When`s raising alarms into a topic, passed on to `log` outside |
+| [`07_thermostat`](events/07_thermostat.notebook) | two `EventOnChange`s raising alarms into a topic, passed on to `log` outside |
 
 ```
 $ cargo graph run examples/events/02_on.graph
@@ -1085,13 +1085,13 @@ It has four parts.
 
    A raw count of 2111 is about 49.8 kPa.
 
-4. **The monitor**, a `Series` over the mean of each window Rust hands in:
+4. **The monitor**, a `Recurrence` over the mean of each window Rust hands in:
 
    ```
    adc:   [Samples; _];                  // Rust hands each window in here
    means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
-   Monitor: Series: {
+   Monitor: Recurrence: {
        steps:    [F64; _],
        pressure: match steps { [] => 50f64, [mean, ..] => (channel: { … }).pressure.amount },
        smooth:   match steps { [] => 50f64, [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25 },
@@ -1099,13 +1099,13 @@ It has four parts.
    };
    monitor: Monitor: { steps: means };
 
-   measured: On: { steps: adc, send: Measured: { to: display, … } };
-   above:    When: { condition: monitor.smooth > limit,  send: Log: { … "warn" … } };
-   below:    When: { condition: monitor.smooth <= limit, send: Log: { … "info" … } };
+   measured: EventMapping: { each: adc, send: Measured: { to: display, … } };
+   above:    EventOnChange: { value: monitor.smooth > limit,  send: match new { true => Log: { … "warn" … }, _ => None } };
+   below:    EventOnChange: { value: monitor.smooth <= limit, send: match new { true => Log: { … "info" … }, _ => None } };
    ```
 
    `history[1]` is the monitor one window ago. An empty window has no mean, so it is left out
-   of `means` and changes nothing. `measured` answers each window; each `When` sends as its
+   of `means` and changes nothing. `measured` answers each window; each `EventOnChange` sends as its
    condition becomes true, so each crossing is reported once.
 
 ```

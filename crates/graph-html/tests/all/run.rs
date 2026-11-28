@@ -62,7 +62,7 @@ counter: Counter: { id };
 panel: Component: {
     id,
     steps: [OnClick; _],
-    plus:  On: { steps, send: match steps { [_, ..] => Increment: { to: counter }, [] => None } },
+    plus:  EventMapping: { each: steps, send: Increment: { to: counter } },
     view:  button: { onclick: OnClick, body: "+1" },
 };
 Typed: { id, value: Str };

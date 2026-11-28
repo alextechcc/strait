@@ -321,7 +321,7 @@ steps (`v.graph`: each step's `reads`) are the dependency graph, so a pass can f
 - **a walk whose members do not read each other** (`[f(x) for x in xs]`, a filter, a sum):
   a parallel map or reduce (each member's work reads only its member), or a SIMD loop when
   the work is a few operations on numbers;
-- **a fold** (`Series`, a list that reads its own earlier members): sequential, unless its
+- **a fold** (`Recurrence`, a list that reads its own earlier members): sequential, unless its
   step is associative (a sum, a max: the prelude's laws say so, `holds`), then a parallel
   reduce.
 
@@ -388,13 +388,13 @@ name what runs where; `parallel` and the thresholds can be added as `memoize` wa
 
 | Pass | What it does | Where it belongs |
 | --- | --- | --- |
-| keep policy (DESIGN_EVENTS) | each reader of a growing list keeps only what can still matter; `W-KEEPS-ALL` | the language: a pass reading each `Series`' patterns and `history[k]` reads; the runtime and generator obey its table. Another agent builds the runtime now: its rule table should be the pass's output. |
+| keep policy (DESIGN_EVENTS) | each reader of a growing list keeps only what can still matter; `W-KEEPS-ALL` | the language: a pass reading each `Recurrence`' patterns and `history[k]` reads; the runtime and generator obey its table. Another agent builds the runtime now: its rule table should be the pass's output. |
 | `memoize` (built) | cell or recompute, per kind of step | the language; facts from Rust |
 | dead fields | a field nothing listed reads is not made | the language once steps are data; today `plan()` in Rust prunes by reachability |
 | constants | what is known is worked out while compiling | the evaluator (it is partial evaluation itself); a pass only chooses `const` versus a getter |
 | inlining | a step one reader reads is worked out in it (`lazy.rs`: hosted, placed) | the language, as a choice per step, once steps have paths |
 | representation | int widths, `Ratio` sizes, `Cow`, enums | facts in Rust (ranges, Rust types); a pass may choose between forms the facts allow |
-| folds | a `Series` kept as one running value; a scan keeps its last member | the language, by pattern on the program as data (TODO, "an optimizer pass for plain comprehensions") |
+| folds | a `Recurrence` kept as one running value; a scan keeps its last member | the language, by pattern on the program as data (TODO, "an optimizer pass for plain comprehensions") |
 | execution strategy (section 6) | independent fields as tasks, parallel walks, SIMD | the language, from the dependency graph and cost facts |
 
 ## 8. The road

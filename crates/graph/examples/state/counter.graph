@@ -1,9 +1,9 @@
 //! # Two counters on events
 //!
 //! Two counters, each a thing of its own with a "+1" and a "reset" button. A counter is a
-//! `Series`: its count after an event follows from its count one step ago. The page is a
+//! `Recurrence`: its count after an event follows from its count one step ago. The page is a
 //! `BrowserPage`: it sends the whole page at the start, then what changed, one command per
-//! part. (Book: State, "Series" and "The page".)
+//! part. (Book: State, "Recurrence" and "The page".)
 //!
 //! ## The HTML library
 //!
@@ -19,7 +19,7 @@ include "../../../graph-html/html.graph";
 Inc:   { id };
 Reset: { id };
 
-Counter: Series: Component: {
+Counter: Recurrence: Component: {
     steps: [Inc | Reset; _],
     count: match steps {
         [_: Inc, ..] => [history[1].count + 1, 999].min,

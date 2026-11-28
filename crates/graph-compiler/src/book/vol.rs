@@ -426,7 +426,7 @@ impl Ev {
         let reads = t.read_log.borrow();
         // (nor a struct one of them holds: made from this value's fields, it reads them, the
         // ones worked out again included, when its own fields are worked out, later: a
-        // `Series`' `On` reading its `steps`)
+        // `Recurrence`' `EventMapping` reading its `steps`)
         let others = t.memo.borrow().iter().any(|(f, slot)| {
             !roots.contains(f)
                 && !given.contains(f)
@@ -474,7 +474,7 @@ impl Ev {
         let Some(sig) = env_sig(env) else { return none };
         // (a struct around that reads an input or a topic itself is made of the same pieces
         // in another round and holds other steps: what the walk made of its fields is not
-        // what it makes now, `Series`' `history`)
+        // what it makes now, `Recurrence`' `history`)
         if reads_root_around(env) {
             return none;
         }

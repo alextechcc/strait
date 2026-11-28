@@ -37,8 +37,8 @@ answer). Rust never reads the program's fields; it only carries out what it is s
 | --- | --- |
 | hearing | a list of events nobody narrows is an **input**: the thing's own events, newest first |
 | a channel | a **topic**: a list of events made at a statement, read by whoever reads it |
-| state | `Series`: give it its `steps`, write the match; `history[1]` is the value one step ago |
-| emitting | **pieces that say when an event is emitted**: `On`, `When`, `Watch`, a view's `onclick` |
+| state | `Recurrence`: give it its `steps`, write the match; `history[1]` is the value one step ago |
+| emitting | **pieces that say when an event is emitted**: `EventMapping`, `EventOnChange`, a view's `onclick` |
 | the page | `view`; each part that can change asks for its own command |
 
 Nobody writes a list of what they emit, and there is no global log.
@@ -46,11 +46,11 @@ Nobody writes a list of what they emit, and there is no global log.
 The pages of this chapter:
 
 - [Inputs and topics](receivers.md): events, where they go, and who reads them.
-- [Sending: `On`](senders.md): the one piece that emits.
+- [Sending: `EventMapping`](senders.md): the one piece that emits.
 - [Things in a list](things-in-a-list.md): rows that each have their own input.
-- [Series](machines.md): a value that follows from its own value one step ago (a door, a
-  filter).
-- [Watching values](watching.md): `When` and `Watch`, built on `On`.
+- [Recurrence](machines.md): a value defined step by step from its own earlier values (a
+  door, a filter).
+- [Watching values](watching.md): `EventOnChange`, built on `EventMapping` and `Recurrence`.
 - [A run](a-run.md): one event handed in and everything it causes, in order.
 - [The outside world](the-outside-world.md): files, the clock and clients, things addressed
   like any thing.
@@ -58,4 +58,4 @@ The pages of this chapter:
 - [In Rust](in-rust.md): the `App` the compiler makes.
 
 A run of events is a value too, so a test gives the steps by hand and states the result
-([Series](machines.md) tests a door that way).
+([Recurrence](machines.md) tests a door that way).

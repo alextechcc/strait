@@ -32,7 +32,7 @@ impl Monitor {
 once.) `means` is never a list in Rust: it is read only by the monitor's fold, so each window
 that has counts is its mean, summed where it is kept, in a `u32`, and stepped at once; an
 empty window steps nothing. The `App` keeps the monitor and whether the smoothed pressure was
-above the limit, which is all the two `When`s need; an event in is an `In`, and what the
+above the limit, which is all the two `EventOnChange`s need; an event in is an `In`, and what the
 program sends outside an `Out`:
 
 ```rust

@@ -41,7 +41,7 @@ fn agree_src(file: &str, src: &str, dir: Option<PathBuf>, events: &[&str], reads
 }
 
 #[test]
-#[ignore = "waits for the examples to move to the new events design (inputs, On, Series): todomvc.graph writes Machine and Receiver"]
+#[ignore = "waits for the examples to move to the new events design (inputs, On, Recurrence): todomvc.graph writes Machine and Receiver"]
 fn todomvc_kept_agrees_with_compiling_again() {
     agree(
         "crates/graph-web/examples/todomvc.graph",
@@ -106,7 +106,7 @@ Load: {{ id, path: Str }};
 Read: {{ id, path: Str }};
 Viewer: Component: {{
     steps: [Event; _],
-    read:  On: {{ steps, send: match steps {{ [l: Load, ..] => Read: {{ to: files, path: l.path }}, _ => None }} }},
+    read:  EventMapping: {{ each: steps, send: match event {{ l: Load => Read: {{ to: files, path: l.path }}, _ => None }} }},
     view:  pre: {{ body: match steps {{ [l: Load, ..] => f"loading {{l.path}}", _ => "" }} }},
 }};
 viewer: Viewer: {{ id }};

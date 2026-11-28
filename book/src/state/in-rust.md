@@ -30,7 +30,7 @@ let sent = app.handle(In::FrontDoor(Event::Push)); // one event, and what it cau
 ## What it keeps
 
 Only what can still matter, updated in place: how a field reads its input says how much
-([Series](machines.md), "What is kept").
+([Recurrence](machines.md), "What is kept").
 
 | The field | What `App` keeps |
 | --- | --- |
@@ -39,11 +39,11 @@ Only what can still matter, updated in place: how a field reads its input says h
 | `steps is [.., Delete, ..]` | a `bool`, set by the first, or nothing when the thing is dropped once it is true |
 | `match steps { [t, ..] => t.text, [] => "" }` | the newest event's field |
 | `notices[0..100]` | a window of the newest hundred (a `VecDeque`) |
-| a `Series` that reads `history[1]` | its value, stepped |
-| a `When` or a `Watch` | what it saw at the end of the run before, or nothing when that is the state before the run |
+| a `Recurrence` that reads `history[1]` | its value, stepped |
+| an `EventOnChange` | what it saw at the end of the run before, or nothing when that is the state before the run |
 
-A `Series` is a fold, and the compiler writes it as one: a type with a start and a step,
-shared by every thing made from one definition. For the doors of [Series](machines.md):
+A `Recurrence` is a fold, and the compiler writes it as one: a type with a start and a step,
+shared by every thing made from one definition. For the doors of [Recurrence](machines.md):
 
 ```rust
 pub enum State { Closed, Open, Locked }        // `Default` is `Closed`: `[] => Closed`
@@ -80,9 +80,8 @@ read is `history[1]`, so one value is kept. An instance's values known when comp
 
 ## Watching after a run
 
-A `When` sends as its condition becomes true. When the condition reads only a value that
-changes inside a run, what the `When` saw last is that value as the run began: a local, and
-nothing stored. For the garage of [The outside world](the-outside-world.md):
+An `EventOnChange` sends as its value changes. When the value is one that changes only
+inside a run, what it saw last is that value as the run began: a local, and nothing stored. For the garage of [The outside world](the-outside-world.md):
 
 ```rust
 pub fn new() -> (Self, Vec<Out>) {
@@ -143,7 +142,7 @@ counts nothing.
 ## Events that answer events
 
 All the answers to one event come before any answer to those answers ([A run](a-run.md)).
-Where handling each answer in place gives that order, it is in place: an `On` is an arm of
+Where handling each answer in place gives that order, it is in place: an `EventMapping` is an arm of
 its input's `match`, and an event to a thing inside is that thing's update. Where it would
 not (two things answer each other, a watch's event changes what the watches read), `App`
 keeps a queue of the events still to handle, and past the host's limit for one handed-in

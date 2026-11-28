@@ -1,9 +1,10 @@
 //! # Events 3 of 7: a value over its steps
 //!
 //! Most things need no earlier value of themselves: a count is how many events were heard.
-//! A value that follows from its own value one step ago is a `Series`: give it its `steps`
-//! and write the match, with a base case for no steps, `[]`, and a case for the newest step,
-//! `[e, ..]`, which reads `history[1]`, the value one step ago. (Book: State, "Series".)
+//! A value defined step by step from its own earlier values is a `Recurrence`: give it its
+//! `steps` and write the match, with a base case for no steps, `[]`, and a case for the newest
+//! step, `[e, ..]`, which reads `history[1]`, the value one step ago. (Book: State,
+//! "Recurrence".)
 
 include "../../crates/graph-html/html.graph";
 
@@ -20,7 +21,7 @@ Closed: id;
 Open:   id;
 Locked: id;
 
-Door: Series: {
+Door: Recurrence: {
     steps: [Push | Lock | Unlock; _],
     state: match steps {
         [] => Closed,
@@ -55,7 +56,7 @@ back_door:  Door: { id };
 
 Reading: { id, value: F64 };
 
-Smoothed: Series: {
+Smoothed: Recurrence: {
     steps: [Reading; _],
     value: match steps { [] => 20f64, [r, ..] => history[1].value * 0.8 + r.value * 0.2 },
 };
@@ -71,19 +72,19 @@ room:    Smoothed: { steps: kitchen };
 
 //! ## On a page
 //!
-//! The buttons push and lock the doors. What each door did is listed: a `Watch` (Events 4)
+//! The buttons push and lock the doors. What each door did is listed: an `EventOnChange` (Events 4)
 //! sends each change of its state into a topic, `moves`. (A page that shows a door's
 //! `state` itself does not build yet: TODO.md, "Found while writing the event examples".)
 
 Moved: { id, door: Str, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 moves: [Moved; _];
-front_moves: Watch: {
-    value:     front_door.state,
-    on_change: Moved: { to: moves, door: "front" },
+front_moves: EventOnChange: {
+    value: front_door.state,
+    send:  Moved: { to: moves, door: "front", old, new },
 };
-back_moves: Watch: {
-    value:     back_door.state,
-    on_change: Moved: { to: moves, door: "back" },
+back_moves: EventOnChange: {
+    value: back_door.state,
+    send:  Moved: { to: moves, door: "back", old, new },
 };
 
 doors: Component: { view: div: { body: [

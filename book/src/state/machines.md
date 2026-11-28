@@ -1,12 +1,12 @@
-# Series
+# Recurrence
 
 A value that follows from its own earlier value is a fold over the steps it reads. Give the
-thing `Series`, say which `steps` it reads (or leave them as its input), and write the match:
+thing `Recurrence`, say which `steps` it reads (or leave them as its input), and write the match:
 a base case for each history too short to go on, and a case that takes the newest step off
 the front and reads the value one step ago, `history[1]`.
 
 ```graph
-Series: s: {
+Recurrence: s: {
     steps:   List,
     history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1],
 };
@@ -24,7 +24,7 @@ Closed: id;
 Open:   id;
 Locked: id;
 
-Door: Series: {
+Door: Recurrence: {
     steps: [Event; _],
     state: match steps {
         [] => Closed,
@@ -51,7 +51,7 @@ hand in a test.
 
 ```graph
 Reading: { id, value: F64 };
-ExpFilter: Series: {
+ExpFilter: Recurrence: {
     smoothing: Rational: >= 0: <= 1,
     initial:   F64,
     value: match steps {
@@ -79,10 +79,10 @@ keeps the value exact until the first float reading, after which it is an `F64`.
 
 **One step ago is as it was then.** A thing the runtime runs is, one step ago, the value it
 was at its previous step: for a door, which is worked out from its steps alone, that is the
-value given the older steps; for a value that reads the rest of the program (a `When`'s
-condition) it is what it read then (`OPEN_QUESTIONS.md` 102).
+value given the older steps; for a value that reads the rest of the program (an
+`EventOnChange`'s value) it is what it read then (`OPEN_QUESTIONS.md` 102).
 
-A count is not a `Series`: it is `steps.len`.
+A count is not a `Recurrence`: it is `steps.len`.
 
 ## What is kept
 
