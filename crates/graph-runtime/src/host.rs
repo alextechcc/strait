@@ -15,10 +15,11 @@
 //! pub trait BrowserApp<O: ?Sized = ()> {
 //!     /// Where the host listens, and what crosses: only what the program reads.
 //!     const LISTEN: &'static [Listen];
-//!     /// An event the host's thing at `at` reported; the commands the program sends back
-//!     /// to the host's things go to `commands`, what it sends to its own outside things to
-//!     /// `out` (the program's generated `Outputs`).
-//!     fn browser(&mut self, at: &[Step], event: BrowserEvent, commands: &mut impl FnMut(ElementCommand), out: &mut O);
+//!     /// An event the host's thing at `at` reported; the commands the program sends the
+//!     /// host's things go to `commands`, each with the path of the thing it is sent to (empty:
+//!     /// the host itself); what it sends its own outside things goes to `out` (the program's
+//!     /// generated `Outputs`).
+//!     fn browser(&mut self, at: &[Step], event: BrowserEvent, commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O);
 //! }
 //! ```
 //!

@@ -1,16 +1,10 @@
-//! Target: a log of a topic, the newest hundred notices (DESIGN_EVENTS.md, rewritten
-//! 2026-11-27, case 3). Hand-written first; the generator is to be changed to match.
+//! Target: a log of notices (the events design of 2026-11-28). Hand-written first; the
+//! generator is to be changed to match.
 //!
-//! - **A topic Rust hands into is an `In` variant**, as an input is: `notices` is
-//!   `In::Notices(Notice)`. A kind with fields is a `pub struct` of them (the `id` is the
-//!   kind itself).
-//! - **`notices[0..100]` keeps the newest hundred** (the keep policy): newest first makes it
-//!   a slice from the front, so the kept part is a window that a new notice enters at the
-//!   front and the 101st leaves from the back. Nothing else reads `notices`, so the window is
-//!   all that is kept of it, and of each notice only what the reader reads (`n.text`): the
-//!   window holds the log's lines themselves, the text moved out of the event. A `VecDeque`
-//!   made with room for the hundred never grows past it.
-//! - The reader's other fields: none. Nothing goes outside.
+//! - **A list no thing owns is an input by its name**: `notices: [Notice; _]` is made at a
+//!   statement and nobody narrows it, so the host adds to it with `In::Notices(Notice)`.
+//! - **`notices[0..100]` is a window**: a `VecDeque` of at most 100 (made with room for 100),
+//!   newest at the front, of only the field read (`n.text`).
 
 use std::collections::VecDeque;
 
@@ -29,16 +23,23 @@ pub struct Notice {
     pub text: String,
 }
 
-/// An event handed in: one variant per input and topic of the program.
+/// An event handed in, by the path of what hears it (a thing, or a list no thing owns).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum In {
     /// A notice into the topic `notices`.
     Notices(Notice),
 }
 
-/// An event the program sends to the outside world: none here.
+/// What the program sends to its outside things: one method per kind (none here).
+pub trait Outputs {}
+
+/// Every event sent outside, as one value: none here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Out {}
+
+impl<F: FnMut(Out)> Outputs for F {}
+
+impl Outputs for () {}
 
 /// The program running.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -48,23 +49,19 @@ pub struct App {
 }
 
 impl App {
-    /// Hands in `Start`: nothing is sent.
+    /// The program before any event.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        (Self { log_lines: VecDeque::with_capacity(LOG_LINES) }, Vec::new())
+    pub fn new() -> Self {
+        Self { log_lines: VecDeque::with_capacity(LOG_LINES) }
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        match event {
-            In::Notices(n) => {
-                if self.log_lines.len() == LOG_LINES {
-                    self.log_lines.pop_back();
-                }
-                self.log_lines.push_front(n.text);
-            }
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, _out: &mut impl Outputs) {
+        let In::Notices(n) = e;
+        if self.log_lines.len() == LOG_LINES {
+            self.log_lines.pop_back();
         }
-        Vec::new()
+        self.log_lines.push_front(n.text);
     }
 }
 
@@ -75,10 +72,9 @@ mod scenarios {
     /// The log shows the newest hundred notices, newest first, and keeps no more.
     #[test]
     fn the_log_keeps_the_newest_hundred() {
-        let (mut app, start) = App::new();
-        assert!(start.is_empty());
+        let mut app = App::new();
         for n in 0..150 {
-            assert!(app.handle(In::Notices(Notice { text: format!("n{n}") })).is_empty());
+            app.handle(In::Notices(Notice { text: format!("n{n}") }), &mut ());
             assert_eq!(app.log_lines.len(), (n + 1).min(LOG_LINES));
             assert_eq!(app.log_lines[0], format!("n{n}"));
         }

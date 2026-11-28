@@ -1,183 +1,132 @@
-//! Target: the page (DESIGN_EVENTS.md, rewritten 2026-11-27, case 11): the counter and panel
-//! (`panel.rs`), the viewer (`viewer.rs`) and the todo list (`todos.rs`) shown in one page.
-//! Hand-written first; the generator is to be changed to match.
+//! Target: a page app (the events design of 2026-11-28: elements are things, the browser a
+//! `Host`). Hand-written first; the generator is to be changed to match.
 //!
-//! The page's meaning is the page after a handed-in event compared with the page before;
-//! `html.graph` puts an `EventOnChange` on each part of the view that can change, and each part asks
-//! for exactly the command it needs. In Rust:
+//! `html.graph` declares its host as data, `browser: Host: { rust: "graph_html::BrowserApp",
+//! things: Element, events: BrowserEvent, commands: ElementCommand }`, and the generator
+//! writes that trait's impl for a program that includes it. What it writes:
 //!
-//! - **The first page is known when compiling**: `App::new()` sends `FIRST_PAGE`, a `const`,
-//!   as one `Insert`. The watches' first looks send nothing (the page went out whole).
-//! - **Only parts that can change are watched, each at a path known when compiling** (a
-//!   `const`): the counter's text, the viewer's text, the todo list's rows (by key), and each
-//!   row's `checked`. The panel's `"+1"`, the row titles and the handlers never change and
-//!   cost nothing.
-//! - **A part changed by one arm only is looked at in that arm**: each handed-in event
-//!   changes one part, so the arm that changes it sends that part's `Patch`, after what the
-//!   run itself sent (`Read` before the viewer's `Patch`).
-//! - **What a watch remembers is the value itself**: the count (its text `f"{count}"` changes
-//!   exactly when it does, and every event to the counter changes it), the viewer's text
-//!   (kept as text: it is compared, and an empty text is no node, so it is put in or taken
-//!   out), each row's `done`, and the rows' keys (the map itself).
-//! - **A keyed list of rows**: a new row is one `Insert` at its place (keys only grow, so the
-//!   last), a deleted row one `Remove` by its key (its `on_removed`: none is written, so the
-//!   usual) and then it is dropped (`todos.rs`); rows never move. A row's `checked` is one
-//!   `SetAttribute`, `On` or `Off`.
-//! - **A click is read from the page as it is now** (`clicked`): the browser reports the path
-//!   of the element; the handler there gives the event and where it goes. The counter's and
-//!   the panel's are constants; a row's is found by its key, and a row that has left takes
-//!   no click.
+//! - **`In` by path, with the library's kinds**: each element that hears is a thing, so it is
+//!   an `In` variant named for its path (`In::CounterPlus`, `In::TodosRowsDoneBox(k, _)` for
+//!   `todos → rows → k → done_box`), carrying the library's Rust type of the kind it hears
+//!   (`graph_html::app::Click`): a kind declared by a library with a Rust side is that crate's
+//!   type, next to its trait.
+//! - **`LISTEN`: only what the program reads**: the elements that hear, each with the kinds
+//!   its narrowed `receive` names, the tests that narrow them (`key: "Enter"`: other keys
+//!   never leave the browser), and the fields read (`target.value`, and `key`, which the
+//!   title box tests).
+//! - **The routing is a `match (at, event)`** from an element's path (constants named for the
+//!   program's names) to its `In`, then `handle`; anything else is an element no longer on
+//!   the page, and hands in nothing.
+//! - **The commands go to the host, the rest to `Outputs`**: what the page sends the browser
+//!   (`html.graph`'s `Patch`, `to: browser`) goes to `commands` (the host's sink, with the
+//!   path it is sent to: the browser itself); `Milestone: { to: pager }` goes to the user's
+//!   `Outputs`. `graph_html::serve_with(App::new(), addr, pager)` is the whole `main`.
+//! - **The page, as before**: a browser that connects is handed into `connected` and sent the
+//!   page as it is now, alone; each element that can change is at a `const` path, its command
+//!   sent in the arm that changes it; rows are `Insert`ed at the end and `Remove`d by key; a
+//!   row's `checked` is a `SetAttribute`. An element that hears is written with its path
+//!   (`data-at`), which is how the page script names it.
+//! - **`Changed: { of: counter.count >= 10 }`** is compared in the one arm that changes the
+//!   count, as in `alarm.rs`.
 //!
-//! Places are counted as in `todos.rs`. A page part's watch sends its `Patch` to `browser`,
-//! outside, so it takes no place and starts no run inside.
+//! Places: each event handed in takes the next, `connected`'s too.
 
-use graph_html::patch::{Command, Escaped, Step, Value};
+use graph_html::app::{BrowserApp, BrowserEvent, Change, Click, Connected, ElementCommand, KeyDown, Listen, Step, CONNECTED};
+use graph_html::patch::{Command, Escaped, Step as At, Value};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 /// The program this is the target of.
-pub const PROGRAM: &str = r#"OnClick: { id };
-Increment: { id };
-Counter: { steps: [OnClick | Increment; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
+pub const PROGRAM: &str = r#"Counter: { plus: button: { id, receive: Click, body: f"{count}" }, count: plus.received.len };
 counter: Counter: { id };
-panel: { view: button: { onclick: Increment: { to: counter }, body: "+1" } };
 
-Load:          { id, path: Str };
-Read:          { id, path: Str };
-ReadCompleted: { id, request: Read, contents: Str };
-ReadFailed:    { id, request: Read, error: Str };
-Viewer: {
-    steps: [Event; _],
-    read:  EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } },
-    view:  pre: { body: match steps {
-        [l: Load, ..]          => f"loading {l.path}",
-        [r: ReadCompleted, ..] => r.contents,
-        [f: ReadFailed, ..]    => f"could not read: {f.error}",
-        _                      => "",
-    } },
-};
-viewer: Viewer: { id };
+Milestone: { id, count: Int };
+pager:     Entity: { id };
+ten: EventHandler: { id, receive: Changed: { of: counter.count >= 10 },
+    send: match receive { Changed: { new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
-Add: { id, title: Str };
-Toggle: { id };
-Delete: { id };
+title_box: input: { id, receive: KeyDown: { key: "Enter" } };
 Row: {
-    steps:   [Toggle | Delete; _],
-    title:   Str,
-    done:    [t for t: Toggle in steps].len % 2 == 1,
-    deleted: steps is [.., Delete, ..],
-    view:    li: { body: [input: { type_: "checkbox", checked: done, onclick: Toggle },
-                          title, button: { onclick: Delete, body: "×" }] },
+    title:    Str,
+    done_box: input: { id, type_: "checkbox", checked: done, receive: Change },
+    remove:   button: { id, receive: Click, body: "×" },
+    done:     done_box.received.len % 2 == 1,
+    deleted:  remove.received.len > 0,
+    view:     li: { body: [done_box, title, remove] },
 };
-Todos: {
-    steps: [Add; _],
-    rows:  OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in steps.reversed] },
-    view:  ul: { body: keyed_rows: { rows, shown: { deleted: false } } },
+todos: {
+    rows: OrderedMap: { pairs: [[k.place, Row: { id: id[k.place], title: k.target.value }] for k in title_box.received.reversed] },
+    view: ul: { body: keyed_rows: { rows, visible: { deleted: false } } },
 };
-todos: Todos: { id };
 
-export page: Page: { id, view: div: { body: [counter, panel, viewer, todos] } };
+page: BrowserPage: { view: div: { body: [counter.plus, title_box, todos.view] } };
 "#;
 
-/// The page at the start, as the browser is sent it.
-pub const FIRST_PAGE: &str = "<div><button onclick>0</button><button onclick>+1</button><pre></pre><ul></ul></div>";
-
-/// The page's `div`, where the first page is put in.
-const PAGE: [Step; 1] = [Step::Place(0)];
-/// The counter's text: in the `div`, the first `button`'s text.
-const COUNTER_TEXT: [Step; 3] = [Step::Place(0), Step::Place(0), Step::Place(0)];
-/// The viewer's text, inside its `pre`.
-const VIEWER_TEXT: [Step; 3] = [Step::Place(0), Step::Place(2), Step::Place(0)];
-/// The todo list's `ul`, which holds the rows.
-const TODOS: [Step; 2] = [Step::Place(0), Step::Place(3)];
-
-/// An event's place in the whole run: how many events arrived before it.
+/// An event's place: how many events arrived before it.
 pub type Place = u64;
 
-/// `OnClick | Increment`: what the counter's input takes.
+/// `counter`, along a path.
+const COUNTER: Step = Step::Name("counter");
+/// `plus`, along a path.
+const PLUS: Step = Step::Name("plus");
+/// `title_box`, along a path.
+const TITLE_BOX: Step = Step::Name("title_box");
+/// `todos`, along a path.
+const TODOS: Step = Step::Name("todos");
+/// `rows`, along a path.
+const ROWS: Step = Step::Name("rows");
+/// `done_box`, along a path.
+const DONE_BOX: Step = Step::Name("done_box");
+/// `remove`, along a path.
+const REMOVE: Step = Step::Name("remove");
+
+/// `counter.count >= 10`'s number.
+const TEN: i64 = 10;
+
+/// Where the page goes in the place it is shown in.
+const PAGE: [At; 1] = [At::Place(0)];
+/// The counter's text: in the `div`, the first `button`'s text.
+const COUNTER_TEXT: [At; 3] = [At::Place(0), At::Place(0), At::Place(0)];
+/// The todo list's `ul`, which holds the rows.
+const TODOS_UL: [At; 2] = [At::Place(0), At::Place(2)];
+
+/// `Milestone`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CounterEvent {
-    OnClick,
-    Increment,
+pub struct Milestone {
+    pub count: i64,
 }
 
-/// `Load`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Load {
-    pub path: String,
-}
-
-/// `Read`: a request to `files`, and the type of a reply's `request`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Read {
-    pub path: String,
-}
-
-/// `ReadCompleted`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct ReadCompleted {
-    pub request: Read,
-    pub contents: String,
-}
-
-/// `ReadFailed`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct ReadFailed {
-    pub request: Read,
-    pub error: String,
-}
-
-/// `Add`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Add {
-    pub title: String,
-}
-
-/// `Toggle | Delete`: what a row's input takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RowEvent {
-    Toggle,
-    Delete,
-}
-
-/// An event of the program: what an input nobody narrows takes.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Event {
-    OnClick,
-    Increment,
-    Load(Load),
-    Read(Read),
-    ReadCompleted(ReadCompleted),
-    ReadFailed(ReadFailed),
-    Add(Add),
-    Toggle,
-    Delete,
-}
-
-/// An event handed in: one variant per input of the program.
+/// An event handed in, by the path of what hears it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum In {
-    /// Into `counter`'s input.
-    Counter(CounterEvent),
-    /// Into `viewer`'s input; the host's replies to its `Read`s come here.
-    Viewer(Event),
-    /// Into `todos`'s input.
-    Todos(Add),
-    /// Into the input of the row keyed by this place.
-    TodosRows(Place, RowEvent),
+    /// Into `counter → plus`.
+    CounterPlus(Click),
+    /// Into `title_box`.
+    TitleBox(KeyDown),
+    /// Into `todos → rows → k → done_box`.
+    TodosRowsDoneBox(Place, Change),
+    /// Into `todos → rows → k → remove`.
+    TodosRowsRemove(Place, Click),
+    /// Into `connected`: a browser opened the page.
+    Connected(Connected),
 }
 
-/// What a click on the counter's button hands in.
-pub const COUNTER_CLICK: In = In::Counter(CounterEvent::OnClick);
-/// What a click on the panel's button hands in: `Increment: { to: counter }`.
-pub const PANEL_CLICK: In = In::Counter(CounterEvent::Increment);
+/// What the program sends to its outside things: one method per kind.
+pub trait Outputs {
+    /// `Milestone: { to: pager, count }`, from `ten`.
+    fn milestone(&mut self, e: Milestone);
+}
 
-/// An event the program sends to the outside world.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Every event sent outside, as one value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Out {
-    /// `Read: { to: files, path }`, from the viewer.
-    Read(Read),
-    /// `Patch: { to: browser, changes }`, from the page.
-    Patch { changes: Vec<Command> },
+    Milestone(Milestone),
+}
+
+impl<F: FnMut(Out)> Outputs for F {
+    fn milestone(&mut self, e: Milestone) {
+        self(Out::Milestone(e));
+    }
 }
 
 /// A row that can still be shown.
@@ -187,196 +136,196 @@ pub struct Row {
     pub done: bool,
 }
 
-/// The program running: each part of the page that can change, as its watch last saw it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// The program running.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct App {
     /// `counter.count`.
     counter_count: i64,
-    /// The viewer's text.
-    viewer_text: String,
     /// The place the next event to arrive takes.
     next_place: Place,
     /// `todos.rows`, less the rows deleted.
     todos_rows: BTreeMap<Place, Row>,
 }
 
-/// One `Patch` of one command.
-fn patch(change: Command) -> Out {
-    Out::Patch { changes: vec![change] }
+impl App {
+    /// The program before any event.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { counter_count: 0, next_place: 0, todos_rows: BTreeMap::new() }
+    }
+
+    /// Hands in one event and handles what it causes: what goes to the browser goes to
+    /// `browser`, what goes to the program's own outside things to `out`.
+    pub fn handle(&mut self, e: In, browser: &mut impl FnMut(&[Step], ElementCommand), out: &mut impl Outputs) {
+        let place = self.next_place;
+        self.next_place += 1;
+        match e {
+            In::CounterPlus(_) => {
+                let was = self.counter_count;
+                self.counter_count += 1;
+                browser(&[], Command::SetText { at: COUNTER_TEXT.to_vec(), text: self.counter_count.to_string() });
+                // `ten` hears `counter.count >= 10`'s change
+                let (ten_was, ten) = (was >= TEN, self.counter_count >= TEN);
+                if ten && !ten_was {
+                    out.milestone(Milestone { count: self.counter_count });
+                }
+            }
+            In::TitleBox(k) if k.key == "Enter" => {
+                let html = row_html(place, &k.target.value, false);
+                self.todos_rows.insert(place, Row { title: k.target.value, done: false });
+                // the newest key is the last: it goes in after every row there
+                let mut at = TODOS_UL.to_vec();
+                at.push(At::Place(self.todos_rows.len() as u32 - 1));
+                browser(&[], Command::Insert { at, html });
+            }
+            In::TitleBox(_) => {}
+            In::TodosRowsDoneBox(k, _) => {
+                if let Some(row) = self.todos_rows.get_mut(&k) {
+                    row.done = !row.done;
+                    let value = if row.done { Value::On } else { Value::Off };
+                    browser(&[], Command::SetAttribute { at: row_at(k, &[At::Place(0)]), name: "checked".into(), value });
+                }
+            }
+            In::TodosRowsRemove(k, _) => {
+                if self.todos_rows.remove(&k).is_some() {
+                    browser(&[], Command::Remove { at: row_at(k, &[]) });
+                }
+            }
+            In::Connected(_) => browser(&[], Command::Insert { at: PAGE.to_vec(), html: self.page_html() }),
+        }
+    }
+
+    /// The page as it is now, as a browser that connects is sent it.
+    fn page_html(&self) -> String {
+        let mut html = format!("<div><button data-at=\"counter.plus\">{}</button><input data-at=\"title_box\"><ul>", self.counter_count);
+        for (&k, row) in &self.todos_rows {
+            html.push_str(&row_html(k, &row.title, row.done));
+        }
+        html.push_str("</ul></div>");
+        html
+    }
+}
+
+impl<O: Outputs> BrowserApp<O> for App {
+    const LISTEN: &'static [Listen] = &[
+        Listen { at: &[Some(COUNTER), Some(PLUS)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(TITLE_BOX)], kind: "KeyDown", only: &[("key", &["Enter"])], fields: &["key", "target.value"] },
+        Listen { at: &[Some(TODOS), Some(ROWS), None, Some(DONE_BOX)], kind: "Change", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOS), Some(ROWS), None, Some(REMOVE)], kind: "Click", only: &[], fields: &[] },
+    ];
+
+    fn browser(&mut self, at: &[Step], event: BrowserEvent, commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O) {
+        let e = match (at, event) {
+            ([CONNECTED], BrowserEvent::Connected(c)) => In::Connected(c),
+            ([COUNTER, PLUS], BrowserEvent::Click(c)) => In::CounterPlus(c),
+            ([TITLE_BOX], BrowserEvent::KeyDown(k)) => In::TitleBox(k),
+            ([TODOS, ROWS, Step::Key(k), DONE_BOX], BrowserEvent::Change(c)) => In::TodosRowsDoneBox(*k, c),
+            ([TODOS, ROWS, Step::Key(k), REMOVE], BrowserEvent::Click(c)) => In::TodosRowsRemove(*k, c),
+            // an element no longer on the page, or an event nothing there hears
+            _ => return,
+        };
+        self.handle(e, commands, out);
+    }
 }
 
 /// The path of the row keyed `k`, then `inside` it.
-fn row_at(k: Place, inside: &[Step]) -> Vec<Step> {
-    let mut at = TODOS.to_vec();
-    at.push(Step::Key(k.to_string()));
+fn row_at(k: Place, inside: &[At]) -> Vec<At> {
+    let mut at = TODOS_UL.to_vec();
+    at.push(At::Key(k.to_string()));
     at.extend_from_slice(inside);
     at
 }
 
-impl App {
-    /// Hands in `Start`: the page is sent whole.
-    #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        let app = Self { counter_count: 0, viewer_text: String::new(), next_place: 2, todos_rows: BTreeMap::new() };
-        (app, vec![patch(Command::Insert { at: PAGE.to_vec(), html: FIRST_PAGE.to_string() })])
-    }
-
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        let place = self.next_place;
-        // this event, and the run's `RunDone`
-        self.next_place += 2;
-        let mut out = Vec::new();
-        match event {
-            In::Counter(_) => {
-                self.counter_count += 1;
-                out.push(patch(Command::SetText { at: COUNTER_TEXT.to_vec(), text: self.counter_count.to_string() }));
-            }
-            In::Viewer(e) => {
-                let text = match e {
-                    Event::Load(l) => {
-                        let text = format!("loading {}", l.path);
-                        out.push(Out::Read(Read { path: l.path }));
-                        text
-                    }
-                    Event::ReadCompleted(r) => r.contents,
-                    Event::ReadFailed(f) => format!("could not read: {}", f.error),
-                    _ => String::new(),
-                };
-                if text != self.viewer_text {
-                    // an empty text is no node: it is put in, or taken out
-                    let change = if self.viewer_text.is_empty() {
-                        Command::Insert { at: VIEWER_TEXT.to_vec(), html: Escaped(&text).to_string() }
-                    } else if text.is_empty() {
-                        Command::Remove { at: VIEWER_TEXT.to_vec() }
-                    } else {
-                        Command::SetText { at: VIEWER_TEXT.to_vec(), text: text.clone() }
-                    };
-                    self.viewer_text = text;
-                    out.push(patch(change));
-                }
-            }
-            In::Todos(a) => {
-                let html = row_html(place, &a.title);
-                self.todos_rows.insert(place, Row { title: a.title, done: false });
-                // the newest key is the last: it goes in after every row there
-                let mut at = TODOS.to_vec();
-                at.push(Step::Place(self.todos_rows.len() as u32 - 1));
-                out.push(patch(Command::Insert { at, html }));
-            }
-            In::TodosRows(k, RowEvent::Toggle) => {
-                if let Some(row) = self.todos_rows.get_mut(&k) {
-                    row.done = !row.done;
-                    let value = if row.done { Value::On } else { Value::Off };
-                    out.push(patch(Command::SetAttribute { at: row_at(k, &[Step::Place(0)]), name: "checked".into(), value }));
-                }
-            }
-            In::TodosRows(k, RowEvent::Delete) => {
-                if self.todos_rows.remove(&k).is_some() {
-                    out.push(patch(Command::Remove { at: row_at(k, &[]) }));
-                }
-            }
-        }
-        out
-    }
-
-    /// What a click on the element at `at` hands in, read from the page as it is now: the
-    /// event of the handler there, to where it goes; `None` where there is no handler.
-    #[must_use]
-    pub fn clicked(&self, at: &[Step]) -> Option<In> {
-        match at {
-            [Step::Place(0), Step::Place(0)] => Some(COUNTER_CLICK),
-            [Step::Place(0), Step::Place(1)] => Some(PANEL_CLICK),
-            [Step::Place(0), Step::Place(3), Step::Key(k), Step::Place(n)] => {
-                let k: Place = k.parse().ok()?;
-                let row = self.todos_rows.get(&k)?;
-                // the checkbox, the title (no node when empty), the button
-                let button = if row.title.is_empty() { 1 } else { 2 };
-                match *n {
-                    0 => Some(In::TodosRows(k, RowEvent::Toggle)),
-                    b if b == button => Some(In::TodosRows(k, RowEvent::Delete)),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
-    }
-}
-
-/// A new row as the browser is sent it: known by its key, not done.
-fn row_html(k: Place, title: &str) -> String {
-    format!("<li data-key=\"{k}\"><input type=\"checkbox\" onclick>{}<button onclick>×</button></li>", Escaped(title))
+/// A row as the browser is sent it: known by its key, its elements by their paths.
+fn row_html(k: Place, title: &str, done: bool) -> String {
+    let checked = if done { " checked" } else { "" };
+    let mut html = String::new();
+    let _ = write!(
+        html,
+        "<li data-key=\"{k}\"><input type=\"checkbox\" data-at=\"todos.rows.{k}.done_box\"{checked}>{}<button data-at=\"todos.rows.{k}.remove\">×</button></li>",
+        Escaped(title)
+    );
+    html
 }
 
 #[cfg(test)]
 mod scenarios {
     use super::*;
-    use graph_html::patch::parse;
+    use graph_html::app::{reported, Target};
 
-    fn read(path: &str) -> Read {
-        Read { path: path.into() }
+    /// What one event sends: the browser's commands, and the rest.
+    fn sent(app: &mut App, at: &[Step], e: BrowserEvent) -> (Vec<Command>, Vec<Out>) {
+        let (mut commands, mut out) = (Vec::new(), Vec::new());
+        app.browser(at, e, &mut |to: &[Step], c| {
+            assert!(to.is_empty());
+            commands.push(c);
+        }, &mut |o| out.push(o));
+        (commands, out)
     }
 
-    fn set_text(at: &[Step], text: &str) -> Out {
-        patch(Command::SetText { at: at.to_vec(), text: text.into() })
+    fn click() -> BrowserEvent {
+        BrowserEvent::Click(Click::default())
     }
 
-    /// The first page is sent at the start, and is the HTML of the page's parts.
+    fn enter(title: &str) -> BrowserEvent {
+        BrowserEvent::KeyDown(KeyDown { key: "Enter".into(), target: Target { value: title.into(), checked: false }, time_ms: 0 })
+    }
+
+    /// A browser that connects is sent the page as it is now.
     #[test]
-    fn the_first_page_is_sent_whole() {
-        let (_, start) = App::new();
-        assert_eq!(start, [patch(Command::Insert { at: vec![Step::Place(0)], html: FIRST_PAGE.into() })]);
-        assert_eq!(parse(FIRST_PAGE).len(), 1);
+    fn a_browser_that_connects_gets_the_page() {
+        let mut app = App::new();
+        let (cs, _) = sent(&mut app, &[CONNECTED], BrowserEvent::Connected(Connected {}));
+        let first = "<div><button data-at=\"counter.plus\">0</button><input data-at=\"title_box\"><ul></ul></div>";
+        assert_eq!(cs, [Command::Insert { at: PAGE.to_vec(), html: first.into() }]);
+        sent(&mut app, &[COUNTER, PLUS], click());
+        sent(&mut app, &[TITLE_BOX], enter("a<b"));
+        sent(&mut app, &[TODOS, ROWS, Step::Key(2), DONE_BOX], BrowserEvent::Change(Change::default()));
+        let (cs, _) = sent(&mut app, &[CONNECTED], BrowserEvent::Connected(Connected {}));
+        let now = "<div><button data-at=\"counter.plus\">1</button><input data-at=\"title_box\"><ul><li data-key=\"2\"><input type=\"checkbox\" data-at=\"todos.rows.2.done_box\" checked>a&lt;b<button data-at=\"todos.rows.2.remove\">×</button></li></ul></div>";
+        assert_eq!(cs, [Command::Insert { at: PAGE.to_vec(), html: now.into() }]);
     }
 
-    /// Each event sends the command of the part it changed, after what the run sent.
+    /// Each element's event sends the command of the part it changed; the tenth click pages
+    /// someone, through the user's `Outputs`.
     #[test]
-    fn each_part_asks_for_its_own_command() {
-        let (mut app, _) = App::new();
-        assert_eq!(app.handle(PANEL_CLICK), [set_text(&COUNTER_TEXT, "1")]);
-        assert_eq!(app.handle(COUNTER_CLICK), [set_text(&COUNTER_TEXT, "2")]);
-
-        let load = In::Viewer(Event::Load(Load { path: "a<b".into() }));
-        let first = patch(Command::Insert { at: VIEWER_TEXT.to_vec(), html: "loading a&lt;b".into() });
-        assert_eq!(app.handle(load), [Out::Read(read("a<b")), first]);
-        let done = In::Viewer(Event::ReadCompleted(ReadCompleted { request: read("a<b"), contents: "hi".into() }));
-        assert_eq!(app.handle(done), [set_text(&VIEWER_TEXT, "hi")]);
-        let again = In::Viewer(Event::ReadCompleted(ReadCompleted { request: read("x"), contents: "hi".into() }));
-        assert_eq!(app.handle(again), []);
-        assert_eq!(app.handle(In::Viewer(Event::Toggle)), [patch(Command::Remove { at: VIEWER_TEXT.to_vec() })]);
-
-        // place 14: `Start`, then six runs of two
-        let milk = r#"<li data-key="14"><input type="checkbox" onclick>milk<button onclick>×</button></li>"#;
-        let at = |n| [TODOS.as_slice(), &[Step::Place(n)]].concat();
-        assert_eq!(app.handle(In::Todos(Add { title: "milk".into() })), [patch(Command::Insert { at: at(0), html: milk.into() })]);
-        let out = app.handle(In::Todos(Add { title: "tea".into() }));
-        assert!(matches!(&out[..], [Out::Patch { changes }] if matches!(&changes[..], [Command::Insert { at: a, html }] if *a == at(1) && html.contains("data-key=\"16\""))));
-        let checked = |value| patch(Command::SetAttribute { at: row_at(14, &[Step::Place(0)]), name: "checked".into(), value });
-        assert_eq!(app.handle(In::TodosRows(14, RowEvent::Toggle)), [checked(Value::On)]);
-        assert_eq!(app.handle(In::TodosRows(14, RowEvent::Toggle)), [checked(Value::Off)]);
-        assert_eq!(app.handle(In::TodosRows(14, RowEvent::Delete)), [patch(Command::Remove { at: row_at(14, &[]) })]);
+    fn each_element_changes_its_part() {
+        let mut app = App::new();
+        for n in 1..=11 {
+            let (cs, out) = sent(&mut app, &[COUNTER, PLUS], click());
+            assert_eq!(cs, [Command::SetText { at: COUNTER_TEXT.to_vec(), text: n.to_string() }]);
+            assert_eq!(out, if n == 10 { vec![Out::Milestone(Milestone { count: 10 })] } else { vec![] });
+        }
+        // place 11: eleven clicks before it
+        let (cs, _) = sent(&mut app, &[TITLE_BOX], enter("milk"));
+        let milk = "<li data-key=\"11\"><input type=\"checkbox\" data-at=\"todos.rows.11.done_box\">milk<button data-at=\"todos.rows.11.remove\">×</button></li>";
+        assert_eq!(cs, [Command::Insert { at: [TODOS_UL.as_slice(), &[At::Place(0)]].concat(), html: milk.into() }]);
+        // another key is heard by nobody
+        let escape = BrowserEvent::KeyDown(KeyDown { key: "Escape".into(), ..KeyDown::default() });
+        assert_eq!(sent(&mut app, &[TITLE_BOX], escape).0, []);
+        let done_box = [TODOS, ROWS, Step::Key(11), DONE_BOX];
+        let checked = |value| Command::SetAttribute { at: row_at(11, &[At::Place(0)]), name: "checked".into(), value };
+        assert_eq!(sent(&mut app, &done_box, BrowserEvent::Change(Change::default())).0, [checked(Value::On)]);
+        assert_eq!(sent(&mut app, &done_box, BrowserEvent::Change(Change::default())).0, [checked(Value::Off)]);
+        assert_eq!(sent(&mut app, &[TODOS, ROWS, Step::Key(11), REMOVE], click()).0, [Command::Remove { at: row_at(11, &[]) }]);
         // gone: nobody takes it, and nothing changes
-        assert_eq!(app.handle(In::TodosRows(14, RowEvent::Toggle)), []);
-        assert_eq!(app.todos_rows.len(), 1);
+        assert_eq!(sent(&mut app, &done_box, BrowserEvent::Change(Change::default())).0, []);
+        assert!(app.todos_rows.is_empty());
+        // a path the program has no element at
+        assert_eq!(sent(&mut app, &[TODOS], click()).0, []);
     }
 
-    /// A click is read from the page as it is now.
+    /// What the page script sends is read against `LISTEN` and routed.
     #[test]
-    fn a_click_hands_in_the_handlers_event() {
-        let (mut app, _) = App::new();
-        assert_eq!(app.clicked(&[Step::Place(0), Step::Place(0)]), Some(COUNTER_CLICK));
-        assert_eq!(app.clicked(&[Step::Place(0), Step::Place(1)]), Some(PANEL_CLICK));
-        assert_eq!(app.clicked(&[Step::Place(0), Step::Place(2)]), None);
-        app.handle(In::Todos(Add { title: "milk".into() }));
-        app.handle(In::Todos(Add { title: String::new() }));
-        let row = |k: &str, n| [TODOS.as_slice(), &[Step::Key(k.into()), Step::Place(n)]].concat();
-        assert_eq!(app.clicked(&row("2", 0)), Some(In::TodosRows(2, RowEvent::Toggle)));
-        assert_eq!(app.clicked(&row("2", 1)), None);
-        assert_eq!(app.clicked(&row("2", 2)), Some(In::TodosRows(2, RowEvent::Delete)));
-        // an empty title is no node: the button is the second
-        assert_eq!(app.clicked(&row("4", 1)), Some(In::TodosRows(4, RowEvent::Delete)));
-        app.handle(In::TodosRows(2, RowEvent::Delete));
-        assert_eq!(app.clicked(&row("2", 0)), None);
-        assert_eq!(app.clicked(&row("x", 0)), None);
+    fn the_page_script_is_read_against_listen() {
+        let listen = <App as BrowserApp<fn(Out)>>::LISTEN;
+        let mut app = App::new();
+        let (at, e) = reported(listen, r#"{"at":["title_box"],"type":"KeyDown","fields":{"key":"Enter","target.value":"tea"}}"#).unwrap();
+        sent(&mut app, &at, e);
+        assert_eq!(app.todos_rows[&0].title, "tea");
+        let (at, e) = reported(listen, r#"{"at":["todos","rows",0,"done_box"],"type":"Change","fields":{}}"#).unwrap();
+        sent(&mut app, &at, e);
+        assert!(app.todos_rows[&0].done);
+        assert_eq!(reported(listen, r#"{"at":["title_box"],"type":"KeyDown","fields":{"key":"a"}}"#), None);
     }
 }

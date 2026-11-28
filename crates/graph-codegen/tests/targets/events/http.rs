@@ -1,28 +1,23 @@
-//! Target: an HTTP endpoint that answers each request to the client that asked
-//! (DESIGN_EVENTS.md, rewritten 2026-11-27, case 9). Hand-written first; the generator is to
-//! be changed to match.
+//! Target: an HTTP endpoint that answers each request to the client that asked (the events
+//! design of 2026-11-28). Hand-written first; the generator is to be changed to match.
 //!
-//! - **An `EventMapping` over a topic is the topic's arm**: `hello` emits on each request `http`
-//!   gains; nothing else reads `http`, so the topic keeps nothing, and `App` is a unit
-//!   struct.
-//! - **A `to` chosen at run time is carried by the `Out`**: `r.conn` is an `Entity` that came
-//!   in with the request. Where an event to an entity goes is a `match` on it: into the input
-//!   of a thing of the program, or out. No thing of this program has an id, so every entity
-//!   is outside and the `match` has no arm to write: every `Reply` is `Out::Reply { to, … }`.
-//!   An `Entity` is then the host's own number for a thing it made (a connection); a program
-//!   whose things can be addressed gets a variant per thing (`router.rs`).
-//! - **`Reply` is no struct**: it is no input's event and no field's type, so its fields are
-//!   the `Out` variant's. `status` is `200` in every reply but stays a field: the host reads
-//!   it.
+//! - **A handler over a list no thing owns is that list's arm**: `hello`'s `received` is
+//!   `http`; nothing else reads `http`, so it keeps nothing, and `App` is a unit struct.
+//! - **A `to` chosen at run time is an argument of the method**: `r.conn` is an `Entity` that
+//!   came in with the request, and no thing of this program has an id, so every entity is
+//!   outside: `out.reply(r.conn, Reply { … })`. An `Entity` is then the host's own number for
+//!   a thing it made (a connection).
+//! - **Every kind sent outside is a struct**, the method's argument (`Reply`); `status` is
+//!   `200` in every reply but stays a field: the host reads it.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Request: { id, conn: Entity, method: Str, path: Str };
 Reply:   { id, status: Int32, body: Str };
 
 http:  [Request; _];
-hello: EventMapping: { each: http, send: match event {
+hello: EventHandler: { received: http, send: match receive {
     r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-    _          => None,
+    None       => None,
 } };
 "#;
 
@@ -38,18 +33,36 @@ pub struct Request {
     pub path: String,
 }
 
-/// An event handed in: one variant per input and topic of the program.
+/// `Reply`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Reply {
+    pub status: i32,
+    pub body: String,
+}
+
+/// An event handed in, by the path of what hears it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum In {
-    /// A request into the topic `http`.
+    /// Into `http`.
     Http(Request),
 }
 
-/// An event the program sends to the outside world.
+/// What the program sends to its outside things: one method per kind.
+pub trait Outputs {
+    /// A `Reply`, to the client `to`.
+    fn reply(&mut self, to: Entity, e: Reply);
+}
+
+/// Every event sent outside, as one value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Out {
-    /// `Reply: { to, status, body }`, to the client that asked.
-    Reply { to: Entity, status: i32, body: String },
+    Reply(Entity, Reply),
+}
+
+impl<F: FnMut(Out)> Outputs for F {
+    fn reply(&mut self, to: Entity, e: Reply) {
+        self(Out::Reply(to, e));
+    }
 }
 
 /// The program running: it keeps nothing.
@@ -57,17 +70,16 @@ pub enum Out {
 pub struct App;
 
 impl App {
-    /// Hands in `Start`: nothing is sent.
+    /// The program before any event.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        (Self, Vec::new())
+    pub const fn new() -> Self {
+        Self
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        match event {
-            In::Http(r) => vec![Out::Reply { to: r.conn, status: 200, body: format!("hello {}", r.path) }],
-        }
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, out: &mut impl Outputs) {
+        let In::Http(r) = e;
+        out.reply(r.conn, Reply { status: 200, body: format!("hello {}", r.path) });
     }
 }
 
@@ -78,12 +90,12 @@ mod scenarios {
     /// Each request is answered, to the connection that asked.
     #[test]
     fn each_request_is_answered_to_its_client() {
-        let (mut app, start) = App::new();
-        assert!(start.is_empty());
+        let mut app = App::new();
         for (conn, path) in [(7, "/a"), (9, "/b?x=1"), (7, "")] {
             let request = Request { conn: Entity(conn), method: "GET".into(), path: path.into() };
-            let out = app.handle(In::Http(request));
-            assert_eq!(out, [Out::Reply { to: Entity(conn), status: 200, body: format!("hello {path}") }]);
+            let mut out = Vec::new();
+            app.handle(In::Http(request), &mut |o| out.push(o));
+            assert_eq!(out, [Out::Reply(Entity(conn), Reply { status: 200, body: format!("hello {path}") })]);
         }
     }
 }

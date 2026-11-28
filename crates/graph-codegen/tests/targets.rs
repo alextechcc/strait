@@ -331,3 +331,6 @@ mod ev_router;
 
 #[path = "targets/events/page.rs"]
 mod ev_page;
+
+#[path = "targets/events/knob.rs"]
+mod ev_knob;

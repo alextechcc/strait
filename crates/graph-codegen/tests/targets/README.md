@@ -402,6 +402,82 @@ The id is not kept: each struct with an id is a plain struct of its other fields
 `enum` of them, and the `match` one Rust `match`. What the generator still writes beyond the
 target: a cell for `aim`'s `c.target` where the target lends the field.
 
+## Targets for `EventHandler`, `Changed` and hosts (the events design of 2026-11-28)
+
+`events/` was rewritten to the settled design (TODO.md, "EventHandler", "Out lists, and
+callbacks for what goes outside"; the coordinator's notes of the same day: `HandleEvents` is
+named `EventHandler`; `runs`, `RunDone`, `Start`, `EventMapping`, `EventOnChange` are gone; a
+handler hears a value's changes with `Changed: { of: … }` in its `receive`). Each program is
+written on `EventHandler` (`receive`, `send`, `received`, `history`); `page.rs` and the new
+`knob.rs` are programs that include a library with a `Host`. The section below ("Targets for the
+new design") keeps the earlier rules N1–N10; where these rules differ, these hold.
+
+| target | what it shows |
+| --- | --- |
+| `events/counter.rs` | `In::Counter(OnClick)` (a unit struct); empty `Outputs`, `impl Outputs for ()`; `const fn new` |
+| `events/panel.rs` | a handler that only sends to a thing inside is a direct update in its own `In` arm |
+| `events/log.rs` | a list no thing owns is an `In` variant by its name; a window |
+| `events/door.rs` | the fold over `receive` (`None =>` its start); `DoorEvent` named for the owner |
+| `events/filter.rs` | `received` narrowed to a list no thing owns: the handler is that list's arm |
+| `events/form.rs` | `match receive { t: Typed => t.text, None => "" }` keeps the value |
+| `events/viewer.rs` | `send` in the arm; `out.read(Read)`; a host implementing `Outputs` by hand |
+| `events/todos.rs` | `In::TodosRows(k, RowEvent)` by path; places from 0, one per event handed in |
+| `events/http.rs` | a `to` chosen at run time is the method's first argument (`reply(to, Reply)`) |
+| `events/timer.rs` | `Changed: { of: garage.state }`: compared in the arm that can change it, nothing stored |
+| `events/alarm.rs` | two `Changed`s on `f64` tests, each compared on its own; a change into a list inside |
+| `events/router.rs` | forwarding to an `Entity` chosen at run time: a direct update or an `Outputs` method |
+| `events/search.rs` | rates on `EventHandler`; the clock's `Tick` back into `In::Search(Tick)` |
+| `events/page.rs` | `impl graph_html::BrowserApp`: `LISTEN`, the routing `match (at, event)`, commands to the host, `Milestone` to `Outputs` |
+| `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
+
+### The rules H1–H9
+
+H1. **`In`, typed by path through ids.** One variant per thing that hears events from outside
+    (a thing made at a statement with an `id` and a `receive`, an element, a thing in a keyed
+    collection), and per list no thing owns (`notices: [Notice; _]`, `signals: [Signal;
+    _]`), named for its path in UpperCamel (`Counter`, `TodosRows`, `CounterPlus`); a key on
+    the path is carried first (`TodosRows(Place, RowEvent)`). The variant carries what the
+    thing hears: one kind's struct (a unit struct for a kind with no fields: `In::Counter(
+    OnClick)`), a choice an `enum` named for its owner (`DoorEvent`), `Event` for every kind.
+    `Changed: { of: … }` in a `receive` is delivered inside and is no part of `In`.
+H2. **A kind is a struct**, a unit struct when it has no fields; in a choice's `enum` a kind
+    with no fields is a unit variant. A kind declared by a library with a Rust side (a
+    `Host`) is that crate's type, next to its trait (`graph_html::app::Click`,
+    `knob::KnobEvent`), and is not generated.
+H3. **`Outputs`: one method per kind sent to an outside thing** (an `Entity` with no
+    `receive`, or no `to`), named for the kind in snake case, taking the kind's struct
+    (`fn too_hot(&mut self, e: TooHot)`); a `to` chosen at run time that is no field of the
+    event is its first argument (`fn reply(&mut self, to: Entity, e: Reply)`). `enum Out`
+    has a variant per method (`Out::Reply(Entity, Reply)`), and `impl<F: FnMut(Out)>
+    Outputs for F` lets a host take one `enum`. With no method, `impl Outputs for ()` too.
+    Nothing is collected or allocated (`no_std`).
+H4. **`new` is the program before any event**, a `const fn` where every kept value's start is
+    a constant; nothing is sent before an event (no `Start`). `handle(&mut self, e: In, out:
+    &mut impl Outputs)`; a program that includes a host takes the host's command sink before
+    `out`, named for the host (`browser`, `device`): `&mut impl FnMut(&[Step], Command)`,
+    each command with the path of the thing it is sent to (empty: the host itself).
+H5. **What is kept** is N3's keep policy, read on `received` (`received.len` a count, a
+    `match receive` the value it gives, `history[1]` a step in place).
+H6. **`Changed: { of: v }`**: `v` is worked out at the start of each arm that can change it
+    (from what is kept: nothing is stored for it, since after every `handle` the handler
+    has seen the value as it is), compared after the arm's updates, and the change goes
+    straight into the handler's update: its `match` on `receive`, `old` and `new` the two
+    values; a `Changed` value is built only where one is read whole. A value that changes
+    with every event of an arm (a flipped `bool`) is not compared.
+H7. **Where an event goes**: a thing inside, a direct update in the arm; an outside thing,
+    its `Outputs` method; a command (the host's `commands`) to the host or one of its things,
+    the host's sink; chosen at run time, a `match` on the `Entity` (N4).
+H8. **For each `Host` a program includes**, the generator writes `impl<O: Outputs>
+    #rust<O> for App` (the `rust` path of the declaration): `const LISTEN: &'static
+    [Listen]`, one `Listen` per (thing, kind) the program hears from the host, with the
+    path (`None` where a key goes), the tests the kind is narrowed by (`only`), and the fields
+    read (`fields`); and the method named for the host statement, a `match (at, event)` from
+    each path (constants named for the program's names, `Step::Key(k)` for a key) to its
+    `In`, then `self.handle(…)`; any other path hands in nothing.
+H9. **The library's crate writes the loop** (`graph_html::serve(App::new(), addr)`,
+    `serve_with(app, addr, outputs)`), and the user writes only `Outputs` for the outside
+    things they declared.
+
 ## Targets for the new design (DESIGN_EVENTS.md as rewritten 2026-11-27)
 
 `events/` holds one target per case of the design as approved: inputs are un-narrowed event

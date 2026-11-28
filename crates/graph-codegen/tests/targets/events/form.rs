@@ -1,16 +1,14 @@
-//! Target: a form with three independent fields (DESIGN_EVENTS.md, rewritten 2026-11-27,
-//! case 6). Hand-written first; the generator is to be changed to match.
+//! Target: a form with three independent fields (the events design of 2026-11-28).
+//! Hand-written first; the generator is to be changed to match.
 //!
-//! - **`[t, ..] => t.text, [] => ""` keeps the newest event, as it is read**: one `String`
-//!   per field, the newest `Typed`'s text moved in, starting at the `[]` arm's `""`.
-//! - **Three statements are three things**, each with its own input (`In::Name`, `In::Email`,
-//!   `In::Age`) and its own `String`; not a collection.
-//! - (The design's field has a `view`, a page part read by no page here, which costs nothing;
-//!   it needs `html.graph`, so it is left out of the program.)
+//! - **`match receive { t: Typed => t.text, None => "" }` keeps the value it gives**: one
+//!   `String` per field, the newest `Typed`'s text moved in, starting at the `None` arm's `""`.
+//! - **Three statements are three things**, each its own `In` variant (`In::Name`,
+//!   `In::Email`, `In::Age`) and its own `String`; not a collection.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Typed: { id, text: Str };
-Field: { steps: [Typed; _], text: match steps { [t, ..] => t.text, [] => "" }};
+Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text, None => "" } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };
@@ -22,20 +20,27 @@ pub struct Typed {
     pub text: String,
 }
 
-/// An event handed in: one variant per input of the program.
+/// An event handed in, by the path of what hears it (a thing, or a list no thing owns).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum In {
-    /// Into `name`'s input.
+    /// Into `name`.
     Name(Typed),
-    /// Into `email`'s input.
+    /// Into `email`.
     Email(Typed),
-    /// Into `age`'s input.
+    /// Into `age`.
     Age(Typed),
 }
 
-/// An event the program sends to the outside world: none here.
+/// What the program sends to its outside things: one method per kind (none here).
+pub trait Outputs {}
+
+/// Every event sent outside, as one value: none here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Out {}
+
+impl<F: FnMut(Out)> Outputs for F {}
+
+impl Outputs for () {}
 
 /// The program running: each field's text.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -49,20 +54,19 @@ pub struct App {
 }
 
 impl App {
-    /// Hands in `Start`: nothing is sent.
+    /// The program before any event.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        (Self::default(), Vec::new())
+    pub const fn new() -> Self {
+        Self { name_text: String::new(), email_text: String::new(), age_text: String::new() }
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        match event {
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, _out: &mut impl Outputs) {
+        match e {
             In::Name(t) => self.name_text = t.text,
             In::Email(t) => self.email_text = t.text,
             In::Age(t) => self.age_text = t.text,
         }
-        Vec::new()
     }
 }
 
@@ -77,14 +81,13 @@ mod scenarios {
     /// Each field shows the newest text typed into it, and only into it.
     #[test]
     fn each_field_has_its_own_text() {
-        let (mut app, start) = App::new();
-        assert!(start.is_empty());
+        let mut app = App::new();
         assert_eq!((app.name_text.as_str(), app.email_text.as_str(), app.age_text.as_str()), ("", "", ""));
         for e in [In::Name(typed("A")), In::Email(typed("a@b")), In::Name(typed("Ann")), In::Age(typed("7"))] {
-            assert!(app.handle(e).is_empty());
+            app.handle(e, &mut ());
         }
         assert_eq!((app.name_text.as_str(), app.email_text.as_str(), app.age_text.as_str()), ("Ann", "a@b", "7"));
-        app.handle(In::Age(typed("")));
+        app.handle(In::Age(typed("")), &mut ());
         assert_eq!(app.age_text, "");
     }
 }

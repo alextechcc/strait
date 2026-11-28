@@ -152,10 +152,11 @@ pub trait BrowserApp<O: ?Sized = ()> {
     const LISTEN: &'static [Listen];
 
     /// An event the element at `at` reported (or, at `[connected]`, a browser that opened the
-    /// page). The commands that change the page go to `commands`; what the program sends its
-    /// own outside things goes to `out`. A path no element of the program has now hands in
-    /// nothing.
-    fn browser(&mut self, at: &[Step], event: BrowserEvent, commands: &mut impl FnMut(ElementCommand), out: &mut O);
+    /// page). The commands the program sends the browser go to `commands`, with the path of
+    /// the thing each is sent to (empty: the browser itself, as a `Patch` of the page is);
+    /// what the program sends its own outside things goes to `out`. A path no element of the
+    /// program has now hands in nothing.
+    fn browser(&mut self, at: &[Step], event: BrowserEvent, commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O);
 }
 
 /// Where a browser that opens the page is handed in: `html.graph`'s list `connected`.
@@ -288,7 +289,7 @@ pub fn serve_with<A: BrowserApp<O>, O>(mut app: A, addr: impl ToSocketAddrs, mut
                     continue;
                 }
                 let mut first = Vec::new();
-                app.browser(&[CONNECTED], BrowserEvent::Connected(Connected {}), &mut |c| first.push(c), &mut out);
+                app.browser(&[CONNECTED], BrowserEvent::Connected(Connected {}), &mut |_, c| first.push(c), &mut out);
                 if send(&mut conn, &first).is_ok() {
                     browsers.push(conn);
                 }
@@ -297,7 +298,7 @@ pub fn serve_with<A: BrowserApp<O>, O>(mut app: A, addr: impl ToSocketAddrs, mut
                 let _ = answer(&mut conn, "204 No Content", "text/plain", b"");
                 let Some((at, event)) = reported(A::LISTEN, &body) else { continue };
                 let mut commands = Vec::new();
-                app.browser(&at, event, &mut |c| commands.push(c), &mut out);
+                app.browser(&at, event, &mut |_, c| commands.push(c), &mut out);
                 if !commands.is_empty() {
                     browsers.retain_mut(|b| send(b, &commands).is_ok());
                 }
