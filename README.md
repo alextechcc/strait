@@ -214,7 +214,7 @@ machine with it, and one build at a time:
 systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
     timeout 1800 nice -n 19 cargo test -j 4 --workspace -- --test-threads=8
 systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
-    timeout 1800 nice -n 19 cargo test -j 4 --workspace -- --test-threads=4 --ignored slow::
+    timeout 1800 nice -n 19 cargo test -j 4 --workspace -- --test-threads=2 --ignored slow::
 ```
 
 (the same wrapper for one crate, `-p graph-compiler`, or for running `cargo-graph` itself).
@@ -227,12 +227,16 @@ the file cache):
 | rebuild after a one-line change to the compiler | 23 s, 1.3 GB | 17 s, 1.4 GB | 16 s, 1.6 GB |
 | build the tests from nothing | 114 s, 1.5 GB | 59 s, 2.0 GB | 35 s, 2.7 GB |
 
-| fast tier | 2 threads | 4 | 8 | 16 |
+| tests | 1 thread | 2 threads | 4 | 8 |
 |---|---|---|---|---|
-| wall time, peak memory | 26 s, 0.4 GB | 15 s, 0.5 GB | 11 s, 0.8 GB | 10 s, 1.5 GB |
+| fast tier | | 34 s, 0.7 GB | | 14 s, 1.1 GB |
+| slow tier | 245 s, 2.4 GB | 148 s, 2.3 GB | 124 s, 2.6 GB (fails, see below) | |
 
-`GRAPH_MAX_MEMORY_MB` (below) is a cap on the whole test process, every thread of it: with 8
-threads keep the default (2500), not a smaller one meant for one program.
+`GRAPH_MAX_MEMORY_MB` (below) is a cap on the whole test process, every thread of it: keep
+the default (2500) for tests, not a smaller one meant for one program (at 800, eight threads
+of the fast tier trip it). For the same reason the slow tier runs on two threads: at four, heavy
+checks side by side (the units library's laws, the htmx demo's sessions) take the one process
+past 2500 MB, and they stop with `E-TOO-BIG`.
 
 The compiler also stops itself: every compile, and every value asked of a program (the REPL,
 the web page), has a budget of work (`Budget` in `crates/graph-compiler/src/book/eval.rs`:

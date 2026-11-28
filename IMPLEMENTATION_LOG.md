@@ -4182,3 +4182,77 @@ Not run: the fast and slow tiers, the browser checks.
   is read as Rust's.
 - Out-of-date tests: tidy's private unnamed `fn f` (made `pub`), the frozen names (ev2-rate's
   six), the book reader's part boundary.
+
+## 2026-11-28 — The edit→test loop: builds once, no LTO, faster number sets, two graph binaries (branch `ev2-speed`)
+
+The designer's first priority: tests that do not take hours. Measured first, under the caps of
+`CLAUDE.md` (one cargo at a time, 3 GB scope, `nice`), then changed what the numbers pointed at.
+
+**Where the time went** (`cargo build --timings`, `-Z time-passes`, `perf` on frame-pointer
+builds of the slowest test binaries):
+
+- *The compiler was built twice.* `axum` turns on `memchr/default` and `rustyline` turns on
+  `libc/extra_traits` for the tests' side, not for `graph!`'s (the host); with different
+  features, `memchr`, `libc`, `regex`, `stacker`, `graph-compiler` and `graph-codegen` were each
+  built twice, at opt-level 2, and after a one-line change both copies were rebuilt at once.
+  `crates/graph-compiler/Cargo.toml` now names `memchr` and `libc` with those features, so both
+  sides agree and each is built once.
+- *Local ThinLTO.* rustc's default for an optimized crate split in codegen units (`lto =
+  false`) is a ThinLTO pass over them: 10 of the 13 s of an incremental rebuild of the
+  compiler. `lto = "off"` in the dev profile: the compiler rebuilds in 11 s instead of 29 s at
+  `-j 2`, for about a tenth of the tests' speed.
+- *Full debug info* made each test binary 250 MB (`target/` 9–10 GB); line tables only
+  (backtraces and `perf` keep files and lines): `target/` 3–3.6 GB.
+- *`graph`'s test binary* spent 16 of its 19 s in macro expansion (the compiler running in
+  247 `graph!`s; linking took 0.1 s, so `mold` would not help: the nightly already links with
+  `rust-lld`). It is now two binaries, `all` and `rust` (the Rust chapter, its modules still
+  files of `tests/all`), built side by side: about 8 s each.
+- *The evaluator*: `NumSet::members` took 14 % of the compiler's sections: `NumSet::new`
+  asks whether a set has at most 64 members by listing up to 65 of them, each with a
+  `next` of four `BigRational` operations (each a `gcd` of shifts). It now counts the members
+  of each remainder first (`floor((b - r)/m) - ceil((a - r)/m) + 1`) and lists them only when
+  there are few; `biguint_shr2` fell from 8.7 % to 1.9 %. The prover's maps (`Cx`: the terms'
+  intern table, the truths, the memos) and the unused-field sets are hashed with the
+  evaluator's `FxHasher` instead of SipHash (they are never iterated). What is left is spread
+  thin: a third of the time is `malloc`/`free`/`memcpy` (cloning pieces, environments, field
+  names), and each test thread parses the library again (`LIBRARY_PROGRAM` is per thread;
+  libtest runs each test on a new thread): 8–10 % of the compiler's sections. jemalloc or
+  tcmalloc preloaded made the four slowest binaries 8–10 % faster, not enough to add.
+- *The fast tier* is 45 s of test CPU over ~1900 tests, run binary after binary: at 2 threads
+  most of its wall time; at 8 threads 14 s.
+
+**Before and after** (wall clock, same caps; "before" is the branch point `e8a78a5`, or the
+events-v2 tip where marked; the after numbers are after merging events-v2):
+
+| | before | after, `-j 2`, 2 threads | after, `-j 4`, 8 threads |
+|---|---|---|---|
+| rebuild after a one-line change in `book/eval.rs` | 76 s | 23 s | 17 s |
+| rebuild after a one-line change in `graph-codegen` | 62 s | 20 s | |
+| that change to the fast tier's result | ~106 s (76 + 30) | 56 s | 30 s |
+| the fast tier, built | 30 s (36 s at the events-v2 tip) | 34 s | 14 s |
+| the tests built from nothing | 252 s (210 s again) | 114 s | 59 s (`-j 8`: 35 s) |
+| the slow tier | 261 s at 1 thread (222 s at the tip) | 245 s at 1 thread, 148 s at 2 | |
+| `target/` | 9.8 GB | 3.6 GB | |
+
+Memory (the scope's peak without the file cache): a rebuild 1.3 GB at `-j 2`, 1.4 GB at
+`-j 4`, 1.6 GB at `-j 8`; a build from nothing 1.5 / 2.0 / 2.7 GB; the fast tier 0.7 GB at 2
+threads, 1.1 GB at 8, 1.5 GB at 16 (no faster than 8); the slow tier 2.3 GB at 2 threads.
+The old profile at `-j 4` was killed by the 3 GB cap (twice the compiler, full debug info).
+`GRAPH_MAX_MEMORY_MB` caps a whole test process: at 800, 8 threads of the fast tier trip it
+(9 checks stop with `E-TOO-BIG`), so tests keep the default 2500; at 4 threads the slow tier
+trips even that (heavy checks side by side), at 2 it does not.
+
+Not kept: `mold` (linking is 0.1 s of a binary), a preloaded allocator (8–10 %), `sccache`
+(the workspace's crates are incremental, which it does not cache; its server would run the
+next build's compiles outside that build's memory scope), a shared target directory (branches
+would overwrite each other's workspace crates), opt-level 1 for the compiler (expansion and
+the tests are evaluation-bound).
+
+**Recommended resource rule** (for the designer to decide; `CLAUDE.md` unchanged): builds
+`-j 4` in the 3 GB scope (`-j 8` fits a build from nothing at 2.7 GB); the fast tier
+`--test-threads=8` with `GRAPH_MAX_MEMORY_MB=2500`; the slow tier `--test-threads=2`.
+README, "Tests", has the commands and the tables.
+
+**Tests**: the fast tier passes at 2 and 8 threads after merging events-v2 (as at the tip);
+the slow tier fails the same 22 checks as the events-v2 tip (the htmx demo's sessions,
+TodoMVC, the `Machine` the examples still name, three events agreement scenarios), no other.
