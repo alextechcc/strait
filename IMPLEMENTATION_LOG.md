@@ -3941,6 +3941,133 @@ and the keyed list and todos case fail with them (TODO.md).
 **Left**: a `Recurrence`'s `history` is needed whole at each `history[1]`, each copy checked
 field by field, so a page's request grows with its runs (TODO.md).
 
+## 2026-11-28 — Rates on `EventMapping`: `quiet`, `at_most`, `in_groups_of` (branch `ev2-rate`)
+
+The designer's "Rate shaping on EventMapping" (TODO.md): three optional fields, each written
+only when wanted, over library list pieces of their own.
+
+- **Library** (`events.graph`): `EventMapping: m: { each, rates, rate, heard, events, event,
+  send }`. `rates` reads the fields written by walking the piece's own names
+  (`[ms for "quiet": ms in m]`, …): a struct pattern on `m` (`match m { { quiet: ms } => … }`)
+  or `m.quiet` works every field of `m` out first, `send` among them, which reads `event`,
+  which reads `rates`: the field under way was taken as empty and `events` came out `[]`.
+  `rate` is `Debounce: { list: each, ms }`, `Throttle: { … }` or `Batch: { list, size }`
+  (`None` with no rate; two rates fit no arm: one a piece). `heard` is the list answered
+  (`each`, `settled`, `passed`, `groups`); `events` the newest group or `[newest]`; `event`
+  its first. `Debounce` is a thing (`id: id[0]`) whose input takes the clock's answers and
+  whose own mapping sends `After: { to: clock, ms }` per event; a `Tick` settles the newest
+  member before it (`newest_before`). `Throttle` folds a `Recurrence` of two plain values
+  (`passes`, `last`), `passed` the steps whose copy passes. `Batch` slices whole groups.
+  `Tick: { id }` and `After: { id, ms: Int64 }` are in the clock's library (a program that
+  writes its own `Tick` keeps it).
+- **Forms the evaluator could not take** (each tried once, under the budget): a `Recurrence`
+  whose value is a list it grows from its own `history[1]` (`passed: [e, ..history[1].passed]`)
+  ran out of memory (its set built from itself without end); a member bound by `[e, ..]` of
+  a list worked out under the arm's facts is empty once it leaves the arm (`newest_before`
+  and `events` index instead: `list[0]`, `heard[0]`); a recursive piece given `list: list[1..]`
+  reads its own field (`^list[1..]`, as the prelude writes it).
+- **Runtime** (`book/events.rs`): a mapping answers what `heard` gains; a list of events
+  gains when its newest member is another (by `place`, read alone: the length of `passed`
+  walks the whole history), a list of lists (groups) when it is longer. The walk enters an
+  `EventMapping` through the fields its definition writes (its `rate`: the `Debounce`'s own
+  mapping, the `Throttle`'s `Recurrence`), never through those it is given.
+- **Hosts**: `cargo graph run` keeps one `After` per sender, `:tick` answers each once;
+  `graph_html::run`'s `BrowserEvent` carries `time_ms` (the DOM `timeStamp`, rounded; given
+  to the handler as `value` is, when its kind has a `time_ms` nothing gave; `graph-patch.js`
+  sends it); the web page (`live.rs`, `live.js`) keeps one `After` per sender, fires it once
+  (`setTimeout`), and hands in a `Tick` only for an `After` still kept; the Events pane starts
+  timers with no page too.
+- **Generator** (`graph-codegen/src/events.rs`): a mapping's `event`/`events` are worked out
+  as the library says (no rate: `each[0]`; a rate: what it answers with), and a rate is plain
+  state: `quiet` an `Option<E>` waiting, `Out::After` per event, an `In` variant named for
+  the mapping whose arm sends with the event taken; `at_most` an `Option<i64>`,
+  `is_none_or(|t| e.time_ms - t >= AT_MOST)`; `in_groups_of` a `[E; N]` and a `usize`
+  (`const IN_GROUPS_OF: usize`, the event's struct `Default`). Target
+  `tests/targets/events/search.rs` (hand-written first), ratio 1.04.
+- **Choices**: an event's time is its `time_ms` (one name for every kind; the clock's `Tick`
+  has none; a kind without it cannot be throttled, `E-NO-FIELD`); groups newest first, each
+  newest first, whole groups only; `After` replaced per sender, by the host.
+- **Examples and book**: `examples/events/08_rate` (a search box that waits, a pointer trail
+  through the Events pane, readings in threes; `[newest, middle, oldest]`, since `a` and `b`
+  are the page's elements and a name in a pattern that names something tests it); the web's
+  Examples menu; the book's "Sending: EventMapping", "Rates"; DESIGN_EVENTS "Rates".
+- **Tests run** (only these): `graph-codegen` targets `ev_search`; `cargo-graph`
+  `targets_compare::ev_` (search passes; alarm 1.18 and timer 1.05 are over their ceilings
+  with no rate in them, from the rename on events-v2); `graph` `events_agree::` (all eleven,
+  search new: generated, target and evaluator, with ticks and times), `event_examples::events_8`,
+  `book_examples::the_rates_on_the_sending_page_run`; `graph-compiler` `sections events::`
+  (one failure, the timer in the kept-against-compiled agreement: compiled again, step 2
+  sends no `StopTimer`; the same with events-v2's own runtime and library, so it is the
+  rename's `EventOnChange` breakage on events-v2, being fixed on ev2-fix).
+- **Left**: `Throttle.passed` walks its fold's history each step (fine for examples); the
+  published explainer page.
+
+## 2026-11-28 — `fn`s that say the same, written once, on the parsed Rust (branch `ev2-share`)
+
+Two passes wrote a step once where the generator wrote it twice: `dedup_fns` (free `fn`s of
+the helpers with the same text under two names) and `share_steps` (a free `fn` the same in
+two structs' modules, moved out). Both compared token text, so two `fn`s that differed only
+in a parameter's name were kept apart, and they ran once, so `c` calling `a` and `d` calling
+`b` stayed apart after `a` and `b` merged. Worse, `dedup_fns` then renamed **every**
+identifier spelt like a merged `fn` across all helpers: a field `p.small`, a local `small`
+or a method `x.small()` would have been renamed with the `fn` `small` (a wrong program, or
+one that does not compile). And the event generator's `App` went through neither.
+
+Now one pass, `post::share_fns`, on the parsed Rust (`syn`), runs at the end of `tidy` on
+every module of the expansion (the structs' modules, the helpers, an included file's
+module) and on the event generator's `App` (`events::app`, `share_tokens`):
+
+- **What is the same.** Two free `fn`s of one module, or two inherent methods of one type,
+  whose signatures and bodies are the same up to a consistent renaming of their parameters
+  and locals (a walk that knows the scopes: `let`, closures, `match` arms, `if let`, `for`,
+  the names a `format!` text reads, `matches!`'s pattern), and up to the names of `fn`s
+  already found the same. Merging is repeated until nothing more merges. A bare name in a
+  pattern that may not match (`None`, a constant) is compared as written; a body the walk
+  cannot follow (an unknown macro, an item inside it) is compared as written but for its
+  own name. Docs and `#[…]`s other than docs are part of what is compared; `const` is not
+  (the kept one is `const` when one merged into it was).
+- **What is pointed at the kept one.** Only paths that resolve to the merged `fn`: a call or
+  a `fn` used as a value not hidden by a local, `self::f`, `super::f` and `use super::{f}`
+  in a module inside, and for a method `self.m()` inside its type's `impl`, `Self::m` and
+  `T::m`. A method named any other way in its module (a call on a value whose type the pass
+  does not know) is not merged. A `pub` `fn` or method, or one the program exports, keeps
+  its name and is never removed; the first `fn` of a group is kept with its name, and the
+  others' docs are added to its own where they say something else.
+- **Across modules** (`share_steps`'s rule, kept): a private free `fn` the same in two
+  modules that both already import from the module around (`use super::…`), naming nothing
+  else of its own module (nor a method of a trait only its module imports), is written once
+  around them and imported by name.
+- A private free `fn` nothing names is not written (as `dedup_fns` did).
+
+Step impls of two state types are not shared: each step's body names its own type's
+variants, so no two are the same up to the type's name, and no target has two (`door`,
+`timer` and `alarm` have one each).
+
+**Measured.** Every codegen target's generated Rust (`targets_compare`, with
+`TARGETS_DUMP`), and that of every example program that compiles (`pretty`), is byte for byte
+what it was before: the generator writes no two `fn`s that say the same in them today
+(`clamp`'s two `int8`s are in modules that import nothing, where the targets keep a helper
+in each: README, "A helper two structs need is written in each"). So the ratios and the
+ceilings are unchanged (generated/target): `pace` 1.00, `step_run` 0.97, `tagged` 0.66,
+`card` 0.96, `page` 0.84, `clamp` 1.19, `lists` 1.09, `choices` 1.07, `shares` 1.14, `sets`
+1.37, `fields_by_name` 1.51, `ordered_map` 1.30, `positions` 1.01, `price` 1.01,
+`listed_struct` 1.09, `file_inputs` 1.04, `overlap` 1.02, `members` 1.15, `picks` 1.12,
+`order` 1.08, `counter` 1.13, `span` 1.13, `typed` 1.12, `trip` 1.23, `unique` 1.23,
+`thermostat_ui` 1.11; events `counter` 0.95, `log` 1.03, `door` 1.00, `filter` 0.93, `form`
+1.00, `viewer` 0.77, `http` 1.03, `router` 1.11, `timer` 1.05, `alarm` 1.18, and after
+merging events-v2 `search` 1.04, as ev2-rate left it. (`ev_timer`
+and `ev_alarm` were already over their ceilings, 0.99 and 1.15, on events-v2 before this
+branch.) What changed is that the sharing is right where it fires and fires wherever two
+`fn`s say the same, in any module and in an `App`.
+
+Tests: post.rs's unit tests (`share_…`: alpha-equivalent `fn`s merged and a text's
+`{x}` followed; a field, a local and another type's method spelt like a merged `fn` left
+alone; a `match` arm's binding and a constant in a pattern kept apart; the fixpoint; a
+type's own methods merged but not another type's, nor a method called on a value of unknown
+type; a `fn` two importing modules write moved out, and not from a module that imports
+nothing), `graph-codegen --test targets`, `targets_compare`, `events_agree`, `round5_rust`.
+||||||| e8a78a5
+
 ## 2026-11-28 — A field nobody narrows is its set (branch `ev2-q95`, OPEN_QUESTIONS 95 and 121)
 
 The designer decided question 95 for the set: "There is no such thing as 'not specified
@@ -3992,3 +4119,4 @@ runs (inputs), Compile time and run time, Types and interfaces, Match (an arm ho
 value; `sign.word` is `"negative"` read in the program), Structs Rust runs, Seeing what is left
 and A REPL, State, Lists not known yet, and wording on four other pages; the open-question
 entry in Limits is gone.
+||||||| e8a78a5

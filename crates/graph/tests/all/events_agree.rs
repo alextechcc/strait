@@ -42,13 +42,20 @@ mod alarm_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/router.rs"]
 mod router_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/search.rs"]
+mod search_target;
+
+/// The input of a step that answers the newest `After` the program sent (a clock's `Tick`).
+const AFTER: &str = "(the clock)";
 
 fn texts(s: &[Sent]) -> Vec<String> {
     s.iter().map(|x| x.to_string()).collect()
 }
 
 /// One event, handed to the three: the generated `In`, the target's, and the input and text
-/// the evaluator is given.
+/// the evaluator is given (the input `AFTER`: the answer to the newest `After` sent, as the
+/// clock's).
 struct Step<G, T> {
     gen: G,
     target: T,
@@ -77,8 +84,18 @@ impl<GA: Debug, TA: Debug, GI, TI, GO: Debug, TO: Debug> Three<'_, GA, TA, GI, T
         let (mut g, g_first) = (self.gen.0)();
         let (mut t, t_first) = (self.target.0)();
         self.check("Start", &mut ev, &g, &t, &texts(&first), &g_first, &t_first);
+        let mut after: Option<Sent> = None;
         for s in steps {
-            let out = ev.handle_into(s.input, &s.text).unwrap_or_else(|e| panic!("{} ← {}: {e}", s.input, s.text));
+            let out = if s.input == AFTER {
+                let to = after.clone().expect("an `After` to answer");
+                ev.reply(&to, &s.text)
+            } else {
+                ev.handle_into(s.input, &s.text)
+            };
+            let out = out.unwrap_or_else(|e| panic!("{} ← {}: {e}", s.input, s.text));
+            if let Some(a) = out.iter().rev().find(|x| x.kind() == "After") {
+                after = Some(a.clone());
+            }
             let go = (self.gen.1)(&mut g, s.gen);
             let to = (self.target.1)(&mut t, s.target);
             let what = format!("{} ← {}", s.input, s.text);
@@ -505,5 +522,73 @@ mod router {
             },
         ];
         three.run(steps);
+    }
+}
+
+// ------------------------------------------------------------------ rates: quiet, at_most, in_groups_of
+
+mod search {
+    use super::*;
+    graph::graph! { include "tests/programs/events/search.graph"; }
+    use super::search_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/search.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match o {
+                self::Out::After { ms } => format!("After: {{ to: clock, ms: {ms} }}"),
+                self::Out::Query { text } => format!("Query: {{ to: finder, text: {} }}", quoted(text)),
+                self::Out::Point { x, y } => format!("Point: {{ to: screen, x: {x}, y: {y} }}"),
+                self::Out::Total { celsius } => format!("Total: {{ to: log, celsius: {celsius} }}"),
+            },
+            shown: |a| {
+                vec![
+                    ("follow.rate.fold.last", a.follow_last.map_or("None".into(), |t| t.to_string())),
+                    ("readings.len % 3", a.batched_len.to_string()),
+                ]
+            },
+            same_fields: true,
+        };
+        let typed = |text: &str| Step {
+            gen: self::In::Typed(self::Typed { text: text.into() }),
+            target: target::In::Typed(target::Typed { text: text.into() }),
+            input: "typed",
+            text: format!("Typed: {{ text: {} }}", quoted(text)),
+        };
+        let tick = || Step { gen: self::In::Search, target: target::In::Search, input: AFTER, text: "Tick".into() };
+        let moved = |x: i32, time_ms: i64| Step {
+            gen: self::In::Pointer(self::Moved { x, y: x, time_ms }),
+            target: target::In::Pointer(target::Moved { x, y: x, time_ms }),
+            input: "pointer",
+            text: format!("Moved: {{ x: {x}, y: {x}, time_ms: {time_ms} }}"),
+        };
+        let reading = |celsius: i64| Step {
+            gen: self::In::Readings(self::Reading { celsius }),
+            target: target::In::Readings(target::Reading { celsius }),
+            input: "readings",
+            text: format!("Reading: {{ celsius: {celsius} }}"),
+        };
+        three.run(vec![
+            typed("a"),
+            typed("ap"),
+            tick(),
+            tick(),
+            typed("app"),
+            moved(1, 0),
+            tick(),
+            moved(2, 20),
+            moved(3, 49),
+            moved(4, 50),
+            reading(1),
+            reading(2),
+            moved(5, 80),
+            reading(6),
+            moved(6, 101),
+            reading(4),
+        ]);
     }
 }

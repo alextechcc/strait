@@ -523,7 +523,7 @@ impl<'c> Gen<'c> {
                 quote!()
             };
             // a step that reads only inputs is a `fn` of them (two structs that make it the
-            // same way share it: `share_steps`)
+            // same way share it: `share_fns`)
             let whole = quote!(#(#lets)* #e);
             let init = match self.free_step(&whole, &ge.ports) {
                 Some((params, args, body)) if !self.is_copy(&tr) => {

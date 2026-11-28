@@ -3,6 +3,17 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
+## Rate shaping on EventMapping (designer approved 2026-11-28) — built (branch `ev2-rate`)
+
+- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,
+  `Throttle`, `Batch`; `After`/`Tick` in the clock's library; the hosts (`cargo graph run`,
+  the web page and Events pane) carry out `After`; browser events carry `time_ms`; the
+  generator lowers the three to plain state (target `events/search.rs`); the book's
+  "Sending" page, `examples/events/08_rate`, DESIGN_EVENTS ("Rates"). IMPLEMENTATION_LOG.
+- Left: `Throttle.passed` walks its fold's `history` (each step reads every earlier one
+  again in the evaluator: fine for examples, slow for long runs; the cost work on ev2-fix);
+  the explainer page (the published artifact) is not updated.
+
 ## One evaluator
 
 The parser and one evaluator are the interpreter, the REPL, the JIT and the compiler. It is

@@ -1,4 +1,4 @@
-//! # Events 7 of 7: a thermostat with an alarm log
+//! # Events 7 of 8: a thermostat with an alarm log
 //!
 //! The pieces together. A thermostat is told the temperature wanted and the temperature
 //! read. Two `EventOnChange`s raise an alarm as the reading goes over a limit and as it

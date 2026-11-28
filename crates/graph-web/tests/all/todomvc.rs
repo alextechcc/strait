@@ -26,7 +26,7 @@ fn html(app: &mut Running) -> String {
 fn send(app: &mut Running, names: &[&str], name: &str, value: Option<&str>) -> Vec<Command> {
     let page = html(app);
     let at = path_of(&page, names).unwrap_or_else(|| panic!("no {names:?} in {page}"));
-    let e = BrowserEvent { at, name: name.into(), value: value.map(str::to_string) };
+    let e = BrowserEvent { at, name: name.into(), value: value.map(str::to_string), time_ms: None };
     let (_, out) = app.interact("page", &e).unwrap_or_else(|err| panic!("{names:?} {name}: {err}"));
     out.into_iter()
         .flat_map(|o| match o {
@@ -132,7 +132,7 @@ mod slow {
             assert_eq!(rows(&mut app), ["Walk the cat", "Read"]);
             // the box is gone, so a late "focus left" has nowhere to go
             let page = graph_html::run::path_of(&html, &["1", "edit", "box"]).unwrap();
-            let late = BrowserEvent { at: page, name: "focusout".into(), value: Some("lost".into()) };
+            let late = BrowserEvent { at: page, name: "focusout".into(), value: Some("lost".into()), time_ms: None };
             assert!(app.interact("page", &late).is_err());
             // Escape forgets what was typed
             send(&mut app, &["2", "title"], "dblclick", None);

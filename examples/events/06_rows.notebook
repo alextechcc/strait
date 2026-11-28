@@ -1,4 +1,4 @@
-//! # Events 6 of 7: a form, and rows of their own
+//! # Events 6 of 8: a form, and rows of their own
 //!
 //! Each field of a form is a thing with its own input, and so is each row of a to-do list: a
 //! click on a row's box goes to that row alone. A row made in a `for` is given its id from a

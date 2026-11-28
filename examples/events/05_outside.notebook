@@ -1,4 +1,4 @@
-//! # Events 5 of 7: the outside world
+//! # Events 5 of 8: the outside world
 //!
 //! Files, the clock and the browser are things outside the program, addressed like any
 //! thing: `files`, `clock`, `browser`. A request is an event sent to one of them, and the

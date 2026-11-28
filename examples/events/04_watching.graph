@@ -1,5 +1,5 @@
 // Generated from `04_watching.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 4 of 7: watching values
+//! # Events 4 of 8: watching values
 //!
 //! The program never says *when* something happens. What should hold for a while is
 //! written as a plain value, and a piece looks at it after each run: `EventOnChange` sends

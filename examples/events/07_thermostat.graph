@@ -1,5 +1,5 @@
 // Generated from `07_thermostat.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 7 of 7: a thermostat with an alarm log
+//! # Events 7 of 8: a thermostat with an alarm log
 //!
 //! The pieces together. A thermostat is told the temperature wanted and the temperature
 //! read. Two `EventOnChange`s raise an alarm as the reading goes over a limit and as it

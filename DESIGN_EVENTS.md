@@ -49,6 +49,18 @@ Address: Entity | [Event; _];
 /// request.
 EventMapping: { each: [Event; _], event: each[0], send: Event | None };
 
+// ---- rates on `EventMapping` (designer, 2026-11-28): each written only when wanted
+//   quiet: 300        once `each` has been quiet that many ms; `event` the newest
+//   at_most: 50       at most one each that many ms, by the events' own `time_ms`
+//   in_groups_of: 10  once each that many events; `events` the group, newest first
+// `heard` is the list it answers: `each`, or what the rate leaves of it, by these pieces:
+Debounce: { id: id[0], list, ms, ticks: [Event; _],          // its input: the clock's Ticks
+            wake: EventMapping: { each: list, send: After: { to: clock, ms: ^ms } },
+            settled: [(newest_before: { list, place: t.place }).event for t in ticks] };
+Throttle: { list, ms, fold: Recurrence: { id: id[0], steps: list, passes, last }, // last: Int64 | None
+            passed: [h.steps[0] for h: { passes: true } in fold.history] };
+Batch:    { list, size, groups: [list[r + k * size .. r + (k + 1) * size] for k in …] }; // r = list.len % size
+
 // ---- state: a value defined step by step, and its history
 /// A value over `steps` (newest first), defined from its earlier steps, with a base case for
 /// each pattern too short to go on. `history` is this value after each step, newest first:
@@ -82,7 +94,9 @@ EventOnChange: {
 ```graph
 // ---- the outside world (io.graph, html.graph): things that live outside the program
 files:   Entity: { id };    // Read, Write
-clock:   Entity: { id };    // StartTimer, StopTimer; Ticks go back to whoever started one
+clock:   Entity: { id };    // StartTimer, StopTimer, After; Ticks go back to whoever asked
+Tick:    { id };
+After:   { id, ms: Int64 }; // one Tick, ms from now; a new After from the same sender replaces it
 browser: Entity: { id };    // Patch: the page's commands
 /// The runtime adds one `Start` here when the app is made.
 start: [Start; _];
@@ -514,6 +528,29 @@ thing around each makes them two.
   `was` is left out. `too_hot: EventOnChange: { value: hot, becomes: true, send: TooHot }`.
 - **Printing a `Recurrence`.** A walk of a thing's fields meets `history`; printing should show it
   only when asked.
+
+### Rates (built 2026-11-28, branch `ev2-rate`)
+
+`quiet`, `at_most` and `in_groups_of` on `EventMapping`, as the library pieces `Debounce`,
+`Throttle` and `Batch` (above; book, "Sending: EventMapping", "Rates"). Choices:
+
+- **An event's time is its field `time_ms`** (milliseconds), one name for every kind: the
+  browser fills it from the DOM event's `timeStamp` when the handler's kind has a `time_ms`
+  nothing gave (as it fills `value`); the program's own kinds write it. A kind with no
+  `time_ms` cannot be throttled: reading it is `E-NO-FIELD`. The clock's `Tick` carries none.
+- **`After` replaces**: a host keeps one `After` per sender (`cargo graph run`, the web
+  page; `:tick` in the terminal answers each once), and never hands in a `Tick` for an
+  `After` replaced or answered. So a `Tick` in a `Debounce`'s input answers the newest
+  event's `After`, and settles the newest member of `list` before it.
+- **Groups newest first**, each group newest first; only whole groups (the newest
+  `list.len % size` wait). `events` is `[]` before the first group, so a `send` that takes
+  it apart matches (as for `event`, OPEN_QUESTIONS 122).
+- **One rate a piece**: two written fit no arm of the library's `rate` (an error); a list
+  shaped twice goes through the pieces themselves.
+- **In Rust**: the newest event waiting (`Option<E>`), an `Out::After` per event and the
+  `Tick` an `In` variant named for the mapping (`In::Search`); the time of the newest that
+  passed (`Option<i64>`); a fixed buffer `[E; N]` and a `usize` (target
+  `graph-codegen/tests/targets/events/search.rs`).
 
 ### Work this design implies
 
