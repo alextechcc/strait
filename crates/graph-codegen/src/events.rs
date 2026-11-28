@@ -2804,7 +2804,15 @@ impl<'a> L<'a> {
             },
             V::Kind(k) => self.event_rust(&EvV { kind: *k, fields: Vec::new(), whole: None, to: None }, ty),
             V::Event(e) => self.event_rust(e, ty),
-            V::Rust(r) => self.rust_value(r),
+            V::Rust(r) => {
+                let x = self.rust_value(r)?;
+                // (an `Int32` where an `Int64` is wanted, as a field of an event sent: widened,
+                // which never loses anything)
+                Ok(match (&r.ty, ty) {
+                    (Ty::I32, Ty::I64) => quote!(i64::from(#x)),
+                    _ => x,
+                })
+            }
             V::Cases(_) => self.cases_rust(v, ty),
             V::Outside(o) => {
                 self.entity_used.set(true);
