@@ -77,10 +77,10 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   check(await box.inputValue() === "", `${label}: the box is emptied`);
 
   // tick one
-  await frame.locator("#todo-1 input[type=checkbox]").click();
+  await frame.locator("#todo-list li:nth-of-type(1) input[type=checkbox]").click();
   await until(() => document.querySelector("#todo-count")?.textContent === "1 item left", null, "ticking a todo: 1 item left");
-  check(await frame.$eval("#todo-1", e => e.classList.contains("tm-done") && getComputedStyle(e.querySelector(".tm-title")).textDecorationLine === "line-through"), `${label}: a done todo is struck through`);
-  check(await frame.$eval("#todo-1 input[type=checkbox]", e => e.checked), `${label}: its box is ticked`);
+  check(await frame.$eval("#todo-list li:nth-of-type(1)", e => e.classList.contains("tm-done") && getComputedStyle(e.querySelector(".tm-title")).textDecorationLine === "line-through"), `${label}: a done todo is struck through`);
+  check(await frame.$eval("#todo-list li:nth-of-type(1) input[type=checkbox]", e => e.checked), `${label}: its box is ticked`);
 
   // toggle all, and back
   await frame.locator("[data-key='toggle-all']").click();
@@ -89,27 +89,27 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   await until(() => document.querySelector("#todo-count")?.textContent === "2 items left", null, "toggle all again: none done");
 
   // edit by double-click: the box opens with the focus; Enter keeps
-  await frame.locator("#todo-2 .tm-title").dblclick();
-  await until(() => document.activeElement?.matches?.("#todo-2 input.tm-edit-box"), null, "a double-click opens a box with the focus");
-  await frame.locator("#todo-2 input.tm-edit-box").fill("Walk the cat");
-  await frame.locator("#todo-2 input.tm-edit-box").press("Enter");
-  await until(() => document.querySelector("#todo-2 .tm-title")?.textContent === "Walk the cat", null, "Enter keeps the words");
+  await frame.locator("#todo-list li:nth-of-type(2) .tm-title").dblclick();
+  await until(() => document.activeElement?.matches?.("#todo-list li:nth-of-type(2) input.tm-edit-box"), null, "a double-click opens a box with the focus");
+  await frame.locator("#todo-list li:nth-of-type(2) input.tm-edit-box").fill("Walk the cat");
+  await frame.locator("#todo-list li:nth-of-type(2) input.tm-edit-box").press("Enter");
+  await until(() => document.querySelector("#todo-list li:nth-of-type(2) .tm-title")?.textContent === "Walk the cat", null, "Enter keeps the words");
   // Escape forgets
-  await frame.locator("#todo-2 .tm-title").dblclick();
-  await until(() => document.activeElement?.matches?.("#todo-2 input.tm-edit-box"), null, "the box opens again");
-  await frame.locator("#todo-2 input.tm-edit-box").fill("something else");
-  await frame.locator("#todo-2 input.tm-edit-box").press("Escape");
-  await until(() => document.querySelector("#todo-2 .tm-title")?.textContent === "Walk the cat", null, "Escape forgets what was typed");
+  await frame.locator("#todo-list li:nth-of-type(2) .tm-title").dblclick();
+  await until(() => document.activeElement?.matches?.("#todo-list li:nth-of-type(2) input.tm-edit-box"), null, "the box opens again");
+  await frame.locator("#todo-list li:nth-of-type(2) input.tm-edit-box").fill("something else");
+  await frame.locator("#todo-list li:nth-of-type(2) input.tm-edit-box").press("Escape");
+  await until(() => document.querySelector("#todo-list li:nth-of-type(2) .tm-title")?.textContent === "Walk the cat", null, "Escape forgets what was typed");
   // a box left (a click elsewhere) keeps its words
-  await frame.locator("#todo-1 .tm-title").dblclick();
-  await until(() => !!document.querySelector("#todo-1 input.tm-edit-box"), null, "editing the first");
-  await frame.locator("#todo-1 input.tm-edit-box").fill("Buy oat milk");
+  await frame.locator("#todo-list li:nth-of-type(1) .tm-title").dblclick();
+  await until(() => !!document.querySelector("#todo-list li:nth-of-type(1) input.tm-edit-box"), null, "editing the first");
+  await frame.locator("#todo-list li:nth-of-type(1) input.tm-edit-box").fill("Buy oat milk");
   await frame.locator(".tm-h1").click();
-  await until(() => document.querySelector("#todo-1 .tm-title")?.textContent === "Buy oat milk", null, "leaving the box keeps its words");
+  await until(() => document.querySelector("#todo-list li:nth-of-type(1) .tm-title")?.textContent === "Buy oat milk", null, "leaving the box keeps its words");
   // empty words delete
   await box.fill("Temporary"); await box.press("Enter");
   await until(() => document.querySelectorAll("#todo-list li").length === 3, null, "a third todo");
-  // (a todo's number is the step that added it, so the third todo is found by its place)
+  // (a todo is known by the place of the event that added it, so the third is found by where it is)
   const third = "#todo-list li:nth-of-type(3)";
   await frame.locator(`${third} .tm-title`).dblclick();
   await until(s => !!document.querySelector(`${s} input.tm-edit-box`), third, "editing the third");
@@ -124,13 +124,13 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   await until(() => document.querySelectorAll("#todo-list li").length === 2, null, "✕ deletes it");
 
   // filters
-  await frame.locator("#todo-1 input[type=checkbox]").click();
+  await frame.locator("#todo-list li:nth-of-type(1) input[type=checkbox]").click();
   await until(() => document.querySelector("#todo-count")?.textContent === "1 item left", null, "one done again");
   await frame.locator("[data-key='filters'] [data-key='active']").click();
-  await until(() => document.querySelectorAll("#todo-list li").length === 1 && !!document.querySelector("#todo-2"), null, "Active shows the one not done");
+  await until(() => document.querySelectorAll("#todo-list li").length === 1 && document.querySelector("#todo-list .tm-title")?.textContent === "Walk the cat", null, "Active shows the one not done");
   check(await frame.$eval("[data-key='filters'] [data-key='active']", e => e.classList.contains("tab-active")), `${label}: its tab is open`);
   await frame.locator("[data-key='filters'] [data-key='completed']").click();
-  await until(() => document.querySelectorAll("#todo-list li").length === 1 && !!document.querySelector("#todo-1"), null, "Completed shows the one done");
+  await until(() => document.querySelectorAll("#todo-list li").length === 1 && document.querySelector("#todo-list .tm-title")?.textContent === "Buy oat milk", null, "Completed shows the one done");
   await frame.locator("[data-key='filters'] [data-key='all']").click();
   await until(() => document.querySelectorAll("#todo-list li").length === 2, null, "All shows both");
 

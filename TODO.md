@@ -105,6 +105,13 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
+**ev2-todo (2026-11-28, stopped part-way):** TodoMVC is on the new design (rows are things
+keyed by place; IMPLEMENTATION_LOG). Left: a page's memory grows with its runs (each
+`EventOnChange`'s `seen.history` made whole each run; the recursive `Recurrence` fixes the
+cost but breaks 8 `events` checks), so `todomvc.mjs` stops after ~13 events; `kept_agrees`'
+TodoMVC case and cargo-graph's `WAITING` entry for todomvc; the board and the three
+earlier-design targets; the rest of the slow tier's 22 (listed in the log entry).
+
 **The new design in the evaluator** (2026-11-27, branch `nd-runtime`): the library
 (`events.graph`: `Event`, `Address`, `EventMapping`, `Recurrence`, `runs`/`RunDone`, `EventOnChange`,
 `start`/`Start`, `files`, `clock`, `browser`) and the runtime (`graph_compiler::book::events`,

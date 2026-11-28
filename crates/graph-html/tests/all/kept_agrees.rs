@@ -41,7 +41,7 @@ fn agree_src(file: &str, src: &str, dir: Option<PathBuf>, events: &[&str], reads
 }
 
 #[test]
-#[ignore = "waits for the examples to move to the new events design (inputs, On, Recurrence): todomvc.graph writes Machine and Receiver"]
+#[ignore = "its events are the earlier todomvc.graph's (`which`): to be rewritten for the rows-as-things TodoMVC (or the next event design)"]
 fn todomvc_kept_agrees_with_compiling_again() {
     agree(
         "crates/graph-web/examples/todomvc.graph",
