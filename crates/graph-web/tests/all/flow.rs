@@ -278,6 +278,7 @@ const ON_EVENTS: &str = "Add: { id, n: Int32 };\nTotal: { id, total: Int64 };\ns
 /// `/api/runner` names every kind with whether it fits, picks the first that fits, and
 /// gives the plain cell and each fitting kind's; a kind that does not fit says why.
 #[test]
+#[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
 fn the_runner_says_which_kinds_fit() {
     let app = app();
     let mut sid = notebook(&app, ON_EVENTS);

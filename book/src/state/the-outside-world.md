@@ -5,10 +5,10 @@ the program are addressed like any thing, by id: a thing with no input is outsid
 is sent to it is what `app.handle(e)` returns.
 
 ```graph
-files:   Entity: { id };    // Read, Write
-clock:   Entity: { id };    // StartTimer, StopTimer; Ticks go back to whoever started one
-browser: Entity: { id };    // Patch: the page's commands
-start:   [Start; _];        // the runtime adds one `Start` here when the app is made
+files:   Entity: { id };  // Read, Write
+clock:   Entity: { id };  // StartTimer, StopTimer; Ticks go back to whoever started one
+browser: Entity: { id };  // Patch: the page's commands
+start:   [Start; _];      // the runtime adds one `Start` here when the app is made
 Start:   { id };
 ```
 
@@ -35,12 +35,15 @@ while it is open:
 
 ```graph
 Tick:       { id };
-StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started it
+StartTimer: { id, every_ms: Int64 };  // to clock; Ticks go to whoever started it
 StopTimer:  { id };
 
 TimedDoor: Door: {
-    start_timer: When: { condition: state == Open,   send: StartTimer: { to: clock, every_ms: 1000 } },
-    stop_timer:  When: { condition: state == Closed, send: StopTimer: { to: clock } },
+    start_timer: When: {
+        condition: state == Open,
+        send:      StartTimer: { to: clock, every_ms: 1000 },
+    },
+    stop_timer: When: { condition: state == Closed, send: StopTimer: { to: clock } },
 };
 garage: TimedDoor: { id };
 ```
@@ -51,14 +54,17 @@ clock sends back go into the garage's input; a tick changes no state.
 ## Clients
 
 ```graph
-Request: { id, conn: Entity, method: Str, path: Str };   // conn is the client
-Reply:   { id, status: Int32, body: Str };               // to the client
+Request: { id, conn: Entity, method: Str, path: Str };  // conn is the client
+Reply:   { id, status: Int32, body: Str };              // to the client
 
-http:  [Request; _];
-hello: On: { steps: http, send: match steps {
-    [r, ..] => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-    []       => None,
-} };
+http: [Request; _];
+hello: On: {
+    steps: http,
+    send: match steps {
+        [r, ..] => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
+        []      => None,
+    },
+};
 ```
 
 Each reply goes to the client that asked, which arrived inside the request. A host makes its

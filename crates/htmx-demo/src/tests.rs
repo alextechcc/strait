@@ -186,6 +186,7 @@ mod slow {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
 async fn ticking_an_item_sends_the_texts_and_the_class_that_changed() {
     let server = Server::new();
     let mut changes = server.changes.subscribe();

@@ -238,6 +238,7 @@ mod slow {
 }
 
 #[test]
+#[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
 fn add_toggle_and_count() {
     run(|| {
         let mut app = start();

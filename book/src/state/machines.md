@@ -6,7 +6,10 @@ a base case for each history too short to go on, and a case that takes the newes
 the front and reads the value one step ago, `history[1]`.
 
 ```graph
-Series: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
+Series: s: {
+    steps:   List,
+    history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1],
+};
 ```
 
 `history` is the value after each step, newest first: `history[0]` is this value,
@@ -14,25 +17,30 @@ Series: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..step
 step.
 
 ```graph
-Push: { id }; Lock: { id }; Unlock: { id };
-Closed: id; Open: id; Locked: id;
+Push:   { id };
+Lock:   { id };
+Unlock: { id };
+Closed: id;
+Open:   id;
+Locked: id;
 
 Door: Series: {
     steps: [Event; _],
     state: match steps {
-        []      => Closed,
+        [] => Closed,
         [e, ..] => match [history[1].state, e] {
             [Closed, Push]   => Open,
-            [Open,   Push]   => Closed,
+            [Open, Push]     => Closed,
             [Closed, Lock]   => Locked,
             [Locked, Unlock] => Closed,
             [s, _]           => s,
         },
     },
 };
-front_door: Door: { id };          // `steps` is the front door's input
+front_door: Door: { id };  // `steps` is the front door's input
+back_door:  Door: { id };
 
-check: (Door: { steps: [Lock, Push, Push] }).state;    // newest first
+check: (Door: { steps: [Lock, Push, Push] }).state;  // newest first
 check: Locked;
 ```
 
@@ -47,14 +55,18 @@ ExpFilter: Series: {
     smoothing: Numeric,
     initial:   Numeric,
     value: match steps {
-        []       => initial,
+        []      => initial,
         [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
 room:    ExpFilter: { steps: kitchen, smoothing: 0.2, initial: 20 };
 
-check_filter: (ExpFilter: { smoothing: 0.2, initial: 0, steps: [Reading: { value: 1 }, Reading: { value: 1 }] }).value;
+check_filter: (ExpFilter: {
+    smoothing: 0.2,
+    initial:   0,
+    steps:     [Reading: { value: 1 }, Reading: { value: 1 }],
+}).value;
 check_filter: 0.96;
 ```
 

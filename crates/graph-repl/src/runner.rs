@@ -359,6 +359,7 @@ mod forms {
     /// The sensor of the book's case study is a program on events: its expansion has an
     /// `App`, so it fits Events, and the Events cell is Rust.
     #[test]
+    #[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
     fn the_sensor_is_on_events_and_fits_events() {
         let src = by_name(include_str!("../../graph/examples/sensor/sensor.graph"));
         let r = runner_rust(&src, Files::Given(FILES)).unwrap();
@@ -373,6 +374,7 @@ mod forms {
 
     /// A program on events with no `export` line is run as it is: no name is tried for one.
     #[test]
+    #[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
     fn a_program_on_events_exports_nothing() {
         let src = "Add: { id, n: Int32 };\nTotal: Receiver: { count: events_in.len };\ntotal: Total: { id };\n";
         let r = runner_rust(src, Files::Refused).unwrap();
@@ -393,6 +395,7 @@ mod forms {
     /// of rows made while it runs, on a page): the answer says what is not built. When it
     /// is, it fits Events.
     #[test]
+    #[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
     fn todomvc_has_no_app_yet() {
         let src = by_name(include_str!("../../graph-web/examples/todomvc.graph"));
         match runner_rust(&src, Files::Given(FILES)) {

@@ -3490,6 +3490,17 @@ earlier pieces in the evaluator. Points decided while building: OPEN_QUESTIONS 1
   those fields (`as_it_was` in `make_struct`). `history[1].seen` of a `When` is the condition
   at the end of the run before; a door's `history[1].state` is its state one step ago without
   working the fold out again.
+- **What the evaluator needed** (each general): a part of a list past its end is the members
+  it has (`notices[0..100]`, OPEN_QUESTIONS 102.9); a topic read by name is the list the
+  runtime gave, as it is (else the name gives a new copy and `to: notices` names nothing); a
+  walk of a `for` is not taken up again inside a struct that reads an input itself (`vol.rs`,
+  `reads_root_around`: a `Series`' `history` holds that struct's steps); a twin whose memo
+  holds a struct is not refreshed in place (the struct reads the twin's fields later); the
+  runtime reads one field at a time (`one_field`: `get_field` works every field of a struct
+  out first, a `Series`' whole history with it), and forgets what was worked out of a
+  `Series` before it is known to be one it runs; values made from an event's data are in the
+  library's `Sound` as written ones are. `Watch` compares with `same` and its `send` is
+  narrowed to `Event | None` (102.8).
 - **The page**: `html.graph`'s `BrowserPage` is a thing whose input takes what its parts see
   and whose `On`s send the whole page on `Start` and on `Connected`, and a `Patch` per change;
   its parts are watched by the library's `Watch` (a first look, `old: None`, asks for no
@@ -3502,6 +3513,14 @@ earlier pieces in the evaluator. Points decided while building: OPEN_QUESTIONS 1
   two `check`s, the run's order, what a step sees, no `to`, replies, places, two inputs,
   `When` and `Watch` timing, the limit, the agreement); `graph-html/tests/page_events.rs`,
   `run.rs` (case 11, clicks through the host, keyed rows), `kept_agrees.rs`.
+- **Ignored, with notes** (they run the earlier pieces): the generator's event targets'
+  scenarios (`graph-codegen/tests/targets/events_*.rs`, `scale_counter.rs`) and
+  `targets_compare`'s event targets, "waits for the new design's lowering"; `cargo graph run`,
+  the web REPL's runner and TodoMVC, `htmx-demo`, the REPL's runner forms, "waits for the
+  hosts and examples"; the book's sensor chapter; `graph`'s `events_rust.rs`, `sensor.rs`
+  and the `sensor`/`tour_rust` examples are built only with the feature `earlier-events`.
+  Of this design's own: the host `graph_html::run`'s tests, the keyed list on the page, and
+  the page's kept-against-compiled check (TODO.md, "The page on the new runtime, left").
 - **Left for others**: the keep policy (every input keeps everything for now), the
   generator's lowering of the new pieces, the hosts, the examples and the rest of the book
   (their tests on events are ignored with a note).

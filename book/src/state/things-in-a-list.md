@@ -6,9 +6,9 @@ Each row of a todo list is a thing of its own, with its own input for its `Toggl
 key in an `OrderedMap` ([Values by key, in order](../library/values-by-key-in-order.md)):
 
 ```graph
-Add:    { id, title: Str };   // to the list
-Toggle: { id };               // to a row
-Delete: { id };               // to a row
+Add:    { id, title: Str };  // to the list
+Toggle: { id };              // to a row
+Delete: { id };              // to a row
 
 Row: {
     steps:   [Toggle | Delete; _],
@@ -18,7 +18,10 @@ Row: {
 };
 Todos: {
     steps: [Add; _],
-    rows:  OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in steps.reversed] },
+    rows: OrderedMap: { pairs: [
+        [a.place, Row: { id: id[a.place], title: a.title }]
+        for a in steps.reversed
+    ] },
     shown: [r.title for r: { deleted: false } in rows.values],
 };
 todos: Todos: { id };

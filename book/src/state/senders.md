@@ -20,11 +20,17 @@ ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent t
 
 Viewer: {
     steps: [Event; _],
-    read:  On: { steps, send: match steps { [l: Load, ..] => Read: { to: files, path: l.path }, _ => None } },
+    read: On: {
+        steps,
+        send: match steps {
+            [l: Load, ..] => Read: { to: files, path: l.path },
+            _             => None,
+        },
+    },
     shown: match steps {
         [l: Load, ..]          => f"loading {l.path}",
         [r: ReadCompleted, ..] => r.contents,
-        _                       => "",
+        _                      => "",
     },
 };
 viewer: Viewer: { id };
@@ -38,19 +44,22 @@ because its button is in the page. An `On` can route by matching, and forwarding
 with a new `to`:
 
 ```graph
-Alarm:    { id, level: Int32 };
-Reading:  { id, room: Entity, value: Int32 };
-pager:    Entity: { id };
-notices:  [Event; _];
-hall:     { id, steps: [Reading; _] };
+Alarm:   { id, level: Int32 };
+Reading: { id, room: Entity, value: Int32 };
+pager:   Entity: { id };
+notices: [Event; _];
+hall:    { id, steps: [Reading; _] };
 
 incoming: [Event; _];
-route: On: { steps: incoming, send: match steps {
-    [a: Alarm, ..]   => { ..a, to: pager },
-    [r: Reading, ..] => { ..r, to: r.room },
-    [e, ..]          => { ..e, to: notices },
-    []                => None,
-} };
+route: On: {
+    steps: incoming,
+    send: match steps {
+        [a: Alarm, ..]   => { ..a, to: pager },
+        [r: Reading, ..] => { ..r, to: r.room },
+        [e, ..]          => { ..e, to: notices },
+        []               => None,
+    },
+};
 ```
 
 `When` and `Watch` ([Watching values](watching.md)) are written on `On` in the library, and a

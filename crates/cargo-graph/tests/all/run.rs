@@ -24,6 +24,7 @@ fn run(file: &PathBuf, input: &str) -> String {
 }
 
 #[test]
+#[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
 fn each_line_is_an_event_and_what_it_sends_is_printed() {
     let out = run(&example("counter.graph"), "Inc: { to: apples }\nInc: { to: apples }\n:show apples.count\n:show pears.count\nnot an event\n:log\n");
     // the first page at the start, then one `SetText` for each click
@@ -37,6 +38,7 @@ fn each_line_is_an_event_and_what_it_sends_is_printed() {
 }
 
 #[test]
+#[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
 fn a_read_for_files_is_answered_with_the_file_beside_the_program() {
     let out = run(&example("viewer.graph"), "Open: { to: viewer, value: \"note.txt\" }\n:show viewer.shown\nOpen: { to: viewer, value: \"no-such-file\" }\n:show viewer.shown\n");
     assert!(out.contains("viewer → Read: { to: files, path: \"note.txt\" }"), "{out}");

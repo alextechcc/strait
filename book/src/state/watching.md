@@ -5,7 +5,7 @@ library writes two pieces for it, on `On` over the topic `runs`, to which the ru
 `RunDone` at the end of each run:
 
 ```graph
-runs: [RunDone; _];
+runs:    [RunDone; _];
 RunDone: { id };
 
 When: Series: {
@@ -13,7 +13,13 @@ When: Series: {
     condition: Bool,
     send:      Event,
     seen:      match steps { [] => None, _ => condition },
-    fire:      On: { steps, send: match [history[1].seen ?? false, condition] { [false, true] => ^send, _ => None } },
+    fire: On: {
+        steps,
+        send: match [history[1].seen ?? false, condition] {
+            [false, true] => ^send,
+            _             => None,
+        },
+    },
 };
 
 Watch: Series: {
@@ -21,10 +27,16 @@ Watch: Series: {
     value:     _,
     on_change: Event,
     seen:      match steps { [] => None, _ => value },
-    fire:      On: { steps, send: (match history[1].seen {
-        None => { ..on_change, old: None, new: value },
-        was  => match (same: { a: was, b: ^value }).value { true => None, false => { ..on_change, old: was, new: value } },
-    }): Event | None },
+    fire: On: {
+        steps,
+        send: (match history[1].seen {
+            None => { ..on_change, old: None, new: value },
+            was => match (same: { a: was, b: ^value }).value {
+                true  => None,
+                false => { ..on_change, old: was, new: value },
+            },
+        }): Event | None,
+    },
 };
 ```
 
@@ -35,10 +47,11 @@ start sends at the end of the start's run). `Watch` sends `on_change: { old, new
 `None`.
 
 ```graph
-TooHot: { id }; Cooled: { id };
-pager: Entity: { id };
+TooHot: { id };
+Cooled: { id };
+pager:  Entity: { id };
 
-hot_alert: When: { condition: room.value > 30,  send: TooHot: { to: pager } };
+hot_alert: When: { condition: room.value > 30, send: TooHot: { to: pager } };
 cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };

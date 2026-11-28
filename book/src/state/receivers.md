@@ -47,9 +47,9 @@ A list of events made at a statement is a **topic**: events sent to it go in, an
 of things read it.
 
 ```graph
-Notice: { id, text: Str };
-notices: [Notice; _];                              // a topic
-log: { lines: [n.text for n in notices[0..100]] };    // the newest hundred
+Notice:  { id, text: Str };
+notices: [Notice; _];                                   // a topic
+log:     { lines: [n.text for n in notices[0..100]] };  // the newest hundred
 ```
 
 Newest first makes "the newest hundred" a slice from the front. Rust hands a sensor's

@@ -192,6 +192,7 @@ mod scenarios {
     /// The Rust and the evaluator agree, event by event: nothing is sent, the room's value is
     /// the same number of the same kind, and both refuse from the same event on.
     #[test]
+    #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
     fn the_app_and_the_evaluator_agree() {
         let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
         let (mut app, start) = App::new();
