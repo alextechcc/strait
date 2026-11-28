@@ -117,7 +117,7 @@ pub enum Node {
     /// Members `items` from position 0; `len` when it is known (`None`: no end is known);
     /// `more` members not printed.
     List { items: Vec<Node>, len: Option<usize>, more: usize },
-    /// A number, Bool or tag; a float's suffix apart (`98.03`, `.float`).
+    /// A number, Bool or tag; a float's suffix apart (`98.03`, `f64`).
     Scalar { text: String, suffix: Option<String> },
     Text(String),
     /// A set: as the language writes it, or by its name; `waits` when it is a value not known
@@ -153,7 +153,7 @@ impl Node {
     /// The value on one line, when it can be (no fold in it, no list cut short).
     pub fn line(&self) -> Option<String> {
         match self {
-            Node::Scalar { text, suffix } => Some(format!("{text}{}", suffix.as_deref().map(|s| format!(".{s}")).unwrap_or_default())),
+            Node::Scalar { text, suffix } => Some(format!("{text}{}", suffix.as_deref().unwrap_or_default())),
             Node::Text(t) => Some(t.clone()),
             Node::Set { text, name, .. } => Some(name.clone().unwrap_or_else(|| text.clone())),
             Node::Struct(fs) if fs.is_empty() => Some("{}".into()),
@@ -383,11 +383,14 @@ impl Ev {
         for i in 0..self.defs.len() {
             let d = self.defs[i].clone();
             let found = match &*d.state.borrow() {
-                super::eval::DefState::Done(V::Struct(s)) => s.lit_keys() == keys && !s.pieces.iter().any(|p| matches!(p, Piece::Given { .. })),
-                _ => false,
+                super::eval::DefState::Done(V::Struct(s)) if s.lit_keys() == keys && !s.pieces.iter().any(|p| matches!(p, Piece::Given { .. })) => Some(V::Struct(s.clone())),
+                _ => None,
             };
-            if found {
-                return Some(d.name.clone());
+            // a name of a set, not of one value that happens to be made the same way
+            if let Some(s) = found {
+                if !self.known_data(&s) {
+                    return Some(d.name.clone());
+                }
             }
         }
         None
@@ -470,8 +473,15 @@ struct Build<'a> {
 impl Ev {
     fn kind_of(&mut self, v: &V, span: Span) -> R<Kind> {
         Ok(match v {
-            V::Val(Value::F64(f)) if f.is_finite() => Kind::Scalar(format!("{f}"), Some("float".into())),
-            V::Val(Value::F32(f)) if f.is_finite() => Kind::Scalar(format!("{f}"), Some("float32".into())),
+            // a float as the language writes it, its suffix apart (`98.03`, `f64`)
+            V::Val(x @ (Value::F64(_) | Value::F32(_))) => {
+                let t = fmt_value(x);
+                let suffix = if matches!(x, Value::F64(_)) { "f64" } else { "f32" };
+                match t.strip_suffix(suffix).filter(|n| n.chars().last().is_some_and(|c| c.is_ascii_digit())) {
+                    Some(n) => Kind::Scalar(n.to_string(), Some(suffix.into())),
+                    None => Kind::Scalar(t, None),
+                }
+            }
             V::Val(Value::Str(_)) => Kind::Text(fmt_value(match v {
                 V::Val(x) => x,
                 _ => unreachable!(),
@@ -740,7 +750,8 @@ impl Lay {
                 }
                 self.rows.push(Row { indent, path: path.into(), text: "}".into(), close: true, ..Row::default() });
             }
-            Node::List { items, len, more } if !items.is_empty() && (top || n.line().is_none_or(|t| t.chars().count() > room)) => {
+            // (the card breaks the list it is about; `{:#?}` keeps a list that fits on one line)
+            Node::List { items, len, more } if !items.is_empty() && ((top && self.same) || n.line().is_none_or(|t| t.chars().count() > room)) => {
                 self.rows.push(Row { indent, path: path.into(), key, pos, text: "[".into(), field, ..Row::default() });
                 if items.iter().all(Node::plain) {
                     // the members fill each line, in columns as wide as the widest
@@ -1074,7 +1085,7 @@ impl BookProgram {
             if !is(&left) && !is(&right) {
                 continue;
             }
-            let shown = |e: &str| self.eval_expr(e, &[]).and_then(|h| self.literal(&h)).unwrap_or_else(|e| e.one_line());
+            let shown = |e: &str| self.view(e).or_else(|_| self.eval_expr(e, &[]).and_then(|h| self.literal(&h))).unwrap_or_else(|e| e.one_line());
             out.push(UsedBy { value: self.view(&name).unwrap_or_else(|e| e.one_line()), left: shown(&left), right: shown(&right), name, text, line });
         }
         out

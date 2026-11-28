@@ -63,6 +63,8 @@ async function wordAt(page, word, nth = 0) {
         while ((m = re.exec(n.data))) {
           if (seen++ < nth) continue;
           const i = m.index + m[1].length, rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + Math.min(2, word.length));
+          const r0 = rg.getBoundingClientRect();
+          if (r0.top < 60 || r0.bottom > innerHeight - 60) n.parentElement.scrollIntoView({ block: "center" });
           const q = rg.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 };
         }
       }
@@ -72,6 +74,7 @@ async function wordAt(page, word, nth = 0) {
 }
 const card = page => page.locator("#hovercard");
 async function hover(page, word, nth = 0) {
+  await wordAt(page, word, nth); await page.waitForTimeout(300);
   const at = await wordAt(page, word, nth);
   if (!at) { check(false, `found the word ${word}`); return null; }
   await page.mouse.move(at.x, at.y); await page.mouse.move(at.x + 1, at.y);
@@ -105,7 +108,8 @@ const ROOM = "/// A room: its width and height, and the area they make.\nRoom: {
 {
   const { ctx, page, errors } = await open({ width: 1300, height: 900 });
   await notebook(page, [ROOM, "kitchen: Room: { w: 3, h: 4 }", "squares: [n * n for n in 0..];\nfirst100: squares[..100]", "deep: { a: { b: { c: { d: 1, e: 2 } } }, xs: [1, 2] }",
-    "Calibration: { offset: Int, gain: Rational }", "/// One channel: a calibration and a count in, a volt out.\nchannel: { cal: Calibration, count: Float64, volts: (count - cal.offset) * cal.gain.float };\nchannel.volts + 1.0.float"]);
+    "Calibration: { offset: Int, gain: Rational }", "/// One channel: a calibration and a count in, a volt out.\nchannel: { cal: Calibration, count: Int32, volts: (count - cal.offset) * cal.gain };\nchannel.volts + 1",
+    "calibration: [{ offset: 12, gain: 1.0021 }, { offset: -7, gain: 0.9987 }]"]);
 
   // ---- the levels, on kitchen
   await hover(page, "kitchen");
@@ -151,6 +155,17 @@ const ROOM = "/// A room: its width and height, and the area they make.\nRoom: {
   t = await text(page);
   check(t.includes("from the library") && t.includes("Cons, graphlang.graph") && t.includes("sum") && t.includes("in the prelude's sets"), `first100 at 3: the library's fields by the struct that writes them, and the prelude's sets (${t.slice(0, 120)})`);
   await shot(page, "first100-library");
+  await page.keyboard.press("Escape");
+
+  // ---- a list of structs, and the library's fields with no value, each with why
+  await hover(page, "calibration", 1);
+  check((await body(page)).includes("{ gain: 1.0021, offset: 12 },"), "calibration: each member on its line, since it fits");
+  await shot(page, "calibration-2");
+  await pin(page);
+  await page.keyboard.press("3"); await settle(page);
+  t = await text(page);
+  check(t.includes("no value") && t.includes("enumerated") && t.includes("compares member by member"), `calibration at 3: fields with no value say why, == and < lacking said (${t.slice(0, 200)})`);
+  await shot(page, "calibration-3");
   await page.keyboard.press("Escape");
 
   // ---- an endless list stops at 1 000, says so, and ↓ shows more

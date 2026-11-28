@@ -66,7 +66,7 @@ fn node_json(n: &Node, ev: &dyn Fn(&str) -> Option<String>) -> Value {
             "len": len, "more": if len.is_none() { json!("no end") } else { json!(more) },
             "plain": items.iter().all(|x| matches!(x, Node::Scalar { .. } | Node::Text(_))),
         }),
-        Node::Scalar { text, suffix } => json!({ "scalar": text, "suffix": suffix.as_ref().map(|s| format!(".{s}")) }),
+        Node::Scalar { text, suffix } => json!({ "scalar": text, "suffix": suffix }),
         Node::Text(t) => json!({ "text": t }),
         Node::Set { text, name, waits, .. } => json!({ "set": name.clone().unwrap_or_else(|| text.clone()), "definition": name.as_ref().and_then(|n| ev(n)).unwrap_or_else(|| text.clone()), "waits_for": waits }),
         Node::Never(why) => json!({ "never": why }),

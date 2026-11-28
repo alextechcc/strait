@@ -43,14 +43,14 @@ values, so it is copied with `..` and the fields that differ are written ([Copyi
 The view `{:?}` writes a value on one line, shallow. `{:#?}` (the REPL's `:full`) writes all of
 it, laid out for reading, the way the notebook's hover card prints a value:
 
-- The value breaks one field a line. Anything nested stays on one line when it fits 80
-  characters, and otherwise breaks the same way.
+- A struct breaks one field a line. Anything nested, and a list, stays on one line when it fits
+  80 characters, and otherwise breaks the same way.
 - Inside each struct the given fields come first, then the computed ones, each group in the
   order a `for` walks (names that are numbers first, then alphabetical). Fields have no order of
   their own, so this is the same struct.
 - A list of plain values (numbers, texts, Bools, tags) fills each line, in columns as wide as
   its widest member.
-- A float keeps its suffix: `98.03.float` is a float, `98.03` an exact number.
+- A float keeps its suffix: `98.03f64` is a float, `98.03` an exact number.
 
 ```graph
 Room:     { w: Int32, h: Int32, area: w * h };
@@ -72,13 +72,10 @@ sq_full:  f"{squares:#?}";
 }
 ```
 
-`cal_full` keeps each member on its line, since each fits:
+`cal_full` fits on one line, so it stays on one:
 
 ```text
-[
-    { gain: 1.0021, offset: 12 },
-    { gain: 0.9987, offset: -7 },
-]
+[{ gain: 1.0021, offset: 12 }, { gain: 0.9987, offset: -7 }]
 ```
 
 and `sq_full` fills its lines:

@@ -977,7 +977,7 @@ fn s10_written_in_full() {
                squares:  [n * n for n in 0..30];\nsq_full:  f\"{squares:#?}\";\n";
     let text = |s: &str| format!("{s:?}");
     shows(src, "full", &text("{\n    h: 4,\n    w: 3,\n    area: 12,\n}"));
-    shows(src, "cal_full", &text("[\n    { gain: 1.0021, offset: 12 },\n    { gain: 0.9987, offset: -7 },\n]"));
+    shows(src, "cal_full", &text("[{ gain: 1.0021, offset: 12 }, { gain: 0.9987, offset: -7 }]"));
     shows(src, "sq_full", &text("[\n      0,   1,   4,   9,  16,  25,  36,  49,  64,  81, 100, 121, 144, 169, 196,\n    225, 256, 289, 324, 361, 400, 441, 484, 529, 576, 625, 676, 729, 784, 841,\n]"));
 }
 

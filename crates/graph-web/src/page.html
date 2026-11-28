@@ -5678,9 +5678,9 @@ function cardEl() {
 function pinCard() {
   const c = cardEl(); if (!card || c.hidden) return;
   c.dataset.pinned = "1"; card.pinned = true;
-  if (isPhone()) c.classList.add("sheet");
+  // (not drawn again: the click that pins it goes on to what it was on)
+  if (isPhone()) { c.classList.add("sheet"); placeCard(c, cardRect()); }
   c.focus({ preventScroll:true });
-  drawCard();
 }
 // how many lines and characters the card has room for (its fixed font)
 function cardBudget() {
@@ -5756,7 +5756,7 @@ function placeText(p, subject) {
   return `${p.struct ? p.struct + ", " : ""}${p.file} ${p.line}`;
 }
 // a value's text, highlighted, the suffix of a float in grey
-const valHtml = t => hl(String(t ?? "")).replace(/\.float(32)?\b/g, m => `<span class="hc-suf">${m}</span>`);
+const valHtml = t => hl(String(t ?? "")).replace(/(?<=\d)f(64|32)\b/g, m => `<span class="hc-suf">${m}</span>`);
 function foldHtml(f, path) {
   if (!f) return "";
   if (f.same_as != null) return `<button type="button" class="hc-fold" data-same="${esc(f.same_as)}" title="printed already">▸ same as ${esc(f.same_as)}</button>`;
@@ -5790,12 +5790,12 @@ function rowsHtml(rows, r, subject, offset, bare) {
     const dot = `<span class="hc-dot">${row.changed ? "•" : ""}</span>`;
     let v;
     if (row.more != null) v = `<span class="hc-more">${row.more === "no end" ? `no end is known: ${numberText(card.members)} members shown.` : `${numberText(row.more)} more.`} <button type="button" data-more="1">↓ the next ${numberText(1000)}</button></span>`;
-    else if (row.fold) v = (row.k != null ? `<span class="k-fld">${esc(row.k)}</span>: ` : "") + foldHtml(row.fold, (subject ? subject : "") + row.p) + (row.close ? "" : ",");
+    else if (row.fold) v = (row.k != null ? `<span class="k-fld">${esc(row.k)}</span>: ` : "") + foldHtml(row.fold, row.p) + (row.close ? "" : ",");
     else if (row.close) v = valHtml(row.t) + (row.i > 0 ? "," : "");
     else {
       const key = row.k != null ? `<span class="k-fld">${esc(row.k)}</span>: ` : "";
       let t = row.t, body;
-      if (row.f?.waits && waits && row.t !== "{" && row.t !== "[") body = `<span class="hc-waits">waits for ${esc(row.f.waits.join(", ") || "values that arrive while it runs")}</span>`;
+      if (row.f?.waits && waits && row.f.role !== "input" && row.t !== "{" && row.t !== "[") body = `<span class="hc-waits">waits for ${esc(row.f.waits.join(", ") || "values that arrive while it runs")}</span>`;
       else if (row.m) body = row.m.map(m => valHtml(m) + ",").join(" ");
       else body = valHtml(t);
       v = key + body + (row.t === "{" || row.t === "[" || row.m || row.i === 0 ? "" : ",");
@@ -5841,7 +5841,7 @@ function libraryHtml(r, subject) {
     if (bare.length) html += `<div class="hc-nv"><code>${esc(bare.join(" "))}</code></div>`;
     // the fields with no value, those of one reason together
     const why = {}; for (const n of g.no_value || []) if (n.why) (why[n.why] = why[n.why] || []).push(n.names[0]);
-    for (const [w, ns] of Object.entries(why)) html += `<div class="hc-nv"><code>${esc(ns.join(", "))}</code> · no value: ${esc(w)}</div>`;
+    for (const [w, ns] of Object.entries(why)) html += `<div class="hc-nv"><code>${esc(ns.join(", "))}</code> · no value: ${esc(w.split(/;\s/)[0])}</div>`;
     html += `</div>`;
   }
   if (r.prelude_sets?.length) html += `<div class="hc-sec"><div class="hc-label">in the prelude's sets</div><div class="mono">${r.prelude_sets.map(esc).join(" · ")}</div></div>`;
@@ -5877,7 +5877,7 @@ function drawCard() {
     // a set written as one (`Int32`): its definition, and what it narrows
     const one = r.rows.length === 1 && r.value?.set != null;
     if (one && r.definition) html += `<div class="hc-body"><div class="hc-row"><span class="hc-v mono">${valHtml(r.definition)}</span></div></div>`;
-    else html += `<div class="hc-body">${rowsHtml(r.rows, r, "", 0)}</div>`;
+    else html += `<div class="hc-body">${rowsHtml(r.rows, r, (r.path || name).split(/[.[]/).pop(), 0)}</div>`;
     if (one && r.narrows?.length) html += `<div class="hc-nv">narrows ${r.narrows.map(n => `<code>${esc(n)}</code>`).join(", ")}</div>`;
     if (card.level >= 3) html += libraryHtml(r, name);
     if (card.level >= 4 && r.about?.length) html += `<div class="hc-sec hc-about"><div class="hc-label">about the value</div>${r.about.map(([k, t]) => `<div><span>${esc(k)}</span><pre class="mono">${valHtml(t)}</pre></div>`).join("")}</div>`;

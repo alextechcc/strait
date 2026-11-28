@@ -129,7 +129,7 @@ fn a_struct_at_each_level() {
 fn a_value_that_waits() {
     let mut b = Book::new(&[
         "Calibration: { offset: Int, gain: Rational }",
-        "/// One channel: a calibration and a count in, a volt out.\nchannel: { cal: Calibration, count: Float64, volts: (count - cal.offset) * cal.gain.float };\nchannel.volts + 1.0.float",
+        "/// One channel: a calibration and a count in, a volt out.\nchannel: { cal: Calibration, count: Int32, volts: (count - cal.offset) * cal.gain };\nchannel.volts + 1",
     ]);
     let v = b.card("channel", 1, &[]);
     assert_eq!(v["state"]["kind"], "waits", "{v:#}");

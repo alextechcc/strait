@@ -5971,12 +5971,13 @@ and the library's (design: "The hover card", second draft; `crates/graph-compile
 `POST /api/inspect`). The designer approved the design and all its recommendations
 ("just do this design and follow all recommendations"). Four of its questions are settled:
 
-1. **`.float` stays on floats, in grey.** In the language `1.0021` is an exact number and a
-   `Float64` is written `98.03.float`; without the suffix the two look alike and copied text
-   would mean something else (Rust's `{:?}` keeps `1.0` apart from `1` for the same reason).
-   The card greys the suffix so the eye skips it; the text stays the language.
+1. **A float keeps its suffix, in grey.** In the language `1.0021` is an exact number and a
+   `Float64` is written with its suffix (`98.03.float` when the design was drawn, `98.03f64`
+   since numbers stage 1); without it the two look alike and copied text would mean something
+   else (Rust's `{:?}` keeps `1.0` apart from `1` for the same reason). The card greys the
+   suffix so the eye skips it; the text stays the language.
 2. **`{:#?}` is the card's layout.** The REPL's `:full`, `format`'s `{:#?}` and the card's
-   Copy write a value the same way: the value breaks one field a line, given fields before
+   Copy write a value the same way: a struct breaks one field a line, given fields before
    computed ones (each group in the order `for` walks), anything nested on one line when it
    fits 80 characters, a list of plain values (numbers, texts, Bools, tags) filling its lines
    in columns. Rust's `{:#?}` puts every field on its own line; Python's `pprint` and Prettier
@@ -5993,11 +5994,11 @@ and the library's (design: "The hover card", second draft; `crates/graph-compile
    `Machine`'s `states` reversed), so `Series` drops in there alone. The `states` field itself
    is still printed in its own order.
 
-Question 4 (a number's fields) is question 118 below.
+Question 4 (a number's fields) is question 119 below.
 
 ---
 
-## 118. Writing a number's fields in the library: `abs`, `floor`, `round`, `float`, `repr`… (raised 2026-11-27 with the hover card)
+## 119. Writing a number's fields in the library: `abs`, `floor`, `round`, `float`, `repr`… (raised 2026-11-27 with the hover card)
 
 **What it is.** A number has fields: `abs` `floor` `ceil` `round` `float` `float32` (and
 `repr` `display`). The book's "What a value already has" says they are provided by the
@@ -6011,7 +6012,7 @@ fields are listed under "not written in the library yet: the compiler gives them
 x: -2.5;
 x.abs      // 2.5: worked out by the compiler, no statement of the library says so
 x.floor    // -3
-3.float    // 3.float
+3.float    // 3f64
 ```
 
 **What other languages do.** Rust writes `f64::abs` as a method of the primitive type in its
