@@ -12,15 +12,15 @@ finder:   Entity: { id };
 screen:   Entity: { id };
 log:      Entity: { id };
 
-search: EventMapping: { each: typed, quiet: 300, send: match event {
+search: EventHandler: { id, received: typed, quiet: 300, send: match receive {
     t: Typed => Query: { to: finder, text: t.text },
     _        => None,
 } };
-follow: EventMapping: { each: pointer, at_most: 50, send: match event {
+follow: EventHandler: { received: pointer, at_most: 50, send: match receive {
     m: Moved => Point: { to: screen, x: m.x, y: m.y },
     _        => None,
 } };
-batched: EventMapping: { each: readings, in_groups_of: 3, send: match events {
+batched: EventHandler: { received: readings, in_groups_of: 3, send: match receive {
     [c, b, a] => Total: { to: log, celsius: a.celsius + b.celsius + c.celsius },
     _         => None,
 } };

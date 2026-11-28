@@ -2,7 +2,7 @@ Request: { id, conn: Entity, method: Str, path: Str };
 Reply:   { id, status: Int32, body: Str };
 
 http:  [Request; _];
-hello: EventMapping: { each: http, send: match event {
+hello: EventHandler: { received: http, send: match receive {
     r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-    _          => None,
+    None       => None,
 } };

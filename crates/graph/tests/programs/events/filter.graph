@@ -1,14 +1,15 @@
 Reading: { id, value: F64 };
-ExpFilter: Recurrence: {
+ExpFilter: EventHandler: {
+    receive:   Reading,
     smoothing: F64,
     initial:   F64,
-    value: match steps {
-        []      => initial,
-        [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
+    value: match receive {
+        None       => initial,
+        r: Reading => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2f64, initial: 20f64 };
+room:    ExpFilter: { received: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
-check: (ExpFilter: { smoothing: 0.5f64, initial: 0f64, steps: [Reading: { value: 1f64 }, Reading: { value: 1f64 }] }).value;
+check: (ExpFilter: { smoothing: 0.5f64, initial: 0f64, received: [Reading: { value: 1f64 }, Reading: { value: 1f64 }] }).value;
 check: 0.75f64;

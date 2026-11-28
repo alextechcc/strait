@@ -1,22 +1,23 @@
 Reading: { id, value: F64 };
-ExpFilter: Recurrence: {
+ExpFilter: EventHandler: {
+    receive:   Reading,
     smoothing: F64,
     initial:   F64,
-    value: match steps {
-        []      => initial,
-        [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
+    value: match receive {
+        None       => initial,
+        r: Reading => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2f64, initial: 20f64 };
+room:    ExpFilter: { received: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
-Door: Recurrence: {
-    steps: [Event; _],
-    state: match steps {
-        []      => Closed,
-        [e, ..] => match [history[1].state, e] {
+Door: EventHandler: {
+    receive: Push | Lock | Unlock,
+    state: match receive {
+        None => Closed,
+        e    => match [history[1].state, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -30,10 +31,13 @@ front_door: Door: { id };
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: EventOnChange: { value: room.value > 30,  send: match new { true => TooHot: { to: pager }, _ => None } };
-cooled:    EventOnChange: { value: room.value <= 30, send: match new { true => Cooled: { to: pager }, _ => None } };
+hot_alert: EventHandler: { id, receive: Changed: { of: room.value > 30 },
+    send: match receive { Changed: { new: true } => TooHot: { to: pager }, _ => None } };
+cooled:    EventHandler: { id, receive: Changed: { of: room.value <= 30 },
+    send: match receive { Changed: { new: true } => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  EventOnChange: { value: front_door.state, send: DoorMoved: { to: notices, old, new } };
+door_log:  EventHandler: { id, receive: Changed: { of: front_door.state },
+    send: match receive { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, None => None } };
 log:       { moves: notices[0..100] };

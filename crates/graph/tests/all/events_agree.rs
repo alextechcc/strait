@@ -1,4 +1,4 @@
-//! The new design's programs on events (`DESIGN_EVENTS.md`, section 7, and the router) run
+//! The programs on events (the design of 2026-11-28: `EventHandler`, `Changed`) run
 //! three ways and compared event by event: the Rust `graph!` writes for the program, the
 //! hand-written target it is to match (`graph-codegen/tests/targets/events/`), and the
 //! evaluator's runtime (`graph_compiler::book::events::App`). Each is handed the same events;
@@ -45,6 +45,33 @@ mod router_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/search.rs"]
 mod search_target;
+
+/// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
+/// `start` sends; as the harness reads them, with what is sent collected.
+macro_rules! made {
+    ($app:ty) => {
+        || (<$app>::new(), Vec::new())
+    };
+    ($app:ty, start) => {
+        || {
+            let mut a = <$app>::new();
+            let mut sent = Vec::new();
+            a.start(&mut |o| sent.push(o));
+            (a, sent)
+        }
+    };
+}
+
+/// `handle(e, out)`, what it sends collected from its callback.
+macro_rules! handled {
+    ($app:ty) => {
+        |a: &mut $app, e| {
+            let mut sent = Vec::new();
+            a.handle(e, &mut |o| sent.push(o));
+            sent
+        }
+    };
+}
 
 /// The input of a step that answers the newest `After` the program sent (a clock's `Tick`).
 const AFTER: &str = "(the clock)";
@@ -148,13 +175,13 @@ mod counter {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/counter.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
             said: |o| match *o {},
             shown: |a| vec![("counter.count", a.counter_count.to_string())],
             same_fields: true,
         };
-        let steps = (0..3).map(|_| Step { gen: self::In::Counter, target: target::In::Counter, input: "counter", text: "OnClick".into() }).collect();
+        let steps = (0..3).map(|_| Step { gen: self::In::Counter(self::OnClick), target: target::In::Counter(target::OnClick), input: "counter", text: "OnClick".into() }).collect();
         three.run(steps);
     }
 }
@@ -171,8 +198,8 @@ mod log {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/log.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
             said: |o| match *o {},
             shown: |a| vec![("log.lines", format!("{:?}", a.log_lines))],
             same_fields: true,
@@ -202,15 +229,15 @@ mod door {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/door.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
             said: |o| match *o {},
             shown: |a| vec![("front_door.state", format!("{:?}", a.front_door)), ("back_door.state", format!("{:?}", a.back_door))],
             same_fields: true,
         };
         macro_rules! step {
             ($door:ident, $input:literal, $e:ident) => {
-                Step { gen: self::In::$door(self::Event::$e), target: target::In::$door(target::Event::$e), input: $input, text: stringify!($e).into() }
+                Step { gen: self::In::$door(self::DoorEvent::$e), target: target::In::$door(target::DoorEvent::$e), input: $input, text: stringify!($e).into() }
             };
         }
         three.run(vec![
@@ -238,8 +265,8 @@ mod filter {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/filter.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
             said: |o| match *o {},
             shown: |a| vec![("room.value", float(a.room_value))],
             same_fields: true,
@@ -269,8 +296,8 @@ mod form {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/form.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
             said: |o| match *o {},
             shown: |a| vec![("name.text", quoted(&a.name_text)), ("email.text", quoted(&a.email_text)), ("age.text", quoted(&a.age_text))],
             same_fields: true,
@@ -301,8 +328,8 @@ mod viewer {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/viewer.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
             said: |o| match o {
                 self::Out::Read(r) => format!("Read: {{ to: files, path: {:?} }}", r.path),
             },
@@ -311,30 +338,24 @@ mod viewer {
             same_fields: false,
         };
         let load = |p: &str| Step {
-            gen: self::In::Viewer(self::Event::Load(self::Load { path: p.into() })),
-            target: target::In::Viewer(target::Event::Load(target::Load { path: p.into() })),
+            gen: self::In::Viewer(self::ViewerEvent::Load(self::Load { path: p.into() })),
+            target: target::In::Viewer(target::ViewerEvent::Load(target::Load { path: p.into() })),
             input: "viewer",
             text: format!("Load: {{ path: {p:?} }}"),
         };
         let done = |p: &str, c: &str| Step {
-            gen: self::In::Viewer(self::Event::ReadCompleted(self::ReadCompleted { request: self::Read { path: p.into() }, contents: c.into() })),
-            target: target::In::Viewer(target::Event::ReadCompleted(target::ReadCompleted { request: target::Read { path: p.into() }, contents: c.into() })),
+            gen: self::In::Viewer(self::ViewerEvent::ReadCompleted(self::ReadCompleted { request: self::Read { path: p.into() }, contents: c.into() })),
+            target: target::In::Viewer(target::ViewerEvent::ReadCompleted(target::ReadCompleted { request: target::Read { path: p.into() }, contents: c.into() })),
             input: "viewer",
             text: format!("ReadCompleted: {{ request: Read: {{ path: {p:?} }}, contents: {c:?} }}"),
         };
         let failed = |p: &str, err: &str| Step {
-            gen: self::In::Viewer(self::Event::ReadFailed(self::ReadFailed { request: self::Read { path: p.into() }, error: err.into() })),
-            target: target::In::Viewer(target::Event::ReadFailed(target::ReadFailed { request: target::Read { path: p.into() }, error: err.into() })),
+            gen: self::In::Viewer(self::ViewerEvent::ReadFailed(self::ReadFailed { request: self::Read { path: p.into() }, error: err.into() })),
+            target: target::In::Viewer(target::ViewerEvent::ReadFailed(target::ReadFailed { request: target::Read { path: p.into() }, error: err.into() })),
             input: "viewer",
             text: format!("ReadFailed: {{ request: Read: {{ path: {p:?} }}, error: {err:?} }}"),
         };
-        let read = |p: &str| Step {
-            gen: self::In::Viewer(self::Event::Read(self::Read { path: p.into() })),
-            target: target::In::Viewer(target::Event::Read(target::Read { path: p.into() })),
-            input: "viewer",
-            text: format!("Read: {{ path: {p:?} }}"),
-        };
-        three.run(vec![load("a.txt"), done("a.txt", "hi"), load("b"), failed("b", "gone"), read("c")]);
+        three.run(vec![load("a.txt"), done("a.txt", "hi"), load("b"), failed("b", "gone")]);
     }
 }
 
@@ -351,20 +372,19 @@ mod http {
     #[test]
     fn the_generated_app_and_the_target_agree() {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/http.graph"));
-        let (mut g, gs) = self::App::new();
-        let (mut t, ts) = target::App::new();
-        assert_eq!(format!("{gs:?}"), format!("{ts:?}"));
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        let (gh, th) = (handled!(self::App), handled!(target::App));
         for (conn, path) in [(7, "/a"), (9, "/b?x=1"), (7, "")] {
-            let go = g.handle(self::In::Http(self::Request { conn: self::Entity(conn), method: "GET".into(), path: path.into() }));
-            let to = t.handle(target::In::Http(target::Request { conn: target::Entity(conn), method: "GET".into(), path: path.into() }));
+            let go = gh(&mut g, self::In::Http(self::Request { conn: self::Entity(conn), method: "GET".into(), path: path.into() }));
+            let to = th(&mut t, target::In::Http(target::Request { conn: target::Entity(conn), method: "GET".into(), path: path.into() }));
             assert_eq!(format!("{go:?}"), format!("{to:?}"));
         }
         let (mut ev, _) = Evaluated::new(&format!("{}client: Entity: {{ id }};\n", target::PROGRAM)).unwrap_or_else(|e| panic!("{e}"));
-        let mut g = self::App::new().0;
+        let mut g = self::App::new();
         for path in ["/a", ""] {
             let out = ev.handle_into("http", &format!("Request: {{ conn: client, method: \"GET\", path: {path:?} }}")).unwrap();
-            let go = g.handle(self::In::Http(self::Request { conn: self::Entity(1), method: "GET".into(), path: path.into() }));
-            let said: Vec<String> = go.iter().map(|self::Out::Reply { to: _, status, body }| format!("Reply: {{ to: client, status: {status}, body: {body:?} }}")).collect();
+            let go = gh(&mut g, self::In::Http(self::Request { conn: self::Entity(1), method: "GET".into(), path: path.into() }));
+            let said: Vec<String> = go.iter().map(|self::Out::Reply(_, r)| format!("Reply: {{ to: client, status: {}, body: {:?} }}", r.status, r.body)).collect();
             assert_eq!(said, texts(&out));
         }
     }
@@ -382,21 +402,22 @@ mod timer {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/timer.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App, start), handled!(self::App)),
+            target: (made!(target::App, start), handled!(target::App)),
             said: |o| match o {
                 self::Out::StartTimer(s) => format!("StartTimer: {{ to: clock, every_ms: {} }}", s.every_ms),
-                self::Out::StopTimer => "StopTimer: { to: clock }".into(),
+                self::Out::StopTimer(_) => "StopTimer: { to: clock }".into(),
             },
             shown: |a| vec![("garage.state", format!("{:?}", a.garage))],
             same_fields: true,
         };
         macro_rules! step {
             ($e:ident) => {
-                Step { gen: self::In::Garage(self::Event::$e), target: target::In::Garage(target::Event::$e), input: "garage", text: stringify!($e).into() }
+                Step { gen: self::In::Garage(self::DoorEvent::$e), target: target::In::Garage(target::DoorEvent::$e), input: "garage", text: stringify!($e).into() }
             };
         }
-        three.run(vec![step!(Push), step!(Tick), step!(Lock), step!(Tick), step!(Push), step!(Lock), step!(Push), step!(Unlock), step!(StopTimer), step!(Push)]);
+        let tick = || Step { gen: self::In::Timer(self::Tick), target: target::In::Timer(target::Tick), input: "timer", text: "Tick".into() };
+        three.run(vec![step!(Push), tick(), step!(Lock), tick(), step!(Push), step!(Lock), step!(Push), step!(Unlock), step!(Push)]);
     }
 }
 
@@ -416,11 +437,11 @@ mod alarm {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/alarm.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App, start), handled!(self::App)),
+            target: (made!(target::App, start), handled!(target::App)),
             said: |o| match o {
-                self::Out::TooHot => "TooHot: { to: pager }".into(),
-                self::Out::Cooled => "Cooled: { to: pager }".into(),
+                self::Out::TooHot(_) => "TooHot: { to: pager }".into(),
+                self::Out::Cooled(_) => "Cooled: { to: pager }".into(),
             },
             shown: |a| {
                 let moves: Vec<String> = a.log_moves.iter().map(|m| format!("[{}, {}]", state(m.old), state(Some(m.new)))).collect();
@@ -440,7 +461,7 @@ mod alarm {
         };
         macro_rules! door {
             ($e:ident) => {
-                Step { gen: self::In::FrontDoor(self::Event::$e), target: target::In::FrontDoor(target::Event::$e), input: "front_door", text: stringify!($e).into() }
+                Step { gen: self::In::FrontDoor(self::DoorEvent::$e), target: target::In::FrontDoor(target::DoorEvent::$e), input: "front_door", text: stringify!($e).into() }
             };
         }
         let moved = Step {
@@ -474,8 +495,8 @@ mod router {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/router.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
             said: |o| match o {
                 self::Out::Alarm(a) => format!("Alarm: {{ to: pager, level: {} }}", a.level),
                 self::Out::Reading(r) => format!("Reading: {{ to: {}, room: {{ id: {} }}, celsius: {} }}", room(r.room), room(r.room), r.celsius),
@@ -537,13 +558,13 @@ mod search {
         assert_eq!(target::PROGRAM, include_str!("../programs/events/search.graph"));
         let three = Three {
             program: target::PROGRAM,
-            gen: (self::App::new, self::App::handle),
-            target: (target::App::new, target::App::handle),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
             said: |o| match o {
-                self::Out::After { ms } => format!("After: {{ to: clock, ms: {ms} }}"),
-                self::Out::Query { text } => format!("Query: {{ to: finder, text: {} }}", quoted(text)),
-                self::Out::Point { x, y } => format!("Point: {{ to: screen, x: {x}, y: {y} }}"),
-                self::Out::Total { celsius } => format!("Total: {{ to: log, celsius: {celsius} }}"),
+                self::Out::After(a) => format!("After: {{ to: clock, ms: {} }}", a.ms),
+                self::Out::Query(q) => format!("Query: {{ to: finder, text: {} }}", quoted(&q.text)),
+                self::Out::Point(p) => format!("Point: {{ to: screen, x: {}, y: {} }}", p.x, p.y),
+                self::Out::Total(t) => format!("Total: {{ to: log, celsius: {} }}", t.celsius),
             },
             shown: |a| {
                 vec![
@@ -559,7 +580,7 @@ mod search {
             input: "typed",
             text: format!("Typed: {{ text: {} }}", quoted(text)),
         };
-        let tick = || Step { gen: self::In::Search, target: target::In::Search, input: AFTER, text: "Tick".into() };
+        let tick = || Step { gen: self::In::Search(self::Tick), target: target::In::Search(target::Tick), input: AFTER, text: "Tick".into() };
         let moved = |x: i32, time_ms: i64| Step {
             gen: self::In::Pointer(self::Moved { x, y: x, time_ms }),
             target: target::In::Pointer(target::Moved { x, y: x, time_ms }),
