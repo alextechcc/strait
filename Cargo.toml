@@ -10,6 +10,7 @@ edition = "2021"
 # Full debug info made each test binary 250 MB, and building and linking it slower.
 [profile.dev]
 debug = "line-tables-only"
+lto = "off"
 
 # The `graph!` macro runs the language's compiler each time a crate that uses it is
 # built. Optimizing those crates makes every such build faster.
