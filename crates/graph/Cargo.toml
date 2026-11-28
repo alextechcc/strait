@@ -15,11 +15,10 @@ graph-std.workspace = true
 # needs neither, and depends on no number crate.
 rational = ["graph-std/rational"]
 bigrational = ["graph-std/bigrational"]
-# Programs on events run from Rust through the `App` `graph!` writes (the sensor, the tour's
-# step 10): their examples and tests build only with this feature, which nothing turns on,
-# until the generator lowers inputs, `On` and `Series` (DESIGN_EVENTS.md). The programs
-# themselves are on the new design and are run on the evaluator's runtime meanwhile
-# (`tests/all/event_examples.rs`).
+# The sensor run from Rust through the `App` `graph!` writes: its example and tests build only
+# with this feature, which nothing turns on, until the generator lowers a list pattern on some
+# members of an input (`means`, a `for` over the windows that have counts). The program runs
+# on the evaluator's runtime meanwhile (`tests/all/event_examples.rs`).
 events-app = []
 
 [dev-dependencies]
@@ -35,6 +34,3 @@ proc-macro2.workspace = true
 name = "sensor"
 required-features = ["events-app"]
 
-[[example]]
-name = "tour_rust"
-required-features = ["events-app"]

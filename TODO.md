@@ -78,6 +78,10 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   *Recommended:* checking a value whose steps are not known, `history[1]` (the value given
   `steps[1..]` of a list not known, which is the same set) is the value being worked out:
   a fixpoint, not a new value to work out again.
+- **The generator: a list pattern on some members of an input** (`means: [… for s: { counts:
+  [_, ..] } in adc]`, the sensor) is `E-UNSUPPORTED` in `graph!`, so `sensor.rs` and the
+  sensor tests are still built only with the feature `events-app` (`tests/all/sensor.rs`
+  also still hands in the earlier `In`s: `In::Adc(Samples { … })` now).
 - **`match` over a list of a choice of kinds is not seen to be covered** by an arm per kind
   and `[]`: `match inbox { [o: Order, ..] => …, [c: Complaint, ..] => …, [] => None }` over
   `[Order | Complaint; _]` is `E-MATCH` ("do not cover everything"). The examples write

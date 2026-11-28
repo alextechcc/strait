@@ -8,8 +8,9 @@ is left out of the Rust items.
 
 - **The `App` of a program on events, the rest** ([In Rust](../state/in-rust.md)): `graph!`
   writes the `App` of the counter, the log, the doors, the filter, the form, the viewer, the
-  HTTP endpoint, the timer, the alarm and the router; not yet the page (a view needs
-  `html.graph`'s elements) and things made while the program runs (the todo list's rows).
+  HTTP endpoint, the timer, the alarm, the router and the tour's counter; not yet the page (a
+  view needs `html.graph`'s elements), things made while the program runs (the todo list's
+  rows), and a list pattern on some members of an input (the sensor's `means`).
 - **Watching only what can change, and forgetting a row that left** ([The
   page](../state/the-page.md)): `BrowserPage` watches every text, attribute and
   keyed list of its view, where the compiler could say which of them can change at all; and

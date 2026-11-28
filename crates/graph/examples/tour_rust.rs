@@ -38,7 +38,7 @@ pub fn run() -> String {
     // and answers with what the program sent outside: its `On` sends `Shown` after each.
     let shown = |sent: Vec<Out>| -> String {
         sent.iter()
-            .map(|Out::Shown(Shown { count, big })| format!("count {count}, big = {big}"))
+            .map(|Out::Shown { count, big }| format!("count {count}, big = {big}"))
             .collect::<Vec<_>>()
             .join("; ")
     };

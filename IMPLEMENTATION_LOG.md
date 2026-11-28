@@ -3713,8 +3713,10 @@ inputs, topics, `On`, `When`, `Watch`, `Series`.
   struct with an id of its own is tested for that identity, as a tag is (test in
   `s03_name_patterns.rs`).
 - **Tests** (fast tier green; the slow examples check green): `graph`'s `event_examples.rs` runs the seven notebooks (but for the clicks and
-  the page) and the sensor on the evaluator's runtime; the feature `earlier-events` is `events-app` (the Rust examples on
-  events wait for the generator's lowering); `cargo-graph`'s examples check skips
+  the page) and the sensor on the evaluator's runtime; `tour_rust` runs the generated `App` (the
+  generator merged meanwhile) and prints its `.out`; the feature `earlier-events` is
+  `events-app`, now only for the sensor's Rust (`sensor.rs`, the sensor tests), which waits
+  for the generator to lower `means`, a list pattern on some members of an input; `cargo-graph`'s examples check skips
   `state/counter.graph`, `events/03_series.graph` and TodoMVC (`WAITING`), and the web's
   no-internals check `ev-series`; the web's Examples menu names the new notebooks.
 - **Found** (TODO.md, "Found while writing the event examples"): a `Series` field worked out
@@ -3724,5 +3726,6 @@ inputs, topics, `On`, `When`, `Watch`, `Series`.
   be covered; a statement named as a library one (`Field`, `card`) narrows it silently.
 - **Left**: TodoMVC and the board (`htmx-demo`), whose lists are `Machine`s of todos: as a
   `Series` they meet the overflow above, and both are mostly typing and clicks, whose events
-  are being redesigned; the sensor's and the tour's Rust (`sensor.rs`, `tour_rust.rs`, their
-  `.out`s written for the generated `App` to come) and `state.rs` (the host `graph_html::run`).
+  are being redesigned; the sensor's Rust (`sensor.rs`, its `.out` written for the generated `App` to come;
+  `tests/all/sensor.rs` still hands in the earlier `In`s) and `state.rs` (the host
+  `graph_html::run`).

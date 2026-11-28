@@ -30,7 +30,7 @@ pub mod units {
     }
 }
 
-#[cfg(feature = "events-app")] // (waits for the generator to lower inputs, `On` and `Series`)
+#[cfg(feature = "events-app")] // (waits for the generator to lower a list pattern on some members of an input)
 pub mod sensor {
     graph::graph! {
         include "examples/sensor/sensor.graph";
