@@ -196,7 +196,7 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
     let b = definition::statements_program(base, &cells, &bad);
     let given = job["given"].as_str().unwrap_or("");
     let handed: Vec<crate::live::Handed> = crate::live::Handed::list(&job["handed"]);
-    let events: Vec<crate::live::Handed> = job["events"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).map(|e| crate::live::Handed { event: e.to_string(), reply_to: None }).collect();
+    let events: Vec<crate::live::Handed> = job["events"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).map(|e| crate::live::Handed { event: e.to_string(), reply_to: None, into: None }).collect();
     let handed = if handed.is_empty() { events } else { handed };
     let src_now = format!("{}{given}", b.src);
     let live = !handed.is_empty();
