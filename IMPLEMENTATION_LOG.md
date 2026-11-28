@@ -4120,3 +4120,49 @@ value; `sign.word` is `"negative"` read in the program), Structs Rust runs, Seei
 and A REPL, State, Lists not known yet, and wording on four other pages; the open-question
 entry in Limits is gone.
 ||||||| e8a78a5
+
+## 2026-11-28 — The renamed pieces' regressions: a Recurrence nested in a page part (branch `ev2-fix`)
+
+After `EventOnChange` replaced `Watch`/`When` (ev2-names, merged untested), a page's
+`EventOnChange`s sent their first look and then nothing: `old` was `new`. Three causes, each
+fixed in the runtime's or the evaluator's general rules (nothing found by its name):
+
+- **The walker skipped `seen`** (`events.rs`, `Walker::value`). `seen: Recurrence: { id:
+  id[0], … }` is anchored at its `EventOnChange`, which on a page is a member of the parts
+  list, a value with no place of its own: its id is `_ → seen → 0`, rooted at no statement,
+  so the walker took it for a thing living elsewhere. Now an id made at a place no statement
+  names is a thing that lives where the walk reaches it, known by the walk's path.
+- **What reads a Recurrence was worked out before it got its past.** The parts list is
+  checked for empty members, each `EventOnChange` worked out whole (`old`, `send`), before the
+  walk reaches the `seen` inside and gives it its past; registering it cleared only its own
+  memo (and `send`, a given field, is kept). Now, while the walk looks and the runtime has
+  pasts kept (`Inputs::finding`), a step-ago copy of a `Recurrence` not yet given its past (a
+  copy itself never is) is not known yet: `E-PENDING`, kept in its memo only until the look
+  ends (`Inputs::waiting`, `forget_waiting`), taken as having a value by the check for empty
+  fields. The walk is made again while something waited and it gave new pasts, at most four
+  times, then once as the values are (so what waited, a page's parts, is walked too).
+- **The past was kept under another struct than the one read.** In the recompiling mode a
+  `seen` was registered under itself while reads went through its twin, made earlier; the
+  twin is now settled first in both modes (ev2-cost did it in the kept one only). And an
+  earlier value of a thing at the same named place (`apples` read through the page) finds
+  that thing's past by the place (`Inputs::past_places`; `Place::named`): it is the same
+  thing (book, Identity).
+
+**Generator** (`graph-codegen/src/events.rs`): `if c { if d { … } }` with nothing else is one
+`if c && d { … }` (an inner `if let P = s` is `matches!(s, P)`), and `!(a == b)` is `a != b`:
+an `EventOnChange` with a `match new` is one `if`, as `When` was. The timer 1.05 → 0.98, the
+alarm 1.18 → within its 1.15 ceiling; no ceiling raised.
+
+**Examples and book**: laid out (`cargo graph fmt`) where the rename left them unlaid; the
+notebooks' programs written again (`01_inputs` and `06_rows` had lost a `;`). `03_series`
+showed an id with `{m.new}` (an id has no `display`): `{m.new:?}`, and its page updates.
+`event_examples.mjs`' bell check follows the example (one `Ding` a press). The state
+chapter's watching page sends two `TooHot`s (`too_hot` and `heat`).
+
+**Cost**: thermostat steps a request 31 000 → 123 000 over 12 readings (1.4 million before);
+memory still grows with the readings (TODO.md).
+
+**Tests**: graph-compiler sections `events` (36), graph-html `all` (30), graph's
+`events_agree`, `event_examples`, `book_examples`, cargo-graph's `run`, `layout`,
+`targets_compare::ev_` and `examples` (20): all pass after merging events-v2 (question 95).
+Not run: the fast and slow tiers, the browser checks.
