@@ -601,8 +601,9 @@ fn a_value_not_known_is_in_a_union_its_set_lies_in() {
 fn a_text_with_holes_of_a_name_that_is_a_set() {
     // a name said to be a set and used as a value (an input of the notebook) is one value
     // of it: `[name]` is a list of one text, and is in `List`
-    assert_eq!(ty("name: Str;\ngreeting: f\"hi {name}\";", "greeting"), "Str");
-    assert_eq!(ty("n: Int32;\nw: [n, \"x\"];\ng: f\"{n}{w[1]}\";", "g"), "Str");
+    // the texts its written pieces say: "hi " and then any text
+    assert_eq!(ty("name: Str;\ngreeting: f\"hi {name}\";", "greeting"), "r\"hi (?s:.*)\"");
+    assert_eq!(ty("n: Int32;\nw: [n, \"x\"];\ng: f\"{n}{w[1]}\";", "g"), "r\"(?s:.*)x\"");
     assert_eq!(show("name: \"Ada\";\ngreeting: f\"hi {name}\";", "greeting"), "\"hi Ada\"");
 }
 
