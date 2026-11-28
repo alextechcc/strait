@@ -3352,7 +3352,7 @@ compiler's sections binary), then:
 - **Each crate's integration tests are one binary**, `tests/all/main.rs` with a module per
   former file (`git mv`; include paths one `../` deeper; the graph tests' `extern` paths name
   their module, `crate::book_rust::hypot`). The compiler's other test files joined
-  `tests/sections/`. 108 test binaries became 30.
+  `tests/sections/`. 108 test binaries (93 of them integration tests) became 27 (12).
 - **Two tiers.** A slow check is a test in a module named `slow` (in the file it belongs
   with), `#[ignore = "slow: the full tier"]`: the fast tier, `cargo test --workspace`, counts
   it as ignored; the full tier adds `cargo test --workspace -- --ignored slow::`, which runs
