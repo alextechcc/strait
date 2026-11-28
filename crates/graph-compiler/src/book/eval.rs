@@ -1197,17 +1197,6 @@ impl Ev {
         Ok(acc)
     }
 
-    /// The default module's rule, the prelude's `Sound`, when the prelude says one.
-    pub fn module_rule(&mut self) -> R<Option<Rc<StructV>>> {
-        let Some(i) = self.lib_by_name.get("Sound").copied() else {
-            return Ok(None);
-        };
-        Ok(match self.name_value(i)? {
-            V::Struct(sv) => Some(sv),
-            _ => None,
-        })
-    }
-
     /// Why the set an expression writes is empty, when it is and the expression shows why:
     /// two sides of `:` that each have a value and share none, or a division by zero. The
     /// expression is worked out again piece by piece, without failing, to find the piece.
@@ -2656,23 +2645,6 @@ impl Ev {
             group,
             copied: false,
         });
-        // the default module's rule (OPEN_QUESTIONS 70): every struct written in a file of
-        // the program (not in the prelude, which states the rule) is in the prelude's
-        // `Sound`, and so holds what it says of any member
-        if !in_library(env) {
-            if let Some(sound) = self.module_rule()? {
-                for p in &sound.pieces {
-                    if let Piece::Rule(r) = p {
-                        let had = pieces
-                            .iter()
-                            .any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r)));
-                        if !had {
-                            pieces.push(Piece::Rule(r.clone()));
-                        }
-                    }
-                }
-            }
-        }
         let made = StructV::new(pieces, None, &self.made);
         *made.place.borrow_mut() = copied_place;
         // a value the event runtime runs, one step ago: as it was then (`inputs.rs`)
@@ -3900,6 +3872,14 @@ impl Ev {
         // the set of the `len`s of every list is `Nat`
         if name == "len" && self.every_list(&v)?.is_some() {
             return Ok(V::Ty(range(Some(rat(0)), None, true)));
+        }
+        // a union's own field (the prelude's `Union`): its alternatives, in the order they are
+        // written, each the set itself, as a list's own fields are `first`, `rest` and `len`.
+        // Its other fields are read through the alternatives (below). A value not known whose
+        // set is a union is one of the alternatives, seen through them (`view`), and has no
+        // `any_of` of its own
+        if let (V::Union(alts), "any_of") = (&v, name) {
+            return Ok(self.make_list(alts.to_vec(), None));
         }
         if let Some(x) = self.library_value_field(&v, name, span)? {
             return Ok(x);

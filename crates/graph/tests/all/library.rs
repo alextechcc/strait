@@ -691,17 +691,17 @@ fn sets_of_numbers_are_tested_in_rust() {
     }
 }
 
-// ---------------------------------------------------------------- the default module's rule
+// ---------------------------------------------------------------- checked types
 
 mod checked_by_type {
     graph::graph! {
-        span: { lo: Int32, hi: Int32, type: lo <= hi, width: hi - lo };
+        span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi, width: hi - lo };
         export span;
     }
 }
 
-/// A struct type with a `type` (the default module's rule says it is `true`) refuses, at
-/// Rust's door, the inputs that make it `false`.
+/// A `Checked` struct type (the prelude's `Checked` says its `valid_if` is `true`) refuses,
+/// at Rust's door, the inputs that make it `false`.
 #[test]
 fn a_type_is_checked_at_the_door() {
     let g = checked_by_type::Span::new(checked_by_type::SpanInputs { lo: 2, hi: 9 }).expect("2 <= 9");

@@ -4653,3 +4653,46 @@ ROADMAP §5, first item (decided 2026-11-25, OPEN_QUESTIONS 84; DESIGN_TYPES §7
   would rewrite most of it, so only the new section was laid out with it.
 
 Tests run: graph-syntax (all), graph-compiler lib and `sections`, graph `book_examples`.
+
+## 2026-11-28 — Types as data, part 1: `Checked` for `Sound`, `Union`'s `any_of` (branch `types-1`)
+
+DESIGN_TYPES §2, §4, §5; ROADMAP §3–4.
+
+- **`Sound` and `module_rule` are gone** (`eval.rs`, `events.rs`'s `struct_of`): no rule is
+  given to every struct, and nothing is found by its name; `type` is an ordinary field name.
+  The prelude has `Checked: { valid_if: true };` in its place. Every `type: c` of the book, the
+  tests, the error corpus and the codegen targets is `Checked: { valid_if: c }`; html.graph and
+  notebook.graph write `type` (a field `type_` still loses its `_`, so programs that write it
+  are unchanged). The frozen names: `Sound` out; `Checked` and `Union` in.
+- **A check that does not hold says which** (`mod.rs`, `check_not_met`): when a field has two
+  statements, one an expression whose value is one value and the other a set with nothing in
+  common with it, the error names the definition that says the set, the condition with its
+  values, and the set: `` `t` is not `Checked`: its `valid_if`, `lo <= hi`, is `9 <= 2`, which
+  is false, but it needs to be in the set `true` ``, because `` `Checked` (prelude) says
+  `valid_if` is in the set `true` ``. Nothing in it reads a name: the definition is the one
+  whose statement holds the set's.
+- **Generated Rust** is as before: `Tags: Checked: { names: [Str; _], valid_if:
+  names.is_unique, … }` is a door test in `new` (`VALID_IF_EMPTY`) and a `const VALID_IF`,
+  as `type` was (`targets/unique.rs` renamed to match); the other targets are unchanged.
+- **`Union: { id, any_of: [_; _] }`** in the prelude, and a union's own field `any_of`
+  (`eval.rs`, `get_field_of`): its alternatives in order, each the set itself, as a list's own
+  fields are `first`, `rest`, `len`. `[a.id for a in Ev.any_of]` is `[OnClick, OnKey]`; a value
+  whose set is a union has none (`{ e: Ev, n: e.any_of }` does not build). Other fields are read
+  through the alternatives, as before.
+- **Stopped at OPEN_QUESTIONS 125**, raised here: making `:` read a type's `both` and `|` its
+  `either` needs decisions the design does not make (a `Range: { … }` is itself a `:` with a
+  type that writes `both`, whose `_ => never` would empty it; what the answer keeps of the
+  sides' checks; a union's `id`; pieces and `|` of values). Not built with it: the laws on
+  samples, `Span`/`Range` in the prelude, `Union` written by hand as a set. DESIGN_TYPES' `Range`
+  over `lo: _` does not build in a program today either (`_ <= _`: §4's comparison over sets).
+- **Ignored:** `s03_naming_the_value::a_value_that_holds_a_new_one_like_it_without_end_is_refused`.
+  `Sound`'s rule made `[a: Money, b: Money]` work out every field of `m`, which met `doubled`'s
+  cycle; without it the lazy read of `doubled` ends and the program builds (TODO.md, "Library
+  and compiler gaps").
+
+Book: Rules ("What a rule is about" for "The default module's rule"), Conditions (a named
+check), Either and both (new: `|` and `:` as `either` and `both`, a union's alternatives, a
+type's own operators decided and waiting), When a program does not build, The prelude, What a
+value already has, Waiting on an open question, HTML as values. Tests: graph-compiler
+`sections` (`s07_rules`: checked types, `type` an ordinary name; `s03_either_and_both`;
+`messages`), the error corpus, graph `unique_rust` and `library`.

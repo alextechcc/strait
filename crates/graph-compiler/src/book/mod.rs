@@ -478,7 +478,7 @@ impl Ev {
     ///
     /// A field written from another field that is empty is empty too, so the statements are
     /// followed back to a field none of whose own fields is the reason, and that field is the
-    /// one named. When a rule (the prelude's `Sound`, or the program's own) left it empty, the
+    /// one named. When a rule of the program left it empty, the
     /// rule is named, with the field's expression and its values; when it has several
     /// statements (one in each side of `:`, or in each piece), they are what leave nothing in
     /// common, and are named with their lines.
@@ -608,17 +608,73 @@ impl Ev {
                     }
                 }
             }
-            _ => {
-                let mut parts = Vec::new();
-                for (st, env) in &sts {
-                    let st = st.clone();
-                    let v = self.quiet_value(&st.right, env);
-                    parts.push((st, v));
+            _ => match self.check_not_met(&sts, &cur, path, at) {
+                Some(e) => e,
+                None => {
+                    let mut parts = Vec::new();
+                    for (st, env) in &sts {
+                        let st = st.clone();
+                        let v = self.quiet_value(&st.right, env);
+                        parts.push((st, v));
+                    }
+                    self.disagreeing_statements(&format!("`{path}.{cur}`"), &parts, at)
                 }
-                self.disagreeing_statements(&format!("`{path}.{cur}`"), &parts, at)
-            }
+            },
         };
         chain(e)
+    }
+
+    /// Two statements about a field, one an expression that works out to one value and the
+    /// other the set it must be in (`valid_if: lo <= hi`, and `Checked`'s `valid_if: true`):
+    /// the condition that does not hold, with its values put in, and the definition that
+    /// says the set (`` `t` is not `Checked`: its `valid_if`, `lo <= hi`, is `9 <= 2`, which is
+    /// false, but it needs to be in the set `true` ``). `None` for any other pair.
+    fn check_not_met(
+        &mut self,
+        sts: &[(Rc<graph_syntax::book::Statement>, val::Env)],
+        cur: &str,
+        path: &str,
+        at: proc_macro2::Span,
+    ) -> Option<Error> {
+        let [a, b] = sts else { return None };
+        for (expr, set) in [(a, b), (b, a)] {
+            let Some((w, Some(with), r)) = self.explain_parts(&expr.0.right, &expr.1) else {
+                continue;
+            };
+            let what = eval::quoted(&set.0.right);
+            let (Some(ve), Some(vs)) = (self.quiet_value(&expr.0.right, &expr.1), self.quiet_value(&set.0.right, &set.1)) else {
+                continue;
+            };
+            let saved = self.lenient;
+            self.lenient += 1;
+            let m = self.meet(ve, vs, proc_macro2::Span::call_site());
+            self.lenient = saved;
+            if !matches!(m, Ok(x) if x.is_never()) {
+                continue;
+            }
+            // the definition whose braces say the set, and where
+            let lib = eval::in_library(&set.1);
+            let sp = set.0.span;
+            let inside = |st: &graph_syntax::book::Statement| {
+                let (s0, s1, t0, t1) = (st.span.start(), st.span.end(), sp.start(), sp.end());
+                (s0.line, s0.column) <= (t0.line, t0.column) && (t1.line, t1.column) <= (s1.line, s1.column)
+            };
+            let owner = self.defs.iter().find(|d| {
+                d.lib == lib
+                    && d.sources.iter().any(|src| matches!(src, eval::Source::Stmt(st) if inside(st)))
+            });
+            let place = match lib {
+                true => "prelude".to_string(),
+                false => format!("line {}", sp.start().line),
+            };
+            let is = format!("its `{cur}`, `{w}`, is `{with}`, which is {r}, but it needs to be in the set {what}");
+            return Some(match owner {
+                Some(d) => Error::new("E-NEVER", at, format!("`{path}` is not `{}`: {is}", d.name))
+                    .with_because(format!("`{}` ({place}) says `{cur}` is in the set {what}", d.name)),
+                None => Error::new("E-NEVER", at, format!("`{path}` has no value: {is} ({place})")),
+            });
+        }
+        None
     }
 
     /// A field given to a struct whose rule says there is no member of its name (what the

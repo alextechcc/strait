@@ -18,6 +18,7 @@ mod s03_only;
 mod s03_names;
 mod s03_narrowing;
 mod s03_direction;
+mod s03_either_and_both;
 mod s04_data;
 mod s04_events_core;
 mod s04_lists;

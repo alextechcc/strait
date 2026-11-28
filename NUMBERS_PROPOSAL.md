@@ -353,8 +353,8 @@ for a calculator-like program as a struct of its own, not as numbers.
 - **Complex floats** are `C64: { re: F64, im: F64 }`, a struct beside the numbers, whose
   `mul` and `div` write out the plain formulas `num-complex` uses (`(ac - bd, ad + bc)`;
   division by `c² + d²`), so the two agree. `C32` likewise.
-- **Intervals** are not numbers: they are what is known about one. `Interval: { lo: Number,
-  hi: Number, type: lo <= hi }`, with exact ends, has `add`, `mul`, … written in the prelude
+- **Intervals** are not numbers: they are what is known about one. `Interval: Checked: { lo: Number,
+  hi: Number, valid_if: lo <= hi }`, with exact ends, has `add`, `mul`, … written in the prelude
   (the ends of a product are the least and greatest of the four products) and `contains`.
   This is set arithmetic, and a pleasing fit for a language of sets: the interval is the set
   `Number: >= lo: <= hi` carried as data. `F64Interval: { lo: F64, hi: F64 }` is the fast

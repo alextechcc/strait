@@ -11,11 +11,6 @@ What is not built because the book leaves a question open.
 - **The sum of an empty list** (`[].sum`): refused while compiling, 0 as the program runs, until
   this is decided.
 - **A pool of memory shared by several stores** ([The library](../library/README.md)).
-- **`Int`, `Nat` and the sized integers written in the prelude**, as
-  `Int: { value: Rational, type: value % 1 == 0 }`, and the prelude's rule that every
-  member's `type` is `true`: waiting on how a plain value has a `value` (OPEN_QUESTIONS,
-  "Decided 2026-11-22: types as data") and on a `for` over a set of names. Until then these
-  sets are provided by the compiler, in the canonical form of [Patterns](../getting-started/patterns.md).
 - **Operators the families have no word for** (OPEN_QUESTIONS 73): `and`, `or` and `not` read from fields, so that something other than
   Bools is a `Lattice`; texts and lists put one after another as a monoid; what an operator
   gives (`x: Add` says nothing of `x + x`); and `+` of temperatures in units with an offset,
@@ -24,3 +19,9 @@ What is not built because the book leaves a question open.
   OPEN_QUESTIONS 94): a map made from pairs whose keys may be anything is refused, so the
   definition written in a program does not build, and `OrderedMap` alone has no value. Every
   `OrderedMap` given its pairs is built.
+- **A type's own `both` and `either`** ([Either and both](../set-operations/either-and-both.md),
+  OPEN_QUESTIONS 125): when `:` reads a `both` a type writes rather than meeting field by
+  field (a `Range: { … }` is itself a `:` with such a type), what the answer keeps of the two
+  sides' checks, whether a union's `id` is `Union`'s, and whether only a type that stands for
+  a set of values is met by its own `both`. Until then `:` is field by field, `|` is a
+  `Union`, and `Ev is Union` is `false`. The prelude's `Span` and `Range` wait with it.

@@ -112,12 +112,11 @@ The TODO named three things to settle:
    **Recommendation:** keep it so, and add a lint (`W-READS-POSTLUDE`) when a program reads
    `main` or `postlude`. A scope the program cannot reach would be a second kind of scope;
    the struct already hides the postlude's parts. (Question 110.)
-2. **The `Sound` rule.** Today the evaluator finds the library's rule by its name `Sound`
-   (`eval.rs`, `module_rule`), which CLAUDE.md now forbids (no rule may depend on how a name
-   is spelt). **Recommendation:** say it on the include, where a reader sees it:
-   `include "main.graph" as main: Sound;` means each struct written in the file is narrowed
-   by `Sound`, and the evaluator reads the rule from there. One spelling for every file:
-   a library could say the same of its own files. (Question 111.)
+2. **The `Sound` rule.** The evaluator found the library's rule by its name `Sound`
+   (`eval.rs`, `module_rule`), which CLAUDE.md forbids. **Answered 2026-11-28 and built
+   (branch `types-1`):** there is no single module rule; `Sound` and `module_rule` are gone,
+   and a type that checks its values narrows the prelude's `Checked: { valid_if: true }`
+   (DESIGN_TYPES §4–5). (Question 111.)
 3. **Targets by included libraries.** The root does not change per target. What a program
    includes (`html.graph`) brings its own definitions and, later, its own passes: a library
    adds a pass by widening the postlude's list of passes (question 47's `^` rule, (b)).

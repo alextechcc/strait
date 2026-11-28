@@ -37,8 +37,9 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 3. Cleanups decided 2026-11-28
 
-- [~] Remove `Sound` and `module_rule` (branch `types-1`); `Checked: { valid_if: true }`; each `type: c` becomes
-  `Checked: { valid_if: c }` or `c: true` (DESIGN_TYPES §4–5).
+- [x] Remove `Sound` and `module_rule`; `Checked: { valid_if: true }`; each `type: c` becomes
+  `Checked: { valid_if: c }` or `c: true` (DESIGN_TYPES §4–5). Built on branch `types-1`
+  (commit e4cee3a).
 - [ ] The rename pass: every set's name completes "x is …" (TODO.md table: `Memoized`,
   `Recomputed`, `Memoization`, `Debounced`, `Throttled`, `Batched`, `TickRequest`, `Closed`,
   `Addable`, `Subtractable`, `Multipliable`, `Dividable`, `Modular`, `Negatable`,
@@ -53,11 +54,13 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 4. Types as data (DESIGN_TYPES §2–4)
 
-- [~] `Checked` (shared with §3's `Sound` removal; branch `types-1`).
-- [~] `|` reads `either`, `:` reads `both` (branch `types-1`); fallbacks `Union: { id, any_of }` and
+- [x] `Checked` (shared with §3's `Sound` removal): branch `types-1`, commit e4cee3a.
+- [~] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
   field-by-field agreement; `Union`'s rule that its other fields are the `either` over the
-  alternatives (`Ev.any_of`, `Ev.target`).
-- [ ] A type's own `both`/`either`, laws checked on samples; `Span`, `Range`.
+  alternatives (`Ev.any_of`, `Ev.target`). Built on `types-1` (878a3e8): `Union` and `Ev.any_of`; the
+  rest waits on OPEN_QUESTIONS 125 (raised there).
+- [ ] A type's own `both`/`either`, laws checked on samples; `Span`, `Range`: waiting on
+  OPEN_QUESTIONS 125.
 - [ ] Number sets in the prelude (`Within`, `Congruent`, `has`), `numset.rs` as the tested
   fast path.
 

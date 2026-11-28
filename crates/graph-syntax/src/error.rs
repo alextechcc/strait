@@ -5,12 +5,12 @@
 //! web notebook, `graph!`):
 //!
 //! ```text
-//! error[E-NEVER]: `t` is not `Sound`: its `type` is `lo <= hi`, that is `9 <= 2`, which is false
+//! error[E-NEVER]: `t` is not `Checked`: its `valid_if`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
 //!  --> shapes.graph:2:1
 //!   |
-//! 2 | t: Span & { lo: 9, hi: 2 };
-//!   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-//!   = because: `Sound` (prelude) says every member named `type` is `true`
+//! 2 | t: Span: { lo: 9, hi: 2 };
+//!   | ^
+//!   = because: `Checked` (prelude) says `valid_if` is in the set `true`
 //! ```
 //!
 //! - the headline, one sentence: which name or value, which rule or set it is not in, and the

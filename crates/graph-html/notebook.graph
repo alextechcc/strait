@@ -33,7 +33,7 @@ Svg:      { content_type: "image/svg+xml", value: Str };
 // ---- JSON ------------------------------------------------------------------------------
 // `(json: { of: v }).text` is `v` as JSON: a text, a number, a Bool, a list, or a struct
 // (its data fields, section 10, in the order of `fields`). An id is `null`. A `_` at the end
-// of a field's name is left out, for the names the language keeps for itself (`type_`).
+// of a field's name is left out, for the names the language keeps for itself (`min_`, `max_`).
 // A number that is not whole is written as the float nearest to it.
 
 json_text: { of: Str,
@@ -108,7 +108,7 @@ Plot: { spec: {},
 
 /// How Vega-Lite reads a list: numbers along a scale, texts as names.
 measure: { of: List,
-    type_: match of is [Str; _] { true => "nominal", false => "quantitative" },
+    type: match of is [Str; _] { true => "nominal", false => "quantitative" },
 };
 
 /// `y` against `x`, two lists as long as each other: a line. Copy it and write the fields
@@ -139,8 +139,8 @@ line_plot: {
         ] },
         encoding: {
             // (`^x` is the list: inside `encoding`, `x` is its own field)
-            x: { field: "x", type_: (measure: { of: ^x }).type_, title: x_title },
-            y: { field: "y", type_: (measure: { of: ^y }).type_, title: y_title },
+            x: { field: "x", type: (measure: { of: ^x }).type, title: x_title },
+            y: { field: "y", type: (measure: { of: ^y }).type, title: y_title },
         },
     },
     content_type: "application/vnd.vegalite.v5+json",
@@ -160,11 +160,11 @@ histogram: {
         encoding: {
             x: {
                 field: "x",
-                type_: "quantitative",
+                type: "quantitative",
                 bin:   { maxbins: bins },
                 title: x_title,
             },
-            y: { aggregate: "count", type_: "quantitative", title: y_title },
+            y: { aggregate: "count", type: "quantitative", title: y_title },
         },
     },
     content_type: "application/vnd.vegalite.v5+json",

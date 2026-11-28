@@ -1194,17 +1194,9 @@ fn value_of_data(ev: &mut Ev, d: &Data) -> V {
     }
 }
 
-/// A struct of given fields, a value of the program as one written in it is (in the library's
-/// `Sound`, so it has the fields every value has: `repr`, `eq`, …).
+/// A struct of given fields, a value of the program as one written in it is.
 fn struct_of(ev: &mut Ev, fields: Vec<(String, V)>) -> V {
-    let mut pieces: Vec<Piece> = fields.into_iter().map(|(name, val)| Piece::Given { name, val }).collect();
-    if let Ok(Some(sound)) = ev.module_rule() {
-        for p in &sound.pieces {
-            if let Piece::Rule(r) = p {
-                pieces.push(Piece::Rule(r.clone()));
-            }
-        }
-    }
+    let pieces: Vec<Piece> = fields.into_iter().map(|(name, val)| Piece::Given { name, val }).collect();
     V::Struct(StructV::new(pieces, None, &ev.made))
 }
 

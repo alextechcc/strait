@@ -7,28 +7,29 @@ write instead. Every error is told the same way, by `cargo graph lint`, by the R
 notebook and by `graph!` in Rust:
 
 - **the headline**, one sentence: which name or value has no value, which set or rule it is
-  not in (by name: the prelude's `Sound`, a struct's condition, `Int8`, a rule of the
+  not in (by name: the prelude's `Checked`, a struct's condition, `Int8`, a rule of the
   program), and the expression that decided it, written again with its values put in;
 - **where**: the file, line and column, and the line with a caret under the place;
 - **`because:`** the steps that led there, each on a line of its own: the field the emptiness
   started at, what a set of the library is;
 - **`help:`** what to write instead, when there is something obvious.
 
-A type whose `type` works out to `false` ([Rules](../for/rules.md)) names the rule it is not
-in, and the values that made it false:
+A checked type whose `valid_if` works out to `false` ([Conditions](../set-operations/conditions.md))
+names the definition that says it must be `true`, the condition, and the values that made it
+false:
 
 ```graph
-Span: { lo: Int32, hi: Int32, type: lo <= hi };
+Span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi };
 t:    Span: { lo: 9, hi: 2 };
 ```
 
 ```text
-error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
+error[E-NEVER]: `t` is not `Checked`: its `valid_if`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
  --> shapes.graph:2:1
   |
 2 | t:    Span: { lo: 9, hi: 2 };
   | ^
-  = because: `Sound` (prelude) says every member named `type` is in the set `true`
+  = because: `Checked` (prelude) says `valid_if` is in the set `true`
 ```
 
 A condition is told the same way: `used <= limit: true`, with `used` 12 and `limit` 10, gives

@@ -27,7 +27,8 @@ br:   VoidElement: { element: "br" };
   Anything else in a `body` (a `Bool`, an id, a struct that is not `Html`) does not build.
 - **Every other field is an attribute.** Its name is the attribute's with `_` for `-`, so
   `hx_post` is `hx-post` and `data_id` is `data-id`. A `_` at the end is left out, for the
-  names the language or the library keeps: `type_` (a struct's `type` is its check), `for_`, `min_`, `max_`. An attribute that is
+  names the language or the library keeps: `for_`, `min_`, `max_` (`type` is an ordinary
+  name, and `type_` is the same attribute). An attribute that is
   `true` is written alone (`disabled`), one that is `false` is left out, and a number is
   written as it is.
 - **Nobody escapes anything.** A text is escaped where it is written out, whether it is

@@ -921,21 +921,47 @@ export UInt32 = u32;
 export UInt64 = u64;
 export Bool = bool;
 
-// ------------------------------------------------------------------ the default module's rule
+// ------------------------------------------------------------------ checked types
 
-// Every struct written in a file of the program is in this rule, the default module's
-// (OPEN_QUESTIONS 70): any member of it named `type` is `true`. So a struct type written with
-// a `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`) holds only the structs whose
-// `type` works out to `true`, at whatever depth they are written. A plain value (a number,
-// a text, a Bool, an id) is not a struct, and is not given the rule; a struct with no `type`
-// has nothing for it to say.
-/// The default module's rule: a struct's `type` is `true`.
+// A type that checks its values says so by narrowing `Checked`: its `valid_if` is a Bool
+// worked out from the other fields, and `Checked` says it is `true`. A struct whose
+// `valid_if` works out to `false` has a field with no value, so it is empty and does not
+// build; given from outside, the condition is a test at the door (Rust's `new` refuses the
+// values that make it `false`). Two `Checked` pieces meeting have two copies of `valid_if`,
+// which must agree, so both must be `true`: a checked type built on another keeps both
+// checks. A condition nobody reads is written in the braces instead, `lo <= hi: true`.
+/// A struct whose `valid_if` is `true`: a type narrows it with the condition its values
+/// meet, `Checked: { valid_if: lo <= hi }`.
 ///
 /// ```
-/// ({ type: true }) is Sound
-/// ({ a: 1 }) is Sound
+/// Between: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi };
+/// (Between: { lo: 2, hi: 9 }).valid_if
+/// (Between: { lo: 2, hi: 9 }) is Checked
 /// ```
-Sound: { k: true for k in r"type" };
+Checked: { valid_if: true };
+
+// ------------------------------------------------------------------ unions
+
+// `a | b` is the set of what is in either (the book's Set operations, "Either and both"):
+// when neither side says how its values combine with `|`, it is a `Union` of the two. A
+// union's own field is `any_of`, its alternatives in the order they are written, each the set
+// itself (a value nobody narrowed is its set), as a list's own fields are `first`, `rest` and
+// `len`. Any other field of a union is that field of each alternative, together: `Ev.target`
+// is every alternative's `target`. (That reading is the evaluator's, through the
+// alternatives; the statement that says it of `Union` is not written yet, and neither is
+// `Union: { any_of: [a, b] }` written by hand standing for the set `a | b`: OPEN_QUESTIONS
+// 125.) `any_of`, not `one_of`: a value may be in more than one alternative, and `match`
+// gives it to the first arm that holds it.
+/// A set that is one of several, `a | b`: `any_of` lists the alternatives, in order.
+///
+/// ```
+/// OnClick: { id, target: Str };
+/// OnKey:   { id, target: Str, key: Str };
+/// Ev:      OnClick | OnKey;
+/// Ev.any_of
+/// [a.id for a in Ev.any_of]
+/// ```
+Union: { id, any_of: [_; _] };
 
 // ------------------------------------------------------------------ lists (section 10)
 

@@ -6585,6 +6585,103 @@ fast path.
 
 ---
 
+## 125. A type's own `both` and `either`: when `:` and `|` read them, and what they give (raised 2026-11-28 on branch `types-1`; decided the same day as recommended: A (b), B (a) with C (a), D (a), E (b))
+
+**What it is.** Question 124 (I, decided (a)) says the core's meaning of `:` is field-by-field
+agreement, and that a `both` a type writes decides instead, "as `+` reads `add`"; `|` reads
+`either`, falling back to `Union: { id, any_of: [a, b] }`. Building it on DESIGN_TYPES.md's own
+example shows five things the design does not say. Nothing of a type's own `both` or
+`either` is built until they are settled; `Union`'s `any_of` is (`Ev.any_of` is `[OnClick,
+OnKey]`), and `:` and `|` keep their meaning of today.
+
+```graph
+Span:  { lo: _, hi: _,
+         both: { left: _, right: _, value: match [left, right] {
+             [a: Span, b: Span] => Span: { lo: [a.lo, b.lo].max, hi: [a.hi, b.hi].min },
+             _                  => never,
+         } } };
+Range: Span: Checked: { valid_if: lo <= hi };
+
+w: Range: { lo: 0, hi: 10 };    // (A) itself a `:` with a type that writes `both`
+w: Range: { lo: 5, hi: 20 };    // (E) two statements, not a `:`
+```
+
+**A. A type's `both` that has no value for the pair.** `Range: { lo: 0, hi: 10 }` is a `:`
+whose left side writes `both` (through `Span`). The braces are not a `Span` (they have no
+`both`), so `Span`'s `both` takes the arm `_ => never`. For `+`, `never` from one side lets
+the other side answer, and when neither does the pair has no value (book, Operators). Read
+the same way, every `Range: { … }` is empty: no range could be made.
+
+- (a) As `+`: the pair is empty. A type that writes `both` must then also say how it meets
+  the braces that make its values, which every such type would write the same way.
+- (b) `never` from a type's `both` means "not a pair this type knows": the other side's
+  `both` is asked, and then the core's field-by-field agreement decides. `Range: { lo: 0,
+  hi: 10 }` is made as today; two spans meet by `Span`'s `both`.
+- (c) The core asks a type's `both` only when both sides are values of the type (`left is
+  T` and `right is T` for the type `T` that writes it), and meets anything else field by
+  field. The same as (b) for `Span` as written, but decided by the core, not by the arms.
+
+**B. A type's `both` given a set.** `Range` is itself a `Span` (its `lo` and `hi` are their
+sets, `_`), so `x: Range: s` with `s` a span value takes the arm `[a: Span, b: Span]` with
+`a.lo` the set `_`, and `[a.lo, b.lo].max` has no value (`_` has no `cmp`). (a) A type's
+`both` is asked of any two sides, and its arms say what they know (here: only spans whose ends
+are numbers, `[a: Span: { lo: Number, hi: Number }, …]`). (b) The core asks it only of two
+values (every field narrowed to one member), and meets a type with a value field by field.
+
+**C. What a type's `both` gives.** The answer cannot also be met field by field with the two
+sides (`lo` would be both 5 and 0), so it replaces them. `Span: { lo: …, hi: … }` is then a
+plain span: `Range`'s check is lost, and `w` met from `{ 0, 10 }` and `{ 15, 20 }` is the
+span `{ lo: 15, hi: 10 }`, not empty as DESIGN_TYPES says. Copying keeps a value's kind and
+its checks (`{ ..a, lo: 15 }` of a checked `a` with `hi` 10 is refused, `` `valid_if`, `lo <=
+hi`, is `15 <= 10` ``), so (a) the prelude's `both` is written `{ ..a, lo: …, hi: … }` (the
+left side's kind; when the right side has checks of its own, `..b` too); (b) the core meets the
+answer with the definitions the sides narrow, without their values (a notion the language
+does not have: a type and a value are one thing); (c) each checked kind writes its own `both`.
+
+**D. `Union`'s `id`.** `Union: { id, any_of }` gives every union the id of `Union`, so that
+`Ev is Union` holds; and the prelude is to say that every other field of a union is the
+`either` of that field over the alternatives. `id` is both: `Ev.id` is today the alternatives'
+ids (`OnClick.id | OnKey.id`), and cannot also be `Union`'s. (a) `id` is the kind's: the
+statement is about every field but `any_of` and `id`, `Ev is Union` holds, and the kinds are
+`[a.id for a in Ev.any_of]`. (b) No `id`: `Union: { any_of: [_; _] }`, and `x is Union` asks
+only for an `any_of` (any struct with such a field is then a union). As built: `Ev.id` reads
+through the alternatives, so `Ev is Union` is `false`.
+
+**E. Two statements, and `|` of values.** `w: Range: { … }; w: Range: { … };` is two
+statements about `w`, which today must agree (two values that differ leave `w` empty: book,
+When a program does not build); the design's example meets them with `Span`'s `both`. So a
+type's `both` would decide for pieces as well as for `:`. Likewise a type's `either`
+changes what `|` of two of its values means: `x: s1 | s2` is today "`x` is `s1` or `s2`"
+(a set of two spans); with `Span`'s `either` it is the one span covering both. That is what
+the opt-in is for (a span stands for the numbers between its ends), but it is the reading of
+question 124 H, "a struct that writes `has` stands for the set of values it holds", which
+`Span` does not write. (a) A type's `both` and `either` decide for pieces and for `|` too,
+whatever else it writes. (b) Only a type that writes `has` (124 H) is met and joined by its
+own `both` and `either`: a plain `Span` is data, `Within: Span: { has: … }` is a set of
+numbers. Also: `Union: { any_of: [a, b] }` written by hand (what `Span`'s `either` gives for
+a gap) is the set `a | b` only under such a reading.
+
+**What other languages do.** CUE has one lattice of types and values with `&` as the meet,
+fixed by the language: no type writes its own. Prolog's attributed variables call a
+library's `attr_unify_hook` only when two variables both carrying its attribute are unified
+(A (c)'s "both sides are the type's"); unifying with an unattributed term is ordinary
+unification. CLP(FD) keeps domains as a separate attribute of a variable, not as the
+variable's value. CRDTs (and Bloom^L) define `merge` only between two states of the same
+type, and a lattice type's values are always of that type (no "type" side to meet).
+
+**Recommendation.** A (b): the arms of a type's `both` say which pairs it knows, `never`
+hands the pair to the other side and then to field-by-field agreement, as `+` hands it to the
+other side; the core adds only "and last, field by field". B (a), with C (a): `Span`'s
+`both` written with `{ ..a, … }` for spans with numbers for ends; nothing new in the core.
+D (a). E (b): a type's own `both`/`either` decide for the values of a type that writes `has`
+(it stands for a set, so meeting two of them is meeting the sets); every other struct is data,
+met field by field and joined into a `Union`. That ties this question to the number sets of
+DESIGN_TYPES §3 (`Within`, `Congruent`), which are the types that need it, and leaves plain
+data alone. The laws (idempotent, commutative, associative, `either` exact) then belong to the
+family of such types, tried on a structure's `samples` as `holds` tries the others.
+
+---
+
 ## Decided 2026-11-28: programs as data (the designer took every recommendation)
 
 The "Programs as Data" design (DESIGN_TYPES.md) and its questions, all as recommended:

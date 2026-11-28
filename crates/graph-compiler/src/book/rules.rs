@@ -198,7 +198,7 @@ impl Ev {
 }
 
 /// What a rule that left a field empty is said with (`note_rule_refusal`): the rule, by
-/// name (`` `Sound` ``) where it has one; what it says; the set it needs the field in; and
+/// name (`` `Deep` ``) where it has one; what it says; the set it needs the field in; and
 /// the value the field had without it, when that is one value.
 #[derive(Clone)]
 pub(crate) struct RuleRefusal {

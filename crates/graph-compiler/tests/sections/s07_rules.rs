@@ -119,48 +119,63 @@ fn a_rule_used_for_every_value_deep() {
     shows(&format!("{src}t: ({{ a: {{ ok: true }}, b: {{ c: {{ ok: false }} }} }}) is Checked;"), "t", "false");
 }
 
-// ---------------------------------------------------------------- the default module's rule
+// ---------------------------------------------------------------- checked types (no module rule)
 
-const SPAN: &str = "Span: { lo: Int32, hi: Int32, type: lo <= hi };\n";
+const SPAN: &str = "Span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi };\n";
 
 #[test]
-fn a_struct_type_is_checked_by_its_type() {
-    // every struct written in the program is in the prelude's `Sound`: its `type` is `true`
+fn a_struct_type_is_checked_by_its_valid_if() {
+    // the prelude's `Checked` says `valid_if` is `true`; a type narrows it with its condition
     shows(&format!("{SPAN}s: Span: {{ lo: 2, hi: 9 }};"), "s.hi", "9");
+    shows(&format!("{SPAN}s: Span: {{ lo: 2, hi: 9 }};"), "s.valid_if", "true");
     let e = source(&format!("{SPAN}t: Span: {{ lo: 9, hi: 2 }};"))
         .evaluate()
         .err()
         .expect("does not build");
-    assert!(e.message.contains("`t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false"), "{e}");
+    assert!(e.message.contains("`lo <= hi`"), "{e}");
+    assert!(e.message.contains("`9 <= 2`, which is false"), "{e}");
+    assert!(!e.message.contains("Sound"), "{e}");
 }
 
 #[test]
-fn the_rule_reaches_structs_at_any_depth() {
+fn a_checked_struct_is_checked_at_any_depth() {
     does_not_build(&format!("{SPAN}w: {{ inner: {{ s: Span: {{ lo: 9, hi: 2 }} }} }};"));
     does_not_build(&format!("{SPAN}xs: [Span: {{ lo: 1, hi: 2 }}, Span: {{ lo: 9, hi: 2 }}];"));
     shows(&format!("{SPAN}w: {{ inner: {{ s: Span: {{ lo: 1, hi: 2 }} }} }};"), "w.inner.s.lo", "1");
 }
 
 #[test]
-fn is_tests_the_type() {
-    // a struct pattern asks for the fields it names, `type` among them: a struct made from
-    // `Span` has it; one written without it does not
+fn is_tests_the_check() {
+    // a struct pattern asks for the fields it names, `valid_if` among them: a struct made
+    // from `Span` has it; one written without it does not
     let src = format!("{SPAN}yes: (Span: {{ lo: 1, hi: 2 }}) is Span;\nno: ({{ lo: 1, hi: 2 }}) is Span;");
     shows(&src, "yes", "true");
     shows(&src, "no", "false");
 }
 
 #[test]
-fn plain_values_and_structs_without_type_are_untouched() {
-    shows("a: 3;", "a", "3");
-    shows("p: { x: 1 };", "p.x", "1");
-    // a misspelt field is still an error: the rule is about `type` only
-    fails("p: { x: 1 };\nq: p.y;", "q");
+fn a_checked_type_built_on_another_keeps_both_checks() {
+    // two `Checked` pieces have two copies of `valid_if`, which must agree: both `true`
+    let src = format!("{SPAN}Small: Span: Checked: {{ valid_if: hi - lo <= 10 }};\n");
+    shows(&format!("{src}s: Small: {{ lo: 2, hi: 9 }};"), "s.valid_if", "true");
+    does_not_build(&format!("{src}s: Small: {{ lo: 9, hi: 2 }};"));
+    does_not_build(&format!("{src}s: Small: {{ lo: 0, hi: 20 }};"));
 }
 
 #[test]
-fn the_rule_is_written_in_the_prelude() {
-    holds("ok: ({ type: true }) is Sound;", "ok");
-    // a struct written with a `type` that is false is itself refused
-    does_not_build("ok: ({ type: false }) is Sound;");
+fn type_is_an_ordinary_name() {
+    // no rule is about the spelling `type` (DESIGN_TYPES §5): a field so named is any value
+    shows("s: { type: false };", "s.type", "false");
+    shows("s: { type: 1 };", "s.type", "1");
+    shows("ok: ({ valid_if: true }) is Checked;", "ok", "true");
+    shows("ok: ({ valid_if: false }) is Checked;", "ok", "false");
 }
+
+#[test]
+fn plain_values_and_structs_without_type_are_untouched() {
+    shows("a: 3;", "a", "3");
+    shows("p: { x: 1 };", "p.x", "1");
+    // a misspelt field is an error
+    fails("p: { x: 1 };\nq: p.y;", "q");
+}
+
