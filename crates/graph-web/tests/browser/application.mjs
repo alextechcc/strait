@@ -257,15 +257,16 @@ note: When: { condition: sensor.high, send: Log: { to: logger, text: "high" } };
   await page.locator("#evkinds .ev-kind", { hasText: "Samples" }).click();
   check(await page.locator("#evkinds .ev-kind.on").innerText() === "Samples" && await page.locator("#evfields .vfield").count() >= 2, `${label}: picking a kind shows a form of its fields`);
   const fields = page.locator("#evfields");
-  const toNow = await fields.locator('.vfield[data-f="to"] select').first().evaluate(s => s.options[s.selectedIndex]?.textContent || "").catch(() => "");
+  // (one input takes it: shown as it is, not a choice)
+  const toNow = await fields.locator('.vfield[data-f="to"]').first().evaluate(f => { const s = f.querySelector("select"); return s ? s.options[s.selectedIndex]?.textContent || "" : f.innerText; }).catch(() => "");
   check(/adc/.test(toNow), `${label}: a Samples goes to the adc topic it is declared for, unless told otherwise (${toNow})`);
   for (const v of ["1", "2", "3"]) {
     const add = fields.locator(".vrow.vnew input.vnum").first();
     await add.fill(v); await add.press("Tab"); await page.waitForTimeout(200);
   }
-  // Enter sends
-  await fields.locator(".vrow input.vnum").first().press("Enter");
-  check(await until(async () => await page.locator("#evlog .ev-row").count() === 1, 60000), `${label}: Enter sends`);
+  // Ctrl+Enter sends from anywhere (Enter in a list's row goes to the next row)
+  await fields.locator(".vrow input.vnum").first().press("Control+Enter");
+  check(await until(async () => await page.locator("#evlog .ev-row").count() === 1, 60000), `${label}: Ctrl+Enter sends`);
   for (let k = 1; k < 4; k++) { await page.click("#evsend"); await until(async () => await page.locator("#evlog .ev-row").count() === k + 1, 60000); }
   check(await until(async () => /^4 sent/.test(await page.locator("#evsub").innerText())), `${label}: each event sent, counted (${await page.locator("#evsub").innerText()})`);
   const order = await page.locator("#evlog .ev-row").evaluateAll(rs => rs.map(r => r.dataset.k).join());
