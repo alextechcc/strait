@@ -670,6 +670,7 @@ impl App {
                     }
                     if let Some(ins) = ev.ins.as_mut() {
                         ins.pasts.clear();
+                        ins.was_given.clear();
                         ins.past_places.clear();
                     }
                     ev.vol_new_round();

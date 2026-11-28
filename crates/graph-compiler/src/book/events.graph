@@ -88,7 +88,7 @@ EventHandler: h: {
     // a value step by step over `steps`, as a `Recurrence` is: `history[1]` is the thing one
     // step ago (written here rather than narrowing `Recurrence`: walked for its rate above,
     // a narrowing of it is not built yet, TODO "a walk of a Recurrence's narrowing")
-    history:  [{ ..h, steps: ^steps[k..] } for k in 0..steps.len + 1],
+    history:  [h, ..match steps { [] => [], _ => ({ ..h, steps: ^steps[1..] }).history }],
 };
 
 // ---- watching a value

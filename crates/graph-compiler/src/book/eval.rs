@@ -3241,7 +3241,13 @@ impl Ev {
                 return Err(e);
             }
         };
-        let v = if again {
+        // (a list whose first members are known, asked again (`history` of a copy of the value it
+        // is a field of: `[s, ..rest]`): those members are known, the rest is what its
+        // statements say)
+        let keep_known = again && matches!(&v, V::List(l) if !l.items.is_empty() && l.tail.is_some());
+        let v = if keep_known {
+            v
+        } else if again {
             match self.self_call(sv, f, &keys, &v, span)? {
                 Some(x) => x,
                 None => {
@@ -3866,6 +3872,11 @@ impl Ev {
     }
 
     fn get_field_of(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // a field of any value is any value (the members of the rest of a list asked again
+        // while it is worked out, `[s, .._]`, and their fields)
+        if matches!(v, V::Any) {
+            return Ok(V::Any);
+        }
         // a field of `None` is `None` (OPEN_QUESTIONS 54): `a.b.c` is `None` as soon as one
         // step is. The fields the library gives every value (`repr`, `graph`, the
         // operators) are its own still

@@ -78,6 +78,9 @@ pub struct Inputs {
     /// The fields whose answer, while the runtime looked, was that they wait for it
     /// (`PENDING`): worked out again once it has looked (`forget_waiting`).
     pub waiting: Vec<(std::rc::Weak<StructV>, String)>,
+    /// The values one step ago the runtime made (`as_it_was`), by address, with the fields
+    /// given them as they were: a copy of one is a copy of it as written.
+    pub was_given: HashMap<usize, Rc<std::collections::BTreeSet<String>>>,
 }
 
 impl Inputs {
@@ -220,10 +223,9 @@ impl Ev {
                 let b = self.cx.d_bool.clone();
                 let z = self.cx.const_term(Value::int(0));
                 let some = self.cx.term(crate::cx::Term::Prim(crate::cx::Op::Lt, vec![z, lt]), b);
-                // (what it hears, where that is worked out: not for a copy of it, one step ago,
-                // nor while only the set a field says is asked)
-                let copy = sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }));
-                let hears = if copy || self.declare > 0 || self.residual > 0 || self.over_set > 0 { None } else { self.hearing(sv).ok() };
+                // (what it hears, where that is worked out: not while only the set a field
+                // says is asked)
+                let hears = if self.declare > 0 { None } else { self.hearing(sv).ok() };
                 let member = match hears {
                     Some(hears) if !super::events::watches(self, &hears)? => self.meet(member, hears, Span::call_site())?,
                     _ => member,
@@ -260,15 +262,10 @@ impl Ev {
 
     /// The `received` of a value made with `EventHandler`, when nothing narrows it to a list
     /// (`said`, a set of lists): its members are what the thing hears. As an input, it takes
-    /// those events and no others. (Not for a copy of it, one step ago, nor where what it hears
-    /// is not worked out in full; nor for a thing that watches values, whose `Changed`s change
-    /// as it runs.)
+    /// those events and no others. (Not for a thing that watches values, whose `Changed`s
+    /// change as it runs.)
     pub(crate) fn received_field(&mut self, sv: &Rc<StructV>, f: &str, said: V) -> R<V> {
         if f != "received" || !matches!(said, V::ListSet(_)) || !self.handles_events(sv) {
-            return Ok(said);
-        }
-        let copy = sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }));
-        if copy || self.declare > 0 || self.residual > 0 || self.over_set > 0 {
             return Ok(said);
         }
         let Ok(hears) = self.hearing(sv) else { return Ok(said) };
@@ -321,6 +318,31 @@ impl Ev {
     /// looks): what reads it (one step ago of a thing, worked out when a list holding it is
     /// checked for empty members) is worked out again once the walk has reached it.
     pub fn as_it_was(&mut self, made: &Rc<StructV>, copied: &Rc<StructV>, written: &std::collections::BTreeSet<String>) -> R<Option<V>> {
+        // A copy of a value one step ago (`history` written step by step: the value two steps
+        // ago is a copy of the one one step ago) is a copy of that value as written: the fields
+        // it was given as they were are not copied with it.
+        let given = self.ins.as_ref().and_then(|i| i.was_given.get(&(Rc::as_ptr(copied) as usize)).cloned());
+        let Some(names) = given else { return self.as_it_was_of(made, copied, written) };
+        let mut pieces = Vec::new();
+        for p in &made.pieces {
+            match p {
+                Piece::Lit { lit, skip, env, group, copied: c } if names.iter().all(|n| skip.contains(n)) && !names.is_empty() => {
+                    let s2: std::collections::BTreeSet<String> = skip.iter().filter(|n| !names.contains(*n)).cloned().collect();
+                    pieces.push(Piece::Lit { lit: lit.clone(), skip: Rc::new(s2), env: env.clone(), group: group.clone(), copied: *c });
+                }
+                Piece::Given { name, .. } if names.contains(name) && !written.contains(name) => {}
+                other => pieces.push(other.clone()),
+            }
+        }
+        let plain = StructV::new(pieces, None, &self.made);
+        *plain.place.borrow_mut() = made.place.borrow().clone();
+        match self.as_it_was_of(&plain, copied, written)? {
+            Some(v) => Ok(Some(v)),
+            None => Ok(Some(V::Struct(plain))),
+        }
+    }
+
+    fn as_it_was_of(&mut self, made: &Rc<StructV>, copied: &Rc<StructV>, written: &std::collections::BTreeSet<String>) -> R<Option<V>> {
         let Some(ins) = &self.ins else { return Ok(None) };
         let by_place = || {
             let place = copied.place.borrow();
@@ -372,6 +394,9 @@ impl Ev {
         }
         let was = StructV::new(pieces, None, &self.made);
         *was.place.borrow_mut() = made.place.borrow().clone();
+        if let Some(ins) = self.ins.as_mut() {
+            ins.was_given.insert(Rc::as_ptr(&was) as usize, Rc::new(names));
+        }
         Ok(Some(V::Struct(was)))
     }
 }
