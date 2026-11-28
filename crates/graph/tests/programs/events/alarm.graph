@@ -1,14 +1,14 @@
-Reading: { id, value: Float64 };
+Reading: { id, value: F64 };
 ExpFilter: Series: {
-    smoothing: Float64,
-    initial:   Float64,
+    smoothing: F64,
+    initial:   F64,
     value: match steps {
         []      => initial,
         [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2.float, initial: 20.float };
+room:    ExpFilter: { steps: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;

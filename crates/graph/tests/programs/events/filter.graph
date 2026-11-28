@@ -1,14 +1,14 @@
-Reading: { id, value: Float64 };
+Reading: { id, value: F64 };
 ExpFilter: Series: {
-    smoothing: Float64,
-    initial:   Float64,
+    smoothing: F64,
+    initial:   F64,
     value: match steps {
         []      => initial,
         [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2.float, initial: 20.float };
+room:    ExpFilter: { steps: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
-check: (ExpFilter: { smoothing: 0.5.float, initial: 0.float, steps: [Reading: { value: 1.float }, Reading: { value: 1.float }] }).value;
-check: 0.75.float;
+check: (ExpFilter: { smoothing: 0.5f64, initial: 0f64, steps: [Reading: { value: 1f64 }, Reading: { value: 1f64 }] }).value;
+check: 0.75f64;

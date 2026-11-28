@@ -179,7 +179,7 @@ fn narrowed_in(e: &ast::Expr, out: &mut HashSet<String>) {
 
 /// The library's names of sets of values (not values).
 const LIB_SETS: &[&str] = &[
-    "Str", "Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64", "Bool", "List", "Numeric", "Rational", "Event", "Entity", "Id", "Address",
+    "Str", "Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64", "F64", "F32", "Number", "Bool", "List", "Numeric", "Rational", "Event", "Entity", "Id", "Address",
 ];
 
 impl<'a> Model<'a> {
@@ -248,7 +248,7 @@ impl<'a> Model<'a> {
                 if is_lib && m.user.contains_key(name) {
                     continue;
                 }
-                if m.tag_of.contains_key(name) || m.kind_of.contains_key(name) || m.outside_of.contains_key(name) || m.topic_of.contains_key(name) {
+                if m.tag_of.contains_key(name) || m.kind_of.contains_key(name) || m.outside_of.contains_key(name) || m.topic_of.contains_key(name) || (is_lib && LIB_SETS.contains(&name)) {
                     continue;
                 }
                 match &st.right.kind {
@@ -1058,6 +1058,9 @@ impl<'a> L<'a> {
         if name == "None" && !m.user.contains_key("None") {
             return Ok(V::NoneV);
         }
+        if LIB_SETS.contains(&name) && !m.user.contains_key(name) {
+            return Ok(V::Set);
+        }
         if let Some(&t) = m.tag_of.get(name) {
             return Ok(V::Tag(t));
         }
@@ -1111,6 +1114,11 @@ impl<'a> L<'a> {
         use ast::ExprKind as K;
         match &e.kind {
             K::Number(n) => {
+                // `0.2f64`: the `F64` nearest the number written (Rust's own reading of it)
+                if n.suffix.as_ref().is_some_and(|s| s.name == "f64") {
+                    let v: f64 = n.text.replace('_', "").parse().or_else(|_| not_built("a float"))?;
+                    return Ok(V::Float(v, None));
+                }
                 if n.suffix.is_some() {
                     return not_built(format!("the number `{}`", n.written()));
                 }
@@ -1122,7 +1130,7 @@ impl<'a> L<'a> {
             K::Outer { name, up } => self.lookup(&name.name, *up, env),
             K::Any | K::Repeat { .. } => Ok(V::Set),
             K::Field { base, name } => {
-                if name.name == "float" {
+                if name.name == "f64" {
                     if let K::Number(n) = &base.kind {
                         let v: f64 = n.text.replace('_', "").parse().or_else(|_| not_built("a float"))?;
                         return Ok(V::Float(v, None));
@@ -2161,7 +2169,7 @@ impl<'a> L<'a> {
                 "Str" => Some(Ty::Str),
                 "Int32" => Some(Ty::I32),
                 "Int64" | "Int" => Some(Ty::I64),
-                "Float64" => Some(Ty::F64),
+                "F64" => Some(Ty::F64),
                 "Bool" => Some(Ty::Bool),
                 "Entity" => {
                     self.entity_used.set(true);

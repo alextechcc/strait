@@ -101,9 +101,9 @@ impl<GA: Debug, TA: Debug, GI, TI, GO: Debug, TO: Debug> Three<'_, GA, TA, GI, T
     }
 }
 
-/// Two values as the language writes them: a `Float64` as the number it is.
+/// Two values as the language writes them: an `F64` (`29.6f64`) as the number it is.
 fn same_value(a: &str, b: &str) -> bool {
-    let num = |s: &str| s.trim_end_matches(".float").parse::<f64>().ok();
+    let num = |s: &str| s.trim_end_matches("f64").parse::<f64>().ok();
     match (num(a), num(b)) {
         (Some(x), Some(y)) => x == y || (x.is_nan() && y.is_nan()),
         _ => a == b,
@@ -233,7 +233,7 @@ mod filter {
                 gen: self::In::Kitchen(self::Reading { value: v }),
                 target: target::In::Kitchen(target::Reading { value: v }),
                 input: "kitchen",
-                text: format!("Reading: {{ value: {v:?}.float }}"),
+                text: format!("Reading: {{ value: {v:?}f64 }}"),
             })
             .collect();
         three.run(steps);
@@ -419,7 +419,7 @@ mod alarm {
             gen: self::In::Kitchen(self::Reading { value: v }),
             target: target::In::Kitchen(target::Reading { value: v }),
             input: "kitchen",
-            text: format!("Reading: {{ value: {v:?}.float }}"),
+            text: format!("Reading: {{ value: {v:?}f64 }}"),
         };
         macro_rules! door {
             ($e:ident) => {
