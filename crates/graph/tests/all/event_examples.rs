@@ -163,6 +163,30 @@ fn events_7_a_thermostat_sends_its_alarms_to_the_log() {
 }
 
 #[test]
+fn events_8_rates_a_search_that_waits_a_trail_and_groups() {
+    let (mut a, _) = start("examples/events/08_rate.graph");
+    // the search box: an `After` per letter, the clock's `Tick` sends the newest text once
+    let mut after = None;
+    for t in ["a", "ap"] {
+        let out = a.handle_into("search_box", &format!("Typed: {{ value: {t:?} }}")).unwrap();
+        assert_eq!(not_page(&texts(&out)), vec!["After: { to: clock, ms: 300 }"]);
+        after = out.into_iter().find(|s| s.kind() == "After");
+    }
+    a.reply(&after.unwrap(), "Tick").unwrap();
+    assert_eq!(show(&mut a, "[query.text for query in queries]"), r#"["ap"]"#);
+    // the trail: at most one point each 50 ms, by the moves' own times
+    for (x, t) in [(1, 0), (2, 20), (3, 60)] {
+        a.handle_into("pointer", &format!("Moved: {{ x: {x}, y: {x}, time_ms: {t} }}")).unwrap();
+    }
+    assert_eq!(show(&mut a, "[point.x for point in trail]"), "[3, 1]");
+    // readings in threes
+    for c in [20, 18, 25, 21] {
+        a.handle_into("readings", &format!("Reading: {{ celsius: {c} }}")).unwrap();
+    }
+    assert_eq!(show(&mut a, "[[group.low, group.high, group.total] for group in groups]"), "[[18, 25, 63]]");
+}
+
+#[test]
 fn the_sensor_measures_each_window_and_logs_as_it_crosses_the_limit() {
     let (mut a, first) = start("crates/graph/examples/sensor/sensor.graph");
     assert_eq!(first, vec!["Log: { to: console, level: \"info\", message: \"pressure is below the limit\" }"]);

@@ -55,6 +55,7 @@ const EV_WATCHING: &str = include_str!("../../../examples/events/04_watching.not
 const EV_OUTSIDE: &str = include_str!("../../../examples/events/05_outside.notebook");
 const EV_ROWS: &str = include_str!("../../../examples/events/06_rows.notebook");
 const EV_THERMOSTAT: &str = include_str!("../../../examples/events/07_thermostat.notebook");
+const EV_RATE: &str = include_str!("../../../examples/events/08_rate.notebook");
 
 const EVENTS: &str = "examples/events";
 
@@ -166,6 +167,12 @@ pub const EXAMPLES: &[Example] = &[
         id: "ev-thermostat",
         title: "Events 7: a thermostat with an alarm log",
         source: EV_THERMOSTAT,
+        dir: EVENTS,
+    },
+    Example {
+        id: "ev-rate",
+        title: "Events 8: rates: a search box that waits, a pointer trail, readings in threes",
+        source: EV_RATE,
         dir: EVENTS,
     },
     Example {

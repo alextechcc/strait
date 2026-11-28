@@ -3940,3 +3940,64 @@ and the keyed list and todos case fail with them (TODO.md).
 
 **Left**: a `Recurrence`'s `history` is needed whole at each `history[1]`, each copy checked
 field by field, so a page's request grows with its runs (TODO.md).
+
+## 2026-11-28 — Rates on `EventMapping`: `quiet`, `at_most`, `in_groups_of` (branch `ev2-rate`)
+
+The designer's "Rate shaping on EventMapping" (TODO.md): three optional fields, each written
+only when wanted, over library list pieces of their own.
+
+- **Library** (`events.graph`): `EventMapping: m: { each, rates, rate, heard, events, event,
+  send }`. `rates` reads the fields written by walking the piece's own names
+  (`[ms for "quiet": ms in m]`, …): a struct pattern on `m` (`match m { { quiet: ms } => … }`)
+  or `m.quiet` works every field of `m` out first, `send` among them, which reads `event`,
+  which reads `rates`: the field under way was taken as empty and `events` came out `[]`.
+  `rate` is `Debounce: { list: each, ms }`, `Throttle: { … }` or `Batch: { list, size }`
+  (`None` with no rate; two rates fit no arm: one a piece). `heard` is the list answered
+  (`each`, `settled`, `passed`, `groups`); `events` the newest group or `[newest]`; `event`
+  its first. `Debounce` is a thing (`id: id[0]`) whose input takes the clock's answers and
+  whose own mapping sends `After: { to: clock, ms }` per event; a `Tick` settles the newest
+  member before it (`newest_before`). `Throttle` folds a `Recurrence` of two plain values
+  (`passes`, `last`), `passed` the steps whose copy passes. `Batch` slices whole groups.
+  `Tick: { id }` and `After: { id, ms: Int64 }` are in the clock's library (a program that
+  writes its own `Tick` keeps it).
+- **Forms the evaluator could not take** (each tried once, under the budget): a `Recurrence`
+  whose value is a list it grows from its own `history[1]` (`passed: [e, ..history[1].passed]`)
+  ran out of memory (its set built from itself without end); a member bound by `[e, ..]` of
+  a list worked out under the arm's facts is empty once it leaves the arm (`newest_before`
+  and `events` index instead: `list[0]`, `heard[0]`); a recursive piece given `list: list[1..]`
+  reads its own field (`^list[1..]`, as the prelude writes it).
+- **Runtime** (`book/events.rs`): a mapping answers what `heard` gains; a list of events
+  gains when its newest member is another (by `place`, read alone: the length of `passed`
+  walks the whole history), a list of lists (groups) when it is longer. The walk enters an
+  `EventMapping` through the fields its definition writes (its `rate`: the `Debounce`'s own
+  mapping, the `Throttle`'s `Recurrence`), never through those it is given.
+- **Hosts**: `cargo graph run` keeps one `After` per sender, `:tick` answers each once;
+  `graph_html::run`'s `BrowserEvent` carries `time_ms` (the DOM `timeStamp`, rounded; given
+  to the handler as `value` is, when its kind has a `time_ms` nothing gave; `graph-patch.js`
+  sends it); the web page (`live.rs`, `live.js`) keeps one `After` per sender, fires it once
+  (`setTimeout`), and hands in a `Tick` only for an `After` still kept; the Events pane starts
+  timers with no page too.
+- **Generator** (`graph-codegen/src/events.rs`): a mapping's `event`/`events` are worked out
+  as the library says (no rate: `each[0]`; a rate: what it answers with), and a rate is plain
+  state: `quiet` an `Option<E>` waiting, `Out::After` per event, an `In` variant named for
+  the mapping whose arm sends with the event taken; `at_most` an `Option<i64>`,
+  `is_none_or(|t| e.time_ms - t >= AT_MOST)`; `in_groups_of` a `[E; N]` and a `usize`
+  (`const IN_GROUPS_OF: usize`, the event's struct `Default`). Target
+  `tests/targets/events/search.rs` (hand-written first), ratio 1.04.
+- **Choices**: an event's time is its `time_ms` (one name for every kind; the clock's `Tick`
+  has none; a kind without it cannot be throttled, `E-NO-FIELD`); groups newest first, each
+  newest first, whole groups only; `After` replaced per sender, by the host.
+- **Examples and book**: `examples/events/08_rate` (a search box that waits, a pointer trail
+  through the Events pane, readings in threes; `[newest, middle, oldest]`, since `a` and `b`
+  are the page's elements and a name in a pattern that names something tests it); the web's
+  Examples menu; the book's "Sending: EventMapping", "Rates"; DESIGN_EVENTS "Rates".
+- **Tests run** (only these): `graph-codegen` targets `ev_search`; `cargo-graph`
+  `targets_compare::ev_` (search passes; alarm 1.18 and timer 1.05 are over their ceilings
+  with no rate in them, from the rename on events-v2); `graph` `events_agree::` (all eleven,
+  search new: generated, target and evaluator, with ticks and times), `event_examples::events_8`,
+  `book_examples::the_rates_on_the_sending_page_run`; `graph-compiler` `sections events::`
+  (one failure, the timer in the kept-against-compiled agreement: compiled again, step 2
+  sends no `StopTimer`; the same with events-v2's own runtime and library, so it is the
+  rename's `EventOnChange` breakage on events-v2, being fixed on ev2-fix).
+- **Left**: `Throttle.passed` walks its fold's history each step (fine for examples); the
+  published explainer page.

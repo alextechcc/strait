@@ -1,5 +1,5 @@
 // Generated from `02_on.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 2 of 7: sending with `EventMapping`
+//! # Events 2 of 8: sending with `EventMapping`
 //!
 //! Nobody writes a list of what a thing sends. A thing holds **pieces** that say *when* an
 //! event is sent, as a button says `onclick: OnClick`. The one the library starts from is
