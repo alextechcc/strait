@@ -5,8 +5,9 @@ something changes: it is sent **commands** that change it where it changed
 ([Changing the page in place](../page/changing-the-page-in-place.md)). `html.graph` gives
 `BrowserPage`: it sends the whole page when the program starts, and after that each part of
 its `view` that can change asks for its own command, through a `Watch` of its own on each
-text, each attribute and each keyed list. Nobody writes those watches: `BrowserPage` finds
-the parts in its `view`.
+text, each attribute and each keyed list (its first look, `old: None`, asks for nothing).
+Nobody writes those watches: `BrowserPage` finds the parts in its `view`. The page is a thing:
+what its parts see goes into its input, and its `On`s send the browser a `Patch` for each.
 
 ## The first page, and a text that changes
 
@@ -14,8 +15,9 @@ the parts in its `view`.
 include "html.graph";
 
 Clicked: { id };
-Clicks: Receiver: Component: {
-    count: events_in.len,
+Clicks: Component: {
+    steps: [Clicked; _],
+    count: steps.len,
     view:  button: { onclick: Clicked, body: f"{count} clicks" },
 };
 clicks: Clicks: { id };
@@ -29,7 +31,8 @@ app.handle(Clicked → clicks) → [Patch: { to: browser, changes: [SetText: { �
 
 The first page is one `Insert` of the whole page, the answer to `Start`. A click changes one
 text, so the browser is sent one `SetText`. A thing shown on the page is a `Component`: it is
-shown as its `view`. The page has an id of its own: its watches send their changes to it.
+shown as its `view`. The page has an id of its own: its watches send their changes into its
+input.
 
 ## A list of rows, an attribute, and how a row leaves
 
@@ -42,10 +45,11 @@ watched by the row's key, so a row put in or taken out changes nothing about the
 Add:    { id, title: Str };
 Toggle: { id };
 Delete: { id };
-Row: Receiver: Component: {
+Row: Component: {
+    steps:   [Toggle | Delete; _],
     title:   Str,
-    done:    [t for t: Toggle in events_in].len % 2 == 1,
-    deleted: events_in is [.., _: Delete, ..],
+    done:    [t for t: Toggle in steps].len % 2 == 1,
+    deleted: steps is [.., _: Delete, ..],
     view: li: {
         on_removed: FadeOut: { ms: 200 },
         body: [
@@ -55,11 +59,11 @@ Row: Receiver: Component: {
         ],
     },
 };
-Todos: Receiver: Component: {
-    adds: [added for added: Add in events_in],
+Todos: Component: {
+    steps: [Add; _],
     rows: OrderedMap: { pairs: [
-        [n, Row: { id: id[n], title: adds[n].title }]
-        for n in 0..adds.len
+        [added.place, Row: { id: id[added.place], title: added.title }]
+        for added in steps.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: ul: { body: keyed_rows: { rows: kept } },
@@ -69,9 +73,9 @@ todos_page: BrowserPage: { id, view: div: { body: [todos] } };
 ```
 
 ```text
-app.handle(Add → todos)     → [Patch: { changes: [Insert: { at: […, { place: 0 }], html: "<li data-key=\"0\">…</li>" }] }]
-app.handle(Toggle → row 0)  → [Patch: { changes: [SetAttribute: { at: […, { key: 0 }, { place: 0 }], name: "checked", value: true }] }]
-app.handle(Delete → row 0)  → [Patch: { changes: [FadeOut: { at: […, { key: 0 }], ms: 200 }] }]
+app.handle(Add → todos)     → [Patch: { changes: [Insert: { at: […, { place: 0 }], html: "<li data-key=\"2\">…</li>" }] }]
+app.handle(Toggle → row 2)  → [Patch: { changes: [SetAttribute: { at: […, { key: 2 }, { place: 0 }], name: "checked", value: true }] }]
+app.handle(Delete → row 2)  → [Patch: { changes: [FadeOut: { at: […, { key: 2 }], ms: 200 }] }]
 ```
 
 A `Toggle` changes one attribute, `checked`, so the browser is sent one `SetAttribute`. A
@@ -91,8 +95,8 @@ the page is shown in), the event's name and the element's value, and the host
 (`graph_html::run`) finds the element in the page as it is now and hands its event in:
 
 - to its `to`, when it has one (`onclick: Increment: { to: counter }`);
-- else to the nearest thing around the element: a value with an id of its own (`clicks`
-  above, a row of a keyed list), or the page itself;
+- else into the input of the nearest thing around the element: a value with an id of its own
+  (`clicks` above, a row of a keyed list);
 - given what the element sends as `value`, when the event has a field `value` nothing gave:
   the text typed (`oninput`, `onchange`, `onfocusout`), the first box of a form
   (`onsubmit`), or the key pressed (`onkeydown`).
@@ -101,8 +105,9 @@ the page is shown in), the event's name and the element's value, and the host
 include "html.graph";
 
 Typed: { id, value: Str };
-Greeting: Receiver: Component: {
-    typed: events_in[-1].value ?? "",
+Greeting: Component: {
+    steps: [Typed; _],
+    typed: steps[0].value ?? "",
     view:  p: { body: [input: { oninput: Typed, value: typed }, f"Hello, {typed}"] },
 };
 ```

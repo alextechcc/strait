@@ -551,7 +551,9 @@ impl Ev {
         Ok(acc)
     }
 
-    /// `xs[from..to]`, `xs[..to]`, `xs[from..]`: the part of the list at those positions.
+    /// `xs[from..to]`, `xs[..to]`, `xs[from..]`: the part of the list at those positions, as
+    /// many of them as it has (`notices[0..100]` of a shorter list is all of it), as a position
+    /// past the end is `None`.
     pub fn slice(&mut self, b: V, from: Option<V>, to: Option<V>, span: Span) -> R<V> {
         let a = match from {
             Some(f) => {
@@ -582,9 +584,14 @@ impl Ev {
             }
             _ => None,
         };
+        let b_len_of = b.clone();
         let mut cur = b;
         for _ in 0..if skipped.is_some() { 0 } else { a } {
             cur = match self.get_field(cur, "rest", span) {
+                // past the end: none of these positions is there
+                Err(e) if e.code == "E-NO-FIELD" && matches!(self.get_field(b_len_of.clone(), "len", span), Ok(V::Val(_))) => {
+                    return Ok(list_of(Vec::new()));
+                }
                 Err(e) if e.code == "E-NO-FIELD" => {
                     return err(
                         "E-NO-FIELD",
@@ -624,13 +631,8 @@ impl Ev {
                 None if !matches!(self.get_field(cur.clone(), "len", span), Ok(V::Val(_))) => {
                     return unsupported(span, "a part of a list whose length is not known when compiling");
                 }
-                None => {
-                    return err(
-                        "E-NO-FIELD",
-                        span,
-                        "the list is not known to have these positions",
-                    )
-                }
+                // past the end: the positions there are
+                None => break,
             }
         }
         Ok(list_of(items))

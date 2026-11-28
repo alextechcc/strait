@@ -644,7 +644,8 @@ Diff: { from: Shown | [], to: Shown,
 // ---- the page, on events (book, "State")
 // A page is sent once whole, when the program starts (or a browser connects), and after that
 // each part that can change asks for its own commands: a `Watch` on each text, on each
-// attribute and on each keyed list, which the runtime looks at after each event handed in.
+// attribute and on each keyed list, which looks at it at the end of each run. A watch's first
+// look (`old: None`) asks for nothing: the page's first `Insert` put the part in.
 
 /// What the watch on a text of the page sends: where the text is, and it before and now.
 TextChanged: { id, at: Path, old: Str | None, new: Str };
@@ -764,48 +765,52 @@ keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
 /// inside it before and now.
 InsideChanged: { id, at: Path, old: List | None, new: List };
 
+/// A thing the host made while running (a client, a tab), arriving as an id: a browser that
+/// connects is sent the whole page.
+Connected: { id, conn: Id };
+/// The host adds a `Connected` here each time a browser connects.
+connected: [Connected; _];
+
 /// A page shown in a browser (not `Page`: a program's own `page` is named `Page` in Rust):
-/// sent whole to the browser at the start (`Start`) and when one connects
-/// (`Connected`), then each of its parts asks for its own commands as it changes. A page is
-/// a thing (`page: BrowserPage: { id, view: … }`): what its parts' watches see is sent to it.
-BrowserPage: Receiver: Sender: {
-    listens_to: ["start", "connected"],
+/// sent whole to the browser at the start (`Start`) and when one connects (`Connected`), then
+/// each of its parts asks for its own commands as it changes. A page is a thing (`page:
+/// BrowserPage: { id, view: … }`): what its parts' watches see goes into its input, `steps`.
+BrowserPage: {
     // `view` is what is shown, not narrowed (`view: Shown` would make a new value of a thing
     // shown as the whole page, with ids of its own: `page → view → rows → 1`, not the rows
     // of `todos`); a condition says it is HTML
-    view:       _,
+    view:   _,
     (view is Shown): true,
-    parts:      (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
-    events_out: match events_in[-1] {
-        _: Start
-            | Connected => [Patch: {
-            to:      browser,
-            changes: (Diff: { from: [], to: view }).changes,
-        }],
-        text: TextChanged => match (text_changes: {
+    steps:  [TextChanged | AttributeChanged | KeyedChanged | InsideChanged; _],
+    parts:  (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
+    whole:  Patch: { to: browser, changes: (Diff: { from: [], to: view }).changes },
+    first:  On: { steps: start, send: whole },
+    joined: On: { steps: connected, send: whole },
+    patch:  On: { steps, send: match (match steps {
+        [text: TextChanged, ..] => (text_changes: {
             at:  text.at,
             old: text.old,
             new: text.new,
-        }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
-        changed: AttributeChanged => match (attribute_change: {
+        }).changes,
+        [changed: AttributeChanged, ..] => (attribute_change: {
             at:    changed.at,
             field: changed.field,
             old:   changed.old,
             new:   changed.new,
-        }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
-        listed: KeyedChanged => match (keyed_changes: {
+        }).changes,
+        [listed: KeyedChanged, ..] => (keyed_changes: {
             at:     listed.at,
             before: listed.before,
             old:    match listed.old { None => None, was => OrderedMap: { pairs: was } },
             new:    OrderedMap: { pairs: listed.new },
-        }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
-        inside: InsideChanged => match (inside_changes: {
+        }).changes,
+        [inside: InsideChanged, ..] => (inside_changes: {
             at:  inside.at,
             old: inside.old,
             new: inside.new,
-        }).changes { [] => [], changes => [Patch: { to: browser, changes }] },
+        }).changes,
         _ => [],
-    },
+    }) { [] => None, changes => Patch: { to: browser, changes } } },
 };
 
 // ---- the commands of each part ---------------------------------------------------------

@@ -1,16 +1,18 @@
-//! One program kept for a whole run on events, its log growing (`events.rs`).
+//! One program kept for a whole run on events, its inputs growing (`events.rs`, `inputs.rs`).
 //!
-//! The event runtime first compiled the program again for each event, with the log so far:
+//! The event runtime first compiled the program again for each event, with the events so far:
 //! every value was worked out again from nothing, each time. Now it keeps one evaluator, and
-//! gives the library's `events` a longer value each time the log grows: a new **round**.
+//! gives the program's inputs and topics longer values each time an event goes in: a new
+//! **round**.
 //!
 //! A value the evaluator made is never changed: a struct's fields, worked out, stay what they
 //! were (a value made in an earlier round is that round's value, whole). What a round changes
-//! is the names of the file whose definitions lead to `events` (`Vol::reset`: the program's
-//! things, the definitions of receivers): each is worked out again, from nothing, as a compile
-//! with that log would, the first time it is read in the round. Every other name keeps its
-//! value: it never depended on the log.
-//!
+//! is the names that can follow from an input (`Vol::reset`: the program's things, its
+//! topics, and the names whose definitions lead to them): each is worked out again, from
+//! nothing, as a compile with those inputs would, the first time it is read in the round.
+//! Every other name keeps its value: it never depended on an input. Reading an input or a
+//! topic is reading "the log" below (`vol_read_root`).
+
 //! What makes a round cheap is the evaluator's twins (`twins.rs`): a struct made again from
 //! the same definition and given the same values is the struct made before, with every
 //! field it has worked out. A row of a page whose words did not change is the row of the
@@ -59,9 +61,10 @@ const WALKS_KEPT: usize = 4;
 pub struct Vol {
     /// The round now, from 1; 0 when no log is followed (an ordinary compile).
     pub round: u64,
-    /// The library's `events`, whose value is the log.
-    pub root: Option<usize>,
-    /// The names worked out again each round: those whose definitions lead to `events`.
+    /// The topics (`inputs.rs`), whose values the runtime gives, sorted.
+    pub roots: Vec<usize>,
+    /// The names worked out again each round: the program's things, the topics, and those
+    /// whose definitions lead to them, sorted.
     pub reset: Vec<usize>,
     /// Their spellings (a literal that mentions one is of its round: `mentions_reset`).
     pub reset_names: HashMap<String, Vec<usize>>,
@@ -89,19 +92,40 @@ impl Ev {
         self.vol.round != 0
     }
 
-    /// Follows the log: `events` is the name `root`, and each round works out again the
-    /// names whose definitions lead to it.
-    pub fn vol_start(&mut self, root: usize) {
+    /// Follows a run on events (`inputs.rs`): each round works out again the program's
+    /// things (its statements that no other narrows), the topics, and the names whose
+    /// definitions lead to them.
+    pub fn vol_start(&mut self) {
         self.vol.round = 1;
-        self.vol.root = Some(root);
-        let mut reset = self.names_leading_to(root);
+        self.vol_reset_names();
+    }
+
+    /// The statement `i` is a topic: worked out again each round from now on.
+    pub fn vol_add_root(&mut self, i: usize) {
+        if self.vol.round == 0 {
+            return;
+        }
+        if let Err(k) = self.vol.roots.binary_search(&i) {
+            self.vol.roots.insert(k, i);
+            self.vol_reset_names();
+        }
+    }
+
+    fn vol_reset_names(&mut self) {
+        let kinds = self.ins.as_ref().map(|i| i.kinds.clone()).unwrap_or_default();
+        let mut seeds: Vec<usize> = (0..self.n_user).filter(|&i| !kinds.contains(&self.defs[i].name)).collect();
+        seeds.extend(self.vol.roots.iter().copied());
+        let mut reset = self.names_leading_to(&seeds);
+        reset.extend(seeds);
         reset.sort_unstable();
+        reset.dedup();
         let mut names: HashMap<String, Vec<usize>> = HashMap::new();
-        for &i in reset.iter().chain(std::iter::once(&root)) {
+        for &i in reset.iter() {
             names.entry(self.defs[i].name.clone()).or_default().push(i);
         }
         self.vol.reset_names = names;
         self.vol.reset = reset;
+        self.vol.mentions.borrow_mut().clear();
     }
 
     /// Starts working out a memo.
@@ -164,20 +188,20 @@ impl Ev {
         if self.vol.round == 0 {
             return;
         }
-        if self.vol.root == Some(i) {
+        if self.vol.roots.binary_search(&i).is_ok() {
             self.vol_read_root();
         } else if self.vol.reset.binary_search(&i).is_ok() {
             self.vol_read();
         }
     }
 
-    /// Gives `events` the value `log`: a new round.
-    pub fn vol_give_log(&mut self, log: V) {
-        let Some(root) = self.vol.root else { return };
+    /// The inputs grew: a new round.
+    pub fn vol_new_round(&mut self) {
+        if self.vol.round == 0 {
+            return;
+        }
         self.vol.round += 1;
         self.vol.graveyard.clear();
-
-        *self.defs[root].state.borrow_mut() = DefState::Done(log);
         for k in 0..self.vol.reset.len() {
             let i = self.vol.reset[k];
             let old = std::mem::replace(&mut *self.defs[i].state.borrow_mut(), DefState::Todo);
@@ -191,9 +215,9 @@ impl Ev {
     }
 
     /// The names (file's and library's) whose definitions mention, through the names they
-    /// mention, the name `root`. (A name may be a field rather than a definition; counting
-    /// it as one only works more out again.)
-    fn names_leading_to(&self, root: usize) -> Vec<usize> {
+    /// mention, one of the names `roots`. (A name may be a field rather than a definition;
+    /// counting it as one only works more out again.)
+    fn names_leading_to(&self, roots: &[usize]) -> Vec<usize> {
         let mut mentions: Vec<HashSet<String>> = Vec::with_capacity(self.defs.len());
         for d in &self.defs {
             let mut names = HashSet::new();
@@ -209,11 +233,13 @@ impl Ev {
             mentions.push(names);
         }
         let mut leads: HashSet<String> = HashSet::new();
-        leads.insert(self.defs[root].name.clone());
+        for &r in roots {
+            leads.insert(self.defs[r].name.clone());
+        }
         loop {
             let mut more = false;
             for (i, d) in self.defs.iter().enumerate() {
-                if i != root && !leads.contains(&d.name) && mentions[i].iter().any(|n| leads.contains(n)) {
+                if !roots.contains(&i) && !leads.contains(&d.name) && mentions[i].iter().any(|n| leads.contains(n)) {
                     leads.insert(d.name.clone());
                     more = true;
                 }
@@ -222,7 +248,7 @@ impl Ev {
                 break;
             }
         }
-        (0..self.defs.len()).filter(|&i| i != root && leads.contains(&self.defs[i].name)).collect()
+        (0..self.defs.len()).filter(|&i| !roots.contains(&i) && leads.contains(&self.defs[i].name)).collect()
     }
 
     /// The names worked out again each round (and the log) that a literal's statements, but
@@ -306,7 +332,14 @@ impl Ev {
         let roots: Vec<String> = now.iter().map(|(f, _)| f.clone()).collect();
         let given = t.key_given.borrow().clone();
         let reads = t.read_log.borrow();
-        let others = t.memo.borrow().keys().any(|f| !roots.contains(f) && !given.contains(f) && reads.as_ref().is_some_and(|r| r.contains(f)));
+        // (nor a struct one of them holds: made from this value's fields, it reads them, the
+        // ones worked out again included, when its own fields are worked out, later: a
+        // `Series`' `On` reading its `steps`)
+        let others = t.memo.borrow().iter().any(|(f, slot)| {
+            !roots.contains(f)
+                && !given.contains(f)
+                && (reads.as_ref().is_some_and(|r| r.contains(f)) || matches!(slot, Slot::Done(V::Struct(_))))
+        });
         drop(reads);
         if others || now.iter().any(|(_, v)| v.is_never()) {
             return false;
@@ -347,6 +380,12 @@ impl Ev {
             return none;
         }
         let Some(sig) = env_sig(env) else { return none };
+        // (a struct around that reads an input or a topic itself is made of the same pieces
+        // in another round and holds other steps: what the walk made of its fields is not
+        // what it makes now, `Series`' `history`)
+        if reads_root_around(env) {
+            return none;
+        }
         let key = (f as *const ast::For as usize, sig);
         let Some(walks) = self.vol.walks.get(&key) else { return none };
         let walks: Vec<std::rc::Rc<Walked>> = walks.clone();
@@ -374,7 +413,7 @@ impl Ev {
         }
         let Some(sig) = env_sig(env) else { return };
         let key = (f as *const ast::For as usize, sig);
-        if read_log {
+        if read_log || reads_root_around(env) {
             self.vol.walks.remove(&key);
             return;
         }
@@ -459,6 +498,15 @@ impl Ev {
                 _ => false,
             })
     }
+}
+
+/// Whether a struct whose braces `env` is in reads an input or a topic itself
+/// (`StructV::root_fields`).
+fn reads_root_around(env: &Env) -> bool {
+    structs_around(env).iter().any(|s| {
+        let t = s.twin.borrow().clone().unwrap_or_else(|| s.clone());
+        s.root_fields.borrow().is_some() || t.root_fields.borrow().is_some()
+    })
 }
 
 /// The structs whose braces `env` is in, innermost first.

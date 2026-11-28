@@ -3447,3 +3447,61 @@ Decided (c) by the designer: the root reads a tuning file as more statements of 
   as inputs change), `graph-web/tests/all/tabs.rs` (the `tuning.graph` tab), `cargo-graph`
   (`--tuning`). Book: What the compiler makes ("A tuning file"), Files and Rust items
   (`include [a, b]`), The prelude (the root's line).
+
+## 2026-11-27 — The new events design in the evaluator: inputs, topics, `On`, `Series` (branch `nd-runtime`)
+
+`DESIGN_EVENTS.md` as approved (inputs as lists of events nothing narrows, topics, emitting
+declared by pieces on `On`, `Series` with `history`, newest first, places) replaces the
+earlier pieces in the evaluator. Points decided while building: OPEN_QUESTIONS 102.
+
+- **The library** (`events.graph`): `Event`, `Address: Entity | [Event; _]`, `On`, `Series`,
+  `runs`/`RunDone`, `When` and `Watch` written on `On` over `runs`, `files`, `clock`,
+  `browser`, `start`/`Start`. Gone: the global `events`, `Receiver`, `Sender`, `Hearing`,
+  `Handling`, `Machine`, `Init`, `Arrived`, `Topic`, `ConditionChanged`, `Connected` (now in
+  `html.graph`, with a topic `connected`). `Series` is written with a `for`
+  (`history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1]`): the design's recursive
+  form does not build as a definition (102.3). `When` and `Watch` have a field `seen`, `None`
+  before any run, so a condition true at the start sends and the first `Watch` has
+  `old: None` (102.4).
+- **Inputs and topics** (`book/inputs.rs`): while a program runs on events, a field of a
+  thing (a struct whose `id` was made under a statement no other narrows) whose statements
+  say together `[E; _]` with every member a struct with an `id`, and that nothing gives, is
+  that thing's input; a statement whose value is such a list is a topic. The evaluator asks
+  the runtime for their values (`input_field` at the end of `field_statements`, `topic_value`
+  in `name_value`): a list of the events sent there, newest first, each with its `place`, kept
+  by address so `to: notices` names the topic. Reading one is reading what the runtime gives
+  (`vol_read_root`): `vol.rs` follows several roots now, and works out again each round the
+  program's things, the topics and the names leading to them.
+- **The runtime** (`book/events.rs`, rewritten): an event goes into the input its `to`
+  names (a thing's one input, a list itself), else into the input of the nearest thing around
+  the piece that sent it; a thing with no input is outside, and what is sent there is what
+  `handle` gives, with `from` for `reply`. Each `On` reached from the statements (written
+  order, depth first) whose `steps` gained a member emits its `send`, worked out in the
+  program just after its event; a `RunDone` goes into `runs` at the end of each run that put
+  something inside, and what it causes is a new run; `Start` into `start` at `App::new`.
+  Places count the events that go inside (`Start` 0, its `RunDone` 1). The host API:
+  `handle(text)`, `handle_into(input, text)` (inputs named by path: `front_door`, `kitchen`,
+  `todos → rows → 3`, `door → rings` for a thing with two), `inputs()`, `reply`, `show`,
+  `log`, `set_limit`. Errors: `E-EVENTS-LIMIT`, `E-EVENTS-REFUSED` (an event outside an
+  input's set), `E-EVENTS-TWO-INPUTS` (`to: thing` with two inputs: name the list, 102.1).
+- **A thing one step ago** (102.2): the runtime keeps each `Series`' fields (but `steps`,
+  `history` and the `On`s it holds) as plain data at its last two steps; a copy of it given
+  only `steps`, the steps it had then (same length, same newest place), is the value with
+  those fields (`as_it_was` in `make_struct`). `history[1].seen` of a `When` is the condition
+  at the end of the run before; a door's `history[1].state` is its state one step ago without
+  working the fold out again.
+- **The page**: `html.graph`'s `BrowserPage` is a thing whose input takes what its parts see
+  and whose `On`s send the whole page on `Start` and on `Connected`, and a `Patch` per change;
+  its parts are watched by the library's `Watch` (a first look, `old: None`, asks for no
+  command).
+- **The oracle**: `App::recompiling` compiles the program again for each event with the
+  inputs so far; `the_kept_program_agrees_with_compiling_again_for_each_case`
+  (graph-compiler) and `the_page_cases_kept_agree_with_compiling_again` (graph-html) compare
+  what is sent, the run and values read after each event.
+- **Tests**: `graph-compiler/tests/events.rs` (the twelve cases but the page, the router, the
+  two `check`s, the run's order, what a step sees, no `to`, replies, places, two inputs,
+  `When` and `Watch` timing, the limit, the agreement); `graph-html/tests/page_events.rs`,
+  `run.rs` (case 11, clicks through the host, keyed rows), `kept_agrees.rs`.
+- **Left for others**: the keep policy (every input keeps everything for now), the
+  generator's lowering of the new pieces, the hosts, the examples and the rest of the book
+  (their tests on events are ignored with a note).

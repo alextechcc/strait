@@ -376,6 +376,8 @@ pub struct Ev {
     pub key_depth: u32,
     /// The event runtime's log, when this evaluator is kept for a run (`vol.rs`).
     pub vol: super::vol::Vol,
+    /// What the event runtime gives a program running on events (`inputs.rs`).
+    pub ins: Option<Box<super::inputs::Inputs>>,
 }
 
 /// The most work one request may take: compiling a program, or asking one value of it (the
@@ -527,6 +529,7 @@ impl Ev {
             for_rust: false,
             key_depth: 0,
             vol: Default::default(),
+            ins: None,
             budget: Budget::default(),
             reached_never: None,
             why_none: Vec::new(),
@@ -978,6 +981,15 @@ impl Ev {
                     other => other,
                 };
                 // a statement's struct is at the statement (book, "Identity")
+                // a topic: what the runtime gives it (`inputs.rs`)
+                let v = match self.topic_value(i, &v) {
+                    Ok(Some(t)) => t,
+                    Ok(None) => v,
+                    Err(e) => {
+                        *def.state.borrow_mut() = DefState::Todo;
+                        return Err(e);
+                    }
+                };
                 let name = def.name.clone();
                 self.place_at(&v, || name);
                 *def.state.borrow_mut() = DefState::Done(v.clone());
@@ -1385,6 +1397,11 @@ impl Ev {
                         er.sets.push((at, i, own.clone(), v.clone()));
                         return Ok(own);
                     }
+                }
+                // a topic is the list the event runtime gives it, read as it is: the list is
+                // where an event sent to it goes (`inputs.rs`)
+                if self.ins.as_ref().is_some_and(|ins| ins.input_of(&v).is_some()) {
+                    return Ok(v);
                 }
                 let mut file_struct = false;
                 if let (Some(er), V::Struct(_), false) = (&mut self.export_reads, &v, self.defs[i].lib) {
@@ -2437,6 +2454,7 @@ impl Ev {
         let lit_rc = lit.clone();
         // a copy keeps the place of what it copies (book, "Identity"), and so its ids
         let mut copied_place = None;
+        let mut copied_struct = None;
         for (k, c) in lit_rc.copies.iter().enumerate() {
             let from = self.eval(c, env)?;
             let from = match from {
@@ -2466,6 +2484,7 @@ impl Ev {
             };
             if lit_rc.copies.len() == 1 {
                 copied_place = Some(self.place_of(&sv));
+                copied_struct = Some(sv.clone());
             }
             for p in &sv.pieces {
                 match p {
@@ -2554,6 +2573,12 @@ impl Ev {
         }
         let made = StructV::new(pieces, None, &self.made);
         *made.place.borrow_mut() = copied_place;
+        // a value the event runtime runs, one step ago: as it was then (`inputs.rs`)
+        if let (Some(c), Some(true)) = (&copied_struct, self.ins.as_ref().map(|i| !i.pasts.is_empty())) {
+            if let Some(was) = self.as_it_was(&made, c, &lit_rc.written)? {
+                return Ok(was);
+            }
+        }
         Ok(V::Struct(made))
     }
 
@@ -3168,6 +3193,12 @@ impl Ev {
                         self.note_rule_refusal(sv, f, &before, &r, none);
                     }
                 }
+            }
+        }
+        // an input of a thing: what the runtime gives it (`inputs.rs`)
+        if !others && self.ins.is_some() {
+            if let Some(v) = self.input_field(sv, f, &acc)? {
+                return Ok(v);
             }
         }
         Ok(acc)

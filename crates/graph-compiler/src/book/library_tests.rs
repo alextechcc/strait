@@ -217,9 +217,8 @@ fn the_names_every_program_sees_are_frozen() {
         "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
         "split", "split_from", "starts_with", "id_operators", "text_operators", "texts", "zip",
         // the event system (`events.graph`)
-        "Address", "Arrived", "ConditionChanged", "Connected", "Event", "Handling", "Hearing", "Init", "Machine",
-        "Receiver", "Sender", "Start", "Topic", "Watch", "When", "browser", "clock", "events",
-        "files",
+        "Address", "Event", "On", "RunDone", "Series", "Start", "Watch", "When", "browser", "clock",
+        "files", "runs", "start",
         // the program and the postlude (`graphlang.graph`)
         "Keeping", "Memoize", "Recompute", "main", "postlude",
     ];

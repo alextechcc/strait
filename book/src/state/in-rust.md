@@ -1,5 +1,10 @@
 # In Rust
 
+*This page describes the Rust the generator makes for the earlier pieces (`Receiver`,
+`Sender`, `Machine`). The generator moves to inputs, `On` and `Series` next
+(`crates/graph-codegen/tests/targets/events/README.md`, "Targets for the new design"); read
+`events_in` below as a thing's input (`steps`) and a `Machine`'s state as a `Series`.*
+
 `graph!` writes a program on events as one Rust type, `App`, with `App::new()` and
 `app.handle(e)`, one `enum In` of what can be handed in and one `enum Out` of what is sent
 outside. Rust never reads the program's fields: it hands events in and carries out what comes

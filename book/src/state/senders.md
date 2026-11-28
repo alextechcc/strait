@@ -1,87 +1,57 @@
-# Senders
+# Sending: `On`
+
+Nobody writes a list of what a thing emits. A thing holds **pieces** that say *when* an event
+is emitted, as a button says `onclick: Increment`. The one piece the library starts from is
+`On`:
 
 ```graph
-Sender: s: { events_out: [Event; _], handled: (Handling: { of: s }).handled };
+On: { steps: [Event; _], send: Event | None };
 ```
 
-A sender sends `events_out`, the events caused by the newest event it handles, each time it
-handles one. It is written for the newest event only, most often as a `match` on
-`events_in[-1]`, and is a list: one event, several, or none (`[]`). However often
-`events_out` is worked out, it is sent once, for the event that caused it. What a sender
-handles (`handled`) is every event it receives, or for a [Machine](machines.md) its steps.
-
-`Sender` comes after `Receiver` (`Receiver: Sender:`): it says nothing of `events_in`, and
-`:` may only say more.
-
-## One event, or none
-
-A panel that turns clicks into `Increment`s for a counter:
+Each time `steps` gains an event, `On` emits `send`, worked out with that event newest
+(`None`: nothing). The event goes where its `to` says; with no `to`, into the input of the
+nearest thing around the piece that has an id. A reply to an event sent outside goes back to
+whoever sent the request.
 
 ```graph
-OnClick:   { id };
-Increment: { id };
-Counter:   Receiver: { count: [i for i: Increment in events_in].len };
-counter:   Counter: { id };
+Load:          { id, path: Str };
+Read:          { id, path: Str };                     // to files
+ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent the Read
 
-Panel: Receiver: Sender: {
-    target: Address,
-    events_out: match events_in[-1] {
-        _: OnClick => [Increment: { to: target }],
-        _          => [],
+Viewer: {
+    steps: [Event; _],
+    read:  On: { steps, send: match steps { [l: Load, ..] => Read: { to: files, path: l.path }, _ => None } },
+    shown: match steps {
+        [l: Load, ..]          => f"loading {l.path}",
+        [r: ReadCompleted, ..] => r.contents,
+        _                       => "",
     },
 };
-panel: Panel: { id, target: counter };
+viewer: Viewer: { id };
 ```
 
-A click on the panel sends one `Increment` to the counter; anything else the panel hears
-sends nothing. The kind does not know who hears it: the instance fills in `target`, an
-ordinary field.
+`read` says when a `Read` goes out: on each `Load`. The reply comes back into the viewer's
+input. Waiting is a state: the newest event is a `Load`.
 
-## Several, and back to the sender
-
-An event sent with no `to` goes back to the thing that sent it. A doorbell that rings twice
-for each press:
+A piece counts because it is reachable from the program's statements, as a click counts
+because its button is in the page. An `On` can route by matching, and forwarding is a copy
+with a new `to`:
 
 ```graph
-Press: { id };
-Ding:  { id };
-bell: Receiver: Sender: {
-    id,
-    dings:      [d for d: Ding in events_in].len,
-    events_out: match events_in[-1] { _: Press => [Ding, Ding], _ => [] },
-};
+Alarm:    { id, level: Int32 };
+Reading:  { id, room: Entity, value: Int32 };
+pager:    Entity: { id };
+notices:  [Event; _];
+hall:     { id, steps: [Reading; _] };
+
+incoming: [Event; _];
+route: On: { steps: incoming, send: match steps {
+    [a: Alarm, ..]   => { ..a, to: pager },
+    [r: Reading, ..] => { ..r, to: r.room },
+    [e, ..]          => { ..e, to: notices },
+    []                => None,
+} };
 ```
 
-One `Press` sends the bell two `Ding`s, so `bell.dings` is 2. A thing never writes its own
-address: it could not, since a thing that held itself would be a value without end. A
-sender that leaves out `to` needs an id of its own to be sent back to; without one it does
-not build ("give it `{ id }`").
-
-## Passing it on
-
-Sending one event to several places is a list made with `for`, and passing an event on is a
-copy with a new `to`:
-
-```graph
-Reading: { id, value: Int32 };
-Display: Receiver: { shown: events_in[-1].value ?? 0 };
-kitchen: Display: { id };
-hall:    Display: { id };
-
-relay: Receiver: Sender: {
-    listens_to: ["sensor"],
-    events_out: match events_in[-1] {
-        r: Reading => [{ ..r, to: screen } for screen in [kitchen, hall]],
-        _          => [],
-    },
-};
-```
-
-A `Reading` sent to `"sensor"` reaches both displays. Since each event says its own `to`,
-a `match` can also choose where each kind goes.
-
-## Replies
-
-The log keeps who sent each event (`from`), so an answer to a request goes back to whoever
-asked, with no address written in the request: a file read by `files` comes back to the
-thing that asked for it ([The outside world](the-outside-world.md)).
+`When` and `Watch` ([Watching values](watching.md)) are written on `On` in the library, and a
+library makes more pieces the same way.

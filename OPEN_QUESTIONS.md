@@ -5301,6 +5301,11 @@ can find the list: question 99, 5c), so the page and the commands name each row 
 
 ## 99. Events: points found while building the runtime (raised 2026-11-27; built with the answers below, yours to confirm)
 
+*Superseded in the evaluator on 2026-11-27 by the design as rewritten (inputs, topics, `On`,
+`Series`): `Receiver`, `Sender`, `Machine`, `Handling` and the channels below are gone; what
+building the new design decided is question 102. Kept for the generator and the hosts, which
+still run these pieces.*
+
 **What it is.** Building `DESIGN_EVENTS.md` in the evaluator (`book/events.rs`, the library's
 `events.graph`) needed answers the design does not give, or gives in a way the language as
 built does not read. Each was answered as below so the twelve cases run; each is a choice the
@@ -5802,3 +5807,152 @@ structs have `build`; a list or number set that needs a store is wrapped in a st
 Keep `export X = path;` for stores only.
 
 **Recommendation: (a)**: the same line for every set, and `export` can go entirely.
+
+## 102. Events, the new design: what building the runtime decided (raised 2026-11-27 on branch `nd-runtime`; built as below, for the designer to confirm)
+
+**What it is.** `DESIGN_EVENTS.md` (inputs as lists of events nothing narrows, topics, `On` as
+the one emitting piece, `Series` with `history`) was built in the evaluator
+(`graph-compiler/src/book/events.rs`, `inputs.rs`, the library's `events.graph`). Its open
+question "a thing with two inputs" had to be answered, and six other points the design does
+not settle came up. Each is answered as below so the twelve cases run.
+
+### 1. A thing with two inputs (the design's open question; decided here: address the list itself)
+
+`to: thing` puts an event into the thing's input. A thing could have two lists of events that
+nothing narrows:
+
+```graph
+Push: { id }; Ring: { id };
+door: { id, pushes: [Push; _], rings: [Ring; _], n: pushes.len * 10 + rings.len };
+```
+
+*Options.* (a) Allow one input per thing: the program above does not build. (b) Address the
+list itself, `Push: { to: door.pushes }`, which needs no new rule: an address is already "a
+thing or a list of events" (`Address: Entity | [Event; _]`), and a topic is addressed exactly so
+(`to: notices`). *Other languages.* Actors (Erlang, Akka) have one mailbox per actor and
+choose by pattern inside it, which is (a); Go and CSP give a process several channels, each
+named where it is sent to, which is (b).
+
+*Built: (b).* `to: door.pushes` and `to: door.rings` each go into that list; `to: door` with
+two inputs is the error `E-EVENTS-TWO-INPUTS`, naming both lists and saying to write one. A
+host names them `door → pushes` and `door → rings` (a thing with one input is named by its id
+alone). An event with no `to` sent from inside such a thing has the same error. Removed from
+the design's open list.
+
+### 2. `history[1]` of a value that reads more than its steps: as it was then
+
+`Series` as the design writes it, `history: [s, ..(…{ ..s, steps: rest }.history)]`, makes the
+value one step ago by copying the value with one step fewer. For a door or a filter, which are
+worked out from their steps alone, that copy is the value as it was. A `When` is not:
+
+```graph
+When: Series: { steps: runs, condition: Bool, …,
+    fire: On: { steps, send: match [history[1].condition ?? false, condition] { … } } };
+```
+
+`condition` reads the world (`state == Open`), not `runs`, so the copy with one `RunDone` fewer
+has the condition *now*, the two sides are always equal, and the `When` never sends. The
+design's prose ("the value one step ago", "the program as it was just after the event before
+its own", "the compiler keeps one earlier value per `history[1]`") means the value as it was
+at its previous step.
+
+*Built.* For each `Series` reached from the program's statements, the runtime keeps its fields
+(but `steps`, `history` and the `On`s it holds) as plain data at its last two steps, with how
+many steps it had and the place of the newest (`inputs.rs`, `Past`). A copy of that value that
+gives only its `steps`, when those are the steps it had at one of those steps, is the value
+with those fields given as they were. For a value worked out from its steps alone this is the
+value the copy works out (and saves working the fold out again); for a `When` it is the
+condition at the end of the run before. Deeper (`history[2]`) of a value that reads the world
+is the copy as written (worked out now), and so is `history[1]` read by a host (`app.show`), which
+reads the statement as a new value of it, not the one the runtime looked at. *Other options:* (a) time as part of meaning: every
+input read inside the copy cut to the events before that step (exact, but a new rule of the
+core and a second program per step); (b) `When`/`Watch` written so they need no past (not
+possible in the language: a value of the world at an earlier time is not data any input holds).
+*Recommendation:* keep it, and say in the book that `history[1]` of a thing the runtime runs is
+the value as it was.
+
+### 3. `Series` written with a `for`
+
+The design's recursive `history` does not build as a definition: checked with its steps not
+known (`Door`'s `[Event; _]`), `history[1]` of a list that spreads a copy's `history` is a value
+the evaluator cannot see a field of (`E-NO-FIELD: nothing says history[1] (a value) has a field
+state`). Built as the nearest form the evaluator accepts, with the same members:
+
+```graph
+Series: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
+```
+
+`history[k]` is the value given its steps but the newest `k`; `history[0]` is a copy equal to
+the value, `history[-1]` the value with no steps. *Recommendation:* keep it in the library (it
+is no more than the design's: each member a copy with fewer steps), or teach the evaluator to
+see the first member of the recursive form.
+
+### 4. The first look of `When` and `Watch`
+
+As the design writes them, `history[1]` at the first `RunDone` is the value before any step,
+not `None`, so `When`'s `?? false` and `Watch`'s `None =>` arm never match: a condition true at
+`Start` never sends, and the first `DoorMoved` never has `old: None`. The prose says the
+opposite. *Built:* each has a field `seen: match steps { [] => None, _ => condition }` (`value`
+for `Watch`), the condition as that value saw it; before any run it is `None`. `When` compares
+`history[1].seen ?? false`, `Watch` matches `history[1].seen` against `None`. No rule is
+special: the base case of the fold says "nothing seen yet". A condition true at the start
+sends at the end of the `Start` run (case 10 sends `StopTimer`, case 12 `Cooled`).
+
+### 5. An event outside an input's set is refused
+
+Case 2 sent `Increment` to case 1's counter, whose input is `[OnClick; _]`. *Built:* the error
+`E-EVENTS-REFUSED`, naming the event and what the input takes (the design now gives the counter
+`[OnClick | Increment; _]`). *Other option:* drop it, or send `Unhandled` (the design's open
+question "events nobody takes"). *Recommendation:* keep the error: it is a mistake in the
+program, found at the first such event.
+
+### 6. What an arrived event keeps of its `to`
+
+An event that went into a topic does not keep `to: notices`: the list would hold the event that
+holds the list. *Built:* an arrived event keeps a `to` that names a thing (as `{ id }`), and
+none that names a list; every arrived event has its `place`.
+
+### 7. What is a thing, and what is an input
+
+*Built:* a struct is a thing when its `id` was made under a statement no other statement
+narrows (`counter` of `counter: Counter: { id }`, a row `todos → rows → 3`; not `OnClick`,
+`Patch` or `Door`, which other statements narrow, nor a statement of an included file that
+makes no id). A field of a thing is an input when what its statements say together is
+`[E; _]` with `E` inside `Event` and nothing gives it; a statement is a topic when its value
+is such a list. A `Series`' `steps: List` left un-narrowed on a thing is not an input (a list
+of anything is not a list of events): a thing that wants its steps as its input says what they
+are (`Door`'s `steps: [Event; _]`).
+
+### 8. The page's parts, and how `Watch` is written
+
+`html.graph` puts a library `Watch` on each part of a view. Its first look sends
+`{ old: None, new }` for every part at the start, one event each into the page, each asking
+for no command (`text_changes` and the others give none when `old` is `None`): correct, but a
+page of many parts begins with as many events (the limit is per handed-in event, 500 by
+default). Two changes to `Watch` as the design writes it were needed for the page:
+
+- It compares with the library's `same` (`(same: { a: was, b: ^value }).value`) where the
+  design writes `==`: a watched value may be a struct with no `eq` (a part's nodes are
+  elements), and `==` is refused on it.
+- Its `send` is written `(match …): Event | None`. Checked as a definition with a value not
+  known (the page's parts), the copy `{ ..on_change, old, new: value }` replaces `old` and
+  `new`, and `:` takes the `match` to be wider than `On`'s `send: Event | None`
+  (`E-NARROW`); narrowed by `Event | None` it is not.
+
+*Options:* (a) as built; (b) a field of `Watch` saying what the first look sends, or a piece
+of `html.graph`'s own whose first look sends nothing (tried: its definition met the same
+`E-NARROW`, before the narrowing above); (c) the check of `:` seeing that a copy of an
+`Event` is an `Event`. *Recommendation:* (c) in the core, then (b) if the events at the start
+cost. The page (`BrowserPage`) is a thing whose input takes what its parts see and whose
+`On`s send the first page on `Start`, the whole page on `Connected` (a topic `connected` in
+`html.graph`), and a `Patch` for each change.
+
+### 9. A part of a list past its end
+
+Case 3 reads `notices[0..100]`, "the newest hundred", of a topic that has fewer. As built, a
+part at positions a list does not have was an error (`E-NO-FIELD: the list is not known to have
+these positions`). *Built:* a part is the members at those positions that the list has
+(`xs[..3]` of a list of two is both, `xs[5..]` of it is `[]`), as a position past the end is
+`None` (`xs[5]`). A list whose length is not known when compiling is unchanged (its part is
+worked out as the program runs). *Other languages:* Python and Rust's `iter().take(n)` clamp;
+Rust's `xs[..n]` panics. *Recommendation:* keep it (the book's Lists table says so now).

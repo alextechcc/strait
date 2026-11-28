@@ -403,7 +403,7 @@ export List = graph_std::VecList<_>;
 //
 //     (run: { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now   // 1
 //
-// (A program on events keeps a state with a `Machine` instead, book "State"; `run` is read
+// (A program on events keeps a state as a `Series` instead, book "State"; `run` is read
 // by the web REPL's Messages runner until that runner runs a program's events.)
 run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
     states: [start, ..[(update: { was: states[at], message: messages[at] }).now for at in 0..messages.len]],

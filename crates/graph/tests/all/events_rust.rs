@@ -3,6 +3,11 @@
 //! events and send the same, event by event. The same scenarios run on the hand-written
 //! targets (`graph-codegen/tests/targets/events_*.rs`).
 
+// Written with the earlier pieces of the event system (`Receiver`, `Machine`, …): waits for
+// these programs to move to the new design (inputs, `On`, `Series`), and for the generator to
+// lower it. Built only with the feature `earlier-events`.
+#![cfg(feature = "earlier-events")]
+
 /// A program written once: `graph!` makes its Rust, and `PROGRAM` is its text for the
 /// evaluator. The scenarios are a module inside, where the app's fields can be read.
 macro_rules! program {

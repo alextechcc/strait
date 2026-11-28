@@ -6,7 +6,7 @@ Approved by the designer, 2026-11-27 (rewritten the same day: inputs as un-narro
   The whole interface between a newlang app and Rust, and how a program hears, keeps state, and sends. The world is the stateful place; the program describes what should change.
   The design. Rust hands the app one event at a time and gets back the events for the outside world. A thing hears through its input: a list of events nobody narrows, which the runtime fills with what is sent to it. A topic is a list of events made at a statement, read by whoever reads it. State is a Series: give it its steps, write the match, and history[1] is the value one step ago. Nobody writes what they emit: pieces say when an event is emitted (onclick, On, When, Watch), and libraries build more. There is no global log.
   Decided on 2026-11-27: inputs are un-narrowed event lists; topics are lists made at a statement; emitting is declared by pieces built on On; state is a Series whose match is the recursion, base cases as patterns ([], [e, ..], [b, a, ..]); histories count back from now; rows are keyed by an event's place; the name after .. keeps its outer meaning; a step sees the program just after the event before its own; the page sends a command per part.
-  Status: the evaluator, the generator, the hosts and the book run the earlier pieces (a global log, Receiver, Sender, Machine with on/Init/before, a Watch mechanism). Moving them to this page is the next build; section 9 lists what it needs.
+  Status: the evaluator's library and runtime run this page (2026-11-27, branch nd-runtime; choices made there: OPEN_QUESTIONS 102); the generator, the hosts, the examples and most of the book still run the earlier pieces (a global log, Receiver, Sender, Machine with on/Init/before, a Watch mechanism). Section 9 lists what is left.
 
 ## 1. The shape
 
@@ -497,8 +497,8 @@ thing around each makes them two.
 
 ### Open
 
-- **A thing with two inputs.** Sending `to: thing` puts the event into its input; a thing with two
-  un-narrowed event lists needs a rule (address the list itself, `to: door.steps`, or allow one).
+- **A thing with two inputs** (decided while building, OPEN_QUESTIONS 102.1): address the list
+  itself, `to: door.pushes`; `to: door` with two inputs is the error `E-EVENTS-TWO-INPUTS`.
 - **Order and loss.** The host must carry out the events it is handed in order and drop none.
 - **Events nobody takes.** An event sent to a thing with no input, or a row that left, is
   dropped. Proposal: send it out as `Unhandled: { event }` for the host to log.

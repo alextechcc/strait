@@ -49,7 +49,7 @@ The rest of the list notation is short for something about `first` and `rest`:
 | `[p, q; n]` | `p, q` written out `n` times over; `[p, q; 0]` is `[]` |
 | `[p, q; _]` | the set `R` of `R: [] \| [p, q, ..R];` ([Sets, and names that mention themselves](../sets-and-self/README.md)), without a name |
 | `[i for i in 0..5]` | the list `0, 1, 2, 3, 4`: a walk of the set `0..5` ([Ranges](ranges.md)) |
-| `xs[2..5]`, `xs[..3]`, `xs[2..]` | the part of the list at those positions; the first three; all but the first two |
+| `xs[2..5]`, `xs[..3]`, `xs[2..]` | the part of the list at those positions, as many as it has (`xs[..3]` of a list of two is both); the first three; all but the first two |
 | `xs[2..=5]`, `xs[..=3]` | the same, with the last position included |
 
 `..` before a list in brackets puts its members there; at the end, that list is the rest.

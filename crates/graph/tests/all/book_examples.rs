@@ -1548,7 +1548,7 @@ fn marked_blocks(path: &str, markers: &[&str]) -> Vec<String> {
 }
 
 /// The program a page of the State chapter makes: its `graph` blocks, in order, but for those
-/// that only repeat the library's definitions (`Receiver`, `Machine`, …), which the library
+/// that only repeat the library's definitions (`On`, `Series`, …), which the library
 /// already has.
 fn state_program(paths: &[&str]) -> String {
     let lib = graph_syntax::book::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE).unwrap();
@@ -1606,87 +1606,61 @@ fn the_state_chapter_runs() {
     let (mut a, _) = start(&["state/README.md"]);
     handle(&mut a, "OnClick: { to: counter }");
     assert_eq!(a.show("counter.count").unwrap(), "1");
-    // receivers: its own mail, a channel and another thing, only the newest
+    // inputs and topics: three fields, a log of the newest notices
     let (mut a, _) = start(&["state/receivers.md"]);
-    handle(&mut a, "OnClick: { to: counter }");
-    handle(&mut a, "OnClick: { to: panel }");
-    handle(&mut a, "OnClick: { to: \"all\" }");
-    handle(&mut a, "OnClick: { to: \"elsewhere\" }");
     handle(&mut a, "Typed: { to: email, text: \"ann@x\" }");
     handle(&mut a, "Typed: { to: email, text: \"ann@y\" }");
-    assert_eq!(a.show("counter.count").unwrap(), "1");
-    assert_eq!(a.show("log.lines").unwrap(), "[OnClick, OnClick]");
+    handle(&mut a, "Notice: { to: notices, text: \"a\" }");
+    handle(&mut a, "Notice: { to: notices, text: \"b\" }");
     assert_eq!(a.show("email.text").unwrap(), "\"ann@y\"");
     assert_eq!(a.show("name.text").unwrap(), "\"\"");
-    // senders: one event or none, several back to the sender, passed on to two places
+    assert_eq!(a.show("log.lines").unwrap(), "[\"b\", \"a\"]");
+    // sending: the viewer's `Read` and its reply; the router
     let (mut a, _) = start(&["state/senders.md"]);
-    assert!(handle(&mut a, "OnClick: { to: panel }").is_empty());
-    assert_eq!(a.show("counter.count").unwrap(), "1");
-    handle(&mut a, "Increment: { to: panel }");
-    assert_eq!(a.show("counter.count").unwrap(), "1");
-    handle(&mut a, "Press: { to: bell }");
-    assert_eq!(a.show("bell.dings").unwrap(), "2");
-    handle(&mut a, "Reading: { to: \"sensor\", value: 21 }");
-    assert_eq!(a.show("kitchen.shown").unwrap(), "21");
-    assert_eq!(a.show("hall.shown").unwrap(), "21");
-    // things in a list
-    let (mut a, _) = start(&["state/things-in-a-list.md"]);
-    handle(&mut a, "Add: { to: todos, title: \"milk\" }");
-    handle(&mut a, "Add: { to: todos, title: \"eggs\" }");
-    handle(&mut a, "Toggle: { to: todos.rows.at[1] }");
-    handle(&mut a, "Delete: { to: todos.rows.at[0] }");
-    assert_eq!(a.show("todos.shown").unwrap(), "[\"eggs\"]");
-    assert_eq!(a.show("todos.rows.at[1].done").unwrap(), "true");
-    assert_eq!(a.show("todos.rows.at[0].done").unwrap(), "false");
-    // machines: a door, a thermostat, a filter
-    let (mut a, _) = start(&["state/machines.md"]);
-    assert_eq!(a.show("after_lock").unwrap(), "Locked");
-    // a fold that copies the value before and reads it by name (OPEN_QUESTIONS 101)
-    assert_eq!(a.show("paid_in").unwrap(), "7");
-    handle(&mut a, "Push: { to: front_door }");
-    handle(&mut a, "Lock: { to: front_door }");
-    assert_eq!(a.show("front_door.state").unwrap(), "Open");
-    assert_eq!(a.show("front_door.before.state").unwrap(), "Open");
-    assert_eq!(a.show("front_door.states[0].state").unwrap(), "Closed");
-    assert_eq!(a.show("back_door.state").unwrap(), "Closed");
-    handle(&mut a, "SetTarget: { to: hall, value: 22 }");
-    handle(&mut a, "Measured: { to: hall, value: 19 }");
-    assert_eq!(a.show("hall.heating").unwrap(), "true");
-    assert_eq!(a.show("hall.before.target").unwrap(), "22");
-    assert_eq!(a.show("hall.states[0].target").unwrap(), "20");
-    handle(&mut a, "Reading: { to: \"sensor\", value: 30 }");
-    assert_eq!(a.show("room.value").unwrap(), "28");
-    // watching values, over the machines of the page before it
-    let (mut a, _) = start(&["state/machines.md", "state/watching.md"]);
-    assert_eq!(a.show("moves.seen").unwrap(), "[[None, Closed]]");
-    handle(&mut a, "Push: { to: front_door }");
-    handle(&mut a, "Push: { to: back_door }");
-    assert_eq!(a.show("moves.seen").unwrap(), "[[None, Closed], [Closed, Open]]");
-    assert_eq!(handle(&mut a, "Reading: { to: \"sensor\", value: 60 }"), vec!["TooHot: { to: pager }"]);
-    assert!(handle(&mut a, "Reading: { to: \"sensor\", value: 60 }").is_empty());
-    // a run: a sender sees what came earlier in the log
-    let (mut a, _) = start(&["state/a-run.md"]);
-    assert_eq!(handle(&mut a, "OnClick: { to: panel }"), vec!["Report: { to: screen, count: 1 }"]);
-    assert_eq!(handle(&mut a, "OnClick: { to: panel }"), vec!["Report: { to: screen, count: 2 }"]);
-    let swapped = state_program(&["state/a-run.md"]).replace(
-        "[Increment: { to: counter }, Clicked: { to: stats }]",
-        "[Clicked: { to: stats }, Increment: { to: counter }]",
-    );
-    let (mut b, _) = App::new(&swapped).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(handle(&mut b, "OnClick: { to: panel }"), vec!["Report: { to: screen, count: 0 }"]);
-    // the outside world: a file read, a timer while the door is open, a client
-    let (mut a, _) = start(&["state/machines.md", "state/the-outside-world.md"]);
     let out = a.handle("Load: { to: viewer, path: \"a.txt\" }").unwrap();
     assert_eq!(out.iter().map(|s| s.to_string()).collect::<Vec<_>>(), vec!["Read: { to: files, path: \"a.txt\" }"]);
     a.reply(&out[0], "ReadCompleted: { request, contents: \"hi\" }").unwrap();
     assert_eq!(a.show("viewer.shown").unwrap(), "\"hi\"");
+    assert_eq!(handle(&mut a, "Alarm: { to: incoming, level: 3 }"), vec!["Alarm: { to: pager, level: 3 }"]);
+    handle(&mut a, "Reading: { to: incoming, room: hall, value: 21 }");
+    assert_eq!(a.show("hall.steps.len").unwrap(), "1");
+    // things in a list: rows keyed by the place of their `Add` (Start 0, its RunDone 1)
+    let (mut a, _) = start(&["state/things-in-a-list.md"]);
+    handle(&mut a, "Add: { to: todos, title: \"milk\" }");
+    handle(&mut a, "Add: { to: todos, title: \"eggs\" }");
+    handle(&mut a, "Toggle: { to: todos.rows.at[4] }");
+    handle(&mut a, "Delete: { to: todos.rows.at[2] }");
+    assert_eq!(a.show("todos.shown").unwrap(), "[\"eggs\"]");
+    assert_eq!(a.show("todos.rows.at[4].done").unwrap(), "true");
+    assert_eq!(a.show("todos.rows.at[2].done").unwrap(), "false");
+    // series: a door, a filter
+    let (mut a, _) = start(&["state/machines.md"]);
+    handle(&mut a, "Push: { to: front_door }");
+    handle(&mut a, "Lock: { to: front_door }");
+    assert_eq!(a.show("front_door.state").unwrap(), "Open");
+    assert_eq!(a.show("front_door.history[1].state").unwrap(), "Open");
+    assert_eq!(a.show("front_door.history[-1].state").unwrap(), "Closed");
+    handle(&mut a, "Reading: { to: kitchen, value: 30 }");
+    assert_eq!(a.show("room.value").unwrap(), "28");
+    // watching values, over the series of the page before it
+    let (mut a, first) = start(&["state/machines.md", "state/watching.md"]);
+    assert_eq!(first, vec!["Cooled: { to: pager }"]);
+    assert_eq!(a.show("[[m.old, m.new] for m in notices.reversed]").unwrap(), "[[None, Closed]]");
+    handle(&mut a, "Push: { to: front_door }");
+    handle(&mut a, "Push: { to: back_door }");
+    assert_eq!(a.show("[[m.old, m.new] for m in notices.reversed]").unwrap(), "[[None, Closed], [Closed, Open]]");
+    assert_eq!(handle(&mut a, "Reading: { to: kitchen, value: 60 }"), vec!["TooHot: { to: pager }"]);
+    assert!(handle(&mut a, "Reading: { to: kitchen, value: 60 }").is_empty());
+    // the outside world: a timer while the door is open, a client
+    let (mut a, first) = start(&["state/machines.md", "state/the-outside-world.md"]);
+    assert_eq!(first, vec!["StopTimer: { to: clock }"]);
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
     assert!(handle(&mut a, "Tick: { to: garage }").is_empty());
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);
     let client = format!("{}\nclient: Entity: {{ id }};\n", state_program(&["state/machines.md", "state/the-outside-world.md"]));
     let (mut c, _) = App::new(&client).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
-        handle(&mut c, "Request: { to: \"http\", conn: client.id, method: \"GET\", path: \"/x\" }"),
+        handle(&mut c, "Request: { to: http, conn: client, method: \"GET\", path: \"/x\" }"),
         vec!["Reply: { to: client, status: 200, body: \"hello /x\" }"]
     );
     // the page: sent whole at the start, then one `SetText` for a click
@@ -1698,10 +1672,11 @@ fn the_state_chapter_runs() {
     // leaves by its `on_removed`
     let add = handle(&mut a, "Add: { to: todos, title: \"milk\" }");
     assert!(add.len() == 1 && add[0].contains("Insert") && !add[0].contains("Remove"), "{add:?}");
-    let tick = handle(&mut a, "Toggle: { to: todos.rows.at[0] }");
+    let key = a.show("todos.rows.keys[0]").unwrap();
+    let tick = handle(&mut a, &format!("Toggle: {{ to: todos.rows.at[{key}] }}"));
     assert!(tick.len() == 1 && tick[0].contains("SetAttribute") && tick[0].contains("checked"), "{tick:?}");
-    let delete = handle(&mut a, "Delete: { to: todos.rows.at[0] }");
-    assert!(delete.len() == 1 && delete[0].contains("FadeOut") && delete[0].contains("key: 0"), "{delete:?}");
+    let delete = handle(&mut a, &format!("Delete: {{ to: todos.rows.at[{key}] }}"));
+    assert!(delete.len() == 1 && delete[0].contains("FadeOut") && delete[0].contains(&format!("key: {key}")), "{delete:?}");
 }
 
 #[test]

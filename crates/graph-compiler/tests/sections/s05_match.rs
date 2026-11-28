@@ -107,9 +107,10 @@ fn arms_over_kinds_of_events_are_each_taken() {
 Load:   { id, value: Str };
 Done:   { id, request: Load, contents: Str };
 Failed: { id, request: Load, error: Str };
-viewer: Receiver: {
+viewer: {
     id,
-    shown: match events_in[-1] {
+    steps: [Event; _],
+    shown: match steps[0] {
         l: Load   => l.value,
         r: Done   => r.contents,
         f: Failed => f.error,

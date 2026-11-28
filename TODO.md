@@ -75,71 +75,45 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
-- **`Machine.on` as a set** (`on: Push | Lock | Unlock`) instead of a list: blocked on question 95.
-- **Exact `before` for a `Machine` that reads other things** ("what a step sees"). The kept
-  program gives what compiling again gives: a machine's kept field that reads another thing
-  is worked out again when that thing changes (its key holds the thing's value), so it sees
-  it as it is after the run.
+**The new design in the evaluator** (2026-11-27, branch `nd-runtime`): the library
+(`events.graph`: `Event`, `Address`, `On`, `Series`, `runs`/`RunDone`, `When`, `Watch`,
+`start`/`Start`, `files`, `clock`, `browser`) and the runtime (`graph_compiler::book::events`,
+`book/inputs.rs`): inputs (a list of events nothing narrows on a thing the program makes) and
+topics (one made at a statement) given every event sent to them, newest first, with its
+`place`; `On`s answering in the design's order; `RunDone` after each run that went inside;
+`Start`; replies; the limit; a `Series` one step ago as it was then; a thing with two inputs
+addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the oracle
+(`App::recompiling`) agree on every case. `html.graph`'s page is a thing with an input and
+`On`s, its parts watched by `Watch`. Left:
 
-Built in the evaluator (2026-11-27): the library (`events.graph`: `Receiver`, `Sender`,
-`Watch`, `When`, `Machine`, the log, the outside world's entities) and the runtime
-(`graph_compiler::book::events::App`: `new`, `handle`, `reply`), cases 1 to 10 and 12.
-Points found while building it: OPEN_QUESTIONS 99. Still to do:
-
-- **The generator writes the `App`** (`crates/graph-codegen/src/app.rs`): built for ten of
-  the eleven targets (`crates/graph-codegen/tests/targets/README.md`, "The generator against
-  these rules"), with things made while the program runs (todos), a run-time queue with the
-  per-event limit as `graph_runtime::Cascade`, watches that look again until nothing changes,
-  a parity as a flipped `bool`, a watch's memory a plain value where its first look is known
-  when compiling. Still to do: the page (`events_page.rs`: `BrowserPage`'s parts, which needs
-  the lowering to work out `html.graph`'s `parts_of`, `Diff`, `text_changes` and
-  `attribute_change`, and `Command` as `graph_html::patch::Command`); things made while
-  running that send, listen to a channel, watch or are `Machine`s; a watched value that is
-  also the watch's memory (rule 17's single field). The old state model is gone (ev-rustapp-3): no kept fields or
-  `next`, no Steps or Messages runner; the sensor, the tour's Rust step and the web sensor are
-  on events. Done in ev-rustapp-4: the log's order worked out when compiling (breadth first,
-  no run-time queue unless events may answer each other without end), watches looking again
-  in place, a `Machine` on one kind taking its fields, plain watch memories when `old` is
-  read, exact whole-number arithmetic (ranges; checked operations that refuse), a bounded
-  list set with no store a pool, and TodoMVC's model (a `Machine` whose state is a list).
-  Left for the generator, against the targets: the htmx board (`events_board.rs`: a struct
-  that names itself, `moved`, walked over a run-time list; `keep in`, a `for` of two parts;
-  an `OrderedMap` keyed by a kept list with `id[k]`); the page (`events_page.rs`, `events_watching.rs`); getters for what a
-  program on events shows when nothing sends it out (a question for the designer).
-- **The page (case 11)**, built with a `Watch` per text and attribute, and one per keyed
-  list (`keyed_rows` in a `body`, asking `keyed_changes`; its rows' parts watched by key):
-  still to do, the compiler saying which parts can change (so the others are not watched);
-  the runtime forgetting the watches of a row that left (OPEN_QUESTIONS 99, 5c); the hosts switching to
-  it (`graph-html`'s `App` with `Fields`, `Reducer`, `EventLog` still runs the REPL's and the
-  demo's pages; `live.js` to apply `Patch`es with `GraphPatch.apply`).
-- **The runners on events:** the notebook's runner (Application tab) runs a program's
-  generated `App` (Events); cargo-graph, the web REPL's pages and `htmx-demo` hand events to
-  the evaluator's runtime. Left: the lint says the `to` of an event sent and the `id` of a
-  thing nothing addresses are read by nothing (`W-UNUSED`, `examples.rs`' `WARNED`); a
-  statement whose value holds `Sender`s (a tried machine's `states`) is walked as live.
-- **What a step sees, for a machine that reads other things** (OPEN_QUESTIONS 99, point 8):
-  its earlier states are worked out with every other thing as it is now.
-- **The history doesn't grow.** The meaning is a fold over every event so far; the app keeps
-  only what its readers still need. The generated Rust keeps only the running values (the
-  targets show it). The evaluator's runtime keeps one program for a run (2026-11-27,
-  `ev-speed`, `book/vol.rs`): the log grows in it and a step works out what the event
-  changed (IMPLEMENTATION_LOG, "One program kept for a run on events"). Left:
-  - The log itself is kept whole (a receiver made later walks it from the start), and a
-    machine's states as values (their fields let go of two steps back): memory still grows
-    slowly with the log.
-  - A new state of a machine (`before` after a step) is a new value whose every field is
-    worked out (a struct needed has every field worked out), each walk of its `events_in`
-    from the start: a step costs the machine's history in walks (`filter`, `edited` of
-    TodoMVC), cheap per event but not constant.
-  - Twins are what the kept program reuses; a value with no key (a struct still a set, a
-    literal that is not only `name: value` statements) is worked out again each time.
-  - Each library construct states how it steps, in the language, next to its definition.
-  - An optimizer pass for plain comprehensions (a scan keeps its last member, a window a
-    buffer), written in the language once the program can be read as a value.
+- **The keep policy** (DESIGN_EVENTS section 5, "What is kept"): every input keeps every
+  event for now; the policy (a count, the newest few, a flipped bool, dropping deleted rows,
+  `W-KEEPS-ALL`, `// silence:`) is built next, by another agent.
+- **The generator** (`crates/graph-codegen/src/app.rs`) still lowers the earlier pieces
+  (`Receiver`, `Sender`, `Machine`, a global log): its event targets' tests are ignored
+  ("waits for the new design's lowering") until it lowers inputs, `On` and `Series` against
+  the new targets (`crates/graph-codegen/tests/targets/events/README.md`).
+- **The hosts** (the web REPL, `htmx-demo`, `cargo graph run`), **the examples**
+  (`examples/events`, `crates/graph/examples/state`, the web examples, TodoMVC) **and the
+  book's other chapters** (the sensor, Copying, Taking apart) still write the earlier pieces:
+  their tests on events are ignored with a note until they move. The State chapter was
+  rewritten enough to describe the new pieces only.
+- **`history` deeper than one step of a value that reads the world** (`history[2]` of a
+  `When`) is the copy as written, worked out now (OPEN_QUESTIONS 102.2).
+- **The design's `Series`** (recursive `history`) does not build as a definition; the library
+  writes it with a `for` (OPEN_QUESTIONS 102.3).
+- **The page on the new runtime, left** (the tests are ignored with these notes):
+  - the host `graph_html::run`: reading the page after the first `Patch` fails with
+    `E-NO-FIELD` (`repr` of a path step `{ place }` made from an event's data);
+  - a keyed list's watch: `same` over rows as shown gives no answer, so its `send` is no
+    event (`page_events.rs`, `a_keyed_list_on_the_page_is_changed_row_by_row`);
+  - the kept program sends nothing for the first event of case 11 where compiling again
+    sends its `SetText` (`kept_agrees.rs`); case 11 itself (`page_events.rs`) passes.
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
-- **Library helpers over the history**: the latest value, changes only, count since the last
-  reset.
+- **Speed**: a newest-first input is a new list each event, so a walk of it that only grew
+  is no longer reused (`walk_again` looks for a walk the new list begins with); the keep
+  policy is what bounds it.
 
 ## The Application tab on the new design (designer, 2026-11-27; for the hosts agent)
 

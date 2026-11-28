@@ -29,12 +29,13 @@ is left out of the Rust items.
   event of the log (only the statements whose definitions can hold a receiver, a sender or a
   watch are walked), so an event costs a few tenths of a second, more as the log grows. The
   generated `App` keeps only what it needs, updated in place.
-- **What a step sees, for a field that reads another thing** ([A run](../state/a-run.md)):
-  what a sender sends is worked out as the design says, with everything earlier in the log
-  done and nothing after it. Every other field is worked out once the run is over, with every
-  other thing as it is then: a `Machine`'s kept field that reads another thing
-  (`{ count_seen: counter.count }`) sees the count after the whole run, and its earlier
-  states (`before`, `states`) see it too. A machine that reads only its own events is exact.
+- **One step ago, further back** ([Series](../state/machines.md)): a `Series` the runtime
+  runs is, one step ago, as it was then (`history[1]`); two or more steps back
+  (`history[2]`) it is worked out again from its steps, so a value that reads the rest of
+  the program (a `When`'s condition) sees the program as it is now there.
+- **What is kept** ([Series](../state/machines.md)): every input keeps every event for now;
+  the keep policy (a count, the newest few, a flipped `bool`, a row dropped once it can no
+  longer show) is not built yet.
 - **Refusing a run that can never end when building** ([A run](../state/a-run.md)): a thing
   that answers itself for ever builds, and stops at the host's limit as the program runs.
 - **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as

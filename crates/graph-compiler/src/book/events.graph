@@ -1,158 +1,90 @@
 // ------------------------------------------------------------------ events (events.graph)
 
 // The event system (book, "State"; `DESIGN_EVENTS.md`), read with the prelude as one library.
-// Rust hands a program one event at a time and gets back the events it sends: `App::new()`
-// hands in `Start`, `app.handle(e)` any other. Everything here is written in the language;
-// the runtime does two things only: it delivers events (appending each to `events`, after the
-// event that caused it), and it runs `Watch`es (after each handed-in event, it sends what a
-// watched value changed to).
+// Rust hands a program one event at a time and gets back the events it sends to the world
+// outside it. Everything here is written in the language; the runtime does what no text
+// can: it puts each event into the input or topic it is sent to (an input is a list of events
+// nothing narrows, on a thing the program makes; a topic is one made at a statement), it lets
+// each `On` reached from the program's statements answer the events its `steps` gain, and it
+// adds a `Start` to `start` when the app is made and a `RunDone` to `runs` after each run.
 
-// ---- what travels
+// ---- what travels, and where
 
 /// Anything that happens: a value carrying the id of its kind (`Read: { id, path: Str }`).
-/// Sent, it also says where it goes, in its `to`: `Read: { to: files, path: "a.txt" }`.
+/// Sent, it says where it goes, in its `to`: `Read: { to: files, path: "a.txt" }`. Arriving,
+/// it is given its `place` in the whole run, which never changes.
 ///
 /// ```
-/// (Start: { to: "start" }) is Event
+/// (Start: { place: 0 }) is Event
 /// ```
 Event: { id: Id };
 
-// ---- addresses
+/// Where an event goes: a thing (into its input), or a list of events itself (a topic, or one
+/// input of a thing that has more than one).
+Address: Entity | [Event; _];
 
-/// A named channel: any text. Whoever lists it in `listens_to` hears what is sent to it.
-Topic: Str;
-/// Where an event goes: a thing (`to: counter`), the id of one (a thing the host made, such
-/// as a client, or whoever sent a request: `to: r.conn`), or a channel (`to: "all"`). A text
-/// is never a thing.
-Address: Entity | Topic | Id;
+// ---- the one piece that emits
 
-/// The log: every event sent so far, oldest first, with the id of who sent it (`from`,
-/// `None` for what the host hands in). The runtime gives it; nothing but `Receiver` reads it.
-events: [{ from: Id | None, event: Event: { to: Address } }; _];
+/// Each time `steps` gains an event, emits `send`, worked out with that event newest (`None`:
+/// nothing). The event goes where its `to` says; with no `to`, into the input of the nearest
+/// thing around the piece that has an id. A reply to an event sent outside goes back to
+/// whoever sent the request.
+On: { steps: [Event; _], send: Event | None };
 
-// ---- receiving
+// ---- state: a value over a series, and its history
 
-/// What a receiver hears: its own id, when it has one (`of` is the receiver), and each
-/// address it lists in `listens_to` (`[]` when it lists none).
+/// A value over `steps` (newest first). `history` is this value after each step, newest
+/// first: `history[0]` is this value, `history[1]` the value one step ago (this value given
+/// its steps but the newest), `history[-1]` the value before any step. A thing the runtime
+/// runs is, one step ago, as it was then.
 ///
 /// ```
-/// (Hearing: { of: { listens_to: ["all"] } }).listens_to
+/// (Series: { steps: [1, 2] }).history.len
 /// ```
-Hearing: {
-    of:         _,
-    listens_to: match of { { listens_to: l } => l, _ => [] },
-    ids:        [a.id for a: Entity in [of, ..listens_to]],
-};
+Series: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
 
-/// Receives what is sent to it, when it has an id, and to each address it lists in
-/// `listens_to` (`[Address; _]`, `[]` unless given): `events_in` is every such event, oldest
-/// first. Ids are compared (which thing), never values (`==`): a thing addressed while its
-/// count was 0 still receives once its count is 1.
-Receiver: r: { events_in: [
-    l.event
-    for l: { event: { to: { id: in (Hearing: { of: r }).ids }
-        | in (Hearing: { of: r }).ids | in (Hearing: { of: r }).listens_to } } in events
-] };
+// ---- looking at values: built on `On`
 
-// ---- sending
+/// The runtime adds one `RunDone` here at the end of each run.
+runs: [RunDone; _];
+RunDone: { id };
 
-/// The events a sender answers, oldest first (`of` is the sender): a `Machine`'s steps
-/// (`Init`, then each event it steps on), else every event it receives (`events_in`).
-///
-/// ```
-/// (Handling: { of: { events_in: [Start] } }).handled
-/// ```
-Handling: {
-    of:      _,
-    handled: match of {
-        { steps: stepped }     => stepped,
-        { events_in: arrived } => arrived,
-        _                      => [],
-    },
-};
-
-/// Sends `events_out`, the events caused by the newest one it handles, each time it handles
-/// one: each event it receives, or for a `Machine` each step (`Init`, and each event that fits
-/// `on`; `handled` is the list). Each goes where its `to` says, after the event that caused it;
-/// one with no `to` goes back to the sender itself (which then needs `{ id }`). A reply to a
-/// request goes back to whoever sent the request (`from` in the log), so no event carries its
-/// sender's address.
-/// It says nothing of `events_in`: a sender comes after what gives it (`Receiver: Sender`),
-/// and `:` may say more of a field, never less.
-Sender: s: { events_out: [Event; _], handled: (Handling: { of: s }).handled };
-
-// ---- what the runtime watches
-
-/// Asks the runtime: remember `value`, and after each handed-in event, if it changed, send
-/// `on_change: { old, new }` to the thing that declared this watch (the nearest value with an
-/// id of its own around it). The first time, `old` is `None`. `on_change` is a kind of event
-/// with `old` and `new` fields.
-Watch: { value: _, on_change: Event };
-
-/// What a `When`'s watch sends: the condition before and now.
-ConditionChanged: { id, old: Bool | None, new: Bool };
-/// Sends `send` each time `condition` becomes true: a `Watch` on a `Bool`, passed on when
-/// `new` is `true`.
-When: Receiver: Sender: {
+/// Emits `send` each time `condition` becomes true: at the end of a run where it holds and
+/// did not at the end of the run before (before any run, it did not).
+When: Series: {
+    steps:     runs,
     condition: Bool,
     send:      Event,
-    watch:     Watch: { value: condition, on_change: ConditionChanged },
-    events_out: match events_in[-1] {
-        c: ConditionChanged => match c.new { true => [send], false => [] },
-        _                   => [],
-    },
+    // the condition as this value saw it: none before any run
+    seen:      match steps { [] => None, _ => condition },
+    fire:      On: { steps, send: match [history[1].seen ?? false, condition] { [false, true] => ^send, _ => None } },
 };
 
-// ---- its own previous value
-
-/// The first event every `Machine` steps on. Its arm gives the start, and is the only arm
-/// with no value before it.
-Init: { id };
-/// The events that came before the last of `events` that fits `on`, all of them when none
-/// does: what a machine stepping on `on` had received when its newest step's event arrived.
-///
-/// ```
-/// (Arrived: { events: [Start, Init, Start], on: [Init] }).before
-/// ```
-Arrived: {
-    events: List,
-    on:     List,
-    fit:    [k for [k, _: (in on)] in events.enumerated],
-    before: match fit[-1] { None => events, k => events[0..k] },
-};
-
-/// A value that follows from itself one event earlier, as a list's `len` follows from `rest`.
-/// It steps on `Init`, then on each event in `events_in` of a kind listed in `on`
-/// (`on: [Push, Lock, Unlock]`: a list of kinds, since a field written with a set holds one
-/// member of it, OPEN_QUESTIONS 95). `event` is the event
-/// being handled. `states` holds this value after each step, oldest first: `states[-1]` is
-/// this value, `states[0]` the value after `Init`, and `before` (`states[-2]`) the value the
-/// event arrived to (`None` at `Init`): this value as it was when its newest step's event
-/// arrived, having received the events before it and stepped on those, as a list's `rest`
-/// is the list without its first member.
-Machine: m: {
-    events_in: [Event; _],
-    on:        [Event; _],
-    steps:     [Init, ..[e for e: (in on) in events_in]],
-    event:     steps[-1],
-    // (inside the copy's braces every field of the machine is a name: `on` is the copy's,
-    // the machine's own, and `^events_in` the machine's, which the copy's `events_in` hides)
-    before:    match steps {
-        [_] => None,
-        _   => { ..m, events_in: (Arrived: { events: ^events_in, on }).before },
-    },
-    states:    [..(before.states ?? []), m],
+/// Emits `on_change: { old, new }` each time `value` differs from what it was at the end of the
+/// run before (the first time, `old` is `None`).
+Watch: Series: {
+    steps:     runs,
+    value:     _,
+    on_change: Event,
+    // the value as this value saw it: none before any run
+    seen:      match steps { [] => None, _ => value },
+    // (`same`, not `==`: a value of any kind, a struct with no `eq` too; what it sends is an
+    // event, as `On` says)
+    fire:      On: { steps, send: (match history[1].seen {
+        None => { ..on_change, old: None, new: value },
+        was  => match (same: { a: was, b: ^value }).value { true => None, false => { ..on_change, old: was, new: value } },
+    }): Event | None },
 };
 
 // ---- the outside world: things that live outside the program, addressed like any thing
 
 /// The files of the computer the program runs on: `Read`, `Write`.
 files: Entity: { id };
-/// The clock: `StartTimer`, `StopTimer`.
+/// The clock: `StartTimer`, `StopTimer`; `Tick`s go back to whoever started a timer.
 clock: Entity: { id };
 /// The browser showing the page: `Patch`.
 browser: Entity: { id };
-/// A thing the host made while running (a client, a tab, an opened file), arriving as an id.
-Connected: { id, conn: Id };
-/// Handed in by `App::new()`, to the channel `"start"`: what is sent at launch answers it.
+
+/// The runtime adds one `Start` here when the app is made.
+start: [Start; _];
 Start: { id };

@@ -201,7 +201,7 @@ impl Ev {
                     if !self.mentions_place(lit, env) {
                         parts.push(Part::Def(lit.key, skip.iter().cloned().collect(), *copied));
                         for &i in self.reset_mentioned(lit, skip).iter() {
-                            if Some(i) != self.vol.root {
+                            if self.vol.roots.binary_search(&i).is_err() {
                                 names.push(i);
                             }
                         }

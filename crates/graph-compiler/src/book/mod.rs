@@ -29,6 +29,7 @@ pub(crate) mod explain;
 pub(crate) mod externs;
 pub(crate) mod forc;
 pub mod include;
+pub(crate) mod inputs;
 pub(crate) mod left;
 pub(crate) mod lints;
 pub mod library;
