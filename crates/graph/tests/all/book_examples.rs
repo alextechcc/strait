@@ -1699,7 +1699,8 @@ fn the_state_chapter_runs() {
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Push: { to: back_door }");
     assert_eq!(a.show("[[m.old, m.new] for m in notices.reversed]").unwrap(), "[[None, Closed], [Closed, Open]]");
-    assert_eq!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }"), vec!["TooHot: { to: pager }"]);
+    // `too_hot` and `heat` (the two pieces, then the one that says both) each send one
+    assert_eq!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }"), vec!["TooHot: { to: pager }", "TooHot: { to: pager }"]);
     assert!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }").is_empty());
     // the outside world: a timer while the door is open, a client
     let (mut a, first) = start(&["state/machines.md", "state/the-outside-world.md"]);
