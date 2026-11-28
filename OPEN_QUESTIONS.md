@@ -4812,9 +4812,10 @@ id: Id }` names the things. Book: Structs, "Sameness and brands" and "Identity".
 
 ## 93. Types as data: what is to the right of `:` as a value describing the set, in `.type` (decided 2026-11-28: `.reify` and `.reflect` from the default rule)
 
-**Decided (designer, 2026-11-28).** Neither `.type` nor a `shape` struct. The prelude's
-default rule, beside `Sound`, gives every value two fields, in the standard direction of
-the words (3-Lisp, normalization by evaluation):
+**Decided (designer, 2026-11-28).** Neither `.type` nor a `shape` struct. The prelude
+applies a rule to everything the program writes (that is how it adds inherent fields), and
+that rule gives every value two fields, in the standard direction of the words (3-Lisp,
+normalization by evaluation):
 
 - `Ev.reify`: set → data, the set's description in the set-theory forms (`{ any_of }`,
   `{ all_of }`, `{ field, is }`, `{ test }`, `{ ref }`, …; see the "Programs as Data"
@@ -4824,7 +4825,7 @@ the words (3-Lisp, normalization by evaluation):
 
 The work under them is one piece only the compiler provides, listed in the prelude's
 section for such things; the fields are written in the prelude. `type` keeps its meaning
-(a struct's condition, `Sound`), so nothing is rewritten. As with `build` (question 115),
+(see `Sound` below). As with `build` (question 115),
 the names are taken: a struct cannot have its own field `reify` or `reflect`. They replace
 the `shape` proposal and can take over `Only`'s `of`, the `notation` list of `data` and
 `by_fields`, and a `repr` derive; whether they also replace `graph` (the one provided field
@@ -4836,8 +4837,9 @@ in `Span.reify` (a `{ test }` form), the condition is written `lo <= hi: true` (
 already said both refuse the same values), and "is this a Span?" is `x is Span`. Dropping it
 also removes a rule over the spelling `"type"` in the default rule and the evaluator's
 lookup of `Sound` by name (CLAUDE.md), takes `type` out of `for` walks, and frees `type` as
-an ordinary name (`html.graph`'s `type_`). The default rule then carries only `reify` and
-`reflect`. Not built. The text below is the question as it was asked.
+an ordinary name (`html.graph`'s `type_`). The prelude's rule stays, as the way it adds
+inherent fields to the program's values, and now carries `reify` and `reflect`; it is said in
+the language rather than found by its name (question 111). Not built. The text below is the question as it was asked.
 
 *(Since question 95 was decided, 2026-11-28, a field nobody narrows holds its set: what this
 question says about fields that "cannot hold a set today" is about the book before that; the
