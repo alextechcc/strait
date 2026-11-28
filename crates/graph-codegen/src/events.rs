@@ -14,15 +14,16 @@
 //! - **What is kept** (N3, the keep policy) follows from how each value reads an input:
 //!   `xs.len` is a count, `xs is [.., P, ..]` a `bool` set once, `xs[0..n]` a window of the
 //!   newest `n`, and a `match` on the list that looks only at its newest member (`[e, ..]`,
-//!   `[]`, `_`) the value it gives, worked out again as each event arrives. A `Series` is the
+//!   `[]`, `_`) the value it gives, worked out again as each event arrives. A `Recurrence` is the
 //!   same `match`: its `history[1]` is the value as it was kept before the event, so the fold
 //!   is never worked out again. Everything else is worked out where it is read.
-//! - **`On`** (N5, found as the runtime finds it: by its literal in the library) is written in
-//!   the arm of its steps' input, after that input's updates; what it sends goes where its
+//! - **`EventMapping`** (N5, found as the runtime finds it: by its literal in the library) is
+//!   written in the arm of its `each`'s input, after that input's updates (its `event`, `each[0]`,
+//!   is the handed-in event there); what it sends goes where its
 //!   `to` says (N4): into an input, which is that input's arm written in place, or outside, an
 //!   `Out`; a `to` chosen at run time is a `match` on the `Entity`.
-//! - **The looks** (N7): `runs` is an input like any other, so `When` and `Watch` (library
-//!   code over `On` and `Series`) are lowered by the same rules, at the end of `handle`. A
+//! - **The looks** (N7): `runs` is an input like any other, so `EventOnChange` (library code
+//!   over `EventMapping` and `Recurrence`) is lowered by the same rules, at the end of `handle`. A
 //!   value kept of `runs` that is the same after every run as its arm worked out now, and
 //!   reads only kept values that are `Copy` and `Eq`, is not stored: one step ago it is its arm
 //!   worked out on those values as they were at the start of the run.
@@ -91,9 +92,9 @@ struct Model<'a> {
     order: Vec<&'a ast::Statement>,
     user: HashMap<&'a str, Vec<&'a ast::Statement>>,
     lib: HashMap<&'a str, Vec<&'a ast::Statement>>,
-    /// The library's literals the runtime knows: `On`, `Series`, `Entity`, `format`, `same`.
-    lit_on: usize,
-    lit_series: usize,
+    /// The library's literals the runtime knows: `EventMapping`, `Recurrence`, `Entity`, `format`, `same`.
+    lit_map: usize,
+    lit_recurrence: usize,
     lit_entity: usize,
     lit_format: usize,
     lit_same: usize,
@@ -123,7 +124,7 @@ fn statements<'a>(items: &'a [ast::Item], out: &mut Vec<&'a ast::Statement>) {
     }
 }
 
-/// The first struct literal written at the top of a definition (`Series: s: { … }`).
+/// The first struct literal written at the top of a definition (`Recurrence: s: { … }`).
 fn first_literal(e: &ast::Expr) -> Option<&ast::Expr> {
     match &e.kind {
         ast::ExprKind::Struct { .. } => Some(e),
@@ -220,8 +221,8 @@ impl<'a> Model<'a> {
         }
         let lit_of = |name: &str| -> usize { libm.get(name).and_then(|v| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0) };
         let mut m = Model {
-            lit_on: lit_of("On"),
-            lit_series: lit_of("Series"),
+            lit_map: lit_of("EventMapping"),
+            lit_recurrence: lit_of("Recurrence"),
             lit_entity: lit_of("Entity"),
             lit_format: lit_of("format"),
             lit_same: lit_of("same"),
@@ -536,7 +537,7 @@ enum V<'a> {
     List(Rc<Vec<V<'a>>>),
     Rust(Rc<RV>),
     Cases(Rc<Cases<'a>>),
-    /// A `Series`' `history`.
+    /// A `Recurrence`' `history`.
     History(Rc<Obj<'a>>),
     /// A value as it was before the event being handled (`history[1]`).
     Before(Rc<Obj<'a>>),
@@ -626,7 +627,7 @@ struct Kept<'a> {
     derived: bool,
     /// What a window's length is called (`LOG_LINES`).
     len_const: Option<Ident>,
-    /// The step of a `Series` is a method of its generated type.
+    /// The step of a `Recurrence` is a method of its generated type.
     step: Option<usize>,
 }
 
@@ -647,8 +648,8 @@ struct Input<'a> {
     started: Cell<bool>,
 }
 
-/// An `On` reached from the program's statements.
-struct OnP<'a> {
+/// An `EventMapping` reached from the program's statements.
+struct MapP<'a> {
     obj: Rc<Obj<'a>>,
     /// The thing around it with an id, where an event with no `to` goes.
     near: Option<Rc<Obj<'a>>>,
@@ -697,7 +698,7 @@ struct L<'a> {
     inputs: RefCell<Vec<Input<'a>>>,
     kept: RefCell<Vec<Kept<'a>>>,
     kept_of: RefCell<HashMap<(usize, usize), usize>>,
-    ons: RefCell<Vec<OnP<'a>>>,
+    ons: RefCell<Vec<MapP<'a>>>,
     tag_enums: RefCell<Vec<(Rc<BTreeSet<usize>>, String)>>,
     kind_enums: RefCell<Vec<KindEnum>>,
     structs: RefCell<BTreeSet<usize>>,
@@ -966,8 +967,8 @@ impl<'a> L<'a> {
         if let Some(v) = o.memo.borrow().get(name) {
             return Ok(v.clone());
         }
-        // a `Series`' history: the value after each step, kept as the fold needs it
-        if name == "history" && o.lits().any(|l| l == self.m.lit_series) {
+        // a `Recurrence`' history: the value after each step, kept as the fold needs it
+        if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
             return Ok(V::History(o.clone()));
         }
         let Some((e, p, set)) = o.entry(name) else {
@@ -1267,7 +1268,7 @@ impl<'a> L<'a> {
                         }
                     }
                 }
-                if name == "history" && o.lits().any(|l| l == self.m.lit_series) {
+                if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
                     return Ok(V::History(o));
                 }
                 self.field(&o, name)
@@ -1322,7 +1323,15 @@ impl<'a> L<'a> {
                 (-1, _) => Ok(V::InitOf(o)),
                 (1, Moment::Init) => Ok(V::NoneV),
                 (1, Moment::Arm { .. } | Moment::Before) => Ok(V::Before(o)),
+                // the value one step ago, read where a value is worked out from what is kept
+                // (the walk): as it was at the start of the run
+                (1, Moment::Now) => Ok(V::Before(o)),
                 _ => not_built(format!("`history[{k}]` read where nothing keeps it")),
+            },
+            // `each[0]` of an `EventMapping`: the event that has just gone into the input
+            V::Input(i) => match (k, self.moment()) {
+                (0, Moment::Arm { input, ev }) if input == i => Ok(ev),
+                _ => not_built("a member of an input read outside its arm"),
             },
             V::List(l) => {
                 let n = l.len() as i128;
@@ -1548,8 +1557,18 @@ impl<'a> L<'a> {
             (Ty::I32 | Ty::I64, Ty::I32 | Ty::I64) => Ty::I64,
             _ => return not_built(format!("comparing {} with {}", a.describe(), b.describe())),
         };
-        let x = self.operand(&a, &ty, 0, false)?;
-        let y = self.operand(&b, &ty, 0, true)?;
+        // (Rust's comparisons do not chain: a side that is itself a comparison, or a test
+        // made of them, is put in parentheses)
+        let side = |ts: TokenStream| {
+            let cmp = ts.clone().into_iter().any(|t| matches!(&t, TokenTree::Punct(x) if matches!(x.as_char(), '<' | '>' | '=' | '&' | '|')));
+            if cmp {
+                quote!((#ts))
+            } else {
+                ts
+            }
+        };
+        let x = side(self.operand(&a, &ty, 0, false)?);
+        let y = side(self.operand(&b, &ty, 0, true)?);
         let o = compare_op(c);
         Ok(V::rust(quote!(#x #o #y), Ty::Bool))
     }
@@ -2474,7 +2493,7 @@ impl<'a> L<'a> {
 
     // ------------------------------------------------------------ the walk
 
-    /// Every value of the program read for what it keeps, and every `On` found, in the order
+    /// Every value of the program read for what it keeps, and every `EventMapping` found, in the order
     /// written (depth first).
     fn walk(&self) -> R<()> {
         for (name, _) in self.roots.clone() {
@@ -2497,14 +2516,14 @@ impl<'a> L<'a> {
             return Ok(());
         }
         let near = if o.own_id { Some(o.clone()) } else { near };
-        if o.lits().any(|l| l == self.m.lit_on) {
+        if o.lits().any(|l| l == self.m.lit_map) {
             if !self.ons.borrow().iter().any(|x| Rc::ptr_eq(&x.obj, o)) {
-                self.ons.borrow_mut().push(OnP { obj: o.clone(), near });
+                self.ons.borrow_mut().push(MapP { obj: o.clone(), near });
             }
             return Ok(());
         }
         for f in o.names() {
-            if f == "id" || f == "history" || f == "steps" && o.lits().any(|l| l == self.m.lit_series) && self.input_of(o, f).is_none() {
+            if f == "id" || f == "history" || f == "steps" && o.lits().any(|l| l == self.m.lit_recurrence) && self.input_of(o, f).is_none() {
                 continue;
             }
             for (n, b) in o.path.iter().zip(&o.named) {
@@ -2756,7 +2775,7 @@ impl<'a> L<'a> {
         let ons: Vec<(Rc<Obj<'a>>, Option<Rc<Obj<'a>>>)> = self.ons.borrow().iter().map(|o| (o.obj.clone(), o.near.clone())).collect();
         let mut out = Vec::new();
         for (o, near) in ons {
-            if let V::Input(j) = self.at(Moment::Now, || self.field(&o, "steps"))? {
+            if let V::Input(j) = self.at(Moment::Now, || self.field(&o, "each"))? {
                 if j == i {
                     out.push((o, near));
                 }
@@ -2769,7 +2788,7 @@ impl<'a> L<'a> {
         self.kept.borrow().iter().enumerate().filter(|(_, k)| k.input == i && !k.derived).map(|(n, _)| n).collect()
     }
 
-    /// An event goes into input `i`: what is kept of it is updated, then each `On` over it
+    /// An event goes into input `i`: what is kept of it is updated, then each `EventMapping` over it
     /// sends (the program just after the event).
     fn deliver(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
         let d = self.depth.get();
@@ -2903,7 +2922,7 @@ impl<'a> L<'a> {
         Ok(())
     }
 
-    /// The step of a `Series` whose value is a generated type, as a `const fn` of the value
+    /// The step of a `Recurrence` whose value is a generated type, as a `const fn` of the value
     /// one step ago and the event (one per definition, however many things it makes).
     fn step_of(&self, k: usize, i: usize, e: &'a ast::Expr, env: &Env<'a>) -> R<Option<usize>> {
         if let Some(s) = self.kept.borrow()[k].step {

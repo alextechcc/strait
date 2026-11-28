@@ -4,10 +4,10 @@ A page in a browser is a thing outside the program too. It is not sent again eac
 something changes: it is sent **commands** that change it where it changed
 ([Changing the page in place](../page/changing-the-page-in-place.md)). `html.graph` gives
 `BrowserPage`: it sends the whole page when the program starts, and after that each part of
-its `view` that can change asks for its own command, through a `Watch` of its own on each
+its `view` that can change asks for its own command, through an `EventOnChange` of its own on each
 text, each attribute and each keyed list (its first look, `old: None`, asks for nothing).
 Nobody writes those watches: `BrowserPage` finds the parts in its `view`. The page is a thing:
-what its parts see goes into its input, and its `On`s send the browser a `Patch` for each.
+what its parts see goes into its input, and its `EventMapping`s send the browser a `Patch` for each.
 
 ## The first page, and a text that changes
 

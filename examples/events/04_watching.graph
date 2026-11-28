@@ -2,10 +2,10 @@
 //! # Events 4 of 7: watching values
 //!
 //! The program never says *when* something happens. What should hold for a while is
-//! written as a plain value, and a piece looks at it after each run: `When` sends an event
-//! each time a condition becomes true, `Watch` each time a value changes, with what it was
-//! (`old`) and what it is (`new`). Both are written on `On` in the library. (Book: State,
-//! "Watching values".)
+//! written as a plain value, and a piece looks at it after each run: `EventOnChange` sends
+//! its `send` each time a value changes, worked out with what it was (`old`) and what it is
+//! (`new`), so it can say which changes matter. It is written on `EventMapping` and `Recurrence`
+//! in the library. (Book: State, "Watching values".)
 
 include "../../crates/graph-html/html.graph";
 
@@ -31,8 +31,8 @@ room: Component: {
 //! ## When it gets too hot
 //!
 //! `room.temperature > 22` is a plain value, true or false, and knows nothing about
-//! sending. `When` looks at it after each run, and sends `TooHot` to the alarm each time it
-//! becomes true.
+//! sending. An `EventOnChange` looks at it after each run, and sends `TooHot` to the alarm
+//! each time it changes and is now true.
 
 TooHot: { id };
 
@@ -41,17 +41,18 @@ alarm: Component: {
     steps: [TooHot; _],
     view:  p: { body: f"too hot {steps.len} times" },
 };
-too_hot: When: { condition: room.temperature > 22, send: TooHot: { to: alarm } };
+hot:     room.temperature > 22;
+too_hot: EventOnChange: { value: hot, send: match new { true => TooHot: { to: alarm }, _ => None } };
 
 //! ## Every change
 //!
-//! A `Watch` works for any value. Each change of the temperature goes into a topic as a
+//! An `EventOnChange` works for any value. Each change of the temperature goes into a topic as a
 //! `Changed`; the list shows the newest hundred. The first look has `old: None`: there was
 //! nothing before.
 
 Changed: { id, old: Int | None, new: Int };
 changes: [Changed; _];
-watch:   Watch: { value: room.temperature, on_change: Changed: { to: changes } };
+watch:   EventOnChange: { value: room.temperature, send: Changed: { to: changes, old, new } };
 
 log: Component: { view: ul: { body: [
     li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }

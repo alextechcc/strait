@@ -13,11 +13,11 @@ ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: Component: {
     steps: [Open | ReadCompleted | ReadFailed; _],
-    read: On: {
-        steps,
-        send: match steps {
-            [o: Open, ..] => Read: { to: files, path: o.value },
-            _             => None,
+    read: EventMapping: {
+        each: steps,
+        send: match event {
+            o: Open => Read: { to: files, path: o.value },
+            _       => None,
         },
     },
     shown: match steps {

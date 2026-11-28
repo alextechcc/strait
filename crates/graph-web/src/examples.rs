@@ -134,19 +134,19 @@ pub const EXAMPLES: &[Example] = &[
     },
     Example {
         id: "ev-on",
-        title: "Events 2: sending with On, back to itself, choosing where",
+        title: "Events 2: sending with EventMapping, back to itself, choosing where",
         source: EV_ON,
         dir: EVENTS,
     },
     Example {
         id: "ev-series",
-        title: "Events 3: a Series, a door and a smoothed reading",
+        title: "Events 3: a Recurrence, a door and a smoothed reading",
         source: EV_SERIES,
         dir: EVENTS,
     },
     Example {
         id: "ev-watching",
-        title: "Events 4: watching values, When and Watch",
+        title: "Events 4: watching values with EventOnChange",
         source: EV_WATCHING,
         dir: EVENTS,
     },

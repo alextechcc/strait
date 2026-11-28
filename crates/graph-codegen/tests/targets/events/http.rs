@@ -2,7 +2,7 @@
 //! (DESIGN_EVENTS.md, rewritten 2026-11-27, case 9). Hand-written first; the generator is to
 //! be changed to match.
 //!
-//! - **An `On` over a topic is the topic's arm**: `hello` emits on each request `http`
+//! - **An `EventMapping` over a topic is the topic's arm**: `hello` emits on each request `http`
 //!   gains; nothing else reads `http`, so the topic keeps nothing, and `App` is a unit
 //!   struct.
 //! - **A `to` chosen at run time is carried by the `Out`**: `r.conn` is an `Entity` that came
@@ -20,9 +20,9 @@ pub const PROGRAM: &str = r#"Request: { id, conn: Entity, method: Str, path: Str
 Reply:   { id, status: Int32, body: Str };
 
 http:  [Request; _];
-hello: On: { steps: http, send: match steps {
-    [r, ..] => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-    []      => None,
+hello: EventMapping: { each: http, send: match event {
+    r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
+    _          => None,
 } };
 "#;
 

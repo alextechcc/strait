@@ -35,7 +35,7 @@ pub fn run() -> String {
 
     // `counter`: a program on events. `App::new()` hands in the start (nothing has been
     // clicked, so nothing is sent); each `handle` hands one event into the counter's input
-    // and answers with what the program sent outside: its `On` sends `Shown` after each.
+    // and answers with what the program sent outside: its `EventMapping` sends `Shown` after each.
     let shown = |sent: Vec<Out>| -> String {
         sent.iter()
             .map(|Out::Shown { count, big }| format!("count {count}, big = {big}"))

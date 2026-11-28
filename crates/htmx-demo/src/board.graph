@@ -3,7 +3,7 @@
 // The program runs on events (book, "State: events in, events out"): the server hands it each
 // event a browser reports and sends every browser the commands that change the page. Each
 // item is a thing of its own (it hears its own `Toggle`); the board keeps the order of the
-// items, a `Series` over the topic `moves` (`Add`, `Up` and `Delete`). Rust hands in one more
+// items, a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`). Rust hands in one more
 // event, into the topic `watching`: how many browsers are watching.
 
 include "../../graph-html/html.graph";
@@ -87,7 +87,7 @@ Item: Component: {
 };
 
 // ---- the board -------------------------------------------------------------------------
-// Its order is a `Series` over the moves: an `Add` with words puts a new item last, `Up`
+// Its order is a `Recurrence` over the moves: an `Add` with words puts a new item last, `Up`
 // moves one up, `Delete` takes one out. The kind holds that logic (a history can be given to
 // it by hand, below); the board, the one thing of that kind, adds its items and its view.
 // Item `n`'s words are the first three's, then each `Add`'s.
@@ -117,7 +117,7 @@ order_step: {
     },
 };
 
-Board: Series: {
+Board: Recurrence: {
     steps: [Add | Up | Delete; _],
     state: match steps {
         []      => { order: [0, 1, 2], made: 3 },

@@ -867,7 +867,7 @@ fn ev_form_against_its_target() {
 
 #[test]
 fn ev_viewer_against_its_target() {
-    // N2, N5: an `On` is an arm; `Out::Read(Read)` with no `to`
+    // N2, N5: an `EventMapping` is an arm; `Out::Read(Read)` with no `to`
     check_events("viewer", EV_VIEWER, &["Read(Read),", "out.push(Out::Read(Read { path: l.path.clone() }));", "In::Viewer(e)"]);
 }
 
@@ -879,13 +879,13 @@ fn ev_http_against_its_target() {
 
 #[test]
 fn ev_timer_against_its_target() {
-    // N6, N7: the `When`s' memories the state at the start of the run; the first look in `new()`
+    // N6, N7: the `EventOnChange`s' memories the state at the start of the run; the first look in `new()`
     check_events("timer", EV_TIMER, &["let garage = self.garage;", "vec![Out::StopTimer]", "StartTimer(StartTimer),", "garage: State,"]);
 }
 
 #[test]
 fn ev_alarm_against_its_target() {
-    // N3e, N7: a `When` on an `f64` keeps the `bool` it saw; the `Watch`'s `old` the state at
+    // N3e, N7: an `EventOnChange` on an `f64` keeps the `bool` it saw; the `EventOnChange`'s `old` the state at
     // the start of the run; its event into a topic, pushed in place
     check_events(
         "alarm",

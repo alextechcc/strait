@@ -21,21 +21,22 @@
 //!   that has an id. A thing with no input is outside the program: what is sent to it is what
 //!   `handle` gives back, and the host's answer (`reply`) goes into the input of whoever sent
 //!   the request.
-//! - **`On`**: each `On` reached from the program's statements (in written order, depth first)
-//!   whose `steps` gained an event emits its `send`, worked out with that event newest.
+//! - **`EventMapping`**: each `EventMapping` reached from the program's statements (in written
+//!   order, depth first) whose `each` gained an event emits its `send`, worked out with that
+//!   event newest (`event`).
 //! - **`RunDone` and `Start`**: `Start` goes into `start` when the app is made, and a `RunDone`
 //!   into `runs` at the end of each run that put an event inside the program.
-//! - **A thing one step ago**: each `Series` reached from the statements is, one step ago, as
+//! - **A thing one step ago**: each `Recurrence` reached from the statements is, one step ago, as
 //!   it was then (`inputs.rs`, `Past`): the runtime keeps its fields as they were at its last
 //!   two steps.
 //!
 //! # A run
 //!
 //! A handed-in event goes into its input. Then each event not yet handled is handled in turn:
-//! every `On` whose `steps` gained it emits its `send`, after everything already there, so all
+//! every `EventMapping` whose `each` gained it emits its `send`, after everything already there, so all
 //! answers to one event come before any answer to those answers. When none is left and some
-//! event went inside, a `RunDone` goes into `runs`, and what it causes (the `When`s and
-//! `Watch`es) is a new run, which ends with another `RunDone`. Past the limit for one handed-in
+//! event went inside, a `RunDone` goes into `runs`, and what it causes (the `EventOnChange`s)
+//! is a new run, which ends with another `RunDone`. Past the limit for one handed-in
 //! event, the run stops with an error naming the event. Places count the events that go
 //! inside: `Start` is 0, its run's `RunDone` 1, and so on; an event sent outside takes none.
 //!
@@ -49,13 +50,13 @@
 //!
 //! # Where the pieces are
 //!
-//! The `On`s and `Series` are found by walking the program's values from its statements, in
-//! written order, through fields and list members. A statement another statement narrows
-//! (`counter: Counter: { id }` narrows `Counter`) is a definition, not a thing, and is not
-//! walked; nor is one that names nothing leading to `On` or `Series`. The walk does not enter
-//! a struct whose `id` was made elsewhere (an event, or a thing that lives at its own place and
-//! is found there), a copy of a value it is inside (`history`), or an `On` (a piece, not a
-//! place pieces sit).
+//! The `EventMapping`s and `Recurrence`s are found by walking the program's values from its
+//! statements, in written order, through fields and list members. A statement another
+//! statement narrows (`counter: Counter: { id }` narrows `Counter`) is a definition, not a
+//! thing, and is not walked; nor is one that names nothing leading to `EventMapping` or
+//! `Recurrence`. The walk does not enter a struct whose `id` was made elsewhere (an event, or a
+//! thing that lives at its own place and is found there), a copy of a value it is inside
+//! (`history`), or an `EventMapping` (a piece, not a place pieces sit).
 
 use super::eval::{Ev, IdKey, Source, R};
 use super::include::Files;
@@ -74,7 +75,7 @@ use std::rc::Rc;
 /// How many events one handed-in event may cause before the run stops (`App::set_limit`).
 pub const DEFAULT_LIMIT: usize = 500;
 
-/// How many of a `Series`' last steps the runtime keeps its fields for (`history[1]` reads
+/// How many of a `Recurrence`' last steps the runtime keeps its fields for (`history[1]` reads
 /// the last).
 const PASTS_KEPT: usize = 2;
 
@@ -238,15 +239,15 @@ pub struct App {
     kinds: HashSet<String>,
     /// The statements walked for pieces: neither definitions nor ones that can hold none.
     walked: Option<HashSet<String>>,
-    /// The definitions that lead to `On` or `Series`.
+    /// The definitions that lead to `EventMapping` or `Recurrence`.
     live_names: HashSet<String>,
     ids: Ids,
     log: Vec<Entry>,
     /// How many events have gone inside (the next place).
     places: usize,
-    /// How many members each `On` had in its `steps` when it last looked.
+    /// How many members each `EventMapping` had in its `each` when it last looked.
     heard: HashMap<String, usize>,
-    /// What each `Series` the runtime runs was at its last steps: its number of steps, and
+    /// What each `Recurrence` the runtime runs was at its last steps: its number of steps, and
     /// its fields as plain data.
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
     known: Known,
@@ -558,8 +559,8 @@ impl App {
         }
     }
 
-    /// Handles the event at `k`: each `On` whose `steps` gained a member emits its `send`,
-    /// added to the run after everything already there; each `Series` that took a step keeps
+    /// Handles the event at `k`: each `EventMapping` whose `each` gained a member emits its `send`,
+    /// added to the run after everything already there; each `Recurrence` that took a step keeps
     /// its fields as they are now.
     fn step(&mut self, k: usize) -> R<()> {
         // an event no input the program has met takes, or one sent outside, changes nothing:
@@ -708,19 +709,19 @@ struct Stepping {
 
 impl Stepping {
     /// The step of the event at `place` (`None`: one the runtime handed in that went
-    /// outside), in the program just after it: the `On`s that answer, and the `Series` that
-    /// keep their fields. Gives the events sent.
+    /// outside), in the program just after it: the `EventMapping`s that answer, and the
+    /// `Recurrence`s that keep their fields. Gives the events sent.
     fn run(&mut self, ev: &mut Ev, walked: &HashSet<String>, live_names: &HashSet<String>, place: Option<usize>) -> R<Vec<Entry>> {
         let (ons, series) = walk(ev, walked, live_names, &self.pasts)?;
         let mut sent = Vec::new();
         for on in &ons {
-            let steps = one_field(ev, &on.value, "steps")?;
-            let len = list_len(ev, &steps)?;
+            let each = one_field(ev, &on.value, "each")?;
+            let len = list_len(ev, &each)?;
             let gained = match self.heard.insert(on.key.clone(), len) {
                 Some(b) => len > b,
-                // an `On` first met answers its newest only when that is this event: what
+                // an `EventMapping` first met answers its newest only when that is this event: what
                 // came before it was there is not answered
-                None => len > 0 && place.is_some() && ev.newest_place(&steps)? == place,
+                None => len > 0 && place.is_some() && ev.newest_place(&each)? == place,
             };
             if !gained {
                 continue;
@@ -738,7 +739,7 @@ impl Stepping {
         if let Some(ins) = &ev.ins {
             self.known.add(ins);
         }
-        // each `Series` that took a step (or was met first) keeps its fields as they are now
+        // each `Recurrence` that took a step (or was met first) keeps its fields as they are now
         for s in &series {
             let steps = one_field(ev, &s.value, "steps")?;
             let len = list_len(ev, &steps)?;
@@ -758,14 +759,14 @@ impl Stepping {
     }
 }
 
-/// The fields of a `Series` as it is now, as plain data, for its value one step later
-/// (`inputs.rs`, `Past`): every field but those the library's `Series` writes (its steps and
-/// its history) and the pieces it holds (`On`s), each worked out; one that cannot be kept as
+/// The fields of a `Recurrence` as it is now, as plain data, for its value one step later
+/// (`inputs.rs`, `Past`): every field but those the library's `Recurrence` writes (its steps and
+/// its history) and the pieces it holds (`EventMapping`s), each worked out; one that cannot be kept as
 /// data is left out (it is worked out again where it is read).
 fn past_fields(ev: &mut Ev, v: &V) -> R<Vec<(String, Data)>> {
     let V::Struct(sv) = v else { return Ok(Vec::new()) };
-    let own = library_written(ev, "Series");
-    let on = library_literal(ev, "On");
+    let own = library_written(ev, "Recurrence");
+    let on = library_literal(ev, "EventMapping");
     let mut out = Vec::new();
     for f in field_order(sv) {
         if own.contains(&f) {
@@ -780,7 +781,7 @@ fn past_fields(ev: &mut Ev, v: &V) -> R<Vec<(String, Data)>> {
 }
 
 /// `v` as plain data, as `data_of` makes it, but without the pieces it holds and the fields a
-/// `Series` writes; `None` when it cannot be kept so.
+/// `Recurrence` writes; `None` when it cannot be kept so.
 fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usize) -> R<Option<Data>> {
     if depth > 16 {
         return Ok(None);
@@ -801,7 +802,7 @@ fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usi
             if made_with(sv, on) {
                 return Ok(None);
             }
-            let series = made_with(sv, library_literal(ev, "Series"));
+            let series = made_with(sv, library_literal(ev, "Recurrence"));
             let mut fs = Vec::new();
             for f in field_order(sv) {
                 if series && own.contains(&f) {
@@ -825,7 +826,7 @@ fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usi
 }
 
 /// The field `f` of the struct `v`, worked out alone: reading a field through `get_field`
-/// works every field of the struct out first, to see it is not empty (a `Series`' whole
+/// works every field of the struct out first, to see it is not empty (a `Recurrence`' whole
 /// `history`, each member with every field), which a step needs none of.
 fn one_field(ev: &mut Ev, v: &V, f: &str) -> R<V> {
     match v {
@@ -863,7 +864,7 @@ fn library_written(ev: &Ev, name: &str) -> HashSet<String> {
 }
 
 /// The statements that are definitions (`kinds`), the statements walked for pieces, and the
-/// definitions that lead to `On` or `Series`.
+/// definitions that lead to `EventMapping` or `Recurrence`.
 fn program_kinds(ev: &Ev) -> (HashSet<String>, HashSet<String>, HashSet<String>) {
     let mut kinds = HashSet::new();
     for d in &ev.defs[..ev.n_user] {
@@ -1297,8 +1298,8 @@ fn field_order(sv: &StructV) -> Vec<String> {
 }
 
 /// The program's statements that can hold no piece, whatever the events: those whose
-/// definitions name nothing that leads, through the definitions it names, to `On` or
-/// `Series`. A piece is reached only through a name, so a statement none of whose names leads
+/// definitions name nothing that leads, through the definitions it names, to `EventMapping` or
+/// `Recurrence`. A piece is reached only through a name, so a statement none of whose names leads
 /// there holds none. A name is counted as it is used (`vol.rs`, `names_leading_to`): one a
 /// definition's own braces, arms or `for`s make is not a mention (a field of a struct it
 /// narrows still is: counting it only walks more). With the definitions that do lead there.
@@ -1311,7 +1312,7 @@ fn never_live(ev: &Ev) -> (HashSet<String>, HashSet<String>) {
             names.extend(super::strict::stmt_free_names(st));
         }
     }
-    let mut live: HashSet<String> = ["On", "Series"].iter().map(|s| s.to_string()).collect();
+    let mut live: HashSet<String> = ["EventMapping", "Recurrence"].iter().map(|s| s.to_string()).collect();
     loop {
         let more: Vec<String> = refs
             .iter()
@@ -1360,7 +1361,7 @@ fn narrowed_in(st: &ast::Statement, out: &mut HashSet<String>) {
     })
 }
 
-/// The key of the struct literal a library definition is written with (`On`).
+/// The key of the struct literal a library definition is written with (`EventMapping`).
 fn library_literal(ev: &Ev, name: &str) -> Option<usize> {
     let &i = ev.lib_by_name.get(name)?;
     for s in &ev.defs[i].sources {
@@ -1385,15 +1386,15 @@ fn made_with(sv: &StructV, key: Option<usize>) -> bool {
     sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key))
 }
 
-/// An `On` the walk found, with the nearest thing around it (its id and value).
+/// An `EventMapping` the walk found, with the nearest thing around it (its id and value).
 struct LiveOn {
     key: String,
     value: V,
     thing: Option<(Value, V)>,
 }
 
-/// A `Series` the walk found.
-struct LiveSeries {
+/// A `Recurrence` the walk found.
+struct LiveRecurrence {
     key: String,
     value: V,
 }
@@ -1409,25 +1410,26 @@ struct Walker<'a> {
     on: Option<usize>,
     series: Option<usize>,
     ons: Vec<LiveOn>,
-    found: Vec<LiveSeries>,
+    found: Vec<LiveRecurrence>,
     seen: HashSet<String>,
 }
 
-/// The `On`s and `Series` of the program, in the order first reached. Each `Series` is given,
-/// for this program, its fields as they were at its last steps (`inputs.rs`, `Past`).
+/// The `EventMapping`s and `Recurrence`s of the program, in the order first reached. Each
+/// `Recurrence` is given, for this program, its fields as they were at its last steps
+/// (`inputs.rs`, `Past`).
 fn walk(
     ev: &mut Ev,
     walked: &HashSet<String>,
     live_names: &HashSet<String>,
     pasts: &HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
-) -> R<(Vec<LiveOn>, Vec<LiveSeries>)> {
+) -> R<(Vec<LiveOn>, Vec<LiveRecurrence>)> {
     let mut w = Walker {
         walked,
         live_names,
         pasts,
         fields: HashMap::new(),
-        on: library_literal(ev, "On"),
-        series: library_literal(ev, "Series"),
+        on: library_literal(ev, "EventMapping"),
+        series: library_literal(ev, "Recurrence"),
         ons: Vec::new(),
         found: Vec::new(),
         seen: HashSet::new(),
@@ -1447,7 +1449,7 @@ fn walk(
 
 impl Walker<'_> {
     /// Whether the field `f` of `sv` may hold a piece: what it is written as names a
-    /// definition that leads to `On` or `Series`, or it was given as a value.
+    /// definition that leads to `EventMapping` or `Recurrence`, or it was given as a value.
     fn may_live(&mut self, sv: &StructV, f: &str) -> bool {
         for p in &sv.pieces {
             match p {
@@ -1563,7 +1565,7 @@ impl Walker<'_> {
                             s.memo.borrow_mut().retain(|f, _| given.contains(f));
                         }
                     }
-                    self.found.push(LiveSeries { key: path.clone(), value: v.clone() });
+                    self.found.push(LiveRecurrence { key: path.clone(), value: v.clone() });
                 }
                 if let Some(p) = place {
                     holders.push(p);

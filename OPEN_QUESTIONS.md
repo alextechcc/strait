@@ -5969,6 +5969,10 @@ Keep `export X = path;` for stores only.
 
 ## 102. Events, the new design: what building the runtime decided (raised 2026-11-27 on branch `nd-runtime`; built as below, for the designer to confirm)
 
+*(Names since 2026-11-27/28, "Decided: the event pieces renamed" below: `On` is `EventMapping`,
+`Series` is `Recurrence`, and `When` and `Watch` are one `EventOnChange`. Points 4 and 8 are
+about the old pieces; what they decided carries over as said there.)*
+
 **What it is.** `DESIGN_EVENTS.md` (inputs as lists of events nothing narrows, topics, `On` as
 the one emitting piece, `Series` with `history`) was built in the evaluator
 (`graph-compiler/src/book/events.rs`, `inputs.rs`, the library's `events.graph`). Its open
@@ -6118,6 +6122,8 @@ Rust's `xs[..n]` panics. *Recommendation:* keep it (the book's Lists table says 
 
 ## 120. A `Series` field read before its steps: the set it is in (raised 2026-11-27 on branch `ev2-series`; built as below, for the designer to confirm)
 
+*(`Series` is now `Recurrence`: "Decided: the event pieces renamed", below.)*
+
 **What it is.** A `Series` field such as a counter's `count` is worked out from `history[1]`,
 the same value given one step fewer:
 
@@ -6167,3 +6173,123 @@ the book's `fact` example build without `Int:`. (c) needs no inference but adds 
 fold. *Recommendation:* (a), and say in Sets-and-self that a field read of a copy of its own
 value mentions itself (and so is built), where a new value of the definition combines with
 itself (and so says its set).
+
+## Decided by the designer, 2026-11-27/28: the event pieces renamed, `When` and `Watch` merged (built on branch `ev2-names`)
+
+**What was decided.** Three pieces of `events.graph` get new names, and two become one:
+
+- **`On` → `EventMapping`** (first `EventMapper`, then `EventMap`, then `EventMapping`: "Map
+  reads like OrderedMap"): `EventMapping: { each: [Event; _], event: each[0], send: Event |
+  None }`. For each event the list `each` gains it sends `send`, worked out with `event`, the
+  newest. The field was `steps`.
+
+  ```graph
+  copy: EventMapping: { each: search.events.input, send: SetValue: { to: echo, value: event.target.value } };
+  ```
+- **`Watch` and `When` → `EventOnChange`**: `EventOnChange: { value, send }`, with `old` and
+  `new` readable in `send`; it sends each time `value` changes; the first look has `old:
+  None`, so a value already wanted at the start sends (as decided for `When`).
+
+  ```graph
+  door_log: EventOnChange: { value: front_door.state, send: DoorMoved: { to: notices, old, new } };
+  hot:      room.reading > 30;
+  heat:     EventOnChange: { value: hot, send: match [old, new] { [false, true] => TooHot, [true, false] => Cooled, _ => None } };
+  ```
+- **`Series` → `Recurrence`**: a value defined step by step from its earlier steps, with base
+  cases as patterns and `history[k]` reaching back any number of steps. `steps` and `history`
+  stay.
+
+**What building it chose** (each for the designer to confirm):
+
+1. **`event` before any event is `None`**, as `each[0]` of an empty list is (the book's Lists
+   table: a position past the end is `None`). `send` is a field and has a value at every
+   moment, as every field does (question 2: a struct with an empty field is empty), so a `send`
+   that reads the event's fields matches on it: `send: match event { l: Load => Read: { to:
+   files, path: l.path }, _ => None }`. A `send` that does not read the event needs no `match`
+   (`send: Point: { to: score }`), which is most of them. The recommendation that `send` be
+   worked out with `each` known non-empty does not fit the evaluator: its arm narrowing (`[c,
+   ..]` knowing `len >= 1`) applies inside an arm, while `send` is a field worked out whenever
+   the struct is (the runtime's first look at the program has every input empty). Writing
+   `event: match each { [e, ..] => e, [] => never }` was tried: `event` then has no value at the
+   start, and the whole piece is empty (`E-NEVER`). Question 122 asks whether to do more.
+2. **`old` and `new` are compared with the library's `same`**, as `Watch` did, not `==`: a
+   watched value may be a struct with no `eq` (a page part's nodes).
+3. **`EventOnChange` keeps what it saw in a `Recurrence` of its own**, `seen: Recurrence: { id:
+   id[0], steps: runs, now: match steps { [] => None, _ => value } }`, and `old` is
+   `seen.history[1].now`. Two other forms were tried. (a) `EventOnChange` itself a
+   `Recurrence` (as `When` and `Watch` were), with `old: history[1].seen`: every copy in
+   `history` then carries the program's `send`, which reads `old`, which reads the next copy;
+   with a `send` that matches on `old` the evaluator works the copies out again and again
+   (past its memory, not its step budget). (b) `seen` with no id: two `EventOnChange`s whose
+   values are equal at some moment (the front door and the garage both `Closed`) have equal
+   `seen`s, which are one value (DESIGN_EVENTS, "equal values are one value"), and one reads
+   the other's history. `id: id[0]` makes each `seen` a thing of its own, one per
+   `EventOnChange` (question 96: `id[k]` is one per key and value).
+4. **`was` and `becomes` are not built**: question 121.
+5. **The pieces are found by what they are**: the runtime and the generator find the library's
+   `EventMapping` and `Recurrence` by their definitions (the literal each is written with), as
+   they found `On` and `Series`; `EventOnChange` is library code they know nothing of.
+
+## 121. `EventOnChange`'s `was` and `becomes`: a field nobody narrows as its whole set (raised 2026-11-28 on branch `ev2-names`; waits for question 95)
+
+**What it is.** The designer's `EventOnChange` has two more fields:
+
+```graph
+EventOnChange: { value: _, was: _, becomes: _, send: Event | None, … };
+too_hot: EventOnChange: { value: hot, becomes: true, send: TooHot };
+opened:  EventOnChange: { value: front_door.state, becomes: Open, send: Opened };
+any:     EventOnChange: { value: front_door.state, send: DoorMoved: { old, new } };   // any change
+```
+
+It sends when `value` changes from something in `was` into something in `becomes`; leaving
+either out means any value, because "a field nobody narrows is its whole set". The library
+would test `old is was` and `new is becomes`.
+
+**Why it is not built.** The evaluator reads a field nobody narrows as one member of its set,
+not known yet (question 95, reading 1, which is on hold): `was` left out is "some value",
+so `old is was` is never decided, and the runtime cannot send or not send. Checked: with `T:
+{ was: _, x: 3, w: x is was }`, `(T: {}).w` is "not known when compiling"; even `T: { was: 1..5
+}` gives that, since `was` is then one member of `1..5`. Only a single value (`becomes: true`,
+`becomes: Open`) decides.
+
+**Options.** (a) Wait for question 95: once a field nobody narrows holds its set and `is`
+tests containment, add the two fields and the two tests to the library (a few lines) and write
+the examples with `becomes:`. (b) Build them now with a usual value (CUE's default, question
+95's (C)): against the designer's "no defaults". (c) Keep `send` saying which changes matter
+(`match new { true => TooHot, _ => None }`, `match [old, new] { … }`), as built: it needs no new
+rule, and is what `was`/`becomes` would be short for.
+
+*Other languages.* Elm and React effects compare old and new in the callback (c); RxJS's
+`distinctUntilChanged` followed by `filter` is (c) as two operators; CUE would use a default
+(b).
+
+**Recommendation: (c) now, (a) when question 95 is decided for reading 2.** The examples and
+the book are written with (c).
+
+## 122. `EventMapping`'s `event` before any event: worked out where `each` is known not empty? (raised 2026-11-28 on branch `ev2-names`)
+
+**What it is.** `event` is `each[0]`, `None` before any event. A `send` that reads the event's
+fields must then say what it is when there is none:
+
+```graph
+read: EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } };
+// wished for:
+read: EventMapping: { each: loads, send: Read: { to: files, path: event.path } };   // E-NO-FIELD: `None` has no `path`
+```
+
+**Options.** (a) As built: `event` may be `None`, and a `send` reading its fields matches on it
+(or on its kind, which also picks the events it answers). (b) A rule that a piece's `send` is
+worked out only where `each` is not empty, stated in the library as a condition the evaluator
+reads (`send` narrowed by `each is [_, ..]`). This needs the evaluator to work a field out
+under a fact about another (today only an arm's own body is), and the runtime's first look
+(every input empty) to leave `send` alone, which question 2 (a struct with an empty field is
+empty) does not allow without saying when a field is "not asked". (c) `each` of a piece never
+empty (a piece made on the first event): a new notion of a value that starts later.
+
+*Other languages.* Rx's `map` and Elm's `update` are only ever called with an event: the
+callback is a function, so "no event yet" never arises; here `send` is a field of a value that
+exists before any event, so it does.
+
+**Recommendation: (a)**, as built; most `send`s read no field of the event (`send: Point: { to:
+score }`), and those that do usually choose by kind anyway.
+

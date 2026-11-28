@@ -1021,7 +1021,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
 /// path, a topic by its statement), and each kind of event they take with the editor of each
 /// of its fields (the field's set, as an input's is), where each starts (its `to`, the first
 /// input that takes it), and whether it is only sent inside the program (`inside`: written
-/// only as what a piece sends, `send` or `on_change`, as the page's watches send theirs) or
+/// only as what a piece sends, its `send`, as the page's watches send theirs) or
 /// can come from outside. An empty list of kinds when the program takes no event.
 fn hearing(p: &graph_compiler::book::BookProgram, src: &str) -> Value {
     let none = json!({ "kinds": [] });
@@ -1125,7 +1125,7 @@ fn event_kinds(items: &[&ast::Item]) -> Vec<(String, Vec<String>)> {
     out
 }
 
-/// The names written as what a piece sends (in a field `send` or `on_change`), and those
+/// The names written as what a piece sends (in a field `send`), and those
 /// written anywhere else but a set of lists (`[Tick; _]`).
 fn where_written(items: &[&ast::Item]) -> (std::collections::HashSet<String>, std::collections::HashSet<String>) {
     use std::collections::{HashMap, HashSet};
@@ -1146,7 +1146,7 @@ fn where_written(items: &[&ast::Item]) -> (std::collections::HashSet<String>, st
             ExprKind::Struct { entries } => {
                 for en in entries {
                     if let Entry::Statement(f) = en {
-                        if f.left.as_name().is_some_and(|n| n.name == "send" || n.name == "on_change") {
+                        if f.left.as_name().is_some_and(|n| n.name == "send") {
                             names(&f.right, &mut sent, 1);
                         }
                     }

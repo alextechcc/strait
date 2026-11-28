@@ -674,7 +674,7 @@ Diff: { from: Shown | [], to: Shown,
 
 // ---- the page, on events (book, "State")
 // A page is sent once whole, when the program starts (or a browser connects), and after that
-// each part that can change asks for its own commands: a `Watch` on each text, on each
+// each part that can change asks for its own commands: an `EventOnChange` on each text, on each
 // attribute and on each keyed list, which looks at it at the end of each run. A watch's first
 // look (`old: None`) asks for nothing: the page's first `Insert` put the part in.
 
@@ -705,12 +705,12 @@ node_parts: {
     at:   Path,
     node: _,
     parts: match node {
-        words: Str => [Watch: { value: words, on_change: TextChanged: { at: ^at } }],
+        words: Str => [EventOnChange: { value: words, send: TextChanged: { at: ^at, old, new } }],
         el: { element: Str } => [
             ..[
-                Watch: {
-                    value:     (attribute_value: { field, of: given }).value,
-                    on_change: AttributeChanged: { at: ^at, field },
+                EventOnChange: {
+                    value: (attribute_value: { field, of: given }).value,
+                    send:  AttributeChanged: { at: ^at, field, old, new },
                 } for field: given in el,
                 keep in match field is NotAttr { true => [], false => [field] },
             ],
@@ -751,7 +751,7 @@ inside_parts: {
         [_, true]     => [inside_watch],
         _             => (members_parts: { at, members, start: 0 }).parts,
     },
-    inside_watch: Watch: { value: (plain_nodes: { of: members }).plain, on_change: InsideChanged: { at: ^at } },
+    inside_watch: EventOnChange: { value: (plain_nodes: { of: members }).plain, send: InsideChanged: { at: ^at, old, new } },
 };
 
 /// The parts of `members` inside the element at `at`, the first of them at place `start`:
@@ -770,15 +770,15 @@ members_parts: { at: Path, members: List, start: Nat, parts: match members {
 } };
 
 /// The parts of a keyed list whose rows sit inside the element at `at`, after `before` other
-/// nodes, `pairs` each `[key, row as shown]`: one `Watch` on the rows, which asks
+/// nodes, `pairs` each `[key, row as shown]`: one `EventOnChange` on the rows, which asks
 /// `keyed_changes` when they change, and in `rows` the parts of each row, found by its key
 /// (`[..at, { key }]`), so a row put in or taken out moves no other row's watches.
 keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
     rows_at: at,
     // (each row as a plain node: what the watch remembers holds no thing's own fields)
-    watch:   Watch: {
-        value:     [[row_key, (plain_node: { of: shown_row }).node] for [row_key, shown_row] in pairs],
-        on_change: KeyedChanged: { at: ^at, before: ^before },
+    watch:   EventOnChange: {
+        value: [[row_key, (plain_node: { of: shown_row }).node] for [row_key, shown_row] in pairs],
+        send:  KeyedChanged: { at: ^at, before: ^before, old, new },
     },
     // (named by the key's text: a field's name is a text, and a key a number or a text, as
     // a browser's `data-key` is)
@@ -815,27 +815,27 @@ BrowserPage: {
     steps:  [TextChanged | AttributeChanged | KeyedChanged | InsideChanged; _],
     parts:  (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
     whole:  Patch: { to: browser, changes: (Diff: { from: [], to: view }).changes },
-    first:  On: { steps: start, send: whole },
-    joined: On: { steps: connected, send: whole },
-    patch:  On: { steps, send: match (match steps {
-        [text: TextChanged, ..] => (text_changes: {
+    first:  EventMapping: { each: start, send: whole },
+    joined: EventMapping: { each: connected, send: whole },
+    patch:  EventMapping: { each: steps, send: match (match event {
+        text: TextChanged => (text_changes: {
             at:  text.at,
             old: text.old,
             new: text.new,
         }).changes,
-        [changed: AttributeChanged, ..] => (attribute_change: {
+        changed: AttributeChanged => (attribute_change: {
             at:    changed.at,
             field: changed.field,
             old:   changed.old,
             new:   changed.new,
         }).changes,
-        [listed: KeyedChanged, ..] => (keyed_changes: {
+        listed: KeyedChanged => (keyed_changes: {
             at:     listed.at,
             before: listed.before,
             old:    match listed.old { None => None, was => OrderedMap: { pairs: was } },
             new:    OrderedMap: { pairs: listed.new },
         }).changes,
-        [inside: InsideChanged, ..] => (inside_changes: {
+        inside: InsideChanged => (inside_changes: {
             at:  inside.at,
             old: inside.old,
             new: inside.new,

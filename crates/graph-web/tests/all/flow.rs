@@ -274,8 +274,8 @@ fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
 const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
 
 /// A program on events (DESIGN_EVENTS.md): a thing whose input is its `Add`s, a topic Rust
-/// hands readings into, a `Watch` that sends to a topic of the program's own.
-const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: { steps: [Add; _], total: steps.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: Watch: { value: acc.total, on_change: Moved: { to: moves } };\n";
+/// hands readings into, an `EventOnChange` that sends to a topic of the program's own.
+const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: { steps: [Add; _], total: steps.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventOnChange: { value: acc.total, send: Moved: { to: moves, old, new } };\n";
 
 /// The Events pane's kinds come from the runtime's inputs: each kind with the input it goes
 /// into first (its `to`), and the kinds only the program sends to itself told apart.

@@ -1,7 +1,7 @@
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
-Door: Series: {
+Door: Recurrence: {
     steps: [Event; _],
     state: match steps {
         []      => Closed,
@@ -20,7 +20,7 @@ StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started 
 StopTimer:  { id };
 
 TimedDoor: Door: {
-    start_timer: When: { condition: state == Open,   send: StartTimer: { to: clock, every_ms: 1000 } },
-    stop_timer:  When: { condition: state == Closed, send: StopTimer: { to: clock } },
+    start_timer: EventOnChange: { value: state, send: match new { Open   => StartTimer: { to: clock, every_ms: 1000 }, _ => None } },
+    stop_timer:  EventOnChange: { value: state, send: match new { Closed => StopTimer: { to: clock }, _ => None } },
 };
 garage: TimedDoor: { id };

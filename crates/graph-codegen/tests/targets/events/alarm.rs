@@ -1,27 +1,27 @@
 //! Target: an alarm when the room gets too hot, and a log of the door's moves
-//! (DESIGN_EVENTS.md, rewritten 2026-11-27, case 12: two `When`s and a `Watch`).
+//! (DESIGN_EVENTS.md, rewritten 2026-11-27, case 12: three `EventOnChange`s).
 //! Hand-written first; the generator is to be changed to match.
 //!
 //! The room is `filter.rs`'s (`ExpFilter` over the topic `kitchen`, numbers `F64`: `f64`),
 //! the front door is `door.rs`'s.
 //!
-//! - **`When` and `Watch` look after each run**, in the order they are written (`hot_alert`,
+//! - **`EventOnChange` look after each run**, in the order they are written (`hot_alert`,
 //!   `cooled`, `door_log`), inline at the end of `handle`. Nothing of them is ever a value:
 //!   no `RunDone` is stored, and `runs` keeps nothing.
-//! - **What a `When` saw last** (`history[1].condition`): the two conditions read the room's
-//!   value, which a run can change, so each `When` keeps the `bool` it saw, and the run
+//! - **What an `EventOnChange` saw last** (`history[1].condition`): the two conditions read the room's
+//!   value, which a run can change, so each `EventOnChange` keeps the `bool` it saw, and the run
 //!   compares the condition now with it. (Working the condition out again from the value
 //!   before the run would cost a second comparison and a kept `f64` for a `bool`.)
-//! - **What a `Watch` saw last** (`history[1].value`): the door's state is a `Copy` value
+//! - **What an `EventOnChange` saw last** (`history[1].value`): the door's state is a `Copy` value
 //!   that changes only inside a run, so what the watch saw is the state at the start of the
 //!   run: a local `door`, nothing stored. Its event reads `old`, which is that local.
 //! - **The first look is at `Start`**, every value known: `hot_alert` sees `false` and sends
 //!   nothing, `cooled` sees `true` and sends `Cooled`, `door_log` has no earlier look and
 //!   sends `DoorMoved: { old: None, new: Closed }` into `notices`. So `new()` sends `Cooled`,
-//!   starts each `When`'s `bool` with what it saw (no `Option`), and starts the log with that
+//!   starts each `EventOnChange`'s `bool` with what it saw (no `Option`), and starts the log with that
 //!   move.
 //! - **What a watch sends inside starts a new run**, which ends with another look. A
-//!   `DoorMoved` into `notices` changes only the log, which no `When` or `Watch` reads, so
+//!   `DoorMoved` into `notices` changes only the log, which no `EventOnChange` reads, so
 //!   the second look sees nothing new and is not written: the move is pushed in place.
 //! - **`notices[0..100]` keeps the newest hundred** moves (`log.rs`), each a `Copy` struct.
 //! - `pager` is no thing of the program with an input: `TooHot` and `Cooled` are `Out`s.
@@ -35,7 +35,7 @@ use std::collections::VecDeque;
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
-ExpFilter: Series: {
+ExpFilter: Recurrence: {
     smoothing: F64,
     initial:   F64,
     value: match steps {
@@ -48,7 +48,7 @@ room:    ExpFilter: { steps: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
-Door: Series: {
+Door: Recurrence: {
     steps: [Event; _],
     state: match steps {
         []      => Closed,
@@ -66,12 +66,12 @@ front_door: Door: { id };
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: When: { condition: room.value > 30,  send: TooHot: { to: pager } };
-cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
+hot_alert: EventOnChange: { value: room.value > 30,  send: match new { true => TooHot: { to: pager }, _ => None } };
+cooled:    EventOnChange: { value: room.value <= 30, send: match new { true => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  Watch: { value: front_door.state, on_change: DoorMoved: { to: notices } };
+door_log:  EventOnChange: { value: front_door.state, send: DoorMoved: { to: notices, old, new } };
 log:       { moves: notices[0..100] };
 "#;
 
@@ -84,7 +84,7 @@ const SMOOTHING: f64 = 0.2;
 const KEEP: f64 = 1.0 - SMOOTHING;
 /// `room.initial`.
 const INITIAL: f64 = 20.0;
-/// What both `When`s compare the room with.
+/// What both `EventOnChange`s compare the room with.
 const TOO_HOT: f64 = 30.0;
 
 /// `Reading`.
@@ -232,7 +232,7 @@ mod scenarios {
         DoorMoved { old, new }
     }
 
-    /// The `When`s send as the room gets hot and as it cools; the watch logs each move of
+    /// The `EventOnChange`s send as the room gets hot and as it cools; the watch logs each move of
     /// the door, the first with no `old`.
     #[test]
     fn the_alarm_and_the_door_log() {

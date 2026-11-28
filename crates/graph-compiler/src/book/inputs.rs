@@ -16,12 +16,12 @@
 //! not a list that happens to hold the same events), and reading one is reading what the
 //! runtime gives (`vol.rs`: what reads it is worked out again when it grows).
 //!
-//! **A thing one step ago.** A `Series` the runtime runs (one reached from the program's
+//! **A thing one step ago.** A `Recurrence` the runtime runs (one reached from the program's
 //! statements) is, one step ago, as it was then (`DESIGN_EVENTS.md`, "What a step sees"):
-//! `history[1].condition` of a `When` is the condition at the end of the run before, not the
-//! condition now. The runtime keeps, for each such value, what its fields were at its last
+//! `seen.history[1].now` of an `EventOnChange` is its value at the end of the run before, not
+//! the value now. The runtime keeps, for each such value, what its fields were at its last
 //! steps (`Past`), and a copy of it given its steps as they were then (`{ ..s, steps: rest }`,
-//! the library's `Series`) is the value with those fields. For a value worked out from its
+//! the library's `Recurrence`) is the value with those fields. For a value worked out from its
 //! steps alone (a door, a filter) that is what the copy works out anyway.
 
 use super::eval::{Ev, R};

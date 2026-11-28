@@ -10,7 +10,7 @@ include "../../crates/graph-html/html.graph";
 //! ## A file read
 //!
 //! Type a file's name (`html.graph`, the tab beside this notebook) and press Enter: the form
-//! sends `Load`, given what was typed as its `value`. The viewer's `On` answers each `Load`
+//! sends `Load`, given what was typed as its `value`. The viewer's `EventMapping` answers each `Load`
 //! with a `Read` for `files`, and the answer comes back into the viewer's input. Until it
 //! does, the newest event is the `Load`: the viewer is waiting.
 
@@ -22,11 +22,11 @@ ReadFailed:    { id, request: Read, error: Str };
 viewer: Component: {
     id,
     steps: [Load | ReadCompleted | ReadFailed; _],
-    read: On: {
-        steps,
-        send: match steps {
-            [l: Load, ..] => Read: { to: files, path: l.value },
-            _             => None,
+    read: EventMapping: {
+        each: steps,
+        send: match event {
+            l: Load => Read: { to: files, path: l.value },
+            _       => None,
         },
     },
     shown: match steps {
@@ -43,9 +43,9 @@ viewer: Component: {
 
 //! ## A timer while a door is open
 //!
-//! A garage door is the door of a `Series`. While it is open it asks the clock for a `Tick`
-//! each second: `When` sends `StartTimer` as it opens and `StopTimer` as it closes, so
-//! nothing is cancelled by hand. The ticks come back into the garage's input and change no
+//! A garage door is a `Recurrence`, as the door of Events 3. While it is open it asks the
+//! clock for a `Tick` each second: an `EventOnChange` on its state sends `StartTimer` as it
+//! opens and another `StopTimer` as it closes, so nothing is cancelled by hand. The ticks come back into the garage's input and change no
 //! state.
 
 Push:       { id };
@@ -55,7 +55,7 @@ StopTimer:  { id };
 Closed:     id;
 Open:       id;
 
-Garage: Series: Component: {
+Garage: Recurrence: Component: {
     steps: [Push | Tick; _],
     state: match steps {
         [] => Closed,
@@ -65,11 +65,14 @@ Garage: Series: Component: {
             [was, _]       => was,
         },
     },
-    start_timer: When: {
-        condition: state == Open,
-        send:      StartTimer: { to: clock, every_ms: 1000 },
+    start_timer: EventOnChange: {
+        value: state,
+        send:  match new { Open => StartTimer: { to: clock, every_ms: 1000 }, _ => None },
     },
-    stop_timer: When: { condition: state == Closed, send: StopTimer: { to: clock } },
+    stop_timer: EventOnChange: {
+        value: state,
+        send:  match new { Closed => StopTimer: { to: clock }, _ => None },
+    },
     seconds:    [t for t: Tick in steps].len,
     view: p: { body: [
         button: { onclick: Push, body: "push" },

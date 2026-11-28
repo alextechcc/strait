@@ -234,7 +234,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["n","m"]', 240000), `${label}: an export's inputs are those its fields read too (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
 
   // ---- Events: a sensor of the test's own (the new events design: a topic `adc` Rust hands
-  // samples into, a `Watch` sending to a topic of the program's own, a `When` sending a `Log`
+  // samples into, an `EventOnChange` sending to a topic of the program's own, an `EventOnChange` sending a `Log`
   // outside), run by the language's runtime, in the Events pane (no App section)
   await program(`Samples: { id, values: [Int32; _] };
 adc: [Samples; _];
@@ -243,8 +243,8 @@ alarms: [High; _];
 Log: { id, text: Str };
 logger: Entity: { id };
 sensor: { last: match adc { [s, ..] => s.values.len, [] => 0 }, high: last > 2 };
-moved: Watch: { value: sensor.high, on_change: High: { to: alarms } };
-note: When: { condition: sensor.high, send: Log: { to: logger, text: "high" } };
+moved: EventOnChange: { value: sensor.high, send: High: { to: alarms, old, new } };
+note: EventOnChange: { value: sensor.high, send: match new { true => Log: { to: logger, text: "high" }, _ => None } };
 `);
   check(await until(async () => /on events · 0 sent/.test(await page.textContent("#rnstrip")), 240000), `${label}: the sensor is run on events, and the strip leads with that (${await page.textContent("#rnstrip")})`);
   await toApp();

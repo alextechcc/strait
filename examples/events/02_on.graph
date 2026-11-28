@@ -1,17 +1,17 @@
 // Generated from `02_on.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 2 of 7: sending with `On`
+//! # Events 2 of 7: sending with `EventMapping`
 //!
 //! Nobody writes a list of what a thing sends. A thing holds **pieces** that say *when* an
 //! event is sent, as a button says `onclick: OnClick`. The one the library starts from is
-//! `On`: each time its `steps` gain an event, it sends its `send` (`None`: nothing).
-//! (Book: State, "Sending: On".)
+//! `EventMapping`: for each event its list `each` gains, it sends its `send` (`None`: nothing),
+//! worked out with that event, `event`. (Book: State, "Sending: EventMapping".)
 
 include "../../crates/graph-html/html.graph";
 
 //! ## One event to another thing
 //!
 //! The score counts the `Point`s it is sent. A press of the button goes into the bonus's
-//! input; its `On` answers each press with a `Point` for the score.
+//! input; its `EventMapping` answers each press with a `Point` for the score.
 
 Point:   { id };
 Pressed: { id };
@@ -26,7 +26,7 @@ score: Component: {
 bonus: Component: {
     id,
     steps: [Pressed; _],
-    point: On: { steps, send: Point: { to: score } },
+    point: EventMapping: { each: steps, send: Point: { to: score } },
     view:  button: { onclick: Pressed, body: "+1 point" },
 };
 
@@ -40,14 +40,14 @@ Ding: { id };
 bell: Component: {
     id,
     steps: [Pressed | Ding; _],
-    ring:  On: { steps, send: match steps { [Pressed, ..] => Ding, _ => None } },
+    ring:  EventMapping: { each: steps, send: match event { _: Pressed => Ding, _ => None } },
     dings: [d for d: Ding in steps].len,
     view:  button: { onclick: Pressed, body: f"ring ({dings} dings)" },
 };
 
 //! ## Choosing where
 //!
-//! An `On` can choose where each event goes by matching it, and passing an event on is a
+//! An `EventMapping` can choose where each event goes by matching it, and passing an event on is a
 //! copy with a new `to`. Orders and complaints arrive in one topic, `inbox`; the desk sends
 //! each to the place that deals with it.
 
@@ -63,12 +63,12 @@ Tray: Component: {
 kitchen: Tray: { id, name: "kitchen" };
 manager: Tray: { id, name: "manager" };
 
-desk: On: {
-    steps: inbox,
-    send: match inbox {
-        [o: Order, ..]     => { ..o, to: kitchen },
-        [c: Complaint, ..] => { ..c, to: manager },
-        _                  => None,
+desk: EventMapping: {
+    each: inbox,
+    send: match event {
+        o: Order     => { ..o, to: kitchen },
+        c: Complaint => { ..c, to: manager },
+        _            => None,
     },
 };
 
