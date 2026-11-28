@@ -890,7 +890,7 @@ fn ev_alarm_against_its_target() {
     check_events(
         "alarm",
         EV_ALARM,
-        &["hot_alert: bool,", "cooled: true,", "vec![Out::Cooled]", "let front_door = self.front_door;", "DoorMoved { old: Some(front_door), new: self.front_door }", "const LOG_MOVES: usize = 100;"],
+        &["hot_alert: bool,", "cooled: true,", "vec![Out::Cooled]", "let front_door = self.front_door;", "DoorMoved { old: Some(front_door), new: self.front_door", "const LOG_MOVES: usize = 100;"],
     );
 }
 
@@ -919,16 +919,16 @@ fn ev_page_against_its_target() {
 }
 
 // The ceilings of the new design's programs: where the generator is, each ratio rounded up.
-const EV_COUNTER: f64 = 2.0;
-const EV_LOG: f64 = 2.0;
-const EV_DOOR: f64 = 2.0;
-const EV_FILTER: f64 = 2.0;
-const EV_FORM: f64 = 2.0;
-const EV_VIEWER: f64 = 2.0;
-const EV_HTTP: f64 = 2.0;
-const EV_TIMER: f64 = 2.0;
-const EV_ALARM: f64 = 2.0;
-const EV_ROUTER: f64 = 2.0;
+const EV_COUNTER: f64 = 0.96;
+const EV_LOG: f64 = 1.04;
+const EV_DOOR: f64 = 1.01;
+const EV_FILTER: f64 = 0.94;
+const EV_FORM: f64 = 1.01;
+const EV_VIEWER: f64 = 0.78;
+const EV_HTTP: f64 = 1.04;
+const EV_TIMER: f64 = 0.99;
+const EV_ALARM: f64 = 1.15;
+const EV_ROUTER: f64 = 1.12;
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]

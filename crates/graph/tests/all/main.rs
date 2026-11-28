@@ -17,7 +17,6 @@ mod components;
 mod demand;
 mod door_checks;
 mod events_agree;
-mod events_rust;
 mod examples;
 mod export_errors;
 mod export_fields;

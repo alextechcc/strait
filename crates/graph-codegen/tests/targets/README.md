@@ -519,7 +519,19 @@ generated `App`, the target, the evaluator's runtime) and compares what each sen
 kept value; `crates/cargo-graph/tests/all/targets_compare.rs` (`ev_*_against_its_target`)
 holds each ratio under a ceiling.
 
-RATIOS
+| target | generated | target | ratio |
+| --- | ---: | ---: | ---: |
+| `events/counter.rs` | 21 | 22 | 0.95 |
+| `events/log.rs` | 34 | 33 | 1.03 |
+| `events/door.rs` | 49 | 49 | 1.00 |
+| `events/filter.rs` | 27 | 29 | 0.93 |
+| `events/form.rs` | 32 | 32 | 1.00 |
+| `events/viewer.rs` | 57 | 74 | 0.77 |
+| `events/http.rs` | 30 | 29 | 1.03 |
+| `events/timer.rs` | 63 | 64 | 0.98 |
+| `events/alarm.rs` | 119 | 104 | 1.14 |
+| `events/router.rs` | 72 | 65 | 1.11 |
+| `events/panel.rs`, `todos.rs`, `page.rs` | — | — | not built |
 
 Built: N1 (inputs and topics; one kind, a choice named for its owner, `Event`), N2 (`Out`,
 wrapping the kind's struct where there is one, a `to` only when chosen at run time and no
@@ -577,15 +589,16 @@ as a field `shown` (a view needs `html.graph`, and a page part no page reads cos
   later) is not in the new design's case 11 and not in the target.
 
 The `events_*.rs` targets of the earlier pieces (`Receiver`, `Sender`, `Machine`, a global
-log) that these replace are marked in the next section; `crates/cargo-graph/tests/
-targets_compare.rs` and `crates/graph/tests/events_rust.rs` still read them until the
-generator moves to the new design.
+log) that these replace are marked in the next section; those whose new target the generator
+builds are removed (ev2-gen: counter, door, form, viewer, http, timer, filter, alarm), with
+the earlier agreement tests (`crates/graph/tests/events_rust.rs`).
 
 ## Event apps of the earlier pieces (replaced by "Targets for the new design")
 
-**Replaced**: `events_counter.rs`, `events_panel.rs`, `events_door.rs`, `events_form.rs`,
-`events_viewer.rs`, `events_todos.rs`, `events_http.rs`, `events_timer.rs`, `events_filter.rs`,
-`events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
+**Replaced** (removed where the new target is built, ev2-gen; `events_panel.rs`,
+`events_todos.rs` and `events_page.rs` are left until theirs are): `events_counter.rs`,
+`events_panel.rs`, `events_door.rs`, `events_form.rs`, `events_viewer.rs`, `events_todos.rs`,
+`events_http.rs`, `events_timer.rs`, `events_filter.rs`, `events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
 `Receiver`, `Sender`, `Machine`); `events/` replaces them, and they go once the generator and
 `targets_compare.rs` move. `events_monitor.rs` (the runner cell's), `events_order.rs`,
 `events_rally.rs`, `events_mirror.rs`, `events_todomvc.rs`, `events_board.rs` and

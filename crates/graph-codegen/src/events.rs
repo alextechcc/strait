@@ -3607,7 +3607,7 @@ fn match_code(scrut: &TokenStream, arms: Vec<(TokenStream, Vec<TokenStream>)>) -
             return quote!(if let #p = #scrut { #(#b)* });
         }
     }
-    let arms = arms.iter().map(|(p, b)| if b.is_empty() { quote!(#p => {}) } else { quote!(#p => { #(#b)* }) });
+    let arms = arms.iter().map(|(p, b)| arm_code(p, b));
     quote!(match #scrut { #(#arms)* })
 }
 
