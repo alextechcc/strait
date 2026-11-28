@@ -35,6 +35,10 @@ impl Ev {
     /// The list a walk gave: its members, and in their places the lists that arrive while
     /// the program runs (a later `in` part that walks one), joined in turn as it runs.
     pub(crate) fn walked(&mut self, out: Vec<SeqPart>, span: Span) -> R<V> {
+        // a walk of `_` (only the set a field says it is in, `declare`): `_`
+        if self.declare > 0 && out.iter().any(|p| matches!(p, SeqPart::Many(V::Any))) {
+            return Ok(V::Any);
+        }
         // a part chosen as the program runs between lists written out: the list with each
         // (each of its own known length, as the walk it is part of writes it)
         if let Some(i) = out.iter().position(|p| matches!(p, SeqPart::Many(v) if is_written_choice(v))) {
@@ -116,6 +120,11 @@ impl Ev {
             V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
             other => other,
         };
+        // working out only the set a field says it is in (`declare`), where a `match` gives
+        // `_`: a walk of `_` gives `_` too
+        if self.declare > 0 && matches!(src, V::Any) {
+            return Ok(V::Any);
+        }
         // a name of the file that the exported struct being lowered reads, walked: the walk
         // reads its members, so it is one value, the struct's field of that name (`need`)
         let src = match self.export_read_of(&src) {
@@ -566,6 +575,11 @@ impl Ev {
                     None => {
                         let env2 = push(env, Frame::Local(names.clone()));
                         let l = self.eval(list, &env2)?;
+                        // (only the set a field says it is in, `declare`: a walk of `_` is `_`)
+                        if self.declare > 0 && matches!(l, V::Any) {
+                            out.push(SeqPart::Many(V::Any));
+                            return Ok(());
+                        }
                         self.walk_kind(&l, &f.clauses[k])?;
                         if let Some((sv, fields)) = self.struct_walk(&l, &f.clauses[k], &env2, &names, *span)? {
                             for field in fields {

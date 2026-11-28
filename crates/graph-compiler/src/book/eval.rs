@@ -2918,6 +2918,9 @@ impl Ev {
             })
             .flatten()
             .collect();
+        // (what it is given: a field of those literals worked out from the others, such as
+        // a copy's `history` or `view`, is not given, and is not looked at)
+        let names: Vec<String> = names.into_iter().filter(|n| self.field_is_given(sv, n)).collect();
         if names.is_empty() {
             return false;
         }
@@ -3049,36 +3052,36 @@ impl Ev {
                 return self.built_so_far(so_far);
             }
         }
-        sv.memo.borrow_mut().insert(f.to_string(), Slot::Busy);
-        self.lenient += 1;
-        if again {
-            self.declare += 1;
-        }
-        for k in &keys {
-            self.active.push((*k, f.to_string()));
-        }
-        self.vol_push();
-        let mut r = self.field_statements(sv, f, span, false);
         // A field asked again on values not known, of a copy of the value it is a field of
         // (`{ ..s, steps: rest }`, which is `s` given a part of what it was given: a copy keeps
         // the place of what it copies): the field mentions itself, so it holds what can be
         // built in finitely many steps (section 8, "A name that mentions itself"), starting
         // from none of it and building again from what was built. A struct that combines with
         // itself by making a new value of its definition (`fact: { n: m - 1 }`) says the set
-        // each computed field is in instead (`again` above, `self_call`).
+        // each computed field is in instead (`again`, `self_call`).
         let mentions_itself = again
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
-        if mentions_itself && matches!(r, Ok(V::Any)) {
-            // (worked out in full: none of it only as the set it says it is in)
-            let declaring = std::mem::take(&mut self.declare);
-            let built = self.build_from_itself(sv, f, &fix_key, span);
-            self.declare = declaring;
-            match built {
-                Ok(Some(b)) => r = Ok(b),
-                Ok(None) => {}
-                Err(e) => r = Err(e),
-            }
+        sv.memo.borrow_mut().insert(f.to_string(), Slot::Busy);
+        self.lenient += 1;
+        for k in &keys {
+            self.active.push((*k, f.to_string()));
         }
+        self.vol_push();
+        let built = if mentions_itself { self.build_from_itself(sv, f, &fix_key, span) } else { Ok(None) };
+        let r = match built {
+            Ok(Some(b)) => Ok(b),
+            Err(e) => Err(e),
+            Ok(None) => {
+                if again {
+                    self.declare += 1;
+                }
+                let r = self.field_statements(sv, f, span, false);
+                if again {
+                    self.declare -= 1;
+                }
+                r
+            }
+        };
         let (read_log, read_root) = self.vol_pop2();
         if read_log {
             sv.read_log.borrow_mut().get_or_insert_with(Default::default).insert(f.to_string());
@@ -3092,9 +3095,6 @@ impl Ev {
         }
         for _ in &keys {
             self.active.pop();
-        }
-        if again {
-            self.declare -= 1;
         }
         self.lenient -= 1;
         let v = match r {
@@ -3185,8 +3185,11 @@ impl Ev {
         let mut so_far = V::Never;
         for round in 0..ROUNDS {
             // (what is worked out meanwhile may hold what was built so far: forgotten after)
+            // (worked out in full: not only as the set a field asked again says it is in)
             self.fixing.insert(key.clone(), so_far.clone());
+            let declaring = std::mem::take(&mut self.declare);
             let r = self.forgetting_after(|ev| ev.field_statements(sv, f, span, false));
+            self.declare = declaring;
             self.fixing.remove(key);
             let v = match r {
                 Ok(v) => v,
