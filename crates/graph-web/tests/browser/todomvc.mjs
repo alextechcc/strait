@@ -39,7 +39,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
     }
     if (!frame) await page.waitForTimeout(500);
   }
-  check(!!frame, `${label}: the example's last cell shows the page`);
+  check(!!frame, `${label}: the page is shown (in the Application tab, or a cell)`);
   if (!frame) { await ctx.close(); continue; }
   const frameEl = await frame.frameElement();
   await frameEl.scrollIntoViewIfNeeded();

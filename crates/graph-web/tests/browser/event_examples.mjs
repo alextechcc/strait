@@ -1,5 +1,5 @@
 // The six "Events" examples (`examples/events/`), each opened from the Examples menu and its
-// page clicked in the last cell's frame (headless Chromium, playwright-core). Run a local
+// page clicked in its frame, the Application tab's (headless Chromium, playwright-core). Run a local
 // server, then:
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
@@ -77,7 +77,7 @@ for (const [id, has, act] of EXAMPLES) {
     }
     if (!frame) await page.waitForTimeout(500);
   }
-  check(!!frame, `${id}: the last cell shows the page`);
+  check(!!frame, `${id}: the page is shown (in the Application tab, or a cell)`);
   if (!frame) { await ctx.close(); continue; }
   await (await frame.frameElement()).scrollIntoViewIfNeeded();
   const see = async (text, what) => {

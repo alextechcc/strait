@@ -3524,3 +3524,56 @@ earlier pieces in the evaluator. Points decided while building: OPEN_QUESTIONS 1
 - **Left for others**: the keep policy (every input keeps everything for now), the
   generator's lowering of the new pieces, the hosts, the examples and the rest of the book
   (their tests on events are ignored with a note).
+
+## 2026-11-27 — The hosts on the new events design (branch `ev2-hosts`)
+
+The hosts move from the earlier pieces (string channels such as `"watching"`, `Receiver`,
+`Machine`) to inputs, topics and the runtime's API (`handle`, `handle_into`, `inputs`,
+`reply`, `show`, `program`, `value_of`, `log`).
+
+- **The page on the runtime (the evaluator and `html.graph`)**:
+  - `vol.rs` worked out again each round every name whose statements mention a name that can
+    change, and counted every spelling as a mention: `i` of `for i in 0..len` in the
+    library's `List` was taken for `html.graph`'s element `i`, so `List` and `Cons` were made
+    again each round, and a list held from an earlier round no longer had the pieces of the
+    `Cons` it was fitted against: its `repr` was worked out, and failed on members that give
+    none (`E-NO-FIELD … repr`, the page read after its first `Patch`). A statement's mentions
+    are now the names it may read (`strict::statement_free_names`: not a field of its own
+    braces, a `for`'s name or a name a pattern makes; a field that reads its own spelling
+    counts both). This also fixed the kept program's agreement on case 11.
+  - The keyed list's watch gave no answer: a hook written in a view (`on_removed: FadeOut:
+    { ms: 200 }`) has an `at` nothing gives, and a handler (`onsubmit: Add`) a `value` the
+    browser fills, so `same` over two plain nodes was a value not known. `plain_node` (what a
+    command puts in and a watch remembers) holds a hook's commands with no place yet
+    (`unplaced`: `at: []`, which `removal` gives when the element leaves) and each handler as
+    its kind alone (`plain_field`: all a browser is told of it). Browser event data is still
+    read in one place (`graph_html::run::event_text`), for the redesign of library-provided
+    events.
+- **`graph_html::run`**: `Running::handle_into`; its five tests, the keyed list on the page and
+  the page cases kept-against-compiled run.
+- **`cargo graph run`**: already on the runtime; its tests write their own programs (two
+  counters on a page, a file viewer, a timer `:tick` answers) instead of the state examples.
+- **`htmx-demo`**: `board.graph` on the new design: `Add`, `Up`, `Delete` go to a topic
+  `moves` (an item's view would otherwise hold the whole board), the board's order is a
+  `Series` over it (`order_step`), each item's input its `Toggle`s, `Watching` into the topic
+  `watching`. Its tests are all in the slow tier: the start takes 28 s in a debug build (each
+  part's `Watch` looks first, one event each; TODO.md).
+- **The web REPL**: the `Page` runner kind is gone (`graph_codegen::runner::Kind`); a program
+  whose page no cell names is run as the app's page (the result `app-page`, the Events pane's
+  "The page"), and one on events with no page by its inputs alone; the Events pane's kinds
+  come from the runtime (`App::input_kinds`: each input and the kinds it takes), each going to
+  its own input first, the kinds only sent inside (written only as a piece's `send` or
+  `on_change`) listed apart; the pane hands an event into the input picked (`/api/page_event`
+  `into`, kept for replay in `Handed`).
+- **Choices** (no new rule of the core): the "sent inside" test reads the program's text
+  (a kind written only as what a piece sends); the app's page is the first page the program
+  sends at its start, by name; a program on events is run by the notebook only when it writes
+  a list of any length and an `{ id`.
+- **Tried and dropped**: a watch of `html.graph`'s own whose first look sends nothing (a page
+  starts with one event per part otherwise): checked as a definition, its `same` over values
+  not known is past the evaluator's budget.
+- **Waiting**: on the examples (TodoMVC, the state examples, the sensor: `kept_agrees`'s two,
+  graph-web's `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`,
+  `todomvc`, and the TodoMVC parts of `application` and `pages`); on the generator's lowering
+  (the runner kinds test, a program on events exports nothing, the Rust source's Undo, replay,
+  Reset and Custom runner in `application`).
