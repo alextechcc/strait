@@ -942,16 +942,14 @@ fn changes(
 
 /// The fields of a `Recurrence` as it is now, as plain data, for its value one step later
 /// (`inputs.rs`, `Past`): every field but those the library's `Recurrence` and `EventHandler`
-/// write (its steps, its history, what it heard: worked out again from its steps where they
-/// are read; what it sent is kept) and the things that handle events it holds, each worked
-/// out; one that cannot be kept as data is left out (it is worked out again where it is read).
+/// write (its steps, its history, what it heard and sent: worked out again from its steps where
+/// they are read) and the things that handle events it holds, each worked out; one that cannot
+/// be kept as data is left out (it is worked out again where it is read).
 fn past_fields(ev: &mut Ev, v: &V) -> R<Vec<(String, Data)>> {
     let V::Struct(sv) = v else { return Ok(Vec::new()) };
     let mut own = library_written(ev, "Recurrence");
     own.extend(library_written(ev, "EventHandler"));
-    // (what it sent is kept: one step ago it is what it was, not worked out again over every
-    // step before)
-    own.remove("sent");
+
     let on = library_literal(ev, "EventHandler");
     let mut out = Vec::new();
     for f in field_order(sv) {
@@ -1240,12 +1238,36 @@ fn thing_inputs(ev: &mut Ev, id: &Value, v: &V, known: &mut Known) -> Vec<String
     known.things.get(id).cloned().unwrap_or_default()
 }
 
-/// The input a thing `v` with the id `id` takes events in: its one input; `Outside` when it
-/// has none (a thing outside the program: `files`, a client, a pager).
+/// The input a thing `v` with the id `id` takes events in: its one input (a thing that handles
+/// events); `Outside` for an `Entity` (a thing outside the program: `files`, a client, a
+/// pager); else nothing takes an event sent to it.
 fn thing_target(ev: &mut Ev, id: &Value, v: &V, known: &mut Known, what: &str) -> R<Target> {
     let fs = thing_inputs(ev, id, v, known);
     match fs.as_slice() {
-        [] => Ok(Target::Outside),
+        [] => {
+            // (an address carried as data, `{ id }`, is a thing outside, as an `Entity` is)
+            let entity = matches!(v, V::Struct(sv) if made_with(sv, library_literal(ev, "Entity")) || sv.fields().iter().all(|f| f == "id"));
+            let handler = matches!(v, V::Struct(sv) if ev.handles_events_pub(sv));
+            if entity && !handler {
+                return Ok(Target::Outside);
+            }
+            let name = match id {
+                Value::Tag(d, _) => d.name.clone(),
+                _ => "?".into(),
+            };
+            if handler {
+                return Err(events_error(format!(
+                    "{what} is sent to `{name}`, which steps over another list (its `received` is narrowed), so nothing can be sent to it"
+                )));
+            }
+            Err(Error::new(
+                "E-EVENTS-NOT-HANDLER",
+                sp(),
+                format!("{what} is sent to `{name}`, which is neither a thing that handles events nor an `Entity` outside the program"),
+            )
+            .with_because("an `id` is identity only: a thing takes events when it is an `EventHandler`")
+            .with_help(format!("narrow it by `EventHandler` and say what it hears: `{name}: …: EventHandler: {{ id, receive: … }}`")))
+        }
         [f] => Ok(Target::Input(InputId::Thing(id.clone(), f.clone()))),
         many => {
             let name = match id {

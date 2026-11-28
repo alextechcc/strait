@@ -7,9 +7,10 @@
 //! every field of the library and of the program is worked out as written.
 //!
 //! - A field is an input when what its statements say together is a list of events not known
-//!   (`[OnClick; _]`, `[Event; _]`), of a struct whose `id` is a thing's: made under a
-//!   statement that is a thing, not a definition other statements narrow (`counter` of
-//!   `counter: Counter: { id }`, a row `todos → rows → 3`, not the kind `OnClick`).
+//!   (`received` nobody narrows), of a thing that handles events (made with the library's
+//!   `EventHandler`) whose `id` is a thing's: made under a statement that is a thing, not a
+//!   definition other statements narrow (`counter` of `counter: Counter: { id }`, a row
+//!   `todos → rows → 3`, not the kind `OnClick`). An `id` alone makes nothing an input.
 //! - A statement is a topic when its value is such a list (`notices: [Notice; _]`).
 //!
 //! Each input's value is a list of its own (kept by address, so `to: notices` names the topic,
@@ -163,7 +164,9 @@ impl Ev {
     /// The field `f` of `sv`, when it is an input: what the runtime gives it. `said` is what
     /// the field's statements say together.
     pub fn input_field(&mut self, sv: &Rc<StructV>, f: &str, said: &V) -> R<Option<V>> {
-        if self.ins.is_none() || f == "id" || !sv.has("id") {
+        // (only a thing that handles events takes events: an `id` alone is identity, not an
+        // input)
+        if self.ins.is_none() || f == "id" || !sv.has("id") || !self.handles_events(sv) {
             return Ok(None);
         }
         let Some(member) = self.events_listed(said)? else { return Ok(None) };

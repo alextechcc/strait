@@ -111,15 +111,14 @@ Changed: { id, of: _, old: _, new: _ };
 /// ```
 /// (Debounce: { list: [], ms: 300 }).settled
 /// ```
-Debounce: {
+Debounce: EventHandler: {
     id:      id[0],
     list:    [Event; _],
     ms:      Int64,
-    // its input: the clock's answers (a `Tick`, or the program's own kind of that name)
-    ticks:   [Event; _],
+    // what it hears: the clock's answers (a `Tick`, or the program's own kind of that name)
     // (an `After` for each new member: its answer goes back to this, the nearest thing around)
     wake:    EventHandler: { received: list, send: match receive { None => None, _ => After: { to: clock, ms: ^ms } } },
-    settled: [(newest_before: { list, place: t.place }).event for t in ticks],
+    settled: [(newest_before: { list, place: t.place }).event for t in received],
 };
 
 /// The newest member of `list` (newest first) that came before `place`, else `None`.

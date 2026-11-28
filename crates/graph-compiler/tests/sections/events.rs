@@ -525,19 +525,24 @@ fn places_count_the_events_that_go_inside() {
 }
 
 #[test]
-fn a_thing_with_two_inputs_is_sent_to_by_naming_the_list() {
+fn only_a_thing_that_handles_events_takes_them() {
+    // an `id` is identity: a struct with one and a list nobody narrows takes nothing
     let src = r#"
-Push: { id }; Ring: { id };
-door: { id, pushes: [Push; _], rings: [Ring; _], n: pushes.len * 10 + rings.len };
+Push: { id };
+door:   { id, pushes: [Push; _] };
+pager:  Entity: { id };
+copier: EventHandler: { received: pushes, n: received.len };
+pushes: [Push; _];
 "#;
     let (mut a, _) = app(src);
-    handle(&mut a, "Push: { to: door.pushes }");
-    handle(&mut a, "Ring: { to: door.rings }");
-    handle_into(&mut a, "door → rings", "Ring");
-    assert_eq!(show(&mut a, "door.n"), "12");
     let e = a.handle("Push: { to: door }").unwrap_err();
-    assert_eq!(e.code, "E-EVENTS-TWO-INPUTS", "{e}");
-    assert!(e.message.contains("door.pushes") && e.message.contains("door.rings"), "{e}");
+    assert_eq!(e.code, "E-EVENTS-NOT-HANDLER", "{e}");
+    // an `Entity` is outside the program: what is sent to it goes to the host
+    assert_eq!(handle(&mut a, "Push: { to: pager }"), vec!["Push: { to: pager }"]);
+    // a thing that steps over another list takes nothing of its own
+    assert_eq!(a.handle("Push: { to: copier }").unwrap_err().code, "E-EVENTS");
+    handle(&mut a, "Push: { to: pushes }");
+    assert_eq!(show(&mut a, "copier.n"), "1");
 }
 
 #[test]
@@ -682,7 +687,7 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
 /// worked out, not a new one to work out again.
 const COUNT_SERIES: &str = r#"
 Click: { id, n: Int32 };
-Counter: Recurrence: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
+Counter: EventHandler: { receive: Click, count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
 counter: Counter: { id };
 "#;
 
@@ -691,7 +696,7 @@ fn a_series_of_ints_read_before_its_steps() {
     if let Err(e) = Source::text(COUNT_SERIES).evaluate() {
         panic!("{e}");
     }
-    assert_eq!(value(COUNT_SERIES, "(Counter: { steps: [Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).count"), "13");
+    assert_eq!(value(COUNT_SERIES, "(Counter: { received: [Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).count"), "13");
     let (mut a, _) = app(COUNT_SERIES);
     assert_eq!(show(&mut a, "counter.count"), "0");
     handle(&mut a, "Click: { to: counter, n: 70 }");
@@ -701,7 +706,6 @@ fn a_series_of_ints_read_before_its_steps() {
 }
 
 #[test]
-#[ignore = "waits on the evaluator: with steps not known, `history.len == 2` of a Recurrence is worked out `false` while compiling (TODO, \"history over steps not known\"); the door now matches on `receive`, not on `steps`, so its state reads it"]
 fn a_statement_reading_a_series_waits_while_compiling() {
     let src = format!("{DOOR}\nx: front_door.state == Open;\n");
     let p = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
@@ -719,7 +723,7 @@ fn a_statement_reading_a_series_waits_while_compiling() {
 
 const BIG_SERIES: &str = r#"
 Push: { id };
-T: Recurrence: { steps: [Push; _], n: match steps { [] => 0, [_, ..] => history[1].n + 1 }, big: n > 3 };
+T: EventHandler: { receive: Push, n: match receive { None => 0, _ => history[1].n + 1 }, big: n > 3 };
 t: T: { id };
 "#;
 
@@ -728,7 +732,7 @@ fn a_field_beside_a_series_count_reads_it() {
     if let Err(e) = Source::text(BIG_SERIES).evaluate() {
         panic!("{e}");
     }
-    assert_eq!(value(BIG_SERIES, "(T: { steps: [Push, Push, Push, Push] }).big"), "true");
+    assert_eq!(value(BIG_SERIES, "(T: { received: [Push, Push, Push, Push] }).big"), "true");
     let (mut a, _) = app(BIG_SERIES);
     assert_eq!(show(&mut a, "[t.n, t.big]"), "[0, false]");
     for _ in 0..4 {
