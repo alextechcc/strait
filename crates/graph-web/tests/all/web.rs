@@ -107,14 +107,14 @@ fn the_runtime_runs_a_struct_and_says_what_changed() {
         "/api/line",
         &[(
             "line",
-            "scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };",
+            "scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };",
         )],
     );
     let r = req(&app, &mut sid, "GET", "/api/runners", &[]);
     let s = &r["runners"][0];
     assert_eq!(s["name"], "scale");
     assert_eq!(s["inputs"][0]["path"], "a");
-    assert_eq!(s["inputs"][0]["kind"], "Float64");
+    assert_eq!(s["inputs"][0]["kind"], "F64");
     let run = |app: &App, sid: &mut Option<String>, a: &str, b: &str| {
         req(
             app,
@@ -124,18 +124,18 @@ fn the_runtime_runs_a_struct_and_says_what_changed() {
             &[
                 ("name", "scale"),
                 ("in.a", a),
-                ("kind.a", "Float64"),
+                ("kind.a", "F64"),
                 ("in.b", b),
-                ("kind.b", "Float64"),
+                ("kind.b", "F64"),
                 ("out", "double"),
                 ("out", "triple"),
             ],
         )
     };
     let r = run(&app, &mut sid, "1", "1");
-    assert_eq!(r["outputs"][0]["value"], "2.float");
+    assert_eq!(r["outputs"][0]["value"], "2f64");
     let r = run(&app, &mut sid, "4", "1");
-    assert_eq!(r["outputs"][0]["value"], "8.float");
+    assert_eq!(r["outputs"][0]["value"], "8f64");
     assert_eq!(r["outputs"][0]["changed"], true);
     assert_eq!(r["outputs"][1]["changed"], false);
 }
@@ -417,7 +417,7 @@ fn defs_and_the_library_panel() {
     req(&app, &mut sid, "POST", "/api/units", &[("on", "1")]);
     assert_eq!(line(&app, &mut sid, "age: 30;"), "");
     assert_eq!(
-        line(&app, &mut sid, "scale: { a: Float64, double: a * 2.0 };"),
+        line(&app, &mut sid, "scale: { a: F64, double: a * 2.0 };"),
         ""
     );
     let r = req(&app, &mut sid, "GET", "/api/defs", &[]);

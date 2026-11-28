@@ -71,7 +71,7 @@ fn split_with_a_by_that_may_be_empty_does_not_build() {
 
 #[test]
 fn sorting_floats_that_arrive_needs_them_known_to_be_ordered() {
-    does_not_build("S: { xs: [Float64; _], o: xs.sorted };");
+    does_not_build("S: { xs: [F64; _], o: xs.sorted };");
     builds("S: { xs: [Int32; _], o: xs.sorted };");
 }
 
@@ -132,7 +132,7 @@ fn format_width_and_precision_are_at_most_65535() {
         "a",
     );
     fails(
-        "a: (format: { text: \"{:.99999}\", with: [1.5.float] }).value;",
+        "a: (format: { text: \"{:.99999}\", with: [1.5f64] }).value;",
         "a",
     );
     does_not_build("S: { n: Int32, a: (format: { text: \"{:3000000000}\", with: [n] }).value };");
@@ -212,7 +212,7 @@ mod slow {
 // (`a is Rational`), never as an internal term (`TagIs(…)`).
 #[test]
 fn what_is_left_writes_kind_tests_as_language() {
-    let src = "c: { a: Rational | Float64, d: match a { r: Rational => 1, f => 2 } };\n";
+    let src = "c: { a: Rational | F64, d: match a { r: Rational => 1, f => 2 } };\n";
     let left = program(src).what_is_left("c").unwrap();
     assert!(left.contains("match (a is Rational) {"), "{left}");
     assert!(!left.contains("TagIs"), "{left}");
@@ -221,7 +221,7 @@ fn what_is_left_writes_kind_tests_as_language() {
     assert!(left.contains("match (from.amount is Rational) {"), "{left}");
     assert!(!left.contains("TagIs"), "{left}");
     // it is the language: it reads back
-    builds("t: { a: Rational | Float64, d: match (a is Rational) { true => 1, false => 2 } };");
+    builds("t: { a: Rational | F64, d: match (a is Rational) { true => 1, false => 2 } };");
 }
 
 // The reactive page in the notebook (book section 15): a definition walks a set of lists
@@ -252,25 +252,25 @@ fn get_with_a_name_that_is_any_of_a_set() {
 // the set of maps the pairs give, and a map given to it is that map, checked
 #[test]
 fn a_field_that_holds_a_map_takes_a_given_map() {
-    let src = "Rates: { k: v for [k, v] in [[Str, Float64]; _] };\n\
+    let src = "Rates: { k: v for [k, v] in [[Str, F64]; _] };\n\
                s: { m: Rates: {}, eur: (get: { from: m, at: \"eur\" }).value };\n";
     builds(src);
     shows(
-        &format!("{src}r: (s: {{ m: {{ eur: 1.5.float }} }}).eur;"),
+        &format!("{src}r: (s: {{ m: {{ eur: 1.5f64 }} }}).eur;"),
         "r",
-        "1.5.float",
+        "1.5f64",
     );
     shows(
-        &format!("{src}r: (s: {{ m: {{ usd: 2.0.float }} }}).eur;"),
+        &format!("{src}r: (s: {{ m: {{ usd: 2.0f64 }} }}).eur;"),
         "r",
         "Missing",
     );
     does_not_build(&format!("{src}bad: s: {{ m: {{ eur: \"x\" }} }};"));
     // pairs that may give one name twice: `NotUnique` is among what it may be
-    let t = "Rates: { k: v for [k, v] in [[Str, Float64]; _] };\n\
+    let t = "Rates: { k: v for [k, v] in [[Str, F64]; _] };\n\
              t: { m: Rates, n: match m { NotUnique => 0, x => 1 } };\n";
     shows(
-        &format!("{t}u: (t: {{ m: {{ a: 1.0.float }} }}).n;"),
+        &format!("{t}u: (t: {{ m: {{ a: 1.0f64 }} }}).n;"),
         "u",
         "1",
     );

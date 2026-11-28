@@ -9,20 +9,27 @@ graph-macros.workspace = true
 graph-runtime.workspace = true
 graph-std.workspace = true
 
-[dev-dependencies]
-graph-html.workspace = true
-graph-codegen.workspace = true
-graph-compiler.workspace = true
-graph-syntax.workspace = true
-proc-macro2.workspace = true
-
 [features]
+# Exact numbers that are not whole, for a program whose generated code keeps one: `Ratio`
+# (`rational`), `BigRational` (`bigrational`). A program of whole numbers, texts and `F64`s
+# needs neither, and depends on no number crate.
+rational = ["graph-std/rational"]
+bigrational = ["graph-std/bigrational"]
 # Programs on events run from Rust through the `App` `graph!` writes (the sensor, the tour's
 # step 10): their examples and tests build only with this feature, which nothing turns on,
 # until the generator lowers inputs, `On` and `Series` (DESIGN_EVENTS.md). The programs
 # themselves are on the new design and are run on the evaluator's runtime meanwhile
 # (`tests/all/event_examples.rs`).
 events-app = []
+
+[dev-dependencies]
+# the tests' programs keep exact fractions
+graph-std = { workspace = true, features = ["bigrational"] }
+graph-html.workspace = true
+graph-codegen.workspace = true
+graph-compiler.workspace = true
+graph-syntax.workspace = true
+proc-macro2.workspace = true
 
 [[example]]
 name = "sensor"

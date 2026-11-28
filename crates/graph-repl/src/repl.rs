@@ -862,8 +862,10 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
             ("floor", "the whole number at or below it"),
             ("ceil", "the whole number at or above it"),
             ("round", "the nearest whole number"),
-            ("float", "the number as a Float64"),
-            ("float32", "the number as a Float32"),
+            ("binary", "its finite binary expansion: { significand, exponent }"),
+            ("decimal", "its finite decimal expansion: { digits, places }"),
+            ("f64", "the nearest F64 (Rust's f64)"),
+            ("f32", "the nearest F32 (Rust's f32)"),
             ("add", "operator field: `x + y`"),
             ("sub", "operator field: `x - y`"),
             ("mul", "operator field: `x * y`"),
@@ -1269,7 +1271,7 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
 // ---------------------------------------------------------------- completion
 
 /// The sets that come with the language (section 2), for completion.
-const BUILTIN_SETS: &[&str] = &["Rational", "Float64", "Float32", "Str", "Id"];
+const BUILTIN_SETS: &[&str] = &["Number", "Str", "Id"];
 
 /// The REPL's commands, for completion.
 const COMMANDS: &[&str] = &[

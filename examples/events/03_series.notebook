@@ -53,15 +53,15 @@ back_door:  Door: { id };
 //!
 //! A filter folds readings into one value: each new reading moves it a fifth of the way.
 
-Reading: { id, value: Numeric };
+Reading: { id, value: F64 };
 
 Smoothed: Series: {
     steps: [Reading; _],
-    value: match steps { [] => 20, [r, ..] => history[1].value * 0.8 + r.value * 0.2 },
+    value: match steps { [] => 20f64, [r, ..] => history[1].value * 0.8 + r.value * 0.2 },
 };
 
-check_filter: (Smoothed: { steps: [Reading: { value: 25 }] }).value;
-check_filter: 21;
+check_filter: (Smoothed: { steps: [Reading: { value: 25f64 }] }).value;
+check_filter: 21f64;
 
 //! A kind folds over whatever series it is given: `kitchen` is a topic, and `room` reads it
 //! as its steps.

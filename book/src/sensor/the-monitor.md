@@ -6,19 +6,19 @@ The [sensor case study](README.md) continued: the program on events, made of `ch
 ```graph
 adc: [Samples; _];
 
-means: [s.counts.sum.float / s.counts.len.float for s: { counts: [_, ..] } in adc];
+means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
 Monitor: Series: {
-    steps: [Float64; _],
+    steps: [F64; _],
     pressure: match steps {
-        []         => 50.float,
+        []         => 50f64,
         [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
     },
     smooth: match steps {
-        []      => 50.float,
+        []      => 50f64,
         [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
     },
-    rate: match steps { [] => 0.float, [_, ..] => pressure - history[1].pressure },
+    rate: match steps { [] => 0f64, [_, ..] => pressure - history[1].pressure },
 };
 monitor: Monitor: { steps: means };
 

@@ -5,7 +5,7 @@ The [sensor case study](README.md) continued, with the names of the pages before
 ```graph
 channel: {
     cal:      Calibration,
-    count:    Float64,
+    count:    F64,
     volts:    Volts: { amount: (count - cal.offset) * (cal.gain * volts_per_count) },
     pressure: Pressure: ((volts - sensor_zero) / sensitivity),
 };

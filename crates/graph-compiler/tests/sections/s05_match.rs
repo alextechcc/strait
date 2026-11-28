@@ -235,15 +235,15 @@ fn struct_matched_is_put_in_parentheses() {
 // Arms over structs
 
 pub(crate) const SHAPES: &str = "\
-Circle:  { r: Float64, area: r * r * 3.0 };
-Square:  { side: Float64, area: side * side };
+Circle:  { r: F64, area: r * r * 3.0 };
+Square:  { side: F64, area: side * side };
 ";
 
 #[test]
 fn arms_over_structs() {
     holds(
         &format!(
-            "{SHAPES}c: Circle: {{ r: 1.float }};\n\
+            "{SHAPES}c: Circle: {{ r: 1f64 }};\n\
              kind: match c {{\n    a: Circle => \"circle\",\n    b: Square => \"square\",\n}};\n\
              ok: kind == \"circle\";"
         ),
@@ -262,7 +262,7 @@ fn a_value_in_two_struct_arms_takes_the_first() {
 fn book_circle_and_square_example_is_refused() {
     fails(
         &format!(
-            "{SHAPES}c2: Circle: Square: {{ r: 1.float, side: 1.float }};\n\
+            "{SHAPES}c2: Circle: Square: {{ r: 1f64, side: 1f64 }};\n\
              kind: match c2 {{ a: Circle => \"circle\", b: Square => \"square\" }};"
         ),
         "kind",
@@ -317,8 +317,8 @@ fn quarter_matches_the_failure() {
 // Proving a field is there
 
 const AREA_OF: &str = "\
-HasArea: { area: Float64 };
-Circle:  { r: Float64, area: r * r * 3.0 };
+HasArea: { area: F64 };
+Circle:  { r: F64, area: r * r * 3.0 };
 NoArea: id;
 area_of: { thing: _, area: match thing {
     s: HasArea => s.area,
@@ -329,7 +329,7 @@ area_of: { thing: _, area: match thing {
 #[test]
 fn arm_that_fits_proves_the_field() {
     holds(
-        &format!("{AREA_OF}ok: (area_of: {{ thing: Circle: {{ r: 1.float }} }}).area == 3;"),
+        &format!("{AREA_OF}ok: (area_of: {{ thing: Circle: {{ r: 1f64 }} }}).area == 3;"),
         "ok",
     );
 }
@@ -344,7 +344,7 @@ fn value_without_the_interface_gives_the_default() {
         &format!("{AREA_OF}ok: (area_of: {{ thing: {{ side: 1 }} }}).area == NoArea;"),
         "ok",
     );
-    // An area that is not a Float64 does not meet HasArea.
+    // An area that is not a F64 does not meet HasArea.
     holds(
         &format!("{AREA_OF}ok: (area_of: {{ thing: {{ area: 1 }} }}).area == NoArea;"),
         "ok",

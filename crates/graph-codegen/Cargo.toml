@@ -19,7 +19,7 @@ prettyplease = "0.2.37"
 [dev-dependencies]
 # the hand-written targets (`tests/targets/`) use the stores and the runtime as generated code
 # does
-graph-std.workspace = true
+graph-std = { workspace = true, features = ["bigrational"] }
 graph-runtime.workspace = true
 # the targets of pages compare their nodes as the library does
 graph-html.workspace = true

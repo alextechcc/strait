@@ -127,13 +127,13 @@ $ cargo graph repl examples/tour/01_hello.notebook
 1 / 3
 > whole
 1
-> third.float
-0.3333333333333333.float
+> third.f64
+0.3333333333333333f64
 ```
 
-The last answer is a float, the rounded kind of number, `f64` in Rust. An exact number
-becomes one only when you write `.float`, and the REPL marks a float with `.float` so that
-you can always tell the two kinds apart.
+The last answer is an `F64`, Rust's `f64`: not a number but a value whose arithmetic rounds.
+An exact number becomes one only when you write `.f64`, and the REPL writes one as Rust
+does, `0.5f64`, so that you can always tell the two apart. No set of numbers ever rounds.
 
 ### 2. A name is a set
 
@@ -786,7 +786,7 @@ Rust's `graph! { … }` (or in a file that it includes), and Rust sees only what
 exports.
 
 ```
-scale: { a: Float64, b: Float64,
+scale: { a: F64, b: F64,
     double: a * 2.0,
     triple: b * 3.0,
 };
@@ -859,8 +859,8 @@ if you want to see `Scale` and `Counter` themselves.
 
 ```
 $ cargo graph repl examples/tour/10_rust.notebook
-> (scale: { a: 1.5.float, b: 1.float }).double
-3.float
+> (scale: { a: 1.5f64, b: 1f64 }).double
+3f64
 > (counter: { clicks: [5, 6], count: 99 }).next.count
 1
 ```
@@ -961,7 +961,7 @@ The library is about a hundred lines. Read it with the tour in mind; nothing in 
 ```
 Dims:     { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
 Unit:     { dims: Dims, scale: Rational: > 0, offset: Rational, short_name: Str };
-Quantity: { unit: Unit, dims: unit.dims, amount: Rational | Float64 };
+Quantity: { unit: Unit, dims: unit.dims, amount: Number | F64 };
 ```
 
 `Dims` says what kind of thing is measured, as powers of the seven base units: a length is
@@ -1026,8 +1026,8 @@ includes the library and exports one struct:
 
 ```
 pace: {
-    distance: Kilometres: { amount: Float64 },
-    taken:    Hours: { amount: Float64 },
+    distance: Kilometres: { amount: F64 },
+    taken:    Hours: { amount: F64 },
     speed:    distance / taken,
 };
 export pace;
@@ -1052,9 +1052,9 @@ $ cargo graph repl crates/graph/examples/units_book/pace.graph
 pace_speed_unit: { dims: { A: 0, K: 0, cd: 0, kg: 0, m: 1, mol: 0, s: -1 }, offset: 0, scale: 5 / 18, short_name: "km/h" };
 
 pace: {
-    distance: Kilometres: { amount: Float64 },
+    distance: Kilometres: { amount: F64 },
     speed: Quantity: { amount: distance.amount / taken.amount, unit: pace_speed_unit },
-    taken: Hours: { amount: Float64 },
+    taken: Hours: { amount: F64 },
 };
 ```
 
@@ -1079,8 +1079,8 @@ It has four parts.
 
    ```
    $ cargo graph repl crates/graph/examples/sensor/sensor.graph
-   > (channel: { cal: calibration[0], count: 2111.float }).pressure.amount
-   49.82133846028646.float
+   > (channel: { cal: calibration[0], count: 2111f64 }).pressure.amount
+   49.82133846028646f64
    ```
 
    A raw count of 2111 is about 49.8 kPa.
@@ -1089,13 +1089,13 @@ It has four parts.
 
    ```
    adc:   [Samples; _];                  // Rust hands each window in here
-   means: [s.counts.sum.float / s.counts.len.float for s: { counts: [_, ..] } in adc];
+   means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
    Monitor: Series: {
-       steps:    [Float64; _],
-       pressure: match steps { [] => 50.float, [mean, ..] => (channel: { … }).pressure.amount },
-       smooth:   match steps { [] => 50.float, [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25 },
-       rate:     match steps { [] => 0.float,  [_, ..] => pressure - history[1].pressure },
+       steps:    [F64; _],
+       pressure: match steps { [] => 50f64, [mean, ..] => (channel: { … }).pressure.amount },
+       smooth:   match steps { [] => 50f64, [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25 },
+       rate:     match steps { [] => 0f64,  [_, ..] => pressure - history[1].pressure },
    };
    monitor: Monitor: { steps: means };
 

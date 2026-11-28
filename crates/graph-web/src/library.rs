@@ -53,8 +53,9 @@ pub const ENTRIES: &[Entry] = &[
     // kinds
     e("kinds", "Int32", "", "a whole number from −2³¹ to 2³¹−1", "Also Int8 … Int64 and UInt8 … UInt64; each is Int with bounds.", "Int32"),
     e("kinds", "Int, Nat", "", "any whole number; one at or above 0", "Narrow them with comparisons: `Int: >= 1`.", "(Nat: <= 9)"),
-    e("kinds", "Float64, Float32", "", "a floating-point number", "`2.5` is a Rational; `2.5.float` is a Float64.", "2.5.float"),
-    e("kinds", "Rational", "", "an exact fraction", "Number literals with a point are exact: `0.1 + 0.2` is `0.3`.", "0.1 + 0.2"),
+    e("kinds", "Number, Rational", "", "an exact number", "Every number is exact, and no set of numbers rounds: `0.1 + 0.2` is `0.3`.", "0.1 + 0.2"),
+    e("kinds", "F64, F32", "", "Rust's f64 and f32", "A value with IEEE arithmetic: `0.1f64 + 0.2f64` rounds; NaN and the infinities are `holds` values.", "0.1f64 + 0.2f64"),
+    e("kinds", "Float64, Float32", "", "the numbers an f64 or f32 holds", "Sets of exact numbers: `1.5` is in `Float64`, `0.1` is not.", "1.5 is Float64"),
     e("kinds", "Str", "", "a text", "Narrow it with a regex: `Str: r\"[a-z]+\"`.", "\"ada\" is r\"[a-z]+\""),
     e("kinds", "Id", "", "an id", "Every value `id` makes, of any definition: `{ id: Id }` is any struct with an id of its own.", "None is Id"),
     e("kinds", "Bool", "", "true | false", "", "3 < 4"),
@@ -63,10 +64,10 @@ pub const ENTRIES: &[Entry] = &[
     // numbers
     e("numbers", "abs", "a number", "abs", "The number without its sign.", "(2 - 5).abs"),
     e("numbers", "floor, ceil, round", "a number", "floor, ceil, round", "The whole number at or below it, at or above it, nearest it.", "[2.5.floor, 2.5.ceil, 2.4.round]"),
-    e("numbers", "float, float32", "a number", "float, float32", "The number as a Float64 or a Float32.", "1.float / 3.float"),
+    e("numbers", "f64, f32", "a number", "an F64, an F32", "The nearest value of Rust's f64 or f32 (`2.5f64` is `2.5.f64`).", "1f64 / 3f64"),
     e("numbers", "+ - * / %", "two numbers", "a number", "Arithmetic; `/` of whole numbers is exact.", "[7 + 2, 7 - 2, 7 * 2, 7 / 2, 7 % 2]"),
     e("numbers", "a..b", "two whole numbers", "a list", "The whole numbers from a up to (not including) b.", "0..5"),
-    e("numbers", "repr, display", "a number", "a text", "The number written as in the language, and for people.", "[3.repr, 2.5.float.display]"),
+    e("numbers", "repr, display", "a number", "a text", "The number written as in the language, and for people.", "[3.repr, 2.5f64.display]"),
     // texts
     e("texts", "len", "a text", "len", "How many characters it has.", "\"hello\".len"),
     e("texts", "trim, upper, lower", "a text", "trim, upper, lower", "Without spaces at either end; in capitals; in small letters.", "\"  two words \".trim.upper"),

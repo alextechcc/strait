@@ -12,19 +12,19 @@ include "../../crates/graph-html/html.graph";
 //! What is wanted is the newest `SetTarget`, and what is read the newest `Reading`, each 20°
 //! before the first. `heating` follows from the two.
 
-SetTarget: { id, celsius: Float64 };
-Reading:   { id, celsius: Float64 };
+SetTarget: { id, celsius: F64 };
+Reading:   { id, celsius: F64 };
 
 Thermostat: {
     steps:   [SetTarget | Reading; _],
-    target:  [t.celsius for t: SetTarget in steps][0] ?? 20.float,
-    reading: [r.celsius for r: Reading in steps][0] ?? 20.float,
+    target:  [t.celsius for t: SetTarget in steps][0] ?? 20f64,
+    reading: [r.celsius for r: Reading in steps][0] ?? 20f64,
     heating: reading < target,
 };
 
 check: (Thermostat: { steps: [
-    Reading:   { celsius: 19.float },
-    SetTarget: { celsius: 22.float },
+    Reading:   { celsius: 19f64 },
+    SetTarget: { celsius: 22f64 },
 ] }).heating;
 check: true;
 
@@ -34,9 +34,9 @@ check: true;
 //! becomes true. A condition true at the start sends at once, so the log begins by saying
 //! the room is normal.
 
-Alarm:  { id, text: Str, celsius: Float64 };
+Alarm:  { id, text: Str, celsius: F64 };
 alarms: [Alarm; _];
-limit:  30.float;
+limit:  30f64;
 
 too_hot: When: {
     condition: hall.reading > limit,
@@ -70,10 +70,10 @@ hall: Thermostat: Component: {
             f"wanted {target}°, reads {reading}°: ",
             match heating { true => "heating", false => "off" },
         ] },
-        button: { onclick: SetTarget: { celsius: 18.float }, body: "want 18°" },
-        button: { onclick: SetTarget: { celsius: 22.float }, body: "want 22°" },
-        button: { onclick: Reading: { celsius: 19.float }, body: "reads 19°" },
-        button: { onclick: Reading: { celsius: 31.float }, body: "reads 31°" },
+        button: { onclick: SetTarget: { celsius: 18f64 }, body: "want 18°" },
+        button: { onclick: SetTarget: { celsius: 22f64 }, body: "want 22°" },
+        button: { onclick: Reading: { celsius: 19f64 }, body: "reads 19°" },
+        button: { onclick: Reading: { celsius: 31f64 }, body: "reads 31°" },
         ul: { body: [
             li: { body: f"{alarm.text} at {alarm.celsius}°" }
             for alarm in alarms[0..100]

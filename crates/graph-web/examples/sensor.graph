@@ -64,7 +64,7 @@ sensitivity: VoltPerKpa: { amount: 0.03 };
 /// One channel: a calibration and a count in, a pressure out.
 channel: {
     cal:      Calibration,
-    count:    Float64,
+    count:    F64,
     volts:    Volts: { amount: (count - cal.offset) * (cal.gain * volts_per_count) },
     pressure: Pressure: ((volts - sensor_zero) / sensitivity),
 };
@@ -73,7 +73,7 @@ channel: {
 //! division left it in:
 //!
 //! ```
-//! (channel: { cal: calibration[0], count: 500.float }).pressure is Pressure
+//! (channel: { cal: calibration[0], count: 500f64 }).pressure is Pressure
 //! ```
 //!
 //! ## The events
@@ -83,13 +83,13 @@ channel: {
 /// One window of raw counts, handed in at each step.
 Samples: { id, counts: Window };
 /// Each step's pressures, sent to the display.
-Measured: { id, pressure: Float64, smooth: Float64, rate: Float64 };
+Measured: { id, pressure: F64, smooth: F64, rate: F64 };
 /// A line for the console: how serious, and what.
 Log:     { id, level: Str, message: Str };
 display: Entity: { id };
 console: Entity: { id };
 
-limit: 80.float;
+limit: 80f64;
 
 //! ## The monitor
 //!
@@ -100,20 +100,20 @@ limit: 80.float;
 
 adc: [Samples; _];
 
-means: [s.counts.sum.float / s.counts.len.float for s: { counts: [_, ..] } in adc];
+means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
 Monitor: Series: {
-    steps: [Float64; _],
+    steps: [F64; _],
     pressure: match steps {
-        [] => 50.float,
+        [] => 50f64,
         // kPa
         [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
     },
     smooth: match steps {
-        []      => 50.float,
+        []      => 50f64,
         [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
     },
-    rate: match steps { [] => 0.float, [_, ..] => pressure - history[1].pressure },
+    rate: match steps { [] => 0f64, [_, ..] => pressure - history[1].pressure },
 };
 monitor: Monitor: { steps: means };
 
@@ -156,5 +156,5 @@ below: When: {
 
 smoothed: [
     m.smooth
-    for m in (Monitor: { steps: [3902.float, 2110.float, 2111.float] }).history.reversed
+    for m in (Monitor: { steps: [3902f64, 2110f64, 2111f64] }).history.reversed
 ];

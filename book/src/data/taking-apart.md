@@ -66,8 +66,8 @@ That is decided from the pattern alone, where what it reads is the same in every
 worked out (a name of a file, of the library or of the language, or a value written):
 
 ```text
-x: match one { number: Numeric => number, _ => 0 };      // with `number: { text: Str }` in the file
-error[E-PATTERN-NEVER]: this pattern can never match: `number` here is read: it is this file's `number` (a struct), which is not in `Numeric`
+x: match one { number: Number => number, _ => 0 };       // with `number: { text: Str }` in the file
+error[E-PATTERN-NEVER]: this pattern can never match: `number` here is read: it is this file's `number` (a struct), which is not in `Number`
   = because: a name something in scope says something about is read in a pattern, not made (section 4)
   = help: to name the part, choose a name nothing else has (`number_`, say): `number_: …`
 ```

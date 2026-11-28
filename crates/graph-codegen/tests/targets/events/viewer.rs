@@ -17,6 +17,8 @@
 //!   (`viewer_text`): nothing reads it while the program runs, so no `format!` is paid per
 //!   event. (On a page the text is watched, and kept as text: `page.rs`.)
 //! - Waiting is a state: the newest event is a `Load`.
+//! - (The design's viewer shows its text in a `view: pre: { body: … }`, a page part that needs
+//!   `html.graph`; here it is the field `shown`, read the same way. The page is `page.rs`.)
 
 use std::borrow::Cow;
 
@@ -29,12 +31,12 @@ ReadFailed:    { id, request: Read, error: Str };
 Viewer: {
     steps: [Event; _],
     read:  On: { steps, send: match steps { [l: Load, ..] => Read: { to: files, path: l.path }, _ => None } },
-    view:  pre: { body: match steps {
+    shown: match steps {
         [l: Load, ..]          => f"loading {l.path}",
         [r: ReadCompleted, ..] => r.contents,
         [f: ReadFailed, ..]    => f"could not read: {f.error}",
         _                      => "",
-    } },
+    },
 };
 viewer: Viewer: { id };
 "#;

@@ -22,7 +22,7 @@
 //! with `new`, `set_a`, `set_b`, and a getter for each output.
 
 /// Two numbers in, each scaled.
-scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
 export scale;
 
 //! ## A thing that remembers
@@ -50,7 +50,7 @@ counter: Counter: { id };
 //!
 //! The struct is given its fields with `:`, like any struct of step 3.
 
-try_scale: scale: { a: 1.5.float, b: 1.float };
+try_scale: scale: { a: 1.5f64, b: 1f64 };
 
 //! ```
 //! try_scale.double

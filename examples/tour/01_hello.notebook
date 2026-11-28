@@ -44,11 +44,11 @@ whole: 1
 
 //! ## Floats
 //!
-//! A float is another kind of number, `f64` in Rust, and it rounds. `.float` gives the float
-//! nearest to an exact number. A float is written with `.float` after it, so that you can
-//! always tell the two kinds apart.
+//! Rust's `f64` is not a number but a value of its own, an `F64`, and its arithmetic rounds.
+//! `.f64` gives the `F64` nearest to an exact number, and `2.5f64` is written as Rust writes
+//! it, so that you can always tell the two apart. No set of numbers ever rounds.
 
-rounded: third.float
+rounded: third.f64
 
 //! A question is an expression with no name: try it in a cell of your own.
 //!

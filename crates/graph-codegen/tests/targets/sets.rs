@@ -4,7 +4,7 @@
 //! Percent: in 0..=100;
 //! Byte:    in 0..=255;
 //! level:   Int32: >= 0;
-//! Unit:    Float64: >= 0.0: <= 1.0;
+//! Unit:    F64: >= 0.0: <= 1.0;
 //! export Percent; export Byte; export level; export Unit;
 //! ```
 //!
@@ -63,7 +63,7 @@ impl Level {
     }
 }
 
-/// `Unit`: `Float64: >= 0.0: <= 1.0`.
+/// `Unit`: `F64: >= 0.0: <= 1.0`.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Default)]
 pub struct Unit(f64);
 impl Unit {

@@ -257,13 +257,13 @@ fn pace_speed_amount_waits_for_the_amounts() {
 #[test]
 fn giving_pace_its_inputs_leaves_its_value() {
     let src = with(
-        "given: pace: { distance: { amount: 12.5.float }, taken: { amount: 0.25.float } };\n\
+        "given: pace: { distance: { amount: 12.5f64 }, taken: { amount: 0.25f64 } };\n\
          ok: given.speed.amount == 50 and given.speed.unit.short_name == \"km/h\";",
     );
     holds(&src, "ok");
     let src = with(
-        "given: pace: { distance: { amount: 12.5.float }, taken: { amount: 0.25.float } };\n\
-         ok: match given.speed.amount { _: Float64 => true, _ => false };",
+        "given: pace: { distance: { amount: 12.5f64 }, taken: { amount: 0.25f64 } };\n\
+         ok: match given.speed.amount { _: F64 => true, _ => false };",
     );
     holds(&src, "ok");
 }
@@ -271,7 +271,7 @@ fn giving_pace_its_inputs_leaves_its_value() {
 #[test]
 fn pace_takes_only_float_amounts() {
     fails(
-        &with("given: pace: { distance: { amount: 12.5 }, taken: { amount: 0.25.float } };"),
+        &with("given: pace: { distance: { amount: 12.5 }, taken: { amount: 0.25f64 } };"),
         "given.distance.amount",
     );
 }

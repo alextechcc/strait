@@ -3,8 +3,8 @@
 `graph!` writes a program on events as one Rust type, `App`, with `App::new()` and
 `app.handle(e)`, one `enum In` of what can be handed in and one `enum Out` of what is sent
 outside. Rust never reads the program's fields: it hands events in and carries out what comes
-out. (The Rust on this page is the hand-written target the generator is being changed to
-match, `crates/graph-codegen/tests/targets/events/`: [Not built
+out. (The Rust on this page is the hand-written targets the generator matches,
+`crates/graph-codegen/tests/targets/events/`; what it does not write yet is in [Not built
 yet](../limits/not-built-yet.md).)
 
 ```rust
@@ -24,7 +24,8 @@ let sent = app.handle(In::FrontDoor(Event::Push)); // one event, and what it cau
   `browser`, an `Entity` of the program with no input). Where it goes is not in it when that
   is known when compiling; a reply to a client the request named carries it.
 - **`handle`** returns `Vec<Out>`, and a `Result` only where something can fail as the program
-  runs: a run that does not end past the host's limit (`graph_runtime::Cascade`).
+  runs: a whole number past the `Int64` it is kept in, or a run that does not end past the
+  host's limit (`graph_runtime::Cascade`).
 
 ## What it keeps
 

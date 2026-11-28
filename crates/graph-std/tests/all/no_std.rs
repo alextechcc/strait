@@ -42,3 +42,9 @@ mod slow {
         check(&[]);
     }
 }
+
+#[test]
+fn builds_with_exact_fractions_and_without_std() {
+    check(&["--features", "rational"]);
+    check(&["--features", "bigrational"]);
+}

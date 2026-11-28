@@ -4,7 +4,7 @@
 use alloc::format;
 use alloc::string::String;
 
-/// `text.float`: the `Float64` the text spells, or `None` for `NotANumber`. The text is the
+/// `text.f64`: the `F64` the text spells, or `None` for `NotANumber`. The text is the
 /// number and nothing else (no spaces around it), as Rust's `str::parse` reads it; the
 /// compiler reads known texts with this same code (graph-compiler depends on this crate).
 pub fn parse_float(s: &str) -> Option<f64> {
@@ -18,32 +18,31 @@ pub fn parse_int(s: &str) -> Option<i64> {
     s.parse::<i64>().ok()
 }
 
-fn float_text(f: f64, suffix: &str) -> String {
+/// A float as its `repr` (the prelude's `F64` and `F32`) writes it: the shortest decimal that
+/// reads back, then the suffix; the values that are not numbers spelt out.
+fn float_text(f: f64, kind: &str, shown: String, suffix: &str) -> String {
     if f.is_nan() {
-        return format!("(0.{suffix} / 0.{suffix})");
+        return format!("({kind}: {{ holds: NotANumber }})");
     }
     if f.is_infinite() {
-        return if f > 0.0 {
-            format!("(1.{suffix} / 0.{suffix})")
-        } else {
-            format!("(-1.{suffix} / 0.{suffix})")
-        };
+        let which = if f > 0.0 { "Infinity" } else { "MinusInfinity" };
+        return format!("({kind}: {{ holds: {which} }})");
     }
-    format!("{f}.{suffix}")
+    // `-0f64` would be the literal `-0`, which is 0
+    if f == 0.0 && f.is_sign_negative() {
+        return format!("-(0{suffix})");
+    }
+    format!("{shown}{suffix}")
 }
 
-/// A `Float64` as the language writes it: `2.5.float`.
+/// An `F64` as the language writes it: `2.5f64`.
 pub fn repr_f64(f: f64) -> String {
-    float_text(f, "float")
+    float_text(f, "F64", format!("{f}"), "f64")
 }
 
-/// A `Float32` as the language writes it: `2.5.float32`.
+/// An `F32` as the language writes it: `2.5f32`.
 pub fn repr_f32(f: f32) -> String {
-    if f.is_nan() || f.is_infinite() {
-        float_text(f as f64, "float32")
-    } else {
-        format!("{f}.float32")
-    }
+    float_text(f as f64, "F32", format!("{f}"), "f32")
 }
 
 /// A whole number as the language writes it.

@@ -183,11 +183,11 @@ mod tests {
         );
         // short ones stay on their line; comments are left out
         assert_eq!(layout("Nat: Int: >= 0;  // the naturals", 72), "Nat: Int: >= 0;");
-        assert_eq!(layout("Add: Numeric | { add: Operator };", 72), "Add: Numeric | { add: Operator };");
+        assert_eq!(layout("Add: Number | { add: Operator };", 72), "Add: Number | { add: Operator };");
         // a `match` too long for its line puts each arm on one
-        let m = "same: { a: _, b: _, value: match [a, b] { [_: Numeric, _: Numeric] => a == b, [_: Str, _: Str] => a == b, other => false } };";
+        let m = "same: { a: _, b: _, value: match [a, b] { [_: Number, _: Number] => a == b, [_: Str, _: Str] => a == b, other => false } };";
         let l = layout(m, 72);
-        assert!(l.contains("    value: match [a, b] {\n        [_: Numeric, _: Numeric] => a == b,\n"), "{l}");
+        assert!(l.contains("    value: match [a, b] {\n        [_: Number, _: Number] => a == b,\n"), "{l}");
         // texts, regexes and texts with holes are kept whole
         let f = "j: { p: Str, t: f\"{p}{(join: { parts: [\"a, b\"], by: \";\" }).text}\" };";
         assert!(layout(f, 72).contains("t: f\"{p}{(join: { parts: [\"a, b\"], by: \";\" }).text}\""), "{}", layout(f, 72));

@@ -40,33 +40,30 @@ pub fn fmt_rat(r: &Rat) -> String {
     format!("{} / {}", r.numer(), r.denom())
 }
 
-fn fmt_float(f: f64, suffix: &str) -> String {
+/// A float as its `repr` writes it (`F64` in the prelude), for messages and the Rust
+/// boundary, which have no evaluator to hand: the same text (`library_tests.rs` checks).
+fn fmt_float(f: f64, kind: &str, suffix: &str, shown: String) -> String {
     if f.is_nan() {
-        return format!("(0.{suffix} / 0.{suffix})");
+        return format!("({kind}: {{ holds: NotANumber }})");
     }
     if f.is_infinite() {
-        return if f > 0.0 {
-            format!("(1.{suffix} / 0.{suffix})")
-        } else {
-            format!("(-1.{suffix} / 0.{suffix})")
-        };
+        let which = if f > 0.0 { "Infinity" } else { "MinusInfinity" };
+        return format!("({kind}: {{ holds: {which} }})");
     }
-    format!("{f}.{suffix}")
+    // `-0f64` is the literal `-0`, which is 0
+    if f == 0.0 && f.is_sign_negative() {
+        return format!("-(0{suffix})");
+    }
+    format!("{shown}{suffix}")
 }
 
-/// A known scalar as the language writes it. A float is written as the exact number it
-/// is nearest to, made a float: `2.5.float`.
+/// A known scalar as the language writes it. A float is written as its `repr` writes it:
+/// `2.5f64`.
 pub fn fmt_value(v: &Value) -> String {
     match v {
         Value::Num(r) => fmt_rat(r),
-        Value::F64(f) => fmt_float(*f, "float"),
-        Value::F32(f) => {
-            if f.is_nan() || f.is_infinite() {
-                fmt_float(*f as f64, "float32")
-            } else {
-                format!("{f}.float32")
-            }
-        }
+        Value::F64(f) => fmt_float(*f, "F64", "f64", format!("{f}")),
+        Value::F32(f) => fmt_float(*f as f64, "F32", "f32", format!("{f}")),
         Value::Str(s) => format!("{:?}", &**s),
         Value::Tag(t, None) => t.name.clone(),
         other => format!("{other}"),
@@ -214,8 +211,8 @@ fn range_text(lo: &Option<Rat>, hi: &Option<Rat>, whole: bool) -> String {
 pub fn desc_text(d: &Desc) -> String {
     match d {
         Desc::Range { lo, hi, whole } => range_text(lo, hi, *whole),
-        Desc::F64 => "Float64".into(),
-        Desc::F32 => "Float32".into(),
+        Desc::F64 => "F64".into(),
+        Desc::F32 => "F32".into(),
         Desc::Str => "Str".into(),
         Desc::Tags => "Id".into(),
         Desc::Any => "_".into(),
@@ -243,6 +240,13 @@ impl Ev {
 
     fn show_value_inner(&mut self, v: &V, span: Span) -> R<String> {
         match v {
+            // a float is written as its `repr` says (`F64` in the prelude)
+            V::Val(x) if super::floats::value_fkind(x).is_some() => {
+                match self.repr_text(v, span)? {
+                    Some(t) => Ok(t),
+                    None => Ok(fmt_value(x)),
+                }
+            }
             V::Val(x) => Ok(fmt_value(x)),
             V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
             V::Lazy(i) => match self.resolve_lazy(*i)? {

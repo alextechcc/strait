@@ -17,8 +17,8 @@ use crate::support::*;
 fn scaled_waits_for_r_and_k() {
     holds(
         &format!(
-            "{SHAPE}scaled: {{ r: FloatRect, k: Float64, area: r.area * k }};\n\
-             ok: (scaled: {{ r: my_box, k: 2.float }}).area == 6;"
+            "{SHAPE}scaled: {{ r: FloatRect, k: F64, area: r.area * k }};\n\
+             ok: (scaled: {{ r: my_box, k: 2f64 }}).area == 6;"
         ),
         "ok",
     );
@@ -75,8 +75,8 @@ fn sum_of_two_int32s_is_an_int() {
 }
 
 const CELSIUS: &str = "\
-Celsius: Float64: >= -273.15;
-warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius: match total {
+Celsius: F64: >= -273.15;
+warmer:  { t: Celsius, by: F64, total: t + by, value: Celsius: match total {
     fine: Celsius => fine,
     _            => t,
 } };
@@ -85,14 +85,14 @@ warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius: match total {
 #[test]
 fn set_with_a_bound() {
     holds(
-        &format!("{CELSIUS}ok: (warmer: {{ t: 20.float, by: 5.float }}).value == 25;"),
+        &format!("{CELSIUS}ok: (warmer: {{ t: 20f64, by: 5f64 }}).value == 25;"),
         "ok",
     );
     holds(
-        &format!("{CELSIUS}ok: (warmer: {{ t: -270.float, by: -10.float }}).value == -270;"),
+        &format!("{CELSIUS}ok: (warmer: {{ t: -270f64, by: -10f64 }}).value == -270;"),
         "ok",
     );
-    fails(&format!("{CELSIUS}x: Celsius: -300.float;"), "x");
+    fails(&format!("{CELSIUS}x: Celsius: -300f64;"), "x");
 }
 
 const STEP: &str = "\
@@ -149,7 +149,7 @@ fn type_is_a_field_like_any_other() {
 #[test]
 fn graph_is_a_list_of_steps() {
     let src = "\
-trip:  { km: Float64, hours: Float64, speed: km / hours, fast: speed > 100.0 };
+trip:  { km: F64, hours: F64, speed: km / hours, fast: speed > 100.0 };
 steps: trip.graph;
 [{ op: o, text: t, reads: r }, ..others]: steps;
 ok: r.len >= 0;
@@ -166,7 +166,7 @@ ok: r.len >= 0;
 fn bare_struct_name_in_an_arm_is_a_test() {
     holds(
         &format!(
-            "{SHAPES}c: Circle: {{ r: 1.float }};\n\
+            "{SHAPES}c: Circle: {{ r: 1f64 }};\n\
              kind: match c {{ Circle => \"circle\", Square => \"square\" }};\n\
              ok: kind == \"circle\";"
         ),

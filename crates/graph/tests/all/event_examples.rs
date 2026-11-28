@@ -85,7 +85,7 @@ fn events_3_a_series_a_door_and_a_smoothed_reading() {
         show(&mut a, "[[m.door, m.new] for m in moves.reversed]"),
         r#"[["front", Closed], ["back", Closed], ["front", Open], ["front", Closed], ["front", Locked], ["back", Locked]]"#
     );
-    handle(&mut a, "Reading: { to: kitchen, value: 25 }");
+    handle(&mut a, "Reading: { to: kitchen, value: 25f64 }");
     assert_eq!(show(&mut a, "room.value"), "21");
 }
 
@@ -146,13 +146,13 @@ fn events_6_a_form_and_rows_of_their_own() {
 fn events_7_a_thermostat_sends_its_alarms_to_the_log() {
     let (mut a, first) = start("examples/events/07_thermostat.graph");
     // the condition true at the start sends at once
-    assert_eq!(not_page(&first), vec!["Alarm: { to: log, text: \"normal\", celsius: 20.float }"]);
-    handle(&mut a, "SetTarget: { to: hall, celsius: 22.float }");
-    handle(&mut a, "Reading: { to: hall, celsius: 19.float }");
+    assert_eq!(not_page(&first), vec!["Alarm: { to: log, text: \"normal\", celsius: 20f64 }"]);
+    handle(&mut a, "SetTarget: { to: hall, celsius: 22f64 }");
+    handle(&mut a, "Reading: { to: hall, celsius: 19f64 }");
     assert_eq!(show(&mut a, "hall.heating"), "true");
-    assert_eq!(handle(&mut a, "Reading: { to: hall, celsius: 31.float }"), vec!["Alarm: { to: log, text: \"too hot\", celsius: 31.float }"]);
-    assert!(handle(&mut a, "Reading: { to: hall, celsius: 32.float }").is_empty());
-    assert_eq!(handle(&mut a, "Reading: { to: hall, celsius: 25.float }"), vec!["Alarm: { to: log, text: \"normal\", celsius: 25.float }"]);
+    assert_eq!(handle(&mut a, "Reading: { to: hall, celsius: 31f64 }"), vec!["Alarm: { to: log, text: \"too hot\", celsius: 31f64 }"]);
+    assert!(handle(&mut a, "Reading: { to: hall, celsius: 32f64 }").is_empty());
+    assert_eq!(handle(&mut a, "Reading: { to: hall, celsius: 25f64 }"), vec!["Alarm: { to: log, text: \"normal\", celsius: 25f64 }"]);
     // the same alarms, newest first, in the topic the page lists
     assert_eq!(show(&mut a, "[alarm.text for alarm in alarms]"), r#"["normal", "too hot", "normal"]"#);
 }

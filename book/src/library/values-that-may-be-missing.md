@@ -32,7 +32,7 @@ A **map** is a struct whose field names arrive while the program runs. It is mad
 are not known to give each name one value, so the result may be `NotUnique`:
 
 ```graph
-incoming: [[Str, Float64]; _];          // given by Rust
+incoming: [[Str, F64]; _];              // given by Rust
 rates:    { k: v for [k, v] in incoming };         // a map, or NotUnique
 use:      match rates {
     NotUnique     => 0.0,                            // a name came twice, with two values

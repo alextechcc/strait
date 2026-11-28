@@ -42,7 +42,7 @@ fn json_writes_data() {
         r#"["say \"hi\"","a\\b","two\nlines","LT/script>"]"#.replace("LT", &format!("{}u003c", '\\'))
     );
     assert_eq!(text("", "(json: { of: [] }).text"), "[]");
-    assert_eq!(text("", "(json: { of: [Missing, 1.5.float] }).text"), "[null,1.5]");
+    assert_eq!(text("", "(json: { of: [Missing, 1.5f64] }).text"), "[null,1.5]");
 }
 
 #[test]

@@ -6,7 +6,7 @@ statement may be either, depending on what it is given.
 
 ```graph
 box_area: my_box.area;  // the constant 3.0
-scaled:   { r: FloatRect, k: Float64, area: r.area * k };
+scaled:   { r: FloatRect, k: F64, area: r.area * k };
 ```
 
 `box_area` is known, so no multiplication is left in the program. `scaled.area` waits for

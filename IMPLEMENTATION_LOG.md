@@ -3410,6 +3410,107 @@ Measured with the caps of `CLAUDE.md` (`-j 2`, 3 GB), wall clock:
 What keeps the fast tier above ten seconds at two threads is the evaluator's ordinary work,
 spread over 1700 tests (a median test of the sections takes 4 ms, html.graph's take 0.3 s).
 
+## 2026-11-27 — Numbers, stage 1 (numbers-1): the tower up to `Rational`, `F64` and `F32`
+
+NUMBERS_PROPOSAL.md's stage 1, as the designer decided it (question 53; the choices made while
+building are question 102).
+
+- **The leaf is `Number`**; `Float64` and `Float32` stop being leaves. The prelude writes
+  `Rational: Number`, `Int`, the sized integers, `Dyadic`, `Decimal`, `Cents`, `Places`,
+  `BinaryFloats` with `binary64`, `binary32`, `binary16`, `bfloat16`, and `Float64`,
+  `Float32`, `Float16`, `BFloat16` as the sets of numbers each format holds (a number's
+  `binary` read against the format's digits and exponents). No set of numbers rounds.
+- **A number's `binary`, `decimal`, `f64` and `f32` are written in the prelude**
+  (`binary_of`, `decimal_of`, `number_f64`, `number_f32`, each a struct of its own whose
+  `value` the field is, so that one with no value leaves no other empty): `binary` by the continued fraction and
+  powers by squaring; `nearest` (IEEE's rounding, ties to even, overflow to `Infinity`,
+  `MinusZero` for a negative that rounds to 0) by a `floor_log` that squares its base.
+  `power`, `valuation`, `denominator`, `round` (to a `Places`, `ToEven` or `AwayFromZero`).
+- **`F64` and `F32` are prelude structs**: an id, `holds` (a member of `Float64`, or
+  `MinusZero`, `Infinity`, `MinusInfinity`, `NotANumber`), the eight operators (one struct,
+  `float_operators`, for both kinds, so an `F32` beside an `F64` has one answer). Its
+  `abs`, `floor`, `ceil`, `round`, `f64`, `f32`, `display` and `repr` are each a struct of
+  their own (`float_abs`, …, `float_display`, `float_repr`), so that a float made by `+` is
+  not written out as text unless it is shown: `display` is the shortest decimal that reads
+  back, as Rust's `{}` (a binary search over the number of digits, each try two comparisons
+  with the numbers that read back as the float, `reads_as`; the nearer of the two decimals
+  around the value), and `repr` is `0.1f64`. IEEE's `+ - * / %` are written as "the exact
+  answer, put to the nearest member" with the table for the four values that are not
+  numbers (`ieee_add`, `ieee_mul`, `ieee_div`, `ieee_rem`, `ieee_eq`, `ieee_cmp`, …). The
+  literal makers `f64` and `f32` (`0.2f64`). `export F64 = f64; export F32 = f32;` replace
+  the old `Float64`/`Float32` lines. `Numeric` is gone; `number_operators` and the families
+  read `Number`; `same` compares two floats by what they hold.
+- **The evaluator** keeps an `F64` as an `f64` (the store line says so; `floats.rs`): the
+  name `F64` is `Desc::F64`, a known one is `Value::F64`, and every field of one is read from
+  the struct the prelude writes, given what it holds (`float_view`, kept per value);
+  `F64: { holds: 0.5 }` is the `f64` again. A float that arrives while the program runs is
+  answered by the run-time step that agrees with the written operator (Rust's own), now
+  with an `F32` beside an `F64` widened and an exact number known when compiling turned by
+  its written `f64`. What an `F64` that arrives holds is tested as the program runs where
+  the set is the four values and bounds (`holds_test`). The native `f64` arithmetic of known
+  floats, `rat_to_f64` for `.float` and Rust's `{}` for their `display` are gone from the
+  evaluator.
+- **Agreement tests** (`library_tests.rs`): `floats_agree_with_rust` (every pair of 41
+  values, zeros, infinities, NaN, subnormals, `f64::MAX`, ties and bit patterns, for `+`
+  and `*`, a third of the pairs for `-`, `/`, `%`, with `==`, `<`, `<=`, `-x` and
+  `display`), `f32_agrees_with_rust` (`F32`'s operators and `F32` beside `F64`) and
+  `numbers_to_floats_agree_with_rust` (`.f64`, `.f32` of whole numbers against Rust's `as`,
+  and of fractions against the rounded literal).
+- **Generated Rust**: `F64` → `f64`, `F32` → `f32` as before; `graph_std::Numeric` and
+  targets README rule 20 are gone; `events_filter` and `events_alarm` (targets and
+  `events_rust.rs`) are plain `f64` with a `handle` that cannot fail. The events generator
+  (`app.rs`) reads `F64`, `Number`, `Rational`, `20f64`, rounds a known constant once
+  (`rat_to_f64`), and keeps a run-time exact number as a `BigRational` (no `Numeric`).
+  graph-std's `num-rational` is behind the features `rational` and `bigrational`, off by
+  default, passed on by the `graph` crate; generated code naming `Ratio` names
+  `graph_std::RationalFeature` too, and the web runner switches on what its code names.
+- **Migrated**: the prelude, `html.graph`, `notebook.graph`, the units library, the sensor
+  and pace examples, the tour, WALKTHROUGH, README, DESIGN_EVENTS' filter, the book's pages
+  (the numbers page rewritten for the tower), the tests of every crate, the codegen targets.
+- **Run-time steps** (the library's provided part, as `split`): `ieee`, `ieee_eq`, `ieee_cmp`,
+  `ieee_neg`, `float_display_text`, `float_repr_text` are worked out as written for known values and
+  answered by Rust's own `f64` operators and `format!` for a float that arrives (what it
+  `holds` is kept as the float's own term). A struct naming fields an `F64` has not is no
+  `F64`; a test on texts keeps its kind (`set_nk`).
+- **A program's names leading to its events are found by scope** (`vol.rs`): a program on
+  events works out again, each round, the names whose definitions lead to `events`. Those
+  were found by spelling: any name written in a definition counted as a mention of the
+  definition of that name, its own fields and the names its arms make included. With `F64`'s
+  field `holds` (a prelude struct is also named `holds`) and arm names such as `a`, the
+  whole prelude and `html.graph` led to a page's receivers, and `List` was made again each
+  round; a `Path` worked out in an earlier round still held the earlier `Cons`, so a
+  command's `at` list read back was checked against a `Cons` that was not its own, field by
+  field, and its `repr` asked `{ place: 0 }` for one (the three `graph-html` `run` failures).
+  Now a definition mentions the names it uses freely (`strict.rs`'s `free_in`, which the
+  check of a literal's place already used); the same for the names a literal reads
+  (`reset_mentioned`). The base had the fault too, hidden: a page whose receiver is named
+  like a field the prelude writes (`first`, `m`) would have met it.
+- **Speed** (release, `cargo graph run`, the same events before and after, three runs each;
+  results equal bit for bit; the machine is shared, so ±5%):
+
+  | | base | first build | now |
+  | --- | --- | --- | --- |
+  | sensor, 40 windows of samples | 0.18 s | 1.6 s | 0.49 s (2.7×) |
+  | filter, 200 readings | 0.75 s | 3.4 s | 1.36 s (1.8×) |
+  | a program's first build on a thread | 2.2 ms | 9.2 ms | 3.9 ms |
+
+  What changed: a float's `display` and `repr` are no longer data fields of its struct (they
+  were worked out for every float made, as every data field is where a struct is needed:
+  about 1.1 ms each); `display` compares with the two halfway points around the float
+  instead of rounding each candidate (`reads_as`), 1.8 ms → 0.7 ms; the evaluator's field
+  memos and its kept structs hash with FxHash, not SipHash (5%); the library is read once a
+  thread, not twice (`floats.rs` read it again to find the store lines), and `// silence:`
+  comments are looked for only in a text that has one (finding where each token ends cost
+  more the longer the text). Not taken: trying IEEE's arms for two numbers first (no
+  gain). What is left is the cost of working a float out from what is written: each float
+  made costs about 0.45 ms (`nearest`: a `floor_log`, a power of two; its membership of
+  `Float64`: its `binary`), about 40 small structs at about 4 µs each, and each one shown
+  about 0.7 ms more. The target the coordinator set (1.3× the base) is not reached; question
+  118 asks the designer whether the evaluator may use Rust's `f64` under the tested
+  equivalence (NUMBERS_PROPOSAL 4.5), with these numbers. The compiler's test sections take
+  5.4 s (4.4 s on the base). The agreement tests (about 6 000 operations) take about
+  100 s and are in the full tier.
+
 ## 2026-11-27 — A program's tuning file (branch `tuning-file`, OPEN_QUESTIONS 113)
 
 Decided (c) by the designer: the root reads a tuning file as more statements of the program.
@@ -3524,6 +3625,57 @@ earlier pieces in the evaluator. Points decided while building: OPEN_QUESTIONS 1
 - **Left for others**: the keep policy (every input keeps everything for now), the
   generator's lowering of the new pieces, the hosts, the examples and the rest of the book
   (their tests on events are ignored with a note).
+
+## 2026-11-27 — The new events design in the generator (branch `ev2-gen`)
+
+`crates/graph-codegen/src/events.rs` replaces `app.rs` (the earlier pieces' lowering, which
+found nothing once the library lost `Receiver`, `Sender` and `Machine`) and lowers the new
+design to the hand-written targets (`tests/targets/events/`, README "Targets for the new
+design", rules N1–N10).
+
+- **How it works.** It reads the program and the library as written and works each value out
+  when compiling where it is known, as Rust where it is not, at a moment: before any event
+  (`Init`), from what is kept (`Now`), as an event arrives in an input (`Arm`), or as the
+  program was at the start of the run (`Before`). Reading an input registers what is kept of
+  it (the keep policy): `len` a count, `is [.., P, ..]` a `bool`, `xs[0..n]` a window, a
+  `match` on the newest member its value (a `Series`' `history[1]` is that value before the
+  event, so the fold is a step in place, a `const fn` on a generated type). The library's
+  pieces are found by their literals (`On`, `Series`, `Entity`, `format`, `same`), as the
+  runtime finds them; `When` and `Watch` are lowered from their library text as a `Series`
+  and an `On` over `runs`. A name in a pattern that names something where it is written is a
+  test of it (as the evaluator's `pattern_reads`).
+- **Choices** (each general): an instance's numbers are `const`s named for the field
+  (`SMOOTHING`, `INITIAL`; `1 - smoothing` written `(1.0 - SMOOTHING)`); a value of `runs` (a
+  `When`'s or `Watch`'s `seen`) is not stored when it reads only `Copy` + `Eq` kept values:
+  one step ago it is its arm worked out on a copy of those taken at the start of `handle`
+  (the timer's `let garage = self.garage;`, the watch's `old`); else it is stored, and kept as
+  its value when it is never `None` after `new()` (the alarm's `hot_alert: bool`); `new()`
+  hands in `Start` and does the first look with every value known (`vec![Out::Cooled]`, the
+  log's first move); a look whose events would change what the looks read is not built; the
+  event handed in is moved where it is read once, else matched by reference. The program's
+  own statements are the root's (or, for a root that only includes a file, that file's);
+  files they include are read as the library; a topic is a list of events (kinds or `Event`);
+  a program is on events when something reads an input or a thing has one.
+- **Tests.** `crates/graph/tests/all/events_agree.rs`: each case's program (a file under
+  `tests/programs/events/`, checked equal to the target's `PROGRAM`) is run as `graph!`'s
+  `App`, as the target and on the evaluator's runtime, compared event by event (what is sent,
+  and every kept value, by `Debug` against the target and by `show` against the evaluator).
+  Ten cases agree (counter, log, door, filter, form, viewer, http, timer, alarm, router);
+  `http` runs on the evaluator with a client it names (the evaluator has no host-made
+  entity). `targets_compare`'s `ev_*_against_its_target` hold the ratios: counter 0.95, log
+  1.03, door 1.00, filter 0.93, form 1.00, viewer 0.77, http 1.03, timer 0.98, alarm 1.14,
+  router 1.11.
+- **Targets changed**: `filter.rs`, `alarm.rs` on `Float64`/`0.2.float` (the library has no
+  `F64`); the views of `counter.rs`, `form.rs`, `todos.rs` left out and `viewer.rs`'s text a
+  field `shown` (a view needs `html.graph`, and costs nothing with no page).
+- **Removed**: the earlier-design targets the new ones replace and pass (`events_counter`,
+  `_door`, `_form`, `_viewer`, `_http`, `_timer`, `_filter`, `_alarm`), their
+  `targets_compare` checks, and `crates/graph/tests/all/events_rust.rs`.
+- **Left**: N3b's `Body` (the viewer keeps its text, formatted per event), N3d/N3f/N8 and
+  things made while running (`todos.rs`), N9/N10 (`page.rs`, `panel.rs`: views need
+  `html.graph`'s elements); their `ev_*` checks are ignored with that note. The earlier
+  targets with no new one (`events_monitor`, `_order`, `_rally`, `_mirror`, `_todomvc`,
+  `_board`, `_watching`, `scale_counter`) keep their ignored checks.
 
 ## 2026-11-27 — The examples and the book on the new events design (branch `ev2-examples`)
 

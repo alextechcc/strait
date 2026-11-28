@@ -19,7 +19,8 @@
 //!   out), so it is **dropped**: a `Delete` removes the row, and `deleted` is never stored. A
 //!   list running for months keeps only its live rows. The title is kept as the `Add` gave
 //!   it, moved in; the `Add`s themselves are not kept.
-//! - The view is a page part, read by no page here (the page is `page.rs`).
+//! - (The design's rows and list have views, page parts that need `html.graph`, read by no page
+//!   here; the page is `page.rs`.)
 
 use std::collections::BTreeMap;
 
@@ -33,13 +34,10 @@ Row: {
     title:   Str,
     done:    [t for t: Toggle in steps].len % 2 == 1,
     deleted: steps is [.., Delete, ..],
-    view:    li: { body: [input: { type_: "checkbox", checked: done, onclick: Toggle },
-                          title, button: { onclick: Delete, body: "×" }] },
 };
 Todos: {
     steps: [Add; _],
     rows:  OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in steps.reversed] },
-    view:  ul: { body: keyed_rows: { rows, shown: { deleted: false } } },
 };
 todos: Todos: { id };
 "#;

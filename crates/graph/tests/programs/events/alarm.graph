@@ -1,0 +1,39 @@
+Reading: { id, value: Float64 };
+ExpFilter: Series: {
+    smoothing: Float64,
+    initial:   Float64,
+    value: match steps {
+        []      => initial,
+        [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
+    },
+};
+kitchen: [Reading; _];
+room:    ExpFilter: { steps: kitchen, smoothing: 0.2.float, initial: 20.float };
+
+Push: { id }; Lock: { id }; Unlock: { id };
+Closed: id; Open: id; Locked: id;
+Door: Series: {
+    steps: [Event; _],
+    state: match steps {
+        []      => Closed,
+        [e, ..] => match [history[1].state, e] {
+            [Closed, Push]   => Open,
+            [Open,   Push]   => Closed,
+            [Closed, Lock]   => Locked,
+            [Locked, Unlock] => Closed,
+            [s, _]           => s,
+        },
+    },
+};
+front_door: Door: { id };
+
+TooHot: { id }; Cooled: { id };
+pager: Entity: { id };
+
+hot_alert: When: { condition: room.value > 30,  send: TooHot: { to: pager } };
+cooled:    When: { condition: room.value <= 30, send: Cooled: { to: pager } };
+
+DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
+notices:   [DoorMoved; _];
+door_log:  Watch: { value: front_door.state, on_change: DoorMoved: { to: notices } };
+log:       { moves: notices[0..100] };

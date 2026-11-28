@@ -80,8 +80,8 @@ fn a_number_has_no_value_for_a_struct_and_the_other_side_gives_the_result() {
     let src = "\
 V: { x: Rational };
 V: { mul: { left: _, right: _, value: match [left, right] {
-    [a: V, n: Numeric] => V: { x: a.x * n },
-    [n: Numeric, a: V] => V: { x: a.x * n },
+    [a: V, n: Number | F64] => V: { x: a.x * n },
+    [n: Number | F64, a: V] => V: { x: a.x * n },
     _                    => never,
 } } };
 v: V: { x: 3 };
@@ -205,9 +205,9 @@ fn unordered_makes_all_four_false() {
 
 #[test]
 fn float_that_is_not_a_number_is_unordered() {
-    let src = "n: 0.float / 0.float;\n";
+    let src = "n: 0f64 / 0f64;\n";
     for op in ["<", "<=", ">", ">="] {
-        shows(&format!("{src}r: n {op} 1.float;"), "r", "false");
+        shows(&format!("{src}r: n {op} 1f64;"), "r", "false");
     }
 }
 

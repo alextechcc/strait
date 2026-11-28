@@ -13,8 +13,8 @@ and is shown by the name of the statement it is written in:
 ```graph
 metres: id;
 feet:   id;
-Metres: { unit: metres, value: Float64 };
-Feet:   { unit: feet, value: Float64 };
+Metres: { unit: metres, value: F64 };
+Feet:   { unit: feet, value: F64 };
 ```
 
 `{ id }` is `{ id: id }`, as `{ n }` is `{ n: ^n }`: a field `id` whose value is an id of its

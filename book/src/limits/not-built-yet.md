@@ -6,11 +6,10 @@ What a program exports by its own `export` line and that needs one of these does
 the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
 is left out of the Rust items.
 
-- **The `App` of a program on events** ([In Rust](../state/in-rust.md)): the generator is
-  being moved to inputs, topics, `On` and `Series`; the Rust it is to write is written by hand
-  first (`crates/graph-codegen/tests/targets/events/`). Until then `graph!` writes no `App` for
-  a program on events, and the Rust examples on events (the sensor, the tour's step 10) wait
-  for it.
+- **The `App` of a program on events, the rest** ([In Rust](../state/in-rust.md)): `graph!`
+  writes the `App` of the counter, the log, the doors, the filter, the form, the viewer, the
+  HTTP endpoint, the timer, the alarm and the router; not yet the page (a view needs
+  `html.graph`'s elements) and things made while the program runs (the todo list's rows).
 - **Watching only what can change, and forgetting a row that left** ([The
   page](../state/the-page.md)): `BrowserPage` watches every text, attribute and
   keyed list of its view, where the compiler could say which of them can change at all; and

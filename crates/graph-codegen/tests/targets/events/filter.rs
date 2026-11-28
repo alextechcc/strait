@@ -1,8 +1,8 @@
 //! Target: an exponential filter over a topic (DESIGN_EVENTS.md, rewritten 2026-11-27,
 //! case 5). Hand-written first; the generator is to be changed to match.
 //!
-//! Numbers: `F64` (NUMBERS_PROPOSAL.md, stage 1: `Numeric` is gone; a reading and a
-//! smoothing factor are floats, `f64` in Rust).
+//! Numbers: `Float64` (`f64` in Rust), written `0.2.float`. (The target was first written with
+//! NUMBERS_PROPOSAL.md's `F64` and `0.2.f64`, which the library does not have yet.)
 //!
 //! - **A kind folds over whatever series it is given**: `room`'s `steps` is the topic
 //!   `kitchen`, so a reading handed into `kitchen` (`In::Kitchen`) steps the room in place.
@@ -15,20 +15,20 @@
 //!   their values.
 
 /// The program this is the target of.
-pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
+pub const PROGRAM: &str = r#"Reading: { id, value: Float64 };
 ExpFilter: Series: {
-    smoothing: F64,
-    initial:   F64,
+    smoothing: Float64,
+    initial:   Float64,
     value: match steps {
         []      => initial,
         [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2.f64, initial: 20.f64 };
+room:    ExpFilter: { steps: kitchen, smoothing: 0.2.float, initial: 20.float };
 
-check: (ExpFilter: { smoothing: 0.5.f64, initial: 0.f64, steps: [Reading: { value: 1.f64 }, Reading: { value: 1.f64 }] }).value;
-check: 0.75.f64;
+check: (ExpFilter: { smoothing: 0.5.float, initial: 0.float, steps: [Reading: { value: 1.float }, Reading: { value: 1.float }] }).value;
+check: 0.75.float;
 "#;
 
 /// `room.smoothing`.
