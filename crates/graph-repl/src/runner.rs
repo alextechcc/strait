@@ -374,7 +374,6 @@ mod forms {
 
     /// A program on events with no `export` line is run as it is: no name is tried for one.
     #[test]
-    #[ignore = "waits for the generator's lowering of the new design: the expansion of a program on events has no `App` yet"]
     fn a_program_on_events_exports_nothing() {
         let src = "Add: { id, n: Int32 };\nTotal: { steps: [Add; _], count: steps.len };\ntotal: Total: { id };\n";
         let r = runner_rust(src, Files::Refused).unwrap();

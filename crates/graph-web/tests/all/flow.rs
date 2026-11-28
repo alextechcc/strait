@@ -304,10 +304,10 @@ fn the_events_pane_lists_each_input_with_the_kinds_it_takes() {
 /// gives the plain cell and each fitting kind's; a kind that does not fit says why. A page is
 /// a program on events like any other: there is no Page kind.
 #[test]
-#[ignore = "waits for the generator's lowering of the new design: the expansion of a program on events has no `App` yet"]
 fn the_runner_says_which_kinds_fit() {
     let app = app();
-    let mut sid = notebook(&app, ON_EVENTS);
+    // (a thing whose input is its `Add`s: a program the generator lowers)
+    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: { steps: [Add; _], count: steps.len };\ntotal: Total: { id };\n");
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert_eq!(r["choice"], "auto");
     assert_eq!(r["kind"], "Events", "{r}");
