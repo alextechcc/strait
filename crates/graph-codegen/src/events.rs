@@ -110,6 +110,10 @@ struct Model<'a> {
     lib: HashMap<&'a str, Vec<&'a ast::Statement>>,
     /// The library's literals the runtime knows: `EventMapping`, `Recurrence`, `Entity`, `format`, `same`.
     lit_map: usize,
+    /// `EventHandler`: a thing that hears (`receive`) and sends (`send`), stepping over its
+    /// `received`; and `Changed`, the kind that says a watched value changed.
+    lit_handler: usize,
+    lit_changed: usize,
     lit_recurrence: usize,
     lit_entity: usize,
     lit_format: usize,
@@ -238,6 +242,8 @@ impl<'a> Model<'a> {
         let lit_of = |name: &str| -> usize { libm.get(name).and_then(|v| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0) };
         let mut m = Model {
             lit_map: lit_of("EventMapping"),
+            lit_handler: lit_of("EventHandler"),
+            lit_changed: lit_of("Changed"),
             lit_recurrence: lit_of("Recurrence"),
             lit_entity: lit_of("Entity"),
             lit_format: lit_of("format"),
@@ -316,6 +322,12 @@ impl<'a> Model<'a> {
         let mut parts = Vec::new();
         flatten_either(e, &mut parts);
         parts.iter().all(|p| matches!(&p.kind, ast::ExprKind::Name(n) if n.name == "Event" || self.kind_of.contains_key(n.name.as_str())))
+    }
+
+    /// Whether a part of a `receive` is a narrowing of `Changed` (`Changed: { of: room.temp }`):
+    /// what the program delivers to itself when a watched value changes, never handed in.
+    fn is_changed(&self, e: &ast::Expr) -> bool {
+        self.lit_changed != 0 && self.chain_has(e, self.lit_changed, false, 0)
     }
 
     /// The statements of a name: the program's, else the library's.
@@ -549,6 +561,9 @@ enum V<'a> {
     Outside(usize),
     /// An input or a topic, whole.
     Input(usize),
+    /// What a handler hears at this step: the newest member of the input (`receive`), read
+    /// where it is kept.
+    Receive(usize),
     Obj(Rc<Obj<'a>>),
     List(Rc<Vec<V<'a>>>),
     Rust(Rc<RV>),
@@ -604,6 +619,7 @@ impl<'a> V<'a> {
             V::Kind(_) | V::Event(_) => "an event",
             V::Outside(_) => "a thing outside",
             V::Input(_) => "an input",
+            V::Receive(_) => "the event a handler hears, read where it is kept",
             V::Obj(_) => "a struct",
             V::List(_) => "a list",
             V::Rust(_) => "a value worked out at run time",
@@ -873,15 +889,37 @@ impl<'a> L<'a> {
             }
             for f in o.names() {
                 if let Some((e, p, true)) = o.entry(f) {
-                    if let Some(member) = list_set(e).filter(|m| l.m.events_set(m)) {
+                    // a handler's `received`, nobody narrowing it: it hears the kinds of its
+                    // `receive` (the library's `Event` when it writes none)
+                    let heard = if f == "received" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
+                        match o.entry("receive") {
+                            Some((r, rp, _)) if !rp.lib => Some((r, rp.env.clone())),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    let member = match &heard {
+                        Some((r, _)) => Some(*r),
+                        None => list_set(e).filter(|m| l.m.events_set(m)),
+                    };
+                    if let Some(member) = member {
+                        let p_env = heard.as_ref().map_or_else(|| p.env.clone(), |(_, env)| env.clone());
+                        // a handler that hears only changes of values is handed nothing from
+                        // outside
+                        let inside_only = heard.is_some() && {
+                            let mut parts = Vec::new();
+                            flatten_either(member, &mut parts);
+                            parts.iter().all(|x| l.m.is_changed(x))
+                        };
                         let path = if o.names().iter().filter(|g| matches!(o.entry(g), Some((x, _, true)) if list_set(x).is_some())).count() > 1 { format!("{name}_{f}") } else { name.to_string() };
                         l.inputs.borrow_mut().push(Input {
                             name: path.replace('_', " → ").replace(" → ", if path == name { "" } else { " → " }),
                             variant: format_ident!("{}", camel(&path)),
                             member,
-                            member_env: p.env.clone(),
+                            member_env: p_env,
                             owner: Some(o.clone()),
-                            runtime: false,
+                            runtime: inside_only,
                             var: RefCell::new(None),
                             started: Cell::new(false),
                         });
@@ -1021,6 +1059,12 @@ impl<'a> L<'a> {
         if o.lits().any(|l| l == self.m.lit_map) && matches!(name, "event" | "events" | "rates" | "rate" | "heard") {
             return self.mapping_field(o, name);
         }
+        // what an `EventHandler` hears and steps over, as the runtime gives it: `receive` the
+        // event of this step (`None` before any), `steps` its `received` (or what its rate
+        // leaves of it)
+        if self.is_handler(o) && matches!(name, "receive" | "steps" | "rates" | "rate" | "sent") {
+            return self.handler_field(o, name);
+        }
         // a `Recurrence`' history: the value after each step, kept as the fold needs it
         if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
             return Ok(V::History(o.clone()));
@@ -1062,6 +1106,40 @@ impl<'a> L<'a> {
             return v.map(|v| self.named_number(o, name, v));
         }
         v
+    }
+
+    fn is_handler(&self, o: &Obj<'a>) -> bool {
+        self.m.lit_handler != 0 && o.lits().any(|l| l == self.m.lit_handler)
+    }
+
+    /// `receive` and `steps` of an `EventHandler`.
+    fn handler_field(&self, o: &Rc<Obj<'a>>, name: &str) -> R<V<'a>> {
+        let rate = self.rate_of(o)?;
+        let answering = self.answering.borrow().iter().rev().find(|(k, _)| *k == Rc::as_ptr(o) as usize).map(|(_, v)| v.clone());
+        match name {
+            "receive" => {
+                if let Some(events) = answering {
+                    // a group is heard whole; any other rate passes one event at a time
+                    return match rate {
+                        Some(RateKind::Groups(_)) => Ok(events),
+                        _ => self.index(events, V::Int(0, None)),
+                    };
+                }
+                if rate.is_some() {
+                    return not_built("`receive` of a handler with a rate, read where it does not step");
+                }
+                match self.field(o, "received")? {
+                    V::Input(i) => match self.moment() {
+                        Moment::Arm { input, ev } if input == i => Ok(ev),
+                        Moment::Init => Ok(V::NoneV),
+                        _ => Ok(V::Receive(i)),
+                    },
+                    other => not_built(format!("a handler stepping over {}", other.describe())),
+                }
+            }
+            "steps" if rate.is_none() => self.field(o, "received"),
+            _ => not_built(format!("the field `{name}` of a handler read")),
+        }
     }
 
     /// The rate written on an `EventMapping`, if any: the library's `rates`, a list of the one
@@ -1110,7 +1188,9 @@ impl<'a> L<'a> {
     fn input_of(&self, o: &Rc<Obj<'a>>, field: &str) -> Option<usize> {
         let ins = self.inputs.borrow();
         let (e, _, _) = o.entry(field)?;
-        ins.iter().position(|i| i.owner.as_ref().is_some_and(|w| Rc::ptr_eq(w, o)) && std::ptr::eq(i.member, list_set(e).unwrap_or(e)))
+        // a handler's input is its `received`, of the kinds its `receive` names
+        let received = field == "received" && self.is_handler(o);
+        ins.iter().position(|i| i.owner.as_ref().is_some_and(|w| Rc::ptr_eq(w, o)) && (received || std::ptr::eq(i.member, list_set(e).unwrap_or(e))))
     }
 
     // ------------------------------------------------------------ names
@@ -1325,6 +1405,14 @@ impl<'a> L<'a> {
                 let s = self.eval(subject, env)?;
                 if let V::Input(i) = s {
                     return self.read_newest(i, e, arms, env);
+                }
+                if let V::Receive(i) = s {
+                    // a value worked out from the event of each step: kept as each arrives
+                    for a in arms {
+                        self.note_var(i, &a.pattern, env);
+                    }
+                    let k = self.keep(i, key(e), Form::Newest(e, env.clone()))?;
+                    return self.read_kept(k);
                 }
                 self.eval_match(s, arms, env)
             }
@@ -1886,15 +1974,18 @@ impl<'a> L<'a> {
 
     // ------------------------------------------------------------ reading an input
 
-    fn note_var(&self, i: usize, p: &ast::Pattern) {
-        let name = match &p.kind {
-            ast::PatternKind::Name(n) => Some(n.name.clone()),
-            ast::PatternKind::List { items, .. } if items.len() == 1 => match &items[0].kind {
-                ast::PatternKind::Name(n) => Some(n.name.clone()),
+    fn note_var(&self, i: usize, p: &ast::Pattern, env: &Env<'a>) {
+        // the name a pattern gives the member: a name that names nothing where it is written
+        // (`None` is a test), alone, narrowed (`r: Reading`) or the newest of a list (`[e, ..]`)
+        fn given<'p>(p: &'p ast::Pattern) -> Option<&'p str> {
+            match &p.kind {
+                ast::PatternKind::Name(n) => Some(n.name.as_str()),
+                ast::PatternKind::Within { pattern, .. } => given(pattern),
+                ast::PatternKind::List { items, .. } if items.len() == 1 => given(&items[0]),
                 _ => None,
-            },
-            _ => None,
-        };
+            }
+        }
+        let name = given(p).filter(|n| !self.pattern_reads(n, env)).map(str::to_string);
         if let Some(n) = name {
             let ins = self.inputs.borrow();
             let mut v = ins[i].var.borrow_mut();
@@ -1928,7 +2019,7 @@ impl<'a> L<'a> {
 
     fn read_newest(&self, i: usize, e: &'a ast::Expr, arms: &'a [ast::Arm], env: &Env<'a>) -> R<V<'a>> {
         for a in arms {
-            self.note_var(i, &a.pattern);
+            self.note_var(i, &a.pattern, env);
         }
         match self.moment() {
             Moment::Init => self.match_list(i, None, arms, env),
@@ -1997,7 +2088,7 @@ impl<'a> L<'a> {
         };
         match list {
             V::Window(i, n) => {
-                self.note_var(i, pat);
+                self.note_var(i, pat, env);
                 if let Moment::Init = self.moment() {
                     return Ok(V::List(Rc::new(Vec::new())));
                 }
@@ -2242,6 +2333,9 @@ impl<'a> L<'a> {
         let mut kinds = Vec::new();
         let mut all = false;
         for p in parts {
+            if self.m.is_changed(p) {
+                continue;
+            }
             match &p.kind {
                 ast::ExprKind::Name(n) if n.name == "Event" => all = true,
                 ast::ExprKind::Name(n) => match self.lookup(&n.name, 0, env)? {
@@ -2618,8 +2712,16 @@ impl<'a> L<'a> {
             }
             return Ok(());
         }
+        let handler = self.is_handler(o);
+        // a handler that sends: it sends at each step (`send` is there only when written)
+        if handler && o.entry("send").is_some() && !self.ons.borrow().iter().any(|x| Rc::ptr_eq(&x.obj, o)) {
+            self.ons.borrow_mut().push(MapP { obj: o.clone(), near: near.clone() });
+        }
         for f in o.names() {
             if f == "id" || f == "history" || f == "steps" && o.lits().any(|l| l == self.m.lit_recurrence) && self.input_of(o, f).is_none() {
+                continue;
+            }
+            if handler && matches!(f, "receive" | "received" | "steps" | "rates" | "rate" | "sent" | "send" | "quiet" | "at_most" | "in_groups_of") {
                 continue;
             }
             for (n, b) in o.path.iter().zip(&o.named) {
@@ -2871,7 +2973,8 @@ impl<'a> L<'a> {
         let ons: Vec<(Rc<Obj<'a>>, Option<Rc<Obj<'a>>>)> = self.ons.borrow().iter().map(|o| (o.obj.clone(), o.near.clone())).collect();
         let mut out = Vec::new();
         for (o, near) in ons {
-            if let V::Input(j) = self.at(Moment::Now, || self.field(&o, "each"))? {
+            let each = if self.is_handler(&o) { "steps" } else { "each" };
+            if let V::Input(j) = self.at(Moment::Now, || self.field(&o, each))? {
                 if j == i {
                     out.push((o, near));
                 }
