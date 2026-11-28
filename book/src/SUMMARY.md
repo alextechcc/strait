@@ -19,6 +19,7 @@
     - [Combining](set-operations/combining.md)
     - [Copying](set-operations/copying.md)
     - [Conditions](set-operations/conditions.md)
+    - [Either and both](set-operations/either-and-both.md)
 - [Names and scope](names/README.md)
     - [Saying it in pieces](names/saying-it-in-pieces.md)
     - [Where a name is looked for](names/where-a-name-is-looked-for.md)

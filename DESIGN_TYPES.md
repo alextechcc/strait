@@ -5,6 +5,15 @@ design for agents; the illustrated version is the "Programs as Data" page
 (claude.ai artifact GzZcXXNKv94KEEiFcKe2gq). OPEN_QUESTIONS 93 and 124 hold the decisions'
 history. ROADMAP.md orders the work.
 
+**Status (branch `types-1`, 2026-11-28).** Built: `Checked` with `Sound` and `module_rule`
+gone (§4, §5); `Union: { id, any_of: [_; _] }` in the prelude and a union's `any_of` (§2).
+Not built, waiting on OPEN_QUESTIONS 125 (raised while building §2): `:` reading a type's
+`both` and `|` its `either` (when they are read, what the answer keeps, a union's `id`,
+whether only a type that writes `has` is met by its own), and with them the laws on samples,
+`Span` and `Range` in the prelude, `Union` written by hand as a set, and the prelude's
+statement that a union's other fields are read through its alternatives (the evaluator reads
+them so today).
+
 ## 1. The core idea: a type and a value are one thing
 
 Everything boils down to sets. `{ x: Int32 }` is a type; narrowed to `{ x: 3 }` it is
@@ -44,6 +53,10 @@ value a default `both` that a type replaces, since two copies of a field must ag
 
 ### `Union`
 
+*Built: the prelude's `Union` and `Ev.any_of`. Waiting on OPEN_QUESTIONS 125: the statement
+about `Union`'s other fields, `id` (today `Ev.id` reads through, so `Ev is Union` is
+`false`).*
+
 ```graph
 Union: { id, any_of: [_; _] };      // graphlang.graph
 Ev: OnClick | OnKey;                // is Union: { any_of: [OnClick, OnKey] }
@@ -62,6 +75,13 @@ Ev.target                           // every alternative's target, as today
   `Ev.any_of` gives the alternatives and `x is a` tests one.
 
 ### A type's own `both` and `either`
+
+*Not built: OPEN_QUESTIONS 125 (A: `Range: { lo: 0, hi: 10 }` is itself a `:` with a type
+that writes `both`, whose arm `_ => never` would empty it; B: `both` given a type's sets; C:
+`Span: { … }` as the answer loses `Range`'s check, `{ ..a, … }` keeps it; E: pieces and `|` of
+values, and whether only a type that writes `has` is met by its own `both`). Also, `Range`
+as written here does not build in a program today: `Range.valid_if` is `_ <= _`, and `_` has
+no `cmp` (§4's comparison over sets is not built).*
 
 ```graph
 Span: { lo: _, hi: _ };                               // a span of anything ordered: plain data
@@ -115,6 +135,10 @@ and never reaches generated Rust as data.
 
 ## 4. Conditions are operator structs; `Checked`
 
+*Built: `Checked` and its error (`` `t` is not `Checked`: its `valid_if`, `lo <= hi`, is `9 <=
+2`, which is false, … ``). Not built: a condition over sets kept as the comparison struct
+(`Range.valid_if`).*
+
 An operator is a field from the prelude's families, so `lo <= hi` is the prelude's
 comparison given its two sides: over values in sets it stays that struct (the residual);
 refined to one value, it is `true` or `false`.
@@ -140,6 +164,8 @@ Box:     Checked: { w: Int32, h: Int32, wide: w > 0, tall: h > 0, valid_if: wide
 - Narrowing never reads the form: `> 0` and `>= 1` are one set.
 
 ## 5. `Sound` goes; a rule is a struct's statement
+
+*Built (branch `types-1`).*
 
 `Sound: { k: true for k in r"type" }` made any field spelt `type` be `true`, a rule over a
 spelling found by the evaluator by its name (`module_rule`). `Checked` says the same thing

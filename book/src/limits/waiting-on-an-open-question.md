@@ -19,3 +19,9 @@ What is not built because the book leaves a question open.
   OPEN_QUESTIONS 94): a map made from pairs whose keys may be anything is refused, so the
   definition written in a program does not build, and `OrderedMap` alone has no value. Every
   `OrderedMap` given its pairs is built.
+- **A type's own `both` and `either`** ([Either and both](../set-operations/either-and-both.md),
+  OPEN_QUESTIONS 125): when `:` reads a `both` a type writes rather than meeting field by
+  field (a `Range: { … }` is itself a `:` with such a type), what the answer keeps of the two
+  sides' checks, whether a union's `id` is `Union`'s, and whether only a type that stands for
+  a set of values is met by its own `both`. Until then `:` is field by field, `|` is a
+  `Union`, and `Ev is Union` is `false`. The prelude's `Span` and `Range` wait with it.
