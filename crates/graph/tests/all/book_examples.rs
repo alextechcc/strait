@@ -1635,7 +1635,7 @@ fn the_rates_on_the_sending_page_run() {
         a.handle_into("samples", &format!("Sample: {{ celsius: {c} }}")).unwrap();
     }
     assert_eq!(a.show("[t.celsius for t in totals]").unwrap(), "[9]");
-    assert_eq!(a.show("summed.events.len").unwrap(), "3");
+    assert_eq!(a.show("summed.receive.len").unwrap(), "3");
 }
 
 #[test]
@@ -1673,16 +1673,22 @@ fn the_state_chapter_runs() {
     assert_eq!(handle(&mut a, "Alarm: { to: incoming, level: 3 }"), vec!["Alarm: { to: pager, level: 3 }"]);
     handle(&mut a, "Reading: { to: incoming, room: hall, value: 21 }");
     assert_eq!(a.show("hall.steps.len").unwrap(), "1");
-    // things in a list: rows keyed by the place of their `Add` (Start 0, its RunDone 1)
+    // to itself by its name; with no `to`, outside
+    assert!(handle(&mut a, "Pressed: { to: bell }").is_empty());
+    assert_eq!(a.show("bell.dings").unwrap(), "1");
+    assert_eq!(handle(&mut a, "Pressed: { to: loud }"), vec!["Rang"]);
+    handle(&mut a, "Pressed: { to: front_bell }");
+    assert_eq!(a.show("[front_bell.received.len, back_bell.received.len]").unwrap(), "[2, 0]");
+    // things in a list: rows keyed by the place of their `Add` (places count from 0)
     let (mut a, _) = start(&["state/things-in-a-list.md"]);
     handle(&mut a, "Add: { to: todos, title: \"milk\" }");
     handle(&mut a, "Add: { to: todos, title: \"eggs\" }");
-    handle(&mut a, "Toggle: { to: todos.rows.at[4] }");
-    handle(&mut a, "Delete: { to: todos.rows.at[2] }");
+    handle(&mut a, "Toggle: { to: todos.rows.at[1] }");
+    handle(&mut a, "Delete: { to: todos.rows.at[0] }");
     assert_eq!(a.show("todos.shown").unwrap(), "[\"eggs\"]");
-    assert_eq!(a.show("todos.rows.at[4].done").unwrap(), "true");
-    assert_eq!(a.show("todos.rows.at[2].done").unwrap(), "false");
-    // series: a door, a filter
+    assert_eq!(a.show("todos.rows.at[1].done").unwrap(), "true");
+    assert_eq!(a.show("todos.rows.at[0].done").unwrap(), "false");
+    // step by step: a door, a filter
     let (mut a, _) = start(&["state/machines.md"]);
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Lock: { to: front_door }");
@@ -1699,14 +1705,18 @@ fn the_state_chapter_runs() {
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Push: { to: back_door }");
     assert_eq!(a.show("[[m.old, m.new] for m in notices.reversed]").unwrap(), "[[None, Closed], [Closed, Open]]");
-    // (`too_hot` and `heat` each send one)
+    // (`alarm` and `too_hot` each send one)
     assert_eq!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }"), vec!["TooHot: { to: pager }", "TooHot: { to: pager }"]);
     assert!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }").is_empty());
+    // a change inside a thing: the thermostat compares itself one step ago
+    assert_eq!(handle(&mut a, "Temperature: { to: hall, celsius: 35 }"), vec!["TooHot: { to: pager }"]);
+    assert!(handle(&mut a, "SetTarget: { to: hall, celsius: 22 }").is_empty());
+    assert_eq!(handle(&mut a, "Temperature: { to: hall, celsius: 20 }"), vec!["Cooled: { to: pager }"]);
     // the outside world: a timer while the door is open, a client
     let (mut a, first) = start(&["state/machines.md", "state/the-outside-world.md"]);
     assert_eq!(first, vec!["StopTimer: { to: clock }"]);
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
-    assert!(handle(&mut a, "Tick: { to: garage }").is_empty());
+    assert!(handle(&mut a, "Tick: { to: timer }").is_empty());
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);
     let client = format!("{}\nclient: Entity: {{ id }};\n", state_program(&["state/machines.md", "state/the-outside-world.md"]));
     let (mut c, _) = App::new(&client).unwrap_or_else(|e| panic!("{e}"));

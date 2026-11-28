@@ -221,6 +221,13 @@ impl Ev {
         {
             return Ok(self.lazy_for(f, env, src));
         }
+        // nor is a walk of a range whose members are copies of a value (`{ ..s, steps: ^steps[k..]
+        // }`, a value at each of its steps): each is worked out as it is read, so reading one
+        // step back is one copy, not one for every step
+        let copies = matches!(&f.body.kind, ast::ExprKind::Struct { entries } if entries.iter().any(|e| matches!(e, ast::Entry::Copy { .. })));
+        if copies && f.clauses.len() == 1 && matches!(&src, V::Gen(g, _) if matches!(g.kind, GenKind::Count { .. })) {
+            return Ok(self.lazy_for(f, env, src));
+        }
         // Try to work every member out now. A member that reads a name being worked out (a
         // list that reads itself), or that cannot be worked out, waits until it is read.
         let before = self.busy_seen;
