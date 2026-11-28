@@ -277,9 +277,6 @@ mod trip;
 #[path = "targets/events_todomvc.rs"]
 mod events_todomvc;
 
-#[path = "targets/events_watching.rs"]
-mod events_watching;
-
 // ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `EventMapping`,
 // `Recurrence`, `EventOnChange`, the keep policy): `targets/events/`, README "Targets for the new
 // design". They replace the `events_*` targets above that are marked so there.
@@ -343,3 +340,6 @@ mod ev_board;
 
 #[path = "targets/events/nested.rs"]
 mod ev_nested;
+
+#[path = "targets/events/watching.rs"]
+mod ev_watching;
