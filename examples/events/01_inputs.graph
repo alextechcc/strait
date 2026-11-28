@@ -29,7 +29,7 @@ Counter: Component: {
 
 //! A counter on its own, as it is shown before anything is sent to it:
 
-one_counter: Counter: { name: "one" }
+one_counter: Counter: { name: "one" };
 
 //! `{ id }` makes each counter a thing of its own, with its own input.
 

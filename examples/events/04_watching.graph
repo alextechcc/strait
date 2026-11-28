@@ -41,8 +41,11 @@ alarm: Component: {
     steps: [TooHot; _],
     view:  p: { body: f"too hot {steps.len} times" },
 };
-hot:     room.temperature > 22;
-too_hot: EventOnChange: { value: hot, send: match new { true => TooHot: { to: alarm }, _ => None } };
+hot: room.temperature > 22;
+too_hot: EventOnChange: {
+    value: hot,
+    send:  match new { true => TooHot: { to: alarm }, _ => None },
+};
 
 //! ## Every change
 //!
@@ -52,7 +55,10 @@ too_hot: EventOnChange: { value: hot, send: match new { true => TooHot: { to: al
 
 Changed: { id, old: Int | None, new: Int };
 changes: [Changed; _];
-watch:   EventOnChange: { value: room.temperature, send: Changed: { to: changes, old, new } };
+watch: EventOnChange: {
+    value: room.temperature,
+    send:  Changed: { to: changes, old, new },
+};
 
 log: Component: { view: ul: { body: [
     li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }

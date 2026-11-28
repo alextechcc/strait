@@ -3884,7 +3884,7 @@ fn match_code(scrut: &TokenStream, arms: Vec<(TokenStream, Vec<TokenStream>)>) -
                 return quote!(if !matches!(#scrut, #(#before)|*) { #(#b)* });
             }
             if let Some(c) = bool_condition(scrut, p) {
-                return quote!(if #c { #(#b)* });
+                return if_code(c, b);
             }
             return quote!(if let #p = #scrut { #(#b)* });
         }
@@ -3905,6 +3905,8 @@ fn bool_condition(scrut: &TokenStream, p: &TokenStream) -> Option<TokenStream> {
             s
         } else if s.clone().into_iter().count() == 1 {
             quote!(!#s)
+        } else if let Some(ne) = not_equal(&s) {
+            ne
         } else {
             quote!(!(#s))
         }
@@ -3929,6 +3931,61 @@ fn bool_condition(scrut: &TokenStream, p: &TokenStream) -> Option<TokenStream> {
         }
     }
     None
+}
+
+/// `if c { … }` whose body is one `if` with no `else`: one `if` of both conditions, `if c &&
+/// d { … }` (an `if let P = s` inside is `matches!(s, P)`), as a Rust programmer writes it.
+fn if_code(c: TokenStream, body: &[TokenStream]) -> TokenStream {
+    let whole: Vec<TokenTree> = body.iter().flat_map(|t| t.clone()).collect();
+    let inner = match whole.as_slice() {
+        [TokenTree::Ident(i), cond @ .., TokenTree::Group(g)] if i == "if" && g.delimiter() == Delimiter::Brace && !cond.is_empty() => {
+            let cond: Vec<TokenTree> = cond.to_vec();
+            // (a condition holding a brace is not one we split: an `else`, a block)
+            if cond.iter().any(|t| matches!(t, TokenTree::Group(g) if g.delimiter() == Delimiter::Brace) || matches!(t, TokenTree::Ident(e) if e == "else")) {
+                None
+            } else {
+                let d = match cond.as_slice() {
+                    [TokenTree::Ident(l), rest @ ..] if l == "let" => {
+                        let eq = rest.iter().position(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == '=' && p.spacing() == proc_macro2::Spacing::Alone));
+                        eq.map(|k| {
+                            let (pat, scrut): (TokenStream, TokenStream) = (rest[..k].iter().cloned().collect(), rest[k + 1..].iter().cloned().collect());
+                            quote!(matches!(#scrut, #pat))
+                        })
+                    }
+                    _ => Some(cond.iter().cloned().collect()),
+                };
+                d.map(|d| (d, g.stream()))
+            }
+        }
+        _ => None,
+    };
+    let Some((d, inner)) = inner else { return quote!(if #c { #(#body)* }) };
+    let side = |x: TokenStream| if top_level_or(&x) { quote!((#x)) } else { x };
+    let (c, d) = (side(c), side(d));
+    quote!(if #c && #d { #inner })
+}
+
+/// Whether `||` is written in `ts` outside brackets.
+fn top_level_or(ts: &TokenStream) -> bool {
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    v.windows(2).any(|w| matches!(w, [TokenTree::Punct(a), TokenTree::Punct(b)] if a.as_char() == '|' && b.as_char() == '|'))
+}
+
+/// `a == b` (one comparison, nothing else outside brackets) as `a != b`.
+fn not_equal(s: &TokenStream) -> Option<TokenStream> {
+    let v: Vec<TokenTree> = s.clone().into_iter().collect();
+    let op = |t: &TokenTree| matches!(t, TokenTree::Punct(p) if matches!(p.as_char(), '=' | '!' | '<' | '>' | '&' | '|'));
+    let at: Vec<usize> = (0..v.len().saturating_sub(1))
+        .filter(|&k| matches!((&v[k], &v[k + 1]), (TokenTree::Punct(a), TokenTree::Punct(b)) if a.as_char() == '=' && a.spacing() == proc_macro2::Spacing::Joint && b.as_char() == '='))
+        .collect();
+    let [k] = at.as_slice() else { return None };
+    let k = *k;
+    // no other operator of these outside brackets (`&&`, `<`, a second comparison)
+    if v.iter().enumerate().any(|(n, t)| n != k && n != k + 1 && op(t)) || k == 0 || k + 2 >= v.len() {
+        return None;
+    }
+    let (a, b): (TokenStream, TokenStream) = (v[..k].iter().cloned().collect(), v[k + 2..].iter().cloned().collect());
+    Some(quote!(#a != #b))
 }
 
 fn split_commas(ts: TokenStream) -> Vec<TokenStream> {

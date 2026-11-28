@@ -34,7 +34,7 @@ measured: EventMapping: {
 
 above: EventOnChange: {
     value: monitor.smooth > limit,
-    send:  match new {
+    send: match new {
         true => Log: {
             to:      console,
             level:   "warn",
@@ -45,7 +45,14 @@ above: EventOnChange: {
 };
 below: EventOnChange: {
     value: monitor.smooth > limit,
-    send:  match new { false => Log: { to: console, level: "info", message: "pressure is below the limit" }, _ => None },
+    send: match new {
+        false => Log: {
+            to:      console,
+            level:   "info",
+            message: "pressure is below the limit",
+        },
+        _ => None,
+    },
 };
 ```
 

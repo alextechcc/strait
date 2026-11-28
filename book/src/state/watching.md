@@ -12,13 +12,17 @@ RunDone: { id };
 EventOnChange: {
     value: _,
     send:  Event | None,
-    seen:  Recurrence: { id: id[0], steps: runs, now: match steps { [] => None, _ => value } },
-    old:   seen.history[1].now,
-    new:   value,
-    fire:  EventMapping: { each: runs, send: match (same: { a: old, b: new }).value {
-        true  => None,
-        false => ^send,
-    } },
+    seen: Recurrence: {
+        id:    id[0],
+        steps: runs,
+        now:   match steps { [] => None, _ => value },
+    },
+    old: seen.history[1].now,
+    new: value,
+    fire: EventMapping: {
+        each: runs,
+        send: match (same: { a: old, b: new }).value { true => None, false => ^send },
+    },
 };
 ```
 
@@ -33,17 +37,29 @@ TooHot: { id };
 Cooled: { id };
 pager:  Entity: { id };
 
-too_hot: EventOnChange: { value: room.value > 30, send: match new { true  => TooHot: { to: pager }, _ => None } };
-cooled:  EventOnChange: { value: room.value > 30, send: match new { false => Cooled: { to: pager }, _ => None } };
-heat:    EventOnChange: { value: room.value > 30, send: match [old, new] {
-    [false, true] => TooHot: { to: pager },
-    [true, false] => Cooled: { to: pager },
-    _             => None,
-} };
+too_hot: EventOnChange: {
+    value: room.value > 30,
+    send:  match new { true => TooHot: { to: pager }, _ => None },
+};
+cooled: EventOnChange: {
+    value: room.value > 30,
+    send:  match new { false => Cooled: { to: pager }, _ => None },
+};
+heat: EventOnChange: {
+    value: room.value > 30,
+    send: match [old, new] {
+        [false, true] => TooHot: { to: pager },
+        [true, false] => Cooled: { to: pager },
+        _             => None,
+    },
+};
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  EventOnChange: { value: front_door.state, send: DoorMoved: { to: notices, old, new } };
+door_log: EventOnChange: {
+    value: front_door.state,
+    send:  DoorMoved: { to: notices, old, new },
+};
 ```
 
 `room.value > 30` is a plain value and knows nothing about sending; `EventOnChange` watches

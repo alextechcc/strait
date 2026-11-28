@@ -56,7 +56,7 @@ Row: Component: {
 
 //! One row on its own, as it is shown:
 
-one_row: Row: { title: "milk" }
+one_row: Row: { title: "milk" };
 
 //! ## The list
 //!

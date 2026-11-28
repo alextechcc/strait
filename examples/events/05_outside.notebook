@@ -24,10 +24,7 @@ viewer: Component: {
     steps: [Load | ReadCompleted | ReadFailed; _],
     read: EventMapping: {
         each: steps,
-        send: match event {
-            l: Load => Read: { to: files, path: l.value },
-            _       => None,
-        },
+        send: match event { l: Load => Read: { to: files, path: l.value }, _ => None },
     },
     shown: match steps {
         [l: Load, ..]          => f"loading {l.value}",
@@ -73,7 +70,7 @@ Garage: Recurrence: Component: {
         value: state,
         send:  match new { Closed => StopTimer: { to: clock }, _ => None },
     },
-    seconds:    [t for t: Tick in steps].len,
+    seconds: [t for t: Tick in steps].len,
     view: p: { body: [
         button: { onclick: Push, body: "push" },
         f" open for {seconds} s in all",

@@ -5,7 +5,8 @@ is emitted, as a button says `onclick: Increment`. The one piece the library sta
 `EventMapping`:
 
 ```graph
-EventMapping: { each: [Event; _], event: each[0], send: Event | None };   // and a rate, below
+// and a rate, below
+EventMapping: { each: [Event; _], event: each[0], send: Event | None };
 ```
 
 For each event the list `each` gains, `EventMapping` sends `send` (`None`: nothing), worked out
@@ -26,10 +27,7 @@ Viewer: {
     steps: [Event; _],
     read: EventMapping: {
         each: steps,
-        send: match event {
-            l: Load => Read: { to: files, path: l.path },
-            _       => None,
-        },
+        send: match event { l: Load => Read: { to: files, path: l.path }, _ => None },
     },
     shown: match steps {
         [l: Load, ..]          => f"loading {l.path}",
@@ -94,18 +92,24 @@ pointer: [Moved; _];
 samples: [Sample; _];
 totals:  [Total; _];
 
-search: EventMapping: { each: typed, quiet: 300, send: match event {
-    t: Typed => Query: { to: finder, text: t.text },
-    _        => None,
-} };
-follow: EventMapping: { each: pointer, at_most: 50, send: match event {
-    m: Moved => Point: { to: screen, x: m.x, y: m.y },
-    _        => None,
-} };
-summed: EventMapping: { each: samples, in_groups_of: 3, send: match events {
-    [c, b, a] => Total: { to: totals, celsius: a.celsius + b.celsius + c.celsius },
-    _         => None,
-} };
+search: EventMapping: {
+    each:  typed,
+    quiet: 300,
+    send:  match event { t: Typed => Query: { to: finder, text: t.text }, _ => None },
+};
+follow: EventMapping: {
+    each:    pointer,
+    at_most: 50,
+    send:    match event { m: Moved => Point: { to: screen, x: m.x, y: m.y }, _ => None },
+};
+summed: EventMapping: {
+    each:         samples,
+    in_groups_of: 3,
+    send: match events {
+        [c, b, a] => Total: { to: totals, celsius: a.celsius + b.celsius + c.celsius },
+        _         => None,
+    },
+};
 ```
 
 - **`quiet`** needs the clock. For each event the piece sends the clock an `After: { ms }`,

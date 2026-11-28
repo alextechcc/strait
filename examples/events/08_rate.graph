@@ -16,21 +16,28 @@ include "../../crates/graph-html/html.graph";
 //! new letter replaces the one waiting, so the search goes out once typing stops, with what
 //! was typed last. The searches go into a topic, which the page lists.
 
-Typed: { id, value: Str };
-Query: { id, text: Str };
+Typed:   { id, value: Str };
+Query:   { id, text: Str };
 queries: [Query; _];
 
 SearchBox: Component: {
-    steps:  [Typed; _],
-    search: EventMapping: { each: steps, quiet: 300, send: match event {
-        t: Typed => Query: { to: queries, text: t.value },
-        _        => None,
-    } },
-    view:   input: { oninput: Typed, placeholder: "search" },
+    steps: [Typed; _],
+    search: EventMapping: {
+        each:  steps,
+        quiet: 300,
+        send: match event {
+            t: Typed => Query: { to: queries, text: t.value },
+            _        => None,
+        },
+    },
+    view: input: { oninput: Typed, placeholder: "search" },
 };
 search_box: SearchBox: { id };
 
-searched: Component: { view: ul: { body: [li: { body: query.text } for query in queries[0..5]] } };
+searched: Component: { view: ul: { body: [
+    li: { body: query.text }
+    for query in queries[0..5]
+] } };
 
 //! ## A pointer trail, at most one point each 50 ms
 //!
@@ -38,17 +45,21 @@ searched: Component: { view: ul: { body: [li: { body: query.text } for query in 
 //! passes when 50 milliseconds have gone by since the newest one that passed; the trail keeps
 //! the newest ten points.
 
-Moved: { id, x: Int32, y: Int32, time_ms: Int64 };
-Point: { id, x: Int32, y: Int32 };
+Moved:   { id, x: Int32, y: Int32, time_ms: Int64 };
+Point:   { id, x: Int32, y: Int32 };
 pointer: [Moved; _];
 trail:   [Point; _];
 
-follow: EventMapping: { each: pointer, at_most: 50, send: match event {
-    m: Moved => Point: { to: trail, x: m.x, y: m.y },
-    _        => None,
-} };
+follow: EventMapping: {
+    each:    pointer,
+    at_most: 50,
+    send:    match event { m: Moved => Point: { to: trail, x: m.x, y: m.y }, _ => None },
+};
 
-drawn: Component: { view: ul: { body: [li: { body: f"{point.x}, {point.y}" } for point in trail[0..10]] } };
+drawn: Component: { view: ul: { body: [
+    li: { body: f"{point.x}, {point.y}" }
+    for point in trail[0..10]
+] } };
 
 //! ## Readings in groups of three
 //!
@@ -57,21 +68,28 @@ drawn: Component: { view: ul: { body: [li: { body: f"{point.x}, {point.y}" } for
 //! `events` is `[]` and nothing is sent. (Not `[c, b, a]`: `a` and `b` are the page's
 //! elements, and a name in a pattern that names something tests it.)
 
-Reading: { id, celsius: Int64 };
-Group:   { id, low: Int64, high: Int64, total: Int64 };
+Reading:  { id, celsius: Int64 };
+Group:    { id, low: Int64, high: Int64, total: Int64 };
 readings: [Reading; _];
 groups:   [Group; _];
 
-grouped: EventMapping: { each: readings, in_groups_of: 3, send: match events {
-    [newest, middle, oldest] => Group: {
-        to:    groups,
-        low:   [oldest.celsius, middle.celsius, newest.celsius].sorted[0],
-        high:  [oldest.celsius, middle.celsius, newest.celsius].sorted[2],
-        total: oldest.celsius + middle.celsius + newest.celsius,
+grouped: EventMapping: {
+    each:         readings,
+    in_groups_of: 3,
+    send: match events {
+        [newest, middle, oldest] => Group: {
+            to:    groups,
+            low:   [oldest.celsius, middle.celsius, newest.celsius].sorted[0],
+            high:  [oldest.celsius, middle.celsius, newest.celsius].sorted[2],
+            total: oldest.celsius + middle.celsius + newest.celsius,
+        },
+        _ => None,
     },
-    _ => None,
-} };
+};
 
-listed: Component: { view: ul: { body: [li: { body: f"{group.low} to {group.high}, {group.total} in all" } for group in groups[0..5]] } };
+listed: Component: { view: ul: { body: [
+    li: { body: f"{group.low} to {group.high}, {group.total} in all" }
+    for group in groups[0..5]
+] } };
 
 page: BrowserPage: { id, view: div: { body: [search_box, searched, drawn, listed] } };
