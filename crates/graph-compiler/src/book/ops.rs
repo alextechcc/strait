@@ -349,9 +349,11 @@ impl Ev {
                 }
             }
         }
-        let whole = matches!(pop, Op::Add | Op::Sub | Op::Mul | Op::Rem)
+        // (a whole number of `b`s divided by `b` is whole: `(len - len % n) / n`)
+        let whole = (matches!(pop, Op::Add | Op::Sub | Op::Mul | Op::Rem)
             && self.cx.whole(ta, true)
-            && self.cx.whole(tb, true);
+            && self.cx.whole(tb, true))
+            || (pop == Op::Div && self.cx.multiple_of(ta, tb, true));
         let t0 = self
             .cx
             .term(Term::Prim(pop, vec![ta, tb]), range(None, None, whole));

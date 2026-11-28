@@ -363,12 +363,72 @@ impl Cx {
                     a.iter().all(|x| self.whole(*x, local))
                 }
                 Op::Quot | Op::Len | Op::TextLen => true,
+                // a whole number of `b`s divided by `b`
+                Op::Div => self.is_exact(t) && self.multiple_of(a[0], a[1], local),
                 _ => false,
             },
             Term::Select(_, a, b) => self.whole(*a, local) && self.whole(*b, local),
             Term::Cast(r) => self.is_exact(*r) && self.whole(*r, local),
             _ => false,
         }
+    }
+
+    /// Whether the exact number `t` is known to be a whole number of `m`s (so `t / m` is
+    /// whole, for `m` not 0). The exact numbers are a `EuclideanDomain` by `%` (the prelude's
+    /// `rationals`, law `rem_divides`: `a` less `a % b` is whole `b`s), so in the sum `t` is
+    /// (`lin`), each `a % m` counts as `a`, and what is left must be whole `m`s: a constant
+    /// that is (or 0, for an `m` not known), and each other part a whole number times a
+    /// whole number of `m`s (`len - len % n` is whole `n`s, as `3 * k` is whole 3s).
+    pub fn multiple_of(&self, t: TermId, m: TermId, local: bool) -> bool {
+        let mc = match &self.terms[m as usize] {
+            Term::Const(Value::Num(r)) if !r.is_zero() => Some(r.clone()),
+            Term::Const(_) => return false,
+            _ => None,
+        };
+        // `n`, as a modulus, gives remainders that count as what they are taken of modulo
+        // `m`: the same term, or a constant that is whole `m`s
+        let same_modulus = |cx: &Self, n: TermId| {
+            n == m
+                || match (&cx.terms[n as usize], &mc) {
+                    (Term::Const(Value::Num(nc)), Some(mc)) => is_whole(&(nc / mc)),
+                    _ => false,
+                }
+        };
+        let mut l = self.lin(t);
+        // each `a % n` counts as `a` (a few rounds: `a` may hold remainders again)
+        for _ in 0..4 {
+            let mut changed = false;
+            let mut next: Lin = (BTreeMap::new(), l.1.clone());
+            for (a, c) in &l.0 {
+                match &self.terms[*a as usize] {
+                    Term::Prim(Op::Rem, x) if same_modulus(self, x[1]) => {
+                        next = lin_add(&next, &self.lin(x[0]), c);
+                        changed = true;
+                    }
+                    _ => next = lin_add(&next, &([(*a, rat(1))].into_iter().collect(), Rat::zero()), c),
+                }
+            }
+            l = next;
+            if !changed {
+                break;
+            }
+        }
+        let whole_ms = |k: &Rat| match &mc {
+            Some(mc) => is_whole(&(k / mc)),
+            None => k.is_zero(),
+        };
+        if !whole_ms(&l.1) {
+            return false;
+        }
+        l.0.iter().all(|(a, c)| {
+            // `c * a` with `a` whole and `c` whole `m`s
+            (self.whole(*a, local) && whole_ms(c))
+                // `c * (m * y)` with `c` and `y` whole
+                || (is_whole(c)
+                    && matches!(&self.terms[*a as usize], Term::Prim(Op::Mul, xy)
+                        if (xy[0] == m && self.whole(xy[1], local))
+                            || (xy[1] == m && self.whole(xy[0], local))))
+        })
     }
 
     fn atom_iv(&self, t: TermId, local: bool) -> Iv {

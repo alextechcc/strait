@@ -519,6 +519,21 @@ impl Ev {
             if lists && self.every_list(y)?.is_some() {
                 return Ok(x.clone());
             }
+            // a list written with members and then a rest (`[_, _, .._]`, a list pattern's
+            // shape) is in `List` when its rest is: the members as they are, the rest met with
+            // `List` (so the set `List` narrowed by `[x, ..more]` is the lists of one member
+            // or more, and their `first` is there)
+            if let List(l) = x {
+                if let Some(t) = &l.tail {
+                    if self.every_list(y)?.is_some() {
+                        let tail = self.meet(t.clone(), y.clone(), span)?;
+                        if tail.is_never() {
+                            return Ok(Never);
+                        }
+                        return Ok(List(Rc::new(ListV { items: l.items.clone(), tail: Some(tail) })));
+                    }
+                }
+            }
         }
         if let (Map(m), Struct(sv)) | (Struct(sv), Map(m)) = (&a, &b) {
             let (m, sv) = (m.clone(), sv.clone());
@@ -888,6 +903,18 @@ impl Ev {
                 if let Some(r) = self.meet_listset_shape(x, shape, span)? {
                     return Ok(r);
                 }
+            }
+        }
+        // two sets of lists of any length, `[A; _]` and `[B; _]`: the lists both hold are
+        // those whose every member is in both, `[A: B; _]` (`:` works position by position),
+        // and `[]` alone when no member is
+        if let (ListSet(x), ListSet(y)) = (&a, &b) {
+            if self.every_list(&x.source)?.is_some() && self.every_list(&y.source)?.is_some() {
+                let member = self.meet(x.member.clone(), y.member.clone(), span)?;
+                if member.is_never() {
+                    return Ok(super::lists::empty_list());
+                }
+                return self.lists_of(member);
             }
         }
         match (a, b) {

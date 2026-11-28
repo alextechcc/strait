@@ -473,59 +473,7 @@ impl Ev {
                 if let Some(t) = ev.fit_term(fit) {
                     ev.cx.learn(t, true, false);
                 }
-                // a member of a range that ends while the program runs is below its end
-                if let Term::Prim(Op::List(ListOp::Range), r) = ev.cx.terms[coll as usize].clone() {
-                    let b = ev.cx.d_bool.clone();
-                    let from = ev.cx.term(Term::Prim(Op::Le, vec![r[0], ps[0]]), b.clone());
-                    ev.cx.learn(from, true, false);
-                    // below the end, and below what the end is at most (the smaller of two
-                    // numbers is at most each)
-                    let mut ends = vec![r[1]];
-                    if let Term::Select(c, x, y) = ev.cx.terms[r[1] as usize].clone() {
-                        // `c` (or `c == true`) is `x <= y`, `x < y`: the end is the smaller
-                        let strip = |ev: &Self, mut t: TermId| {
-                            while let Term::Cast(u) = ev.cx.terms[t as usize] {
-                                t = u;
-                            }
-                            t
-                        };
-                        let mut c = c;
-                        if let Term::Prim(Op::Eq, v) = ev.cx.terms[c as usize].clone() {
-                            if v.len() == 2 && ev.cx.term_const_bool(v[1]) == Some(true) {
-                                c = v[0];
-                            }
-                        }
-                        if let Term::Prim(Op::Le | Op::Lt, v) = ev.cx.terms[c as usize].clone() {
-                            if v.len() == 2
-                                && strip(ev, v[0]) == strip(ev, x)
-                                && strip(ev, v[1]) == strip(ev, y)
-                            {
-                                ends.extend([x, y]);
-                            }
-                        }
-                    }
-                    // (a number seen at a narrower set is the same number)
-                    let mut all = Vec::new();
-                    for mut e in ends {
-                        all.push(e);
-                        while let Term::Cast(y) = ev.cx.terms[e as usize] {
-                            e = y;
-                            all.push(e);
-                        }
-                    }
-                    // (and inside a sum: `xs.len + 1` with `xs.len` seen at a narrower set)
-                    let mut all2 = all.clone();
-                    for &e in &all {
-                        let u = ev.uncast(e);
-                        if !all2.contains(&u) {
-                            all2.push(u);
-                        }
-                    }
-                    for e in all2 {
-                        let below = ev.cx.term(Term::Prim(Op::Lt, vec![ps[0], e]), b.clone());
-                        ev.cx.learn(below, true, false);
-                    }
-                }
+                ev.learn_range_member(coll, ps[0]);
                 let env2 = push(env, Frame::Local(names));
                 ev.eval(&f.body, &env2)
             },
@@ -572,6 +520,66 @@ impl Ev {
         let mut parts = vec![(**every).clone()];
         parts.extend(lens);
         Ok(V::Res(t, Rc::new(V::Inter(Rc::new(parts)))))
+    }
+
+    /// What a member `x` of the list `coll` is known to be, where `coll` is a range that ends
+    /// while the program runs (`from..to`): at least `from` and below `to` (a `for` over it
+    /// learns both, wherever its members are worked out).
+    fn learn_range_member(&mut self, coll: TermId, member: TermId) {
+        let ev = self;
+        let ps = [member];
+        if let Term::Prim(Op::List(ListOp::Range), r) = ev.cx.terms[coll as usize].clone() {
+            let b = ev.cx.d_bool.clone();
+            let from = ev.cx.term(Term::Prim(Op::Le, vec![r[0], ps[0]]), b.clone());
+            ev.cx.learn(from, true, false);
+            // below the end, and below what the end is at most (the smaller of two
+            // numbers is at most each)
+            let mut ends = vec![r[1]];
+            if let Term::Select(c, x, y) = ev.cx.terms[r[1] as usize].clone() {
+                // `c` (or `c == true`) is `x <= y`, `x < y`: the end is the smaller
+                let strip = |ev: &Self, mut t: TermId| {
+                    while let Term::Cast(u) = ev.cx.terms[t as usize] {
+                        t = u;
+                    }
+                    t
+                };
+                let mut c = c;
+                if let Term::Prim(Op::Eq, v) = ev.cx.terms[c as usize].clone() {
+                    if v.len() == 2 && ev.cx.term_const_bool(v[1]) == Some(true) {
+                        c = v[0];
+                    }
+                }
+                if let Term::Prim(Op::Le | Op::Lt, v) = ev.cx.terms[c as usize].clone() {
+                    if v.len() == 2
+                        && strip(ev, v[0]) == strip(ev, x)
+                        && strip(ev, v[1]) == strip(ev, y)
+                    {
+                        ends.extend([x, y]);
+                    }
+                }
+            }
+            // (a number seen at a narrower set is the same number)
+            let mut all = Vec::new();
+            for mut e in ends {
+                all.push(e);
+                while let Term::Cast(y) = ev.cx.terms[e as usize] {
+                    e = y;
+                    all.push(e);
+                }
+            }
+            // (and inside a sum: `xs.len + 1` with `xs.len` seen at a narrower set)
+            let mut all2 = all.clone();
+            for &e in &all {
+                let u = ev.uncast(e);
+                if !all2.contains(&u) {
+                    all2.push(u);
+                }
+            }
+            for e in all2 {
+                let below = ev.cx.term(Term::Prim(Op::Lt, vec![ps[0], e]), b.clone());
+                ev.cx.learn(below, true, false);
+            }
+        }
     }
 
     /// Keeps a walk of a range whose end arrives while the program runs (`RangeWalk`), by the
@@ -666,8 +674,9 @@ impl Ev {
     }
 
     /// `[g for q in ys]` where `ys` is a kept walk `[e for p in xs]`: one walk of `xs`, each
-    /// member `g` with `q` taking apart that member's `e`. The outer walk keeps every member
-    /// (a condition on it is not built yet).
+    /// member `g` with `q` taking apart that member's `e`. Where `q` may leave a member out
+    /// (`h: { passes: true }`), the members of `xs` whose `e` fits are kept first (a `Filter`,
+    /// as for any walk as the program runs), then each kept one is written.
     fn for_deferred(&mut self, f: &ast::For, env: &Env, d: DeferredMap, span: Span) -> R<V> {
         if f.clauses.len() != 1 {
             return unsupported(span, "a `for` with two `in` parts over a walk whose members are structs");
@@ -675,36 +684,76 @@ impl Ev {
         let pattern = self.clause_pattern(&f.clauses[0]);
         let inner = d.f.get();
         let ed = self.to_desc(&d.member);
+        // what the kept walk makes of the member `x` of `xs`, and whether `q` fits it, with
+        // the names `q` makes
+        let make = |ev: &mut Self, x: TermId| -> R<V> {
+            ev.learn_range_member(d.coll, x);
+            let (fit, names) = ev.for_member_test(inner, &d.env, x, &d.member, span)?;
+            if let Some(t) = ev.fit_term(fit) {
+                ev.cx.learn(t, true, false);
+            }
+            ev.eval(&inner.body, &push(&d.env, Frame::Local(names)))
+        };
+        let take = |ev: &mut Self, made: &V| -> R<(Fit, HashMap<String, V>)> {
+            let mut binds = Vec::new();
+            let fit = ev.walk(made, pattern, env, &mut binds, true)?;
+            let mut names: HashMap<String, V> = HashMap::new();
+            for (n, v) in binds {
+                let v = match names.remove(&n) {
+                    Some(old) => ev.meet(old, v, span)?,
+                    None => v,
+                };
+                names.insert(n, v);
+            }
+            Ok((fit, names))
+        };
+        // which members are kept: worked out once for a member not known
+        let mut keep_fit = Fit::Yes;
+        let (ftpl, _) = self.build_template(
+            "keep",
+            vec![ed.clone()],
+            Some(self.cx.d_bool.clone()),
+            |ev, _tpl, ps| {
+                let made = make(ev, ps[0])?;
+                let (fit, _) = take(ev, &made)?;
+                keep_fit = fit;
+                Ok(match ev.fit_term(fit) {
+                    Some(t) => ev.bool_res(t),
+                    None => return unsupported(span, "this test of a member as the program runs"),
+                })
+            },
+            span,
+        )?;
+        let coll = match keep_fit {
+            Fit::No => return Ok(super::lists::empty_list()),
+            Fit::Yes => d.coll,
+            _ => {
+                let mut args = vec![d.coll];
+                args.extend(self.cx.templates[ftpl].captured.clone());
+                let desc = Rc::new(Desc::VecT(vec![], Some(ed.clone())));
+                self.cx.term(Term::Each(EachKind::Filter, ftpl, args), desc)
+            }
+        };
         let made = made_name(&f.body).unwrap_or("each");
         let (mtpl, body) = self.build_template(
             made,
             vec![ed],
             None,
             |ev, _tpl, ps| {
-                let (fit, names) = ev.for_member_test(inner, &d.env, ps[0], &d.member, span)?;
+                // the member is known to be kept here, so the pattern fits it wholly: its
+                // names are taken apart knowing that (not narrowed by a test that holds)
+                let made = make(ev, ps[0])?;
+                let (fit, _) = take(ev, &made)?;
                 if let Some(t) = ev.fit_term(fit) {
                     ev.cx.learn(t, true, false);
                 }
-                let made = ev.eval(&inner.body, &push(&d.env, Frame::Local(names)))?;
-                let mut binds = Vec::new();
-                let fit = ev.walk(&made, pattern, env, &mut binds, true)?;
-                if !matches!(fit, Fit::Yes) {
-                    return unsupported(span, "a pattern that may leave out a member of a walk whose members are structs");
-                }
-                let mut names: HashMap<String, V> = HashMap::new();
-                for (n, v) in binds {
-                    let v = match names.remove(&n) {
-                        Some(old) => ev.meet(old, v, span)?,
-                        None => v,
-                    };
-                    names.insert(n, v);
-                }
+                let (_, names) = take(ev, &made)?;
                 ev.eval(&f.body, &push(env, Frame::Local(names)))
             },
             span,
         )?;
         let rd = self.cx.templates[mtpl].result.clone();
-        let mut args = vec![d.coll];
+        let mut args = vec![coll];
         args.extend(self.cx.templates[mtpl].captured.clone());
         let desc = Rc::new(Desc::VecT(vec![], Some(rd)));
         let t = self.cx.term(Term::Each(EachKind::Map, mtpl, args), desc);
