@@ -3873,6 +3873,14 @@ impl Ev {
         if name == "len" && self.every_list(&v)?.is_some() {
             return Ok(V::Ty(range(Some(rat(0)), None, true)));
         }
+        // a union's own field (the prelude's `Union`): its alternatives, in the order they are
+        // written, each the set itself, as a list's own fields are `first`, `rest` and `len`.
+        // Its other fields are read through the alternatives (below). A value not known whose
+        // set is a union is one of the alternatives, seen through them (`view`), and has no
+        // `any_of` of its own
+        if let (V::Union(alts), "any_of") = (&v, name) {
+            return Ok(self.make_list(alts.to_vec(), None));
+        }
         if let Some(x) = self.library_value_field(&v, name, span)? {
             return Ok(x);
         }

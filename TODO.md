@@ -406,6 +406,15 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 
 ## Library and compiler gaps found along the way
 
+- **A struct that holds a new one like it without end** (`Money` with `doubled: m + m`) is
+  not refused: the check of a definition walks each literal once, and reading `doubled`
+  lazily ends. The prelude's `Sound` rule used to make `[a: Money, b: Money]` work out every
+  field of `m`, which met the cycle; with `Sound` gone (branch `types-1`) the test
+  `a_value_that_holds_a_new_one_like_it_without_end_is_refused` is ignored. The book's "a
+  name that mentions itself holds what can be built in finitely many steps" needs the check
+  to follow a field whose value is a new struct of the same literals (it ends for
+  `countdown`, not for `doubled`), within the budget.
+
 - **A list that contains itself is not refused** (found 2026-11-27): `xs: [..xs, 1];` builds, and
   the REPL answers `xs.len, where xs: [..xs, 1]`; no list is one longer than itself, so it should
   be `E-NEVER` (book: Sets and self, "What can go wrong").

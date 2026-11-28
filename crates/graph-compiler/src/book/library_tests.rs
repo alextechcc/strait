@@ -210,7 +210,7 @@ fn the_names_every_program_sees_are_frozen() {
         "NotANumber", "NotUnique", "Only", "Operator", "OrderedField",
         "OrderedByFields", "OrderedMap", "OrderedRing", "PartialEq", "PartialOrd", "PartialOrder", "Rational", "Rem", "Ring",
         "Same", "Semiring", "Str", "Sub", "Id", "Template", "TotalOrder", "UInt16",
-        "UInt32", "UInt64", "UInt8", "Unordered", "VectorSpace", "bool_operators", "bools",
+        "UInt32", "UInt64", "UInt8", "Union", "Unordered", "VectorSpace", "bool_operators", "bools",
         "contains", "data", "ends_with", "esc", "format", "get", "holds",
         "html_part", "html_text", "insert", "integers", "join", "law", "list_moves", "list_operators",
         "naturals", "notation", "number_operators", "numeral", "numeral_digit",

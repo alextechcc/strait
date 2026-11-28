@@ -940,6 +940,29 @@ export Bool = bool;
 /// ```
 Checked: { valid_if: true };
 
+// ------------------------------------------------------------------ unions
+
+// `a | b` is the set of what is in either (the book's Set operations, "Either and both"):
+// when neither side says how its values combine with `|`, it is a `Union` of the two. A
+// union's own field is `any_of`, its alternatives in the order they are written, each the set
+// itself (a value nobody narrowed is its set), as a list's own fields are `first`, `rest` and
+// `len`. Any other field of a union is that field of each alternative, together: `Ev.target`
+// is every alternative's `target`. (That reading is the evaluator's, through the
+// alternatives; the statement that says it of `Union` is not written yet, and neither is
+// `Union: { any_of: [a, b] }` written by hand standing for the set `a | b`: OPEN_QUESTIONS
+// 125.) `any_of`, not `one_of`: a value may be in more than one alternative, and `match`
+// gives it to the first arm that holds it.
+/// A set that is one of several, `a | b`: `any_of` lists the alternatives, in order.
+///
+/// ```
+/// OnClick: { id, target: Str };
+/// OnKey:   { id, target: Str, key: Str };
+/// Ev:      OnClick | OnKey;
+/// Ev.any_of
+/// [a.id for a in Ev.any_of]
+/// ```
+Union: { id, any_of: [_; _] };
+
 // ------------------------------------------------------------------ lists (section 10)
 
 // Every list, with the fields every list has. A list's own fields are `first`, `rest` and
