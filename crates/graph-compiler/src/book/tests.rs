@@ -204,6 +204,13 @@ fn a_set_flows_through_the_arms() {
     // clamp: `Int8` to the first arm, `> 127` of the rest to the second, the rest to `_`
     let clamp = "clamp: { n: Int32, value: Int8: match n { m: Int8 => m, > 127 => 127, _ => -128 } };";
     assert_eq!(ty(clamp, "clamp.value"), "Int8");
+    // the book's `sign` (Match): each arm its part of `Int32`
+    let sign = "sign: { n: Int32, word: match n { 0 => \"zero\", > 0 => \"positive\", _ => \"negative\" } };";
+    assert_eq!(ty(sign, "sign.word"), "\"zero\" | \"positive\" | \"negative\"");
+    // the book's `Note` (Given and computed fields)
+    let note = "Note: { body: Str | None, out: match body { b: Str => b, _ => \"\" } };\nempty: Note: {};";
+    assert_eq!(ty(note, "empty.out"), "Str | \"\"");
+    assert_eq!(build_error("Note: { body: Str | None, out: match body { b: Str => b } };\nx: (Note: {}).out;"), "E-MATCH");
     // a set held as a set, with no field of its own, the same
     assert_eq!(ty("v: match Int32 { m: Int8 => m, > 127 => 127, _ => -128 };", "v"), "Int8");
     // a struct that combines with itself, over all of `Int`: asked again inside an arm, the

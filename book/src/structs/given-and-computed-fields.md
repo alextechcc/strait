@@ -28,12 +28,13 @@ T: { a: Int32, b: a, c: a - b };  // b is what a holds, so c is always 0
 `b` is not some other `Int32`: it is what `a` holds, the same set, so `a - b` is 0
 whatever `a` is narrowed to. A computation over a set is the set of what it gives (`a + 1`
 is every `Int32` plus one), written as what is left ([Seeing what is left](../left/README.md)).
-A `match` takes the first arm whose pattern holds the whole value
-([Match](../match/README.md)), and `x is P` is `true` when all of `x` is in `P`:
+A `match` on a set gives each arm the part of what is still left that its pattern holds,
+in order, and is the union of what the arms give ([Match](../match/README.md)); `x is P` is
+`true` when all of `x` is in `P`, `false` when none of it is, and `true | false` otherwise:
 
 ```graph
 Note:  { body: Str | None, out: match body { b: Str => b, _ => "" } };
-empty: Note: {};                // empty.out is "": not all of `Str | None` is a `Str`
+empty: Note: {};                // empty.out is Str | "": `b` is the `Str` part, `_` gets `None`
 milk:  Note: { body: "milk" };  // milk.out is "milk"
 ```
 
@@ -54,7 +55,7 @@ Two things follow for every struct with computed fields:
   is empty, so is what holds it. Nothing is wrong with the definition itself: only some
   narrowings leave nothing. (Reading a field is another question: `Note: { … out: match
   body { b: Str => b } }` has a value, `Note: { body: "x" }`, but `(Note: {}).out` has
-  none, since no arm holds the whole of `Str | None`.)
+  none, since no arm takes the `None` part of `Str | None`.)
 
 A field may hold a struct whose own fields are still open, like an operator's `left` and
 `right` ([Operators](../operators/README.md)). Such a field holds a set of structs, and it is empty only when no
