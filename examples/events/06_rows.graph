@@ -25,7 +25,9 @@ name:  TextBox: { id, hint: "name" };
 email: TextBox: { id, hint: "email" };
 city:  TextBox: { id, hint: "city" };
 
-contact: Component: { view: p: { body: f"{name.typed} <{email.typed}> lives in {city.typed}" } };
+contact: Component: { view: p: {
+    body: f"{name.typed} <{email.typed}> lives in {city.typed}",
+} };
 
 //! ## A row
 //!
@@ -64,16 +66,19 @@ one_row: Row: { title: "milk" };
 
 Todos: Component: {
     steps: [Add; _],
-    rows:  OrderedMap: { pairs: [
+    rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
         for added in steps.reversed
     ] },
-    kept:  OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
-    left:  [r for r: { done: false } in kept.values].len,
-    view:  div: { body: [
-        form: { onsubmit: Add, body: input: { name: "title", placeholder: "What needs doing?" } },
-        ul:   { body: keyed_rows: { rows: kept } },
-        p:    { body: f"{left} left" },
+    kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
+    left: [r for r: { done: false } in kept.values].len,
+    view: div: { body: [
+        form: {
+            onsubmit: Add,
+            body:     input: { name: "title", placeholder: "What needs doing?" },
+        },
+        ul: { body: keyed_rows: { rows: kept } },
+        p:  { body: f"{left} left" },
     ] },
 };
 todos: Todos: { id };

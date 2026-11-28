@@ -41,7 +41,7 @@ screen: Entity: { id };                   // outside the program: where Rust sho
 Counter: Series: {
     steps: [Click; _],
     count: match steps {
-        []      => 0,
+        [] => 0,
         // after 99 it starts again at 0
         [c, ..] => (history[1].count + c.n) % 100,
     },

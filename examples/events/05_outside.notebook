@@ -22,10 +22,13 @@ ReadFailed:    { id, request: Read, error: Str };
 viewer: Component: {
     id,
     steps: [Load | ReadCompleted | ReadFailed; _],
-    read:  On: { steps, send: match steps {
-        [l: Load, ..] => Read: { to: files, path: l.value },
-        _             => None,
-    } },
+    read: On: {
+        steps,
+        send: match steps {
+            [l: Load, ..] => Read: { to: files, path: l.value },
+            _             => None,
+        },
+    },
     shown: match steps {
         [l: Load, ..]          => f"loading {l.value}",
         [r: ReadCompleted, ..] => f"{r.request.path} has {r.contents.len} characters",
@@ -55,16 +58,19 @@ Open:       id;
 Garage: Series: Component: {
     steps: [Push | Tick; _],
     state: match steps {
-        []      => Closed,
+        [] => Closed,
         [e, ..] => match [history[1].state, e] {
             [Closed, Push] => Open,
-            [Open,   Push] => Closed,
+            [Open, Push]   => Closed,
             [was, _]       => was,
         },
     },
-    start_timer: When: { condition: state == Open,   send: StartTimer: { to: clock, every_ms: 1000 } },
-    stop_timer:  When: { condition: state == Closed, send: StopTimer: { to: clock } },
-    seconds:     [t for t: Tick in steps].len,
+    start_timer: When: {
+        condition: state == Open,
+        send:      StartTimer: { to: clock, every_ms: 1000 },
+    },
+    stop_timer: When: { condition: state == Closed, send: StopTimer: { to: clock } },
+    seconds:    [t for t: Tick in steps].len,
     view: p: { body: [
         button: { onclick: Push, body: "push" },
         f" open for {seconds} s in all",

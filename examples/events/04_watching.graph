@@ -54,7 +54,8 @@ changes: [Changed; _];
 watch:   Watch: { value: room.temperature, on_change: Changed: { to: changes } };
 
 log: Component: { view: ul: { body: [
-    li: { body: f"{c.old ?? \"nothing\"} to {c.new}" } for c in changes[0..100]
+    li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }
+    for c in changes[0..100]
 ] } };
 
 page: BrowserPage: { id, view: div: { body: [room, alarm, log] } };

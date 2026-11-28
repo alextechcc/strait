@@ -23,10 +23,10 @@ Locked: id;
 Door: Series: {
     steps: [Push | Lock | Unlock; _],
     state: match steps {
-        []      => Closed,
+        [] => Closed,
         [e, ..] => match [history[1].state, e] {
             [Closed, Push]   => Open,
-            [Open,   Push]   => Closed,
+            [Open, Push]     => Closed,
             [Closed, Lock]   => Locked,
             [Locked, Unlock] => Closed,
             [was, _]         => was,
@@ -57,10 +57,7 @@ Reading: { id, value: Numeric };
 
 Smoothed: Series: {
     steps: [Reading; _],
-    value: match steps {
-        []      => 20,
-        [r, ..] => history[1].value * 0.8 + r.value * 0.2,
-    },
+    value: match steps { [] => 20, [r, ..] => history[1].value * 0.8 + r.value * 0.2 },
 };
 
 check_filter: (Smoothed: { steps: [Reading: { value: 25 }] }).value;
@@ -80,17 +77,23 @@ room:    Smoothed: { steps: kitchen };
 
 Moved: { id, door: Str, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 moves: [Moved; _];
-front_moves: Watch: { value: front_door.state, on_change: Moved: { to: moves, door: "front" } };
-back_moves:  Watch: { value: back_door.state, on_change: Moved: { to: moves, door: "back" } };
+front_moves: Watch: {
+    value:     front_door.state,
+    on_change: Moved: { to: moves, door: "front" },
+};
+back_moves: Watch: {
+    value:     back_door.state,
+    on_change: Moved: { to: moves, door: "back" },
+};
 
 doors: Component: { view: div: { body: [
-    p:  { body: [
+    p: { body: [
         "front: ",
         button: { onclick: Push: { to: front_door }, body: "push" },
         button: { onclick: Lock: { to: front_door }, body: "lock" },
         button: { onclick: Unlock: { to: front_door }, body: "unlock" },
     ] },
-    p:  { body: [
+    p: { body: [
         "back: ",
         button: { onclick: Push: { to: back_door }, body: "push" },
         button: { onclick: Lock: { to: back_door }, body: "lock" },

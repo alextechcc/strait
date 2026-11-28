@@ -75,7 +75,7 @@ means: [s.counts.sum.float / s.counts.len.float for s: { counts: [_, ..] } in ad
 
 // the pressure of the newest mean, smoothed, and how fast it changes; it starts at 50 kPa
 Monitor: Series: {
-    steps:    [Float64; _],
+    steps: [Float64; _],
     pressure: match steps {
         []         => 50.float,
         [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
@@ -84,29 +84,31 @@ Monitor: Series: {
         []      => 50.float,
         [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
     },
-    rate: match steps {
-        []      => 0.float,
-        [_, ..] => pressure - history[1].pressure,
-    },
+    rate: match steps { [] => 0.float, [_, ..] => pressure - history[1].pressure },
 };
 monitor: Monitor: { steps: means };
 
 // what it measured, after each window
-measured: On: { steps: adc, send: Measured: {
-    to:       display,
-    pressure: monitor.pressure,
-    smooth:   monitor.smooth,
-    rate:     monitor.rate,
-} };
+measured: On: {
+    steps: adc,
+    send: Measured: {
+        to:       display,
+        pressure: monitor.pressure,
+        smooth:   monitor.smooth,
+        rate:     monitor.rate,
+    },
+};
 
 // a log line as the smoothed pressure goes above the limit, and as it comes back below
-above: When: { condition: monitor.smooth > limit, send: Log: {
-    to:      console,
-    level:   "warn",
-    message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-} };
-below: When: { condition: monitor.smooth <= limit, send: Log: {
-    to:      console,
-    level:   "info",
-    message: "pressure is below the limit",
-} };
+above: When: {
+    condition: monitor.smooth > limit,
+    send: Log: {
+        to:      console,
+        level:   "warn",
+        message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+    },
+};
+below: When: {
+    condition: monitor.smooth <= limit,
+    send: Log: { to: console, level: "info", message: "pressure is below the limit" },
+};

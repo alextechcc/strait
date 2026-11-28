@@ -41,7 +41,10 @@ pears:  Counter: { id, name: "pears" };
 //! A handler can say where its event goes. This button has no logic around it: its
 //! `Increment` goes into the apples' input.
 
-more_apples: Component: { view: button: { onclick: Increment: { to: apples }, body: "+1 apple" } };
+more_apples: Component: { view: button: {
+    onclick: Increment: { to: apples },
+    body:    "+1 apple",
+} };
 
 //! ## A topic, and a log of it
 //!

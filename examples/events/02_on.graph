@@ -63,11 +63,14 @@ Tray: Component: {
 kitchen: Tray: { id, name: "kitchen" };
 manager: Tray: { id, name: "manager" };
 
-desk: On: { steps: inbox, send: match inbox {
-    [o: Order, ..]     => { ..o, to: kitchen },
-    [c: Complaint, ..] => { ..c, to: manager },
-    _                  => None,
-} };
+desk: On: {
+    steps: inbox,
+    send: match inbox {
+        [o: Order, ..]     => { ..o, to: kitchen },
+        [c: Complaint, ..] => { ..c, to: manager },
+        _                  => None,
+    },
+};
 
 orders: Component: { view: div: { body: [
     button: { onclick: Order: { to: inbox, dish: "soup" }, body: "order soup" },

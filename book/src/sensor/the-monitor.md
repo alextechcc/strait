@@ -9,7 +9,7 @@ adc: [Samples; _];
 means: [s.counts.sum.float / s.counts.len.float for s: { counts: [_, ..] } in adc];
 
 Monitor: Series: {
-    steps:    [Float64; _],
+    steps: [Float64; _],
     pressure: match steps {
         []         => 50.float,
         [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
@@ -18,30 +18,32 @@ Monitor: Series: {
         []      => 50.float,
         [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
     },
-    rate: match steps {
-        []      => 0.float,
-        [_, ..] => pressure - history[1].pressure,
-    },
+    rate: match steps { [] => 0.float, [_, ..] => pressure - history[1].pressure },
 };
 monitor: Monitor: { steps: means };
 
-measured: On: { steps: adc, send: Measured: {
-    to:       display,
-    pressure: monitor.pressure,
-    smooth:   monitor.smooth,
-    rate:     monitor.rate,
-} };
+measured: On: {
+    steps: adc,
+    send: Measured: {
+        to:       display,
+        pressure: monitor.pressure,
+        smooth:   monitor.smooth,
+        rate:     monitor.rate,
+    },
+};
 
-above: When: { condition: monitor.smooth > limit, send: Log: {
-    to:      console,
-    level:   "warn",
-    message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-} };
-below: When: { condition: monitor.smooth <= limit, send: Log: {
-    to:      console,
-    level:   "info",
-    message: "pressure is below the limit",
-} };
+above: When: {
+    condition: monitor.smooth > limit,
+    send: Log: {
+        to:      console,
+        level:   "warn",
+        message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+    },
+};
+below: When: {
+    condition: monitor.smooth <= limit,
+    send: Log: { to: console, level: "info", message: "pressure is below the limit" },
+};
 ```
 
 - **Rust hands each window into `adc`**, a topic ([Inputs and topics](../state/receivers.md)).

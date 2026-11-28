@@ -44,7 +44,7 @@ Row: Component: {
 
 Todos: Component: {
     steps: [Add; _],
-    rows:  OrderedMap: { pairs: [
+    rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
         for added in steps.reversed
     ] },
