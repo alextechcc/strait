@@ -22,8 +22,9 @@
 //!   `handle` gives back, and the host's answer (`reply`) goes into the input of whoever sent
 //!   the request.
 //! - **`EventMapping`**: each `EventMapping` reached from the program's statements (in written
-//!   order, depth first) whose `each` gained an event emits its `send`, worked out with that
-//!   event newest (`event`).
+//!   order, depth first) whose `heard` gained a member emits its `send`, worked out in the
+//!   program just after it (`event`). `heard` is `each`, or what the rate written on the piece
+//!   (`quiet`, `at_most`, `in_groups_of`) leaves of it: the library says which.
 //! - **`RunDone` and `Start`**: `Start` goes into `start` when the app is made, and a `RunDone`
 //!   into `runs` at the end of each run that put an event inside the program.
 //! - **A thing one step ago**: each `Recurrence` reached from the statements is, one step ago, as
@@ -55,8 +56,9 @@
 //! statement narrows (`counter: Counter: { id }` narrows `Counter`) is a definition, not a
 //! thing, and is not walked; nor is one that names nothing leading to `EventMapping` or
 //! `Recurrence`. The walk does not enter a struct whose `id` was made elsewhere (an event, or a
-//! thing that lives at its own place and is found there), a copy of a value it is inside
-//! (`history`), or an `EventMapping` (a piece, not a place pieces sit).
+//! thing that lives at its own place and is found there), or a copy of a value it is inside
+//! (`history`); it enters an `EventMapping` only through the fields its definition writes (the
+//! pieces its rate is made with), never those it is given (`each`, `send`).
 
 use super::eval::{Ev, IdKey, Source, R};
 use super::include::Files;
