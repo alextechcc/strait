@@ -3560,10 +3560,11 @@ inputs, topics, `On`, `When`, `Watch`, `Series`.
   no longer warns on a kind of event in a pattern (`[Closed, Push]`, `[.., Delete, ..]`): a
   struct with an id of its own is tested for that identity, as a tag is (test in
   `s03_name_patterns.rs`).
-- **Tests**: `graph`'s `event_examples.rs` runs the seven notebooks (but for the clicks and
+- **Tests** (fast tier green; the slow examples check green): `graph`'s `event_examples.rs` runs the seven notebooks (but for the clicks and
   the page) and the sensor on the evaluator's runtime; the feature `earlier-events` is `events-app` (the Rust examples on
   events wait for the generator's lowering); `cargo-graph`'s examples check skips
-  `state/counter.graph` and `events/03_series.graph` (`WAITING`: the overflow below); the web's Examples menu names the new notebooks.
+  `state/counter.graph`, `events/03_series.graph` and TodoMVC (`WAITING`), and the web's
+  no-internals check `ev-series`; the web's Examples menu names the new notebooks.
 - **Found** (TODO.md, "Found while writing the event examples"): a `Series` field worked out
   from `history[1]`, read where its steps are not known (a statement, any page part showing
   it), overflows the stack when the program is checked, so no page shows a door's state yet

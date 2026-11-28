@@ -63,6 +63,9 @@ const WAITING: &[(&str, &str)] = &[
     // the same, met by `lint` through the `Watch`es on the doors' states (the program runs:
     // `graph`'s `event_examples.rs`)
     ("examples/events/03_series.graph", "a Watch on a Series, linted"),
+    // still a `Machine` of todos: as a `Series` on a page it meets the overflow above, and its
+    // typing and clicks wait for the redesign of library events (TODO.md)
+    ("crates/graph-web/examples/todomvc.graph", "on the earlier pieces"),
 ];
 
 fn examples() -> Vec<PathBuf> {
