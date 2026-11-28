@@ -4515,3 +4515,48 @@ gone) and he-core's library as it stood (its `events.graph` used locally, not co
   its part, Q123), and a later `for` clause cannot walk a union of lists (`E-NOT-LIST`,
   examples 02; 05, 07 and 08 fail their static checks with other errors). The examples and
   notebook slow checks stop on it.
+
+## 2026-11-28 — A set of lists walked as every list in it; the texts a template writes (branch `ev-static`)
+
+A page whose element holds a text with holes (`h2: { body: f"{points} points" }`, even a
+two-line counter) failed its static check (`cargo graph lint`, no event) with `E-NOT-LIST` in
+`html.graph`'s `nodes_of`. Found: the page's handler is checked with a `Changed` whose `old`
+and `new` are `_` (the library's `Changed: { id, of: _, old: _, new: _ }`), so the diff walks
+the nodes of any lists: a later `in` part met `_`, a symbol in `_`, and a choice between a list
+of commands and a set of lists. None of these is one list, and only a choice between lists
+written out was walked. Two changes, in the evaluator's core:
+
+- **A set of lists is walked as every list in it** (`forc.rs`, `walk_lists`), in any `in` part:
+  a choice between sets of lists, each side; a union whose lists have their members in one set
+  (or are no longer than one), one set of lists of the alternatives' lengths (`[] | [Str]` is
+  `[Str; 0..=1]`, kept as `[Str; _]` with its `len` in `0..=1`; `merged_lists`), so a page's
+  texts do not multiply the cases; any other union, each alternative, the walk the union of what
+  each gives; a list written member by member whose members are sets or whose rest is a set,
+  member by member then its rest; any other set (`[T; _]`, `_`), some member of it, the lists
+  made lists of what it gives (as long as those walked when each member gives one). A walk
+  whose part is a set of lists is the set of lists of its parts in turn (`seq`). The first `in`
+  part takes the same road for a union, a choice, or a set walked with more `in` parts.
+- **A text with holes is in the set of texts its pieces write** (`residual.rs`, `res_format` and
+  `template_set`): its written pieces in turn, each hole `{}` of a text the texts of that text's
+  set, any other hole any text, kept as a regex. `f"{n} points"` is in `r"(?s:.*) points"`, so
+  `match t { "" => [], w: Str => [w] }` takes only the second arm (one text node), and
+  `f"{n}"` with `n: Str` still may be `""` (both arms). A regex past 400 characters (a page's
+  HTML, templates in templates) is kept as the texts with its first and last written characters
+  (or the texts that are not empty), a wider set, so the cost does not grow with the page.
+
+Which page needed which: `examples/events/02_on` and the counter page build with the walking
+alone (the `[] | [Str]` the earlier note blamed is a choice made by an input, which was walked
+already); the template's set makes a text part one text node instead of two cases, and is what
+a `Changed` whose `new` is in its `of`'s set would need to patch the text without adding or
+removing it. Book: For, "Lists not known yet"; Library, "Texts with holes". Tests:
+graph-compiler `sections` (`s07_lists_not_known`: a set of lists walked as every list in it, a
+text with holes in the texts its pieces write).
+
+**Left** (cargo-graph's `examples.rs` WAITING, TODO.md): 05, 07 and `state/counter` read
+`history[1]` in an arm of `match receive` where a page needs the field as a run-time value;
+nothing in the library ties `receive` to `steps` (the runtime narrows it), so nothing says
+`history[1]` is there and it is `Prim(At)` in `_` (a design question, not fixed here). 08's
+rates: `Throttle` walks a whole `Recurrence` history over a list given while running (slices at
+run-time positions, not built) and `Batch`'s range end `(len - len % n) / n` is not known to be
+whole. `state/viewer`: `joined_texts`, asked again inside an arm chosen as the program runs, is a
+template over a list in `List`, whose list patterns read `first` (not built).

@@ -59,10 +59,10 @@ const WAITING: &[(&str, &str)] = &[
     // programs on `EventHandler` that run on the runtime (`graph/tests/all/event_examples.rs`)
     // but that the lint, checking them with no event, stops on
     ("crates/graph-web/examples/todomvc.graph", "builds and lints; asked its values in a REPL with no event, the REPL's stack overflows"),
-    ("examples/events/05_outside.graph", "E-NO-FIELD: `history[1]` has no field `state` (a definition narrowed by EventHandler and Component)"),
-    ("examples/events/07_thermostat.graph", "E-NO-FIELD: `reading < target`, a side not known to have `cmp` (both read `history[1]`)"),
-    ("examples/events/08_rate.graph", "E-NEVER: a set that may be empty (the rates' pieces checked with no event)"),
-    ("crates/graph/examples/state/counter.graph", "E-NO-FIELD: `history[1]` has no field `count` (a definition narrowed by EventHandler and Component)"),
+    ("examples/events/05_outside.graph", "E-NO-FIELD: the page reads the garage's `state`, whose `e =>` arm of `match receive` reads `history[1]`, which nothing says is there (the runtime's `receive` is not tied to `steps` in the library)"),
+    ("examples/events/07_thermostat.graph", "E-NO-FIELD: `reading < target`, a side not known to have `cmp`: both read `history[1]` in an arm of `match receive`, which nothing says is there"),
+    ("examples/events/08_rate.graph", "E-NEVER and E-UNSUPPORTED in the rates: `Throttle` walks a whole `Recurrence` history over a list given while running (slices at run-time positions), `Batch` a range ending at `(len - len % n) / n`"),
+    ("crates/graph/examples/state/counter.graph", "E-NO-FIELD: `history[1].count` read in an arm of `match receive` shown on the page: nothing says `history[1]` is there"),
     ("crates/graph/examples/state/viewer.graph", "E-NO-FIELD `first` in html.graph's `joined_texts`: asked again inside an arm chosen as the program runs, it is a template over a list in `List`, and a list pattern reads `first` of it"),
     ("examples/tour/10_rust.graph", "W-UNUSED: `to` added to `Shown` (the runtime reads an event's `to`; the lint of a file that exports does not see it)"),
 ];

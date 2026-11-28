@@ -247,13 +247,16 @@ mod slow {
                } } };\n\
                both: { on: Bool, view: div: { body: [..match on { true => [], _ => [hr] }, br] } };";
         // (the set of each once its inputs are given, as the REPL's `:type` asks it: read in
-        // the program, a field nobody narrows is its whole set, OPEN_QUESTIONS 95)
+        // the program, a field nobody narrows is its whole set, OPEN_QUESTIONS 95; a text with
+        // holes is in the texts its written pieces say, here its tags)
         let p = graph_compiler::Source::text(&format!("{HTML}\n{src}"))
             .over_inputs()
             .evaluate()
             .unwrap_or_else(|e| panic!("{e}"));
-        for path in ["tick.view.html", "row.view.html", "both.view.html"] {
-            assert_eq!(p.type_of(path).unwrap(), "Str", "{path}");
+        assert_eq!(p.type_of("tick.view.html").unwrap(), "r\"<input(?s:.*)>\"");
+        for (path, tag) in [("row.view.html", "li"), ("both.view.html", "div")] {
+            let t = p.type_of(path).unwrap();
+            assert!(t.starts_with(&format!("r\"<{tag}>")) && t.ends_with(&format!("</{tag}>\"")), "{path}: {t}");
         }
         assert_eq!(html(src, "(tick: { on: true }).view"), "<input checked type=\"checkbox\">");
         assert_eq!(html(src, "(tick: { on: false }).view"), "<input type=\"checkbox\">");
