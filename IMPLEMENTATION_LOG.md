@@ -3732,7 +3732,9 @@ The hosts move from the earlier pieces (string channels such as `"watching"`, `R
 - **After merging events-v2 at dd1bac0**: the runner kinds test and "a program on events
   exports nothing" run (the generator lowers the new design); the keyed list on the page and
   the page cases kept-against-compiled are `E-TOO-BIG` again in the kept program (they passed
-  before the merge; not the scope of names) and are ignored with that note (TODO.md).
+  before the merge; not the scope of names) and are ignored with that note; the same breaks
+  `events.mjs` from a row's delete on, and `event_examples.mjs` (rewritten to the new ids) has
+  five failures (TODO.md).
 - **Waiting**: on the examples (TodoMVC, the state examples, the sensor: `kept_agrees`'s two,
   graph-web's `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`,
   `todomvc`, and the TodoMVC parts of `application` and `pages`); on the Rust source of a

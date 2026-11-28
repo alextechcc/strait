@@ -171,16 +171,19 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   the keyed list's watch (a hook written in a view has an `at` nothing gives, and a handler
   a `value` the browser fills: `plain_node` holds a hook with no place yet, `at: []`, and a
   handler as its kind alone); the kept program's agreement on case 11 (the same cause).
-- **The page on the new runtime, left** (the tests are ignored with these notes):
-  - the host `graph_html::run`: reading the page after the first `Patch` fails with
-    `E-NO-FIELD` (`repr` of a path step `{ place }` made from an event's data);
-  - a keyed list's watch: `same` over rows as shown gives no answer, so its `send` is no
-    event (`page_events.rs`, `a_keyed_list_on_the_page_is_changed_row_by_row`); since
-    numbers stage 1 it is the error `E-EVENTS` (`page.parts[17].watch.fire`'s `send` sends
-    something that is not an event) at the first `Add` of `examples/events/06_rows`, whose
-    rows test (`graph`'s `event_examples.rs`) is ignored for it;
-  - the kept program sends nothing for the first event of case 11 where compiling again
-    sends its `SetText` (`kept_agrees.rs`); case 11 itself (`page_events.rs`) passes.
+- **The keyed list on the page is broken again since events-v2 was merged** (ev2-hosts at
+  dd1bac0 and 04e26b9: numbers stage 1 and the rest). Both fixes above held at ev2-hosts
+  303f40b (graph-html's run, keyed list and page-agreement tests, and `events.mjs` in a
+  browser, passed in full); after the merge, in the kept program a keyed list after three
+  adds is `E-TOO-BIG` and grows without end with a larger budget (`page_events.rs`' keyed
+  list and `kept_agrees.rs`' page cases are ignored with that note), `events.mjs` gets no
+  answer from a row's delete on, and `examples/events/06_rows` gives `E-EVENTS` at its first
+  `Add`. Not the scope of names (both forms tried). Next: bisect the merged evaluator changes
+  on `kept_agrees`' "keyed rows".
+- **`event_examples.mjs` on the rewritten examples**: `ev-inputs` and `ev-outside` pass;
+  `ev-series` waits for the `Series` stack overflow (ev2-series); `ev-rows` for the keyed list
+  above; `ev-on`'s bell, `ev-watching`'s "cooler" and `ev-thermostat`'s "reads 31°" get no
+  answer in time: not looked into yet.
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
 - **Speed**: a newest-first input is a new list each event, so a walk of it that only grew
