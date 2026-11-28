@@ -69,7 +69,8 @@ Run every cargo build, test and program capped, one at a time:
 ```
 flock /home/alex/.claude/jobs/8d19ff31/tmp/cargo.lock \
   systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
-  timeout 2400 nice -n 19 cargo … -j 2        # tests: -- --test-threads=2
+  timeout 2400 nice -n 19 env GRAPH_MAX_MEMORY_MB=2500 cargo … -j 4
+# fast tier: -- --test-threads=8 · slow tier: -- --test-threads=2 --ignored slow::
 ```
 
 Never `pkill -f cargo` (it kills your own shell); stop processes by PID.
