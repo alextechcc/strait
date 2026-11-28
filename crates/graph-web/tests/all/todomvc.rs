@@ -238,7 +238,7 @@ mod slow {
 }
 
 #[test]
-#[ignore = "waits for the hosts and examples to move to the new events design (inputs, On, Series): an earlier-design program"]
+#[ignore = "waits for the examples: todomvc.graph on the new events design"]
 fn add_toggle_and_count() {
     run(|| {
         let mut app = start();

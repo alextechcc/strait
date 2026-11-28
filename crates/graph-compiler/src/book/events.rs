@@ -364,6 +364,29 @@ impl App {
         self.known.inputs.iter().map(|i| self.known.name(i)).collect()
     }
 
+    /// The inputs the program has shown so far (`inputs`), each with the kinds of event it
+    /// takes, by their names (`Increment`); `None` for an input that takes any event
+    /// (`[Event; _]`).
+    pub fn input_kinds(&mut self) -> Result<Vec<(String, Option<Vec<String>>)>, Error> {
+        self.program_now()?;
+        let names = self.inputs();
+        let p = &self.at.as_ref().unwrap().1;
+        let found: Vec<(InputId, V)> = match &p.ev.borrow().ins {
+            Some(ins) => ins.found.clone(),
+            None => Vec::new(),
+        };
+        let mut out = Vec::new();
+        for (name, id) in names.into_iter().zip(self.known.inputs.clone()) {
+            let member = found.iter().find(|(i, _)| *i == id).map(|(_, m)| m.clone());
+            let kinds = match member {
+                Some(m) => p.request(|ev| kinds_of(ev, &m))?,
+                None => None,
+            };
+            out.push((name, kinds));
+        }
+        Ok(out)
+    }
+
     /// Hands in the answer to an event the program sent (`sent`): `event` goes into the input
     /// of whoever sent it, and reads the request as `request` (`ReadCompleted: { request,
     /// contents: "…" }`).
@@ -809,6 +832,28 @@ fn one_field(ev: &mut Ev, v: &V, f: &str) -> R<V> {
         V::Struct(sv) => ev.field(sv, f, sp()),
         other => ev.get_field(other.clone(), f, sp()),
     }
+}
+
+/// The kinds of event a set of events holds (an input's members): each the name of its id;
+/// `None` when it holds events of any kind (an `id` that is no one id).
+fn kinds_of(ev: &mut Ev, member: &V) -> R<Option<Vec<String>>> {
+    let alts: Vec<V> = match member {
+        V::Union(xs) => xs.iter().cloned().collect(),
+        other => vec![other.clone()],
+    };
+    let mut out = Vec::new();
+    for a in alts {
+        let id = one_field(ev, &a, "id")?;
+        match ev.need(id, sp())? {
+            V::Val(Value::Tag(d, _)) => {
+                if !out.contains(&d.name) {
+                    out.push(d.name.clone());
+                }
+            }
+            _ => return Ok(None),
+        }
+    }
+    Ok(Some(out))
 }
 
 /// The fields the library's definition `name` writes.

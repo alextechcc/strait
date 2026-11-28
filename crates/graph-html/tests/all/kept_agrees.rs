@@ -94,7 +94,7 @@ fn the_todos_example_kept_agrees_with_compiling_again() {
 
 /// The page of case 11 (a counter, a panel, a file viewer) and a keyed list of rows.
 #[test]
-#[ignore = "the kept program sends nothing for the first event of case 11 where compiling again sends its SetText (twins of the page across rounds, TODO.md); graph-compiler's agreement test covers every case without a page"]
+#[ignore = "past the budget since numbers stage 1 (0227946): each request of the kept program works the escaping of every element out again (`esc`, `replace`, `split` char by char), thousands of times, so a request costs some 3.5 million steps a row (TODO.md)"]
 fn the_page_cases_kept_agree_with_compiling_again() {
     let html = root().join("crates/graph-html/html.graph");
     let page = format!(

@@ -72,7 +72,6 @@ page: BrowserPage: { id, view: div: { body: [counter, panel, name] } };
 "#;
 
 #[test]
-#[ignore = "waits for the hosts to move to the new events design: reading the page after the first Patch fails with E-NO-FIELD (`repr` of a path step made from an event's data), TODO.md"]
 fn a_click_goes_to_the_thing_around_the_element_and_is_one_set_text() {
     let (mut run, mut page) = start(COUNTER);
     // the handler is written alone: the browser knows the button listens
@@ -90,7 +89,6 @@ fn a_click_goes_to_the_thing_around_the_element_and_is_one_set_text() {
 }
 
 #[test]
-#[ignore = "waits for the hosts to move to the new events design: reading the page after the first Patch fails with E-NO-FIELD (`repr` of a path step made from an event's data), TODO.md"]
 fn what_is_typed_is_given_as_value() {
     let (mut run, mut page) = start(COUNTER);
     let (text, _, _) = report(&mut run, &mut page, BrowserEvent::input(at(&[Step::Place(0), Step::Place(2), Step::Place(0)]), "Ann \"A\""));
@@ -99,7 +97,6 @@ fn what_is_typed_is_given_as_value() {
 }
 
 #[test]
-#[ignore = "waits for the hosts to move to the new events design: reading the page after the first Patch fails with E-NO-FIELD (`repr` of a path step made from an event's data), TODO.md"]
 fn an_element_with_no_handler_or_not_there_hands_nothing_in() {
     let (mut run, _) = start(COUNTER);
     let n = run.log().len();
@@ -139,7 +136,6 @@ page: BrowserPage: { id, view: todos };
 "#;
 
 #[test]
-#[ignore = "waits for the hosts to move to the new events design: reading the page after the first Patch fails with E-NO-FIELD (`repr` of a path step made from an event's data), TODO.md"]
 fn a_todo_added_is_one_insert_by_key_and_a_delete_fades() {
     let (mut run, mut page) = start(TODOS);
     let form = || at(&[Step::Place(0), Step::Place(0)]);
@@ -183,7 +179,6 @@ fn a_path_is_read_as_a_browser_writes_it() {
 
 /// The page's HTML, as `commands::nodes` reads the view, is what the host sends.
 #[test]
-#[ignore = "waits for the hosts to move to the new events design: reading the page after the first Patch fails with E-NO-FIELD (`repr` of a path step made from an event's data), TODO.md"]
 fn the_page_html_is_the_view_with_its_keys() {
     let (mut run, _) = start(TODOS);
     run.handle("Add: { to: todos, value: \"milk\" }").unwrap();

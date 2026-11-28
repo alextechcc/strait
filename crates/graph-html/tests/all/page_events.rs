@@ -147,7 +147,7 @@ fn commands_sent(app: &mut App, sent: &[Sent]) -> Vec<graph_html::patch::Command
 }
 
 #[test]
-#[ignore = "waits for the keyed list's watch: its `same` over rows as shown gives no answer, so its `send` is no event (OPEN_QUESTIONS 102.8, TODO.md)"]
+#[ignore = "past the budget since numbers stage 1 (0227946): each request of the kept program works the escaping of every element out again (`esc`, `replace`, `split` char by char), thousands of times, so a request costs some 3.5 million steps a row (TODO.md)"]
 fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     use graph_html::patch::{Command, Step};
     let (mut app, first) = App::new(&format!("{HTML}\n{TODO_PAGE}")).unwrap_or_else(|e| panic!("{e}"));

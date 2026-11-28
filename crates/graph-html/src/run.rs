@@ -100,6 +100,13 @@ impl Running {
         self.outs(sent)
     }
 
+    /// Hands `event` into the input named `input`, as the runtime names it (`counter`,
+    /// `moves`, `todos → rows → 4`, `door → pushes`: [`App::inputs`]).
+    pub fn handle_into(&mut self, input: &str, event: &str) -> R<Vec<Out>> {
+        let sent = self.app.handle_into(input, event).map_err(|e| e.to_string())?;
+        self.outs(sent)
+    }
+
     /// Hands in the answer to an event the program sent outside: it goes to whoever sent
     /// `sent`, which it reads as `request` (`ReadCompleted: { request, contents: "…" }`).
     pub fn reply(&mut self, sent: &Sent, event: &str) -> R<Vec<Out>> {

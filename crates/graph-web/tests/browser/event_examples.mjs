@@ -1,5 +1,5 @@
-// The six "Events" examples (`examples/events/`), each opened from the Examples menu and its
-// page clicked in the last cell's frame (headless Chromium, playwright-core). Run a local
+// The seven "Events" examples (`examples/events/`), each opened from the Examples menu and its
+// page clicked in its frame, the Application tab's (headless Chromium, playwright-core). Run a local
 // server, then:
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
@@ -18,45 +18,49 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 
 // each example: its id, a selector its page has, and what to do and see
 const EXAMPLES = [
-  ["ev-receivers", "button", async (f, see) => {
-    await f.locator("button", { hasText: "apples" }).click();
-    await see("apples: 1", "a click goes to the counter clicked");
-    await f.locator("button", { hasText: "one of each" }).click();
-    await see("pears: 1", "a click sent to the channel reaches both counters");
-    await see("apples: 2", "the apples too");
+  ["ev-inputs", "button", async (f, see) => {
+    await f.locator("button", { hasText: "apples" }).first().click();
+    await see("apples: 1", "a click goes into the input of the counter clicked");
+    await f.locator("button", { hasText: "say hello" }).click();
+    await see("hello", "a Notice sent to the topic is read by the log");
   }],
-  ["ev-senders", "h2", async (f, see) => {
+  ["ev-on", "h2", async (f, see) => {
     await f.locator("button", { hasText: "+1 point" }).click();
-    await see("1 points", "the bonus sends the score one Point");
+    await see("1 points", "the bonus's On sends the score one Point");
     await f.locator("button", { hasText: "ring" }).click();
     await see("ring (2 dings)", "the bell sends itself two Dings");
   }],
-  ["ev-machines", "button", async (f, see) => {
-    await f.locator("button", { hasText: "want 22" }).click();
-    await see("wanted 22°", "SetTarget changes the target");
-    await f.locator("button", { hasText: "reads 23" }).click();
-    await see("off", "a warm room turns the heating off");
-    await see("3 steps so far", "Init and two steps");
+  ["ev-series", "button", async (f, see) => {
+    await f.locator("button", { hasText: "push" }).first().click();
+    await see("is Open", "a push opens the front door, and its move is listed");
   }],
   ["ev-watching", "button", async (f, see) => {
     for (let i = 0; i < 3; i++) await f.locator("button", { hasText: "warmer" }).click();
     await see("too hot 1 times", "When sends once the room passes 22°");
-    await see("was 22, now 23", "the watch sends each change");
+    await see("22 to 23", "the watch sends each change");
   }],
   ["ev-outside", "form", async (f, see) => {
     await f.locator("input[name=path]").fill("html.graph");
     await f.locator("input[name=path]").press("Enter");
     await see("html.graph has", "a Read is answered with the file");
-    await f.locator("button", { hasText: "open" }).click();
+    await f.locator("button", { hasText: "push" }).click();
     await see("open for 1 s", "the clock ticks while the door is open");
-    await f.locator("button", { hasText: "close" }).click();
+    await f.locator("button", { hasText: "push" }).click();
   }],
-  ["ev-lists", "form", async (f, see) => {
+  ["ev-rows", "form", async (f, see) => {
+    await f.locator("input[placeholder=name]").fill("Ann");
+    await see("Ann <", "what is typed goes into its own box's input");
     await f.locator("input[name=title]").fill("milk");
     await f.locator("input[name=title]").press("Enter");
     await see("1 left", "a todo added");
     await f.locator("li input[type=checkbox]").first().click();
     await see("0 left", "ticked by its own box");
+  }],
+  ["ev-thermostat", "button", async (f, see) => {
+    await f.locator("button", { hasText: "want 22" }).click();
+    await see("wanted 22", "SetTarget changes the target");
+    await f.locator("button", { hasText: "reads 31" }).click();
+    await see("at 31", "a reading over the limit is an alarm, listed");
   }],
 ];
 
@@ -77,7 +81,7 @@ for (const [id, has, act] of EXAMPLES) {
     }
     if (!frame) await page.waitForTimeout(500);
   }
-  check(!!frame, `${id}: the last cell shows the page`);
+  check(!!frame, `${id}: the page is shown (in the Application tab, or a cell)`);
   if (!frame) { await ctx.close(); continue; }
   await (await frame.frameElement()).scrollIntoViewIfNeeded();
   const see = async (text, what) => {

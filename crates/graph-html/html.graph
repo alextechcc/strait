@@ -391,8 +391,29 @@ joined_texts: { parts: List, nodes: match parts {
 /// (plain_node: { of: div: { body: [p: { body: "Hi" }, 3] } }).node.html
 /// ```
 plain_node: { of: _, node: match (shown_of: { of }).shown {
-    el: { element: Str } => {
-        ..el,
+    // (a hook as data: its commands with no place yet, which `removal` gives them; written
+    // in a view, a hook's `at` is given nothing, and a watch could not tell two apart)
+    el: { element: Str, on_removed: _ } => {
+        ..(plain_element: { el }).node,
+        on_removed: (unplaced: { of: el.on_removed }).hook,
+    },
+    el: { element: Str } => (plain_element: { el }).node,
+    other => other,
+} };
+/// The commands of a hook (`on_removed`) with no place yet (`at: []`): `removal` gives them
+/// the element's when it leaves.
+///
+/// ```
+/// (unplaced: { of: FadeOut: { ms: 200 } }).hook
+/// ```
+unplaced: { of: _, hook: match of {
+    many: List => [{ ..one, at: [] } for one in many],
+    one        => { ..one, at: [] },
+} };
+/// An element as a plain node (`plain_node`), but for its hook: each handler as its kind
+/// alone (`plain_field`).
+plain_element: { el: { element: Str }, node: {
+        ..{ name: (plain_field: { of: given }).value for name: given in el },
         body: [(plain_node: { of: one }).node for one in (inside_of: { of: el }).nodes],
         with: match el.element is Void {
             true  => [el.element, (attrs_of: { of: el }).attrs],
@@ -404,7 +425,17 @@ plain_node: { of: _, node: match (shown_of: { of }).shown {
             ],
         },
     },
-    other => other,
+};
+/// A field of an element as a plain node holds it: a handler (an event, `onclick: Toggle`) as
+/// its kind alone, which is all a browser is told of it (`onclick`, written alone), so that
+/// what the browser fills in when it reports it (`value`) is no part of what is watched.
+///
+/// ```
+/// (plain_field: { of: 3 }).value
+/// ```
+plain_field: { of: _, value: match of {
+    handler: { id: Id } => { id: handler.id },
+    other               => other,
 } };
 /// Plain nodes (`plain_node`) of a list of nodes. (Its field is not `nodes`: inside its
 /// braces `{ of: nodes }` would read it.)

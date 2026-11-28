@@ -27,16 +27,15 @@
 //   pick; the user picked taken away, the pick is marked refused and keeps its value;
 // - an export's inputs are those it lists and those its fields read (`Out: { total: n + m }`
 //   takes n and m);
-// - the sensor is a program on events: its Events pane sits directly in the tab (no `App`
-//   section), a kind picked from the kinds it takes, its fields given (a window to the
-//   channel "adc"), Enter and Send send it; the log, always open, has a row a settle, newest
-//   on top, the event sent on the left and what the app emitted on the right; Undo, replay to
-//   here, Reset;
+// - a sensor of the test's own (the new events design) is a program on events, run by the
+//   language's runtime: its Events pane sits directly in the tab (no `App` section), the kinds
+//   it takes apart from those it sends itself, a kind picked, its fields given, going to the
+//   topic `adc` it is declared for; Enter and Send send it; the log, always open, has a row a
+//   settle, newest on top, the event sent on the left and what the app emitted on the right
+//   (Undo, replay to here and Reset are the Rust runner's: they wait for the generator);
 // - the Application tab shows no Rust: its top bar links to Rust: Impls, whose last section
-//   is the runner ("the runner: how the app is run"), read-only; Edit makes it Custom; a
-//   change of the program says the generated Rust changed, with the change, and "Take the
-//   generated one"; picking a kind puts a Custom runner aside (and it can be restored);
-//   "Back to the generated Rust";
+//   is the runner ("the runner: how the app is run"), read-only (the Custom runner's checks
+//   wait for the generator's lowering of a program on events);
 // - TodoMVC's page, an output of its export, can be clicked in the tab; its Events pane lists
 //   the kinds of event the program writes, sends one with its fields (Enter), shows the page's
 //   commands on demand, and lists the page's own clicks too, newest first;
@@ -234,66 +233,54 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await toApp();
   check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["n","m"]', 240000), `${label}: an export's inputs are those its fields read too (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
 
-  // ---- Events: the sensor, in the Events pane (no App section: one level less)
-  await toNotebook();
-  await page.selectOption("#examples", "sensor");
+  // ---- Events: a sensor of the test's own (the new events design: a topic `adc` Rust hands
+  // samples into, a `Watch` sending to a topic of the program's own, a `When` sending a `Log`
+  // outside), run by the language's runtime, in the Events pane (no App section)
+  await program(`Samples: { id, values: [Int32; _] };
+adc: [Samples; _];
+High: { id, old: _, new: _ };
+alarms: [High; _];
+Log: { id, text: Str };
+logger: Entity: { id };
+sensor: { last: match adc { [s, ..] => s.values.len, [] => 0 }, high: last > 2 };
+moved: Watch: { value: sensor.high, on_change: High: { to: alarms } };
+note: When: { condition: sensor.high, send: Log: { to: logger, text: "high" } };
+`);
   check(await until(async () => /on events · 0 sent/.test(await page.textContent("#rnstrip")), 240000), `${label}: the sensor is run on events, and the strip leads with that (${await page.textContent("#rnstrip")})`);
   await toApp();
-  check(await page.locator("#apexports .ap-x", { hasText: /^\s*App\b/ }).count() === 0 && await page.locator("#apevents").isVisible(), `${label}: the Events pane sits directly in the tab, no App section`);
+  check(await until(async () => await page.locator("#apevents").isVisible(), 240000) && await page.locator("#apexports .ap-x", { hasText: /^\s*App\b/ }).count() === 0, `${label}: the Events pane sits directly in the tab, no App section`);
   check(await page.locator("#apnone").isHidden(), `${label}: a program on events does not lead with "exports nothing"`);
-  check(await until(async () => !(await page.locator("#evsend").isDisabled()), 240000), `${label}: Send can be used once the Rust is built`);
+  check(await until(async () => !(await page.locator("#evsend").isDisabled()), 240000), `${label}: Send can be used`);
   check((await page.locator("#evsend").innerText()).trim() === "Send" && !/\bhand(ed|s)? in\b|\bhand it\b/i.test(await page.locator("#apevents").innerText()), `${label}: the button is Send, and nothing says "hand in"`);
-  const kinds = await page.locator("#evkinds .ev-kind").allInnerTexts();
-  check(kinds.join() === "Samples,Measured,Log,HighChanged", `${label}: the picker lists the kinds of event the app takes (${kinds})`);
+  const kinds = await page.locator("#evkinds .ev-kind:not(.ev-inside)").allInnerTexts(), inner = await page.locator("#evkinds .ev-kind.ev-inside").allInnerTexts();
+  check(kinds.join() === "Samples" && inner.join() === "High", `${label}: the picker lists the kinds the app takes, those it sends itself apart (${kinds} | ${inner})`);
   await page.locator("#evkinds .ev-kind", { hasText: "Samples" }).click();
   check(await page.locator("#evkinds .ev-kind.on").innerText() === "Samples" && await page.locator("#evfields .vfield").count() >= 2, `${label}: picking a kind shows a form of its fields`);
   const fields = page.locator("#evfields");
-  await fields.locator('.vfield[data-f="to"] select').first().selectOption({ label: "Topic" });
-  const topic = fields.locator('.vfield[data-f="to"] input.vtext').first();
-  await topic.fill("adc");
-  const add = fields.locator(".vrow.vnew input.vnum").first();
-  await add.fill("4095"); await add.press("Tab");
-  await page.waitForTimeout(300);
-  // Enter sends
-  await topic.press("Enter");
-  check(await until(async () => await page.locator("#evlog .ev-row").count() === 1, 60000), `${label}: Enter sends`);
-  for (let k = 1; k < 7; k++) { await page.click("#evsend"); await until(async () => await page.locator("#evlog .ev-row").count() === k + 1, 60000); }
-  check(await until(async () => /^7 sent/.test(await page.locator("#evsub").innerText())), `${label}: each event sent, counted (${await page.locator("#evsub").innerText()})`);
+  // (one input takes it: shown as it is, not a choice)
+  const toNow = await fields.locator('.vfield[data-f="to"]').first().evaluate(f => { const s = f.querySelector("select"); return s ? s.options[s.selectedIndex]?.textContent || "" : f.innerText; }).catch(() => "");
+  check(/adc/.test(toNow), `${label}: a Samples goes to the adc topic it is declared for, unless told otherwise (${toNow})`);
+  for (const v of ["1", "2", "3"]) {
+    const add = fields.locator(".vrow.vnew input.vnum").first();
+    await add.fill(v); await add.press("Tab"); await page.waitForTimeout(200);
+  }
+  // Ctrl+Enter sends from anywhere (Enter in a list's row goes to the next row)
+  await fields.locator(".vrow input.vnum").first().press("Control+Enter");
+  check(await until(async () => await page.locator("#evlog .ev-row").count() === 1, 60000), `${label}: Ctrl+Enter sends`);
+  for (let k = 1; k < 4; k++) { await page.click("#evsend"); await until(async () => await page.locator("#evlog .ev-row").count() === k + 1, 60000); }
+  check(await until(async () => /^4 sent/.test(await page.locator("#evsub").innerText())), `${label}: each event sent, counted (${await page.locator("#evsub").innerText()})`);
   const order = await page.locator("#evlog .ev-row").evaluateAll(rs => rs.map(r => r.dataset.k).join());
-  check(order === "6,5,4,3,2,1,0", `${label}: the newest settle is on top (${order})`);
+  check(order === "3,2,1,0", `${label}: the newest settle is on top (${order})`);
   const top = page.locator("#evlog .ev-row").first();
-  const sentCol = await top.locator(".ev-sent").innerText(), outCol = await top.locator(".ev-out").innerText();
-  check(/Samples/.test(sentCol) && /adc/.test(sentCol) && await top.locator(".ev-sent .ev-k").innerText() === "Samples", `${label}: the left column is the event sent, its kind in bold (${sentCol})`);
+  const sentCol = await top.locator(".ev-sent").innerText();
+  check(/Samples/.test(sentCol) && await top.locator(".ev-sent .ev-k").innerText() === "Samples", `${label}: the left column is the event sent, its kind in bold (${sentCol})`);
   const anyOut = (await page.locator("#evlog .ev-out").allInnerTexts()).join("\n");
-  check(/Measured/.test(anyOut) && /Log/.test(anyOut), `${label}: the right column is what the app emitted, the crossing's Log line among them (${anyOut.slice(0, 300)})`);
+  check(/Log/.test(anyOut) && /logger/.test(anyOut), `${label}: the right column is what the app emitted, the crossing's Log among it (${anyOut.slice(0, 300)})`);
   check(await page.locator("#apevents details").count() === 0 && await page.locator("#evlog").isVisible(), `${label}: the log is always open (nothing to fold)`);
   check(/Sent/i.test(await page.locator(".ev-head").innerText().catch(() => "")) || phone, `${label}: the log's columns are headed Sent and Emitted`);
-  await page.click("#evundo");
-  check(await until(async () => await page.locator("#evlog .ev-row").count() === 6 && await page.locator("#evlog .ev-row").first().getAttribute("data-k") === "5"), `${label}: Undo takes the newest back`);
-  await page.locator('#evlog .ev-row[data-k="0"] .ev-replay').click();
-  check(await until(async () => await page.locator("#evlog .ev-row").count() === 1), `${label}: replay to here`);
-  await page.click("#evreset");
-  check(await until(async () => await page.locator("#evlog .ev-row").count() === 0 && await page.locator("#evempty").isVisible()), `${label}: Reset`);
-
-  // ---- Edit: Custom, put aside, brought back, and the generated Rust again (the runner in
-  // Rust: Impls; the kind is picked in the Application tab)
-  await toImpls();
-  check(await implsActive() && /generated: Events/.test(await page.textContent("#rprustsum")), `${label}: the sensor's runner, in Rust: Impls (${await page.textContent("#rprustsum")})`);
-  await page.click("#rnedit");
-  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && !(await page.locator("#rnta .cm-content").evaluate(t => t.readOnly))), `${label}: Edit makes the Rust one's own (Custom)`);
-  await page.locator("#rnta .cm-content").evaluate(t => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
-  await page.keyboard.type("\n// mine\n");
-  await page.waitForTimeout(1500);
-  await toApp();
-  check(/run by your own Rust/.test(await page.textContent("#aprustlink")), `${label}: the Application tab says the app is run by one's own Rust`);
-  await page.selectOption("#rpkind", "Events");
-  check(await until(async () => /generated: Events/.test(await page.textContent("#rprustsum")) && /restore/.test(await page.locator('#rpkind option[value="custom"]').textContent())), `${label}: picking a kind puts it aside, to restore`);
-  await page.selectOption("#rpkind", "custom");
-  check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && (await page.locator("#rnta .cm-content").evaluate(t => t.value)).includes("// mine")), `${label}: and it is brought back as it was`);
-  await toImpls();
-  await page.click("#rndefault");
-  check(await until(async () => /generated: Events/.test(await page.textContent("#rprustsum"))), `${label}: "Back to the generated Rust"`);
-  check(await page.locator("#rprust").isVisible() && await rustHoldsNoValues(), `${label}: the runner's section, shown, holds no input control and no output value`);
+  // (Undo, replay to here, Reset and the generated runner's Custom cell are the Rust
+  // runner's: they wait for the generator's lowering of the new design)
+  console.log(`wait ${label}: Undo, replay, Reset and the runner's Custom cell (the generator's lowering)`);
 
   // ---- a parameter of the runner that is no input of the program: a row of its own,
   // labelled the runner's, never in the runner's Rust section
@@ -314,7 +301,8 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   const { ctx, page, errors, until } = await open({ width: 1600, height: 1000 }, "light", false);
   await page.selectOption("#examples", "todomvc");
   await page.click("#rnopen");
-  const cellFrame = () => page.locator("#cells .cell:has(iframe.page)").last().frameLocator("iframe.page");
+  // (the page is the Application tab's: no cell names it)
+  const cellFrame = () => page.frameLocator("#evpage iframe.page");
   check(await until(async () => await cellFrame().locator("#todoapp").count() === 1 && await page.locator("#apevents").isVisible() && await page.locator("#evkinds .ev-kind").count() > 0, 240000), "todomvc: the tab shows the Events pane, with the kinds of event the program writes");
   const kinds = await page.locator("#evkinds .ev-kind").allInnerTexts();
   check(kinds.includes("NewTodo"), `todomvc: NewTodo is one of them (${kinds})`);
@@ -324,7 +312,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   if (await to.count()) await to.selectOption({ label: "todomvc" });
   const value = f.locator('.vfield[data-f="value"] input').first();
   await value.fill("Milk"); await value.press("Enter");
-  check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event sent from the tab changes the page in its cell");
+  check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event sent from the tab changes the page");
   const row = page.locator("#evlog .ev-row").first();
   check(await until(async () => /NewTodo/.test(await row.locator(".ev-sent").innerText()) && /Milk/.test(await row.locator(".ev-sent").innerText()) && /page: .*Insert/.test(await row.locator(".ev-out").innerText()), 5000), `todomvc: the row shows the event sent and the page's commands (${await row.innerText().catch(() => "")})`);
   await row.locator(".ev-page").click();

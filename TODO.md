@@ -112,6 +112,19 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   (`Receiver`, `Sender`, `Machine`, a global log): its event targets' tests are ignored
   ("waits for the new design's lowering") until it lowers inputs, `On` and `Series` against
   the new targets (`crates/graph-codegen/tests/targets/events/README.md`).
+- **The hosts** are on the new design (2026-11-27, branch `ev2-hosts`): `graph_html::run`,
+  `cargo graph run`, `htmx-demo` (its board a `Series` over the topic `moves`), the web
+  REPL's pages and its Events pane. **The examples** (`examples/events`,
+  `crates/graph/examples/state`, the web examples, TodoMVC) **and the book's other chapters**
+  (the sensor, Copying, Taking apart) still write the earlier pieces: their tests are ignored
+  with "waits for the examples" (`kept_agrees.rs`'s TodoMVC and state examples, graph-web's
+  `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`, `todomvc`, the
+  TodoMVC parts of `application` and `pages`).
+- **A page's start costs an event per part** (`htmx-demo`: 28 s to start in a debug build,
+  7 s a click): each `Watch` on a part looks first with `old: None`, one event each into the
+  page, each a round of the kept program. A piece of `html.graph`'s own whose first look sends
+  nothing (OPEN_QUESTIONS 102.8 (b)) was tried and is past the evaluator's budget as a
+  definition (its `same` over values not known); the htmx-demo tests are in the slow tier.
 - **The hosts** (the web REPL, `htmx-demo`, `cargo graph run`) still run the earlier pieces
   in places: their tests on events are ignored with a note. The examples and the book moved
   (ev2-examples) but for **TodoMVC** (`crates/graph-web/examples/todomvc.notebook`) and **the
@@ -125,16 +138,36 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   `When`) is the copy as written, worked out now (OPEN_QUESTIONS 102.2).
 - **The design's `Series`** (recursive `history`) does not build as a definition; the library
   writes it with a `for` (OPEN_QUESTIONS 102.3).
-- **The page on the new runtime, left** (the tests are ignored with these notes):
-  - the host `graph_html::run`: reading the page after the first `Patch` fails with
-    `E-NO-FIELD` (`repr` of a path step `{ place }` made from an event's data);
-  - a keyed list's watch: `same` over rows as shown gives no answer, so its `send` is no
-    event (`page_events.rs`, `a_keyed_list_on_the_page_is_changed_row_by_row`); since
-    numbers stage 1 it is the error `E-EVENTS` (`page.parts[17].watch.fire`'s `send` sends
-    something that is not an event) at the first `Add` of `examples/events/06_rows`, whose
-    rows test (`graph`'s `event_examples.rs`) is ignored for it;
-  - the kept program sends nothing for the first event of case 11 where compiling again
-    sends its `SetText` (`kept_agrees.rs`); case 11 itself (`page_events.rs`) passes.
+- **Done (ev2-hosts): the page on the new runtime.** Reading the page after the first `Patch`
+  (`E-NO-FIELD … repr`: the library's `List` was worked out again each round, because a
+  name made inside its braces, `i` of `for i in 0..len`, was counted as a mention of the
+  element `i`; `vol.rs` now counts the names a statement may read, `strict::stmt_free_names`);
+  the keyed list's watch (a hook written in a view has an `at` nothing gives, and a handler
+  a `value` the browser fills: `plain_node` holds a hook with no place yet, `at: []`, and a
+  handler as its kind alone); the kept program's agreement on case 11 (the same cause).
+- **The keyed list on the page is past the budget since numbers stage 1** (bisected: a merge
+  of ev2-hosts 303f40b with 0227946, "Number the one leaf, the tower and F64/F32 written in
+  the prelude", fails; 303f40b alone passes). In the kept program every request costs some
+  3.5 million steps a row (4 rows: past 20 million; `GRAPH_BUDGET_REPORT`), where compiling
+  again stays small. Counting the fields worked out in one such request: `esc`'s `amp`, `lt`,
+  `gt` about 30 000 times each, `replace`'s `text_after` 130 000, `split_from`'s `at`,
+  `start`, `bs`, `cs` 850 000: the escaping of the page's few texts (written char by char in
+  the prelude, as it must be) is worked out again thousands of times in one request, as each
+  copy of an element (`plain_node`, `shown_of`, the watches' values) works its `html` out
+  again, and numbers stage 1 made each step of `split_from` dearer. Not the watch's `same`
+  (a watch remembering only each row's HTML, tried: the same counts), not the scope of names,
+  not the seeds of what is worked out again each round, not the memos' hash (all tried).
+  *Next:* the evaluator's cost (CLAUDE.md: not the definition's meaning): an `esc` of a text
+  already escaped in this program found by its key (`twins.rs`: why a `(esc: { of: t })` with
+  the same `t` is not the twin of the one before), or the `html` of a copy of an element
+  that changes nothing the html reads taken from the element copied. `page_events.rs`' keyed
+  list and `kept_agrees.rs`' page cases are ignored with that note; `events.mjs` gets no
+  answer from a row's delete on, and `ev-rows` is not shown, for the same reason.
+- **`event_examples.mjs` on the rewritten examples**: `ev-inputs` and `ev-outside` pass;
+  `ev-series` waits for the `Series` stack overflow (ev2-series); `ev-rows` for the keyed list
+  above; `ev-on`'s bell, `ev-watching`'s "cooler" and `ev-thermostat`'s "reads 31°" get no
+  answer in time: not looked into yet (likely the same cost: each click works the page's
+  escaping out again).
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
 - **Speed**: a newest-first input is a new list each event, so a walk of it that only grew
@@ -143,25 +176,23 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
 
 ## The Application tab on the new design (designer, 2026-11-27; for the hosts agent)
 
-- **HTML programs run through the Events runner.** The separate `Page` runner kind goes: a page
-  is events like any other (clicks come in as `In`, page commands go out to `browser`), as
-  `crates/graph-codegen/tests/targets/events/page.rs` shows. The tab shows the generated Rust for
-  TodoMVC and the other page examples, and the page it shows is driven by what that Rust sends.
-  The refusal text naming `Receiver`/`Sender` goes.
-- **Done (events-pane):** see every message, one level less nesting, the Events pane. The tab
-  has a top bar (what the program is, the chooser of what runs it), then the Events pane: a
-  picker of the kinds the app takes, a form made from the picked kind's shape, **Send** (Enter);
-  the page itself, live, for a page on events (both copies kept the same); the log, always
-  open, two columns (Sent | Emitted), a row a settle, newest on top, sliding in. The pane is
-  driven by a source (`rustSource`: the runner's `In`/`Out`; `pageSource`: `/api/flow`'s
-  `events`, from `graph_codegen::hearing`, and the page's answers), so moving the hosts onto the
-  new runtime changes the source, not the pane.
-- **The HTML updates live from the generated program's page commands**: still to do with the
-  move above (today the page a cell shows is driven by the language's runtime; the Rust
-  source's rows have no page commands yet: `rustSource` puts what goes to `browser` in `page`
-  once the Rust sends them).
+- **Done (ev2-hosts):** the `Page` runner kind is gone (a page is a program on events like any
+  other); a program whose page no cell names is run as the app's own page (the result
+  `app-page`, shown in the Events pane as "The page", clicked there), and a program on events
+  with no page is run the same way, by its inputs alone; the Events pane's kinds come from the
+  runtime's inputs (`App::input_kinds`), each kind's "to" its own input first (a `Samples` to
+  `adc`), the kinds only the program sends itself (written only as a piece's `send` or
+  `on_change`: the page's watches, a topic its pieces fill) listed apart under "sent inside the
+  app"; an event sent from the pane is handed into the input picked (`handle_into`); the page
+  updates from the commands the program sends.
+- **Left:** the tab shows the generated Rust for a page program and the page it shows is driven
+  by what that Rust sends: waits for the generator's lowering of the new design (`rustSource`
+  puts what goes to `browser` in `page` once the Rust sends it). Undo, replay and Reset exist
+  only for the Rust source; the language's runtime source has none yet. The kinds a thing made
+  while running takes (a row's `Delete`) are listed only once the runtime has met that thing
+  (`/api/flow` asks the program at its start).
 - **Designed well:** review the tab as a whole for clarity (layout, labels, what is shown
-  first), with the browser suites updated to match (partly done with the Events pane).
+  first), with the browser suites updated to match.
 
 ## Traps met while writing the event examples (ev-review, 2026-11-27)
 

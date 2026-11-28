@@ -2,12 +2,12 @@
 //!
 //! The page is a program in the graph language (`board.graph`) that runs on events: HTML
 //! elements and daisyUI components written as structs, items that are things of their own,
-//! and a board whose order is a `Machine`. This file is the web server around it, the host,
+//! and a board whose order is a `Series` over the topic `moves`. This file is the web server around it, the host,
 //! and it has three jobs:
 //!
 //! 1. run the program on events (`graph_html::run::Running`, on a thread of its own);
 //! 2. hand it each event a browser reports (`/event`: the element's path, the event's name and
-//!    its value), and the number of browsers watching (`Watching`, to `"watching"`);
+//!    its value), and the number of browsers watching (`Watching`, into the topic `watching`);
 //! 3. send every open browser the commands the page sends `browser`, and no more.
 //!
 //! Run it with `cargo run -p htmx-demo` and open <http://127.0.0.1:8123> in two windows.
@@ -97,7 +97,7 @@ impl Server {
             .with_run(move |run| {
                 // counted on the program's thread, so the counts arrive in order
                 let now = watching.fetch_add(by, Ordering::SeqCst) + by;
-                run.handle(&format!("Watching: {{ to: \"watching\", now: {now} }}")).map(commands)
+                run.handle(&format!("Watching: {{ to: watching, now: {now} }}")).map(commands)
             })
             .await;
         match out {
