@@ -433,6 +433,7 @@ the HTTP `status` are `Int32` (`i32`); the timer's `every_ms` is `Int64`. No tar
 | `events/timer.rs` | 10 | two `EventOnChange`s over a `Copy` state: no memory, the state before the run is a local; first look in `new()` (`StopTimer`); a `const` `StartTimer` | N6, N7 |
 | `events/alarm.rs` | 12 | two `EventOnChange`s on an `f64`, each a remembered `bool`; an `EventOnChange` on a `Copy` state with `old` the local before; its event into a topic, pushed in place (no second look) | N3e, N7 |
 | `events/router.rs` | "choosing where" | forwarding is a move; a `match` on the `Entity` (a thing with an input is a direct update, the rest `Out`); a `to` that is a field of the event is not carried twice | N4, N5 |
+| `events/search.rs` | rates | `quiet` the newest event waiting (`Option`) and an `Out::After` per event, the clock's `Tick` an `In` variant named for the mapping, sending once (`take`); `at_most` the time of the newest that passed (`Option<i64>`, `is_none_or`); `in_groups_of` a fixed buffer `[E; N]` and a `usize`, no allocation; each rate's number a `const` (the group's size a `usize`) | N2, N5, N6 |
 | `events/page.rs` | 11 | the first page a `const` sent as one `Insert`; each changeable part at a `const` path, its `Patch` sent in the arm that changes it; keyed rows `Insert` at the end and `Remove` by key; `checked` a `SetAttribute`; `clicked(at) -> Option<In>` reads a click from the page as it is now | N9, N10 |
 
 ### The rules, in the order to build them

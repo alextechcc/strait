@@ -22,8 +22,9 @@
 //!   `handle` gives back, and the host's answer (`reply`) goes into the input of whoever sent
 //!   the request.
 //! - **`EventMapping`**: each `EventMapping` reached from the program's statements (in written
-//!   order, depth first) whose `each` gained an event emits its `send`, worked out with that
-//!   event newest (`event`).
+//!   order, depth first) whose `heard` gained a member emits its `send`, worked out in the
+//!   program just after it (`event`). `heard` is `each`, or what the rate written on the piece
+//!   (`quiet`, `at_most`, `in_groups_of`) leaves of it: the library says which.
 //! - **`RunDone` and `Start`**: `Start` goes into `start` when the app is made, and a `RunDone`
 //!   into `runs` at the end of each run that put an event inside the program.
 //! - **A thing one step ago**: each `Recurrence` reached from the statements is, one step ago, as
@@ -55,8 +56,9 @@
 //! statement narrows (`counter: Counter: { id }` narrows `Counter`) is a definition, not a
 //! thing, and is not walked; nor is one that names nothing leading to `EventMapping` or
 //! `Recurrence`. The walk does not enter a struct whose `id` was made elsewhere (an event, or a
-//! thing that lives at its own place and is found there), a copy of a value it is inside
-//! (`history`), or an `EventMapping` (a piece, not a place pieces sit).
+//! thing that lives at its own place and is found there), or a copy of a value it is inside
+//! (`history`); it enters an `EventMapping` only through the fields its definition writes (the
+//! pieces its rate is made with), never those it is given (`each`, `send`).
 
 use super::eval::{Ev, IdKey, Source, R};
 use super::include::Files;
@@ -78,6 +80,14 @@ pub const DEFAULT_LIMIT: usize = 500;
 /// How many of a `Recurrence`' last steps the runtime keeps its fields for (`history[1]` reads
 /// the last).
 const PASTS_KEPT: usize = 2;
+
+/// What an `EventMapping`'s `heard` was when it last looked: the place of its newest event, or
+/// its length (a list of lists, or an empty one).
+#[derive(Clone, Copy, PartialEq)]
+enum Heard {
+    Newest(usize),
+    Len(usize),
+}
 
 /// Where an event goes.
 #[derive(Clone, PartialEq)]
@@ -246,7 +256,7 @@ pub struct App {
     /// How many events have gone inside (the next place).
     places: usize,
     /// How many members each `EventMapping` had in its `each` when it last looked.
-    heard: HashMap<String, usize>,
+    heard: HashMap<String, Heard>,
     /// What each `Recurrence` the runtime runs was at its last steps: its number of steps, and
     /// its fields as plain data.
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
@@ -703,7 +713,7 @@ impl App {
 
 /// What one step works with: what the runtime remembers, lent for the step.
 struct Stepping {
-    heard: HashMap<String, usize>,
+    heard: HashMap<String, Heard>,
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
     known: Known,
 }
@@ -716,13 +726,25 @@ impl Stepping {
         let (ons, series) = walk(ev, walked, live_names, &self.pasts)?;
         let mut sent = Vec::new();
         for on in &ons {
-            let each = one_field(ev, &on.value, "each")?;
-            let len = list_len(ev, &each)?;
-            let gained = match self.heard.insert(on.key.clone(), len) {
-                Some(b) => len > b,
+            // the list whose new members it answers: `each`, or what its rate leaves of it
+            let each = one_field(ev, &on.value, "heard")?;
+            // a list of events has gained one when its newest is another (read alone: the
+            // length of a list a rate leaves may need all of it worked out); any other list
+            // (groups) when it is longer
+            let newest = ev.newest_place(&each)?;
+            let now = match newest {
+                Some(p) => Heard::Newest(p),
+                None => Heard::Len(list_len(ev, &each)?),
+            };
+            let gained = match self.heard.insert(on.key.clone(), now) {
+                Some(Heard::Newest(b)) => newest != Some(b),
+                Some(Heard::Len(b)) => match now {
+                    Heard::Len(n) => n > b,
+                    Heard::Newest(_) => true,
+                },
                 // an `EventMapping` first met answers its newest only when that is this event: what
                 // came before it was there is not answered
-                None => len > 0 && place.is_some() && ev.newest_place(&each)? == place,
+                None => place.is_some() && newest == place,
             };
             if !gained {
                 continue;
@@ -1486,11 +1508,11 @@ impl Walker<'_> {
 impl Walker<'_> {
     /// Whether the field `f` of `sv` may hold a piece: what it is written as names a
     /// definition that leads to `EventMapping` or `Recurrence`, or it was given as a value.
-    fn may_live(&mut self, sv: &StructV, f: &str) -> bool {
+    fn may_live(&mut self, sv: &StructV, f: &str, only: Option<usize>) -> bool {
         for p in &sv.pieces {
             match p {
                 Piece::Lit { lit, skip, .. } => {
-                    if skip.contains(f) || !lit.written.contains(f) {
+                    if skip.contains(f) || !lit.written.contains(f) || only.is_some_and(|k| k != lit.key) {
                         continue;
                     }
                     let live_names = self.live_names;
@@ -1514,7 +1536,7 @@ impl Walker<'_> {
                     }
                 }
                 Piece::Given { name, .. } | Piece::Provided { name, .. } => {
-                    if name == f {
+                    if name == f && only.is_none() {
                         return true;
                     }
                 }
@@ -1580,12 +1602,18 @@ impl Walker<'_> {
                         return Ok(());
                     }
                 }
-                if made_with(sv, self.on) {
-                    if self.seen.insert(path.clone()) {
-                        self.ons.push(LiveOn { key: path, value: v.clone(), thing });
+                // an `EventMapping` is walked only through the fields its definition writes (the
+                // pieces its rate is made with), not those it is given: its list of events and
+                // what it sends hold no pieces
+                let only = if made_with(sv, self.on) {
+                    if !self.seen.insert(path.clone()) {
+                        return Ok(());
                     }
-                    return Ok(());
-                }
+                    self.ons.push(LiveOn { key: path.clone(), value: v.clone(), thing: thing.clone() });
+                    self.on
+                } else {
+                    None
+                };
                 if made_with(sv, self.series) && self.seen.insert(path.clone()) {
                     // this value, one step ago, is as it was then
                     if let Some(kept) = self.pasts.get(&path) {
@@ -1623,7 +1651,7 @@ impl Walker<'_> {
                     holders.push(p);
                 }
                 for f in field_order(sv) {
-                    if !self.may_live(sv, &f) {
+                    if !self.may_live(sv, &f, only) {
                         continue;
                     }
                     let Ok(mut x) = ev.field(sv, &f, sp()) else { continue };

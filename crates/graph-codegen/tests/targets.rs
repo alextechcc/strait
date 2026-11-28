@@ -320,6 +320,9 @@ mod ev_http;
 #[path = "targets/events/timer.rs"]
 mod ev_timer;
 
+#[path = "targets/events/search.rs"]
+mod ev_search;
+
 #[path = "targets/events/alarm.rs"]
 mod ev_alarm;
 

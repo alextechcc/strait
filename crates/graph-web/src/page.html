@@ -3777,7 +3777,7 @@ function pageSource(cell) {
       if (a.error) return a.error;
       const frame = cellDiv(cell)?.querySelector("iframe.page");
       if (frame && window.graphLive) window.graphLive.answered(frame, cell, a);
-      else window.graphPages.kept(cell, a.html, a.state, a);
+      else { window.graphPages.kept(cell, a.html, a.state, a); window.graphLive?.schedule(null, cell, a); }
       return null;
     },
     count: () => (evSeen[cell] || []).length,

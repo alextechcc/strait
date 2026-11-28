@@ -139,7 +139,7 @@ page: BrowserPage: { id, view: todos };
 fn a_todo_added_is_one_insert_by_key_and_a_delete_fades() {
     let (mut run, mut page) = start(TODOS);
     let form = || at(&[Step::Place(0), Step::Place(0)]);
-    let submit = |v: &str| BrowserEvent { at: form(), name: "submit".into(), value: Some(v.into()) };
+    let submit = |v: &str| BrowserEvent { at: form(), name: "submit".into(), value: Some(v.into()), time_ms: None };
     let (text, cs, _) = report(&mut run, &mut page, submit("milk"));
     assert_eq!(text, "(page.view.view.body[0].onsubmit): { to: page.view, value: \"milk\" }");
     assert_eq!(cs.len(), 1, "{cs:?}");

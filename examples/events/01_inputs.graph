@@ -1,5 +1,5 @@
 // Generated from `01_inputs.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 1 of 7: inputs and topics
+//! # Events 1 of 8: inputs and topics
 //!
 //! A program that runs on events never changes: what grows is what it has been told. Each
 //! click arrives as an **event**, and a thing hears through its **input**: a list of events
@@ -29,7 +29,7 @@ Counter: Component: {
 
 //! A counter on its own, as it is shown before anything is sent to it:
 
-one_counter: Counter: { name: "one" };
+one_counter: Counter: { name: "one" }
 
 //! `{ id }` makes each counter a thing of its own, with its own input.
 

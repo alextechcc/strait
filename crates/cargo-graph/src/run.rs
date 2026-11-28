@@ -9,8 +9,10 @@
 //! - a `Read` (to `files`, with a `path`) is read, relative to the program's file, and
 //!   answered with `ReadCompleted: { request, contents }` or `ReadFailed: { request, error }`
 //!   (the program's own kinds of those names);
-//! - a `StartTimer` (to `clock`) is kept until a `StopTimer` from the same sender, and
-//!   `:tick` answers each timer kept with a `Tick`;
+//! - a `StartTimer` (to `clock`) is kept until a `StopTimer` from the same sender, and an
+//!   `After` until it is answered or another `After` from the same sender replaces it;
+//!   `:tick` answers each timer kept, and each `After` waiting (once), with a `Tick` (the
+//!   terminal's clock moves only when told);
 //! - anything else (a `Patch` for `browser`, a `Reply` to a client) is printed only.
 //!
 //! Lines that start with `:` are the host's own: `:log` (every event so far, with who sent
@@ -25,14 +27,16 @@ const HELP: &str = "\
 each line is an event handed in, as the program writes it: `OnClick: { to: panel }`
   :log            every event so far, oldest first, with who sent it
   :show <expr>    a value now (`counter.count`)
-  :tick           a `Tick` to every timer started (`StartTimer` to `clock`)
+  :tick           a `Tick` to every timer started (`StartTimer` to `clock`) and every
+                  `After` waiting (once: it is forgotten)
   :help           this";
 
-/// What the host keeps: the timers running, by who started them.
+/// What the host keeps: the timers running and the `After`s waiting, by who asked.
 struct Host {
     app: App,
     dir: Option<PathBuf>,
     timers: Vec<Sent>,
+    afters: Vec<Sent>,
 }
 
 pub fn run(args: &[String], files: Files) -> i32 {
@@ -55,7 +59,7 @@ pub fn run(args: &[String], files: Files) -> i32 {
             return 1;
         }
     };
-    let mut host = Host { app, dir, timers: Vec::new() };
+    let mut host = Host { app, dir, timers: Vec::new(), afters: Vec::new() };
     let mut out = std::io::stdout();
     host.carry_out(first, &mut out);
     let stdin = std::io::stdin();
@@ -77,7 +81,8 @@ pub fn run(args: &[String], files: Files) -> i32 {
                 Err(e) => println!("{e}"),
             },
             (":tick", _) => {
-                for t in host.timers.clone() {
+                let afters = std::mem::take(&mut host.afters);
+                for t in host.timers.clone().into_iter().chain(afters) {
                     match host.app.reply(&t, "Tick") {
                         Ok(sent) => host.carry_out(sent, &mut out),
                         Err(e) => println!("{e}"),
@@ -118,6 +123,11 @@ impl Host {
                 ("StartTimer", "clock") => {
                     self.timers.retain(|t| t.from != s.from);
                     self.timers.push(s.clone());
+                    None
+                }
+                ("After", "clock") => {
+                    self.afters.retain(|t| t.from != s.from);
+                    self.afters.push(s.clone());
                     None
                 }
                 ("StopTimer", "clock") => {
