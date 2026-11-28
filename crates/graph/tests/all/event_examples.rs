@@ -135,7 +135,6 @@ fn events_6_a_form_of_three_boxes() {
 }
 
 #[test]
-#[ignore = "waits for the keyed list's watch on the page: its `send` is no event (TODO.md, \"The page on the new runtime, left\")"]
 fn events_6_rows_of_their_own() {
     let (mut a, _) = start("examples/events/06_rows.graph");
     handle(&mut a, "Add: { to: todos, value: \"milk\" }");

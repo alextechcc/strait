@@ -153,29 +153,33 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   the keyed list's watch (a hook written in a view has an `at` nothing gives, and a handler
   a `value` the browser fills: `plain_node` holds a hook with no place yet, `at: []`, and a
   handler as its kind alone); the kept program's agreement on case 11 (the same cause).
-- **The keyed list on the page is past the budget since numbers stage 1** (bisected: a merge
-  of ev2-hosts 303f40b with 0227946, "Number the one leaf, the tower and F64/F32 written in
-  the prelude", fails; 303f40b alone passes). In the kept program every request costs some
-  3.5 million steps a row (4 rows: past 20 million; `GRAPH_BUDGET_REPORT`), where compiling
-  again stays small. Counting the fields worked out in one such request: `esc`'s `amp`, `lt`,
-  `gt` about 30 000 times each, `replace`'s `text_after` 130 000, `split_from`'s `at`,
-  `start`, `bs`, `cs` 850 000: the escaping of the page's few texts (written char by char in
-  the prelude, as it must be) is worked out again thousands of times in one request, as each
-  copy of an element (`plain_node`, `shown_of`, the watches' values) works its `html` out
-  again, and numbers stage 1 made each step of `split_from` dearer. Not the watch's `same`
-  (a watch remembering only each row's HTML, tried: the same counts), not the scope of names,
-  not the seeds of what is worked out again each round, not the memos' hash (all tried).
-  *Next:* the evaluator's cost (CLAUDE.md: not the definition's meaning): an `esc` of a text
-  already escaped in this program found by its key (`twins.rs`: why a `(esc: { of: t })` with
-  the same `t` is not the twin of the one before), or the `html` of a copy of an element
-  that changes nothing the html reads taken from the element copied. `page_events.rs`' keyed
-  list and `kept_agrees.rs`' page cases are ignored with that note; `events.mjs` gets no
-  answer from a row's delete on, and `ev-rows` is not shown, for the same reason.
-- **`event_examples.mjs` on the rewritten examples**: `ev-inputs` and `ev-outside` pass;
-  `ev-series` waits for the `Recurrence` stack overflow (ev2-series); `ev-rows` for the keyed list
-  above; `ev-on`'s bell, `ev-watching`'s "cooler" and `ev-thermostat`'s "reads 31°" get no
-  answer in time: not looked into yet (likely the same cost: each click works the page's
-  escaping out again).
+- **Done (ev2-cost): the keyed list on the page within budget.** The cause was not `esc`
+  itself but what the kept program counted as changing each round: `split_from`'s `{ start }`
+  (`start: ^start`, its own field) was read as the topic `start`, so `split`, `replace`, `esc`,
+  `Html` and every element were worked out again each round, and an `esc` key held the round's
+  `replace` (IMPLEMENTATION_LOG, ev2-cost). The keyed list, `kept_agrees`' page and todos
+  cases and `events_6_rows_of_their_own` run (before the merge of the renamed pieces, below).
+- **After merging events-v2's renamed pieces (068af38, run with no tests)**: on events-v2
+  itself `page_events`' case 11, `graph_html::run`'s three tests, `kept_agrees`' counter,
+  the state chapter, `a_series_on_a_page_builds_and_updates` and the sections' kept-agrees
+  fail; the page's `EventOnChange`s send their first look and then nothing (`old` is `new`:
+  the `seen` of a page part is not given its past). The keyed list and the todos case fail
+  the same way on ev2-cost after the merge. cargo-graph's layout, `run` (`E-SYNTAX …
+  event`) and the two event targets fail there too (not looked at).
+- **A `Recurrence`'s `history` is needed whole each round** (`history[1]` needs the list, and
+  each copy in it is checked to have a value, its fields worked out): each `EventOnChange` of
+  a page costs a little more each run, so a page's request grows with the runs so far
+  (thermostat: 30 000 steps a request at the start, 1.4 million after 12 readings; 200
+  readings run out of 3 GB, before and after ev2-cost; `event_examples.mjs`' "reads 31°"
+  fails so). *Next:* the evaluator's cost of a list member known to have a value (a copy of a
+  value with a value, given other steps), or the design's recursive `history` (OPEN_QUESTIONS
+  102.3).
+- **`event_examples.mjs`** (a server of ev2-cost before the merge): `ev-inputs`, `ev-outside`,
+  `ev-watching` (its "cooler" too), `ev-rows` pass; `ev-on`'s bell expects "ring (2 dings)"
+  where the example (and `event_examples.rs`) sends one `Ding` a press: the check or the
+  example is wrong; `ev-series`' page is not shown; `ev-thermostat`'s "reads 31°" runs the
+  server out of memory (the `history` cost above). `events.mjs` passes. `htmx-demo`'s slow
+  tests were not run (after the merge its page meets the regression above).
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
 - **Speed**: a newest-first input is a new list each event, so a walk of it that only grew

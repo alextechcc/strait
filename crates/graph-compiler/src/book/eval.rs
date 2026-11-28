@@ -420,6 +420,10 @@ pub struct Budget {
     pub max_terms: usize,
     /// The most struct values the compiler may keep alive at once.
     pub max_structs: usize,
+    /// The most memory the process may hold, in megabytes, checked every few thousand steps
+    /// (Linux: the resident size): work that grows past it stops with `E-TOO-BIG` instead of
+    /// being killed by the system's memory limit. `GRAPH_MAX_MEMORY_MB` sets another.
+    pub max_memory_mb: u64,
     /// The error, once the budget is spent.
     pub spent: Option<Error>,
 }
@@ -430,6 +434,21 @@ pub struct Budget {
 pub const MAX_STEPS: u64 = 20_000_000;
 pub const MAX_TERMS: usize = 4_000_000;
 pub const MAX_STRUCTS: usize = 2_000_000;
+/// Below the 3 GB cap every build and test runs under, so the guard trips first.
+pub const MAX_MEMORY_MB: u64 = 2_500;
+
+/// The process's resident memory in megabytes (Linux; 0 elsewhere, where the guard is off).
+fn resident_mb() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(s) = std::fs::read_to_string("/proc/self/statm") {
+            if let Some(pages) = s.split_whitespace().nth(1).and_then(|x| x.parse::<u64>().ok()) {
+                return pages * 4096 / (1024 * 1024);
+            }
+        }
+    }
+    0
+}
 
 impl Default for Budget {
     fn default() -> Budget {
@@ -439,6 +458,7 @@ impl Default for Budget {
             max_steps: env("GRAPH_MAX_STEPS").unwrap_or(MAX_STEPS),
             max_terms: env("GRAPH_MAX_TERMS").map(|x| x as usize).unwrap_or(MAX_TERMS),
             max_structs: env("GRAPH_MAX_STRUCTS").map(|x| x as usize).unwrap_or(MAX_STRUCTS),
+            max_memory_mb: env("GRAPH_MAX_MEMORY_MB").unwrap_or(MAX_MEMORY_MB),
             spent: None,
         }
     }
@@ -937,11 +957,16 @@ impl Ev {
         } else {
             0
         };
+        // the process's memory, looked at every 16 384 steps (reading it costs a system call)
+        let memory_mb = if self.budget.steps % 16_384 == 0 { resident_mb() } else { 0 };
         if self.budget.steps > self.budget.max_steps
             || terms > self.budget.max_terms
             || structs > self.budget.max_structs
+            || memory_mb > self.budget.max_memory_mb
         {
-            let what = if terms > self.budget.max_terms {
+            let what = if memory_mb > self.budget.max_memory_mb {
+                format!("it used more than {} MB of memory", self.budget.max_memory_mb)
+            } else if terms > self.budget.max_terms {
                 format!("it made more than {} terms", self.budget.max_terms)
             } else if structs > self.budget.max_structs {
                 format!("it kept more than {} structs", self.budget.max_structs)
@@ -951,7 +976,7 @@ impl Ev {
             let e = Error::new(
                 "E-TOO-BIG",
                 span,
-                format!("working this out is too big for the compiler: {what} (something here is worked out again and again, or grows without end; `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` give a larger budget)"),
+                format!("working this out is too big for the compiler: {what} (something here is worked out again and again, or grows without end; `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS`, `GRAPH_MAX_STRUCTS` and `GRAPH_MAX_MEMORY_MB` give a larger budget)"),
             );
             self.budget.spent = Some(e.clone());
             return Err(e);

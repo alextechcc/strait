@@ -1357,7 +1357,7 @@ fn name_in(e: &ast::Expr) -> Option<&str> {
 }
 
 /// Whether a statement writes `id` (makes an id) anywhere.
-fn makes_id(st: &ast::Statement) -> bool {
+pub(crate) fn makes_id(st: &ast::Statement) -> bool {
     let mut found = false;
     st.each_expr(&mut |e| {
         if matches!(e.kind, ast::ExprKind::Id { .. }) {
@@ -1579,14 +1579,17 @@ impl Walker<'_> {
                                 (*len, *newest, Rc::new(fs))
                             })
                             .collect();
-                        let key = Rc::as_ptr(&canonical(sv)) as usize;
+                        // (the value it stands for among those needed before is settled
+                        // first: a copy of it reads that one's past, `inputs.rs`)
+                        let canon = if ev.vol_on() { ev.twin(sv.clone(), sp())? } else { canonical(sv) };
+                        let key = Rc::as_ptr(&canon) as usize;
                         if let Some(ins) = ev.ins.as_mut() {
                             ins.pasts.insert(key, (Rc::new(pasts), Rc::from("steps")));
                         }
                         // what was worked out of it before it was known to be one the runtime
                         // runs (a list holding it is checked for empty members, field by field)
                         // is worked out again: its value one step ago is as it was
-                        for s in [sv.clone(), canonical(sv)] {
+                        for s in [sv.clone(), canon] {
                             let given = s.key_given.borrow().clone();
                             s.memo.borrow_mut().retain(|f, _| given.contains(f));
                         }
