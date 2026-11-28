@@ -155,7 +155,10 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   - the host `graph_html::run`: reading the page after the first `Patch` fails with
     `E-NO-FIELD` (`repr` of a path step `{ place }` made from an event's data);
   - a keyed list's watch: `same` over rows as shown gives no answer, so its `send` is no
-    event (`page_events.rs`, `a_keyed_list_on_the_page_is_changed_row_by_row`);
+    event (`page_events.rs`, `a_keyed_list_on_the_page_is_changed_row_by_row`); since
+    numbers stage 1 it is the error `E-EVENTS` (`page.parts[17].watch.fire`'s `send` sends
+    something that is not an event) at the first `Add` of `examples/events/06_rows`, whose
+    rows test (`graph`'s `event_examples.rs`) is ignored for it;
   - the kept program sends nothing for the first event of case 11 where compiling again
     sends its `SetText` (`kept_agrees.rs`); case 11 itself (`page_events.rs`) passes.
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
