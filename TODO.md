@@ -459,3 +459,8 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   is in ("a text in `Str`", "a number in `Int32`"). Do it with the rename pass, and check the
   evaluator for places that widen a value to its whole kind where more of its set is known
   (templates' constant parts first: `f"{points} points"` is never empty).
+
+- **The hover card's running-program test** (`graph-web inspect::a_running_event_program_now`)
+  ran on the `Machine` thermostat (`ev-machines`), which the EventHandler design removed. Move
+  it to `ev-thermostat` (07) once 07's static check passes (the `receive` / `None` question:
+  how `receive` is tied to `received` so `history[1]` exists in an event's arm).

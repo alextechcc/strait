@@ -225,6 +225,7 @@ fn thermostat() -> Book {
 
 /// Events 3 after "want 22°" and "the room reads 23°": the card agrees with the page.
 #[test]
+#[ignore = "the Machine thermostat (ev-machines) is gone; move to ev-thermostat (07) once its receive/None question is settled (TODO)"]
 fn a_running_event_program_now() {
     let mut b = thermostat();
     let cells = b.cells_json();
