@@ -198,7 +198,7 @@ export App;
 
 ```graph
 // app.tuning.graph: how it is made
-App.build.memoize: Recompute;   // cheap, read often: no cells
+App.build.memoize: Recompute;  // cheap, read often: no cells
 ```
 
 Where the tuning file is, the host says: `cargo graph lint --tuning app.tuning.graph
@@ -236,7 +236,7 @@ Where it is meant, `// silence: W-TUNING-MEANING` at the end of the line says so
 
 ```graph
 App: { n: Int32, m: Int32, total: n + m };
-App.m: 3;   // in the tuning file: W-TUNING-MEANING
+App.m: 3;  // in the tuning file: W-TUNING-MEANING
 ```
 
 Values known when the program is compiled are worked out then: by this compiler, or by
