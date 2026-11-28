@@ -1175,17 +1175,21 @@ list_moves: { cur: List, want: List, moved: match [cur, want] {
 // it is to be made. Nothing here is worked out in order: the three parts are one library, and
 // the postlude is worked out only when the code generator reads it.
 
-/// The program being compiled (`main.graph`), as one struct: a field for each name its own
-/// file defines, holding the program's own value of it (as `include "file" as name;` makes
-/// one). The postlude reads the program through it.
-include "main.graph" as main;
+/// The program being compiled, as one struct: a field for each of its names, holding the
+/// program's own value of it (as `include "file" as name;` makes one). The postlude reads
+/// the program through it. The program is two files read as one: `main.graph`, the program a
+/// host compiles, and `tuning.graph`, its tuning file, which says how the program is made
+/// (each struct's `build`) apart from what it means. A host given none reads none; `cargo
+/// graph --tuning <file>` names it, and a notebook's tab of that name is it.
+include ["main.graph", "tuning.graph"] as main;
 
 // ======================================================================== the postlude
 
 // ---- build settings: what a struct may say about how it is made, never what it means, each
 // a field of its `build` (`App: { …, build: { memoize: Recompute } }`), written beside the
-// definition or later, as a profiler would (`App: { build: { memoize: Memoize } };`). Left
-// alone, a setting is its whole set, and the postlude's pass for it chooses.
+// definition or later, as a profiler would, in the program's tuning file
+// (`App.build.memoize: Memoize;`). Left alone, a setting is its whole set, and the
+// postlude's pass for it chooses.
 
 /// A struct's fields, each kept once worked out, until a given it reads changes.
 Memoize: id;

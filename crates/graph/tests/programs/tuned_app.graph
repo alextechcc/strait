@@ -1,0 +1,4 @@
+//! A program that says what it means, and nothing of how it is made: its tuning file
+//! (`tuned_app_tuning.graph`) says that, read with it as one file.
+App: { n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m,
+       big: total > 10, label: f"{n} items", all: xs.sum };

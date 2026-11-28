@@ -329,6 +329,7 @@ pub(crate) fn compile_program(
         items,
         doc: program.doc.clone(),
         silences: program.silences.clone(),
+        parts: program.parts.clone(),
     };
     let bp = super::compile_parsed(&stripped, None, Files::Read, false, |ev| {
         ev.note_exports(&export_lines);
@@ -447,8 +448,8 @@ fn postlude_value(ev: &mut Ev, expr: &str) -> Result<V, Error> {
 /// Whether the program's own struct `name` writes a field `build` (its names only: none of its
 /// values is worked out).
 fn writes_build(ev: &mut Ev, name: &str) -> bool {
-    let own = ev.defs[..ev.n_user].iter().any(|d| !d.lib && d.scope == 0 && d.name == name);
-    let Some(i) = ev.by_name.get(name).copied().filter(|_| own) else { return false };
+    // a name of the program: its own, or one of a file it includes (a field of `main`)
+    let Some(i) = ev.by_name.get(name).copied().filter(|i| *i < ev.n_user && !ev.defs[*i].lib) else { return false };
     let saved = ev.save();
     let r = ev.name_value(i);
     ev.restore(saved);
@@ -456,7 +457,7 @@ fn writes_build(ev: &mut Ev, name: &str) -> bool {
 }
 
 /// The implementation properties the postlude names (`postlude.properties`).
-fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
+pub(crate) fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
     let v = postlude_value(ev, "postlude.properties")?;
     let mut out = Vec::new();
     for m in ev.list_items(&v, Span::call_site())?.unwrap_or_default() {
@@ -471,8 +472,7 @@ fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
 /// (`postlude.keeping`, `graphlang.graph`): the generator obeys it.
 fn postlude_keeping(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Keeping, Error> {
     // the struct's settings, its `build`, as the program's `main` holds it; a struct that
-    // writes none (or one of an included file, not a field of `main`) leaves every choice
-    // to the pass
+    // writes none leaves every choice to the pass
     let build = if writes_build(ev, name) { format!("main.{name}.build") } else { "{}".to_string() };
     let v = postlude_value(ev, &format!("(postlude.keeping: {{ build: {build} }}).value"))?;
     let V::Struct(sv) = &v else {

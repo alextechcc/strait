@@ -181,6 +181,64 @@ App: { build: { memoize: Memoize } };  // later, by hand or by a profiler
 
 `build` is said to the compiler: it is not an output, and Rust has no getter for it.
 
+### A tuning file
+
+How a program is made can be said apart from what it means, in a file of its own: its
+**tuning file**, written by hand or by a profiler. The root file reads the program as two
+files, `include ["main.graph", "tuning.graph"] as main;` ([The prelude](../library/prelude.md)):
+`main.graph` is the program being compiled, and `tuning.graph` is read as more statements of
+it, so what it says about `App` is a piece of the program's own `App`, as a statement in the
+program's file would be ([Saying it in pieces](../names/saying-it-in-pieces.md)).
+
+```graph
+// app.graph: what the program means
+App: { n: Int32, m: Int32, double: n * 2, total: double + m, label: f"{n} items" };
+export App;
+```
+
+```graph
+// app.tuning.graph: how it is made
+App.build.memoize: Recompute;   // cheap, read often: no cells
+```
+
+Where the tuning file is, the host says: `cargo graph lint --tuning app.tuning.graph
+app.graph` (and `expand`, `dot`, `repl`, `run`); in a notebook, the tab named `tuning.graph`.
+A host told of none reads none. `graph!` is given only its tokens, so it lists the files
+itself: `include ["app.graph", "app.tuning.graph"];` reads any files as one file, the way the
+root reads the program.
+
+A tuning file only adds pieces: it narrows, it never replaces. One that says otherwise than
+the program does not build, and the error names both files:
+
+```graph
+// app.graph
+App: { n: Int32, build: { memoize: Memoize } };
+```
+
+```graph
+// tuning.graph
+App.build.memoize: Recompute;
+```
+
+```text
+error[E-NEVER]: the condition `App.build.memoize: Recompute` does not hold: `App.build.memoize` is `Memoize`, but it needs to be in the set `Recompute`
+ --> app.graph:2:1
+  |
+2 | App: { n: Int32, build: { memoize: Memoize } };
+  | ^^^
+  = because: at line 2 of `tuning.graph`, read as part of the program: `App.build.memoize: Recompute;`
+```
+
+Being more of the program, a tuning file may narrow anything. A setting changes only how the
+program is made; anything else may change what it means, so that is warned about
+(`W-TUNING-MEANING`; the settings are the fields the postlude names, `postlude.properties`).
+Where it is meant, `// silence: W-TUNING-MEANING` at the end of the line says so.
+
+```graph
+App: { n: Int32, m: Int32, total: n + m };
+App.m: 3;   // in the tuning file: W-TUNING-MEANING
+```
+
 Values known when the program is compiled are worked out then: by this compiler, or by
 Rust `const` code it writes, which Rust runs in a `const {}` block. Which of the two is
 the compiler's choice; the answer is the same.

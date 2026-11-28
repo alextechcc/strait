@@ -688,6 +688,7 @@ impl Repl {
             items: items.clone(),
             doc: None,
             silences: Vec::new(),
+            parts: Vec::new(),
         };
         let expanded =
             graph_compiler::book::include::expand_in(&program, self.dir.as_deref(), self.files)
@@ -1204,6 +1205,7 @@ pub fn expand_text(program: &str, files: Files) -> Result<proc_macro2::TokenStre
         Files::Read => (0, 0),
         Files::Refused => (1, 0),
         Files::Given(fs) => (2, fs.as_ptr() as usize),
+        Files::ReadWith(ps) => (3, ps.as_ptr() as usize),
     };
     let key = (fk.0, fk.1, program.to_string());
     if let Some(out) = EXPANSIONS.with(|e| {

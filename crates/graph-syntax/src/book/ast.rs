@@ -27,6 +27,25 @@ pub struct Program {
     /// The `// silence: W-…` comments of its text and of the files it includes (book: When a
     /// program does not build, "Silencing a warning").
     pub silences: Vec<Silence>,
+    /// The files read as more statements of this program's own file (the root's
+    /// `include ["main.graph", "tuning.graph"] as main;`: the program's tuning file), once
+    /// `include` has read them (their statements are then among `items`).
+    pub parts: Vec<ProgramPart>,
+}
+
+/// A file read as more statements of the program's own file: the root names it after
+/// `"main.graph"` (`include ["main.graph", "tuning.graph"] as main;`), and the host says
+/// where it is (`include::Files`).
+#[derive(Debug, Clone)]
+pub struct ProgramPart {
+    /// Its name in the root (`tuning.graph`).
+    pub name: String,
+    /// Where it was read, as errors name it (`app.tuning.graph`, a tab's name).
+    pub path: String,
+    /// Its text.
+    pub text: std::rc::Rc<str>,
+    /// A place in its text (its first token), which joins every other place of that text.
+    pub place: Span,
 }
 
 /// A `// silence: W-…` comment: the warnings the compiler is not to give for the line it
@@ -116,6 +135,10 @@ pub struct Include {
     /// The file name, as the text between the quotes says it.
     pub file: String,
     pub file_span: Span,
+    /// The further files of `include ["a.graph", "b.graph"];`, read with the first as one
+    /// file: their statements are statements of one file, so those about one name are pieces
+    /// of one definition.
+    pub more: Vec<(String, Span)>,
     /// `as name`: the file's statements become one struct of that name.
     pub as_name: Option<Name>,
     pub span: Span,

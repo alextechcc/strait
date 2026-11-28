@@ -14,6 +14,11 @@
 //!                                    writes the program each notebook stands for beside it
 //!                                    (`x.notebook` gives `x.graph`)
 //!
+//! `--tuning <file>`, with `lint`, `dot`, `expand`, `repl` or `run`, names the program's
+//! tuning file: the root reads it as more statements of the program (its `tuning.graph`:
+//! `include ["main.graph", "tuning.graph"] as main;`), so its `App.build.memoize: Memoize;`
+//! narrows the program's own `App`.
+//!
 //! A `.rs` file is searched for `graph! { … }`; a notebook (`.notebook`,
 //! `graph_syntax::notebook`) is the program it stands for; any other file is one program. All
 //! are read in the book's notation.
@@ -48,7 +53,22 @@ fn units(ts: TokenStream, out: &mut Vec<TokenStream>) {
     }
 }
 
-fn repl(files: &[String]) {
+/// The files a program reads: those on disk, with the program's `tuning.graph` at the path
+/// `--tuning` names (taken out of `args`), when it names one.
+fn files_of(args: &mut Vec<String>) -> Option<graph_compiler::book::include::Files> {
+    let at = args.iter().position(|a| a == "--tuning")?;
+    if at + 1 >= args.len() {
+        eprintln!("`--tuning` is followed by the tuning file");
+        std::process::exit(2);
+    }
+    let path = args.remove(at + 1);
+    args.remove(at);
+    let parts: &'static [(&'static str, &'static str)] =
+        Box::leak(vec![("tuning.graph", &*Box::leak(path.into_boxed_str()))].into_boxed_slice());
+    Some(graph_compiler::book::include::Files::ReadWith(parts))
+}
+
+fn repl(files: &[String], tuning: Option<graph_compiler::book::include::Files>) {
     use std::io::{BufRead, IsTerminal};
     let mut texts = Vec::new();
     for f in files {
@@ -68,10 +88,10 @@ fn repl(files: &[String]) {
     let mut r = match graph_repl::repl::Repl::with_files_at(
         &texts,
         // `include` reads files only when files were named on the command line
-        if files.is_empty() {
-            graph_repl::repl::Files::Refused
-        } else {
-            graph_repl::repl::Files::Read
+        match tuning {
+            Some(t) => t,
+            None if files.is_empty() => graph_repl::repl::Files::Refused,
+            None => graph_repl::repl::Files::Read,
         },
         dir,
     ) {
@@ -250,19 +270,20 @@ fn main() {
     if args.first().map(|a| a == "graph").unwrap_or(false) {
         args.remove(0);
     }
+    let tuning = files_of(&mut args);
     let Some(cmd) = args.first().cloned() else {
-        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program> <file>...");
+        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program> [--tuning <file>] <file>...");
         std::process::exit(2);
     };
     if cmd == "repl" {
-        repl(&args[1..]);
+        repl(&args[1..], tuning);
         return;
     }
     if cmd == "fmt" {
         std::process::exit(fmt(&args[1..]));
     }
     if cmd == "run" {
-        std::process::exit(run::run(&args[1..]));
+        std::process::exit(run::run(&args[1..], tuning.unwrap_or(graph_compiler::book::include::Files::Read)));
     }
     if cmd == "program" {
         std::process::exit(programs(&args[1..]));
@@ -313,7 +334,10 @@ fn main() {
         };
         let show = |d: &graph_compiler::Error| d.render(Some(file), Some(&text));
         for u in sources {
-            let r = u.relative_to(dir.clone()).lower();
+            let r = u
+                .relative_to(dir.clone())
+                .files(tuning.unwrap_or(graph_compiler::book::include::Files::Read))
+                .lower();
             match r {
                 Err(d) => {
                     println!("{}", show(&d));

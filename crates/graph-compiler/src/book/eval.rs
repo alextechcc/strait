@@ -175,6 +175,12 @@ pub struct Ev {
     /// A place in each scope's file (its first statement): an error met in another file is
     /// told at the program's own place that led there (`in_own_text`).
     pub scope_places: HashMap<usize, Span>,
+    /// A place in each included file's text and how an error names that file (a file of
+    /// `include ["a.graph", "b.graph"]` other than the first is in the scope of the first).
+    pub file_places: Vec<(Span, String)>,
+    /// The files read as more statements of the program's own file (`tuning.graph`; the
+    /// root's `include ["main.graph", "tuning.graph"] as main;`).
+    pub parts: Vec<ast::ProgramPart>,
     /// The `include` statement that made each included file's scope (the first, when the
     /// file is included again).
     pub scope_includes: HashMap<usize, Span>,
@@ -443,6 +449,8 @@ impl Ev {
             scope_modules: vec![None],
             scope_texts: vec![None],
             scope_places: HashMap::new(),
+            file_places: Vec::new(),
+            parts: program.parts.clone(),
             scope_includes: HashMap::new(),
             scope_envs: vec![],
             cond_scopes: vec![],
@@ -591,8 +599,20 @@ impl Ev {
                     while self.scope_texts.len() <= k {
                         self.scope_texts.push(None);
                     }
-                    if sc.text.is_some() {
-                        self.scope_texts[k] = sc.text.clone();
+                    if let Some(t) = &sc.text {
+                        // a further file of `include [a, b]` is more of the same scope: its
+                        // text after the first's
+                        self.scope_texts[k] = Some(match &self.scope_texts[k] {
+                            Some(first) => format!("{first}\n{t}").into(),
+                            None => t.clone(),
+                        });
+                        let first = sc.items.iter().find_map(|i| match i {
+                            ast::Item::Statement(s) => Some(s.span),
+                            _ => None,
+                        });
+                        if let (Some(at), Some(m)) = (first, &sc.module) {
+                            self.file_places.push((at, format!("the included file `{m}`")));
+                        }
                     }
                     while self.scope_names.len() <= k {
                         let n = self.scope_names.len();
@@ -754,13 +774,17 @@ impl Ev {
         Ok(())
     }
 
-    /// The library's name for the program (`include "main.graph" as name;`): a struct of a
-    /// field for each name the program's own file defines, each the program's value of it.
+    /// The library's name for the program (`include ["main.graph", "tuning.graph"] as name;`):
+    /// a struct of a field for each name of the program (those its own file and its parts
+    /// define, and those of the files it includes), each the program's value of it.
     fn load_main(&mut self, name: &str) -> R<()> {
-        let mut names: Vec<String> = self.defs[..self.n_user]
+        // the names the program's own file writes, and those it sees from the files it
+        // includes (`include "app.graph";` makes them names of the program)
+        let mut names: Vec<String> = self
+            .by_name
             .iter()
-            .filter(|d| !d.lib && d.scope == 0)
-            .map(|d| d.name.clone())
+            .filter(|(_, i)| **i < self.n_user && !self.defs[**i].lib)
+            .map(|(n, _)| n.clone())
             .collect();
         names.sort();
         names.dedup();
@@ -1862,6 +1886,27 @@ impl Ev {
         }
     }
 
+    /// How an error names the file a place is in, when it is a part of the program
+    /// (`tuning.graph`) or a file of an included list: `None` for the program's own text, the
+    /// library, or a file found by its scope.
+    pub(crate) fn file_of(&self, at: Span) -> Option<String> {
+        if let Some(p) = self.part_of(at) {
+            return Some(format!("`{}`, read as part of the program", p.path));
+        }
+        self.file_places.iter().find(|(p, _)| p.join(at).is_some()).map(|(_, n)| n.clone())
+    }
+
+    /// The part of the program (`tuning.graph`) whose text a place is in.
+    pub(crate) fn part_of(&self, at: Span) -> Option<&ast::ProgramPart> {
+        let r = at.byte_range();
+        if r.start == 0 && r.end == 0 || graph_syntax::in_macro() {
+            return None;
+        }
+        self.parts
+            .iter()
+            .find(|p| p.place.byte_range().end > 0 && p.place.join(at).is_some())
+    }
+
     /// An error met in another file (the library, an included file) while working out the
     /// program's expression at `here`: told at `here`, the innermost place of the program that
     /// led there, with where it was met as one more step of why. Its line is a line of that
@@ -1872,12 +1917,15 @@ impl Ev {
         }
         let at = err.at;
         let file = self
-            .scope_places
-            .iter()
-            .find(|(k, place)| **k != 0 && place.join(at).is_some())
-            .map(|(k, _)| match self.scope_modules.get(*k).cloned().flatten() {
-                Some(m) => format!("the included file `{m}`"),
-                None => "an included file".to_string(),
+            .file_of(at)
+            .or_else(|| {
+                self.scope_places
+                    .iter()
+                    .find(|(k, place)| **k != 0 && place.join(at).is_some())
+                    .map(|(k, _)| match self.scope_modules.get(*k).cloned().flatten() {
+                        Some(m) => format!("the included file `{m}`"),
+                        None => "an included file".to_string(),
+                    })
             })
             .unwrap_or_else(|| "the library".to_string());
         err.because.push(format!("met at line {} of {file}, while working this out", err.line()));

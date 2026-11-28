@@ -51,10 +51,13 @@ A path at the top of a file narrows its names as braces do: `Report.build.memoiz
 is `Report: { build: { memoize: Memoize } };` (decided by the designer; it lands with the
 branch `top-conditions`, being built now). Until then, the braces form says the same.
 
-How the tuning file reaches the program's definitions is question 113: recommended, the root
-reads `tuning.graph` as more statements of the program's own file, so its statements about
-`Report` are pieces of `Report`. Built so far: `memoize` (section 5), said in the program's
-file.
+How the tuning file reaches the program's definitions is question 113, **built**: the root
+reads the program as two files, `include ["main.graph", "tuning.graph"] as main;`, so the
+statements of `tuning.graph` are more statements of the program's own file and those about
+`Report` are pieces of `Report`. The host says where `tuning.graph` is (`cargo graph
+--tuning <file>`, a notebook's tab of that name); `graph!` lists its files itself,
+`include ["app.graph", "app.tuning.graph"];`. A tuning file that narrows anything but a
+setting is warned about (`W-TUNING-MEANING`). Built so far: `memoize` (section 5).
 
 Words used below:
 

@@ -20,6 +20,7 @@ pub const WARNINGS: &[(&str, &str)] = &[
     ("W-READS-ITSELF", "a field that reads itself"),
     ("W-RUST-NAME", "a Rust item named otherwise than the program's name"),
     ("W-SILENCE-UNUSED", "a `// silence:` comment that silences nothing"),
+    ("W-TUNING-MEANING", "a tuning file that narrows something other than a struct's `build` settings"),
     ("W-UNUSED", "a field added with `:` that nothing reads"),
 ];
 

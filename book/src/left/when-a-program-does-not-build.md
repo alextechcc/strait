@@ -134,6 +134,7 @@ mistake. `cargo graph lint` and `graph!` print them after the errors, in the sam
 | `W-READS-ITSELF` | a field that reads itself | below |
 | `W-RUST-NAME` | a Rust item named otherwise than its name in the program, since that name is taken | the Rust `graph!` writes |
 | `W-SILENCE-UNUSED` | a `// silence:` comment that silences nothing | [below](#silencing-a-warning) |
+| `W-TUNING-MEANING` | a statement of the program's tuning file that narrows something other than a setting (`build`) | [A tuning file](../rust/what-the-compiler-makes.md#a-tuning-file) |
 | `W-UNUSED` | a field added with `:` that nothing reads | below |
 
 **A field added that nothing reads** (`W-UNUSED`). A field added on the right of `:` to a

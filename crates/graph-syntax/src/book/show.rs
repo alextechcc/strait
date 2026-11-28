@@ -202,7 +202,15 @@ impl Display for Item {
         match self {
             Item::Statement(s) => write!(f, "{s};"),
             Item::Include(i) => {
-                write!(f, "include {:?}", i.file)?;
+                if i.more.is_empty() {
+                    write!(f, "include {:?}", i.file)?;
+                } else {
+                    write!(f, "include [{:?}", i.file)?;
+                    for (m, _) in &i.more {
+                        write!(f, ", {m:?}")?;
+                    }
+                    f.write_char(']')?;
+                }
                 if let Some(n) = &i.as_name {
                     write!(f, " as {}", n.name)?;
                 }

@@ -147,3 +147,25 @@ fn an_example_opens_a_tab_for_each_file_it_includes() {
         assert_eq!(x["error"], false, "{x}");
     }
 }
+
+/// The tab named `tuning.graph` is the program's tuning file (book, "A tuning file"): the
+/// root reads it as more statements of the program, so it narrows the cells' own `App`.
+#[test]
+fn the_tab_named_tuning_graph_is_the_programs_tuning_file() {
+    let app = App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"));
+    let mut sid = None;
+    let cells = json!([
+        { "id": "a", "code": "App: { n: Int32, double: n * 2 };" },
+        { "id": "b", "code": "App.build.memoize" },
+        { "id": "c", "code": "(App: { n: 4 }).double" },
+    ]);
+    let tabs = json!([
+        { "name": "tuning.graph", "cells": [{ "id": "t1", "code": "App.build.memoize: Recompute;" }] },
+    ]);
+    let r = notebook(&app, &mut sid, cells.clone(), tabs);
+    assert_eq!(out(&r, "b"), "Recompute", "{r}");
+    assert_eq!(out(&r, "c"), "8", "{r}");
+    // with no such tab, `App` writes no `build`
+    let r = notebook(&app, &mut sid, cells, json!([]));
+    assert!(out(&r, "b").contains("error"), "{r}");
+}

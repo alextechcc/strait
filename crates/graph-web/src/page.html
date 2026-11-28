@@ -1783,7 +1783,7 @@ function openTab(k) {
 }
 const fileName = n => /^[A-Za-z0-9_.-]{1,58}\.graph$/.test(n);
 function askName(now) {
-  const n = (prompt("The file's name (a cell includes it as include \"name.graph\";)", now || "my.graph") || "").trim();
+  const n = (prompt("The file's name (a cell includes it as include \"name.graph\"; a tab named tuning.graph is the program's tuning file, read as more of it)", now || "my.graph") || "").trim();
   if (!n || n === now) return null;
   if (!fileName(n)) { alert("A file's name is letters, digits, _ - and ., ending .graph"); return null; }
   if (tabs.some(t => t.name === n)) { alert("There is a file " + n + " already"); return null; }

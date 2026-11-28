@@ -3409,3 +3409,41 @@ Measured with the caps of `CLAUDE.md` (`-j 2`, 3 GB), wall clock:
 
 What keeps the fast tier above ten seconds at two threads is the evaluator's ordinary work,
 spread over 1700 tests (a median test of the sections takes 4 ms, html.graph's take 0.3 s).
+
+## 2026-11-27 — A program's tuning file (branch `tuning-file`, OPEN_QUESTIONS 113)
+
+Decided (c) by the designer: the root reads a tuning file as more statements of the program.
+
+- **The root says it, as data.** `graphlang.graph` reads the program as two files read as
+  one: `include ["main.graph", "tuning.graph"] as main;`. `main.graph` is the program a host
+  compiles; `tuning.graph` is read as more statements of the program's own file, so
+  `App.build.memoize: Memoize;` there is a piece of the program's `App` (scope 0, no new
+  scope rule). Nothing depends on how a name is spelt: the root names its files, and a host
+  says where the file the root calls `tuning.graph` is.
+- **`include [a, b]` is general.** Any program may read files as one file: `include
+  ["shapes.graph", "shapes.tuning.graph"];` (one scope; with `as`, one struct). Parser:
+  `Include::more`; `include.rs` reads each file into a `Scope` of one id. `main` now holds
+  the names the program sees from its plain includes too (and `writes_build` reads them), so
+  a struct of an included file obeys its `build` (it was ignored before).
+- **Where each host finds it.** `include::Files::part`: `Files::Given` (the web notebook's
+  tabs, tests) is the given file of that name, so a notebook's tab named `tuning.graph` is
+  its tuning file (the tab prompt says so); `Files::ReadWith(&[("tuning.graph", path)])` is
+  what `cargo graph --tuning <file>` passes (`lint`, `dot`, `expand`, `repl`, `run`);
+  `Files::Read` and `Refused` read none. `graph!` is given only tokens, so it lists its files
+  itself (`include ["app.graph", "app.tuning.graph"];`). `expand_in` adds the parts once
+  (`add_parts`; `Program::parts` notes each file, its path and text).
+- **Only pieces.** A tuning file narrows; a contradiction is `E-NEVER`, told at the program's
+  definition with `because: at line N of `tuning.graph`, read as part of the program: …`;
+  any error or warning placed in a part is told so (`tell_in_part`: at the program's own
+  definition of the name the statement is about, the part's line as a step of why).
+- **`W-TUNING-MEANING`.** A tuning file may narrow anything (it is more of the program), but a
+  statement that narrows something other than the settings the postlude names
+  (`postlude.properties`, `["build"]`) is warned about: it may change what the program means.
+  Silenced with `// silence: W-TUNING-MEANING` on its line of the tuning file.
+- Tests: `graph-compiler/tests/sections/tuning.rs` (narrowing, no file read without a host's
+  word, the contradiction naming both files, errors in the part, the lint and its silence,
+  `include [a, b]` plain and `as`), `graph/tests/all/tuning.rs` (the cells the generator
+  writes per tuning; `graph!` with a list; tuned and untuned Rust and the evaluator agreeing
+  as inputs change), `graph-web/tests/all/tabs.rs` (the `tuning.graph` tab), `cargo-graph`
+  (`--tuning`). Book: What the compiler makes ("A tuning file"), Files and Rust items
+  (`include [a, b]`), The prelude (the root's line).

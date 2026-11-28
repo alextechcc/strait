@@ -127,6 +127,7 @@ pub(crate) fn compile_parsed_checking(
             .collect(),
         doc: program.doc,
         silences: program.silences,
+        parts: program.parts,
     };
     let mut ev = Ev::new(program)?;
     ev.silences = program.silences.clone();
@@ -154,14 +155,129 @@ pub(crate) fn compile_parsed_checking(
                 e.fix = w.fix.clone();
             }
         }
+        tell_in_part(&ev, &mut e);
         e
     });
     r?;
+    if checks == Checks::All && !ev.parts.is_empty() {
+        tuning_lint(&mut ev, &program.items);
+    }
     Ok(BookProgram {
         ev: RefCell::new(ev),
         source: String::new(),
         asked: RefCell::new(Default::default()),
     })
+}
+
+/// An error or warning whose place is in a part of the program (`tuning.graph`, the root's
+/// `include ["main.graph", "tuning.graph"] as main;`) told where the program's own text shows
+/// it: at the program's own definition of the name its statement is about (`App` of
+/// `App.build.memoize: Memoize;`), or with no place when the program writes none. Where it is
+/// written is one more step of why, naming the file.
+pub(crate) fn tell_in_part(ev: &Ev, e: &mut Error) {
+    let Some(part) = ev.part_of(e.at) else { return };
+    let line = e.line();
+    let text = part.text.lines().nth(line.saturating_sub(1)).unwrap_or("").trim();
+    e.because.push(format!("at line {line} of `{}`, read as part of the program: `{text}`", part.path));
+    let about = part_statement_name(ev, e.at);
+    e.at = about.and_then(|n| own_definition(ev, &n)).unwrap_or_else(proc_macro2::Span::call_site);
+    e.fix = None;
+}
+
+/// The name the statement of a part holding `at` is about: the name it defines, or the one
+/// its condition's path starts at.
+fn part_statement_name(ev: &Ev, at: proc_macro2::Span) -> Option<String> {
+    let about = |s: &graph_syntax::book::Statement| -> Option<String> {
+        if let Some((root, _)) = s.condition_path() {
+            return Some(root.name.clone());
+        }
+        s.left.as_name().map(|n| n.name.clone())
+    };
+    for c in &ev.conds {
+        if within(at, c.span) {
+            return about(c);
+        }
+    }
+    for d in &ev.defs[..ev.n_user] {
+        for src in &d.sources {
+            let (eval::Source::Stmt(s) | eval::Source::Pat(s)) = src;
+            if within(at, s.span) {
+                return about(s).or_else(|| Some(d.name.clone()));
+            }
+        }
+    }
+    None
+}
+
+/// Where the program's own text defines `name` (the name, in its first statement there).
+fn own_definition(ev: &Ev, name: &str) -> Option<proc_macro2::Span> {
+    let i = *ev.by_name.get(name)?;
+    ev.defs[i].sources.iter().find_map(|src| match src {
+        eval::Source::Stmt(s) if ev.in_own_text(s.span) => {
+            Some(s.left.as_name().map(|n| n.span).unwrap_or(s.span))
+        }
+        _ => None,
+    })
+}
+
+/// `W-TUNING-MEANING`: a statement of a part of the program (`tuning.graph`) that narrows
+/// something other than the settings the postlude names (`postlude.properties`: a struct's
+/// `build`). A part is more of the program, so it may narrow anything; but a tuning file is
+/// read as saying how the program is made, and narrowing anything else may change what it
+/// means.
+fn tuning_lint(ev: &mut Ev, items: &[graph_syntax::book::Item]) {
+    use graph_syntax::book as ast;
+    let Ok(settings) = lower::postlude_properties(ev) else { return };
+    let is_setting = |n: &str| settings.iter().any(|s| s == n);
+    let mut found = Vec::new();
+    for item in items {
+        let ast::Item::Statement(s) = item else { continue };
+        let Some(part) = ev.part_of(s.span) else { continue };
+        let what = if let Some((root, fields)) = s.condition_path() {
+            // `App.build.memoize: Memoize;` narrows a setting of a name the program writes
+            let program_name = ev.by_name.get(&root.name).is_some_and(|i| *i < ev.n_user);
+            if program_name && is_setting(&fields[0].name) {
+                continue;
+            }
+            let path: Vec<&str> = std::iter::once(root.name.as_str()).chain(fields.iter().map(|f| f.name.as_str())).collect();
+            format!("`{}`", path.join("."))
+        } else if let ast::Left::Condition(_) = &s.left {
+            // a condition that is not a path only checks: it narrows nothing
+            continue;
+        } else {
+            let Some(n) = s.left.as_name() else {
+                found.push((s.span, part.path.clone(), format!("`{}`", s.left)));
+                continue;
+            };
+            // `App: { build: { … } };` gives settings only
+            let only_settings = match &s.right.kind {
+                ast::ExprKind::Struct { entries } => entries.iter().all(|e| match e {
+                    ast::Entry::Statement(f) => f.left.as_name().is_some_and(|f| is_setting(&f.name)),
+                    _ => false,
+                }),
+                _ => false,
+            };
+            let program_name = ev.by_name.get(&n.name).is_some_and(|i| *i < ev.n_user)
+                && own_definition(ev, &n.name).is_some();
+            if only_settings && program_name {
+                continue;
+            }
+            format!("`{}`", n.name)
+        };
+        found.push((s.span, part.path.clone(), what));
+    }
+    let names = settings.iter().map(|s| format!("`{s}`")).collect::<Vec<_>>().join(", ");
+    for (at, path, what) in found {
+        ev.warnings.push(
+            Error::new(
+                "W-TUNING-MEANING",
+                at,
+                format!("`{path}` narrows {what}, which is not a setting of how the program is made: it may change what the program means"),
+            )
+            .with_because(format!("a tuning file is read as more of the program, so it may narrow anything; the settings, which change only how it is made, are the fields the postlude names ({names}, `postlude.properties`)"))
+            .with_help(format!("narrow a setting (`App.build.memoize: Memoize;`), move this to the program's own file, or write `// silence: W-TUNING-MEANING` at the end of the line")),
+        );
+    }
 }
 
 /// Whether the place `inner` is inside `outer`, in the same text.
@@ -916,7 +1032,12 @@ impl BookProgram {
             .collect();
         never.sort_by_key(|w| (w.line(), w.column()));
         out.extend(never.into_iter().cloned());
-        silence::silenced(out, &ev.silences)
+        let mut out = silence::silenced(out, &ev.silences);
+        // a warning about a line of `tuning.graph` is told where the program's text shows it
+        for w in &mut out {
+            tell_in_part(&ev, w);
+        }
+        out
     }
 
     /// The warnings whose place is in the program's own text (not in a file it includes, nor

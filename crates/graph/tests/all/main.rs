@@ -47,3 +47,4 @@ mod unique_rust;
 mod units;
 mod worked_examples_rust;
 mod optimizer;
+mod tuning;

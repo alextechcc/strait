@@ -9,6 +9,11 @@
   to an included definition; to extend one, make a new name: `MyQuantity: Quantity: { … }`.
 - `include "file" as geo;` makes the file's statements one struct named `geo`, so
   `geo.area` is its `area`. Its braces do not see the including file's names either.
+- `include ["shapes.graph", "shapes.tuning.graph"];` reads the files as one file: one scope
+  (or, with `as`, one struct) holding the statements of all of them, so statements about one
+  name in any of them are pieces of one definition. This is how a file is given its tuning
+  file ([A tuning file](what-the-compiler-makes.md#a-tuning-file)), and how the root reads
+  the program with its own.
 - `extern name: fn (A, B) => C = rust::path;` names a Rust function. In the language it
   is a struct with one field to give, `of`, and one to read, `value`:
   `(name: { of: [a, b] }).value`.

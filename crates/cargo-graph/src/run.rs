@@ -35,7 +35,7 @@ struct Host {
     timers: Vec<Sent>,
 }
 
-pub fn run(args: &[String]) -> i32 {
+pub fn run(args: &[String], files: Files) -> i32 {
     let [file] = args else {
         eprintln!("usage: cargo graph run <file>");
         return 2;
@@ -48,7 +48,7 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     let dir = Path::new(file).parent().map(Path::to_path_buf);
-    let (app, first) = match App::with_files(&source, dir.clone(), Files::Read) {
+    let (app, first) = match App::with_files(&source, dir.clone(), files) {
         Ok(x) => x,
         Err(e) => {
             eprintln!("{e}");
