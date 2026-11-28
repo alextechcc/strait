@@ -1,9 +1,12 @@
 //! How long a program on events takes to start and to handle each event, and the memory it
 //! holds after each: `cargo run --release -p graph-html --example ev_bench -- <program> <n>`,
-//! `<program>` one of `counter`, `todos`, `todomvc`. Each event is handed in as a host does
-//! (the web REPL: the event, then the page as HTML and the log).
+//! `<program>` one of `counter` (two counters on a page, `crates/graph/examples/state/
+//! counter.graph`), `thermostat` (`examples/events/07_thermostat.graph`) or `todomvc`
+//! (`crates/graph-web/examples/todomvc.graph`: five todos added, then clicks on the first
+//! row's box). Each event is handed in as a host does (the event as the browser reports it or
+//! as Rust writes it, then the page as HTML). `-q` prints every tenth event only.
 
-use graph_html::run::{Out, Running};
+use graph_html::run::{path_of, BrowserEvent, Out, Running};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -14,86 +17,96 @@ fn resident_mb() -> f64 {
         .map_or(0.0, |pages| (pages * 4096) as f64 / 1e6)
 }
 
+fn peak_mb() -> f64 {
+    let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    s.lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<f64>().ok())
+        .map_or(0.0, |kb| kb / 1e3)
+}
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The program, and the `i`-th event handed in.
-fn program(which: &str) -> (PathBuf, Box<dyn Fn(usize) -> String>) {
+/// The key of the first row of TodoMVC's list on the page `html`.
+fn first_row(html: &str) -> Option<String> {
+    let list = &html[html.find("id=\"todo-list\"")?..];
+    let li = list.split("<li ").nth(1)?;
+    Some(li.split("data-key=\"").nth(1)?.split('"').next()?.to_string())
+}
+
+/// Hands in the `i`-th event of the program `which`; gives what it was and what it caused.
+fn step(which: &str, run: &mut Running, i: usize) -> (String, Vec<Out>) {
     match which {
-        "counter" => (
-            root().join("crates/graph/examples/state/counter.graph"),
-            Box::new(|i| match i % 5 {
-                4 => "Reset: { to: apples }".into(),
-                k if k % 2 == 0 => "Inc: { to: apples }".into(),
-                _ => "Inc: { to: pears }".into(),
-            }),
-        ),
-        "todos" => (
-            root().join("crates/graph/examples/state/todos.graph"),
-            // add one, toggle it, delete it: the rows deleted stay (they are things)
-            Box::new(|i| {
-                let n = i / 3;
-                match i % 3 {
-                    0 => format!("Add: {{ to: todos, value: \"todo {n}\" }}"),
-                    1 => format!("Toggle: {{ to: todos.rows.at[{n}] }}"),
-                    _ => format!("Delete: {{ to: todos.rows.at[{n}] }}"),
-                }
-            }),
-        ),
-        "todomvc" => (
-            root().join("crates/graph-web/examples/todomvc.graph"),
-            // two added, the first toggled, then both destroyed: the list stays short
-            Box::new(|i| {
-                // (a todo's number is the number of the step that added it: each event here
-                // is a step)
-                let k = i / 5;
-                let (a, b) = (5 * k + 1, 5 * k + 2);
-                match i % 5 {
-                    0 => format!("NewTodo: {{ to: todomvc, value: \"todo {a}\" }}"),
-                    1 => format!("NewTodo: {{ to: todomvc, value: \"todo {b}\" }}"),
-                    2 => format!("Toggle: {{ to: todomvc, which: {a} }}"),
-                    3 => format!("Destroy: {{ to: todomvc, which: {a} }}"),
-                    _ => format!("Destroy: {{ to: todomvc, which: {b} }}"),
-                }
-            }),
-        ),
-        other => panic!("no program `{other}`: counter, todos or todomvc"),
+        "counter" => {
+            let e = if i % 2 == 0 { "Inc: { to: apples }" } else { "Inc: { to: pears }" };
+            (e.to_string(), run.handle(e).unwrap_or_else(|err| panic!("event {i} `{e}`: {err}")))
+        }
+        "thermostat" => {
+            let e = match i % 3 {
+                0 => "Reading: { to: hall, celsius: 31f64 }",
+                1 => "Reading: { to: hall, celsius: 19f64 }",
+                _ => "SetTarget: { to: hall, celsius: 22f64 }",
+            };
+            (e.to_string(), run.handle(e).unwrap_or_else(|err| panic!("event {i} `{e}`: {err}")))
+        }
+        "todomvc" => {
+            let html = run.page_html("page").unwrap_or_else(|e| panic!("{e}"));
+            let e = if i < 5 {
+                let at = path_of(&html, &["new"]).expect("the entry");
+                BrowserEvent { at, name: "submit".into(), value: Some(format!("todo {i}")), time_ms: None }
+            } else {
+                let key = first_row(&html).expect("a row");
+                let at = path_of(&html, &[&key, "done"]).expect("the first row's box");
+                BrowserEvent::click(at)
+            };
+            run.interact("page", &e).unwrap_or_else(|err| panic!("event {i}: {err}"))
+        }
+        other => panic!("no program `{other}`: counter, thermostat or todomvc"),
     }
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let which = args.get(1).map(String::as_str).unwrap_or("counter");
+    let which = args.get(1).map(String::as_str).unwrap_or("counter").to_string();
     let n: usize = args.get(2).and_then(|a| a.parse().ok()).unwrap_or(20);
     let quiet = args.iter().any(|a| a == "-q");
-    let (path, event) = program(which);
+    let path = match which.as_str() {
+        "counter" => root().join("crates/graph/examples/state/counter.graph"),
+        "thermostat" => root().join("examples/events/07_thermostat.graph"),
+        "todomvc" => root().join("crates/graph-web/examples/todomvc.graph"),
+        other => panic!("no program `{other}`: counter, thermostat or todomvc"),
+    };
     let m0 = resident_mb();
     let t = Instant::now();
     let (mut run, first) = Running::from_file(&path).unwrap_or_else(|e| panic!("{e}"));
     let html = run.page_html("page").unwrap_or_else(|e| panic!("{e}"));
-    println!("start: {:.0} ms, {} outs, page {} bytes, rss {:.0} MB (before {:.0} MB)", t.elapsed().as_secs_f64() * 1e3, first.len(), html.len(), resident_mb(), m0);
-    if std::env::var("LOG").is_ok() {
-        for l in run.log() {
-            println!("   | {}", if l.len() > 200 { &l[..200] } else { &l });
-        }
-    }
+    println!(
+        "start: {:.0} ms, {} outs, page {} bytes, rss {:.0} MB (before {:.0} MB)",
+        t.elapsed().as_secs_f64() * 1e3,
+        first.len(),
+        html.len(),
+        resident_mb(),
+        m0
+    );
+    let all = Instant::now();
     let mut times = Vec::new();
+    let mut rss = Vec::new();
     for i in 0..n {
-        let e = event(i);
         let t = Instant::now();
-        let out = run.handle(&e).unwrap_or_else(|err| panic!("event {i} `{e}`: {err}"));
+        let (e, out) = step(&which, &mut run, i);
         let t_handle = t.elapsed().as_secs_f64() * 1e3;
         let html = run.page_html("page").unwrap_or_else(|e| panic!("{e}"));
-        let log = run.log();
         let ms = t.elapsed().as_secs_f64() * 1e3;
         times.push(ms);
+        rss.push(resident_mb());
         let commands: usize = out.iter().map(|o| if let Out::Patch { commands, .. } = o { commands.len() } else { 0 }).sum();
-        if !quiet || i % 20 == 19 || i + 1 == n {
+        if !quiet || i % 10 == 9 || i + 1 == n {
+            let e: String = e.chars().take(45).collect();
             println!(
-                "event {i:>3} {e:<45} {ms:>8.1} ms (handle {t_handle:>8.1}) {commands:>2} commands, page {:>6} B, log {:>4}, rss {:>6.0} MB",
+                "event {i:>3} {e:<45} {ms:>8.1} ms (handle {t_handle:>8.1}) {commands:>2} commands, page {:>6} B, rss {:>6.0} MB",
                 html.len(),
-                log.len(),
                 resident_mb()
             );
         }
@@ -101,12 +114,17 @@ fn main() {
     if !times.is_empty() {
         let mut s = times.clone();
         s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        // (memory per event over the second half: what it grows by once the start is past)
+        let h = n / 2;
+        let per = if n - h > 1 { (rss[n - 1] - rss[h]) / (n - 1 - h) as f64 } else { 0.0 };
         println!(
-            "events: {n}, mean {:.1} ms, median {:.1} ms, max {:.1} ms, rss {:.0} MB",
+            "events: {n}, all {:.2} s, mean {:.1} ms, median {:.1} ms, max {:.1} ms, rss {:.0} MB, peak {:.0} MB, {per:+.2} MB an event (second half)",
+            all.elapsed().as_secs_f64(),
             times.iter().sum::<f64>() / n as f64,
             s[n / 2],
             s[n - 1],
-            resident_mb()
+            resident_mb(),
+            peak_mb()
         );
     }
 }

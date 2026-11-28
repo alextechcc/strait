@@ -481,6 +481,62 @@ impl Ev {
         });
     }
 
+    /// What the kept program holds after a handed-in event, for finding what grows
+    /// (`GRAPH_VOL_REPORT`): the struct values alive, and the size of each cache.
+    pub fn vol_report(&self) -> String {
+        let kept = self.twins.values().filter(|h| matches!(h, super::twins::Held::Kept(..))).count();
+        let walk_items: usize = self.vol.walks.values().flat_map(|ws| ws.iter()).map(|w| w.items.len() + w.made.len()).sum();
+        format!(
+            "VOL round={} alive={} recorded={} twins={} (kept {kept}) walks={} ({walk_items} items) graveyard={} pat_memo={} mentions={} terms={} intern={} prove_memo={} lin_memo={} gtruth={} gfacts={} rat_bounds={} alt_descs={} deferred_maps={} range_walks={} list_fits={} list_views={} rests={} arrays={} alt_sets={} of_gens={} field_why={} fixing={} strict_memo={} open_memo={} rule_refusals={} sym_names={} two_answers={} self_tpls={} record_defs={} lit_free={} float_views={} listed_seen={} arm_memo={} input_terms={} desc_kept={} templates={} tags={} made_tags={} ins_given={} ins_pasts={} ins_waiting={} ins_was_given={}",
+            self.vol.round,
+            self.made.alive(),
+            self.made.recorded(),
+            self.twins.len(),
+            self.vol.walks.len(),
+            self.vol.graveyard.len(),
+            self.pat_memo.len(),
+            self.vol.mentions.borrow().len(),
+            self.cx.terms.len(),
+            self.cx.intern.len(),
+            self.cx.prove_memo.len(),
+            self.cx.lin_memo.borrow().len(),
+            self.cx.gtruth.len(),
+            self.cx.gfacts.len(),
+            self.cx.rat_bounds.len(),
+            self.cx.alt_descs.len(),
+            self.deferred_maps.len(),
+            self.range_walks.len(),
+            self.list_fits.len(),
+            self.list_views.len(),
+            self.rests.len(),
+            self.arrays.len(),
+            self.alt_sets.len(),
+            self.of_gens.len(),
+            self.field_why.len(),
+            self.fixing.len(),
+            self.strict_memo.len(),
+            self.open_memo.len(),
+            self.rule_refusals.len(),
+            self.sym_names.len(),
+            self.two_answers.len(),
+            self.self_tpls.len(),
+            self.record_defs.len(),
+            self.lit_free.borrow().len(),
+            self.float_views.len(),
+            self.listed_seen.len(),
+            self.arm_memo.len(),
+            self.input_terms.len(),
+            self.cx.desc_kept.len(),
+            self.cx.templates.len(),
+            self.cx.tags.len(),
+            self.made_tags.len(),
+            self.ins.as_ref().map_or(0, |i| i.given.values().map(|v| if let V::List(l) = v { l.items.len() } else { 1 }).sum()),
+            self.ins.as_ref().map_or(0, |i| i.pasts.len()),
+            self.ins.as_ref().map_or(0, |i| i.waiting.len()),
+            self.ins.as_ref().map_or(0, |i| i.was_given.len()),
+        )
+    }
+
     /// Where a walk of `items` by the `for` `f` written at `env` starts, and what it has made
     /// by then: from a walk this `for` made before in this place (`Walked`), when what it
     /// walked are the first of `items` and the structs around it are the same values (made of

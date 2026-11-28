@@ -521,6 +521,9 @@ impl App {
                 // what the runtime holds of the program's values: what it gave the inputs
                 let roots: Vec<V> = ev.ins.as_ref().map(|i| i.given.values().cloned().collect()).unwrap_or_default();
                 ev.vol_collect(&roots);
+                if std::env::var("GRAPH_VOL_REPORT").is_ok() {
+                    eprintln!("{}", ev.vol_report());
+                }
             }
         }
         Ok(self.log[start..]
