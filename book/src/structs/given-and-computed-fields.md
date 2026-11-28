@@ -34,7 +34,7 @@ in order, and is the union of what the arms give ([Match](../match/README.md)); 
 
 ```graph
 Note:  { body: Str | None, out: match body { b: Str => b, _ => "" } };
-empty: Note: {};                // empty.out is Str | "": `b` is the `Str` part, `_` gets `None`
+empty: Note: {};  // empty.out is Str | "": `b` is the `Str` part, `_` gets `None`
 milk:  Note: { body: "milk" };  // milk.out is "milk"
 ```
 

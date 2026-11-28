@@ -66,12 +66,21 @@ Todo: todo: EventHandler: Component: {
         m: Mark   => m.done,
         _         => history[1].done,
     },
-    answer: EventHandler: { received: every_todo, send: match receive {
-        all: MarkAll      => Mark: { to: todo, done: all.done },
-        _: ClearCompleted => match done { true => Destroy: { to: todo }, false => None },
-        _                 => None,
-    } },
-    words: match [saved.value.trim for saved: SaveEdit in received] { [w, ..] => w, [] => added },
+    answer: EventHandler: {
+        received: every_todo,
+        send: match receive {
+            all: MarkAll => Mark: { to: todo, done: all.done },
+            _: ClearCompleted => match done {
+                true  => Destroy: { to: todo },
+                false => None,
+            },
+            _ => None,
+        },
+    },
+    words: match [saved.value.trim for saved: SaveEdit in received] {
+        [w, ..] => w,
+        []      => added,
+    },
     editing: match [
         e
         for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in received
@@ -106,7 +115,7 @@ Todo: todo: EventHandler: Component: {
                 {
                     ..checkbox,
                     checked: done,
-                    attrs: { key: "done", aria_label: "Done", onclick: Toggle },
+                    attrs:   { key: "done", aria_label: "Done", onclick: Toggle },
                 },
                 span: {
                     key:        "title",
@@ -132,13 +141,19 @@ Todo: todo: EventHandler: Component: {
 //! marked done with the others, and ticked again. The result is stated, so a wrong step does
 //! not build.
 
-check: [[t.words, t.done, t.editing] for t in [Todo: { added: "Walk the dog", received: [
-    Toggle,
-    Mark:     { done: true },
-    Toggle,
-    SaveEdit: { value: "  Walk the cat " },
-    StartEdit,
-] }]];
+check: [
+    [t.words, t.done, t.editing]
+    for t in [Todo: {
+        added: "Walk the dog",
+        received: [
+            Toggle,
+            Mark: { done: true },
+            Toggle,
+            SaveEdit: { value: "  Walk the cat " },
+            StartEdit,
+        ],
+    }]
+];
 check: [["Walk the cat", false, false]]
 
 /// One of the filters: a tab, open when it is the one shown.
@@ -197,14 +212,19 @@ tm_style: [
 Todos: EventHandler: Component: {
     receive: NewTodo | ShowOnly | SwitchTheme,
     added: OrderedMap: { pairs: [
-        [n.place, Todo: { id: id[n.place], added: n.value.trim }]
-        for n: NewTodo in received.reversed,
-        keep in match n.value.trim { "" => [], _ => [n] }
+        [
+            n.place,
+            Todo: { id: id[n.place], added: n.value.trim },
+        ] for n: NewTodo in received.reversed,
+        keep in match n.value.trim { "" => [], _ => [n] },
     ] },
     todos: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in added.pairs] },
-    left:      [t for t: { done: false } in todos.values].len,
+    left: [t for t: { done: false } in todos.values].len,
     completed: todos.values.len - left,
-    filter: match [show for show: ShowOnly in received] { [show, ..] => show.filter, [] => "all" },
+    filter: match [show for show: ShowOnly in received] {
+        [show, ..] => show.filter,
+        []         => "all",
+    },
     theme: match [flip for flip: SwitchTheme in received].len % 2 {
         0 => "light",
         _ => "dark",

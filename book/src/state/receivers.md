@@ -30,17 +30,20 @@ the rest:
 EventHandler: h: {
     received: [Event; _],
     receive:  _,
-    sent:     match [x for "send": x in h] {
+    sent: match [x for "send": x in h] {
         []           => [],
         [many: List] => [..many, ..(history[1].sent ?? [])],
         [None]       => history[1].sent ?? [],
         [one]        => [one, ..(history[1].sent ?? [])],
     },
-    history:  [{
-        ..h,
-        steps:    ^steps[k..],
-        received: match rates { [[], [], []] => ^steps[k..], _ => ^received },
-    } for k in 0..steps.len + 1],
+    history: [
+        {
+            ..h,
+            steps:    ^steps[k..],
+            received: match rates { [[], [], []] => ^steps[k..], _ => ^received },
+        }
+        for k in 0..steps.len + 1
+    ],
 };
 ```
 
@@ -55,7 +58,10 @@ EventHandler: h: {
 
 ```graph
 Typed: { id, text: Str };
-Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text, None => "" } };
+Field: EventHandler: {
+    receive: Typed,
+    text:    match receive { t: Typed => t.text, None => "" },
+};
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };

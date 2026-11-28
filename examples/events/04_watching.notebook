@@ -20,8 +20,11 @@ Cooler: { id };
 
 room: EventHandler: Component: {
     id,
-    receive:     Warmer | Cooler,
-    temperature: 20 + [w for w: Warmer in received].len - [c for c: Cooler in received].len,
+    receive: Warmer | Cooler,
+    temperature: 20 + [w for w: Warmer in received].len - [
+        c
+        for c: Cooler in received
+    ].len,
     view: p: { body: [
         f"{temperature}° ",
         button: { onclick: Warmer, body: "warmer" },
@@ -42,7 +45,7 @@ alarm: EventHandler: Component: {
     receive: TooHot,
     view:    p: { body: f"too hot {received.len} times" },
 };
-hot:     room.temperature > 22;
+hot: room.temperature > 22;
 too_hot: EventHandler: {
     id,
     receive: Changed: { of: hot },

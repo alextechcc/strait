@@ -21,11 +21,8 @@ queries: [Query; _];
 
 SearchBox: EventHandler: Component: {
     receive: Typed,
-    quiet:   300,
-    send:    match receive {
-        t: Typed => Query: { to: queries, text: t.value },
-        _        => None,
-    },
+    quiet: 300,
+    send: match receive { t: Typed => Query: { to: queries, text: t.value }, _ => None },
     view: input: { oninput: Typed, placeholder: "search" },
 };
 search_box: SearchBox: { id };
@@ -48,8 +45,8 @@ trail:   [Point; _];
 
 follow: EventHandler: {
     received: pointer,
-    at_most:  50,
-    send:     match receive { m: Moved => Point: { to: trail, x: m.x, y: m.y }, _ => None },
+    at_most: 50,
+    send: match receive { m: Moved => Point: { to: trail, x: m.x, y: m.y }, _ => None },
 };
 
 drawn: Component: { view: ul: { body: [
