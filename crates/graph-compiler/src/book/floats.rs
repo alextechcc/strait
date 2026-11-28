@@ -53,28 +53,26 @@ impl FKind {
 }
 
 /// The library's store lines whose Rust type is one of Rust's floats: the struct named on
-/// the left, by the float.
+/// the left, by the float. Read once, from the library as this thread has read it.
 fn float_stores() -> &'static BTreeMap<String, FKind> {
-    thread_local! {
-        static STORES: &'static BTreeMap<String, FKind> = {
-            let mut out = BTreeMap::new();
-            if let Ok(p) = ast::parse_program_str(super::library::LIBRARY_SOURCE) {
-                for it in p.items {
-                    if let ast::Item::Export(e) = it {
-                        let Some(path) = e.path else { continue };
-                        let text = path.text.replace(" ", "");
-                        for k in [FKind::F64, FKind::F32] {
-                            if text == k.rust() {
-                                out.insert(e.name.name.clone(), k);
-                            }
+    static STORES: std::sync::OnceLock<BTreeMap<String, FKind>> = std::sync::OnceLock::new();
+    STORES.get_or_init(|| {
+        let mut out = BTreeMap::new();
+        if let Ok(p) = super::library::library_program() {
+            for it in &p.items {
+                if let ast::Item::Export(e) = it {
+                    let Some(path) = &e.path else { continue };
+                    let text = path.text.replace(" ", "");
+                    for k in [FKind::F64, FKind::F32] {
+                        if text == k.rust() {
+                            out.insert(e.name.name.clone(), k);
                         }
                     }
                 }
             }
-            Box::leak(Box::new(out))
-        };
-    }
-    STORES.with(|s| *s)
+        }
+        out
+    })
 }
 
 /// Which float a library definition is kept as, when its store line names one.

@@ -15,6 +15,11 @@ pub fn silences(src: &str, ts: &TokenStream) -> Vec<Silence> {
     if crate::in_macro() {
         return Vec::new();
     }
+    // (a text that says `silence:` nowhere has none: where each token ends is not looked up,
+    // which costs more the longer the text is)
+    if !src.contains("silence:") {
+        return Vec::new();
+    }
     let mut toks = Vec::new();
     leaves(ts, &mut toks);
     if toks.is_empty() {

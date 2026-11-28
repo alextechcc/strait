@@ -776,7 +776,7 @@ impl Ev {
     }
 }
 
-fn free_in_stmt(st: &ast::Statement, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
+pub(crate) fn free_in_stmt(st: &ast::Statement, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
     free_in(&st.right, bound, free);
     match &st.left {
         ast::Left::Condition(c) => free_in(c, bound, free),
@@ -785,7 +785,7 @@ fn free_in_stmt(st: &ast::Statement, bound: &BTreeSet<String>, free: &mut BTreeS
 }
 
 /// The names an expression mentions that are not made inside it or in `bound`.
-fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
+pub(crate) fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
     use ast::ExprKind as K;
     let f = |x: &ast::Expr, free: &mut BTreeSet<String>| free_in(x, bound, free);
     match &e.kind {
@@ -926,6 +926,14 @@ fn free_in_pat(p: &ast::Pattern, bound: &BTreeSet<String>, free: &mut BTreeSet<S
             }
         }
     }
+}
+
+/// The names a statement uses (not counting those made inside it: the fields of its braces,
+/// the names a `for` or an arm makes).
+pub(crate) fn stmt_free_names(st: &ast::Statement) -> BTreeSet<String> {
+    let mut free = BTreeSet::new();
+    free_in_stmt(st, &BTreeSet::new(), &mut free);
+    free
 }
 
 /// The names an expression uses (not counting those made inside it).

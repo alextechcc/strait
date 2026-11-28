@@ -355,7 +355,7 @@ pub struct Ev {
     pub made: Made,
     /// Each struct value needed so far that has a key, by its key, with the values the key
     /// names kept alive (`twins.rs`).
-    pub twins: HashMap<super::twins::SKey, super::twins::Held>,
+    pub twins: super::val::FastMap<super::twins::SKey, super::twins::Held>,
     /// How large each of the caches kept by address was after it was last let go of what
     /// is gone (`prune_dead`): `list_fits`, `list_views`, `rests`, `twins`.
     pub cache_marks: [usize; 4],
@@ -520,7 +520,7 @@ impl Ev {
             checking: Vec::new(),
             checking_structs: Vec::new(),
             made: Made::default(),
-            twins: HashMap::new(),
+            twins: Default::default(),
             cache_marks: [0; 4],
             round: 0,
             listed_tested: false,

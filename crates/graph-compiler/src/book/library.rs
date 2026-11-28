@@ -31,7 +31,7 @@
 //! they agree with the written definitions (`library_tests.rs`): `split`, `join`, `replace`,
 //! `same`, `get`, `starts_with`, `ends_with`, `contains`, `sum`, `sorted`, and IEEE 754's
 //! operations of a float that arrives (`ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`,
-//! `float_text`, `float_repr`: Rust's own `f64` operators and `format!`, `floats.rs`). Known values are
+//! `float_display_text`, `float_repr_text`: Rust's own `f64` operators and `format!`, `floats.rs`). Known values are
 //! worked out from the written definitions, with two exceptions still answered here, which
 //! OPEN_QUESTIONS 68 is about: a known list's `len` (the `Vec`'s length) and its `sum`,
 //! `min`, `max`, `reversed` and `sorted` (`store_list_field`: the written ones go one
@@ -162,6 +162,8 @@ pub const OWN_FIELDS: &[(&str, &str, &str)] = &[
     ("float", "round", "float_round"),
     ("float", "f64", "float_f64"),
     ("float", "f32", "float_f32"),
+    ("float", "display", "float_display"),
+    ("float", "repr", "float_repr"),
 ];
 
 /// The library struct whose field `field` a value of kind `kind` has as its operator field
@@ -190,8 +192,8 @@ pub enum ProvidedOp {
     /// the prelude; for floats that arrive while the program runs, Rust's own operator
     /// (`floats.rs`, `ieee_step`).
     Ieee,
-    /// The `value` of `ieee_eq`, `ieee_cmp` and `ieee_neg`, and the `text` of `float_text`
-    /// and `float_repr`: written in the prelude; for a float that arrives, Rust's own `==`,
+    /// The `value` of `ieee_eq`, `ieee_cmp` and `ieee_neg`, and the `text` of
+    /// `float_display_text` and `float_repr_text`: written in the prelude; for a float that arrives, Rust's own `==`,
     /// `partial_cmp`, `-` and `format!` (`floats.rs`, `float_step`).
     FloatStep(FloatStep),
     /// The `value` of a Rust function named with `extern` (section 12): the function applied
@@ -233,8 +235,8 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "ieee_eq" => &[("value", ProvidedOp::FloatStep(FloatStep::Eq))],
         "ieee_cmp" => &[("value", ProvidedOp::FloatStep(FloatStep::Cmp))],
         "ieee_neg" => &[("value", ProvidedOp::FloatStep(FloatStep::Neg))],
-        "float_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Display))],
-        "float_repr" => &[("text", ProvidedOp::FloatStep(FloatStep::Repr))],
+        "float_display_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Display))],
+        "float_repr_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Repr))],
         _ => &[],
     }
 }

@@ -79,7 +79,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   is matched first. Lists compare member by member. To sort by a key, sort pairs of key
   and value, and keep the values: `[p for [_, p] in [[p.y, p] for p in ps].sorted]`.
   Where two keys are the same, the values are compared too, so they need a `cmp`.
-- `int` and `float` of a text are the number it spells, or `NotANumber`.
+- `int` and `f64` of a text are the number it spells (the `F64` nearest it), or `NotANumber`.
 - `enumerated` is each member with its position, `[[0, a], [1, b], …]`: the same as
   `[[i, xs[i]] for i in 0..xs.len]`. `pairs` is each member with the one after it,
   `[[a, b], [b, c], …]`, one fewer than `len`. Each is a list, so they chain, and changing or

@@ -467,10 +467,6 @@ F64: { id,
     add: float_operators.add, sub: float_operators.sub, mul: float_operators.mul,
     div: float_operators.div, rem: float_operators.rem, neg: float_operators.neg,
     eq:  float_operators.eq,  cmp: float_operators.cmp,
-    /// The shortest decimal that reads back as it, as Rust's `{}`: `0.1`, `-0`, `inf`, `NaN`.
-    display: (float_text: { of: holds, to: binary64 }).text,
-    /// As the language writes it: `0.1f64`.
-    repr:    (float_repr: { of: holds, to: binary64, kind: "F64", suffix: "f64" }).text,
 };
 /// A value of Rust's `f32`: `F64`'s twin over `Float32`.
 ///
@@ -483,13 +479,32 @@ F32: { id,
     add: float_operators.add, sub: float_operators.sub, mul: float_operators.mul,
     div: float_operators.div, rem: float_operators.rem, neg: float_operators.neg,
     eq:  float_operators.eq,  cmp: float_operators.cmp,
-    display: (float_text: { of: holds, to: binary32 }).text,
-    repr:    (float_repr: { of: holds, to: binary32, kind: "F32", suffix: "f32" }).text,
 };
-// The fields of a float beside what it holds, its operators, `display` and `repr`: `x.abs`
-// is `(float_abs: { of: x }).value`, as a number's `f64` is `number_f64`. (Kept apart from
-// the struct, each in a struct of its own, so that a float does not work them all out to be
-// a value: a struct's data fields are worked out where the struct is needed.)
+// The fields of a float beside what it holds and its operators: `x.abs` is
+// `(float_abs: { of: x }).value`, as a number's `f64` is `number_f64`. (Kept apart from the
+// struct, each in a struct of its own, so that a float does not work them all out to be a
+// value: a struct's data fields are worked out where the struct is needed, and a float made
+// by `+` is not written out as text unless it is shown.)
+/// A float's `display`: the shortest decimal that reads back as it, as Rust's `{}`: `0.1`,
+/// `-0`, `inf`, `NaN`.
+///
+/// ```
+/// 0.1f64.display
+/// ```
+float_display: { of: F64 | F32, value: match of {
+    _: F64 => (float_display_text: { of: ^of.holds, to: binary64 }).text,
+    _      => (float_display_text: { of: ^of.holds, to: binary32 }).text,
+} };
+/// A float's `repr`: as the language writes it, `0.1f64`, `-(0f64)`.
+///
+/// ```
+/// 0.1f64.repr
+/// (0f64 * -1f64).repr
+/// ```
+float_repr: { of: F64 | F32, value: match of {
+    _: F64 => (float_repr_text: { of: ^of.holds, to: binary64, kind: "F64", suffix: "f64" }).text,
+    _      => (float_repr_text: { of: ^of.holds, to: binary32, kind: "F32", suffix: "f32" }).text,
+} };
 /// A float's `abs`: the float without its sign.
 ///
 /// ```
@@ -720,9 +735,9 @@ ieee_cmp: { a: _, b: _, value: match [(ieee_compared: { of: a }).value, (ieee_co
 /// A float's `display`: the shortest decimal that reads back as the value (Rust's `{}`).
 ///
 /// ```
-/// (float_text: { of: 0.1f64.holds, to: binary64 }).text
+/// (float_display_text: { of: 0.1f64.holds, to: binary64 }).text
 /// ```
-float_text: { of: _, to: BinaryFloats, text: match of {
+float_display_text: { of: _, to: BinaryFloats, text: match of {
     NotANumber    => "NaN",
     Infinity      => "inf",
     MinusInfinity => "-inf",
@@ -734,38 +749,65 @@ float_text: { of: _, to: BinaryFloats, text: match of {
     },
 } };
 // A float's `repr`: `0.1f64`, `-(0f64)`, and the values that are not numbers spelt out.
-float_repr: { of: _, to: BinaryFloats, kind: Str, suffix: Str, text: match of {
-    x: Number             => (join: { parts: [(float_text: { of, to }).text, suffix], by: "" }).text,
+float_repr_text: { of: _, to: BinaryFloats, kind: Str, suffix: Str, text: match of {
+    x: Number             => (join: { parts: [(float_display_text: { of, to }).text, suffix], by: "" }).text,
     // `-0f64` is the literal `-0`, which is 0: the value with the other sign is `-(0f64)`
     MinusZero             => (join: { parts: ["-(0", suffix, ")"], by: "" }).text,
     other                 => (join: { parts: ["(", kind, ": { holds: ", other.repr, " })"], by: "" }).text,
 } };
 // The shortest decimal of `of` (a member of `to` above 0) that reads back as it: the fewest
 // significant digits `d` for which one of the two `d`-digit decimals around `of` has `of`
-// as its nearest member, and of two such, the nearer (the one further from 0 if both are as near, as Rust).
+// as its nearest member, and of two such, the nearer (the one further from 0 if both are as
+// near, as Rust).
 shortest: { of: Number, to: BinaryFloats,
     e10:    (floor_log: { of, base: 10 }).value,
-    d:      (shortest_digits: { of, to, e10, lo: 1, hi: to.shown }).value,
-    choice: (shortest_at: { of, to, e10, d }).choice,
+    near:   (reads_as: { of, to }).value,
+    d:      (shortest_digits: { of, near, e10, lo: 1, hi: to.shown }).value,
+    choice: (shortest_at: { of, near, e10, d }).choice,
     text:   (decimal_text: { digits: choice, at: e10 - d + 1 }).text,
 };
+// The numbers whose nearest member of `to` is `of` (a member above 0): those from `below`
+// to `above`, the ends among them when `closed`. Each end is halfway to the member next to
+// `of`, and a number halfway goes to the member with the even significand (`nearest`). The
+// member below a power of two is nearer than the one above, but at the least exponent.
+reads_as: { of: Number, to: BinaryFloats,
+    e:     (floor_log: { of: ^of, base: 2 }).value,
+    at:    match e - to.digits + 1 < to.lowest {
+        true  => to.lowest,
+        false => e - to.digits + 1,
+    },
+    unit:  (power: { of: 2, n: at }).value,
+    whole: of / unit,
+    down:  match whole * 2 == to.most and at > to.lowest {
+        true  => unit / 2,
+        false => unit,
+    },
+    value: { below: of - down / 2, above: of + unit / 2, closed: whole % 2 == 0 },
+};
+// whether `y` has `of` as its nearest member, `near` being `of`'s `reads_as`
+reads_back_as: { y: Number, near: { below: Number, above: Number, closed: Bool },
+    value: match near.closed {
+        true  => y >= near.below and y <= near.above,
+        false => y > near.below and y < near.above,
+    },
+};
 // the fewest digits from `lo` to `hi` (which is enough) that read back
-shortest_digits: { of: Number, to: BinaryFloats, e10: Int, lo: Nat, hi: Nat,
+shortest_digits: { of: Number, near: _, e10: Int, lo: Nat, hi: Nat,
     mid: (lo + hi - (lo + hi) % 2) / 2,
     value: match lo == hi {
         true  => lo,
-        false => match (shortest_at: { of, to, e10, d: mid }).reads_back {
-            true  => (shortest_digits: { of, to, e10, lo, hi: ^mid }).value,
-            false => (shortest_digits: { of, to, e10, lo: ^mid + 1, hi }).value,
+        false => match (shortest_at: { of, near, e10, d: mid }).reads_back {
+            true  => (shortest_digits: { of, near, e10, lo, hi: ^mid }).value,
+            false => (shortest_digits: { of, near, e10, lo: ^mid + 1, hi }).value,
         },
     },
 };
 // the two `d`-digit decimals around `of`, `below` and `below + 1` units of 10^(e10 - d + 1)
-shortest_at: { of: Number, to: BinaryFloats, e10: Int, d: Nat,
+shortest_at: { of: Number, near: _, e10: Int, d: Nat,
     unit:    (power: { of: 10, n: e10 - d + 1 }).value,
     below:   (of / unit).floor,
-    low:     (nearest: { of: below * unit, to }).value == of,
-    high:    (nearest: { of: (below + 1) * unit, to }).value == of,
+    low:     (reads_back_as: { y: below * unit, near }).value,
+    high:    (reads_back_as: { y: (below + 1) * unit, near }).value,
     reads_back: low or high,
     choice:  match [low, high] {
         [true, false] => below,

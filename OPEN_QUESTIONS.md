@@ -5622,14 +5622,14 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
    the evaluator keeps a known `F64` as an `f64` and one that arrives as a term of Rust's
    `f64`: the name `F64` is that set, and a field of one is read from the struct the prelude
    writes, given what it holds. A known `F64`'s operators, `display`, `repr`, `abs`, `f32`,
-   … are worked out as written (`ieee_add`, `nearest`, `float_text`); `F64: { holds: 0.5 }`
+   … are worked out as written (`ieee_add`, `nearest`, `float_display_text`); `F64: { holds: 0.5 }`
    is kept as the `f64` again. A float that arrives is answered by a run-time step, Rust's
    own `f64` operator, as `split` of a text that arrives is: `library_tests.rs`
    (`floats_agree_with_rust`, `f32_agrees_with_rust`, `numbers_to_floats_agree_with_rust`)
    checks the written operators against Rust's on zeros, infinities, NaN, subnormals, ties
    and bit patterns. The written structs whose answer is such a step are the library's
-   provided part, as `split` is (`ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`, `float_text`,
-   `float_repr`): worked out as written when what they are given is known, Rust's own when
+   provided part, as `split` is (`ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`,
+   `float_display_text`, `float_repr_text`): worked out as written when what they are given is known, Rust's own when
    it arrives. Nothing about this depends on the name `F64`: it is the store line.
 5. **`binary`, `decimal`, `f64` and `f32` of a number are written in the prelude**
    (`x.f64` is `(number_f64: { of: x }).value`, `x.binary` `(binary_of: { of: x }).value`):
@@ -5638,8 +5638,10 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
    four fields: a struct's data fields are all worked out where it is needed (book, "A
    struct with an empty field is empty"), so `binary` of a third, which has no value, would
    leave `f64` of a third empty too. A float's `abs`, `floor`, `ceil`, `round`, `f64` and
-   `f32` are the same (`float_abs`, …), and its struct `F64` has only `id`, `holds` and the
-   notation (operators, `display`, `repr`), for the same reason. `abs`,
+   `f32`, `display` and `repr` are the same (`float_abs`, …, `float_display`, `float_repr`),
+   and its struct `F64` has only `id`, `holds` and its operators, for the same reason (and
+   so that a float made by `+` is not written out as text unless it is shown: a struct's
+   `display` is a data field like any other, worked out where the struct is needed). `abs`,
    `floor`, `ceil`, `round` stay the compiler's (question 68 is still open for them).
    `binary` finds the denominator by the continued fraction (Euclid), and the powers of two
    and five by squaring, so its cost grows with the logarithm of the exponent.
@@ -5672,6 +5674,82 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
 **Not built (stage 2 and later):** algebraic numbers, quadratic fields, Gaussian rationals,
 `sqrt`, π, e, `sin`, `C64`, `Interval`, `F64Interval`, `Decimal`'s Rust form
 (`rust_decimal`), the `Places` Rust form (an integer of hundredths), `Float64` from Rust (7).
+
+## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5)
+
+**What it is.** Since numbers stage 1, `F64` is a prelude struct and its operators are
+written in the prelude as IEEE 754 says: `a + b` is the exact sum of what the two hold, put
+to the nearest member of `Float64` (`nearest`, ties to even), and `display` is the shortest
+decimal that reads back. The generated Rust uses Rust's own `f64` for these, which a test
+checks agrees with what is written (`floats_agree_with_rust`, about 6 000 operations over
+zeros, infinities, NaN, subnormals, ties and bit patterns). The evaluator may not: CLAUDE.md
+says it must not answer a library field natively, even with the same answer, and that a slow
+written definition is fixed by making the evaluator cheaper. So when the evaluator works out
+a known `F64` (the REPL, a notebook, `cargo graph run` on events, a constant folded while
+compiling) it runs `nearest` and checks the answer is in `Float64`, all written in the
+language, with exact rationals underneath.
+
+**What it costs.** Measured in release on this machine, after making the written path as
+cheap as it was found to be (question 102, IMPLEMENTATION_LOG):
+
+| | before stage 1 (native `f64`) | now (written) |
+| --- | --- | --- |
+| a new float (`x * 0.3f64`) | too little to measure (a line of such a program costs 0.04 ms, as a line of exact arithmetic does) | about 0.45 ms |
+| showing one (`display`) | too little to measure | about 0.7 ms |
+| `cargo graph run` of the sensor example (40 events) | 0.18 s | 0.53 s |
+| the same of the filter (200 events) | 0.77 s | 1.45 s |
+
+A float made costs about 40 small structs (a `floor_log`, a power of two, the float's
+`binary` for the membership test, the operator's own structs), each about 4 µs of the
+evaluator's general work. A notebook with a few hundred float operations is unaffected; a
+simulation that steps a thousand floats a second in the REPL is not usable. Code generated
+for Rust pays nothing: it is `f64` arithmetic.
+
+**Examples.**
+
+```
+total: 0.1f64 + 0.2f64;          // the evaluator runs ieee_add, nearest, Float64's test
+shown: f"{total}";                // and shortest, reads_as: "0.30000000000000004"
+room: ExpFilter: Receiver: { … }; // `cargo graph run`: three such per event
+```
+
+**What other languages do.** Interpreters and compilers for languages whose floats are IEEE
+754 use the machine's float everywhere: Python, JavaScript, Lua, OCaml's toplevel, GHC's
+GHCi. Proof assistants that define floats as a theory do what newlang does now and are slow
+for it: Coq's `Flocq` computes floats by their definition, and Coq added native 64-bit
+floats (`PrimFloat`, 2019) whose operations the kernel answers with the machine's, with a
+proof that they agree with `Flocq`'s definition. Lean 4's `Float` is the machine's, opaque to
+proofs. Isabelle code generation maps its `float` to the target's with a trusted table.
+
+**Options.**
+
+- **(a) Keep the rule.** The evaluator works every known float out as written, and is made
+  cheaper over time (a dyadic representation with a binary exponent would make `nearest` a
+  shift; a cheaper struct would help everything). Consequence: the meaning is in one place
+  and the evaluator never answers one; float-heavy REPL and event work is slow, 2× to 3× the
+  old time on the examples, and more than ten times the old time per line that makes a
+  float.
+- **(b) The tested equivalence lets the evaluator use Rust's `f64` too**, for exactly the
+  written structs the generated Rust answers with Rust's own (`ieee`, `ieee_eq`, `ieee_cmp`,
+  `ieee_neg`, `float_display_text`, `float_repr_text`: the provided part, as for a float that
+  arrives), with the agreement tests in the full tier as the proof, as Coq's `PrimFloat`
+  does. Consequence: back to about the old speed; the evaluator answers a library field
+  natively, which CLAUDE.md now forbids, though only where a test shows it says what is
+  written; a change to the written definition that the test does not catch would make the
+  two differ silently, so the tests become part of the definition.
+- **(c) (b) only behind a switch** (a program's tuning file, or the REPL's), with (a) the
+  default. Consequence: correct by construction by default, fast on request; two paths to
+  keep, and "the REPL gave a different answer with the switch on" is possible if (b)'s
+  premise ever fails.
+
+**Recommendation.** (b), restricted to the run-time steps listed and kept honest by the
+agreement tests in the full tier: it is the same rule the generated Rust already follows,
+the one CLAUDE.md allows for Rust ("may use the idiomatic Rust equivalent where it does
+exactly what the written definition says; tests must check the two agree"), applied to the
+evaluator for the one family of fields where the written definition is a specification of
+hardware arithmetic. If the designer prefers (a), the next step is the dyadic
+representation (NUMBERS_PROPOSAL 4.5), which cuts `nearest` and the membership test but
+not the operator plumbing; it would roughly halve the cost of a float, not remove it.
 
 ## 110. The postlude's names: may a program see `main` and `postlude`? (raised 2026-11-27 with DESIGN_OPTIMIZER.md; built as recommended)
 

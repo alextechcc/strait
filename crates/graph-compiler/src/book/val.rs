@@ -365,12 +365,67 @@ pub enum Slot {
     Failed(super::Error),
 }
 
+/// A fast hash for the evaluator's own maps, whose keys it makes itself (field names, the
+/// keys of structs needed before): FxHash, as rustc uses. Std's SipHash guards against keys
+/// chosen to collide, which these are not, and took a tenth of the time of a float worked
+/// out from its written definition.
+#[derive(Default, Clone, Copy)]
+pub struct FxHasher {
+    hash: u64,
+}
+
+impl FxHasher {
+    #[inline]
+    fn add(&mut self, w: u64) {
+        self.hash = (self.hash.rotate_left(5) ^ w).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
+impl std::hash::Hasher for FxHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for c in &mut chunks {
+            self.add(u64::from_le_bytes(c.try_into().unwrap()));
+        }
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            let mut b = [0u8; 8];
+            b[..rest.len()].copy_from_slice(rest);
+            self.add(u64::from_le_bytes(b));
+        }
+    }
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.add(i as u64);
+    }
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.add(i as u64);
+    }
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.add(i);
+    }
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+}
+
+/// A map hashed with [`FxHasher`].
+pub type FastMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
+
 pub struct StructV {
     pub pieces: Vec<Piece>,
     /// The term that stands for this struct when it is a value not known when compiling.
     pub inst: Cell<Option<TermId>>,
     /// Fields worked out, by name (a fast hash: field names are short and many)
-    pub memo: RefCell<HashMap<String, Slot>>,
+    pub memo: RefCell<FastMap<String, Slot>>,
     /// Whether the struct has a value (`strict.rs`): being worked out, or what was found.
     pub state: RefCell<Option<Slot>>,
     /// The value with the same definition and the same given values that was needed before
@@ -518,7 +573,7 @@ impl StructV {
         let sv = Rc::new(StructV {
             pieces,
             inst: Cell::new(inst),
-            memo: RefCell::new(HashMap::new()),
+            memo: RefCell::new(FastMap::default()),
             state: RefCell::new(None),
             twin: RefCell::new(None),
             keyed: Cell::new(false),
@@ -702,8 +757,8 @@ impl Weakly {
 
 /// Lets go of the entries of a cache whose values are gone, when it has grown to twice
 /// what it was after the last time (so a cache costs at most twice what is alive).
-pub fn prune_dead<K: std::hash::Hash + Eq, T>(
-    map: &mut std::collections::HashMap<K, T>,
+pub fn prune_dead<K: std::hash::Hash + Eq, T, S: std::hash::BuildHasher>(
+    map: &mut std::collections::HashMap<K, T, S>,
     alive: impl Fn(&T) -> bool,
     mark: &mut usize,
 ) {

@@ -3428,10 +3428,13 @@ building are question 102).
   `power`, `valuation`, `denominator`, `round` (to a `Places`, `ToEven` or `AwayFromZero`).
 - **`F64` and `F32` are prelude structs**: an id, `holds` (a member of `Float64`, or
   `MinusZero`, `Infinity`, `MinusInfinity`, `NotANumber`), the eight operators (one struct,
-  `float_operators`, for both kinds, so an `F32` beside an `F64` has one answer), `abs`,
-  `floor`, `ceil`, `round`, `f64`, `f32`, `display` (the shortest decimal that reads back, as
-  Rust's `{}`: a binary search over the number of digits, the nearer of the two decimals
-  around the value) and `repr` (`0.1f64`). IEEE's `+ - * / %` are written as "the exact
+  `float_operators`, for both kinds, so an `F32` beside an `F64` has one answer). Its
+  `abs`, `floor`, `ceil`, `round`, `f64`, `f32`, `display` and `repr` are each a struct of
+  their own (`float_abs`, …, `float_display`, `float_repr`), so that a float made by `+` is
+  not written out as text unless it is shown: `display` is the shortest decimal that reads
+  back, as Rust's `{}` (a binary search over the number of digits, each try two comparisons
+  with the numbers that read back as the float, `reads_as`; the nearer of the two decimals
+  around the value), and `repr` is `0.1f64`. IEEE's `+ - * / %` are written as "the exact
   answer, put to the nearest member" with the table for the four values that are not
   numbers (`ieee_add`, `ieee_mul`, `ieee_div`, `ieee_rem`, `ieee_eq`, `ieee_cmp`, …). The
   literal makers `f64` and `f32` (`0.2f64`). `export F64 = f64; export F32 = f32;` replace
@@ -3465,20 +3468,45 @@ building are question 102).
   and pace examples, the tour, WALKTHROUGH, README, DESIGN_EVENTS' filter, the book's pages
   (the numbers page rewritten for the tower), the tests of every crate, the codegen targets.
 - **Run-time steps** (the library's provided part, as `split`): `ieee`, `ieee_eq`, `ieee_cmp`,
-  `ieee_neg`, `float_text`, `float_repr` are worked out as written for known values and
+  `ieee_neg`, `float_display_text`, `float_repr_text` are worked out as written for known values and
   answered by Rust's own `f64` operators and `format!` for a float that arrives (what it
   `holds` is kept as the float's own term). A struct naming fields an `F64` has not is no
   `F64`; a test on texts keeps its kind (`set_nk`).
-- **Speed** (release, `cargo graph run`, the same events before and after; results equal bit
-  for bit): the sensor example, 40 windows of samples, 0.18 s → 1.6 s; the filter, 200
-  readings, 0.76 s → 3.5 s. A known `F64` operation costs about 15 000 evaluator steps
-  (about 5 ms): `nearest` (a `floor_log` that squares its base, a power of two) and the
-  membership of the answer in `Float64` (its `binary`: from its first 53 digits, without a
-  continued fraction). Floats that arrive cost nothing more: they are Rust's. The compiler's
-  test sections went from 4.4 s to 6.4 s; the agreement tests (about 6 000 operations) take
-  about 100 s and are in the full tier.
-- **Open**: three tests of `graph-html`'s `run` (a page started on events) fail with
-  `nothing says m (a struct) has a field repr`: while a `Patch`'s `changes` are read back,
-  a command's `at` list is checked against the library's `Empty`, whose `repr` it then works
-  out. It fails already at the first commit of this branch and not on the base; it is not
-  the new `meet`/`fits` hooks, `same`, or the names (each tried); not found yet.
+- **A program's names leading to its events are found by scope** (`vol.rs`): a program on
+  events works out again, each round, the names whose definitions lead to `events`. Those
+  were found by spelling: any name written in a definition counted as a mention of the
+  definition of that name, its own fields and the names its arms make included. With `F64`'s
+  field `holds` (a prelude struct is also named `holds`) and arm names such as `a`, the
+  whole prelude and `html.graph` led to a page's receivers, and `List` was made again each
+  round; a `Path` worked out in an earlier round still held the earlier `Cons`, so a
+  command's `at` list read back was checked against a `Cons` that was not its own, field by
+  field, and its `repr` asked `{ place: 0 }` for one (the three `graph-html` `run` failures).
+  Now a definition mentions the names it uses freely (`strict.rs`'s `free_in`, which the
+  check of a literal's place already used); the same for the names a literal reads
+  (`reset_mentioned`). The base had the fault too, hidden: a page whose receiver is named
+  like a field the prelude writes (`first`, `m`) would have met it.
+- **Speed** (release, `cargo graph run`, the same events before and after, three runs each;
+  results equal bit for bit; the machine is shared, so ±5%):
+
+  | | base | first build | now |
+  | --- | --- | --- | --- |
+  | sensor, 40 windows of samples | 0.18 s | 1.6 s | 0.53 s (2.9×) |
+  | filter, 200 readings | 0.77 s | 3.4 s | 1.45 s (1.9×) |
+  | a program's first build on a thread | 2.2 ms | 9.2 ms | 3.9 ms |
+
+  What changed: a float's `display` and `repr` are no longer data fields of its struct (they
+  were worked out for every float made, as every data field is where a struct is needed:
+  about 1.1 ms each); `display` compares with the two halfway points around the float
+  instead of rounding each candidate (`reads_as`), 1.8 ms → 0.7 ms; the evaluator's field
+  memos and its kept structs hash with FxHash, not SipHash (5%); the library is read once a
+  thread, not twice (`floats.rs` read it again to find the store lines), and `// silence:`
+  comments are looked for only in a text that has one (finding where each token ends cost
+  more the longer the text). Not taken: trying IEEE's arms for two numbers first (no
+  gain). What is left is the cost of working a float out from what is written: each float
+  made costs about 0.45 ms (`nearest`: a `floor_log`, a power of two; its membership of
+  `Float64`: its `binary`), about 40 small structs at about 4 µs each, and each one shown
+  about 0.7 ms more. The target the coordinator set (1.3× the base) is not reached; question
+  118 asks the designer whether the evaluator may use Rust's `f64` under the tested
+  equivalence (NUMBERS_PROPOSAL 4.5), with these numbers. The compiler's test sections take
+  about 5 s (4.4 s on the base). The agreement tests (about 6 000 operations) take about
+  100 s and are in the full tier.

@@ -225,12 +225,12 @@ fn the_names_every_program_sees_are_frozen() {
         "Float16", "Infinity", "MinusInfinity", "MinusZero", "Places", "ToEven", "bfloat16",
         "binary16", "binary32", "binary64", "binary_fraction", "binary_near", "binary_of", "binary_scaled", "binary_whole", "binary_whole_at",
         "decimal_of", "decimal_place", "decimal_text", "denominator", "denominator_from", "f32",
-        "f64", "float_answer", "float_compared", "float_operators", "float_repr", "float_text",
+        "f64", "float_answer", "float_compared", "float_display", "float_display_text", "float_operators", "float_repr", "float_repr_text",
         "floor_log", "floor_log_down", "floor_log_from", "floor_log_up", "ieee", "ieee_abs",
         "ieee_add", "ieee_cmp", "ieee_compared", "ieee_div", "ieee_eq", "ieee_mul", "ieee_narrow",
         "ieee_neg", "ieee_negative", "ieee_rem", "ieee_signed", "ieee_whole", "nearest",
         "nearest_above", "nearest_at", "nearest_size", "number_f64", "number_f32", "float_abs", "float_floor", "float_ceil", "float_round", "float_f64", "float_f32", "float_of", "power", "round", "shortest", "shortest_at",
-        "shortest_digits", "valuation", "valuation_from", "whole_of", "Number",
+        "shortest_digits", "reads_as", "reads_back_as", "valuation", "valuation_from", "whole_of", "Number",
         // the program and the postlude (`graphlang.graph`)
         "Keeping", "Memoize", "Recompute", "main", "postlude",
     ];
