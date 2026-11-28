@@ -268,6 +268,11 @@ impl Ev {
         if f != "received" || !matches!(said, V::ListSet(_)) || !self.handles_events(sv) {
             return Ok(said);
         }
+        // (a copy of it, one step ago, takes what it takes: its own `receive` is not asked,
+        // which a copy narrowed by more than the thing may not have)
+        if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. })) {
+            return Ok(said);
+        }
         let Ok(hears) = self.hearing(sv) else { return Ok(said) };
         if super::events::watches(self, &hears)? {
             return Ok(said);
