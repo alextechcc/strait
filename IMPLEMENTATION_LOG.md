@@ -3464,3 +3464,21 @@ building are question 102).
 - **Migrated**: the prelude, `html.graph`, `notebook.graph`, the units library, the sensor
   and pace examples, the tour, WALKTHROUGH, README, DESIGN_EVENTS' filter, the book's pages
   (the numbers page rewritten for the tower), the tests of every crate, the codegen targets.
+- **Run-time steps** (the library's provided part, as `split`): `ieee`, `ieee_eq`, `ieee_cmp`,
+  `ieee_neg`, `float_text`, `float_repr` are worked out as written for known values and
+  answered by Rust's own `f64` operators and `format!` for a float that arrives (what it
+  `holds` is kept as the float's own term). A struct naming fields an `F64` has not is no
+  `F64`; a test on texts keeps its kind (`set_nk`).
+- **Speed** (release, `cargo graph run`, the same events before and after; results equal bit
+  for bit): the sensor example, 40 windows of samples, 0.18 s → 1.6 s; the filter, 200
+  readings, 0.76 s → 3.5 s. A known `F64` operation costs about 15 000 evaluator steps
+  (about 5 ms): `nearest` (a `floor_log` that squares its base, a power of two) and the
+  membership of the answer in `Float64` (its `binary`: from its first 53 digits, without a
+  continued fraction). Floats that arrive cost nothing more: they are Rust's. The compiler's
+  test sections went from 4.4 s to 6.4 s; the agreement tests (about 6 000 operations) take
+  about 100 s and are in the full tier.
+- **Open**: three tests of `graph-html`'s `run` (a page started on events) fail with
+  `nothing says m (a struct) has a field repr`: while a `Patch`'s `changes` are read back,
+  a command's `at` list is checked against the library's `Empty`, whose `repr` it then works
+  out. It fails already at the first commit of this branch and not on the base; it is not
+  the new `meet`/`fits` hooks, `same`, or the names (each tried); not found yet.

@@ -332,8 +332,8 @@ mod slow {
 }
 
 // The floats' agreement with Rust: thousands of operations, worked out as the prelude writes
-// them (the full tier: `cargo test … -- --ignored slow::`).
-mod slow {
+// them (the full tier: `cargo test … -- --ignored slow`).
+mod slow_floats {
     use super::*;
 
     // ---------------------------------------------------------------- Rust's floats
