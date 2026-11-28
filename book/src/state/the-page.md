@@ -3,11 +3,17 @@
 A page in a browser is a thing outside the program too. It is not sent again each time
 something changes: it is sent **commands** that change it where it changed
 ([Changing the page in place](../page/changing-the-page-in-place.md)). `html.graph` gives
-`BrowserPage`: it sends the whole page when the program starts, and after that each part of
-its `view` that can change asks for its own command, through an `EventOnChange` of its own on each
-text, each attribute and each keyed list (its first look, `old: None`, asks for nothing).
-Nobody writes those watches: `BrowserPage` finds the parts in its `view`. The page is a thing:
-what its parts see goes into its input, and its `EventMapping`s send the browser a `Patch` for each.
+`BrowserPage`, itself an `EventHandler`:
+
+- at its first look (`receive` is `None`) it sends the whole page, and again each time a
+  browser connects (the host adds a `Connected` to the topic `connected`);
+- it watches each part of its `view` that can change, each text, each attribute and each
+  keyed list, with a `Changed` of its own (its `of` the part, its `at` where the part is),
+  and for each part that changed it sends the browser a `Patch` of that part's commands.
+
+Nobody writes those watches: `BrowserPage` finds the parts in its `view`, and puts a
+`Changed` for each in its `receive`. The first look of each part (`old: None`) asks for
+nothing, since the whole page has just been sent.
 
 ## The first page, and a text that changes
 
@@ -15,10 +21,10 @@ what its parts see goes into its input, and its `EventMapping`s send the browser
 include "html.graph";
 
 Clicked: { id };
-Clicks: Component: {
-    steps: [Clicked; _],
-    count: steps.len,
-    view:  button: { onclick: Clicked, body: f"{count} clicks" },
+Clicks: EventHandler: Component: {
+    receive: Clicked,
+    count:   received.len,
+    view:    button: { onclick: Clicked, body: f"{count} clicks" },
 };
 clicks: Clicks: { id };
 page:   BrowserPage: { id, view: div: { body: [h1: { body: "Clicks" }, clicks] } };
@@ -29,10 +35,10 @@ App::new()                   → [Patch: { to: browser, changes: [Insert: { …,
 app.handle(Clicked → clicks) → [Patch: { to: browser, changes: [SetText: { …, text: "1 clicks" }] }]
 ```
 
-The first page is one `Insert` of the whole page, the answer to `Start`. A click changes one
-text, so the browser is sent one `SetText`. A thing shown on the page is a `Component`: it is
-shown as its `view`. The page has an id of its own: its watches send their changes into its
-input.
+The first page is one `Insert` of the whole page, what the page sends at its first look. A
+click changes one text, so the browser is sent one `SetText`. A thing shown on the page is a
+`Component`: it is shown as its `view`. `clicks` is both: a handler, with an input of its
+own, shown as its view.
 
 ## A list of rows, an attribute, and how a row leaves
 
@@ -45,11 +51,11 @@ watched by the row's key, so a row put in or taken out changes nothing about the
 Add:    { id, title: Str };
 Toggle: { id };
 Delete: { id };
-Row: Component: {
-    steps:   [Toggle | Delete; _],
+Row: EventHandler: Component: {
+    receive: Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in steps].len % 2 == 1,
-    deleted: steps is [.., _: Delete, ..],
+    done:    [t for t: Toggle in received].len % 2 == 1,
+    deleted: received is [.., _: Delete, ..],
     view: li: {
         on_removed: FadeOut: { ms: 200 },
         body: [
@@ -59,11 +65,11 @@ Row: Component: {
         ],
     },
 };
-Todos: Component: {
-    steps: [Add; _],
+Todos: EventHandler: Component: {
+    receive: Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.title }]
-        for added in steps.reversed
+        for added in received.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: ul: { body: keyed_rows: { rows: kept } },
@@ -73,12 +79,14 @@ todos_page: BrowserPage: { id, view: div: { body: [todos] } };
 ```
 
 ```text
-app.handle(Add → todos)     → [Patch: { changes: [Insert: { at: […, { place: 0 }], html: "<li data-key=\"2\">…</li>" }] }]
-app.handle(Toggle → row 2)  → [Patch: { changes: [SetAttribute: { at: […, { key: 2 }, { place: 0 }], name: "checked", value: true }] }]
-app.handle(Delete → row 2)  → [Patch: { changes: [FadeOut: { at: […, { key: 2 }], ms: 200 }] }]
+app.handle(Add → todos)     → [Patch: { changes: [Insert: { at: […, { place: 0 }], html: "<li>…</li>" }] }]
+app.handle(Toggle → row k)  → [Patch: { changes: [SetAttribute: { at: […, { key: k }, { place: 0 }], name: "checked", value: true }] }]
+app.handle(Delete → row k)  → [Patch: { changes: [FadeOut: { at: […, { key: k }], ms: 200 }] }]
 ```
 
-A `Toggle` changes one attribute, `checked`, so the browser is sent one `SetAttribute`. A
+The row is known by `k`, the place of its `Add`. (Places count every event that went inside,
+the `Changed`s the page hears among them, so on a page `k` is seldom 0.) A `Toggle` changes
+one attribute, `checked`, so the browser is sent one `SetAttribute`. A
 `Delete` takes the row out of `kept`, and the row leaves as its `on_removed` says: it fades
 out over 200 ms instead of going at once. A row with no `on_removed` leaves with `Remove`.
 
@@ -88,15 +96,16 @@ compiler warns, `W-PATTERN-READS`.)
 
 ## Clicks
 
-An element's handler holds an event: `button: { onclick: Clicked }`. It is written alone in
-the HTML (`<button onclick>`), so the browser knows the element listens; the event stays in
-the program. The browser reports a click by where the element is (its path from the place
-the page is shown in), the event's name and the element's value, and the host
+An element's handler field holds an event: `button: { onclick: Clicked }`. It is written
+alone in the HTML (`<button onclick>`), so the browser knows the element listens; the event
+stays in the program. The browser reports a click by where the element is (its path from the
+place the page is shown in), the event's name and the element's value, and the host
 (`graph_html::run`) finds the element in the page as it is now and hands its event in:
 
 - to its `to`, when it has one (`onclick: Increment: { to: counter }`);
-- else into the input of the nearest thing around the element: a value with an id of its own
-  (`clicks` above, a row of a keyed list);
+- else into the input of the nearest thing around the element, a value with an id of its
+  own (`clicks` above, a row of a keyed list), which must be a handler (else the event is
+  refused, `E-EVENTS-NOT-HANDLER`);
 - given what the element sends as `value`, when the event has a field `value` nothing gave:
   the text typed (`oninput`, `onchange`, `onfocusout`), the first box of a form
   (`onsubmit`), or the key pressed (`onkeydown`).
@@ -105,15 +114,22 @@ the page is shown in), the event's name and the element's value, and the host
 include "html.graph";
 
 Typed: { id, value: Str };
-Greeting: Component: {
-    steps: [Typed; _],
-    typed: steps[0].value ?? "",
-    view:  p: { body: [input: { oninput: Typed, value: typed }, f"Hello, {typed}"] },
+Greeting: EventHandler: Component: {
+    receive: Typed,
+    typed:   match receive { t: Typed => t.value, None => "" },
+    view:    p: { body: [input: { oninput: Typed, value: typed }, f"Hello, {typed}"] },
 };
+greeting: Greeting: { id };
 ```
 
 Since the host reads the handler from the page as it is when the click arrives, a click
 always means what the page now says it means; an element no longer there hands nothing in.
+
+**Not built yet**: an element that hears the browser's events itself, narrowed by
+`EventHandler` with the browser's kinds in its `receive`
+(`title_box: input: EventHandler: { id, receive: Change }`), is being built separately; a
+plain element (`span: { id, … }`) hears nothing. Until then the handler fields above are how
+a page hears the browser.
 
 ## Hosts
 

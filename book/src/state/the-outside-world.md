@@ -1,60 +1,55 @@
 # The outside world
 
 The world is the stateful place; the program describes what should change. Things outside
-the program are addressed like any thing, by id: a thing with no input is outside, and what
-is sent to it is what `app.handle(e)` returns.
+the program are addressed like any thing, by id: an `Entity` nobody handles is outside, and
+what is sent to it, or sent with no `to`, is what `app.handle(e)` returns. The library names
+the usual ones:
 
 ```graph
 files:   Entity: { id };  // Read, Write
-clock:   Entity: { id };  // StartTimer, StopTimer; Ticks go back to whoever started one
+clock:   Entity: { id };  // StartTimer, StopTimer, After; Ticks go back to whoever asked
 browser: Entity: { id };  // Patch: the page's commands
-start:   [Start; _];      // the runtime adds one `Start` here when the app is made
-Start:   { id };
 ```
 
-Each event sent out carries `from`, the id of the thing around the piece that sent it, and the
-host's answer (`app.reply`) goes into that thing's input. A request goes out, and the answer
-comes back in.
+A program names its own the same way (`pager: Entity: { id }`), and a client arrives as data
+inside the request it sent. Each event sent out carries `from`, the id of the handler that
+sent it, and the host's answer (`app.reply`) goes into that handler's input. A request goes
+out, and the answer comes back in.
 
 ## A file read
 
-The viewer of [Sending: `EventMapping`](senders.md) sends `Read: { to: files, path }` on each `Load`:
+The viewer of [Sending](senders.md) sends `Read: { to: files, path }` on each `Load`:
 
 ```text
 app.handle(Load: { to: viewer, path: "a.txt" })  → [Read: { to: files, path: "a.txt" }], from viewer
 app.reply(read, ReadCompleted: { … })            → []    viewer.shown is the contents
 ```
 
-There are no callbacks or `await`, and a test is a list of steps
-(`[ReadCompleted: { … }, Load: { path: "a.txt" }]`, newest first).
+There are no callbacks or `await`, and a test is what the viewer received, by hand
+(`(Viewer: { received: [ReadCompleted: { … }, Load: { path: "a.txt" }] }).shown`, newest
+first).
 
 ## A timer while a door is open
 
-A garage door, the door of [Recurrence](machines.md), asks the clock for a tick each second
-while it is open:
+A garage door, the door of [Step by step](machines.md), is watched by a timer that asks the
+clock for a tick each second while the door is open:
 
 ```graph
 Tick:       { id };
 StartTimer: { id, every_ms: Int64 };  // to clock; Ticks go to whoever started it
 StopTimer:  { id };
 
-TimedDoor: Door: {
-    start_timer: EventOnChange: {
-        value:   state,
-        becomes: Open,
-        send:    StartTimer: { to: clock, every_ms: 1000 },
-    },
-    stop_timer: EventOnChange: {
-        value:   state,
-        becomes: Closed,
-        send:    StopTimer: { to: clock },
-    },
-};
-garage: TimedDoor: { id };
+garage: Door: { id };
+timer:  EventHandler: { id, receive: Tick | (Changed: { of: garage.state }), send: match receive {
+    Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
+    Changed: { new: Closed } => StopTimer: { to: clock },
+    _                        => None,
+} };
 ```
 
-The change of state is the request, so nothing has to be cancelled by hand. The `Tick`s the
-clock sends back go into the garage's input; a tick changes no state.
+The change of state is the request, so nothing has to be cancelled by hand. At the start the
+door is closed, so the first look sends a `StopTimer`. The `Tick`s the clock sends back go
+into the timer's input, which hears them (`Tick | …`); a tick changes no state.
 
 ## Clients
 
@@ -62,16 +57,14 @@ clock sends back go into the garage's input; a tick changes no state.
 Request: { id, conn: Entity, method: Str, path: Str };  // conn is the client
 Reply:   { id, status: Int32, body: Str };              // to the client
 
-http: [Request; _];
-hello: EventMapping: {
-    each: http,
-    send: match event {
-        r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-        _          => None,
-    },
-};
+http:  [Request; _];
+hello: EventHandler: { received: http, send: match receive {
+    r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
+    _          => None,
+} };
 ```
 
-Each reply goes to the client that asked, which arrived inside the request. A host makes its
-clients; a test stands one in with `client: Entity: { id }`, and hands in
+The host adds each request to the topic `http`, and `hello` steps over it. Each reply goes
+to the client that asked, which arrived inside the request. A host makes its clients; a test
+stands one in with `client: Entity: { id }`, and hands in
 `Request: { to: http, conn: client, … }`.

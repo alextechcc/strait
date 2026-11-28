@@ -32,8 +32,8 @@ impl Monitor {
 once.) `means` is never a list in Rust: it is read only by the monitor's fold, so each window
 that has counts is its mean, summed where it is kept, in a `u32`, and stepped at once; an
 empty window steps nothing. The `App` keeps the monitor and whether the smoothed pressure was
-above the limit, which is all the two `EventOnChange`s need; an event in is an `In`, and what the
-program sends outside an `Out`:
+above the limit at the last look, which is all `limit_log`'s watch needs; an event in is an
+`In`, and what the program sends outside an `Out`:
 
 ```rust
 pub enum In {
@@ -77,7 +77,8 @@ step   11:   1 samples  p =  33.43 kPa  smooth =  45.99 kPa  rate =   +0.13 kPa
 The pressure jumps at step 2, but the smoothed pressure crosses the limit only at step
 5, and the log line is sent once; it stays above at step 6 with no second line. When the
 smoothed pressure falls below the limit again, at step 7, the other line is sent. (The first
-`below` line, at the start, is what `App::new()` gives, which the example does not print.)
+"below" line, `limit_log`'s first look, is what `App::new()` gives, which the example does
+not print.)
 
 Two things are not yet as small as the machine would like: a log line's message is made
 with `format`, so it is a text the program builds as it runs, and what one event sends is a
