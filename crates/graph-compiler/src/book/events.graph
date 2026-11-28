@@ -198,10 +198,13 @@ Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..
 /// (`commands`). A program that includes the library is given that trait by the generator:
 /// what it listens to, and the way from a thing's path to the handler that hears it.
 ///
+/// A host is a thing outside the program (an `Entity`): what the program sends it goes to
+/// the host.
+///
 /// ```
 /// (Host: { rust: "knob::DeviceApp", things: _, events: _, commands: _ }).rust
 /// ```
-Host: { rust: Str, things: _, events: _, commands: _ };
+Host: Entity: { rust: Str, things: _, events: _, commands: _ };
 
 // ---- the outside world: things that live outside the program, addressed like any thing
 
@@ -215,6 +218,5 @@ Tick: { id };
 /// `After`. A new `After` from the same sender replaces the one waiting: the clock forgets
 /// it, and a host never hands in a `Tick` for an `After` replaced.
 After: { id, ms: Int64 };
-/// The browser showing the page: `Patch`.
-browser: Entity: { id };
+// (The browser showing a page is `html.graph`'s `browser`, a `Host`.)
 

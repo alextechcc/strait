@@ -188,3 +188,31 @@ fn the_page_html_is_the_view_with_its_keys() {
     assert!(html.contains("<form onsubmit>"), "{html}");
     let _ = commands::nodes;
 }
+
+/// An element that hears is an `EventHandler` narrowing its `receive`: what the browser reports
+/// on it, or on an element inside it, goes to the nearest one around whose `receive` takes it
+/// (an `id` alone makes nothing hear), as the library's event (`Click`, `KeyDown` with its
+/// `key`, the element's `target.value`).
+#[test]
+fn an_element_that_is_an_event_handler_hears_the_browser() {
+    let (mut run, mut page) = start(
+        r#"
+plus: button: EventHandler: { id, receive: Click, body: "+" };
+counter: { count: plus.received.len };
+title_box: input: EventHandler: { id, receive: KeyDown: { key: "Enter" } };
+named: [k.target.value for k in title_box.received][0] ?? "untitled";
+page: BrowserPage: { id, view: div: { body: [plus, span: { body: f"{counter.count}" }, title_box] } };
+"#,
+    );
+    let (text, cs, _) = report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(0)])));
+    assert!(text.starts_with("Click: { to: "), "{text}");
+    assert_eq!(cs.len(), 1, "{cs:?}");
+    assert_eq!(run.show("counter.count").unwrap(), "1");
+    // another key: nothing hears it
+    let key = |k: &str| BrowserEvent { at: at(&[Step::Place(0), Step::Place(2)]), name: "keydown".into(), value: Some(k.into()), time_ms: None };
+    let refused = run.interact("page", &key("a")).unwrap_err();
+    assert!(refused.contains("E-EVENTS-REFUSED"), "{refused}");
+    let (text, _, _) = report(&mut run, &mut page, key("Enter"));
+    assert!(text.starts_with("KeyDown: { to: ") && text.contains("key: \"Enter\""), "{text}");
+    assert_eq!(run.show("named").unwrap(), "\"Enter\"");
+}

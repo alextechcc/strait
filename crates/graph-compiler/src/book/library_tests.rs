@@ -217,7 +217,7 @@ fn the_names_every_program_sees_are_frozen() {
         "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
         "split", "split_from", "starts_with", "id_operators", "text_operators", "texts", "zip",
         // the event system (`events.graph`)
-        "Address", "Changed", "Event", "EventHandler", "Recurrence", "browser", "clock", "files",
+        "Address", "Changed", "Event", "EventHandler", "Host", "Recurrence", "clock", "files",
         // (rate shaping: `EventHandler`'s `quiet`, `at_most` and `in_groups_of`, and the
         // clock's events)
         "After", "Batch", "Debounce", "Throttle", "Tick", "newest_before",

@@ -190,7 +190,11 @@ Void: in [
 /// The fields of an element that are not attributes: those `Element` itself is written with
 /// (its own and `Html`'s, read by walking it), what is inside it, its `key` and its
 /// `on_removed`.
-NotAttr: in [..[field for field: _ in Element], "body", "key", "on_removed"];
+NotAttr: in [..[field for field: _ in Element], ..handler_fields, "body", "key", "on_removed"];
+/// The fields an element has when it is an `EventHandler` (and those a handler has only when
+/// it writes them): no attributes (its `receive` is written `hears`, below), and none of a
+/// plain node.
+handler_fields: [..[field for field: _ in EventHandler], "send", "quiet", "at_most", "in_groups_of"];
 
 /// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 /// element that is there into the new one, keeping what did not change (and so the caret, the
@@ -235,10 +239,13 @@ attributes_of: { of: {},
     pairs: [
         pair
         for field: given in of,
-        // a name that is not an attribute gives nothing, and its value is not read
-        pair in match field is NotAttr {
-            true  => [],
-            false => match (attr_value: { field, of: given }).value {
+        // an element that hears events (an `EventHandler`) is written `hears`, so the browser
+        // knows it listens; a name that is not an attribute gives nothing, and its value is
+        // not read
+        pair in match [field == "receive", field is NotAttr] {
+            [true, _] => [["hears", true]],
+            [_, true] => [],
+            _ => match (attr_value: { field, of: given }).value {
                 true            => [[(attr_name: { of: field }).name, true]],
                 false           => [],
                 words: Str      => [[(attr_name: { of: field }).name, words]],
@@ -258,10 +265,11 @@ attrs_of: { of: {},
     attrs: [
         attr
         for field: given in of,
-        // a name that is not an attribute gives nothing, and its value is not read
-        attr in match field is NotAttr {
-            true  => [],
-            false => match (attr_value: { field, of: given }).value {
+        // `hears` for an `EventHandler`, as `attributes_of` writes it
+        attr in match [field == "receive", field is NotAttr] {
+            [true, _] => [Html: { text: " hears", with: [] }],
+            [_, true] => [],
+            _ => match (attr_value: { field, of: given }).value {
                 true             => [Html: { text: " {}", with: [(attr_name: { of: field }).name] }],
                 false            => [],
                 words: Str      => [Html: {
@@ -413,7 +421,11 @@ unplaced: { of: _, hook: match of {
 /// An element as a plain node (`plain_node`), but for its hook: each handler as its kind
 /// alone (`plain_field`).
 plain_element: { el: { element: Str }, node: {
-        ..{ name: (plain_field: { of: given }).value for name: given in el },
+        ..{
+            name: (plain_field: { of: given }).value
+            for name: given in el,
+            keep in match name is in handler_fields { true => [], false => [name] }
+        },
         body: [(plain_node: { of: one }).node for one in (inside_of: { of: el }).nodes],
         with: match el.element is Void {
             true  => [el.element, (attrs_of: { of: el }).attrs],
@@ -832,9 +844,36 @@ BrowserPage: EventHandler: {
 };
 
 // ---- the browser as a host (the Rust side)
-// (The `Host` declaration of the browser goes here: `browser: Host: { rust: …, things: …,
-// events: …, commands: … }`, the design's "Libraries" section. Built with the generator's
-// host traits.)
+// An element that hears events is an `EventHandler` that narrows its `receive` to what it
+// hears: `title_box: input: EventHandler: { id, receive: Change | (KeyDown: { key: "Enter" })
+// }` (an `id` alone is identity only). The host hands what the browser reports on an element
+// to the nearest `EventHandler` around it (the element itself, or a thing it is in) whose
+// `receive` takes it; only the fields the program reads cross from the browser.
+
+/// What the browser says of the element an event happened on.
+Target: { value: Str, checked: Bool };
+/// A click.
+Click:    { id, target: Target, time_ms: Int64 };
+/// A double click.
+DblClick: { id, target: Target, time_ms: Int64 };
+/// The text of a field changed, as it is typed.
+Input:    { id, target: Target, time_ms: Int64 };
+/// A value was changed and left (a checkbox ticked, a text field left).
+Change:   { id, target: Target, time_ms: Int64 };
+/// A key went down; `key` as the browser names it (`Enter`, `Escape`, `a`).
+KeyDown:  { id, key: Str, target: Target, time_ms: Int64 };
+/// A form was sent (the browser stays on the page).
+Submit:   { id, target: Target, time_ms: Int64 };
+/// The element lost the focus.
+FocusOut: { id, target: Target, time_ms: Int64 };
+/// What an element reports.
+BrowserEvent: Click | DblClick | Input | Change | KeyDown | Submit | FocusOut | Connected;
+/// What the browser's elements are sent.
+ElementCommand: Command;
+
+/// The browser as a host (the Rust side: `graph_html::BrowserApp`, which the generator
+/// implements for a program that includes this library).
+browser: Host: { id, rust: "graph_html::BrowserApp", things: Element, events: BrowserEvent, commands: ElementCommand };
 
 // ---- the commands of each part ---------------------------------------------------------
 // Each part of a view that can change asks for its own commands, given its value before

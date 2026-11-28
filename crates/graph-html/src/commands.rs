@@ -128,11 +128,29 @@ fn walk(program: &BookProgram, h: &Handle, key: Option<String>, out: &mut Vec<No
         Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
             walk(program, &field(program, h, "shown")?, None, out)?
         }
+        // a thing held inside another thing (a page's view holds its elements that hear as
+        // their ids): the thing itself, as its id names it
+        Look::Struct(fields) if fields == ["id"] => {
+            let Look::Tag(name) = look(program, &field(program, h, "id")?)? else {
+                return Err("what is put in is a text, a number, an `Html` or a list of these, not an event".into());
+            };
+            let thing = program.eval_expr(&name, &[]).map_err(|e| format!("the thing `{name}` held in a page: {e}"))?;
+            walk(program, &thing, key, out)?
+        }
         Look::Struct(fields) if fields.iter().any(|f| f == "html") => match look(program, &field(program, h, "html")?)? {
             Look::Text(t) => out.push(Node::Raw(Cow::Owned(t))),
             _ => return Err("an `Html` whose `html` is not known".into()),
         },
-        _ => return Err("what is put in is a text, a number, an `Html` or a list of these".into()),
+        other => {
+            let what = match other {
+                Look::Struct(fs) => format!("a struct of {}", fs.join(", ")),
+                Look::Other(t) => t,
+                Look::NotKnown => "a value not known yet".into(),
+                Look::Tag(t) => format!("the id {t}"),
+                _ => "a Bool".into(),
+            };
+            return Err(format!("what is put in is a text, a number, an `Html` or a list of these, not {what}"));
+        }
     }
     Ok(())
 }
@@ -168,7 +186,13 @@ fn element(program: &BookProgram, h: &Handle, fields: &[String], given_key: Opti
     };
     let mut attrs = Vec::new();
     for f in fields {
-        if NOT_ATTR.contains(&f.as_str()) {
+        // an element that hears events (an `EventHandler`): `hears`, and its own fields are
+        // no attributes (`html.graph`'s `NotAttr`)
+        if f == "receive" {
+            attrs.push(Attr::alone("hears"));
+            continue;
+        }
+        if NOT_ATTR.contains(&f.as_str()) || HANDLER_FIELDS.contains(&f.as_str()) {
             continue;
         }
         let value = field(program, h, f)?;
@@ -199,6 +223,10 @@ fn field(program: &BookProgram, h: &Handle, name: &str) -> R<Handle> {
 
 /// The fields of an element that are not attributes: `html.graph`'s `NotAttr`.
 pub(crate) const NOT_ATTR: &[&str] = &["element", "body", "key", "on_removed", "content_type", "text", "with", "html", "display"];
+
+/// The fields of an `EventHandler` (and those it has only when written), which an element
+/// that hears has and are no attributes: `html.graph`'s `NotAttr`.
+pub(crate) const HANDLER_FIELDS: &[&str] = &["received", "rates", "rate", "steps", "sent", "history", "send", "quiet", "at_most", "in_groups_of"];
 
 /// `html.graph`'s `attr_name`: `_` is `-`, and a `_` at the end is left out.
 pub(crate) fn attr_name(field: &str) -> String {
