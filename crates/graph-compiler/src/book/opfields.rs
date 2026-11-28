@@ -1268,7 +1268,7 @@ fn all_tags(s: &V) -> bool {
 }
 
 /// Whether every member of the set `s` is a text.
-fn all_texts(s: &V) -> bool {
+pub(crate) fn all_texts(s: &V) -> bool {
     match s {
         V::Val(Value::Str(_)) | V::Regex(_) => true,
         V::Ty(d) => matches!(**d, crate::value::Desc::Str),

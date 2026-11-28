@@ -23,6 +23,9 @@ what is written, what is left for run time and what is refused are `format`'s.
   values in `with`, and the spec says its position, as Rust's `format!` does.
 - The names in a hole are those of the place the text is written: `f"{text}"` writes the
   `text` around it, not the field of the struct it is short for.
+- A text with holes whose values are sets is in the set of texts its pieces write: its
+  written pieces in turn, each hole the texts its value writes. `f"{points} points"` is a
+  text ending in `" points"`, so it is never `""`, and a `match` arm for `""` is left nothing.
 - Escapes are those of any text, and are read first. A text inside a hole has its quotes
   escaped: `f"{(join: { parts: xs, by: \", \" }).text}"`.
 
