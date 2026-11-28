@@ -344,3 +344,10 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 - `for` over a set that can be listed (`A | B`): the book allows it, but the compiler gives
   `E-NOT-LIST`.
 - A set used as the pattern for a walked name (`for (topics): list in events`) is not built.
+
+- **Remove `Sound` (OPEN_QUESTIONS 93, decided 2026-11-28).** The prelude line, the
+  evaluator's lookup by name (`eval.rs`, `lib_by_name.get("Sound")`), the frozen-names list,
+  the book (Rules "The default module's rule", Conditions, When a program does not build,
+  The prelude, and the pages writing `type: c`), tests and the error corpus: each
+  `type: c` becomes `c: true`; `html.graph`'s `type_` may become `type`. Then `reify` /
+  `reflect` take the default rule's place (programs-as-data design, step 6).
