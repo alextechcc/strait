@@ -98,42 +98,41 @@ pub struct App {
 }
 
 impl App {
-    /// Hands in `Start`: the watch's first look sees 50 kPa, not above the limit, and sends
-    /// nothing.
+    /// The program before any event: the watch's first look sees 50 kPa, not above the
+    /// limit, and sends nothing.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        (Self { monitor: MonitorState::INIT, alarm_watch: false }, Vec::new())
+    pub const fn new() -> Self {
+        Self { monitor: MonitorState::INIT, alarm_watch: false }
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside.
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        let mut out = Vec::new();
+    /// Hands in one event and handles what it causes; what goes outside goes to `out` (the
+    /// events design of 2026-11-28: callbacks, nothing collected).
+    pub fn handle(&mut self, event: In, out: &mut impl FnMut(Out)) {
         match event {
             In::Samples { to: To::Topic(topic), counts } if topic == "adc" => {
                 self.monitor = self.monitor.step(&counts);
                 let MonitorState { pressure, smooth, rate } = self.monitor;
-                out.push(Out::Measured { pressure, smooth, rate });
+                out(Out::Measured { pressure, smooth, rate });
             }
-            In::HighChanged { to: To::Alarm, old, new } => self.alarm(old, new, &mut out),
+            In::HighChanged { to: To::Alarm, old, new } => self.alarm(old, new, out),
             _ => {}
         }
         // the watch, after the run
         let high = self.monitor.smooth > 80.0;
         if high != self.alarm_watch {
             let old = std::mem::replace(&mut self.alarm_watch, high);
-            self.alarm(Some(old), high, &mut out);
+            self.alarm(Some(old), high, out);
         }
-        out
     }
 
     /// What `alarm` sends for a `HighChanged`.
-    fn alarm(&self, old: Option<bool>, new: bool, out: &mut Vec<Out>) {
+    fn alarm(&self, old: Option<bool>, new: bool, out: &mut impl FnMut(Out)) {
         match (old, new) {
-            (Some(false), true) => out.push(Out::Log {
+            (Some(false), true) => out(Out::Log {
                 level: Cow::Borrowed("warn"),
                 message: Cow::Owned(format!("pressure {:.1} kPa is above 80 kPa", self.monitor.smooth)),
             }),
-            (Some(true), false) => out.push(Out::Log {
+            (Some(true), false) => out(Out::Log {
                 level: Cow::Borrowed("info"),
                 message: Cow::Borrowed("pressure is back below the limit"),
             }),
@@ -176,8 +175,13 @@ mod scenarios {
         let source = std::fs::read_to_string(dir.join("sensor.graph")).unwrap();
         let (mut ev, first) = Evaluated::with_files(&source, Some(dir), graph_compiler::book::include::Files::Read)
             .unwrap_or_else(|e| panic!("{e}"));
-        let (mut app, start) = App::new();
-        assert_eq!(texts(&start), evaluated(&first));
+        let mut app = App::new();
+        assert_eq!(Vec::<String>::new(), evaluated(&first));
+        let handle = |app: &mut App, e: In| {
+            let mut out = Vec::new();
+            app.handle(e, &mut |o| out.push(o));
+            out
+        };
         let windows: [&[u16]; 12] = [
             &[2110, 2114, 2109],
             &[3900, 3910, 3895, 3905],
@@ -194,11 +198,11 @@ mod scenarios {
         ];
         for w in windows {
             let text = format!("Samples: {{ to: \"adc\", counts: {w:?} }}");
-            let a = texts(&app.handle(In::Samples { to: To::Topic("adc".into()), counts: window(w) }));
+            let a = texts(&handle(&mut app, In::Samples { to: To::Topic("adc".into()), counts: window(w) }));
             let b = evaluated(&ev.handle(&text).unwrap_or_else(|e| panic!("{text}: {e}")));
             assert_eq!(a, b, "{text}");
         }
-        let a = texts(&app.handle(In::HighChanged { to: To::Alarm, old: Some(true), new: false }));
+        let a = texts(&handle(&mut app, In::HighChanged { to: To::Alarm, old: Some(true), new: false }));
         let b = evaluated(&ev.handle("HighChanged: { to: alarm, old: true, new: false }").unwrap());
         assert_eq!(a, b);
         assert_eq!(a, vec!["Log: { to: console, level: \"info\", message: \"pressure is back below the limit\" }"]);

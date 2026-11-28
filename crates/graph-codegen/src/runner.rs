@@ -276,10 +276,10 @@ pub fn auto(kinds: &[(Kind, Fit)]) -> Option<Kind> {
     kinds.iter().find(|(_, f)| *f == Fit::Fits).map(|(k, _)| *k)
 }
 
-/// The Events cell: the program's `App`, made at the first run and handed one event a run
-/// (`tests/targets/runners/events.rs`).
+/// The Events cell: the program's `App`, made at the first run and handed one event a run,
+/// what it sends outside collected from its callbacks (`tests/targets/runners/events.rs`).
 fn events_cell(app: &AppRun) -> Result<String, String> {
-    let handled = if app.refuses { quote!(program.handle(event).map_err(|e| e.to_string())?) } else { quote!(program.handle(event)) };
+    let handled = if app.refuses { quote!(program.handle(event, &mut |o| sent.push(o)).map_err(|e| e.to_string())?;) } else { quote!(program.handle(event, &mut |o| sent.push(o));) };
     let file = quote! {
         use graph_ui::runner;
         use notebook::{In, Out};
@@ -294,14 +294,9 @@ fn events_cell(app: &AppRun) -> Result<String, String> {
         impl App {
             /// `event` is handed in; the answer is what the program sent outside.
             pub fn run(&mut self, event: In) -> Result<Vec<Out>, String> {
-                let (program, mut sent) = match &mut self.program {
-                    Some(p) => (p, Vec::new()),
-                    None => {
-                        let (p, start) = notebook::App::new();
-                        (self.program.insert(p), start)
-                    }
-                };
-                sent.extend(#handled);
+                let program = self.program.get_or_insert_with(notebook::App::new);
+                let mut sent = Vec::new();
+                #handled
                 Ok(sent)
             }
         }
