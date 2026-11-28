@@ -331,174 +331,183 @@ mod slow {
     }
 }
 
-// ---------------------------------------------------------------- Rust's floats
+// The floats' agreement with Rust: thousands of operations, worked out as the prelude writes
+// them (the full tier: `cargo test … -- --ignored slow::`).
+mod slow {
+    use super::*;
 
-/// A float written so that it reads back as itself: its `repr` (`F64` in the prelude).
-fn float_lit(x: f64, kind: &str, suffix: &str) -> String {
-    if x.is_nan() {
-        format!("({kind}: {{ holds: NotANumber }})")
-    } else if x == f64::INFINITY {
-        format!("({kind}: {{ holds: Infinity }})")
-    } else if x == f64::NEG_INFINITY {
-        format!("({kind}: {{ holds: MinusInfinity }})")
-    } else if x == 0.0 && x.is_sign_negative() {
-        format!("-(0{suffix})")
-    } else {
-        format!("{x}{suffix}")
-    }
-}
+    // ---------------------------------------------------------------- Rust's floats
 
-/// An `F32` written so that it reads back as itself (its `repr`: Rust's `{}` of the `f32`).
-fn f32_lit(x: f32) -> String {
-    if x.is_nan() || x.is_infinite() || x == 0.0 {
-        float_lit(x as f64, "F32", "f32")
-    } else {
-        format!("{x}f32")
-    }
-}
-
-/// Each `[name, expression, what Rust gives]` worked out in programs of a few dozen
-/// statements each (a program is one request of the compiler's budget), and the ones that
-/// disagree.
-fn disagreements(items: &[(String, String, String)]) -> Vec<String> {
-    let mut wrong = Vec::new();
-    for chunk in items.chunks(60) {
-        let src: String = chunk.iter().map(|(n, e, _)| format!("{n}: {e};\n")).collect();
-        let p = program(&src);
-        for (name, e, w) in chunk {
-            let got = show(&p, name);
-            if &got != w {
-                wrong.push(format!("{name}: {e} is {got}, Rust gives {w}"));
-            }
+    /// A float written so that it reads back as itself: its `repr` (`F64` in the prelude).
+    fn float_lit(x: f64, kind: &str, suffix: &str) -> String {
+        if x.is_nan() {
+            format!("({kind}: {{ holds: NotANumber }})")
+        } else if x == f64::INFINITY {
+            format!("({kind}: {{ holds: Infinity }})")
+        } else if x == f64::NEG_INFINITY {
+            format!("({kind}: {{ holds: MinusInfinity }})")
+        } else if x == 0.0 && x.is_sign_negative() {
+            format!("-(0{suffix})")
+        } else {
+            format!("{x}{suffix}")
         }
     }
-    wrong
-}
 
-/// How many of `f64_samples` are chosen, before the bit patterns.
-const EDGES: usize = 27;
-
-/// The floats tried: zeros of both signs, the infinities, NaN, the smallest subnormal and
-/// normal, the largest, sums that are ties, and bit patterns from a fixed sequence.
-fn f64_samples() -> Vec<f64> {
-    let mut xs = vec![
-        0.0, -0.0, 1.0, -1.0, 0.1, 0.2, 0.3, 1.5, 2.5, -7.25, 1.0 / 3.0, 100.0,
-        f64::from_bits(1), f64::MIN_POSITIVE, f64::MIN_POSITIVE / 3.0, f64::MAX, -f64::MAX,
-        f64::INFINITY, f64::NEG_INFINITY, f64::NAN, 9007199254740992.0, 9007199254740994.0,
-        1.0 + f64::EPSILON, 4503599627370497.5, 1e300, 1e-300, 123456789.125,
-    ];
-    let mut s: u64 = 0x2545_F491_4F6C_DD1D;
-    for _ in 0..14 {
-        s ^= s << 13;
-        s ^= s >> 7;
-        s ^= s << 17;
-        let f = f64::from_bits(s);
-        if f.is_finite() {
-            xs.push(f);
+    /// An `F32` written so that it reads back as itself (its `repr`: Rust's `{}` of the `f32`).
+    fn f32_lit(x: f32) -> String {
+        if x.is_nan() || x.is_infinite() || x == 0.0 {
+            float_lit(x as f64, "F32", "f32")
+        } else {
+            format!("{x}f32")
         }
     }
-    xs
-}
 
-/// The prelude's `F64` arithmetic, comparisons and `display` give what Rust's `f64` does
-/// (IEEE 754): the generated Rust and the evaluator's run-time steps use Rust's own `f64`
-/// operators for floats that arrive while the program runs, so they must agree with what
-/// is written. Over zeros, infinities, NaN, subnormals, the largest float, ties and bit
-/// patterns.
-#[test]
-fn floats_agree_with_rust() {
-    let xs = f64_samples();
-    let lit = |x: f64| format!("({})", float_lit(x, "F64", "f64"));
-    let repr = |x: f64| float_lit(x, "F64", "f64");
-    let mut items: Vec<(String, String, String)> = Vec::new();
-    for (i, &a) in xs.iter().enumerate() {
-        items.push((format!("d{i}"), format!("{}.display", lit(a)), format!("{:?}", format!("{a}"))));
-        items.push((format!("n{i}"), format!("-{}", lit(a)), repr(-a)));
-        for (j, &b) in xs.iter().enumerate() {
-            // among the chosen values (the first `EDGES`), every pair for `+` and `*` and a
-            // third of them for the others; a bit pattern with half of the others, for `+`
-            // and `*`
-            let edges = i < EDGES && j < EDGES;
-            let ops: &[(&str, fn(f64, f64) -> f64)] = if edges && (i + j) % 3 == 0 {
-                &[("+", |a, b| a + b), ("*", |a, b| a * b), ("-", |a, b| a - b), ("/", |a, b| a / b), ("%", |a, b| a % b)]
-            } else if edges || (i + j) % 2 == 0 {
-                &[("+", |a, b| a + b), ("*", |a, b| a * b)]
-            } else {
-                &[]
-            };
-            for (k, (op, f)) in ops.iter().enumerate() {
-                items.push((format!("r{i}_{j}_{k}"), format!("{} {op} {}", lit(a), lit(b)), repr(f(a, b))));
+    /// Each `[name, expression, what Rust gives]` worked out in programs of a few dozen
+    /// statements each (a program is one request of the compiler's budget), and the ones that
+    /// disagree.
+    fn disagreements(items: &[(String, String, String)]) -> Vec<String> {
+        let mut wrong = Vec::new();
+        for chunk in items.chunks(60) {
+            let src: String = chunk.iter().map(|(n, e, _)| format!("{n}: {e};\n")).collect();
+            let p = program(&src);
+            for (name, e, w) in chunk {
+                let got = show(&p, name);
+                if &got != w {
+                    wrong.push(format!("{name}: {e} is {got}, Rust gives {w}"));
+                }
             }
-            if edges && (i + j) % 2 == 0 {
+        }
+        wrong
+    }
+
+    /// How many of `f64_samples` are chosen, before the bit patterns.
+    const EDGES: usize = 27;
+
+    /// The floats tried: zeros of both signs, the infinities, NaN, the smallest subnormal and
+    /// normal, the largest, sums that are ties, and bit patterns from a fixed sequence.
+    fn f64_samples() -> Vec<f64> {
+        let mut xs = vec![
+            0.0, -0.0, 1.0, -1.0, 0.1, 0.2, 0.3, 1.5, 2.5, -7.25, 1.0 / 3.0, 100.0,
+            f64::from_bits(1), f64::MIN_POSITIVE, f64::MIN_POSITIVE / 3.0, f64::MAX, -f64::MAX,
+            f64::INFINITY, f64::NEG_INFINITY, f64::NAN, 9007199254740992.0, 9007199254740994.0,
+            1.0 + f64::EPSILON, 4503599627370497.5, 1e300, 1e-300, 123456789.125,
+        ];
+        let mut s: u64 = 0x2545_F491_4F6C_DD1D;
+        for _ in 0..14 {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            let f = f64::from_bits(s);
+            if f.is_finite() {
+                xs.push(f);
+            }
+        }
+        xs
+    }
+
+    /// The prelude's `F64` arithmetic, comparisons and `display` give what Rust's `f64` does
+    /// (IEEE 754): the generated Rust and the evaluator's run-time steps use Rust's own `f64`
+    /// operators for floats that arrive while the program runs, so they must agree with what
+    /// is written. Over zeros, infinities, NaN, subnormals, the largest float, ties and bit
+    /// patterns.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn floats_agree_with_rust() {
+        let xs = f64_samples();
+        let lit = |x: f64| format!("({})", float_lit(x, "F64", "f64"));
+        let repr = |x: f64| float_lit(x, "F64", "f64");
+        let mut items: Vec<(String, String, String)> = Vec::new();
+        for (i, &a) in xs.iter().enumerate() {
+            items.push((format!("d{i}"), format!("{}.display", lit(a)), format!("{:?}", format!("{a}"))));
+            items.push((format!("n{i}"), format!("-{}", lit(a)), repr(-a)));
+            for (j, &b) in xs.iter().enumerate() {
+                // among the chosen values (the first `EDGES`), every pair for `+` and `*` and a
+                // third of them for the others; a bit pattern with half of the others, for `+`
+                // and `*`
+                let edges = i < EDGES && j < EDGES;
+                let ops: &[(&str, fn(f64, f64) -> f64)] = if edges && (i + j) % 3 == 0 {
+                    &[("+", |a, b| a + b), ("*", |a, b| a * b), ("-", |a, b| a - b), ("/", |a, b| a / b), ("%", |a, b| a % b)]
+                } else if edges || (i + j) % 2 == 0 {
+                    &[("+", |a, b| a + b), ("*", |a, b| a * b)]
+                } else {
+                    &[]
+                };
+                for (k, (op, f)) in ops.iter().enumerate() {
+                    items.push((format!("r{i}_{j}_{k}"), format!("{} {op} {}", lit(a), lit(b)), repr(f(a, b))));
+                }
+                if edges && (i + j) % 2 == 0 {
+                    items.push((
+                        format!("c{i}_{j}"),
+                        format!("[{a} == {b}, {a} < {b}, {a} <= {b}]", a = lit(a), b = lit(b)),
+                        format!("[{}, {}, {}]", a == b, a < b, a <= b),
+                    ));
+                }
+            }
+        }
+        let wrong = disagreements(&items);
+        assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), items.len(), wrong.join("\n"));
+    }
+
+    /// `F32`'s operators, and `F32` beside `F64`, give what Rust's `f32` (and `f32 as f64`) do.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn f32_agrees_with_rust() {
+        let xs: Vec<f32> = vec![
+            0.0, -0.0, 1.0, 0.1, 0.2, 0.3, 1.5, -2.75, 1.0 / 3.0, f32::MAX, f32::MIN_POSITIVE,
+            f32::from_bits(1), f32::INFINITY, f32::NEG_INFINITY, f32::NAN, 16777216.0, 3.4e38,
+        ];
+        let lit = |x: f32| format!("({})", f32_lit(x));
+        let mut items: Vec<(String, String, String)> = Vec::new();
+        for (i, &a) in xs.iter().enumerate() {
+            items.push((format!("d{i}"), format!("{}.display", lit(a)), format!("{:?}", format!("{a}"))));
+            items.push((format!("w{i}"), format!("{}.f64", lit(a)), float_lit(a as f64, "F64", "f64")));
+            for (j, &b) in xs.iter().enumerate() {
+                let ops: &[(&str, fn(f32, f32) -> f32)] =
+                    &[("+", |a, b| a + b), ("*", |a, b| a * b), ("-", |a, b| a - b), ("/", |a, b| a / b)];
+                for (k, (op, f)) in ops.iter().enumerate() {
+                    items.push((format!("r{i}_{j}_{k}"), format!("{} {op} {}", lit(a), lit(b)), f32_lit(f(a, b))));
+                }
+                // an F32 beside an F64 is an F64, exactly
                 items.push((
-                    format!("c{i}_{j}"),
-                    format!("[{a} == {b}, {a} < {b}, {a} <= {b}]", a = lit(a), b = lit(b)),
-                    format!("[{}, {}, {}]", a == b, a < b, a <= b),
+                    format!("m{i}_{j}"),
+                    format!("{} + ({})", lit(a), float_lit(b as f64, "F64", "f64")),
+                    float_lit(a as f64 + b as f64, "F64", "f64"),
                 ));
             }
         }
+        let wrong = disagreements(&items);
+        assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), items.len(), wrong.join("\n"));
     }
-    let wrong = disagreements(&items);
-    assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), items.len(), wrong.join("\n"));
-}
 
-/// `F32`'s operators, and `F32` beside `F64`, give what Rust's `f32` (and `f32 as f64`) do.
-#[test]
-fn f32_agrees_with_rust() {
-    let xs: Vec<f32> = vec![
-        0.0, -0.0, 1.0, 0.1, 0.2, 0.3, 1.5, -2.75, 1.0 / 3.0, f32::MAX, f32::MIN_POSITIVE,
-        f32::from_bits(1), f32::INFINITY, f32::NEG_INFINITY, f32::NAN, 16777216.0, 3.4e38,
-    ];
-    let lit = |x: f32| format!("({})", f32_lit(x));
-    let mut items: Vec<(String, String, String)> = Vec::new();
-    for (i, &a) in xs.iter().enumerate() {
-        items.push((format!("d{i}"), format!("{}.display", lit(a)), format!("{:?}", format!("{a}"))));
-        items.push((format!("w{i}"), format!("{}.f64", lit(a)), float_lit(a as f64, "F64", "f64")));
-        for (j, &b) in xs.iter().enumerate() {
-            let ops: &[(&str, fn(f32, f32) -> f32)] =
-                &[("+", |a, b| a + b), ("*", |a, b| a * b), ("-", |a, b| a - b), ("/", |a, b| a / b)];
-            for (k, (op, f)) in ops.iter().enumerate() {
-                items.push((format!("r{i}_{j}_{k}"), format!("{} {op} {}", lit(a), lit(b)), f32_lit(f(a, b))));
-            }
-            // an F32 beside an F64 is an F64, exactly
-            items.push((
-                format!("m{i}_{j}"),
-                format!("{} + ({})", lit(a), float_lit(b as f64, "F64", "f64")),
-                float_lit(a as f64 + b as f64, "F64", "f64"),
-            ));
+    /// An exact number's `f64` and `f32` (the prelude's `nearest`) are Rust's `as f64` and `as
+    /// f32` of a whole number, and its `F64` beside an `F64` is Rust's `x * k` with `k` the
+    /// constant the compiler rounds: the conversions the generated Rust uses.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn numbers_to_floats_agree_with_rust() {
+        let mut ints: Vec<i64> = vec![0, 1, -1, 3, 1 << 53, (1 << 53) + 1, (1 << 53) + 3, i64::MAX, i64::MIN, 16777217, -16777217, 123456789012345678];
+        let mut s: u64 = 0x9E37_79B9_7F4A_7C15;
+        for _ in 0..24 {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            ints.push(s as i64 >> (s % 40));
         }
+        let mut items: Vec<(String, String, String)> = Vec::new();
+        for (i, n) in ints.iter().enumerate() {
+            items.push((format!("a{i}"), format!("({n}).f64"), float_lit(*n as f64, "F64", "f64")));
+            items.push((format!("b{i}"), format!("({n}).f32"), f32_lit(*n as f32)));
+        }
+        // fractions: the nearest, from the exact value (Rust: the literal, rounded once), and an
+        // exact number beside an `F64` (two roundings, as Rust's `3.0 * 0.1`)
+        for (i, (text, f)) in [("0.1", 0.1f64), ("1 / 3", 1.0 / 3.0), ("2.675", 2.675), ("0.00001", 1e-5), ("123456.789", 123456.789)]
+            .iter()
+            .enumerate()
+        {
+            items.push((format!("q{i}"), format!("({text}).f64"), float_lit(*f, "F64", "f64")));
+            items.push((format!("k{i}"), format!("3f64 * ({text})"), float_lit(3.0 * f, "F64", "f64")));
+        }
+        let wrong = disagreements(&items);
+        assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), items.len(), wrong.join("\n"));
     }
-    let wrong = disagreements(&items);
-    assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), items.len(), wrong.join("\n"));
-}
-
-/// An exact number's `f64` and `f32` (the prelude's `nearest`) are Rust's `as f64` and `as
-/// f32` of a whole number, and its `F64` beside an `F64` is Rust's `x * k` with `k` the
-/// constant the compiler rounds: the conversions the generated Rust uses.
-#[test]
-fn numbers_to_floats_agree_with_rust() {
-    let mut ints: Vec<i64> = vec![0, 1, -1, 3, 1 << 53, (1 << 53) + 1, (1 << 53) + 3, i64::MAX, i64::MIN, 16777217, -16777217, 123456789012345678];
-    let mut s: u64 = 0x9E37_79B9_7F4A_7C15;
-    for _ in 0..24 {
-        s ^= s << 13;
-        s ^= s >> 7;
-        s ^= s << 17;
-        ints.push(s as i64 >> (s % 40));
-    }
-    let mut items: Vec<(String, String, String)> = Vec::new();
-    for (i, n) in ints.iter().enumerate() {
-        items.push((format!("a{i}"), format!("({n}).f64"), float_lit(*n as f64, "F64", "f64")));
-        items.push((format!("b{i}"), format!("({n}).f32"), f32_lit(*n as f32)));
-    }
-    // fractions: the nearest, from the exact value (Rust: the literal, rounded once), and an
-    // exact number beside an `F64` (two roundings, as Rust's `3.0 * 0.1`)
-    for (i, (text, f)) in [("0.1", 0.1f64), ("1 / 3", 1.0 / 3.0), ("2.675", 2.675), ("0.00001", 1e-5), ("123456.789", 123456.789)]
-        .iter()
-        .enumerate()
-    {
-        items.push((format!("q{i}"), format!("({text}).f64"), float_lit(*f, "F64", "f64")));
-        items.push((format!("k{i}"), format!("3f64 * ({text})"), float_lit(3.0 * f, "F64", "f64")));
-    }
-    let wrong = disagreements(&items);
-    assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), items.len(), wrong.join("\n"));
 }
