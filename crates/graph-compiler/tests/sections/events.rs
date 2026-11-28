@@ -740,6 +740,3 @@ fn a_field_beside_a_series_count_reads_it() {
     }
     assert_eq!(show(&mut a, "[t.n, t.big]"), "[4, true]");
 }
-
-
-
