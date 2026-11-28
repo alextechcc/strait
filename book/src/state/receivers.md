@@ -22,8 +22,8 @@ Address: Entity | [Event; _];
 ## A thing that handles events
 
 One type handles events: `EventHandler`, written in the library. A thing writes `receive`,
-the kinds of event it hears, as a set (`receive: None | SetTarget | Reading`), and the library keeps
-the rest:
+what it hears, as a set: `None`, which it is before any event, and the kinds of event
+(`receive: None | SetTarget | Reading`). The library keeps the rest:
 
 ```graph
 // (its rates, `rates`, `rate` and `steps`, are on the next page)
@@ -50,9 +50,9 @@ EventHandler: h: {
 - **`received`** is every event the thing heard, newest first, each with its `place`. Nobody
   narrows it, so it is the thing's **input**: Rust hands events into it, and an event sent
   inside the program to the thing goes into it. Nothing subscribes and nothing delivers.
-- **`receive`** is what it hears. Nobody narrows it to one value, so it is its set, the kinds
-  the thing writes. While the program runs, the runtime narrows it at each step to the event
-  the step is about, and before any event to `None`, so start values go in a `None =>` arm.
+- **`receive`** is what it hears. Nobody narrows it to one value, so it is its set, what the
+  thing writes. While the program runs, the runtime narrows it at each step to the event the
+  step is about, and before any event to `None`, so start values go in a `None =>` arm.
 - **`sent`** is every event it sent ([Sending](senders.md)), and **`history[1]`** the thing
   one event ago ([Step by step](machines.md)).
 
@@ -69,6 +69,19 @@ age:   Field: { id };
 
 Each field has its own input. At each step `receive` is the newest event, a `Typed`, and the
 field's text is what it says; before any, it is `None` and the text is empty.
+
+**`None` is written, as any member of the set is.** Narrowing only makes a set smaller, so
+`receive: Typed` would leave `None` out: such a field has no value before its first event, and
+a program that holds one does not start:
+
+```text
+Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text } };
+name:  Field: { id };
+error[E-NEVER]: `name.receive` has no value: before its first event `receive` is `None`, and the thing hears `Typed`, which leaves it out: write `receive: None | Typed` to give it a value then, and say it in a `None =>` arm
+```
+
+It is the same with `send`, which is an event or `None`: the set says what the field may be,
+`None` among the rest. A thing that writes no `receive` hears anything, `None` with it.
 
 By hand (a test, a `check:`), a handler is given what it received, newest first:
 `(Field: { received: [Typed: { text: "Anna" }, Typed: { text: "Ann" }] }).text` is `"Anna"`.

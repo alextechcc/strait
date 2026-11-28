@@ -2,7 +2,8 @@
 
 A value that follows from its own earlier value is a fold over the steps it reads. A handler
 reads the thing one event ago as `history[1]`, and says what each step makes of it, with a
-`None =>` arm for the start, before any event:
+`None =>` arm for the start, before any event (`None` is in what it hears, written as the
+kinds are):
 
 ```graph
 Push:   { id };

@@ -241,28 +241,32 @@ fn a_running_event_program_now() {
     let now = b.card("hall", 0, &[("history", "true")]);
     assert_eq!(now["state"]["kind"], "now", "{now:#}");
     assert_eq!(now["state"]["after_events"], 2);
-    assert_eq!(row(&now, "target")["t"], "22", "{now:#}");
-    assert_eq!(row(&now, "reading")["t"], "23");
+    assert_eq!(row(&now, "target")["t"], "22f64", "{now:#}");
+    assert_eq!(row(&now, "reading")["t"], "23f64");
     assert_eq!(row(&now, "heating")["t"], "false");
     // what the newest event changed, and what it was
-    assert_eq!((row(&now, "reading")["changed"].clone(), row(&now, "reading")["was"].clone()), (json!(true), json!("20")));
+    assert_eq!((row(&now, "reading")["changed"].clone(), row(&now, "reading")["was"].clone()), (json!(true), json!("20f64")));
     assert_eq!(row(&now, "target").get("changed"), None);
     // the history, newest first, each step with only what it changed
     let h = now["history"].as_array().unwrap();
     assert_eq!(h.len(), 3, "{now:#}");
     assert_eq!(h[0]["step"], "now");
     let changed = |k: usize| -> Vec<String> { h[k]["changed"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect() };
-    assert_eq!(changed(0), ["heating", "reading"], "{h:#?}");
-    assert_eq!(changed(1), ["heating", "target"]);
+    // (`heating` changed at every step: said once, in `always`)
+    assert_eq!(changed(0), ["reading"], "{h:#?}");
+    assert_eq!(changed(1), ["target"]);
+    assert_eq!(now["always"], json!(["heating", "receive", "view"]));
     assert_eq!(h[2]["step"], "start");
-    // while compiling: what the compiler knows, which for a thing that handles events is its
-    // value before any event (its `None` arm)
+    // while compiling: the set each field is in, waiting for the events, and the value it
+    // starts at (its `None` arm)
     let t = b.card("hall", 0, &[("time", "compile")]);
-    assert_eq!(t["state"]["kind"], "known", "{t:#}");
-    assert_eq!(row(&t, "target")["t"], "20", "{t:#}");
+    assert_eq!(t["state"]["kind"], "waits", "{t:#}");
+    assert_eq!(t["state"]["waits_for"], json!(["reading", "target"]));
+    assert_eq!(row(&t, "target")["t"], "F64 | 20f64", "{t:#}");
+    assert_eq!(row(&t, "target")["start"], "20f64");
     assert_eq!(t["time"]["asked"], "compile");
     // one step back
     let back = b.card("hall", 0, &[("time", r#"{"step":1}"#)]);
-    assert_eq!(row(&back, "reading")["t"], "20", "{back:#}");
+    assert_eq!(row(&back, "reading")["t"], "20f64", "{back:#}");
     assert_eq!(back["state"]["step"], 1);
 }

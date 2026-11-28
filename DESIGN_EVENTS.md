@@ -81,7 +81,7 @@ EventHandler: h: {
         [[], [_], []] => rate.passed,
         [[], [], [_]] => rate.groups,
     },
-    receive:  _,                                // narrowed to `steps[0]` at each step, `None` before any
+    receive:  _,                                // narrowed to `steps[0]` at each step, `None` before any (when written in it)
     sent:     match [x for "send": x in h] {    // `send` is present only when written
         []           => [],
         [many: List] => [..many, ..(history[1].sent ?? [])],
@@ -219,7 +219,11 @@ It reads as Haskell's `door (e : older) = step (door older) e`, with `receive` f
 `history[1]` for the result over the older steps.
 
 - **The start is `None`.** `receive` is `None` before any event, so a `None =>` arm says what
-  each field starts as. There is no start event and no `Init`.
+  each field starts as. There is no start event and no `Init`. `None` is written in the set,
+  `receive: None | Push`, as `send` is an event or `None` (designer, 2026-11-28): narrowing
+  only makes a set smaller, so a `receive: Push` leaves the start out, and a program holding
+  such a thing does not start (`E-NEVER`: "write `receive: None | Push`"). In Rust, `None` is
+  `App::new`, not a variant of `In`.
 - **Patterns on `steps` work too**, with a base case for each history too short to go on:
   `count: match steps { [] => 0, [c, ..] => history[1].count + c.n }`.
 - **`steps`, `received`, `sent` and `history` all count back from now.** Lists shown in the
@@ -588,8 +592,8 @@ things (and a handler that is sent events needs one anyway).
   as `Unhandled: { event }` for the host to log.
 - **Printing a handler.** A walk of a thing's fields meets `history`, `received` and `sent`;
   printing should show them only when asked.
-- **Questions 118, 120, 122** (the evaluator's floats, a field's inferred set, the event
-  before any event): the designer's call.
+- **Questions 118, 120, 122, 125** (the evaluator's floats, a field's inferred set, the event
+  before any event, `receive`'s tie to `steps` written in the language): the designer's call.
 
 ### Decided along the way
 

@@ -37,41 +37,15 @@ check: (Thermostat: { received: [
 ] }).heating;
 check: true;
 
-//! ## The alarms
+//! ## The alarm log
 //!
-//! `hot` is a plain value. The watcher hears a `Changed` each time it changes, and sends an
-//! `Alarm` into the topic `alarms`: "too hot" when it is now true, "normal" when it is now
-//! false. The first look sends too (there was nothing before), so the log begins by saying
-//! the room is normal.
+//! Each alarm is an `Alarm`, sent into the topic `alarms`, which the page lists. `log` is an
+//! `Entity`: it is outside the program, and what is sent to it is what `app.handle(e)`
+//! returns. `to_log` steps over the topic (`received: alarms`), and passes each alarm on: a
+//! copy with a new `to`.
 
 Alarm:  { id, text: Str, celsius: F64 };
 alarms: [Alarm; _];
-limit:  30f64;
-
-hot: hall.reading > limit;
-watch_hot: EventHandler: {
-    id,
-    receive: None | (Changed: { of: hot }),
-    send: match receive {
-        Changed: { new: true } => Alarm: {
-            to:      alarms,
-            text:    "too hot",
-            celsius: hall.reading,
-        },
-        Changed: { new: false } => Alarm: {
-            to:      alarms,
-            text:    "normal",
-            celsius: hall.reading,
-        },
-        _ => None,
-    },
-};
-
-//! ## Out to Rust
-//!
-//! `log` is an `Entity`: it is outside the program, and what is sent to it is what
-//! `app.handle(e)` returns. `to_log` steps over the topic (`received: alarms`), and passes
-//! each alarm on: a copy with a new `to`.
 
 log: Entity: { id };
 to_log: EventHandler: {
@@ -103,3 +77,31 @@ hall: Thermostat: Component: {
 };
 
 page: BrowserPage: { id, view: hall };
+
+//! ## Raising the alarms
+//!
+//! `hot` is a plain value. The watcher hears a `Changed` each time it changes, and sends an
+//! `Alarm` into the topic `alarms`: "too hot" when it is now true, "normal" when it is now
+//! false. The first look sends too (there was nothing before), so the log begins by saying
+//! the room is normal.
+
+limit: 30f64;
+
+hot: hall.reading > limit;
+watch_hot: EventHandler: {
+    id,
+    receive: None | (Changed: { of: hot }),
+    send: match receive {
+        Changed: { new: true } => Alarm: {
+            to:      alarms,
+            text:    "too hot",
+            celsius: hall.reading,
+        },
+        Changed: { new: false } => Alarm: {
+            to:      alarms,
+            text:    "normal",
+            celsius: hall.reading,
+        },
+        _ => None,
+    },
+};
