@@ -171,19 +171,29 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   the keyed list's watch (a hook written in a view has an `at` nothing gives, and a handler
   a `value` the browser fills: `plain_node` holds a hook with no place yet, `at: []`, and a
   handler as its kind alone); the kept program's agreement on case 11 (the same cause).
-- **The keyed list on the page is broken again since events-v2 was merged** (ev2-hosts at
-  dd1bac0 and 04e26b9: numbers stage 1 and the rest). Both fixes above held at ev2-hosts
-  303f40b (graph-html's run, keyed list and page-agreement tests, and `events.mjs` in a
-  browser, passed in full); after the merge, in the kept program a keyed list after three
-  adds is `E-TOO-BIG` and grows without end with a larger budget (`page_events.rs`' keyed
-  list and `kept_agrees.rs`' page cases are ignored with that note), `events.mjs` gets no
-  answer from a row's delete on, and `examples/events/06_rows` gives `E-EVENTS` at its first
-  `Add`. Not the scope of names (both forms tried). Next: bisect the merged evaluator changes
-  on `kept_agrees`' "keyed rows".
+- **The keyed list on the page is past the budget since numbers stage 1** (bisected: a merge
+  of ev2-hosts 303f40b with 0227946, "Number the one leaf, the tower and F64/F32 written in
+  the prelude", fails; 303f40b alone passes). In the kept program every request costs some
+  3.5 million steps a row (4 rows: past 20 million; `GRAPH_BUDGET_REPORT`), where compiling
+  again stays small. Counting the fields worked out in one such request: `esc`'s `amp`, `lt`,
+  `gt` about 30 000 times each, `replace`'s `text_after` 130 000, `split_from`'s `at`,
+  `start`, `bs`, `cs` 850 000: the escaping of the page's few texts (written char by char in
+  the prelude, as it must be) is worked out again thousands of times in one request, as each
+  copy of an element (`plain_node`, `shown_of`, the watches' values) works its `html` out
+  again, and numbers stage 1 made each step of `split_from` dearer. Not the watch's `same`
+  (a watch remembering only each row's HTML, tried: the same counts), not the scope of names,
+  not the seeds of what is worked out again each round, not the memos' hash (all tried).
+  *Next:* the evaluator's cost (CLAUDE.md: not the definition's meaning): an `esc` of a text
+  already escaped in this program found by its key (`twins.rs`: why a `(esc: { of: t })` with
+  the same `t` is not the twin of the one before), or the `html` of a copy of an element
+  that changes nothing the html reads taken from the element copied. `page_events.rs`' keyed
+  list and `kept_agrees.rs`' page cases are ignored with that note; `events.mjs` gets no
+  answer from a row's delete on, and `ev-rows` is not shown, for the same reason.
 - **`event_examples.mjs` on the rewritten examples**: `ev-inputs` and `ev-outside` pass;
   `ev-series` waits for the `Series` stack overflow (ev2-series); `ev-rows` for the keyed list
   above; `ev-on`'s bell, `ev-watching`'s "cooler" and `ev-thermostat`'s "reads 31°" get no
-  answer in time: not looked into yet.
+  answer in time: not looked into yet (likely the same cost: each click works the page's
+  escaping out again).
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
 - **Speed**: a newest-first input is a new list each event, so a walk of it that only grew
