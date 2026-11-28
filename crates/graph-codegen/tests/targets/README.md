@@ -506,6 +506,68 @@ N10. **Handlers**: a handler whose event and destination are known when compilin
     matches the path the browser reports, a row's handlers found by its key (`Step::Key`)
     among the rows kept, places inside counting only nodes that are there.
 
+### The generator against these rules (ev2-gen, 2026-11-27)
+
+`crates/graph-codegen/src/events.rs` (it replaces `app.rs`, the earlier pieces' lowering,
+which the library no longer had anything for) lowers the new design. It reads the program and
+the library as written, works values out when compiling where they are known and as Rust
+where they are not, and finds the library's pieces by their literals (`On`, `Series`,
+`Entity`, `format`, `same`), as the runtime does. `When` and `Watch` are not known to it:
+they are lowered from their library text, as a `Series` over `runs` and an `On` over `runs`.
+`crates/graph/tests/all/events_agree.rs` hands each program the same events three ways (the
+generated `App`, the target, the evaluator's runtime) and compares what each sends and every
+kept value; `crates/cargo-graph/tests/all/targets_compare.rs` (`ev_*_against_its_target`)
+holds each ratio under a ceiling.
+
+| target | generated | target | ratio |
+| --- | ---: | ---: | ---: |
+| `events/counter.rs` | 21 | 22 | 0.95 |
+| `events/log.rs` | 34 | 33 | 1.03 |
+| `events/door.rs` | 49 | 49 | 1.00 |
+| `events/filter.rs` | 27 | 29 | 0.93 |
+| `events/form.rs` | 32 | 32 | 1.00 |
+| `events/viewer.rs` | 57 | 74 | 0.77 |
+| `events/http.rs` | 30 | 29 | 1.03 |
+| `events/timer.rs` | 63 | 64 | 0.98 |
+| `events/alarm.rs` | 119 | 104 | 1.14 |
+| `events/router.rs` | 72 | 65 | 1.11 |
+| `events/panel.rs`, `todos.rs`, `page.rs` | — | — | not built |
+
+Built: N1 (inputs and topics; one kind, a choice named for its owner, `Event`), N2 (`Out`,
+wrapping the kind's struct where there is one, a `to` only when chosen at run time and no
+field of the event), N3a, N3b (first clause: the value kept), N3c (a step `const fn` on a
+generated type, shared by every thing of a definition; inline for an `f64`), N3e (the window
+of the fields read, moved in where the event is read once), N4 (known: a direct update or an
+`Out`; chosen at run time: a `match` on `Entity`, an arm per thing with an input), N5, N6
+(an instance's numbers are `const`s named for the field; `1 - smoothing` is written
+`(1.0 - SMOOTHING)`, not a named `KEEP`), N7 (the looks at the end of `handle`, the first in
+`new()` with every value known; a kept `Option` that is never `None` after it kept as its
+value; a value of `runs` that reads only `Copy` + `Eq` kept values is not stored, and one step
+ago is its arm worked out on a copy of those values taken at the start of `handle`; a look
+whose events change what the looks read is refused as not built).
+
+Where the generated code differs from the target (each target left as the ideal):
+
+- `viewer.rs`: the newest event is kept as the text (`viewer_shown: String`, `format!` per
+  event), not as the arm it chose (`Body`, N3b's second clause, not built).
+- `timer.rs`: the two `When`s are two `if`s on the state before and after (`if !(garage ==
+  State::Open) && self.garage == State::Open`), not one `match` after an early return.
+- `alarm.rs`: the `When`s assign their `bool` and compare with a copy (`before_hot_alert`);
+  the window's push is written twice (no `fn log`).
+- `counter.rs`, `form.rs`, `http.rs`: the same items; `handle` of one input is a `let`, and
+  one that only sends gives `vec![…]`.
+- `router.rs`: the handed-in event is matched by reference (`match &e`, `Out::Alarm(*a)`):
+  the generator moves the event only where it is read once.
+
+Not built: N3b's `Body`, N3d/N3f/N8 and things made while running (`todos.rs`: "the field
+`reversed` of an input"), N9/N10 (`page.rs`, `panel.rs`: a view needs `html.graph`'s
+elements). Their `ev_*` checks are ignored with that note.
+
+Programs changed to run on the library as built (each target says so): `filter.rs` and
+`alarm.rs` are on `Float64` (`0.2.float`; NUMBERS_PROPOSAL's `F64` is not in the library);
+`counter.rs`, `form.rs` and `todos.rs` leave out their views and `viewer.rs` reads its text
+as a field `shown` (a view needs `html.graph`, and a page part no page reads costs nothing).
+
 ### Points the agreement tests must settle (with nd-runtime)
 
 - **Places**: N8's counting (`RunDone` takes a place; outside events and runs of only outside
@@ -527,15 +589,16 @@ N10. **Handlers**: a handler whose event and destination are known when compilin
   later) is not in the new design's case 11 and not in the target.
 
 The `events_*.rs` targets of the earlier pieces (`Receiver`, `Sender`, `Machine`, a global
-log) that these replace are marked in the next section; `crates/cargo-graph/tests/
-targets_compare.rs` and `crates/graph/tests/events_rust.rs` still read them until the
-generator moves to the new design.
+log) that these replace are marked in the next section; those whose new target the generator
+builds are removed (ev2-gen: counter, door, form, viewer, http, timer, filter, alarm), with
+the earlier agreement tests (`crates/graph/tests/events_rust.rs`).
 
 ## Event apps of the earlier pieces (replaced by "Targets for the new design")
 
-**Replaced**: `events_counter.rs`, `events_panel.rs`, `events_door.rs`, `events_form.rs`,
-`events_viewer.rs`, `events_todos.rs`, `events_http.rs`, `events_timer.rs`, `events_filter.rs`,
-`events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
+**Replaced** (removed where the new target is built, ev2-gen; `events_panel.rs`,
+`events_todos.rs` and `events_page.rs` are left until theirs are): `events_counter.rs`,
+`events_panel.rs`, `events_door.rs`, `events_form.rs`, `events_viewer.rs`, `events_todos.rs`,
+`events_http.rs`, `events_timer.rs`, `events_filter.rs`, `events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
 `Receiver`, `Sender`, `Machine`); `events/` replaces them, and they go once the generator and
 `targets_compare.rs` move. `events_monitor.rs` (the runner cell's), `events_order.rs`,
 `events_rally.rs`, `events_mirror.rs`, `events_todomvc.rs`, `events_board.rs` and

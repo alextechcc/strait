@@ -5,11 +5,12 @@
 //!   per field, the newest `Typed`'s text moved in, starting at the `[]` arm's `""`.
 //! - **Three statements are three things**, each with its own input (`In::Name`, `In::Email`,
 //!   `In::Age`) and its own `String`; not a collection.
-//! - The view is a page part, read by no page here, so it costs nothing.
+//! - (The design's field has a `view`, a page part read by no page here, which costs nothing;
+//!   it needs `html.graph`, so it is left out of the program.)
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Typed: { id, text: Str };
-Field: { steps: [Typed; _], text: match steps { [t, ..] => t.text, [] => "" }, view: input: { oninput: Typed, value: text } };
+Field: { steps: [Typed; _], text: match steps { [t, ..] => t.text, [] => "" }};
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };

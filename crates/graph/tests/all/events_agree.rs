@@ -1,0 +1,509 @@
+//! The new design's programs on events (`DESIGN_EVENTS.md`, section 7, and the router) run
+//! three ways and compared event by event: the Rust `graph!` writes for the program, the
+//! hand-written target it is to match (`graph-codegen/tests/targets/events/`), and the
+//! evaluator's runtime (`graph_compiler::book::events::App`). Each is handed the same events;
+//! what each sends must be the same, and so must every value the program keeps (the generated
+//! `App` against the target's, field by field as `Debug` shows them, and against the
+//! evaluator's value of the same expression).
+//!
+//! Each program is a file (`tests/programs/events/`), which `graph!` includes; the test checks
+//! it is the target's `PROGRAM`, which the evaluator runs.
+
+use graph_compiler::book::events::{App as Evaluated, Sent};
+use std::fmt::Debug;
+
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/counter.rs"]
+mod counter_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/log.rs"]
+mod log_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/door.rs"]
+mod door_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/filter.rs"]
+mod filter_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/form.rs"]
+mod form_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/viewer.rs"]
+mod viewer_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/http.rs"]
+mod http_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/timer.rs"]
+mod timer_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/alarm.rs"]
+mod alarm_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/router.rs"]
+mod router_target;
+
+fn texts(s: &[Sent]) -> Vec<String> {
+    s.iter().map(|x| x.to_string()).collect()
+}
+
+/// One event, handed to the three: the generated `In`, the target's, and the input and text
+/// the evaluator is given.
+struct Step<G, T> {
+    gen: G,
+    target: T,
+    input: &'static str,
+    text: String,
+}
+
+/// The three apps of one program.
+struct Three<'p, GA, TA, GI, TI, GO, TO> {
+    program: &'p str,
+    gen: (fn() -> (GA, Vec<GO>), fn(&mut GA, GI) -> Vec<GO>),
+    target: (fn() -> (TA, Vec<TO>), fn(&mut TA, TI) -> Vec<TO>),
+    /// An event the generated app sent, as the evaluator writes it.
+    said: fn(&GO) -> String,
+    /// The values the generated app keeps, each with the expression the evaluator works out
+    /// for it.
+    shown: fn(&GA) -> Vec<(&'static str, String)>,
+    /// The generated app and the target keep the same fields (by `Debug`); `false` where the
+    /// target keeps a value in another form (checked by `shown`).
+    same_fields: bool,
+}
+
+impl<GA: Debug, TA: Debug, GI, TI, GO: Debug, TO: Debug> Three<'_, GA, TA, GI, TI, GO, TO> {
+    fn run(&self, steps: Vec<Step<GI, TI>>) {
+        let (mut ev, first) = Evaluated::new(self.program).unwrap_or_else(|e| panic!("{e}"));
+        let (mut g, g_first) = (self.gen.0)();
+        let (mut t, t_first) = (self.target.0)();
+        self.check("Start", &mut ev, &g, &t, &texts(&first), &g_first, &t_first);
+        for s in steps {
+            let out = ev.handle_into(s.input, &s.text).unwrap_or_else(|e| panic!("{} ← {}: {e}", s.input, s.text));
+            let go = (self.gen.1)(&mut g, s.gen);
+            let to = (self.target.1)(&mut t, s.target);
+            let what = format!("{} ← {}", s.input, s.text);
+            self.check(&what, &mut ev, &g, &t, &texts(&out), &go, &to);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check(&self, what: &str, ev: &mut Evaluated, g: &GA, t: &TA, said: &[String], go: &[GO], to: &[TO]) {
+        assert_eq!(format!("{go:?}"), format!("{to:?}"), "{what}: the generated app and the target send");
+        let g_said: Vec<String> = go.iter().map(self.said).collect();
+        assert_eq!(g_said, said, "{what}: the generated app and the evaluator send");
+        if self.same_fields {
+            assert_eq!(format!("{g:?}"), format!("{t:?}"), "{what}: the generated app and the target keep");
+        }
+        for (expr, value) in (self.shown)(g) {
+            let e = ev.show(expr).unwrap_or_else(|e| panic!("{what}: {expr}: {e}"));
+            assert!(same_value(&e, &value), "{what}: `{expr}` is {e} in the evaluator, {value} in the generated app");
+        }
+    }
+}
+
+/// Two values as the language writes them: a `Float64` as the number it is.
+fn same_value(a: &str, b: &str) -> bool {
+    let num = |s: &str| s.trim_end_matches(".float").parse::<f64>().ok();
+    match (num(a), num(b)) {
+        (Some(x), Some(y)) => x == y || (x.is_nan() && y.is_nan()),
+        _ => a == b,
+    }
+}
+
+/// A text as the language writes it.
+fn quoted(s: &str) -> String {
+    format!("{s:?}")
+}
+
+fn float(x: f64) -> String {
+    format!("{x}")
+}
+
+// ------------------------------------------------------------------ 1. a click counter
+
+mod counter {
+    use super::*;
+    graph::graph! { include "tests/programs/events/counter.graph"; }
+    use super::counter_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/counter.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match *o {},
+            shown: |a| vec![("counter.count", a.counter_count.to_string())],
+            same_fields: true,
+        };
+        let steps = (0..3).map(|_| Step { gen: self::In::Counter, target: target::In::Counter, input: "counter", text: "OnClick".into() }).collect();
+        three.run(steps);
+    }
+}
+
+// ------------------------------------------------------------------ 3. a log of a topic
+
+mod log {
+    use super::*;
+    graph::graph! { include "tests/programs/events/log.graph"; }
+    use super::log_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/log.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match *o {},
+            shown: |a| vec![("log.lines", format!("{:?}", a.log_lines))],
+            same_fields: true,
+        };
+        // past the hundred: the oldest leave
+        let steps = (0..103)
+            .map(|n| Step {
+                gen: self::In::Notices(self::Notice { text: format!("n{n}") }),
+                target: target::In::Notices(target::Notice { text: format!("n{n}") }),
+                input: "notices",
+                text: format!("Notice: {{ text: \"n{n}\" }}"),
+            })
+            .collect();
+        three.run(steps);
+    }
+}
+
+// ------------------------------------------------------------------ 4. a door, several doors
+
+mod door {
+    use super::*;
+    graph::graph! { include "tests/programs/events/door.graph"; }
+    use super::door_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/door.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match *o {},
+            shown: |a| vec![("front_door.state", format!("{:?}", a.front_door)), ("back_door.state", format!("{:?}", a.back_door))],
+            same_fields: true,
+        };
+        macro_rules! step {
+            ($door:ident, $input:literal, $e:ident) => {
+                Step { gen: self::In::$door(self::Event::$e), target: target::In::$door(target::Event::$e), input: $input, text: stringify!($e).into() }
+            };
+        }
+        three.run(vec![
+            step!(FrontDoor, "front_door", Push),
+            step!(BackDoor, "back_door", Lock),
+            step!(BackDoor, "back_door", Push),
+            step!(FrontDoor, "front_door", Lock),
+            step!(FrontDoor, "front_door", Push),
+            step!(BackDoor, "back_door", Unlock),
+            step!(FrontDoor, "front_door", Unlock),
+            step!(FrontDoor, "front_door", Lock),
+        ]);
+    }
+}
+
+// ------------------------------------------------------------------ 5. an exponential filter
+
+mod filter {
+    use super::*;
+    graph::graph! { include "tests/programs/events/filter.graph"; }
+    use super::filter_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/filter.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match *o {},
+            shown: |a| vec![("room.value", float(a.room_value))],
+            same_fields: true,
+        };
+        let steps = [30.0, 30.0, 10.0, -4.5, 0.25]
+            .into_iter()
+            .map(|v: f64| Step {
+                gen: self::In::Kitchen(self::Reading { value: v }),
+                target: target::In::Kitchen(target::Reading { value: v }),
+                input: "kitchen",
+                text: format!("Reading: {{ value: {v:?}.float }}"),
+            })
+            .collect();
+        three.run(steps);
+    }
+}
+
+// ------------------------------------------------------------------ 6. a form with three fields
+
+mod form {
+    use super::*;
+    graph::graph! { include "tests/programs/events/form.graph"; }
+    use super::form_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/form.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match *o {},
+            shown: |a| vec![("name.text", quoted(&a.name_text)), ("email.text", quoted(&a.email_text)), ("age.text", quoted(&a.age_text))],
+            same_fields: true,
+        };
+        macro_rules! step {
+            ($f:ident, $input:literal, $t:literal) => {
+                Step {
+                    gen: self::In::$f(self::Typed { text: $t.into() }),
+                    target: target::In::$f(target::Typed { text: $t.into() }),
+                    input: $input,
+                    text: format!("Typed: {{ text: {:?} }}", $t),
+                }
+            };
+        }
+        three.run(vec![step!(Name, "name", "A"), step!(Email, "email", "a@b"), step!(Name, "name", "Ann"), step!(Age, "age", "7"), step!(Age, "age", "")]);
+    }
+}
+
+// ------------------------------------------------------------------ 7. a file viewer
+
+mod viewer {
+    use super::*;
+    graph::graph! { include "tests/programs/events/viewer.graph"; }
+    use super::viewer_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/viewer.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match o {
+                self::Out::Read(r) => format!("Read: {{ to: files, path: {:?} }}", r.path),
+            },
+            shown: |a| vec![("viewer.shown", quoted(&a.viewer_shown))],
+            // the target keeps the newest event as its `match` reads it (`Body`)
+            same_fields: false,
+        };
+        let load = |p: &str| Step {
+            gen: self::In::Viewer(self::Event::Load(self::Load { path: p.into() })),
+            target: target::In::Viewer(target::Event::Load(target::Load { path: p.into() })),
+            input: "viewer",
+            text: format!("Load: {{ path: {p:?} }}"),
+        };
+        let done = |p: &str, c: &str| Step {
+            gen: self::In::Viewer(self::Event::ReadCompleted(self::ReadCompleted { request: self::Read { path: p.into() }, contents: c.into() })),
+            target: target::In::Viewer(target::Event::ReadCompleted(target::ReadCompleted { request: target::Read { path: p.into() }, contents: c.into() })),
+            input: "viewer",
+            text: format!("ReadCompleted: {{ request: Read: {{ path: {p:?} }}, contents: {c:?} }}"),
+        };
+        let failed = |p: &str, err: &str| Step {
+            gen: self::In::Viewer(self::Event::ReadFailed(self::ReadFailed { request: self::Read { path: p.into() }, error: err.into() })),
+            target: target::In::Viewer(target::Event::ReadFailed(target::ReadFailed { request: target::Read { path: p.into() }, error: err.into() })),
+            input: "viewer",
+            text: format!("ReadFailed: {{ request: Read: {{ path: {p:?} }}, error: {err:?} }}"),
+        };
+        let read = |p: &str| Step {
+            gen: self::In::Viewer(self::Event::Read(self::Read { path: p.into() })),
+            target: target::In::Viewer(target::Event::Read(target::Read { path: p.into() })),
+            input: "viewer",
+            text: format!("Read: {{ path: {p:?} }}"),
+        };
+        three.run(vec![load("a.txt"), done("a.txt", "hi"), load("b"), failed("b", "gone"), read("c")]);
+    }
+}
+
+// ------------------------------------------------------------------ 9. an HTTP endpoint
+
+mod http {
+    use super::*;
+    graph::graph! { include "tests/programs/events/http.graph"; }
+    use super::http_target as target;
+
+    /// The evaluator has no host-made entity to write in an event's text, so the program is
+    /// run there with a client it names; the generated app and the target are given the host's
+    /// numbers.
+    #[test]
+    fn the_generated_app_and_the_target_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/http.graph"));
+        let (mut g, gs) = self::App::new();
+        let (mut t, ts) = target::App::new();
+        assert_eq!(format!("{gs:?}"), format!("{ts:?}"));
+        for (conn, path) in [(7, "/a"), (9, "/b?x=1"), (7, "")] {
+            let go = g.handle(self::In::Http(self::Request { conn: self::Entity(conn), method: "GET".into(), path: path.into() }));
+            let to = t.handle(target::In::Http(target::Request { conn: target::Entity(conn), method: "GET".into(), path: path.into() }));
+            assert_eq!(format!("{go:?}"), format!("{to:?}"));
+        }
+        let (mut ev, _) = Evaluated::new(&format!("{}client: Entity: {{ id }};\n", target::PROGRAM)).unwrap_or_else(|e| panic!("{e}"));
+        let mut g = self::App::new().0;
+        for path in ["/a", ""] {
+            let out = ev.handle_into("http", &format!("Request: {{ conn: client, method: \"GET\", path: {path:?} }}")).unwrap();
+            let go = g.handle(self::In::Http(self::Request { conn: self::Entity(1), method: "GET".into(), path: path.into() }));
+            let said: Vec<String> = go.iter().map(|self::Out::Reply { to: _, status, body }| format!("Reply: {{ to: client, status: {status}, body: {body:?} }}")).collect();
+            assert_eq!(said, texts(&out));
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 10. a timer while a door is open
+
+mod timer {
+    use super::*;
+    graph::graph! { include "tests/programs/events/timer.graph"; }
+    use super::timer_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/timer.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match o {
+                self::Out::StartTimer(s) => format!("StartTimer: {{ to: clock, every_ms: {} }}", s.every_ms),
+                self::Out::StopTimer => "StopTimer: { to: clock }".into(),
+            },
+            shown: |a| vec![("garage.state", format!("{:?}", a.garage))],
+            same_fields: true,
+        };
+        macro_rules! step {
+            ($e:ident) => {
+                Step { gen: self::In::Garage(self::Event::$e), target: target::In::Garage(target::Event::$e), input: "garage", text: stringify!($e).into() }
+            };
+        }
+        three.run(vec![step!(Push), step!(Tick), step!(Lock), step!(Tick), step!(Push), step!(Lock), step!(Push), step!(Unlock), step!(StopTimer), step!(Push)]);
+    }
+}
+
+// ------------------------------------------------------------------ 12. an alarm and a door log
+
+mod alarm {
+    use super::*;
+    graph::graph! { include "tests/programs/events/alarm.graph"; }
+    use super::alarm_target as target;
+
+    fn state(s: Option<self::State>) -> String {
+        s.map_or("None".into(), |s| format!("{s:?}"))
+    }
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/alarm.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match o {
+                self::Out::TooHot => "TooHot: { to: pager }".into(),
+                self::Out::Cooled => "Cooled: { to: pager }".into(),
+            },
+            shown: |a| {
+                let moves: Vec<String> = a.log_moves.iter().map(|m| format!("[{}, {}]", state(m.old), state(Some(m.new)))).collect();
+                vec![
+                    ("room.value", float(a.room_value)),
+                    ("front_door.state", format!("{:?}", a.front_door)),
+                    ("[[m.old, m.new] for m in log.moves]", format!("[{}]", moves.join(", "))),
+                ]
+            },
+            same_fields: true,
+        };
+        let reading = |v: f64| Step {
+            gen: self::In::Kitchen(self::Reading { value: v }),
+            target: target::In::Kitchen(target::Reading { value: v }),
+            input: "kitchen",
+            text: format!("Reading: {{ value: {v:?}.float }}"),
+        };
+        macro_rules! door {
+            ($e:ident) => {
+                Step { gen: self::In::FrontDoor(self::Event::$e), target: target::In::FrontDoor(target::Event::$e), input: "front_door", text: stringify!($e).into() }
+            };
+        }
+        let moved = Step {
+            gen: self::In::Notices(self::DoorMoved { old: None, new: self::State::Locked }),
+            target: target::In::Notices(target::DoorMoved { old: None, new: target::State::Locked }),
+            input: "notices",
+            text: "DoorMoved: { old: None, new: Locked }".into(),
+        };
+        three.run(vec![reading(30.0), reading(38.0), reading(46.0), reading(26.0), door!(Push), door!(Unlock), door!(Push), moved, door!(Lock), reading(31.0)]);
+    }
+}
+
+// ------------------------------------------------------------------ choosing where per event
+
+mod router {
+    use super::*;
+    graph::graph! { include "tests/programs/events/router.graph"; }
+    use super::router_target as target;
+
+    fn room(e: self::Entity) -> String {
+        match e {
+            self::Entity::Kitchen => "kitchen".into(),
+            self::Entity::Hall => "hall".into(),
+            self::Entity::Pager => "pager".into(),
+            self::Entity::Host(n) => format!("host {n}"),
+        }
+    }
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/router.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (self::App::new, self::App::handle),
+            target: (target::App::new, target::App::handle),
+            said: |o| match o {
+                self::Out::Alarm(a) => format!("Alarm: {{ to: pager, level: {} }}", a.level),
+                self::Out::Reading(r) => format!("Reading: {{ to: {}, room: {{ id: {} }}, celsius: {} }}", room(r.room), room(r.room), r.celsius),
+            },
+            shown: |a| {
+                let c = |x: Option<i32>| x.map_or("None".into(), |v| v.to_string());
+                vec![("kitchen.celsius", c(a.kitchen_celsius)), ("hall.celsius", c(a.hall_celsius)), ("noticed", a.noticed.to_string())]
+            },
+            same_fields: true,
+        };
+        let incoming_reading = |r: self::Entity, t: target::Entity, name: &str, c: i32| Step {
+            gen: self::In::Incoming(self::Event::Reading(self::Reading { room: r, celsius: c })),
+            target: target::In::Incoming(target::Event::Reading(target::Reading { room: t, celsius: c })),
+            input: "incoming",
+            text: format!("Reading: {{ room: {name}, celsius: {c} }}"),
+        };
+        let steps = vec![
+            Step {
+                gen: self::In::Incoming(self::Event::Alarm(self::Alarm { level: 3 })),
+                target: target::In::Incoming(target::Event::Alarm(target::Alarm { level: 3 })),
+                input: "incoming",
+                text: "Alarm: { level: 3 }".into(),
+            },
+            incoming_reading(self::Entity::Hall, target::Entity::Hall, "hall", 21),
+            incoming_reading(self::Entity::Kitchen, target::Entity::Kitchen, "kitchen", 19),
+            incoming_reading(self::Entity::Pager, target::Entity::Pager, "pager", 30),
+            Step {
+                gen: self::In::Incoming(self::Event::Note(self::Note { text: "hi".into() })),
+                target: target::In::Incoming(target::Event::Note(target::Note { text: "hi".into() })),
+                input: "incoming",
+                text: "Note: { text: \"hi\" }".into(),
+            },
+            Step {
+                gen: self::In::Kitchen(self::Reading { room: self::Entity::Hall, celsius: 5 }),
+                target: target::In::Kitchen(target::Reading { room: target::Entity::Hall, celsius: 5 }),
+                input: "kitchen",
+                text: "Reading: { room: hall, celsius: 5 }".into(),
+            },
+            Step {
+                gen: self::In::Notices(self::Event::Note(self::Note { text: "x".into() })),
+                target: target::In::Notices(target::Event::Note(target::Note { text: "x".into() })),
+                input: "notices",
+                text: "Note: { text: \"x\" }".into(),
+            },
+        ];
+        three.run(steps);
+    }
+}

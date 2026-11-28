@@ -3625,3 +3625,54 @@ earlier pieces in the evaluator. Points decided while building: OPEN_QUESTIONS 1
 - **Left for others**: the keep policy (every input keeps everything for now), the
   generator's lowering of the new pieces, the hosts, the examples and the rest of the book
   (their tests on events are ignored with a note).
+
+## 2026-11-27 — The new events design in the generator (branch `ev2-gen`)
+
+`crates/graph-codegen/src/events.rs` replaces `app.rs` (the earlier pieces' lowering, which
+found nothing once the library lost `Receiver`, `Sender` and `Machine`) and lowers the new
+design to the hand-written targets (`tests/targets/events/`, README "Targets for the new
+design", rules N1–N10).
+
+- **How it works.** It reads the program and the library as written and works each value out
+  when compiling where it is known, as Rust where it is not, at a moment: before any event
+  (`Init`), from what is kept (`Now`), as an event arrives in an input (`Arm`), or as the
+  program was at the start of the run (`Before`). Reading an input registers what is kept of
+  it (the keep policy): `len` a count, `is [.., P, ..]` a `bool`, `xs[0..n]` a window, a
+  `match` on the newest member its value (a `Series`' `history[1]` is that value before the
+  event, so the fold is a step in place, a `const fn` on a generated type). The library's
+  pieces are found by their literals (`On`, `Series`, `Entity`, `format`, `same`), as the
+  runtime finds them; `When` and `Watch` are lowered from their library text as a `Series`
+  and an `On` over `runs`. A name in a pattern that names something where it is written is a
+  test of it (as the evaluator's `pattern_reads`).
+- **Choices** (each general): an instance's numbers are `const`s named for the field
+  (`SMOOTHING`, `INITIAL`; `1 - smoothing` written `(1.0 - SMOOTHING)`); a value of `runs` (a
+  `When`'s or `Watch`'s `seen`) is not stored when it reads only `Copy` + `Eq` kept values:
+  one step ago it is its arm worked out on a copy of those taken at the start of `handle`
+  (the timer's `let garage = self.garage;`, the watch's `old`); else it is stored, and kept as
+  its value when it is never `None` after `new()` (the alarm's `hot_alert: bool`); `new()`
+  hands in `Start` and does the first look with every value known (`vec![Out::Cooled]`, the
+  log's first move); a look whose events would change what the looks read is not built; the
+  event handed in is moved where it is read once, else matched by reference. The program's
+  own statements are the root's (or, for a root that only includes a file, that file's);
+  files they include are read as the library; a topic is a list of events (kinds or `Event`);
+  a program is on events when something reads an input or a thing has one.
+- **Tests.** `crates/graph/tests/all/events_agree.rs`: each case's program (a file under
+  `tests/programs/events/`, checked equal to the target's `PROGRAM`) is run as `graph!`'s
+  `App`, as the target and on the evaluator's runtime, compared event by event (what is sent,
+  and every kept value, by `Debug` against the target and by `show` against the evaluator).
+  Ten cases agree (counter, log, door, filter, form, viewer, http, timer, alarm, router);
+  `http` runs on the evaluator with a client it names (the evaluator has no host-made
+  entity). `targets_compare`'s `ev_*_against_its_target` hold the ratios: counter 0.95, log
+  1.03, door 1.00, filter 0.93, form 1.00, viewer 0.77, http 1.03, timer 0.98, alarm 1.14,
+  router 1.11.
+- **Targets changed**: `filter.rs`, `alarm.rs` on `Float64`/`0.2.float` (the library has no
+  `F64`); the views of `counter.rs`, `form.rs`, `todos.rs` left out and `viewer.rs`'s text a
+  field `shown` (a view needs `html.graph`, and costs nothing with no page).
+- **Removed**: the earlier-design targets the new ones replace and pass (`events_counter`,
+  `_door`, `_form`, `_viewer`, `_http`, `_timer`, `_filter`, `_alarm`), their
+  `targets_compare` checks, and `crates/graph/tests/all/events_rust.rs`.
+- **Left**: N3b's `Body` (the viewer keeps its text, formatted per event), N3d/N3f/N8 and
+  things made while running (`todos.rs`), N9/N10 (`page.rs`, `panel.rs`: views need
+  `html.graph`'s elements); their `ev_*` checks are ignored with that note. The earlier
+  targets with no new one (`events_monitor`, `_order`, `_rally`, `_mirror`, `_todomvc`,
+  `_board`, `_watching`, `scale_counter`) keep their ignored checks.
