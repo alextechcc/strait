@@ -156,11 +156,12 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   // "Take the generated one"
   await page.click("#rnedit");
   check(await until(async () => /Custom/.test(await page.textContent("#rprustsum")) && !(await page.locator("#rnta .cm-content").evaluate(t => t.readOnly))), `${label}: Edit makes the runner one's own (Custom)`);
-  await program(THERMO.replace("boost: level * 10", "boost: level * 20"));
+  // (an input more: the runner's `run` takes one parameter more)
+  await program(THERMO.replace("level: in 1..=5;", "level: in 1..=5;\nfan: Bool;").replace("mode, level,", "mode, level, fan,"));
   await toImpls();
-  check(await until(async () => await page.locator("#rpdiff").isVisible() && /changed since you edited it/.test(await page.textContent("#rpdiff")), 240000), `${label}: the generated Rust changed: said, at the runner (${await page.textContent("#rpdiff")})`);
+  check(await until(async () => await page.locator("#rpdiff").isVisible() && /changed since you edited it/.test(await page.textContent("#rpdiff")), 240000), `${label}: the generated Rust changed: said, at the runner (${(await page.locator("#rpdiff > div").innerText()).slice(0, 80)})`);
   await page.click("#rpdiffshow");
-  check(/level \* 20|20/.test(await page.locator("#rpdiff pre").innerText()), `${label}: with the change, on demand`);
+  check(/^\+.*fan/m.test(await page.locator("#rpdiff pre").innerText()), `${label}: with the change, on demand`);
   await page.click("#rptake");
   check(await until(async () => /\(generated\)/.test(await page.textContent("#rprustsum")) && await page.locator("#rpdiff").isHidden() && await page.locator("#rnta .cm-content").evaluate(t => t.readOnly)), `${label}: "Take the generated one"`);
 
