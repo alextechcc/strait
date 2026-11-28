@@ -61,7 +61,7 @@ pub fn run() -> String {
     writeln!(out, "== todos").unwrap();
     let (mut run, first) = Running::from_file(example("todos")).unwrap_or_else(|e| panic!("todos: {e}"));
     written(&mut out, &first);
-    let submit = |v: &str| BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some(v.into()) };
+    let submit = |v: &str| BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some(v.into()), time_ms: None };
     for title in ["milk", "eggs", "tea"] {
         click(&mut out, &mut run, submit(title));
     }
@@ -73,7 +73,7 @@ pub fn run() -> String {
     writeln!(out, "== viewer").unwrap();
     let (mut run, first) = Running::from_file(example("viewer")).unwrap_or_else(|e| panic!("viewer: {e}"));
     written(&mut out, &first);
-    let open = BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some("note.txt".into()) };
+    let open = BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some("note.txt".into()), time_ms: None };
     let sent = click(&mut out, &mut run, open);
     // the host reads the file and answers whoever sent the `Read`
     for o in &sent {

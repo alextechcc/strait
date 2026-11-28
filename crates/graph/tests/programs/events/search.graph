@@ -1,0 +1,26 @@
+Typed:   { id, text: Str };
+Query:   { id, text: Str };
+Moved:   { id, x: Int32, y: Int32, time_ms: Int64 };
+Point:   { id, x: Int32, y: Int32 };
+Reading: { id, celsius: Int64 };
+Total:   { id, celsius: Int64 };
+
+typed:    [Typed; _];
+pointer:  [Moved; _];
+readings: [Reading; _];
+finder:   Entity: { id };
+screen:   Entity: { id };
+log:      Entity: { id };
+
+search: EventMapping: { each: typed, quiet: 300, send: match event {
+    t: Typed => Query: { to: finder, text: t.text },
+    _        => None,
+} };
+follow: EventMapping: { each: pointer, at_most: 50, send: match event {
+    m: Moved => Point: { to: screen, x: m.x, y: m.y },
+    _        => None,
+} };
+batched: EventMapping: { each: readings, in_groups_of: 3, send: match events {
+    [c, b, a] => Total: { to: log, celsius: a.celsius + b.celsius + c.celsius },
+    _         => None,
+} };

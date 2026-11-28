@@ -1,4 +1,4 @@
-//! # Events 1 of 7: inputs and topics
+//! # Events 1 of 8: inputs and topics
 //!
 //! A program that runs on events never changes: what grows is what it has been told. Each
 //! click arrives as an **event**, and a thing hears through its **input**: a list of events

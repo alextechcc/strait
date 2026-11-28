@@ -17,7 +17,9 @@
 //!   value ([`BrowserEvent`]). [`Running::interact`] finds the element in the page as it is
 //!   now, reads its handler, and hands the event in: to its `to` when it has one, else to the
 //!   nearest thing around the element (a value with an `id` of its own), given what the
-//!   element sends as `value` when the event has a field `value` nothing gave. The handler is
+//!   element sends as `value` when the event has a field `value` nothing gave, and when it
+//!   happened as `time_ms` (the browser's `timeStamp`) when it has a field `time_ms` nothing
+//!   gave (`EventMapping`'s `at_most` reads it). The handler is
 //!   never sent to the browser, so a click always means what the page now says it means.
 //!
 //! ```ignore
@@ -55,20 +57,27 @@ pub struct BrowserEvent {
     pub at: Vec<Step>,
     pub name: String,
     pub value: Option<String>,
+    /// When it happened, in milliseconds (the browser's `timeStamp`), given to the event as
+    /// its `time_ms` when its kind has one nothing gave (an event a rate reads the time of).
+    pub time_ms: Option<i64>,
 }
 
 impl BrowserEvent {
     pub fn click(at: Vec<Step>) -> BrowserEvent {
-        BrowserEvent { at, name: "click".into(), value: None }
+        BrowserEvent { at, name: "click".into(), value: None, time_ms: None }
     }
     pub fn input(at: Vec<Step>, text: impl Into<String>) -> BrowserEvent {
-        BrowserEvent { at, name: "input".into(), value: Some(text.into()) }
+        BrowserEvent { at, name: "input".into(), value: Some(text.into()), time_ms: None }
     }
     /// An event as a browser sends it: the path as JSON (`[{"place":0},{"key":"3"}]`), the
     /// event's name and its value.
     pub fn from_json_path(at: &str, name: &str, value: Option<String>) -> R<BrowserEvent> {
         let at = parse_path(at).ok_or_else(|| format!("`{at}` is not a path of the page"))?;
-        Ok(BrowserEvent { at, name: name.to_string(), value })
+        Ok(BrowserEvent { at, name: name.to_string(), value, time_ms: None })
+    }
+    /// The event, happened at `ms` (milliseconds, the browser's `timeStamp`).
+    pub fn at_time(self, ms: Option<i64>) -> BrowserEvent {
+        BrowserEvent { time_ms: ms, ..self }
     }
 }
 
@@ -321,6 +330,11 @@ fn event_text(p: &BookProgram, page: &str, e: &BrowserEvent) -> R<String> {
     if let (Some(v), Some(given)) = (&e.value, field(p, &handler, "value")?) {
         if matches!(look(p, &given)?, Look::NotKnown | Look::Other(_)) {
             extra.push(format!("value: {v:?}"));
+        }
+    }
+    if let (Some(t), Some(given)) = (e.time_ms, field(p, &handler, "time_ms")?) {
+        if matches!(look(p, &given)?, Look::NotKnown | Look::Other(_)) {
+            extra.push(format!("time_ms: {t}"));
         }
     }
     Ok(if extra.is_empty() { text } else { format!("({text}): {{ {} }}", extra.join(", ")) })

@@ -1,4 +1,4 @@
-//! # Events 3 of 7: a value over its steps
+//! # Events 3 of 8: a value over its steps
 //!
 //! Most things need no earlier value of themselves: a count is how many events were heard.
 //! A value defined step by step from its own earlier values is a `Recurrence`: give it its

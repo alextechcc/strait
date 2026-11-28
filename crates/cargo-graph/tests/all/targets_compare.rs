@@ -901,6 +901,26 @@ fn ev_router_against_its_target() {
 }
 
 #[test]
+fn ev_search_against_its_target() {
+    // rates: `quiet` the newest event waiting and an `After`, the clock's `Tick` an `In` of its
+    // own; `at_most` the time of the newest that passed; `in_groups_of` a fixed buffer
+    check_events(
+        "search",
+        EV_SEARCH,
+        &[
+            "search_waiting: Option<Typed>,",
+            "follow_last: Option<i64>,",
+            "batched: [Reading; IN_GROUPS_OF],",
+            "const IN_GROUPS_OF: usize = 3;",
+            "out.push(Out::After { ms: QUIET });",
+            "if let Some(",
+            ".take() {",
+            ".is_none_or(|t|",
+        ],
+    );
+}
+
+#[test]
 #[ignore = "waits for the generator: a view's handlers (N10) need `html.graph`'s elements"]
 fn ev_panel_against_its_target() {
     check_events("panel", 2.0, &["pub const PANEL_CLICK: In = In::Counter(CounterEvent::Increment);"]);
@@ -929,6 +949,7 @@ const EV_HTTP: f64 = 1.04;
 const EV_TIMER: f64 = 0.99;
 const EV_ALARM: f64 = 1.15;
 const EV_ROUTER: f64 = 1.12;
+const EV_SEARCH: f64 = 1.05;
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
