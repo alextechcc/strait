@@ -1,7 +1,7 @@
 //! The passes over the written Rust tokens, after the code generator has written them: where
 //! items go (`home_items`), what a module imports (`narrow_super_glob`), short paths, `let`s
-//! inlined or pruned, `fn`s written twice merged, and the small token helpers they share.
-//! None of them reads the generator's state.
+//! inlined or pruned, `fn`s that say the same written once (`share_fns`, on the parsed Rust),
+//! and the small token helpers they share. None of them reads the generator's state.
 
 use super::*;
 
@@ -305,157 +305,6 @@ pub(crate) fn struct_module(ts: &TokenStream) -> Option<String> {
         }
         _ => None,
     }
-}
-
-/// A step two structs Rust runs both make, written once: a free `fn` with the same body in
-/// two structs' modules (`fn p_s(n: i32) -> String`, for `Pair.s` read by `A` and `B`),
-/// that names nothing else of its module, is taken out of them and given back as an item of
-/// its own, which both use (named as the first names it; the others' calls are pointed at
-/// it). The items, and the steps taken out.
-pub(crate) fn share_steps(items: Vec<TokenStream>) -> (Vec<TokenStream>, Vec<TokenStream>) {
-    use proc_macro2::{Delimiter, Group, TokenTree};
-    // each struct's module: its tokens before the braces, and its items
-    let mut mods: Vec<Option<(Vec<TokenTree>, Group, syn::File)>> = Vec::new();
-    for it in &items {
-        let parsed = struct_module(it).and_then(|_| {
-            let v: Vec<TokenTree> = it.clone().into_iter().collect();
-            let TokenTree::Group(g) = v.last()?.clone() else { return None };
-            let f = syn::parse2::<syn::File>(g.stream());
-            let mut f = f.ok()?;
-            // (a step too small for a `fn` of its own is written where it is used first)
-            crate::tidy::inline_small_fns(&mut f.items);
-            Some((v[..v.len() - 1].to_vec(), g, f))
-        });
-        mods.push(parsed);
-    }
-    let mut top: BTreeSet<String> = BTreeSet::new();
-    for (it, m) in items.iter().zip(&mods) {
-        if m.is_none() {
-            defined_names(it.clone(), &mut top);
-        }
-    }
-    // the free `fn`s of each module that name nothing else of it, by their body
-    let mut by_body: BTreeMap<String, Vec<(usize, String, syn::ItemFn)>> = BTreeMap::new();
-    for (k, m) in mods.iter().enumerate() {
-        let Some((_, _, f)) = m else { continue };
-        let mut own = BTreeSet::new();
-        for it in &f.items {
-            defined_names(quote::ToTokens::to_token_stream(it), &mut own);
-        }
-        own.remove("fn");
-        // the names the module's other items use
-        let mut used = BTreeSet::new();
-        for it in &f.items {
-            if !matches!(it, syn::Item::Fn(_)) {
-                token_idents(quote::ToTokens::to_token_stream(it), &mut used);
-            }
-        }
-        for it in &f.items {
-            let syn::Item::Fn(func) = it else { continue };
-            let name = func.sig.ident.to_string();
-            if !used.contains(&name) {
-                continue;
-            }
-            let ts = quote::ToTokens::to_token_stream(func);
-            let mut named = BTreeSet::new();
-            token_idents(ts, &mut named);
-            if named.contains("super") || named.iter().any(|n| *n != name && own.contains(n)) {
-                continue;
-            }
-            let mut anon = func.clone();
-            anon.sig.ident = Ident::new("__self", anon.sig.ident.span());
-            let key = quote::ToTokens::to_token_stream(&anon).to_string();
-            by_body.entry(key).or_default().push((k, name, func.clone()));
-        }
-    }
-    // the modules that already read an item of the expansion outside them (a type two
-    // structs share): only those take a step from outside too, so that an expansion whose
-    // modules read nothing outside them still goes where `use super::…` cannot be written
-    // (in a function body)
-    let reads_outside: Vec<bool> = mods
-        .iter()
-        .map(|m| {
-            m.as_ref().is_some_and(|(_, g, _)| {
-                let mut named = BTreeSet::new();
-                token_idents(g.stream(), &mut named);
-                named.iter().any(|n| top.contains(n))
-            })
-        })
-        .collect();
-    let mut shared = Vec::new();
-    // per module: the `fn`s taken out, and the calls to point elsewhere
-    let mut taken: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
-    let mut renames: BTreeMap<usize, BTreeMap<String, String>> = BTreeMap::new();
-    for (_, fs) in by_body {
-        let modules: BTreeSet<usize> = fs.iter().map(|f| f.0).collect();
-        if modules.len() < 2 || modules.iter().any(|k| !reads_outside[*k]) {
-            continue;
-        }
-        let name = fs[0].1.clone();
-        if top.contains(&name) {
-            continue;
-        }
-        top.insert(name.clone());
-        for (k, n, _) in &fs {
-            taken.entry(*k).or_default().insert(n.clone());
-            if *n != name {
-                renames.entry(*k).or_default().insert(n.clone(), name.clone());
-            }
-        }
-        shared.push(quote::ToTokens::to_token_stream(&fs[0].2));
-    }
-    if shared.is_empty() {
-        return (items, shared);
-    }
-    // a call `old(…)` (not a method, not a definition) pointed at the shared `fn`
-    fn rename_calls(ts: TokenStream, map: &BTreeMap<String, String>) -> TokenStream {
-        let v: Vec<TokenTree> = ts.into_iter().collect();
-        let mut out = Vec::with_capacity(v.len());
-        for (i, t) in v.iter().enumerate() {
-            match t {
-                TokenTree::Ident(id) => {
-                    let call = matches!(v.get(i + 1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis);
-                    let after_dot = matches!(i.checked_sub(1).and_then(|j| v.get(j)), Some(TokenTree::Punct(p)) if p.as_char() == '.');
-                    let after_fn = matches!(i.checked_sub(1).and_then(|j| v.get(j)), Some(TokenTree::Ident(k)) if k == "fn");
-                    match map.get(&id.to_string()) {
-                        Some(n) if call && !after_dot && !after_fn => out.push(TokenTree::Ident(Ident::new(n, id.span()))),
-                        _ => out.push(t.clone()),
-                    }
-                }
-                TokenTree::Group(g) => {
-                    let mut n = Group::new(g.delimiter(), rename_calls(g.stream(), map));
-                    n.set_span(g.span());
-                    out.push(TokenTree::Group(n));
-                }
-                _ => out.push(t.clone()),
-            }
-        }
-        out.into_iter().collect()
-    }
-    let items = items
-        .into_iter()
-        .zip(mods)
-        .enumerate()
-        .map(|(k, (it, m))| {
-            let (Some(gone), Some((head, g, f))) = (taken.get(&k), m) else { return it };
-            let kept: Vec<TokenStream> = f
-                .items
-                .iter()
-                .filter(|x| !matches!(x, syn::Item::Fn(func) if gone.contains(&func.sig.ident.to_string())))
-                .map(quote::ToTokens::to_token_stream)
-                .collect();
-            let mut inner: TokenStream = kept.into_iter().collect();
-            if let Some(map) = renames.get(&k) {
-                inner = rename_calls(inner, map);
-            }
-            let mut ng = Group::new(Delimiter::Brace, inner);
-            ng.set_span(g.span());
-            let mut v = head;
-            v.push(TokenTree::Group(ng));
-            v.into_iter().collect()
-        })
-        .collect();
-    (items, shared)
 }
 
 /// The expansion's items (each a whole item, in order; empty where one moved), with each
@@ -1113,98 +962,6 @@ pub(crate) fn prune_lets(lets: Vec<TokenStream>, tail: &[&TokenStream]) -> Vec<T
     kept
 }
 
-/// Free `fn`s written twice with the same body under two names (two conditions that say the
-/// same) written once, and the other name's uses pointed at it.
-pub(crate) fn dedup_fns(helpers: Vec<TokenStream>) -> Vec<TokenStream> {
-    use proc_macro2::TokenTree;
-    fn name_of(ts: &TokenStream) -> Option<String> {
-        let mut prev_fn = false;
-        for t in ts.clone() {
-            match t {
-                TokenTree::Ident(i) if prev_fn => return Some(i.to_string()),
-                TokenTree::Ident(i) if i == "fn" => prev_fn = true,
-                TokenTree::Ident(i) if i == "impl" => return None,
-                _ => {}
-            }
-        }
-        None
-    }
-    fn rename(ts: TokenStream, map: &BTreeMap<String, String>) -> TokenStream {
-        ts.into_iter()
-            .map(|t| match t {
-                TokenTree::Ident(i) => match map.get(&i.to_string()) {
-                    Some(n) => TokenTree::Ident(Ident::new(n, i.span())),
-                    None => TokenTree::Ident(i),
-                },
-                TokenTree::Group(g) => {
-                    let mut n = proc_macro2::Group::new(g.delimiter(), rename(g.stream(), map));
-                    n.set_span(g.span());
-                    TokenTree::Group(n)
-                }
-                t => t,
-            })
-            .collect()
-    }
-    let mut first: BTreeMap<String, String> = BTreeMap::new();
-    let mut map: BTreeMap<String, String> = BTreeMap::new();
-    let mut out = Vec::new();
-    for h in helpers {
-        if let Some(n) = name_of(&h) {
-            let one: BTreeMap<String, String> = [(n.clone(), "__self".to_string())].into();
-            let key = rename(h.clone(), &one).to_string();
-            if let Some(f) = first.get(&key) {
-                map.insert(n, f.clone());
-                continue;
-            }
-            first.insert(key, n);
-        }
-        out.push(h);
-    }
-    let mut out: Vec<TokenStream> = if map.is_empty() {
-        out
-    } else {
-        out.into_iter().map(|h| rename(h, &map)).collect()
-    };
-    // and a free `fn` nothing names (a comparison a setter that reduces its input does not
-    // make) is not written
-    loop {
-        let names: Vec<Option<String>> = out.iter().map(name_of).collect();
-        let mut used = BTreeSet::new();
-        for (h, n) in out.iter().zip(&names) {
-            let mut ids = BTreeSet::new();
-            token_idents(h.clone(), &mut ids);
-            if let Some(n) = n {
-                // its own name, once, is its definition
-                let mut count = 0;
-                fn count_ident(ts: TokenStream, n: &str, c: &mut usize) {
-                    for t in ts {
-                        match t {
-                            TokenTree::Ident(i) if i == n => *c += 1,
-                            TokenTree::Group(g) => count_ident(g.stream(), n, c),
-                            _ => {}
-                        }
-                    }
-                }
-                count_ident(h.clone(), n, &mut count);
-                if count < 2 {
-                    ids.remove(n);
-                }
-            }
-            used.extend(ids);
-        }
-        let before = out.len();
-        out = out
-            .into_iter()
-            .zip(names)
-            .filter(|(_, n)| n.as_ref().is_none_or(|n| used.contains(n)))
-            .map(|(h, _)| h)
-            .collect();
-        if out.len() == before {
-            return out;
-        }
-    }
-}
-
 /// `self.name` read as the local `name`, for these names.
 pub(crate) fn self_fields_as_locals(ts: TokenStream, names: &BTreeSet<String>) -> TokenStream {
     use proc_macro2::TokenTree;
@@ -1275,6 +1032,1121 @@ pub(crate) fn into_call(call: &TokenStream) -> Option<TokenStream> {
     }
 }
 
+/// `fn`s with one definition written once (`share::share_fns`), on the parsed Rust.
+pub(crate) use share::{share_fns, share_tokens};
+
+mod share {
+    //! Two `fn`s that say the same are written once, as a person would: the same signature
+    //! and body up to the names of their parameters and locals (each consistently renamed),
+    //! and up to the names of other `fn`s already found the same. Free `fn`s of one module,
+    //! and inherent methods of one type, are compared; merging some may make others the same,
+    //! so the comparison is repeated until nothing more merges.
+    //!
+    //! Only what names the merged `fn` is pointed at the kept one: a path that resolves to it
+    //! (a call, a `fn` used as a value, `super::f`, a `use super::{f}`), and a method call on
+    //! `self` inside the type's own `impl` (`Self::m`, `T::m`). A field, a local or a method of
+    //! another type that happens to be spelt like it is left alone. A `pub` `fn` (or one the
+    //! program exports by name) keeps its name and is never removed.
+    //!
+    //! A free `fn` written the same in two structs' modules, that names nothing else of its
+    //! module, is written once in the module around them, where both modules already import
+    //! from (`use super::…`), and they import it by name.
+
+    use proc_macro2::{Ident, TokenStream, TokenTree};
+    use quote::{quote, ToTokens};
+    use std::collections::{BTreeMap, BTreeSet};
+    use syn::visit_mut::{self, VisitMut};
+    use syn::{Expr, Item, Pat, Token};
+
+    type Methods = BTreeMap<(String, String), String>;
+
+    /// These tokens, read as a Rust file, with their `fn`s shared (as they are, if they do not
+    /// read as Rust).
+    pub(crate) fn share_tokens(ts: TokenStream) -> TokenStream {
+        match syn::parse2::<syn::File>(ts.clone()) {
+            Ok(mut f) => {
+                share_fns(&mut f.items, &BTreeSet::new(), true);
+                f.into_token_stream()
+            }
+            Err(_) => ts,
+        }
+    }
+
+    /// The `fn`s of these items (and of the modules among them) that say the same written
+    /// once. `keep` names what is kept whatever names it (what the program exports); `moves`
+    /// lets a `fn` two structs' modules write the same go to the module around them.
+    pub(crate) fn share_fns(items: &mut Vec<Item>, keep: &BTreeSet<String>, moves: bool) {
+        merge_scope(items, keep);
+        for it in items.iter_mut() {
+            if let Item::Mod(m) = it {
+                if let Some((_, inner)) = &mut m.content {
+                    share_fns(inner, keep, moves);
+                }
+            }
+        }
+        if moves && move_shared(items, keep) {
+            merge_scope(items, keep);
+        }
+        drop_unused(items, keep);
+    }
+
+    // ------------------------------------------------------------ what a body says
+
+    /// A walk over a body that knows which names are its locals: it either writes the body
+    /// in a form that does not depend on the locals' names (`canon`, the key two `fn`s are
+    /// compared by), or points the paths to merged `fn`s at the kept ones.
+    struct Walk<'a> {
+        canon: bool,
+        scopes: Vec<BTreeMap<String, String>>,
+        next: usize,
+        /// Free `fn`s by a bare name (or `self::f`): the name each is written by now.
+        fns: &'a BTreeMap<String, String>,
+        /// `super::f`: the module around's renames.
+        supers: &'a BTreeMap<String, String>,
+        /// Methods: `(type, name)` to the name it is written by now.
+        methods: &'a Methods,
+        /// The type whose `impl` is read (`self.m()`, `Self::m`).
+        in_impl: Option<String>,
+        /// The names bound by the first alternative of each `|` pattern being read.
+        or_first: Vec<BTreeMap<String, String>>,
+        or_reuse: Vec<BTreeMap<String, String>>,
+        /// Something whose names cannot be followed (an unknown macro, an item in a body).
+        opaque: bool,
+        changed: bool,
+    }
+
+    impl<'a> Walk<'a> {
+        fn new(canon: bool, fns: &'a BTreeMap<String, String>, supers: &'a BTreeMap<String, String>, methods: &'a Methods, in_impl: Option<String>) -> Self {
+            Walk { canon, scopes: vec![BTreeMap::new()], next: 0, fns, supers, methods, in_impl, or_first: Vec::new(), or_reuse: Vec::new(), opaque: false, changed: false }
+        }
+
+        fn local(&self, n: &str) -> Option<&String> {
+            self.scopes.iter().rev().find_map(|s| s.get(n))
+        }
+
+        fn rename(&mut self, id: &mut Ident, to: &str) {
+            if id != to {
+                *id = Ident::new(to, id.span());
+                self.changed = true;
+            }
+        }
+
+        /// The names a pattern binds, in the innermost scope. In a pattern that may not match
+        /// (`match`, `if let`), a bare name may be a constant or a unit variant (`None`): it
+        /// is compared as written (and still hides an outer local of that name).
+        fn bind(&mut self, p: &mut Pat, refutable: bool) {
+            match p {
+                Pat::Ident(pi) => {
+                    if let Some((_, sub)) = &mut pi.subpat {
+                        self.bind(sub, refutable);
+                    }
+                    let name = pi.ident.to_string();
+                    let sure = !refutable || pi.by_ref.is_some() || pi.mutability.is_some() || pi.subpat.is_some();
+                    let to = match self.or_reuse.last().and_then(|m| m.get(&name)) {
+                        Some(t) => t.clone(),
+                        None if sure && self.canon => {
+                            self.next += 1;
+                            format!("__l{}", self.next - 1)
+                        }
+                        None => name.clone(),
+                    };
+                    if let Some(first) = self.or_first.last_mut() {
+                        first.insert(name.clone(), to.clone());
+                    }
+                    self.scopes.last_mut().unwrap().insert(name, to.clone());
+                    if self.canon {
+                        pi.ident = Ident::new(&to, pi.ident.span());
+                    }
+                }
+                Pat::Struct(ps) => {
+                    for fp in ps.fields.iter_mut() {
+                        self.bind(&mut fp.pat, refutable);
+                        if self.canon && fp.colon_token.is_none() {
+                            fp.colon_token = Some(Default::default());
+                        }
+                    }
+                }
+                Pat::TupleStruct(t) => t.elems.iter_mut().for_each(|e| self.bind(e, refutable)),
+                Pat::Tuple(t) => t.elems.iter_mut().for_each(|e| self.bind(e, refutable)),
+                Pat::Slice(s) => s.elems.iter_mut().for_each(|e| self.bind(e, refutable)),
+                Pat::Or(o) => {
+                    let mut cases = o.cases.iter_mut();
+                    if let Some(first) = cases.next() {
+                        self.or_first.push(BTreeMap::new());
+                        self.bind(first, refutable);
+                        let names = self.or_first.pop().unwrap();
+                        self.or_reuse.push(names);
+                        for c in cases {
+                            self.bind(c, refutable);
+                        }
+                        self.or_reuse.pop();
+                    }
+                }
+                Pat::Reference(r) => self.bind(&mut r.pat, refutable),
+                Pat::Paren(pp) => self.bind(&mut pp.pat, refutable),
+                Pat::Type(pt) => {
+                    self.visit_type_mut(&mut pt.ty);
+                    self.bind(&mut pt.pat, refutable);
+                }
+                Pat::Lit(_) | Pat::Range(_) | Pat::Path(_) | Pat::Wild(_) | Pat::Rest(_) => {}
+                _ => self.opaque = true,
+            }
+        }
+
+        fn scoped<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+            self.scopes.push(BTreeMap::new());
+            let r = f(self);
+            self.scopes.pop();
+            r
+        }
+
+        /// A macro's arguments read as Rust: those of the `format!` family (with the names its
+        /// text reads, `{x}`), `vec!` and `matches!`. Another macro cannot be followed.
+        fn walk_macro(&mut self, m: &mut syn::Macro) -> bool {
+            use syn::parse::Parser;
+            use syn::punctuated::Punctuated;
+            let name = m.path.segments.last().map(|s| s.ident.to_string()).unwrap_or_default();
+            let fmt_at = match name.as_str() {
+                "format" | "format_args" | "print" | "println" | "eprint" | "eprintln" | "panic" | "unreachable" | "todo" | "unimplemented" => Some(0),
+                "write" | "writeln" | "assert" | "debug_assert" => Some(1),
+                "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => Some(2),
+                "vec" => None,
+                "matches" => {
+                    let p = |input: syn::parse::ParseStream| {
+                        let e: Expr = input.parse()?;
+                        input.parse::<Token![,]>()?;
+                        let pat = Pat::parse_multi_with_leading_vert(input)?;
+                        let guard = if input.peek(Token![if]) {
+                            input.parse::<Token![if]>()?;
+                            Some(input.parse::<Expr>()?)
+                        } else {
+                            None
+                        };
+                        if input.peek(Token![,]) {
+                            input.parse::<Token![,]>()?;
+                        }
+                        Ok((e, pat, guard))
+                    };
+                    let Ok((mut e, mut pat, mut guard)) = p.parse2(m.tokens.clone()) else { return false };
+                    let before = self.changed;
+                    self.changed = false;
+                    self.visit_expr_mut(&mut e);
+                    self.scoped(|w| {
+                        w.bind(&mut pat, true);
+                        if let Some(g) = &mut guard {
+                            w.visit_expr_mut(g);
+                        }
+                    });
+                    if self.canon || self.changed {
+                        let g = guard.iter();
+                        m.tokens = quote!(#e, #pat #(if #g)*);
+                    }
+                    self.changed |= before;
+                    return true;
+                }
+                _ => return false,
+            };
+            let before = self.changed;
+            self.changed = false;
+            if let Ok(mut args) = Punctuated::<Expr, Token![,]>::parse_terminated.parse2(m.tokens.clone()) {
+                for (k, a) in args.iter_mut().enumerate() {
+                    if Some(k) == fmt_at {
+                        if let Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(s), .. }) = a {
+                            if !self.format_text(s) {
+                                return false;
+                            }
+                            continue;
+                        }
+                    }
+                    self.visit_expr_mut(a);
+                }
+                if self.canon || self.changed {
+                    m.tokens = args.into_token_stream();
+                }
+            } else if name == "vec" {
+                let p = |input: syn::parse::ParseStream| {
+                    let a: Expr = input.parse()?;
+                    input.parse::<Token![;]>()?;
+                    let b: Expr = input.parse()?;
+                    Ok((a, b))
+                };
+                let Ok((mut a, mut b)) = p.parse2(m.tokens.clone()) else { return false };
+                self.visit_expr_mut(&mut a);
+                self.visit_expr_mut(&mut b);
+                if self.canon || self.changed {
+                    m.tokens = quote!(#a; #b);
+                }
+            } else {
+                return false;
+            }
+            self.changed |= before;
+            true
+        }
+
+        /// A format text's names (`{x}`, `{x:>8}`) as the locals they read are written in the
+        /// key; false where it cannot be followed (`{:w$}` reading a local).
+        fn format_text(&mut self, s: &mut syn::LitStr) -> bool {
+            if !self.canon {
+                return true;
+            }
+            let v = s.value();
+            let cs: Vec<char> = v.chars().collect();
+            let mut out = String::new();
+            let mut i = 0;
+            while i < cs.len() {
+                let c = cs[i];
+                if (c == '{' || c == '}') && cs.get(i + 1) == Some(&c) {
+                    out.push(c);
+                    out.push(c);
+                    i += 2;
+                    continue;
+                }
+                if c != '{' {
+                    out.push(c);
+                    i += 1;
+                    continue;
+                }
+                let end = match cs[i..].iter().position(|&x| x == '}') {
+                    Some(e) => i + e,
+                    None => return false,
+                };
+                let inner: String = cs[i + 1..end].iter().collect();
+                let (arg, spec) = match inner.find(':') {
+                    Some(k) => (&inner[..k], &inner[k..]),
+                    None => (&inner[..], ""),
+                };
+                if spec.contains('$') {
+                    return false;
+                }
+                let arg = arg.trim();
+                let named = arg.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_');
+                let arg = match self.local(arg) {
+                    Some(to) if named => to.clone(),
+                    _ => arg.to_string(),
+                };
+                out.push('{');
+                out.push_str(&arg);
+                out.push_str(spec);
+                out.push('}');
+                i = end + 1;
+            }
+            *s = syn::LitStr::new(&out, s.span());
+            true
+        }
+
+        /// A macro that cannot be read as Rust: its calls `f(…)` (not a method, not a local)
+        /// pointed at the kept `fn`s.
+        fn rename_tokens(&mut self, ts: TokenStream) -> TokenStream {
+            let v: Vec<TokenTree> = ts.into_iter().collect();
+            let mut out = Vec::with_capacity(v.len());
+            for (i, t) in v.iter().enumerate() {
+                match t {
+                    TokenTree::Ident(id) => {
+                        let n = id.to_string();
+                        let call = matches!(v.get(i + 1), Some(TokenTree::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Parenthesis);
+                        let after_dot = matches!(i.checked_sub(1).and_then(|j| v.get(j)), Some(TokenTree::Punct(p)) if p.as_char() == '.' || p.as_char() == ':');
+                        match self.fns.get(&n) {
+                            Some(to) if call && !after_dot && self.local(&n).is_none() => {
+                                self.changed = true;
+                                out.push(TokenTree::Ident(Ident::new(to, id.span())));
+                            }
+                            _ => out.push(t.clone()),
+                        }
+                    }
+                    TokenTree::Group(g) => {
+                        let mut ng = proc_macro2::Group::new(g.delimiter(), self.rename_tokens(g.stream()));
+                        ng.set_span(g.span());
+                        out.push(TokenTree::Group(ng));
+                    }
+                    _ => out.push(t.clone()),
+                }
+            }
+            out.into_iter().collect()
+        }
+    }
+
+    impl VisitMut for Walk<'_> {
+        fn visit_signature_mut(&mut self, s: &mut syn::Signature) {
+            for g in s.generics.params.iter_mut() {
+                self.visit_generic_param_mut(g);
+            }
+            for a in s.inputs.iter_mut() {
+                match a {
+                    syn::FnArg::Typed(pt) => {
+                        self.visit_type_mut(&mut pt.ty);
+                        self.bind(&mut pt.pat, false);
+                    }
+                    syn::FnArg::Receiver(r) => self.visit_receiver_mut(r),
+                }
+            }
+            self.visit_return_type_mut(&mut s.output);
+        }
+
+        fn visit_block_mut(&mut self, b: &mut syn::Block) {
+            self.scoped(|w| visit_mut::visit_block_mut(w, b));
+        }
+
+        fn visit_stmt_mut(&mut self, s: &mut syn::Stmt) {
+            match s {
+                syn::Stmt::Local(l) => {
+                    if let Some(init) = &mut l.init {
+                        self.visit_expr_mut(&mut init.expr);
+                        if let Some((_, d)) = &mut init.diverge {
+                            self.visit_expr_mut(d);
+                        }
+                    }
+                    let refutable = l.init.as_ref().is_some_and(|i| i.diverge.is_some());
+                    self.bind(&mut l.pat, refutable);
+                }
+                syn::Stmt::Item(it) => {
+                    if self.canon {
+                        self.opaque = true;
+                    } else {
+                        // (an item in a body reads no local of it)
+                        let saved = std::mem::replace(&mut self.scopes, vec![BTreeMap::new()]);
+                        self.visit_item_mut(it);
+                        self.scopes = saved;
+                    }
+                }
+                _ => visit_mut::visit_stmt_mut(self, s),
+            }
+        }
+
+        fn visit_expr_closure_mut(&mut self, c: &mut syn::ExprClosure) {
+            self.scoped(|w| {
+                for p in c.inputs.iter_mut() {
+                    w.bind(p, false);
+                }
+                w.visit_return_type_mut(&mut c.output);
+                w.visit_expr_mut(&mut c.body);
+            });
+        }
+
+        fn visit_arm_mut(&mut self, a: &mut syn::Arm) {
+            self.scoped(|w| {
+                w.bind(&mut a.pat, true);
+                if let Some((_, g)) = &mut a.guard {
+                    w.visit_expr_mut(g);
+                }
+                w.visit_expr_mut(&mut a.body);
+            });
+        }
+
+        fn visit_expr_for_loop_mut(&mut self, f: &mut syn::ExprForLoop) {
+            self.visit_expr_mut(&mut f.expr);
+            self.scoped(|w| {
+                w.bind(&mut f.pat, false);
+                w.visit_block_mut(&mut f.body);
+            });
+        }
+
+        fn visit_expr_if_mut(&mut self, e: &mut syn::ExprIf) {
+            self.scoped(|w| {
+                w.visit_expr_mut(&mut e.cond);
+                w.visit_block_mut(&mut e.then_branch);
+            });
+            if let Some((_, x)) = &mut e.else_branch {
+                self.visit_expr_mut(x);
+            }
+        }
+
+        fn visit_expr_while_mut(&mut self, e: &mut syn::ExprWhile) {
+            self.scoped(|w| {
+                w.visit_expr_mut(&mut e.cond);
+                w.visit_block_mut(&mut e.body);
+            });
+        }
+
+        fn visit_expr_let_mut(&mut self, e: &mut syn::ExprLet) {
+            self.visit_expr_mut(&mut e.expr);
+            self.bind(&mut e.pat, true);
+        }
+
+        fn visit_expr_path_mut(&mut self, e: &mut syn::ExprPath) {
+            visit_mut::visit_expr_path_mut(self, e);
+            if e.qself.is_some() || e.path.leading_colon.is_some() {
+                return;
+            }
+            let segs = &mut e.path.segments;
+            if segs.len() == 1 {
+                let n = segs[0].ident.to_string();
+                if let Some(to) = self.local(&n).cloned() {
+                    if self.canon {
+                        segs[0].ident = Ident::new(&to, segs[0].ident.span());
+                    }
+                    return;
+                }
+                if let Some(to) = self.fns.get(&n).cloned() {
+                    self.rename(&mut segs[0].ident, &to);
+                }
+            } else if segs.len() == 2 {
+                let (a, n) = (segs[0].ident.to_string(), segs[1].ident.to_string());
+                let to = match a.as_str() {
+                    "super" => self.supers.get(&n).cloned(),
+                    "self" => self.fns.get(&n).cloned(),
+                    "Self" => self.in_impl.clone().and_then(|t| self.methods.get(&(t, n.clone())).cloned()),
+                    _ => self.methods.get(&(a.clone(), n.clone())).cloned(),
+                };
+                if let Some(to) = to {
+                    self.rename(&mut segs[1].ident, &to);
+                }
+            }
+        }
+
+        fn visit_expr_method_call_mut(&mut self, mc: &mut syn::ExprMethodCall) {
+            if matches!(&*mc.receiver, Expr::Path(p) if p.path.is_ident("self")) {
+                if let Some(t) = self.in_impl.clone() {
+                    if let Some(to) = self.methods.get(&(t, mc.method.to_string())).cloned() {
+                        self.rename(&mut mc.method, &to);
+                    }
+                }
+            }
+            visit_mut::visit_expr_method_call_mut(self, mc);
+        }
+
+        fn visit_field_value_mut(&mut self, f: &mut syn::FieldValue) {
+            let before = self.changed;
+            self.changed = false;
+            self.visit_expr_mut(&mut f.expr);
+            // (`S { x }` with `x` renamed is `S { x: y }`)
+            if f.colon_token.is_none() && (self.canon || self.changed) {
+                f.colon_token = Some(Default::default());
+            }
+            self.changed |= before;
+        }
+
+        fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+            if !self.walk_macro(m) {
+                if self.canon {
+                    self.opaque = true;
+                } else {
+                    m.tokens = self.rename_tokens(m.tokens.clone());
+                }
+            }
+        }
+
+        fn visit_item_impl_mut(&mut self, im: &mut syn::ItemImpl) {
+            let saved = std::mem::replace(&mut self.in_impl, impl_type(im));
+            visit_mut::visit_item_impl_mut(self, im);
+            self.in_impl = saved;
+        }
+
+        fn visit_item_fn_mut(&mut self, f: &mut syn::ItemFn) {
+            // (a nested `fn` is its own `impl`-less scope)
+            let saved = self.in_impl.take();
+            let scopes = std::mem::replace(&mut self.scopes, vec![BTreeMap::new()]);
+            visit_mut::visit_item_fn_mut(self, f);
+            self.scopes = scopes;
+            self.in_impl = saved;
+        }
+
+        fn visit_impl_item_fn_mut(&mut self, f: &mut syn::ImplItemFn) {
+            let scopes = std::mem::replace(&mut self.scopes, vec![BTreeMap::new()]);
+            visit_mut::visit_impl_item_fn_mut(self, f);
+            self.scopes = scopes;
+        }
+
+        fn visit_item_mod_mut(&mut self, _: &mut syn::ItemMod) {
+            // (a module's own names are read by its own walk)
+        }
+    }
+
+    fn impl_type(im: &syn::ItemImpl) -> Option<String> {
+        match &*im.self_ty {
+            syn::Type::Path(tp) if tp.qself.is_none() => tp.path.get_ident().map(|i| i.to_string()),
+            _ => None,
+        }
+    }
+
+    fn is_doc(a: &syn::Attribute) -> bool {
+        a.path().is_ident("doc")
+    }
+
+    fn docs(attrs: &[syn::Attribute]) -> Vec<syn::Attribute> {
+        attrs.iter().filter(|a| is_doc(a)).cloned().collect()
+    }
+
+    /// What a `fn` says, whatever its parameters and locals are named, its own name, its docs,
+    /// whether it is `const` and who may call it.
+    fn key(sig: &syn::Signature, attrs: &[syn::Attribute], block: &syn::Block, own: String, fns: &BTreeMap<String, String>, methods: &Methods, in_impl: Option<String>) -> String {
+        let mut fns = fns.clone();
+        let mut methods = methods.clone();
+        match &in_impl {
+            Some(t) => {
+                methods.insert((t.clone(), own.clone()), "__self".into());
+            }
+            None => {
+                fns.insert(own.clone(), "__self".into());
+            }
+        }
+        let empty = BTreeMap::new();
+        let mut w = Walk::new(true, &fns, &empty, &methods, in_impl);
+        let mut csig = sig.clone();
+        let mut cblock = block.clone();
+        csig.ident = Ident::new("__self", sig.ident.span());
+        csig.constness = None;
+        w.visit_signature_mut(&mut csig);
+        w.visit_block_mut(&mut cblock);
+        let attrs: Vec<&syn::Attribute> = attrs.iter().filter(|a| !is_doc(a)).collect();
+        if w.opaque {
+            // as written, but for its own name and whether it is `const`
+            let mut sig = sig.clone();
+            sig.constness = None;
+            let one: BTreeMap<String, String> = [(own, "__self".to_string())].into();
+            let raw = rename_idents(quote!(#(#attrs)* #sig #block), &one);
+            return format!("raw {raw}");
+        }
+        format!("{}", quote!(#(#attrs)* #csig #cblock))
+    }
+
+    fn rename_idents(ts: TokenStream, map: &BTreeMap<String, String>) -> TokenStream {
+        ts.into_iter()
+            .map(|t| match t {
+                TokenTree::Ident(i) => match map.get(&i.to_string()) {
+                    Some(n) => TokenTree::Ident(Ident::new(n, i.span())),
+                    None => TokenTree::Ident(i),
+                },
+                TokenTree::Group(g) => {
+                    let mut n = proc_macro2::Group::new(g.delimiter(), rename_idents(g.stream(), map));
+                    n.set_span(g.span());
+                    TokenTree::Group(n)
+                }
+                t => t,
+            })
+            .collect()
+    }
+
+    fn resolve(map: &BTreeMap<String, String>, n: &str) -> String {
+        let mut n = n.to_string();
+        while let Some(m) = map.get(&n) {
+            n = m.clone();
+        }
+        n
+    }
+
+    /// Docs of `from` the kept `fn`'s do not already say, added after them.
+    fn merge_docs(into: &mut Vec<syn::Attribute>, from: &[syn::Attribute]) {
+        let mine = docs(into);
+        let theirs = docs(from);
+        let text = |v: &[syn::Attribute]| v.iter().map(|a| a.to_token_stream().to_string()).collect::<Vec<_>>().join("\n");
+        if theirs.is_empty() || text(&mine).contains(&text(&theirs)) {
+            return;
+        }
+        let at = into.iter().rposition(is_doc).map_or(0, |k| k + 1);
+        let mut add = Vec::new();
+        if !mine.is_empty() {
+            add.push(syn::parse_quote!(#[doc = ""]));
+        }
+        add.extend(theirs);
+        into.splice(at..at, add);
+    }
+
+    /// Whether these tokens name `name` only as a method on `self` or a path of `Self` or
+    /// `ty` (or define it): what the method of `ty` can be pointed elsewhere in.
+    fn named_only_as_method(ts: TokenStream, name: &str, ty: &str) -> bool {
+        let v: Vec<TokenTree> = ts.into_iter().collect();
+        let p = |i: usize, c: char| matches!(v.get(i), Some(TokenTree::Punct(p)) if p.as_char() == c);
+        let id = |i: usize, s: &str| matches!(v.get(i), Some(TokenTree::Ident(x)) if x == s);
+        for (i, t) in v.iter().enumerate() {
+            match t {
+                TokenTree::Ident(x) if x == name => {
+                    let ok = (i >= 1 && id(i - 1, "fn"))
+                        || (i >= 2 && p(i - 1, '.') && id(i - 2, "self"))
+                        || (i >= 3 && p(i - 1, ':') && p(i - 2, ':') && (id(i - 3, "Self") || id(i - 3, ty)));
+                    if !ok {
+                        return false;
+                    }
+                }
+                TokenTree::Group(g) => {
+                    if !named_only_as_method(g.stream(), name, ty) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    fn mentions(ts: TokenStream, name: &str) -> bool {
+        ts.into_iter().any(|t| match t {
+            TokenTree::Ident(i) => i == name,
+            TokenTree::Group(g) => mentions(g.stream(), name),
+            _ => false,
+        })
+    }
+
+    fn private(v: &syn::Visibility) -> bool {
+        matches!(v, syn::Visibility::Inherited)
+    }
+
+    // ------------------------------------------------------------ one module
+
+    /// One module's free `fn`s, and each type's inherent methods, that say the same merged,
+    /// until no more do; what names a merged one pointed at the kept one.
+    fn merge_scope(items: &mut Vec<Item>, keep: &BTreeSet<String>) {
+        let mut fns: BTreeMap<String, String> = BTreeMap::new();
+        let mut methods: Methods = BTreeMap::new();
+        // the methods of a type whose name is read otherwise than as its own method
+        let all: TokenStream = items.iter().filter(|it| !matches!(it, Item::Mod(_))).map(ToTokens::to_token_stream).collect();
+        let in_mods: TokenStream = items.iter().filter(|it| matches!(it, Item::Mod(_))).map(ToTokens::to_token_stream).collect();
+        // (a `fn` written twice under one name is written once)
+        let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        items.retain(|it| match it {
+            Item::Fn(f) => {
+                let text = f.to_token_stream().to_string();
+                match seen.get(&f.sig.ident.to_string()) {
+                    Some(t) if *t == text => false,
+                    _ => {
+                        seen.insert(f.sig.ident.to_string(), text);
+                        true
+                    }
+                }
+            }
+            _ => true,
+        });
+        let mut const_of: BTreeMap<String, bool> = BTreeMap::new();
+        let mut const_m: BTreeMap<(String, String), bool> = BTreeMap::new();
+        loop {
+            let mut more = false;
+            // free fns
+            let resolved: BTreeMap<String, String> = fns.keys().map(|k| (k.clone(), resolve(&fns, k))).collect();
+            let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+            for (k, it) in items.iter().enumerate() {
+                let Item::Fn(f) = it else { continue };
+                let n = f.sig.ident.to_string();
+                if fns.contains_key(&n) {
+                    continue;
+                }
+                groups.entry(key(&f.sig, &f.attrs, &f.block, n, &resolved, &methods, None)).or_default().push(k);
+            }
+            for (_, ks) in groups {
+                if ks.len() < 2 {
+                    continue;
+                }
+                let fixed = |k: &usize| match &items[*k] {
+                    Item::Fn(f) => !private(&f.vis) || keep.contains(&f.sig.ident.to_string()),
+                    _ => true,
+                };
+                let rep = *ks.iter().find(|k| fixed(k)).unwrap_or(&ks[0]);
+                let Item::Fn(r) = &items[rep] else { continue };
+                let rn = r.sig.ident.to_string();
+                let mut is_const = r.sig.constness.is_some();
+                for k in &ks {
+                    if *k == rep || fixed(k) {
+                        continue;
+                    }
+                    let Item::Fn(f) = &items[*k] else { continue };
+                    if f.sig.ident == rn {
+                        continue;
+                    }
+                    is_const |= f.sig.constness.is_some();
+                    fns.insert(f.sig.ident.to_string(), rn.clone());
+                    more = true;
+                }
+                *const_of.entry(rn).or_default() |= is_const;
+            }
+            // each type's methods
+            let mut groups: BTreeMap<(String, String), Vec<(usize, usize)>> = BTreeMap::new();
+            for (k, it) in items.iter().enumerate() {
+                let Item::Impl(im) = it else { continue };
+                if im.trait_.is_some() {
+                    continue;
+                }
+                let Some(t) = impl_type(im) else { continue };
+                if !im.generics.params.is_empty() {
+                    continue;
+                }
+                for (j, ii) in im.items.iter().enumerate() {
+                    let syn::ImplItem::Fn(f) = ii else { continue };
+                    let n = f.sig.ident.to_string();
+                    if methods.contains_key(&(t.clone(), n.clone())) {
+                        continue;
+                    }
+                    let key = key(&f.sig, &f.attrs, &f.block, n, &resolved, &methods, Some(t.clone()));
+                    groups.entry((t.clone(), key)).or_default().push((k, j));
+                }
+            }
+            for ((t, _), ks) in groups {
+                if ks.len() < 2 {
+                    continue;
+                }
+                let get = |(k, j): (usize, usize)| match &items[k] {
+                    Item::Impl(im) => match &im.items[j] {
+                        syn::ImplItem::Fn(f) => Some(f),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let fixed = |kj: (usize, usize)| {
+                    get(kj).is_none_or(|f| {
+                        let n = f.sig.ident.to_string();
+                        // (a method named otherwise than as its own: a call on another value
+                        // may be to it)
+                        !private(&f.vis) || keep.contains(&n) || mentions(in_mods.clone(), &n) || !named_only_as_method(all.clone(), &n, &t)
+                    })
+                };
+                let Some(&rep) = ks.iter().find(|kj| get(**kj).is_some_and(|f| !private(&f.vis))).or(ks.first()) else { continue };
+                let Some(r) = get(rep) else { continue };
+                let rn = r.sig.ident.to_string();
+                let mut is_const = r.sig.constness.is_some();
+                for kj in &ks {
+                    if *kj == rep || fixed(*kj) {
+                        continue;
+                    }
+                    let f = get(*kj).unwrap();
+                    if f.sig.ident == rn {
+                        continue;
+                    }
+                    is_const |= f.sig.constness.is_some();
+                    methods.insert((t.clone(), f.sig.ident.to_string()), rn.clone());
+                    more = true;
+                }
+                *const_m.entry((t, rn)).or_default() |= is_const;
+            }
+            // (a method's chain of merges ends at a kept one)
+            let keys: Vec<(String, String)> = methods.keys().cloned().collect();
+            for k in keys {
+                let mut to = methods[&k].clone();
+                while let Some(n) = methods.get(&(k.0.clone(), to.clone())) {
+                    to = n.clone();
+                }
+                methods.insert(k, to);
+            }
+            if !more {
+                break;
+            }
+        }
+        if fns.is_empty() && methods.is_empty() {
+            return;
+        }
+        let fns: BTreeMap<String, String> = fns.keys().map(|k| (k.clone(), resolve(&fns, k))).collect();
+        // the kept `fn`s: `const` where one merged into them was, with the docs of each
+        let mut merged_docs: BTreeMap<String, Vec<Vec<syn::Attribute>>> = BTreeMap::new();
+        let mut merged_mdocs: BTreeMap<(String, String), Vec<Vec<syn::Attribute>>> = BTreeMap::new();
+        items.retain(|it| match it {
+            Item::Fn(f) => {
+                let n = f.sig.ident.to_string();
+                match fns.get(&n) {
+                    Some(to) => {
+                        merged_docs.entry(to.clone()).or_default().push(docs(&f.attrs));
+                        false
+                    }
+                    None => true,
+                }
+            }
+            _ => true,
+        });
+        for it in items.iter_mut() {
+            match it {
+                Item::Fn(f) => {
+                    let n = f.sig.ident.to_string();
+                    if const_of.get(&n).copied().unwrap_or(false) {
+                        f.sig.constness = Some(Default::default());
+                    }
+                    for d in merged_docs.get(&n).into_iter().flatten() {
+                        merge_docs(&mut f.attrs, d);
+                    }
+                }
+                Item::Impl(im) if im.trait_.is_none() => {
+                    let Some(t) = impl_type(im) else { continue };
+                    im.items.retain(|ii| match ii {
+                        syn::ImplItem::Fn(f) => match methods.get(&(t.clone(), f.sig.ident.to_string())) {
+                            Some(to) => {
+                                merged_mdocs.entry((t.clone(), to.clone())).or_default().push(docs(&f.attrs));
+                                false
+                            }
+                            None => true,
+                        },
+                        _ => true,
+                    });
+                }
+                _ => {}
+            }
+        }
+        for it in items.iter_mut() {
+            let Item::Impl(im) = it else { continue };
+            let Some(t) = impl_type(im) else { continue };
+            for ii in im.items.iter_mut() {
+                let syn::ImplItem::Fn(f) = ii else { continue };
+                let k = (t.clone(), f.sig.ident.to_string());
+                if const_m.get(&k).copied().unwrap_or(false) {
+                    f.sig.constness = Some(Default::default());
+                }
+                for d in merged_mdocs.get(&k).into_iter().flatten() {
+                    merge_docs(&mut f.attrs, d);
+                }
+            }
+        }
+        repoint(items, &fns, &BTreeMap::new(), &methods);
+    }
+
+    /// What names a merged `fn` in these items (and the modules among them that can name it)
+    /// pointed at the kept one.
+    fn repoint(items: &mut [Item], fns: &BTreeMap<String, String>, supers: &BTreeMap<String, String>, methods: &Methods) {
+        for it in items.iter_mut() {
+            if let Item::Mod(m) = it {
+                if let Some((_, inner)) = &mut m.content {
+                    // what the module names by a bare name of what is around it: by a glob,
+                    // what it does not define itself; by name, what it imports
+                    let mut own = BTreeSet::new();
+                    for x in inner.iter() {
+                        if !matches!(x, Item::Use(_)) {
+                            crate::post::defined_names(x.to_token_stream(), &mut own);
+                        }
+                    }
+                    let mut visible = BTreeMap::new();
+                    for x in inner.iter_mut() {
+                        let Item::Use(u) = x else { continue };
+                        if let syn::UseTree::Path(p) = &mut u.tree {
+                            if p.ident == "super" {
+                                rename_use(&mut p.tree, fns, &own, &mut visible);
+                            }
+                        }
+                    }
+                    let none = BTreeMap::new();
+                    repoint(inner, &visible, fns, &none);
+                }
+                continue;
+            }
+            let mut w = Walk::new(false, fns, supers, methods, None);
+            w.visit_item_mut(it);
+        }
+    }
+
+    /// A `use super::…` tree with each merged `fn` it imports by name named as the kept one
+    /// (once); what the module then names by a bare name of them.
+    fn rename_use(t: &mut syn::UseTree, fns: &BTreeMap<String, String>, own: &BTreeSet<String>, visible: &mut BTreeMap<String, String>) {
+        match t {
+            syn::UseTree::Glob(_) => {
+                for (a, b) in fns {
+                    if !own.contains(a) {
+                        visible.insert(a.clone(), b.clone());
+                    }
+                }
+            }
+            syn::UseTree::Name(n) => {
+                if let Some(to) = fns.get(&n.ident.to_string()) {
+                    n.ident = Ident::new(to, n.ident.span());
+                }
+            }
+            syn::UseTree::Rename(r) => {
+                if let Some(to) = fns.get(&r.ident.to_string()) {
+                    r.ident = Ident::new(to, r.ident.span());
+                }
+            }
+            syn::UseTree::Group(g) => {
+                for x in g.items.iter_mut() {
+                    rename_use(x, fns, own, visible);
+                }
+                let mut seen = BTreeSet::new();
+                let items: Vec<syn::UseTree> = std::mem::take(&mut g.items).into_iter().filter(|x| seen.insert(x.to_token_stream().to_string())).collect();
+                g.items = items.into_iter().collect();
+            }
+            syn::UseTree::Path(_) => {}
+        }
+    }
+
+    // ------------------------------------------------------------ across modules
+
+    /// A free `fn` written the same in two modules that both import from the module around
+    /// them, naming nothing else of its own module, written once around them: the modules
+    /// import it by name. Whether one moved.
+    fn move_shared(items: &mut Vec<Item>, keep: &BTreeSet<String>) -> bool {
+        let mut outer = BTreeSet::new();
+        let mut outer_uses = BTreeSet::new();
+        for it in items.iter() {
+            crate::post::defined_names(it.to_token_stream(), &mut outer);
+            if let Item::Use(u) = it {
+                outer_uses.insert(u.tree.to_token_stream().to_string());
+            }
+        }
+        outer.extend(keep.iter().cloned());
+        for it in items.iter() {
+            let Item::Mod(m) = it else { continue };
+            for x in m.content.iter().flat_map(|c| c.1.iter()) {
+                let public = match x {
+                    Item::Const(i) => !private(&i.vis),
+                    Item::Enum(i) => !private(&i.vis),
+                    Item::Fn(i) => !private(&i.vis),
+                    Item::Static(i) => !private(&i.vis),
+                    Item::Struct(i) => !private(&i.vis),
+                    Item::Trait(i) => !private(&i.vis),
+                    Item::Type(i) => !private(&i.vis),
+                    Item::Union(i) => !private(&i.vis),
+                    Item::Use(i) => !private(&i.vis),
+                    Item::Mod(i) => !private(&i.vis),
+                    _ => false,
+                };
+                if public {
+                    crate::post::defined_names(x.to_token_stream(), &mut outer);
+                }
+            }
+        }
+        // per module: the `fn`s that may move, by what they say
+        let mut by_key: BTreeMap<String, Vec<(usize, String)>> = BTreeMap::new();
+        for (k, it) in items.iter().enumerate() {
+            let Item::Mod(m) = it else { continue };
+            let Some((_, inner)) = &m.content else { continue };
+            let imports = inner.iter().any(|x| matches!(x, Item::Use(u) if matches!(&u.tree, syn::UseTree::Path(p) if p.ident == "super")));
+            if !imports {
+                continue;
+            }
+            let mut own = BTreeSet::new();
+            for x in inner {
+                crate::post::defined_names(x.to_token_stream(), &mut own);
+            }
+            // a trait the module imports for its methods (`use … as _;`) that the module
+            // around does not
+            let traits_here = inner.iter().any(|x| match x {
+                Item::Use(u) => {
+                    let s = u.tree.to_token_stream().to_string();
+                    s.ends_with("as _") && !outer_uses.contains(&s)
+                }
+                _ => false,
+            });
+            for x in inner {
+                let Item::Fn(f) = x else { continue };
+                if !private(&f.vis) {
+                    continue;
+                }
+                let n = f.sig.ident.to_string();
+                let mut named = BTreeSet::new();
+                crate::post::token_idents(f.to_token_stream(), &mut named);
+                if named.contains("super") || named.contains("self") || named.iter().any(|x| *x != n && own.contains(x)) {
+                    continue;
+                }
+                if traits_here {
+                    struct Calls(bool);
+                    impl<'v> syn::visit::Visit<'v> for Calls {
+                        fn visit_expr_method_call(&mut self, _: &'v syn::ExprMethodCall) {
+                            self.0 = true;
+                        }
+                        fn visit_macro(&mut self, _: &'v syn::Macro) {
+                            self.0 = true;
+                        }
+                    }
+                    let mut c = Calls(false);
+                    syn::visit::Visit::visit_item_fn(&mut c, f);
+                    if c.0 {
+                        continue;
+                    }
+                }
+                let key = key(&f.sig, &f.attrs, &f.block, n.clone(), &BTreeMap::new(), &BTreeMap::new(), None);
+                by_key.entry(key).or_default().push((k, n));
+            }
+        }
+        let mut moved = false;
+        for (_, fs) in by_key {
+            let mods: BTreeSet<usize> = fs.iter().map(|f| f.0).collect();
+            if mods.len() < 2 || mods.len() != fs.len() {
+                continue;
+            }
+            // named as the first that names nothing around, nor anything in the others
+            let own_of = |k: usize| {
+                let mut own = BTreeSet::new();
+                if let Item::Mod(m) = &items[k] {
+                    for x in &m.content.as_ref().unwrap().1 {
+                        if !matches!(x, Item::Fn(f) if fs.iter().any(|(j, n)| *j == k && f.sig.ident == n)) {
+                            crate::post::defined_names(x.to_token_stream(), &mut own);
+                        }
+                    }
+                }
+                own
+            };
+            let Some(name) = fs.iter().map(|f| f.1.clone()).find(|n| !outer.contains(n) && fs.iter().all(|(k, _)| !own_of(*k).contains(n))) else { continue };
+            let mut taken: Option<syn::ItemFn> = None;
+            let mut extra_docs = Vec::new();
+            for (k, n) in &fs {
+                let Item::Mod(m) = &mut items[*k] else { continue };
+                let inner = &mut m.content.as_mut().unwrap().1;
+                let at = inner.iter().position(|x| matches!(x, Item::Fn(f) if f.sig.ident == n)).unwrap();
+                let Item::Fn(f) = inner.remove(at) else { unreachable!() };
+                match &taken {
+                    None => taken = Some(f),
+                    Some(_) => extra_docs.push(docs(&f.attrs)),
+                }
+                // imported by name where the module imports by name
+                for x in inner.iter_mut() {
+                    let Item::Use(u) = x else { continue };
+                    let syn::UseTree::Path(p) = &mut u.tree else { continue };
+                    if p.ident != "super" {
+                        continue;
+                    }
+                    let id = Ident::new(&name, proc_macro2::Span::call_site());
+                    match &mut *p.tree {
+                        syn::UseTree::Glob(_) => {}
+                        syn::UseTree::Group(g) => g.items.push(syn::parse_quote!(#id)),
+                        other => {
+                            let o = other.clone();
+                            *other = syn::parse_quote!({#o, #id});
+                        }
+                    }
+                    break;
+                }
+                if *n != name {
+                    let map: BTreeMap<String, String> = [(n.clone(), name.clone())].into();
+                    repoint(inner, &map, &BTreeMap::new(), &BTreeMap::new());
+                }
+            }
+            let mut f = taken.unwrap();
+            f.sig.ident = Ident::new(&name, f.sig.ident.span());
+            for d in &extra_docs {
+                merge_docs(&mut f.attrs, d);
+            }
+            items.push(Item::Fn(f));
+            outer.insert(name);
+            moved = true;
+        }
+        moved
+    }
+
+    /// A private free `fn` nothing names is not written (nor what only it named).
+    fn drop_unused(items: &mut Vec<Item>, keep: &BTreeSet<String>) {
+        loop {
+            let all: Vec<TokenStream> = items.iter().map(ToTokens::to_token_stream).collect();
+            let unused: Vec<usize> = items
+                .iter()
+                .enumerate()
+                .filter_map(|(k, it)| {
+                    let Item::Fn(f) = it else { return None };
+                    let n = f.sig.ident.to_string();
+                    if !private(&f.vis) || keep.contains(&n) {
+                        return None;
+                    }
+                    let named = all.iter().enumerate().any(|(j, ts)| {
+                        if j == k {
+                            // (its own name once is its definition)
+                            let mut c = 0;
+                            count(ts.clone(), &n, &mut c);
+                            c > 1
+                        } else {
+                            mentions(ts.clone(), &n)
+                        }
+                    });
+                    (!named).then_some(k)
+                })
+                .collect();
+            if unused.is_empty() {
+                return;
+            }
+            for k in unused.into_iter().rev() {
+                items.remove(k);
+            }
+        }
+    }
+
+    fn count(ts: TokenStream, n: &str, c: &mut usize) {
+        for t in ts {
+            match t {
+                TokenTree::Ident(i) if i == n => *c += 1,
+                TokenTree::Group(g) => count(g.stream(), n, c),
+                _ => {}
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1297,29 +2169,146 @@ mod tests {
         assert_eq!(kept, ["leta=1;", "letb=a+1;"]);
     }
 
+    /// The items after `share_tokens`, written without spaces.
+    fn shared(t: TokenStream) -> String {
+        text(share_tokens(t))
+    }
+
     #[test]
-    fn dedup_fns_writes_a_body_once_and_drops_what_nothing_names() {
-        let helpers = vec![
-            quote!(
-                fn int8(p0: i32) -> bool {
-                    matches!(p0, -128..=127)
-                }
-            ),
-            quote!(
-                fn small(p0: i32) -> bool {
-                    matches!(p0, -128..=127)
-                }
-            ),
-            // what names it: an item that is not a free `fn` (a free `fn` nothing names is
-            // not written)
-            quote!(
-                const X: bool = small(3);
-            ),
-        ];
-        let out: Vec<String> = dedup_fns(helpers).into_iter().map(text).collect();
-        let all = out.join(" ");
-        assert_eq!(all.matches("matches!").count(), 1, "{all}");
-        assert!(all.contains("int8(3)"), "{all}");
+    fn share_merges_fns_that_differ_only_in_their_locals_names() {
+        let out = shared(quote!(
+            fn int8(n: i32) -> bool {
+                let m = n;
+                matches!(m, -128..=127)
+            }
+            /// A small one.
+            const fn small(p: i32) -> bool {
+                let q = p;
+                matches!(q, -128..=127)
+            }
+            pub const X: bool = int8(3) && small(4);
+        ));
+        assert_eq!(out.matches("matches!").count(), 1, "{out}");
+        // the first's name, `const` as one of them was, with the other's doc
+        assert!(out.contains("#[doc=r\"Asmallone.\"]constfnint8(n:i32)"), "{out}");
+        assert!(out.contains("int8(3)&&int8(4)"), "{out}");
+        // and a text's names are the locals they read
+        let out = shared(quote!(
+            fn a(x: i32) -> String { format!("x is {x}") }
+            fn b(y: i32) -> String { format!("x is {y}") }
+            fn c(x: i32) -> String { format!("{}", "{x}") }
+            fn d(y: i32) -> String { format!("{}", "{y}") }
+            pub fn all() -> [String; 4] { [a(1), b(2), c(3), d(4)] }
+        ));
+        assert!(out.contains("[a(1),a(2),c(3),d(4)]"), "{out}");
+    }
+
+    #[test]
+    fn share_points_only_calls_at_the_kept_fn() {
+        // `b` is merged into `a`; the field `b`, the method `b` of another type and the
+        // local `b` are other things spelt the same
+        let out = shared(quote!(
+            pub struct P { pub b: i32 }
+            impl P { pub fn b(&self) -> i32 { self.b } }
+            fn a(x: i32) -> i32 { x * 2 }
+            fn b(y: i32) -> i32 { y * 2 }
+            pub fn c(p: &P) -> i32 {
+                let k = b(p.b) + p.b();
+                let b = 3;
+                k + b + P { b }.b
+            }
+        ));
+        assert!(!out.contains("fnb(y"), "{out}");
+        assert!(out.contains("letk=a(p.b)+p.b();"), "{out}");
+        assert!(out.contains("letb=3;k+b+P{b}.b"), "{out}");
+        assert!(out.contains("pubstructP{pubb:i32}"), "{out}");
+        assert!(out.contains("pubfnb(&self)->i32{self.b}"), "{out}");
+    }
+
+    #[test]
+    fn share_keeps_apart_what_only_looks_the_same() {
+        // a pattern that may not match names its constant as written; a shadowing `match`
+        // arm reads its own binding, not the parameter
+        let out = shared(quote!(
+            fn a(v: Option<i32>, x: i32) -> i32 { match v { Some(x) => x, None => x } }
+            fn b(v: Option<i32>, y: i32) -> i32 { match v { Some(x) => y, None => y } }
+            pub fn all() -> i32 { a(None, 1) + b(None, 2) }
+        ));
+        assert!(out.contains("a(None,1)+b(None,2)"), "{out}");
+    }
+
+    #[test]
+    fn share_repeats_until_nothing_more_merges() {
+        // `c` and `d` say the same only once `a` and `b` are found the same
+        let out = shared(quote!(
+            fn a(x: i32) -> i32 { x + 1 }
+            fn b(y: i32) -> i32 { y + 1 }
+            fn c(z: i32) -> i32 { a(z) * 2 }
+            fn d(w: i32) -> i32 { b(w) * 2 }
+            pub fn all() -> i32 { c(1) + d(2) }
+        ));
+        assert!(out.contains("c(1)+c(2)"), "{out}");
+        assert!(out.contains("fnc(z:i32)->i32{a(z)*2}"), "{out}");
+        assert!(!out.contains("fnb(") && !out.contains("fnd("), "{out}");
+    }
+
+    #[test]
+    fn share_merges_a_types_own_methods_only() {
+        let out = shared(quote!(
+            pub struct P { x: i32 }
+            pub struct Q { x: i32 }
+            impl P {
+                fn m(&self) -> i32 { self.x + 1 }
+                fn n(&self) -> i32 { self.x + 1 }
+                pub fn get(&self) -> i32 { self.m() + self.n() + Self::n(self) }
+            }
+            impl Q {
+                fn m(&self) -> i32 { self.x + 1 }
+                pub fn get(&self) -> i32 { self.m() }
+            }
+        ));
+        // `P::n` is `P::m`; `Q::m` is another type's, kept
+        assert!(out.contains("self.m()+self.m()+Self::m(self)"), "{out}");
+        assert_eq!(out.matches("fnm(&self)").count(), 2, "{out}");
+        assert!(!out.contains("fnn("), "{out}");
+        // a method named on a value whose type is not known here is not merged
+        let out = shared(quote!(
+            pub struct P { x: i32 }
+            impl P {
+                fn m(&self) -> i32 { self.x + 1 }
+                fn n(&self) -> i32 { self.x + 1 }
+                pub fn get(&self, o: &P) -> i32 { self.m() + o.n() }
+            }
+        ));
+        assert!(out.contains("fnn(&self)"), "{out}");
+    }
+
+    #[test]
+    fn share_moves_a_fn_two_modules_write_the_same() {
+        let out = shared(quote!(
+            pub struct Pair { pub s: String }
+            pub use a::*;
+            mod a {
+                use super::Pair;
+                fn p_s(n: i32) -> String { format!("x is {n}") }
+                pub fn ma(n: i32) -> Pair { Pair { s: p_s(n) } }
+            }
+            pub use b::*;
+            mod b {
+                use super::{Pair};
+                fn q_s(m: i32) -> String { format!("x is {m}") }
+                pub fn mb(n: i32) -> Pair { Pair { s: q_s(n) } }
+            }
+            // a module that imports nothing keeps its own
+            mod c {
+                fn r_s(m: i32) -> String { format!("x is {m}") }
+                pub fn mc(n: i32) -> String { r_s(n) }
+            }
+        ));
+        assert!(out.contains("moda{usesuper::{Pair,p_s};pubfnma"), "{out}");
+        assert!(out.contains("modb{usesuper::{Pair,p_s};pubfnmb(n:i32)->Pair{Pair{s:p_s(n)}}}"), "{out}");
+        assert!(out.ends_with("fnp_s(n:i32)->String{format!(\"xis{n}\")}"), "{out}");
+        assert!(out.contains("fnr_s(m:i32)"), "{out}");
     }
 
     #[test]

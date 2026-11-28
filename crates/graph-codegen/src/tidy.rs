@@ -63,6 +63,9 @@ fn tidy_file(ts: TokenStream) -> TokenStream {
         }
     }
     drop_unused_methods(&mut f.items);
+    // `fn`s that say the same written once, in every module
+    let keep = ROOTS.with(|r| r.borrow().clone());
+    crate::post::share_fns(&mut f.items, &keep, true);
     drop_unnamed_types(&mut f.items, &named_before);
     SaidTypes.visit_file_mut(&mut f);
     Lossless.visit_file_mut(&mut f);
