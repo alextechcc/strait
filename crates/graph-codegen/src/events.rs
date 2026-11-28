@@ -3705,8 +3705,13 @@ impl<'a> L<'a> {
             self.assigned.borrow_mut().clear();
             self.prelude.borrow_mut().clear();
             let mut code = Vec::new();
-            self.deliver(i, ev.clone(), &mut code)?;
+            let outer = self.writes.borrow_mut().replace(BTreeSet::new());
+            let r = self.deliver(i, ev.clone(), &mut code);
+            let written = std::mem::replace(&mut *self.writes.borrow_mut(), outer).unwrap_or_default();
+            r?;
             let mut body = self.with_prelude(code);
+            // the values handlers watch that this arm can change, looked at after it
+            body.extend(self.watches(Some(&written))?);
             let all: TokenStream = body.iter().cloned().collect();
             if owned && !self.copy(&ty) && !moves_once(&all, &var) {
                 continue;
@@ -3774,7 +3779,7 @@ impl<'a> L<'a> {
     /// is kept: nothing is stored for it), and when they differ the change goes straight into
     /// the handler, one arm per value it can now be where that is a choice of a few. At the
     /// first look (`new()`), `old` is `None`.
-    fn watches(&self) -> R<Vec<TokenStream>> {
+    fn watches(&self, written: Option<&BTreeSet<usize>>) -> R<Vec<TokenStream>> {
         let Some(&changed) = self.m.kind_of.get("Changed") else { return Ok(Vec::new()) };
         let ws: Vec<(usize, &'a ast::Expr, Env<'a>)> =
             self.inputs.borrow().iter().enumerate().flat_map(|(i, inp)| inp.watches.iter().map(move |(x, env)| (i, *x, env.clone()))).collect();
@@ -3782,7 +3787,14 @@ impl<'a> L<'a> {
         self.assigned.borrow_mut().clear();
         self.prelude.borrow_mut().clear();
         for (i, x, env) in ws {
-            let new = self.at(Moment::Now, || self.eval(x, &env))?;
+            // in an arm, only the values it can change are looked at
+            let outer = self.reads.borrow_mut().replace(BTreeSet::new());
+            let new = self.at(Moment::Now, || self.eval(x, &env));
+            let read = std::mem::replace(&mut *self.reads.borrow_mut(), outer).unwrap_or_default();
+            let new = new?;
+            if written.is_some_and(|w| read.is_disjoint(w)) {
+                continue;
+            }
             let ty = self.ty_of(&new)?;
             if self.statics_on() {
                 // the first look: every value known
@@ -3870,7 +3882,7 @@ impl<'a> L<'a> {
                 self.deliver(s, V::Kind(k), &mut code)?;
             }
             self.looks()?;
-            self.watches()?;
+            self.watches(None)?;
             if let Some(r) = self.runtime_input("runs") {
                 self.inputs.borrow()[r].started.set(true);
             }
@@ -3947,7 +3959,7 @@ impl<'a> L<'a> {
                 self.quiet_arm(r)?;
             }
             self.looks()?;
-            self.watches()?;
+            self.watches(None)?;
             if (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len()) == n {
                 break;
             }
@@ -3966,8 +3978,7 @@ impl<'a> L<'a> {
         for r in self.quiet_rates() {
             arms.push(self.quiet_arm(r)?);
         }
-        let mut looks = self.looks()?;
-        looks.extend(self.watches()?);
+        let looks = self.looks()?;
         self.write(arms, looks, first)
     }
 

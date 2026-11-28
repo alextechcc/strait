@@ -983,8 +983,8 @@ const EV_FILTER: f64 = 0.97;
 const EV_FORM: f64 = 1.12;
 const EV_VIEWER: f64 = 0.81;
 const EV_HTTP: f64 = 1.15;
-const EV_TIMER: f64 = 0.97;
-const EV_ALARM: f64 = 1.09;
+const EV_TIMER: f64 = 0.99;
+const EV_ALARM: f64 = 1.10;
 const EV_ROUTER: f64 = 1.14;
 const EV_SEARCH: f64 = 1.08;
 
