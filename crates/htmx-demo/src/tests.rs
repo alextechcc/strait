@@ -70,28 +70,119 @@ const TOGGLE: u32 = 0;
 const UP: u32 = 1;
 const DELETE: u32 = 2;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_page_is_the_programs_and_loads_only_vendored_files() {
-    let server = Server::new();
-    let (status, page) = send(&server, "GET", "/", "").await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(page.starts_with("<!doctype html><html data-theme=\"light\" lang=\"en\">"), "{page}");
-    // daisyUI components, written by the program
-    assert!(page.contains("<div class=\"stats shadow w-full\" id=\"summary\">"), "{page}");
-    assert!(page.contains("<div class=\"stat-value\">3 of 3</div>"), "{page}");
-    // written with its keys (`data-key`), so that the commands sent later find each row
-    assert!(page.contains("<li data-key=\"2\" class=\"list-row items-center\" id=\"item-2\">"), "{page}");
-    // a button holds an event; the page says only that it listens
-    assert!(page.contains("<button class=\"btn btn-sm btn-ghost\" onclick title=\"Done or not\">"), "{page}");
-    assert!(page.contains("<form data-key=\"add\" class=\"join w-full\" onsubmit>"), "{page}");
-    assert!(!page.contains("Toggle") && !page.contains("which"), "{page}");
-    // nothing from anywhere else, and every file it names is served
-    assert!(!page.contains("http://") && !page.contains("https://"), "{page}");
-    for name in ["daisyui.css", "tailwind-browser.js", "htmx.min.js", "idiomorph-ext.min.js", "graph-patch.js"] {
-        assert!(page.contains(&format!("/assets/{name}")), "{name}");
-        assert_eq!(send(&server, "GET", &format!("/assets/{name}"), "").await.0, StatusCode::OK, "{name}");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "slow: the full tier"]
+    async fn the_page_is_the_programs_and_loads_only_vendored_files() {
+        let server = Server::new();
+        let (status, page) = send(&server, "GET", "/", "").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(page.starts_with("<!doctype html><html data-theme=\"light\" lang=\"en\">"), "{page}");
+        // daisyUI components, written by the program
+        assert!(page.contains("<div class=\"stats shadow w-full\" id=\"summary\">"), "{page}");
+        assert!(page.contains("<div class=\"stat-value\">3 of 3</div>"), "{page}");
+        // written with its keys (`data-key`), so that the commands sent later find each row
+        assert!(page.contains("<li data-key=\"2\" class=\"list-row items-center\" id=\"item-2\">"), "{page}");
+        // a button holds an event; the page says only that it listens
+        assert!(page.contains("<button class=\"btn btn-sm btn-ghost\" onclick title=\"Done or not\">"), "{page}");
+        assert!(page.contains("<form data-key=\"add\" class=\"join w-full\" onsubmit>"), "{page}");
+        assert!(!page.contains("Toggle") && !page.contains("which"), "{page}");
+        // nothing from anywhere else, and every file it names is served
+        assert!(!page.contains("http://") && !page.contains("https://"), "{page}");
+        for name in ["daisyui.css", "tailwind-browser.js", "htmx.min.js", "idiomorph-ext.min.js", "graph-patch.js"] {
+            assert!(page.contains(&format!("/assets/{name}")), "{name}");
+            assert_eq!(send(&server, "GET", &format!("/assets/{name}"), "").await.0, StatusCode::OK, "{name}");
+        }
+        assert_eq!(send(&server, "GET", "/assets/nope.js", "").await.0, StatusCode::NOT_FOUND);
     }
-    assert_eq!(send(&server, "GET", "/assets/nope.js", "").await.0, StatusCode::NOT_FOUND);
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "slow: the full tier"]
+    async fn adding_trims_and_refuses_nothing_typed() {
+        let server = Server::new();
+        let mut changes = server.changes.subscribe();
+        let add = on_board(&[Step::Key("add".into())]);
+        assert_eq!(event(&server, &add, "submit", Some("  ")).await.0, StatusCode::NO_CONTENT);
+        assert!(changes.try_recv().is_err(), "nothing changed, nothing sent");
+        event(&server, &add, "submit", Some(" Buy <milk> ")).await;
+        let sent = next(&mut changes);
+        assert!(sent.contains("\"text\":\"4 of 4\""), "{sent}");
+        // one row put in, by its key, its text escaped by the program where it is written
+        assert_eq!(sent.matches("\"command\":\"Insert\"").count(), 1, "{sent}");
+        assert!(sent.contains("data-key=\\\"3\\\""), "{sent}");
+        let page = page(&server).await;
+        assert!(page.contains("<span class=\"list-col-grow\">Buy &lt;milk&gt;</span>"), "{page}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "slow: the full tier"]
+    async fn moving_an_item_moves_its_row_and_not_the_summary() {
+        let server = Server::new();
+        let mut changes = server.changes.subscribe();
+        event(&server, &item(2, UP), "click", None).await;
+        let sent = next(&mut changes);
+        // the row is moved, not written again, so a note typed into it stays
+        assert!(sent.contains("\"command\":\"Move\""), "{sent}");
+        assert!(!sent.contains("\"command\":\"SetText\""), "{sent}");
+        let page = page(&server).await;
+        assert!(page.find("id=\"item-2\"").unwrap() < page.find("id=\"item-1\"").unwrap());
+        // the first cannot go further up: nothing changes, nothing is sent
+        event(&server, &item(0, UP), "click", None).await;
+        assert!(changes.try_recv().is_err());
+        // no such element: nothing is handed in
+        assert_eq!(event(&server, &item(99, UP), "click", None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "slow: the full tier"]
+    async fn deleting_sends_the_new_numbers() {
+        let server = Server::new();
+        let mut changes = server.changes.subscribe();
+        event(&server, &item(0, DELETE), "click", None).await;
+        let sent = next(&mut changes);
+        assert!(sent.contains("\"text\":\"2 of 2\"") && sent.contains("\"command\":\"Remove\""), "{sent}");
+        assert!(!page(&server).await.contains("item-0\""));
+    }
+
+    /// The commands sent, carried out on the page as a browser has it, give the page as the
+    /// server has it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "slow: the full tier"]
+    async fn the_commands_bring_a_browser_up_to_date() {
+        let server = Server::new();
+        let before = graph_html::patch::parse(&page(&server).await);
+        let mut shown = Dom::page(before.as_slice());
+        let add = on_board(&[Step::Key("add".into())]);
+        for (at, name, value) in [(item(1, TOGGLE), "click", None), (add, "submit", Some("one more")), (item(3, UP), "click", None), (item(0, DELETE), "click", None)] {
+            let e = BrowserEvent { at, name: name.to_string(), value: value.map(String::from) };
+            let changes = server.with_run(move |run| run.interact("page", &e).map(|(_, out)| commands(out))).await.unwrap();
+            shown.apply(&changes);
+        }
+        let now = graph_html::patch::parse(&page(&server).await);
+        assert_eq!(shown.settled(), Dom::page(now.as_slice()).settled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "slow: the full tier"]
+    async fn watching_is_handed_in_by_rust_and_the_list_keeps_its_items() {
+        let server = Server::new();
+        event(&server, &item(2, TOGGLE), "click", None).await;
+        let mut changes = server.changes.subscribe();
+        server.watching(1).await;
+        let sent = next(&mut changes);
+        assert_eq!(sent.matches("\"command\":").count(), 1, "{sent}");
+        assert!(sent.contains("\"text\":\"1\""), "{sent}");
+        let page = page(&server).await;
+        assert!(page.contains("<div class=\"stat-value\">2 of 3</div>"), "{page}");
+        server.watching(-1).await;
+        assert!(next(&mut changes).contains("\"text\":\"0\""));
+        // a browser that connects is given the board as it is
+        let snapshot = server.with_run(|run| run.page_html("board")).await.unwrap();
+        assert!(snapshot.starts_with("<div class=\"flex flex-col gap-4\" id=\"board\">"), "{snapshot}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -107,84 +198,4 @@ async fn ticking_an_item_sends_the_texts_and_the_class_that_changed() {
     assert!(sent.contains("\"text\":\"☑\""), "{sent}");
     assert!(sent.contains("line-through"), "{sent}");
     assert!(!sent.contains("\"command\":\"Insert\"") && !sent.contains("\"command\":\"Remove\""), "{sent}");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn adding_trims_and_refuses_nothing_typed() {
-    let server = Server::new();
-    let mut changes = server.changes.subscribe();
-    let add = on_board(&[Step::Key("add".into())]);
-    assert_eq!(event(&server, &add, "submit", Some("  ")).await.0, StatusCode::NO_CONTENT);
-    assert!(changes.try_recv().is_err(), "nothing changed, nothing sent");
-    event(&server, &add, "submit", Some(" Buy <milk> ")).await;
-    let sent = next(&mut changes);
-    assert!(sent.contains("\"text\":\"4 of 4\""), "{sent}");
-    // one row put in, by its key, its text escaped by the program where it is written
-    assert_eq!(sent.matches("\"command\":\"Insert\"").count(), 1, "{sent}");
-    assert!(sent.contains("data-key=\\\"3\\\""), "{sent}");
-    let page = page(&server).await;
-    assert!(page.contains("<span class=\"list-col-grow\">Buy &lt;milk&gt;</span>"), "{page}");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn moving_an_item_moves_its_row_and_not_the_summary() {
-    let server = Server::new();
-    let mut changes = server.changes.subscribe();
-    event(&server, &item(2, UP), "click", None).await;
-    let sent = next(&mut changes);
-    // the row is moved, not written again, so a note typed into it stays
-    assert!(sent.contains("\"command\":\"Move\""), "{sent}");
-    assert!(!sent.contains("\"command\":\"SetText\""), "{sent}");
-    let page = page(&server).await;
-    assert!(page.find("id=\"item-2\"").unwrap() < page.find("id=\"item-1\"").unwrap());
-    // the first cannot go further up: nothing changes, nothing is sent
-    event(&server, &item(0, UP), "click", None).await;
-    assert!(changes.try_recv().is_err());
-    // no such element: nothing is handed in
-    assert_eq!(event(&server, &item(99, UP), "click", None).await.0, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn deleting_sends_the_new_numbers() {
-    let server = Server::new();
-    let mut changes = server.changes.subscribe();
-    event(&server, &item(0, DELETE), "click", None).await;
-    let sent = next(&mut changes);
-    assert!(sent.contains("\"text\":\"2 of 2\"") && sent.contains("\"command\":\"Remove\""), "{sent}");
-    assert!(!page(&server).await.contains("item-0\""));
-}
-
-/// The commands sent, carried out on the page as a browser has it, give the page as the
-/// server has it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_commands_bring_a_browser_up_to_date() {
-    let server = Server::new();
-    let before = graph_html::patch::parse(&page(&server).await);
-    let mut shown = Dom::page(before.as_slice());
-    let add = on_board(&[Step::Key("add".into())]);
-    for (at, name, value) in [(item(1, TOGGLE), "click", None), (add, "submit", Some("one more")), (item(3, UP), "click", None), (item(0, DELETE), "click", None)] {
-        let e = BrowserEvent { at, name: name.to_string(), value: value.map(String::from) };
-        let changes = server.with_run(move |run| run.interact("page", &e).map(|(_, out)| commands(out))).await.unwrap();
-        shown.apply(&changes);
-    }
-    let now = graph_html::patch::parse(&page(&server).await);
-    assert_eq!(shown.settled(), Dom::page(now.as_slice()).settled());
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn watching_is_handed_in_by_rust_and_the_list_keeps_its_items() {
-    let server = Server::new();
-    event(&server, &item(2, TOGGLE), "click", None).await;
-    let mut changes = server.changes.subscribe();
-    server.watching(1).await;
-    let sent = next(&mut changes);
-    assert_eq!(sent.matches("\"command\":").count(), 1, "{sent}");
-    assert!(sent.contains("\"text\":\"1\""), "{sent}");
-    let page = page(&server).await;
-    assert!(page.contains("<div class=\"stat-value\">2 of 3</div>"), "{page}");
-    server.watching(-1).await;
-    assert!(next(&mut changes).contains("\"text\":\"0\""));
-    // a browser that connects is given the board as it is
-    let snapshot = server.with_run(|run| run.page_html("board")).await.unwrap();
-    assert!(snapshot.starts_with("<div class=\"flex flex-col gap-4\" id=\"board\">"), "{snapshot}");
 }

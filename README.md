@@ -174,12 +174,35 @@ and `::graph_std`).
 
 ## Tests
 
-`cargo test --workspace`. Run it with a memory cap and few jobs, so that a test that goes
-wrong cannot take the whole machine with it:
+The tests come in two tiers.
+
+- **The fast tier**, `cargo test --workspace`: every feature's basic behaviour, quick once
+  built. Run it after each change.
+- **The full tier**: the fast tier, then the slow checks,
+  `cargo test --workspace -- --ignored slow::`. They compile generated Rust with `rustc` (the
+  runner cells, `no_std`, `many_expansions`), run every example and notebook through every
+  pane, time the speed budgets, and replay whole sessions (TodoMVC, the assistant's timeouts).
+  Run it before a merge or a deploy.
+
+A slow check is a `#[test]` in a module named `slow` (`mod slow { use super::*; … }`, in the
+file of the checks it belongs with), marked `#[ignore = "slow: the full tier"]`: the fast tier
+counts it as ignored, and `--ignored slow::` runs exactly those (a test of something not built
+yet is ignored too, but outside any `slow` module, so it is left out). A test that takes more
+than a few tenths of a second goes there, unless it is the only check of a feature.
+
+Each crate's integration tests are one binary, `tests/all/main.rs` with a module per file
+(the compiler's are `tests/sections/main.rs`): one link per crate rather than one per file.
+The dependencies are optimized in the dev profile (`Cargo.toml`): unoptimized, `num-bigint`
+took most of the time of every evaluation.
+
+Run either tier with a memory cap and few jobs, so that a test that goes wrong cannot take
+the whole machine with it:
 
 ```
 systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
     timeout 1800 nice -n 19 cargo test -j 2 --workspace -- --test-threads=2
+systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
+    timeout 1800 nice -n 19 cargo test -j 2 --workspace -- --test-threads=2 --ignored slow::
 ```
 
 (the same wrapper for one crate, `-p graph-compiler`, or for running `cargo-graph` itself).
@@ -196,10 +219,10 @@ bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set an
   `s07_for`, `s09_operators`, `s10_library`, `s11_units`, `s13_left`, …; the numbers are
   mapped to pages in `book/src/section-numbers.md`) and per subject of a section
   (`s03_names`, `s03_every_name_has_a_value`, `s07_members`, `s10_view`, …);
-  `errors_and_left.rs` (error codes and what is left for run time), `include.rs`
-  (`include` refused, capped, never quoting a file) and `speed.rs`; the evaluator's own
+  `errors_and_left` (error codes and what is left for run time), `include`
+  (`include` refused, capped, never quoting a file) and `speed`; the evaluator's own
   tests are `src/book/tests.rs` and `src/book/library_tests.rs`.
-- `crates/graph/tests/`: what crosses to Rust through `graph!`. `book_examples.rs` builds
+- `crates/graph/tests/all/`: what crosses to Rust through `graph!`. `book_examples.rs` builds
   the book's examples (and checks that the units library, the sensor's and the page's files
   are the book's blocks); `book_rust.rs`, `book_lists_rust.rs`, `rust_behaviour.rs`,
   `door_checks.rs`, `target_rules.rs` and `module_paths.rs` check the book's Rust chapter;
@@ -209,12 +232,12 @@ bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set an
   builds many `graph!` with `extern` items in one crate, and one refused, without crashing
   rustc.
 - `crates/graph-syntax/tests/book_parse.rs`: every program of the book parses.
-- `crates/graph-std/tests/`: the stores agree with the definitions they keep.
+- `crates/graph-std/tests/all/`: the stores agree with the definitions they keep.
 - `crates/graph-codegen/tests/targets.rs`: hand-written targets for the generated Rust;
-  `crates/cargo-graph/tests/targets_compare.rs` compares the generated code with them.
-- `crates/cargo-graph/tests/examples.rs`: every `.graph` example builds, or is refused
+  `crates/cargo-graph/tests/all/targets_compare.rs` compares the generated code with them.
+- `crates/cargo-graph/tests/all/examples.rs`: every `.graph` example builds, or is refused
   with the code and at the line it says, and the tour answers as its comments say.
-- `crates/graph-repl/tests/` (the REPL replayed), `crates/graph-html/tests/html_graph.rs`
+- `crates/graph-repl/tests/` (the REPL replayed), `crates/graph-html/tests/all/html_graph.rs`
   and `crates/graph-web/tests/` (the web REPL, its limits and its child processes).
 
 A test of something not built yet is kept with `#[ignore = "not built: …"]`, and one that

@@ -240,10 +240,36 @@ fn a_struct_of_the_program_joins_a_family() {
     builds(&format!("{src}lawful: true: (holds: {{ of: vectors }}).value;"));
 }
 
-#[test]
-fn vectors_are_a_vector_space_over_the_exact_numbers() {
-    let src = vectors("VectorSpace");
-    shows(&format!("{src}r: (holds: {{ of: vectors }}).broken;"), "r", "[]");
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn vectors_are_a_vector_space_over_the_exact_numbers() {
+        let src = vectors("VectorSpace");
+        shows(&format!("{src}r: (holds: {{ of: vectors }}).broken;"), "r", "[]");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn lengths_are_a_vector_space_over_the_exact_numbers() {
+        let src = format!(
+            "{}{EXACT}lengths: VectorSpace: {{
+    has:     {{ x: _, value: x is Length }},
+    zero:    Metres: exact: {{ amount: 0 }},
+    scalars: rationals,
+    samples: [
+        Metres: exact: {{ amount: 3 }},
+        Kilometres: exact: {{ amount: 1.5 }},
+        Metres: exact: {{ amount: -20 }},
+    ],
+}};
+",
+            units()
+        );
+        shows(&format!("{src}r: (holds: {{ of: lengths }}).broken;"), "r", "[]");
+    }
 }
 
 #[test]
@@ -278,25 +304,6 @@ fn a_quantity_is_in_the_sets_of_its_operators() {
     holds(&format!("{u}ok: (Metres: {{ amount: 3 }}) is (Add: Sub: Mul: Div: Neg: PartialOrd);"), "ok");
     shows(&format!("{u}ok: (Metres: {{ amount: 3 }}) is PartialEq;"), "ok", "false");
     shows(&format!("{u}ok: (Metres: {{ amount: 3 }}) is Rem;"), "ok", "false");
-}
-
-#[test]
-fn lengths_are_a_vector_space_over_the_exact_numbers() {
-    let src = format!(
-        "{}{EXACT}lengths: VectorSpace: {{
-    has:     {{ x: _, value: x is Length }},
-    zero:    Metres: exact: {{ amount: 0 }},
-    scalars: rationals,
-    samples: [
-        Metres: exact: {{ amount: 3 }},
-        Kilometres: exact: {{ amount: 1.5 }},
-        Metres: exact: {{ amount: -20 }},
-    ],
-}};
-",
-        units()
-    );
-    shows(&format!("{src}r: (holds: {{ of: lengths }}).broken;"), "r", "[]");
 }
 
 #[test]

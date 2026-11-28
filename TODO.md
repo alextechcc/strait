@@ -41,6 +41,14 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
   the mode and pass switches, warnings from passes, `LRU`.
 
+## Examples to write on the new events design (for the examples+book agent)
+
+- **A thermostat that emits an alarm log** (designer, 2026-11-27): a `Series` over `SetTarget |
+  Reading` with `target`, `reading`, `heating`; a `When` sending `Alarm { text, celsius }` to
+  an outside `log` thing when the reading goes over a limit (and one when it comes back), so
+  Rust gets each alarm from `handle`; optionally the same alarms kept as a topic read by an
+  in-program log of the newest 100.
+
 ## Optimizer passes in the language (design: DESIGN_OPTIMIZER.md, agent `opt-passes`)
 
 - **Configurable:** passes are chosen and tuned by the program (per mode, per definition), as

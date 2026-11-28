@@ -1,0 +1,1273 @@
+//! Each program's generated Rust against its hand-written target
+//! (`crates/graph-codegen/tests/targets/`): lines of code (not blank, not comments; for a
+//! target, everything before its scenarios) within a ceiling of the target's, and none of
+//! the patterns that do no work.
+//!
+//! The ceilings are where the generator is today; each is lowered as the generator comes
+//! closer to its target (the aim is about 1.2).
+
+use std::path::Path;
+
+fn expand(src: &str, dir: Option<&Path>) -> String {
+    let (src, dir) = (src.to_string(), dir.map(Path::to_path_buf));
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
+            graph_codegen::expand(
+                graph_compiler::Source::tokens(ts).relative_to(dir),
+                graph_codegen::Tooling::Without,
+            )
+            .to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
+}
+
+fn lines(code: &str) -> usize {
+    // (a doc of several lines is a `/** … */` block as `prettyplease` writes it: a comment)
+    let mut in_block = false;
+    code.lines()
+        .map(str::trim)
+        .filter(|l| {
+            if in_block {
+                in_block = !l.contains("*/");
+                return false;
+            }
+            if l.starts_with("/*") {
+                in_block = !l.contains("*/");
+                return false;
+            }
+            !l.is_empty() && !l.starts_with("//")
+        })
+        .count()
+}
+
+fn target(name: &str) -> usize {
+    lines(&target_code(name))
+}
+
+/// A target's code: everything before its scenarios.
+fn target_code(name: &str) -> String {
+    let path = format!(
+        "{}/../graph-codegen/tests/targets/{name}.rs",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).expect(&path);
+    // (or before `mod scenarios`, where a target keeps them in a module)
+    let code = match text.find("the scenarios").or_else(|| text.find("#[cfg(test)]\nmod scenarios")) {
+        Some(i) => &text[..i],
+        None => &text[..],
+    };
+    // (round 5) the program a target holds as `PROGRAM` is not its code
+    let mut code = code.to_string();
+    if let Some(at) = code.find("pub const PROGRAM: &str = r") {
+        let rest = &code[at + "pub const PROGRAM: &str = r".len()..];
+        let hashes = rest.chars().take_while(|&c| c == '#').count();
+        let close = format!("\"{};", "#".repeat(hashes));
+        if let Some(end) = rest.find(&close) {
+            let end = at + "pub const PROGRAM: &str = r".len() + end + close.len();
+            code.replace_range(at..end, "");
+        }
+    }
+    code
+}
+
+fn example(dir: &str, file: &str) -> String {
+    let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../graph/examples")
+        .join(dir);
+    let src = std::fs::read_to_string(d.join(file)).unwrap();
+    expand(&src, Some(&d))
+}
+
+const STEP: &str = r#"
+Inc:  { kind: "inc", x: Int32, result: x + 1 };
+Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
+Step: Inc | Dbl;
+run:  { step: Step, out: step.result };
+export run;
+export Step;
+"#;
+
+const TAGGED: &str = r#"
+OnClick: { id, target: Str };
+OnFocus: { id, target: Str };
+OnKey:   { id, target: Str, key: Str };
+Ev: OnClick | OnFocus | OnKey;
+export word: { e: Ev, value: match e {
+    OnClick  => "click",
+    k: OnKey => f"key {k.key}",
+    _        => "other",
+} };
+export Ev;
+"#;
+
+const CLAMP: &str = r#"
+clamp: { n: Int32, value: Int8: n };
+room:  { w: Int32, h: Int32, left: w % h };
+s:     { n: Int32, n > 0: true, small: Int8: n };
+clamped: { n: Int32, value: Int8: match n { m: Int8 => m, > 127 => 127, _ => -128 } };
+export clamp; export room; export s; export clamped;
+"#;
+
+/// Patterns of code that does no work: an always-true guard, a slot read back out of an
+/// `Option` it is always in, a memo of template instances with nothing recursive, hashing of
+/// values, and a value cloned whole to read one field.
+const FORBIDDEN: &[&str] = &[
+    "if true",
+    "slot evaluated",
+    "TemplateMemo",
+    "__id_",
+    "mix(",
+    "clone().0",
+    "clone().1",
+    // a refusal is a named constant, not a `Refusal` made where it is returned
+    "Err(Refusal::new(",
+    "Err(::graph_runtime::Refusal::new(",
+    // a range test is a range pattern
+    "(i8::MIN as i32) <=",
+    // a set the program names and exports has a Rust item: its alias
+    "has no Rust item of its own",
+    // a struct's items are in a module of its own, not a `const _` block; with nothing to
+    // hide, no `#[allow]`; the expansion's diagnostics are not an item of the crate
+    "const _: () = {",
+    "#[allow(",
+    "__graph_notes",
+    // no parameter is a `&String` where a `&str` would do, no prelude item is imported, and a
+    // type with no arguments is not written as `<T>::`
+    "use ::core::result::Result",
+    // no module needs the invocation's items: a type one struct needs is in its module
+    "use super::",
+    // the expansion's own locals have plain names
+    "let __",
+    "for __",
+    "(__",
+    // a text is written with `write!`, a door test's `fn` is named for what it tests, a
+    // long path the module uses is written short
+    "write_fmt",
+    "fn condition",
+    "::graph_std::text::CharMap(",
+    "use ::core::option::Option",
+    "<Events>::",
+    // a literal beside a typed operand has no suffix
+    "f64 *",
+    "2f64",
+];
+
+/// A pattern of `FORBIDDEN` a program's generated code still has, with why: each is waste
+/// the generator does not yet avoid, to take out of this list when it does.
+const KNOWN_GAPS: &[(&str, &str, &str)] = &[];
+
+/// Patterns compared without spaces that no target has: a parenthesised `if`, `match` or
+/// cast as a whole value, `else { if`, a getter that takes the view by reference.
+const FORBIDDEN_SQUEEZED: &[&str] = &[
+    "=(if",
+    "=(match",
+    "{(match",
+    "{(if",
+    "asi8)",
+    "else{if",
+    // no view of a last settle: the getters are the struct's (question 81)
+    "Settled<'",
+    "fn settle(",
+];
+
+/// What every target has and the generated code must have too (compared without spaces):
+/// the inputs kept once, read with `inputs()`, changed at once with `update`, and
+/// `#[must_use]` on `to_outputs` (question 81).
+const EVERYWHERE: &[&str] = &["inputs:", "fn inputs(&self) ->", "pub fn update(&mut self, f: impl FnOnce(", "#[must_use]"];
+
+/// Whether the code has this, compared without spaces (`prettyplease` spaces the tokens of a
+/// macro's arguments as it likes).
+fn has(code: &str, want: &str) -> bool {
+    let squeeze = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    squeeze(code).contains(&squeeze(want))
+}
+
+/// The code is within `ceiling` times its target's lines and has none of the patterns that
+/// do no work, and each of `wanted` is in it: what the target has that the generator must
+/// keep writing.
+fn check_with(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
+    check_code(name, code, ceiling, &[EVERYWHERE, wanted].concat());
+}
+
+/// The same, with only `wanted` asked for (a program with no struct Rust runs).
+fn check_code(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
+    // (`TARGETS_DUMP=dir` writes each program's generated Rust there, to read beside its
+    // target)
+    if let Ok(dir) = std::env::var("TARGETS_DUMP") {
+        std::fs::write(Path::new(&dir).join(format!("{name}.rs")), code).unwrap();
+    }
+    // (a pattern the target itself has is what a person writes there: two structs that
+    // read one type of the program import it with `use super::`)
+    let target_text = target_code(name);
+    for bad in FORBIDDEN {
+        if target_text.contains(bad) || KNOWN_GAPS.iter().any(|g| g.0 == name && g.1 == *bad) {
+            continue;
+        }
+        assert!(!code.contains(bad), "{name}: `{bad}` in\n{code}");
+    }
+    for bad in FORBIDDEN_SQUEEZED {
+        assert!(!has(code, bad), "{name}: `{bad}` in\n{code}");
+    }
+    // (codegen loop 4) a step no field names is named for what it is or written where it
+    // is read: no `fn s41`, no `let s152`
+    let numbered = code
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .find(|w| w.len() > 1 && w.starts_with('s') && w[1..].chars().all(|c| c.is_ascii_digit()));
+    assert!(numbered.is_none(), "{name}: a step named `{}` in\n{code}", numbered.unwrap_or(""));
+    // helpers have plain names inside their struct's module: no item is `__`-named
+    for line in code.lines() {
+        let l = line.trim_start();
+        for kw in ["fn __", "const __", "struct __", "mod __", "static __"] {
+            assert!(!l.contains(kw), "{name}: `{kw}` in `{l}`");
+        }
+    }
+    for want in wanted {
+        assert!(has(code, want), "{name}: no `{want}` in\n{code}");
+    }
+    let (got, want) = (lines(code), target(name));
+    let ratio = got as f64 / want as f64;
+    eprintln!("{name}: generated {got} lines, target {want}: {ratio:.2}");
+    assert!(
+        ratio <= ceiling,
+        "{name}: {got} lines against {want} ({ratio:.2} > {ceiling})"
+    );
+}
+
+#[test]
+fn pace_against_its_target() {
+    check_with(
+        "pace",
+        &example("units_book", "pace.graph"),
+        PACE,
+        &[
+            "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct PaceInputs",
+            // demand-driven: a cell for the struct output, lent; `update` forgets it when an
+            // amount changes
+            "speed: ::core::cell::OnceCell<Quantity>,",
+            "pub fn speed(&self) -> &Quantity { self.speed.get_or_init(|| Quantity {",
+            "self.speed.take();",
+            "#[derive(Clone, Debug)] pub struct Pace",
+            "#[must_use] pub const fn new",
+            // the struct's items in its module, re-exported
+            "pub use pace::*; mod pace {",
+            // several inputs at once, each given to its setter
+            "pub fn update(&mut self, f: impl FnOnce(&mut PaceInputs)) {",
+            "pub const fn new(inputs: PaceInputs) -> Self",
+        ],
+    );
+}
+
+#[test]
+fn step_run_against_its_target() {
+    check_with(
+        "step_run",
+        &expand(STEP, None),
+        STEP_RUN,
+        &[
+            // a known field is a constant of its alternative, a computed one a `const fn`
+            "pub const KIND: &'static str = \"inc\";",
+            "pub const KIND: &'static str = \"dbl\";",
+            "pub const fn result(self) -> i64",
+            // the choice's fields match and delegate; the struct reads them
+            "pub const fn kind(self) -> &'static str",
+            "Step::Inc(_) => Inc::KIND",
+            "Step::Inc(s) => s.result()",
+            "step.result()",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct RunInputs",
+        ],
+    );
+}
+
+#[test]
+fn tagged_against_its_target() {
+    let code = expand(TAGGED, None);
+    check_with(
+        "tagged",
+        &code,
+        TAGGED_CEILING,
+        &[
+            // one variant per tagged struct: the same fields, two variants
+            "pub enum Ev { OnClick(OnClick), OnFocus(OnFocus), OnKey(OnKey), }",
+            // one `match`, the arm binding its alternative
+            "Ev::OnClick(",
+            "=> format!(\"key {}\", ",
+        ],
+    );
+    // nothing is written for the tag: no unit struct of its name
+    assert!(!has(&code, "pub struct OnClick;"), "{code}");
+    // (codegen loop 3) a text written in a `{}` hole is written as it is, not made first
+    assert!(!code.contains(".to_string())"), "{code}");
+    assert!(!code.contains("unreachable!"), "{code}");
+    // a tagged struct alone (the target's `aim`, a program of its own here, since two
+    // structs Rust runs share `OnClick` through `use super::`): a plain struct of its other
+    // fields, and nothing for the tag
+    let alone = expand(
+        "OnClick: { id, target: Str };\nexport aim: { c: OnClick, target: c.target };",
+        None,
+    );
+    assert!(has(&alone, "pub struct OnClick { pub target: Cow<'static, str>, }"), "{alone}");
+    assert!(!has(&alone, "pub struct OnClick;"), "{alone}");
+    assert!(!has(&alone, "pub id"), "{alone}");
+}
+
+#[test]
+fn events_monitor_against_its_target() {
+    check_code(
+        "events_monitor",
+        &example("sensor", "sensor.graph"),
+        EVENTS_MONITOR,
+        &[
+            APP,
+            &[
+                // the program's name for its pool, its size a named constant
+                "pub type Window = graph_std::PoolVec<u16, WINDOW_LEN>;",
+                "pub const WINDOW_LEN: usize = 8;",
+                // the window summed where it is kept, in a `u32`
+                "counts.as_slice().iter().copied().map(u32::from).sum::<u32>()",
+                // units folded: one literal for the gain times the volts per count
+                "0.00080735595703125",
+                // the pressure worked out once in the step, read by the fields after it
+                "let pressure =",
+                "smooth: self.smooth + (pressure - self.smooth) * 0.25,",
+                // an empty window changes nothing
+                "if counts.is_empty() { self } else {",
+            ],
+        ]
+        .concat(),
+    );
+}
+
+/// The web sensor gives its window no store (`Window: [UInt16; <= 8]` alone): the program on
+/// events keeps it in a pool of as many as the set holds at most.
+#[test]
+fn a_bounded_list_with_no_store_is_a_pool() {
+    let path = format!("{}/../graph-web/examples/sensor.graph", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).expect(&path);
+    assert!(!text.contains("export Window"), "the web sensor names no store");
+    let dir = std::path::Path::new(&path).parent().map(|d| d.to_path_buf());
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            graph_codegen::expand(graph_compiler::Source::text(&text).relative_to(dir), graph_codegen::Tooling::Without).to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    let code = prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"));
+    assert!(!code.contains("compile_error"), "{code}");
+    assert!(has(&code, "pub type Window = ::graph_std::PoolVec<u16, WINDOW_LEN>;"), "{code}");
+    assert!(has(&code, "pub const WINDOW_LEN: usize = 8;"), "{code}");
+    assert!(has(&code, "Samples { to: To, counts: Window }"), "{code}");
+}
+
+#[test]
+fn card_against_its_target() {
+    check_with(
+        "card",
+        &example("components", "card.graph"),
+        CARD,
+        &[
+            // every element, attribute and class of the components is in the one text
+            "<h2 class=\\\"card-title\\\">Profile</h2>",
+            "<button class=\\\"btn btn-primary btn-sm\\\" hx-post=\\\"/message\\\" hx-swap=\\\"none\\\">Message</button>",
+            // a class that arrives is a choice of two known texts
+            "{ \"badge badge-success\" } else { \"badge badge-ghost\" }",
+            // a set narrower than its Rust type is a type of its own
+            "pub struct Unread(i32);",
+        ],
+    );
+}
+
+#[test]
+fn page_against_its_target() {
+    check_with(
+        "page",
+        &example("reactive_page", "page.graph"),
+        PAGE,
+        &[
+            "#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)] pub struct PageInputs",
+            "const REPLACEMENTS: &[(char, &str)] = &[",
+            // (codegen loop 3) steps named for their fields; the comments walked with the join
+            // that writes them, in `talk`'s own cell; a choice of known texts lent, no cell
+            "db: ::core::cell::OnceCell<HashMap<String, String>>,",
+            "comment_into(&mut text, x, cap);",
+            "fn class(&self) -> &'static str",
+            // (codegen loop 4) the join written into the text its format makes; the escaped
+            // name written into each part, never made; whether the user is missing worked
+            // out where it is read: the cells are the map and the parts
+            "let mut text = String::from(\"<ul class=\\\"comments\\\">\");",
+            "text.push_str(\"</ul>\");",
+            "cells[db, talk, side, top, view]",
+            "fn db(users: &[(String, String)])",
+        ],
+    );
+}
+
+#[test]
+fn events_order_against_its_target() {
+    check_app("events_order", EVENTS_ORDER, &["rec_lines: Vec<Kind>,"]);
+}
+
+#[test]
+fn events_rally_against_its_target() {
+    check_app("events_rally", EVENTS_RALLY, &["hits_count: i64,"]);
+}
+
+#[test]
+fn events_mirror_against_its_target() {
+    check_app("events_mirror", EVENTS_MIRROR, &["b_count: i64,"]);
+}
+
+#[test]
+fn scale_counter_against_its_target() {
+    check_app(
+        "scale_counter",
+        SCALE_COUNTER,
+        &[
+            "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs",
+            // the exact sum tested against `Int64` is Rust's checked sum
+            "match total.checked_add(step as i64) { Some(t) => t, None => 0, }",
+            "pub const fn acc_step(total: i64, step: i32) -> i64",
+            "pub const fn from(&self) -> To",
+        ],
+    );
+}
+
+#[test]
+fn clamp_against_its_target() {
+    check_with(
+        "clamp",
+        &expand(CLAMP, None),
+        CLAMP_CEILING,
+        &[
+            // refusals named for what fails, written once
+            "pub const VALUE_NOT_INT8: Refusal = Refusal::new(\"clamp\", \"n\",",
+            "pub const LEFT_EMPTY: Refusal",
+            "pub const SMALL_NOT_INT8: Refusal",
+            "pub const N_NOT_POSITIVE: Refusal",
+            "return Err(Self::VALUE_NOT_INT8);",
+            // a fallible `fn` says what it returns
+            "/// # Errors",
+            "pub const fn new(inputs: ClampInputs) -> Result<Self, Refusal>",
+            // a range test is a range pattern, a match on ranges range arms
+            // (codegen loop 4: the parameter named as the input every call gives it)
+            "const fn int8(n: i32) -> bool { matches!(n, -128..=127) }",
+            "if !int8(inputs.n) {",
+            // the program's literal, not `i8::MIN`
+            "_ => -128,",
+            "128.. => 127,",
+            // what makes `wrapping_rem` exact, checked when compiling
+            "const _: () = assert!(i32::MIN.wrapping_rem(-1) == 0);",
+            // `Default` exactly where the default inputs pass the door
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)] pub struct ClampInputs",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct RoomInputs",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct SInputs",
+        ],
+    );
+}
+
+// The ceilings: where the generator is today, each the ratio rounded up to 0.01
+// (TARGETS_ROUND_A3.md, then the generator's last round). `pace` and `step_run` are above 1
+// because their targets lost a helper and three `Store` impls the generator never wrote;
+// `clamp` is above its old 1.12 because `room` now keeps `h` as a `NonZeroI32`, as its
+// target does (the import and the `left` helper it reads `h.get()` in).
+// Then each target lost the line or three it had for the copies of graph-std and
+// graph-runtime it used before they were dev-dependencies (structure round S2): the ceilings
+// were raised to keep the most lines each generated program may have where it was (`clamp`
+// at 1.136, since 1.14 would allow one line more).
+// `pace` and `monitor` were raised to 4.9 and 1.9 while every known leaf was a `const` of
+// its own (rust-gaps G1); with one `const` of a plain struct per known struct (`SPEED_UNIT:
+// Unit`) and none of them in `…Outputs` (G2), shown in their targets, they are back where
+// they were.
+// With the Rust API of question 80 (sets as types, `to_inputs` and `update`, struct outputs
+// lent), generated and targets both grew; `card`, `clamp`, `monitor`, `sets`, `scale_counter`
+// and `shares` were raised to where the generator is: most of the difference is each
+// `Refusal::new(set, inputs, reason, line, column)` constant, which `prettyplease` lays out
+// one argument a line where the targets write it on two.
+// Then the demand-driven round (question 81): the targets lost their settle and flags, and
+// `choices`, `clamp`, `lists` and `page` were raised to where the generator is (it gives a
+// cell, or a getter, to a step the target works out inline, and `clamp`'s conditions are
+// written in `check` and in the setters' `update` where the target remakes the struct).
+// Then the runner's `ran` (each struct's cells named in its `impl_graph!`, `cells [..]`):
+// `prettyplease` lays a long macro call out over three or four lines where the targets write
+// one, so `choices`, `lists` and `page` were raised by those lines.
+const PACE: f64 = 1.00;
+const STEP_RUN: f64 = 0.98;
+// `{ id }` (2026-11-26): `aim` keeps a cell for `c.target` where the target lends it.
+// Codegen loop 1 (2026-11-27): every ceiling lowered to where the generator is, the ratio
+// rounded up to 0.01 (crates/graph-codegen/tests/targets/README.md, "Codegen loop 1").
+// Codegen loop 2 (2026-11-27): lowered again where the generator came closer (README,
+// "Codegen loop 2"); codegen loop 3 too (README, "Codegen loop 3").
+// Codegen loop 4 (README, "Codegen loop 4"): lowered where the generator came closer.
+const TAGGED_CEILING: f64 = 0.67;
+const PAGE: f64 = 0.85;
+const CARD: f64 = 0.96;
+// (codegen loop 5: counted without its `PROGRAM`; ev-rustapp-4: `acc_step(total, step)`)
+const SCALE_COUNTER: f64 = 1.16;
+const CLAMP_CEILING: f64 = 1.19;
+const LISTS: f64 = 1.09;
+const CHOICES: f64 = 1.07;
+// Codegen loop 2: `Amount`'s test is written in its `new`, as the target writes it (no `fn
+// test`), and `prettyplease` lays the `BigRational` comparison out over three lines there: one
+// line more than the `fn` and its call.
+// Codegen loop 3: `out`'s work, one expression of inputs, is written in its cell as the target
+// writes it (no free `fn` and its call), and `prettyplease` lays the closure over more lines.
+const SHARES: f64 = 1.15;
+const SETS: f64 = 1.37;
+const FIELDS_BY_NAME: f64 = 1.51;
+
+const LIST_FORMS: &str = r#"
+tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
+pairs:  { xs: [Int32: > 0, Str; <= 3], n: xs.len };
+shapes: { xs: [Int32; _], alternating: xs is [Int32: > 0, Int32: < 0; _],
+          has_zero: xs is [.._, 0, .._] };
+ends:   { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 } };
+export tagged; export pairs; export shapes; export ends;
+"#;
+
+/// The Rust forms of sets of lists (OPEN_QUESTIONS 48): a tuple, a `Vec` of groups, and a
+/// set made of parts tested by its automaton in one pass.
+#[test]
+fn lists_against_their_target() {
+    check_with(
+        "lists",
+        &expand(LIST_FORMS, None),
+        LISTS,
+        &[
+            // a list narrower than its Rust type is a type of its own
+            "pub struct TaggedInputs { pub p: P, }",
+            "pub struct P((String, i32));",
+            "pub struct PairsInputs { pub xs: Xs, }",
+            "pub struct Xs(graph_std::VecList<(i32, String)>);",
+            "const NEXT: [u32;",
+            // (the list walked where it is kept)
+            "for x in self.inputs.xs.iter()",
+            // (codegen loop 2) both ends read by a slice pattern
+            "[at, rest @ .., back] =>",
+            // (codegen loop 6) "some member is 0" a walk that stops there
+            "self.inputs.xs.iter().any(|x| *x == 0)",
+        ],
+    );
+}
+
+const CHOICE_FORMS: &str = r#"
+one:    { x: (Int32: > 0) | Str, n: match x { i: Int32 => i + 1, s: Str => s.len } };
+maybe:  { x: Int32 | Str | None, n: match x { i: Int32 => i, s: Str => s.len, None => -1 } };
+Flag:   Int32 | Bool;
+flags:  { xs: [Flag; _], n: xs.len, first: match xs { [x, .._] => x, _ => false } };
+column: { xs: [F64; <= 3] | [Str; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
+export one; export maybe; export flags; export column;
+"#;
+
+/// A choice of values of different Rust types (OPEN_QUESTIONS 48): an `enum` of them, matched
+/// as one; `[A | B; _]` a `Vec` of it; `[A; _] | [B; _]` an `enum` of `Vec`s.
+#[test]
+fn choices_against_their_target() {
+    check_with(
+        "choices",
+        &expand(CHOICE_FORMS, None),
+        CHOICES,
+        &[
+            "pub enum OneX { Int32(i32), Str(String), }",
+            "pub enum MaybeX { Int32(i32), Str(String), None, }",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Flag { Int32(i32), Bool(bool), }",
+            "pub xs: graph_std::VecList<Flag>",
+            "pub enum ColumnXs { F64(graph_std::VecList<f64>), Str(graph_std::VecList<String>), }",
+            // a `match` on the value is a Rust `match`, its value bound in the arm
+            "OneX::Int32(i) => *i as i64 + 1,",
+            "ColumnXs::F64(items) => items.len() as i64,",
+            // the door tests the variant given
+            "OneX::Int32(i) => *i >= 1,",
+        ],
+    );
+}
+
+const SHARE_FORMS: &str = r#"
+THIRD:  1 / 3;
+split:  { cents: Int32: >= 0, people: Int32: >= 1: <= 12, each: cents / people, over: each > 100 };
+scaled: { amount: Rational: >= 0, by: Int32: >= 1: <= 8, out: amount * by / 3 };
+export THIRD; export split; export scaled;
+"#;
+
+/// Exact numbers that are not whole: a known one a `const` `Ratio`, one the compiler can bound
+/// a `Ratio` of the narrowest integers, one nothing bounds a `BigRational`.
+#[test]
+fn shares_against_their_target() {
+    check_with(
+        "shares",
+        &expand(SHARE_FORMS, None),
+        SHARES,
+        &[
+            "pub const THIRD: ::graph_std::Ratio<i32> = ::graph_std::Ratio::<i32>::new_raw(1, 3);",
+            // (in the struct's module `Ratio` is imported, as the target writes it)
+            "each: Ratio<i32>",
+            "pub amount: Amount",
+            "pub struct Amount(::graph_std::BigRational);",
+            "pub struct People(i32);",
+        ],
+    );
+}
+
+const SET_FORMS: &str = r#"
+Percent: in 0..=100;
+Byte:    in 0..=255;
+level:   Int32: >= 0;
+Unit:    F64: >= 0.0: <= 1.0;
+export Percent; export Byte; export level; export Unit;
+"#;
+
+/// An exported set of many values: its Rust type, named for it, and its test when it is
+/// narrower than the type.
+#[test]
+fn sets_against_their_target() {
+    check_code(
+        "sets",
+        &expand(SET_FORMS, None),
+        SETS,
+        &[
+            // a set narrower than its Rust type is a type of its own, made by its `new`
+            "pub struct Percent(i32);",
+            "pub const fn new(v: i32) -> ::core::result::Result<Self, ::graph_runtime::Refusal> { if matches!(v, 0..= 100) { Ok(Self(v)) } else { Err(Self::REFUSAL) } }",
+            // a set of every value of its Rust type is that type
+            "/// Every value of the type is in the set. pub type Byte = u8;",
+            "pub struct Level(i32);",
+            "if v >= 0 { Ok(Self(v)) }",
+            "pub struct Unit(f64);",
+            "if v >= 0.0 && v <= 1.0 { Ok(Self(v)) }",
+        ],
+    );
+}
+
+const FIELDS_BY_NAME_FORMS: &str = r#"
+Point:  { x: Int32, y: Int32, z: Int32 };
+Prices: { k: Int32 for k in Str };
+pick: {
+    k: "x" | "y" | "z",
+    p: Point,
+    v: p[k],
+    w: p["y"],
+    flat: { n: p[n] for n in in ["x", "z"] },
+    prices: Prices,
+    item: Str,
+    price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
+};
+export pick;
+"#;
+
+const ORDERED_MAP_FORMS: &str = r#"
+items: [[Str, Int32]; _];
+item:  Str;
+menu:  OrderedMap: { pairs: items };
+export till: {
+    names: menu.keys,
+    count: menu.values.len,
+    first: match menu.values { [v, .._] => v, [] => 0 },
+    price: match menu.at {
+        NotUnique => -2,
+        found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+    },
+};
+"#;
+
+const ORDERED_MAP: f64 = 1.30;
+
+/// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
+/// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
+#[test]
+fn ordered_map_against_its_target() {
+    check_with(
+        "ordered_map",
+        &expand(ORDERED_MAP_FORMS, None),
+        ORDERED_MAP,
+        &[
+            "pub struct TillInputs { pub menu_pairs: graph_std::VecList<(String, i32)>, pub item: String, }",
+            ".get(&self.inputs.item)",
+            "price: ::core::cell::OnceCell<i32>,",
+            // (codegen loop 2) the map and whether its names are unique, made in one pass;
+            // `names` made as the output's `Vec`; the first value by a slice pattern
+            "OnceCell<Option<HashMap<String, i32>>>",
+            "graph_std::VecList::from_vec(",
+            "[at, ..] =>",
+            // (codegen loop 3) `menu.at` named `at`; each name looked up, copied only into
+            // the map
+            "at: ::core::cell::OnceCell<Option<HashMap<String, i32>>>,",
+            "Some(was) if *was != *value => return None,",
+            // (codegen loop 6) the slice walked as it is, counted with `len()`
+            "HashMap::with_capacity(menu_pairs.len()); for (key, value) in menu_pairs {",
+        ],
+    );
+}
+
+/// A field read by its name: a known name is the field, a name chosen as the program runs a
+/// `match` on the text, a map one `get`.
+#[test]
+fn fields_by_name_against_their_target() {
+    check_with(
+        "fields_by_name",
+        &expand(FIELDS_BY_NAME_FORMS, None),
+        FIELDS_BY_NAME,
+        &[
+            "match self.inputs.k.0.as_str() { \"x\" =>",
+            "pub struct PickFlat { pub x: i32, pub z: i32, }",
+            ".prices.get(&self.inputs.item)",
+            // (codegen loop 2) one text among known texts, tested in `new`
+            "if matches!(v.as_str(), \"x\" | \"y\" | \"z\")",
+            // (codegen loop 6, README "Conventions" 5) the map named as the program names it
+            "pub type Prices = HashMap<String, i32>;",
+            "pub prices: Prices,",
+        ],
+    );
+}
+
+/// Positions of a list given by Rust, counted from either end, and `??`
+/// (`targets/positions.rs`).
+const POSITIONS_FORMS: &str = r#"
+export Ends: {
+    ys:    [Int32; _],
+    i:     Int32,
+    n:     Int32 | None,
+    first: ys[0] ?? 0,
+    last:  ys[-1] ?? 0,
+    back:  ys[-2] ?? 0,
+    at:    ys[i] ?? -1,
+    or_n:  n ?? 7,
+};
+"#;
+const POSITIONS: f64 = 1.02;
+
+#[test]
+fn positions_against_their_target() {
+    check_with(
+        "positions",
+        &expand(POSITIONS_FORMS, None),
+        POSITIONS,
+        &[
+            ".as_slice().first().copied().unwrap_or(0",
+            ".as_slice().last().copied().unwrap_or(0",
+            ".iter().rev().nth(1).copied()",
+            "::graph_std::at(",
+            "self.inputs.n.unwrap_or(7",
+        ],
+    );
+}
+
+// ---------------------------------------------------------------- programs on events
+
+/// The program a target of a program on events is written for (its `PROGRAM`).
+fn event_program(name: &str) -> String {
+    let path = format!("{}/../graph-codegen/tests/targets/{name}.rs", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).expect(&path);
+    // (`r#"…"#` or `r##"…"##`, as many `#`s as the text needs)
+    let at = text.find("PROGRAM: &str = r").expect("a PROGRAM") + "PROGRAM: &str = r".len();
+    let hashes = text[at..].chars().take_while(|&c| c == '#').count();
+    let start = at + hashes + 1;
+    let close = format!("\"{};", "#".repeat(hashes));
+    let end = start + text[start..].find(&close).expect("its end");
+    text[start..end].to_string()
+}
+
+/// A program written as text (`f"…"` is no Rust token) expanded as `graph!` would.
+fn expand_text(src: &str) -> String {
+    let src = src.to_string();
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            graph_codegen::expand(graph_compiler::Source::text(&src), graph_codegen::Tooling::Without).to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let ts: proc_macro2::TokenStream = out.parse().unwrap();
+    prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
+}
+
+/// What every `App` has: the interface of events in, events out.
+const APP: &[&str] = &[
+    "pub enum To {",
+    "pub enum In {",
+    "pub enum Out {",
+    "pub fn new() -> (Self, Vec<Out>)",
+    "pub fn handle(&mut self, event: In) ->",
+];
+
+fn check_app(name: &str, ceiling: f64, wanted: &[&str]) {
+    let code = expand_text(&event_program(name));
+    check_code(name, &code, ceiling, &[APP, wanted].concat());
+}
+
+#[test]
+fn events_counter_against_its_target() {
+    check_app(
+        "events_counter",
+        EVENTS_COUNTER,
+        &[
+            // the panel's `Increment` is a direct update of the count
+            "In::OnClick { to: To::Panel } => self.counter_count += 1,",
+            "counter_count: i64,",
+            "shown_watch: i64,",
+            "out.push(Out::Show { count: new });",
+        ],
+    );
+}
+
+#[test]
+fn events_door_against_its_target() {
+    check_app(
+        "events_door",
+        EVENTS_DOOR,
+        &[
+            "pub enum DoorState { Closed, Open, Locked, }",
+            "pub enum DoorEvent { Push, Lock, Unlock, }",
+            "pub const INIT: Self = DoorState::Closed;",
+            "pub const fn step(self, event: DoorEvent) -> Self",
+            "self.front_door = self.front_door.step(DoorEvent::Push);",
+        ],
+    );
+}
+
+#[test]
+fn events_panel_against_its_target() {
+    check_app("events_panel", EVENTS_PANEL, &["log_lines: Vec<Kind>,", "self.log_lines.push(Kind::OnClick);"]);
+}
+
+#[test]
+fn events_form_against_its_target() {
+    check_app("events_form", EVENTS_FORM, &["In::Typed { to: To::Name, text } => self.name_text = text,"]);
+}
+
+#[test]
+fn events_viewer_against_its_target() {
+    check_app(
+        "events_viewer",
+        EVENTS_VIEWER,
+        &["self.viewer_shown = format!(\"loading {path}\");", "out.push(Out::Read { path });", "pub const fn from(&self) -> To"],
+    );
+}
+
+#[test]
+fn events_timer_against_its_target() {
+    check_app(
+        "events_timer",
+        EVENTS_TIMER,
+        &["let before = self.garage;", "self.garage = before.step(DoorEvent::Push);", "out.push(Out::StartTimer { every_ms: 1000 })"],
+    );
+}
+
+#[test]
+fn events_http_against_its_target() {
+    check_app("events_http", EVENTS_HTTP, &["Reply { to: Id, status: i32, body: String }", "Host(u64)"]);
+}
+
+#[test]
+fn events_filter_against_its_target() {
+    check_app(
+        "events_filter",
+        EVENTS_FILTER,
+        &[
+            // `F64` is Rust's `f64`; the exact smoothing factor meets it as a constant
+            "Reading { to: To, value: f64 }",
+            "pub const fn exp_filter_step(before: f64, value: f64) -> f64",
+            "before * 0.2 + value * 0.8",
+            "pub fn handle(&mut self, event: In) -> Vec<Out>",
+        ],
+    );
+}
+
+#[test]
+fn events_alarm_against_its_target() {
+    check_app(
+        "events_alarm",
+        EVENTS_ALARM,
+        &["self.room > 30.0", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
+    );
+}
+
+#[test]
+fn events_todomvc_against_its_target() {
+    check_app(
+        "events_todomvc",
+        EVENTS_TODOMVC,
+        &[
+            // a struct the program defines, a closed choice of texts, a value or one id
+            "pub struct Todo { pub number: i32, pub title: String, pub done: bool, }",
+            "pub enum Filter { All, Active, Completed, }",
+            "todomvc_edited: Option<i32>,",
+            // a parity read by a `match`: one `bool` flipped
+            "self.todomvc_theme = !self.todomvc_theme;",
+            // a member that fits by a test made as the program runs
+            "if value == \"Escape\" { self.todomvc_edited = None; }",
+            // the state moved into its step
+            "match ::core::mem::take(&mut self.todomvc).step(event)",
+            // each arm a change in place
+            "self.todos.retain(|one| !one.done)",
+            "for one in &mut self.todos { if one.number == which { one.done = !one.done; } }",
+            "pub fn step(mut self, event: TodoMvcEvent) -> Option<Self>",
+            "let left = self.todos.iter().filter(|x| !x.done).count();",
+        ],
+    );
+}
+
+#[test]
+fn events_todos_against_its_target() {
+    check_app(
+        "events_todos",
+        EVENTS_TODOS,
+        &[
+            // things made while running: a `Vec` by key, each what it keeps
+            "TodosRow(usize)",
+            "todos_rows: Vec<Row>,",
+            "self.todos_rows.push(Row { title, done: false, deleted: false",
+            "if let Some(row) = self.todos_rows.get_mut(n) { row.done = !row.done; }",
+            "if let Some(row) = self.todos_rows.get_mut(n) { row.deleted = true; }",
+        ],
+    );
+}
+
+// The ceilings of the programs on events: where the generator is, each the ratio rounded up
+// (codegen loop 4: the `App` derives `Default` when each field starts at its type's default;
+// codegen loop 5: a target is counted without the `PROGRAM` it holds, so each is higher with
+// the same generated code; ev-rustapp-4: an arm of one statement written alone, lowered where
+// the generator came closer).
+const EVENTS_COUNTER: f64 = 1.02;
+// (ev-rustapp-4: the first look's `DoorMoved` sent by `new()` as a constant, the watch's memory
+// a plain state: one line more than its `Option`)
+const EVENTS_DOOR: f64 = 1.26;
+const EVENTS_PANEL: f64 = 0.98;
+const EVENTS_FORM: f64 = 0.98;
+const EVENTS_VIEWER: f64 = 1.02;
+const EVENTS_TIMER: f64 = 1.34;
+const EVENTS_HTTP: f64 = 1.18;
+const EVENTS_FILTER: f64 = 1.11;
+const EVENTS_ALARM: f64 = 1.19;
+const EVENTS_TODOS: f64 = 1.08;
+// ev-rustapp-4: a step on one kind given its fields, the watch's memory plain, the alarm's
+// handling one method; the log's order worked out when compiling (no queue); the watches
+// looking again in place; a queue with nothing at the start in `handle` alone
+const EVENTS_MONITOR: f64 = 1.34;
+const EVENTS_ORDER: f64 = 1.03;
+const EVENTS_RALLY: f64 = 1.20;
+const EVENTS_MIRROR: f64 = 1.27;
+const EVENTS_TODOMVC: f64 = 1.52;
+
+// ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
+// program as its target's doc writes it
+
+const PRICE_FORMS: &str = r#"
+Tax:   { net: Int32, rate: 20, label: f"{rate}%", tax: net * rate / 100 };
+Price: { n: Int32, t: Tax: { net: n }, gross: n + t.tax, double_rate: t.rate * 2,
+         shown: t.label, fixed: (Tax: { net: 50 }).tax };
+export Price;
+"#;
+const PRICE: f64 = 1.02;
+
+#[test]
+fn price_against_its_target() {
+    check_with("price", &expand(PRICE_FORMS, None), PRICE, &[]);
+}
+
+const LISTED_STRUCT_FORMS: &str = r#"
+Foo: { n: Int32, a: n * 2, junk: n + 100 };
+Out: { n: Int32, f: Foo: { n }, a: f.a };
+export Out;
+"#;
+const LISTED_STRUCT: f64 = 1.09;
+
+#[test]
+fn listed_struct_against_its_target() {
+    check_with("listed_struct", &expand(LISTED_STRUCT_FORMS, None), LISTED_STRUCT, &[]);
+}
+
+const FILE_INPUTS_FORMS: &str = r#"
+n: Int32;  m: Int32;
+foo: { a: n * 2, junk: n + 100 };
+baz: { r: m - 1, other: f"{m}" };
+Out: { n, m, a: foo.a, b: baz.r };
+export Out;
+"#;
+const FILE_INPUTS: f64 = 1.05;
+
+#[test]
+fn file_inputs_against_its_target() {
+    check_with("file_inputs", &expand(FILE_INPUTS_FORMS, None), FILE_INPUTS, &[]);
+}
+
+const OVERLAP_FORMS: &str = r#"
+Pair: { x: Int32, d: x * 2, s: f"x is {x}" };
+n: Int32;
+A: { n, p: Pair: { x: n }, twice: p.d };
+B: { n, q: Pair: { x: n } };
+export A;
+export B;
+"#;
+const OVERLAP: f64 = 1.02;
+
+#[test]
+fn overlap_against_its_target() {
+    check_with("overlap", &expand(OVERLAP_FORMS, None), OVERLAP, &[]);
+}
+
+const MEMBERS_FORMS: &str = r#"
+Users:    3 | 5 | 8;
+Plain:    { comments: [{ user: Int32, text: Str }; _], count: comments.len };
+Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
+Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
+Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+export Plain; export Fixed; export Authored; export Thread;
+"#;
+const MEMBERS: f64 = 1.16;
+
+#[test]
+fn members_against_its_target() {
+    // (codegen loop 2) the body of `Thread`'s loop is lent `ids` as a slice; (codegen loop
+    // 3) a member compared with a list's members is `contains`, and the body, one
+    // expression, is written in the loop; one number among known numbers is `matches!`; a
+    // condition on each member says what each must hold
+    check_with(
+        "members",
+        &expand(MEMBERS_FORMS, None),
+        MEMBERS,
+        &[
+            ".all(|x| inputs.ids.as_slice().contains(&x.user))",
+            ".all(|x| x.user == inputs.author)",
+            ".all(|x| matches!(x.user, 3 | 5 | 8))",
+            "\"`user: author` does not hold for every comment\"",
+            "\"`user: in ids` does not hold for every comment\"",
+        ],
+    );
+}
+
+const PICKS_FORMS: &str = r#"
+Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
+Viewer: {
+    users:    { who: Str for who in Str },
+    selected: in [k for k: _ in users],
+    comments: [{ author: in [k for k: _ in users], words: Str }; _],
+    shown:    selected,
+    count:    comments.len,
+};
+export Pick; export Viewer;
+"#;
+const PICKS: f64 = 1.12;
+
+#[test]
+fn picks_against_its_target() {
+    // (codegen loop 3) the comments' condition says what each must hold, written in `new`
+    check_with(
+        "picks",
+        &expand(PICKS_FORMS, None),
+        PICKS,
+        &[
+            "\"`author: in [k for k: _ in users]` does not hold for every comment\"",
+            ".all(|x| inputs.users.contains_key(&*x.author))",
+            // (codegen loop 6, README "Conventions" 5) Rust's `HashMap`, given as it is
+            "pub users: HashMap<String, String>,",
+            "pub fn set_users(&mut self, v: HashMap<String, String>)",
+        ],
+    );
+}
+
+const TYPED_FORMS: &str = r#"
+Count: Int32: >= 0: <= 999;
+Age:   Count;
+Small: Count: < 10;
+Span:  { lo: Count, hi: Count, lo <= hi: true, width: hi - lo };
+Ages:  { a: Age, b: Small, total: a + b };
+export Span; export Ages;
+"#;
+const TYPED: f64 = 1.13;
+
+#[test]
+fn typed_against_its_target() {
+    check_with("typed", &expand(TYPED_FORMS, None), TYPED, &[]);
+}
+
+const SPAN_FORMS: &str = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\nexport Span;";
+const SPAN: f64 = 1.13;
+
+#[test]
+fn span_against_its_target() {
+    check_with("span", &expand(SPAN_FORMS, None), SPAN, &[]);
+}
+
+const UNIQUE_FORMS: &str = r#"
+Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
+Tags:    { names: [Str; _], type: names.is_unique, count: names.len };
+Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
+export Users; export Tags; export Samples;
+"#;
+const UNIQUE: f64 = 1.24;
+
+#[test]
+fn unique_against_its_target() {
+    check_with("unique", &expand(UNIQUE_FORMS, None), UNIQUE, &[]);
+}
+
+const THERMOSTAT_UI_FORMS: &str = r#"Heat: id; Cool: id; Off: id;
+Mode: Heat | Cool | Off;
+thermostat: {
+    celsius: F64,
+    target:  F64,
+    mode:    Mode,
+    fahrenheit: celsius * 1.8 + 32.0,
+    error:      target - celsius,
+    on: match mode { Heat => error > 0.5, Cool => error < -0.5, Off => false },
+};
+export thermostat;
+acc: { clicks: [Int32; _], step: Int32, total: Int64, grown: total + clicks.len * step,
+       fitted: Int64: match grown { t: Int64 => t, _ => 0 }, big: fitted > 5 };
+export acc;
+"#;
+// (codegen loop 5: counted without its `PROGRAM`, and without the unit structs both lost)
+const THERMOSTAT_UI: f64 = 1.12;
+
+/// (the target adds `graph_ui::Interface` to derives, a word on lines that are there anyway)
+#[test]
+fn thermostat_ui_against_its_target() {
+    check_with("thermostat_ui", &expand(THERMOSTAT_UI_FORMS, None), THERMOSTAT_UI, &[]);
+}
+
+const COUNTER_FORMS: &str = r#"Count: 0..=999;
+Inc: id;
+Reset: id;
+step: { was: Count, message: Inc | Reset,
+    now: Count: match message {
+        Inc   => [was + 1, 999].min,
+        Reset => 0,
+    },
+};
+export step;
+"#;
+// Codegen loop 4: `now`'s steps no field names (`s41`, `s44`) are written where they are
+// read, and `prettyplease` lays the `if` over five lines (0.96 → 0.99).
+// (codegen loop 5: counted without its `PROGRAM`, and without the unit structs both lost)
+const COUNTER: f64 = 1.14;
+
+#[test]
+fn counter_against_its_target() {
+    check_with("counter", &expand(COUNTER_FORMS, None), COUNTER, &[]);
+}
+
+// ---- round 5 (2026-11-27): programs people write, each checked against the evaluator by its
+// target's scenarios (and, since codegen loop 6, the generated code by
+// `crates/graph/tests/round5_rust.rs`). Codegen loop 6 lowered `card`, `counter`,
+// `fields_by_name`, `lists`, `order`, `picks` and `port_parser` to where the generator is.
+
+const ORDER: f64 = 1.09;
+const PORT_PARSER: f64 = 1.17;
+const TRIP: f64 = 1.24;
+
+/// The web REPL's `inputs` example: every kind of input a form has.
+#[test]
+fn order_against_its_target() {
+    check_with(
+        "order",
+        &expand_text(&event_program("order")),
+        ORDER,
+        &[
+            // (codegen loop 5) no `struct` for an id only an alternative; a known field per
+            // alternative a `const`; the regex a byte pattern; one sum; the arm's binding read;
+            // known texts on two inputs a `&'static str` from a `match` on the pair
+            "pub enum Size { Small, Large, }",
+            "pub const KIND: &'static str = \"circle\";",
+            "matches!(v.as_bytes(), [b'A'..=b'Z', b'A'..=b'Z', b'A'..=b'Z'])",
+            "if v.len() <= 4 && v.iter().all(",
+            "pub pieces: i64,",
+            ".map(|x| x.qty as i64).sum::<i64>()",
+            "Shape::Circle(alt) => alt.r * alt.r * 3.14159,",
+            "pub post: &'static str,",
+            "(Size::Large, true) => \"freight, express\",",
+            "None => format!(",
+            // (codegen loop 6) the conventions: `i32`/`i64`/`i128` steps, a map Rust gives a
+            // `HashMap` named as its set, given as it is; a tag given as itself; a walk of a
+            // short list no cell; a step's `fn` called once written in its cell
+            "pub count: i32,",
+            "self.inputs.items.0.len() as i32",
+            "pub type Prices = HashMap<String, i32>;",
+            "pub prices: Prices,",
+            "pub fn set_prices(&mut self, v: Prices)",
+            "pub fn set_size(&mut self, v: Size)",
+            "pub fn pieces(&self) -> i64 { self.inputs.items.0.iter()",
+            "self.slip.get_or_init(|| match &self.inputs.note {",
+        ],
+    );
+    let code = expand_text(&event_program("order"));
+    // (codegen loop 6, README "Conventions" 6) `Shape` is only an input's type: no `kind()`
+    for gone in ["fn kind(", "graph_runtime::Map", "pieces: ::core::cell::OnceCell", "fn each(", "fn slip(note"] {
+        assert!(!code.contains(gone), "{gone} in\n{code}");
+    }
+}
+
+/// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+mod slow {
+    use super::*;
+
+    /// The web REPL's `error_sets` example: a text read as a number, its errors as data.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn port_parser_against_its_target() {
+        check_with(
+            "port_parser",
+            &expand_text(&event_program("port_parser")),
+            PORT_PARSER,
+            &[
+                // (codegen loop 5) the result named for the export's field, built in its own
+                // `enum`; `.int` matched once where it is read; one cell
+                "pub enum PortParserResult {",
+                "pub const MAXIMUM:",
+                "cells[result]",
+                ".is_empty()",
+                // (codegen loop 6) the range test and conversion one `try_from`; the result's
+                // work written in its cell
+                "pub const MAXIMUM: i32 = 65535;",
+                "match u16::try_from(x) { Ok(i) => PortParserResult::UInt16(i),",
+                "const EMPTY_INPUT: EmptyInput = EmptyInput {",
+                "PortParserResult::EmptyInput(EMPTY_INPUT)",
+            ],
+        );
+        let code = expand_text(&event_program("port_parser"));
+        for gone in ["Timeout", "AccessDenied", "ErrorSet", "unreachable", "ParsePortValue", "fn result(port_text", "&String"] {
+            assert!(!code.contains(gone), "{gone} in\n{code}");
+        }
+    }
+}
+
+/// Units added, compared and converted at run time, after the units library.
+#[test]
+fn trip_against_its_target() {
+    let units = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../graph/examples/units/units.graph"),
+    )
+    .unwrap();
+    check_with(
+        "trip",
+        &expand_text(&format!("{units}\n{}", event_program("trip"))),
+        TRIP,
+        &[
+            // (codegen loop 5) known numbers folded as IEEE does; `whole` read off its cell
+            "self.inputs.distance_amount + (self.inputs.walk_amount + 0.0) / 1000.0",
+            "self.inputs.walk_amount < self.inputs.distance_amount * 1000.0",
+            "self.whole().amount * 1000.0 + 0.0",
+            "self.inputs.outside_amount + 273.15",
+            // (codegen loop 6) the struct `add` makes is a `Quantity`, as `pace`'s is
+            "pub struct Quantity {",
+            "pub whole: Quantity,",
+        ],
+    );
+}
+
+/// (codegen loop 5) The web REPL's example ends with `label: Order.label;`: a value, whose
+/// set is described as all of `Str`, as `code`'s regex is; it is not taken for `code`'s set
+/// (`pub type Label = Code;`).
+#[test]
+fn a_set_is_not_taken_for_another_of_the_same_description() {
+    let code = expand_text(&format!("{}\nlabel: Order.label;\n", event_program("order")));
+    assert!(!has(&code, "pub type Label"), "{code}");
+    assert!(has(&code, "pub struct Code(String);"), "{code}");
+}

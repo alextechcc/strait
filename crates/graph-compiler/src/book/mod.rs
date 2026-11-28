@@ -279,14 +279,36 @@ fn check_names(ev: &mut Ev, checked_before: bool, setup: impl FnOnce(&mut Ev) ->
                     );
                 }
                 _ => {
-                    return eval::err(
+                    let mut e = Error::new(
                         "E-NEVER",
                         c.span,
                         format!(
                             "the compiler cannot see that the condition `{}` holds",
                             condition_text(&c)
                         ),
-                    )
+                    );
+                    // a path from a name this file does not write is checked, not a piece of
+                    // that name (book, "Conditions")
+                    let scope = ev.cond_scopes[ci];
+                    if let Some((root, _)) = c.condition_path() {
+                        let own = if scope == 0 {
+                            ev.by_name.contains_key(&root.name)
+                        } else {
+                            ev.scope_names[scope].contains_key(&root.name)
+                        };
+                        if !own {
+                            e = e
+                                .with_because(format!(
+                                    "`{}` is not written in this file, and a file cannot add a piece to a definition it includes",
+                                    root.name
+                                ))
+                                .with_help(format!(
+                                    "narrow it in the file that writes it, or make a new name: `my_{0}: {0}: {{ … }}`",
+                                    root.name
+                                ));
+                        }
+                    }
+                    return Err(e);
                 }
             }
         }
@@ -925,7 +947,7 @@ fn empty_rest(v: &V) -> bool {
 }
 
 /// A condition as written: `lo <= hi: true`.
-fn condition_text(c: &graph_syntax::book::Statement) -> String {
+pub(crate) fn condition_text(c: &graph_syntax::book::Statement) -> String {
     let bare = |e: &graph_syntax::book::Expr| {
         let q = eval::quoted(e);
         q.trim_start_matches('`').trim_end_matches('`').to_string()

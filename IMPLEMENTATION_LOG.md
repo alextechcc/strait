@@ -3308,6 +3308,42 @@ From DESIGN_EVENTS, "Work this design implies".
   `s13_the_errors_the_page_prints`), Basic syntax, Doc comments, A REPL; `.._` is `..` in
   the book, the examples, the prelude and `html.graph`.
 
+## 2026-11-27 — A condition on a path narrows, at the top of a file as in braces (branch `top-conditions`)
+
+From OPEN_QUESTIONS, "Decided 2026-11-27: a condition at the top of a file narrows, as one in
+braces does".
+
+- **The core rule.** A condition `a.b.c: X` whose left is a path from a name now narrows that
+  name: it leaves the values of `a` whose `b.c` is in `X`. Neither place did this before: at
+  the top of a file the condition was only checked (`fib.optim: { memoize: true };` gave
+  "the compiler cannot see that the condition … holds"), and in braces it was the struct's
+  condition, so `{ fib: …, fib.optim: { memoize: true }, x: fib.optim.memoize }` was "may
+  have no value". One function, `Ev::narrow_by_path`, does it for both: where the value is a
+  struct, it meets it with one more piece, `{ b: … }` (a `Piece::Given`), so the field
+  combines as pieces of one definition do, or is added where the struct has none
+  (`App.build.memoize: Memoize;` on an `App` that writes no `build`); `X` is worked out where the condition is
+  written (`p.x: x` reads the file's `x`). `compute_def` applies the conditions of a name's
+  own file to it; `field_statements` applies a struct's conditions to its field. The
+  condition is still checked where it is written, which then holds.
+- **What is only checked, as before:** a path through a list, a number or a value not known
+  (`ids.is_unique: true`, `x.graph: []`), a field every value has (`p.graph`), any condition
+  that is not a path (`lo <= hi: true`, `b + 1: 10`: nothing is solved backwards), and a path
+  from a name another file writes: a file cannot add a piece to a definition it includes, so
+  that condition is checked and, when it cannot be seen to hold, the error now says why
+  (`because:` and a `help:`). An included file cannot name the including file's names.
+  Tuning from a separate file is therefore open question 113.
+- **Errors.** A narrowing that leaves nothing of the field is `E-NEVER` "the condition
+  `r.area: 13` does not hold: `r.area` is `12`, but it needs to be in the set `13`" (two new
+  entries in the error corpus).
+- **Existing programs.** No example, book page, test program or notebook had a path
+  condition at the top of a file; the in-braces ones (`ids.is_unique: true`) are on lists and
+  are unchanged.
+- Book: Conditions ("A path narrows the name it starts at", "At the top of a file"), When a
+  program does not build. Tests: `graph-compiler/tests/top_conditions.rs` (top, braces,
+  where the right is read, errors, what is checked, across files), `graph/tests/
+  top_conditions_rust.rs` (`graph!` against the evaluator, top and braces),
+  `book_examples::s3_conditions`.
+
 ## 2026-11-27 — `graphlang.graph` and the first pass written in the language (branch `opt-passes`)
 
 Design: `DESIGN_OPTIMIZER.md`; questions 110 to 115.
@@ -3335,6 +3371,44 @@ Design: `DESIGN_OPTIMIZER.md`; questions 110 to 115.
 - Not built: `LRU` (a memo table across values), the error for an `build` that is not a struct of
   known settings, warnings from passes, the mode and pass switches, structs written by
   `graph_pass` (those that may trap or call templates keep their cells as before).
+
+## 2026-11-27 — Fast tests: two tiers, one test binary per crate (branch `fast-tests`)
+
+A full `cargo test --workspace` took 432 s of test time at `--test-threads=2` (1780 tests).
+Measured first (per-test times with `-Z unstable-options --report-time`, `perf` on the
+compiler's sections binary), then:
+
+- **The dependencies are optimized in the dev profile** (`[profile.dev.package."*"]
+  opt-level = 2` in `Cargo.toml`). The profile showed `num-bigint` built without optimization
+  (`biguint_shr2`, `trailing_zeros`, `gcd`, bounds checks) taking most of a small program's
+  evaluation, in every test and in every `graph!` expansion. The whole run went from 432 s to
+  182 s with nothing else changed (`positions_rust` 23 s to 4 s); what the language means is
+  untouched. The rest of the evaluator's time is spread thin (hashing, cloning environments,
+  allocation); no single cost is left to fix.
+- **Each crate's integration tests are one binary**, `tests/all/main.rs` with a module per
+  former file (`git mv`; include paths one `../` deeper; the graph tests' `extern` paths name
+  their module, `crate::book_rust::hypot`). The compiler's other test files joined
+  `tests/sections/`. 108 test binaries (93 of them integration tests) became 27 (12).
+- **Two tiers.** A slow check is a test in a module named `slow` (in the file it belongs
+  with), `#[ignore = "slow: the full tier"]`: the fast tier, `cargo test --workspace`, counts
+  it as ignored; the full tier adds `cargo test --workspace -- --ignored slow::`, which runs
+  exactly those (85 tests: rustc builds of runner cells and `no_std`, every example through
+  every pane, the speed budgets, `work_without_end_stops_with_e_too_big`, TodoMVC sessions,
+  the assistant's timeouts, the events agreement scenarios). Every feature keeps a quick test
+  in the fast tier. README, "Tests", says how to choose.
+
+Measured with the caps of `CLAUDE.md` (`-j 2`, 3 GB), wall clock:
+
+| | before | after |
+|---|---|---|
+| building the tests from nothing | 234 s | 251 s (the optimized dependencies, once) |
+| building them again after touching the compiler | 39 s | 21 s |
+| the fast tier at `--test-threads=2` | 432 s (everything) | 22.6 s (1715 tests) |
+| the fast tier at `--test-threads=8` | | 9.9 s |
+| the slow checks at `--test-threads=2` | | 160 s (85 tests) |
+
+What keeps the fast tier above ten seconds at two threads is the evaluator's ordinary work,
+spread over 1700 tests (a median test of the sections takes 4 ms, html.graph's take 0.3 s).
 
 ## 2026-11-27 — Numbers, stage 1 (numbers-1): the tower up to `Rational`, `F64` and `F32`
 

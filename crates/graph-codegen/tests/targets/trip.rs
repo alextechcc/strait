@@ -261,27 +261,33 @@ mod scenarios {
         p.show(&format!("trip.{field}")).unwrap_or_else(|e| panic!("{facts}{field}: {e}"))
     }
 
-    /// The Rust and the evaluator agree on every output, the sign of a zero included.
-    #[test]
-    fn the_target_and_the_evaluator_agree() {
-        let cases = [
-            (12.5, 500.0, 21.0),
-            (0.25, 300.0, -40.0),
-            (0.3, 300.0, 0.0),
-            (-0.0, -0.0, -0.0),
-            (-0.0, -5e-324, -273.15),
-            (1e308, 1e308, 1e308),
-            (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY),
-            (f64::NAN, 1.0, f64::NAN),
-            (0.1, 0.2, 0.3),
-        ];
-        for (d, w, o) in cases {
-            let i = TripInputs { distance_amount: d, walk_amount: w, outside_amount: o };
-            let g = Trip::new(i);
-            assert_eq!(repr_f64(g.whole().amount), evaluated(i, "whole.amount"), "{i:?}");
-            assert_eq!(g.longer().to_string(), evaluated(i, "longer"), "{i:?}");
-            assert_eq!(repr_f64(g.in_metres()), evaluated(i, "in_metres"), "{i:?}");
-            assert_eq!(repr_f64(g.in_kelvin()), evaluated(i, "in_kelvin"), "{i:?}");
+    /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+    mod slow {
+        use super::*;
+
+        /// The Rust and the evaluator agree on every output, the sign of a zero included.
+        #[test]
+        #[ignore = "slow: the full tier"]
+        fn the_target_and_the_evaluator_agree() {
+            let cases = [
+                (12.5, 500.0, 21.0),
+                (0.25, 300.0, -40.0),
+                (0.3, 300.0, 0.0),
+                (-0.0, -0.0, -0.0),
+                (-0.0, -5e-324, -273.15),
+                (1e308, 1e308, 1e308),
+                (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY),
+                (f64::NAN, 1.0, f64::NAN),
+                (0.1, 0.2, 0.3),
+            ];
+            for (d, w, o) in cases {
+                let i = TripInputs { distance_amount: d, walk_amount: w, outside_amount: o };
+                let g = Trip::new(i);
+                assert_eq!(repr_f64(g.whole().amount), evaluated(i, "whole.amount"), "{i:?}");
+                assert_eq!(g.longer().to_string(), evaluated(i, "longer"), "{i:?}");
+                assert_eq!(repr_f64(g.in_metres()), evaluated(i, "in_metres"), "{i:?}");
+                assert_eq!(repr_f64(g.in_kelvin()), evaluated(i, "in_kelvin"), "{i:?}");
+            }
         }
     }
 

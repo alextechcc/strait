@@ -198,30 +198,36 @@ mod scenarios {
         p.show("PortParser.result").unwrap_or_else(|e| panic!("{text:?}: {e}"))
     }
 
-    /// The Rust and the evaluator agree on every text: a port, or the error, field by field.
-    #[test]
-    fn the_target_and_the_evaluator_agree() {
-        let mut g = PortParser::new(PortParserInputs::default());
-        for text in [
-            "8080",
-            "",
-            "hello",
-            "70000",
-            "-1",
-            "0",
-            "65535",
-            "65536",
-            "+80",
-            " 80",
-            "080",
-            "8_080",
-            "1.5",
-            "99999999999999999999",
-            "-9223372036854775808",
-            "9223372036854775807",
-        ] {
-            g.set_port_text(text);
-            assert_eq!(shown(g.result()), evaluated(text), "{text:?}");
+    /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
+    mod slow {
+        use super::*;
+
+        /// The Rust and the evaluator agree on every text: a port, or the error, field by field.
+        #[test]
+        #[ignore = "slow: the full tier"]
+        fn the_target_and_the_evaluator_agree() {
+            let mut g = PortParser::new(PortParserInputs::default());
+            for text in [
+                "8080",
+                "",
+                "hello",
+                "70000",
+                "-1",
+                "0",
+                "65535",
+                "65536",
+                "+80",
+                " 80",
+                "080",
+                "8_080",
+                "1.5",
+                "99999999999999999999",
+                "-9223372036854775808",
+                "9223372036854775807",
+            ] {
+                g.set_port_text(text);
+                assert_eq!(shown(g.result()), evaluated(text), "{text:?}");
+            }
         }
     }
 
