@@ -562,7 +562,7 @@ one:    { x: (Int32: > 0) | Str, n: match x { i: Int32 => i + 1, s: Str => s.len
 maybe:  { x: Int32 | Str | None, n: match x { i: Int32 => i, s: Str => s.len, None => -1 } };
 Flag:   Int32 | Bool;
 flags:  { xs: [Flag; _], n: xs.len, first: match xs { [x, .._] => x, _ => false } };
-column: { xs: [Float64; <= 3] | [Str; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
+column: { xs: [F64; <= 3] | [Str; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
 export one; export maybe; export flags; export column;
 "#;
 
@@ -579,10 +579,10 @@ fn choices_against_their_target() {
             "pub enum MaybeX { Int32(i32), Str(String), None, }",
             "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Flag { Int32(i32), Bool(bool), }",
             "pub xs: graph_std::VecList<Flag>",
-            "pub enum ColumnXs { Float64(graph_std::VecList<f64>), Str(graph_std::VecList<String>), }",
+            "pub enum ColumnXs { F64(graph_std::VecList<f64>), Str(graph_std::VecList<String>), }",
             // a `match` on the value is a Rust `match`, its value bound in the arm
             "OneX::Int32(i) => *i as i64 + 1,",
-            "ColumnXs::Float64(items) => items.len() as i64,",
+            "ColumnXs::F64(items) => items.len() as i64,",
             // the door tests the variant given
             "OneX::Int32(i) => *i >= 1,",
         ],
@@ -619,7 +619,7 @@ const SET_FORMS: &str = r#"
 Percent: in 0..=100;
 Byte:    in 0..=255;
 level:   Int32: >= 0;
-Unit:    Float64: >= 0.0: <= 1.0;
+Unit:    F64: >= 0.0: <= 1.0;
 export Percent; export Byte; export level; export Unit;
 "#;
 
@@ -871,11 +871,11 @@ fn events_filter_against_its_target() {
         "events_filter",
         EVENTS_FILTER,
         &[
-            // the library's `Numeric`, exact or a float of either kind
-            "Reading { to: To, value: ::graph_std::Numeric }",
-            "pub fn exp_filter_step(",
-            "-> Result<Vec<Out>, ::graph_runtime::Refusal>",
-            "None => return Err(*self.refused.insert(ROOM_VALUE_NONE)),",
+            // `F64` is Rust's `f64`; the exact smoothing factor meets it as a constant
+            "Reading { to: To, value: f64 }",
+            "pub const fn exp_filter_step(before: f64, value: f64) -> f64",
+            "before * 0.2 + value * 0.8",
+            "pub fn handle(&mut self, event: In) -> Vec<Out>",
         ],
     );
 }
@@ -885,7 +885,7 @@ fn events_alarm_against_its_target() {
     check_app(
         "events_alarm",
         EVENTS_ALARM,
-        &["self.room.cmp_ratio(30, 1)", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
+        &["self.room > 30.0", "if new { out.push(Out::TooHot); }", "pub const fn from(&self) -> To"],
     );
 }
 
@@ -944,8 +944,8 @@ const EVENTS_FORM: f64 = 0.98;
 const EVENTS_VIEWER: f64 = 1.02;
 const EVENTS_TIMER: f64 = 1.34;
 const EVENTS_HTTP: f64 = 1.18;
-const EVENTS_FILTER: f64 = 0.75;
-const EVENTS_ALARM: f64 = 0.86;
+const EVENTS_FILTER: f64 = 1.11;
+const EVENTS_ALARM: f64 = 1.19;
 const EVENTS_TODOS: f64 = 1.08;
 // ev-rustapp-4: a step on one kind given its fields, the watch's memory plain, the alarm's
 // handling one method; the log's order worked out when compiling (no queue); the watches
@@ -1099,7 +1099,7 @@ fn span_against_its_target() {
 const UNIQUE_FORMS: &str = r#"
 Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
 Tags:    { names: [Str; _], type: names.is_unique, count: names.len };
-Samples: { xs: [Float64; _], xs.is_unique: true, count: xs.len };
+Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
 export Users; export Tags; export Samples;
 "#;
 const UNIQUE: f64 = 1.24;
@@ -1112,8 +1112,8 @@ fn unique_against_its_target() {
 const THERMOSTAT_UI_FORMS: &str = r#"Heat: id; Cool: id; Off: id;
 Mode: Heat | Cool | Off;
 thermostat: {
-    celsius: Float64,
-    target:  Float64,
+    celsius: F64,
+    target:  F64,
     mode:    Mode,
     fahrenheit: celsius * 1.8 + 32.0,
     error:      target - celsius,

@@ -65,6 +65,15 @@ suffix it has: only the field does. `suffix` is a name of notation, as `add` is
 ([What a value already has](../library/what-a-value-already-has.md)): a field of that
 name is behaviour, not data.
 
+The prelude's own makers are `f64` and `f32`, so that Rust's floats are written as Rust
+writes them: `0.2f64` is `(f64: { text: "0.2" }).value`, the `F64` nearest one fifth
+([Numbers, text and Bools](../getting-started/numbers-text-and-bools.md)):
+
+```graph
+f64:  { ..Literal, suffix: "f64", value: number.f64 };  // as the prelude writes it
+step: 0.2f64;  // 0.2f64: it holds 3602879701896397 / 2^54
+```
+
 The units library ([Case study: units](../units/README.md)) gives its quantities makers, so
 that a length is written as it is said:
 

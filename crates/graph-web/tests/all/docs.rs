@@ -168,7 +168,7 @@ fn names_of(o: &Value, ids: &Value) -> Vec<String> {
 fn the_library_grouped_as_types_and_operations() {
     let o = outline(&[], None);
     let group = |n: &str| item(&o, n, "library")["group"].as_str().unwrap().to_string();
-    for t in ["Int32", "Nat", "Numeric", "Str", "Bool", "List", "Template", "Html"] {
+    for t in ["Int32", "Nat", "Rational", "Str", "Bool", "List", "Template", "Html"] {
         assert_eq!(group(t), "type", "{t}");
     }
     for t in ["text_operators", "Equatable", "EqualByFields", "OrderedByFields", "Add", "PartialOrd", "Ring"] {
@@ -191,7 +191,7 @@ fn a_number_type_its_operations_and_operators() {
         assert!(by.contains(&n.to_string()), "{by:?}");
     }
     let ops: Vec<&str> = int["operations"].as_array().unwrap().iter().map(|x| x["field"].as_str().unwrap()).collect();
-    for f in ["abs", "floor", "round", "float", "repr"] {
+    for f in ["abs", "floor", "round", "f64", "repr"] {
         assert!(ops.contains(&f), "{ops:?}");
     }
     let abs = int["operations"].as_array().unwrap().iter().find(|x| x["field"] == "abs").unwrap();

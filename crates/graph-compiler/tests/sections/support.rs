@@ -51,7 +51,7 @@ pub fn shows(src: &str, path: &str, expected: &str) {
 }
 
 /// Asserts that the Bool at `path` is `true`. Used for checks written inside the language,
-/// such as `ok: box_area == 3.float;`.
+/// such as `ok: box_area == 3f64;`.
 #[track_caller]
 pub fn holds(src: &str, path: &str) {
     shows(src, path, "true");

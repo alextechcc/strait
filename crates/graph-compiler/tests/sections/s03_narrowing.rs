@@ -366,7 +366,7 @@ fn what_is_said_on_the_other_side_of_ampersand_narrows_a_copied_field() {
 }
 
 pub(crate) const SHAPE: &str = "\
-number_kinds: [Rational, Float32, Float64];
+number_kinds: [Rational, F32, F64];
 NumberKind:   in number_kinds;
 
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
@@ -379,22 +379,22 @@ Rectangle: Shape: {
     perimeter: width * 2 + height * 2,
 };
 
-FloatRect: Rectangle: { number_type: == Float64 };
-my_box:    FloatRect: { width: 1.float, height: 3.float };
+FloatRect: Rectangle: { number_type: == F64 };
+my_box:    FloatRect: { width: 1f64, height: 3f64 };
 box_area:  my_box.area;
 ";
 
 #[test]
 #[ignore = "OPEN_QUESTIONS #1"]
 fn float_rect_box_area_is_three() {
-    holds(&format!("{SHAPE}ok: box_area == 3.float;"), "ok");
+    holds(&format!("{SHAPE}ok: box_area == 3f64;"), "ok");
 }
 
 #[test]
 #[ignore = "OPEN_QUESTIONS #1"]
 fn float_rect_area_is_a_float64() {
     holds(
-        &format!("{SHAPE}ok: match box_area {{ _: Float64 => true, _ => false }};"),
+        &format!("{SHAPE}ok: match box_area {{ _: F64 => true, _ => false }};"),
         "ok",
     );
 }
@@ -409,7 +409,7 @@ fn float_rect_perimeter() {
 #[ignore = "OPEN_QUESTIONS #1"]
 fn float_rect_takes_no_plain_number() {
     fails(
-        &format!("{SHAPE}b: FloatRect: {{ width: 1, height: 3.float }};"),
+        &format!("{SHAPE}b: FloatRect: {{ width: 1, height: 3f64 }};"),
         "b.width",
     );
 }
@@ -441,7 +441,7 @@ fn rectangle_is_a_shape() {
 fn width_and_height_are_one_kind_of_number() {
     // One number_type, so a float width and an exact height leave nothing.
     fails(
-        &format!("{SHAPE}r: Rectangle: {{ width: 1.float, height: 3 }};\nv: r.area;"),
+        &format!("{SHAPE}r: Rectangle: {{ width: 1f64, height: 3 }};\nv: r.area;"),
         "v",
     );
 }
@@ -462,7 +462,7 @@ fn struct_definition_in_pieces_shares_a_scope() {
 #[ignore = "OPEN_QUESTIONS #1"]
 fn rectangle_in_pieces() {
     let src = "\
-number_kinds: [Rational, Float32, Float64];
+number_kinds: [Rational, F32, F64];
 NumberKind:   in number_kinds;
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
 Rectangle: Shape: { ..Shape, width: number_type, height: number_type };

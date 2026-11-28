@@ -524,6 +524,10 @@ impl Ev {
             let (m, sv) = (m.clone(), sv.clone());
             return self.meet_map_struct(&m, &sv, span);
         }
+        // a float with a struct: the float seen as the struct the prelude writes (`floats.rs`)
+        if let Some(r) = self.meet_float(&a, &b, span)? {
+            return Ok(r);
+        }
         // sets of lists the automaton answers for (`listsets.rs`)
         if !matches!(a, Never | Any | Choice(..) | Guarded(..) | Res(..))
             && !matches!(b, Never | Any | Choice(..) | Guarded(..) | Res(..))
@@ -1057,6 +1061,10 @@ impl Ev {
             if let Some(f) = self.fits_map(&m, s, span)? {
                 return Ok(f);
             }
+        }
+        // a known float in a struct set: its struct is (`floats.rs`)
+        if let Some(f) = self.fits_float(v, s, span)? {
+            return Ok(f);
         }
         match (v, s) {
             (Val(x), Val(y)) => Ok(if same_value(x, y) { Fit::Yes } else { Fit::No }),

@@ -6,7 +6,7 @@ use super::val::*;
 use crate::cx::{Op, Term};
 use crate::facts::V3;
 use crate::value::{
-    f64_to_rat, range, rat, rat_to_f32, rat_to_f64, Desc, Rat, TermId, Value,
+    f64_to_rat, range, rat, Desc, Rat, TermId, Value,
 };
 use graph_syntax::book as ast;
 use num_traits::Zero;
@@ -78,7 +78,13 @@ pub fn set_nk(v: &V) -> NK {
                 NK::Unknown
             }
         }
+        // a test with its subject left out says nothing of the kind by itself (`Float64` is
+        // `Dyadic` narrowed by one)
         V::Cmp(..) | V::Any | V::Lazy(_) => NK::Unknown,
+        // a test on a text (`.len <= 80`) holds texts; any other says nothing of the kind by
+        // itself (`Float64` is `Dyadic` narrowed by one)
+        V::Sect(sec) if sec.text_len.is_some() => NK::Not,
+        V::Sect(_) => NK::Unknown,
         _ => NK::Not,
     }
 }
@@ -191,6 +197,12 @@ impl Ev {
                 let r = self.arith_v(op, o, (*x).clone(), span)?;
                 Ok(guard(c, r))
             }
+            // two known values, one a float: the float's operator as the prelude writes it
+            (V::Val(x), V::Val(y)) if super::floats::value_fkind(&x).is_some()
+                || super::floats::value_fkind(&y).is_some() =>
+            {
+                self.operator(op, V::Val(x), V::Val(y), span)
+            }
             (V::Val(x), V::Val(y)) => Ok(self.arith_vals(op, &x, &y)),
             (a, b) => self.arith_res(op, a, b, span),
         }
@@ -222,63 +234,61 @@ impl Ev {
                 }
                 _ => V::Never,
             },
-            (Value::F64(a), Value::F64(b)) => V::Val(Value::F64(match op {
-                Add => a + b,
-                Sub => a - b,
-                Mul => a * b,
-                Div => a / b,
-                Rem => a % b,
-                _ => return V::Never,
-            })),
-            (Value::F32(a), Value::F32(b)) => V::Val(Value::F32(match op {
-                Add => a + b,
-                Sub => a - b,
-                Mul => a * b,
-                Div => a / b,
-                Rem => a % b,
-                _ => return V::Never,
-            })),
-            // an exact number meeting a float becomes a float of that kind first
-            (Value::Num(a), Value::F64(_)) => self.arith_vals(op, &Value::F64(rat_to_f64(a)), y),
-            (Value::F64(_), Value::Num(b)) => self.arith_vals(op, x, &Value::F64(rat_to_f64(b))),
-            (Value::Num(a), Value::F32(_)) => self.arith_vals(op, &Value::F32(rat_to_f32(a)), y),
-            (Value::F32(_), Value::Num(b)) => self.arith_vals(op, x, &Value::F32(rat_to_f32(b))),
-            // a Float32 and a Float64 do not meet; other values have no arithmetic
+            // a float's arithmetic is the prelude's (`F64`); other values have none
             _ => V::Never,
         }
     }
 
-    /// A value as a number of the kind `k`, as a term.
-    fn as_kind(&mut self, v: &V, k: NK) -> Option<TermId> {
-        match v {
-            V::Val(Value::Num(r)) if k == NK::F64 => {
-                Some(self.cx.const_term(Value::F64(rat_to_f64(r))))
-            }
-            V::Val(Value::Num(r)) if k == NK::F32 => {
-                Some(self.cx.const_term(Value::F32(rat_to_f32(r))))
+    /// A value as a number of the kind `k`, as a term: an exact number known when compiling
+    /// becomes its nearest float of that kind (its `f64` or `f32`, as the prelude writes it),
+    /// one that arrives becomes it as the program runs; an `F32` becomes an `F64` exactly.
+    fn as_kind(&mut self, v: &V, k: NK, span: Span) -> R<Option<TermId>> {
+        let field = match k {
+            NK::F64 => "f64",
+            NK::F32 => "f32",
+            _ => "",
+        };
+        Ok(match v {
+            V::Val(x @ (Value::Num(_) | Value::F32(_) | Value::F64(_))) if !field.is_empty() => {
+                let f = if matches!(x, Value::Num(_)) {
+                    self.number_written_field(x, field, span)?
+                } else {
+                    Some(self.float_field(x, field, span)?)
+                };
+                match f {
+                    Some(V::Val(f)) => Some(self.cx.const_term(f)),
+                    _ => None,
+                }
             }
             V::Val(x) => Some(self.cx.const_term(x.clone())),
             V::Res(t, s) => {
-                if set_nk(s) == NK::Exact && k == NK::F64 {
-                    Some(
-                        self.cx
-                            .term(Term::Prim(Op::ToF64, vec![*t]), Rc::new(Desc::F64)),
-                    )
-                } else if set_nk(s) == NK::Exact && k == NK::F32 {
-                    Some(
-                        self.cx
-                            .term(Term::Prim(Op::ToF32, vec![*t]), Rc::new(Desc::F32)),
-                    )
-                } else {
+                let from = set_nk(s);
+                if from == k || matches!(k, NK::Exact | NK::Unknown) {
                     Some(*t)
+                } else if k == NK::F64 {
+                    Some(self.cx.term(Term::Prim(Op::ToF64, vec![*t]), Rc::new(Desc::F64)))
+                } else if from == NK::Exact {
+                    Some(self.cx.term(Term::Prim(Op::ToF32, vec![*t]), Rc::new(Desc::F32)))
+                } else {
+                    None
                 }
             }
             _ => None,
-        }
+        })
     }
 
     fn arith_res(&mut self, op: ast::BinOp, a: V, b: V, span: Span) -> R<V> {
         let (ka, kb) = (set_nk(&a), set_nk(&b));
+        // the exact number a float that arrives holds (`x` of `match f.holds { x: Float64 =>
+        // … }`) is kept as the float: exact arithmetic on it needs it as a fraction
+        for (v, k) in [(&a, ka), (&b, kb)] {
+            if let V::Res(t, _) = v {
+                let d = self.cx.term_desc[*t as usize].clone();
+                if k == NK::Exact && matches!(*d, Desc::F64 | Desc::F32) {
+                    return unsupported(span, "exact arithmetic on the number a float that arrives holds (take the `F64` itself, or `.holds` known when compiling)");
+                }
+            }
+        }
         if ka == NK::Not || kb == NK::Not {
             return Ok(V::Never);
         }
@@ -295,13 +305,14 @@ impl Ev {
                 "arithmetic on a value that is not known to be one kind of number",
             );
         }
+        // an exact number beside a float becomes the nearest float of its kind, and an `F32`
+        // beside an `F64` an `F64` (the prelude's `float_answer`)
         let k = match (ka, kb) {
             (NK::Exact, NK::Exact) => NK::Exact,
-            (NK::F64, NK::F32) | (NK::F32, NK::F64) => return Ok(V::Never),
             (NK::F64, _) | (_, NK::F64) => NK::F64,
             _ => NK::F32,
         };
-        let (Some(ta), Some(tb)) = (self.as_kind(&a, k), self.as_kind(&b, k)) else {
+        let (Some(ta), Some(tb)) = (self.as_kind(&a, k, span)?, self.as_kind(&b, k, span)?) else {
             return unsupported(span, "this arithmetic");
         };
         let pop = match op {
@@ -413,6 +424,12 @@ impl Ev {
             (o, V::Guarded(c, x)) => {
                 let r = self.compare_v(op, o, (*x).clone(), span)?;
                 Ok(guard(c, r))
+            }
+            // two known values, one a float: the float's `eq` or `cmp` as the prelude writes it
+            (V::Val(x), V::Val(y)) if super::floats::value_fkind(&x).is_some()
+                || super::floats::value_fkind(&y).is_some() =>
+            {
+                self.comparison(op, V::Val(x), V::Val(y), span)
             }
             (V::Val(x), V::Val(y)) => Ok(self.compare_vals(op, &x, &y)),
             (V::List(x), V::List(y)) => self.compare_lists(op, &x, &y, span),
@@ -538,12 +555,13 @@ impl Ev {
         {
             return Ok(V::Never);
         }
-        let k = if ka == NK::Exact && kb == NK::Exact {
-            NK::Exact
-        } else {
-            NK::Unknown
+        let k = match (ka, kb) {
+            (NK::Exact, NK::Exact) => NK::Exact,
+            // an `F32` and an `F64`: the `F32` as an `F64`, exactly
+            (NK::F32, NK::F64) | (NK::F64, NK::F32) => NK::F64,
+            _ => NK::Unknown,
         };
-        let (Some(ta), Some(tb)) = (self.as_kind(&a, k), self.as_kind(&b, k)) else {
+        let (Some(ta), Some(tb)) = (self.as_kind(&a, k, span)?, self.as_kind(&b, k, span)?) else {
             return unsupported(span, "this comparison");
         };
         let t = match op {
@@ -559,7 +577,7 @@ impl Ev {
         };
         // an exact number and a float not known: compared exactly as the program runs (the
         // prover takes numbers of different kinds as never equal, which is not so here)
-        if numbers(ka) && numbers(kb) && ka != kb {
+        if numbers(ka) && numbers(kb) && ka != kb && k != NK::F64 {
             if let Some(k) = self.cx.term_const_bool(t) {
                 return Ok(V::Val(self.cx.bool_val(k)));
             }
@@ -659,6 +677,11 @@ impl Ev {
     /// The fields a number or a text has already (section 10).
     pub fn scalar_field(&mut self, v: V, name: &str, span: Span) -> R<V> {
         let v = self.need(v, span)?;
+        if let V::Val(x) = &v {
+            if super::floats::value_fkind(x).is_some() {
+                return self.float_field(&x.clone(), name, span);
+            }
+        }
         if super::opfields::OP_FIELDS.contains(&name) && matches!(v, V::Val(_) | V::Res(..)) {
             return self.provided_op_field(&v, name, span);
         }
@@ -685,45 +708,19 @@ impl Ev {
     }
 
     fn value_field(&mut self, x: &Value, name: &str, span: Span) -> R<V> {
+        // `binary`, `decimal`, `f64`, `f32`: written in the prelude (`binary_of`, `number_f64`, …)
+        if let Value::Num(_) = x {
+            if let Some(v) = self.number_written_field(x, name, span)? {
+                return Ok(v);
+            }
+        }
         match (x, name) {
             (Value::Num(r), "abs") => Ok(self.num(num_traits::Signed::abs(r))),
             (Value::Num(r), "floor") => Ok(self.num(r.floor())),
             (Value::Num(r), "ceil") => Ok(self.num(r.ceil())),
             (Value::Num(r), "round") => Ok(self.num(crate::value::rat_round(r))),
-            (Value::Num(r), "float") => Ok(V::Val(Value::F64(rat_to_f64(r)))),
-            (Value::Num(r), "float32") => Ok(V::Val(Value::F32(rat_to_f32(r)))),
-            (Value::F64(f), _) => Ok(V::Val(match name {
-                "abs" => Value::F64(f.abs()),
-                "floor" => Value::F64(f.floor()),
-                "ceil" => Value::F64(f.ceil()),
-                "round" => Value::F64(f.round()),
-                "float" => Value::F64(*f),
-                "float32" => Value::F32(*f as f32),
-                "trim" | "upper" | "lower" | "chars" | "int" => {
-                    return err(
-                        "E-NO-FIELD",
-                        span,
-                        format!("nothing says this value has a field `{name}`"),
-                    )
-                }
-                _ => return self.no_scalar_field(name, span),
-            })),
-            (Value::F32(f), _) => Ok(V::Val(match name {
-                "abs" => Value::F32(f.abs()),
-                "floor" => Value::F32(f.floor()),
-                "ceil" => Value::F32(f.ceil()),
-                "round" => Value::F32(f.round()),
-                "float" => Value::F64(*f as f64),
-                "float32" => Value::F32(*f),
-                "trim" | "upper" | "lower" | "chars" | "int" => {
-                    return err(
-                        "E-NO-FIELD",
-                        span,
-                        format!("nothing says this value has a field `{name}`"),
-                    )
-                }
-                _ => return self.no_scalar_field(name, span),
-            })),
+            // every field of a float is written in the prelude (`F64`, `F32`)
+            (Value::F64(_) | Value::F32(_), _) => self.float_field(x, name, span),
             (Value::Str(s), "len") => Ok(V::Val(Value::int(s.chars().count() as i64))),
             // a text's fields are not a number's (section 10): not something still to build
             (Value::Num(_), "trim" | "upper" | "lower" | "chars" | "int") => err(
@@ -779,12 +776,12 @@ impl Ev {
                 let n = self.fresh_sym(d.clone());
                 Ok(V::Res(n, Rc::new(V::Ty(d))))
             }
-            (NK::Exact, "float") => {
+            (NK::Exact, "f64") => {
                 let d = Rc::new(Desc::F64);
                 let t1 = self.cx.term(Term::Prim(Op::ToF64, vec![t]), d.clone());
                 Ok(V::Res(t1, Rc::new(V::Ty(d))))
             }
-            (NK::Exact, "float32") => {
+            (NK::Exact, "f32") => {
                 let d = Rc::new(Desc::F32);
                 let t1 = self.cx.term(Term::Prim(Op::ToF32, vec![t]), d.clone());
                 Ok(V::Res(t1, Rc::new(V::Ty(d))))
@@ -794,19 +791,19 @@ impl Ev {
                 let t1 = self.cx.term(Term::Prim(Op::Abs, vec![t]), d.clone());
                 Ok(V::Res(t1, Rc::new(V::Ty(d))))
             }
-            (NK::F64 | NK::F32, "float" | "float32" | "floor" | "ceil" | "round") => {
-                let d = Rc::new(if name == "float" || (name != "float32" && k == NK::F64) {
+            (NK::F64 | NK::F32, "f64" | "f32" | "floor" | "ceil" | "round") => {
+                let d = Rc::new(if name == "f64" || (name != "f32" && k == NK::F64) {
                     Desc::F64
                 } else {
                     Desc::F32
                 });
-                let same = (name == "float" && k == NK::F64) || (name == "float32" && k == NK::F32);
+                let same = (name == "f64" && k == NK::F64) || (name == "f32" && k == NK::F32);
                 if same {
                     return Ok(V::Res(t, Rc::new(s.clone())));
                 }
                 let t1 = match name {
-                    "float" => self.cx.term(Term::Prim(Op::ToF64, vec![t]), d.clone()),
-                    "float32" => self.cx.term(Term::Prim(Op::ToF32, vec![t]), d.clone()),
+                    "f64" => self.cx.term(Term::Prim(Op::ToF64, vec![t]), d.clone()),
+                    "f32" => self.cx.term(Term::Prim(Op::ToF32, vec![t]), d.clone()),
                     // `floor`, `ceil`, `round` of a float not known: Rust's, as the program runs
                     _ => {
                         let ty = if *d == Desc::F64 { "f64" } else { "f32" };
@@ -825,6 +822,39 @@ impl Ev {
                 let d = range(Some(rat(0)), None, true);
                 let t1 = self.cx.term(Term::Prim(Op::TextLen, vec![t]), d.clone());
                 Ok(V::Res(t1, Rc::new(V::Ty(d))))
+            }
+            // a value of one of several kinds of float (`F64 | F32`): each kind's field, under
+            // the test of which kind it is
+            (NK::Unknown, _) if matches!(s, V::Union(xs) if xs.iter().all(|x| super::floats::set_fkind(x).is_some())) => {
+                let Some(parts) = self.union_parts(&V::Res(t, Rc::new(s.clone())), span)? else {
+                    return self.no_scalar_field(name, span);
+                };
+                let mut acc: Option<V> = None;
+                for (c, x) in parts.into_iter().rev() {
+                    let r = self.get_field(x, name, span)?;
+                    acc = Some(match (acc, c) {
+                        (None, _) => r,
+                        (Some(rest), Some(c)) => self.choice(c, r, rest),
+                        (Some(rest), None) => rest,
+                    });
+                }
+                Ok(acc.unwrap_or(V::Never))
+            }
+            // what a float that arrives holds, as a value: not built (a test of it is, by a
+            // struct pattern: `f: { holds: NotANumber }`, `F64: { holds: … }`)
+            // what a float that arrives holds: the same term, a member of what its struct says
+            // it holds (tested as the program runs, `floats.rs`; exact arithmetic on it is
+            // not built, `arith_res`)
+            (NK::F64 | NK::F32, "holds") => {
+                let k = super::floats::set_fkind(s).expect("a float");
+                let set = self.holds_set(k, span)?;
+                Ok(V::Res(t, Rc::new(set)))
+            }
+            // any other field of a float that arrives: its struct's, as written
+            (NK::F64 | NK::F32, _) => {
+                let k = super::floats::set_fkind(s).expect("a float");
+                let def = self.float_def(k)?;
+                self.get_field(def, name, span)
             }
             _ => self.no_scalar_field(name, span),
         }

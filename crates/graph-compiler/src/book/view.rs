@@ -555,7 +555,7 @@ impl Ev {
                 whole: false,
                 min: None,
                 max: None,
-                float: Some(if matches!(*desc, Desc::F64) { "Float64" } else { "Float32" }),
+                float: Some(if matches!(*desc, Desc::F64) { "F64" } else { "F32" }),
             },
             Desc::Range { lo, hi, whole: true } => {
                 // the bounds a member reaches (`> 0` starts at 1)
@@ -655,7 +655,7 @@ impl Ev {
     }
 
     /// Where an editor of a value in `s` starts: Rust's `Default` of its store when it is
-    /// in `s` (0, `0.float`, `""`, `false`, `None`, `[]`), else the least member that can be
+    /// in `s` (0, `0f64`, `""`, `false`, `None`, `[]`), else the least member that can be
     /// named (the lowest bound of a range, the first alternative of a choice of tags), with
     /// whether it is the `Default`. `None` when no member can be named.
     pub fn default_of(&mut self, s: &V, depth: u32, span: Span) -> Option<(String, bool)> {
@@ -668,8 +668,8 @@ impl Ev {
         };
         let candidates: Vec<(V, &str)> = vec![
             (V::Val(Value::int(0)), "0"),
-            (V::Val(Value::F64(0.0)), "0.float"),
-            (V::Val(Value::F32(0.0)), "0.float32"),
+            (V::Val(Value::F64(0.0)), "0f64"),
+            (V::Val(Value::F32(0.0)), "0f32"),
             (V::Val(Value::Str("".into())), "\"\""),
             (V::Val(self.cx.bool_val(false)), "false"),
             (super::lists::list_of(vec![]), "[]"),
@@ -992,7 +992,7 @@ pub enum InputShape {
         start: Option<String>,
     },
     /// A number in this set, starting here: whole or not, within `min ..= max` when those
-    /// are known; `float` names the floating kind (`Float64`, `Float32`) it is given as.
+    /// are known; `float` names the floating kind (`F64`, `F32`) it is given as.
     Number {
         set: String,
         start: Option<String>,

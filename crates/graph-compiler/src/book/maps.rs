@@ -326,7 +326,7 @@ impl Ev {
     /// - A struct whose fields are all known values (`{ unit: "km" }: rates`): those are
     ///   fields of the map, not stored; a name that arrives and is one of them must give the
     ///   same value, or the result is `NotUnique` (section 10).
-    /// - A struct set (`Rates`, `{ usd: Float64 }`): the map has each of its names, with a
+    /// - A struct set (`Rates`, `{ usd: F64 }`): the map has each of its names, with a
     ///   value in its set, as the program runs; the result is a struct whose fields are the
     ///   values read from the map.
     pub fn meet_map_struct(&mut self, m: &Rc<MapV>, sv: &Rc<StructV>, span: Span) -> R<V> {

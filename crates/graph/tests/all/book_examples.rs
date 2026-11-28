@@ -25,6 +25,32 @@ fn s2_statements() {
     shows(&format!("{src}after: answer + 1;"), "after", "43");
 }
 
+/// Numbers, text and Bools: the sets of numbers, which never round, and Rust's floats.
+#[test]
+fn s2_numbers_and_floats() {
+    let sets = "a: 1.5 is Float64;          // true: 1.5 is 3 / 2\n\
+                b: 0.1 is Float64;          // false: one tenth is no binary fraction\n\
+                c: 0.1 is Decimal;          // true\n\
+                d: 0.375.binary;            // { exponent: -3, significand: 3 }\n";
+    shows(sets, "a", "true");
+    shows(sets, "b", "false");
+    shows(sets, "c", "true");
+    shows(sets, "d", "{ exponent: -3, significand: 3 }");
+    let floats = "sum:   0.1f64 + 0.2f64;     // 0.30000000000000004f64\n\
+                  same:  0.1f64 == 0.1;       // false: comparisons are exact\n\
+                  inf:   (1f64 / 0f64).holds; // Infinity\n\
+                  mixed: 1.5f32 + 1.5f64;     // 3f64: an F32 beside an F64 is an F64\n\
+                  shown: 0.1f64.display;      // \"0.1\", as Rust's `{}`\n";
+    shows(floats, "sum", "0.30000000000000004f64");
+    shows(floats, "same", "false");
+    shows(floats, "inf", "Infinity");
+    shows(floats, "mixed", "3f64");
+    shows(floats, "shown", "\"0.1\"");
+    // the money example: exact, then rounded where the program means it
+    shows("t: (round: { of: 19.99 * 1.08, to: Places: { places: 2 }, ties: ToEven }).value;", "t", "21.59");
+    shows("x: (1 / 3 * 3).f64;", "x", "1f64");
+}
+
 #[test]
 fn s2_patterns() {
     let src = "Small: 1 | 2 | 3;\nAdult: Int: >= 18;\nTeen:  Int: >= 13: < 20;\n\n\
@@ -117,7 +143,7 @@ fn s3_names_inside_the_copys_braces() {
 }
 
 const SHAPE: &str = "\
-number_kinds: [Rational, Float32, Float64];
+number_kinds: [Rational, F32, F64];
 NumberKind:   in number_kinds;             // one of the three sets
 
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
@@ -129,27 +155,27 @@ Rectangle: Shape: {
     area:      width * height,
     perimeter: width * 2 + height * 2,
 };
-FloatRect: Rectangle: { number_type: == Float64 };
-my_box:    FloatRect: { width: 1.float, height: 3.float };
+FloatRect: Rectangle: { number_type: == F64 };
+my_box:    FloatRect: { width: 1f64, height: 3f64 };
 box_area:  my_box.area;                  // 3.0
 ";
 
 #[test]
 #[ignore = "OPEN_QUESTIONS #1: fields that hold sets (`number_type`)"]
 fn s3_shape_and_rectangle() {
-    shows(SHAPE, "box_area", "3.float");
+    shows(SHAPE, "box_area", "3f64");
 }
 
 #[test]
 #[ignore = "OPEN_QUESTIONS #1: fields that hold sets (`number_type`)"]
 fn s3_rectangle_in_pieces() {
-    let src = "number_kinds: [Rational, Float32, Float64];\nNumberKind: in number_kinds;\n\
+    let src = "number_kinds: [Rational, F32, F64];\nNumberKind: in number_kinds;\n\
                Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };\n\
                Rectangle: Shape: { ..Shape, width: number_type, height: number_type };\n\
                Rectangle: { area: width * height };\n\
                Rectangle: { perimeter: width * 2 + height * 2 };\n\
-               r: Rectangle: { number_type: == Float64, width: 1.float, height: 3.float };\n";
-    shows(src, "r.area", "3.float");
+               r: Rectangle: { number_type: == F64, width: 1f64, height: 3f64 };\n";
+    shows(src, "r.area", "3f64");
 }
 
 #[test]
@@ -344,10 +370,10 @@ t1: Thermo: { before: t0, event: SetTarget: { value: 25 } };  // target 25, temp
 fn s4_again_and_again() {
     let written = "zeros:  [0; 4];                     // [0, 0, 0, 0]\n\
                    twice:  [0, 1; 2];                  // [0, 1, 0, 1]\n\
-                   Point3: [Float64; 3];               // [Float64, Float64, Float64]\n";
+                   Point3: [F64; 3];               // [F64, F64, F64]\n";
     shows(written, "zeros", "[0, 0, 0, 0]");
     shows(written, "twice", "[0, 1, 0, 1]");
-    assert_eq!(type_of(written, "Point3"), "[Float64, Float64, Float64]");
+    assert_eq!(type_of(written, "Point3"), "[F64, F64, F64]");
     let counts = "Reading: { x: Int32 };\n\
                   Ints:     [Int32; _];                     // any number of Int32s\n\
                   Few:      [Reading; <= 64];               // at most 64\n\
@@ -442,25 +468,25 @@ fn s4_structs_are_types_and_interfaces() {
     let src = "Point: { x: Int32, y: Int32 };\n\
                mirror: { p: Point, flipped: Point: { x: p.y, y: p.x } };\n\
                there:  (mirror: { p: { x: 1, y: 2 } }).flipped;     // { x: 2, y: 1 }\n\
-               HasArea: { area: Float64 };\n\
-               Circle:  { r: Float64, area: r * r * 3.0 };\n\
-               Square:  { side: Float64, area: side * side };\n\
+               HasArea: { area: F64 };\n\
+               Circle:  { r: F64, area: r * r * 3.0 };\n\
+               Square:  { side: F64, area: side * side };\n\
                measure: { shape: HasArea, twice: shape.area * 2.0 };\n\
-               m1: (measure: { shape: Circle: { r: 1.float } }).twice;   // 6.0\n";
+               m1: (measure: { shape: Circle: { r: 1f64 } }).twice;   // 6.0\n";
     shows(src, "there", "{ x: 2, y: 1 }");
-    holds(&format!("{src}ok: m1 == 6.float;"), "ok");
+    holds(&format!("{src}ok: m1 == 6f64;"), "ok");
 }
 
 #[test]
 fn s4_brands() {
     let src = "metres: id;\nfeet:   id;\n\
-               Metres: { unit: metres, value: Float64 };\n\
-               Feet:   { unit: feet,   value: Float64 };\n";
+               Metres: { unit: metres, value: F64 };\n\
+               Feet:   { unit: feet,   value: F64 };\n";
     builds(src);
     holds(&format!("{src}ok: metres != feet;"), "ok");
     holds(
         &format!(
-            "{src}m: Metres: {{ value: 1.float }};\nok: match m {{ Feet => false, _ => true }};"
+            "{src}m: Metres: {{ value: 1f64 }};\nok: match m {{ Feet => false, _ => true }};"
         ),
         "ok",
     );
@@ -599,10 +625,10 @@ fn s5_sign_runs() {
 }
 
 const ARMS: &str = "\
-HasArea: { area: Float64 };
-Circle:  { r: Float64, area: r * r * 3.0 };
-Square:  { side: Float64, area: side * side };
-c: Circle: { r: 1.float };
+HasArea: { area: F64 };
+Circle:  { r: F64, area: r * r * 3.0 };
+Square:  { side: F64, area: side * side };
+c: Circle: { r: 1f64 };
 kind: match c {
     Circle => \"circle\",
     Square => \"square\",
@@ -642,7 +668,7 @@ fn s5_arms_over_structs_failures_and_interfaces() {
         "NoArea",
     );
     holds(
-        &format!("{ARMS}ok: (area_of: {{ thing: c }}).area == 3.float;"),
+        &format!("{ARMS}ok: (area_of: {{ thing: c }}).area == 3f64;"),
         "ok",
     );
 }
@@ -705,8 +731,8 @@ fn s6_what_arrives_while_the_program_runs() {
 
 mod warmer {
     graph::graph! {
-        Celsius: Float64: >= -273.15;
-        warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius: match total {
+        Celsius: F64: >= -273.15;
+        warmer:  { t: Celsius, by: F64, total: t + by, value: Celsius: match total {
             fine: Celsius => fine,
             _            => t,
         } };
@@ -731,18 +757,18 @@ fn s6_warmer_runs() {
 
 #[test]
 fn s6_warmer_while_compiling() {
-    let src = "Celsius: Float64: >= -273.15;
-               warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius: match total {
+    let src = "Celsius: F64: >= -273.15;
+               warmer:  { t: Celsius, by: F64, total: t + by, value: Celsius: match total {
                    fine: Celsius => fine,
     _            => t,
 } };
 ";
     holds(
-        &format!("{src}ok: (warmer: {{ t: 20.float, by: 1.5.float }}).value == 21.5.float;"),
+        &format!("{src}ok: (warmer: {{ t: 20f64, by: 1.5f64 }}).value == 21.5f64;"),
         "ok",
     );
     holds(
-        &format!("{src}ok: (warmer: {{ t: 20.float, by: -400.float }}).value == 20.float;"),
+        &format!("{src}ok: (warmer: {{ t: 20f64, by: -400f64 }}).value == 20f64;"),
         "ok",
     );
 }
@@ -751,15 +777,15 @@ fn s6_warmer_while_compiling() {
 #[ignore = "OPEN_QUESTIONS #1: `FloatRect` (a field that holds a set)"]
 fn s6_box_area_is_a_constant() {
     shows(
-        &format!("{SHAPE}scaled: {{ r: FloatRect, k: Float64, area: r.area * k }};"),
+        &format!("{SHAPE}scaled: {{ r: FloatRect, k: F64, area: r.area * k }};"),
         "box_area",
-        "3.float",
+        "3f64",
     );
 }
 
 #[test]
 fn s6_graph_is_a_list_of_steps() {
-    let src = "trip:  { km: Float64, hours: Float64, speed: km / hours, fast: speed > 100.0 };\nsteps: trip.graph;\n";
+    let src = "trip:  { km: F64, hours: F64, speed: km / hours, fast: speed > 100.0 };\nsteps: trip.graph;\n";
     holds(&format!("{src}ok: steps.len > 2;"), "ok");
 }
 
@@ -1055,7 +1081,7 @@ fn s10_stores() {}
 #[test]
 fn s10_maps_from_rust() {
     builds(
-        "incoming: [[Str, Float64]; _];\n\
+        "incoming: [[Str, F64]; _];\n\
          rates:    { k: v for [k, v] in incoming };\n\
          use:      match rates { NotUnique => 0.0, m => 1.0 };\n",
     );
@@ -1203,7 +1229,7 @@ fn s11_units_examples() {
 
 mod scale {
     graph::graph! {
-        scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+        scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
         export scale;
     }
 }
@@ -1257,9 +1283,9 @@ fn s13_what_is_left_of_pace() {
     let src = format!(
         "{UNITS}\nkm_per_h: {{ dims: {{ m: 1, kg: 0, s: -1, A: 0, K: 0, mol: 0, cd: 0 }},\n\
          scale: 5 / 18, offset: 0, short_name: \"km/h\" }};\n\
-         left: {{ distance: Kilometres: {{ amount: Float64 }}, taken: Hours: {{ amount: Float64 }},\n\
+         left: {{ distance: Kilometres: {{ amount: F64 }}, taken: Hours: {{ amount: F64 }},\n\
          speed: Quantity: {{ unit: km_per_h, amount: distance.amount / taken.amount }} }};\n\
-         ok: (left: {{ distance: {{ amount: 12.5.float }}, taken: {{ amount: 0.25.float }} }}).speed.amount == 50;\n"
+         ok: (left: {{ distance: {{ amount: 12.5f64 }}, taken: {{ amount: 0.25f64 }} }}).speed.amount == 50;\n"
     );
     holds(&src, "ok");
 }
@@ -1666,16 +1692,17 @@ fn the_state_chapter_runs() {
     assert_eq!(a.show("hall.heating").unwrap(), "true");
     assert_eq!(a.show("hall.before.target").unwrap(), "22");
     assert_eq!(a.show("hall.states[0].target").unwrap(), "20");
-    handle(&mut a, "Reading: { to: \"sensor\", value: 30 }");
-    assert_eq!(a.show("room.value").unwrap(), "28");
+    handle(&mut a, "Reading: { to: \"sensor\", value: 30f64 }");
+    assert_eq!(a.show("room.value").unwrap(), "28f64");
+    assert_eq!(a.show("smoothed").unwrap(), "0.9600000000000001f64");
     // watching values, over the machines of the page before it
     let (mut a, _) = start(&["state/machines.md", "state/watching.md"]);
     assert_eq!(a.show("moves.seen").unwrap(), "[[None, Closed]]");
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Push: { to: back_door }");
     assert_eq!(a.show("moves.seen").unwrap(), "[[None, Closed], [Closed, Open]]");
-    assert_eq!(handle(&mut a, "Reading: { to: \"sensor\", value: 60 }"), vec!["TooHot: { to: pager }"]);
-    assert!(handle(&mut a, "Reading: { to: \"sensor\", value: 60 }").is_empty());
+    assert_eq!(handle(&mut a, "Reading: { to: \"sensor\", value: 60f64 }"), vec!["TooHot: { to: pager }"]);
+    assert!(handle(&mut a, "Reading: { to: \"sensor\", value: 60f64 }").is_empty());
     // a run: a sender sees what came earlier in the log
     let (mut a, _) = start(&["state/a-run.md"]);
     assert_eq!(handle(&mut a, "OnClick: { to: panel }"), vec!["Report: { to: screen, count: 1 }"]);

@@ -2677,12 +2677,51 @@ pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> To
         Err(e) => Err(e),
     };
     match r {
-        Ok(t) => t,
+        Ok(t) => with_number_features(t),
         Err(d) => {
             let msg = format!("{}: {}", d.code, d.text());
             quote::quote_spanned!(d.at => ::core::compile_error!(#msg);)
         }
     }
+}
+
+/// The features of graph-std that Rust code names (NUMBERS_PROPOSAL 4.2, "pay for what you
+/// use"): `rational` for a `Ratio`, `bigrational` for a `BigRational` or `BigInt`. A program
+/// of whole numbers, texts and `F64`s needs none, and depends on no number crate.
+pub fn std_features(rust: &str) -> Vec<&'static str> {
+    let names = |w: &str| {
+        rust.match_indices(w).any(|(i, _)| {
+            let before = rust[..i].trim_end();
+            before.ends_with("graph_std ::") || before.ends_with("graph_std::")
+        })
+    };
+    if names("BigRational") || names("BigInt") {
+        vec!["bigrational"]
+    } else if names("Ratio") {
+        vec!["rational"]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Generated code that names graph-std's exact numbers names the feature that has them too,
+/// so that a crate without it is told which to switch on (`graph_std::RationalFeature`).
+fn with_number_features(t: TokenStream) -> TokenStream {
+    let text = t.to_string();
+    let mut out = t;
+    for f in std_features(&text) {
+        let marker = if f == "bigrational" {
+            quote::quote!(::graph_std::BigRationalFeature)
+        } else {
+            quote::quote!(::graph_std::RationalFeature)
+        };
+        out = quote::quote! {
+            #out
+            /// graph-std's `rational`/`bigrational` feature must be on (the `graph` crate's too).
+            const _: #marker = #marker;
+        };
+    }
+    out
 }
 
 /// Go-to-definition for a program in the book's notation (book section 12: "go-to-definition
@@ -2829,13 +2868,14 @@ impl BookNav {
             let p = nav::respan_last(p, span);
             self.outer
                 .push(quote!(let _: ::core::option::Option<#p> = ::core::option::Option::None;));
-        } else if self.library.iter().any(|x| x == n) {
-            let i = Ident::new(n, span);
-            self.out.push(quote!(let _: ::core::option::Option<::graph::library::#i> = ::core::option::Option::None;));
         } else if let Some(p) = nav::prelude_type(n) {
+            // a library set with a Rust form (`Int32`, `F64`) is a use of that Rust type
             let p = nav::respan_last(&p, span);
             self.out
                 .push(quote!(let _: ::core::option::Option<#p> = ::core::option::Option::None;));
+        } else if self.library.iter().any(|x| x == n) {
+            let i = Ident::new(n, span);
+            self.out.push(quote!(let _: ::core::option::Option<::graph::library::#i> = ::core::option::Option::None;));
         }
     }
     fn block(&mut self, f: impl FnOnce(&mut Self)) {

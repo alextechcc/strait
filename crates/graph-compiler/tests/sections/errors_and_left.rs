@@ -144,7 +144,7 @@ fn units(dim: &str) -> String {
     format!(
         "Length: id; Time: id;
          Unit:     {{ scale: Rational: > 0, dim: Length | Time }};
-         Quantity: {{ value: Float64, unit: Unit }};
+         Quantity: {{ value: F64, unit: Unit }};
          km: Unit: {{ scale: 1000, dim: Length }};
          m:  Unit: {{ scale: 1, dim: {dim} }};
          to: {{ q: Quantity, u: Unit,
@@ -152,17 +152,17 @@ fn units(dim: &str) -> String {
                from.dim == u.dim: true,
                factor: from.scale / u.scale,
                value: Quantity: {{ value: q.value * factor, unit: u }} }};
-         km_to_m: {{ d: Float64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: m }}).value.value }};"
+         km_to_m: {{ d: F64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: m }}).value.value }};"
     )
 }
 
 #[test]
 fn s18_3_units_converts_while_compiling() {
     let src = format!(
-        "{} two: (km_to_m: {{ d: 2.5.float }}).value;",
+        "{} two: (km_to_m: {{ d: 2.5f64 }}).value;",
         units("Length")
     );
-    assert_eq!(show(&src, "two"), "2500.float");
+    assert_eq!(show(&src, "two"), "2500f64");
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn s18_3_units_of_other_dimensions_do_not_build() {
     // the condition of `to` does not hold, so `to: { … }` is empty (OPEN_QUESTIONS #2,
     // decided), and so is `km_to_m` given a `d`: `two` does not build
     let src = format!(
-        "{} two: (km_to_m: {{ d: 2.5.float }}).value;",
+        "{} two: (km_to_m: {{ d: 2.5f64 }}).value;",
         units("Time")
     );
     assert_eq!(code(&src), "E-NEVER");
@@ -186,7 +186,7 @@ fn s18_3_units_of_other_dimensions_do_not_build() {
 
 #[test]
 fn s18_4_independent_flows() {
-    let c = ok("scale_both: { a: Float64, b: Float64, double: a * 2, triple: b * 3 };");
+    let c = ok("scale_both: { a: F64, b: F64, double: a * 2, triple: b * 3 };");
     let g = graph(&c, "ScaleBoth");
     let mut names: Vec<_> = g.outputs.iter().map(|o| o.name.as_str()).collect();
     names.sort();
@@ -292,7 +292,7 @@ fn errors() {
     // a plain number is never a float: `x: 2.5` leaves nothing of `f`'s `x`
     assert_eq!(
         refused(
-            "f: { x: Float64, value: x + 1 }; g: { n: Int32, value: (f: { x: 2.5 }).value + n };",
+            "f: { x: F64, value: x + 1 }; g: { n: Int32, value: (f: { x: 2.5 }).value + n };",
             "g"
         )
         .as_deref(),
@@ -399,7 +399,7 @@ fn exact_constants_round_once() {
         "0.30000000000000004",
         "9007199254740993",
     ] {
-        let c = ok(&format!("f: {{ x: Float64, value: x * {text} }};"));
+        let c = ok(&format!("f: {{ x: F64, value: x * {text} }};"));
         let t = output(graph(&c, "F"), "value").term;
         let Term::Prim(Op::Mul, a) = &c.cx.terms[t as usize] else {
             panic!("{text}")
@@ -414,7 +414,7 @@ fn exact_constants_round_once() {
         );
     }
     // a chain of exact arithmetic is exact, and made a float once at the end
-    let c = ok("f: { x: Float64, value: x * (1000 / 3600) };");
+    let c = ok("f: { x: F64, value: x * (1000 / 3600) };");
     let t = output(graph(&c, "F"), "value").term;
     assert!(is_port_times(&c, t, 0, 5.0 / 18.0));
 }
@@ -423,7 +423,7 @@ fn exact_constants_round_once() {
 #[ignore = "unclear: the book does not say how a number is written with an exponent (`2.5e-3`), nor what an exact number too large for a float becomes"]
 fn exponents_and_numbers_too_large_for_a_float() {
     for text in ["2.5e-3", "1e300", "5e-324", "1.7976931348623157e308"] {
-        ok(&format!("f: {{ x: Float64, value: x * {text} }};"));
+        ok(&format!("f: {{ x: F64, value: x * {text} }};"));
     }
 }
 
@@ -482,10 +482,10 @@ fn a_value_not_known_is_one_value_not_its_set() {
 #[test]
 fn two_operator_answers_from_two_types_are_either() {
     // section 9: "If both sides have a value and they differ, the result is either of them."
-    let src = "A: { kind: \"a\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p: A, q: B] => { v: p.x + q.x }, _ => never } } };
-B: { kind: \"b\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p: A, q: B] => { v: p.x * q.x }, _ => never } } };
-a: A: { x: 2.float };\nb: B: { x: 3.float };\nr: a + b;";
-    assert_eq!(prog(src).type_of("r").unwrap(), "{ v: 5.float } | { v: 6.float }");
+    let src = "A: { kind: \"a\", x: F64, add: { left: _, right: _, value: match [left, right] { [p: A, q: B] => { v: p.x + q.x }, _ => never } } };
+B: { kind: \"b\", x: F64, add: { left: _, right: _, value: match [left, right] { [p: A, q: B] => { v: p.x * q.x }, _ => never } } };
+a: A: { x: 2f64 };\nb: B: { x: 3f64 };\nr: a + b;";
+    assert_eq!(prog(src).type_of("r").unwrap(), "{ v: 5f64 } | { v: 6f64 }");
 }
 
 #[test]
@@ -499,10 +499,10 @@ fn the_default_arm_of_a_whole_number_after_a_fractional_bound() {
 
 #[test]
 fn an_exact_number_and_a_float_not_known_are_compared_as_the_program_runs() {
-    let src = "g: { a: Int64, f: Float64, e: a == f };\n";
+    let src = "g: { a: Int64, f: F64, e: a == f };\n";
     assert_eq!(type_of(src, "g.e"), "true | false");
     assert_eq!(
-        show(&format!("{src}r: (g: {{ a: 2, f: 2.float }}).e;"), "r"),
+        show(&format!("{src}r: (g: {{ a: 2, f: 2f64 }}).e;"), "r"),
         "true"
     );
 }

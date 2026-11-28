@@ -9,7 +9,7 @@ mod unique {
     graph::graph! {
         Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
         Tags:    { names: [Str; _], type: names.is_unique, count: names.len };
-        Samples: { xs: [Float64; _], xs.is_unique: true, count: xs.len };
+        Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
         Fresh:   { xs: [Int32; _], fresh: xs.is_unique };
         Pairs:   { ps: [[Int32, Int32]; _], fresh: ps.is_unique };
         Three:   { a: Int32, b: Int32, c: Int32, fresh: [a, b, c].is_unique };
@@ -124,7 +124,7 @@ fn floats_agree() {
         assert_eq!(rust.is_ok(), want, "{xs:?}");
         // the same lists written in the language, where the floats are written out
         if xs.iter().all(|x| x.is_finite()) {
-            let lit = format!("[{}]", xs.iter().map(|x| format!("{x:?}.float")).collect::<Vec<_>>().join(", "));
+            let lit = format!("[{}]", xs.iter().map(|x| format!("{x:?}f64")).collect::<Vec<_>>().join(", "));
             assert_eq!(evaluated(&lit), want, "{lit}");
         }
     }

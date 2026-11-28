@@ -85,7 +85,7 @@ fn another_languages_word_for_it() {
     says("a: True;", &["`true` and `false`"]);
     says("a: String;", &["`Str`"]);
     says("a: i32;", &["`Int32`"]);
-    says("a: f64;", &["`Float64`"]);
+    says("a: double;", &["`F64`"]);
     says("p: { w: 3, a: self.w };", &["a field is named directly", "`Room: r: { … }`"]);
 }
 
@@ -114,7 +114,7 @@ fn another_languages_name_for_a_field() {
     says("p: { x: 1 }; a: p.keys;", &["`[k for k: _ in s]`"]);
     // a field of texts asked of a number is a field it does not have, not one still to build
     says("n: 3.5; a: n.int;", &["E-NO-FIELD", "`floor`, `ceil` or `round`"]);
-    says("n: 3.5.float; a: n.upper;", &["E-NO-FIELD"]);
+    says("n: 3.5f64; a: n.upper;", &["E-NO-FIELD"]);
 }
 
 // The hint is said once, by the read of the field the error names: the reads that reached it
@@ -167,7 +167,10 @@ fn dividing_by_zero_is_said() {
 #[test]
 fn an_operator_with_no_answer_names_the_pair() {
     says("a: 3 == \"x\";", &["neither side's `eq` has a value for [3, \"x\"]"]);
-    says("a: 1.5.float32 + 1.5.float;", &["neither side's `add` has a value for"]);
+    says(
+        "P: { x: Int32, add: { left: _, right: _, value: match [left, right] { [p: P, q: P] => P: { x: p.x + q.x }, _ => never } } };\na: (P: { x: 1 }) + 1.5f64;",
+        &["neither side's `add` has a value for"],
+    );
     says("a: \"x\" < 3;", &["neither side's `cmp` has a value for"]);
 }
 

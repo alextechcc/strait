@@ -22,7 +22,7 @@ fn texts(out: &[Out]) -> Vec<String> {
     out.iter()
         .map(|o| match o {
             Out::Measured { pressure, smooth, rate } => format!(
-                "Measured: {{ to: display, pressure: {pressure}.float, smooth: {smooth}.float, rate: {rate}.float }}"
+                "Measured: {{ to: display, pressure: {pressure}f64, smooth: {smooth}f64, rate: {rate}f64 }}"
             ),
             Out::Log { level, message } => format!("Log: {{ to: console, level: {level:?}, message: {message:?} }}"),
         })
@@ -143,7 +143,7 @@ fn volts_and_kelvins_do_not_add() {
     // neither side's `add` gives a value: the dims do not agree, so the sum is `never`, and
     // reading it does not build
     let code = expand(&with_sensor(
-        "bad: { v: Volts: { amount: Float64 }, t: Quantity: { unit: kelvin, amount: Float64 }, total: (v + t).amount };\nexport bad;",
+        "bad: { v: Volts: { amount: F64 }, t: Quantity: { unit: kelvin, amount: F64 }, total: (v + t).amount };\nexport bad;",
     ));
     // either the program does not build, or `bad` gets no Rust item (and a note says why)
     let refused = code.contains("compile_error")

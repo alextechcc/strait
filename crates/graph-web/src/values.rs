@@ -1222,21 +1222,17 @@ pub fn defined_names(src: &str) -> Vec<String> {
 }
 
 /// How a value typed into an input of this kind is written in the language: `Str`, the
-/// text typed (raw, quoted here); `Float64`/`Float32`, a number typed; anything else
+/// text typed (raw, quoted here); `F64`/`F32`, a number typed; anything else
 /// (`value`), already written in the language.
 pub(crate) fn literal(kind: &str, text: &str) -> String {
     let t = text.trim();
     match kind {
-        "Float64" | "Float32" => {
-            let suffix = if kind == "Float64" {
-                "float"
-            } else {
-                "float32"
-            };
-            if t.ends_with(&format!(".{suffix}")) {
+        "F64" | "F32" => {
+            let suffix = if kind == "F64" { "f64" } else { "f32" };
+            if t.ends_with(suffix) {
                 t.to_string()
             } else if let Some(n) = plain_number(t) {
-                format!("({n}).{suffix}")
+                format!("{n}{suffix}")
             } else {
                 t.to_string()
             }

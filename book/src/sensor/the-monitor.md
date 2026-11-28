@@ -6,15 +6,15 @@ The [sensor case study](README.md) continued: the program on events, made of `ch
 ```graph
 Monitor: Machine: Sender: {
     on: [Samples],
-    { pressure: Float64, smooth: Float64, rate: Float64 }: match event {
-        Init => { pressure: 50.float, smooth: 50.float, rate: 0.float },
+    { pressure: F64, smooth: F64, rate: F64 }: match event {
+        Init => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
         s: Samples => match s.counts {
             // an empty window changes nothing
             [] => before,
             counts => {
                 pressure: (channel: {
                     cal:   calibration[0],
-                    count: counts.sum.float / counts.len.float,
+                    count: counts.sum.f64 / counts.len.f64,
                 }).pressure.amount,
                 smooth: before.smooth + (pressure - before.smooth) * 0.25,
                 rate:   pressure - before.pressure,

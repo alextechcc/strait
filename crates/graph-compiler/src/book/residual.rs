@@ -987,9 +987,9 @@ impl Ev {
                     return Ok(Some(self.res_list(t1, V::Ty(Rc::new(Desc::Str)))?));
                 }
                 // the number a text spells, or `NotANumber` (section 10), as the program runs
-                "int" | "float" => {
+                "int" | "f64" => {
                     let nan = self.library_tag("NotANumber").expect("a library tag");
-                    let num = if name == "float" {
+                    let num = if name == "f64" {
                         Rc::new(Desc::F64)
                     } else {
                         let iv = crate::facts::sized_iv(64, true);
@@ -1000,10 +1000,10 @@ impl Ev {
                     // Rust gives `None` for `NotANumber`
                     let edge = crate::cx::Edge::Option {
                         inner: num.clone(),
-                        rust: if name == "float" { "f64" } else { "i64" },
+                        rust: if name == "f64" { "f64" } else { "i64" },
                     };
                     let i = self.library_rust_fn(
-                        &format!("::graph_std::text::parse_{name}"),
+                        if name == "f64" { "::graph_std::text::parse_float" } else { "::graph_std::text::parse_int" },
                         vec![Rc::new(Desc::Str)],
                         d.clone(),
                         Some(edge),
@@ -1017,12 +1017,12 @@ impl Ev {
             let t1 = self.cx.term(Term::Prim(Op::Text(op), vec![t]), d.clone());
             return Ok(Some(V::Res(t1, Rc::new(V::Ty(d)))));
         }
-        if !matches!(name, "floor" | "ceil" | "float")
+        if !matches!(name, "floor" | "ceil" | "f64")
             || super::ops::set_nk(s) != super::ops::NK::Exact
         {
             return Ok(None);
         }
-        if self.cx.whole(t, true) && name != "float" {
+        if self.cx.whole(t, true) && name != "f64" {
             return Ok(Some(V::Res(t, Rc::new(s.clone()))));
         }
         // a quotient of a whole number by a whole number known to be above zero
@@ -1035,8 +1035,8 @@ impl Ev {
         }
         let ia = self.cx.interval(a, true);
         let ib = self.cx.interval(b, true);
-        if name == "float" {
-            // the nearest `Float64`: both fit in 53 bits, so one float division is the
+        if name == "f64" {
+            // the nearest `F64`: both fit in 53 bits, so one float division is the
             // correctly rounded quotient (IEEE 754)
             let lim = crate::value::Rat::from_integer(num_bigint::BigInt::from(1i64 << 53));
             let fits = |iv: &crate::facts::Iv| {
@@ -1565,8 +1565,10 @@ impl Ev {
         let pat = match (super::ops::set_nk(s), repr) {
             (super::ops::NK::Exact, _) => "{}",
             (super::ops::NK::F64, false) | (super::ops::NK::F32, false) => "{}",
-            (super::ops::NK::F64, true) => "{}.float",
-            (super::ops::NK::F32, true) => "{}.float32",
+            // (a value that is no number, NaN or an infinity, is written by its `holds`: not
+            // built as the program runs)
+            (super::ops::NK::F64, true) => "{}f64",
+            (super::ops::NK::F32, true) => "{}f32",
             _ if is_bool => "{}",
             _ if matches!(s, V::Ty(d) if matches!(**d, Desc::Str))
                 || matches!(&*self.cx.term_desc[t as usize], Desc::Str) =>

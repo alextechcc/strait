@@ -181,9 +181,9 @@ fn named_struct_is_a_type() {
 }
 
 const INTERFACE: &str = "\
-HasArea: { area: Float64 };
-Circle:  { r: Float64, area: r * r * 3.0 };
-Square:  { side: Float64, area: side * side };
+HasArea: { area: F64 };
+Circle:  { r: F64, area: r * r * 3.0 };
+Square:  { side: F64, area: side * side };
 measure: { shape: HasArea, twice: shape.area * 2.0 };
 ";
 
@@ -191,7 +191,7 @@ measure: { shape: HasArea, twice: shape.area * 2.0 };
 fn struct_is_an_interface() {
     holds(
         &format!(
-            "{INTERFACE}m1: (measure: {{ shape: Circle: {{ r: 1.float }} }}).twice;\n\
+            "{INTERFACE}m1: (measure: {{ shape: Circle: {{ r: 1f64 }} }}).twice;\n\
              ok: m1 == 6;"
         ),
         "ok",
@@ -202,7 +202,7 @@ fn struct_is_an_interface() {
 fn any_struct_with_an_area_meets_the_interface() {
     holds(
         &format!(
-            "{INTERFACE}m2: (measure: {{ shape: Square: {{ side: 2.float }} }}).twice;\n\
+            "{INTERFACE}m2: (measure: {{ shape: Square: {{ side: 2f64 }} }}).twice;\n\
              ok: m2 == 8;"
         ),
         "ok",
@@ -330,9 +330,9 @@ fn brands_keep_structs_of_one_shape_apart() {
     let src = "\
 metres: id;
 feet:   id;
-Metres: { unit: metres, value: Float64 };
-Feet:   { unit: feet,   value: Float64 };
-m: Metres: { value: 1.float };
+Metres: { unit: metres, value: F64 };
+Feet:   { unit: feet,   value: F64 };
+m: Metres: { value: 1f64 };
 ";
     shows(
         &format!("{src}ok: match m {{ _: Feet => true, _ => false }};"),
@@ -345,7 +345,7 @@ m: Metres: { value: 1.float };
         "true",
     );
     fails(
-        &format!("{src}both: Metres: Feet: {{ value: 1.float }};"),
+        &format!("{src}both: Metres: Feet: {{ value: 1f64 }};"),
         "both.unit",
     );
 }

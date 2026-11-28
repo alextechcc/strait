@@ -13,13 +13,19 @@ allocator-api2 = { version = "0.2.21", default-features = false, features = ["al
 # A hash map and set that take their memory from an `Allocator` (the map and set stores).
 hashbrown = { version = "0.16", default-features = false, features = ["allocator-api2"], optional = true }
 # Exact numbers that are not whole: `Ratio<i32>` … `Ratio<i128>` (no heap), and `BigRational`.
-num-rational = { version = "0.4", default-features = false }
-num-traits = { version = "0.2", default-features = false }
+# Only a program whose generated code names them pays for them (`rational`, `bigrational`).
+num-rational = { version = "0.4", default-features = false, optional = true }
+num-traits = { version = "0.2", default-features = false, optional = true }
 num-bigint = { version = "0.4", default-features = false, optional = true }
 
 [features]
 default = ["std"]
 # `VecList` and `Str` need a heap.
-alloc = ["dep:allocator-api2", "dep:num-bigint", "num-rational/num-bigint"]
+alloc = ["dep:allocator-api2"]
 # The map and set stores need hashing (`RandomState`).
-std = ["alloc", "dep:hashbrown", "allocator-api2/std", "num-rational/std", "num-bigint/std"]
+std = ["alloc", "dep:hashbrown", "allocator-api2/std", "num-rational?/std", "num-bigint?/std"]
+# Exact numbers whose numerator and denominator are bounded: `Ratio<i32>` … `Ratio<i128>`.
+# Generated code that names one checks this is on (`RationalFeature`).
+rational = ["dep:num-rational", "dep:num-traits"]
+# Exact numbers nothing bounds: `BigRational` and `BigInt` (they need a heap).
+bigrational = ["rational", "alloc", "dep:num-bigint", "num-rational/num-bigint"]

@@ -6,7 +6,7 @@ Running a program is the same thing as compiling it, with more known. Give `pace
 inputs and what is left is smaller again:
 
 ```graph
-given: pace: { distance: { amount: 12.5.float }, taken: { amount: 0.25.float } };
+given: pace: { distance: { amount: 12.5f64 }, taken: { amount: 0.25f64 } };
 ```
 
 What is left of `given` is its value: a `speed` of 50 km/h. So there is no separate way to

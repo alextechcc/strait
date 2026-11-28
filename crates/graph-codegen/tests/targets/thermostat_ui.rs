@@ -18,8 +18,8 @@
 pub const PROGRAM: &str = r#"Heat: id; Cool: id; Off: id;
 Mode: Heat | Cool | Off;
 thermostat: {
-    celsius: Float64,
-    target:  Float64,
+    celsius: F64,
+    target:  F64,
     mode:    Mode,
     fahrenheit: celsius * 1.8 + 32.0,
     error:      target - celsius,

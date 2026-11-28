@@ -184,12 +184,12 @@ fn a_fold_copies_the_value_before_and_reads_it_by_name() {
 // ------------------------------------------------------------------ 5. an exponential filter
 
 const FILTER: &str = r#"
-Reading: { id, value: Numeric };
+Reading: { id, value: Number | F64 };
 ExpFilter: Machine: {
     on:        [Reading],
-    smoothing: Numeric,
-    initial:   Numeric,
-    { value: Numeric }: match event {
+    smoothing: Rational: >= 0: <= 1,
+    initial:   Number | F64,
+    { value: Number | F64 }: match event {
         Init       => { value: initial },
         r: Reading => { value: before.value * smoothing + r.value * (1 - smoothing) },
     },
@@ -419,12 +419,12 @@ fn a_machine_that_sends_answers_each_step_and_init_first() {
 // ------------------------------------------------------------------ 12. an alarm
 
 const ALARM: &str = r#"
-Reading: { id, value: Numeric };
+Reading: { id, value: Number | F64 };
 ExpFilter: Machine: {
     on:        [Reading],
-    smoothing: Numeric,
-    initial:   Numeric,
-    { value: Numeric }: match event {
+    smoothing: Rational: >= 0: <= 1,
+    initial:   Number | F64,
+    { value: Number | F64 }: match event {
         Init       => { value: initial },
         r: Reading => { value: before.value * smoothing + r.value * (1 - smoothing) },
     },

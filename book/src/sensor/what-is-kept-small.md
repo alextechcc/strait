@@ -20,10 +20,10 @@ of event is a struct with an id of its own, and a thing outside the program is a
 ```graph
 // handed in by Rust; sent to the display; sent to the console
 Samples:  { id, counts: Window };
-Measured: { id, pressure: Float64, smooth: Float64, rate: Float64 };
+Measured: { id, pressure: F64, smooth: F64, rate: F64 };
 Log:      { id, level: Str, message: Str };
 display:  Entity: { id };
 console:  Entity: { id };
 
-limit: 80.float;
+limit: 80f64;
 ```

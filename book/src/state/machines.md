@@ -132,25 +132,31 @@ The other copied fields are names there too: `count` alone, beside `..before`, w
 ## A filter
 
 ```graph
-Reading: { id, value: Numeric };
+Reading: { id, value: F64 };
 ExpFilter: Machine: {
     on:        [Reading],
-    smoothing: Numeric,
-    initial:   Numeric,
-    { value: Numeric }: match event {
+    smoothing: Rational: >= 0: <= 1,
+    initial:   F64,
+    { value: F64 }: match event {
         Init       => { value: initial },
         r: Reading => { value: before.value * smoothing + r.value * (1 - smoothing) },
     },
 };
-room: ExpFilter: Receiver: { listens_to: ["sensor"], smoothing: 0.2, initial: 20 };
+room: ExpFilter: Receiver: { listens_to: ["sensor"], smoothing: 0.2, initial: 20f64 };
 
 smoothed: (ExpFilter: {
     smoothing: 0.2,
-    initial:   0,
-    events_in: [Reading: { value: 1 }, Reading: { value: 1 }],
+    initial:   0f64,
+    events_in: [Reading: { value: 1f64 }, Reading: { value: 1f64 }],
 }).value;
-smoothed: 0.96;
+smoothed: 0.9600000000000001f64;
 ```
 
-`room` has no id: it hears only what is sent to the channel `"sensor"`. A reading of 30 takes
-it from 20 to 28, and another to 29.6.
+`room` has no id: it hears only what is sent to the channel `"sensor"`. A reading of `30f64`
+takes it from 20 to 28, and another to 29.6. The readings and the state are `F64`s, Rust's
+`f64`; the smoothing factor is an exact number (`0.2`), and so is `1 - smoothing`, and each
+meets an `F64` as its nearest `F64`, as `x * 0.2` does in Rust. So the state is what Rust's
+`f64` arithmetic gives: two readings of 1 from 0 make `0.9600000000000001f64`, not `0.96`.
+A filter for exact readings and float readings alike writes `Reading: { id, value: Number |
+F64 }` and `{ value: Number | F64 }`: an exact reading keeps the state exact until the first
+float reading, after which it is an `F64`.

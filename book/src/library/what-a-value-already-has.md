@@ -7,9 +7,10 @@ Something computed from one value alone is a field of that value:
 | On | Fields |
 | --- | --- |
 | any value | `graph` |
-| a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
+| a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
+| an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` (all written in the prelude) |
 | a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
-| a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
+| a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display` |
 | a Bool | `repr` `display` |
 | an id | `eq` `repr` |
 | a struct | nothing: `for k: v in s` walks its fields ([Walking with for](../for/structs.md)) |
@@ -79,7 +80,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   is matched first. Lists compare member by member. To sort by a key, sort pairs of key
   and value, and keep the values: `[p for [_, p] in [[p.y, p] for p in ps].sorted]`.
   Where two keys are the same, the values are compared too, so they need a `cmp`.
-- `int` and `float` of a text are the number it spells, or `NotANumber`.
+- `int` and `f64` of a text are the number it spells (the `F64` nearest it), or `NotANumber`.
 - `enumerated` is each member with its position, `[[0, a], [1, b], …]`: the same as
   `[[i, xs[i]] for i in 0..xs.len]`. `pairs` is each member with the one after it,
   `[[a, b], [b, c], …]`, one fewer than `len`. Each is a list, so they chain, and changing or
