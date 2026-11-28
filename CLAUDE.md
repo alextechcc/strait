@@ -74,6 +74,9 @@ generator is changed to match it.
 
 ## Design questions
 
+The work in order is ROADMAP.md; the working designs are DESIGN_EVENTS.md (events),
+DESIGN_TYPES.md (types and programs as data) and DESIGN_OPTIMIZER.md (passes).
+
 Open questions go in `OPEN_QUESTIONS.md`, each explained for a reader with no context:
 what it is, examples, what other languages do, options and their consequences, and a
 recommendation. Settle them before building. Remove a question from the open list once it
