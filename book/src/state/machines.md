@@ -1,20 +1,8 @@
-# Recurrence
+# Step by step: `history`
 
-A value that follows from its own earlier value is a fold over the steps it reads. Give the
-thing `Recurrence`, say which `steps` it reads (or leave them as its input), and write the match:
-a base case for each history too short to go on, and a case that takes the newest step off
-the front and reads the value one step ago, `history[1]`.
-
-```graph
-Recurrence: s: {
-    steps:   List,
-    history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1],
-};
-```
-
-`history` is the value after each step, newest first: `history[0]` is this value,
-`history[1]` the value given its steps but the newest, `history[-1]` the value before any
-step.
+A value that follows from its own earlier value is a fold over the steps it reads. A handler
+reads the thing one event ago as `history[1]`, and says what each step makes of it, with a
+`None =>` arm for the start, before any event:
 
 ```graph
 Push:   { id };
@@ -24,11 +12,11 @@ Closed: id;
 Open:   id;
 Locked: id;
 
-Door: Recurrence: {
-    steps: [Event; _],
-    state: match steps {
-        [] => Closed,
-        [e, ..] => match [history[1].state, e] {
+Door: EventHandler: {
+    receive: Push | Lock | Unlock,
+    state: match receive {
+        None => Closed,
+        e    => match [history[1].state, e] {
             [Closed, Push]   => Open,
             [Open, Push]     => Closed,
             [Closed, Lock]   => Locked,
@@ -37,17 +25,42 @@ Door: Recurrence: {
         },
     },
 };
-front_door: Door: { id };  // `steps` is the front door's input
+front_door: Door: { id };
 back_door:  Door: { id };
 
-check: (Door: { steps: [Lock, Push, Push] }).state;  // newest first
+check: (Door: { received: [Lock, Push, Push] }).state;  // newest first
 check: Locked;
 ```
 
-It reads as Haskell's `door (e : older) = step (door older) e`, with `[e, ..]` for `e :: _`
-and `history[1]` for the result over the older steps. There is no start event: `[]` is the
-start. A kind folds over whatever series it is given: its input, a topic, a list written by
-hand in a test.
+The kind holds the logic, and each door steps on its own input. `[s, _] => s` is real logic:
+a `Push` while locked changes nothing. By hand, a door is given what it received, newest
+first: two pushes and a lock leave it locked.
+
+`history` is the thing after each step, newest first: `history[0]` is the thing now,
+`history[1]` the thing given its steps but the newest, `history[-1]` the thing before any
+step. A copy keeps its ids, so `front_door.history[1]` is the front door, one step ago. It
+reads as Haskell's `door (e : older) = step (door older) e`, with `receive` for `e` and
+`history[1]` for the result over the older steps. There is no start event: `None` is the
+start.
+
+A field may also take apart `steps`, what the thing steps over (its `received`, or what its
+rate leaves of it), with a base case for each history too short to go on:
+`count: match steps { [] => 0, [c, ..] => history[1].count + c.n }`.
+
+## `Recurrence`: step by step over any list
+
+The fold is the library's `Recurrence`, a value over any list `steps`, newest first:
+
+```graph
+Recurrence: s: {
+    steps:   List,
+    history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1],
+};
+```
+
+A `Recurrence` takes no events: it is a value of the list it is given (a topic, a filtered
+list, a list written by hand in a test, payments read from a file). A filter over a sensor's
+readings is one, over the topic Rust hands them into:
 
 ```graph
 Reading: { id, value: F64 };
@@ -79,10 +92,10 @@ keeps the value exact until the first float reading, after which it is an `F64`.
 
 **One step ago is as it was then.** A thing the runtime runs is, one step ago, the value it
 was at its previous step: for a door, which is worked out from its steps alone, that is the
-value given the older steps; for a value that reads the rest of the program (an
-`EventOnChange`'s value) it is what it read then (`OPEN_QUESTIONS.md` 102).
+value given the older steps; for a value that reads the rest of the program, it is what it
+read then (`OPEN_QUESTIONS.md` 102).
 
-A count is not a `Recurrence`: it is `steps.len`.
+A count is not a fold: it is `received.len`.
 
 ## What is kept
 
@@ -91,12 +104,13 @@ what a field reads of a growing list says how much that is:
 
 | A reader of a growing list | Keeps |
 | --- | --- |
-| `steps.len` | a count |
-| `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
+| `received.len` | a count |
+| `receive`, `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
 | `history[1]`, `history[2]` | one, two earlier values |
-| `[t for t: Toggle in steps].len % 2 == 1` | one `bool`, flipped |
-| `steps is [.., Delete, ..]` | one `bool`, set once |
+| `[t for t: Toggle in received].len % 2 == 1` | one `bool`, flipped |
+| `received is [.., Delete, ..]` | one `bool`, set once |
 | `notices[0..100]` | the newest hundred |
+| `sent`, which nothing reads | nothing: what is new at its front is handed on and forgotten |
 | a value that can no longer change any output (a row whose `deleted` became true, and which is only filtered out) | nothing: it is dropped |
 | a walk of the whole list (`[n.text for n in notices]`) | all of it |
 

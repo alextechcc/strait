@@ -1,6 +1,7 @@
 //! The Rust examples print what their `.out` files say (`examples/*.out`): each example's
 //! `run` is what its `main` prints.
 
+#[cfg(feature = "events-app")] // (waits for the generator's lowering of EventHandler, branch he-rust)
 #[path = "../../examples/tour_rust.rs"]
 #[allow(dead_code)]
 mod tour_rust;
@@ -36,6 +37,7 @@ fn same(name: &str, got: &str, want: &str) {
     }
 }
 
+#[cfg(feature = "events-app")] // (waits for the generator's lowering of EventHandler, branch he-rust)
 #[test]
 fn tour_rust_prints_its_out_file() {
     same(

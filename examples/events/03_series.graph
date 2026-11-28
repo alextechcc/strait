@@ -1,11 +1,12 @@
 // Generated from `03_series.notebook` by `cargo graph program`: edit the notebook, not this file.
-//! # Events 3 of 8: a value over its steps
+//! # Events 3 of 8: a value step by step
 //!
 //! Most things need no earlier value of themselves: a count is how many events were heard.
-//! A value defined step by step from its own earlier values is a `Recurrence`: give it its
-//! `steps` and write the match, with a base case for no steps, `[]`, and a case for the newest
-//! step, `[e, ..]`, which reads `history[1]`, the value one step ago. (Book: State,
-//! "Recurrence".)
+//! A thing that handles events is also a value step by step: `history[1]` is the thing one
+//! event ago, so a field can be worked out from what it was. `receive` is the event of the
+//! step, and `None` before any, which is where the start value goes. A value step by step
+//! over any list, not only what a thing heard, is a `Recurrence`. (Book: State, "A thing
+//! that handles events" and "Recurrence".)
 
 include "../../crates/graph-html/html.graph";
 
@@ -22,11 +23,11 @@ Closed: id;
 Open:   id;
 Locked: id;
 
-Door: Recurrence: {
-    steps: [Push | Lock | Unlock; _],
-    state: match steps {
-        [] => Closed,
-        [e, ..] => match [history[1].state, e] {
+Door: EventHandler: {
+    receive: Push | Lock | Unlock,
+    state:   match receive {
+        None => Closed,
+        e    => match [history[1].state, e] {
             [Closed, Push]   => Open,
             [Open, Push]     => Closed,
             [Closed, Lock]   => Locked,
@@ -36,24 +37,33 @@ Door: Recurrence: {
     },
 };
 
-//! The kind holds the logic, so steps can be given to it by hand, newest first. Both
-//! statements about `check` hold, so the program builds only if a door locked and then
+//! The kind holds the logic, so a door can be given what it received by hand, newest first.
+//! Both statements about `check` hold, so the program builds only if a door locked and then
 //! pushed twice is still locked.
 
-check: (Door: { steps: [Push, Push, Lock] }).state;
+check: (Door: { received: [Push, Push, Lock] }).state;
 check: Locked;
 
+//! Step by step: a door pushed once is open, and one step before, it was closed.
+//!
+//! ```
+//! (Door: { received: [Push] }).history[1].state
+//! ```
+//!
 //! ## Two doors
 //!
-//! Each door is a thing of its own, so each has its own input. `history[1]` is the door one
-//! step ago, and `history[-1]` the door before any step.
+//! Each door is a thing of its own, so each hears its own events. `history[1]` is the door
+//! one step ago, and `history[-1]` the door before any step.
 
 front_door: Door: { id };
 back_door:  Door: { id };
 
 //! ## A smoothed reading
 //!
-//! A filter folds readings into one value: each new reading moves it a fifth of the way.
+//! A filter folds readings into one value: each new reading moves it a fifth of the way. It
+//! is a plain `Recurrence`: give it its `steps` and write the match, with a base case for no
+//! steps, `[]`, and a case for the newest step, `[r, ..]`, which reads `history[1]`, the
+//! value one step ago.
 
 Reading: { id, value: F64 };
 
@@ -65,38 +75,47 @@ Smoothed: Recurrence: {
 check_filter: (Smoothed: { steps: [Reading: { value: 25f64 }] }).value;
 check_filter: 21f64;
 
-//! A kind folds over whatever series it is given: `kitchen` is a topic, and `room` reads it
-//! as its steps.
+//! A `Recurrence` folds over whatever list it is given: `kitchen` is a topic, and `room`
+//! reads it as its steps. It takes no events itself: the readings go to the topic.
 
 kitchen: [Reading; _];
 room:    Smoothed: { steps: kitchen };
 
 //! ## On a page
 //!
-//! The buttons push and lock the doors. What each door did is listed: an `EventOnChange` (Events 4)
-//! sends each change of its state into a topic, `moves`. (A page that shows a door's
-//! `state` itself does not build yet: TODO.md, "Found while writing the event examples".)
+//! Each door's state is shown beside its buttons, which push and lock it. What each door did
+//! is listed: a thing that watches a door's state (Events 4) hears a `Changed` each time it
+//! changes, and sends it into a topic, `moves`.
 
 Moved: { id, door: Str, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 moves: [Moved; _];
-front_moves: EventOnChange: {
-    value: front_door.state,
-    send:  Moved: { to: moves, door: "front", old, new },
+
+front_moves: EventHandler: {
+    id,
+    receive: Changed: { of: front_door.state },
+    send:    match receive {
+        c: Changed => Moved: { to: moves, door: "front", old: c.old, new: c.new },
+        _          => None,
+    },
 };
-back_moves: EventOnChange: {
-    value: back_door.state,
-    send:  Moved: { to: moves, door: "back", old, new },
+back_moves: EventHandler: {
+    id,
+    receive: Changed: { of: back_door.state },
+    send:    match receive {
+        c: Changed => Moved: { to: moves, door: "back", old: c.old, new: c.new },
+        _          => None,
+    },
 };
 
 doors: Component: { view: div: { body: [
     p: { body: [
-        "front: ",
+        f"front ({front_door.state:?}): ",
         button: { onclick: Push: { to: front_door }, body: "push" },
         button: { onclick: Lock: { to: front_door }, body: "lock" },
         button: { onclick: Unlock: { to: front_door }, body: "unlock" },
     ] },
     p: { body: [
-        "back: ",
+        f"back ({back_door.state:?}): ",
         button: { onclick: Push: { to: back_door }, body: "push" },
         button: { onclick: Lock: { to: back_door }, body: "lock" },
         button: { onclick: Unlock: { to: back_door }, body: "unlock" },

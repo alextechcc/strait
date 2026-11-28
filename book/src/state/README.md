@@ -2,8 +2,7 @@
 
 A counter with a "+1" button has to remember its number between clicks. This chapter is
 about where that number lives, and how a program hears and answers what happens. It follows
-`DESIGN_EVENTS.md` ("Events In, Events Out"); a fuller chapter comes with the generator and
-the hosts moving to it.
+`DESIGN_EVENTS.md` ("Events In, Events Out").
 
 ## Why the language never holds it
 
@@ -18,16 +17,18 @@ click counter's count *is* how many clicks it has heard.
 
 ```graph
 OnClick: { id };
-Counter: { steps: [OnClick; _], count: steps.len };
+Counter: EventHandler: { receive: OnClick, count: received.len };
 counter: Counter: { id };
 ```
 
-`steps` is a list of events that nothing narrows. A field nobody narrows is its set; the
-event runtime is a host that narrows such a list
+`Counter` is an `EventHandler`: a thing that handles events. It writes `receive`, the kinds
+of event it hears, and the library keeps `received`, every event it heard, newest first.
+Nobody narrows `received`, and a field nobody narrows is its set; the event runtime is a host
+that narrows it, to the events sent to the thing so far
 ([What arrives while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)).
-On a thing the program makes (`counter`, a thing with an id of its
-own, [Identity](../structs/identity.md)), such a list is its **input**: every event sent to
-it, newest first. `count` is how many there have been.
+So `received` is the thing's **input**. `counter` is one thing, with an id of its own
+([Identity](../structs/identity.md)), and so with an input of its own; `count` is how many
+events it has heard.
 
 ## The interface with Rust
 
@@ -37,27 +38,35 @@ answer). Rust never reads the program's fields; it only carries out what it is s
 
 | What | How it is written |
 | --- | --- |
-| hearing | a list of events nobody narrows is an **input**: the thing's own events, newest first |
+| hearing | an `EventHandler` writes `receive`, the kinds it hears; `received` is its **input**, every event it heard, newest first |
 | a channel | a **topic**: a list of events made at a statement, read by whoever reads it |
-| state | `Recurrence`: give it its `steps`, write the match; `history[1]` is the value one step ago |
-| emitting | **pieces that say when an event is emitted**: `EventMapping`, `EventOnChange`, a view's `onclick` |
-| the page | `view`; each part that can change asks for its own command |
+| state | `history[1]`, the thing one event ago; `Recurrence` for a value step by step over any list |
+| sending | `send`, what this step sends; `sent` is every event it sent, newest first |
+| watching | `Changed: { of: value }` in `receive`: a step each time that value changed |
+| the page | `BrowserPage`: an `EventHandler` that watches each part of its view and sends what changed |
 
-Nobody writes a list of what they emit, and there is no global log.
+You write `receive` and `send`; you read `received` and `sent`. Both lists only grow at the
+front: nothing can drop or reorder an event. Nobody writes a global log, and only a thing
+narrowed by `EventHandler` takes events: an `id` alone is identity, not listening.
 
 The pages of this chapter:
 
-- [Inputs and topics](receivers.md): events, where they go, and who reads them.
-- [Sending: `EventMapping`](senders.md): the one piece that emits.
-- [Things in a list](things-in-a-list.md): rows that each have their own input.
-- [Recurrence](machines.md): a value defined step by step from its own earlier values (a
-  door, a filter).
-- [Watching values](watching.md): `EventOnChange`, built on `EventMapping` and `Recurrence`.
+- [Handlers and topics](receivers.md): events, the things that hear them, and topics.
+- [Sending: `send`](senders.md): what a step sends, where it goes, and rates.
+- [Things in a list](things-in-a-list.md): rows that each handle their own events.
+- [Step by step: `history`](machines.md): a value defined from its own earlier values (a
+  door), and `Recurrence` over any list (a filter).
+- [Watching: `Changed`](watching.md): a step each time a value changed.
 - [A run](a-run.md): one event handed in and everything it causes, in order.
 - [The outside world](the-outside-world.md): files, the clock and clients, things addressed
   like any thing.
 - [The page](the-page.md): a page that sends the browser only what changed.
 - [In Rust](in-rust.md): the `App` the compiler makes.
 
-A run of events is a value too, so a test gives the steps by hand and states the result
-([Recurrence](machines.md) tests a door that way).
+A run of events is a value too, so a test gives a handler what it received by hand, newest
+first, and states the result ([Step by step](machines.md) tests a door that way).
+
+**Not built yet** ([Not built yet](../limits/not-built-yet.md)): elements of a page that hear
+the browser's events through their own `receive`, `Host` declarations for a library's
+runtime, and the generated Rust's typed `In` and `Outputs` are being built separately; the
+page's handler fields (`onclick: Inc`) are today's way to hear a click.

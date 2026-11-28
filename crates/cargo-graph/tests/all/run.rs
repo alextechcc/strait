@@ -1,5 +1,5 @@
 //! `cargo graph run`: a program on events in a terminal, each line read an event handed in.
-//! The programs are the tests' own, written on the new events design (inputs, `EventMapping`, topics),
+//! The programs are the tests' own, written on the events design (`EventHandler`s, `send`, topics),
 //! each in a folder of its own with the files it reads.
 
 use std::io::Write;
@@ -32,13 +32,13 @@ fn run(file: &PathBuf, input: &str) -> String {
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 
-/// Two counters, each a thing whose input is its clicks, and a page that shows them.
+/// Two counters, each a thing that handles its clicks, and a page that shows them.
 fn counters() -> String {
     let html = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../graph-html/html.graph");
     format!(
         r#"include "{}";
 Inc: {{ id }};
-Counter: Component: {{ steps: [Inc; _], count: steps.len, view: button: {{ onclick: Inc, body: f"{{count}}" }} }};
+Counter: EventHandler: Component: {{ receive: Inc, count: received.len, view: button: {{ onclick: Inc, body: f"{{count}}" }} }};
 apples: Counter: {{ id }};
 pears:  Counter: {{ id }};
 page: BrowserPage: {{ id, view: div: {{ body: [apples, pears] }} }};
@@ -53,7 +53,7 @@ fn each_line_is_an_event_and_what_it_sends_is_printed() {
     let out = run(&dir.join("counter.graph"), "Inc: { to: apples }\nInc: { to: apples }\n:show apples.count\n:show pears.count\nnot an event\n:log\n");
     // the first page at the start, then one `SetText` for each click
     assert!(out.starts_with("page → Patch: { to: browser, changes: [{ id: Insert"), "{out}");
-    let before_log = &out[..out.find("host → Start").expect("the log")];
+    let before_log = &out[..out.find("host → Inc").expect("the log")];
     assert_eq!(before_log.matches("id: SetText").count(), 2, "{out}");
     assert!(out.contains("\n2\n0\n"), "{out}");
     // a line that is no event says why, and the program goes on
@@ -62,21 +62,21 @@ fn each_line_is_an_event_and_what_it_sends_is_printed() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A viewer that reads a file when it is told to (case 7 of the design): its `EventMapping` sends a
-/// `Read` to `files`, which the host carries out, and the answer comes back into its input.
+/// A viewer that reads a file when it is told to (case 7 of the design): it sends a `Read` to
+/// `files`, which the host carries out, and the answer comes back to it.
 const VIEWER: &str = r#"
 Open:          { id, value: Str };
 Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
-Viewer: {
-    steps: [Event; _],
-    read:  EventMapping: { each: steps, send: match event { o: Open => Read: { to: files, path: o.value }, _ => None } },
-    shown: match steps {
-        [o: Open, ..]          => f"loading {o.value}",
-        [r: ReadCompleted, ..] => r.contents,
-        [f: ReadFailed, ..]    => f"could not read: {f.error}",
-        _                      => "",
+Viewer: EventHandler: {
+    receive: Open | ReadCompleted | ReadFailed,
+    send:    match receive { o: Open => Read: { to: files, path: o.value }, _ => None },
+    shown:   match receive {
+        o: Open          => f"loading {o.value}",
+        r: ReadCompleted => r.contents,
+        f: ReadFailed    => f"could not read: {f.error}",
+        None             => "",
     },
 };
 viewer: Viewer: { id };
@@ -93,15 +93,15 @@ fn a_read_for_files_is_answered_with_the_file_beside_the_program() {
 }
 
 /// A timer started by a thing (case 10): `:tick` answers it with a `Tick`, which goes back
-/// into the input of whoever started it.
+/// to whoever started it.
 const TIMER: &str = r#"
 Tick:       { id };
 Go:         { id };
 StartTimer: { id, every_ms: Int64 };
-Watcher: {
-    steps: [Go | Tick; _],
-    ticks: [t for t: Tick in steps].len,
-    start: EventMapping: { each: steps, send: match event { _: Go => StartTimer: { to: clock, every_ms: 1000 }, _ => None } },
+Watcher: EventHandler: {
+    receive: Go | Tick,
+    ticks:   [t for t: Tick in received].len,
+    send:    match receive { _: Go => StartTimer: { to: clock, every_ms: 1000 }, _ => None },
 };
 watcher: Watcher: { id };
 "#;

@@ -3,35 +3,32 @@
 //!
 //! Files, the clock and the browser are things outside the program, addressed like any
 //! thing: `files`, `clock`, `browser`. A request is an event sent to one of them, and the
-//! answer comes back into the input of the thing that asked. There are no callbacks and no
-//! `await`: waiting is a state like any other. (Book: State, "The outside world".)
+//! answer comes back into the `received` of the thing that asked. There are no callbacks and
+//! no `await`: waiting is a state like any other. (Book: State, "The outside world".)
 
 include "../../crates/graph-html/html.graph";
 
 //! ## A file read
 //!
 //! Type a file's name (`html.graph`, the tab beside this notebook) and press Enter: the form
-//! sends `Load`, given what was typed as its `value`. The viewer's `EventMapping` answers each `Load`
-//! with a `Read` for `files`, and the answer comes back into the viewer's input. Until it
-//! does, the newest event is the `Load`: the viewer is waiting.
+//! sends `Load`, given what was typed as its `value`, to the viewer around it. The viewer
+//! answers each `Load` with a `Read` for `files`, and the answer comes back to the viewer.
+//! Until it does, the event of its newest step is the `Load`: the viewer is waiting.
 
 Load:          { id, value: Str };
 Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
-viewer: Component: {
+viewer: EventHandler: Component: {
     id,
-    steps: [Load | ReadCompleted | ReadFailed; _],
-    read: EventMapping: {
-        each: steps,
-        send: match event { l: Load => Read: { to: files, path: l.value }, _ => None },
-    },
-    shown: match steps {
-        [l: Load, ..]          => f"loading {l.value}",
-        [r: ReadCompleted, ..] => f"{r.request.path} has {r.contents.len} characters",
-        [f: ReadFailed, ..]    => f"could not read it: {f.error}",
-        _                      => "",
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match receive { l: Load => Read: { to: files, path: l.value }, _ => None },
+    shown:   match receive {
+        l: Load          => f"loading {l.value}",
+        r: ReadCompleted => f"{r.request.path} has {r.contents.len} characters",
+        f: ReadFailed    => f"could not read it: {f.error}",
+        None             => "",
     },
     view: div: { body: [
         form: { onsubmit: Load, body: input: { name: "path", placeholder: "a file" } },
@@ -41,10 +38,11 @@ viewer: Component: {
 
 //! ## A timer while a door is open
 //!
-//! A garage door is a `Recurrence`, as the door of Events 3. While it is open it asks the
-//! clock for a `Tick` each second: an `EventOnChange` on its state sends `StartTimer` as it
-//! opens and another `StopTimer` as it closes, so nothing is cancelled by hand. The ticks come back into the garage's input and change no
-//! state.
+//! A garage door opens and closes as the door of Events 3. While it is open, the timer asks
+//! the clock for a `Tick` each second: it watches the door's state, and sends `StartTimer` as
+//! it opens and `StopTimer` as it closes, so nothing is cancelled by hand. The ticks come back
+//! to the timer, which asked, and it counts them. (`Tick | (Changed: …)`: the brackets keep
+//! `Changed: { … }` one kind.)
 
 Push:       { id };
 Tick:       { id };
@@ -53,32 +51,30 @@ StopTimer:  { id };
 Closed:     id;
 Open:       id;
 
-Garage: Recurrence: Component: {
-    steps: [Push | Tick; _],
-    state: match steps {
-        [] => Closed,
-        [e, ..] => match [history[1].state, e] {
+Garage: EventHandler: Component: {
+    receive: Push,
+    state:   match receive {
+        None => Closed,
+        e    => match [history[1].state, e] {
             [Closed, Push] => Open,
             [Open, Push]   => Closed,
             [was, _]       => was,
         },
     },
-    start_timer: EventOnChange: {
-        value:   state,
-        becomes: Open,
-        send:    StartTimer: { to: clock, every_ms: 1000 },
-    },
-    stop_timer: EventOnChange: {
-        value:   state,
-        becomes: Closed,
-        send:    StopTimer: { to: clock },
-    },
-    seconds: [t for t: Tick in steps].len,
-    view: p: { body: [
-        button: { onclick: Push, body: "push" },
-        f" open for {seconds} s in all",
-    ] },
+    view: p: { body: [button: { onclick: Push, body: "push" }, f" the garage is {state:?}"] },
 };
 garage: Garage: { id };
 
-page: BrowserPage: { id, view: div: { body: [viewer, garage] } };
+timer: EventHandler: Component: {
+    id,
+    receive: Tick | (Changed: { of: garage.state }),
+    send:    match receive {
+        Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
+        Changed: { new: Closed } => StopTimer: { to: clock },
+        _                        => None,
+    },
+    seconds: [t for t: Tick in received].len,
+    view:    p: { body: f"open for {seconds} s in all" },
+};
+
+page: BrowserPage: { id, view: div: { body: [viewer, garage, timer] } };

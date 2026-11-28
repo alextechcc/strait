@@ -304,6 +304,16 @@ pub struct Ev {
     pub list_fits: HashMap<(usize, usize, Vec<usize>), (Weakly, Fit)>,
     /// The library's names, each to its definition (whether or not the program hides it).
     pub lib_by_name: HashMap<String, usize>,
+    /// The key of the library's `EventHandler` literal, once looked up (`inputs.rs`,
+    /// `receive_field`).
+    pub handler_key: Option<Option<usize>>,
+    /// The things that handle events whose hearing is being worked out (`inputs.rs`,
+    /// `hearing`), by address: their `receive` is what its statements say, not the event of a
+    /// step.
+    pub hearing: Vec<usize>,
+    /// The definitions (their literals' keys) whose values' run-time records are being made
+    /// (`residual.rs`, `record_term`).
+    pub recording: Vec<Vec<usize>>,
     /// The structs the prelude writes for `F64` and `F32`, as written (`floats.rs`).
     pub float_defs: [Option<V>; 2],
     /// The library definition being worked out as written rather than in its fast form.
@@ -559,6 +569,9 @@ impl Ev {
             n_user: 0,
             list_fits: HashMap::new(),
             lib_by_name: HashMap::new(),
+            handler_key: None,
+            hearing: Vec::new(),
+            recording: Vec::new(),
             float_defs: [None, None],
             float_writing: None,
             float_views: HashMap::new(),
@@ -3228,7 +3241,13 @@ impl Ev {
                 return Err(e);
             }
         };
-        let v = if again {
+        // (a list whose first members are known, asked again (`history` of a copy of the value it
+        // is a field of: `[s, ..rest]`): those members are known, the rest is what its
+        // statements say)
+        let keep_known = again && matches!(&v, V::List(l) if !l.items.is_empty() && l.tail.is_some());
+        let v = if keep_known {
+            v
+        } else if again {
             match self.self_call(sv, f, &keys, &v, span)? {
                 Some(x) => x,
                 None => {
@@ -3358,6 +3377,13 @@ impl Ev {
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
     pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+        // what a thing that handles events hears at this step (`inputs.rs`): the set its
+        // statements say is worked out only where it is asked for (`hearing`)
+        if !others {
+            if let Some(v) = self.receive_field(sv, f)? {
+                return Ok(v);
+            }
+        }
         // a field the library's provided part answers (section 10): its answer, when there
         // is one, is the field's value; otherwise the written statements are
         for i in 0..sv.pieces.len() {
@@ -3484,6 +3510,10 @@ impl Ev {
                     }
                 }
             }
+        }
+        // what a thing that handles events hears, as the members of what it received
+        if !others {
+            acc = self.received_field(sv, f, acc)?;
         }
         // an input of a thing: what the runtime gives it (`inputs.rs`)
         if !others && self.ins.is_some() {
@@ -3842,6 +3872,11 @@ impl Ev {
     }
 
     fn get_field_of(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // a field of any value is any value (the members of the rest of a list asked again
+        // while it is worked out, `[s, .._]`, and their fields)
+        if matches!(v, V::Any) {
+            return Ok(V::Any);
+        }
         // a field of `None` is `None` (OPEN_QUESTIONS 54): `a.b.c` is `None` as soon as one
         // step is. The fields the library gives every value (`repr`, `graph`, the
         // operators) are its own still

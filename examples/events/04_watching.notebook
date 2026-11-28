@@ -1,11 +1,12 @@
-//! # Events 4 of 8: watching values
+//! # Events 4 of 8: watching values with `Changed`
 //!
 //! The program never says *when* something happens. What should hold for a while is
-//! written as a plain value, and a piece looks at it after each run: `EventOnChange` sends
-//! its `send` each time a value changes from something in `was` into something in `becomes`
-//! (left out, each is every value), worked out with what it was (`old`) and what it is
-//! (`new`). It is written on `EventMapping` and `Recurrence` in the library. (Book: State,
-//! "Watching values".)
+//! written as a plain value, and a thing that handles events watches it: it puts a `Changed`
+//! with `of` narrowed to the value into its `receive`. Once an event and everything it caused
+//! are handled, the runtime looks at each value watched, and when it is not what it was the
+//! last time, it adds `Changed: { of, old, new }` to the watcher's `received`. At the first
+//! look there was nothing before: `old` is `None`. Which changes matter are patterns in
+//! `send`. (Book: State, "Watching values".)
 
 include "../../crates/graph-html/html.graph";
 
@@ -17,10 +18,10 @@ include "../../crates/graph-html/html.graph";
 Warmer: { id };
 Cooler: { id };
 
-room: Component: {
+room: EventHandler: Component: {
     id,
-    steps:       [Warmer | Cooler; _],
-    temperature: 20 + [w for w: Warmer in steps].len - [c for c: Cooler in steps].len,
+    receive:     Warmer | Cooler,
+    temperature: 20 + [w for w: Warmer in received].len - [c for c: Cooler in received].len,
     view: p: { body: [
         f"{temperature}° ",
         button: { onclick: Warmer, body: "warmer" },
@@ -30,36 +31,35 @@ room: Component: {
 
 //! ## When it gets too hot
 //!
-//! `room.temperature > 22` is a plain value, true or false, and knows nothing about
-//! sending. An `EventOnChange` looks at it after each run, and sends `TooHot` to the alarm
-//! each time it changes and becomes true.
+//! `hot` is a plain value, true or false, and knows nothing about sending. `too_hot`
+//! watches it, and sends `TooHot` to the alarm each time it changes into true: the pattern
+//! `Changed: { new: true }`. (A watcher has an `id`: it takes events, the `Changed`s.)
 
 TooHot: { id };
 
-alarm: Component: {
+alarm: EventHandler: Component: {
     id,
-    steps: [TooHot; _],
-    view:  p: { body: f"too hot {steps.len} times" },
+    receive: TooHot,
+    view:    p: { body: f"too hot {received.len} times" },
 };
 hot:     room.temperature > 22;
-too_hot: EventOnChange: { value: hot, becomes: true, send: TooHot: { to: alarm } };
+too_hot: EventHandler: {
+    id,
+    receive: Changed: { of: hot },
+    send:    match receive { Changed: { new: true } => TooHot: { to: alarm }, _ => None },
+};
 
 //! ## Every change
 //!
-//! An `EventOnChange` works for any value. Each change of the temperature goes into a topic as a
-//! `Changed`; the list shows the newest hundred. The first look has `old: None`: there was
-//! nothing before.
+//! A watcher need send nothing: what it heard is its `received`, a list like any other.
+//! `temperatures` watches the room's temperature, and the log lists its newest hundred
+//! changes. The first, `old: None`, is the first look.
 
-Changed: { id, old: Int | None, new: Int };
-changes: [Changed; _];
-watch: EventOnChange: {
-    value: room.temperature,
-    send:  Changed: { to: changes, old, new },
-};
+temperatures: EventHandler: { id, receive: Changed: { of: room.temperature } };
 
 log: Component: { view: ul: { body: [
     li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }
-    for c in changes[0..100]
+    for c in temperatures.received[0..100]
 ] } };
 
 page: BrowserPage: { id, view: div: { body: [room, alarm, log] } };

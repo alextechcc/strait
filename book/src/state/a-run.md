@@ -2,27 +2,38 @@
 
 A **run** is one handed-in event and everything it causes:
 
-1. The handed-in event goes into its input, with its `place`.
-2. Each `EventMapping` whose `each` gained it emits its `send`, if any: into the input or topic its `to`
-   says, after the event that caused it. Pieces are taken in the order they are first reached
-   (statements in written order, depth first); each event emitted is handled the same way in
-   turn, so all answers to one event come before any answer to those answers.
-3. At the end, when some event went inside, the runtime adds a `RunDone` to `runs`, which is
-   how `EventOnChange`s look; what they emit starts a new run, which ends with another
-   `RunDone`.
-4. What is sent to the outside world's things is what `app.handle(e)` returns; the host sends
-   its answers back to whoever sent the request.
+1. The handed-in event goes into the list it is sent to (a handler's `received`, or a
+   topic), with its `place`.
+2. Each handler whose `steps` gained it takes a step: `receive` is that event, and what
+   `send` is then is sent, into the handler or topic its `to` names, after the event that
+   caused it. Each event sent is handled the same way in turn, a list in written order, so
+   all answers to one event come before any answer to those answers.
+3. Once the event and everything it caused are handled, the runtime looks at each value
+   watched ([Watching](watching.md)), and adds a `Changed` to the `received` of each handler
+   whose value changed; those steps, and what they send, are handled the same way, and the
+   values are looked at again.
+4. What is sent outside (to an `Entity` nobody handles, or with no `to`) is what
+   `app.handle(e)` returns; the host sends its answers back into the input of whoever sent
+   the request (`app.reply`).
 5. Events that keep causing events past the host's limit for one handed-in event stop the
    run, and `handle` returns an error naming the event that started it (`E-EVENTS-LIMIT`).
 
-Places count the events that go inside: `Start` is 0, its run's `RunDone` 1, then each
-handed-in event and each event sent inside takes the next; an event sent outside takes none.
+**The first look.** When the app is made, each handler with nothing received looks once,
+with `receive` `None`, and sends what `send` is then; each watched value is looked at for the
+first time (`old: None`). A handler first met while the program runs (a row made by an
+event) takes its first look then. This is how a program does something at the start: a
+`None =>` arm in its `send` (a page sends itself whole that way, [The page](the-page.md)).
+There is no start event.
+
+**Places** count the events that went inside, from 0: each handed-in event that goes into a
+handler or topic, and each event sent inside, takes the next; an event sent outside takes
+none.
 
 **What a step sees**: the program as it was just after the event before its own, with its own
 event newest in its input. A step may read anything.
 
 **When things happen: three rules.**
 1. Only the runtime decides when: it hands events in.
-2. An `EventMapping` answers each new event in its `each`, once.
-3. What should hold for a while is declared as a value and looked at after each run
-   (`EventOnChange`).
+2. A handler takes one step for each event its `steps` gains.
+3. What should hold for a while is declared as a value, watched with `Changed`, and looked
+   at once everything is handled.

@@ -116,39 +116,40 @@ Monitor: Recurrence: {
 };
 monitor: Monitor: { steps: means };
 
-//! After each window it sends what it measured: an `EventMapping` over `adc`.
+//! After each window it sends what it measured: a thing that handles events, stepping over
+//! `adc` (its `received` is that list). Before any window `receive` is `None`, and it sends
+//! nothing.
 
-measured: EventMapping: {
-    each: adc,
-    send: Measured: {
-        to:       display,
-        pressure: monitor.pressure,
-        smooth:   monitor.smooth,
-        rate:     monitor.rate,
+measured: EventHandler: {
+    received: adc,
+    send: match receive {
+        None => None,
+        _    => Measured: {
+            to:       display,
+            pressure: monitor.pressure,
+            smooth:   monitor.smooth,
+            rate:     monitor.rate,
+        },
     },
 };
 
 //! ## The alarm
 //!
-//! Two `EventOnChange`s on `monitor.smooth > limit`: a line as the smoothed pressure goes above the
-//! limit, and one as it comes back below. The first look sends too, so the console is told
-//! at the start that the pressure is below the limit.
+//! A thing that watches `monitor.smooth > limit`: it hears a `Changed` each time that value
+//! changes, and sends a line as the smoothed pressure goes above the limit, and one as it
+//! comes back below. The first look counts as a change too (from nothing, `old: None`), so
+//! the console is told at the start that the pressure is below the limit.
 
-above: EventOnChange: {
-    value: monitor.smooth > limit,
-    send: match new {
-        true => Log: {
+limit_log: EventHandler: {
+    id,
+    receive: Changed: { of: monitor.smooth > limit },
+    send: match receive {
+        Changed: { new: true } => Log: {
             to:      console,
             level:   "warn",
             message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
         },
-        _ => None,
-    },
-};
-below: EventOnChange: {
-    value: monitor.smooth > limit,
-    send: match new {
-        false => Log: {
+        Changed: { new: false } => Log: {
             to:      console,
             level:   "info",
             message: "pressure is below the limit",

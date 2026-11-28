@@ -8,8 +8,8 @@
 //! The page is a program that runs on events (book, "State: events in, events out"): its
 //! elements are data (structs from the HTML library), and an **event** for each thing that
 //! can happen. The list is a thing that hears the todos typed, and each todo is a thing of
-//! its own that hears its own clicks: whether it is done is a `Recurrence`, a value step by
-//! step. The notebook runs the program and hands it each event the page reports, so the page
+//! its own that hears its own clicks: each is an `EventHandler`, a value step by step over
+//! what it heard. The notebook runs the program and hands it each event the page reports, so the page
 //! can be clicked; what comes back is the commands that change the page where it changed. Its
 //! look is daisyUI's: a `card`, an `input` joined to buttons, `checkbox`es, `tabs`, a `badge`,
 //! and a `toggle` for the light and dark themes.
@@ -24,7 +24,7 @@ include "../../graph-html/html.graph";
 //! ## The events
 //!
 //! Each carries the id of its kind (`id`). An event a button holds goes to the nearest thing
-//! around it: a todo's to that todo, the others to the list. An event with a `value: Str`
+//! around it that handles events: a todo's to that todo, the others to the list. An event with a `value: Str`
 //! waits for what the element sends: the words typed (a form sent, a box left) or the key
 //! pressed. `MarkAll` and `ClearCompleted` go to every todo at once, through the topic
 //! `every_todo`; `MarkAll` says whether they are all to be done.
@@ -47,38 +47,36 @@ Destroy:   { id }
 
 //! ## A todo
 //!
-//! A todo is done after an odd number of ticks, or as the newest `Mark` says: a `Recurrence`
-//! over its steps, each step reading the value one step ago (`history[1]`). When every todo
-//! is asked something (`every_todo`), it answers itself: a `Mark`, or `Destroy` when it is
-//! done and the completed ones are cleared. Its words are the newest ones saved, and it is
+//! A todo is done after an odd number of ticks, or as the newest `Mark` says: an
+//! `EventHandler`, each step reading the value one step ago (`history[1]`). When every todo
+//! is asked something (`every_todo`), it answers itself (`answer`, which steps over that
+//! topic): a `Mark`, or `Destroy` when it is done and the completed ones are cleared. Its words are the newest ones saved, and it is
 //! being edited after a double-click until the words are saved or Escape is pressed. Empty
 //! words delete it.
 //!
 //! Double-click the words to edit them: the row is then a form with one box, which keeps the
 //! words on Enter (the form is sent) or when it loses the focus, and forgets them on Escape.
 
-Todo: Recurrence: Component: {
-    added: Str,
-    steps: [Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy; _],
-    done: match steps {
-        []      => false,
-        [e, ..] => match e {
-            _: Toggle => not history[1].done,
-            m: Mark   => m.done,
-            _         => history[1].done,
-        },
+Todo: todo: EventHandler: Component: {
+    added:   Str,
+    receive: Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy,
+    done: match receive {
+        None      => false,
+        _: Toggle => not history[1].done,
+        m: Mark   => m.done,
+        _         => history[1].done,
     },
-    answer: EventMapping: { each: every_todo, send: match event {
-        all: MarkAll      => Mark: { done: all.done },
-        _: ClearCompleted => match done { true => Destroy, false => None },
+    answer: EventHandler: { received: every_todo, send: match receive {
+        all: MarkAll      => Mark: { to: todo, done: all.done },
+        _: ClearCompleted => match done { true => Destroy: { to: todo }, false => None },
         _                 => None,
     } },
-    words: match [saved.value.trim for saved: SaveEdit in steps] { [w, ..] => w, [] => added },
+    words: match [saved.value.trim for saved: SaveEdit in received] { [w, ..] => w, [] => added },
     editing: match [
         e
-        for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in steps
+        for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in received
     ] { [_: StartEdit, ..] => true, _ => false },
-    deleted: words == "" or steps is [.., _: Destroy, ..],
+    deleted: words == "" or received is [.., _: Destroy, ..],
     view: li: {
         class: match editing {
             true => "list-row tm-row tm-editing",
@@ -134,7 +132,7 @@ Todo: Recurrence: Component: {
 //! marked done with the others, and ticked again. The result is stated, so a wrong step does
 //! not build.
 
-check: [[t.words, t.done, t.editing] for t in [Todo: { added: "Walk the dog", steps: [
+check: [[t.words, t.done, t.editing] for t in [Todo: { added: "Walk the dog", received: [
     Toggle,
     Mark:     { done: true },
     Toggle,
@@ -196,18 +194,18 @@ tm_style: [
 //! `"spacer"`): the page then follows what is inside its element as one part, by key (book,
 //! "Changing the page in place").
 
-Todos: Component: {
-    steps: [NewTodo | ShowOnly | SwitchTheme; _],
+Todos: EventHandler: Component: {
+    receive: NewTodo | ShowOnly | SwitchTheme,
     added: OrderedMap: { pairs: [
         [n.place, Todo: { id: id[n.place], added: n.value.trim }]
-        for n: NewTodo in steps.reversed,
+        for n: NewTodo in received.reversed,
         keep in match n.value.trim { "" => [], _ => [n] }
     ] },
     todos: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in added.pairs] },
     left:      [t for t: { done: false } in todos.values].len,
     completed: todos.values.len - left,
-    filter: match [show for show: ShowOnly in steps] { [show, ..] => show.filter, [] => "all" },
-    theme: match [flip for flip: SwitchTheme in steps].len % 2 {
+    filter: match [show for show: ShowOnly in received] { [show, ..] => show.filter, [] => "all" },
+    theme: match [flip for flip: SwitchTheme in received].len % 2 {
         0 => "light",
         _ => "dark",
     },

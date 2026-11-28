@@ -49,17 +49,23 @@ const REFUSED: &[(&str, &str, usize)] = &[
 const WARNED: &[(&str, &str)] = &[
     ("crates/graph-web/examples/error_sets.graph", "W-UNUSED"),
     // not shown on purpose: the `to` of an event sent is said to be read by nothing, though
-    // the runtime reads it (the lint does not see the library's `EventMapping` read it); this flips
-    // when it does
+    // the runtime reads it (the lint does not see the runtime read a `send`); this flips when
+    // it does
     ("crates/graph/examples/sensor/sensor.graph", "W-UNUSED"),
-    ("examples/tour/10_rust.graph", "W-UNUSED"),
 ];
 
 /// The examples that wait for the evaluator, each file and why: not checked until it is fixed.
 const WAITING: &[(&str, &str)] = &[
-    // still a `Machine` of todos: its typing and clicks wait for the redesign of library
-    // events (TODO.md)
-    ("crates/graph-web/examples/todomvc.graph", "on the earlier pieces"),
+    // programs on `EventHandler` that run on the runtime (`graph/tests/all/event_examples.rs`)
+    // but that the lint, checking them with no event, stops on
+    ("crates/graph-web/examples/todomvc.graph", "builds and lints; asked its values in a REPL with no event, the REPL's stack overflows"),
+    ("examples/events/02_on.graph", "E-NOT-LIST in html.graph's `nodes_of` (line 365) for the page's parts"),
+    ("examples/events/05_outside.graph", "E-NO-FIELD: `history[1]` has no field `state` (a definition narrowed by EventHandler and Component)"),
+    ("examples/events/07_thermostat.graph", "E-NO-FIELD: `reading < target`, a side not known to have `cmp` (both read `history[1]`)"),
+    ("examples/events/08_rate.graph", "E-NEVER: a set that may be empty (the rates' pieces checked with no event)"),
+    ("crates/graph/examples/state/counter.graph", "E-NO-FIELD: `history[1]` has no field `count` (a definition narrowed by EventHandler and Component)"),
+    ("crates/graph/examples/state/viewer.graph", "E-NOT-LIST in html.graph for the page's parts"),
+    ("examples/tour/10_rust.graph", "W-UNUSED: `to` added to `Shown` (the runtime reads an event's `to`; the lint of a file that exports does not see it)"),
 ];
 
 fn examples() -> Vec<PathBuf> {

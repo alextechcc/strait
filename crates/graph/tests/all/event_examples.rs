@@ -52,19 +52,22 @@ fn events_1_inputs_and_topics() {
 }
 
 #[test]
-fn events_2_sending_with_on() {
+fn events_2_sending_with_send() {
     let (mut a, _) = start("examples/events/02_on.graph");
     handle(&mut a, "Pressed: { to: bonus }");
     handle(&mut a, "Pressed: { to: bonus }");
     assert_eq!(show(&mut a, "score.points"), "2");
+    // the echo steps over what the bonus received: each press rang the bell too
+    assert_eq!(show(&mut a, "bell.dings"), "2");
     // the bell sends itself one `Ding`, which sends nothing
     handle(&mut a, "Pressed: { to: bell }");
-    assert_eq!(show(&mut a, "bell.dings"), "1");
+    assert_eq!(show(&mut a, "bell.dings"), "3");
+    assert_eq!(show(&mut a, "bonus.sent.len"), "2");
     // the desk sends each order to the kitchen and each complaint to the manager
     handle(&mut a, "Order: { to: inbox, dish: \"soup\" }");
     handle(&mut a, "Complaint: { to: inbox, text: \"cold\" }");
     handle(&mut a, "Order: { to: inbox, dish: \"tea\" }");
-    assert_eq!(show(&mut a, "[kitchen.steps.len, manager.steps.len]"), "[2, 1]");
+    assert_eq!(show(&mut a, "[kitchen.received.len, manager.received.len]"), "[2, 1]");
 }
 
 #[test]
@@ -99,12 +102,12 @@ fn events_5_a_file_read_and_a_timer() {
     assert_eq!(show(&mut a, "viewer.shown"), r#""loading a.txt""#);
     a.reply(read[0], "ReadCompleted: { request, contents: \"hello\" }").unwrap();
     assert_eq!(show(&mut a, "viewer.shown"), r#""a.txt has 5 characters""#);
-    // the timer runs while the garage is open
+    // the timer runs while the garage is open, and counts the ticks that come back to it
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
-    handle(&mut a, "Tick: { to: garage }");
-    handle(&mut a, "Tick: { to: garage }");
+    handle(&mut a, "Tick: { to: timer }");
+    handle(&mut a, "Tick: { to: timer }");
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);
-    assert_eq!(show(&mut a, "garage.seconds"), "2");
+    assert_eq!(show(&mut a, "timer.seconds"), "2");
 }
 
 #[test]
@@ -114,13 +117,13 @@ fn events_4_watching_values() {
         handle(&mut a, "Warmer: { to: room }");
     }
     // 23°: too hot once
-    assert_eq!(show(&mut a, "[room.temperature, alarm.steps.len]"), "[23, 1]");
+    assert_eq!(show(&mut a, "[room.temperature, alarm.received.len]"), "[23, 1]");
     handle(&mut a, "Cooler: { to: room }");
     handle(&mut a, "Warmer: { to: room }");
-    assert_eq!(show(&mut a, "alarm.steps.len"), "2");
-    // every change, the first with nothing before it
+    assert_eq!(show(&mut a, "alarm.received.len"), "2");
+    // every change the watcher heard, the first look with nothing before it
     assert_eq!(
-        show(&mut a, "[[c.old, c.new] for c in changes.reversed]"),
+        show(&mut a, "[[c.old, c.new] for c in temperatures.received.reversed]"),
         "[[None, 20], [20, 21], [21, 22], [22, 23], [23, 22], [22, 23]]"
     );
 }
@@ -205,9 +208,9 @@ fn the_sensor_measures_each_window_and_logs_as_it_crosses_the_limit() {
     assert!(logs[0].contains("\"warn\"") && logs[0].contains("is above 80 kPa"), "{logs:?}");
 }
 
-/// A `Recurrence` on a page (`crates/graph/examples/state/counter.graph`): the page works out its
-/// parts when the program is checked, where the counts wait for their steps, and sends what
-/// changed as they step.
+/// Things that handle events on a page (`crates/graph/examples/state/counter.graph`): the page
+/// works out its parts when the program is checked, where the counts wait for their events,
+/// and sends what changed as they step.
 #[test]
 fn a_series_on_a_page_builds_and_updates() {
     let (mut a, first) = start("crates/graph/examples/state/counter.graph");
@@ -222,24 +225,25 @@ fn a_series_on_a_page_builds_and_updates() {
     assert_eq!(show(&mut a, "[apples.count, pears.count]"), "[1, 1]");
 }
 
-/// The three `Recurrence` that overflowed the stack when the program was checked (TODO.md, "Found
-/// while writing the event examples"), run on the evaluator's runtime.
+/// The three values step by step that overflowed the stack when the program was checked (TODO.md,
+/// "Found while writing the event examples"), as things that handle events, run on the
+/// evaluator's runtime.
 #[test]
 fn series_read_before_their_steps_build_and_run() {
     fn app(src: &str) -> App {
         App::new(src).unwrap_or_else(|e| panic!("{e}")).0
     }
-    let mut a = app("Click: { id, n: Int32 };\nCounter: Recurrence: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };\ncounter: Counter: { id };\n");
+    let mut a = app("Click: { id, n: Int32 };\nCounter: EventHandler: { receive: Click, count: match receive { None => 0, c => (history[1].count + c.n) % 100 } };\ncounter: Counter: { id };\n");
     assert_eq!(show(&mut a, "counter.count"), "0");
     handle(&mut a, "Click: { to: counter, n: 70 }");
     handle(&mut a, "Click: { to: counter, n: 45 }");
     assert_eq!(show(&mut a, "counter.count"), "15");
-    let door = "Push: { id }; Closed: id; Open: id;\nDoor: Recurrence: { steps: [Push; _], state: match steps {\n    [] => Closed, [e, ..] => match [history[1].state, e] { [Closed, Push] => Open, [was, _] => was } } };\nfront_door: Door: { id };\nx: front_door.state == Open;\n";
+    let door = "Push: { id }; Closed: id; Open: id;\nDoor: EventHandler: { receive: Push, state: match receive {\n    None => Closed, e => match [history[1].state, e] { [Closed, Push] => Open, [Open, Push] => Closed, [was, _] => was } } };\nfront_door: Door: { id };\nx: front_door.state == Open;\n";
     let mut a = app(door);
     assert_eq!(show(&mut a, "x"), "false");
     handle(&mut a, "Push: { to: front_door }");
     assert_eq!(show(&mut a, "x"), "true");
-    let mut a = app("Push: { id };\nT: Recurrence: { steps: [Push; _], n: match steps { [] => 0, [_, ..] => history[1].n + 1 }, big: n > 3 };\nt: T: { id };\n");
+    let mut a = app("Push: { id };\nT: EventHandler: { receive: Push, n: match receive { None => 0, _ => history[1].n + 1 }, big: n > 3 };\nt: T: { id };\n");
     for _ in 0..4 {
         handle(&mut a, "Push: { to: t }");
     }
