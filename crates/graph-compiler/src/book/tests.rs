@@ -20,6 +20,18 @@ fn ty(src: &str, path: &str) -> String {
     }
 }
 
+/// The set of values at `path` once its inputs are given: each field nobody narrows read as
+/// one member to choose (`Source::over_inputs`, as the REPL's `:type` and what is left for
+/// Rust read it). Read in the program, by `ty`, such a field is its set (OPEN_QUESTIONS 95).
+fn ty_given(src: &str, path: &str) -> String {
+    match crate::Source::text(src).over_inputs().evaluate() {
+        Ok(p) => p
+            .type_of(path)
+            .unwrap_or_else(|e| format!("ERR {}", e.code)),
+        Err(e) => format!("BUILD {e}"),
+    }
+}
+
 fn build_error(src: &str) -> String {
     match crate::Source::text(src).evaluate() {
         Ok(_) => "builds".into(),
@@ -27,12 +39,14 @@ fn build_error(src: &str) -> String {
     }
 }
 
-/// The residual term left for the value at `path`, written out.
+/// The residual term left for the value at `path`, written out: what is left for run time,
+/// each field nobody narrows an input given then (`choosing`, OPEN_QUESTIONS 95).
 fn residual(src: &str, path: &str) -> String {
     let p = crate::Source::text(src)
         .evaluate()
         .unwrap_or_else(|e| panic!("{e}"));
     let mut ev = p.ev.borrow_mut();
+    ev.choosing += 1;
     let v = ev.read_path(path).unwrap();
     let t = ev.term_of(&v).expect("a term");
     fn w(cx: &crate::cx::Cx, t: u32) -> String {
@@ -126,12 +140,17 @@ fn structs_pieces_copies_and_ampersand() {
 #[test]
 fn match_on_a_value_not_known_leaves_a_choice() {
     let clamp = "clamp: { n: Int32, value: Int8: match n {\n m: Int8 => m,\n > 127 => 127,\n _ => -128,\n} };";
-    assert_eq!(ty(clamp, "clamp.value"), "Int8");
+    // read in the program, `n` nobody narrows is its set, `Int32`, and only the last arm holds
+    // all of it (OPEN_QUESTIONS 95)
+    assert_eq!(ty(clamp, "clamp.value"), "-128");
+    assert_eq!(show(clamp, "clamp.value"), "-128");
+    // for Rust `n` is an input, one value given as the program runs: each arm may be taken,
+    // and the test is left for run time
+    assert_eq!(ty_given(clamp, "clamp.value"), "Int8");
     assert_eq!(
         residual(clamp, "clamp.value"),
         "select(select(Le(-128, x..n), Le(x..n, 127), false), cast(x..n), select(Lt(127, x..n), 127, -128))"
     );
-    assert_eq!(show(clamp, "clamp.value"), "ERR E-NOT-KNOWN");
     // without the match, `value` may be empty
     // (the definition builds: it is the structs whose `n` is an `Int8`, section 3)
     assert_eq!(
@@ -169,7 +188,11 @@ fn a_struct_that_combines_with_itself() {
         show(&format!("{fact}f: (fact: {{ n: 30 }}).value;"), "f"),
         "265252859812191058636308480000000"
     );
-    assert_eq!(ty(fact, "fact.value"), "Int");
+    // `n` nobody narrows is its set, `Nat`: neither arm holds all of it (OPEN_QUESTIONS 95)
+    assert_eq!(ty(fact, "fact.value"), "ERR E-MATCH");
+    // given as the program runs, each arm may be taken, and the struct that combines with
+    // itself on a value not known stops
+    assert_eq!(ty_given(fact, "fact.value"), "Int");
 }
 
 #[test]
@@ -495,12 +518,17 @@ fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
              walked: [m * 2 for m in match on { true => [x], false => [x, y] }],\n\
              later: [a + b for a in [1, 2], b in match on { true => [], false => [x] }],\n\
              joined: (join: { parts: match on { true => [\"a\"], false => [] }, by: \",\" }).text };";
-    assert_eq!(ty(s, "t.spread"), "[Int32; _]");
+    // (read in the program, a field nobody narrows is its set, OPEN_QUESTIONS 95: `n` is all of
+    // `Int32`, which only the arm `_` holds, and no arm holds all of `Bool`)
+    assert_eq!(ty(s, "t.spread"), "[Int32, Int32]");
+    assert_eq!(ty(s, "t.walked"), "ERR E-MATCH");
+    // chosen as the program runs, its inputs given
+    assert_eq!(ty_given(s, "t.spread"), "[Int32; _]");
     // (a walk of a list chosen is the walk of the one chosen, each of its own length)
     let m = "Int: >= -4294967296: <= 4294967294";
-    assert_eq!(ty(s, "t.walked"), format!("[{m}] | [{m}, {m}]"));
-    assert_eq!(ty(s, "t.later"), "[] | [Int: >= -2147483647: <= 2147483648, Int: >= -2147483646: <= 2147483649]");
-    assert_eq!(ty(s, "t.joined"), "Str");
+    assert_eq!(ty_given(s, "t.walked"), format!("[{m}] | [{m}, {m}]"));
+    assert_eq!(ty_given(s, "t.later"), "[] | [Int: >= -2147483647: <= 2147483648, Int: >= -2147483646: <= 2147483649]");
+    assert_eq!(ty_given(s, "t.joined"), "Str");
     // known, it is the list chosen
     assert_eq!(show(&format!("{s}\nv: (t: {{ n: 0, x: 5, y: 7, on: true }}).spread;"), "v"), "[7]");
 }
@@ -511,9 +539,14 @@ fn a_value_not_known_is_in_a_union_its_set_lies_in() {
     // is a list chosen as the program runs between an empty one and one that is not
     for xs in ["[Str; _]", "match on { true => [\"a\"], false => [] }"] {
         let src = format!("t: {{ on: Bool, xs: {xs}, b: xs is List, v: match xs {{ l: List => 1, _ => 2 }} }};");
-        assert_eq!(ty(&src, "t.b"), "true", "{xs}");
-        assert_eq!(ty(&src, "t.v"), "1", "{xs}");
+        assert_eq!(ty_given(&src, "t.b"), "true", "{xs}");
+        assert_eq!(ty_given(&src, "t.v"), "1", "{xs}");
     }
+    // read in the program, a list nobody narrows is its set, all of it in `List`; a `match` on
+    // `on` nobody narrows has no arm that holds all of `Bool` (OPEN_QUESTIONS 95)
+    let src = "t: { on: Bool, xs: [Str; _], b: xs is List, v: match xs { l: List => 1, _ => 2 } };";
+    assert_eq!(ty(src, "t.b"), "true");
+    assert_eq!(ty(src, "t.v"), "1");
 }
 
 #[test]
@@ -531,8 +564,11 @@ fn a_list_whose_rest_is_chosen_as_the_program_runs() {
     // struct that holds it can be written out step by step (the graph view)
     let src = "t: { on: Bool, xs: [\"a\", ..match on { true => [\"b\"], false => [] }],\n\
                v: match xs { l: List => l.len, _ => 0 } };";
-    assert_eq!(ty(src, "t.xs"), "[\"a\", ..[\"b\"] | []]");
-    assert_eq!(ty(src, "t.v"), "2 | 1");
+    // (chosen as the program runs, its input given; read in the program, no arm holds all of
+    // `Bool`, OPEN_QUESTIONS 95)
+    assert_eq!(ty(src, "t.xs"), "ERR E-MATCH");
+    assert_eq!(ty_given(src, "t.xs"), "[\"a\", ..[\"b\"] | []]");
+    assert_eq!(ty_given(src, "t.v"), "2 | 1");
     let p = crate::Source::text(src).evaluate().unwrap();
     assert!(p.steps("t").is_ok());
     assert_eq!(show(&format!("{src}\nw: (t: {{ on: true }}).xs;"), "w"), "[\"a\", \"b\"]");

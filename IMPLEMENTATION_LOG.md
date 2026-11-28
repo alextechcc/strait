@@ -4166,3 +4166,19 @@ memory still grows with the readings (TODO.md).
 `events_agree`, `event_examples`, `book_examples`, cargo-graph's `run`, `layout`,
 `targets_compare::ev_` and `examples` (20): all pass after merging events-v2 (question 95).
 Not run: the fast and slow tiers, the browser checks.
+
+## 2026-11-28 — Ten fast-tier failures on events-v2 (branch `ev2-ten`)
+
+- **`:type` and what is left read over inputs.** Question 95 made a field nobody narrows its
+  set when read in the program, so `type_of` shows that set; the REPL's `:type` and
+  `:assert-type` are about "every value it may be once its inputs are given" (book, A REPL),
+  as `:left` is. They now build with `Source::over_inputs()` (`Ev::choosing` from the start,
+  so a statement's value, worked out once, is read that way too), and `steps` (the graph
+  view of what is left) reads as `what_is_left` does. `error_sets`' `:type parse_port.value`
+  again shows `UInt16` and the three errors.
+- **Book unit tests** (`book::tests`): read in the program, `clamp.value` is `-128`,
+  `fact.value` is `E-MATCH` (no arm holds all of `Nat`), a `match` on `on: Bool` is
+  `E-MATCH`; their old answers are now asked over inputs (`ty_given`), and the residual term
+  is read as Rust's.
+- Out-of-date tests: tidy's private unnamed `fn f` (made `pub`), the frozen names (ev2-rate's
+  six), the book reader's part boundary.

@@ -45,7 +45,9 @@ age + 1, where age: Int: >= 18
   shows such names as waiting.
 
 To inspect an inferred result set without giving a computation its inputs, use the REPL
-command `:type expression`. `:assert-type expression = expected_set` checks that the compiler
+command `:type expression`. It reads each name nobody narrows as one value given later, as
+what is left for Rust does: it shows every value the expression may be once its inputs are
+given, where the expression on its own is worked out from their sets. `:assert-type expression = expected_set` checks that the compiler
 can prove the inferred and expected sets contain the same values; it reports an error when
 they differ or the compiler cannot prove the relationship. These are REPL commands, not
 fields or annotations in the language: checking the inferred set does not narrow the result.

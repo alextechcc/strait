@@ -985,6 +985,15 @@ impl BookProgram {
     /// The steps left of the value at `path` (its fields not known), each with the statement
     /// it came from: what a node of the graph expands to (section 13).
     pub fn steps(&self, path: &str) -> Result<Vec<Step>, Error> {
+        // what is left, read as `what_is_left` reads it: each field nobody narrows one value
+        // given later (`Ev::choosing`, OPEN_QUESTIONS 95)
+        self.ev.borrow_mut().choosing += 1;
+        let r = self.steps_given(path);
+        self.ev.borrow_mut().choosing -= 1;
+        r
+    }
+
+    fn steps_given(&self, path: &str) -> Result<Vec<Step>, Error> {
         let (v, inst) = self.writer_value(path)?;
         let mut ev = self.ev.borrow_mut();
         let mut syms = HashMap::new();
