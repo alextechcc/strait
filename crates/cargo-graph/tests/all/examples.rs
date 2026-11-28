@@ -56,9 +56,9 @@ const WARNED: &[(&str, &str)] = &[
 
 /// The examples that wait for the evaluator, each file and why: not checked until it is fixed.
 const WAITING: &[(&str, &str)] = &[
-    // programs on `EventHandler` that run on the runtime (`graph/tests/all/event_examples.rs`,
-    // graph-web's TodoMVC checks) but that the lint, checking them with no event, stops on
-    ("crates/graph-web/examples/todomvc.graph", "E-NO-FIELD: a struct with no field `received` (the lint's check of a todo)"),
+    // programs on `EventHandler` that run on the runtime (`graph/tests/all/event_examples.rs`)
+    // but that the lint, checking them with no event, stops on
+    ("crates/graph-web/examples/todomvc.graph", "builds and lints; asked its values in a REPL with no event, the REPL's stack overflows"),
     ("examples/events/02_on.graph", "E-NOT-LIST in html.graph's `nodes_of` (line 365) for the page's parts"),
     ("examples/events/05_outside.graph", "E-NO-FIELD: `history[1]` has no field `state` (a definition narrowed by EventHandler and Component)"),
     ("examples/events/07_thermostat.graph", "E-NO-FIELD: `reading < target`, a side not known to have `cmp` (both read `history[1]`)"),
