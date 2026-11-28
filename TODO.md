@@ -24,6 +24,11 @@ Work that is decided and waiting to be built. Open design questions go in
   `todos → rows → 4`), as the program's `to:` does; inputs owned by no thing (OS signals, HTTP
   requests, clock) are top-level lists nobody narrows (`signals: [Signal; _]`), added to by name —
   the mirror of outside things that receive what the program sends. No global log, no keying.
+- **`send`, not a hand-written `out_events`** (designer: why repeat `..history[1].out_events`):
+  a thing writes only what this step sends, `send: match … { … => TooHot: { to: pager }, _ =>
+  None }` (an event, `None`, or a list); the library keeps `out_events: [..send, ..history[1].
+  out_events]`, read-only. Growing at the front is then true by construction (no error case).
+  `send` is present only when written (as `on_removed`), so an unwritten `send` is not its set.
 - `Recurrence` stays the general step-by-step value over any list (the designer: it should be
   over anything); `HandleEvents` is written in the library on it (`steps` is `in_events`). Rename
   `steps` → `in_events` and `out` → `out_events` wherever a thing handles events (examples, book,
