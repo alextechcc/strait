@@ -234,6 +234,8 @@ fn the_names_every_program_sees_are_frozen() {
         "shortest_digits", "reads_as", "reads_back_as", "valuation", "valuation_from", "whole_of", "Number",
         // the program and the postlude (`graphlang.graph`)
         "Keeping", "Memoize", "Recompute", "main", "postlude",
+        // the operators' syntax, which the parser's tables agree with
+        "LeftAssociative", "NonAssociative", "RightAssociative", "operators",
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();
@@ -307,6 +309,52 @@ fn a_list_with_no_repeat_is_a_condition_of_its_struct() {
         assert_eq!(e.code, "E-NEVER", "{def}: {e}");
         assert!(e.to_string().contains("ids.is_unique"), "{def}: {e}");
     }
+}
+
+/// The prelude's `operators` and the parser's own tables (`graph_syntax::book::operators`,
+/// which the parser climbs by) agree entry for entry, both ways: the same operators in each
+/// table, each with the same field, rank and associativity, the same brackets, and the same
+/// symbols in the same order. Until the parser is written in the language and reads the
+/// prelude's tables itself, this is what keeps the two one (decided 2026-11-25).
+#[test]
+fn operators_agree_with_the_parser() {
+    use graph_syntax::book::operators as ops;
+    let text = |t: &str| format!("{t:?}");
+    for (table, rust) in [("binary", ops::BINARY), ("prefix", ops::PREFIX), ("postfix", ops::POSTFIX)] {
+        let mut src = format!("count: [k for k: _ in operators.{table}].len;\n");
+        for (i, f) in rust.iter().enumerate() {
+            let at = format!("operators.{table}[{}]", text(f.text));
+            src.push_str(&format!(
+                "e{i}: {at};\nfield{i}: {at}.field;\nrank{i}: {at}.rank;\nassoc{i}: {at}.associativity;\n\
+                 fixity{i}: {at} is operators.Fixity;\n"
+            ));
+        }
+        let p = program(&src);
+        // as many entries as the parser's, and each of the parser's is there: the same keys
+        assert_eq!(show(&p, "count"), rust.len().to_string(), "operators.{table}: {}", show(&p, "count"));
+        for (i, f) in rust.iter().enumerate() {
+            let what = format!("operators.{table}[{:?}]: {}", f.text, show(&p, &format!("e{i}")));
+            let field = f.field.map_or("None".to_string(), |x| text(x));
+            assert_eq!(show(&p, &format!("field{i}")), field, "{what}");
+            assert_eq!(show(&p, &format!("rank{i}")), f.rank.to_string(), "{what}");
+            assert_eq!(show(&p, &format!("assoc{i}")), f.associativity.name(), "{what}");
+            assert_eq!(show(&p, &format!("fixity{i}")), "true", "{what}");
+        }
+    }
+    let mut src = "count: [k for k: _ in operators.surround].len;\n".to_string();
+    for (i, (open, _)) in ops::SURROUND.iter().enumerate() {
+        src.push_str(&format!("close{i}: operators.surround[{}].close;\n", text(open)));
+    }
+    src.push_str("symbols: operators.symbols;\nrank_set: operators.Fixity.rank;\n");
+    let p = program(&src);
+    assert_eq!(show(&p, "count"), ops::SURROUND.len().to_string(), "operators.surround");
+    for (i, (open, close)) in ops::SURROUND.iter().enumerate() {
+        assert_eq!(show(&p, &format!("close{i}")), text(close), "operators.surround[{open:?}]");
+    }
+    let symbols: Vec<String> = ops::SYMBOLS.iter().map(|s| s.to_string()).collect();
+    assert_eq!(show(&p, "symbols"), text_list(&symbols), "operators.symbols");
+    // a rank is a `UInt8`, a `u8` in Rust (DESIGN_TYPES §6: sized sets for the compiler's data)
+    assert!(p.same_type("rank_set", "UInt8").unwrap(), "rank: {}", p.type_of("rank_set").unwrap());
 }
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.

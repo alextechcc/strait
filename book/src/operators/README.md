@@ -67,6 +67,48 @@ q: p + p;  // { x: 2, y: 4 }
 `left` repeats the value whose field this is. That is on purpose: a struct has no name
 for itself, and with both sides in the pattern one `match` covers either order.
 
+## How tightly each operator binds
+
+Which text is an operator, how tightly it binds and which way a chain of it groups is data
+in the prelude, under `operators`: the tables `binary` (between two values), `prefix`
+(before one) and `postfix` (after one), keyed by the operator's text. Each entry says the
+field the operator reads, its `rank` (a `UInt8`; higher binds tighter) and its
+`associativity`:
+
+```graph
+// { associativity: LeftAssociative, field: "add", rank: 9 }
+plus:  operators.binary["+"];
+times: operators.binary["*"].rank;  // 10: `*` binds tighter than `+`
+minus: operators.prefix["-"].field;  // "neg"
+loose: operators.binary[":"].rank;  // 1: `:` is the loosest
+```
+
+From the loosest to the tightest:
+
+| rank | operators | groups |
+| --- | --- | --- |
+| 1 | `a: b` | from the left |
+| 2 | `a \| b` | from the left |
+| 3 | `a ?? b` | from the left |
+| 4 | `a or b` | from the left |
+| 5 | `a and b` | from the left |
+| 6 | `not a` | before a value |
+| 7 | `== != < <= > >=`, `x is P`; the bounds `> 0`, `in xs` | from the left |
+| 8 | `a..b`, `a..=b`, `a..` | not repeated |
+| 9 | `+ -` | from the left |
+| 10 | `* / %` | from the left |
+| 11 | `-a` | before a value |
+| 12 | `a.b`, `xs[i]` | from the left |
+
+Parentheses only group: `(a + b) * c`. An operator before a value may stand only where
+something as tight may: `a == not b` is refused, as `not` is looser than `==`; write
+`a == (not b)`. `operators.surround` holds the brackets (`operators.surround["["].close` is
+`"]"`) and `operators.symbols` every symbol the language reads as one, the longest where
+characters could be read as several: `<=` is one symbol, not `<` then `=`.
+
+The parser is written in Rust for now, with its own copy of these tables; a test checks that
+the two agree, entry for entry.
+
 The prelude names the set of everything that has each of these fields (`Add` is
 everything with `add`), and what holds of the operators of a set of values (the whole
 numbers are a `Ring`): [Operators and their families](families.md).

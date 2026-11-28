@@ -67,10 +67,12 @@ text: on a value that might be something else, narrow it with a `match` first.
 is.
 
 Parentheses only group: `(a + b) * c`. `.` binds most tightly, then `* / %`, then
-`+ -`, then the comparisons, then `not`, `and` and `or`, then `|`, then `:`, the loosest:
-`Int: >= 0 | Str` is `Int: (>= 0 | Str)`, and a narrowed alternative takes parentheses,
-`(Int: >= 0) | Str`. Operators of the same rank group from the left: `a - b - c` is
-`(a - b) - c`, and a chain `a: b: c` narrows `a` by `b`, then by `c`.
+`+ -`, then ranges, then the comparisons, then `not`, `and`, `or` and `??`, then `|`, then
+`:`, the loosest: `Int: >= 0 | Str` is `Int: (>= 0 | Str)`, and a narrowed alternative takes
+parentheses, `(Int: >= 0) | Str`. Operators of the same rank group from the left: `a - b - c`
+is `(a - b) - c`, and a chain `a: b: c` narrows `a` by `b`, then by `c`. The prelude states
+this as data, `operators` (`operators.binary["*"].rank` is 10, `operators.binary["+"].rank`
+9): [How tightly each operator binds](../operators/README.md#how-tightly-each-operator-binds).
 
 These words belong to the language and cannot be names: `match` `for` `in` `is` `and`
 `or` `not` `export` `include` `extern` `id` `as` `fn` `any` `never` `if`

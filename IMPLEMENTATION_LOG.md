@@ -4610,3 +4610,46 @@ only where it changed.
   `tests/programs/events/alarm.graph` and `device.graph`; the programs here write `_ => None`.
   `cargo graph run` refuses `export` of a name an included file defines (`E-EXPORT`), which
   `graph!` and `lint` take, so the export is in `current.rs`. TODO.md has both.
+
+## 2026-11-28 — The prelude's operator tables; the Rust parser climbs by its own copy (branch `op-tables`)
+
+ROADMAP §5, first item (decided 2026-11-25, OPEN_QUESTIONS 84; DESIGN_TYPES §7).
+
+- **The prelude** (`graphlang.graph`, its own section before "the program"): `operators`, with
+  `binary`, `prefix` and `postfix` keyed by the operator's text, each entry an
+  `operators.Fixity: { field: Str | None, rank: UInt8, associativity }`; `surround` (each
+  opening bracket with its `close`); `symbols`, every symbol read as one token. Three new tags
+  for `associativity`: `LeftAssociative`, `RightAssociative`, `NonAssociative`. `field` is the
+  field the operator reads (`+` `add`, `<` `cmp`, `:` `both`, `|` `either`, `-x` `neg`), `None`
+  for those that read none (`and`, `or`, `not`, `is`, `in`, ranges, `.`, `[`, and `??`, which
+  narrows `otherwise`). Ranks 1 (`:`) to 12 (`.`, `[`). The choices are in DESIGN_TYPES §7.6.
+- **The parser** (`graph-syntax`): the ranks were a ladder of one Rust function per rank. They
+  are now one table, `graph_syntax::book::operators` (`BINARY`, `PREFIX`, `POSTFIX`,
+  `SURROUND`, `SYMBOLS`), and expressions are read by precedence climbing over it (`climb`,
+  `operand`, `climb_rest`, `apply_binary`). Symbols are read as the longest text of `SYMBOLS`
+  the joint punctuation spells (`sym`, `at`, `eat`), replacing the hand-written "this char, not
+  before these" checks; `at` asserts (debug) that every symbol the parser asks about is in the
+  table. What stays the parser's own: the node each operator builds, the pattern on the right
+  of `is`, a test with its subject left out, a minus sign straight before a number, and the
+  messages for `&`, `&&`, `||` and `->`.
+- **No change to what parses.** Checked by dumping the tree (spans and messages included) of
+  every `.graph` file of the repository and every graph block of the book, with the old parser
+  and the new: identical. Of 80 hand-written odd inputs, three nonsense ones now give another
+  error: `1..==2` (was `(1..) == 2`; `..=` is now one symbol, as in Rust), `x: -=3` ("found
+  `-`" for "found `=`", `-=` being one symbol), and `xs[..b || c]` (now the `||` message).
+  An operator stands only after those that bind no more tightly than it (`1.. + 2` stays
+  refused).
+- **The agreement test**: `operators_agree_with_the_parser` (graph-compiler lib,
+  `library_tests.rs`) reads the prelude's tables through the evaluator and checks them against
+  the parser's: the same number of keys in each table and each of the parser's there (so the
+  same keys), each entry's field, rank, associativity and `is operators.Fixity`, the brackets,
+  the symbols in order, and that `Fixity.rank` is exactly `UInt8`. Checked that it fails on a
+  changed rank, a missing entry and an extra symbol.
+- **The book**: Operators, "How tightly each operator binds" (the table, reading
+  `operators.binary["+"]`); Getting started, Patterns, says where the order is stated (and now
+  names ranges and `??`). New book test `s9_operator_tables`; the frozen-names list has
+  `operators` and the three tags.
+- The prelude's other sections were left as they are: `cargo graph fmt` on the whole file
+  would rewrite most of it, so only the new section was laid out with it.
+
+Tests run: graph-syntax (all), graph-compiler lib and `sections`, graph `book_examples`.

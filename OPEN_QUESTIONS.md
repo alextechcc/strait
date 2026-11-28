@@ -4294,7 +4294,7 @@ is not known or a `Square`: a `match` whose first arm is `Circle` then waits for
 that arrives while the program runs, where a value Rust gives is one or the other by its
 type.
 
-## 84. The operator table as data: a prelude struct the parser reads?
+## 84. The operator table as data: a prelude struct the parser reads? (decided 2026-11-25: option 2, with the Rust parser kept and checked against the tables; built 2026-11-28)
 
 **What it is.** `a + b` is short for narrowing `add`, `a * b` for `mul` (the decision
 above, and [Operators](book/src/operators/README.md)). Which token reads which field, how
@@ -4337,6 +4337,13 @@ operators harder to keep good.
 
 **Recommendation.** 1 for now; 2 when the prelude is read before parsing for another reason.
 Nothing waits on it.
+
+**Decided (2026-11-25), built 2026-11-28 (branch `op-tables`).** The tables are in the
+prelude, `operators` (`binary`, `prefix`, `postfix`, `surround`, `symbols`; each entry a
+`Fixity` with `field`, `rank: UInt8` and `associativity`, DESIGN_TYPES §7). Until the parser
+is written in the language (`parse.graph`), the Rust parser stays, climbing by its own copy of
+the tables (`graph_syntax::book::operators`), and a compiler test checks the two agree entry
+for entry. So no start-up order is needed yet: the prelude is not read before parsing.
 
 ## 85. May a program add operators or notation of its own?
 

@@ -1858,6 +1858,157 @@ list_moves: { cur: List, want: List, moved: match [cur, want] {
     _ => [],
 } };
 
+// ------------------------------------------------------------------ the operators' syntax
+
+// How each operator is written: which text is an operator where, how tightly it binds and
+// which way a chain of one rank groups. Today the parser (Rust, `graph-syntax`) reads its own
+// copy of these tables, and a test checks the two agree entry for entry; a parser written in
+// the language will read these (decided 2026-11-25, DESIGN_TYPES §7).
+
+/// A chain of operators of one rank groups from the left: `a - b - c` is `(a - b) - c`, and
+/// a postfix operator repeats, `a.b.c`.
+LeftAssociative: id;
+/// A prefix operator may stand before another of its rank: `not not a`, `- -x`. Its
+/// operand is read at its own rank.
+RightAssociative: id;
+/// Not repeated: `a..b..c` is refused, as is `> > 0`. A prefix operator of this kind reads
+/// its operand one rank tighter, so a bound's operand is a range: `in 0..=9`.
+NonAssociative: id;
+
+/// The operators as the parser reads them. `binary`, `prefix` and `postfix` are keyed by the
+/// operator's text, each entry a `Fixity`: the field of the values it is given that it reads
+/// (`a + b` reads `add`, `-x` reads `neg`; `None` where it reads none: `and`, `or` and `not`
+/// combine Bools, `??` narrows `otherwise`), its `rank` (higher binds tighter) and its
+/// `associativity`. `surround` is the brackets, each with what closes it, and `symbols` every
+/// symbol the lexer reads as one token, the longest one where characters could be read as
+/// several (`<=` is not `<` then `=`).
+///
+/// ```
+/// operators.binary["+"].field
+/// operators.binary["*"].rank > operators.binary["+"].rank
+/// operators.binary[":"].rank < operators.binary["|"].rank
+/// operators.prefix["-"]
+/// operators.surround["["].close
+/// ```
+operators: {
+    /// How one operator is written: the field it reads, how tightly it binds and which way
+    /// a chain of one rank groups (as Haskell's `infixl 6 +`).
+    Fixity: {
+        field:         Str | None,
+        rank:          UInt8,
+        associativity: LeftAssociative | RightAssociative | NonAssociative,
+    },
+    /// The operators written between two values, loosest first. `:` and `|` read `both` and
+    /// `either` (DESIGN_TYPES §2); a comparison reads `eq` or `cmp`; `x is P` tests `x`
+    /// against the pattern `P`; `a..b` is a range, `a..=b` one that includes its end.
+    binary: {
+        text: Fixity: entry
+        for [text, entry] in [
+            [":", { field: "both", rank: 1, associativity: LeftAssociative }],
+            ["|", { field: "either", rank: 2, associativity: LeftAssociative }],
+            ["??", { field: None, rank: 3, associativity: LeftAssociative }],
+            ["or", { field: None, rank: 4, associativity: LeftAssociative }],
+            ["and", { field: None, rank: 5, associativity: LeftAssociative }],
+            ["==", { field: "eq", rank: 7, associativity: LeftAssociative }],
+            ["!=", { field: "eq", rank: 7, associativity: LeftAssociative }],
+            ["<", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+            ["<=", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+            [">", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+            [">=", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+            ["is", { field: None, rank: 7, associativity: LeftAssociative }],
+            ["..", { field: None, rank: 8, associativity: NonAssociative }],
+            ["..=", { field: None, rank: 8, associativity: NonAssociative }],
+            ["+", { field: "add", rank: 9, associativity: LeftAssociative }],
+            ["-", { field: "sub", rank: 9, associativity: LeftAssociative }],
+            ["*", { field: "mul", rank: 10, associativity: LeftAssociative }],
+            ["/", { field: "div", rank: 10, associativity: LeftAssociative }],
+            ["%", { field: "rem", rank: 10, associativity: LeftAssociative }],
+        ]
+    },
+    /// The operators written before a value: `not`, the bounds (`> 0`, `in xs`: the set of
+    /// values the comparison is true of) and the minus sign.
+    prefix: {
+        text: Fixity: entry
+        for [text, entry] in [
+            ["not", { field: None, rank: 6, associativity: RightAssociative }],
+            ["==", { field: "eq", rank: 7, associativity: NonAssociative }],
+            ["!=", { field: "eq", rank: 7, associativity: NonAssociative }],
+            ["<", { field: "cmp", rank: 7, associativity: NonAssociative }],
+            ["<=", { field: "cmp", rank: 7, associativity: NonAssociative }],
+            [">", { field: "cmp", rank: 7, associativity: NonAssociative }],
+            [">=", { field: "cmp", rank: 7, associativity: NonAssociative }],
+            ["in", { field: None, rank: 7, associativity: NonAssociative }],
+            ["-", { field: "neg", rank: 11, associativity: RightAssociative }],
+        ]
+    },
+    /// The operators written after a value: a range with no end (`1..`), a field read
+    /// (`a.b`) and a member read (`xs[i]`, closed as `surround` says).
+    postfix: {
+        text: Fixity: entry
+        for [text, entry] in [
+            ["..", { field: None, rank: 8, associativity: NonAssociative }],
+            [".", { field: None, rank: 12, associativity: LeftAssociative }],
+            ["[", { field: None, rank: 12, associativity: LeftAssociative }],
+        ]
+    },
+    /// The brackets, each with what closes it: `( )` only groups, `[ ]` writes a list and
+    /// `{ }` a struct.
+    surround: {
+        open: { close }
+        for [open, close] in [["(", ")"], ["[", "]"], ["{", "}"]]
+    },
+    /// Every symbol the lexer reads as one token: the operators, the brackets, the fixed
+    /// punctuation, and the symbols the language has no place for, read whole so that each
+    /// is refused with what to write instead (`&`, `&&`, `||`, `->`, `+=`, …, `<<`, `>>`,
+    /// `::`).
+    symbols: [
+        // operators
+        ":",
+        "|",
+        "??",
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "..",
+        "..=",
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        ".",
+        // brackets
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        // punctuation
+        ";",
+        ",",
+        "=>",
+        "=",
+        "^",
+        // read whole only to be refused
+        "&",
+        "&&",
+        "||",
+        "->",
+        "+=",
+        "-=",
+        "*=",
+        "/=",
+        "%=",
+        "<<",
+        ">>",
+        "::",
+    ],
+};
+
 // ======================================================================== the program
 //
 // Every program is this file with the program in the middle (DESIGN_OPTIMIZER.md): the

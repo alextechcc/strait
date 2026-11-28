@@ -63,8 +63,10 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 
-- [~] The prelude's operator tables (branch `op-tables`) (`binary`, `prefix`, `postfix`, `surround`, `rank`,
-  `symbols`); the Rust parser checked against them (decided 2026-11-25).
+- [x] The prelude's operator tables (`binary`, `prefix`, `postfix`, `surround`, `rank`,
+  `symbols`); the Rust parser checked against them (decided 2026-11-25). Branch `op-tables`,
+  a076078: the parser climbs by its own copy (`graph_syntax::book::operators`), checked by
+  `operators_agree_with_the_parser`.
 - [ ] Evaluator speed: texts as `String`/`char` with views (decided E), tail steps as loops,
   regex automata stepped a char at a time. Measure lexing 60,000 chars first.
 - [ ] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
