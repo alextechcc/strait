@@ -86,8 +86,8 @@ Debounce: {
     id:      id[0],
     list:    [Event; _],
     ms:      Int64,
-    // its input: the clock's answers
-    ticks:   [Tick; _],
+    // its input: the clock's answers (a `Tick`, or the program's own kind of that name)
+    ticks:   [Event; _],
     wake:    EventMapping: { each: list, send: After: { to: clock, ms: ^ms } },
     settled: [(newest_before: { list, place: t.place }).event for t in ticks],
 };

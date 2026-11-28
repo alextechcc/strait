@@ -8,7 +8,8 @@
 // out the commands it answers (`GraphPatch.apply`) on the frame's body: the page changes
 // where it changed, a row that leaves fades out, and what was typed stays. The log (the
 // page's Graph view) is kept with the cell's result. A timer the program started (a
-// `StartTimer` to `clock`) is kept here, and sends a `Tick` back each time it fires.
+// `StartTimer` to `clock`) is kept here, and sends a `Tick` back each time it fires; an
+// `After` sends one, after its `ms`.
 (function () {
   "use strict";
   var HANDLERS = ["click", "dblclick", "input", "change", "submit", "keydown", "focusout"];
@@ -58,24 +59,52 @@
       window.GraphPatch.focusNew(doc, before);
     }
     if (window.graphPages) window.graphPages.kept(id, answer.html, answer.state, answer, frame);
+    schedule(frame, id, answer);
+  }
+  // the timers an answer asks for: stopped, started, and `After`s. With no frame (a program
+  // on events with no page, sent to from the Events pane) a timer's answers are kept as the
+  // pane keeps its own.
+  function schedule(frame, id, answer) {
     var t = answer.timers || {};
     (t.stop || []).forEach(function (k) { stopTimer(id, String(k)); });
     (t.start || []).forEach(function (s) { startTimer(frame, id, s.timer, s.every_ms); });
+    (t.after || []).forEach(function (s) { startAfter(frame, id, s.timer, s.ms); });
+  }
+  function tickAnswered(frame, id, answer) {
+    if (frame) { answered(frame, id, answer); return; }
+    if (answer.error) { console.warn("page:", answer.error); return; }
+    if (window.graphPages) window.graphPages.kept(id, answer.html, answer.state, answer);
+    schedule(null, id, answer);
+  }
+  function gone(frame) { return frame && !frame.isConnected; }
+  // an `After`: one `Tick`, `ms` from now (a later one from the same sender stops it: `stop`)
+  function startAfter(frame, id, timer, ms) {
+    var key = String(timer), all = timers[id] || (timers[id] = {});
+    if (all[key]) return;
+    all[key] = setTimeout(function () {
+      delete all[key];
+      if (gone(frame)) return;
+      var fields = new URLSearchParams();
+      fields.set("cell", id);
+      fields.set("tick", JSON.stringify(timer));
+      post(fields).then(function (answer) { tickAnswered(frame, id, answer); });
+    }, Math.max(0, ms || 0));
   }
   function startTimer(frame, id, timer, ms) {
     var key = String(timer), all = timers[id] || (timers[id] = {});
     if (all[key]) return;
     all[key] = setInterval(function () {
       // a frame no longer shown stops its timers
-      if (!frame.isConnected) { stopTimer(id, key); return; }
+      if (gone(frame)) { stopTimer(id, key); return; }
       var fields = new URLSearchParams();
       fields.set("cell", id);
       fields.set("tick", JSON.stringify(timer));
-      post(fields).then(function (answer) { answered(frame, id, answer); });
+      post(fields).then(function (answer) { tickAnswered(frame, id, answer); });
     }, Math.max(100, ms || 1000));
   }
   function stopTimer(id, key) {
     var all = timers[id];
+    // (clearInterval stops a timeout too: one list of timers)
     if (all && all[key]) { clearInterval(all[key]); delete all[key]; }
   }
   function bind(frame) {
@@ -139,5 +168,5 @@
       if (button && button.type === "submit") send(button.form, event);
     }, true);
   }
-  window.graphLive = { bind: bind, answered: answered, timers: timers };
+  window.graphLive = { bind: bind, answered: answered, schedule: schedule, timers: timers };
 })();
