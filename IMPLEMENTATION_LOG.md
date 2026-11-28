@@ -3884,3 +3884,59 @@ renamed"): `On` is `EventMapping: { each, event: each[0], send }` (named `EventM
   the rewriter agent"); `cargo check --workspace --all-targets` is clean. Before that request,
   small programs on the runtime (the timer, the alarm, a change counter, `heat` with `match
   [old, new]`) sent what the design says. The coordinator runs the suites after the merge.
+
+## 2026-11-28 — The kept program's cost: what changes each round (branch `ev2-cost`)
+
+The keyed list on the page (`page_events.rs`) cost 1 million steps a request and 20 million
+(`E-TOO-BIG`) at its first `Add` in the kept program. Counting the fields worked out and the
+twins' keys in one request (`GRAPH_BUDGET_REPORT`, a counter of fields by literal) showed
+`esc: { of: "li" }` made 438 times with 438 new keys, each holding the value of `replace`:
+**`replace` was worked out again every round.** Why: `split_from`'s `{ cs, bs, at: …, start }`
+is `start: ^start` (its own field), and the names a definition mentions (`strict.rs`,
+`free_in`) counted every `^name` as a mention, so `split_from` "read" the topic `start`;
+`split`, `replace`, `esc`, `Html`, every element and `Component` followed. A twin's key then
+held the round's values of those names, so nothing on the page was the twin of the round
+before. Fixes, all in the evaluator's general rules (no name, no html):
+
+- **`^name`** (`strict.rs`): a mention only when fewer scopes inside the statement make
+  `name` than it skips (the names around a place are counted per scope).
+- **Scope** (`vol.rs`): a library definition sees library names alone (`Recurrence`'s `s`,
+  `holds`' `a` are no html elements); a literal of the program sees the program's name before
+  the library's of the same spelling (the file's `Add` event, not the prelude's `Add` set,
+  whose key-less value made every literal mentioning `Add` key-less); the library's `main`
+  (its braces read in the program) sees the program's names.
+- **Things** (`vol.rs`): the seeds of what is worked out again are the statements that write
+  an `id` (and are narrowed by none), not every statement: `Shown`, `Path`, the elements
+  are definitions.
+- With the page no longer made new each round, three holes the old over-counting had hidden:
+  a struct with no key (`VKey::Shape`) now holds the values of the names of its round its
+  literals mention (a topic by its length), so `EventOnChange`'s definition is another value
+  when `runs` grew and the parts holding its values are made again; `same_kept` tells no two
+  structs of a literal of its round apart (walks are reused by it); and a twin found from an
+  earlier round is the value only when every struct its fields hold whose own work read the
+  log is unchanged (`held_still`: a list's rows, things whose inputs grew, held by a thing
+  whose input did not — `events.rs` case 8). A `Recurrence`'s past is kept under the value it
+  stands for among the twins, settled first (case 10's timer).
+- A member of a list needed whole is not looked for among the twins (`value_state`): its key
+  works out its given fields, dearer than its state (a `Recurrence`'s `history`, each round).
+
+**Measured** (before the merge of events-v2's renamed pieces):
+
+| | before | after |
+| --- | --- | --- |
+| keyed list on the page, a request (debug) | 1.0 M steps, the first `Add` past 20 M | 22 000–900 000 (growing with the runs) |
+| `06_rows`, 6 `Add`s (`cargo graph run`, release) | 59.8 s, `E-TOO-BIG` from the 4th | 5.8 s |
+| sensor, 40 windows (release) | 1.76 s | 1.51 s (same output) |
+| thermostat, 12 readings (release) | — | 7.4 s (15.9 s without the `value_state` change) |
+| thermostat, 200 readings | out of 3 GB | out of 3 GB |
+| graph-compiler sections (debug, 2 threads) | 5.5 s | 5.6 s |
+
+Tests: page_events' keyed list, kept_agrees' page and todos cases (its events rekeyed to the
+`Add` places, 9 and 14) and `events_6_rows_of_their_own` un-ignored and passing; the fast tier
+green before the merge; `events.mjs` passes; `event_examples.mjs` 47 checks pass, 3 fail
+(TODO.md). **After merging events-v2** (the renamed pieces, merged untested): the failures are
+events-v2's own (the same tests fail there: case 11, `run`'s three, the state chapter, …),
+and the keyed list and todos case fail with them (TODO.md).
+
+**Left**: a `Recurrence`'s `history` is needed whole at each `history[1]`, each copy checked
+field by field, so a page's request grows with its runs (TODO.md).

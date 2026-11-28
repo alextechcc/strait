@@ -453,6 +453,10 @@ pub struct StructV {
     pub state_read_log: Cell<bool>,
     /// The fields whose own work read the event runtime's log itself (`vol.rs`, `twin_still`).
     pub root_fields: RefCell<Option<Box<Vec<String>>>>,
+    /// The round of the event runtime's log it was kept for its twins in, and the last round
+    /// it was found to be the value still (`vol.rs`, `twin_still`).
+    pub kept_round: Cell<u64>,
+    pub still_round: Cell<u64>,
 }
 
 /// A place in the program, the root of the ids made there (book, "Identity"): one per
@@ -584,6 +588,8 @@ impl StructV {
             read_log: RefCell::new(None),
             state_read_log: Cell::new(false),
             root_fields: RefCell::new(None),
+            kept_round: Cell::new(0),
+            still_round: Cell::new(0),
         });
         let n = made.1.get();
         made.1.set(n + 1);

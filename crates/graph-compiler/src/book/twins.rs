@@ -173,6 +173,7 @@ impl Ev {
             }
             // (no longer the value: the one made now takes its place)
         }
+        sv.kept_round.set(self.vol.round);
         let held = if key.values.iter().any(VKey::by_address) {
             Held::Weakly(Rc::downgrade(&sv))
         } else {
@@ -200,7 +201,10 @@ impl Ev {
                 } => {
                     if !self.mentions_place(lit, env) {
                         parts.push(Part::Def(lit.key, skip.iter().cloned().collect(), *copied));
-                        for &i in self.reset_mentioned(lit, skip).iter() {
+                        // (a topic it reads is not part of the key: a value found by it in a
+                        // later round has what it read of the topic worked out again,
+                        // `vol.rs`, `twin_still`)
+                        for &i in self.reset_mentioned(lit, skip, env).iter() {
                             if self.vol.roots.binary_search(&i).is_err() {
                                 names.push(i);
                             }
@@ -274,9 +278,10 @@ impl Ev {
         names.sort_unstable();
         names.dedup();
         for i in names {
+            let vk = self.name_key(i, span)?;
             let v = self.name_value(i).ok()?;
             let k = values.len();
-            values.push(self.value_key(&v, span)?);
+            values.push(vk);
             keep.push(v);
             parts.push(Part::Name(i, k));
         }
@@ -284,15 +289,41 @@ impl Ev {
         Some((SKey { parts, values }, keep))
     }
 
-    /// A struct with no key as a key: what it is made of (`VKey::Shape`).
+    /// A struct with no key as a key: what it is made of (`VKey::Shape`): its literals and
+    /// the scopes they are seen from, the values it was given, and the values of the names
+    /// worked out again each round that its literals mention (a definition that mentions
+    /// `runs`, `Watch`, is another value when `runs` grew). Worked out once a round for each
+    /// struct; a struct met again while its key is being made (a definition that mentions
+    /// itself) is known by its address.
     fn shape_key(&mut self, s: &Rc<StructV>, span: Span) -> Option<VKey> {
+        let at = Rc::as_ptr(s) as usize;
+        if let Some(k) = self.vol.shapes.get(&at) {
+            return k.clone().or(Some(VKey::Struct(at)));
+        }
+        self.vol.shapes.insert(at, None);
+        let k = self.shape_key_now(s, span);
+        match &k {
+            Some(k) => {
+                self.vol.shapes.insert(at, Some(k.clone()));
+                self.vol.shaped.push(s.clone());
+            }
+            None => {
+                self.vol.shapes.remove(&at);
+            }
+        }
+        k
+    }
+
+    fn shape_key_now(&mut self, s: &Rc<StructV>, span: Span) -> Option<VKey> {
         let mut lits = Vec::new();
         let mut given = Vec::new();
         let mut other = Vec::new();
+        let mut names: Vec<usize> = Vec::new();
         for p in &s.pieces {
             match p {
                 Piece::Lit { lit, skip, env, copied, .. } => {
-                    lits.push((lit.key, Rc::as_ptr(env) as usize, *copied, skip.iter().cloned().collect()))
+                    lits.push((lit.key, Rc::as_ptr(env) as usize, *copied, skip.iter().cloned().collect()));
+                    names.extend(self.reset_mentioned(lit, skip, env).iter());
                 }
                 Piece::Given { name, val } => {
                     self.key_depth += 1;
@@ -304,7 +335,28 @@ impl Ev {
                 Piece::Rule(r) => other.push(format!("rule {:p}", Rc::as_ptr(r))),
             }
         }
+        names.sort_unstable();
+        names.dedup();
+        for i in names {
+            let k = self.name_key(i, span)?;
+            given.push((format!("\u{0}name {i}"), k));
+        }
         Some(VKey::Shape(lits, given, other))
+    }
+
+    /// The value of the name `i` (one worked out again each round) as a key. (A topic only
+    /// grows, the runtime putting each event first: its length tells its values apart.)
+    fn name_key(&mut self, i: usize, span: Span) -> Option<VKey> {
+        let v = self.name_value(i).ok()?;
+        match &v {
+            V::List(l) if self.vol.roots.binary_search(&i).is_ok() => Some(VKey::Num(BigRational::from_integer(l.items.len().into()))),
+            _ => {
+                self.key_depth += 1;
+                let k = self.value_key(&v, span);
+                self.key_depth -= 1;
+                k
+            }
+        }
     }
 
     /// A value as a key, or `None` when it has none (a value not known when compiling, a
