@@ -167,8 +167,22 @@ impl Ev {
             return Ok(None);
         }
         for kind in ["Within", "Congruent"] {
-            let Some(def) = self.lib_def(kind)? else { continue };
-            if !self.same_field_definition(v, &def, "has", span)? {
+            let Some(V::Struct(def)) = self.lib_def(kind)? else { continue };
+            // its `has` is the one the prelude's definition writes: the definition's pieces
+            // are among its own, and no other piece of it writes `has`
+            let own = def.lit_keys();
+            let keys = sv.lit_keys();
+            if own.is_empty() || !own.iter().all(|k| keys.contains(k)) {
+                continue;
+            }
+            let other_has = sv.pieces.iter().any(|p| match p {
+                Piece::Lit { lit, skip, .. } => {
+                    lit.written.contains("has") && !skip.contains("has") && !own.contains(&lit.key)
+                }
+                Piece::Given { name, .. } | Piece::Provided { name, .. } => name == "has",
+                Piece::Rule(_) => false,
+            });
+            if other_has {
                 continue;
             }
             self.lenient += 1;

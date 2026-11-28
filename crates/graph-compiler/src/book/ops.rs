@@ -616,6 +616,12 @@ impl Ev {
     pub fn logic(&mut self, op: ast::BinOp, a: V, b: V, span: Span) -> R<V> {
         let a = self.need(a, span)?;
         let b = self.need(b, span)?;
+        // what a field is said to be, a `match` standing for `_` there (`declare`): so is
+        // `and` or `or` of it
+        let anything = |v: &V| matches!(v, V::Any) || matches!(v, V::Res(_, s) if matches!(**s, V::Any));
+        if self.declare > 0 && (anything(&a) || anything(&b)) {
+            return Ok(V::Any);
+        }
         match (&a, &b) {
             (V::Never, _) | (_, V::Never) => return Ok(V::Never),
             (V::Guarded(c, x), _) => {
@@ -636,7 +642,7 @@ impl Ev {
         };
         // a set of Bools (`true | false`, what a test of a set gives): each member with the
         // other side, together
-        for (i, side) in [&a, &b].into_iter().enumerate() {
+        for (i, side) in [&a, &b].into_iter().enumerate().filter(|_| self.declare == 0) {
             if let V::Union(xs) = side {
                 if xs.iter().all(|x| is_bool(self, x)) {
                     let xs = xs.clone();
@@ -669,6 +675,20 @@ impl Ev {
 
     pub fn not(&mut self, a: V, span: Span) -> R<V> {
         let a = self.need(a, span)?;
+        // what a field is said to be (`declare`, a `match` standing for `_`): so is `not` of it
+        if self.declare > 0 && (matches!(a, V::Any) || matches!(&a, V::Res(_, s) if matches!(**s, V::Any))) {
+            return Ok(V::Any);
+        }
+        if let (V::Union(xs), 0) = (&a, self.declare) {
+            if xs.iter().all(|x| x.bool_val().is_some()) {
+                let xs = xs.clone();
+                let mut out = Vec::new();
+                for x in xs.iter() {
+                    out.push(self.not(x.clone(), span)?);
+                }
+                return Ok(V::union(out));
+            }
+        }
         match &a {
             V::Never => return Ok(V::Never),
             V::Guarded(c, x) => {

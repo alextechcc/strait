@@ -1858,8 +1858,13 @@ impl Ev {
             let pieces_of_both = m.pieces[mid.min(m.pieces.len())..]
                 .iter()
                 .all(|p| !matches!(p, Piece::Lit { lit, .. } if !theirs.contains(&lit.key)));
+            // (two sets that stand for a set meet as sets, `setkinds.rs`: neither narrows the
+            // other as data)
+            let two_sets = super::setkinds::stands_for_a_set(&V::Struct(sa.clone()))
+                && super::setkinds::stands_for_a_set(&V::Struct(sb.clone()));
             let fresh = m.pieces.len() > mid
                 && pieces_of_both
+                && !two_sets
                 && m.memo.borrow().is_empty()
                 && Rc::strong_count(m) == 1;
             if fresh {

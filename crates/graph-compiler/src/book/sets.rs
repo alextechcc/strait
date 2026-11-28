@@ -267,6 +267,8 @@ fn kmask(v: &V) -> u16 {
             }
         }
         V::Res(_, s) => kmask(s),
+        // a struct that stands for a set (writes `has`) holds what its `has` lets in, too
+        V::Struct(_) if super::setkinds::stands_for_a_set(v) => M_ALL,
         V::Struct(_) => M_STRUCT,
         // a struct pattern that names only `first`, `rest` and `len` may be a list (a list is
         // a struct, section 4)
@@ -702,6 +704,18 @@ impl Ev {
                 // `both` answers for are what is in both, in the canonical form; else field
                 // by field
                 let (va, vb) = (Struct(a.clone()), Struct(b.clone()));
+                // a type that stands for a set, with a set made from it (narrowed or copied:
+                // `Congruent` given a value of it): that set, as it is
+                for (x, y, vy) in [(&a, &b, &vb), (&b, &a, &va)] {
+                    let (kx, ky) = (x.lit_keys(), y.lit_keys());
+                    if super::setkinds::stands_for_a_set(&Struct(x.clone()))
+                        && !kx.is_empty()
+                        && kx.iter().all(|k| ky.contains(k))
+                        && kx.len() < ky.len()
+                    {
+                        return Ok(vy.clone());
+                    }
+                }
                 if let Some(r) = self.own_answer(&va, &vb, "both", span)? {
                     return Ok(r);
                 }
@@ -887,6 +901,22 @@ impl Ev {
             (_, Union(_)) => return self.meet_sets(b, a, span),
             _ => {}
         }
+        // sets kept apart, one a struct that stands for a set (`setkinds.rs`), with a struct:
+        // the two structs met, and what that gives met with the others (`Int: Within: { lo:
+        // 0, hi: 9 }`)
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if let (Inter(ps), Struct(_)) = (x, y) {
+                if let Some(i) = ps.iter().position(super::setkinds::stands_for_a_set) {
+                    let mut acc = self.meet(ps[i].clone(), y.clone(), span)?;
+                    for (j, p) in ps.iter().enumerate() {
+                        if j != i {
+                            acc = self.meet(p.clone(), acc, span)?;
+                        }
+                    }
+                    return Ok(acc);
+                }
+            }
+        }
         // two sets of exact numbers: the canonical form of what is in both (`numset.rs`)
         if let Some((x, y)) = exact_pair(&a, &b) {
             if let Some(m) = x.meet(&y) {
@@ -940,21 +970,6 @@ impl Ev {
             if let List(shape) = y {
                 if let Some(r) = self.meet_listset_shape(x, shape, span)? {
                     return Ok(r);
-                }
-            }
-        }
-        // sets kept apart, one a struct, with a struct: the two structs met, and what that
-        // gives met with the others (`Int: Within: { lo: 0, hi: 9 }`)
-        for (x, y) in [(&a, &b), (&b, &a)] {
-            if let (Inter(ps), Struct(_)) = (x, y) {
-                if let Some(i) = ps.iter().position(|p| matches!(p, Struct(_))) {
-                    let mut acc = self.meet(ps[i].clone(), y.clone(), span)?;
-                    for (j, p) in ps.iter().enumerate() {
-                        if j != i {
-                            acc = self.meet(p.clone(), acc, span)?;
-                        }
-                    }
-                    return Ok(acc);
                 }
             }
         }
@@ -1133,7 +1148,9 @@ impl Ev {
                 Struct(a) => {
                     let V::Struct(b) = s else { unreachable!() };
                     let f = self.fits_struct(a, b, span)?;
-                    if f != Fit::No {
+                    // (a struct that stands for a set is a set, not a value its `has` asks
+                    // about)
+                    if f != Fit::No || super::setkinds::stands_for_a_set(v) {
                         return Ok(f);
                     }
                     return self.fits_has(v, s, span);
@@ -2150,6 +2167,9 @@ pub fn exact_part(v: &V) -> Option<NumSet> {
             }
             Some(acc)
         }
+        // a struct that stands for a set (writes `has`) may hold numbers: worked out by the
+        // evaluator (`setkinds.rs`)
+        V::Struct(_) if super::setkinds::stands_for_a_set(v) => None,
         V::Struct(_) | V::List(_) | V::Rec(_) | V::Regex(_) | V::Map(_) | V::Seq(_)
         | V::ListSet(_) | V::Gen(..) => Some(NumSet::empty()),
         V::Listed(l) => exact_part(&l.members),
