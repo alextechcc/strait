@@ -655,6 +655,31 @@ struct MapP<'a> {
     near: Option<Rc<Obj<'a>>>,
 }
 
+/// A rate written on an `EventMapping` (`quiet`, `at_most`, `in_groups_of`: the library's
+/// `rates`, read as it reads them: the fields written), lowered to plain state.
+#[derive(Clone)]
+enum RateKind<'a> {
+    /// `quiet: ms`: the newest event waiting (`<name>_waiting: Option<E>`), an `After` per
+    /// event, and the clock's `Tick` an `In` variant of its own.
+    Quiet(V<'a>),
+    /// `at_most: ms`: the time of the newest event that passed (`<name>_last: Option<i64>`).
+    AtMost(V<'a>),
+    /// `in_groups_of: n`: the group so far in a fixed buffer (`<name>: [E; N]`) and its length.
+    Groups(usize),
+}
+
+/// The state of one rate.
+struct RateSt<'a> {
+    /// The mapping's name (`search`), which its state and its `In` variant are named for.
+    name: String,
+    kind: RateKind<'a>,
+    /// The input it is the arm of, and the type of its members.
+    input: usize,
+    ty: Ty,
+    near: Option<Rc<Obj<'a>>>,
+    obj: Rc<Obj<'a>>,
+}
+
 /// A generated `enum` of some kinds (`CounterEvent`, `Event`).
 struct KindEnum {
     name: String,
@@ -730,6 +755,11 @@ struct L<'a> {
     depth: Cell<usize>,
     /// How often an input has been read: a value that fails before reading one reads none.
     touched: Cell<usize>,
+    /// The rates of the `EventMapping`s, by mapping.
+    rates: RefCell<Vec<RateSt<'a>>>,
+    /// While a mapping with a rate sends: the mapping and the events it answers (`events`,
+    /// newest first; `event` the first).
+    answering: RefCell<Vec<(usize, V<'a>)>>,
 }
 
 /// The `App` of a program on events, or `None` when the program has no input.
@@ -815,6 +845,8 @@ impl<'a> L<'a> {
             naming: RefCell::new(Vec::new()),
             depth: Cell::new(0),
             touched: Cell::new(0),
+            rates: RefCell::new(Vec::new()),
+            answering: RefCell::new(Vec::new()),
         };
         // the inputs: the program's things' lists of events nothing gives, then the topics
         for (name, _) in l.roots.clone() {
@@ -967,6 +999,11 @@ impl<'a> L<'a> {
         if let Some(v) = o.memo.borrow().get(name) {
             return Ok(v.clone());
         }
+        // what an `EventMapping` answers with, as the library works it out from its rate
+        // (`rates`, `rate`, `heard`): the events of the run it sends in
+        if o.lits().any(|l| l == self.m.lit_map) && matches!(name, "event" | "events" | "rates" | "rate" | "heard") {
+            return self.mapping_field(o, name);
+        }
         // a `Recurrence`' history: the value after each step, kept as the fold needs it
         if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
             return Ok(V::History(o.clone()));
@@ -1008,6 +1045,49 @@ impl<'a> L<'a> {
             return v.map(|v| self.named_number(o, name, v));
         }
         v
+    }
+
+    /// The rate written on an `EventMapping`, if any: the library's `rates`, a list of the one
+    /// value written of `quiet`, `at_most`, `in_groups_of`.
+    fn rate_of(&self, o: &Rc<Obj<'a>>) -> R<Option<RateKind<'a>>> {
+        let written: Vec<&str> = ["quiet", "at_most", "in_groups_of"].into_iter().filter(|f| matches!(o.entry(f), Some((_, _, false)))).collect();
+        match written.as_slice() {
+            [] => Ok(None),
+            ["quiet"] => Ok(Some(RateKind::Quiet(self.field(o, "quiet")?))),
+            ["at_most"] => Ok(Some(RateKind::AtMost(self.field(o, "at_most")?))),
+            ["in_groups_of"] => match self.field(o, "in_groups_of")? {
+                V::Int(n, _) if (1..=4096).contains(&n) => Ok(Some(RateKind::Groups(n as usize))),
+                _ => not_built("a group whose size is not known when compiling"),
+            },
+            _ => Err(Error::new("E-MATCH", sp(), format!("`{}` has more than one rate (`{}`): one a piece", o.path.join("."), written.join("`, `")))),
+        }
+    }
+
+    /// `event` and `events` of an `EventMapping`: with no rate, the event handed in (`each[0]`);
+    /// with one, what the rate answers with (set while it sends).
+    fn mapping_field(&self, o: &Rc<Obj<'a>>, name: &str) -> R<V<'a>> {
+        let answering = self.answering.borrow().iter().rev().find(|(k, _)| *k == Rc::as_ptr(o) as usize).map(|(_, v)| v.clone());
+        let events = match answering {
+            Some(v) => v,
+            None => {
+                if self.rate_of(o)?.is_some() {
+                    return not_built(format!("`{name}` of a mapping with a rate read where it does not send"));
+                }
+                if !matches!(name, "event" | "events") {
+                    return not_built(format!("the field `{name}` of a mapping read"));
+                }
+                let each = self.field(o, "each")?;
+                match self.index(each, V::Int(0, None))? {
+                    V::NoneV => V::List(Rc::new(Vec::new())),
+                    e => V::List(Rc::new(vec![e])),
+                }
+            }
+        };
+        match name {
+            "events" => Ok(events),
+            "event" => self.index(events, V::Int(0, None)),
+            _ => not_built(format!("the field `{name}` of a mapping read")),
+        }
     }
 
     fn input_of(&self, o: &Rc<Obj<'a>>, field: &str) -> Option<usize> {
@@ -2806,10 +2886,132 @@ impl<'a> L<'a> {
             self.update(k, &ev, code)?;
         }
         for (o, near) in self.ons_of(i)? {
-            let send = self.at(Moment::Arm { input: i, ev: ev.clone() }, || self.field(&o, "send"))?;
-            self.emit(send, &near, code)?;
+            match self.rate_of(&o)? {
+                None => {
+                    let send = self.at(Moment::Arm { input: i, ev: ev.clone() }, || self.field(&o, "send"))?;
+                    self.emit(send, &near, code)?;
+                }
+                Some(kind) => self.rated(&o, near, kind, i, &ev, code)?,
+            }
         }
         Ok(())
+    }
+
+    /// The state of a rate, registered once.
+    fn rate_state(&self, o: &Rc<Obj<'a>>, near: Option<Rc<Obj<'a>>>, kind: RateKind<'a>, i: usize) -> R<(String, Ty)> {
+        if self.statics_on() {
+            return not_built("a rate while the app is made");
+        }
+        let ty = self.member_ty(i)?;
+        let name = o.name();
+        if name.is_empty() {
+            return not_built("a mapping with a rate that the program does not name");
+        }
+        let mut rs = self.rates.borrow_mut();
+        if !rs.iter().any(|r| Rc::ptr_eq(&r.obj, o)) {
+            rs.push(RateSt { name: name.clone(), kind, input: i, ty: ty.clone(), near, obj: o.clone() });
+        }
+        Ok((name, ty))
+    }
+
+    /// The `const` a group's size is (a `usize`, the length of its buffer): `IN_GROUPS_OF`, or
+    /// named for the mapping when the program has more than one group.
+    fn group_const(&self, name: &str) -> Ident {
+        let groups: Vec<String> = self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Groups(_))).map(|r| r.name.clone()).collect();
+        if groups.first().is_some_and(|g| g == name) {
+            format_ident!("IN_GROUPS_OF")
+        } else {
+            format_ident!("{}_IN_GROUPS_OF", name.to_uppercase())
+        }
+    }
+
+    /// The arm of the clock's `Tick` for a mapping with `quiet`: the event that waited is sent,
+    /// once.
+    fn quiet_arm(&self, r: usize) -> R<(TokenStream, Vec<TokenStream>)> {
+        let (name, ty, input, near, o) = {
+            let rs = self.rates.borrow();
+            (rs[r].name.clone(), rs[r].ty.clone(), rs[r].input, rs[r].near.clone(), rs[r].obj.clone())
+        };
+        let var = self.inputs.borrow()[input].var.borrow().clone().unwrap_or_else(|| "e".into());
+        let vid = ident(&var);
+        let w = format_ident!("{}_waiting", name);
+        let v = format_ident!("{}", camel(&name));
+        self.assigned.borrow_mut().clear();
+        self.prelude.borrow_mut().clear();
+        self.owned.set(true);
+        let mut sub = Vec::new();
+        let ev = V::Rust(Rc::new(RV { ts: quote!(#vid), ty, place: true, ev: true, by_ref: false }));
+        let r = self.send_with(&o, &near, V::List(Rc::new(vec![ev])), Moment::Now, &mut sub);
+        self.owned.set(false);
+        r?;
+        let body = self.with_prelude(vec![quote! {
+            if let Some(#vid) = self.#w.take() {
+                #(#sub)*
+            }
+        }]);
+        Ok((quote!(In::#v), body))
+    }
+
+    /// What `send` of mapping `o` sends, worked out with `events` the events it answers.
+    fn send_with(&self, o: &Rc<Obj<'a>>, near: &Option<Rc<Obj<'a>>>, events: V<'a>, at: Moment<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        self.answering.borrow_mut().push((Rc::as_ptr(o) as usize, events));
+        let send = self.at(at, || self.field(o, "send"));
+        self.answering.borrow_mut().pop();
+        self.emit(send?, near, code)
+    }
+
+    /// An event arrives in input `i`, which mapping `o` with a rate answers: its state is
+    /// updated, and it sends when the rate lets an event through.
+    fn rated(&self, o: &Rc<Obj<'a>>, near: Option<Rc<Obj<'a>>>, kind: RateKind<'a>, i: usize, ev: &V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        let (name, ty) = self.rate_state(o, near.clone(), kind.clone(), i)?;
+        let at = Moment::Arm { input: i, ev: ev.clone() };
+        match kind {
+            RateKind::Quiet(ms) => {
+                let w = format_ident!("{}_waiting", name);
+                let x = self.to_rust(ev, &ty)?;
+                code.push(quote!(self.#w = Some(#x);));
+                let Some(&after) = self.m.kind_of.get("After") else { return not_built("`quiet` with no `After` in the library") };
+                let e = EvV { kind: after, fields: vec![("ms".into(), ms)], whole: None, to: None };
+                self.out_push(&V::Event(Rc::new(e)), None, None, code)
+            }
+            RateKind::AtMost(ms) => {
+                let last = format_ident!("{}_last", name);
+                let t = self.get_field(ev.clone(), "time_ms")?;
+                let t = self.to_rust(&t, &Ty::I64)?;
+                let ms = self.to_rust(&ms, &Ty::I64)?;
+                let mut sub = Vec::new();
+                sub.push(quote!(self.#last = Some(#t);));
+                self.send_with(o, &near, V::List(Rc::new(vec![ev.clone()])), at, &mut sub)?;
+                code.push(quote! {
+                    if self.#last.is_none_or(|t| #t - t >= #ms) {
+                        #(#sub)*
+                    }
+                });
+                Ok(())
+            }
+            RateKind::Groups(n) => {
+                let buf = format_ident!("{}", name);
+                let len = format_ident!("{}_len", name);
+                let c = self.group_const(&name);
+                let x = self.to_rust(ev, &ty)?;
+                // the group, newest first: the buffer from its end
+                let group: Vec<V<'a>> = (0..n).rev().map(|k| {
+                    let k = Literal::usize_unsuffixed(k);
+                    V::place(quote!(self.#buf[#k]), ty.clone())
+                }).collect();
+                let mut sub = Vec::new();
+                sub.push(quote!(self.#len = 0;));
+                self.send_with(o, &near, V::List(Rc::new(group)), at, &mut sub)?;
+                code.push(quote! {
+                    self.#buf[self.#len] = #x;
+                    self.#len += 1;
+                    if self.#len == #c {
+                        #(#sub)*
+                    }
+                });
+                Ok(())
+            }
+        }
     }
 
     /// The new value of kept value `k` as `ev` arrives.
@@ -3272,6 +3474,11 @@ impl<'a> L<'a> {
         Ok(())
     }
 
+    /// The rates with `quiet`, each with an arm of its own (the clock's `Tick`).
+    fn quiet_rates(&self) -> Vec<usize> {
+        self.rates.borrow().iter().enumerate().filter(|(_, r)| matches!(r.kind, RateKind::Quiet(_))).map(|(n, _)| n).collect()
+    }
+
     fn lower(&self) -> R<TokenStream> {
         let ins: Vec<usize> = (0..self.inputs.borrow().len()).filter(|&i| !self.inputs.borrow()[i].runtime).collect();
         // what the arms and the looks keep and send, found by writing them
@@ -3279,6 +3486,9 @@ impl<'a> L<'a> {
             let n = (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len());
             for &i in &ins {
                 self.arm(i)?;
+            }
+            for r in self.quiet_rates() {
+                self.quiet_arm(r)?;
             }
             self.looks()?;
             if (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len()) == n {
@@ -3295,6 +3505,9 @@ impl<'a> L<'a> {
         let mut arms = Vec::new();
         for &i in &ins {
             arms.push(self.arm(i)?);
+        }
+        for r in self.quiet_rates() {
+            arms.push(self.quiet_arm(r)?);
         }
         let looks = self.looks()?;
         self.write(arms, looks, first)
@@ -3364,8 +3577,45 @@ impl<'a> L<'a> {
             };
             inits.push(quote!(#id: #x));
         }
-        let places = false;
-        let _ = places;
+        // the rates' state
+        let mut rate_copy = true;
+        let mut rate_eq = true;
+        let mut buffered: BTreeSet<usize> = BTreeSet::new();
+        for r in self.rates.borrow().iter() {
+            let t = self.rust_ty(&r.ty);
+            rate_eq &= self.eq(&r.ty);
+            match &r.kind {
+                RateKind::Quiet(_) => {
+                    let id = format_ident!("{}_waiting", r.name);
+                    let d = format!("`{}`: the newest event, waiting for the list to be quiet.", r.name);
+                    rate_copy &= self.copy(&r.ty);
+                    fields.push(quote!(#[doc = #d] #id: Option<#t>,));
+                    inits.push(quote!(#id: None));
+                }
+                RateKind::AtMost(_) => {
+                    let id = format_ident!("{}_last", r.name);
+                    let d = format!("`{}`: the time of the newest event that passed.", r.name);
+                    fields.push(quote!(#[doc = #d] #id: Option<i64>,));
+                    inits.push(quote!(#id: None));
+                }
+                RateKind::Groups(n) => {
+                    let id = format_ident!("{}", r.name);
+                    let len = format_ident!("{}_len", r.name);
+                    let c = self.group_const(&r.name);
+                    let nl = Literal::usize_unsuffixed(*n);
+                    let doc = format!("`{}.in_groups_of`.", r.name);
+                    items.push(quote!(#[doc = #doc] const #c: usize = #nl;));
+                    let d = format!("`{}`: the group so far, oldest first, and how many it holds.", r.name);
+                    rate_copy &= self.copy(&r.ty);
+                    fields.push(quote!(#[doc = #d] #id: [#t; #c], #len: usize,));
+                    inits.push(quote!(#id: Default::default()));
+                    inits.push(quote!(#len: 0));
+                    if let Ty::Kind(k) = &r.ty {
+                        buffered.insert(*k);
+                    }
+                }
+            }
+        }
         // the constants
         let consts = self.consts.borrow().clone();
         for (c, t, v, d) in &consts {
@@ -3424,7 +3674,7 @@ impl<'a> L<'a> {
                 let id = ident(f);
                 fs.push(quote!(pub #id: #rt,));
             }
-            let d = self.derives(copy, eq, false);
+            let d = self.derives(copy, eq, buffered.contains(&k));
             let text = format!("`{}`.", kd.name);
             items.push(quote!(#[doc = #text] #d pub struct #n { #(#fs)* }));
         }
@@ -3468,6 +3718,11 @@ impl<'a> L<'a> {
                 }
             });
         }
+        for r in self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Quiet(_))) {
+            let v = format_ident!("{}", camel(&r.name));
+            let d = format!("The clock's `Tick`, answering `{}`'s `After`.", r.name);
+            in_vs.push(quote!(#[doc = #d] #v,));
+        }
         let d = self.derives(in_copy, in_eq, false);
         items.push(quote!(#[doc = "An event handed in: one variant per input of the program."] #d pub enum In { #(#in_vs)* }));
         // `Out`
@@ -3501,7 +3756,7 @@ impl<'a> L<'a> {
         let d = self.derives(out_copy, out_eq, false);
         items.push(quote!(#[doc = "An event the program sends to the outside world."] #d pub enum Out { #(#out_vs)* }));
         // `App`
-        let (mut copy, mut eq) = (true, true);
+        let (mut copy, mut eq) = (rate_copy, rate_eq);
         for &k in &stored {
             let t = self.kept.borrow()[k].ty.clone();
             copy &= self.copy(&t);

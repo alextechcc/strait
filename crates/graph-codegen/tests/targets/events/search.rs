@@ -49,12 +49,12 @@ batched: EventMapping: { each: readings, in_groups_of: 3, send: match events {
 } };
 "#;
 
+/// `batched.in_groups_of`.
+const IN_GROUPS_OF: usize = 3;
 /// `search.quiet`.
 const QUIET: i64 = 300;
 /// `follow.at_most`.
 const AT_MOST: i64 = 50;
-/// `batched.in_groups_of`.
-const IN_GROUPS_OF: usize = 3;
 
 /// `Typed`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -94,9 +94,9 @@ pub enum In {
 pub enum Out {
     /// `After: { to: clock, ms }`, from `search`.
     After { ms: i64 },
-    Query { text: String },
     Point { x: i32, y: i32 },
     Total { celsius: i64 },
+    Query { text: String },
 }
 
 /// The program running.
@@ -122,27 +122,27 @@ impl App {
     pub fn handle(&mut self, event: In) -> Vec<Out> {
         let mut out = Vec::new();
         match event {
-            In::Typed(t) => {
-                self.search_waiting = Some(t);
+            In::Typed(e) => {
+                self.search_waiting = Some(e);
                 out.push(Out::After { ms: QUIET });
             }
-            In::Search => {
-                if let Some(t) = self.search_waiting.take() {
-                    out.push(Out::Query { text: t.text });
+            In::Pointer(e) => {
+                if self.follow_last.is_none_or(|t| e.time_ms - t >= AT_MOST) {
+                    self.follow_last = Some(e.time_ms);
+                    out.push(Out::Point { x: e.x, y: e.y });
                 }
             }
-            In::Pointer(m) => {
-                if self.follow_last.is_none_or(|t| m.time_ms - t >= AT_MOST) {
-                    self.follow_last = Some(m.time_ms);
-                    out.push(Out::Point { x: m.x, y: m.y });
-                }
-            }
-            In::Readings(r) => {
-                self.batched[self.batched_len] = r;
+            In::Readings(e) => {
+                self.batched[self.batched_len] = e;
                 self.batched_len += 1;
                 if self.batched_len == IN_GROUPS_OF {
                     self.batched_len = 0;
                     out.push(Out::Total { celsius: self.batched[0].celsius + self.batched[1].celsius + self.batched[2].celsius });
+                }
+            }
+            In::Search => {
+                if let Some(e) = self.search_waiting.take() {
+                    out.push(Out::Query { text: e.text });
                 }
             }
         }
