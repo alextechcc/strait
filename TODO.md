@@ -83,11 +83,8 @@ Built: typed `In` by path, `Outputs` callbacks, `const fn new` and `start`, `Cha
 generator, `graph_runtime::host`, `graph_html::BrowserApp` / `serve` / the page script, host
 declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
 
-- **The library's `Host`**: `Host` itself (in `events.graph`) and `browser: Host: { rust:
-  "graph_html::BrowserApp", things: Element, events: BrowserEvent, commands: ElementCommand }`
-  in `html.graph`, with `BrowserEvent` (the kinds `graph_html` has: `Click`, `Input`, `Change`,
-  `KeyDown`, `Submit`, `DblClick`, `FocusOut`, `Connected`, each with `target` and `time_ms`)
-  and `ElementCommand` (the commands) declared there.
+- (Built: the library's `Host`, the browser's in `html.graph`, elements that hear as
+  `EventHandler`s, the hosts routing to the nearest one: IMPLEMENTATION_LOG.)
 - **Elements as things** (design option D+E) so a page lowers to `targets/events/page.rs`:
   an element that hears is an `EventHandler` (`title_box: input: EventHandler: { id, receive:
   KeyDown: { key: "Enter" } }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script

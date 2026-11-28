@@ -4452,3 +4452,38 @@ gone) and he-core's library as it stood (its `events.graph` used locally, not co
   evaluator treating a command to a host's thing as outside (knob's agreement is generated
   against target only); the hosts that run the evaluator (`cargo graph run`, `graph_html::run`,
   htmx-demo, the REPL's page runtime) wait on he-core's runtime API.
+
+## 2026-11-28 — he-rust after he-core: the merge, elements that hear, the browser's Host (branch `he-rust`)
+
+- **Merge** of events-v2 (he-core): the agreement tests keep both sides (the generated
+  three-way checks and he-core's evaluator-alone `evaluated`), the `events-app` gates on
+  `events_agree` and `tour_rust` taken off; `tour_rust` on `handle(e, out)`. The generator reads
+  a handler's `history` as the runtime gives it (`EventHandler` no longer narrows
+  `Recurrence`). All twelve programs agree three ways (generated, target, evaluator), the knob
+  generated against target; `targets_compare`'s `ev_` pass (the six events-v2 failures were the
+  generator before this branch).
+- **Browser events, decided**: an element that hears is an `EventHandler` narrowing `receive`.
+  `html.graph`: `Target`, `Click`, `DblClick`, `Input`, `Change`, `KeyDown` (`key`), `Submit`,
+  `FocusOut`, `BrowserEvent`, `ElementCommand`, and `browser: Host: { id, rust:
+  "graph_html::BrowserApp", things: Element | VoidElement, events: BrowserEvent, commands:
+  ElementCommand }` (moved from `events.graph`'s `browser: Entity`); `events.graph`: `Host:
+  Entity: { rust, things, events, commands }`. An element that hears is written `hears`; an
+  `EventHandler`'s fields are no attributes (`handler_fields` in `NotAttr`) and no part of a
+  plain node.
+- **graph_html::run**: a browser's report goes to the nearest `EventHandler` around the element
+  (not the page, which hears its parts) whose `receive` takes it, as the library's event
+  (`Click: { to, target: { value, checked }, time_ms }`, `KeyDown` with its `key`); the runtime's
+  `E-EVENTS-REFUSED` moves it to the next one out. An element's handler field (`onclick:
+  Toggle`) still works, its `to` the nearest `EventHandler` (an `id` alone is identity only).
+  A thing a page holds by its id (`{ id }`) is read as the thing. graph-patch.js and the REPL's
+  live.js report events on elements written `hears`.
+- **Generator**: reads the browser's `Host` from `html.graph` — elements that hear get `In`
+  variants of `graph_html`'s kinds, `LISTEN` (a narrowed kind's tests as `only`, the tested field
+  crossing), the routing; a narrowed kind is tested in its arm. Target `events/elements.rs`
+  (three ways, and `targets_compare`).
+- **Left**: the page lowering (a `BrowserPage`'s parts, `Diff` and `keyed_changes` to commands at
+  `const` paths, `targets/events/page.rs`), things made while running (`todos.rs`), nested
+  element handlers (`counter → plus`: the evaluator keeps only top-level things as inputs) and
+  nested fields in `LISTEN` (`target.value`); htmx-demo still on `graph_html::run` (the old
+  handler route); he-core's two leftovers (a plain `for` list growing patches text; `BrowserPage`
+  without its `(view is Shown)` condition).
