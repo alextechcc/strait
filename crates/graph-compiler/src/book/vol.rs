@@ -384,11 +384,34 @@ impl Ev {
                 if s.kept_round.get() == self.vol.round || s.still_round.get() == self.vol.round {
                     return true;
                 }
-                (s.root_fields.borrow().is_none() || self.own_still(&s, span)) && self.held_still(&s, span, depth + 1)
+                (s.root_fields.borrow().is_none() || self.own_unchanged(&s, span)) && self.held_still(&s, span, depth + 1)
             }
             V::List(l) => l.items.iter().all(|x| self.value_still(x, span, depth + 1)) && l.tail.as_ref().is_none_or(|x| self.value_still(x, span, depth + 1)),
             _ => true,
         }
+    }
+
+    /// Whether `t`'s own fields that read the log are what it holds (nothing is changed: a
+    /// value held by another is that value, whatever round it is of).
+    fn own_unchanged(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
+        let fields: Vec<String> = match t.root_fields.borrow().as_ref() {
+            Some(fs) => fs.to_vec(),
+            None => return true,
+        };
+        for f in fields {
+            let held = match t.memo.borrow().get(&f) {
+                Some(Slot::Done(v)) => v.clone(),
+                _ => return false,
+            };
+            self.vol_push();
+            let now = self.field_statements(t, &f, span, false);
+            self.vol_pop_alone();
+            match now {
+                Ok(now) if self.same_kept(&held, &now, 0) => {}
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// `twin_still` for `t`'s own fields that read the log.
