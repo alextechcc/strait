@@ -57,7 +57,7 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 - [x] `Checked` (shared with §3's `Sound` removal): branch `types-1`, commit e4cee3a.
 - [~] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
   field-by-field agreement; `Union`'s rule that its other fields are the `either` over the
-  alternatives (`Ev.any_of`, `Ev.target`). Built on `types-1`: `Union` and `Ev.any_of`; the
+  alternatives (`Ev.any_of`, `Ev.target`). Built on `types-1` (878a3e8): `Union` and `Ev.any_of`; the
   rest waits on OPEN_QUESTIONS 125 (raised there).
 - [ ] A type's own `both`/`either`, laws checked on samples; `Span`, `Range`: waiting on
   OPEN_QUESTIONS 125.
