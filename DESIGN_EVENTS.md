@@ -1,126 +1,157 @@
-# Events In, Events Out: the design to build
+# Events In, Events Out: the design as built
 
-Approved by the designer, 2026-11-27 (rewritten the same day: inputs as un-narrowed event lists, topics, emitting declared by pieces, Series with history, newest first, the keep policy). The published page is "Events In, Events Out" (claude.ai artifact V8XEHFLddER6pG7Bh9LLAf); this file is its source. Where this file and the book or the build differ, this file is the newer decision.
+Approved by the designer, 2026-11-27; settled again on 2026-11-28 ("Events In, Events Out", the
+page of 2026-11-28: one type for anything that handles events, `EventHandler`, with a plain
+list in and a plain list out). This file is the design as built on branch `he-core`; where it
+and the book or the build differ, this file is the newer decision.
 
-Renamed by the designer, 2026-11-27/28: `On` is `EventMapping` (`each`, `event`, `send`), `Series` is `Recurrence`, and `When` and `Watch` are one piece, `EventOnChange` (`value`, `send`, with `old` and `new`). The text below uses the new names; the published page still has the old ones.
+Decided on 2026-11-28 (designer): `EventHandler` (first `HandleEvents`) is the one type that
+handles events; a thing writes `receive` and `send`, the library keeps `received`, `sent`,
+`steps` and `history`; rates sit on the handler and apply to `received`; a value is watched
+with the library's kind `Changed` in a `receive`; an `id` is identity only, and only a thing
+narrowed by `EventHandler` takes events; an event with no `to` goes outside. Removed:
+`EventMapping`, `EventOnChange`, `Start`/`start`, `runs`/`RunDone`, and the `Watcher` that
+was never built.
 
-  Events In, Events Out
-  The whole interface between a newlang app and Rust, and how a program hears, keeps state, and sends. The world is the stateful place; the program describes what should change.
-  The design. Rust hands the app one event at a time and gets back the events for the outside world. A thing hears through its input: a list of events nobody narrows, which the runtime fills with what is sent to it. A topic is a list of events made at a statement, read by whoever reads it. State is a Recurrence: give it its steps, write the match, and history[1] is the value one step ago. Nobody writes what they emit: pieces say when an event is emitted (onclick, EventMapping, EventOnChange), and libraries build more. There is no global log.
-  Decided on 2026-11-27: inputs are un-narrowed event lists; topics are lists made at a statement; emitting is declared by pieces built on EventMapping; state is a Recurrence whose match is the recursion, base cases as patterns ([], [e, ..], [b, a, ..]); histories count back from now; rows are keyed by an event's place; the name after .. keeps its outer meaning; a step sees the program just after the event before its own; the page sends a command per part.
-  Status: the evaluator's library and runtime run this page (2026-11-27, branch nd-runtime; choices made there: OPEN_QUESTIONS 102); the examples and the book are written on it (branch ev2-examples); the generator and the hosts still run the earlier pieces (a global log, Receiver, Sender, Machine with on/Init/before, a Watch mechanism). Section 9 lists what is left.
+Status: the evaluator's library and runtime run this design (`events.graph`, `events.rs`,
+`inputs.rs`; tests `graph-compiler/tests/sections/events.rs`, `graph-html/tests/all/`), and
+the book's State chapter is written on it. Not yet on it: the generator and its targets
+(still the earlier pieces), the Rust interface of section 9 (`In` typed by path, `Outputs`),
+`Host` declarations, elements that hear the browser's events through their own `receive`,
+and `quiet` on the evaluator. Section 9 lists what is left.
 
 ## 1. The shape
 
-Rust creates the app once (`App::new()`), then hands it one event at a time
-(`app.handle(e)`); each call returns the events addressed to the outside world. Everything that
-happens is an event: a click, a file's contents coming back, a timer's tick, launch itself.
+Rust creates the app once (`App::new()`, which gives what the program's first look sends),
+then hands it one event at a time (`app.handle(e)`); each call returns the events addressed to
+the outside world. Everything that happens is an event: a click, a file's contents coming
+back, a timer's tick.
 
 | What | How it is written |
 | --- | --- |
-| hearing | a list of events nobody narrows is an **input**: the thing's own events, newest first |
-| a channel | a **topic**: a list of events made at a statement, read by whoever reads it |
-| state | `Recurrence`: give it its `steps`, write the match; `history[1]` is the value one step ago |
-| emitting | **pieces that say when an event is emitted**: `onclick`, `EventMapping`, `EventOnChange`, and any piece a library builds on them |
-| the page | `view`; each part that can change asks for its own command |
+| hearing | an `EventHandler` writes `receive`, the kinds it hears; `received` is its **input**, every event it heard, newest first |
+| a channel | a **topic**: a list of events made at a statement, nobody narrows it, read by whoever reads it |
+| state | `history[1]`, the thing one event ago; `Recurrence`, a value step by step over any list |
+| sending | `send`: what this step sends (an event, `None`, a list); `sent`, every event sent, newest first |
+| watching | `Changed: { of: value }` in `receive`: a step each time the value changed |
+| the page | `BrowserPage`: an `EventHandler` that watches each part of its view and sends what changed |
 
-Nobody writes a list of what they emit, and there is no global log. A thing has its inputs, the
-values it works out from them, and pieces that say when to emit what. The runtime puts each
-event into the input it is sent to, and after each run lets the pieces that look at values look.
+You write `receive` and `send`; you read `received` and `sent`. Both lists only grow at the
+front, by construction: nothing can drop or reorder an event. There is no global log.
+
+```graph
+Thermostat: EventHandler: {
+    receive: SetTarget | Reading,
+    temp:    match receive { r: Reading => r.celsius,   None => 20, _ => history[1].temp },
+    target:  match receive { t: SetTarget => t.celsius, None => 20, _ => history[1].target },
+    hot:     temp > 30,
+    send:    match [history[1].hot, hot] {
+        [false, true] => TooHot: { to: pager },
+        [true, false] => Cooled: { to: pager },
+        _             => None,
+    },
+};
+hall: Thermostat: { id };
+```
 
 ## 2. The library (`events.graph`)
 
 ```graph
 // ---- what travels, and where
-/// Anything that happens: a value carrying the id of its kind (`Read: { id, path }`).
-/// Sent, it says where it goes: `Read: { to: files, path: "a.txt" }`. Arriving, it is given
-/// its `place` in the whole run, which never changes.
+/// Anything that happens: a value carrying the id of its kind. Sent, it says where it goes,
+/// in its `to`; with no `to`, it goes outside the program, to the host. Arriving, it is
+/// given its `place` in the whole run, which never changes.
 Event: { id: Id };
-/// One particular thing.
-Entity: { id: Id };
-/// Where an event goes: a thing (into its input), or a topic.
+/// Where an event goes: a thing (into its `received`), or a list of events itself (a topic).
 Address: Entity | [Event; _];
 
-// ---- the one piece that emits
-/// For each event the list `each` gains, sends `send` (`None`: nothing), worked out with
-/// `event`, the newest (`each[0]`: `None` before any event, so a `send` that reads the
-/// event's fields matches on it). The event goes where its `to` says; with no `to`, to the
-/// nearest thing around the piece that has an id. A reply goes back to whoever sent the
-/// request.
-EventMapping: { each: [Event; _], event: each[0], send: Event | None };
-
-// ---- rates on `EventMapping` (designer, 2026-11-28): each written only when wanted
-//   quiet: 300        once `each` has been quiet that many ms; `event` the newest
-//   at_most: 50       at most one each that many ms, by the events' own `time_ms`
-//   in_groups_of: 10  once each that many events; `events` the group, newest first
-// `heard` is the list it answers: `each`, or what the rate leaves of it, by these pieces:
-Debounce: { id: id[0], list, ms, ticks: [Event; _],          // its input: the clock's Ticks
-            wake: EventMapping: { each: list, send: After: { to: clock, ms: ^ms } },
-            settled: [(newest_before: { list, place: t.place }).event for t in ticks] };
-Throttle: { list, ms, fold: Recurrence: { id: id[0], steps: list, passes, last }, // last: Int64 | None
-            passed: [h.steps[0] for h: { passes: true } in fold.history] };
-Batch:    { list, size, groups: [list[r + k * size .. r + (k + 1) * size] for k in …] }; // r = list.len % size
-
-// ---- state: a value defined step by step, and its history
-/// A value over `steps` (newest first), defined from its earlier steps, with a base case for
-/// each pattern too short to go on. `history` is this value after each step, newest first:
-/// `history[0]` is this value, `history[1]` the value one step ago, `history[-1]` the value
-/// before any step.
-Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
-
-// ---- looking at values: built on `EventMapping` and `Recurrence`
-/// The runtime adds one `RunDone` here at the end of each run.
-runs: [RunDone; _];
-RunDone: { id };
-/// Sends `send` each time `value` changes from something in `was` into something in
-/// `becomes`, looking at the end of each run: `old` is what it was at the end of the run
-/// before (`None` before any run), `new` what it is. Left out, `was` and `becomes` are their
-/// whole sets: every change sends.
-EventOnChange: {
-    value:   _,
-    was:     _,
-    becomes: _,
-    send:    Event | None,
-    seen:    Recurrence: { id: id[0], steps: runs, now: match steps { [] => None, _ => value } },
-    old:     seen.history[1].now,
-    new:     value,
-    fire:    EventMapping: { each: runs, send: match [(same: { a: old, b: new }).value, old is was, new is becomes] {
-        [false, true, true] => ^send,
-        _                   => None,
-    } },
+// ---- a thing that handles events
+EventHandler: h: {
+    received: [Event; _],                       // the input: nobody narrows it
+    rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
+    rate:     match rates {
+        [[], [], []]   => None,
+        [[ms], [], []] => Debounce: { list: received, ms },
+        [[], [ms], []] => Throttle: { list: received, ms },
+        [[], [], [n]]  => Batch: { list: received, size: n },
+    },
+    steps:    match rates {                     // what it steps over
+        [[], [], []]  => received,
+        [[_], [], []] => rate.settled,
+        [[], [_], []] => rate.passed,
+        [[], [], [_]] => rate.groups,
+    },
+    receive:  _,                                // narrowed to `steps[0]` at each step, `None` before any
+    sent:     match [x for "send": x in h] {    // `send` is present only when written
+        []           => [],
+        [many: List] => [..many, ..(history[1].sent ?? [])],
+        [None]       => history[1].sent ?? [],
+        [one]        => [one, ..(history[1].sent ?? [])],
+    },
+    history:  [{ ..h, steps: ^steps[k..] } for k in 0..steps.len + 1],
 };
+
+// ---- watching a value
+/// The kind a thing hears to watch a value, by narrowing `of` in its `receive`.
+Changed: { id, of: _, old: _, new: _ };
+
+// ---- rates: which members of a list pass, as lists of their own
+Debounce: EventHandler: { id: id[0], list, ms,  // hears the clock's Ticks
+    wake:    EventHandler: { received: list, send: match receive { None => None, _ => After: { to: clock, ms: ^ms } } },
+    settled: [(newest_before: { list, place: t.place }).event for t in received] };
+Throttle: { list, ms, fold: Recurrence: { id: id[0], steps: list, passes, last },
+    passed: [h.steps[0] for h: { passes: true } in fold.history] };
+Batch:    { list, size, groups: [list[r + k * size .. r + (k + 1) * size] for k in …] };  // r = list.len % size
+
+// ---- state: a value defined step by step over any list, and its history
+Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
 ```
 
 ```graph
-// ---- the outside world (io.graph, html.graph): things that live outside the program
+// ---- the outside world: things that live outside the program
 files:   Entity: { id };    // Read, Write
 clock:   Entity: { id };    // StartTimer, StopTimer, After; Ticks go back to whoever asked
 Tick:    { id };
 After:   { id, ms: Int64 }; // one Tick, ms from now; a new After from the same sender replaces it
 browser: Entity: { id };    // Patch: the page's commands
-/// The runtime adds one `Start` here when the app is made.
-start: [Start; _];
-Start: { id };
 ```
+
+The page library (`html.graph`) adds `BrowserPage` (section 6), the topic `connected` with its
+kind `Connected: { id, conn: Id }`, and the commands.
 
 ## 3. Names, and why
 
 | Name | Why |
 | --- | --- |
 | `Event` | What everyone calls a thing that happened. Sent, it carries its `to`. |
-| `id`, `Id` | One concept for "unique": `id` is unique to where it is written, `Id` is every id. |
-| `Entity` | One particular thing. It adds identity and nothing else. |
-| input | A list of events nobody narrows: a field nobody narrows is its set, and the runtime narrows such a list to the events sent to it. |
-| topic | A list of events made at a statement: `notices: [Notice; _]`. |
-| `EventMapping` | "For each event `each` gains, send this, worked out with `event`." The one piece that emits. (First `On`, then `EventMapper` and `EventMap`: renamed by the designer, 2026-11-27/28.) |
-| `EventOnChange` | What it does: send as a value changes, with `old` and `new`. Library code over `EventMapping` and `Recurrence`; it replaces `When` and `Watch` (designer, 2026-11-27). |
-| `Recurrence`, `steps`, `history` | A value defined step by step from its earlier steps (first `Recurrence`), and the value after each, newest first. |
+| `id`, `Id` | One concept for "unique": `id` is unique to where it is written, `Id` is every id. An id is identity only. |
+| `Entity` | One particular thing. It adds identity and nothing else; one nobody handles is outside the program. |
+| `EventHandler` | What it is: a thing that handles events. One type for all of them (first `HandleEvents`, renamed by the designer, 2026-11-28). |
+| `receive`, `send` | What the thing writes: what it hears, what this step sends. Verbs, as the thing says them. |
+| `received`, `sent` | What the library keeps: every event heard and sent, newest first. Past tense of the same words: what was received, what was sent. |
+| input | `received` when nobody narrows it: the runtime narrows such a list to the events sent to the thing. |
+| topic | A list of events made at a statement, nobody narrows it: `notices: [Notice; _]`. |
+| `steps`, `history` | What a thing steps over (`received`, or what its rate leaves), and the thing after each step, newest first. |
+| `Changed` | What it says: a value changed, with `of`, `old` and `new`. An ordinary kind of the library. |
+| `Recurrence` | A value defined step by step from its earlier steps, over any list. |
 | `place` | Where an event is in the whole run: given as it arrives, never changes. |
-| `runs`, `start` | The two topics the runtime itself adds to. |
 
-Gone, and why: the global `events` map, `Receiver`, `listens_to`, `Sender`, `events_out`,
-`emitted` (nobody writes what they emit; pieces say when), `Machine`, `Init`, `before`, `on`,
-`states` (a `Recurrence` and its `history`).
+Gone, and why:
+
+- **`EventMapping`** (`each`, `event`, `send`): an `EventHandler` whose `received` is
+  narrowed to that list; its rates are the same fields on `EventHandler`.
+- **`EventOnChange`** (`value`, `was`, `becomes`, `send`): inside a thing, `match
+  [history[1].x, x]` in its `send`; watching a value, `Changed: { of: value }` in a handler's
+  `receive`, with "which changes matter" as patterns in `send`.
+- **`Start`, `start`**: the `None` arm of `receive`; each handler looks once before any event.
+- **`runs`, `RunDone`**: the runtime looks at watched values once everything is handled, with
+  no topic of its own; there is no global clock of runs.
+- **A thing's input as any list nobody narrows** (`{ id, steps: [X; _] }`): an id alone is
+  identity, not listening; only an `EventHandler` takes events.
+- **"An event with no `to` goes into the nearest thing"**: it goes outside; a thing that sends
+  to itself names itself.
+- Earlier still: the global `events` map, `Receiver`, `listens_to`, `Sender`, `events_out`,
+  `emitted`, `Machine`, `Init`, `before`, `on`, `states`.
 
 ## 4. Identity
 
@@ -139,29 +170,31 @@ rows: [Row: { id: id[a.place], title: a.title } for a in adds];   // in a for: o
   so it does not build. Write `id[k]` with a key that stays with the member; an event's `place`
   is a good one.
 - **An id is a path** from a statement through fields and keys: `front_door`, `todos → rows → 7`.
-  It is also the address of the thing's input. You never write a path out.
+  For a handler it is also the address of its input. You never write a path out.
+- **An id is identity only** (decided 2026-11-28). Only a thing narrowed by `EventHandler`
+  takes events; a plain `{ id, … }` takes nothing, and an event sent to it is the error
+  `E-EVENTS-NOT-HANDLER`. An element too hears events only when narrowed by `EventHandler`.
 - **A copy keeps its ids**: `front_door.history[1]` is the front door, one step ago.
 - **Address a thing by writing it**: `to: counter`, `Toggle: { to: todos.rows.at[7] }`. A thing
-  never writes its own address: an event with no `to` goes to the nearest thing around the piece
-  that emits it, and a reply goes back to whoever sent the request.
+  that sends to itself names itself (`to: bell`; in a definition with several instances, the
+  value being defined: `Bell: b: EventHandler: { …, send: Ding: { to: b } }`). An event with
+  no `to` goes outside, and a reply goes back to whoever sent the request.
 - **Identity is not value equality.** The front door before and after a `Push` are not `==`, but
   they are the same thing. Only the library compares ids.
 - **Identity is where a thing is made.** A row built in another list has another path, so another
-  id and an empty history. Make each thing in one place and choose what to show by filtering.
+  id and an empty input. Make each thing in one place and choose what to show by filtering.
 
-## 5. State: a `Recurrence` and its history
+## 5. State: `history`, and `Recurrence`
 
-A value that follows from its own earlier value is a fold over the steps it reads. Give the thing
-`Recurrence`, say which `steps` it reads (or leave them as its input), and write the match: a base
-case for each history too short to go on, and a case that takes the newest step off the front and
-reads the value one step ago, `history[1]`.
+A value that follows from its own earlier value is a fold over the steps the thing takes. A
+handler reads the thing one step ago as `history[1]`, with a `None =>` arm for the start:
 
 ```graph
-Door: Recurrence: {
-    steps: [Event; _],
-    state: match steps {
-        []      => Closed,
-        [e, ..] => match [history[1].state, e] {
+Door: EventHandler: {
+    receive: Push | Lock | Unlock,
+    state: match receive {
+        None => Closed,
+        e    => match [history[1].state, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -170,9 +203,9 @@ Door: Recurrence: {
         },
     },
 };
-front_door: Door: { id };          // `steps` is the front door's input
+front_door: Door: { id };
 
-check: (Door: { steps: [Lock, Push, Push] }).state;    // newest first
+check: (Door: { received: [Lock, Push, Push] }).state;    // newest first, by hand
 check: Locked;
 ```
 
@@ -182,26 +215,23 @@ front_door.history[1]    // the door one step ago
 front_door.history[-1]   // before any step
 ```
 
-It reads as Haskell's `door (e : older) = step (door older) e`, with `[e, ..]` for `e :: _` and
+It reads as Haskell's `door (e : older) = step (door older) e`, with `receive` for `e` and
 `history[1]` for the result over the older steps.
 
-- **Base cases are patterns on `steps`**, so histories too short to go on each say what they are.
-  There is no `Init`: `[]` is the start.
-  ```graph
-  Trend: Recurrence: { trend: match steps {
-      [b, a, ..] => history[1].trend * 0.8 + (b.value - a.value) * 0.2,
-      _          => 0,                                    // fewer than two readings
-  } };
-  ```
-- **`steps` and `history` both count back from now.** Lists shown in the order things came use
-  `.reversed`.
+- **The start is `None`.** `receive` is `None` before any event, so a `None =>` arm says what
+  each field starts as. There is no start event and no `Init`.
+- **Patterns on `steps` work too**, with a base case for each history too short to go on:
+  `count: match steps { [] => 0, [c, ..] => history[1].count + c.n }`.
+- **`steps`, `received`, `sent` and `history` all count back from now.** Lists shown in the
+  order things came use `.reversed`.
+- **`Recurrence`** is the general step-by-step value over any list (`Recurrence: { steps: …,
+  … }`): a filter over a topic, a fold over payments read from a file. It takes no events
+  itself.
 - **The deepest pattern, and the deepest `history` read, say how much is kept**: `[b, a, ..]`
   keeps one earlier step, `history[1]` one earlier value.
-- **The compiler recognises a `Recurrence` as a fold** and keeps one earlier value per `history[1]`,
-  never working the recursion out again.
-- **A kind folds over whatever series it is given**: its input, a topic, a filtered list, a list
-  written by hand in a test, payments read from a file.
-- A count is not a `Recurrence`: it is `steps.len`.
+- **The compiler recognises the fold** and keeps one earlier value per `history[1]`, never
+  working the recursion out again.
+- A count is not a fold: it is `received.len`.
 
 **What is kept** (decided). Every input grows forever in meaning; what is stored is only what can
 still matter, decided by a policy written like the prelude and the optimizer passes, in the
@@ -209,12 +239,13 @@ language:
 
 | A reader of a growing list | Keeps |
 | --- | --- |
-| `steps.len` | a count |
-| `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
+| `received.len` | a count |
+| `receive`, `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
 | `history[1]`, `history[2]` | one, two earlier values |
-| `[t for t: Toggle in steps].len % 2 == 1` | one `bool`, flipped |
-| `steps is [.., Delete, ..]` | one `bool`, set once |
+| `[t for t: Toggle in received].len % 2 == 1` | one `bool`, flipped |
+| `received is [.., Delete, ..]` | one `bool`, set once |
 | `notices[0..100]` | the newest hundred |
+| `sent`, which nothing reads | nothing: the new front is handed on and forgotten |
 | a value that can no longer change any output (a row whose `deleted` became true, and which is only filtered out) | nothing: it is dropped |
 | a walk of the whole list (`[n.text for n in notices]`) | all of it, with a warning |
 
@@ -226,62 +257,97 @@ keeping everything is the point:
 lines: [n.text for n in notices],    // silence: W-KEEPS-ALL
 ```
 
+On `no_std`, reading a whole input list is an error, fixed by reading less, never by a setting
+that drops events.
+
 ## 6. How events move
 
-**Inputs.** A list of events that nothing narrows, on a thing the program makes, is that thing's
-input: every event sent to it, newest first, each with its `place`. Rust hands events into
-inputs (the generated `App` has one `In` variant per input), and events sent inside the program
-go into the input of the thing they are sent to. Nothing subscribes and nothing delivers.
+**Inputs.** A handler's `received`, which nobody narrows, is its input: every event sent to it,
+newest first, each with its `place`. Rust hands events into inputs, and events sent inside the
+program go into the input of the handler they are sent to. Nothing subscribes and nothing
+delivers.
 
-**Topics.** A list of events made at a statement is a topic: events sent to it go in, and any
-number of things read it.
+**Topics.** A list of events made at a statement, which nobody narrows, is a topic: events sent
+to it go in, the host adds to it by name, and any number of things read it. Inputs no thing
+owns (a sensor's readings, HTTP requests, browsers connecting) are topics.
 
 ```graph
 notices: [Notice; _];                              // a topic
-log:     { lines: [f"{n}" for n in notices] };     // one reader of it
+log:     { lines: [n.text for n in notices[0..100]] };
 kitchen: [Reading; _];                             // Rust hands the kitchen sensor's readings in here
 room:    ExpFilter: { steps: kitchen, smoothing: 0.2, initial: 20 };
 ```
 
-**Emitting is declared.** Nobody writes a list of what a thing emits. A thing holds pieces that
-say *when* an event is emitted, as a button says `onclick: Increment`:
+**Stepping over another list.** `received` narrowed to another list makes a handler step over
+that list, with no input of its own (an event sent to it is refused):
+`hello: EventHandler: { received: http, send: … }`.
 
-| Piece | Emits | Where it lives |
+**Sending.** `send` is what this step sends: an event, `None`, or a list in written order.
+
+| `to` names | What happens | Reaches Rust? |
 | --- | --- | --- |
-| `onclick: E` (and every handler in a view) | `E`, when the user clicks | `html.graph`; the browser reports it |
-| `EventMapping: { each, send }` | `send`, for each event `each` gains, worked out with `event` | the library: the one primitive |
-| `EventOnChange: { value, send }` | `send`, each time `value` changes, worked out with `old` and `new` | the library, on `EventMapping` over `runs` |
+| a handler with its own input, or a topic | added to its list in the same run | no |
+| an outside thing (an `Entity` nobody handles: `pager`, `clock`, `files`, `browser`, a client carried as data) | returned by `handle` | yes |
+| nothing (no `to`) | outside, to the host | yes |
 
-A library makes more pieces the same way, out of these. Nothing collects them: as a click counts
-because its button is in the page, a piece counts because it is reachable from the program's
-statements, and the compiler lists where each sits (`garage → start_timer`) when compiling.
+**Rates** (designer, 2026-11-28: on the handler, applying to `received`), each written only
+when wanted: `quiet: 300` (once `received` has been quiet that many ms; `receive` the newest),
+`at_most: 50` (at most one each that many ms, by the events' own `time_ms`), `in_groups_of:
+10` (once each that many events; `receive` the group, newest first). One rate a handler.
+
+**Watching a value.** A handler subscribes by putting a `Changed` with `of` narrowed into its
+`receive`:
+
+```graph
+alarm: EventHandler: { id, receive: Changed: { of: room.value > 30 }, send: match receive {
+    Changed: { new: true }  => TooHot: { to: pager },
+    Changed: { new: false } => Cooled: { to: pager },
+    _                       => None,
+} };
+```
+
+Once an event and everything it caused are handled, the runtime looks at each value watched,
+and when it differs from what it was at the last look it adds `Changed: { of, old, new }`
+(plus any other fields the subscription narrowed, such as a page's `at`) to that handler's
+`received`; `old` is `None` at the first look. **This is the one thing the runtime provides
+for watching: a step when a watched value changed, found by structure** (a `Changed` with `of`
+narrowed in a `receive`), never by names. Which changes matter are patterns in `send`. A
+watcher has an input, so it needs an `id`. `A | B: { … }` reads as `(A | B): { … }`, so a
+handler that hears its own events too writes `receive: Tick | (Changed: { of: garage.state })`.
 
 **A run** is one handed-in event and everything it causes:
 
-1. The handed-in event goes into its input, with its `place`.
-2. Each `EventMapping` whose `each` gained it emits its `send`, if any: into the input or topic its `to`
-   says, after the event that caused it. Pieces are taken in the order they are first reached
-   (statements in written order, depth first); each event emitted is handled the same way in
-   turn, so all answers to one event come before any answer to those answers.
-3. At the end, the runtime adds `RunDone` to `runs`, which is how `EventOnChange`s look;
-   what they emit starts a new run, which ends with another `RunDone`.
-4. What is sent to the outside world's things is what `app.handle(e)` returns; the host sends its
-   answers back to whoever sent the request.
+1. The handed-in event goes into its list (a handler's `received`, or a topic), with its
+   `place`.
+2. Each handler whose `steps` gained it takes a step (`receive` is that event) and sends what
+   `send` is then, into the list its `to` names, after the event that caused it. Each event
+   sent is handled the same way in turn, so all answers to one event come before any answer
+   to those answers.
+3. Once everything is handled, each watched value that changed adds its `Changed`; what that
+   causes is handled the same way.
+4. What is sent outside is what `app.handle(e)` returns; the host sends its answers back into
+   the input of whoever sent the request (`app.reply`).
 5. Events that keep causing events past the host's limit for one handed-in event stop the run,
-   and `handle` returns a Rust error naming the event that started it.
+   and `handle` returns an error naming the event that started it (`E-EVENTS-LIMIT`).
+
+**The first look.** When the app is made (and when a handler is first met while running, a row
+made by an event), each handler with nothing received looks once, with `receive` `None`, and
+sends what `send` is then; each watched value is looked at for the first time. This replaced
+`Start`. Places count only events that went inside, from 0.
 
 **What a step sees** (decided): the program as it was just after the event before its own. A step
 may read anything. Nothing extra is stored: the generated Rust updates each value in place.
 
 **When things happen: three rules.**
 1. Only the runtime decides when: it hands events in.
-2. An `EventMapping` answers each new event in its `each`, once.
-3. What should hold for a while is declared as a value and looked at after each run
-   (`EventOnChange`).
+2. A handler takes one step for each event its `steps` gains.
+3. What should hold for a while is declared as a value, watched with `Changed`, and looked at
+   once everything is handled.
 
-**The page: each part asks for its own command** (decided). The page's meaning is the page after a
-handed-in event compared with the page before. `html.graph` puts an `EventOnChange` on each part of a view
-that can change, and each asks for exactly the command it needs:
+**The page: each part asks for its own command** (decided). `page: BrowserPage: { id, view: … }`
+is itself an `EventHandler`: it sends the whole page at its first look and when a browser
+connects (`connected`), and watches each part of its view with a `Changed` of its own, sending a
+`Patch` of that part's commands for each part that changed:
 
 | A part of the view | On a change it sends `browser` |
 | --- | --- |
@@ -289,8 +355,7 @@ that can change, and each asks for exactly the command it needs:
 | an attribute (`checked: done`) | `SetAttribute: { at, name, value }` |
 | a keyed list of rows (an `OrderedMap`) | `Insert` per added key, the row's `on_removed` per removed key, `Move` per moved key |
 
-The first page goes out on `Start` as one `Insert`. A hook is written only for something other
-than the usual:
+A hook is written only for something other than the usual:
 
 ```graph
 li: { key: k, body: [title] }                                     // leaves with Remove
@@ -300,56 +365,42 @@ li: { key: k, on_removed: FadeOut: { ms: 200 }, body: [title] }   // leaves with
 The commands are the page's interface with the host; a leaving (fading) element counts as already
 gone, so a quick re-add of the same key does not collide with it.
 
+**The browser's events.** Decided: an element hears events only when narrowed by
+`EventHandler`, and says what it hears with `receive` (`title_box: input: EventHandler: { id,
+receive: Change | (KeyDown: { key: "Enter" | "Escape" }) }`); the browser listens for exactly
+those kinds, and only the fields read cross. Being built separately; until then an element's
+handler field (`onclick: Inc`) holds the event, and the host hands it to its `to`, else to the
+nearest thing around the element, which must be a handler.
+
 ## 7. The twelve cases
 
 **1. A click counter.**
 ```graph
-Counter: { steps: [OnClick | Increment; _], count: steps.len, view: button: { onclick: OnClick, body: f"{count}" } };
+OnClick: { id };
+Counter: EventHandler: { receive: OnClick, count: received.len };
 counter: Counter: { id };
 ```
-The click has no `to`, so it goes to the nearest thing around the button: the counter. (`Increment` is case 2's event.)
 
 **2. A button that counts on another counter.**
 ```graph
 Increment: { id };
-panel: { view: button: { onclick: Increment: { to: counter }, body: "+1" } };
+Counter: EventHandler: { receive: OnClick | Increment, count: received.len };
+panel: EventHandler: { id, receive: OnClick, send: match receive { _: OnClick => Increment: { to: counter }, _ => None } };
 ```
-The handler says where its event goes; there is no panel logic to write.
+The panel says where its event goes. Case 1's counter, which hears only `OnClick`, refuses the
+`Increment` (`E-EVENTS-REFUSED`).
 
 **3. A log of a topic.**
 ```graph
 Notice: { id, text: Str };
 notices: [Notice; _];
-log: { lines: [n.text for n in notices[0..100]] };     // the newest hundred
+log: { lines: [n.text for n in notices[0..2]] };       // the newest two
 ```
-Newest first makes "the newest hundred" a slice from the front, and the compiler keeps a hundred.
+Newest first makes "the newest few" a slice from the front, and the compiler keeps that many.
 
-**4. A door, several doors.**
-```graph
-Push: { id }; Lock: { id }; Unlock: { id };
-Closed: id; Open: id; Locked: id;
-
-Door: Recurrence: {
-    steps: [Event; _],
-    state: match steps {
-        []      => Closed,
-        [e, ..] => match [history[1].state, e] {
-            [Closed, Push]   => Open,
-            [Open,   Push]   => Closed,
-            [Closed, Lock]   => Locked,
-            [Locked, Unlock] => Closed,
-            [s, _]           => s,
-        },
-    },
-};
-front_door: Door: { id };
-back_door:  Door: { id };
-
-check: (Door: { steps: [Lock, Push, Push] }).state;
-check: Locked;
-```
-The kind holds the logic; each door's `steps` is its own input. `[s, _] => s` is real logic: a
-`Push` while locked changes nothing.
+**4. A door, several doors.** The door of section 5, with `back_door: Door: { id };` beside the
+front door. The kind holds the logic; each door steps on its own input. `[s, _] => s` is real
+logic: a `Push` while locked changes nothing.
 
 **5. An exponential filter.**
 ```graph
@@ -368,11 +419,12 @@ room:    ExpFilter: { steps: kitchen, smoothing: 0.2, initial: 20 };
 check: (ExpFilter: { smoothing: 0.2, initial: 0, steps: [Reading: { value: 1 }, Reading: { value: 1 }] }).value;
 check: 0.96;
 ```
+A `Recurrence` over a topic: it takes no events itself.
 
 **6. A form with three independent fields.**
 ```graph
 Typed: { id, text: Str };
-Field: { steps: [Typed; _], text: match steps { [t, ..] => t.text, [] => "" }, view: input: { oninput: Typed, value: text } };
+Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text, None => "" } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };
@@ -385,20 +437,19 @@ Read:          { id, path: Str };                     // to files
 ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent the Read
 ReadFailed:    { id, request: Read, error: Str };
 
-Viewer: {
-    steps: [Event; _],
-    read:  EventMapping: { each: steps, send: match event { l: Load => Read: { to: files, path: l.path }, _ => None } },
-    view:  pre: { body: match steps {
-        [l: Load, ..]          => f"loading {l.path}",
-        [r: ReadCompleted, ..] => r.contents,
-        [f: ReadFailed, ..]    => f"could not read: {f.error}",
-        _                      => "",
-    } },
+Viewer: EventHandler: {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
+    shown:   match receive {
+        l: Load          => f"loading {l.path}",
+        r: ReadCompleted => r.contents,
+        f: ReadFailed    => f"could not read: {f.error}",
+        None             => "",
+    },
 };
 viewer: Viewer: { id };
 ```
-`read` says when a `Read` goes out: on each `Load`. The reply comes back into the viewer's input.
-Waiting is a state: the newest event is a `Load`.
+The reply comes back into the viewer's input. Waiting is a state: the newest event is a `Load`.
 
 **8. A todo list, rows with their own identity.**
 ```graph
@@ -406,25 +457,22 @@ Add: { id, title: Str };  // to the list
 Toggle: { id };           // to a row
 Delete: { id };           // to a row (not `Remove`: that is the page's command)
 
-Row: {
-    steps:   [Toggle | Delete; _],
+Row: EventHandler: {
+    receive: Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in steps].len % 2 == 1,
-    deleted: steps is [.., Delete, ..],
-    view:    li: { body: [input: { type_: "checkbox", checked: done, onclick: Toggle },
-                          title, button: { onclick: Delete, body: "×" }] },
+    done:    [t for t: Toggle in received].len % 2 == 1,
+    deleted: received is [.., Delete, ..],
 };
-Todos: {
-    steps: [Add; _],
-    rows:  OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in steps.reversed] },
-    view:  ul: { body: keyed_rows: { rows, shown: { deleted: false } } },
+Todos: EventHandler: {
+    receive: Add,
+    rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed] },
+    shown:   [r.title for r: { deleted: false } in rows.values],
 };
 todos: Todos: { id };
 ```
-Each row is keyed by its `Add`'s `place`, which never changes; each row's `steps` is its own
-input, so a click on a row's box reaches that row. A deleted row can never show again
-(`deleted`, once true, stays true, and the view filters it out), so the compiler drops it: a todo
-list running for months keeps only its live rows.
+Each row is keyed by its `Add`'s `place`, which never changes; each row is a handler with its
+own input, so a `Toggle` to `todos.rows.at[1]` reaches that row alone. A deleted row can never
+show again (`deleted`, once true, stays true), so the compiler drops it.
 
 **9. An HTTP endpoint.**
 ```graph
@@ -432,7 +480,7 @@ Request: { id, conn: Entity, method: Str, path: Str };   // conn is the client
 Reply:   { id, status: Int32, body: Str };               // to the client
 
 http:  [Request; _];
-hello: EventMapping: { each: http, send: match event {
+hello: EventHandler: { received: http, send: match receive {
     r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
     _          => None,
 } };
@@ -444,46 +492,55 @@ Tick:       { id };
 StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started it
 StopTimer:  { id };
 
-TimedDoor: Door: {
-    start_timer: EventOnChange: { value: state, send: match new { Open   => StartTimer: { to: clock, every_ms: 1000 }, _ => None } },
-    stop_timer:  EventOnChange: { value: state, send: match new { Closed => StopTimer: { to: clock }, _ => None } },
-};
-garage: TimedDoor: { id };
+garage: Door: { id };
+timer:  EventHandler: { id, receive: Tick | (Changed: { of: garage.state }), send: match receive {
+    Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
+    Changed: { new: Closed } => StopTimer: { to: clock },
+    _                        => None,
+} };
 ```
-The change of state is the request, so nothing has to be cancelled by hand.
+The change of state is the request, so nothing has to be cancelled by hand. The first look
+sends `StopTimer` (the door starts closed).
 
 **11. The page.**
 ```graph
-export page: Page: { id, view: div: { body: [counter, panel, viewer, todos] } };
+page: BrowserPage: { id, view: div: { body: [counter, viewer, todos] } };
 ```
 ```text
 App::new()                 → [Patch: { to: browser, changes: [Insert: { at: root, html: "<div>…</div>" }] }]
-app.handle(click → panel)  → [Patch: { to: browser, changes: [SetText: { at: …, text: "1" }] }]
+app.handle(OnClick → counter) → [Patch: { to: browser, changes: [SetText: { at: …, text: "1" }] }]
 app.handle(Load → viewer)  → [Read: { to: files, path: "a.txt" }, Patch: { to: browser, … }]
 ```
+A thing shown on the page is a component: `Counter: EventHandler: Component: { …, view: … }`.
 
 **12. An alarm when the room gets too hot.**
 ```graph
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: EventOnChange: { value: room.value > 30, send: match new { true  => TooHot: { to: pager }, _ => None } };
-cooled:    EventOnChange: { value: room.value > 30, send: match new { false => Cooled: { to: pager }, _ => None } };
+alarm: EventHandler: { id, receive: Changed: { of: room.value > 30 }, send: match receive {
+    Changed: { new: true }  => TooHot: { to: pager },
+    Changed: { new: false } => Cooled: { to: pager },
+    _                       => None,
+} };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
-door_log:  EventOnChange: { value: front_door.state, send: DoorMoved: { to: notices, old, new } };
 notices:   [DoorMoved; _];                          // this program's topic holds door moves
+door_log:  EventHandler: { id, receive: Changed: { of: front_door.state }, send: match receive {
+    c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
+    _          => None,
+} };
 log:       { moves: notices[0..100] };
 ```
-`room.value > 30` is a plain value and knows nothing about sending; `EventOnChange` watches it, as
-`onclick` asks the browser to watch a button: the program never says *when*.
+`room.value > 30` is a plain value and knows nothing about sending; the handlers watch it. Both
+send at the first look (a change from nothing).
 
-**Choosing where per event.** An `EventMapping` can route by matching, and forwarding is a copy with a new
+**Choosing where per event.** A handler routes by matching, and forwarding is a copy with a new
 `to`:
 
 ```graph
 incoming: [Event; _];
-route: EventMapping: { each: incoming, send: match event {
+route: EventHandler: { received: incoming, send: match receive {
     None       => None,
     a: Alarm   => { ..a, to: pager },
     r: Reading => { ..r, to: r.room },
@@ -491,82 +548,92 @@ route: EventMapping: { each: incoming, send: match event {
 } };
 ```
 
-## 8. Your four requirements
+**At the start.** Say hello once, when the app starts: a `None` arm.
 
-**1. Symmetric.** In is a list you read; out is a piece that says when. `steps` ↔ `history`: what
-goes in and the value after each, both newest first.
+```graph
+Hello:   { id };
+Ping:    { id };
+greeter: EventHandler: { id, receive: Ping, send: match receive { None => Hello, _ => None } };
+```
+
+A handler that hears nothing at all (`receive: None`, as the page of 2026-11-28 writes it) does
+not build on the runtime yet (`E-EVENTS`: "a list of events whose length is not known").
+
+## 8. The four requirements
+
+**1. Symmetric.** In is a list you read, out is a list you read: `received` and `sent`, both
+newest first, both growing only at the front; you write `receive` and `send`.
 
 **2. Obvious names.** Everyday words; the names that were plumbing (`Receiver`, `Sender`,
-`emitted`, `Machine`, `Init`, `before`, `listens_to`) are gone.
+`emitted`, `Machine`, `Init`, `before`, `listens_to`, `EventMapping`, `EventOnChange`, `Start`,
+`RunDone`) are gone.
 
-**3. Nothing unwanted.** A thing has only what it writes: its input, its values, its pieces. Only a
-`Recurrence` has a `history`.
+**3. Nothing unwanted.** A thing has only what it writes and what `EventHandler` gives it. An id
+alone gives nothing: identity is not listening. `send` is present only when written.
 
-**4. A plain struct is the fold.** A `Recurrence` is written as a list's `len` is: the value over the
-steps, from the value one step back, with base cases for histories too short to go on.
+**4. A plain struct is the fold.** A handler's field is written as a list's `len` is: the value
+after this step, from the value one step back, with a `None` arm for the start.
 
 ## 9. Known weaknesses, open questions, and work
 
 ### Weakness: equal values are one value
 
-Two pieces equal in every field are the same value, so they emit once. Writing `{ id }` on the
-thing around each makes them two.
+Two handlers equal in every field are the same value. Writing `{ id }` on each makes them two
+things (and a handler that is sent events needs one anyway).
 
 ### Open
 
-- **A thing with two inputs** (decided while building, OPEN_QUESTIONS 102.1): address the list
-  itself, `to: door.pushes`; `to: door` with two inputs is the error `E-EVENTS-TWO-INPUTS`.
 - **Order and loss.** The host must carry out the events it is handed in order and drop none.
-- **Events nobody takes.** An event sent to a thing with no input, or a row that left, is
-  dropped. Proposal: send it out as `Unhandled: { event }` for the host to log.
-- **Silencing by comment** (built: book, When a program does not build, "Silencing a
-  warning"). `// silence: W-…` is the first comment that means something to the compiler; it
-  applies to the line it ends.
-- **`EventOnChange`'s `was` and `becomes`** (OPEN_QUESTIONS 121, built 2026-11-28). The
-  designer's piece has two sets, `was` and `becomes`, leaving them out meaning any change: a
-  field nobody narrows is its whole set (question 95, decided), so `old is was` is `true` when
-  `was` is left out. `too_hot: EventOnChange: { value: hot, becomes: true, send: TooHot }`.
-- **Printing a `Recurrence`.** A walk of a thing's fields meets `history`; printing should show it
-  only when asked.
+- **Events nobody takes.** An event sent to a row that left is dropped. Proposal: send it out
+  as `Unhandled: { event }` for the host to log.
+- **Printing a handler.** A walk of a thing's fields meets `history`, `received` and `sent`;
+  printing should show them only when asked.
+- **Questions 118, 120, 122** (the evaluator's floats, a field's inferred set, the event
+  before any event): the designer's call.
 
-### Rates (built 2026-11-28, branch `ev2-rate`)
+### Decided along the way
 
-`quiet`, `at_most` and `in_groups_of` on `EventMapping`, as the library pieces `Debounce`,
-`Throttle` and `Batch` (above; book, "Sending: EventMapping", "Rates"). Choices:
-
-- **An event's time is its field `time_ms`** (milliseconds), one name for every kind: the
-  browser fills it from the DOM event's `timeStamp` when the handler's kind has a `time_ms`
-  nothing gave (as it fills `value`); the program's own kinds write it. A kind with no
-  `time_ms` cannot be throttled: reading it is `E-NO-FIELD`. The clock's `Tick` carries none.
-- **`After` replaces**: a host keeps one `After` per sender (`cargo graph run`, the web
-  page; `:tick` in the terminal answers each once), and never hands in a `Tick` for an
-  `After` replaced or answered. So a `Tick` in a `Debounce`'s input answers the newest
-  event's `After`, and settles the newest member of `list` before it.
-- **Groups newest first**, each group newest first; only whole groups (the newest
-  `list.len % size` wait). `events` is `[]` before the first group, so a `send` that takes
-  it apart matches (as for `event`, OPEN_QUESTIONS 122).
-- **One rate a piece**: two written fit no arm of the library's `rate` (an error); a list
-  shaped twice goes through the pieces themselves.
-- **In Rust**: the newest event waiting (`Option<E>`), an `Out::After` per event and the
-  `Tick` an `In` variant named for the mapping (`In::Search`); the time of the newest that
-  passed (`Option<i64>`); a fixed buffer `[E; N]` and a `usize` (target
-  `graph-codegen/tests/targets/events/search.rs`).
+- **A thing with two lists of events**: gone with the rule that only an `EventHandler` takes
+  events; a handler has one input, `received` (OPEN_QUESTIONS 102.1 is moot).
+- **Silencing by comment** (built): `// silence: W-…` applies to the line it ends.
+- **Rates' choices** (built 2026-11-28 on `EventMapping`, moved to the handler): an event's
+  time is its field `time_ms`, which the browser fills from the DOM's `timeStamp` when the
+  kind has a `time_ms` nothing gave; a kind with none cannot be throttled (`E-NO-FIELD`).
+  `After` replaces: a host keeps one per sender and never hands in a `Tick` for one replaced.
+  Groups are newest first, each group newest first, only whole groups. One rate a handler:
+  two written fit no arm of the library's `rate`.
+- **`Changed`'s first look** has `old: None`, at the start and when a handler is first met.
 
 ### Work this design implies
 
-The build so far has the earlier pieces: a global events log, `Receiver`, `Sender` with
-`events_out`, `Machine` with `on`/`Init`/`before`, a watch mechanism. To move to this page:
+- **The generator** (`graph!`) and its targets (`crates/graph-codegen/tests/targets/events/`):
+  move from `EventMapping`, `EventOnChange` and `Start` to `EventHandler`, `send` and `Changed`;
+  places counted one at a time.
+- **The Rust interface** (decided 2026-11-28, being built separately): `In` typed by the path
+  of what it is sent to (`In::TodosRows(4, Toggle)`), and what is sent outside handed to an
+  `Outputs` trait, one method per kind the program sends outside, with no `Vec`:
 
-- **Inputs**: an un-narrowed event list on a thing (or a topic statement) is an input; the
-  generated `App` gets one `In` variant per input; events sent inside go into the input they name;
-  each arriving event gets its `place`.
-- **`EventMapping`** (first `On`) as the one emitting piece; `EventOnChange` (first `When` and
-  `Watch`) written on it over `runs`; the runtime's
-  `RunDone` and `Start`; the compiler listing where each piece sits.
-- **`Recurrence`** in the library and recognised as a fold.
+  ```rust
+  pub enum In { Counter(Increment), TodosRows(u64, Toggle), Signals(Signal), … }
+  pub trait Outputs { fn too_hot(&mut self, e: TooHot); fn cooled(&mut self, e: Cooled); }
+  impl App { pub fn handle(&mut self, e: In, out: &mut impl Outputs) { … } }
+  ```
+
+- **Hosts declared as data** (being built separately): `browser: Host: { rust:
+  "graph_html::BrowserApp", things: Element, events: BrowserEvent, commands: ElementCommand }`
+  in `html.graph`, whose trait the generator implements for any program that includes it, with
+  `LISTEN`, the paths and fields the program reads.
+- **Elements' own events** (being built separately): an element narrowed by `EventHandler`
+  hears what its `receive` says; its `state` is an optional library fold; the handler fields
+  go.
+- **`quiet` on the evaluator**: a handler with `quiet` written sends no `After` yet (the
+  `Debounce` nested in its `rate` takes no first step), so it never steps; `at_most` and
+  `in_groups_of` run.
+- **A handler that hears nothing** (`receive: None`): refused by the runtime today (`E-EVENTS`).
+- **`sent` read back over several steps**: on the runtime, a thing's `sent` does not always
+  hold what it sent at earlier steps (the thermostat's `sent` after a `TooHot` and then a
+  `Cooled` shows only the `Cooled`; a `send` that reads `received.len` gives every earlier
+  member the newest count, since a copy one step ago cuts `steps`, not `received`); to look
+  into.
 - **The keep policy** (what each reader keeps, dropping what can no longer matter) written like
-  the optimizer passes, used by the runtime and the generator alike; `W-KEEPS-ALL`; `// silence:`.
-- **A bare `..` in a list pattern** (built: `[e, ..]`, `[.., Delete, ..]`), with a lint for
-  `[e..]` (`W-RANGE-MEMBER`).
-- Moving the library, runtime, generator, hosts, examples and book from the earlier pieces.
-- **Indexing** (built): `xs[-1]` counts from the end, any index past either end is `None`.
+  the optimizer passes, used by the runtime and the generator alike; `W-KEEPS-ALL`.
