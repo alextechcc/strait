@@ -180,8 +180,8 @@ When a name of that spelling is outside, the warning says so: `^editing` is the 
 **A copied field that hides an outer name** (`W-COPY-HIDES`). The fields `..x` copies are
 names in its braces ([Copying](../set-operations/copying.md)). One read beside the copy, where
 a name of the same spelling is outside the braces and is not the same field, is warned
-about: in a `Machine`'s step `{ ..before, seen: total + 1 }`, `total` is `before.total`, not
-the machine's own. Writing `before.total` (or `^total`) says which.
+about: in `{ ..order, count: total + 1 }`, `total` is `order.total`, not the `total` outside
+the braces. Writing `order.total` (or `^total`) says which.
 
 **One member in a range, where any rest was meant** (`W-RANGE-MEMBER`). `..` straight after
 a member is a range, so the pattern `[low..]` is a list of one member, at least `low`, not

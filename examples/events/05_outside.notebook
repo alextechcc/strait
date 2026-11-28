@@ -1,34 +1,39 @@
-//! # Events 5 of 6: the outside world
+//! # Events 5 of 7: the outside world
 //!
 //! Files, the clock and the browser are things outside the program, addressed like any
 //! thing: `files`, `clock`, `browser`. A request is an event sent to one of them, and the
-//! answer comes back as an event to whoever asked. There are no callbacks and no `await`:
-//! waiting is a state like any other. (Book: State, "The outside world".)
+//! answer comes back into the input of the thing that asked. There are no callbacks and no
+//! `await`: waiting is a state like any other. (Book: State, "The outside world".)
 
 include "../../crates/graph-html/html.graph";
 
 //! ## A file read
 //!
 //! Type a file's name (`html.graph`, the tab beside this notebook) and press Enter: the form
-//! sends `Load` with what was typed as its `value`. The viewer asks `files` to `Read` it,
-//! and says how long it is.
+//! sends `Load`, given what was typed as its `value`. The viewer's `On` answers each `Load`
+//! with a `Read` for `files`, and the answer comes back into the viewer's input. Until it
+//! does, the newest event is the `Load`: the viewer is waiting.
 
 Load:          { id, value: Str };
 Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
-viewer: Receiver: Sender: Component: {
+viewer: Component: {
     id,
-    events_out: match events_in[-1] {
-        l: Load => [Read: { to: files, path: l.value }],
-        _       => [],
+    steps: [Load | ReadCompleted | ReadFailed; _],
+    read: On: {
+        steps,
+        send: match steps {
+            [l: Load, ..] => Read: { to: files, path: l.value },
+            _             => None,
+        },
     },
-    shown: match events_in[-1] {
-        l: Load          => f"loading {l.value}",
-        r: ReadCompleted => f"{r.request.path} has {r.contents.len} characters",
-        f: ReadFailed    => f"could not read: {f.error}",
-        _                => "",
+    shown: match steps {
+        [l: Load, ..]          => f"loading {l.value}",
+        [r: ReadCompleted, ..] => f"{r.request.path} has {r.contents.len} characters",
+        [f: ReadFailed, ..]    => f"could not read it: {f.error}",
+        _                      => "",
     },
     view: div: { body: [
         form: { onsubmit: Load, body: input: { name: "path", placeholder: "a file" } },
@@ -38,9 +43,10 @@ viewer: Receiver: Sender: Component: {
 
 //! ## A timer while a door is open
 //!
-//! A door is a `Machine`. While it is open it asks the clock for a `Tick` each second: the
-//! change of state is the request, `StartTimer` when it opens and `StopTimer` when it
-//! closes, so nothing is cancelled by hand. The ticks come back to the door.
+//! A garage door is the door of a `Series`. While it is open it asks the clock for a `Tick`
+//! each second: `When` sends `StartTimer` as it opens and `StopTimer` as it closes, so
+//! nothing is cancelled by hand. The ticks come back into the garage's input and change no
+//! state.
 
 Push:       { id };
 Tick:       { id };
@@ -49,27 +55,27 @@ StopTimer:  { id };
 Closed:     id;
 Open:       id;
 
-garage: Machine: Receiver: Sender: Component: {
-    id,
-    on: [Push],
-    { state: Closed | Open }: match [before.state, event] {
-        [_, Init]      => { state: Closed },
-        [Closed, Push] => { state: Open },
-        [Open, Push]   => { state: Closed },
-    },
-    events_out: match [before.state, state] {
-        [Closed, Open] => [StartTimer: { to: clock, every_ms: 1000 }],
-        [Open, Closed] => [StopTimer: { to: clock }],
-        _              => [],
-    },
-    seconds: [t for t: Tick in events_in].len,
-    view: p: { body: [
-        button: {
-            onclick: Push,
-            body:    match state { Closed => "open", Open => "close" },
+Garage: Series: Component: {
+    steps: [Push | Tick; _],
+    state: match steps {
+        [] => Closed,
+        [e, ..] => match [history[1].state, e] {
+            [Closed, Push] => Open,
+            [Open, Push]   => Closed,
+            [was, _]       => was,
         },
+    },
+    start_timer: When: {
+        condition: state == Open,
+        send:      StartTimer: { to: clock, every_ms: 1000 },
+    },
+    stop_timer: When: { condition: state == Closed, send: StopTimer: { to: clock } },
+    seconds:    [t for t: Tick in steps].len,
+    view: p: { body: [
+        button: { onclick: Push, body: "push" },
         f" open for {seconds} s in all",
     ] },
 };
+garage: Garage: { id };
 
-page: BrowserPage: { id, view: div: { body: [viewer, garage] } }
+page: BrowserPage: { id, view: div: { body: [viewer, garage] } };

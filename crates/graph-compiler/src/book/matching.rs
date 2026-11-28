@@ -1055,9 +1055,10 @@ impl Ev {
     /// - one an included file says something about (`item` from `html.graph`);
     /// - one of the file's own names whose value is one ordinary value (a number, a text, a
     ///   list, a struct with nothing left to give, a value not known yet, or a name still
-    ///   being worked out): `xs: [name for name in [1, 2]]; name: xs.len;`. A set or a tag
-    ///   (`None`, `Int32`, `Small: Int: < 10`, `Point: { x: Int32 }`) is what a pattern is
-    ///   for testing against, and is meant.
+    ///   being worked out): `xs: [name for name in [1, 2]]; name: xs.len;`. A set, a tag or
+    ///   a struct with an id of its own (`None`, `Int32`, `Small: Int: < 10`, `Point: { x:
+    ///   Int32 }`, a kind of event `Push: { id }`) is what a pattern is for testing against,
+    ///   and is meant.
     ///
     /// Told by where the name is defined and what its value is, never by how it is spelt.
     /// (The library's names are the language's words, and are meant.) To test against one
@@ -1177,6 +1178,12 @@ impl Ev {
             V::Val(Value::Tag(..)) => false,
             V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Lazy(_) => true,
             V::List(_) => v.is_value(),
+            // a struct with an id of its own is a kind (`Push: { id }`) or a thing: a pattern
+            // that names it tests for that identity, as one that names a tag does
+            V::Struct(sv) if sv.fields().iter().any(|f| f == "id") && {
+                let sv = sv.clone();
+                matches!(self.field(&sv, "id", Span::call_site()), Ok(V::Val(Value::Tag(..))))
+            } => false,
             V::Struct(_) => self.known_struct(v, 0),
             _ => false,
         }

@@ -67,7 +67,7 @@ fn todomvc_kept_agrees_with_compiling_again() {
 }
 
 #[test]
-#[ignore = "waits for the examples to move to the new events design (inputs, On, Series): the state examples write Machine and Receiver"]
+#[ignore = "waits: the counter is a Series on a page, which overflows when checked, and the todos are a keyed list on the page, whose watch gives no event (TODO.md); its events name rows by place now (todos.rows.at[4], not at[1]) and `apples.before.count` is `apples.history[1].count`"]
 fn the_state_examples_kept_agree_with_compiling_again() {
     agree(
         "crates/graph/examples/state/counter.graph",

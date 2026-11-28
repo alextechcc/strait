@@ -1,0 +1,85 @@
+//! # Events 6 of 7: a form, and rows of their own
+//!
+//! Each field of a form is a thing with its own input, and so is each row of a to-do list: a
+//! click on a row's box goes to that row alone. A row made in a `for` is given its id from a
+//! key that stays with it, `id[k]`; an event's `place`, where it is in the whole run, never
+//! changes, so it is a good key. (Book: State, "Things in a list" and "The page".)
+
+include "../../crates/graph-html/html.graph";
+
+//! ## A form of three fields
+//!
+//! A box shows what was typed into it last. The browser gives `Typed` what the box holds as
+//! its `value`. The contact line reads the three boxes.
+
+Typed: { id, value: Str };
+
+TextBox: Component: {
+    hint:  Str,
+    steps: [Typed; _],
+    typed: match steps { [t, ..] => t.value, [] => "" },
+    view:  input: { oninput: Typed, placeholder: hint, value: typed },
+};
+name:  TextBox: { id, hint: "name" };
+email: TextBox: { id, hint: "email" };
+city:  TextBox: { id, hint: "city" };
+
+contact: Component: { view: p: {
+    body: f"{name.typed} <{email.typed}> lives in {city.typed}",
+} };
+
+//! ## A row
+//!
+//! A row is done when it was ticked an odd number of times, and deleted once it is sent a
+//! `Delete`. Its box is ticked by an attribute, `checked: done`, so a tick sends the browser
+//! one `SetAttribute`. It fades out as it leaves the page: its `on_removed`.
+
+Add:    { id, value: Str };
+Toggle: { id };
+Delete: { id };
+
+Row: Component: {
+    title:   Str,
+    steps:   [Toggle | Delete; _],
+    done:    [t for t: Toggle in steps].len % 2 == 1,
+    deleted: steps is [.., _: Delete, ..],
+    view: li: {
+        on_removed: FadeOut: { ms: 200 },
+        body: [
+            input:  { type_: "checkbox", checked: done, onclick: Toggle },
+            span:   { body: title },
+            button: { onclick: Delete, body: "×" },
+        ],
+    },
+};
+
+//! One row on its own, as it is shown:
+
+one_row: Row: { title: "milk" }
+
+//! ## The list
+//!
+//! The form sends `Add` with the words typed. Each `Add` makes a row keyed by its place;
+//! `steps.reversed` puts the rows in the order they were added. A deleted row is left out
+//! of what is shown. (`added`, not `a`: with the HTML library, `a` is the link element.)
+
+Todos: Component: {
+    steps: [Add; _],
+    rows: OrderedMap: { pairs: [
+        [added.place, Row: { id: id[added.place], title: added.value }]
+        for added in steps.reversed
+    ] },
+    kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
+    left: [r for r: { done: false } in kept.values].len,
+    view: div: { body: [
+        form: {
+            onsubmit: Add,
+            body:     input: { name: "title", placeholder: "What needs doing?" },
+        },
+        ul: { body: keyed_rows: { rows: kept } },
+        p:  { body: f"{left} left" },
+    ] },
+};
+todos: Todos: { id };
+
+page: BrowserPage: { id, view: div: { body: [name, email, city, contact, todos] } };

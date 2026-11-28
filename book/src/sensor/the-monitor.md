@@ -4,62 +4,64 @@ The [sensor case study](README.md) continued: the program on events, made of `ch
 `Window` and the events from the pages before.
 
 ```graph
-Monitor: Machine: Sender: {
-    on: [Samples],
-    { pressure: F64, smooth: F64, rate: F64 }: match event {
-        Init => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
-        s: Samples => match s.counts {
-            // an empty window changes nothing
-            [] => before,
-            counts => {
-                pressure: (channel: {
-                    cal:   calibration[0],
-                    count: counts.sum.f64 / counts.len.f64,
-                }).pressure.amount,
-                smooth: before.smooth + (pressure - before.smooth) * 0.25,
-                rate:   pressure - before.pressure,
-            },
-        },
+adc: [Samples; _];
+
+means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
+
+Monitor: Series: {
+    steps: [F64; _],
+    pressure: match steps {
+        []         => 50f64,
+        [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
     },
-    events_out: match event {
-        _: Samples => [Measured: { to: display, pressure, smooth, rate }],
-        _          => [],
+    smooth: match steps {
+        []      => 50f64,
+        [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
+    },
+    rate: match steps { [] => 0f64, [_, ..] => pressure - history[1].pressure },
+};
+monitor: Monitor: { steps: means };
+
+measured: On: {
+    steps: adc,
+    send: Measured: {
+        to:       display,
+        pressure: monitor.pressure,
+        smooth:   monitor.smooth,
+        rate:     monitor.rate,
     },
 };
-monitor: Monitor: Receiver: { listens_to: ["adc"] };
 
-HighChanged: { id, old: Bool | None, new: Bool };
-alarm: Receiver: Sender: {
-    id,
-    watch: Watch: { value: monitor.smooth > limit, on_change: HighChanged },
-    events_out: match events_in[-1] {
-        c: HighChanged => match [c.old, c.new] {
-            [false, true] => [Log: {
-                to:      console,
-                level:   "warn",
-                message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
-            }],
-            [true, false] => [Log: {
-                to:      console,
-                level:   "info",
-                message: "pressure is back below the limit",
-            }],
-            _ => [],
-        },
-        _ => [],
+above: When: {
+    condition: monitor.smooth > limit,
+    send: Log: {
+        to:      console,
+        level:   "warn",
+        message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
     },
+};
+below: When: {
+    condition: monitor.smooth <= limit,
+    send: Log: { to: console, level: "info", message: "pressure is below the limit" },
 };
 ```
 
-- **The monitor is a `Machine`** ([Machines](../state/machines.md)): its three fields follow
-  from what they were one window earlier (`before`) and the window (`event`). `Init`'s arm is
-  where it starts, at 50 kPa. It hears the channel `"adc"`, where Rust hands the windows in.
-- **The reading** is the mean of the window, given to channel 0. Which channel is known, so
-  its calibration is known too. An empty window has no mean: the program says what it means
-  (nothing changes), rather than refusing it.
-- **Smoothing** moves a quarter of the way from the smoothed pressure before towards the new
-  pressure; **the rate of change** is the difference from the pressure before.
-- **It sends** what it measured after each window: `events_out` answers the newest step.
-- **The log lines** are edge-triggered. The runtime watches whether the smoothed pressure is
-  above the limit ([Watching values](../state/watching.md)) and tells `alarm` each time that
-  changes; `alarm` logs a crossing, and nothing at the first look, which has no `old`.
+- **Rust hands each window into `adc`**, a topic ([Inputs and topics](../state/receivers.md)).
+- **`means` is the mean count of each window**, newest first. An empty window has no mean:
+  the program says what it means (it is left out, and changes nothing) rather than refusing
+  it. The pattern `{ counts: [_, ..] }` keeps the windows with at least one count, and says
+  so of `s.counts`, so its `sum` and `len` are those of a list that is not empty.
+- **The monitor is a `Series`** ([Series](../state/machines.md)) over the means: a kind folds
+  over whatever series it is given. Its three fields follow from what they were one window
+  earlier (`history[1]`) and the newest mean. `[]` is where it starts, at 50 kPa.
+- **The reading** is the mean given to channel 0. Which channel is known, so its calibration
+  is known too.
+- **Smoothing** moves a quarter of the way from the smoothed pressure one window earlier
+  towards the new pressure; **the rate of change** is the difference from the pressure one
+  window earlier.
+- **It sends** what it measured after each window: `measured` is an `On` over `adc`
+  ([Sending: `On`](../state/senders.md)).
+- **The log lines** are a pair of `When`s ([Watching values](../state/watching.md)): one as
+  the smoothed pressure goes above the limit, one as it is below. A condition true at the
+  start sends at once, so the console is told at the start that the pressure is below the
+  limit.

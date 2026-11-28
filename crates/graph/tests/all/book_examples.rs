@@ -344,25 +344,24 @@ fn s10_values_that_may_be_missing_otherwise() {
 fn s4_taking_apart_inside_braces() {
     let t = "T: { { a: Int32, b: Int32 }: { a: 1, b: 2 }, c: a + b };  // T is { a: 1, b: 2, c: 3 }\n";
     shows(t, "T", "{ a: 1, b: 2, c: 3 }");
-    let thermo = "\
-Init:      id;
-SetTarget: { value: Int32 };
-Thermo: {
-    before: { target: Int32, temperature: Int32 } | None,
-    event:  Init | SetTarget,
-    { target: Int32, temperature: Int32 }: match event {
-        Init         => { target: 20, temperature: 20 },
-        t: SetTarget => { ..before, target: t.value },
+    let frame = "\
+Square: { id, side: Int32 };
+Rect:   { id, w: Int32, h: Int32 };
+Frame: {
+    shape: Square | Rect,
+    { w: Int32, h: Int32 }: match shape {
+        s: Square => { w: s.side, h: s.side },
+        r: Rect   => r,
     },
-    heating: temperature < target,
+    area: w * h,
 };
-t0: Thermo: { before: None, event: Init };
-t1: Thermo: { before: t0, event: SetTarget: { value: 25 } };  // target 25, temperature 20
+square: Frame: { shape: Square: { side: 3 } };   // w 3, h 3, area 9
+wide:   Frame: { shape: Rect: { w: 4, h: 2 } };  // area 8
 ";
-    shows(thermo, "t0.target", "20");
-    shows(thermo, "t1.target", "25");
-    shows(thermo, "t1.temperature", "20");
-    shows(thermo, "t1.heating", "true");
+    shows(frame, "square.w", "3");
+    shows(frame, "square.area", "9");
+    shows(frame, "wide.h", "2");
+    shows(frame, "wide.area", "8");
 }
 
 // Section 4, "Again and again": the blocks as the book writes them.
@@ -1720,7 +1719,6 @@ fn s11_the_units_library_is_the_book() {
 }
 
 #[test]
-#[ignore = "waits for the book's sensor chapter to move to the new events design"]
 fn s14_the_sensor_is_the_example_and_builds() {
     let pages = chapter("sensor");
     let pages: Vec<&str> = pages.iter().map(String::as_str).collect();

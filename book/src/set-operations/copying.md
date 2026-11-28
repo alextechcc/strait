@@ -32,9 +32,8 @@ inner: moved.node;                 // 1: the copied field is still a field of th
 ```
 
 For a path, `..a.b`, the name is its first, `a`. A field the braces write of that spelling
-is a name there, as any field written is. This is what lets a `Machine`'s step be written
-`{ ..before, total: before.total + p.amount }` ([Machines](../state/machines.md)), though the
-value before has a field `before` of its own.
+is a name there, as any field written is. Passing an event on is such a copy:
+`{ ..alarm, to: log }` is the alarm with a new `to` ([Sending: `On`](../state/senders.md)).
 
 `..` copies every statement of the braces, conditions included. In a copied statement,
 the names of the copied struct's fields mean the fields of the new struct; any other name

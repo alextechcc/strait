@@ -30,7 +30,7 @@ pub mod units {
     }
 }
 
-#[cfg(feature = "earlier-events")] // (written with the earlier event pieces: waits for the examples to move)
+#[cfg(feature = "events-app")] // (waits for the generator to lower a list pattern on some members of an input)
 pub mod sensor {
     graph::graph! {
         include "examples/sensor/sensor.graph";
@@ -47,8 +47,8 @@ fn generated_code_has_no_warnings() {
     let q = two::P::new(two::PInputs { v: 1 });
     assert_eq!(q.out(), 2);
     assert_eq!(units::Pace::SPEED_UNIT.short_name, "km/h");
-    // (the sensor is a program on events: its `App`; written with the earlier event pieces)
-    #[cfg(feature = "earlier-events")]
+    // (the sensor is a program on events: its `App`, which waits for the generator)
+    #[cfg(feature = "events-app")]
     {
         let (mut app, _) = sensor::App::new();
         assert_eq!(app.handle(sensor::In::Samples { to: sensor::To::Topic("adc".into()), counts: Default::default() }).len(), 1);

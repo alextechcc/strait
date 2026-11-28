@@ -16,6 +16,7 @@ mod book_rust;
 mod components;
 mod demand;
 mod door_checks;
+mod event_examples;
 mod events_agree;
 mod examples;
 mod export_errors;

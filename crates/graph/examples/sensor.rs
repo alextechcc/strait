@@ -34,13 +34,14 @@ pub fn run() -> String {
         &[1497],
         &[1502],
     ];
-    // the program, started: `Start` is handed in (the alarm's first look sends nothing)
+    // the program, started: `Start` is handed in, and `below` looks for the first time: the
+    // pressure starts below the limit, which it says once
     let (mut app, start) = App::new();
-    assert!(start.is_empty());
+    assert_eq!(start.len(), 1);
     for (i, r) in readings.iter().enumerate() {
-        // one window, to the channel the monitor listens to; what comes back is what the
-        // program sent: the step's pressures, and a log line when one is due
-        for sent in app.handle(In::Samples { to: To::Topic("adc".into()), counts: window(r) }) {
+        // one window, into `adc`; what comes back is what the program sent: the step's
+        // pressures, and a log line when one is due
+        for sent in app.handle(In::Adc(Samples { counts: window(r) })) {
             match sent {
                 Out::Measured { pressure, smooth, rate } => writeln!(
                     out,

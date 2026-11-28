@@ -83,3 +83,22 @@ value given the older steps; for a value that reads the rest of the program (a `
 condition) it is what it read then (`OPEN_QUESTIONS.md` 102).
 
 A count is not a `Series`: it is `steps.len`.
+
+## What is kept
+
+Every input grows for ever in meaning; what is stored is only what can still matter, and
+what a field reads of a growing list says how much that is:
+
+| A reader of a growing list | Keeps |
+| --- | --- |
+| `steps.len` | a count |
+| `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
+| `history[1]`, `history[2]` | one, two earlier values |
+| `[t for t: Toggle in steps].len % 2 == 1` | one `bool`, flipped |
+| `steps is [.., Delete, ..]` | one `bool`, set once |
+| `notices[0..100]` | the newest hundred |
+| a value that can no longer change any output (a row whose `deleted` became true, and which is only filtered out) | nothing: it is dropped |
+| a walk of the whole list (`[n.text for n in notices]`) | all of it |
+
+This is what the generated Rust keeps ([In Rust](in-rust.md)); the runtime the REPL uses
+keeps every event for now ([Not built yet](../limits/not-built-yet.md)).

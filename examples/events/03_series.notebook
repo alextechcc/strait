@@ -1,0 +1,105 @@
+//! # Events 3 of 7: a value over its steps
+//!
+//! Most things need no earlier value of themselves: a count is how many events were heard.
+//! A value that follows from its own value one step ago is a `Series`: give it its `steps`
+//! and write the match, with a base case for no steps, `[]`, and a case for the newest step,
+//! `[e, ..]`, which reads `history[1]`, the value one step ago. (Book: State, "Series".)
+
+include "../../crates/graph-html/html.graph";
+
+//! ## A door
+//!
+//! A door is closed, open or locked. A push opens a closed door and closes an open one; a
+//! locked door must be unlocked first, and a push while locked changes nothing: `[was, _]
+//! => was`.
+
+Push:   { id };
+Lock:   { id };
+Unlock: { id };
+Closed: id;
+Open:   id;
+Locked: id;
+
+Door: Series: {
+    steps: [Push | Lock | Unlock; _],
+    state: match steps {
+        [] => Closed,
+        [e, ..] => match [history[1].state, e] {
+            [Closed, Push]   => Open,
+            [Open, Push]     => Closed,
+            [Closed, Lock]   => Locked,
+            [Locked, Unlock] => Closed,
+            [was, _]         => was,
+        },
+    },
+};
+
+//! The kind holds the logic, so steps can be given to it by hand, newest first. Both
+//! statements about `check` hold, so the program builds only if a door locked and then
+//! pushed twice is still locked.
+
+check: (Door: { steps: [Push, Push, Lock] }).state;
+check: Locked;
+
+//! ## Two doors
+//!
+//! Each door is a thing of its own, so each has its own input. `history[1]` is the door one
+//! step ago, and `history[-1]` the door before any step.
+
+front_door: Door: { id };
+back_door:  Door: { id };
+
+//! ## A smoothed reading
+//!
+//! A filter folds readings into one value: each new reading moves it a fifth of the way.
+
+Reading: { id, value: F64 };
+
+Smoothed: Series: {
+    steps: [Reading; _],
+    value: match steps { [] => 20f64, [r, ..] => history[1].value * 0.8 + r.value * 0.2 },
+};
+
+check_filter: (Smoothed: { steps: [Reading: { value: 25f64 }] }).value;
+check_filter: 21f64;
+
+//! A kind folds over whatever series it is given: `kitchen` is a topic, and `room` reads it
+//! as its steps.
+
+kitchen: [Reading; _];
+room:    Smoothed: { steps: kitchen };
+
+//! ## On a page
+//!
+//! The buttons push and lock the doors. What each door did is listed: a `Watch` (Events 4)
+//! sends each change of its state into a topic, `moves`. (A page that shows a door's
+//! `state` itself does not build yet: TODO.md, "Found while writing the event examples".)
+
+Moved: { id, door: Str, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
+moves: [Moved; _];
+front_moves: Watch: {
+    value:     front_door.state,
+    on_change: Moved: { to: moves, door: "front" },
+};
+back_moves: Watch: {
+    value:     back_door.state,
+    on_change: Moved: { to: moves, door: "back" },
+};
+
+doors: Component: { view: div: { body: [
+    p: { body: [
+        "front: ",
+        button: { onclick: Push: { to: front_door }, body: "push" },
+        button: { onclick: Lock: { to: front_door }, body: "lock" },
+        button: { onclick: Unlock: { to: front_door }, body: "unlock" },
+    ] },
+    p: { body: [
+        "back: ",
+        button: { onclick: Push: { to: back_door }, body: "push" },
+        button: { onclick: Lock: { to: back_door }, body: "lock" },
+        button: { onclick: Unlock: { to: back_door }, body: "unlock" },
+    ] },
+    ul: { body: [li: { body: f"the {m.door} door is {m.new}" } for m in moves[0..100]] },
+] } };
+
+page: BrowserPage: { id, view: doors };

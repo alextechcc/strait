@@ -41,13 +41,58 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
   the mode and pass switches, warnings from passes, `LRU`.
 
-## Examples to write on the new events design (for the examples+book agent)
+## Found while writing the event examples on the new design (ev2-examples, 2026-11-27)
 
-- **A thermostat that emits an alarm log** (designer, 2026-11-27): a `Series` over `SetTarget |
-  Reading` with `target`, `reading`, `heating`; a `When` sending `Alarm { text, celsius }` to
-  an outside `log` thing when the reading goes over a limit (and one when it comes back), so
-  Rust gets each alarm from `handle`; optionally the same alarms kept as a topic read by an
-  in-program log of the newest 100.
+- **A `Series` field worked out from `history[1]`, read where its steps are not known,
+  overflows the stack** (`cargo graph lint`, `cargo graph run`, `App::new`: the program is
+  checked first). The smallest: a count over `Int`s, as a thing,
+  ```graph
+  Click: { id, n: Int32 };
+  Counter: Series: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
+  counter: Counter: { id };
+  ```
+  (the tour's step 10 counts with `steps.len % 100` for it). Two more:
+  ```graph
+  Push: { id }; Closed: id; Open: id;
+  Door: Series: { steps: [Push; _], state: match steps {
+      [] => Closed, [e, ..] => match [history[1].state, e] { [Closed, Push] => Open, [was, _] => was } } };
+  front_door: Door: { id };
+  x: front_door.state == Open;          // a statement reading it: overflows
+  ```
+  ```graph
+  Push: { id };
+  T: Series: { steps: [Push; _], n: match steps { [] => 0, [_, ..] => history[1].n + 1 }, big: n > 3 };
+  ```
+  The first is what a page does with any part that shows a `Series` (`BrowserPage` works out
+  its parts' values when the program is checked: `f"{front_door.state}"` in a view, or
+  `(same: { a: front_door.state, b: … })`), so no example can show a door's or a filter's
+  value on its page yet: `examples/events/03_series` lists the doors' moves through a
+  `Watch` instead, and `crates/graph/examples/state/counter.graph` (a `Series` on a page)
+  does not build. A `Watch` or `When` on the value (case 12, the sensor) builds, as does a
+  field that reads the steps only (`seconds: [t for t: Tick in steps].len`). In the second,
+  `y: n + 1` builds, and so does a filter whose arm also reads the step. The walk goes
+  `history[1]` → `{ ..s, steps: ^steps[k..] }` → `match` on steps not known → `history[1]` …
+  through `twins.rs` (`struct_key` works the definition's given fields out, `history` among
+  them) and `field_statements`; bounding the nesting of `twin` alone does not end it (tried).
+  The thermostat example reads the newest of each kind with a `for` and is no `Series`.
+  *Recommended:* checking a value whose steps are not known, `history[1]` (the value given
+  `steps[1..]` of a list not known, which is the same set) is the value being worked out:
+  a fixpoint, not a new value to work out again.
+- **The generator: a list pattern on some members of an input** (`means: [… for s: { counts:
+  [_, ..] } in adc]`, the sensor) is `E-UNSUPPORTED` in `graph!`, so `sensor.rs` and the
+  sensor tests are still built only with the feature `events-app` (`tests/all/sensor.rs`
+  also still hands in the earlier `In`s: `In::Adc(Samples { … })` now).
+- **`match` over a list of a choice of kinds is not seen to be covered** by an arm per kind
+  and `[]`: `match inbox { [o: Order, ..] => …, [c: Complaint, ..] => …, [] => None }` over
+  `[Order | Complaint; _]` is `E-MATCH` ("do not cover everything"). The examples write
+  `_ => None` as the last arm.
+- **A statement named as a library statement narrows it, silently**: `Field: Component: {…}`
+  narrows the prelude's algebraic `Field`, and `card: …` html.graph's daisyUI `card`; with
+  `html.graph` included, `s`, `a`, `label`, `title`, `summary` and the other elements are
+  names too, so `[s, _] => s` in a pattern reads the element `s` (`E-MATCH`, no arm fits).
+  *Recommended:* a warning for a statement that narrows a statement of the library or of an
+  included file without saying so; and an `E-MATCH` whose arm reads a name of an included
+  file saying so (as `W-PATTERN-READS` does).
 
 ## Optimizer passes in the language (design: DESIGN_OPTIMIZER.md, agent `opt-passes`)
 
@@ -106,6 +151,15 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   page, each a round of the kept program. A piece of `html.graph`'s own whose first look sends
   nothing (OPEN_QUESTIONS 102.8 (b)) was tried and is past the evaluator's budget as a
   definition (its `same` over values not known); the htmx-demo tests are in the slow tier.
+- **The hosts** (the web REPL, `htmx-demo`, `cargo graph run`) still run the earlier pieces
+  in places: their tests on events are ignored with a note. The examples and the book moved
+  (ev2-examples) but for **TodoMVC** (`crates/graph-web/examples/todomvc.notebook`) and **the
+  board** (`crates/htmx-demo/src/board.graph`), whose lists of todos are `Machine`s: as a
+  `Series` on a page they meet the overflow under "Found while writing the event examples",
+  and both are mostly typing and clicks, whose events are being redesigned. The web's browser
+  suite of the event examples (`crates/graph-web/tests/browser/event_examples.mjs`) still
+  opens the six earlier notebooks by their ids and looks for the page in the last cell's
+  frame: the page is now in the Application tab, and the ids are `ev-inputs` … `ev-thermostat`.
 - **`history` deeper than one step of a value that reads the world** (`history[2]` of a
   `When`) is the copy as written, worked out now (OPEN_QUESTIONS 102.2).
 - **The design's `Series`** (recursive `history`) does not build as a definition; the library
@@ -117,6 +171,16 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   the keyed list's watch (a hook written in a view has an `at` nothing gives, and a handler
   a `value` the browser fills: `plain_node` holds a hook with no place yet, `at: []`, and a
   handler as its kind alone); the kept program's agreement on case 11 (the same cause).
+- **The page on the new runtime, left** (the tests are ignored with these notes):
+  - the host `graph_html::run`: reading the page after the first `Patch` fails with
+    `E-NO-FIELD` (`repr` of a path step `{ place }` made from an event's data);
+  - a keyed list's watch: `same` over rows as shown gives no answer, so its `send` is no
+    event (`page_events.rs`, `a_keyed_list_on_the_page_is_changed_row_by_row`); since
+    numbers stage 1 it is the error `E-EVENTS` (`page.parts[17].watch.fire`'s `send` sends
+    something that is not an event) at the first `Add` of `examples/events/06_rows`, whose
+    rows test (`graph`'s `event_examples.rs`) is ignored for it;
+  - the kept program sends nothing for the first event of case 11 where compiling again
+    sends its `SetText` (`kept_agrees.rs`); case 11 itself (`page_events.rs`) passes.
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
 - **Speed**: a newest-first input is a new list each event, so a walk of it that only grew

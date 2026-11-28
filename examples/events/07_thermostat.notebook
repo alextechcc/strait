@@ -1,0 +1,84 @@
+//! # Events 7 of 7: a thermostat with an alarm log
+//!
+//! The pieces together. A thermostat is told the temperature wanted and the temperature
+//! read. Two `When`s raise an alarm as the reading goes over a limit and as it comes back;
+//! each alarm goes into a topic, which the page lists, and is passed on to `log`, a thing
+//! outside the program, so the Rust that runs it is given each alarm.
+
+include "../../crates/graph-html/html.graph";
+
+//! ## The thermostat
+//!
+//! What is wanted is the newest `SetTarget`, and what is read the newest `Reading`, each 20°
+//! before the first. `heating` follows from the two.
+
+SetTarget: { id, celsius: F64 };
+Reading:   { id, celsius: F64 };
+
+Thermostat: {
+    steps:   [SetTarget | Reading; _],
+    target:  [t.celsius for t: SetTarget in steps][0] ?? 20f64,
+    reading: [r.celsius for r: Reading in steps][0] ?? 20f64,
+    heating: reading < target,
+};
+
+check: (Thermostat: { steps: [
+    Reading:   { celsius: 19f64 },
+    SetTarget: { celsius: 22f64 },
+] }).heating;
+check: true;
+
+//! ## The alarms
+//!
+//! `hall.reading > limit` is a plain value; each `When` sends an `Alarm` as its condition
+//! becomes true. A condition true at the start sends at once, so the log begins by saying
+//! the room is normal.
+
+Alarm:  { id, text: Str, celsius: F64 };
+alarms: [Alarm; _];
+limit:  30f64;
+
+too_hot: When: {
+    condition: hall.reading > limit,
+    send:      Alarm: { to: alarms, text: "too hot", celsius: hall.reading },
+};
+normal: When: {
+    condition: hall.reading <= limit,
+    send:      Alarm: { to: alarms, text: "normal", celsius: hall.reading },
+};
+
+//! ## Out to Rust
+//!
+//! `log` has no input: it is outside the program, and what is sent to it is what
+//! `app.handle(e)` returns. Passing each alarm on is a copy with a new `to`.
+
+log: Entity: { id };
+to_log: On: {
+    steps: alarms,
+    send:  match alarms { [alarm, ..] => { ..alarm, to: log }, _ => None },
+};
+
+//! ## On a page
+//!
+//! `hall` is one thermostat; its buttons tell it what is wanted and what the room reads. The
+//! newest hundred alarms are listed under it.
+
+hall: Thermostat: Component: {
+    id,
+    view: div: { body: [
+        p: { body: [
+            f"wanted {target}°, reads {reading}°: ",
+            match heating { true => "heating", false => "off" },
+        ] },
+        button: { onclick: SetTarget: { celsius: 18f64 }, body: "want 18°" },
+        button: { onclick: SetTarget: { celsius: 22f64 }, body: "want 22°" },
+        button: { onclick: Reading: { celsius: 19f64 }, body: "reads 19°" },
+        button: { onclick: Reading: { celsius: 31f64 }, body: "reads 31°" },
+        ul: { body: [
+            li: { body: f"{alarm.text} at {alarm.celsius}°" }
+            for alarm in alarms[0..100]
+        ] },
+    ] },
+};
+
+page: BrowserPage: { id, view: hall };
