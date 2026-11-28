@@ -3729,3 +3729,46 @@ inputs, topics, `On`, `When`, `Watch`, `Series`.
   are being redesigned; the sensor's Rust (`sensor.rs`, its `.out` written for the generated `App` to come;
   `tests/all/sensor.rs` still hands in the earlier `In`s) and `state.rs` (the host
   `graph_html::run`).
+
+## 2026-11-27 — A Series read before its steps (branch `ev2-series`)
+
+A `Series` field worked out from `history[1]` and read where its steps are not known (a
+statement, a page part, `App::new`'s check) overflowed the stack. Three causes, each fixed in
+the evaluator's general rules, nothing for `Series` or `history` by name:
+
+- **The kind check re-entered itself** (`eval.rs`, `kind_of_given`): whether a struct
+  combining with itself is given values known in kind read its other fields, whose own check
+  read the first field again, before either was marked as being worked out. A field whose
+  check is under way is now not known in kind; and the check reads only the fields the struct
+  is given (`field_is_given`), not ones worked out from the others (a copy's `history`, a
+  component's `view`).
+- **`history` could not be made, nor read at a position** with `steps` not known: `xs[k..]` of
+  a list not known, at a `k` proven to be one of its positions or its end, is a run-time slice
+  (`lists.rs`, `rest_from_unknown`; also for a known `k`), and a slice's length is the span it
+  covers wherever it is read (`len_term`, which list patterns now share); the end of a range
+  walked is learned with its numbers seen at a narrower set taken as themselves (`uncast`);
+  a template's body is made into its run-time form while its facts hold. A member at a known
+  position of a walk of a range whose end arrives (`history[1]`) is worked out by itself, the
+  walk's body for that `k` (`residual.rs`, `range_member`), when it is known to be there: what
+  an arm's list pattern says of lengths (`[c, ..]`: `steps.len >= 1`) is known to those reads
+  inside the arm (`matching.rs`, `with_arm_facts`, `prove_in_arm`), and the fields worked out
+  in the arm are forgotten after it (they may hold what only the arm makes so).
+- **The copy's record held records of itself**: a struct value of a definition one of whose
+  fields is being worked out, given values not known in kind, has no run-time record of its
+  own (`record_term`): the walk that makes it is kept (the deferred walk), its fields worked
+  out where read.
+
+With those, a field asked again of a copy of its own value (`count` of `history[1]`) is a
+field mentioning itself: its set is what its statements build from none of it, again and again
+until nothing new is built, a moving range bound let go (`build_from_itself`; plain values
+only; a struct making a new value of its definition still says its set). OPEN_QUESTIONS 118
+asks the designer to confirm. While only the set a field says is worked out (`declare`), a
+walk of `_` is `_`. The run-time path (known steps, the kept program in `vol.rs`) takes none of
+these branches: no arm of a run-time choice, no value not known.
+
+- **Tests**: graph-compiler `sections/events.rs`: a `Series` of `Int`s, a statement reading a
+  door (waits while compiling, `true`/`false` running), a field beside a count; graph's
+  `event_examples.rs`: the three on the runtime and `state/counter.graph` (a `Series` on a
+  page) building and sending its patches; graph-html's kept-agrees test for the counter
+  (split from the todos one, which still waits for the keyed list's watch); `cargo-graph`'s
+  examples check no longer skips `state/counter.graph` and `events/03_series.graph`.

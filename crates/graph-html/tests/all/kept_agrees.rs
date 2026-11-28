@@ -67,13 +67,17 @@ fn todomvc_kept_agrees_with_compiling_again() {
 }
 
 #[test]
-#[ignore = "waits: the counter is a Series on a page, which overflows when checked, and the todos are a keyed list on the page, whose watch gives no event (TODO.md); its events name rows by place now (todos.rows.at[4], not at[1]) and `apples.before.count` is `apples.history[1].count`"]
-fn the_state_examples_kept_agree_with_compiling_again() {
+fn the_counter_example_kept_agrees_with_compiling_again() {
     agree(
         "crates/graph/examples/state/counter.graph",
         &["Inc: { to: apples }", "Inc: { to: pears }", "Inc: { to: apples }", "Reset: { to: apples }", "Inc: { to: apples }"],
-        &["apples.count", "pears.count", "apples.before.count", "page.view.html"],
+        &["apples.count", "pears.count", "apples.history[1].count", "page.view.html"],
     );
+}
+
+#[test]
+#[ignore = "waits: the todos are a keyed list on the page, whose watch gives no event (TODO.md); its events name rows by place now (todos.rows.at[4], not at[1])"]
+fn the_todos_example_kept_agrees_with_compiling_again() {
     agree(
         "crates/graph/examples/state/todos.graph",
         &[

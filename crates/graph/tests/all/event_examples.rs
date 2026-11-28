@@ -181,3 +181,44 @@ fn the_sensor_measures_each_window_and_logs_as_it_crosses_the_limit() {
     assert_eq!(logs.len(), 1, "{logs:?}");
     assert!(logs[0].contains("\"warn\"") && logs[0].contains("is above 80 kPa"), "{logs:?}");
 }
+
+/// A `Series` on a page (`crates/graph/examples/state/counter.graph`): the page works out its
+/// parts when the program is checked, where the counts wait for their steps, and sends what
+/// changed as they step.
+#[test]
+fn a_series_on_a_page_builds_and_updates() {
+    let (mut a, first) = start("crates/graph/examples/state/counter.graph");
+    assert!(first.iter().any(|s| s.starts_with("Patch:")), "{first:?}");
+    let sent = texts(&a.handle("Inc: { to: apples }").unwrap_or_else(|e| panic!("{e}")));
+    assert!(sent.iter().any(|s| s.starts_with("Patch:") && s.contains('1')), "{sent:?}");
+    handle(&mut a, "Inc: { to: apples }");
+    handle(&mut a, "Inc: { to: pears }");
+    assert_eq!(show(&mut a, "[apples.count, pears.count, apples.history[1].count]"), "[2, 1, 1]");
+    handle(&mut a, "Reset: { to: apples }");
+    handle(&mut a, "Inc: { to: apples }");
+    assert_eq!(show(&mut a, "[apples.count, pears.count]"), "[1, 1]");
+}
+
+/// The three `Series` that overflowed the stack when the program was checked (TODO.md, "Found
+/// while writing the event examples"), run on the evaluator's runtime.
+#[test]
+fn series_read_before_their_steps_build_and_run() {
+    fn app(src: &str) -> App {
+        App::new(src).unwrap_or_else(|e| panic!("{e}")).0
+    }
+    let mut a = app("Click: { id, n: Int32 };\nCounter: Series: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };\ncounter: Counter: { id };\n");
+    assert_eq!(show(&mut a, "counter.count"), "0");
+    handle(&mut a, "Click: { to: counter, n: 70 }");
+    handle(&mut a, "Click: { to: counter, n: 45 }");
+    assert_eq!(show(&mut a, "counter.count"), "15");
+    let door = "Push: { id }; Closed: id; Open: id;\nDoor: Series: { steps: [Push; _], state: match steps {\n    [] => Closed, [e, ..] => match [history[1].state, e] { [Closed, Push] => Open, [was, _] => was } } };\nfront_door: Door: { id };\nx: front_door.state == Open;\n";
+    let mut a = app(door);
+    assert_eq!(show(&mut a, "x"), "false");
+    handle(&mut a, "Push: { to: front_door }");
+    assert_eq!(show(&mut a, "x"), "true");
+    let mut a = app("Push: { id };\nT: Series: { steps: [Push; _], n: match steps { [] => 0, [_, ..] => history[1].n + 1 }, big: n > 3 };\nt: T: { id };\n");
+    for _ in 0..4 {
+        handle(&mut a, "Push: { to: t }");
+    }
+    assert_eq!(show(&mut a, "[t.n, t.big]"), "[4, true]");
+}

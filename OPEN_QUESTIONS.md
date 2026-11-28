@@ -6115,3 +6115,55 @@ these positions`). *Built:* a part is the members at those positions that the li
 `None` (`xs[5]`). A list whose length is not known when compiling is unchanged (its part is
 worked out as the program runs). *Other languages:* Python and Rust's `iter().take(n)` clamp;
 Rust's `xs[..n]` panics. *Recommendation:* keep it (the book's Lists table says so now).
+
+## 118. A `Series` field read before its steps: the set it is in (raised 2026-11-27 on branch `ev2-series`; built as below, for the designer to confirm)
+
+**What it is.** A `Series` field such as a counter's `count` is worked out from `history[1]`,
+the same value given one step fewer:
+
+```graph
+Click: { id, n: Int32 };
+Counter: Series: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
+counter: Counter: { id };
+x: counter.count > 50;      // read where the steps are not known: when the program is checked
+```
+
+When the program is checked, `counter`'s steps are not known, so neither is `count`; but `x`
+and a page part showing `count` still need to know what kind of value it is (`> 50` needs a
+number, `f"{count}"` a number or a text). Sets-and-self says two things that meet here:
+
+- "A name that mentions itself holds what can be built in finitely many steps: start from
+  what its statement gives without mentioning the name, then build again from that."
+- "A struct may combine with itself. Each computed field must then say what set it is in"
+  (`fact: { n: Nat, value: Int: match n { … (fact: { n: m - 1 }).value } }`; without `Int:`
+  it does not build, and a test checks that).
+
+The design's and the book's `Series` (State, "Series") write no set: `count: match steps { … }`.
+
+**Built.** `history[1]` of a value is a copy of it, `{ ..s, steps: ^steps[1..] }`, and a copy
+keeps the place of what it copies (book, Identity). So a field asked again of a *copy of its
+own value* is read as the field mentioning itself: its set is what its statements build,
+starting from none of it (`count` asked again holds nothing: `0`), then from what was built
+(`0 | (0 + Int32) % 100`, which is `-99..99`), until nothing new is built; a bound that keeps
+moving is let go (`n: … history[1].n + 1` builds `0`, `0 | 1`, `0..2`, …, then `Int: >= 0`).
+This is done only when what is built is plain values (numbers, texts, tags); otherwise the field
+is any value, as before. A struct that combines with itself by making a *new* value of its
+definition (`fact: { n: m - 1 }`) is unchanged: it must say the set of each computed field.
+While compiling, `x` is then "not known: it waits for a value that arrives" (`E-NOT-KNOWN` from
+`show`), and at run time it is `true` or `false`.
+
+*Other languages.* Haskell and OCaml infer the type of a recursive function from its body
+(a least solution of the type equations); Rust and Scala ask a recursive function to write its
+return type. Abstract interpreters (and Rust's const evaluation) compute a least fixpoint with
+widening for intervals, as built here.
+
+*Options.* (a) as built: copies build their set, new values of the definition say it; (b)
+every field of a struct that combines with itself builds its set, and the sentence "each
+computed field must then say what set it is in" goes (the `fact` test flips); (c) every
+`Series` field writes its set (`count: Int: match …`), in the design, the book and the
+examples. *Consequences.* (a) keeps both book sentences and every program as written; the line
+between a copy and a new value is one more thing to learn. (b) is the simplest rule but makes
+the book's `fact` example build without `Int:`. (c) needs no inference but adds a set to every
+fold. *Recommendation:* (a), and say in Sets-and-self that a field read of a copy of its own
+value mentions itself (and so is built), where a new value of the definition combines with
+itself (and so says its set).

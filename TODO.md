@@ -43,41 +43,15 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## Found while writing the event examples on the new design (ev2-examples, 2026-11-27)
 
-- **A `Series` field worked out from `history[1]`, read where its steps are not known,
-  overflows the stack** (`cargo graph lint`, `cargo graph run`, `App::new`: the program is
-  checked first). The smallest: a count over `Int`s, as a thing,
-  ```graph
-  Click: { id, n: Int32 };
-  Counter: Series: { steps: [Click; _], count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
-  counter: Counter: { id };
-  ```
-  (the tour's step 10 counts with `steps.len % 100` for it). Two more:
-  ```graph
-  Push: { id }; Closed: id; Open: id;
-  Door: Series: { steps: [Push; _], state: match steps {
-      [] => Closed, [e, ..] => match [history[1].state, e] { [Closed, Push] => Open, [was, _] => was } } };
-  front_door: Door: { id };
-  x: front_door.state == Open;          // a statement reading it: overflows
-  ```
-  ```graph
-  Push: { id };
-  T: Series: { steps: [Push; _], n: match steps { [] => 0, [_, ..] => history[1].n + 1 }, big: n > 3 };
-  ```
-  The first is what a page does with any part that shows a `Series` (`BrowserPage` works out
-  its parts' values when the program is checked: `f"{front_door.state}"` in a view, or
-  `(same: { a: front_door.state, b: … })`), so no example can show a door's or a filter's
-  value on its page yet: `examples/events/03_series` lists the doors' moves through a
-  `Watch` instead, and `crates/graph/examples/state/counter.graph` (a `Series` on a page)
-  does not build. A `Watch` or `When` on the value (case 12, the sensor) builds, as does a
-  field that reads the steps only (`seconds: [t for t: Tick in steps].len`). In the second,
-  `y: n + 1` builds, and so does a filter whose arm also reads the step. The walk goes
-  `history[1]` → `{ ..s, steps: ^steps[k..] }` → `match` on steps not known → `history[1]` …
-  through `twins.rs` (`struct_key` works the definition's given fields out, `history` among
-  them) and `field_statements`; bounding the nesting of `twin` alone does not end it (tried).
-  The thermostat example reads the newest of each kind with a `for` and is no `Series`.
-  *Recommended:* checking a value whose steps are not known, `history[1]` (the value given
-  `steps[1..]` of a list not known, which is the same set) is the value being worked out:
-  a fixpoint, not a new value to work out again.
+- ~~**A `Series` field worked out from `history[1]`, read where its steps are not known,
+  overflows the stack**~~ Fixed (branch `ev2-series`, IMPLEMENTATION_LOG "A Series read before
+  its steps"): the three repros build and run, `x: front_door.state == Open` waits while
+  compiling (`E-NOT-KNOWN`) and is `true`/`false` while running, and
+  `crates/graph/examples/state/counter.graph` (a `Series` on a page) builds and updates. How
+  the set of such a field is found is OPEN_QUESTIONS 118. Left to the examples work:
+  `examples/events/03_series` can show the doors' states on its page directly; the tour's step
+  10 can count as a `Series` of `Int`s; TodoMVC and the board still wait on their own
+  redesign.
 - **The generator: a list pattern on some members of an input** (`means: [… for s: { counts:
   [_, ..] } in adc]`, the sensor) is `E-UNSUPPORTED` in `graph!`, so `sensor.rs` and the
   sensor tests are still built only with the feature `events-app` (`tests/all/sensor.rs`

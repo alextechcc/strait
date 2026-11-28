@@ -57,14 +57,8 @@ const WARNED: &[(&str, &str)] = &[
 
 /// The examples that wait for the evaluator, each file and why: not checked until it is fixed.
 const WAITING: &[(&str, &str)] = &[
-    // a `Series` shown on a page overflows the stack when the program is checked (TODO.md,
-    // "Found while writing the event examples")
-    ("crates/graph/examples/state/counter.graph", "a Series on a page"),
-    // the same, met by `lint` through the `Watch`es on the doors' states (the program runs:
-    // `graph`'s `event_examples.rs`)
-    ("examples/events/03_series.graph", "a Watch on a Series, linted"),
-    // still a `Machine` of todos: as a `Series` on a page it meets the overflow above, and its
-    // typing and clicks wait for the redesign of library events (TODO.md)
+    // still a `Machine` of todos: its typing and clicks wait for the redesign of library
+    // events (TODO.md)
     ("crates/graph-web/examples/todomvc.graph", "on the earlier pieces"),
 ];
 
