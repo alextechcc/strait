@@ -4054,7 +4054,8 @@ ceilings are unchanged (generated/target): `pace` 1.00, `step_run` 0.97, `tagged
 `listed_struct` 1.09, `file_inputs` 1.04, `overlap` 1.02, `members` 1.15, `picks` 1.12,
 `order` 1.08, `counter` 1.13, `span` 1.13, `typed` 1.12, `trip` 1.23, `unique` 1.23,
 `thermostat_ui` 1.11; events `counter` 0.95, `log` 1.03, `door` 1.00, `filter` 0.93, `form`
-1.00, `viewer` 0.77, `http` 1.03, `router` 1.11, `timer` 1.05, `alarm` 1.18. (`ev_timer`
+1.00, `viewer` 0.77, `http` 1.03, `router` 1.11, `timer` 1.05, `alarm` 1.18, and after
+merging events-v2 `search` 1.04, as ev2-rate left it. (`ev_timer`
 and `ev_alarm` were already over their ceilings, 0.99 and 1.15, on events-v2 before this
 branch.) What changed is that the sharing is right where it fires and fires wherever two
 `fn`s say the same, in any module and in an `App`.
