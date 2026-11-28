@@ -60,7 +60,7 @@
 
 use super::eval::{Ev, IdKey, Source, R};
 use super::include::Files;
-use super::inputs::{canonical, given_list, InputId, Inputs, Past};
+use super::inputs::{given_list, InputId, Inputs, Past};
 use super::val::{Piece, StructV, V};
 use super::BookProgram;
 use crate::value::{Rat, TagDef, Value};
@@ -632,6 +632,7 @@ impl App {
                     }
                     if let Some(ins) = ev.ins.as_mut() {
                         ins.pasts.clear();
+                        ins.past_places.clear();
                     }
                     ev.vol_new_round();
                     Ok(())
@@ -1423,28 +1424,63 @@ fn walk(
     live_names: &HashSet<String>,
     pasts: &HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
 ) -> R<(Vec<LiveOn>, Vec<LiveRecurrence>)> {
-    let mut w = Walker {
-        walked,
-        live_names,
-        pasts,
-        fields: HashMap::new(),
-        on: library_literal(ev, "EventMapping"),
-        series: library_literal(ev, "Recurrence"),
-        ons: Vec::new(),
-        found: Vec::new(),
-        seen: HashSet::new(),
-    };
-    let mut done = HashSet::new();
-    for i in 0..ev.n_user {
-        let name = ev.defs[i].name.clone();
-        if !w.walked.contains(&name) || !done.insert(name.clone()) {
-            continue;
+    let series = library_literal(ev, "Recurrence");
+    // A `Recurrence` the runtime has a past for may be read before the walk reaches it (a
+    // list holding it is checked for empty members first, its fields worked out): while the
+    // walk looks, its value one step ago waits (`inputs.rs`, `as_it_was`). The walk is made
+    // again while it gives values their pasts, and once more as the values are, so that what
+    // waited (a page's parts, waiting for a count) is walked too.
+    let mut looks = if pasts.is_empty() { 0 } else { MAX_LOOKS };
+    loop {
+        let mut w = Walker {
+            walked,
+            live_names,
+            pasts,
+            fields: HashMap::new(),
+            on: library_literal(ev, "EventMapping"),
+            series,
+            ons: Vec::new(),
+            found: Vec::new(),
+            seen: HashSet::new(),
+        };
+        let looking = looks > 0;
+        let before = ev.ins.as_ref().map_or(0, |i| i.pasts.len());
+        if let Some(ins) = ev.ins.as_mut() {
+            ins.finding = if looking { series } else { None };
         }
-        let Ok(v) = ev.name_value(i) else { continue };
-        let mut holders = Vec::new();
-        w.value(ev, v, &name, &name, &mut holders, None, 0)?;
+        let r = w.statements(ev);
+        if let Some(ins) = ev.ins.as_mut() {
+            ins.finding = None;
+            ins.forget_waiting();
+        }
+        r?;
+        if !looking {
+            return Ok((w.ons, w.found));
+        }
+        let gave = ev.ins.as_ref().map_or(0, |i| i.pasts.len()) > before;
+        looks = if gave { looks - 1 } else { 0 };
     }
-    Ok((w.ons, w.found))
+}
+
+/// How many times at most the walk looks for the values the runtime runs while what reads
+/// them waits (`walk`): each look reaches what waited for the look before.
+const MAX_LOOKS: usize = 4;
+
+impl Walker<'_> {
+    /// Walks the program's statements that may hold pieces, in written order.
+    fn statements(&mut self, ev: &mut Ev) -> R<()> {
+        let mut done = HashSet::new();
+        for i in 0..ev.n_user {
+            let name = ev.defs[i].name.clone();
+            if !self.walked.contains(&name) || !done.insert(name.clone()) {
+                continue;
+            }
+            let Ok(v) = ev.name_value(i) else { continue };
+            let mut holders = Vec::new();
+            self.value(ev, v, &name, &name, &mut holders, None, 0)?;
+        }
+        Ok(())
+    }
 }
 
 impl Walker<'_> {
@@ -1526,6 +1562,13 @@ impl Walker<'_> {
                             }
                             thing = Some((t, v.clone()));
                         }
+                        // an id made at a place no statement names (an `id[k]` in the braces
+                        // of a list's member, `seen` of an `EventOnChange` among a page's
+                        // parts): no statement makes the thing, so it lives where it is
+                        // reached, and is known by the path that reaches it
+                        V::Val(t @ Value::Tag(..)) if !names_statement(ev, &id_root(&t)) => {
+                            thing = Some((t, v.clone()));
+                        }
                         // an event, a thing that lives elsewhere, or a kind's id not given
                         _ => return Ok(()),
                     }
@@ -1555,17 +1598,23 @@ impl Walker<'_> {
                             .collect();
                         // (the value it stands for among those needed before is settled
                         // first: a copy of it reads that one's past, `inputs.rs`)
-                        let canon = if ev.vol_on() { ev.twin(sv.clone(), sp())? } else { canonical(sv) };
+                        let canon = ev.twin(sv.clone(), sp())?;
                         let key = Rc::as_ptr(&canon) as usize;
-                        if let Some(ins) = ev.ins.as_mut() {
+                        // (given its past by an earlier look of this walk: as it is)
+                        let new = ev.ins.as_ref().is_some_and(|i| !i.pasts.contains_key(&key));
+                        if let (true, Some(ins)) = (new, ev.ins.as_mut()) {
                             ins.pasts.insert(key, (Rc::new(pasts), Rc::from("steps")));
-                        }
-                        // what was worked out of it before it was known to be one the runtime
-                        // runs (a list holding it is checked for empty members, field by field)
-                        // is worked out again: its value one step ago is as it was
-                        for s in [sv.clone(), canon] {
-                            let given = s.key_given.borrow().clone();
-                            s.memo.borrow_mut().retain(|f, _| given.contains(f));
+                            if let Some(p) = canon.place.borrow().as_ref().filter(|p| p.named()) {
+                                ins.past_places.insert(p.key, key);
+                            }
+                            // what was worked out of it before it was known to be one the
+                            // runtime runs (a list holding it is checked for empty members,
+                            // field by field) is worked out again: its value one step ago is as
+                            // it was
+                            for s in [sv.clone(), canon] {
+                                let given = s.key_given.borrow().clone();
+                                s.memo.borrow_mut().retain(|f, _| given.contains(f));
+                            }
                         }
                     }
                     self.found.push(LiveRecurrence { key: path.clone(), value: v.clone() });
@@ -1627,6 +1676,11 @@ fn seq_items(ev: &mut Ev, seq: &super::val::SeqV) -> Option<Vec<V>> {
         }
     }
     Some(out)
+}
+
+/// Whether `name` is a statement's, the program's or the library's.
+fn names_statement(ev: &Ev, name: &str) -> bool {
+    ev.by_name.contains_key(name) || ev.lib_by_name.contains_key(name)
 }
 
 /// The statement an id was made under: the first step of its path (`todos` of

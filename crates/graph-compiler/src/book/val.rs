@@ -468,6 +468,14 @@ pub struct Place {
     pub name: String,
 }
 
+impl Place {
+    /// Whether the place is named by its path from a statement (`eval.rs`, `new_place`: the
+    /// same in every compile of the program), not one of a value with no place of its own.
+    pub fn named(&self) -> bool {
+        self.key & (1 << 63) != 0
+    }
+}
+
 /// One `A: B` a struct value was made by: its pieces `start..mid` came from `A`, and
 /// `mid..end` from `B`.
 #[derive(Clone)]

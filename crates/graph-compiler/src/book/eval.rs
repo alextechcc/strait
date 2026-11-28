@@ -2638,7 +2638,7 @@ impl Ev {
         let made = StructV::new(pieces, None, &self.made);
         *made.place.borrow_mut() = copied_place;
         // a value the event runtime runs, one step ago: as it was then (`inputs.rs`)
-        if let (Some(c), Some(true)) = (&copied_struct, self.ins.as_ref().map(|i| !i.pasts.is_empty())) {
+        if let (Some(c), Some(true)) = (&copied_struct, self.ins.as_ref().map(|i| !i.pasts.is_empty() || i.finding.is_some())) {
             if let Some(was) = self.as_it_was(&made, c, &lit_rc.written)? {
                 return Ok(was);
             }
@@ -3131,10 +3131,17 @@ impl Ev {
                 // the error is the field's answer, kept as a value is (otherwise each place
                 // that asks, and catches it, works the field out again, and a chain of
                 // such fields is worked out a number of times that grows with its length);
-                // going too deep is not kept: it depends on how deep the question was asked
+                // going too deep is not kept: it depends on how deep the question was asked;
+                // a value the runtime has not found yet is kept only while it looks
+                // (`inputs.rs`, `as_it_was`)
                 if e.code == "E-DEPTH" {
                     sv.memo.borrow_mut().remove(f);
                 } else {
+                    if e.code == super::inputs::PENDING {
+                        if let Some(ins) = self.ins.as_mut() {
+                            ins.waiting.push((Rc::downgrade(sv), f.to_string()));
+                        }
+                    }
                     sv.memo
                         .borrow_mut()
                         .insert(f.to_string(), Slot::Failed(e.clone()));

@@ -306,9 +306,10 @@ impl Ev {
             self.depth_limit = saved;
             let st = match r {
                 Ok(x) => x,
-                // not built yet, or worked out without end (a struct that combines with
-                // itself on values not known, section 8): not decided here
-                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" => continue,
+                // not built yet, worked out without end (a struct that combines with
+                // itself on values not known, section 8), or a value the runtime has not
+                // found yet (`inputs.rs`): not decided here
+                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" || e.code == super::inputs::PENDING => continue,
                 Err(e) => return Err(e),
             };
             let (v, st) = st;
