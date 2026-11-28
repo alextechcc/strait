@@ -15,8 +15,8 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   test. Then check whether OPEN_QUESTIONS 120 is moot.
 - [x] `graph-embedded-gui` (the designer's checkout) on the EventHandler design, with the
   checkout's generator changes ported (branch `embedded-display`).
-- [ ] Merge both, full tiers, deploy v92, sync the designer's checkout (held until the GUI
-  work is in).
+- [ ] Merge, full tiers, deploy v92, push `ai-slop`. The designer's checkout is synced
+  (2026-11-28); 18 files deleted on the branch are still in it, waiting on the designer.
 
 ## 2. Events: what is left of the design (DESIGN_EVENTS.md)
 
@@ -29,8 +29,8 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `Outputs`).
 - [ ] The keep policy: history memory (TodoMVC ~8 MB a click); `history` in the recursive
   form.
-- [ ] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
-  of a list given while running (`state/viewer`).
+- [~] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
+  of a list given while running (`state/viewer`); branch `eval-lists`.
 - [ ] `Changed`'s `old`/`new` narrowed so a page patches a text node, never adds/removes it.
 - [ ] `cargo graph lint` accepts the 7 examples that run; the TodoMVC and events browser
   suites confirmed.
@@ -58,11 +58,11 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 - [~] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
   field-by-field agreement; `Union`'s rule that its other fields are the `either` over the
   alternatives (`Ev.any_of`, `Ev.target`). Built on `types-1` (878a3e8): `Union` and `Ev.any_of`; the
-  rest waits on OPEN_QUESTIONS 125 (raised there).
-- [ ] A type's own `both`/`either`, laws checked on samples; `Span`, `Range`: waiting on
-  OPEN_QUESTIONS 125.
-- [ ] Number sets in the prelude (`Within`, `Congruent`, `has`), `numset.rs` as the tested
-  fast path.
+  rest (question 125, decided as recommended) on branch `types-2`.
+- [~] A type's own `both`/`either` for types that write `has`, laws checked on samples
+  (question 125: A (b), B (a), C (a), D (a), E (b)); branch `types-2`.
+- [~] Number sets in the prelude (`Within`, `Congruent`, `has`), `numset.rs` as the tested
+  fast path; branch `types-2`.
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 
