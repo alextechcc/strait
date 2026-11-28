@@ -25,7 +25,7 @@ pub fn token_id(t: &Token) -> i32 {
 
 mod one {
     graph::graph! {
-        extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
+        extern hypot: fn (Float64, Float64) => Float64 = crate::many_expansions::hypot;
         tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
         export tri;
     }
@@ -33,8 +33,8 @@ mod one {
 
 mod two {
     graph::graph! {
-        extern Token = crate::Token;
-        extern token_id: fn (Token) => Int32 = crate::token_id;
+        extern Token = crate::many_expansions::Token;
+        extern token_id: fn (Token) => Int32 = crate::many_expansions::token_id;
         held: { t: Token, id: (token_id: { of: [t] }).value };
         export held;
     }
@@ -43,8 +43,8 @@ mod two {
 mod three {
     // the same Rust function under another name, beside one of its own
     graph::graph! {
-        extern length: fn (Float64, Float64) => Float64 = crate::hypot;
-        extern twice: fn (Int32) => Int32 = crate::twice;
+        extern length: fn (Float64, Float64) => Float64 = crate::many_expansions::hypot;
+        extern twice: fn (Int32) => Int32 = crate::many_expansions::twice;
         both: { x: Int32, f: Float64, y: (twice: { of: [x] }).value, d: (length: { of: [f, f] }).value };
         export both;
     }
@@ -52,9 +52,9 @@ mod three {
 
 mod four {
     graph::graph! {
-        extern Token = crate::Token;
-        extern twice: fn (Int32) => Int32 = crate::twice;
-        extern token_id: fn (Token) => Int32 = crate::token_id;
+        extern Token = crate::many_expansions::Token;
+        extern twice: fn (Int32) => Int32 = crate::many_expansions::twice;
+        extern token_id: fn (Token) => Int32 = crate::many_expansions::token_id;
         pair: { t: Token, n: (twice: { of: [(token_id: { of: [t] }).value] }).value };
         export pair;
     }
@@ -70,8 +70,8 @@ mod five {
 
 mod six {
     graph::graph! {
-        extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
-        extern Token = crate::Token;
+        extern hypot: fn (Float64, Float64) => Float64 = crate::many_expansions::hypot;
+        extern Token = crate::many_expansions::Token;
         tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
         kept: { t: Token, same: t };
         export tri;

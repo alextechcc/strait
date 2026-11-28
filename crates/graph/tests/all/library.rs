@@ -361,7 +361,7 @@ mod bound_types {
 
     graph::graph! {
         Point: { x: Float64, y: Float64 };
-        export Point = crate::bound_types::Point;
+        export Point = crate::library::bound_types::Point;
         across: { dx: 1.0, dy: 0.0 };
         along: { p: Point, up: Bool, value: match up {
             true => p.y,

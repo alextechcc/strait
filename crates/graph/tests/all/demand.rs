@@ -27,8 +27,8 @@ fn runs() -> (u32, u32) {
 
 mod two {
     graph::graph! {
-        extern slow: fn (Int32) => Int64 = crate::slow;
-        extern fast: fn (Int32) => Int64 = crate::fast;
+        extern slow: fn (Int32) => Int64 = crate::demand::slow;
+        extern fast: fn (Int32) => Int64 = crate::demand::fast;
         Two: {
             a: Int32, b: Int32,
             big:   (slow: { of: [a] }).value,

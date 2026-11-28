@@ -894,7 +894,7 @@ program! { filter {
         let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
         let (mut app, start) = App::new();
         assert!(first.is_empty() && start.is_empty());
-        assert_eq!(crate::shown(&app.room), ev.show("room.value").unwrap());
+        assert_eq!(crate::events_rust::shown(&app.room), ev.show("room.value").unwrap());
         let sensor = || To::Topic("sensor".into());
         let script = [
             (In::Reading { to: sensor(), value: Numeric::ratio(30, 1) }, "Reading: { to: \"sensor\", value: 30 }"),
@@ -910,7 +910,7 @@ program! { filter {
             match (app.handle(rust), ev.handle(text)) {
                 (Ok(a), Ok(b)) => {
                     assert!(a.is_empty() && b.is_empty(), "{text}");
-                    assert_eq!(crate::shown(&app.room), ev.show("room.value").unwrap(), "{text}");
+                    assert_eq!(crate::events_rust::shown(&app.room), ev.show("room.value").unwrap(), "{text}");
                 }
                 (Err(r), Err(e)) => {
                     assert_eq!(e.code, "E-NEVER", "{text}: {e}");
@@ -926,7 +926,7 @@ program! { filter {
         // (it steps on one kind: that kind's field, lent)
         let one = Numeric::ratio(1, 1);
         let v = exp_filter_step(exp_filter_step(Numeric::ratio(0, 1), &one).unwrap(), &one).unwrap();
-        assert_eq!(crate::shown(&v), "0.96");
+        assert_eq!(crate::events_rust::shown(&v), "0.96");
     }
 }
 

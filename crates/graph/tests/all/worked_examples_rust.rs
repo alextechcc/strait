@@ -84,15 +84,15 @@ mod report {
 
 mod report_graph {
     graph::graph! {
-        extern Order = crate::report::Order;
-        extern Rates = crate::report::Rates;
-        extern Style = crate::report::Style;
-        extern Totals = crate::report::Totals;
-        extern Table = crate::report::Table;
-        extern Alerts = crate::report::Alerts;
-        extern summarize: fn ([Order; _], Rates) => Totals = crate::report::summarize;
-        extern render_table: fn (Totals, Style) => Table = crate::report::render_table;
-        extern find_alerts: fn (Totals) => Alerts = crate::report::find_alerts;
+        extern Order = crate::worked_examples_rust::report::Order;
+        extern Rates = crate::worked_examples_rust::report::Rates;
+        extern Style = crate::worked_examples_rust::report::Style;
+        extern Totals = crate::worked_examples_rust::report::Totals;
+        extern Table = crate::worked_examples_rust::report::Table;
+        extern Alerts = crate::worked_examples_rust::report::Alerts;
+        extern summarize: fn ([Order; _], Rates) => Totals = crate::worked_examples_rust::report::summarize;
+        extern render_table: fn (Totals, Style) => Table = crate::worked_examples_rust::report::render_table;
+        extern find_alerts: fn (Totals) => Alerts = crate::worked_examples_rust::report::find_alerts;
         report: {
             orders: [Order; _], rates: Rates, style: Style,
             totals: (summarize: { of: [orders, rates] }).value,

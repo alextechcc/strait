@@ -515,7 +515,7 @@ fn types_come_in_any_order() {
 
 mod rust_functions {
     graph::graph! {
-        extern first_n: fn (Int32) => [Int32; _] = crate::first_n;
+        extern first_n: fn (Int32) => [Int32; _] = crate::features::first_n;
         count: { k: Int32, value: (first_n: { of: [k] }).value.len };
         export count;
     }

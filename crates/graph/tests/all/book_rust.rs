@@ -83,7 +83,7 @@ mod own_store {
 
     graph::graph! {
         Reading: { x: Int32, y: Int32, z: Int32 };
-        export Reading = crate::own_store::Reading;
+        export Reading = crate::book_rust::own_store::Reading;
         level:   Reading: { x: 0, y: 0, z: 7 };
         tilt:    { r: Reading, total: r.x + r.y + r.z };
         export Reading;
@@ -386,9 +386,9 @@ pub fn token_id(t: &Token) -> i32 {
 
 mod rust_items {
     graph::graph! {
-        extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
-        extern Token = crate::Token;
-        extern token_id: fn (Token) => Int32 = crate::token_id;
+        extern hypot: fn (Float64, Float64) => Float64 = crate::book_rust::hypot;
+        extern Token = crate::book_rust::Token;
+        extern token_id: fn (Token) => Int32 = crate::book_rust::token_id;
         tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
         held: { t: Token, same: t, id: (token_id: { of: [t] }).value };
         export held;
@@ -406,8 +406,8 @@ fn a_rust_function_is_a_struct_with_of_and_value() {
 #[test]
 fn a_rust_type_with_no_definition_is_carried() {
     use rust_items::*;
-    let g = Held::new(HeldInputs { t: crate::Token(7) });
-    assert_eq!(*g.same(), crate::Token(7));
+    let g = Held::new(HeldInputs { t: crate::book_rust::Token(7) });
+    assert_eq!(*g.same(), crate::book_rust::Token(7));
     assert_eq!(g.id(), 7);
 }
 
@@ -609,8 +609,8 @@ pub fn total(xs: &graph::graph_std::VecList<i32>) -> i64 {
 
 mod edge {
     graph::graph! {
-        extern evens: fn (Int32) => [Int32; _] = crate::evens;
-        extern total: fn ([Int32; _]) => Int64 = crate::total;
+        extern evens: fn (Int32) => [Int32; _] = crate::book_rust::evens;
+        extern total: fn ([Int32; _]) => Int64 = crate::book_rust::total;
         e: { n: Int32, xs: (evens: { of: [n] }).value, k: xs.len, t: (total: { of: [xs] }).value };
         export e;
     }
