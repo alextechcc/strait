@@ -207,9 +207,10 @@ pub struct Ev {
     pub lenient: u32,
     /// Above zero inside the arm of a `match` decided as the program runs.
     pub residual: u32,
-    /// Above zero inside the arm of a `match` decided over a set (an arm above it held only
-    /// part of the value, OPEN_QUESTIONS 95): a field of a definition asked again there is
-    /// asked of sets again, as inside a choice made as the program runs (`again`).
+    /// Above zero inside the arms of a `match` over a set kept as a set, with no symbol of its
+    /// own, each arm given its part (`split_set`, OPEN_QUESTIONS 123): a field of a definition
+    /// asked again there is asked of sets again, as inside a choice made as the program runs
+    /// (`again`).
     pub over_set: u32,
     /// The next `for` walks for a struct (`{ e for p in s }`): a set that can be listed is
     /// walked in any order there, since a struct's fields have none.
@@ -4505,8 +4506,10 @@ impl Ev {
     ///   reads (every field nobody narrows then).
     ///
     /// Inside the question whether a struct has a value, or is in a struct set (`choosing`),
-    /// every field nobody narrows is one member to choose. A test over a term that reads no
-    /// input is decided by containment (`eval_match`).
+    /// every field nobody narrows is one member to choose. A `match` over a field nobody
+    /// narrows makes the same tests either way (each arm takes its part of the set,
+    /// OPEN_QUESTIONS 123); what differs is a name read as a pattern (`as_pattern`) and the
+    /// messages (`not_one_value`).
     pub fn reads_input(&self, t: TermId) -> bool {
         if self.choosing > 0 || self.for_rust {
             return true;
