@@ -216,7 +216,34 @@ Each pass is a field over the one before; an edit works out again only what it t
    `[Diagnostic; _]` per definition from `.program`; optimizer passes (DESIGN_OPTIMIZER).
 5. **Not written yet:** `statements`, `prefixes`, `longest_in`, `longest`, `without_prefix`,
    `past`, `postfix`, `braces`, `brackets`, `match_arms`, `closed_by`, `numeral` as a field
-   of texts, `unquoted`, the operator tables with `rank` and `symbols`.
+   of texts, `unquoted`.
+6. **The operator tables (built 2026-11-28, branch `op-tables`).** `operators` in
+   `graphlang.graph`; the Rust parser climbs by its own copy (`graph_syntax::book::operators`)
+   and a compiler test (`operators_agree_with_the_parser`) checks the two entry for entry,
+   both ways. As this section assumed: `operators.binary[op].rank` (a `UInt8`) and
+   `operators.symbols`. Chosen while building:
+   - An entry is an `operators.Fixity: { field: Str | None, rank: UInt8, associativity }`,
+     Haskell's word for an operator's rank and grouping. `field` is what the operator reads
+     (`+` → `add`, `<` → `cmp`, `:` → `both`, `|` → `either`, `-x` → `neg`); `None` where it
+     reads no field of the values it is given (`and`, `or`, `not`, `is`, `in`, `..`, `.`,
+     `[`, and `??`, which narrows the prelude's `otherwise`), so nothing claims a field that
+     is not there.
+   - `associativity` is one of three tags, `LeftAssociative`, `RightAssociative`,
+     `NonAssociative` (adjectives: "`+` is left-associative"; tags become a Rust enum). A
+     prefix operator is right-associative when it may stand before another of its rank (`not
+     not a`: its operand is read at its own rank) and non-associative when not (a bound's
+     operand is read one rank tighter, a range: `in 0..=9`).
+   - The bounds (`> 0`, `in xs`) are prefix entries at the comparisons' rank; a range with no
+     end (`1..`) is a postfix entry, as are `.` and `[`.
+   - `surround` is keyed by the opening bracket, each entry `{ close }`.
+   - `symbols` lists every symbol read as one token, the longest where characters could be
+     read as several, including the ones the language has no place for (`&`, `&&`, `||`,
+     `->`, `+=`, …, `<<`, `>>`, `::`): they must be read whole for the parser to refuse them
+     with what to write instead, and so that `+=` is never `+` then `=`. `..=` is one
+     symbol, as in Rust.
+   - Ranks are 1 (`:`) to 12 (`.`, `[`), with no gaps; `x is P` reads a pattern on its right
+     (a bound, `in xs` or a value one rank tighter), which the parser builds itself, as it
+     builds a field read after `.`.
 
 **Bootstrapping:** the Rust parser parses `parse.graph`; `parse.graph` parses the prelude,
 every book program and example, compared node for node with the Rust tree (places, error

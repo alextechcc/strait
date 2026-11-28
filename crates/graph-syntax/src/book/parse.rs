@@ -5,23 +5,13 @@
 //! nowhere in the grammar and change no meaning (section 2, "Doc comments"); the `///` lines
 //! just before a statement or a field are kept on it, and every `//!` line on the file.
 //!
-//! Ranks, loosest first (section 2, with the places the book leaves open filled in as noted):
-//!
-//! | rank | written | groups |
-//! | --- | --- | --- |
-//! | `\|` | `a \| b` | from the left |
-//! | `:` | `a: b` | from the left |
-//! | `or` | `a or b` | from the left |
-//! | `and` | `a and b` | from the left |
-//! | `not` | `not a` | prefix |
-//! | comparisons | `a < b`, and the prefixes `> 0`, `in xs` | from the left |
-//! | ranges | `a..b`, `a..=b` (short for `a..b + 1`), `a..` | not repeated |
-//! | `+ -` | `a + b` | from the left |
-//! | `* / %` | `a * b` | from the left |
-//! | minus | `-a` | prefix |
-//! | `.` and `[ ]` | `a.b`, `xs[i]` | from the left |
+//! The operators, how tightly each binds and which way a chain groups are the tables of
+//! `operators` (the prelude states the same, `operators` in `graphlang.graph`, and a test
+//! checks the two agree): expressions are read by climbing their ranks (`climb`), and each
+//! symbol is the longest of `operators::SYMBOLS` its characters spell.
 
 use super::ast::*;
+use super::operators::{self, Associativity, Fixity};
 use crate::Error;
 use proc_macro2::{Delimiter, Spacing, Span, TokenStream, TokenTree};
 
@@ -378,26 +368,35 @@ impl Parser {
     fn joint_at(&self, i: usize) -> bool {
         matches!(self.tok(i), Some(TokenTree::Punct(p)) if p.spacing() == Spacing::Joint)
     }
-    /// Two punctuation characters written together, like `==` or `..`.
-    fn op2(&self, a: char, b: char) -> bool {
-        self.punct_at(0, a) && self.joint_at(0) && self.punct_at(1, b)
-    }
-    /// One punctuation character that is not the start of one of the listed pairs.
-    fn op1(&self, a: char, not_before: &[char]) -> bool {
-        self.punct_at(0, a)
-            && !(self.joint_at(0) && not_before.iter().any(|b| self.punct_at(1, *b)))
-    }
-    fn eat_op1(&mut self, a: char, not_before: &[char]) -> bool {
-        if self.op1(a, not_before) {
-            self.pos += 1;
-            true
-        } else {
-            false
+    /// The symbol at the cursor (`operators::SYMBOLS`): the longest one its punctuation
+    /// spells, each character but the last written straight before the next. `<=` is one
+    /// symbol, `< =` two, and `->` is not `-`.
+    fn sym(&self) -> Option<&'static str> {
+        let mut best: Option<&'static str> = None;
+        for s in operators::SYMBOLS {
+            if best.is_some_and(|b| b.len() >= s.len()) {
+                continue;
+            }
+            let n = s.chars().count();
+            let spelt = s
+                .chars()
+                .enumerate()
+                .all(|(k, c)| self.punct_at(k, c) && (k + 1 == n || self.joint_at(k)));
+            if spelt {
+                best = Some(s);
+            }
         }
+        best
     }
-    fn eat_op2(&mut self, a: char, b: char) -> bool {
-        if self.op2(a, b) {
-            self.pos += 2;
+    /// Whether the symbol at the cursor is `text`, one of `operators::SYMBOLS`.
+    fn at(&self, text: &str) -> bool {
+        debug_assert!(operators::SYMBOLS.contains(&text), "`{text}` is not one of the symbols");
+        self.sym() == Some(text)
+    }
+    /// Takes the symbol `text` when it is at the cursor.
+    fn eat(&mut self, text: &str) -> bool {
+        if self.at(text) {
+            self.pos += text.chars().count();
             true
         } else {
             false
@@ -434,14 +433,14 @@ impl Parser {
         }
     }
     fn eat_comma(&mut self) -> bool {
-        self.eat_op1(',', &[])
+        self.eat(",")
     }
     /// A single `:` (not `::`).
     fn colon(&self) -> bool {
-        self.op1(':', &[':'])
+        self.at(":")
     }
     fn arrow(&self) -> bool {
-        self.op2('-', '>')
+        self.at("->")
     }
     fn done(&self, what: &str) -> R<()> {
         if self.at_end() {
@@ -460,7 +459,7 @@ impl Parser {
             Some(TokenTree::Punct(p)) if p.as_char() == '?' => {
                 ": there is no `c ? a : b`; choose with `match c { true => a, false => b }` (section 5)"
             }
-            Some(TokenTree::Punct(p)) if p.as_char() == '=' && !self.op2('=', '=') && !self.op2('=', '>') => {
+            Some(TokenTree::Punct(_)) if self.at("=") => {
                 ": a statement is `name: set;`, and says what the name is (section 2)"
             }
             Some(TokenTree::Punct(p)) if p.as_char() == '^' => {
@@ -633,7 +632,7 @@ impl Parser {
                         sp.done("in the inputs: separate them with `,`")?;
                     }
                 }
-                if !self.eat_op2('=', '>') {
+                if !self.eat("=>") {
                     return err(
                         self.span(),
                         "expected `=>` and the output set after the inputs",
@@ -662,7 +661,7 @@ impl Parser {
     /// The `;` that ends an item; gives its span.
     fn end_item(&mut self, what: &str) -> R<Span> {
         let span = self.span();
-        if self.eat_op1(';', &[]) {
+        if self.eat(";") {
             Ok(span)
         } else {
             err(
@@ -678,13 +677,13 @@ impl Parser {
 
     /// `= rust::path` up to the `;`, if there is one.
     fn rust_path(&mut self) -> R<Option<RustPath>> {
-        if !self.op1('=', &['=', '>']) {
+        if !self.at("=") {
             return Ok(None);
         }
         self.pos += 1;
         let first = self.span();
         let mut toks = Vec::new();
-        while !self.at_end() && !self.punct_at(0, ';') {
+        while !self.at_end() && !self.at(";") {
             toks.push(self.toks[self.pos].clone());
             self.pos += 1;
         }
@@ -762,26 +761,17 @@ impl Parser {
         )
     }
 
-    // ---- expressions, loosest first ----
+    // ---- expressions, by the operator tables (`operators`) ----
 
     /// An expression: a chain `a: b: c`, which narrows `a` by `b` and then by `c`. `:` is
     /// the loosest operator, looser than `|`: `(Int: >= 0) | Str`.
     fn expr(&mut self) -> R<Expr> {
-        let mut e = self.either()?;
-        loop {
-            let s = self.span();
-            if !self.colon() {
-                return Ok(e);
-            }
-            self.pos += 1;
-            let r = self.either()?;
-            e = Self::binary(BinOp::Both, s, e, r);
-        }
+        self.climb(operators::rank(":"))
     }
 
     /// The thing a statement, a field or a `for` narrows: what stands before its first `:`.
     fn head(&mut self) -> R<Expr> {
-        self.either()
+        self.climb(operators::rank(":") + 1)
     }
 
     fn binary(op: BinOp, op_span: Span, left: Expr, right: Expr) -> Expr {
@@ -797,109 +787,208 @@ impl Parser {
         )
     }
 
-    fn either(&mut self) -> R<Expr> {
-        let mut e = self.both()?;
+    /// The text at the cursor an operator could be written with: the symbol there, or the
+    /// word.
+    fn op_text(&self) -> Option<String> {
+        match self.sym() {
+            Some(s) => Some(s.to_string()),
+            None => self.word(),
+        }
+    }
+
+    /// The binary operator at the cursor (`operators::BINARY`).
+    fn binary_here(&self) -> Option<&'static Fixity> {
+        operators::find(operators::BINARY, &self.op_text()?)
+    }
+
+    /// The prefix operator at the cursor (`operators::PREFIX`).
+    fn prefix_here(&self) -> Option<&'static Fixity> {
+        operators::find(operators::PREFIX, &self.op_text()?)
+    }
+
+    /// Takes the operator `f` at the cursor.
+    fn take_op(&mut self, f: &Fixity) {
+        self.pos += if f.text.chars().all(|c| c.is_ascii_alphabetic()) {
+            1
+        } else {
+            f.text.chars().count()
+        };
+    }
+
+    /// An expression whose operators bind at least as tightly as `min` (precedence
+    /// climbing over `operators::BINARY`): `climb(1)` is a whole expression.
+    fn climb(&mut self, min: u8) -> R<Expr> {
+        let e = self.operand(min)?;
+        self.climb_rest(e, min)
+    }
+
+    /// What an operator binding at least as tightly as `min` stands beside: a value, after
+    /// any prefix operators that bind as tightly (`not` is looser than `==`, so `a == not b`
+    /// is refused), or, where a comparison may begin, a test with its subject left out.
+    fn operand(&mut self, min: u8) -> R<Expr> {
+        if min <= operators::rank("==") && self.at_section() {
+            return self.section();
+        }
+        let s = self.span();
+        match self.prefix_here() {
+            Some(p) if p.rank >= min => self.prefixed(p, s),
+            _ => self.primary(),
+        }
+    }
+
+    /// The prefix operator `p` at the cursor and its operand: read at its own rank when it
+    /// may stand before another of its rank (`not not a`), one rank tighter when not (a
+    /// bound's operand is a range: `in 0..=9`).
+    fn prefixed(&mut self, p: &'static Fixity, s: Span) -> R<Expr> {
+        if p.text == "-" {
+            // A minus sign written straight before a number is part of it (section 2).
+            if let Some(TokenTree::Literal(l)) = self.tok(1) {
+                if s.end() == l.span().start() {
+                    let (text, ls) = (l.to_string(), l.span());
+                    if let Some(mut n) = number_literal(&text, ls)? {
+                        self.pos += 2;
+                        n.text.insert(0, '-');
+                        let e = mk(ExprKind::Number(n), join(s, ls));
+                        return self.climb_rest(e, p.rank);
+                    }
+                }
+            }
+        }
+        self.take_op(p);
+        let inner = match p.associativity {
+            Associativity::Right => p.rank,
+            _ => p.rank + 1,
+        };
+        let v = Box::new(self.climb(inner)?);
+        let span = join(s, v.span);
+        let kind = match p.text {
+            "not" => ExprKind::Not(v),
+            "-" => ExprKind::Neg(v),
+            "in" => ExprKind::In(v),
+            t => ExprKind::Bound {
+                op: compare_of(t),
+                op_span: s,
+                value: v,
+            },
+        };
+        Ok(mk(kind, span))
+    }
+
+    /// The operators after `e` that bind at least as tightly as `min`. After an operator,
+    /// only those that bind no more tightly than it follow: a tighter one would have been
+    /// read into its right side, so after `1..` (a range with no end) `+ 2` is refused.
+    fn climb_rest(&mut self, mut e: Expr, min: u8) -> R<Expr> {
+        let mut max = u8::MAX;
         loop {
-            if self.op2('|', '|') {
+            if self.at("||") {
                 return err(self.span(), "`||` is not part of the language: `|` is what is in either, `or` combines Bools");
             }
-            let s = self.span();
-            if !self.eat_op1('|', &[]) {
+            if self.at("&&") {
+                return err(self.span(), "`&&` is not part of the language: `:` narrows, `and` combines Bools");
+            }
+            if self.at("&") {
+                // `&` is gone (`:` is the one narrowing operator): it is refused where it
+                // stood, between `|` and `??`, with the `:` form as help
+                if min > operators::rank("??") {
+                    return Ok(e);
+                }
+                let s = self.span();
+                self.pos += 1;
+                let r = self.climb(operators::rank("??"))?;
+                return Err(Error::new(
+                    "E-SYNTAX",
+                    s,
+                    "`&` is not part of the language: `:` narrows, `Room: { w: 3 }`",
+                )
+                .with_help(format!(
+                    "write `{}: {}` (in parentheses beside a `|`: `:` is looser than `|`)",
+                    plain(&e),
+                    plain(&r)
+                )));
+            }
+            let post = |t: &str| operators::find(operators::POSTFIX, t).map_or(0, |f| f.rank);
+            if self.at(".") && post(".") >= min && post(".") <= max {
+                self.pos += 1;
+                let name = self.field_name()?;
+                let span = join(e.span, name.span);
+                e = mk(
+                    ExprKind::Field {
+                        base: Box::new(e),
+                        name,
+                    },
+                    span,
+                );
+                continue;
+            }
+            if self.group(Delimiter::Bracket) && post("[") >= min && post("[") <= max {
+                let (ts, gspan, close) = self.take_group();
+                let span = join(e.span, gspan);
+                e = self.index(e, ts, gspan, close, span)?;
+                continue;
+            }
+            let Some(f) = self.binary_here() else {
+                return Ok(e);
+            };
+            if f.rank < min || f.rank > max {
                 return Ok(e);
             }
-            let r = self.both()?;
-            e = Self::binary(BinOp::Either, s, e, r);
+            e = self.apply_binary(e, f)?;
+            max = f.rank;
+            if f.associativity == Associativity::Non {
+                if self.binary_here().is_some_and(|g| g.rank == f.rank) {
+                    return err(
+                        self.span(),
+                        "a range has one `..`; put parentheses around a range used inside another",
+                    );
+                }
+            }
         }
     }
 
-    /// The rank `&` had. `&` is gone (`:` is the one narrowing operator): it is refused with
-    /// the `:` form as help.
-    fn both(&mut self) -> R<Expr> {
-        let e = self.otherwise()?;
-        if self.op2('&', '&') {
-            return err(self.span(), "`&&` is not part of the language: `:` narrows, `and` combines Bools");
-        }
+    /// The binary operator `f` at the cursor, with `e` on its left: its right side, and the
+    /// node it makes.
+    fn apply_binary(&mut self, e: Expr, f: &'static Fixity) -> R<Expr> {
         let s = self.span();
-        if !self.eat_op1('&', &[]) {
-            return Ok(e);
-        }
-        let r = self.otherwise()?;
-        Err(Error::new(
-            "E-SYNTAX",
-            s,
-            "`&` is not part of the language: `:` narrows, `Room: { w: 3 }`",
-        )
-        .with_help(format!(
-            "write `{}: {}` (in parentheses beside a `|`: `:` is looser than `|`)",
-            plain(&e),
-            plain(&r)
-        )))
-    }
-
-    /// `a ?? b`: `a`, or `b` where `a` is `None` (OPEN_QUESTIONS 54). Looser than `or` and
-    /// tighter than `|`: `x.n ?? 0 + 1` is `x.n ?? (0 + 1)`.
-    fn otherwise(&mut self) -> R<Expr> {
-        let mut e = self.or()?;
-        loop {
-            let s = self.span();
-            if !self.eat_op2('?', '?') {
-                return Ok(e);
+        match f.text {
+            ".." | "..=" => {
+                // (both dots: a range with no end ends there)
+                let dots = join(s, self.toks[self.pos + 1].span());
+                let eq = self.tok(2).map(|t| t.span());
+                self.take_op(f);
+                let to = if f.text == "..=" {
+                    Some(Box::new(self.inclusive_end(eq.unwrap_or(dots))?))
+                } else if self.starts_operand() {
+                    Some(Box::new(self.climb(f.rank + 1)?))
+                } else {
+                    None
+                };
+                let span = join(e.span, to.as_ref().map(|t| t.span).unwrap_or(dots));
+                Ok(mk(
+                    ExprKind::Range {
+                        from: Box::new(e),
+                        to,
+                    },
+                    span,
+                ))
             }
-            let r = self.or()?;
-            e = Self::binary(BinOp::Otherwise, s, e, r);
-        }
-    }
-
-    fn or(&mut self) -> R<Expr> {
-        let mut e = self.and()?;
-        loop {
-            let s = self.span();
-            if !self.eat_word("or") {
-                return Ok(e);
+            "is" => {
+                // `x is P`: any pattern, read at the rank of the comparisons
+                self.take_op(f);
+                let p = self.is_pattern()?;
+                let span = join(e.span, p.span);
+                Ok(mk(
+                    ExprKind::Is {
+                        value: Box::new(e),
+                        pattern: Box::new(to_pattern(p)),
+                    },
+                    span,
+                ))
             }
-            let r = self.and()?;
-            e = Self::binary(BinOp::Or, s, e, r);
-        }
-    }
-
-    fn and(&mut self) -> R<Expr> {
-        let mut e = self.not()?;
-        loop {
-            let s = self.span();
-            if !self.eat_word("and") {
-                return Ok(e);
+            t => {
+                self.take_op(f);
+                let r = self.climb(f.rank + 1)?;
+                Ok(Self::binary(binop_of(t), s, e, r))
             }
-            let r = self.not()?;
-            e = Self::binary(BinOp::And, s, e, r);
-        }
-    }
-
-    fn not(&mut self) -> R<Expr> {
-        let s = self.span();
-        if self.eat_word("not") {
-            let e = self.not()?;
-            let span = join(s, e.span);
-            return Ok(mk(ExprKind::Not(Box::new(e)), span));
-        }
-        self.compare()
-    }
-
-    /// A comparison operator at the cursor, and how many tokens it takes.
-    fn compare_op(&self) -> Option<(Compare, usize)> {
-        if self.op2('=', '=') {
-            Some((Compare::Eq, 2))
-        } else if self.op2('!', '=') {
-            Some((Compare::Ne, 2))
-        } else if self.op2('<', '=') {
-            Some((Compare::Le, 2))
-        } else if self.op2('>', '=') {
-            Some((Compare::Ge, 2))
-        } else if self.op1('<', &['=', '<']) {
-            Some((Compare::Lt, 1))
-        } else if self.op1('>', &['=', '>']) {
-            Some((Compare::Gt, 1))
-        } else {
-            None
         }
     }
 
@@ -907,13 +996,10 @@ impl Parser {
     /// `.len <= 80`): an operator of arithmetic other than `-` (which is a minus sign), or a
     /// field read followed by more of the test. `.x` alone is a field name as a value.
     fn at_section(&self) -> bool {
-        if self.op1('%', &['=']) || self.op1('*', &['=']) || self.op1('/', &['=']) {
+        if self.at("%") || self.at("*") || self.at("/") || self.at("+") {
             return true;
         }
-        if self.op1('+', &['=']) {
-            return true;
-        }
-        if self.punct_at(0, '.') && !self.op2('.', '.') {
+        if self.at(".") {
             if !matches!(self.tok(1), Some(TokenTree::Ident(_))) {
                 return false;
             }
@@ -929,161 +1015,54 @@ impl Parser {
         false
     }
 
-    /// The operands of a test with its subject left out, up to its comparison: the subject,
-    /// then what is done to it (`% 2`, `.len`, `* 2 + 1`).
-    fn section_operand(&mut self) -> R<Expr> {
+    /// A test with its subject left out: the subject, what is done to it (`% 2`, `.len`,
+    /// `* 2 + 1`: the operators tighter than a range), then its comparisons.
+    fn section(&mut self) -> R<Expr> {
         let s = self.span();
         let subject = mk(ExprKind::Subject, s);
-        if self.punct_at(0, '.') {
-            let e = self.postfix_after(subject)?;
-            let e = self.mul_rest(e)?;
-            return self.add_rest(e);
+        let mut e = self.climb_rest(subject, operators::rank("..") + 1)?;
+        let cmp = operators::rank("==");
+        while let Some(f) = self.binary_here().filter(|f| f.rank == cmp) {
+            e = self.apply_binary(e, f)?;
         }
-        if self.op1('+', &['=']) {
-            return self.add_rest(subject);
+        if !matches!(
+            e.kind,
+            ExprKind::Binary {
+                op: BinOp::Compare(_),
+                ..
+            } | ExprKind::Is { .. }
+        ) {
+            return err(
+                e.span,
+                "a test with its subject left out ends in a comparison: `% 2 == 0`, `.len <= 80`",
+            );
         }
-        let e = self.mul_rest(subject)?;
-        self.add_rest(e)
-    }
-
-    fn compare(&mut self) -> R<Expr> {
-        let s = self.span();
-        let section = self.at_section();
-        let mut e = if section {
-            self.section_operand()?
-        } else if let Some((op, n)) = self.compare_op() {
-            // `> 0`, `<= hi`, `== a`: a bound
-            self.pos += n;
-            let v = self.range()?;
-            let span = join(s, v.span);
-            mk(
-                ExprKind::Bound {
-                    op,
-                    op_span: s,
-                    value: Box::new(v),
-                },
-                span,
-            )
-        } else if self.eat_word("in") {
-            let v = self.range()?;
-            let span = join(s, v.span);
-            mk(ExprKind::In(Box::new(v)), span)
-        } else {
-            self.range()?
-        };
-        loop {
-            if let Some((op, n)) = self.compare_op() {
-                let os = self.span();
-                self.pos += n;
-                let r = self.range()?;
-                e = Self::binary(BinOp::Compare(op), os, e, r);
-            } else if self.eat_word("is") {
-                // `x is P`: any pattern, read at the rank of the comparisons
-                let p = self.is_pattern()?;
-                let span = join(e.span, p.span);
-                e = mk(
-                    ExprKind::Is {
-                        value: Box::new(e),
-                        pattern: Box::new(to_pattern(p)),
-                    },
-                    span,
-                );
-            } else {
-                break;
-            }
-        }
-        if section {
-            if !matches!(
-                e.kind,
-                ExprKind::Binary {
-                    op: BinOp::Compare(_),
-                    ..
-                } | ExprKind::Is { .. }
-            ) {
-                return err(
-                    e.span,
-                    "a test with its subject left out ends in a comparison: `% 2 == 0`, `.len <= 80`",
-                );
-            }
-            let span = join(s, e.span);
-            e = mk(ExprKind::Section(Box::new(e)), span);
-        }
-        Ok(e)
+        let span = join(s, e.span);
+        Ok(mk(ExprKind::Section(Box::new(e)), span))
     }
 
     /// The pattern after `is`: a bound (`< 4`), `in xs`, or a value at the rank above the
     /// comparisons.
     fn is_pattern(&mut self) -> R<Expr> {
+        let cmp = operators::rank("==");
         let s = self.span();
-        if let Some((op, n)) = self.compare_op() {
-            self.pos += n;
-            let v = self.range()?;
-            let span = join(s, v.span);
-            return Ok(mk(
-                ExprKind::Bound {
-                    op,
-                    op_span: s,
-                    value: Box::new(v),
-                },
-                span,
-            ));
+        match self.prefix_here() {
+            Some(p) if p.rank == cmp => self.prefixed(p, s),
+            _ => self.climb(cmp + 1),
         }
-        if self.eat_word("in") {
-            let v = self.range()?;
-            let span = join(s, v.span);
-            return Ok(mk(ExprKind::In(Box::new(v)), span));
-        }
-        self.range()
-    }
-
-    fn range(&mut self) -> R<Expr> {
-        let from = self.add()?;
-        if !self.op2('.', '.') {
-            return Ok(from);
-        }
-        // (both dots: a range with no end ends there)
-        let dots = join(self.span(), self.toks[self.pos + 1].span());
-        self.pos += 2;
-        let to = if self.inclusive_mark() {
-            Some(Box::new(self.inclusive_end()?))
-        } else if self.starts_operand() {
-            Some(Box::new(self.add()?))
-        } else {
-            None
-        };
-        if self.op2('.', '.') {
-            return err(
-                self.span(),
-                "a range has one `..`; put parentheses around a range used inside another",
-            );
-        }
-        let span = join(from.span, to.as_ref().map(|t| t.span).unwrap_or(dots));
-        Ok(mk(
-            ExprKind::Range {
-                from: Box::new(from),
-                to,
-            },
-            span,
-        ))
-    }
-
-    /// The `=` of `a..=b`, at the cursor just after the `..` (and not the start of `==`).
-    fn inclusive_mark(&self) -> bool {
-        self.op1('=', &['=', '>'])
     }
 
     /// The end of `a..=b`, which is short for `a..b + 1` (section 4): the end written, and
     /// one more: `1..=10` is `1..10 + 1` (the parser works nothing out; book, "Literals").
-    fn inclusive_end(&mut self) -> R<Expr> {
-        let eq = self.span();
-        self.pos += 1;
+    /// `eq` is where the `=` is written; the cursor is after it.
+    fn inclusive_end(&mut self, eq: Span) -> R<Expr> {
         if !self.starts_operand() {
             return err(
                 eq,
                 "`..=` needs an end: `a..=b` is the whole numbers from `a` up to and including `b`",
             );
         }
-        let b = self.add()?;
+        let b = self.climb(operators::rank("..") + 1)?;
         let one = mk(
             ExprKind::Number(NumberLit {
                 text: "1".into(),
@@ -1105,110 +1084,9 @@ impl Parser {
                 let s = i.to_string();
                 !RESERVED.contains(&s.as_str()) || matches!(s.as_str(), "match" | "never" | "id")
             }
-            Some(TokenTree::Punct(p)) => match p.as_char() {
-                '-' => !self.arrow(),
-                '.' => !self.op2('.', '.'),
-                '^' => true,
-                _ => false,
-            },
+            Some(TokenTree::Punct(_)) => self.at("-") || self.at(".") || self.at("^"),
         }
     }
-
-    fn add(&mut self) -> R<Expr> {
-        let e = self.mul()?;
-        self.add_rest(e)
-    }
-
-    /// `+` and `-` after a first operand already read.
-    fn add_rest(&mut self, mut e: Expr) -> R<Expr> {
-        loop {
-            let s = self.span();
-            let op = if self.eat_op1('+', &['=']) {
-                BinOp::Add
-            } else if self.eat_op1('-', &['>', '=']) {
-                BinOp::Sub
-            } else {
-                return Ok(e);
-            };
-            let r = self.mul()?;
-            e = Self::binary(op, s, e, r);
-        }
-    }
-
-    fn mul(&mut self) -> R<Expr> {
-        let e = self.unary()?;
-        self.mul_rest(e)
-    }
-
-    /// `*`, `/` and `%` after a first operand already read.
-    fn mul_rest(&mut self, mut e: Expr) -> R<Expr> {
-        loop {
-            let s = self.span();
-            let op = if self.eat_op1('*', &['=']) {
-                BinOp::Mul
-            } else if self.eat_op1('/', &['=']) {
-                BinOp::Div
-            } else if self.eat_op1('%', &['=']) {
-                BinOp::Rem
-            } else {
-                return Ok(e);
-            };
-            let r = self.unary()?;
-            e = Self::binary(op, s, e, r);
-        }
-    }
-
-    fn unary(&mut self) -> R<Expr> {
-        if !self.op1('-', &['>']) {
-            return self.postfix();
-        }
-        let minus = self.span();
-        // A minus sign written straight before a number is part of it (section 2).
-        if let Some(TokenTree::Literal(l)) = self.tok(1) {
-            if minus.end() == l.span().start() {
-                let (s, ls) = (l.to_string(), l.span());
-                if let Some(mut n) = number_literal(&s, ls)? {
-                    self.pos += 2;
-                    n.text.insert(0, '-');
-                    let e = mk(ExprKind::Number(n), join(minus, ls));
-                    return self.postfix_after(e);
-                }
-            }
-        }
-        self.pos += 1;
-        let e = self.unary()?;
-        let span = join(minus, e.span);
-        Ok(mk(ExprKind::Neg(Box::new(e)), span))
-    }
-
-    fn postfix(&mut self) -> R<Expr> {
-        let e = self.primary()?;
-        self.postfix_after(e)
-    }
-
-    fn postfix_after(&mut self, mut e: Expr) -> R<Expr> {
-        loop {
-            if self.punct_at(0, '.') && !self.op2('.', '.') {
-                self.pos += 1;
-                let name = self.field_name()?;
-                let span = join(e.span, name.span);
-                e = mk(
-                    ExprKind::Field {
-                        base: Box::new(e),
-                        name,
-                    },
-                    span,
-                );
-            } else if self.group(Delimiter::Bracket) {
-                let (ts, gspan, close) = self.take_group();
-                let span = join(e.span, gspan);
-                e = self.index(e, ts, gspan, close, span)?;
-            } else {
-                return Ok(e);
-            }
-        }
-    }
-
     /// The word after `.`: any identifier, words of the language included (`v.type`).
     fn field_name(&mut self) -> R<Name> {
         match self.tok(0) {
@@ -1248,15 +1126,18 @@ impl Parser {
         if sp.at_end() {
             return err(gspan, "expected a position between the brackets");
         }
-        if sp.eat_op2('.', '.') {
+        if sp.at("..") || sp.at("..=") {
             // `xs[..3]`
-            if sp.at_end() {
+            let inclusive = sp.at("..=");
+            let eq = sp.tok(2).map(|t| t.span()).unwrap_or(gspan);
+            sp.pos += if inclusive { 3 } else { 2 };
+            if !inclusive && sp.at_end() {
                 return err(gspan, "`xs[..]` is the whole list: write `xs`");
             }
-            let to = if sp.inclusive_mark() {
-                sp.inclusive_end()?
+            let to = if inclusive {
+                sp.inclusive_end(eq)?
             } else {
-                sp.add()?
+                sp.climb(operators::rank("..") + 1)?
             };
             sp.done("in the brackets")?;
             return Ok(mk(
@@ -1355,17 +1236,17 @@ impl Parser {
                 }
                 Ok(mk(kind, span))
             }
-            TokenTree::Punct(p) if p.as_char() == '.' && !self.op2('.', '.') => {
+            TokenTree::Punct(_) if self.at(".") => {
                 // `.x`: a field name as a value
                 self.pos += 1;
                 let name = self.field_name()?;
                 let span = join(span, name.span);
                 Ok(mk(ExprKind::FieldName(name), span))
             }
-            TokenTree::Punct(p) if p.as_char() == '^' => {
+            TokenTree::Punct(_) if self.at("^") => {
                 // `^name`, `^^name`: the name the nearest one(s) of that spelling hide
                 let mut up = 0u32;
-                while self.punct_at(0, '^') {
+                while self.at("^") {
                     self.pos += 1;
                     up += 1;
                 }
@@ -1373,7 +1254,7 @@ impl Parser {
                 let span = join(span, name.span);
                 Ok(mk(ExprKind::Outer { name, up }, span))
             }
-            TokenTree::Punct(_) if self.op2('.', '.') => err(
+            TokenTree::Punct(_) if self.at("..") || self.at("..=") => err(
                 span,
                 "`..` here needs something before it (`0..5`), or belongs inside brackets or braces (`[1, ..rest]`, `{ ..origin }`, `xs[..3]`)",
             ),
@@ -1428,7 +1309,7 @@ impl Parser {
     fn list_body(&mut self, gspan: Span) -> R<Expr> {
         let mut parts: Vec<Part<Expr>> = Vec::new();
         while !self.at_end() {
-            if self.punct_at(0, ';') {
+            if self.at(";") {
                 // `[items; n]` (section 4): the members before `;`, `n` times over
                 let semi = self.span();
                 self.pos += 1;
@@ -1461,10 +1342,10 @@ impl Parser {
                 ));
             }
             let dots = self.span();
-            if self.eat_op2('.', '.') {
+            if self.eat("..") {
                 // a `..` with nothing after it (before `,`, `;` or the closing bracket) is
                 // any list: `[e, ..]` is `[e, .._]` (section 4)
-                if self.at_end() || self.punct_at(0, ',') || self.punct_at(0, ';') {
+                if self.at_end() || self.at(",") || self.at(";") {
                     let span = join(dots, self.toks[self.pos - 1].span());
                     parts.push(Part::Spread(mk(ExprKind::Any, span)));
                 } else {
@@ -1479,7 +1360,7 @@ impl Parser {
                 }
                 parts.push(Part::One(e));
             }
-            if !self.eat_comma() && !self.at_end() && !self.punct_at(0, ';') {
+            if !self.eat_comma() && !self.at_end() && !self.at(";") {
                 return err(
                     self.span(),
                     format!(
@@ -1498,7 +1379,7 @@ impl Parser {
         while !self.at_end() {
             let start = self.span();
             let doc = self.doc_here();
-            if self.eat_op2('.', '.') {
+            if self.eat("..") {
                 let from = self.expr()?;
                 let span = join(start, from.span);
                 entries.push(Entry::Copy { from, span });
@@ -1513,7 +1394,7 @@ impl Parser {
                 // `{ name }`: the field `name` and the word `name` around the braces are one
                 // value, `name: ^name` (section 3); `{ id }` is `id: id`
                 if let Some((n, right)) = pun(&e) {
-                    if self.at_end() || self.punct_at(0, ',') {
+                    if self.at_end() || self.at(",") {
                         let span = e.span;
                         entries.push(Entry::Statement(Statement {
                             left: Left::Pattern(Pattern {
@@ -1531,7 +1412,7 @@ impl Parser {
                     }
                 }
                 if !self.colon() && !self.arrow() {
-                    let instead = if self.punct_at(0, '=') && !self.op2('=', '=') {
+                    let instead = if self.at("=") {
                         ": a field is `name: set`, as a statement is"
                     } else {
                         ""
@@ -1564,7 +1445,7 @@ impl Parser {
                 entries.push(Entry::Statement(st));
             }
             if !self.eat_comma() && !self.at_end() {
-                let instead = if self.punct_at(0, ';') {
+                let instead = if self.at(";") {
                     ": `;` ends a statement of the file, and the fields in braces are separated by `,`"
                 } else {
                     ""
@@ -1728,7 +1609,7 @@ impl Parser {
         let mut arms = Vec::new();
         while !sp.at_end() {
             let pe = sp.expr()?;
-            if !sp.eat_op2('=', '>') {
+            if !sp.eat("=>") {
                 return err(
                     sp.span(),
                     format!(
@@ -2169,6 +2050,31 @@ fn without_subject(e: &Expr, x: &str) -> Option<String> {
 }
 
 /// An expression as text, without the parentheses `Display` puts around every group.
+/// The comparison written `text`.
+fn compare_of(text: &str) -> Compare {
+    [Compare::Eq, Compare::Ne, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge]
+        .into_iter()
+        .find(|c| c.text() == text)
+        .unwrap_or_else(|| panic!("`{text}` is no comparison"))
+}
+
+/// The node of the binary operator written `text` (other than `..`, `..=` and `is`).
+fn binop_of(text: &str) -> BinOp {
+    match text {
+        ":" => BinOp::Both,
+        "|" => BinOp::Either,
+        "??" => BinOp::Otherwise,
+        "or" => BinOp::Or,
+        "and" => BinOp::And,
+        "+" => BinOp::Add,
+        "-" => BinOp::Sub,
+        "*" => BinOp::Mul,
+        "/" => BinOp::Div,
+        "%" => BinOp::Rem,
+        c => BinOp::Compare(compare_of(c)),
+    }
+}
+
 fn plain(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Binary { op: BinOp::Both, left, right, .. } => format!("{}: {}", plain(left), plain(right)),

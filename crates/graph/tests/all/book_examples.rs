@@ -915,6 +915,23 @@ fn s9_vec2() {
     shows(src, "q.y", "4");
 }
 
+/// book/src/operators/README.md, "How tightly each operator binds": the prelude's tables.
+#[test]
+fn s9_operator_tables() {
+    let src = "// { associativity: LeftAssociative, field: \"add\", rank: 9 }\n\
+               plus:  operators.binary[\"+\"];\n\
+               times: operators.binary[\"*\"].rank;  // 10: `*` binds tighter than `+`\n\
+               minus: operators.prefix[\"-\"].field;  // \"neg\"\n\
+               loose: operators.binary[\":\"].rank;  // 1: `:` is the loosest\n";
+    shows(src, "plus", "{ associativity: LeftAssociative, field: \"add\", rank: 9 }");
+    shows(src, "times", "10");
+    shows(src, "minus", "\"neg\"");
+    shows(src, "loose", "1");
+    // and the getting-started page's reading of it, and the closing bracket
+    shows("r: operators.binary[\"*\"].rank > operators.binary[\"+\"].rank;", "r", "true");
+    shows("c: operators.surround[\"[\"].close;", "c", "\"]\"");
+}
+
 #[test]
 fn s9_literals() {
     // book/src/operators/literals.md
