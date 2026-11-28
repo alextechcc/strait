@@ -40,6 +40,7 @@ impl Drop for Open {
 }
 
 fn main() -> std::io::Result<()> {
+    graph_compiler::guard::start();
     if std::env::args().nth(1).as_deref() == Some("--page") {
         std::process::exit(graph_web::page_main());
     }

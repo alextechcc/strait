@@ -191,6 +191,7 @@ async fn asset(Path(name): Path<String>) -> impl IntoResponse {
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    graph_compiler::guard::start();
     let addr = std::env::args().nth(1).unwrap_or_else(|| "127.0.0.1:8123".into());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     println!("To do: http://{}", listener.local_addr()?);

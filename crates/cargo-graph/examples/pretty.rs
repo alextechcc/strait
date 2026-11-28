@@ -5,6 +5,7 @@
 //!
 //! A target's `.rs` file is read for its `PROGRAM` (`pretty crates/graph-codegen/tests/targets/events_order.rs`).
 fn main() {
+    graph_compiler::guard::start();
     let Some(f) = std::env::args().nth(1) else {
         eprintln!("usage: cargo run -p cargo-graph --example pretty -- <file.graph>");
         std::process::exit(2);
