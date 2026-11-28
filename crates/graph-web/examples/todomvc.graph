@@ -30,10 +30,10 @@ include "../../graph-html/html.graph";
 //! pressed. `MarkAll` and `ClearCompleted` go to every todo at once, through the topic
 //! `every_todo`; `MarkAll` says whether they are all to be done.
 
+Filter:      in ["all", "active", "completed"];
 NewTodo:     { id, value: Str };
 ShowOnly:    { id, filter: Filter };
 SwitchTheme: { id };
-Filter:      in ["all", "active", "completed"];
 
 MarkAll:        { id, done: Bool };
 ClearCompleted: { id };
