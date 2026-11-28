@@ -321,6 +321,8 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
     let a_set = def["kind"] == "set" || (out["value"].get("set").is_some() && out["value"]["waits_for"].is_null()) || (!narrowed_by.is_empty() && out["known"] != true);
     let state = if out.get("state").is_some() {
         out["state"].clone()
+    } else if a_set && path == top {
+        json!({ "kind": "set" })
     } else if let Time::Step(k) = time {
         json!({ "kind": "now", "step": k, "after_events": handed.len() })
     } else if time == Time::Now && ran {
@@ -343,13 +345,18 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
             })).collect::<Vec<_>>());
         }
     }
-    if def["kind"] == "field" && graph_compiler::book::view::NOTATION.contains(&name.as_str()) {
+    // (the field is the path's last: the word hovered, or the one the card went into)
+    let field = path.rsplit_once('.').map(|(_, f)| f.to_string()).unwrap_or_default();
+    if graph_compiler::book::view::NOTATION.contains(&field.as_str()) {
         if let (Ok(p), Some((owner, _))) = (&compiled, path.rsplit_once('.')) {
-            out["used_by"] = json!(p.used_by(owner, &name).into_iter().map(|u| json!({
+            // a value's field is its set's: `p.add` is `Vec2`'s `add`
+            let owner = p.narrowed_names(owner).into_iter().next().unwrap_or_else(|| owner.to_string());
+            out["used_by"] = json!(p.used_by(&owner, &field).into_iter().map(|u| json!({
                 "name": u.name, "text": u.text, "left": u.left, "right": u.right, "value": u.value,
                 "place": place(&Place { file: String::new(), line: u.line, owner: None }),
             })).collect::<Vec<_>>());
-            out["reads"] = json!(ins::SYMBOLS.iter().find(|(f, _)| *f == name).map(|(_, s)| *s));
+            out["reads"] = json!(ins::SYMBOLS.iter().find(|(f, _)| *f == field).map(|(_, s)| *s));
+            out["field_of"] = json!(owner);
         }
     }
     let crumbs: Vec<String> = {
@@ -376,6 +383,20 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
     out["root"] = json!(root);
     out["crumbs"] = json!(crumbs);
     out["doc"] = def["doc"].clone();
+    // a value with no doc of its own: the doc of the set it narrows (`kitchen`, a `Room`)
+    if out["doc"].is_null() {
+        if let Some(set) = out["sets"].as_array().and_then(|a| a.first()).and_then(Value::as_str).map(str::to_string) {
+            for c in &cells {
+                if let Some((_, first, _)) = definition::statement_lines(&c.code).into_iter().find(|(n, _, _)| *n == set) {
+                    if let Some(d) = crate::docs::doc_at(&c.code, first, 0) {
+                        out["doc"] = json!(d);
+                        out["doc_of"] = json!(set);
+                        break;
+                    }
+                }
+            }
+        }
+    }
     out["kind"] = def["kind"].clone();
     out["uses"] = json!(def["uses"].as_array().map_or(0, Vec::len));
     out["def"] = def;

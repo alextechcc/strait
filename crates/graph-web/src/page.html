@@ -5778,7 +5778,7 @@ function noteHtml(row, r, subject) {
   }
   return parts.length ? `<span class="hc-note">${parts.join(" · ")}</span>` : "";
 }
-function rowsHtml(rows, r, subject, offset) {
+function rowsHtml(rows, r, subject, offset, bare) {
   let html = "";
   const waits = r.state?.kind === "waits" || r.state?.kind === "now";
   rows.forEach((row, j) => {
@@ -5799,7 +5799,7 @@ function rowsHtml(rows, r, subject, offset) {
       else body = valHtml(t);
       v = key + body + (row.t === "{" || row.t === "[" || row.m || row.i === 0 ? "" : ",");
     }
-    html += `<div class="hc-row${card.sel === k ? " sel" : ""}" data-r="${k}" data-p="${esc(row.p || "")}" style="${pad}">${dot}${pos}<span class="hc-v mono">${v}</span>${noteHtml(row, r, subject)}</div>`;
+    html += `<div class="hc-row${card.sel === k ? " sel" : ""}" data-r="${k}" data-p="${esc(row.p || "")}" style="${pad}">${dot}${pos}<span class="hc-v mono">${v}</span>${bare ? "" : noteHtml(row, r, subject)}</div>`;
   });
   return html;
 }
@@ -5829,13 +5829,13 @@ function libraryHtml(r, subject) {
   for (const g of r.library || []) {
     const by = g.by || {};
     if (by.struct === "not written in the library yet") {
-      if (g.rows?.length) html += `<div class="hc-sec"><div class="hc-label">not written in the library yet: the compiler gives them</div><div class="hc-body">${rowsHtml(g.rows, r, "", 100000)}</div></div>`;
+      if (g.rows?.length) html += `<div class="hc-sec"><div class="hc-label">not written in the library yet: the compiler gives them</div><div class="hc-body">${rowsHtml(g.rows, r, "", 100000, true)}</div></div>`;
       const names = (g.no_value || []).map(n => n.names[0]);
       if (names.length) html += `<div class="hc-nv"><code>${esc(names.join(", "))}</code>: not written in the library yet: the compiler gives them</div>`;
       continue;
     }
     html += `<div class="hc-sec"><div class="hc-label">from the library · <b>${esc(placeText(by))}</b></div>`;
-    if (g.rows?.length) html += `<div class="hc-body">${rowsHtml(g.rows, r, "", 100000)}</div>`;
+    if (g.rows?.length) html += `<div class="hc-body">${rowsHtml(g.rows, r, "", 100000, true)}</div>`;
     const bare = (g.no_value || []).filter(n => !n.why).map(n => n.names[0]);
     if (bare.length) html += `<div class="hc-nv"><code>${esc(bare.join(" "))}</code></div>`;
     // the fields with no value, those of one reason together
@@ -5844,7 +5844,7 @@ function libraryHtml(r, subject) {
     html += `</div>`;
   }
   if (r.prelude_sets?.length) html += `<div class="hc-sec"><div class="hc-label">in the prelude's sets</div><div class="mono">${r.prelude_sets.map(esc).join(" · ")}</div></div>`;
-  for (const l of r.laws || []) html += `<div class="hc-nv"><code>${esc(l.structure)}</code> (${esc(placeText(l.place))}) says these are ${l.families.map(f => `<code>${esc(f)}</code>`).join(" and ")}: its laws are tried on its samples</div>`;
+  for (const l of r.laws || []) html += `<div class="hc-nv"><code>${esc(l.structure)}</code> (${esc(l.place?.file || "")} ${l.place?.line ?? ""}) says these are ${l.families.map(f => `<code>${esc(f)}</code>`).join(" and ")}: its laws are tried on its samples</div>`;
   return html;
 }
 function worksHtml(r) {
@@ -5862,7 +5862,7 @@ function drawCard() {
   const crumbs = (r.crumbs || []).length > 1 ? `<div class="hc-crumbs">${r.crumbs.map((x, k) => k < r.crumbs.length - 1 ? `<button type="button" data-crumb="${k}">${esc(x)}</button>` : `<b>${esc(x)}</b>`).join(" › ")}</div>` : "";
   let html = `<div class="hc-head">${crumbs}<code class="hc-name">${hl(r.path && r.path !== r.root ? r.path : name)}</code>${sets}${r.rows ? chipHtml(r) : r.def?.kind === "keyword" ? `<span class="hc-chip set">a word of the language</span>` : chipHtml(r)}</div>`;
   const doc = r.doc || def.doc;
-  if (doc) html += `<div class="hc-doc">${esc(firstSentence(doc))}</div>`;
+  if (doc) html += `<div class="hc-doc">${r.doc_of ? `<b>${esc(r.doc_of)}</b>: ` : ""}${esc(firstSentence(doc))}</div>`;
   if (!r.rows) {
     // a word of the language, a name of a pattern: what the definition says
     if (def.about) html += `<div class="hc-doc">${esc(def.about)}</div>`;
@@ -5873,18 +5873,23 @@ function drawCard() {
   html += levelsHtml(r);
   if (card.history) html += historyHtml(r);
   else {
-    html += `<div class="hc-body">${rowsHtml(r.rows, r, "", 0)}</div>`;
-    if (r.definition && r.state?.kind === "set" && !r.rows?.length) html += `<div class="hc-nv mono">${valHtml(r.definition)}</div>`;
+    // a set written as one (`Int32`): its definition, and what it narrows
+    const one = r.rows.length === 1 && r.value?.set != null;
+    if (one && r.definition) html += `<div class="hc-body"><div class="hc-row"><span class="hc-v mono">${valHtml(r.definition)}</span></div></div>`;
+    else html += `<div class="hc-body">${rowsHtml(r.rows, r, "", 0)}</div>`;
+    if (one && r.narrows?.length) html += `<div class="hc-nv">narrows ${r.narrows.map(n => `<code>${esc(n)}</code>`).join(", ")}</div>`;
     if (card.level >= 3) html += libraryHtml(r, name);
     if (card.level >= 4 && r.about?.length) html += `<div class="hc-sec hc-about"><div class="hc-label">about the value</div>${r.about.map(([k, t]) => `<div><span>${esc(k)}</span><pre class="mono">${valHtml(t)}</pre></div>`).join("")}</div>`;
     if (r.narrowed_by?.length) html += `<div class="hc-sec"><div class="hc-label">narrowed in this program</div>${r.narrowed_by.map(n => `<div class="hc-row"><span class="hc-v mono"><span class="k-def">${esc(n.name)}</span>: ${valHtml(n.value)},</span><span class="hc-note">${n.via ? "narrows " + esc(n.via) : esc(placeText(n.place))}</span></div>`).join("")}</div>`;
-    if (r.used_by) html += `<div class="hc-sec"><div class="hc-label">${esc(r.reads || "")} reads it · in this program</div>${r.used_by.length ? r.used_by.map(u => `<div class="hc-row"><span class="hc-v mono">${valHtml(u.text)}</span><span class="hc-note">${esc(placeText(u.place))}</span></div><div class="hc-nv mono" style="padding-left:14px">left ${valHtml(u.left)}, right ${valHtml(u.right)}, value ${valHtml(u.value)}</div>`).join("") : `<div class="hc-nv">nothing in the program uses it yet</div>`}</div>`;
+    if (r.used_by) html += `<div class="hc-sec"><div class="hc-label">a field of ${esc(r.field_of || "")} · ${esc(r.reads || "")} reads it · in this program</div>${r.used_by.length ? r.used_by.map(u => `<div class="hc-row"><span class="hc-v mono">${valHtml(u.text)}</span><span class="hc-note">${esc(placeText(u.place))}</span></div><div class="hc-nv mono" style="padding-left:14px">left ${valHtml(u.left)}, right ${valHtml(u.right)}, value ${valHtml(u.value)}</div>`).join("") : `<div class="hc-nv">nothing in the program uses it yet</div>`}</div>`;
     html += worksHtml(r);
   }
   html += footHtml(r);
   const top = c.scrollTop;
   c.innerHTML = html;
   c.scrollTop = top;
+  // a pinned card keeps the keyboard when what had it (a fold, a button) is drawn again
+  if (card.pinned && !c.contains(document.activeElement)) c.focus({ preventScroll:true });
   if (!c.classList.contains("sheet") && !card.moved) placeCard(c, cardRect());
 }
 function firstSentence(t) {
@@ -5898,7 +5903,7 @@ function footHtml(r) {
     parts.push(`depth ${d.shown ?? 1} of ${d.max ?? (d.shown ?? 1) + "+"} <button type="button" data-depth="-1" title="−" ${d.shown > 1 ? "" : "disabled"}>−</button><button type="button" data-depth="1" title="+" ${d.max == null || d.shown < d.max ? "" : "disabled"}>+</button>${d.deeper_lines ? ` <span>+ shows ${d.deeper_lines} more lines</span>` : ""}`);
   }
   if (r.time?.ran) {
-    parts.push(`<button type="button" data-k="H">H ${card.history ? "the value" : "history"}</button>`);
+    if (r.steps != null || card.history) parts.push(`<button type="button" data-k="H">H ${card.history ? "the value" : "history"}</button>`);
     parts.push(`<button type="button" data-k="T">T ${card.time === "compile" ? "now" : "while compiling"}</button>`);
     if (r.steps) parts.push(`<button type="button" data-k="," title="one step back">,</button><button type="button" data-k="." title="one step forward">.</button>`);
   }

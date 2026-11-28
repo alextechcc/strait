@@ -1,7 +1,7 @@
 //! The libraries a notebook can include (`/api/libraries`), their books from doc comments
 //! (`/api/docs`), and what "show definition" adds for the editor: every use of the same
 //! name or field (by the compiler's resolution, not by spelling), the doc comment, and what
-//! a name is worked out to (`/api/definition`); and the vendored files a cell's page loads
+//! a name is (`/api/definition`; what it is worked out to is the hover card's, `/api/inspect`); and the vendored files a cell's page loads
 //! (`/assets/…`).
 
 use graph_web::{App, Limits, Request};
@@ -115,8 +115,6 @@ fn a_names_doc_and_what_it_is_worked_out_to() {
     let cells = ["/// What is counted.\n/// Twice, too.\nTally: { count: Int32, double: count * 2 };\nt: Tally: { count: 3 };", "t.double"];
     let v = definition(&cells, 1, 0);
     assert_eq!(v["name"], "t");
-    assert_eq!(v["tree"]["kind"], "struct", "{v:#}");
-    assert!(v["tree"]["children"].as_array().unwrap().iter().any(|c| c["label"] == "double" && c["text"] == "6"), "{v:#}");
     let at = cells[0].find("t: Tally").unwrap() + 3;
     let v = definition(&cells, 0, at + 1);
     assert_eq!(v["doc"], "What is counted.\nTwice, too.", "{v:#}");
@@ -143,23 +141,6 @@ fn a_library_opens_its_tabs() {
     assert_eq!(v["tabs"][0]["name"], "html.graph");
     assert!(v["tabs"][0]["cells"].as_array().unwrap().len() > 3);
     assert!(get(&app(), "/api/library_tabs", "name=nothing.graph")["error"].is_string());
-}
-
-#[test]
-fn a_cards_fields_each_with_where_it_comes_from() {
-    let cells = ["Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nt: Template: { text: \"{}\", with: [1] };"];
-    let at = cells[0].find("kitchen").unwrap();
-    let v = definition(&cells, 0, at + 1);
-    let fields = v["fields"].as_array().unwrap_or_else(|| panic!("{v:#}"));
-    let origin = |n: &str| fields.iter().find(|f| f["name"] == n).map(|f| (f["origin"].clone(), f["at"]["of"].clone(), f["value"].clone()));
-    assert_eq!(origin("w").unwrap().0, "written");
-    assert_eq!(origin("area").unwrap(), (json!("program"), json!("Room"), json!("12")));
-    let at = cells[0].find("t: Template").unwrap();
-    let v = definition(&cells, 0, at);
-    let fields = v["fields"].as_array().unwrap();
-    let value = fields.iter().find(|f| f["name"] == "value").unwrap();
-    assert_eq!((value["origin"].clone(), value["at"]["of"].clone()), (json!("prelude"), json!("Template")), "{v:#}");
-    assert!(value["at"]["line"].as_u64().unwrap() > 1);
 }
 
 // ---------------------------------------------------------------- the outline: groups and backlinks

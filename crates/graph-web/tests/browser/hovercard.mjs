@@ -168,12 +168,12 @@ const ROOM = "/// A room: its width and height, and the area they make.\nRoom: {
   await hover(page, "deep");
   await pin(page);
   await page.keyboard.press("-"); await settle(page);
-  check(await card(page).locator(".hc-fold").count() >= 1 && (await text(page)).includes("1 field"), "deep: − folds a depth into a chip that gives its size");
+  check(await card(page).locator(".hc-fold").count() >= 1 && /▸ \d+ fields?/.test(await text(page)), "deep: − folds a depth into a chip that gives its size");
   await card(page).locator(".hc-fold").first().click(); await settle(page);
   check((await body(page)).includes("b:"), "deep: a click on a fold opens it alone");
   await page.keyboard.press("+"); await page.keyboard.press("+"); await settle(page);
   check((await text(page)).includes("depth"), "deep: + opens a depth more");
-  await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await settle(page);
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await settle(page);
   t = await text(page);
   check(/deep\s*›\s*a/.test(t) || t.includes("deep.a"), `deep: Enter makes the value the subject, with a path at the top (${t.slice(0, 60)})`);
   await shot(page, "drill-in");
@@ -234,7 +234,7 @@ const ROOM = "/// A room: its width and height, and the area they make.\nRoom: {
     t = await text(page);
     const order = ["now", "1 ago", "start"].map(w => t.indexOf(w));
     check(order.every(x => x >= 0) && order[0] < order[1] && order[1] < order[2] && t.includes("Measured") && t.includes("SetTarget"), `hall H: the history newest first, each step with its event (${t.slice(0, 160)})`);
-    check(t.includes("id never changed"), "hall H: what never changed is said once");
+    check(/\bid(, \w+)* never changed/.test(t), "hall H: what never changed is said once");
     await shot(page, "hall-history");
     await page.keyboard.press("h"); await settle(page);
     await page.keyboard.press(","); await settle(page);
@@ -263,9 +263,12 @@ const ROOM = "/// A room: its width and height, and the area they make.\nRoom: {
   check(t.includes("integers") && t.includes("OrderedRing"), "Int32 at 3: the laws integers promise");
   await shot(page, "int32");
   await page.keyboard.press("Escape");
+  // (the page gives `n` the value its editor starts at: T says what m is while compiling)
   await hover(page, "m");
+  await pin(page);
+  if ((await text(page)).includes("while compiling")) { await page.keyboard.press("t"); await settle(page); }
   check((await text(page)).includes("waits for n"), "m: waits for n");
-  await page.keyboard.press("Escape").catch(() => {});
+  await page.keyboard.press("Escape");
   await hover(page, "p");
   t = await text(page);
   check(t.includes("works with") && (await card(page).locator(".hc-sym.yours").allTextContents()).includes("+"), "p: works with +, outlined as its own");

@@ -1004,6 +1004,12 @@ fn op_field(op: ast::BinOp) -> Option<&'static str> {
 }
 
 impl BookProgram {
+    /// The names a definition's statements narrow (`Thermostat`, `Receiver`, `Component` of
+    /// `hall: Thermostat: Receiver: Component: { … }`).
+    pub fn narrowed_names(&self, name: &str) -> Vec<String> {
+        self.ev.borrow().narrowed_names(name)
+    }
+
     /// The values of the program that narrow the definition `name`, directly or through
     /// another that does.
     pub fn narrowed_by(&self, name: &str) -> Vec<NarrowedBy> {
@@ -1202,8 +1208,18 @@ impl Ev {
             if let V::Struct(sv) = s {
                 let sv = sv.clone();
                 for f in self.fields_of_node(&mut b, &sv, "", 3, 2, false, sp) {
-                    let t = f.value.line().unwrap_or_else(|| "…".into());
-                    fs.push((f.name, t));
+                    // whether it changed is decided on the whole value; it is shown as the
+                    // view writes it
+                    let whole = self
+                        .field(&sv, &f.name, sp)
+                        .and_then(|x| self.view_text(&x, super::view::Bounds { bounded: false, known: false }, sp))
+                        .unwrap_or_default();
+                    let t = f.value.line().unwrap_or_else(|| {
+                        self.field(&sv, &f.name, sp)
+                            .and_then(|x| self.view_text(&x, super::view::Bounds { bounded: true, known: false }, sp))
+                            .unwrap_or_else(|_| "…".into())
+                    });
+                    fs.push((f.name, format!("{t}\u{0}{whole}")));
                 }
             }
             texts.push(fs);
@@ -1226,6 +1242,8 @@ impl Ev {
                     changed.push((f.clone(), t.clone(), was));
                 }
             }
+            let shown = |t: &String| t.split('\u{0}').next().unwrap_or("").to_string();
+            let changed = changed.into_iter().map(|(f, t, w)| (f, shown(&t), w.as_ref().map(shown))).collect();
             out.push(Step { event, changed });
         }
         let steps = h.len().saturating_sub(1);
@@ -1465,6 +1483,9 @@ impl Ev {
                 }
             }
             for g in &mut library {
+                if g.fields.is_empty() {
+                    continue;
+                }
                 let n = Node::Struct(g.fields.clone());
                 let mut rows = layout(&n, ask.width, true);
                 // (the braces are the card's group, not a value)

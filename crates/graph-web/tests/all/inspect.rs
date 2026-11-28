@@ -106,6 +106,13 @@ fn a_struct_at_each_level() {
     assert_eq!(area["f"]["at"]["struct"], "Room");
     assert_eq!(area["f"]["at"]["index"], 1);
     assert_eq!(row(&two, "w")["f"]["role"], "given");
+    // a field the library writes is grouped by the library struct that writes it, with its
+    // own file and line
+    let mut t = Book::new(&["t: Template: { text: \"{}\", with: [1] }"]);
+    let lib = t.card("t", 0, &[("level", "3")]);
+    let g = lib["library"].as_array().unwrap().iter().find(|g| g["by"]["struct"] == "Template").unwrap_or_else(|| panic!("{lib:#}"));
+    assert_eq!(g["by"]["file"], "graphlang.graph");
+    assert!(g["by"]["line"].as_u64().unwrap() > 1 && g["rows"].as_array().unwrap().iter().any(|r| r["k"] == "value"), "{lib:#}");
     let four = b.card("kitchen", 0, &[("level", "4")]);
     let about: Vec<String> = four["about"].as_array().unwrap().iter().map(|a| a[0].as_str().unwrap().to_string()).collect();
     assert_eq!(about, ["set (:type)", "what is left (:left)", "graph", "rules"]);
