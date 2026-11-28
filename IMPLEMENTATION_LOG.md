@@ -4816,5 +4816,8 @@ into the output type, each end `if a <= n { a } else { n }`; `(len - len % 3) / 
 running, groups of `n`, two sets of lists meeting member by member, a list pattern splitting a
 list in a set and `List` asked again). cargo-graph's `examples.rs` WAITING: 08 and
 `state/viewer` removed. Run: graph-compiler lib and sections, graph `event` and
-`book_examples`, graph-html, cargo-graph `examples`, graph-web `examples` and the slow
-`notebook` tests.
+`book_examples`, graph-html, cargo-graph `examples` (with the slow one), graph-web `examples`
+and its slow tests: all pass but `notebook::slow::every_example_types_into_cells_that_build`,
+which now passes every events notebook (08 included) and stops at TodoMVC typed a line at a
+time: `ShowOnly: { id, filter: Filter };` is typed before `Filter` is defined (`E-NAME`), an
+order in `todomvc.notebook` since d6332a3, hidden until now by the stop at 08.
