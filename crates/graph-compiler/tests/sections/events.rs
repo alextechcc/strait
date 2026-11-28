@@ -740,3 +740,18 @@ fn a_field_beside_a_series_count_reads_it() {
     }
     assert_eq!(show(&mut a, "[t.n, t.big]"), "[4, true]");
 }
+
+#[test]
+fn what_a_thing_sent_is_kept_newest_first() {
+    let src = r#"
+Go: { id }; Out: { id, n: Int32 };
+sender: EventHandler: { id, receive: Go, send: match receive { None => None, _ => Out: { n: received.len } } };
+"#;
+    let (mut a, _) = app(src);
+    for _ in 0..3 {
+        handle(&mut a, "Go: { to: sender }");
+    }
+    // one step ago it had heard one event fewer, and sent what it sent then
+    assert_eq!(show(&mut a, "[o.n for o in sender.sent]"), "[3, 2, 1]");
+    assert_eq!(show(&mut a, "sender.history[1].received.len"), "2");
+}

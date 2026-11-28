@@ -36,7 +36,11 @@ EventHandler: h: {
         [None]       => history[1].sent ?? [],
         [one]        => [one, ..(history[1].sent ?? [])],
     },
-    history:  [{ ..h, steps: ^steps[k..] } for k in 0..steps.len + 1],
+    history:  [{
+        ..h,
+        steps:    ^steps[k..],
+        received: match rates { [[], [], []] => ^steps[k..], _ => ^received },
+    } for k in 0..steps.len + 1],
 };
 ```
 

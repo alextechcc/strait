@@ -357,8 +357,8 @@ impl Ev {
         let Some((pasts, steps)) = ins.pasts.get(&(Rc::as_ptr(&canonical(copied)) as usize)).or_else(by_place).cloned() else {
             // (a copy itself, a value one step ago, is never one the runtime runs)
             let pending = ins.finding.is_some_and(|key| {
-                written.len() == 1
-                    && written.contains("steps")
+                written.contains("steps")
+                    && written.iter().all(|w| w == "steps" || w == "received")
                     && copied.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key || Some(lit.key) == self.handler_key.flatten()))
                     && !copied.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }))
             });
@@ -367,7 +367,8 @@ impl Ev {
             }
             return Ok(None);
         };
-        if written.len() != 1 || !written.contains(&*steps) {
+        // (the copy writes its steps, and what it heard when that is what it steps over)
+        if !written.contains(&*steps) || !written.iter().all(|w| w.as_str() == &*steps || w == "received") {
             return Ok(None);
         }
         let given = self.field(made, &steps, Span::call_site())?;
