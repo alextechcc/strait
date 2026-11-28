@@ -249,12 +249,12 @@ impl Ev {
             if let Ok(hears) = self.hearing(sv) {
                 if !self.hears_none(&hears)? {
                     let heard = self.receive_written(sv).unwrap_or_else(|| self.set_text(&hears, 0));
-                    self.field_why.insert(
-                        (Rc::as_ptr(sv) as usize, "receive".to_string()),
+                    self.field_why.insert((Rc::as_ptr(sv) as usize, "receive".to_string()), (
+                        Rc::downgrade(sv),
                         format!(
                             "before its first event `receive` is `None`, and the thing hears `{heard}`, which leaves it out: write `receive: None | {heard}` to give it a value then, and say it in a `None =>` arm"
                         ),
-                    );
+                    ));
                     return Ok(Some(V::Never));
                 }
             }

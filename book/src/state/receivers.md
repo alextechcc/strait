@@ -87,7 +87,7 @@ By hand (a test, a `check:`), a handler is given what it received, newest first:
 `(Field: { received: [Typed: { text: "Anna" }, Typed: { text: "Ann" }] }).text` is `"Anna"`.
 
 An event that is not in what a thing hears (an `Increment` sent to a counter whose `receive`
-is `OnClick`) is refused, with the error `E-EVENTS-REFUSED`.
+is `None | OnClick`) is refused, with the error `E-EVENTS-REFUSED`.
 
 ## Only a handler takes events
 

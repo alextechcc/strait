@@ -6596,7 +6596,8 @@ thing wrote.
 - The evaluator's `receive` (`inputs.rs`) is the newest of the thing's steps, or `None` before
   any, met with what the thing writes: read where its steps are not known it is "the newest
   step, there being one, or `None` when it hears `None`"; with no step and no `None` in what it
-  hears, reading it is `E-NEVER` with the help "write `receive: None | Push`".
+  hears, it is `never`, and why is kept with it (`Ev::field_why`) and said wherever the thing
+  is needed (`E-NEVER`: "… write `receive: None | Push` …").
 - A thing whose `receive` leaves out `None` has no value before its first event, so a
   program that holds one has a name with no value at its start (`App::new`), which does not
   build: ``E-NEVER: `echo.receive` has no value: before its first event `receive` is `None`,

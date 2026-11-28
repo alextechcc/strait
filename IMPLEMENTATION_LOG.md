@@ -4604,5 +4604,16 @@ wrote.
   (question 50). Question 125 asks the designer.
 
 The hover card's running-program test (`graph-web inspect::a_running_event_program_now`) runs
-again, on `ev-thermostat` (07). Removed from cargo-graph's `examples.rs` WAITING: 05, 07 and
-`state/counter`. Tests: graph-compiler `sections` (`a_receive_without_none_has_no_value_before_an_event`).
+again, on `ev-thermostat` (07, `SetTarget` and `Reading`): the card's history (`inspect.rs`,
+`history_source`) now reads a value made with the library's `Recurrence` or `EventHandler`
+(`steps` and `history`, newest first; the value before any step has no event), where it read
+only the earlier `Series` and `Machine`. While compiling, the card shows each field's set
+(`target: F64 | 20f64`, waiting for the events) and the value it starts at (`20f64`). Events
+7's notebook now says the alarm log and the page before the watcher that reads `hall`, so its
+statements build typed one at a time (graph-web's `every_example_types_into_cells_that_build`).
+
+Removed from cargo-graph's `examples.rs` WAITING: 05, 07 and `state/counter`. Tests:
+graph-compiler `sections` (`a_receive_without_none_has_no_value_before_an_event`), graph-web
+`inspect`. **Left:** graph-web's two slow notebook tests now pass Events 7 and stop at Events 8
+(`ev-rate`, cell c8: `E-NEVER` in the rates), which fails the same way before this change (it
+is in the lint's WAITING for its rates).

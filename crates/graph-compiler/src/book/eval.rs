@@ -273,7 +273,7 @@ pub struct Ev {
     /// Why a field of a struct value is empty, where that is more than "it is `never`": by
     /// the struct's address and the field (`inputs.rs`: a thing's `receive` before its first
     /// event when it does not hear `None`), said where the struct is needed (`strict.rs`).
-    pub field_why: HashMap<(usize, String), String>,
+    pub field_why: HashMap<(usize, String), (std::rc::Weak<StructV>, String)>,
     /// Unions made of two sides' different answers to one operator (by the address of the
     /// union's alternatives), with which side gave which: said where such a value is used
     /// as one value (`opfields.rs`, `combine_answers`).
@@ -4262,6 +4262,22 @@ impl Ev {
 
     /// An empty set where a value is needed: an error, or, while a field is worked out, an
     /// empty field (the error comes where the field is needed).
+    /// Why the field `f` of `sv` is empty, when that was said (`field_why`), and with it the
+    /// field; `any` also takes another field of `sv` said so.
+    pub(crate) fn field_said(&self, sv: &Rc<StructV>, f: &str, any: bool) -> Option<(String, String)> {
+        let at = Rc::as_ptr(sv) as usize;
+        let alive = |w: &std::rc::Weak<StructV>| w.upgrade().is_some_and(|x| Rc::ptr_eq(&x, sv));
+        if let Some((w, why)) = self.field_why.get(&(at, f.to_string())) {
+            if alive(w) {
+                return Some((f.to_string(), why.clone()));
+            }
+        }
+        if !any {
+            return None;
+        }
+        self.field_why.iter().find(|((p, _), (w, _))| *p == at && alive(w)).map(|((_, g), (_, why))| (g.clone(), why.clone()))
+    }
+
     pub fn empty_needed<T: Default>(&mut self, span: Span, msg: impl Into<String>) -> R<T> {
         if self.lenient > 0 {
             Ok(T::default())

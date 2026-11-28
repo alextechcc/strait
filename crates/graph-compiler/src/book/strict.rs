@@ -333,10 +333,7 @@ impl Ev {
                 State::Empty(why) => {
                     // (why a field it read is empty, when that was said: a thing's `receive`
                     // before its first event, which its other fields are worked out from)
-                    let at = Rc::as_ptr(sv) as usize;
-                    let said = self.field_why.get(&(at, f.clone())).map(|w| (f.clone(), w.clone())).or_else(|| {
-                        self.field_why.iter().find(|((p, _), _)| *p == at).map(|((_, g), w)| (g.clone(), w.clone()))
-                    });
+                    let said = self.field_said(sv, &f, true);
                     return Ok(State::Empty(if let Some((g, said)) = said {
                         format!("its field `{g}` is empty: {said}")
                     } else if why.starts_with("its field") {
