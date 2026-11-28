@@ -1,0 +1,12 @@
+include "../../../../graph-html/html.graph";
+
+Counter: {
+    plus:  button: EventHandler: { id, receive: None | Click, body: "+" },
+    count: plus.received.len,
+    view:  div: { body: [plus, f"{count}"] },
+};
+counter: Counter: { id };
+entry: {
+    title_box: input: EventHandler: { id, receive: None | (KeyDown: { key: "Enter" }) },
+    title: match title_box.receive { None => "", k: KeyDown => k.target.value },
+};

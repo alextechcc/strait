@@ -648,6 +648,10 @@ enum Ty {
     Entity,
     /// The newest `n` of a list, newest first.
     Deque(Box<Ty>),
+    /// A struct a host's kind holds (`html.graph`'s `Target`, the `target` of a `Click`): its
+    /// crate's type, with the kind it is reached from and its path in it (`target`), so that
+    /// what the program reads of it is what crosses (`target.value`).
+    Part { kind: usize, path: Rc<str>, def: Rc<str> },
 }
 
 /// A value worked out at run time: Rust tokens and their type.
@@ -1043,50 +1047,11 @@ impl<'a> L<'a> {
             cyclic: RefCell::new(BTreeSet::new()),
             in_looks: Cell::new(false),
         };
-        // the inputs: the program's things' lists of events nothing gives, then the topics
+        // the inputs: the program's things' lists of events nothing gives (a thing anywhere in a
+        // value, `counter → plus`), then the topics
         for (name, _) in l.roots.clone() {
             let Ok(V::Obj(o)) = l.root(name) else { continue };
-            // only an `EventHandler` hears events (an `id` alone makes nothing hear)
-            if !o.own_id || (l.m.lit_handler != 0 && !l.is_handler(&o)) {
-                continue;
-            }
-            for f in o.names() {
-                if let Some((e, p, true)) = o.entry(f) {
-                    // a handler's `received`, nobody narrowing it: it hears the kinds of its
-                    // `receive` (the library's `Event` when it writes none)
-                    let heard = if f == "received" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
-                        match o.entry("receive") {
-                            Some((r, rp, _)) if rp.lit != l.m.lit_handler => Some((r, rp.env.clone())),
-                            _ => None,
-                        }
-                    } else {
-                        None
-                    };
-                    let member = match &heard {
-                        Some((r, _)) => Some(*r),
-                        None => list_set(e).filter(|m| l.m.events_set(m)),
-                    };
-                    if let Some(member) = member {
-                        let p_env = heard.as_ref().map_or_else(|| p.env.clone(), |(_, env)| env.clone());
-                        // a handler that hears only changes of values is handed nothing from
-                        // outside
-                        let inside_only = heard.is_some() && l.m.heard_parts(member).iter().all(|x| l.m.is_changed(x));
-                        let path = if o.names().iter().filter(|g| matches!(o.entry(g), Some((x, _, true)) if list_set(x).is_some())).count() > 1 { format!("{name}_{f}") } else { name.to_string() };
-                        l.inputs.borrow_mut().push(Input {
-                            // as the runtime names it: the thing, or the thing → the list
-                            name: if path == name { name.to_string() } else { format!("{name} → {f}") },
-                            variant: format_ident!("{}", camel(&path)),
-                            member,
-                            member_env: p_env,
-                            owner: Some(o.clone()),
-                            runtime: inside_only,
-                            var: RefCell::new(None),
-                            started: Cell::new(false),
-                            watches: heard.as_ref().map(|(r, env)| l.m.watched(r).into_iter().map(|x| (x, env.clone())).collect()).unwrap_or_default(),
-                        });
-                    }
-                }
-            }
+            l.thing_inputs(&o, 0);
         }
         for (name, member, runtime) in &m.topics {
             l.inputs.borrow_mut().push(Input {
@@ -1102,6 +1067,68 @@ impl<'a> L<'a> {
             });
         }
         Ok(l)
+    }
+
+    /// The inputs of the thing `o` (and of the things in its fields the program writes, at
+    /// any depth): a handler's `received` nobody narrows, of the kinds its `receive` names, and
+    /// any other list of events nothing gives, each named for its path (`CounterPlus`).
+    fn thing_inputs(&self, o: &Rc<Obj<'a>>, depth: usize) {
+        let l = self;
+        if depth > 8 {
+            return;
+        }
+        let name = o.path.join("_");
+        let name = name.as_str();
+        let shown = o.path.join(" → ");
+        // only an `EventHandler` hears events (an `id` alone makes nothing hear)
+        let hears = o.own_id && (l.m.lit_handler == 0 || l.is_handler(o));
+        for f in o.names().into_iter().filter(|_| hears) {
+            if let Some((e, p, true)) = o.entry(f) {
+                // a handler's `received`, nobody narrowing it: it hears the kinds of its
+                // `receive` (the library's `Event` when it writes none)
+                let heard = if f == "received" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
+                    match o.entry("receive") {
+                        Some((r, rp, _)) if rp.lit != l.m.lit_handler => Some((r, rp.env.clone())),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let member = match &heard {
+                    Some((r, _)) => Some(*r),
+                    None => list_set(e).filter(|m| l.m.events_set(m)),
+                };
+                if let Some(member) = member {
+                    let p_env = heard.as_ref().map_or_else(|| p.env.clone(), |(_, env)| env.clone());
+                    // a handler that hears only changes of values is handed nothing from
+                    // outside
+                    let inside_only = heard.is_some() && l.m.heard_parts(member).iter().all(|x| l.m.is_changed(x));
+                    let path = if o.names().iter().filter(|g| matches!(o.entry(g), Some((x, _, true)) if list_set(x).is_some())).count() > 1 { format!("{name}_{f}") } else { name.to_string() };
+                    l.inputs.borrow_mut().push(Input {
+                        // as the runtime names it: the thing, or the thing → the list
+                        name: if path == name { shown.clone() } else { format!("{shown} → {f}") },
+                        variant: format_ident!("{}", camel(&path)),
+                        member,
+                        member_env: p_env,
+                        owner: Some(o.clone()),
+                        runtime: inside_only,
+                        var: RefCell::new(None),
+                        started: Cell::new(false),
+                        watches: heard.as_ref().map(|(r, env)| l.m.watched(r).into_iter().map(|x| (x, env.clone())).collect()).unwrap_or_default(),
+                    });
+                }
+            }
+        }
+        // the things in the fields the program writes (an element that hears, in a component)
+        for f in o.names() {
+            if let Some((e, p, false)) = o.entry(f) {
+                if !p.lib && f != "history" && self.makes_obj(e, p.lib) {
+                    if let Ok(V::Obj(x)) = self.field(o, f) {
+                        self.thing_inputs(&x, depth + 1);
+                    }
+                }
+            }
+        }
     }
 
     fn moment(&self) -> Moment<'a> {
@@ -1634,22 +1661,84 @@ impl<'a> L<'a> {
             V::Rust(r) => match &r.ty {
                 Ty::Kind(k) => {
                     let k = *k;
-                    if self.m.kinds[k].rust.is_some() {
-                        self.host_fields.borrow_mut().entry(k).or_default().insert(name.to_string());
-                    }
                     let Some((_, set)) = self.m.kinds[k].fields.iter().find(|(f, _)| *f == name) else {
                         return not_built(format!("the field `{name}` of a `{}`", self.m.kinds[k].name));
                     };
-                    let ty = self.set_ty(set, &Env::default(), name)?;
-                    let base = &r.ts;
-                    let f = ident(name);
-                    Ok(V::Rust(Rc::new(RV { ts: quote!(#base.#f), ty, place: true, ev: r.ev, by_ref: false })))
+                    let host = self.m.kinds[k].rust.is_some().then_some(k);
+                    self.part_field(&r, host, name, set, name)
+                }
+                Ty::Part { kind, path, def } => {
+                    let (kind, full) = (*kind, format!("{path}.{name}"));
+                    let Some(set) = self.struct_field_set(def, name) else {
+                        return not_built(format!("the field `{name}` of a `{def}`"));
+                    };
+                    self.part_field(&r, Some(kind), name, set, &full)
                 }
                 _ => not_built(format!("the field `{name}` of a value worked out at run time")),
             },
             V::List(l) if name == "len" => Ok(V::Int(l.len() as i128, None)),
             other => not_built(format!("the field `{name}` of {}", other.describe())),
         }
+    }
+
+    /// The field `name` of `r` (an event, or a part of a host's event), whose set is `set`:
+    /// read from a host's kind `host` at `path` (`target.value`), a leaf read is what crosses
+    /// from the host, and a struct of the host's (`Target`) is a part, read further.
+    fn part_field(&self, r: &Rc<RV>, host: Option<usize>, name: &str, set: &'a ast::Expr, path: &str) -> R<V<'a>> {
+        let base = &r.ts;
+        let f = ident(name);
+        if let Some(k) = host {
+            if let Some(def) = self.host_struct(set) {
+                let ty = Ty::Part { kind: k, path: Rc::from(path), def: Rc::from(def) };
+                return Ok(V::Rust(Rc::new(RV { ts: quote!(#base.#f), ty, place: true, ev: r.ev, by_ref: false })));
+            }
+            self.host_fields.borrow_mut().entry(k).or_default().insert(path.to_string());
+        }
+        let ty = self.set_ty(set, &Env::default(), name)?;
+        Ok(V::Rust(Rc::new(RV { ts: quote!(#base.#f), ty, place: true, ev: r.ev, by_ref: false })))
+    }
+
+    /// A part of a host's event `kind` at `path` used whole: each of its leaves crosses
+    /// (`target.value`, `target.checked`), as the host reads them.
+    fn part_crosses(&self, kind: usize, path: &str, def: &str) {
+        let Some((sts, _)) = self.m.defs(def, false) else { return };
+        for st in sts {
+            let ast::ExprKind::Struct { entries } = &st.right.kind else { continue };
+            for en in entries {
+                let ast::Entry::Statement(s) = en else { continue };
+                let Some(f) = s.left.as_name() else { continue };
+                let full = format!("{path}.{}", f.name);
+                match self.host_struct(&s.right) {
+                    Some(inner) => self.part_crosses(kind, &full, inner),
+                    None => {
+                        self.host_fields.borrow_mut().entry(kind).or_default().insert(full);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The name of a plain struct (no id: no kind) a set names (`Target`).
+    fn host_struct(&self, set: &ast::Expr) -> Option<&'a str> {
+        let ast::ExprKind::Name(n) = &set.kind else { return None };
+        if self.m.kind_of.contains_key(n.name.as_str()) || LIB_SETS.contains(&n.name.as_str()) {
+            return None;
+        }
+        let (sts, _) = self.m.defs(&n.name, false)?;
+        let st = sts.iter().find(|st| matches!(st.right.kind, ast::ExprKind::Struct { .. }))?;
+        st.left.as_name().map(|x| x.name.as_str())
+    }
+
+    /// The set the plain struct `def` writes its field `name` in.
+    fn struct_field_set(&self, def: &str, name: &str) -> Option<&'a ast::Expr> {
+        let (sts, _) = self.m.defs(def, false)?;
+        sts.iter().find_map(|st| match &st.right.kind {
+            ast::ExprKind::Struct { entries } => entries.iter().find_map(|en| match en {
+                ast::Entry::Statement(s) if s.left.as_name().is_some_and(|x| x.name == name) => Some(&s.right),
+                _ => None,
+            }),
+            _ => None,
+        })
     }
 
     fn event_field(&self, ev: &EvV<'a>, name: &str) -> R<V<'a>> {
@@ -2739,7 +2828,7 @@ impl<'a> L<'a> {
 
     fn copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Deque(_) => false,
+            Ty::Str | Ty::Deque(_) | Ty::Part { .. } => false,
             Ty::Opt(x) => self.copy(x),
             Ty::Kind(k) => self.m.kinds[*k].fields.iter().all(|(f, s)| self.set_ty(s, &Env::default(), f).map(|t| self.copy(&t)).unwrap_or(false)),
             Ty::Kinds(e) => {
@@ -2787,6 +2876,10 @@ impl<'a> L<'a> {
             Ty::Deque(x) => {
                 let x = self.rust_ty(x);
                 quote!(::std::collections::VecDeque<#x>)
+            }
+            Ty::Part { kind, def, .. } => {
+                let krate = self.m.kinds[*kind].rust.as_deref().and_then(|p| p.rsplit_once("::")).map_or("", |(c, _)| c);
+                syn::parse_str::<syn::Path>(&format!("{krate}::{def}")).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(()))
             }
         }
     }
@@ -2848,6 +2941,10 @@ impl<'a> L<'a> {
             V::Kind(k) => self.event_rust(&EvV { kind: *k, fields: Vec::new(), whole: None, to: None }, ty),
             V::Event(e) => self.event_rust(e, ty),
             V::Rust(r) => {
+                // a part of a host's event used whole: all of it crosses
+                if let Ty::Part { kind, path, def } = &r.ty {
+                    self.part_crosses(*kind, path, def);
+                }
                 let x = self.rust_value(r)?;
                 // (an `Int32` where an `Int64` is wanted, as a field of an event sent: widened,
                 // which never loses anything)
@@ -4571,6 +4668,7 @@ impl<'a> L<'a> {
                         fields.push(f.clone());
                     }
                 }
+                fields.sort();
                 let only = only.iter().map(|(f, vs)| quote!((#f, &[#(#vs),*])));
                 listens.push(quote!(::graph_runtime::host::Listen { at: &[#(Some(#steps)),*], kind: #kname, only: &[#(#only),*], fields: &[#(#fields),*] }));
             }
@@ -4886,6 +4984,42 @@ fn mentions(ts: &TokenStream, name: &str) -> bool {
     })
 }
 
+/// Whether every use of `var` in `ts` is a path of fields (`var.a.b`), none of them the same
+/// as another or a part of it.
+fn disjoint_paths(ts: &TokenStream, var: &str) -> bool {
+    fn paths(ts: &TokenStream, var: &str, out: &mut Vec<Vec<String>>, ok: &mut bool) {
+        let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+        let mut n = 0;
+        while n < v.len() {
+            match &v[n] {
+                TokenTree::Ident(i) if i == var && !(n > 0 && matches!(&v[n - 1], TokenTree::Punct(p) if p.as_char() == '.')) => {
+                    let mut path = Vec::new();
+                    let mut m = n + 1;
+                    while let (Some(TokenTree::Punct(p)), Some(TokenTree::Ident(f))) = (v.get(m), v.get(m + 1)) {
+                        if p.as_char() != '.' {
+                            break;
+                        }
+                        path.push(f.to_string());
+                        m += 2;
+                    }
+                    if path.is_empty() {
+                        *ok = false;
+                    }
+                    out.push(path);
+                    n = m;
+                    continue;
+                }
+                TokenTree::Group(g) => paths(&g.stream(), var, out, ok),
+                _ => {}
+            }
+            n += 1;
+        }
+    }
+    let (mut all, mut ok) = (Vec::new(), true);
+    paths(ts, var, &mut all, &mut ok);
+    ok && all.iter().enumerate().all(|(i, a)| all.iter().skip(i + 1).all(|b| !a.starts_with(b) && !b.starts_with(a)))
+}
+
 fn count_ident(ts: &TokenStream, name: &str) -> usize {
     ts.clone().into_iter().map(|t| match t {
         TokenTree::Ident(i) => usize::from(i == name),
@@ -4897,7 +5031,9 @@ fn count_ident(ts: &TokenStream, name: &str) -> usize {
 /// Whether the event `var` (and each name a pattern binds in what it holds) is read once, so it
 /// can be moved rather than cloned.
 fn moves_once(ts: &TokenStream, var: &str) -> bool {
-    if count_ident(ts, var) > 1 {
+    // read more than once: only as fields none of which holds another (`k.key == "Enter"`,
+    // then `k.target.value` moved in), which Rust lets go apart
+    if count_ident(ts, var) > 1 && !disjoint_paths(ts, var) {
         return false;
     }
     // a name bound by a variant's pattern (`Event::Load(l)`) read more than once

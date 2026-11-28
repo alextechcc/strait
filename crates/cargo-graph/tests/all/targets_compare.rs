@@ -1033,6 +1033,32 @@ fn ev_elements_against_its_target() {
 }
 
 #[test]
+fn ev_nested_against_its_target() {
+    // elements that hear inside other structs, by their paths; only the nested field read
+    // crosses (`target.value`), moved into what is kept
+    let dir = format!("{}/../graph/tests/programs/events/nested.graph", env!("CARGO_MANIFEST_DIR"));
+    let code = expand_file(&dir);
+    assert!(!code.contains("compile_error"), "nested: {code}");
+    check_code(
+        "events/nested",
+        &code,
+        EV_NESTED,
+        &[
+            APP,
+            &[
+                "CounterPlus(graph_html::Click),",
+                "EntryTitleBox(graph_html::KeyDown),",
+                "at: &[Some(COUNTER), Some(PLUS)],",
+                "fields: &[\"key\", \"target.value\"],",
+                "([COUNTER, PLUS], graph_html::BrowserEvent::Click(c)) => In::CounterPlus(c),",
+                "self.entry_title = k.target.value;",
+            ],
+        ]
+        .concat(),
+    );
+}
+
+#[test]
 #[ignore = "waits for the generator: things made while running (keyed by place)"]
 fn ev_todos_against_its_target() {
     check_events("todos", 2.0, &["todos_rows: BTreeMap<Place, Row>,"]);
@@ -1051,6 +1077,7 @@ const EV_KNOB: f64 = 1.10;
 // (the generated code names `graph_runtime::host` and `graph_html` items by their paths, which
 // prettyplease lays out over several lines; the target `use`s them)
 const EV_ELEMENTS: f64 = 1.59;
+const EV_NESTED: f64 = 1.70;
 const EV_LOG: f64 = 1.04;
 const EV_DOOR: f64 = 1.06;
 const EV_FILTER: f64 = 0.97;

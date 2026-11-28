@@ -61,6 +61,9 @@ mod readout_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/rally.rs"]
 mod rally_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/nested.rs"]
+mod nested_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -789,6 +792,42 @@ mod elements {
         assert_eq!(format!("{g:?}"), "App { count: 2, entered: 1 }");
         // another key never crosses
         assert_eq!(reported(listen, r#"{"at":["title_box"],"type":"KeyDown","fields":{"key":"a"}}"#), None);
+    }
+}
+
+// ------------------------------------------------------------------ things inside things
+
+mod nested {
+    graph::graph! { include "tests/programs/events/nested.graph"; }
+    use super::nested_target as target;
+    use graph_html::{app::reported, BrowserApp, Step};
+
+    /// Elements that hear, inside other structs, three ways: addressed by their paths of ids
+    /// (`counter → plus`, `entry → title_box`), and only the fields read crossing
+    /// (`target.value`, not the whole `target`).
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/nested.graph"));
+        let listen = <self::App as BrowserApp<()>>::LISTEN;
+        assert_eq!(format!("{listen:?}"), format!("{:?}", <target::App as BrowserApp<()>>::LISTEN));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/events");
+        let (mut ev, _) = super::Evaluated::with_files(target::PROGRAM, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(ev.show("[counter.plus.id, entry.title_box.id]").unwrap(), "[counter → plus, entry → title_box]");
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        let script = [
+            (r#"{"at":["counter","plus"],"type":"Click","fields":{}}"#, "counter → plus", "Click: { target: { value: \"\", checked: false }, time_ms: 0 }"),
+            (r#"{"at":["entry","title_box"],"type":"KeyDown","fields":{"key":"Enter","target.value":"tea","target.checked":true}}"#, "entry → title_box", "KeyDown: { key: \"Enter\", target: { value: \"tea\", checked: false }, time_ms: 0 }"),
+            (r#"{"at":["counter","plus"],"type":"Click","fields":{}}"#, "counter → plus", "Click: { target: { value: \"\", checked: false }, time_ms: 0 }"),
+        ];
+        for (json, into, text) in script {
+            let (at, e) = reported(listen, json).unwrap();
+            g.browser(&at, e.clone(), &mut |_: &[Step], _| {}, &mut ());
+            t.browser(&at, e, &mut |_: &[Step], _| {}, &mut ());
+            ev.handle_into(into, text).unwrap_or_else(|e| panic!("{into} ← {text}: {e}"));
+            assert_eq!(format!("{g:?}"), format!("{t:?}"), "{json}");
+        }
+        assert_eq!(ev.show("[counter.count, entry.title]").unwrap(), "[2, \"tea\"]");
+        assert_eq!(format!("{g:?}"), "App { counter_count: 2, entry_title: \"tea\" }");
     }
 }
 

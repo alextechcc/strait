@@ -277,9 +277,6 @@ mod trip;
 #[path = "targets/events_todomvc.rs"]
 mod events_todomvc;
 
-#[path = "targets/events_board.rs"]
-mod events_board;
-
 #[path = "targets/events_watching.rs"]
 mod events_watching;
 
@@ -340,3 +337,9 @@ mod ev_readout;
 
 #[path = "targets/events/rally.rs"]
 mod ev_rally;
+
+#[path = "targets/events/board.rs"]
+mod ev_board;
+
+#[path = "targets/events/nested.rs"]
+mod ev_nested;
