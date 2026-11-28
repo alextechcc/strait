@@ -5,8 +5,9 @@
 // outside it. Everything here is written in the language; the runtime does what no text
 // can: it puts each event into the input or topic it is sent to (an input is a list of events
 // nothing narrows, on a thing the program makes; a topic is one made at a statement), it lets
-// each `EventMapping` reached from the program's statements answer the events its `each` gains, and it
-// adds a `Start` to `start` when the app is made and a `RunDone` to `runs` after each run.
+// each `EventMapping` reached from the program's statements answer the events its `each`
+// gains, and it adds a `Start` to `start` when the app is made and a `RunDone` to `runs` after
+// each run.
 
 // ---- what travels, and where
 
