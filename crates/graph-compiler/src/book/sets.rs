@@ -500,6 +500,31 @@ impl Ev {
                 return Ok(x.clone());
             }
         }
+        // a struct that stands for a set (writes `has`, `setkinds.rs`) with what is not a
+        // struct: the values its `has` lets in, in the canonical form when it is a set of
+        // numbers the prelude writes (`Within`, `Congruent`)
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if !super::setkinds::stands_for_a_set(y) {
+                continue;
+            }
+            match x {
+                Val(_) | Union(_) | Inter(_) => {}
+                _ if super::setkinds::scalar_set(x) => {
+                    if let Some(ns) = self.number_form(y, span)? {
+                        return self.meet(x.clone(), V::nums(ns), span);
+                    }
+                    if let Res(..) = x {
+                        return Ok(match self.fits_has(x, y, span)? {
+                            Fit::No => Never,
+                            Fit::Test(c) => guard(c, x.clone()),
+                            Fit::Yes | Fit::Partly => x.clone(),
+                        });
+                    }
+                    return Ok(V::inter(vec![x.clone(), y.clone()]));
+                }
+                _ => {}
+            }
+        }
         // a set that can be listed, with something else: as a set it is its members (what
         // is left is no longer made with `in`, and is not listed)
         if let Some(r) = self.meet_listed(&a, &b, span)? {
@@ -656,6 +681,19 @@ impl Ev {
                 // value, with what it has worked out
                 if pieces.len() == a.pieces.len() && (a.inst.get().is_some() || b.inst.get().is_none()) {
                     return Ok(Struct(a));
+                }
+                // a side that stands for a set and writes `both` decides for the pairs its
+                // arms know (`setkinds.rs`); two sets of numbers the prelude writes that no
+                // `both` answers for are what is in both, in the canonical form; else field
+                // by field
+                let (va, vb) = (Struct(a.clone()), Struct(b.clone()));
+                if let Some(r) = self.own_answer(&va, &vb, "both", span)? {
+                    return Ok(r);
+                }
+                if let (Some(x), Some(y)) = (self.number_form(&va, span)?, self.number_form(&vb, span)?) {
+                    if let Some(m) = x.meet(&y) {
+                        return Ok(V::nums(m));
+                    }
                 }
                 let inst = a.inst.get().or(b.inst.get());
                 let m = StructV::new(pieces, inst, &self.made);
@@ -890,6 +928,21 @@ impl Ev {
                 }
             }
         }
+        // sets kept apart, one a struct, with a struct: the two structs met, and what that
+        // gives met with the others (`Int: Within: { lo: 0, hi: 9 }`)
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if let (Inter(ps), Struct(_)) = (x, y) {
+                if let Some(i) = ps.iter().position(|p| matches!(p, Struct(_))) {
+                    let mut acc = self.meet(ps[i].clone(), y.clone(), span)?;
+                    for (j, p) in ps.iter().enumerate() {
+                        if j != i {
+                            acc = self.meet(p.clone(), acc, span)?;
+                        }
+                    }
+                    return Ok(acc);
+                }
+            }
+        }
         match (a, b) {
             (Struct(x), Struct(y)) => self.meet(Struct(x), Struct(y), span),
             (List(x), List(y)) => self.meet_lists(&x, &y, span),
@@ -1042,6 +1095,24 @@ impl Ev {
                 });
             }
             _ => {}
+        }
+        // a struct that stands for a set (`setkinds.rs`): a value that is not a struct is in
+        // it by its `has`; a struct as any struct is in a struct, and where it is not, by its
+        // `has` (a `Union` written by hand holds its alternatives' values)
+        if super::setkinds::stands_for_a_set(s) {
+            match v {
+                Val(_) => return self.fits_has(v, s, span),
+                Res(_, vs) if super::setkinds::scalar_set(vs) => return self.fits_has(v, s, span),
+                Struct(a) => {
+                    let V::Struct(b) = s else { unreachable!() };
+                    let f = self.fits_struct(a, b, span)?;
+                    if f != Fit::No {
+                        return Ok(f);
+                    }
+                    return self.fits_has(v, s, span);
+                }
+                _ => {}
+            }
         }
         if let Some(f) = self.fits_list_forms(v, s, span)? {
             return Ok(f);

@@ -117,6 +117,159 @@ Int: Rational: % 1 == 0;
 /// -1 is Nat
 /// ```
 Nat: Int: >= 0;
+
+// ------------------------------------------------------------------ sets of numbers
+
+// A struct that writes `has` stands for the set of the values its `has` lets in (the book's
+// Set operations, "Either and both"): `n: Within: { lo: 0, hi: 9 }` is a number from 0 to 9.
+// Such a type may say how two of its sets meet and join, with `both` (`:`) and `either`
+// (`|`), whose arms say which pairs they know; `never` leaves the pair to the other side's,
+// then to the core (field by field for `:`, a `Union` for `|`). `Within` is the numbers
+// between two ends and `Congruent` a class of remainders; the sized sets below (`Int32`) are
+// written with them. The compiler keeps every set of numbers in one canonical form
+// (`numset.rs`), its fast form of these: a `Within` or a `Congruent` whose fields are known,
+// met with a set of numbers, is kept so, and tests check that the form and what is written
+// here agree.
+/// Two ends, `lo` and `hi`, of anything: plain data. `Within` narrows it to a set of numbers.
+///
+/// ```
+/// (Span: { lo: "a", hi: "m" }).hi
+/// ```
+Span: { lo: _, hi: _ };
+/// An end of a `Within` that is itself not in it, as Rust's `Bound::Excluded`:
+/// `Within: { lo: Excluded: { at: 0 }, hi: None }` is the numbers above 0.
+Excluded: { id, at: Rational };
+/// The numbers from `lo` to `hi`. An end is a number, which is in the set, an `Excluded`
+/// number, which is not, or `None`: no end on that side. A `Within` holds at least one number.
+/// Two meet in the numbers both hold (`:`), and two that overlap or touch join into one
+/// (`|`); two with a gap between them are a `Union` of the two.
+///
+/// ```
+/// 5 is (Within: { lo: 0, hi: 9 })
+/// 0 is (Within: { lo: Excluded: { at: 0 }, hi: None })
+/// (Within: { lo: 0, hi: 10 }: Within: { lo: 5, hi: 20 }).lo
+/// (Within: { lo: 0, hi: 10 } | Within: { lo: 5, hi: 20 }).hi
+/// ```
+Within: Span: Checked: {
+    lo:       Rational | Excluded | None,
+    hi:       Rational | Excluded | None,
+    has:      { x: Rational, value: match lo {
+                    None         => true,
+                    e_: Excluded => e_.at < x,
+                    n            => n <= x,
+                } and match hi {
+                    None         => true,
+                    e_: Excluded => x < e_.at,
+                    n            => x <= n,
+                } },
+    valid_if: not (ends_apart: { below: hi, above: lo, two_spans: false }).value,
+    both:     { left: _, right: _, value: match [left, right] {
+        [a: Within, b: Within] => { ..a,
+            lo: (end_further: { one: a.lo, other: b.lo, up: true, tighter: true }).value,
+            hi: (end_further: { one: a.hi, other: b.hi, up: false, tighter: true }).value },
+        _ => never,
+    } },
+    either:   { left: _, right: _, value: match [left, right] {
+        // overlapping or touching: one span; a gap between them is left to the core, a `Union`
+        [a: Within, b: Within] => match (ends_apart: { below: a.hi, above: b.lo, two_spans: true }).value
+                                     or (ends_apart: { below: b.hi, above: a.lo, two_spans: true }).value {
+            true  => never,
+            false => { ..a,
+                lo: (end_further: { one: a.lo, other: b.lo, up: false, tighter: false }).value,
+                hi: (end_further: { one: a.hi, other: b.hi, up: true, tighter: false }).value },
+        },
+        _ => never,
+    } },
+};
+// Where an end of a `Within` is.
+end_place: { end: Rational | Excluded, value: match end { e_: Excluded => e_.at, n => n } };
+// Of two lower ends (`up: true` for the one further up, as `both` needs) or two upper ends
+// (`up: false` for the one further down), the end further that way. `tighter`: of two ends at
+// one place, the `Excluded` one (for `both`), else the one that is in the set (for `either`).
+// `None` is furthest out on its side.
+end_further: { one: Rational | Excluded | None, other: Rational | Excluded | None, up: Bool,
+               tighter: Bool, value: match one {
+    None => match tighter { true => other, false => one },
+    p    => match other {
+        None => match tighter { true => p, false => other },
+        q    => match (end_place: { end: p }).value == (end_place: { end: q }).value {
+            true  => match (p is Excluded) == tighter { true => p, false => q },
+            false => match ((end_place: { end: p }).value < (end_place: { end: q }).value) == up {
+                true  => q,
+                false => p,
+            },
+        },
+    },
+} };
+// Whether an upper end `below` and a lower end `above` have no number between them. At one
+// place, the ends of one span (`two_spans: false`) leave nothing when either is `Excluded`;
+// the ends of two spans leave a gap only when both are.
+ends_apart: { below: Rational | Excluded | None, above: Rational | Excluded | None,
+              two_spans: Bool, value: match below {
+    None => false,
+    h    => match above {
+        None => false,
+        l    => (end_place: { end: h }).value < (end_place: { end: l }).value
+            or ((end_place: { end: h }).value == (end_place: { end: l }).value
+                and match two_spans {
+                    true  => h is Excluded and l is Excluded,
+                    false => h is Excluded or l is Excluded,
+                }),
+    },
+} };
+/// The numbers that leave `r` when divided by `m`, counted from below: `x - m * (x / m).floor`
+/// is `r`. `Congruent: { m: 2, r: 0 }` is the even numbers, `{ m: 1, r: 0 }` the whole ones.
+/// Two classes meet in one class by the Chinese remainder theorem, or in nothing; two join
+/// into one when one holds the other, else into a `Union` of the two.
+///
+/// ```
+/// -3 is (Congruent: { m: 4, r: 1 })
+/// (Congruent: { m: 4, r: 1 }: Congruent: { m: 6, r: 3 }).r
+/// ```
+Congruent: Checked: {
+    m:        Nat,
+    r:        Nat,
+    valid_if: r < m,
+    has:      { x: Rational, value: x - m * (x / m).floor == r },
+    both:     { left: _, right: _, value: match [left, right] {
+        [a: Congruent, b: Congruent] => (congruent_both: { one: a, other: b }).value,
+        _                            => never,
+    } },
+    either:   { left: _, right: _, value: match [left, right] {
+        [a: Congruent, b: Congruent] => match [(class_holds: { big: a, small: b }).value,
+                                               (class_holds: { big: b, small: a }).value] {
+            [true, _] => a,
+            [_, true] => b,
+            _         => never,
+        },
+        _ => never,
+    } },
+};
+// Two classes: `x = one.r + one.m * k` is in `other` for the `k` that Bézout's `s` gives,
+// when the gap between the remainders is whole times the greatest common divisor; else no
+// number is in both.
+congruent_both: { one: Congruent, other: Congruent,
+    e:     (bezout: { a: one.m, b: other.m }).value,
+    gap:   other.r - one.r,
+    whole: one.m / e.g * other.m,
+    first: one.r + one.m * e.s * (gap / e.g),
+    value: match gap - e.g * (gap / e.g).floor {
+        0 => { ..one, m: whole, r: first - whole * (first / whole).floor },
+        _ => never,
+    },
+};
+// Whether the class `big` holds every number of the class `small`.
+class_holds: { big: Congruent, small: Congruent,
+    value: small.m - big.m * (small.m / big.m).floor == 0
+       and small.r - big.m * (small.r / big.m).floor == big.r };
+// The greatest common divisor `g` of `a` and `b`, with `s` and `t` such that
+// `a * s + b * t == g` (Bézout).
+bezout: { a: Int, b: Int, value: match b {
+    0 => { g: a, s: 1, t: 0 },
+    n => (bezout_back: { a, b: n, next: (bezout: { a: n, b: a - n * (a / n).floor }).value }).value,
+} };
+bezout_back: { a: Int, b: Int, next: _,
+    value: { g: next.g, s: next.t, t: next.s - (a / b).floor * next.t } };
 /// The whole numbers that fit 8 bits with a sign: -128 to 127.
 ///
 /// ```
@@ -943,15 +1096,17 @@ Checked: { valid_if: true };
 // ------------------------------------------------------------------ unions
 
 // `a | b` is the set of what is in either (the book's Set operations, "Either and both"):
-// when neither side says how its values combine with `|`, it is a `Union` of the two. A
-// union's own field is `any_of`, its alternatives in the order they are written, each the set
-// itself (a value nobody narrowed is its set), as a list's own fields are `first`, `rest` and
-// `len`. Any other field of a union is that field of each alternative, together: `Ev.target`
-// is every alternative's `target`. (That reading is the evaluator's, through the
-// alternatives; the statement that says it of `Union` is not written yet, and neither is
-// `Union: { any_of: [a, b] }` written by hand standing for the set `a | b`: OPEN_QUESTIONS
-// 125.) `any_of`, not `one_of`: a value may be in more than one alternative, and `match`
-// gives it to the first arm that holds it.
+// when neither side's own `either` says how the two combine, it is a `Union` of the two. A
+// union's own fields are `any_of`, its alternatives in the order they are written, each the
+// set itself (a value nobody narrowed is its set), as a list's own fields are `first`, `rest`
+// and `len`; `id`, the kind's, so that `Ev is Union`, and the kinds of the alternatives are
+// `[a.id for a in Ev.any_of]`; and `has`, so that a `Union` written by hand stands for the set
+// of what is in one of its alternatives, as `a | b` does. Every other field of a union is that
+// field of each alternative, together (the rule below): `Ev.target` is every alternative's
+// `target`. The compiler keeps a union made with `|` as its alternatives and reads those
+// fields through them, which is what the rule says (a test checks the two agree). `any_of`,
+// not `one_of`: a value may be in more than one alternative, and `match` gives it to the
+// first arm that holds it.
 /// A set that is one of several, `a | b`: `any_of` lists the alternatives, in order.
 ///
 /// ```
@@ -960,8 +1115,21 @@ Checked: { valid_if: true };
 /// Ev:      OnClick | OnKey;
 /// Ev.any_of
 /// [a.id for a in Ev.any_of]
+/// Ev is Union
 /// ```
-Union: { id, any_of: [_; _] };
+Union: union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] } }: {
+    k: (either_all: { of: [a[k] for a in union.any_of] }).value
+    for k in Str: != "id": != "any_of": != "has"
+};
+/// The sets of a list together, `a | b | …`: what is in one of them. `never` for none.
+///
+/// ```
+/// (either_all: { of: [1, 2, 3] }).value
+/// ```
+either_all: { of: List, value: match of {
+    []           => never,
+    [s, ..rest]  => s | (either_all: { of: rest }).value,
+} };
 
 // ------------------------------------------------------------------ lists (section 10)
 

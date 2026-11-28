@@ -337,6 +337,9 @@ pub struct Ev {
     /// Questions about a name of the file being answered (section 8: where the check meets
     /// the set again, it takes the question as holding there): (kind, name, what is asked).
     pub asking_names: Vec<(u8, usize, String)>,
+    /// The pairs a type's own `both` or `either` is being asked of (`setkinds.rs`): asked
+    /// again of the same pair while it works it out, it has no answer there.
+    pub asking_own: Vec<(usize, usize, bool)>,
     /// Names of sets that mention themselves being unfolded into a member (`make_member`).
     pub expanding: Vec<usize>,
     /// How deep `show` is writing values inside values.
@@ -585,6 +588,7 @@ impl Ev {
             self_tpls: HashMap::new(),
             record_defs: HashMap::new(),
             asking_names: Vec::new(),
+            asking_own: Vec::new(),
             expanding: Vec::new(),
             show_depth: 0,
             of_gens: HashMap::new(),
@@ -1841,9 +1845,18 @@ impl Ev {
             self.note_refine(&q, x, y);
         }
         let r = self.meet(a, b, span)?;
-        if let (Some(sa), Some(_), V::Struct(m)) = (sa, sb, &r) {
+        if let (Some(sa), Some(sb), V::Struct(m)) = (sa, sb, &r) {
             let mid = sa.pieces.len();
-            let fresh = m.pieces.len() > mid && m.memo.borrow().is_empty() && Rc::strong_count(m) == 1;
+            // (met field by field: the pieces of the left, then the right's; not the answer
+            // of a type's own `both`, `setkinds.rs`)
+            let theirs = sb.lit_keys();
+            let pieces_of_both = m.pieces[mid.min(m.pieces.len())..]
+                .iter()
+                .all(|p| !matches!(p, Piece::Lit { lit, .. } if !theirs.contains(&lit.key)));
+            let fresh = m.pieces.len() > mid
+                && pieces_of_both
+                && m.memo.borrow().is_empty()
+                && Rc::strong_count(m) == 1;
             if fresh {
                 m.refines.borrow_mut().push(super::val::Refine {
                     start: 0,
@@ -2262,7 +2275,7 @@ impl Ev {
                 let sides = [(left, a.clone()), (right, b.clone())];
                 let r = match op {
                     ast::BinOp::Both => self.refine(left, right, a, b, e.span),
-                    ast::BinOp::Either => Ok(V::union(vec![a, b])),
+                    ast::BinOp::Either => self.either_of(a, b, e.span),
                     ast::BinOp::And | ast::BinOp::Or => self.logic(*op, a, b, e.span),
                     ast::BinOp::Compare(c) => self.compare(*c, a, b, e.span),
                     _ => self.arith(*op, a, b, e.span),
@@ -3880,6 +3893,14 @@ impl Ev {
         // `any_of` of its own
         if let (V::Union(alts), "any_of") = (&v, name) {
             return Ok(self.make_list(alts.to_vec(), None));
+        }
+        // the other fields the prelude's `Union` writes (`id`, the kind's, and `has`), read
+        // from its struct given the alternatives (`setkinds.rs`)
+        if let V::Union(alts) = &v {
+            let alts = alts.clone();
+            if let Some(x) = self.union_own_field(&alts, name, span)? {
+                return Ok(x);
+            }
         }
         if let Some(x) = self.library_value_field(&v, name, span)? {
             return Ok(x);

@@ -632,6 +632,24 @@ impl Ev {
             V::Choice(..) => true,
             _ => false,
         };
+        // a set of Bools (`true | false`, what a test of a set gives): each member with the
+        // other side, together
+        for (i, side) in [&a, &b].into_iter().enumerate() {
+            if let V::Union(xs) = side {
+                if xs.iter().all(|x| is_bool(self, x)) {
+                    let xs = xs.clone();
+                    let mut out = Vec::new();
+                    for x in xs.iter() {
+                        out.push(if i == 0 {
+                            self.logic(op, x.clone(), b.clone(), span)?
+                        } else {
+                            self.logic(op, a.clone(), x.clone(), span)?
+                        });
+                    }
+                    return Ok(V::union(out));
+                }
+            }
+        }
         if !is_bool(self, &a) || !is_bool(self, &b) {
             // `and` and `or` are for Bools
             return Ok(V::Never);
