@@ -27,8 +27,9 @@ shown as if it exported each of its names that has a Rust form, a comment first 
 and naming each name that has none with the compiler's reason
 (`graph_repl::repl::rust_as_exported`). When what the program exports has no Rust form
 (the lowering refuses a construct it does not build yet), both panes say so with the
-compiler's message, and the Application tab's **Rust** curtain says "none yet" and why: the
-values the notebook shows are then the evaluator's.
+compiler's message (Rust: Impls says it once: its runner section is left out then; the
+Application tab's link says "no Rust yet"): the values the notebook shows are then the
+evaluator's.
 
 **View Rust implementation** (`/api/rust_for?name=…`): the Rust `graph!` writes for one name
 as if the program exported it (the program with `export name;` added, through the same code
@@ -289,13 +290,17 @@ the fields it lists and the inputs it reads), one section each, named as in the 
   the Rust gave an output another plain value (a number, a text, a truth value, a tag) than
   the notebook's answer with the same values, the output says so under its value ("the Rust
   gave …, not the notebook's value").
-- **The Rust** is a closed curtain at the bottom, holding only the Rust: how it was built
-  (generated or your own, the time), its errors and warnings, and the cell, read-only and
-  highlighted, with **Edit**
-  (it becomes your own: Custom), **Back to the generated Rust**, and, when the generated Rust
-  a Custom one was made from changed, the change and **Take the generated one**. Picking a
-  kind puts a Custom cell aside, to restore. When it does not build, the header says
-  "doesn't build: …" (one line; "no Rust form yet: …" when the compiler cannot write it yet).
+- **The Rust** is not in the tab: its top bar says what runs the program ("run by the
+  generated Rust ↗", "run by your own Rust ↗", "no Rust yet ↗"), a link to **Rust: Impls**,
+  whose last section, after the program's own impls, is **the runner: how the app is run**
+  (`#rprust`; the pane's header has "runner ↓" to it). It holds only the Rust: how it was
+  built (generated or your own, the time), its errors and warnings, and the cell, read-only
+  and highlighted, with **Edit** (it becomes your own: Custom), **Back to the generated
+  Rust**, and, when the generated Rust a Custom one was made from changed, the change and
+  **Take the generated one**. Picking a kind (in the Application tab's top bar) puts a
+  Custom cell aside, to restore. A page on events whose runner is not generated yet says so
+  there, in one line. When it does not build, the export's header says "doesn't build: …"
+  (one line; "no Rust form yet: …" when the compiler cannot write it yet).
 
 **How long it takes.** `/api/flow` is asked on every edit; it is one worker job
 (`flow_job`) that compiles each program text once (the program alone, with the values
@@ -576,8 +581,9 @@ and the page finds a pane's parts by id wherever the docking holds them, so the 
 whichever pane is in front (`tests/browser/startup.mjs`: each pane in front, desktop and
 phone, then every pane opened). On a phone the panels are tabs of one group and are not dragged. Rust: Types holds
 the data shapes of the expansion (structs, enums, type aliases, constants), Rust: Impls its
-logic (impls, functions, the macros that write impls); `/api/rust` and `/api/rust_for` give
-both (`graph_repl::repl::split_kinds`). A selection, or View Rust implementation, brings the
+logic (impls, functions, the macros that write impls), and after it the runner, the Rust
+that runs the app (see the Application tab); `/api/rust` and `/api/rust_for` give both
+(`graph_repl::repl::split_kinds`). A selection, or View Rust implementation, brings the
 pane that holds the name's own items to the front when a Rust pane is in front; a redraw
 because values changed never does. Tests: `tests/browser/dock.mjs` (a tab dragged to the
 bottom edge and onto another group's tabs, closed and opened again, the layout over a reload,
