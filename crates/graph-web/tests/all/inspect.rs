@@ -220,50 +220,49 @@ fn an_operator_field_and_its_uses() {
 }
 
 fn thermostat() -> Book {
-    Book::of(graph_web::examples::example_cells("ev-machines").expect("Events 3"))
+    Book::of(graph_web::examples::example_cells("ev-thermostat").expect("Events 7"))
 }
 
-/// Events 3 after "want 22°" and "the room reads 23°": the card agrees with the page.
+/// Events 7 after "want 22°" and "reads 23°": the card agrees with the page.
 #[test]
-#[ignore = "the Machine thermostat (ev-machines) is gone; move to ev-thermostat (07) once its receive/None question is settled (TODO)"]
 fn a_running_event_program_now() {
     let mut b = thermostat();
     let cells = b.cells_json();
     let ran = post(&b.app, &mut b.sid, "/api/notebook", &[("cells", &cells)]);
     let page = ran["results"].as_array().unwrap().iter().find(|r| r["live"] == true).unwrap_or_else(|| panic!("no page: {ran:#}"))["id"].as_str().unwrap().to_string();
-    for e in ["SetTarget: { to: hall, value: 22 }", "Measured: { to: hall, value: 23 }"] {
+    for e in ["SetTarget: { to: hall, celsius: 22f64 }", "Reading: { to: hall, celsius: 23f64 }"] {
         let a = post(&b.app, &mut b.sid, "/api/page_event", &[("cell", &page), ("handle", e)]);
         assert!(a.get("error").is_none(), "{e}: {a:#}");
-        if e.starts_with("Measured") {
+        if e.starts_with("Reading") {
             let html = a["html"].as_str().unwrap();
-            assert!(html.contains("wanted 22°, measured 23°") && html.contains("off"), "{html}");
+            assert!(html.contains("wanted 22°, reads 23°") && html.contains("off"), "{html}");
         }
     }
     let now = b.card("hall", 0, &[("history", "true")]);
     assert_eq!(now["state"]["kind"], "now", "{now:#}");
     assert_eq!(now["state"]["after_events"], 2);
     assert_eq!(row(&now, "target")["t"], "22", "{now:#}");
-    assert_eq!(row(&now, "temperature")["t"], "23");
+    assert_eq!(row(&now, "reading")["t"], "23");
     assert_eq!(row(&now, "heating")["t"], "false");
     // what the newest event changed, and what it was
-    assert_eq!((row(&now, "temperature")["changed"].clone(), row(&now, "temperature")["was"].clone()), (json!(true), json!("18")));
+    assert_eq!((row(&now, "reading")["changed"].clone(), row(&now, "reading")["was"].clone()), (json!(true), json!("20")));
     assert_eq!(row(&now, "target").get("changed"), None);
     // the history, newest first, each step with only what it changed
     let h = now["history"].as_array().unwrap();
     assert_eq!(h.len(), 3, "{now:#}");
     assert_eq!(h[0]["step"], "now");
     let changed = |k: usize| -> Vec<String> { h[k]["changed"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect() };
-    assert_eq!(changed(0), ["heating", "temperature"], "{h:#?}");
-    assert_eq!(changed(1), ["target"]);
+    assert_eq!(changed(0), ["heating", "reading"], "{h:#?}");
+    assert_eq!(changed(1), ["heating", "target"]);
     assert_eq!(h[2]["step"], "start");
-    // while compiling: what the compiler knows, which for a `Machine` is its value before
-    // any event (its `Init`)
+    // while compiling: what the compiler knows, which for a thing that handles events is its
+    // value before any event (its `None` arm)
     let t = b.card("hall", 0, &[("time", "compile")]);
     assert_eq!(t["state"]["kind"], "known", "{t:#}");
     assert_eq!(row(&t, "target")["t"], "20", "{t:#}");
     assert_eq!(t["time"]["asked"], "compile");
     // one step back
     let back = b.card("hall", 0, &[("time", r#"{"step":1}"#)]);
-    assert_eq!(row(&back, "temperature")["t"], "18", "{back:#}");
+    assert_eq!(row(&back, "reading")["t"], "20", "{back:#}");
     assert_eq!(back["state"]["step"], 1);
 }

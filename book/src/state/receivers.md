@@ -22,7 +22,7 @@ Address: Entity | [Event; _];
 ## A thing that handles events
 
 One type handles events: `EventHandler`, written in the library. A thing writes `receive`,
-the kinds of event it hears, as a set (`receive: SetTarget | Reading`), and the library keeps
+the kinds of event it hears, as a set (`receive: None | SetTarget | Reading`), and the library keeps
 the rest:
 
 ```graph
@@ -59,7 +59,7 @@ EventHandler: h: {
 ```graph
 Typed: { id, text: Str };
 Field: EventHandler: {
-    receive: Typed,
+    receive: None | Typed,
     text:    match receive { t: Typed => t.text, None => "" },
 };
 name:  Field: { id };

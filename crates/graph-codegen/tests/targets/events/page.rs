@@ -39,19 +39,19 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 /// The program this is the target of.
-pub const PROGRAM: &str = r#"Counter: { plus: button: EventHandler: { id, receive: Click, body: f"{count}" }, count: plus.received.len };
+pub const PROGRAM: &str = r#"Counter: { plus: button: EventHandler: { id, receive: None | Click, body: f"{count}" }, count: plus.received.len };
 counter: Counter: { id };
 
 Milestone: { id, count: Int };
 pager:     Entity: { id };
-ten: EventHandler: { id, receive: Changed: { of: counter.count >= 10 },
+ten: EventHandler: { id, receive: None | (Changed: { of: counter.count >= 10 }),
     send: match receive { Changed: { new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
-title_box: input: EventHandler: { id, receive: KeyDown: { key: "Enter" } };
+title_box: input: EventHandler: { id, receive: None | (KeyDown: { key: "Enter" }) };
 Row: {
     title:    Str,
-    done_box: input: EventHandler: { id, type_: "checkbox", checked: done, receive: Change },
-    remove:   button: EventHandler: { id, receive: Click, body: "×" },
+    done_box: input: EventHandler: { id, type_: "checkbox", checked: done, receive: None | Change },
+    remove:   button: EventHandler: { id, receive: None | Click, body: "×" },
     done:     done_box.received.len % 2 == 1,
     deleted:  remove.received.len > 0,
     view:     li: { body: [done_box, title, remove] },

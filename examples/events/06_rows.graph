@@ -18,7 +18,7 @@ Typed: { id, value: Str };
 
 TextBox: EventHandler: Component: {
     hint:    Str,
-    receive: Typed,
+    receive: None | Typed,
     typed:   match receive { t: Typed => t.value, None => "" },
     view:    input: { oninput: Typed, placeholder: hint, value: typed },
 };
@@ -42,7 +42,7 @@ Delete: { id };
 
 Row: EventHandler: Component: {
     title:   Str,
-    receive: Toggle | Delete,
+    receive: None | Toggle | Delete,
     done:    [t for t: Toggle in received].len % 2 == 1,
     deleted: received is [.., _: Delete, ..],
     view: li: {
@@ -66,7 +66,7 @@ one_row: Row: { title: "milk", received: [] };
 //! of what is shown. (`added`, not `a`: with the HTML library, `a` is the link element.)
 
 Todos: EventHandler: Component: {
-    receive: Add,
+    receive: None | Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
         for added in received.reversed

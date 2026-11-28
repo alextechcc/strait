@@ -4,7 +4,7 @@ ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: EventHandler: {
-    receive: Load | ReadCompleted | ReadFailed,
+    receive: None | Load | ReadCompleted | ReadFailed,
     send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
     shown:   match receive {
         l: Load          => f"loading {l.path}",

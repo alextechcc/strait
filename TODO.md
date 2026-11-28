@@ -96,7 +96,7 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   `EventHandler`s, the hosts routing to the nearest one: IMPLEMENTATION_LOG.)
 - **Elements as things** (design option D+E) so a page lowers to `targets/events/page.rs`:
   an element that hears is an `EventHandler` (`title_box: input: EventHandler: { id, receive:
-  KeyDown: { key: "Enter" } }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
+  None | (KeyDown: { key: "Enter" }) }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
   names it by. Today's `html.graph` keeps handlers and watches parts at DOM positions.
 - **The generator**: nested things and things made while running (`todos.rs`, the page's
   paths), nested fields in `LISTEN`, `only` from a narrowed `receive`, two hosts in one program,

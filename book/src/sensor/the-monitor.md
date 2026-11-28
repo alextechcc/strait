@@ -37,7 +37,7 @@ measured: EventHandler: {
 
 limit_log: EventHandler: {
     id,
-    receive: Changed: { of: monitor.smooth > limit },
+    receive: None | (Changed: { of: monitor.smooth > limit }),
     send: match receive {
         Changed: { new: true } => Log: {
             to:      console,

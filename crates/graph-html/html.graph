@@ -833,7 +833,7 @@ BrowserPage: EventHandler: {
     // condition on a field nobody narrows".)
     view:    _,
     parts:   (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
-    receive: in parts,
+    receive: None | in parts,
     whole:   Patch: { to: browser, changes: (Diff: { from: [], to: view }).changes },
     send:    match receive {
         None       => whole,
@@ -845,7 +845,7 @@ BrowserPage: EventHandler: {
 
 // ---- the browser as a host (the Rust side)
 // An element that hears events is an `EventHandler` that narrows its `receive` to what it
-// hears: `title_box: input: EventHandler: { id, receive: Change | (KeyDown: { key: "Enter" })
+// hears: `title_box: input: EventHandler: { id, receive: None | Change | (KeyDown: { key: "Enter" })
 // }` (an `id` alone is identity only). The host hands what the browser reports on an element
 // to the nearest `EventHandler` around it (the element itself, or a thing it is in) whose
 // `receive` takes it; only the fields the program reads cross from the browser.

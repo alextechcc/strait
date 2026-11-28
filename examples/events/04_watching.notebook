@@ -20,7 +20,7 @@ Cooler: { id };
 
 room: EventHandler: Component: {
     id,
-    receive: Warmer | Cooler,
+    receive: None | Warmer | Cooler,
     temperature: 20 + [w for w: Warmer in received].len - [
         c
         for c: Cooler in received
@@ -42,13 +42,13 @@ TooHot: { id };
 
 alarm: EventHandler: Component: {
     id,
-    receive: TooHot,
+    receive: None | TooHot,
     view:    p: { body: f"too hot {received.len} times" },
 };
 hot: room.temperature > 22;
 too_hot: EventHandler: {
     id,
-    receive: Changed: { of: hot },
+    receive: None | (Changed: { of: hot }),
     send:    match receive { Changed: { new: true } => TooHot: { to: alarm }, _ => None },
 };
 
@@ -58,7 +58,7 @@ too_hot: EventHandler: {
 //! `temperatures` watches the room's temperature, and the log lists its newest hundred
 //! changes. The first, `old: None`, is the first look.
 
-temperatures: EventHandler: { id, receive: Changed: { of: room.temperature } };
+temperatures: EventHandler: { id, receive: None | (Changed: { of: room.temperature }) };
 
 log: Component: { view: ul: { body: [
     li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }

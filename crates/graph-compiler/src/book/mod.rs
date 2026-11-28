@@ -583,6 +583,11 @@ impl Ev {
                 }
             }
         }
+        // why it is empty, said where that was found (a thing's `receive` before its first
+        // event, when it does not hear `None`)
+        if let Some(why) = self.field_why.get(&(Rc::as_ptr(sv) as usize, cur.clone())).cloned() {
+            return chain(Error::new("E-NEVER", at, format!("`{path}.{cur}` has no value: {why}")));
+        }
         let e = match sts.len() {
             0 => Error::new("E-NEVER", at, format!("`{path}.{cur}` has no value: its set is empty (`never`)")),
             1 => {

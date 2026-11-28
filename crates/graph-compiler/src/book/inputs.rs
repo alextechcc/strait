@@ -204,11 +204,15 @@ impl Ev {
 
     /// The `receive` of a value made with the library's `EventHandler`: what it hears is a
     /// set nobody narrows to one value (the kinds it writes, `hearing`), an input narrowed at
-    /// each step to the event the step is about, the newest of its `steps` (`steps[0]`:
-    /// `None` before any). While the program runs the runtime narrows it so, as it gives
+    /// each step to the event the step is about, the newest of its `steps` (`steps[0]`), and
+    /// before any event to `None` (book, "A thing that handles events"). `None` is one of
+    /// the values it may be given only when the thing writes it in what it hears (`receive:
+    /// None | Push`, as `send` is an event or `None`): a thing that does not has no value
+    /// before its first event. While the program runs the runtime narrows it so, as it gives
     /// `received`; a value whose steps are given in the program (`(Door: { received: [Push]
     /// }).state`) is narrowed the same way; one whose steps are not known (a definition
-    /// checked) is the newest of them when there is one, in what it hears, else `None`.
+    /// checked) is the newest of them when there is one, in what it hears, else `None` when
+    /// it hears `None`.
     pub(crate) fn receive_field(&mut self, sv: &Rc<StructV>, f: &str) -> R<Option<V>> {
         if f != "receive" || self.hearing.contains(&(Rc::as_ptr(sv) as usize)) || !self.handles_events(sv) {
             return Ok(None);
@@ -216,7 +220,7 @@ impl Ev {
         let steps = self.field(sv, "steps", Span::call_site())?;
         // steps not known when compiling: the newest when there is one (and then there is one
         // step at least, as inside `[e, ..]`: what reads one step ago knows it is there), else
-        // `None`
+        // `None`, when it hears it
         if let V::Res(t, set) = &steps {
             if let Some(member) = self.res_member_set(set) {
                 let lt = self.cx.len_term(*t);
@@ -226,6 +230,10 @@ impl Ev {
                 // (what it hears, where that is worked out: not while only the set a field
                 // says is asked)
                 let hears = if self.declare > 0 { None } else { self.hearing(sv).ok() };
+                let none = match &hears {
+                    Some(h) if !self.hears_none(h)? => V::Never,
+                    _ => self.none_value(),
+                };
                 let member = match hears {
                     Some(hears) if !super::events::watches(self, &hears)? => self.meet(member, hears, Span::call_site())?,
                     _ => member,
@@ -233,20 +241,68 @@ impl Ev {
                 let d = self.to_desc(&member);
                 let t1 = self.cx.index_term(*t, z, d);
                 let newest = self.view(t1, member)?;
-                let none = self.none_value();
                 return Ok(Some(self.choice(some, newest, none)));
+            }
+        }
+        // no step yet: `None`, when the thing hears it; else no value
+        if matches!(&steps, V::List(l) if l.items.is_empty() && l.tail.is_none()) {
+            if let Ok(hears) = self.hearing(sv) {
+                if !self.hears_none(&hears)? {
+                    let heard = self.receive_written(sv).unwrap_or_else(|| self.set_text(&hears, 0));
+                    self.field_why.insert(
+                        (Rc::as_ptr(sv) as usize, "receive".to_string()),
+                        format!(
+                            "before its first event `receive` is `None`, and the thing hears `{heard}`, which leaves it out: write `receive: None | {heard}` to give it a value then, and say it in a `None =>` arm"
+                        ),
+                    );
+                    return Ok(Some(V::Never));
+                }
             }
         }
         let n = V::Val(Value::Num(crate::value::Rat::from_integer(0.into())));
         Ok(Some(self.index(steps, n, Span::call_site())?))
     }
 
+    /// What a thing writes of its `receive`, as written (`Push | Lock`, a kind narrowed in
+    /// brackets: `(Changed: { of: hot })`), when it writes it once.
+    fn receive_written(&self, sv: &Rc<StructV>) -> Option<String> {
+        let lib = self.handler_key.flatten();
+        let mut texts = Vec::new();
+        for p in &sv.pieces {
+            let Piece::Lit { lit, skip, .. } = p else { continue };
+            if Some(lit.key) == lib || skip.contains("receive") {
+                continue;
+            }
+            for st in &lit.stmts {
+                if st.left.as_name().is_some_and(|n| n.name == "receive") {
+                    texts.push((super::eval::quoted(&st.right), &st.right));
+                }
+            }
+        }
+        let [(text, e)] = texts.as_slice() else { return None };
+        let text = text.trim_matches('`').to_string();
+        let narrowed = matches!(&e.kind, graph_syntax::book::ExprKind::Binary { op: graph_syntax::book::BinOp::Both, .. });
+        Some(if narrowed { format!("({text})") } else { text })
+    }
+
+    /// Whether what a thing hears (`hearing`) holds `None`: whether it has a value before
+    /// its first event.
+    pub(crate) fn hears_none(&mut self, hears: &V) -> R<bool> {
+        let none = self.none_value();
+        Ok(!self.meet(none, hears.clone(), Span::call_site())?.is_never())
+    }
+
     /// What a value made with `EventHandler` hears: what its `receive` says (`Event`, narrowed
     /// by the kinds the thing writes; the runtime finds the values it watches in it).
     pub(crate) fn hearing(&mut self, sv: &Rc<StructV>) -> R<V> {
+        // (what it writes, whatever is being worked out when it is asked: a page asked what
+        // it hears while its own `history` is worked out reads the things it shows, whose
+        // `history` is not the page's asked again)
+        let ctx = self.save();
         self.hearing.push(Rc::as_ptr(sv) as usize);
         let r = self.field_statements(sv, "receive", Span::call_site(), false);
         self.hearing.pop();
+        self.restore(ctx);
         // (a set made of a list, `in parts`: the union of its members)
         match r? {
             V::Listed(l) => {

@@ -22,7 +22,7 @@ ReadFailed:    { id, request: Read, error: Str };
 
 viewer: EventHandler: Component: {
     id,
-    receive: Load | ReadCompleted | ReadFailed,
+    receive: None | Load | ReadCompleted | ReadFailed,
     send:    match receive { l: Load => Read: { to: files, path: l.value }, _ => None },
     shown: match receive {
         l: Load          => f"loading {l.value}",
@@ -52,7 +52,7 @@ Closed:     id;
 Open:       id;
 
 Garage: EventHandler: Component: {
-    receive: Push,
+    receive: None | Push,
     state: match receive {
         None => Closed,
         e => match [history[1].state, e] {
@@ -70,7 +70,7 @@ garage: Garage: { id };
 
 timer: EventHandler: Component: {
     id,
-    receive: Tick | (Changed: { of: garage.state }),
+    receive: None | Tick | (Changed: { of: garage.state }),
     send: match receive {
         Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
         Changed: { new: Closed } => StopTimer: { to: clock },

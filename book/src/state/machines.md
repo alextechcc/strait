@@ -13,7 +13,7 @@ Open:   id;
 Locked: id;
 
 Door: EventHandler: {
-    receive: Push | Lock | Unlock,
+    receive: None | Push | Lock | Unlock,
     state: match receive {
         None => Closed,
         e => match [history[1].state, e] {

@@ -17,7 +17,7 @@ click counter's count *is* how many clicks it has heard.
 
 ```graph
 OnClick: { id };
-Counter: EventHandler: { receive: OnClick, count: received.len };
+Counter: EventHandler: { receive: None | OnClick, count: received.len };
 counter: Counter: { id };
 ```
 

@@ -17,7 +17,7 @@ SetTarget: { id, celsius: F64 };
 Reading:   { id, celsius: F64 };
 
 Thermostat: EventHandler: {
-    receive: SetTarget | Reading,
+    receive: None | SetTarget | Reading,
     target: match receive {
         t: SetTarget => t.celsius,
         None         => 20f64,
@@ -51,7 +51,7 @@ limit:  30f64;
 hot: hall.reading > limit;
 watch_hot: EventHandler: {
     id,
-    receive: Changed: { of: hot },
+    receive: None | (Changed: { of: hot }),
     send: match receive {
         Changed: { new: true } => Alarm: {
             to:      alarms,
