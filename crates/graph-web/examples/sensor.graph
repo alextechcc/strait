@@ -5,7 +5,7 @@
 //! limit (book: "Case study: a sensor"). It is a program on events: at each step Rust hands
 //! in one window (`Samples`, to the channel `"adc"`), and the program sends back the step's
 //! pressures (`Measured`) and, once per crossing, a `Log` line. Try a window in the cell at
-//! the end, or hand windows in one at a time in the **Application** tab. The book's own
+//! the end, or send windows one at a time from the **Application** tab's Events pane. The book's own
 //! version, which Rust runs, is `crates/graph/examples/sensor`.
 //!
 //! ## The window
