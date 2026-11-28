@@ -931,7 +931,25 @@ struct L<'a> {
     /// While a mapping with a rate sends: the mapping and the events it answers (`events`,
     /// newest first; `event` the first).
     answering: RefCell<Vec<(usize, V<'a>)>>,
+    /// The inputs an event is being delivered into, outermost first: an event sent into one of
+    /// them again goes around a cycle (`left` answers `right`, which answers `left`).
+    delivering: RefCell<Vec<usize>>,
+    /// The inputs on a cycle: an event sent into one from another's arm waits in the run's
+    /// queue, handled after the event before it, in the log's order (README rule H10).
+    cyclic: RefCell<BTreeSet<usize>>,
+    /// The looks after the run's queue are being written (no event of the cascade is counted
+    /// there).
+    in_looks: Cell<bool>,
 }
+
+/// How deep deliveries straight into a thing inside may nest (a chain of things each sending
+/// to the next); a cycle is found long before, so past it something else has gone wrong.
+const MAX_DELIVERY_DEPTH: usize = 64;
+
+/// The token the generator writes where an event joins the run's queue (`__graph_queue(In::Left
+/// (…));`), replaced in `write` by the queue's own form: `next = Some(…)` when no arm adds more
+/// than one, else `queue.push_back(…)`.
+const QUEUE_PUSH: &str = "__graph_queue";
 
 /// The `App` of a program on events, or `None` when the program has no input.
 pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
@@ -1021,6 +1039,9 @@ impl<'a> L<'a> {
             touched: Cell::new(0),
             rates: RefCell::new(Vec::new()),
             answering: RefCell::new(Vec::new()),
+            delivering: RefCell::new(Vec::new()),
+            cyclic: RefCell::new(BTreeSet::new()),
+            in_looks: Cell::new(false),
         };
         // the inputs: the program's things' lists of events nothing gives, then the topics
         for (name, _) in l.roots.clone() {
@@ -3222,6 +3243,69 @@ impl<'a> L<'a> {
         if d > 150 {
             return not_built(format!("events into `{}` that cause each other", self.inputs.borrow()[i].name));
         }
+        // an event into an input it is already being delivered into has gone around a cycle:
+        // every input from there on is on it
+        let at = self.delivering.borrow().iter().position(|&j| j == i);
+        if let Some(at) = at {
+            let on: Vec<usize> = self.delivering.borrow()[at..].to_vec();
+            self.cyclic.borrow_mut().extend(on);
+        }
+        let nested = !self.delivering.borrow().is_empty();
+        // an event into an input on a cycle, sent from another's arm, waits in the run's
+        // queue: how long the cascade goes on is known only as the program runs
+        if nested && self.cyclic.borrow().contains(&i) {
+            return self.queue(i, ev, code);
+        }
+        if self.delivering.borrow().len() > MAX_DELIVERY_DEPTH {
+            return not_built(format!("a chain of more than {MAX_DELIVERY_DEPTH} things each sending to the next, into `{}`", self.inputs.borrow()[i].name));
+        }
+        // (where a cascade is counted, an event delivered straight into a thing inside is one
+        // of the events it caused, as the evaluator's run counts it)
+        if nested && self.counts_caused() {
+            code.push(quote!(caused += 1;));
+        }
+        self.delivering.borrow_mut().push(i);
+        let r = self.deliver_here(i, ev, code);
+        self.delivering.borrow_mut().pop();
+        r
+    }
+
+    /// Whether some events go around a cycle: `handle` then runs a queue, counting what each
+    /// event handed in causes against a limit.
+    fn cascades(&self) -> bool {
+        !self.cyclic.borrow().is_empty()
+    }
+
+    /// Whether the code being written counts the events it causes: in `handle`'s queue.
+    fn counts_caused(&self) -> bool {
+        self.cascades() && !self.statics_on() && !self.in_looks.get()
+    }
+
+    /// An event into input `i` added to the run's queue, as the variant of `In` Rust would
+    /// hand it in as.
+    fn queue(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        if self.statics_on() {
+            return not_built("events that go around a cycle before any event is handed in");
+        }
+        if self.in_looks.get() {
+            return not_built("a look at the end of a run that sends around a cycle");
+        }
+        let (runtime, variant, name) = {
+            let ins = self.inputs.borrow();
+            (ins[i].runtime, ins[i].variant.clone(), ins[i].name.clone())
+        };
+        if runtime {
+            return not_built(format!("a cycle of events through `{name}`, which Rust hands nothing into"));
+        }
+        let ty = self.member_ty(i)?;
+        let value = self.to_rust(&ev, &ty)?;
+        let push = format_ident!("{}", QUEUE_PUSH);
+        code.push(quote!(#push(In::#variant(#value)); caused += 1;));
+        Ok(())
+    }
+
+    /// `deliver`, the input `i` on the stack of deliveries.
+    fn deliver_here(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
         if self.statics_on() {
             self.inputs.borrow()[i].started.set(true);
         }
@@ -3649,6 +3733,7 @@ impl<'a> L<'a> {
         let sink = ident(self.m.hosts[h].name);
         self.hosts_used.borrow_mut().insert(h);
         let call = quote!(#sink(&[#(#steps),*], #value););
+        let call = if self.counts_caused() { quote!(#call caused += 1;) } else { call };
         if self.statics_on() {
             self.static_out.borrow_mut().push(call);
         } else {
@@ -3721,6 +3806,7 @@ impl<'a> L<'a> {
         } else {
             quote!(out.#method(#value);)
         };
+        let call = if self.counts_caused() { quote!(#call caused += 1;) } else { call };
         if self.statics_on() {
             self.static_out.borrow_mut().push(call);
         } else {
@@ -4024,8 +4110,10 @@ impl<'a> L<'a> {
             for r in self.quiet_rates() {
                 self.quiet_arm(r)?;
             }
-            self.looks()?;
-            self.watches(None)?;
+            self.in_looks.set(true);
+            let r = self.looks().and_then(|_| self.watches(None));
+            self.in_looks.set(false);
+            r?;
             if (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len()) == n {
                 break;
             }
@@ -4044,8 +4132,10 @@ impl<'a> L<'a> {
         for r in self.quiet_rates() {
             arms.push(self.quiet_arm(r)?);
         }
-        let looks = self.looks()?;
-        self.write(arms, looks, first)
+        self.in_looks.set(true);
+        let looks = self.looks();
+        self.in_looks.set(false);
+        self.write(arms, looks?, first)
     }
 
     // ------------------------------------------------------------ the items
@@ -4308,6 +4398,12 @@ impl<'a> L<'a> {
             copy &= self.copy(&t);
             eq &= self.eq(&t);
         }
+        // a program whose events go around a cycle: how many one event handed in may cause
+        if self.cascades() {
+            fields.push(quote!(#[doc = "How many events one event handed in may cause before `handle` stops."] limit: usize,));
+            inits.push(quote!(limit: ::graph_runtime::EVENT_LIMIT));
+            all_default = false;
+        }
         let d = self.derives(copy, eq, all_default);
         let app = if fields.is_empty() { quote!(pub struct App;) } else { quote!(pub struct App { #(#fields)* }) };
         items.push(quote!(#[doc = "The program running."] #d #app));
@@ -4376,18 +4472,60 @@ impl<'a> L<'a> {
         let all_code: TokenStream = quote!(#body #(#looks)*);
         let out_name = if mentions(&all_code, "out") { quote!(out) } else { quote!(_out) };
         let handle_params = params(&all_code);
-        items.push(quote! {
-            impl App {
-                #new_fn
+        let handle_fn = if self.cascades() {
+            // the run's queue: `next` when no arm adds more than one event to it, so at most
+            // one waits; a `VecDeque` when one may add several
+            let deque = arms.iter().any(|(_, b)| b.iter().map(|x| count_ident(x, QUEUE_PUSH)).sum::<usize>() > 1);
+            let body = queue_form(body, deque);
+            let handed = if in_copy { quote!(let handed = e;) } else { quote!(let handed = e.clone();) };
+            let (start, take) = if deque {
+                (quote!(let mut queue = ::std::collections::VecDeque::from([e]);), quote!(queue.pop_front()))
+            } else {
+                (quote!(let mut next = Some(e);), quote!(next.take()))
+            };
+            quote! {
+                #[doc = "How many events one event handed in may cause before `handle` stops."]
+                pub fn set_limit(&mut self, limit: usize) {
+                    self.limit = limit;
+                }
 
-                #start_fn
-
+                #[doc = "Hands in one event and handles what it causes, in the order sent; what goes outside goes to `out`."]
+                #[doc = ""]
+                #[doc = "# Errors"]
+                #[doc = ""]
+                #[doc = "A `Cascade` when the event causes more events than the limit: a cascade that does not end."]
+                pub fn handle(&mut self, e: In, #(#handle_params)* #out_name: &mut impl Outputs) -> Result<(), ::graph_runtime::Cascade> {
+                    #(#snaps)*
+                    #handed
+                    #start
+                    let mut caused: usize = 1;
+                    while let Some(e) = #take {
+                        if caused > self.limit {
+                            return Err(::graph_runtime::Cascade { event: format!("{handed:?}"), limit: self.limit });
+                        }
+                        #body
+                    }
+                    #(#looks)*
+                    Ok(())
+                }
+            }
+        } else {
+            quote! {
                 #[doc = "Hands in one event and handles what it causes; what goes outside goes to `out`."]
                 pub fn handle(&mut self, e: In, #(#handle_params)* #out_name: &mut impl Outputs) {
                     #(#snaps)*
                     #body
                     #(#looks)*
                 }
+            }
+        };
+        items.push(quote! {
+            impl App {
+                #new_fn
+
+                #start_fn
+
+                #handle_fn
             }
         });
         items.extend(host_impls);
@@ -4399,6 +4537,9 @@ impl<'a> L<'a> {
     fn host_impl(&self, h: usize, hosts: &[usize], start: bool) -> R<TokenStream> {
         if hosts.len() > 1 {
             return not_built("a program that includes two hosts");
+        }
+        if self.cascades() {
+            return not_built("a host's program whose events go around a cycle");
         }
         let host = &self.m.hosts[h];
         let path = |p: &str| syn::parse_str::<syn::Path>(p).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(()));
@@ -4698,6 +4839,30 @@ fn not_equal(s: &TokenStream) -> Option<TokenStream> {
     }
     let (a, b): (TokenStream, TokenStream) = (v[..k].iter().cloned().collect(), v[k + 2..].iter().cloned().collect());
     Some(quote!(#a != #b))
+}
+
+/// The run's queue in its form: each `__graph_queue(x)` the generator wrote is `next =
+/// Some(x)`, or `queue.push_back(x)` for a `VecDeque`.
+fn queue_form(ts: TokenStream, deque: bool) -> TokenStream {
+    let mut out = Vec::new();
+    let mut it = ts.into_iter().peekable();
+    while let Some(t) = it.next() {
+        match t {
+            TokenTree::Ident(i) if i == QUEUE_PUSH => {
+                if let Some(TokenTree::Group(g)) = it.next() {
+                    let inner = queue_form(g.stream(), deque);
+                    out.extend(if deque { quote!(queue.push_back(#inner)) } else { quote!(next = Some(#inner)) });
+                }
+            }
+            TokenTree::Group(g) => {
+                let mut n = Group::new(g.delimiter(), queue_form(g.stream(), deque));
+                n.set_span(g.span());
+                out.push(TokenTree::Group(n));
+            }
+            o => out.push(o),
+        }
+    }
+    out.into_iter().collect()
 }
 
 fn split_commas(ts: TokenStream) -> Vec<TokenStream> {

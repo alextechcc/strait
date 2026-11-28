@@ -418,11 +418,6 @@ fn events_order_against_its_target() {
     check_app("events_order", EVENTS_ORDER, &["rec_lines: Vec<Kind>,"]);
 }
 
-#[test]
-#[ignore = "waits for the target on the design's interface (In by path, Outputs): its program is on EventHandler, its Rust on the earlier interface"]
-fn events_rally_against_its_target() {
-    check_app("events_rally", EVENTS_RALLY, &["hits_count: i64,"]);
-}
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
@@ -923,6 +918,26 @@ fn ev_readout_against_its_target() {
 }
 
 #[test]
+fn ev_rally_against_its_target() {
+    // a cycle of events: the run's queue, one event waiting at most (`next`), counted against
+    // the limit; `handle` says when a cascade does not end
+    check_events(
+        "rally",
+        EV_RALLY,
+        &[
+            "Left(Ball),",
+            "limit: usize,",
+            "let mut next = Some(e);",
+            "while let Some(e) = next.take() {",
+            "next = Some(In::Right(Ball { n: e.n - 1 }));",
+            "caused += 1;",
+            "-> Result<(), ::graph_runtime::Cascade>",
+            "pub fn set_limit(&mut self, limit: usize)",
+        ],
+    );
+}
+
+#[test]
 fn ev_alarm_against_its_target() {
     // `Changed` on `f64` tests, compared on their own; a change into a list inside, pushed in
     // place; the first look's move already in the log
@@ -1048,6 +1063,10 @@ const EV_ALARM: f64 = 1.10;
 const EV_READOUT: f64 = 1.15;
 const EV_ROUTER: f64 = 1.14;
 const EV_SEARCH: f64 = 1.08;
+// (the generator keeps a count per thing where the target keeps their sum, which is all that
+// is read: TODO.md, "counts read only as their sum"; prettyplease lays the signature and the
+// `Cascade` out over several lines)
+const EV_RALLY: f64 = 1.20;
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
@@ -1080,7 +1099,6 @@ fn events_todomvc_against_its_target() {
 // looking again in place; a queue with nothing at the start in `handle` alone
 const EVENTS_MONITOR: f64 = 1.34;
 const EVENTS_ORDER: f64 = 1.03;
-const EVENTS_RALLY: f64 = 1.20;
 const EVENTS_MIRROR: f64 = 1.27;
 const EVENTS_TODOMVC: f64 = 1.52;
 

@@ -19,9 +19,6 @@ mod events_monitor;
 #[path = "targets/events_order.rs"]
 mod events_order;
 
-#[path = "targets/events_rally.rs"]
-mod events_rally;
-
 #[path = "targets/events_mirror.rs"]
 mod events_mirror;
 
@@ -340,3 +337,6 @@ mod ev_elements;
 
 #[path = "targets/events/readout.rs"]
 mod ev_readout;
+
+#[path = "targets/events/rally.rs"]
+mod ev_rally;

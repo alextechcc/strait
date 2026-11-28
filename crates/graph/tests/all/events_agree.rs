@@ -58,6 +58,9 @@ mod elements_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/readout.rs"]
 mod readout_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/rally.rs"]
+mod rally_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -706,6 +709,49 @@ mod device {
         assert_eq!(go.len(), 2, "two pages: past 80 twice");
         // (what is kept differs in form: the generator counts the presses where the target
         // flips a `bool`, TODO "the generator")
+    }
+}
+
+// ------------------------------------------------------------------ two things that answer each other
+
+mod rally {
+    graph::graph! { include "tests/programs/events/rally.graph"; }
+    use super::rally_target as target;
+
+    /// A cycle of events, three ways: each rally's hits, and where a cascade goes past the
+    /// limit, each stops (the generated app and the target with the event handed in).
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/rally.graph"));
+        let (mut ev, first) = super::Evaluated::new(target::PROGRAM).unwrap_or_else(|e| panic!("{e}"));
+        assert!(first.is_empty());
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        // (the generated app keeps a count per thing, the target their sum)
+        let hits = |g: &self::App| {
+            let d = format!("{g:?}");
+            let n = |f: &str| d.split(&format!("{f}: ")).nth(1).and_then(|r| r.split([',', ' ']).next()).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
+            n("hits_count") + n("hits_count_2")
+        };
+        // (the evaluator's own limit, then smaller ones: a cascade past it stops early)
+        for (limit, n, ok) in [(graph_runtime::EVENT_LIMIT, 3, true), (6, 5, true), (5, 5, false), (20, 1000, false)] {
+            g.set_limit(limit);
+            t.set_limit(limit);
+            ev.set_limit(limit);
+            let a = g.handle(self::In::Left(self::Ball { n }), &mut ());
+            let b = t.handle(target::In::Left(target::Ball { n }), &mut ());
+            let c = ev.handle(&format!("Ball: {{ to: left, n: {n} }}"));
+            assert_eq!((a.is_ok(), b.is_ok(), c.is_ok()), (ok, ok, ok), "{n} within {limit}");
+            if let (Err(a), Err(b)) = (&a, &b) {
+                assert_eq!(a, b);
+                assert_eq!(a.event, format!("Left(Ball {{ n: {n} }})"));
+                assert_eq!(c.unwrap_err().code, "E-EVENTS-LIMIT");
+            }
+            if ok {
+                let shown = ev.show("hits.count").unwrap();
+                assert_eq!(hits(&g).to_string(), shown, "{n}");
+                assert!(format!("{t:?}").contains(&format!("hits_count: {shown},")), "{t:?}");
+            }
+        }
     }
 }
 
