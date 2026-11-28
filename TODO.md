@@ -29,27 +29,17 @@ REPL shows `match "my_counter" == topic_filter { … }`. What is left to build:
 
 ## One root file: `graphlang.graph`
 
-Replace the prelude and the postlude with one file that wraps every program:
+Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the prelude,
+`include "main.graph" as main;` (the program as one struct, its own values) and the postlude
+(`postlude: { … }`), with the first pass, `memoize` (`postlude.keeping`). Left:
 
-```graph
-// graphlang.graph
-… everything the prelude has today …
-program: include "main.graph" as program_file;   // the app, as one struct
-sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s.events_out];
-… what the postlude would read (question 79's export and mode data) …
-```
-
-- The event system is in it from the start (built as `events.graph`, read after the
-  prelude as one library: `Receiver`, `Sender`, `Watch`, `When`, `Machine`, the log), and
-  `In`/`Out` for the Rust interface. One file for now; split later into builtin modules it
-  includes (`types.graph`, `events.graph`, …).
-- No stages: the language has no order, so "before" and "after" were never real.
-- The library can read the program: `Receiver`, the collector and `program` are names in
-  one file.
-- To settle while building: (1) `main.graph` sees the names around it, so reading `sent`
-  from the app needs a lint (or a scope it cannot reach); (2) the `Sound` rule the compiler
-  applies to every struct today is written on the include instead, so it is visible;
-  (3) targets differ by the libraries `main.graph` includes (`html.graph`), not by the root.
+- The three points, recommended in DESIGN_OPTIMIZER.md section 2 and questions 110 to 112:
+  a lint when a program reads `main` or `postlude`; the `Sound` rule said on the include
+  (`include "main.graph" as main: Sound;`) instead of found by its name; libraries adding
+  passes (question 47).
+- `events.graph` as an `include` of `graphlang.graph` once the library's files are split.
+- The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
+  the mode and pass switches, warnings from passes, `LRU`.
 
 ## Optimizer passes in the language (design: DESIGN_OPTIMIZER.md, agent `opt-passes`)
 
@@ -66,6 +56,14 @@ sent:   [e for _: s: { events_out: List } in (deep: { of: program }).all, e in s
   makes (memoize, parallel or not, where, thresholds) can be overridden by refining the struct
   in another file later, as plain graphlang, without touching the program's definitions; a
   profiler's output is the same kind of file.
+
+## `export` goes (decided 2026-11-27, OPEN_QUESTIONS 79; after `opt-passes` lands)
+
+- Remove the `export` keyword (parser, compiler, generator, book, examples, notebooks, tests).
+- Visibility to Rust, the store type and every implementation setting live under `build` on a
+  struct, read by the postlude in `graphlang.graph`; `trip.build.rust: Visible;` from anywhere.
+- A program on events exports nothing: `App`/`In`/`Out` come from its inputs and outside things.
+- Rename the design's `optim` to `build` wherever it was written.
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
@@ -142,17 +140,20 @@ Points found while building it: OPEN_QUESTIONS 99. Still to do:
   `crates/graph-codegen/tests/targets/events/page.rs` shows. The tab shows the generated Rust for
   TodoMVC and the other page examples, and the page it shows is driven by what that Rust sends.
   The refusal text naming `Receiver`/`Sender` goes.
-- **See every message.** The tab lists each event sent in and each event that came back, in
-  order, paired run by run, readable at a glance.
-- **The HTML updates live** from the generated program's page commands as events are sent.
-- **One level less nesting:** no `App` card inside the Application card; the application's
-  sections sit directly in the tab.
-- **The Events pane** (designer, same day; agent `events-pane` building it): a picker of the event
-  kinds the app listens to with a generated form for their fields; **Send**, never "hand in"; the
-  log always open, two columns (sent | emitted), one row per settle, newest on top, new rows
-  sliding in smoothly, effectively unbounded.
+- **Done (events-pane):** see every message, one level less nesting, the Events pane. The tab
+  has a top bar (what the program is, the chooser of what runs it), then the Events pane: a
+  picker of the kinds the app takes, a form made from the picked kind's shape, **Send** (Enter);
+  the page itself, live, for a page on events (both copies kept the same); the log, always
+  open, two columns (Sent | Emitted), a row a settle, newest on top, sliding in. The pane is
+  driven by a source (`rustSource`: the runner's `In`/`Out`; `pageSource`: `/api/flow`'s
+  `events`, from `graph_codegen::hearing`, and the page's answers), so moving the hosts onto the
+  new runtime changes the source, not the pane.
+- **The HTML updates live from the generated program's page commands**: still to do with the
+  move above (today the page a cell shows is driven by the language's runtime; the Rust
+  source's rows have no page commands yet: `rustSource` puts what goes to `browser` in `page`
+  once the Rust sends them).
 - **Designed well:** review the tab as a whole for clarity (layout, labels, what is shown
-  first), with the browser suites updated to match.
+  first), with the browser suites updated to match (partly done with the Events pane).
 
 ## Traps met while writing the event examples (ev-review, 2026-11-27)
 
@@ -198,6 +199,10 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   (OPEN_QUESTIONS 100, I2): the events example shows a file's length instead.
 
 ## Library and compiler gaps found along the way
+
+- **A list that contains itself is not refused** (found 2026-11-27): `xs: [..xs, 1];` builds, and
+  the REPL answers `xs.len, where xs: [..xs, 1]`; no list is one longer than itself, so it should
+  be `E-NEVER` (book: Sets and self, "What can go wrong").
 
 - `.sum` of a list that may be empty should be 0. Today it is refused.
 - Lists have no `.last`.

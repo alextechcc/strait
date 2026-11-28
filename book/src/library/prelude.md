@@ -1,8 +1,9 @@
 # The prelude
 
-Every program begins as if it included one file, the **prelude**
-(`crates/graph-compiler/src/book/prelude.graph`; the word is Rust's, for what every crate
-sees without naming it). Its names are seen everywhere, and a name a program defines hides
+Every program is compiled inside one file, `graphlang.graph`
+(`crates/graph-compiler/src/book/graphlang.graph`): the **prelude**, then the program, then
+the **postlude**. The prelude (the word is Rust's, for what every crate sees without naming
+it) is what every program has. Its names are seen everywhere, and a name a program defines hides
 the prelude's name of the same spelling in that program only
 ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
 
@@ -19,10 +20,25 @@ It states the sets of numbers as patterns (`Int: Rational: % 1 == 0;`, with the 
 each sized one), and the default module's rule, `Sound`: every struct written in a program
 has a `type` that is `true` when it has one ([Rules](../for/rules.md)).
 
+The program comes in as the file `main.graph`, one struct:
+
+```text
+include "main.graph" as main;
+```
+
+`main.app` is the program's `app`, the very value the program has: nothing is worked out
+twice. The **postlude** reads the program through `main` and says how it is to be made, as
+data the Rust generator obeys. Its parts are fields of one struct, `postlude`, so a program
+sees two names from it, `main` and `postlude`, and its own name of either spelling hides the
+library's. The first part is the choice of how a struct Rust runs keeps its steps, which a
+struct may make itself in its `build` ([What the compiler makes](../rust/what-the-compiler-makes.md)). The three
+parts are one library: none comes before another, and the postlude is worked out only when
+the generator reads it.
+
 This is the whole file, as the compiler reads it:
 
 ```graph
-{{#include ../../../crates/graph-compiler/src/book/prelude.graph}}
+{{#include ../../../crates/graph-compiler/src/book/graphlang.graph}}
 ```
 
 The event system follows it, in a file of its own read with it as one library,

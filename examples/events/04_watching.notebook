@@ -2,7 +2,7 @@
 //!
 //! The program never says *when* something happens: the runtime decides. Something that
 //! should hold for a while is declared as a value, and the runtime watches it: after each
-//! event handed in, a `Watch` whose `value` changed sends its `on_change`, with the value
+//! event sent in, a `Watch` whose `value` changed sends its `on_change`, with the value
 //! before (`old`) and now (`new`). `When` is built on it: it sends an event each time a
 //! condition becomes true. (Book: State, "Watching values".)
 

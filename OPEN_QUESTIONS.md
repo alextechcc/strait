@@ -825,7 +825,7 @@ piece to an included definition (book, "Files and Rust items"), so a separate tu
 that *includes* the program does not narrow it (its condition is checked, and "cannot see
 that the condition holds" while `memoize` is open), and an included file cannot see the
 names of the one including it. Tuning from a separate file therefore needs its own
-decision (question 102).
+decision (question 113).
 
 ## Decided 2026-11-27: two copies in one pair of braces must agree
 
@@ -4042,7 +4042,16 @@ optimizer agent, DESIGN_OPTIMIZER.md):
   the Rust outputs, and a user's own field called `memoize` must not be misread; say how.
 - **Names:** `depth` is the designer's; LRU caches usually say `capacity`. `PositiveInt` is not
   in the prelude yet (`Int: > 0`).
-- **Grouped (designer, same day):** "maybe they're all in a 'optim' substruct so they're easier to
+- **Decided (designer, same day): `export` goes; the group is called `build`.** "yes do this, get
+  rid of export, do visibility as a setting, and yes build is good". Every implementation setting
+  sits under one field `build` (not `optim`): `memoize`, `parallel`, the Rust type that keeps a
+  set's values (today `export Int32 = i32`), and **visibility to Rust** (today `export App`),
+  each un-narrowed by default (a pass chooses; for visibility, nothing is visible unless said),
+  narrowed in place or from a tuning file (`trip.build.rust: Visible;`). A program on events needs
+  none of it: its inputs (lists nobody narrows) and the outside things it sends to define `App`,
+  `In` and `Out`. Queued after the optimizer branch (`opt-passes`) lands `graphlang.graph`, whose
+  postlude reads `build`.
+- **Grouped (designer, same day, before the name was settled):** "maybe they're all in a 'optim' substruct so they're easier to
   sequester in one place": every implementation setting sits under one field, `optim`
   (`fib: { optim: { memoize: LRU: { depth: 1000 }, parallel: Sequential } };`), which is
   option (c) above: one name to leave out of walks, `data`, `repr` and the Rust outputs, and
@@ -5583,65 +5592,204 @@ generator (`graph-codegen`'s `app.rs`) follows the same rule. Tests: `s03_narrow
 (`a_copied_field_is_a_name_in_the_braces`, `the_name_after_dots_keeps_its_outer_meaning`),
 `events.rs` (`a_fold_copies_the_value_before_and_reads_it_by_name`).
 
-## 102. Can a separate file narrow a definition written in another? (raised 2026-11-27 while building top-level conditions)
+## 110. The postlude's names: may a program see `main` and `postlude`? (raised 2026-11-27 with DESIGN_OPTIMIZER.md; built as recommended)
 
-**What it is.** A condition on a path now narrows the name it starts at, at the top of a file
-as in braces: `fib.optim.memoize: LRU: { depth: 1000 };` is the piece `fib: { optim: {
-memoize: LRU: { depth: 1000 } } };`. The reason given for it was a *tuning file*: the program
-written once, and a second file, written by hand or by a profiler, that narrows the
-implementation settings (`optim`) of its definitions without touching it. The rules for
-files do not let that second file reach the first:
-
-- `include "file";` makes the file's names usable, but "a statement here about one of its
-  names makes a new name, which hides the included one here only, so a program cannot add a
-  piece to an included definition" (book, "Files and Rust items"). A tuning file that
-  includes the program therefore cannot narrow `fib`: its condition is only checked, and
-  `fib.optim.memoize: true;` there fails with "the compiler cannot see that the condition
-  holds", since `memoize` is open in the program.
-- An included file's names are looked for in itself and the files it includes, "never in
-  the file that includes it". A program that includes its tuning file cannot let that file
-  name `fib` at all (`E-NAME`).
-
-Today tuning works only inside the file that writes the definition (or in a file that
-writes the whole definition and is included).
-
-**Example.**
+**What it is.** `graphlang.graph` is the prelude, the program (`include "main.graph" as
+main;`) and the postlude, one library. Every library name is seen by the program, so a
+program now sees `main` (itself, as a struct) and `postlude` (the passes).
 
 ```graph
-// app.graph
-fib: { n: Int32, optim: { memoize: Memoize | Recompute | LRU }, value: … };
-// tuning.graph, wanted
-include "app.graph";
-fib.optim.memoize: LRU: { depth: 1000 };   // today: checked, not a piece of app's `fib`
+total: main.total + 1;     // reads itself through `main`: a cycle, or a confusing value
+postlude: 3;               // the program's own `postlude`: hides the library's, here only
 ```
 
-**What other languages do.** CUE unifies every file of a package into one value: any file
-can add a constraint to any field (`fib: optim: memoize: …`), and order means nothing.
-Nix's module system merges option definitions from every module listed in `imports`. Rust
-has no such thing for items, but Cargo profiles (`[profile.release.package.foo]`) tune
-how a crate is built from outside it. C# `partial` classes split one definition across files
-of one assembly.
+**What other languages do.** Racket's `#lang` modules and Lean's elaborators see the
+compiler's environment only through an explicit API; Rust's `build.rs` is a separate program
+that cannot see the crate's items; GHC plugins see Core, never the reverse.
 
-**Options.**
-- **(a) Keep the rule.** Tuning is written in the file of the definition, or in a copy:
-  `TunedFib: fib: { optim: { memoize: LRU } };` and the program reads `TunedFib`. Nothing
-  changes; a profiler must edit the program or the program must name the tuned definition.
-- **(b) A file that includes another may narrow its names with conditions only.** A
-  condition is not a statement about a name and makes none, so it could add a piece to the
-  included definition, seen by every file that reads it in this program. Cost: an included
-  file's names would no longer mean the same in every program that includes it, which the
-  compiler relies on to check an included file once (`CHECKED`, `check_names`), and two
-  programs including one library could see two different `fib`s.
-- **(c) A tuning file named to the compiler, not included.** `cargo graph` (or `graph!`) is
-  given the program and its tuning files, and the tuning file's conditions are read as if
-  written in the program's file (as Cargo profiles sit outside the crate). The program's own
-  text is unchanged and means the same with or without it, except for `optim`.
+**Options.** (a) As built: the postlude is one struct, `postlude`, so it adds two names a
+program can meet; a lint `W-READS-POSTLUDE` warns when a program reads `main` or `postlude`.
+(b) A scope the program cannot reach: names after the include are the library's only. It
+removes the lint but adds a second kind of scope, and "after" is an order the language does
+not otherwise have. (c) Every pass a top-level name: one name per pass in every program's
+way (syntax question K).
 
-**Consequences.** (a) costs nothing and keeps files independent, but the stated use case
-does not work. (b) makes the use case one line but weakens "a file means the same wherever
-it is included", a rule the scope page and the checker rely on. (c) keeps that rule for
-ordinary includes and makes tuning an explicit, separate input, at the cost of a second way
-to give the compiler a file.
+**Recommendation: (a).** Built: `main`, `postlude`; the lint is not built yet.
 
-**Recommendation: (c)** if tuning from outside is wanted soon, since `optim` is about cost,
-not meaning, and a separate input keeps every file's meaning fixed; **(a)** until then.
+## 111. The default rule (`Sound`) is found by its name: say it on the include instead? (raised 2026-11-27)
+
+**What it is.** The evaluator gives every struct of the program the rule the prelude calls
+`Sound` (`eval.rs`, `module_rule`, by the name). CLAUDE.md now says no rule of the core may
+depend on how a name is spelt. With the program included in the root file, the rule can be
+said where the program comes in.
+
+```graph
+Sound: { k: true for k in r"type" };
+include "main.graph" as main: Sound;    // each struct written in main.graph is narrowed by Sound
+```
+
+**What other languages do.** Rust's crate attributes (`#![deny(...)]`) and Haskell's
+`{-# LANGUAGE … #-}` are said at the top of the file they govern; Racket's `#lang` names the
+language a file is read in.
+
+**Options.** (a) Keep finding it by name (as today). (b) `include "file" as name: Rule;`, a
+rule for every struct written in the file, read from the include. (c) A field of the library
+naming the rule (`module_rule: Sound;`): one more name.
+
+**Recommendation: (b)**: visible where the program is included, the same form for any file,
+and the name `Sound` becomes an ordinary name.
+
+## 112. How does an included library add a pass? (raised 2026-11-27)
+
+**What it is.** `html.graph` knows how pages should be made (which parts can change, what to
+watch); those choices belong in a pass that comes with the library, not in the root's
+postlude.
+
+```graph
+// html.graph
+passes: ^passes | { page_parts: … };   // question 47's widening, applied to the passes
+```
+
+**What other languages do.** GHC: a library ships `RULES` that fire in its users' code;
+MLIR: a dialect registers its own patterns; Rust: procedural macros come with crates, but MIR
+passes do not.
+
+**Options.** (a) The postlude lists every pass, a page pass included; it does nothing for a
+program without a page. (b) A library widens the postlude's passes (question 47's rule (b)).
+(c) A library's own postlude, read beside the root's.
+
+**Recommendation: (a) now, (b) once question 47 is decided**, with the checker of the passes'
+output (DESIGN_OPTIMIZER.md section 3) guarding what a library's pass may say.
+
+## 113. Refining a struct's `build` from another file (raised 2026-11-27 with question 79's memoize)
+
+**What it is.** The designer: "write your whole app, and then later, refine your types to
+include these memoize as a profile driven optimizer would emit". Statements about one name
+in one file combine, so in the app's own file `App.build.memoize: Memoize;` (the path form,
+being built on branch `top-conditions`) or `App: { build: { memoize: Memoize } };` refines
+`App`. From another file it does not: a statement about an included name makes a new name
+that hides it there (book, "Where a name is looked for").
+
+```graph
+// tuning.graph, written by a profiler
+include "app.graph";
+App.build.memoize: Memoize;   // today: only checked, and refused while memoize is open
+```
+
+A path condition is not a statement about a name, so it makes no new `App` there either:
+since `top-conditions` it narrows only a name its own file writes, and in `tuning.graph`
+it is checked, failing with "the compiler cannot see that the condition … holds" and a
+`because:` saying a file cannot add a piece to a definition it includes.
+
+**What other languages do.** GCC/Clang `-fprofile-use` read a profile file beside the code;
+Rust's PGO likewise; Halide writes a schedule apart from the algorithm; C# `[MethodImpl]`
+attributes are in the code.
+
+**Options.** (a) Tuning lines go in the app's own file. (b) Question 47's widening rule lets
+a file add a piece to an included definition. (c) A tuning file is read as more statements
+of `main.graph` (the root includes it with the program).
+
+**Recommendation: (c)** for the profiler's file (it is the program's own tuning: no new
+scope rule), and (b) if question 47 is decided that way.
+
+## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize)
+
+**What it is.** Two kinds of keeping: one value's fields kept once worked out (what the
+generated `OnceCell`s do), and answers kept across many values of one definition keyed by
+their givens (a memo table: `fib: { n, value: … }` asked for many `n`).
+
+```graph
+App: { …, build: { memoize: Memoize } };                    // each field of the one App, kept
+fib: { n: Nat, value: …, build: { memoize: LRU: { capacity: 1000 } } };   // the last 1000 n
+```
+
+**What other languages do.** Python's `functools.lru_cache(maxsize=…)` and `cache`; Leptos
+`create_memo` (one value); Java's Caffeine `maximumSize`. "Capacity" or "size" is the usual
+word; "depth" reads as recursion depth.
+
+**Options.** (a) `Memoize` is per value, `LRU: { capacity: Int: > 0 }` the bounded table.
+(b) `Memoize` means both (per value and a table), `LRU` bounds the table. (c) Also an unbounded
+table, `MemoTable`.
+
+**Recommendation: (a)**, `capacity` and `Int: > 0` (no new `PositiveInt`). Built: `Memoize`
+and `Recompute` for structs Rust runs; `LRU` needs a table the generator does not make yet.
+
+## 115. A struct's `build` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `build` (first `optim`) is the designer's, the same day)
+
+**What it is.** Every implementation setting is a field of one struct, a struct's `build`
+(the designer: "maybe they're all in a 'optim' substruct so they're easier to sequester in
+one place", then "yes build is good"). A struct that writes `build` has it as a field: `for k: v in s`, `data`, `repr`
+and a closed struct (`Only`) meet it. And a program may already have a field called `build`
+meaning something else.
+
+```graph
+App: { n: Int32, double: n * 2, build: { memoize: Recompute } };
+[k for k: _ in App]          // ["double", "n", "build"]
+```
+
+**What other languages do.** Annotations and attributes (Java, C#, Rust) live beside the
+fields, never among them; Python decorators wrap the function, not its data.
+
+**Options.** (a) A field like any other in the language; kept out of the Rust outputs
+through the postlude's `properties` list (built), and out of `data` and `repr` by those
+prelude definitions reading the same list (as they read `notation`); an `build` that is not
+a struct of known settings is an error naming the field. (b) Out of walks too: a walk skips
+it (a special case in `for`). (c) Said outside the braces (`build: { App: { … } }`): no
+field at all, but not "refine your types".
+
+**Recommendation: (a)**: no special case in the language; a struct Rust runs cannot have a
+data field called `build` (one name taken, not one per setting). Built: out of the Rust
+outputs. Not built: `data`/`repr`, and the error (today a `memoize` that is not a `Keeping`
+is taken as unsaid).
+
+## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6)
+
+**What it is.** The language has no order, so fields that do not read each other, and the
+members of a walk, may be worked out at once. A pass can find them and give an execution
+strategy (tasks, parallel walks, SIMD) that the Rust generator follows.
+
+```graph
+App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
+App.build.parallel: Parallel;     // or Sequential; left alone, the pass chooses
+```
+
+**What other languages do.** Rayon makes the choice explicit (`par_iter`) and adaptive
+(work stealing splits only when it pays); Haskell's `par`/`pseq` and strategies separate
+what is computed from how; Futhark and Halide choose parallel schedules in the compiler, with
+Halide's schedule written apart from the algorithm, as `run` would be; OpenMP pragmas are
+properties beside the loop.
+
+**Options.** (a) `build: { parallel: Parallel | Sequential }` per struct, un-narrowed meaning the pass
+chooses, with a size threshold per pass (`passes: { parallel: { at_least: 10000 } }`).
+(b) Only explicit: nothing runs in parallel unless a struct says `Parallel`. (c) Only the
+pass: no setting.
+And for floats: (i) never reorder a float reduce unless the struct says `Parallel` (then
+warn, `W-FLOAT-ORDER`); (ii) always allow it.
+
+**Recommendation: (a) with (i)**: the same shape as `memoize`, nothing tiny split, and the
+sequential form stays the meaning that every build agrees with, but where a struct accepts
+otherwise.
+
+## 117. `build` on a set that is not a struct (raised 2026-11-27 with `export` going into `build`)
+
+**What it is.** With `export` gone, the Rust type that keeps a set's values is a `build`
+setting (`build.store`). A struct has fields, so `App.build.store: …` narrows it. A set of
+lists or numbers has none: `Window: [UInt16; <= 8]` narrowed by `{ build: … }` is a list
+narrowed by a struct, which is empty.
+
+```graph
+Window: [UInt16; <= 8];
+Window.build.store: Rust: { path: "graph_std::PoolVec<u16, 8>" };   // today: export Window = …;
+```
+
+**What other languages do.** Rust's `#[repr]` and type aliases are said beside any type;
+Haskell's `newtype` deriving and `SPECIALIZE` pragmas are said beside the definition, never
+as a field of its values.
+
+**Options.** (a) A per-file table: a path at the top of a file whose first name is not a
+struct is said about that file's `build: { Window: { store: … } }`; the postlude reads it as
+it reads a struct's `build`. One spelling for both kinds; one more name per file. (b) Only
+structs have `build`; a list or number set that needs a store is wrapped in a struct. (c)
+Keep `export X = path;` for stores only.
+
+**Recommendation: (a)**: the same line for every set, and `export` can go entirely.

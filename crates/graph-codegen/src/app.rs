@@ -65,18 +65,7 @@ fn sp() -> Span {
 /// sends.
 pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
     let lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
-    // a statement that leaves a field said only by its set is a definition, not a thing
-    // (`BrowserPage: Receiver: Sender: { view: Html, … }`)
-    let mut not_things = HashSet::new();
-    {
-        let l = Lowering::new(Model::new(program, &lib, &HashSet::new())?);
-        for t in &l.m.things {
-            let obj = t.obj.clone();
-            if !l.field_names(&obj).iter().all(|f| l.field_def(&obj, f).is_some()) {
-                not_things.insert(t.name.to_string());
-            }
-        }
-    }
+    let not_things = not_things(program, &lib)?;
     let model = Model::new(program, &lib, &not_things)?;
     if model.things.is_empty() {
         return Ok(None);
@@ -118,6 +107,37 @@ pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
         });
     }
     l.write().map(Some)
+}
+
+/// The statements made with `Receiver` or `Sender` that leave a field said only by its set:
+/// definitions, not things (`BrowserPage: Receiver: Sender: { view: Html, … }`).
+fn not_things(program: &ast::Program, lib: &ast::Program) -> R<HashSet<String>> {
+    let mut out = HashSet::new();
+    let l = Lowering::new(Model::new(program, lib, &HashSet::new())?);
+    for t in &l.m.things {
+        let obj = t.obj.clone();
+        if !l.field_names(&obj).iter().all(|f| l.field_def(&obj, f).is_some()) {
+            out.insert(t.name.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// What a program can be handed, found as `App`'s `In` is: its kinds of event (each a
+/// statement of the program with an id of its own that is no thing), each with its fields
+/// other than `id` in the order written, and the names of its things that have an id of their
+/// own (what an event can be sent `to`), in the order written. `included` are the files the
+/// program includes (`html.graph`): read as the library is, their definitions no kinds of the
+/// program's. For a host that hands events in as the program writes them (the REPL's Events
+/// pane, on the evaluator's runtime).
+pub fn hearing(program: &ast::Program, included: Vec<ast::Item>) -> R<(Vec<(String, Vec<String>)>, Vec<String>)> {
+    let mut lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
+    lib.items.extend(included);
+    let not_things = not_things(program, &lib)?;
+    let m = Model::new(program, &lib, &not_things)?;
+    let kinds = m.kinds.iter().filter(|k| k.user).map(|k| (k.name.to_string(), k.fields.iter().map(|(f, _)| f.to_string()).collect())).collect();
+    let things = m.things.iter().filter(|t| t.id).map(|t| t.name.to_string()).collect();
+    Ok((kinds, things))
 }
 
 /// Things made while running, as `Lowering::discover` finds them.

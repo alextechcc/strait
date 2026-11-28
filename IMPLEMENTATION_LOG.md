@@ -3330,7 +3330,7 @@ braces does".
   from a name another file writes: a file cannot add a piece to a definition it includes, so
   that condition is checked and, when it cannot be seen to hold, the error now says why
   (`because:` and a `help:`). An included file cannot name the including file's names.
-  Tuning from a separate file is therefore open question 102.
+  Tuning from a separate file is therefore open question 113.
 - **Errors.** A narrowing that leaves nothing of the field is `E-NEVER` "the condition
   `r.area: 13` does not hold: `r.area` is `12`, but it needs to be in the set `13`" (two new
   entries in the error corpus).
@@ -3342,3 +3342,31 @@ braces does".
   where the right is read, errors, what is checked, across files), `graph/tests/
   top_conditions_rust.rs` (`graph!` against the evaluator, top and braces),
   `book_examples::s3_conditions`.
+
+## 2026-11-27 — `graphlang.graph` and the first pass written in the language (branch `opt-passes`)
+
+Design: `DESIGN_OPTIMIZER.md`; questions 110 to 115.
+
+- **`prelude.graph` is `graphlang.graph`** (a pure `git mv`, then additions at its end): the
+  prelude, `include "main.graph" as main;`, then the postlude. The library loader reads the
+  include as the program's own statements as one struct: `main` is `{ a: ^a, b: ^b, … }`
+  over the names of the program's own file, read in the program's scope (`eval.rs`,
+  `load_main`, `NameDef::in_program`), so `main.x` is the program's very value of `x` and
+  nothing is worked out twice. The postlude's parts are fields of one struct, `postlude`.
+  New names every program sees: `main`, `postlude`, `Memoize`, `Recompute`, `Keeping`.
+- **The first pass: `memoize`**, a struct's setting in its `build` (`App: { build: { memoize:
+  Memoize } }`, the designer's one place for every setting, where `export` goes too). `postlude.keeping` is given the
+  struct's `build` as `main` holds it (`main.App.build`, or `{}`), reads its `memoize` and, when it says none, chooses for each kind of step the generator tells apart:
+  a few operations on a value Rust passes by value `Recompute`, more work `Memoize`, a lent
+  value `Memoize`. The lowering asks it once per struct Rust runs (`lower.rs`,
+  `postlude_keeping`) and hands the generator `GraphExport::keeping`; `lazy.rs` writes a cell
+  or a plain getter as it says. The rule moved from Rust into the language unchanged, so
+  the Rust of a struct that says nothing is what it was. `postlude.properties` (`["build"]`)
+  keeps a struct's `build` out of its Rust outputs.
+- Tests: `crates/graph/tests/optimizer.rs` (the pass's choices on small programs; the cells
+  each choice makes; `build` no output; three builds of one program agreeing as its inputs
+  change). Book: The prelude (the root file), What the compiler makes (`build`), Structs
+  Rust runs.
+- Not built: `LRU` (a memo table across values), the error for an `build` that is not a struct of
+  known settings, warnings from passes, the mode and pass switches, structs written by
+  `graph_pass` (those that may trap or call templates keep their cells as before).
