@@ -19,6 +19,11 @@ Work that is decided and waiting to be built. Open design questions go in
       },
   };
   ```
+- **Addressing is a path through ids, both ways** (designer): Rust hands an event to one thing by
+  its path, typed in the generated `In` (`In::Counter(Increment)`, `In::TodosRows(4, Toggle)` for
+  `todos → rows → 4`), as the program's `to:` does; inputs owned by no thing (OS signals, HTTP
+  requests, clock) are top-level lists nobody narrows (`signals: [Signal; _]`), added to by name —
+  the mirror of outside things that receive what the program sends. No global log, no keying.
 - `Recurrence` stays the general step-by-step value over any list (the designer: it should be
   over anything); `HandleEvents` is written in the library on it (`steps` is `in_events`). Rename
   `steps` → `in_events` and `out` → `out_events` wherever a thing handles events (examples, book,
