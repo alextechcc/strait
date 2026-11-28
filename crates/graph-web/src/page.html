@@ -5679,7 +5679,8 @@ function pinCard() {
   const c = cardEl(); if (!card || c.hidden) return;
   c.dataset.pinned = "1"; card.pinned = true;
   // (not drawn again: the click that pins it goes on to what it was on)
-  if (isPhone()) { c.classList.add("sheet"); placeCard(c, cardRect()); }
+  // (on a phone it becomes a sheet once the tap that pinned it is over)
+  if (isPhone()) setTimeout(() => { if (cardPinned() && !c.hidden) { c.classList.add("sheet"); placeCard(c, cardRect()); } }, 450);
   c.focus({ preventScroll:true });
 }
 // how many lines and characters the card has room for (its fixed font)
