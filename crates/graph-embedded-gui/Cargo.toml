@@ -1,0 +1,19 @@
+[package]
+name = "graph-embedded-gui"
+version.workspace = true
+edition.workspace = true
+description = "Clipped embedded-graphics rendering for Graphlang display events"
+publish = false
+
+[features]
+desktop = ["dep:embedded-graphics-simulator", "dep:graph-macros"]
+
+[[bin]]
+name = "graph-embedded-gui"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[dependencies]
+embedded-graphics = "0.8"
+embedded-graphics-simulator = { version = "0.8", optional = true }
+graph-macros = { workspace = true, optional = true }

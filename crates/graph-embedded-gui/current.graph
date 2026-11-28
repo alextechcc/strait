@@ -1,0 +1,27 @@
+//! A current-sensor display. Open it with `cargo run -p graph-embedded-gui --features desktop`.
+//! Press 1, 2, 3, then 3 again to try 125, 129, 9, and a repeated 9 mA.
+//!
+//! To inspect the generic display graph interactively, run
+//! `cargo graph run crates/graph-embedded-gui/current.graph`
+//! and enter `CurrentSample: { to: sensor, milliamps: 125 }`. `Repaint: { to: screen }`
+//! requests a full frame.
+
+include "display.graph";
+include "current-model.graph";
+include "current-layout.graph";
+
+screen: Screen: {
+    id,
+    target:     display,
+    viewport:   ^viewport,
+    background: ^background,
+    view: [
+        RoundedRect: {
+            bounds: card_bounds,
+            radius: card_radius,
+            color:  card_color,
+        },
+        MonoText: { ..caption, text: caption_text },
+        MonoText: { ..readout, text: (current_label: { milliamps: sensor.current }).text },
+    ],
+};

@@ -1,0 +1,32 @@
+//! The desktop host compiles this app with `graph!`.
+//! A draw carries the old and new readout text. A missing old value requests a full frame.
+
+include "current-model.graph";
+include "current-layout.graph";
+
+export initial_current;
+
+CurrentChanged: { id, old: Int32 | None, new: Int32 };
+Repaint:        { id };
+Draw:           { id, previous: Str | None, text: Str };
+
+screen: Receiver: Sender: {
+    id,
+    watch: Watch: { value: sensor.current, on_change: CurrentChanged },
+    events_out: match events_in[-1] {
+        change: CurrentChanged => [Draw: {
+            to: display,
+            previous: match change.old {
+                None => None,
+                _    => (current_label: { milliamps: change.old ?? initial_current }).text,
+            },
+            text: (current_label: { milliamps: change.new }).text,
+        }],
+        _: Repaint => [Draw: {
+            to: display,
+            previous: None,
+            text: (current_label: { milliamps: sensor.current }).text,
+        }],
+        _ => [],
+    },
+};

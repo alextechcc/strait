@@ -1,0 +1,12 @@
+initial_current: 0;
+
+CurrentSample: { id, milliamps: Int32 };
+CurrentSensor: Machine: {
+    on: [CurrentSample],
+    { current: Int32 }: match event {
+        Init                  => { current: initial_current },
+        sample: CurrentSample => { current: sample.milliamps },
+    },
+};
+sensor:  CurrentSensor: Receiver: { id };
+display: Entity: { id };
