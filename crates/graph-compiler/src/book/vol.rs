@@ -36,10 +36,12 @@
 //! same values. So walking the log costs what it gained, not its length.
 //!
 //! **Letting go.** After each handed-in event the runtime lets go of what only saves work:
-//! twins not met for a few events, the record of the structs made, a machine's states two
-//! steps back (their fields), and, by a collector (`vol_collect`), the memos of structs
-//! nothing reaches (a memo's value can hold its struct again through a scope, a cycle never
-//! freed otherwise).
+//! twins and walks not met for a few events, a thing's past but for what is read of it
+//! (`events.rs`, `Keep`), and, by a collector (`vol_collect`), the memos of structs nothing
+//! reaches (a memo's value can hold its struct again through a scope, a cycle never freed
+//! otherwise). The collector follows no twin: a struct whose twin nothing else reaches
+//! forgets it, and the caches of lists (a list's view, its rest, whether it fits a set) let
+//! go of a list nothing reaches.
 
 use super::eval::{DefState, Ev};
 use super::val::*;
@@ -52,6 +54,8 @@ pub struct Walked {
     pub around: Vec<std::rc::Rc<StructV>>,
     pub items: Vec<V>,
     pub made: Vec<SeqPart>,
+    /// The handed-in event at which it was last walked again from (`Ev::round`).
+    pub used: std::cell::Cell<u64>,
 }
 
 /// How deep `held_still` looks into the values a twin's fields hold.
@@ -218,6 +222,10 @@ impl Ev {
     pub fn vol_new_round(&mut self) {
         if self.vol.round == 0 {
             return;
+        }
+        if std::env::var("GRAPH_FIELD_PROFILE").is_ok_and(|v| v == "round") {
+            let (total, top) = super::eval::field_profile_take(std::env::var("GRAPH_FIELD_TOP").ok().and_then(|v| v.parse().ok()).unwrap_or(16));
+            eprintln!("ROUND {} (all {total}) {}", self.vol.round, top.iter().map(|(k, n)| format!("{n} {k}")).collect::<Vec<_>>().join(" | "));
         }
         self.vol.round += 1;
         self.vol.graveyard.clear();
@@ -466,74 +474,46 @@ impl Ev {
     }
 
     /// After a handed-in event: lets go of what this evaluator keeps only for the work it
-    /// may do again. The record of the structs made is cut to those alive (it holds the
-    /// others' memory), and a struct kept for its twins that no round met in the last few
-    /// is no longer kept.
+    /// may do again. A struct kept for its twins, and a walk kept to be walked again from,
+    /// that no event met in the last few are no longer kept. (Each holds the scopes it was
+    /// made in, so the values of the round it was made in: kept for as long as anything
+    /// else holds it, as it once was, a twin and an old walk held each other's rounds, and
+    /// the memory grew with every event.)
     pub fn vol_let_go(&mut self) {
         use super::twins::Held;
         const ROUNDS_KEPT: u64 = 8;
         self.round += 1;
         let round = self.round;
-        // (one held elsewhere too, a value the program still has, is kept)
         self.twins.retain(|_, h| match h {
-            Held::Kept(s, _, used) => used.get() + ROUNDS_KEPT >= round || std::rc::Rc::strong_count(s) > 1,
+            Held::Kept(_, _, used) => used.get() + ROUNDS_KEPT >= round,
             Held::Weakly(w) => w.strong_count() > 0,
+        });
+        self.vol.walks.retain(|_, ws| {
+            ws.retain(|w| w.used.get() + ROUNDS_KEPT >= round);
+            !ws.is_empty()
         });
     }
 
     /// What the kept program holds after a handed-in event, for finding what grows
-    /// (`GRAPH_VOL_REPORT`): the struct values alive, and the size of each cache.
+    /// (`GRAPH_VOL_REPORT`): the struct values alive, and the size of its caches.
     pub fn vol_report(&self) -> String {
         let kept = self.twins.values().filter(|h| matches!(h, super::twins::Held::Kept(..))).count();
         let walk_items: usize = self.vol.walks.values().flat_map(|ws| ws.iter()).map(|w| w.items.len() + w.made.len()).sum();
         format!(
-            "VOL round={} alive={} recorded={} twins={} (kept {kept}) walks={} ({walk_items} items) graveyard={} pat_memo={} mentions={} terms={} intern={} prove_memo={} lin_memo={} gtruth={} gfacts={} rat_bounds={} alt_descs={} deferred_maps={} range_walks={} list_fits={} list_views={} rests={} arrays={} alt_sets={} of_gens={} field_why={} fixing={} strict_memo={} open_memo={} rule_refusals={} sym_names={} two_answers={} self_tpls={} record_defs={} lit_free={} float_views={} listed_seen={} arm_memo={} input_terms={} desc_kept={} templates={} tags={} made_tags={} ins_given={} ins_pasts={} ins_waiting={} ins_was_given={}",
+            "VOL round={} alive={} twins={} (kept {kept}) walks={} ({walk_items} items) graveyard={} terms={} descs={} list_fits={} list_views={} rests={} alt_sets={} inputs={} pasts={}",
             self.vol.round,
             self.made.alive(),
-            self.made.recorded(),
             self.twins.len(),
             self.vol.walks.len(),
             self.vol.graveyard.len(),
-            self.pat_memo.len(),
-            self.vol.mentions.borrow().len(),
             self.cx.terms.len(),
-            self.cx.intern.len(),
-            self.cx.prove_memo.len(),
-            self.cx.lin_memo.borrow().len(),
-            self.cx.gtruth.len(),
-            self.cx.gfacts.len(),
-            self.cx.rat_bounds.len(),
-            self.cx.alt_descs.len(),
-            self.deferred_maps.len(),
-            self.range_walks.len(),
+            self.cx.desc_kept.len(),
             self.list_fits.len(),
             self.list_views.len(),
             self.rests.len(),
-            self.arrays.len(),
             self.alt_sets.len(),
-            self.of_gens.len(),
-            self.field_why.len(),
-            self.fixing.len(),
-            self.strict_memo.len(),
-            self.open_memo.len(),
-            self.rule_refusals.len(),
-            self.sym_names.len(),
-            self.two_answers.len(),
-            self.self_tpls.len(),
-            self.record_defs.len(),
-            self.lit_free.borrow().len(),
-            self.float_views.len(),
-            self.listed_seen.len(),
-            self.arm_memo.len(),
-            self.input_terms.len(),
-            self.cx.desc_kept.len(),
-            self.cx.templates.len(),
-            self.cx.tags.len(),
-            self.made_tags.len(),
             self.ins.as_ref().map_or(0, |i| i.given.values().map(|v| if let V::List(l) = v { l.items.len() } else { 1 }).sum()),
             self.ins.as_ref().map_or(0, |i| i.pasts.len()),
-            self.ins.as_ref().map_or(0, |i| i.waiting.len()),
-            self.ins.as_ref().map_or(0, |i| i.was_given.len()),
         )
     }
 
@@ -568,6 +548,7 @@ impl Ev {
             if !w.items.iter().zip(items).all(|(a, b)| self.same_kept(a, b, 0)) {
                 continue;
             }
+            w.used.set(self.round);
             return (w.items.len(), w.made.clone());
         }
         none
@@ -585,7 +566,7 @@ impl Ev {
             self.vol.walks.remove(&key);
             return;
         }
-        let w = std::rc::Rc::new(Walked { around: structs_around(env), items, made: made.to_vec() });
+        let w = std::rc::Rc::new(Walked { around: structs_around(env), items, made: made.to_vec(), used: std::cell::Cell::new(self.round) });
         let ws = self.vol.walks.entry(key).or_default();
         ws.push(w);
         if ws.len() > WALKS_KEPT {
@@ -729,6 +710,8 @@ fn structs_around(env: &Env) -> Vec<std::rc::Rc<StructV>> {
 #[derive(Default)]
 struct Marks {
     structs: HashSet<usize>,
+    /// The structs met that use another as their twin, with it.
+    twinned: Vec<(std::rc::Rc<StructV>, std::rc::Rc<StructV>)>,
     others: HashSet<usize>,
     todo: Vec<V>,
     envs: Vec<Env>,
@@ -791,8 +774,12 @@ impl Marks {
                 if let Some(Slot::Done(x)) = &*sv.state.borrow() {
                     self.value(x);
                 }
+                // (a twin only saves work: one reached by nothing else is let go of, and the
+                // struct that pointed to it finds its twin again when it is next needed; an
+                // event kept in an input, given as data, would otherwise hold the values of
+                // the round it came in through its parts' twins)
                 if let Some(t) = &*sv.twin.borrow() {
-                    self.todo.push(V::Struct(t.clone()));
+                    self.twinned.push((sv.clone(), t.clone()));
                 }
             }
             V::List(l) => {
@@ -868,6 +855,11 @@ impl Ev {
         if made < 2 * self.vol.alive_after + 20_000 {
             return;
         }
+        self.vol_collect_now(roots);
+    }
+
+    /// `vol_collect`, whatever was made since the last time.
+    pub fn vol_collect_now(&mut self, roots: &[V]) {
         let mut m = Marks::default();
         for d in &self.defs {
             if let DefState::Done(v) = &*d.state.borrow() {
@@ -934,6 +926,19 @@ impl Ev {
         m.env(&self.file.clone());
         m.env(&self.lib_env.clone());
         m.run();
+        for (sv, t) in std::mem::take(&mut m.twinned) {
+            if !m.structs.contains(&(std::rc::Rc::as_ptr(&t) as usize)) {
+                sv.twin.borrow_mut().take();
+                sv.keyed.set(false);
+            }
+        }
+        // what the caches of lists keep for a list nothing reaches is let go of with it: an
+        // entry holds what it made of the list (a view of it, its rest), which holds the
+        // list, so the list never goes of itself
+        let lists = &m.others;
+        self.list_views.retain(|(k, _), _| lists.contains(k));
+        self.rests.retain(|k, _| lists.contains(k));
+        self.list_fits.retain(|(k, _, _), _| lists.contains(k));
         let gone = self.made.unmarked(&m.structs);
         forget(gone);
         self.vol.alive_after = self.made.alive();

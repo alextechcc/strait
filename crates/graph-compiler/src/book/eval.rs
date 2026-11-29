@@ -511,6 +511,40 @@ impl Drop for Ev {
 
 const MAX_DEPTH: u32 = 200_000;
 
+thread_local! {
+    /// How many times each field (by the line of the literal that writes it) was worked out
+    /// (`GRAPH_FIELD_PROFILE`): for finding what a run on events works out again.
+    pub static FIELD_PROFILE: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
+}
+
+pub(crate) fn field_profile_on() -> bool {
+    thread_local!(static ON: bool = std::env::var("GRAPH_FIELD_PROFILE").is_ok());
+    ON.with(|b| *b)
+}
+
+/// The fields worked out most since the last time this was asked, and how often.
+/// (`GRAPH_FIELD_PROFILE`) Counts `what` of the struct `sv`, by the line of its first literal.
+pub(crate) fn profile_struct(what: &str, sv: &StructV) {
+    if !field_profile_on() {
+        return;
+    }
+    let line = sv.pieces.iter().find_map(|p| match p {
+        Piece::Lit { lit, .. } => Some(lit.line),
+        _ => None,
+    });
+    FIELD_PROFILE.with(|m| *m.borrow_mut().entry(format!("{what} {}", line.unwrap_or(0))).or_insert(0) += 1);
+}
+
+pub fn field_profile_take(n: usize) -> (usize, Vec<(String, usize)>) {
+    FIELD_PROFILE.with(|m| {
+        let mut v: Vec<(String, usize)> = m.borrow_mut().drain().collect();
+        let total = v.iter().map(|x| x.1).sum();
+        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.truncate(n);
+        (total, v)
+    })
+}
+
 impl Ev {
     pub fn new(program: &ast::Program) -> R<Ev> {
         let cx = Cx::new();
@@ -3077,6 +3111,16 @@ impl Ev {
                 format!("nothing says this struct has a field `{f}`"),
             );
         }
+        // a struct made only of given fields (a value carried as data: an event, what a
+        // watched part was) has each of them as given: nothing to work out or to keep
+        if sv.refines.borrow().is_empty() && sv.pieces.iter().all(|p| matches!(p, Piece::Given { .. })) {
+            if let Some(v) = sv.pieces.iter().find_map(|p| match p {
+                Piece::Given { name, val } if name == f => Some(val.clone()),
+                _ => None,
+            }) {
+                return Ok(v);
+            }
+        }
         // (a field the struct was given, which its key holds the value of, is what the struct
         // is: reading it reads no log, whatever working it out read, `vol.rs`)
         if self.vol.round != 0 && sv.read_log.borrow().as_ref().is_some_and(|r| r.contains(f)) && !sv.key_given.borrow().iter().any(|g| g == f) {
@@ -3365,6 +3409,14 @@ impl Ev {
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
     pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+        if field_profile_on() {
+            let lit = sv.pieces.iter().rev().find_map(|p| match p {
+                Piece::Lit { lit, skip, .. } if lit.written.contains(f) && !skip.contains(f) => Some(lit.line),
+                _ => None,
+            });
+            let copy = if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. })) { "copy " } else { "" };
+            FIELD_PROFILE.with(|m| *m.borrow_mut().entry(format!("{copy}{}:{f}", lit.unwrap_or(0))).or_insert(0) += 1);
+        }
         // what a thing that handles events hears at this step (`inputs.rs`): the set its
         // statements say is worked out only where it is asked for (`hearing`)
         if !others {

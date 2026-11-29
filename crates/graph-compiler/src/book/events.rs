@@ -268,6 +268,8 @@ pub struct App {
     /// its fields as plain data.
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
     known: Known,
+    /// What of each thing's past the program reads (`Keep`), found once.
+    keep: Option<Rc<Keep>>,
     limit: usize,
     /// Whether the program is compiled again for each event (the oracle, `App::recompiling`)
     /// rather than kept, its inputs growing in it (`vol.rs`).
@@ -324,6 +326,7 @@ impl App {
             watched: HashMap::new(),
             pasts: HashMap::new(),
             known: Known::default(),
+            keep: None,
             limit: DEFAULT_LIMIT,
             recompile,
             at: None,
@@ -520,9 +523,13 @@ impl App {
                 ev.vol_let_go();
                 // what the runtime holds of the program's values: what it gave the inputs
                 let roots: Vec<V> = ev.ins.as_ref().map(|i| i.given.values().cloned().collect()).unwrap_or_default();
-                ev.vol_collect(&roots);
+                // (`GRAPH_VOL_REPORT`: what is held after each event, not what waits to be
+                // collected)
                 if std::env::var("GRAPH_VOL_REPORT").is_ok() {
+                    ev.vol_collect_now(&roots);
                     eprintln!("{}", ev.vol_report());
+                } else {
+                    ev.vol_collect(&roots);
                 }
             }
         }
@@ -593,6 +600,7 @@ impl App {
         self.program_at(n)?;
         let (p_len, p) = self.at.take().unwrap();
         let mut st = Stepping {
+            keep: self.keep.take(),
             heard: std::mem::take(&mut self.heard),
             pasts: std::mem::take(&mut self.pasts),
             known: std::mem::take(&mut self.known),
@@ -600,6 +608,7 @@ impl App {
         let (walked, live_names) = (self.walked.as_ref().unwrap(), &self.live_names);
         let r = p.request(|ev| st.run(ev, walked, live_names, place));
         self.at = Some((p_len, p));
+        self.keep = st.keep;
         self.heard = st.heard;
         self.pasts = st.pasts;
         self.known = st.known;
@@ -657,8 +666,14 @@ impl App {
                 if *m > n {
                     return Err(events_error("the run is never given shorter than it was".into()));
                 }
-                // the kept program, its inputs grown: a new round (`vol.rs`)
+                // the kept program, its inputs grown: a new round (`vol.rs`); events that went
+                // outside grow no input, and the program is the one it was
                 let new = &self.log[*m..n];
+                if new.iter().all(|e| e.target == Target::Outside) {
+                    *m = n;
+                    self.valid_to = n;
+                    return Ok(());
+                }
                 p.request(|ev| {
                     for e in new {
                         let Target::Input(id) = &e.target else { continue };
@@ -745,6 +760,7 @@ impl App {
 
 /// What one step works with: what the runtime remembers, lent for the step.
 struct Stepping {
+    keep: Option<Rc<Keep>>,
     heard: HashMap<String, Heard>,
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
     known: Known,
@@ -822,7 +838,8 @@ impl Stepping {
             if kept.last().is_some_and(|(l, n, _)| *l == len && *n == newest) {
                 continue;
             }
-            let fields = past_fields(ev, &s.value)?;
+            let keep = self.keep.get_or_insert_with(|| Rc::new(Keep::of(ev))).clone();
+            let fields = past_fields(ev, &s.value, &keep)?;
             let kept = self.pasts.get_mut(&s.key).unwrap();
             kept.push((len, newest, Rc::new(fields)));
             if kept.len() > PASTS_KEPT {
@@ -948,12 +965,124 @@ fn changes(
     Ok(out)
 }
 
-/// The fields of a `Recurrence` as it is now, as plain data, for its value one step later
-/// (`inputs.rs`, `Past`): every field but those the library's `Recurrence` and `EventHandler`
-/// write (its steps, its history, what it heard and sent: worked out again from its steps where
-/// they are read) and the things that handle events it holds, each worked out; one that cannot
-/// be kept as data is left out (it is worked out again where it is read).
-fn past_fields(ev: &mut Ev, v: &V) -> R<Vec<(String, Data)>> {
+/// What of a thing's past the program reads (DESIGN_EVENTS, "What is kept"): a value the
+/// runtime runs is, one step ago, its copy in its `history` (`{ ..h, steps: ^steps[k..] }`),
+/// and the runtime keeps of each step only the fields such a copy is read for. Found from
+/// the program's text, once, by what is written, never by a name's spelling: the fields of
+/// the library's `Recurrence` and `EventHandler` whose members are copies of the value (their
+/// `history`), what those copies write themselves (their steps), and every field read
+/// through one of them anywhere (`history[1].done`, `fold.history[2].last`, a walk of a
+/// history with what its pattern and body read of each member).
+pub(crate) struct Keep {
+    /// The fields whose members are copies of the value one step ago and earlier.
+    pub copies: HashSet<String>,
+    /// What such a copy writes itself.
+    pub copy_writes: HashSet<String>,
+    /// The fields read of a copy.
+    pub read: HashSet<String>,
+}
+
+impl Keep {
+    pub(crate) fn of(ev: &Ev) -> Keep {
+        let mut copies = HashSet::new();
+        let mut copy_writes = HashSet::new();
+        for name in ["Recurrence", "EventHandler"] {
+            let Some(key) = library_literal(ev, name) else { continue };
+            let Some(lit) = ev.lits.get(&key) else { continue };
+            for st in &lit.stmts {
+                let Some(n) = st.left.as_name() else { continue };
+                let ast::ExprKind::ListFor(fo) = &st.right.kind else { continue };
+                let ast::ExprKind::Struct { entries } = &fo.body.kind else { continue };
+                if !entries.iter().any(|e| matches!(e, ast::Entry::Copy { .. })) {
+                    continue;
+                }
+                copies.insert(n.name.clone());
+                for e in entries {
+                    if let ast::Entry::Statement(s) = e {
+                        if let Some(w) = s.left.as_name() {
+                            copy_writes.insert(w.name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let is_copies = |e: &ast::Expr| match &e.kind {
+            ast::ExprKind::Name(n) => copies.contains(&n.name),
+            ast::ExprKind::Field { name, .. } => copies.contains(&name.name),
+            _ => false,
+        };
+        let mut read = HashSet::new();
+        let mut look = |e: &ast::Expr| match &e.kind {
+            // `history[k].f`
+            ast::ExprKind::Field { base, name } => {
+                if let ast::ExprKind::Index { base: h, .. } = &base.kind {
+                    if is_copies(h) {
+                        read.insert(name.name.clone());
+                    }
+                }
+            }
+            // a walk of a history: what its patterns and its body read of each member
+            ast::ExprKind::ListFor(fo) | ast::ExprKind::StructFor(fo) if fo.clauses.iter().any(|c| is_copies(&c.list)) => {
+                for c in &fo.clauses {
+                    for p in std::iter::once(&c.pattern).chain(c.member.iter()) {
+                        if let ast::PatternKind::Struct { fields } = &p.kind {
+                            read.extend(fields.iter().map(|f| f.field.name.clone()));
+                        }
+                    }
+                }
+                fo.body.each(&mut |b| {
+                    if let ast::ExprKind::Field { name, .. } = &b.kind {
+                        read.insert(name.name.clone());
+                    }
+                });
+            }
+            _ => {}
+        };
+        for d in &ev.defs {
+            for src in &d.sources {
+                let (Source::Stmt(st) | Source::Pat(st)) = src;
+                st.each_expr(&mut look);
+            }
+        }
+        Keep { copies, copy_writes, read }
+    }
+
+    /// Whether a statement mentions a field of copies (`history`): worked out on a copy one
+    /// step ago, it would read the copy two steps ago, and so on back to the start.
+    fn mentions_copies(&self, st: &ast::Statement) -> bool {
+        let mut found = false;
+        st.right.each(&mut |e| match &e.kind {
+            ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } if self.copies.contains(&n.name) => found = true,
+            _ => {}
+        });
+        found
+    }
+
+    /// Whether the past of `sv` keeps its field `f`: one read through a copy, or one whose
+    /// statements read a copy themselves (`done: … history[1].done`, the library's `sent`).
+    /// What a copy writes itself (its steps) and the copies themselves are never kept; any
+    /// other field of a copy is worked out on it, from its steps, where it is read.
+    fn keeps(&self, sv: &StructV, f: &str) -> bool {
+        if self.copies.contains(f) || self.copy_writes.contains(f) {
+            return false;
+        }
+        if self.read.contains(f) {
+            return true;
+        }
+        sv.pieces.iter().any(|p| match p {
+            Piece::Lit { lit, skip, .. } if !skip.contains(f) => lit.stmts.iter().any(|st| {
+                matches!(&st.left, ast::Left::Pattern(pat) if pat.names().iter().any(|n| n.name == f)) && self.mentions_copies(st)
+            }),
+            _ => false,
+        })
+    }
+}
+
+/// The fields of a `Recurrence` or an `EventHandler` as it is now, as plain data, for its
+/// value one step later (`inputs.rs`, `Past`): those the keep policy keeps (`Keep`), each
+/// worked out; one that cannot be kept as data is left out (it is worked out again where it
+/// is read).
+fn past_fields(ev: &mut Ev, v: &V, keep: &Keep) -> R<Vec<(String, Data)>> {
     let V::Struct(sv) = v else { return Ok(Vec::new()) };
     let mut own = library_written(ev, "Recurrence");
     own.extend(library_written(ev, "EventHandler"));
@@ -961,7 +1090,7 @@ fn past_fields(ev: &mut Ev, v: &V) -> R<Vec<(String, Data)>> {
     let on = library_literal(ev, "EventHandler");
     let mut out = Vec::new();
     for f in field_order(sv) {
-        if own.contains(&f) {
+        if !keep.keeps(sv, &f) {
             continue;
         }
         let Ok(x) = one_field(ev, v, &f) else { continue };
@@ -1191,7 +1320,13 @@ fn value_of_data(ev: &mut Ev, d: &Data) -> V {
             V::List(Rc::new(super::val::ListV { items, tail: None }))
         }
         Data::Struct(fs) => {
-            let fields = fs.iter().map(|(n, x)| (n.clone(), value_of_data(ev, x))).collect();
+            // (equal parts are one value: a `Changed`'s `of` and `new`)
+            let mut fields: Vec<(String, V)> = Vec::with_capacity(fs.len());
+            for (i, (n, x)) in fs.iter().enumerate() {
+                let same = fs[..i].iter().position(|(_, y)| y == x).map(|j| fields[j].1.clone());
+                let v = same.unwrap_or_else(|| value_of_data(ev, x));
+                fields.push((n.clone(), v));
+            }
             struct_of(ev, fields)
         }
     }
@@ -1811,14 +1946,28 @@ impl Walker<'_> {
                                 (*len, *newest, Rc::new(fs))
                             })
                             .collect();
+                        let pasts = Rc::new(pasts);
+                        // (given by its place first: settling the value it stands for among
+                        // those needed before looks at what that one worked out from its
+                        // steps, its `sent`, which reads one step ago)
+                        let own = Rc::as_ptr(sv) as usize;
+                        let fresh = ev.ins.as_ref().is_some_and(|i| !i.pasts.contains_key(&own));
+                        if let Some(ins) = ev.ins.as_mut() {
+                            if fresh {
+                                ins.pasts.insert(own, (pasts.clone(), Rc::from("steps")));
+                                if let Some(p) = sv.place.borrow().as_ref().filter(|p| p.named()) {
+                                    ins.past_places.entry(p.key).or_insert(own);
+                                }
+                            }
+                        }
                         // (the value it stands for among those needed before is settled
                         // first: a copy of it reads that one's past, `inputs.rs`)
                         let canon = ev.twin(sv.clone(), sp())?;
                         let key = Rc::as_ptr(&canon) as usize;
                         // (given its past by an earlier look of this walk: as it is)
-                        let new = ev.ins.as_ref().is_some_and(|i| !i.pasts.contains_key(&key));
+                        let new = if key == own { fresh } else { ev.ins.as_ref().is_some_and(|i| !i.pasts.contains_key(&key)) };
                         if let (true, Some(ins)) = (new, ev.ins.as_mut()) {
-                            ins.pasts.insert(key, (Rc::new(pasts), Rc::from("steps")));
+                            ins.pasts.insert(key, (pasts, Rc::from("steps")));
                             if let Some(p) = canon.place.borrow().as_ref().filter(|p| p.named()) {
                                 ins.past_places.insert(p.key, key);
                             }

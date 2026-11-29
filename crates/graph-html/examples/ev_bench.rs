@@ -8,7 +8,121 @@
 
 use graph_html::run::{path_of, BrowserEvent, Out, Running};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
+
+/// The heap in use, counted as it is allocated and freed (what the program holds, whatever
+/// the allocator keeps from the system).
+struct Counting;
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        LIVE.fetch_add(l.size(), Ordering::Relaxed);
+        let p = unsafe { std::alloc::System.alloc(l) };
+        prof::alloc(p, l.size());
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+        LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        prof::free(p);
+        unsafe { std::alloc::System.dealloc(p, l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, n: usize) -> *mut u8 {
+        LIVE.fetch_add(n, Ordering::Relaxed);
+        LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        prof::free(p);
+        let q = unsafe { std::alloc::System.realloc(p, l, n) };
+        prof::alloc(q, n);
+        q
+    }
+}
+
+/// A sampling heap profiler (`HEAP_PROFILE=n`: one allocation in n is followed, with where it
+/// was made; at the end, what of those is still held, by where).
+mod prof {
+    use std::cell::Cell;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    pub static ON: AtomicBool = AtomicBool::new(false);
+    pub static EVERY: AtomicUsize = AtomicUsize::new(1000);
+    static N: AtomicUsize = AtomicUsize::new(0);
+    static LIVE: Mutex<Option<HashMap<usize, (usize, std::backtrace::Backtrace)>>> = Mutex::new(None);
+    thread_local!(static IN: Cell<bool> = const { Cell::new(false) });
+    pub fn alloc(p: *mut u8, size: usize) {
+        if !ON.load(Ordering::Relaxed) || IN.with(|i| i.get()) {
+            return;
+        }
+        if N.fetch_add(1, Ordering::Relaxed) % EVERY.load(Ordering::Relaxed) != 0 {
+            return;
+        }
+        IN.with(|i| i.set(true));
+        let bt = std::backtrace::Backtrace::force_capture();
+        if let Ok(mut m) = LIVE.lock() {
+            m.get_or_insert_with(HashMap::new).insert(p as usize, (size, bt));
+        }
+        IN.with(|i| i.set(false));
+    }
+    pub fn free(p: *mut u8) {
+        if !ON.load(Ordering::Relaxed) || IN.with(|i| i.get()) {
+            return;
+        }
+        IN.with(|i| i.set(true));
+        if let Ok(mut m) = LIVE.lock() {
+            if let Some(m) = m.as_mut() {
+                m.remove(&(p as usize));
+            }
+        }
+        IN.with(|i| i.set(false));
+    }
+    /// What the followed allocations still held were made by: by the innermost frames of
+    /// the compiler, each with its bytes (times the sampling).
+    pub fn report() {
+        ON.store(false, Ordering::Relaxed);
+        IN.with(|i| i.set(true));
+        let m = LIVE.lock().unwrap().take().unwrap_or_default();
+        let every = EVERY.load(Ordering::Relaxed);
+        let mut by: HashMap<String, usize> = HashMap::new();
+        let mut by_one: HashMap<String, usize> = HashMap::new();
+        for (_, (size, bt)) in m.iter() {
+            let text = bt.to_string();
+            let frames: Vec<String> = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| l.contains("graph_compiler") || l.contains("graph_html"))
+                .map(|l| l.split_once(": ").map_or(l, |x| x.1).split("::h").next().unwrap_or(l).replace("graph_compiler::book::", ""))
+                .collect();
+            let mut dedup: Vec<String> = Vec::new();
+            for f in frames {
+                if dedup.last() != Some(&f) {
+                    dedup.push(f);
+                }
+            }
+            *by.entry(dedup.iter().take(5).cloned().collect::<Vec<_>>().join(" < ")).or_default() += size * every;
+            for f in dedup.iter().take(8) {
+                *by_one.entry(f.clone()).or_default() += size * every;
+            }
+        }
+        let mut v: Vec<_> = by.into_iter().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1));
+        eprintln!("HEAP held, by where made (top 5 frames):");
+        for (k, b) in v.iter().take(40) {
+            eprintln!("{:>8.1} MB  {k}", *b as f64 / 1e6);
+        }
+        let mut v: Vec<_> = by_one.into_iter().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1));
+        eprintln!("HEAP held, by frame (any of the innermost 8):");
+        for (k, b) in v.iter().take(40) {
+            eprintln!("{:>8.1} MB  {k}", *b as f64 / 1e6);
+        }
+    }
+}
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+fn heap_mb() -> f64 {
+    LIVE.load(Ordering::Relaxed) as f64 / 1e6
+}
 
 fn resident_mb() -> f64 {
     std::fs::read_to_string("/proc/self/statm")
@@ -68,6 +182,7 @@ fn step(which: &str, run: &mut Running, i: usize) -> (String, Vec<Out>) {
 }
 
 fn main() {
+    graph_compiler::guard::start();
     let args: Vec<String> = std::env::args().collect();
     let which = args.get(1).map(String::as_str).unwrap_or("counter").to_string();
     let n: usize = args.get(2).and_then(|a| a.parse().ok()).unwrap_or(20);
@@ -90,6 +205,11 @@ fn main() {
         resident_mb(),
         m0
     );
+    // (followed from after the start: what the events add)
+    if let Some(n) = std::env::var("HEAP_PROFILE").ok().and_then(|v| v.parse().ok()) {
+        prof::EVERY.store(n, Ordering::Relaxed);
+        prof::ON.store(true, Ordering::Relaxed);
+    }
     let all = Instant::now();
     let mut times = Vec::new();
     let mut rss = Vec::new();
@@ -100,16 +220,20 @@ fn main() {
         let html = run.page_html("page").unwrap_or_else(|e| panic!("{e}"));
         let ms = t.elapsed().as_secs_f64() * 1e3;
         times.push(ms);
-        rss.push(resident_mb());
+        rss.push(heap_mb());
         let commands: usize = out.iter().map(|o| if let Out::Patch { commands, .. } = o { commands.len() } else { 0 }).sum();
         if !quiet || i % 10 == 9 || i + 1 == n {
             let e: String = e.chars().take(45).collect();
             println!(
-                "event {i:>3} {e:<45} {ms:>8.1} ms (handle {t_handle:>8.1}) {commands:>2} commands, page {:>6} B, rss {:>6.0} MB",
+                "event {i:>3} {e:<45} {ms:>8.1} ms (handle {t_handle:>8.1}) {commands:>2} commands, page {:>6} B, heap {:>7.1} MB, rss {:>6.0} MB",
                 html.len(),
+                heap_mb(),
                 resident_mb()
             );
         }
+    }
+    if std::env::var("HEAP_PROFILE").is_ok() {
+        prof::report();
     }
     if !times.is_empty() {
         let mut s = times.clone();
@@ -118,11 +242,12 @@ fn main() {
         let h = n / 2;
         let per = if n - h > 1 { (rss[n - 1] - rss[h]) / (n - 1 - h) as f64 } else { 0.0 };
         println!(
-            "events: {n}, all {:.2} s, mean {:.1} ms, median {:.1} ms, max {:.1} ms, rss {:.0} MB, peak {:.0} MB, {per:+.2} MB an event (second half)",
+            "events: {n}, all {:.2} s, mean {:.1} ms, median {:.1} ms, max {:.1} ms, heap {:.1} MB, rss {:.0} MB, peak {:.0} MB, heap {per:+.2} MB an event (second half)",
             all.elapsed().as_secs_f64(),
             times.iter().sum::<f64>() / n as f64,
             s[n / 2],
             s[n - 1],
+            heap_mb(),
             resident_mb(),
             peak_mb()
         );

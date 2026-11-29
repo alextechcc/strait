@@ -148,6 +148,7 @@ impl Ev {
         self.vol_pop_alone();
         if made.is_none() {
             sv.keyless.set(true);
+            super::eval::profile_struct("TW-keyless", &sv);
         }
         let Some((key, keep)) = made else {
             return Ok(sv);
@@ -166,12 +167,16 @@ impl Ev {
             if still {
                 let t = t.clone();
                 *sv.twin.borrow_mut() = Some(t.clone());
+                super::eval::profile_struct("TW-hit", &sv);
                 return Ok(t);
             }
             if busy {
                 return Ok(sv);
             }
             // (no longer the value: the one made now takes its place)
+            super::eval::profile_struct("TW-stale", &sv);
+        } else {
+            super::eval::profile_struct("TW-new", &sv);
         }
         sv.kept_round.set(self.vol.round);
         let held = if key.values.iter().any(VKey::by_address) {

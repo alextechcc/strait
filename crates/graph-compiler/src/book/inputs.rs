@@ -403,6 +403,39 @@ impl Ev {
         }
     }
 
+    /// Whether the copy `made` of `copied` is given the steps `copied` has (`len` of them),
+    /// and, when it writes what it heard, what `copied` heard: the same lists (as long, with
+    /// the same newest event).
+    fn same_steps(&mut self, copied: &Rc<StructV>, made: &Rc<StructV>, steps: &str, len: usize, written: &std::collections::BTreeSet<String>) -> R<bool> {
+        for f in written {
+            let mine = if f.as_str() == steps { None } else { Some(self.field(made, f, Span::call_site())?) };
+            let theirs = self.field(copied, f, Span::call_site())?;
+            let theirs_len = self.get_field(theirs.clone(), "len", Span::call_site())?;
+            let theirs_len = match self.need(theirs_len, Span::call_site())? {
+                V::Val(Value::Num(n)) if n.is_integer() => num_traits::ToPrimitive::to_usize(n.numer()),
+                _ => None,
+            };
+            let (mine, mine_len) = match mine {
+                None => (self.field(made, steps, Span::call_site())?, Some(len)),
+                Some(m) => {
+                    let l = self.get_field(m.clone(), "len", Span::call_site())?;
+                    let l = match self.need(l, Span::call_site())? {
+                        V::Val(Value::Num(n)) if n.is_integer() => num_traits::ToPrimitive::to_usize(n.numer()),
+                        _ => None,
+                    };
+                    (m, l)
+                }
+            };
+            if mine_len.is_none() || mine_len != theirs_len {
+                return Ok(false);
+            }
+            if mine_len != Some(0) && self.newest_place(&mine)? != self.newest_place(&theirs)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn as_it_was_of(&mut self, made: &Rc<StructV>, copied: &Rc<StructV>, written: &std::collections::BTreeSet<String>) -> R<Option<V>> {
         let Some(ins) = &self.ins else { return Ok(None) };
         let by_place = || {
@@ -433,6 +466,11 @@ impl Ev {
             V::Val(Value::Num(n)) if n.is_integer() => num_traits::ToPrimitive::to_usize(n.numer()).unwrap_or(usize::MAX),
             _ => return Ok(None),
         };
+        // a copy given the steps the value has now, and so what it heard then too, is the
+        // value itself (`history[0]`): every field it writes is the value's own
+        if self.same_steps(copied, made, &steps, len, written)? {
+            return Ok(Some(V::Struct(copied.clone())));
+        }
         let Some((_, newest, fields)) = pasts.iter().find(|(l, _, _)| *l == len) else { return Ok(None) };
         // steps of that length that are those steps: the same newest event
         if len > 0 && self.newest_place(&given)? != *newest {
