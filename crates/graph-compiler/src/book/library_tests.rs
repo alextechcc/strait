@@ -240,6 +240,18 @@ fn the_names_every_program_sees_are_frozen() {
         "LRU", "Memoization", "Memoized", "Parallel", "Parallelism", "Recomputed", "Sequential", "main", "postlude",
         // the operators' syntax, which the parser's tables agree with
         "LeftAssociative", "NonAssociative", "RightAssociative", "operators",
+        // the program's text as data (DESIGN_TYPES §6)
+        "SyntaxPos", "SyntaxPlace", "SyntaxStatement", "SyntaxInclusion", "SyntaxRustPath",
+        "SyntaxExternType", "SyntaxExternRustFn", "SyntaxItem", "SyntaxName", "SyntaxNumeral",
+        "SyntaxQuoted", "SyntaxRegex", "SyntaxTruth", "SyntaxOuter", "SyntaxAnything",
+        "SyntaxNothing", "SyntaxIdentity", "SyntaxFieldName", "SyntaxField", "SyntaxIndex",
+        "SyntaxSlice", "SyntaxRange", "SyntaxPrefixed", "SyntaxSection", "SyntaxSubject",
+        "SyntaxPatternTest", "SyntaxOp", "SyntaxList", "SyntaxSpread", "SyntaxRepeated",
+        "SyntaxBraces", "SyntaxCopy", "SyntaxWalk", "SyntaxClause", "SyntaxMatch", "SyntaxArm",
+        "SyntaxUnparsed", "SyntaxExpr", "SyntaxNarrowed", "SyntaxListPattern",
+        "SyntaxStructPattern", "SyntaxFieldPattern", "SyntaxPattern", "SyntaxError",
+        "SyntaxWarning", "SyntaxFix", "SyntaxDiagnostic", "SyntaxSilence", "SyntaxFile",
+        "pos_from", "place_from", "program_of",
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();
@@ -359,6 +371,101 @@ fn operators_agree_with_the_parser() {
     assert_eq!(show(&p, "symbols"), text_list(&symbols), "operators.symbols");
     // a rank is a `UInt8`, a `u8` in Rust (DESIGN_TYPES §6: sized sets for the compiler's data)
     assert!(p.same_type("rank_set", "UInt8").unwrap(), "rank: {}", p.type_of("rank_set").unwrap());
+}
+
+/// The converter's forms (`graph_syntax::book::data::FORMS`, which it writes the parser's tree
+/// with) and the prelude's `Syntax…` forms agree, both ways: each form of the one is a form of
+/// the other, with the same fields in the same order; the unions have the same alternatives in
+/// order; and each form has an id of its own.
+#[test]
+fn syntax_forms_agree_with_the_converter() {
+    use graph_syntax::book::data;
+    use graph_syntax::book::{Entry, ExprKind, Item};
+    let lib = graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE).unwrap();
+    let mut forms: Vec<(String, Vec<String>)> = Vec::new();
+    let mut unions: Vec<(String, Vec<String>)> = Vec::new();
+    let mut tags: Vec<String> = Vec::new();
+    fn alternatives(e: &graph_syntax::book::Expr, out: &mut Vec<String>) {
+        match &e.kind {
+            ExprKind::Binary { op: graph_syntax::book::BinOp::Either, left, right, .. } => {
+                alternatives(left, out);
+                alternatives(right, out);
+            }
+            ExprKind::Name(n) => out.push(n.name.clone()),
+            _ => out.push(format!("{e}")),
+        }
+    }
+    // the braces of a definition, past the names it gives its value and the sets it narrows
+    fn braces(e: &graph_syntax::book::Expr) -> Option<&Vec<Entry>> {
+        match &e.kind {
+            ExprKind::Struct { entries } => Some(entries),
+            ExprKind::Binary { op: graph_syntax::book::BinOp::Both, right, .. } => braces(right),
+            _ => None,
+        }
+    }
+    for it in &lib.items {
+        let Item::Statement(st) = it else { continue };
+        let Some(n) = st.left.as_name() else { continue };
+        let Some(short) = n.name.strip_prefix("Syntax") else { continue };
+        match &st.right.kind {
+            ExprKind::Id { .. } => tags.push(short.to_string()),
+            ExprKind::Binary { op: graph_syntax::book::BinOp::Either, .. } => {
+                let mut alts = Vec::new();
+                alternatives(&st.right, &mut alts);
+                unions.push((short.to_string(), alts.into_iter().map(|a| a.trim_start_matches("Syntax").to_string()).collect()));
+            }
+            _ => {
+                let entries = braces(&st.right).unwrap_or_else(|| panic!("{}: braces", n.name));
+                let fields: Vec<String> = entries
+                    .iter()
+                    .filter_map(|en| match en {
+                        Entry::Statement(f) => f.left.as_name().map(|x| x.name.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                forms.push((short.to_string(), fields));
+            }
+        }
+    }
+    // the forms with an id, field for field; the plain ones (`Pos`, `Place`) by their data
+    // fields (their `from` gives the place counted from a statement's `at`)
+    let with_id: Vec<&(String, Vec<String>)> = forms.iter().filter(|(_, fs)| fs.first().is_some_and(|f| f == "id")).collect();
+    assert_eq!(with_id.len(), data::FORMS.len(), "forms: {:?}", with_id.iter().map(|f| &f.0).collect::<Vec<_>>());
+    for (name, fields) in data::FORMS {
+        let (_, written) = with_id.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("the prelude has no `Syntax{name}`"));
+        let mine: Vec<String> = std::iter::once("id".to_string()).chain(fields.iter().map(|(f, _)| f.to_string())).collect();
+        // (a file's `program` is worked out from its statements: not data)
+        let written: Vec<String> = written.iter().filter(|f| !(*name == "File" && *f == "program")).cloned().collect();
+        assert_eq!(written, mine, "`Syntax{name}`'s fields");
+    }
+    for (name, fields) in data::PLAIN_FORMS {
+        let (_, written) = forms.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("the prelude has no `Syntax{name}`"));
+        let data_fields: Vec<&String> = written.iter().filter(|f| *f != "from").collect();
+        assert_eq!(data_fields, fields.iter().map(|f| f.to_string()).collect::<Vec<_>>().iter().collect::<Vec<_>>(), "`Syntax{name}`");
+    }
+    assert_eq!(forms.len(), data::FORMS.len() + data::PLAIN_FORMS.len());
+    for (name, alts) in data::UNIONS {
+        let (_, written) = unions.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("the prelude has no `Syntax{name}`"));
+        let mut mine: Vec<String> = alts.iter().map(|a| a.to_string()).collect();
+        if *name == "Pattern" {
+            mine.push("Expr".into());
+        }
+        assert_eq!(*written, mine, "`Syntax{name}`'s alternatives");
+    }
+    assert_eq!(unions.len(), data::UNIONS.len());
+    assert_eq!(tags, data::TAGS.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+    // an id for each form, and the kinds of expression are `Expr.any_of`'s
+    let mut src = String::new();
+    for (i, (name, _)) in data::FORMS.iter().enumerate() {
+        src.push_str(&format!("i{i}: Syntax{name}.id;\n"));
+    }
+    src.push_str("kinds: [a.id for a in SyntaxExpr.any_of].len;\npatterns: SyntaxPattern.any_of.len;\n");
+    let p = program(&src);
+    let ids: std::collections::BTreeSet<String> = (0..data::FORMS.len()).map(|i| show(&p, &format!("i{i}"))).collect();
+    assert_eq!(ids.len(), data::FORMS.len(), "{ids:?}");
+    let exprs = data::UNIONS.iter().find(|u| u.0 == "Expr").unwrap().1.len();
+    assert_eq!(show(&p, "kinds"), exprs.to_string());
+    assert_eq!(show(&p, "patterns"), (exprs + 3).to_string());
 }
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
