@@ -216,6 +216,10 @@ fn the_names_every_program_sees_are_frozen() {
         "naturals", "notation", "number_operators", "numeral", "numeral_digit",
         "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
         "split", "split_from", "starts_with", "id_operators", "text_operators", "texts", "zip",
+        // sets that stand for a set (`has`), with their own `both` and `either`
+        "Congruent", "Excluded", "JoinSemilattice", "MeetSemilattice", "SetAlgebra", "Span", "Within",
+        "class_holds", "classes", "congruent_both", "either_all", "end_further", "end_place",
+        "ends_apart", "euclid", "euclid_s", "spans", "spans_apart",
         // the event system (`events.graph`)
         "Address", "Changed", "Event", "EventHandler", "Host", "Recurrence", "clock", "files",
         // (rate shaping: `EventHandler`'s `quiet`, `at_most` and `in_groups_of`, and the
@@ -573,4 +577,127 @@ mod floats {
         assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), items.len(), wrong.join("\n"));
     }
 }
+}
+
+/// The prelude's sets of numbers (`Within`, `Congruent`) and the compiler's canonical form of
+/// sets of numbers (`numset.rs`) agree: what a type's own `both` and `either` give, worked out
+/// from what the prelude writes, holds exactly the numbers the canonical form's `meet` and
+/// `join` of the two sets hold. Tried on spans with closed, open and missing ends (overlapping,
+/// touching, with gaps, empty meets) and on classes of remainders (holding one another, met by
+/// the Chinese remainder theorem, sharing nothing).
+mod number_sets {
+    use super::*;
+    use crate::book::numset::{NumSet, Step};
+    use std::ops::Bound;
+
+    /// An end as the prelude writes it and as a bound.
+    fn end(e: Option<(i64, bool)>) -> (String, Bound<crate::value::Rat>) {
+        let r = |k: i64| crate::value::Rat::from_integer(k.into());
+        match e {
+            None => ("None".into(), Bound::Unbounded),
+            Some((k, false)) => (k.to_string(), Bound::Included(r(k))),
+            Some((k, true)) => (format!("Excluded: {{ at: {k} }}"), Bound::Excluded(r(k))),
+        }
+    }
+
+    /// The canonical form of a value the prelude's operators give: a `Within` or
+    /// `Congruent`, a `Union` written by hand of such, or nothing.
+    fn form(ev: &mut Ev, v: &V) -> NumSet {
+        let sp = Span::call_site();
+        if v.is_never() {
+            return NumSet::empty();
+        }
+        if let Some(ns) = ev.number_form(v, sp).expect("a form") {
+            return ns;
+        }
+        let alts = ev.get_field(v.clone(), "any_of", sp).expect("a union of sets");
+        let mut acc = NumSet::empty();
+        let mut i = 0;
+        while let Ok(Some(a)) = ev.list_at(&alts, i, sp) {
+            acc = acc.join(&form(ev, &a)).expect("one form");
+            i += 1;
+        }
+        acc
+    }
+
+    fn agree(sets: &[(String, NumSet)]) {
+        let mut src = String::new();
+        for (i, (text, _)) in sets.iter().enumerate() {
+            src.push_str(&format!("s{i}: {text};\n"));
+        }
+        let p = program(&src);
+        let mut ev = p.into_ev();
+        let sp = Span::call_site();
+        let vals: Vec<V> = (0..sets.len()).map(|i| {
+            let k = ev.by_name[&format!("s{i}")];
+            ev.name_value(k).expect("a set")
+        }).collect();
+        let mut wrong = Vec::new();
+        for i in 0..sets.len() {
+            for j in 0..sets.len() {
+                for (op, want) in [
+                    ("both", sets[i].1.meet(&sets[j].1)),
+                    ("either", sets[i].1.join(&sets[j].1)),
+                ] {
+                    let Some(want) = want else { continue };
+                    // the type's own operator, as the prelude writes it (`None`: no answer, the
+                    // pair is empty for `both`)
+                    let got = match ev.own_answer(&vals[i], &vals[j], op, sp).expect("an answer") {
+                        Some(v) => form(&mut ev, &v),
+                        None => NumSet::empty(),
+                    };
+                    if got != want {
+                        wrong.push(format!("`{}` {op} `{}`: the prelude gives {got:?}, the canonical form {want:?}", sets[i].0, sets[j].0));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} disagree:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    #[test]
+    fn spans_agree_with_the_canonical_form() {
+        let ends = [None, Some((0, false)), Some((0, true)), Some((3, false)), Some((3, true)), Some((5, false)), Some((9, true))];
+        let mut sets = Vec::new();
+        for lo in ends {
+            for hi in ends {
+                let (lt, lb) = end(lo);
+                let (ht, hb) = end(hi);
+                let ns = NumSet::interval(lb, hb);
+                // a `Within` holds a number (an empty one is refused)
+                if ns.is_empty() {
+                    continue;
+                }
+                sets.push((format!("Within: {{ lo: {lt}, hi: {ht} }}"), ns));
+            }
+        }
+        // every third span, so that the pairs stay few
+        let sets: Vec<_> = sets.into_iter().enumerate().filter(|(i, _)| i % 3 == 0).map(|(_, s)| s).collect();
+        agree(&sets);
+    }
+
+    #[test]
+    fn classes_agree_with_the_canonical_form() {
+        let r = |k: i64| crate::value::Rat::from_integer(k.into());
+        let mut sets = Vec::new();
+        for (m, rem) in [(1, 0), (2, 0), (2, 1), (3, 1), (4, 0), (4, 2), (6, 3), (5, 2), (10, 4)] {
+            let ns = NumSet::new(vec![(Bound::Unbounded, Bound::Unbounded)], Step::Every { m: r(m), res: vec![r(rem)] });
+            sets.push((format!("Congruent: {{ m: {m}, r: {rem} }}"), ns));
+        }
+        agree(&sets);
+    }
+
+    #[test]
+    fn a_within_met_with_numbers_is_their_canonical_form() {
+        // the fast form is used only where it holds what the prelude's `has` lets in
+        let p = program("a: Int: Within: { lo: 0, hi: 255 };\nb: UInt8;\nc: Rational: Within: { lo: Excluded: { at: 0 }, hi: None };\nd: Int: Congruent: { m: 2, r: 1 };\ne: Int: (% 2 == 1 | % 2 == -1);\nf: Rational: > 0;\n");
+        assert_eq!(p.type_of("a").unwrap(), p.type_of("b").unwrap());
+        assert_eq!(p.type_of("c").unwrap(), p.type_of("f").unwrap());
+        assert_eq!(p.type_of("d").unwrap(), p.type_of("e").unwrap());
+        for (x, set, holds) in [("5", "Within: { lo: 0, hi: 9 }", true), ("0", "Within: { lo: Excluded: { at: 0 }, hi: 9 }", false), ("-3", "Congruent: { m: 4, r: 1 }", true), ("3", "Congruent: { m: 4, r: 1 }", false)] {
+            let p = program(&format!("s: {set};\nr: {x} is s;\nt: (s.has: {{ x: {x} }}).value;\n"));
+            assert_eq!(show(&p, "r"), holds.to_string(), "{x} is {set}");
+            assert_eq!(show(&p, "t"), holds.to_string(), "{x} has {set}");
+        }
+    }
 }
