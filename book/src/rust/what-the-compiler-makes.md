@@ -221,7 +221,11 @@ threads. The sequential form is the meaning, and the two give the same lists, in
 order.
 
 ```graph
-Scores: { points: [Int32; _], labels: [f"{p} points" for p in points], doubled: [p * 2 for p in points] };
+Scores: {
+    points:  [Int32; _],
+    labels:  [f"{p} points" for p in points],
+    doubled: [p * 2 for p in points],
+};
 Scores.build.visible: true;
 Scores.build.parallel: Parallel;
 ```

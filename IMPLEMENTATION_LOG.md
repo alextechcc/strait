@@ -4919,7 +4919,14 @@ Decided by the designer (questions 79, 117, 118; "take every recommended path").
   true;`), which read settings from the text (`settings::visible_in_text`, `rust_in_text`).
   `BookProgram::settings(name)` shows a name's settings.
 - **Generated Rust**: every program of `targets_compare` writes the same Rust as before
-  (diffed, before and after).
+  (diffed, before and after; the one difference is `order`'s `Refusal` column, 7 to 0,
+  since `export ` no longer stands before `Order: {`).
+- **A program on events whose root only includes a file and says settings of its names**
+  (`graph-embedded-gui`'s `model`: `include "current-native.graph";
+  initial_current.build.visible: true;`) is still that file's program: the event generator
+  does not count a setting as a statement of the root (`events.rs`, `Model::new`).
+- **Found, not mine**: `cargo-graph` `layout::every_block_of_the_book…` fails on
+  `set-operations/either-and-both.md` (comment alignment), from the types-2 docs.
 
 Tests: graph-syntax `export_is_refused_with_what_to_write`; graph-compiler `sections/tuning`
 (settings, not pieces), `top_conditions`, `s10_library` (the prelude's `rust_types`); graph

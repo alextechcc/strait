@@ -1376,7 +1376,7 @@ fn s12_a_tuning_file() {
     };
     let (app, tuning) = (&blocks[at].1, &blocks[at + 1].1);
     let p = source(app).files(given(tuning)).evaluate().unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(p.settings("App").unwrap(), "{ memoize: Recomputed }");
+    assert_eq!(p.settings("App").unwrap(), "{ memoize: Recomputed, visible: true }");
     // the contradiction, as the page prints it
     let (app, tuning, printed) = (&blocks[at + 2].1, &blocks[at + 3].1, &blocks[at + 4].1);
     let e = match source(app).files(given(tuning)).evaluate() {
