@@ -60,7 +60,7 @@ fn from_no_page_the_commands_are_one_insert_of_the_whole_page() {
     let page = r#"div: { class: "a", body: [h1: { body: "Hi" }, ul: { body: [li: { key: 3, body: "x" }] }] }"#;
     assert_eq!(
         commands_of(&p, &format!("(Diff: {{ from: [], to: {page} }}).changes")),
-        [Command::Insert { at: vec![Place(0)], html: r#"<div class="a"><h1>Hi</h1><ul><li data-key="3">x</li></ul></div>"#.into() }]
+        [Command::Insertion { at: vec![Place(0)], html: r#"<div class="a"><h1>Hi</h1><ul><li data-key="3">x</li></ul></div>"#.into() }]
     );
 }
 
@@ -69,23 +69,23 @@ fn a_text_that_changed_is_one_set_text() {
     let p = program("");
     assert_eq!(
         commands_of(&p, r#"(Diff: { from: button: { body: ["Clicked ", 1] }, to: button: { body: ["Clicked ", 2] } }).changes"#),
-        [Command::SetText { at: vec![Place(0), Place(0)], text: "Clicked 2".into() }]
+        [Command::TextChange { at: vec![Place(0), Place(0)], text: "Clicked 2".into() }]
     );
     // the part asks for the same command itself
     assert_eq!(
         commands_of(&p, r#"(text_changes: { at: [{ place: 0 }, { place: 0 }], old: "Clicked 1", new: "Clicked 2" }).changes"#),
-        [Command::SetText { at: vec![Place(0), Place(0)], text: "Clicked 2".into() }]
+        [Command::TextChange { at: vec![Place(0), Place(0)], text: "Clicked 2".into() }]
     );
-    // the first time there is nothing before: the page's first `Insert` put the text in
+    // the first time there is nothing before: the page's first `Insertion` put the text in
     assert_eq!(commands_of(&p, r#"(text_changes: { at: [{ place: 0 }], old: None, new: "x" }).changes"#), []);
     // an empty text is no node: it is put in, or taken out
     assert_eq!(
         commands_of(&p, r#"(text_changes: { at: [{ place: 0 }, { place: 0 }], old: "", new: "x" }).changes"#),
-        [Command::Insert { at: vec![Place(0), Place(0)], html: "x".into() }]
+        [Command::Insertion { at: vec![Place(0), Place(0)], html: "x".into() }]
     );
     assert_eq!(
         commands_of(&p, r#"(text_changes: { at: [{ place: 0 }, { place: 0 }], old: "x", new: "" }).changes"#),
-        [Command::Remove { at: vec![Place(0), Place(0)] }]
+        [Command::Removal { at: vec![Place(0), Place(0)] }]
     );
 }
 
@@ -95,13 +95,13 @@ fn an_attribute_is_set_written_alone_or_taken_away() {
     assert_eq!(
         commands_of(&p, r#"(Diff: { from: input: { type_: "checkbox", checked: false, title: "a" }, to: input: { type_: "checkbox", checked: true } }).changes"#),
         [
-            Command::SetAttribute { at: vec![Place(0)], name: "checked".into(), value: Value::On },
-            Command::SetAttribute { at: vec![Place(0)], name: "title".into(), value: Value::Off },
+            Command::AttributeChange { at: vec![Place(0)], name: "checked".into(), value: Value::On },
+            Command::AttributeChange { at: vec![Place(0)], name: "title".into(), value: Value::Off },
         ]
     );
     for (old, new, want) in [
-        ("false", "true", vec![Command::SetAttribute { at: vec![Place(0)], name: "checked".into(), value: Value::On }]),
-        ("true", "false", vec![Command::SetAttribute { at: vec![Place(0)], name: "checked".into(), value: Value::Off }]),
+        ("false", "true", vec![Command::AttributeChange { at: vec![Place(0)], name: "checked".into(), value: Value::On }]),
+        ("true", "false", vec![Command::AttributeChange { at: vec![Place(0)], name: "checked".into(), value: Value::Off }]),
         ("true", "true", vec![]),
     ] {
         assert_eq!(commands_of(&p, &format!(r#"(attribute_change: {{ at: [{{ place: 0 }}], field: "checked", old: {old}, new: {new} }}).changes"#)), want);
@@ -109,7 +109,7 @@ fn an_attribute_is_set_written_alone_or_taken_away() {
     // the field's name as HTML writes it, and a number as its text
     assert_eq!(
         commands_of(&p, r#"(attribute_change: { at: [{ place: 0 }], field: "data_count", old: 1, new: 2 }).changes"#),
-        [Command::SetAttribute { at: vec![Place(0)], name: "data-count".into(), value: Value::Text("2".into()) }]
+        [Command::AttributeChange { at: vec![Place(0)], name: "data-count".into(), value: Value::Text("2".into()) }]
     );
 }
 
@@ -145,9 +145,9 @@ fn a_keyed_list_asks_for_insert_remove_and_move_by_key() {
     assert_eq!(
         commands_of(&p, "(keyed_changes: { at: [{ place: 0 }], before: 0, old: was_rows, new: now_rows }).changes"),
         [
-            Command::Remove { at: with(Key("1".into())) },
+            Command::Removal { at: with(Key("1".into())) },
             Command::Move { at: with(Key("3".into())), place: 0 },
-            Command::Insert { at: with(Place(2)), html: r#"<li data-key="4">jam</li>"#.into() },
+            Command::Insertion { at: with(Place(2)), html: r#"<li data-key="4">jam</li>"#.into() },
         ]
     );
     // the same page as the whole page's `Diff`
@@ -165,23 +165,23 @@ fn an_element_leaves_by_its_on_removed() {
         r#"
         plain:  li: { key: 1, body: "a" };
         fading: li: { key: 2, on_removed: FadeOut: { ms: 200 }, body: "b" };
-        styled: li: { key: 3, on_removed: [AddClass: { name: "leaving" }, RemoveAfter: { ms: 300 }], body: "c" };
+        styled: li: { key: 3, on_removed: [ClassAddition: { name: "leaving" }, DelayedRemoval: { ms: 300 }], body: "c" };
         "#,
     );
     let at = |k: &str| vec![Place(0), Key(k.into())];
-    assert_eq!(commands_of(&p, "(removal: { node: plain, at: [{ place: 0 }, { key: 1 }] }).changes"), [Command::Remove { at: at("1") }]);
+    assert_eq!(commands_of(&p, "(removal: { node: plain, at: [{ place: 0 }, { key: 1 }] }).changes"), [Command::Removal { at: at("1") }]);
     assert_eq!(commands_of(&p, "(removal: { node: fading, at: [{ place: 0 }, { key: 2 }] }).changes"), [Command::FadeOut { at: at("2"), ms: 200 }]);
     assert_eq!(
         commands_of(&p, "(removal: { node: styled, at: [{ place: 0 }, { key: 3 }] }).changes"),
-        [Command::AddClass { at: at("3"), name: "leaving".into() }, Command::RemoveAfter { at: at("3"), ms: 300 }]
+        [Command::ClassAddition { at: at("3"), name: "leaving".into() }, Command::DelayedRemoval { at: at("3"), ms: 300 }]
     );
     // `Diff` reads it too
     assert_eq!(
         commands_of(&p, "(Diff: { from: ul: { body: [plain, fading, styled] }, to: ul: { body: [plain] } }).changes"),
         [
             Command::FadeOut { at: at("2"), ms: 200 },
-            Command::AddClass { at: at("3"), name: "leaving".into() },
-            Command::RemoveAfter { at: at("3"), ms: 300 },
+            Command::ClassAddition { at: at("3"), name: "leaving".into() },
+            Command::DelayedRemoval { at: at("3"), ms: 300 },
         ]
     );
     // it is not an attribute: the element is written as it would be without it
@@ -196,11 +196,11 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn an_on_removed_that_is_not_a_command_does_not_build() {
-        for wrong in ["li: { on_removed: 3, body: \"x\" }", "li: { on_removed: [Remove, \"no\"], body: \"x\" }"] {
+        for wrong in ["li: { on_removed: 3, body: \"x\" }", "li: { on_removed: [Removal, \"no\"], body: \"x\" }"] {
             let r = graph_compiler::Source::text(&format!("{HTML}\nasked: ({wrong}).html;")).evaluate();
             assert!(r.is_err(), "`{wrong}` builds");
         }
-        for right in ["li: { on_removed: Remove, body: \"x\" }", "li: { on_removed: [AddClass: { name: \"x\" }, RemoveAfter: { ms: 1 }] }", "img: { on_removed: FadeOut: { ms: 5 } }"] {
+        for right in ["li: { on_removed: Removal, body: \"x\" }", "li: { on_removed: [ClassAddition: { name: \"x\" }, DelayedRemoval: { ms: 1 }] }", "img: { on_removed: FadeOut: { ms: 5 } }"] {
             let r = graph_compiler::Source::text(&format!("{HTML}\nasked: ({right}).html;")).evaluate();
             assert!(r.is_ok(), "`{right}` does not build: {:?}", r.err().map(|e| e.to_string()));
         }
@@ -377,23 +377,23 @@ fn the_book_page_on_changing_the_page_in_place_is_what_the_library_does() {
     let p = program(&blocks[1..].join("\n"));
     let at = |steps: &[Step]| steps.to_vec();
     let shown = |name: &str| commands_of(&p, name);
-    assert_eq!(shown("first"), [Command::Insert { at: at(&[Place(0)]), html: "<p>Hi</p>".into() }]);
-    assert_eq!(shown("clicked"), [Command::SetText { at: at(&[Place(0), Place(0)]), text: "Clicked 2".into() }]);
+    assert_eq!(shown("first"), [Command::Insertion { at: at(&[Place(0)]), html: "<p>Hi</p>".into() }]);
+    assert_eq!(shown("clicked"), [Command::TextChange { at: at(&[Place(0), Place(0)]), text: "Clicked 2".into() }]);
     assert_eq!(
         shown("reordered"),
         [
             Command::Move { at: at(&[Place(0), Key("2".into())]), place: 0 },
-            Command::SetText { at: at(&[Place(0), Key("1".into()), Place(0)]), text: "A".into() },
+            Command::TextChange { at: at(&[Place(0), Key("1".into()), Place(0)]), text: "A".into() },
         ]
     );
-    assert_eq!(shown("count_text"), [Command::SetText { at: at(&[Place(0), Place(0)]), text: "Clicked 2".into() }]);
-    assert_eq!(shown("ticked"), [Command::SetAttribute { at: at(&[Place(0)]), name: "checked".into(), value: Value::On }]);
+    assert_eq!(shown("count_text"), [Command::TextChange { at: at(&[Place(0), Place(0)]), text: "Clicked 2".into() }]);
+    assert_eq!(shown("ticked"), [Command::AttributeChange { at: at(&[Place(0)]), name: "checked".into(), value: Value::On }]);
     assert_eq!(
         shown("rows_changed"),
         [
-            Command::Remove { at: at(&[Place(0), Key("1".into())]) },
+            Command::Removal { at: at(&[Place(0), Key("1".into())]) },
             Command::Move { at: at(&[Place(0), Key("3".into())]), place: 0 },
-            Command::Insert { at: at(&[Place(0), Place(2)]), html: r#"<li data-key="4">jam</li>"#.into() },
+            Command::Insertion { at: at(&[Place(0), Place(2)]), html: r#"<li data-key="4">jam</li>"#.into() },
         ]
     );
     assert_eq!(p.show("what_changed").unwrap(), r#"[["e"], ["b"], ["d"]]"#);
@@ -401,8 +401,8 @@ fn the_book_page_on_changing_the_page_in_place_is_what_the_library_does() {
         shown("leaving"),
         [
             Command::FadeOut { at: at(&[Place(0), Key("2".into())]), ms: 200 },
-            Command::AddClass { at: at(&[Place(0), Key("3".into())]), name: "fading".into() },
-            Command::RemoveAfter { at: at(&[Place(0), Key("3".into())]), ms: 200 },
+            Command::ClassAddition { at: at(&[Place(0), Key("3".into())]), name: "fading".into() },
+            Command::DelayedRemoval { at: at(&[Place(0), Key("3".into())]), ms: 200 },
         ]
     );
 }

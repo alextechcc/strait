@@ -167,11 +167,11 @@ summed: EventHandler: {
 };
 ```
 
-- **`quiet`** needs the clock. For each event the handler sends the clock an
-  `After: { ms }`, which asks for one `Tick` that many milliseconds later; a new `After` from
-  the same sender replaces the one waiting, so the `Tick` that comes answers the newest event,
-  and the handler takes its step with it. Typing `a`, `ap`, `app` quickly sends one `Query`
-  for `"app"`.
+- **`quiet`** needs the clock. For each event the handler sends the clock a
+  `TickRequest: { ms }`, which asks for one `Tick` that many milliseconds later; a new
+  `TickRequest` from the same sender replaces the one waiting, so the `Tick` that comes
+  answers the newest event, and the handler takes its step with it. Typing `a`, `ap`, `app`
+  quickly sends one `Query` for `"app"`.
 - **`at_most`** reads each event's own time, its field `time_ms` (milliseconds): an event
   passes when that many milliseconds have gone by since the newest one that passed, and the
   first passes. A browser's events carry `time_ms` when their kind has one nothing gives; an
@@ -181,11 +181,11 @@ summed: EventHandler: {
 
 One rate a handler. `steps` is what it steps over: `received`, or what its rate leaves of it.
 Each rate is library code of its own, which any program can use on any list:
-`(Debounce: { list, ms }).settled`, `(Throttle: { list, ms }).passed`,
-`(Batch: { list, size }).groups`.
+`(Debounced: { list, ms }).settled`, `(Throttled: { list, ms }).passed`,
+`(Batched: { list, size }).groups`.
 
 ```graph
-check_batch: (Batch: { list: [5, 4, 3, 2, 1], size: 2 }).groups;
+check_batch: (Batched: { list: [5, 4, 3, 2, 1], size: 2 }).groups;
 check_batch: [[4, 3], [2, 1]];
 ```
 

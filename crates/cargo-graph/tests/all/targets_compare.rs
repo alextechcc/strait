@@ -1005,7 +1005,7 @@ fn ev_router_against_its_target() {
 
 #[test]
 fn ev_search_against_its_target() {
-    // rates on `EventHandler`: `quiet` the newest event waiting and an `After`, the clock's
+    // rates on `EventHandler`: `quiet` the newest event waiting and a `TickRequest`, the clock's
     // `Tick` into the handler; `at_most` the time of the newest that passed; `in_groups_of` a
     // fixed buffer
     check_events(
@@ -1016,7 +1016,7 @@ fn ev_search_against_its_target() {
             "follow_last: Option<i64>,",
             "batched: [Reading; IN_GROUPS_OF],",
             "const IN_GROUPS_OF: usize = 3;",
-            "out.after(After { ms: QUIET });",
+            "out.tick_request(TickRequest { ms: QUIET });",
             "Search(Tick),",
             "if let Some(",
             ".take() {",

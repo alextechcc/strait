@@ -1,4 +1,4 @@
-//! Structs narrowed by the prelude's `Only` (book: Structs, "Saying a struct has no other
+//! Structs narrowed by the prelude's `Closed` (book: Structs, "Saying a struct has no other
 //! fields") in the Rust `graph!` writes: a plain Rust struct, a choice of two such structs a
 //! plain `enum` with no field to tell them apart, and the same answers as the evaluator.
 
@@ -15,11 +15,11 @@ fn expand(src: &str) -> String {
 }
 
 const SHAPES: &str = "
-    Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+    Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
     norm: { p: Point, n: p.x * p.x + p.y * p.y };
     total: { ps: [Point; _], n: [p.x + p.y for p in ps].sum };
-    Circle: (Only: { of: { r: Int32 } }).value;
-    Square: (Only: { of: { side: Int32 } }).value;
+    Circle: (Closed: { of: { r: Int32 } }).value;
+    Square: (Closed: { of: { side: Int32 } }).value;
     area: { shape: Circle | Square, value: match shape {
         c: Circle => c.r * c.r * 3,
         s: Square => s.side * s.side,
@@ -28,11 +28,11 @@ const SHAPES: &str = "
 
 mod shapes {
     graph::graph! {
-        Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+        Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
         norm: { p: Point, n: p.x * p.x + p.y * p.y };
         total: { ps: [Point; _], n: [p.x + p.y for p in ps].sum };
-        Circle: (Only: { of: { r: Int32 } }).value;
-        Square: (Only: { of: { side: Int32 } }).value;
+        Circle: (Closed: { of: { r: Int32 } }).value;
+        Square: (Closed: { of: { side: Int32 } }).value;
         area: { shape: Circle | Square, value: match shape {
             c: Circle => c.r * c.r * 3,
             s: Square => s.side * s.side,
@@ -44,7 +44,7 @@ mod shapes {
 }
 
 #[test]
-fn a_struct_narrowed_by_only_is_a_plain_rust_struct() {
+fn a_struct_narrowed_by_closed_is_a_plain_rust_struct() {
     let code = expand(&format!("{SHAPES} norm.build.visible: true; area.build.visible: true;"));
     assert!(code.contains("pub struct Point { pub x : i32 , pub y : i32 , }"), "{code}");
     // the two shapes have no field in common and need none: an enum of the two structs
@@ -52,7 +52,7 @@ fn a_struct_narrowed_by_only_is_a_plain_rust_struct() {
     assert!(code.contains("pub struct Square { pub side : i32 , }"), "{code}");
     assert!(code.contains("(Circle) ,") && code.contains("(Square) ,"), "{code}");
     // nothing of the rule is left in Rust
-    assert!(!code.contains("Only") && !code.contains("never"), "{code}");
+    assert!(!code.contains("Closed") && !code.contains("never"), "{code}");
 }
 
 #[test]
@@ -78,18 +78,18 @@ fn the_evaluator_and_rust_agree() {
 mod badge {
     graph::graph! {
         include "../graph-html/html.graph";
-        Badge: (Only: { of: Component: { label: Str, view: span: { class: "badge", body: label } } }).value;
+        Badge: (Closed: { of: Component: { label: Str, view: span: { class: "badge", body: label } } }).value;
         card: { label: Str, page: (div: { body: [Badge: { label }] }).html };
         card.build.visible: true;
     }
 }
 
 #[test]
-fn a_component_narrowed_by_only_writes_what_the_evaluator_writes() {
+fn a_component_narrowed_by_closed_writes_what_the_evaluator_writes() {
     let html = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-html/html.graph");
     let src = format!(
         "include {html:?};\n\
-         Badge: (Only: {{ of: Component: {{ label: Str, view: span: {{ class: \"badge\", body: label }} }} }}).value;\n\
+         Badge: (Closed: {{ of: Component: {{ label: Str, view: span: {{ class: \"badge\", body: label }} }} }}).value;\n\
          card: {{ label: Str, page: (div: {{ body: [Badge: {{ label }}] }}).html }};\n\
          v: (card: {{ label: \"a<b\" }}).page;"
     );

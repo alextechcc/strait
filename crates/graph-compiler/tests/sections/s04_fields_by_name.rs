@@ -117,7 +117,7 @@ fn get_is_the_read_that_answers_missing() {
 
 #[test]
 fn only_and_open_structs_are_read_the_same_way() {
-    let only = "P: (Only: { of: { x: Int32, y: Int32 } }).value;\np: P: { x: 1, y: 2 };\n";
+    let only = "P: (Closed: { of: { x: Int32, y: Int32 } }).value;\np: P: { x: 1, y: 2 };\n";
     assert_eq!(type_of(&format!("{only}f: {{ k: \"x\" | \"y\", v: p[k] }};\nw: f.v;"), "w"), "1 | 2");
     does_not_build(&format!("{only}f: {{ k: \"x\" | \"q\", v: p[k] }};\nw: f.v;"));
     // the open one: a value has the fields it is known to have
@@ -135,7 +135,7 @@ fn a_maps_known_names_are_read_by_name() {
 }
 
 #[test]
-fn a_name_not_known_in_a_map_from_rust_is_read_with_get() {
+fn a_name_in_str_of_a_map_from_rust_is_read_with_get() {
     let src = "Prices: { k: Int32 for k in Str };\nf: { prices: Prices, at: Str, v: prices[at] };\nw: f.v;";
     let e = source(src).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-NO-FIELD", "{e}");

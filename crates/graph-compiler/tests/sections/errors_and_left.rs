@@ -343,7 +343,7 @@ fn errors_of_the_notation() {
             "f: { x: Int32, value: x + 1 }; y: (f: { z: 3 }).value;",
             "y"
         ),
-        "ERR E-NOT-KNOWN"
+        "ERR E-MANY-VALUES"
     );
     // a condition among the fields holds for every value
     assert_eq!(
@@ -458,7 +458,7 @@ fn shows_given(src: &str, name: &str, given: &str, field: &str) -> String {
 }
 
 #[test]
-fn a_value_not_known_is_one_value_not_its_set() {
+fn a_field_nobody_narrows_is_its_set_and_given_one_value_is_that_value() {
     // `x: b` asks whether `a` is in what `b` holds: nobody narrows them, so they are their
     // sets, and `Int8` is inside `Int32` (OPEN_QUESTIONS 95); given values, the values
     let src = "k: { a: Int8, b: Int32, v: match a { x: b => 1, _ => 2 } };\n";
@@ -509,7 +509,7 @@ fn the_default_arm_of_a_whole_number_after_a_fractional_bound() {
 }
 
 #[test]
-fn an_exact_number_and_a_float_not_known_are_compared_as_the_program_runs() {
+fn an_int64_and_an_f64_given_while_running_are_compared_as_the_program_runs() {
     let src = "g: { a: Int64, f: F64, e: a == f };\n";
     assert_eq!(type_of(src, "g.e"), "true | false");
     assert_eq!(

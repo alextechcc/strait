@@ -47,8 +47,8 @@ pub const NOTATION: [&str; 10] = [
 pub struct Bounds {
     /// Whether the bounds apply (`false`: `{:#?}`, everything).
     pub bounded: bool,
-    /// Whether a value not known is an error (`E-NOT-KNOWN`) rather than written as its set:
-    /// the REPL asks so, to answer such a value its own way.
+    /// Whether a value that is a set of many values is an error (`E-MANY-VALUES`) rather than
+    /// written as its set: the REPL asks so, to answer such a value its own way.
     pub known: bool,
 }
 
@@ -270,7 +270,7 @@ impl Ev {
         self.view_open_bounded(&mut a, root, b, span)?;
         if b.known {
             if let Some(m) = a.unknown(root) {
-                return err("E-NOT-KNOWN", span, m);
+                return err("E-MANY-VALUES", span, m);
             }
         }
         Ok(a.text(root))
@@ -813,9 +813,9 @@ impl Ev {
                         }
                         _ if b.known => {
                             return err(
-                                "E-NOT-KNOWN",
+                                "E-MANY-VALUES",
                                 sp,
-                                "whether this struct's condition holds is not known when compiling",
+                                "whether this struct's condition holds depends on what arrives while the program runs",
                             )
                         }
                         _ => {}

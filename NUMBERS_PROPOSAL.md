@@ -315,7 +315,7 @@ root; one that never writes `sqrt` or `roots` never leaves the rationals.
 
 **Ordering.** `cmp` of two real algebraic numbers is `Less`, `Same` or `Greater`; of a
 number that is not real with anything but itself, `Unordered`. `Number` stays a
-`PartialOrd`, and `RealAlgebraic` and `Rational` are `TotalOrder`s (question 73's families).
+`Comparable`, and `RealAlgebraic` and `Rational` are `TotalOrder`s (question 73's families).
 
 ### 1.8 π, e, `sin`: why the computable reals cannot be a set here
 
@@ -691,8 +691,8 @@ be built. Why not A: it is the disagreement being removed.
   `Infinity`, `MinusInfinity` (`NotANumber` is reused), the literal makers `f64` and `f32`,
   `C64`, `Interval`, `F64Interval`, `pi`, `e` and the operations of 1.8.
 - `Numeric` removed. `number_operators`' arms read `[x: Number, y: Number]`. The families:
-  `Add: Number | { add: Operator }` and the others (an `F64` is in them through its fields);
-  `PartialEq: Number | Str | Bool | Id | List | { eq: Operator }`.
+  `Addable: Number | { add: Operator }` and the others (an `F64` is in them through its
+  fields); `Equatable: Number | Str | Bool | Id | List | { eq: Operator }`.
 - The number fields `float` and `float32` become `f64` and `f32`; a text's `float` becomes
   `f64` (and `number` for the exact reading).
 - `export Float32 = f32; export Float64 = f64;` become `export F32 = f32; export F64 = f64;`

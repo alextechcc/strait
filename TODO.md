@@ -188,12 +188,12 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
 
 ## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
 
-- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,
-  `Throttle`, `Batch`; `After`/`Tick` in the clock's library; the hosts (`cargo graph run`,
-  the web page and Events pane) carry out `After`; browser events carry `time_ms`; the
+- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounced`,
+  `Throttled`, `Batched`; `TickRequest`/`Tick` in the clock's library; the hosts (`cargo graph run`,
+  the web page and Events pane) carry out `TickRequest`; browser events carry `time_ms`; the
   generator lowers the three to plain state (target `events/search.rs`); the book's
   "Sending" page, `examples/events/08_rate`, DESIGN_EVENTS ("Rates"). IMPLEMENTATION_LOG.
-- Left: `Throttle.passed` walks its fold's `history` (each step reads every earlier one
+- Left: `Throttled.passed` walks its fold's `history` (each step reads every earlier one
   again in the evaluator: fine for examples, slow for long runs; the cost work on ev2-fix);
   the explainer page (the published artifact) is not updated.
 
@@ -239,7 +239,7 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - ~~**A `Recurrence` field worked out from `history[1]`, read where its steps are not known,
   overflows the stack**~~ Fixed (branch `ev2-series`, IMPLEMENTATION_LOG "A Recurrence read before
   its steps"): the three repros build and run, `x: front_door.state == Open` waits while
-  compiling (`E-NOT-KNOWN`) and is `true`/`false` while running, and
+  compiling (`E-MANY-VALUES`) and is `true`/`false` while running, and
   `crates/graph/examples/state/counter.graph` (a `Recurrence` on a page) builds and updates. How
   the set of such a field is found is OPEN_QUESTIONS 120. Left to the examples work:
   `examples/events/03_series` can show the doors' states on its page directly; the tour's step
@@ -268,8 +268,8 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   `at_most: 50` (throttle: at most one per that many ms, by the events' own times; leading edge),
   `in_groups_of: 10` (batch: send once per N events, `events` the group inside `send`).
 - The same as library list pieces over `Recurrence` and the clock, which the fields use:
-  `Debounce: { list, ms }.settled`, `Throttle: { list, ms }.passed`, `Batch: { list, size }.groups`.
-- Debounce needs the clock: a one-shot `After: { id, ms }` in the clock's library (a new `After` from
+  `Debounced: { list, ms }.settled`, `Throttled: { list, ms }.passed`, `Batched: { list, size }.groups`.
+- `Debounced` needs the clock: a one-shot `TickRequest: { id, ms }` in the clock's library (a new `TickRequest` from
   the same sender replaces the old), answered by a `Tick`; hosts (cargo graph run, the web REPL,
   the page host) and the generator support it.
 - Build and test in full; update DESIGN_EVENTS.md, the book's events chapter, examples (a debounced
@@ -542,10 +542,22 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   `E-NOT-LIST`.
 - A set used as the pattern for a walked name (`for (topics): list in events`) is not built.
 
-- **Rename library sets so each completes "x is …"** (designer, 2026-11-28; the book's Style
-  page, "Names of sets"). Rename in the library, the evaluator and generator where a name is
-  read, the runtime JS (`graph-patch.js`, `live.js`) where a command's name crosses, the
-  book, the examples and notebooks (`cargo graph program`), OPEN_QUESTIONS and DESIGN_*:
+- **Rename library sets so each completes "x is …"** — done on branch `renames` (2026-11-28,
+  IMPLEMENTATION_LOG "The rename pass"), but for the files' `Read`/`Write`: they are not in
+  the library. Each program that reads a file writes `Read: { id, path: Str }` (and
+  `ReadCompleted`, `ReadFailed`) itself, and the hosts (`cargo graph run`'s `run.rs`, the
+  notebook's `live.rs`, `graph/examples/state.rs`) answer a sent `Read` for `files` by its
+  spelling. When the files' kinds move into `events.graph`, name them `FileRead`/`FileWrite`
+  there and in the hosts. `PartialEq` and the struct case merged as
+  `Equatable: Number | Str | Bool | Id | List | { eq: Operator }`; `EqualByFields` no longer
+  narrows it (a list is a struct, `Cons`/`Empty`, so `Equatable: { eq: … }` kept list
+  alternatives: `P: EqualByFields: { a: Int32 }` then failed with `E-NAME` in `data`), and
+  its `eq` answering a Bool is not asked
+  (`{ value: match … { … => x == y, _ => never } } is { value: Bool }` is undecided, below).
+  The table, kept for the record (the designer, 2026-11-28; the book's Style page, "Names of
+  sets"). Rename in the library, the evaluator and generator where a name is read, the
+  runtime JS (`graph-patch.js`, `live.js`) where a command's name crosses, the book, the
+  examples and notebooks (`cargo graph program`), OPEN_QUESTIONS and DESIGN_*:
 
   | Now | New | Why |
   |---|---|---|
@@ -567,11 +579,50 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   `KeyDown`). Sets added later follow the same rule.
 
 - **Say "not known" nowhere** (designer, 2026-11-28; CLAUDE.md "Everything boils down to
-  sets"). The book has about 25 uses of "not known" in 16 pages, plus test names such as
-  `a_value_not_known_is_in_a_union_its_set_lies_in`: reword each in terms of the set the value
-  is in ("a text in `Str`", "a number in `Int32`"). Do it with the rename pass, and check the
-  evaluator for places that widen a value to its whole kind where more of its set is known
-  (templates' constant parts first: `f"{points} points"` is never empty).
+  sets"). Done on branch `renames`: the book, test names, `E-NOT-KNOWN` → `E-MANY-VALUES`,
+  `E-NO-FIELD`'s message, and a text step on a few texts (IMPLEMENTATION_LOG "The rename
+  pass"). Left:
+  - The evaluator's not-built messages say "… not known when compiling" (about 45, in
+    `lists.rs`, `library.rs`, `forc.rs`, `residual.rs`, `ops.rs`, `maps.rs`, `named.rs`,
+    `events.rs`, the generator's `events.rs`; `E-EVENTS-UNKNOWN` "an event holds a value not
+    known yet"); say the set instead ("walking a list in `[Str; _]` given while running").
+    Left alone here because `text-speed` was changing the evaluator's text code. Test
+    comments and `#[ignore = …]` reasons say it too (`grep -rn "not known" crates/*/tests`).
+  - The evaluator's own names: `V::Res` is documented "a value not known when compiling",
+    `index_unknown`, `not_known_to_name`, `opfields::Kind::Unknown`, view's `unknown`, the
+    REPL's "the steps the value follows from what is not known yet".
+  - **Widenings** (each reproduced in `crates/graph-compiler/tests/sections`, `type_of`):
+    - `{ eq: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x ==
+      y, _ => never } } } is { eq: { left: _, right: _, value: Bool } }` is undecided (in the
+      REPL `number_operators is { eq: { left: _, right: _, value: Bool } }` comes back as
+      itself, `number_operators.eq.value is Bool` is `E-NEVER` "may have no value"): a value
+      that is `Bool` or `never` is in `Bool`. Why `Equatable`'s struct case is `{ eq:
+      Operator }`, not `value: Bool`.
+    - A residual struct tested against a struct pattern at run time (`sets.rs`, the `Struct`
+      and `Rec` and `List` arms of the run-time fit, about line 1380): each field is
+      `V::Res(sub, Any)`, though the value's set `vs` says the field's set; so a test its set
+      already decides is left to run time.
+    - Text steps on a set that is not a few texts: `upper` of a text in `r"[a-z]+"` is in all of
+      `Str` (it is in `r"[A-Z]+"`), `trim` of `r" ?[a-z]+"` likewise (`res_scalar_field`,
+      `res_text`). A few texts (`"ab" | "cd"`) are fixed (`text_step_set`).
+    - `len` of a text whose set bounds its length: `f"<{s}>".len` with `s: Str` is
+      `Int: >= 0` (it is at least 2: the template's constant parts), `(Str: != "").len` is
+      `Int: >= 0` (at least 1), `("ab" | "abc").len` likewise (`res_scalar_field`'s `len` arm
+      gives every length a `String` holds).
+    - A list of a map's names walks as `[r"[A-Z]{3}"; _]` already (checked; `maps.rs`'s
+      `V::Res(ps[0], Any)` for the key inside the template is not what is seen).
+- **`tests/browser/events.mjs` fails at its first check** ("the page on events is shown in the
+  Application tab", then a 30 s wait for `#count`), on book-implementation-wip (71dfbdb6) as on
+  `renames`: its notebook program is on the earlier design (`Counter: Component: { steps:
+  [Clicked; _], … }`, no `EventHandler`), so no page is found to show. Move it to the
+  `EventHandler` design (as `examples/events/06_rows`), then check its `TextChange` and
+  `Insertion` counts.
+- **The generator reads library names by their spelling** (CLAUDE.md, "no rule of the core
+  may depend on how a name is spelt"): `events.rs` lowers `quiet` by `kind_of.get("TickRequest")`
+  and finds `Tick`, `Changed`, `RunDone`, `Start` the same way, reads the fields `quiet`,
+  `at_most`, `in_groups_of` by name (`rate_of`), and lists library sets in `LIB_SETS`. The
+  rate lowering is a native lowering of `Debounced`/`Throttled`/`Batched`; it should be the
+  written definitions lowered, or the names found from the definitions the program reaches.
 
 - ~~**The hover card's running-program test**~~ (done on branch `ev-none`):
   `graph-web inspect::a_running_event_program_now` runs on `ev-thermostat` (07), with

@@ -12,9 +12,9 @@ How a name Rust sees looks in Rust is the compiler's choice, unless you choose i
 | an exact number beside an `F64`, known when compiling (`x * 0.2`) | the `f64` nearest it, a constant (`x * 0.2`) |
 | `0..=255`; `1..=31` | `u8`; an integer that holds the range, tested against its two ends when Rust gives it |
 | a known exact number that is not whole, such as `1 / 3` | a constant `Ratio<i32>`, `Ratio<i64>` or `Ratio<i128>` (the narrowest that holds it) |
-| an exact number not known yet whose numerator and denominator the compiler can bound, such as `n / 4` or `cents / people` for `Int32`s | a `Ratio` of the narrowest integers that hold every step of the work |
+| an exact number that arrives while the program runs, whose numerator and denominator the compiler can bound, such as `n / 4` or `cents / people` for `Int32`s | a `Ratio` of the narrowest integers that hold every step of the work |
 | `Rational`, and an exact number made from one, which nothing bounds | `BigRational` |
-| a struct | a struct of the fields that are given and not known to one value |
+| a struct | a struct of the fields that are given and are sets of more than one value |
 | `[T; _]`, and a list of any length | `Vec<T>` |
 | `[T; <= 64]`, `[T; >= 1]` | `Vec<T>`, its length tested when Rust gives it |
 | `[T; 3]`, and a list of known length whose members have one Rust type | `[T; 3]` (a constant when known) |

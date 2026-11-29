@@ -36,7 +36,7 @@ br:   VoidElement: { element: "br" };
   it is put. An `Html` is put in as it is, so nothing is escaped twice.
 - **`key` says which element this is** among its neighbours when the page changes ([Changing the page in place](changing-the-page-in-place.md)).
   It is not written out, and neither is `on_removed`, what the element is sent when it
-  leaves the page (`Remove` when it has none).
+  leaves the page (`Removal` when it has none).
 
 ## Every element is `Html`
 

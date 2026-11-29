@@ -685,7 +685,7 @@ impl Ev {
     }
 
     /// A field given to a struct whose rule says there is no member of its name (what the
-    /// rule says of it is `never`, as `Only`'s does of every name but its own): the error
+    /// rule says of it is `never`, as `Closed`'s does of every name but its own): the error
     /// names the field where it is given, the definition of the program that holds the rule,
     /// the fields the struct may have, and the nearest of them.
     fn no_such_member_error(

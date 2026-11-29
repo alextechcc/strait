@@ -10,8 +10,8 @@
 //!   answered with `ReadCompleted: { request, contents }` or `ReadFailed: { request, error }`
 //!   (the program's own kinds of those names);
 //! - a `StartTimer` (to `clock`) is kept until a `StopTimer` from the same sender, and an
-//!   `After` until it is answered or another `After` from the same sender replaces it;
-//!   `:tick` answers each timer kept, and each `After` waiting (once), with a `Tick` (the
+//!   `TickRequest` until it is answered or another `TickRequest` from the same sender replaces it;
+//!   `:tick` answers each timer kept, and each `TickRequest` waiting (once), with a `Tick` (the
 //!   terminal's clock moves only when told);
 //! - anything else (a `Patch` for `browser`, a `Reply` to a client) is printed only.
 //!
@@ -28,10 +28,10 @@ each line is an event handed in, as the program writes it: `OnClick: { to: panel
   :log            every event so far, oldest first, with who sent it
   :show <expr>    a value now (`counter.count`)
   :tick           a `Tick` to every timer started (`StartTimer` to `clock`) and every
-                  `After` waiting (once: it is forgotten)
+                  `TickRequest` waiting (once: it is forgotten)
   :help           this";
 
-/// What the host keeps: the timers running and the `After`s waiting, by who asked.
+/// What the host keeps: the timers running and the `TickRequest`s waiting, by who asked.
 struct Host {
     app: App,
     dir: Option<PathBuf>,
@@ -125,7 +125,7 @@ impl Host {
                     self.timers.push(s.clone());
                     None
                 }
-                ("After", "clock") => {
+                ("TickRequest", "clock") => {
                     self.afters.retain(|t| t.from != s.from);
                     self.afters.push(s.clone());
                     None

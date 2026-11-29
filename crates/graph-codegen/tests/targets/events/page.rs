@@ -25,8 +25,8 @@
 //!   `Outputs`. `graph_html::serve_with(App::new(), addr, pager)` is the whole `main`.
 //! - **The page, as before**: a browser that connects is handed into `connected` and sent the
 //!   page as it is now, alone; each element that can change is at a `const` path, its command
-//!   sent in the arm that changes it; rows are `Insert`ed at the end and `Remove`d by key; a
-//!   row's `checked` is a `SetAttribute`. An element that hears is written with its path
+//!   sent in the arm that changes it; rows are put in with an `Insertion` at the end and taken
+//!   out with a `Removal` by key; a row's `checked` is an `AttributeChange`. An element that hears is written with its path
 //!   (`data-at`), which is how the page script names it.
 //! - **`Changed: { of: counter.count >= 10 }`** is compared in the one arm that changes the
 //!   count, as in `alarm.rs`.
@@ -167,7 +167,7 @@ impl App {
             In::CounterPlus(_) => {
                 let was = self.counter_count;
                 self.counter_count += 1;
-                browser(&[], Command::SetText { at: COUNTER_TEXT.to_vec(), text: self.counter_count.to_string() });
+                browser(&[], Command::TextChange { at: COUNTER_TEXT.to_vec(), text: self.counter_count.to_string() });
                 // `ten` hears `counter.count >= 10`'s change
                 let (ten_was, ten) = (was >= TEN, self.counter_count >= TEN);
                 if ten && !ten_was {
@@ -180,22 +180,22 @@ impl App {
                 // the newest key is the last: it goes in after every row there
                 let mut at = TODOS_UL.to_vec();
                 at.push(At::Place(self.todos_rows.len() as u32 - 1));
-                browser(&[], Command::Insert { at, html });
+                browser(&[], Command::Insertion { at, html });
             }
             In::TitleBox(_) => {}
             In::TodosRowsDoneBox(k, _) => {
                 if let Some(row) = self.todos_rows.get_mut(&k) {
                     row.done = !row.done;
                     let value = if row.done { Value::On } else { Value::Off };
-                    browser(&[], Command::SetAttribute { at: row_at(k, &[At::Place(0)]), name: "checked".into(), value });
+                    browser(&[], Command::AttributeChange { at: row_at(k, &[At::Place(0)]), name: "checked".into(), value });
                 }
             }
             In::TodosRowsRemove(k, _) => {
                 if self.todos_rows.remove(&k).is_some() {
-                    browser(&[], Command::Remove { at: row_at(k, &[]) });
+                    browser(&[], Command::Removal { at: row_at(k, &[]) });
                 }
             }
-            In::Connected(_) => browser(&[], Command::Insert { at: PAGE.to_vec(), html: self.page_html() }),
+            In::Connected(_) => browser(&[], Command::Insertion { at: PAGE.to_vec(), html: self.page_html() }),
         }
     }
 
@@ -282,13 +282,13 @@ mod scenarios {
         let mut app = App::new();
         let (cs, _) = sent(&mut app, &[CONNECTED], BrowserEvent::Connected(Connected {}));
         let first = "<div><button data-at=\"counter.plus\">0</button><input data-at=\"title_box\"><ul></ul></div>";
-        assert_eq!(cs, [Command::Insert { at: PAGE.to_vec(), html: first.into() }]);
+        assert_eq!(cs, [Command::Insertion { at: PAGE.to_vec(), html: first.into() }]);
         sent(&mut app, &[COUNTER, PLUS], click());
         sent(&mut app, &[TITLE_BOX], enter("a<b"));
         sent(&mut app, &[TODOS, ROWS, Step::Key(2), DONE_BOX], BrowserEvent::Change(Change::default()));
         let (cs, _) = sent(&mut app, &[CONNECTED], BrowserEvent::Connected(Connected {}));
         let now = "<div><button data-at=\"counter.plus\">1</button><input data-at=\"title_box\"><ul><li data-key=\"2\"><input type=\"checkbox\" data-at=\"todos.rows.2.done_box\" checked>a&lt;b<button data-at=\"todos.rows.2.remove\">×</button></li></ul></div>";
-        assert_eq!(cs, [Command::Insert { at: PAGE.to_vec(), html: now.into() }]);
+        assert_eq!(cs, [Command::Insertion { at: PAGE.to_vec(), html: now.into() }]);
     }
 
     /// Each element's event sends the command of the part it changed; the tenth click pages
@@ -298,21 +298,21 @@ mod scenarios {
         let mut app = App::new();
         for n in 1..=11 {
             let (cs, out) = sent(&mut app, &[COUNTER, PLUS], click());
-            assert_eq!(cs, [Command::SetText { at: COUNTER_TEXT.to_vec(), text: n.to_string() }]);
+            assert_eq!(cs, [Command::TextChange { at: COUNTER_TEXT.to_vec(), text: n.to_string() }]);
             assert_eq!(out, if n == 10 { vec![Out::Milestone(Milestone { count: 10 })] } else { vec![] });
         }
         // place 11: eleven clicks before it
         let (cs, _) = sent(&mut app, &[TITLE_BOX], enter("milk"));
         let milk = "<li data-key=\"11\"><input type=\"checkbox\" data-at=\"todos.rows.11.done_box\">milk<button data-at=\"todos.rows.11.remove\">×</button></li>";
-        assert_eq!(cs, [Command::Insert { at: [TODOS_UL.as_slice(), &[At::Place(0)]].concat(), html: milk.into() }]);
+        assert_eq!(cs, [Command::Insertion { at: [TODOS_UL.as_slice(), &[At::Place(0)]].concat(), html: milk.into() }]);
         // another key is heard by nobody
         let escape = BrowserEvent::KeyDown(KeyDown { key: "Escape".into(), ..KeyDown::default() });
         assert_eq!(sent(&mut app, &[TITLE_BOX], escape).0, []);
         let done_box = [TODOS, ROWS, Step::Key(11), DONE_BOX];
-        let checked = |value| Command::SetAttribute { at: row_at(11, &[At::Place(0)]), name: "checked".into(), value };
+        let checked = |value| Command::AttributeChange { at: row_at(11, &[At::Place(0)]), name: "checked".into(), value };
         assert_eq!(sent(&mut app, &done_box, BrowserEvent::Change(Change::default())).0, [checked(Value::On)]);
         assert_eq!(sent(&mut app, &done_box, BrowserEvent::Change(Change::default())).0, [checked(Value::Off)]);
-        assert_eq!(sent(&mut app, &[TODOS, ROWS, Step::Key(11), REMOVE], click()).0, [Command::Remove { at: row_at(11, &[]) }]);
+        assert_eq!(sent(&mut app, &[TODOS, ROWS, Step::Key(11), REMOVE], click()).0, [Command::Removal { at: row_at(11, &[]) }]);
         // gone: nobody takes it, and nothing changes
         assert_eq!(sent(&mut app, &done_box, BrowserEvent::Change(Change::default())).0, []);
         assert!(app.todos_rows.is_empty());

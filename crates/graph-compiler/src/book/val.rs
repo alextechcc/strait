@@ -55,7 +55,7 @@ pub enum V {
     /// A list worked out a member at a time (section 8: a list that reads itself by
     /// position), seen from the given position on.
     Gen(Rc<Gen>, usize),
-    /// A set of lists made by walking a set of lists (section 7, "Lists not known yet"):
+    /// A set of lists made by walking a set of lists (section 7, "Walking a set of lists"):
     /// every list as long as one in `source`, each member in `member`.
     ListSet(Rc<ListSetV>),
     /// `r"…"`: the texts a regex matches, the whole text (section 2).

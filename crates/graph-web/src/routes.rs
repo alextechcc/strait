@@ -719,7 +719,7 @@ impl App {
                 // the notebook showed for it when it ran, its set as written.
                 for r in v["results"].as_array_mut().into_iter().flatten() {
                     let no_value = r["error"] == true
-                        && r["output"].as_str().is_some_and(|o| o.starts_with("error E-NOT-KNOWN"));
+                        && r["output"].as_str().is_some_and(|o| o.starts_with("error E-MANY-VALUES"));
                     let shown = r["id"].as_str().and_then(|id| s.outputs.get(id));
                     // a page on events shows what its events made it, not the values given
                     let page = r["id"].as_str().and_then(|id| lock(&s.live).pages.get(id).map(|l| (l["html"].clone(), l["log"].clone())));

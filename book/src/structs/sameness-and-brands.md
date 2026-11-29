@@ -40,9 +40,9 @@ clicked: OnClick: { target: "panel" };  // { id: OnClick, target: "panel" }
 said:    (word: { e: clicked }).value;  // "click"
 ```
 
-A value is given its id by being narrowed by the set, as `clicked` is; it does not write
-it. A struct that does not say the id is not one of the kind: `{ target: "panel" } is
-OnClick` is `false` (it is not known to have the id, [Arms over
+A value is given its id by being narrowed by the set, as `clicked` is; it does not write it.
+A struct that does not say the id is not one of the kind: `{ target: "panel" } is OnClick`
+is `false` (it does not say it has the id, [Arms over
 structs](../match/arms-over-structs.md)), and `(OnFocus: { target: "panel" }) is OnClick` is
 `false` too. `id` is an ordinary field: `clicked.id` is `OnClick.id`, shown `OnClick`;
 `clicked.id == OnClick.id` is `true`; and `{ id: OnClick.id, target: "panel" }` is an

@@ -1,9 +1,9 @@
 //! The commands a program works out, read as Rust [`Command`]s: what a host does with a
 //! `Patch` (`html.graph`) before it sends it to a browser.
 //!
-//! In the language a command is a struct of one of `html.graph`'s kinds (`Insert`, `Remove`,
-//! `Move`, `SetText`, `SetAttribute`, `FadeOut`, `AddClass`, `RemoveAfter`), its `at` a
-//! list of steps (`{ key: k }` or `{ place: n }`). What an `Insert` puts in is a value: an
+//! In the language a command is a struct of one of `html.graph`'s kinds (`Insertion`, `Removal`,
+//! `Move`, `TextChange`, `AttributeChange`, `FadeOut`, `ClassAddition`, `DelayedRemoval`), its `at` a
+//! list of steps (`{ key: k }` or `{ place: n }`). What an `Insertion` puts in is a value: an
 //! element, a text or any `Html`, read here as a tree of [`Node`]s and written for the
 //! browser with its keys ([`ForBrowser`]), so that a later command's path finds them.
 //!
@@ -46,22 +46,22 @@ pub fn command(program: &BookProgram, c: &Handle) -> R<Command> {
     };
     let number = |name: &str| -> R<u64> { text(name)?.parse().map_err(|_| format!("the `{name}` of `{kind}` is a whole number")) };
     Ok(match kind.as_str() {
-        "Insert" => Command::Insert { at, html: ForBrowser(&nodes(program, &field(program, c, "html")?)?).to_string() },
-        "Remove" => Command::Remove { at },
+        "Insertion" => Command::Insertion { at, html: ForBrowser(&nodes(program, &field(program, c, "html")?)?).to_string() },
+        "Removal" => Command::Removal { at },
         "Move" => Command::Move { at, place: number("place")? as u32 },
-        "SetText" => Command::SetText { at, text: text("text")? },
-        "SetAttribute" => {
+        "TextChange" => Command::TextChange { at, text: text("text")? },
+        "AttributeChange" => {
             let value = match look(program, &field(program, c, "value")?)? {
                 Look::Bool(true) => Value::On,
                 Look::Bool(false) => Value::Off,
                 Look::Text(t) | Look::Number(t) => Value::Text(t),
-                _ => return Err("the `value` of `SetAttribute` is a text or a `Bool`".into()),
+                _ => return Err("the `value` of `AttributeChange` is a text or a `Bool`".into()),
             };
-            Command::SetAttribute { at, name: text("name")?, value }
+            Command::AttributeChange { at, name: text("name")?, value }
         }
         "FadeOut" => Command::FadeOut { at, ms: number("ms")? },
-        "AddClass" => Command::AddClass { at, name: text("name")? },
-        "RemoveAfter" => Command::RemoveAfter { at, ms: number("ms")? },
+        "ClassAddition" => Command::ClassAddition { at, name: text("name")? },
+        "DelayedRemoval" => Command::DelayedRemoval { at, ms: number("ms")? },
         other => return Err(format!("`{other}` is not a command of the page")),
     })
 }

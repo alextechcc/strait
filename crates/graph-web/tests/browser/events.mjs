@@ -9,8 +9,8 @@
 // their `Add`'s place). No cell names the page: the Application tab shows it ("The page"),
 // and what the server answers is carried out on its frame with `GraphPatch.apply`, not drawn
 // again:
-// - a click on the counter is one `SetText`, and the button shows the count;
-// - a todo added is one `Insert` of one row, by its key, and what was typed in the other
+// - a click on the counter is one `TextChange`, and the button shows the count;
+// - a todo added is one `Insertion` of one row, by its key, and what was typed in the other
 //   rows' boxes stays;
 // - a row deleted leaves with its hook: a `FadeOut`, the row fading (`data-leaving`, its
 //   opacity going to 0) before it is taken out;
@@ -85,16 +85,16 @@ const answered = async n => until(async () => answers.length >= n, 60000);
 
 // the page's elements look like what they are: a button has a border and room around its words
 check(await frame().locator("#count").evaluate(b => { const c = getComputedStyle(b); return parseFloat(c.borderTopWidth) > 0 && parseFloat(c.paddingLeft) >= 6 && c.cursor === "pointer"; }), "a button in the page looks like a button");
-// a click on the counter: one SetText; the button says at once that its event is on its way
+// a click on the counter: one TextChange; the button says at once that its event is on its way
 check(await frame().locator("#count").evaluate(b => { b.click(); return b.hasAttribute("data-graph-busy"); }), "a click shows at once that it is on its way");
 check(await answered(1), "the click is answered");
 check(await until(async () => !(await frame().locator("#count").evaluate(b => b.hasAttribute("data-graph-busy")))), "and stops saying so once answered");
 const a1 = answers[0] || {};
-check(Array.isArray(a1.changes) && a1.changes.length === 1 && a1.changes[0].command === "SetText", `a counter click is one SetText (${JSON.stringify(a1.changes)})`);
+check(Array.isArray(a1.changes) && a1.changes.length === 1 && a1.changes[0].command === "TextChange", `a counter click is one TextChange (${JSON.stringify(a1.changes)})`);
 check(await until(async () => (await frame().locator("#count").innerText()) === "1 clicks"), "the button shows 1 click");
 check(typeof a1.event === "string" && a1.event.includes("onclick"), `the event handed in is the button's handler (${a1.event})`);
 
-// a todo added: one Insert, of one row, by its key
+// a todo added: one Insertion, of one row, by its key
 const box = frame().locator("#title");
 await box.fill("milk"); await box.press("Enter");
 check(await answered(2), "the first todo is answered");
@@ -103,8 +103,8 @@ await frame().locator("#rows li .note").first().fill("a note");
 await box.fill("eggs"); await box.press("Enter");
 check(await answered(3), "the second todo is answered");
 const a3 = answers[2] || {};
-const inserts = (a3.changes || []).filter(c => c.command === "Insert");
-check(inserts.length === 1 && /data-key="\d+"/.test(inserts[0].html) && (a3.changes || []).every(c => c.command === "Insert"), `a todo added is one Insert of its row, by key (${JSON.stringify(a3.changes)})`);
+const inserts = (a3.changes || []).filter(c => c.command === "Insertion");
+check(inserts.length === 1 && /data-key="\d+"/.test(inserts[0].html) && (a3.changes || []).every(c => c.command === "Insertion"), `a todo added is one Insert of its row, by key (${JSON.stringify(a3.changes)})`);
 check(await until(async () => await frame().locator("#rows li").count() === 2), "the list shows two rows");
 check(await frame().locator("#rows li .note").first().inputValue() === "a note", "what was typed into the first row stays (the row was not drawn again)");
 

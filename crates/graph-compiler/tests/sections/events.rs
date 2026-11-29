@@ -777,7 +777,7 @@ fn a_statement_reading_a_series_waits_while_compiling() {
     let src = format!("{DOOR}\nx: front_door.state == Open;\n");
     let p = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
     match p.show("x") {
-        Err(e) => assert_eq!(e.code, "E-NOT-KNOWN", "{e}"),
+        Err(e) => assert_eq!(e.code, "E-MANY-VALUES", "{e}"),
         Ok(x) => panic!("x is not known while compiling: {x}"),
     }
     let (mut a, _) = app(&src);

@@ -22,7 +22,7 @@ mod fstrings;
 mod library;
 mod list_helpers;
 mod no_warnings;
-mod only;
+mod closed;
 mod page_stack;
 mod reactive_page;
 mod sensor;

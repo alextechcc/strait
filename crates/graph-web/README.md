@@ -200,7 +200,7 @@ says how many), so the todos stay while the program around them is edited. The v
 inputs are not given to such a page. `src/live.rs`, `src/live.js`; the Examples menu's
 **TodoMVC** (`examples/todomvc.graph`) is one. Tests: `tests/todomvc.rs` (the example clicked
 through `/api/page_event`, and run again), `tests/browser/todomvc.mjs`,
-`tests/browser/events.mjs` (a counter click is one `SetText`, a todo added one `Insert` by
+`tests/browser/events.mjs` (a counter click is one `TextChange`, a todo added one `Insertion` by
 key, a row deleted fades).
 
 The **Application** tab has an **Events** section while a cell shows a page on events: each

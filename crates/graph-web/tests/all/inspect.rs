@@ -194,7 +194,7 @@ fn a_number_set_and_its_library() {
     let names: Vec<&str> = not_yet["no_value"].as_array().unwrap().iter().map(|n| n["names"][0].as_str().unwrap()).collect();
     assert!(names.contains(&"abs") && names.contains(&"floor"), "{names:?}");
     assert!(groups.iter().any(|g| g["by"]["struct"] == "number_operators" && g["by"]["line"].as_u64().unwrap() > 1));
-    assert!(v["prelude_sets"].as_array().unwrap().contains(&json!("Add")), "{v:#}");
+    assert!(v["prelude_sets"].as_array().unwrap().contains(&json!("Addable")), "{v:#}");
     let syms: Vec<&str> = v["works_with"].as_array().unwrap().iter().map(|w| w["symbol"].as_str().unwrap()).collect();
     assert!(syms.contains(&"+") && syms.contains(&"=="), "{syms:?}");
     let p = b.card("m", 0, &[("level", "3")]);

@@ -1,6 +1,6 @@
 # What arrives while the program runs
 
-Values the compiler does not know, and the `match` that narrows them. `Span` is from [Conditions](../set-operations/conditions.md).
+Values that are sets of many values when compiling, and the `match` that narrows them. `Span` is from [Conditions](../set-operations/conditions.md).
 
 A field nobody narrows is its set ([Given and computed fields](../structs/given-and-computed-fields.md)).
 Nothing is "given later" inside a program: read in it, such a field is the whole set it was

@@ -1,6 +1,7 @@
-// The page's commands (`html.graph`'s `Insert`, `Remove`, `Move`, `SetText`,
-// `SetAttribute`, `FadeOut`, `AddClass`, `RemoveAfter`), carried out by `graph-patch.js` in
-// a real browser (headless Chromium, playwright-core). Run a local server, then:
+// The page's commands (`html.graph`'s `Insertion`, `Removal`, `Move`, `TextChange`,
+// `AttributeChange`, `FadeOut`, `ClassAddition`, `DelayedRemoval`), carried out by
+// `graph-patch.js` in a real browser (headless Chromium, playwright-core). Run a local
+// server, then:
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
 //     node crates/graph-web/tests/browser/commands.mjs http://127.0.0.1:8799
@@ -34,26 +35,26 @@ const K = (k) => ({ key: String(k) });
 const row = (k, text) => `<li data-key="${k}"><input type="checkbox"><span>${text}</span></li>`;
 
 // the first page: one Insert of the whole page
-let html = await run([{ command: "Insert", at: [P(0)], html: `<div><h1>Todos</h1><span class="count">2 left</span><ul>${row(1, "milk")}${row(2, "eggs")}</ul></div>` }]);
+let html = await run([{ command: "Insertion", at: [P(0)], html: `<div><h1>Todos</h1><span class="count">2 left</span><ul>${row(1, "milk")}${row(2, "eggs")}</ul></div>` }]);
 check(html === `<div><h1>Todos</h1><span class="count">2 left</span><ul>${row(1, "milk")}${row(2, "eggs")}</ul></div>`, "the first page is put in whole");
 
-// SetText: the text node at a place
-html = await run([{ command: "SetText", at: [P(0), P(1), P(0)], text: "1 left" }]);
+// TextChange: the text node at a place
+html = await run([{ command: "TextChange", at: [P(0), P(1), P(0)], text: "1 left" }]);
 check(html.includes(`<span class="count">1 left</span>`), "SetText changes the text at its path");
 
-// SetAttribute: a text, true (written alone), false (gone); a checkbox's ticked state follows
-await run([{ command: "SetAttribute", at: [P(0), P(2), K(1), P(0)], name: "checked", value: true }]);
+// AttributeChange: a text, true (written alone), false (gone); a checkbox's ticked state follows
+await run([{ command: "AttributeChange", at: [P(0), P(2), K(1), P(0)], name: "checked", value: true }]);
 let ticked = await page.evaluate(() => document.querySelector('[data-key="1"] input').checked);
-check(ticked, "SetAttribute `checked: true` ticks the box (the property, not only the attribute)");
-html = await run([{ command: "SetAttribute", at: [P(0), P(2), K(1)], name: "class", value: "done" }]);
+check(ticked, "AttributeChange `checked: true` ticks the box (the property, not only the attribute)");
+html = await run([{ command: "AttributeChange", at: [P(0), P(2), K(1)], name: "class", value: "done" }]);
 check(html.includes(`<li data-key="1" class="done">`), "SetAttribute sets a text value");
-await run([{ command: "SetAttribute", at: [P(0), P(2), K(1), P(0)], name: "checked", value: false }]);
+await run([{ command: "AttributeChange", at: [P(0), P(2), K(1), P(0)], name: "checked", value: false }]);
 ticked = await page.evaluate(() => document.querySelector('[data-key="1"] input').checked);
-check(!ticked, "SetAttribute `false` takes the attribute away (and unticks the box)");
+check(!ticked, "AttributeChange `false` takes the attribute away (and unticks the box)");
 
 // Insert at a place among keyed rows, then find it by its key
-await run([{ command: "Insert", at: [P(0), P(2), P(1)], html: row(3, "tea") }]);
-html = await run([{ command: "SetText", at: [P(0), P(2), K(3), P(1), P(0)], text: "green tea" }]);
+await run([{ command: "Insertion", at: [P(0), P(2), P(1)], html: row(3, "tea") }]);
+html = await run([{ command: "TextChange", at: [P(0), P(2), K(3), P(1), P(0)], text: "green tea" }]);
 check(html.includes(`<ul><li data-key="1" class="done"><input type="checkbox"><span>milk</span></li>${row(3, "green tea")}${row(2, "eggs")}</ul>`), "Insert puts a row at its place; a later command finds it by its key");
 
 // Move: the element itself moves, with what was typed into it and its focus
@@ -72,12 +73,12 @@ const moved = await page.evaluate(() => {
 check(moved.key === "2" && moved.value === "typed" && moved.focused, "Move moves the element itself: what was typed into it and its focus go with it");
 
 // an element known by its id (no other key)
-await run([{ command: "Insert", at: [P(0), P(3)], html: `<p id="note">hi</p>` }]);
-html = await run([{ command: "SetText", at: [P(0), K("note"), P(0)], text: "bye" }]);
+await run([{ command: "Insertion", at: [P(0), P(3)], html: `<p id="note">hi</p>` }]);
+html = await run([{ command: "TextChange", at: [P(0), K("note"), P(0)], text: "bye" }]);
 check(html.includes(`<p id="note">bye</p>`), "an element with an id and no key is found by its id");
 
-// Remove
-html = await run([{ command: "Remove", at: [P(0), K("note")] }]);
+// Removal
+html = await run([{ command: "Removal", at: [P(0), K("note")] }]);
 check(!html.includes("note"), "Remove takes the node out");
 
 // FadeOut: the row leaves; while it fades a new row with its key is put in, and the
@@ -85,9 +86,9 @@ check(!html.includes("note"), "Remove takes the node out");
 await run([
   { command: "FadeOut", at: [P(0), P(2), K(3)], ms: 300 },
   // places count only what has not left: row 1 is at place 1 now
-  { command: "SetText", at: [P(0), P(2), P(1), P(1), P(0)], text: "milk!" },
-  { command: "Insert", at: [P(0), P(2), P(2)], html: row(3, "tea again") },
-  { command: "SetText", at: [P(0), P(2), K(3), P(1), P(0)], text: "tea, again" },
+  { command: "TextChange", at: [P(0), P(2), P(1), P(1), P(0)], text: "milk!" },
+  { command: "Insertion", at: [P(0), P(2), P(2)], html: row(3, "tea again") },
+  { command: "TextChange", at: [P(0), P(2), K(3), P(1), P(0)], text: "tea, again" },
 ]);
 let state = await page.evaluate(() => [...document.querySelectorAll("#app ul > li")].map((li) => ({
   key: li.getAttribute("data-key"), text: li.querySelector("span").textContent, leaving: li.hasAttribute("data-leaving"),
@@ -101,10 +102,10 @@ await page.waitForTimeout(450);
 state = await page.evaluate(() => [...document.querySelectorAll("#app ul > li")].map((li) => li.getAttribute("data-key") + ":" + li.querySelector("span").textContent));
 check(JSON.stringify(state) === JSON.stringify(["2:eggs", "1:milk!", "3:tea, again"]), "once its time is up the faded row is gone: " + JSON.stringify(state));
 
-// AddClass then RemoveAfter: a transition of the page's own
+// AddClass then DelayedRemoval: a transition of the page's own
 await run([
-  { command: "AddClass", at: [P(0), P(2), K(2)], name: "leaving-now" },
-  { command: "RemoveAfter", at: [P(0), P(2), K(2)], ms: 200 },
+  { command: "ClassAddition", at: [P(0), P(2), K(2)], name: "leaving-now" },
+  { command: "DelayedRemoval", at: [P(0), P(2), K(2)], ms: 200 },
 ]);
 let leaving = await page.evaluate(() => {
   const li = document.querySelector('[data-key="2"]');
@@ -112,7 +113,7 @@ let leaving = await page.evaluate(() => {
 });
 check(leaving, "AddClass gives the leaving row its class; RemoveAfter keeps it until its time");
 let refused = await page.evaluate(() => {
-  try { window.GraphPatch.apply(document.getElementById("app"), [{ command: "Remove", at: [{ place: 0 }, { place: 2 }, { key: "2" }] }]); return false; } catch (e) { return true; }
+  try { window.GraphPatch.apply(document.getElementById("app"), [{ command: "Removal", at: [{ place: 0 }, { place: 2 }, { key: "2" }] }]); return false; } catch (e) { return true; }
 });
 check(refused, "no command finds an element that has left");
 await page.waitForTimeout(350);
@@ -120,7 +121,7 @@ check(await page.evaluate(() => !document.querySelector('[data-key="2"]')), "Rem
 
 // a `graph-patch` message is carried out where its target says
 await page.evaluate(() => document.dispatchEvent(new CustomEvent("graph-patch", { detail: {
-  target: "#app", changes: [{ command: "SetText", at: [{ place: 0 }, { place: 0 }, { place: 0 }], text: "Shopping" }],
+  target: "#app", changes: [{ command: "TextChange", at: [{ place: 0 }, { place: 0 }, { place: 0 }], text: "Shopping" }],
 } })));
 check((await shown()).includes("<h1>Shopping</h1>"), "a `graph-patch` message is carried out in its target");
 

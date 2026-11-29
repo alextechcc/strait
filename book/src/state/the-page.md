@@ -31,21 +31,21 @@ page:   BrowserPage: { id, view: div: { body: [h1: { body: "Clicks" }, clicks] }
 ```
 
 ```text
-App::new()                   → [Patch: { to: browser, changes: [Insert: { …, html: "<div>…</div>" }] }]
-app.handle(Clicked → clicks) → [Patch: { to: browser, changes: [SetText: { …, text: "1 clicks" }] }]
+App::new()                   → [Patch: { to: browser, changes: [Insertion: { …, html: "<div>…</div>" }] }]
+app.handle(Clicked → clicks) → [Patch: { to: browser, changes: [TextChange: { …, text: "1 clicks" }] }]
 ```
 
-The first page is one `Insert` of the whole page, what the page sends at its first look. A
-click changes one text, so the browser is sent one `SetText`. A thing shown on the page is a
-`Component`: it is shown as its `view`. `clicks` is both: a handler, with an input of its
-own, shown as its view.
+The first page is one `Insertion` of the whole page, what the page sends at its first look.
+A click changes one text, so the browser is sent one `TextChange`. A thing shown on the page
+is a `Component`: it is shown as its `view`. `clicks` is both: a handler, with an input of
+its own, shown as its view.
 
 ## A list of rows, an attribute, and how a row leaves
 
 A keyed list is written as a member of a `body`, `ul: { body: keyed_rows: { rows } }`, and
-watched as one part: a row added is one `Insert` of the row with its key, a row gone leaves
-by its `on_removed`, a moved row is moved. The texts and attributes inside each row are
-watched by the row's key, so a row put in or taken out changes nothing about the others:
+watched as one part: a row added is one `Insertion` of the row with its key, a row gone
+leaves by its `on_removed`, a moved row is moved. The texts and attributes inside each row
+are watched by the row's key, so a row put in or taken out changes nothing about the others:
 
 ```graph
 Add:    { id, title: Str };
@@ -79,16 +79,16 @@ todos_page: BrowserPage: { id, view: div: { body: [todos] } };
 ```
 
 ```text
-app.handle(Add → todos)     → [Patch: { changes: [Insert: { at: […, { place: 0 }], html: "<li>…</li>" }] }]
-app.handle(Toggle → row k)  → [Patch: { changes: [SetAttribute: { at: […, { key: k }, { place: 0 }], name: "checked", value: true }] }]
+app.handle(Add → todos)     → [Patch: { changes: [Insertion: { at: […, { place: 0 }], html: "<li>…</li>" }] }]
+app.handle(Toggle → row k)  → [Patch: { changes: [AttributeChange: { at: […, { key: k }, { place: 0 }], name: "checked", value: true }] }]
 app.handle(Delete → row k)  → [Patch: { changes: [FadeOut: { at: […, { key: k }], ms: 200 }] }]
 ```
 
 The row is known by `k`, the place of its `Add`. (Places count every event that went inside,
 the `Changed`s the page hears among them, so on a page `k` is seldom 0.) A `Toggle` changes
-one attribute, `checked`, so the browser is sent one `SetAttribute`. A
+one attribute, `checked`, so the browser is sent one `AttributeChange`. A
 `Delete` takes the row out of `kept`, and the row leaves as its `on_removed` says: it fades
-out over 200 ms instead of going at once. A row with no `on_removed` leaves with `Remove`.
+out over 200 ms instead of going at once. A row with no `on_removed` leaves with `Removal`.
 
 (`added`, not `a`: with `html.graph` included, `a` is its link element, and a name something
 says something about is read in a pattern, [Taking apart](../data/taking-apart.md); the

@@ -36,10 +36,10 @@ name that two rules are about, or a rule and a written field, gets both.
 with no field breaks no rule. (A struct pattern that names fields asks that each is there; a
 rule names none.)
 
-**A name nobody gave**, read under a rule, is what the rule says such a field is, and not known
-yet: `bigger.zzz` waits, as `h` of `Room: { w: 10 }` does. A rule over `Str` therefore does not
-catch a misspelt name; a rule over a regex leaves names outside it alone. To catch one, say
-there are no other names (`Only`, below).
+**A name nobody gave**, read under a rule, is what the rule says such a field is, the whole
+set: `bigger.zzz` is `(Int: > 5) | Deep`, as `h` of `Room: { w: 10 }` is the set `Room` says
+`h` is in. A rule over `Str` therefore does not catch a misspelt name; a rule over a regex
+leaves names outside it alone. To catch one, say there are no other names (`Closed`, below).
 
 A rule writes no field, so `for` does not walk it: `[k for k: _ in Deep]` is `[]`.
 
@@ -50,7 +50,7 @@ of texts that cannot be listed: `Str`, a regex, or either narrowed, as in
 
 **A rule that says a name is `never`** says no field has that name: a struct given one is
 empty, the error names the field where it is given, and reading the name is the usual
-error for a field that is not there. That is how the prelude's `Only` says a struct has no
+error for a field that is not there. That is how the prelude's `Closed` says a struct has no
 fields but its own ([Saying a struct has no other fields](../structs/saying-a-struct-has-no-other-fields.md)).
 
 ## What a rule is about

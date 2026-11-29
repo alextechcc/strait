@@ -157,7 +157,7 @@ fn a_change_gives_the_commands_that_change_the_page_in_place() {
     p.set_selected(String::from("u2"));
     let now = parse(p.top());
     let changes = diff(&before, &now);
-    assert_eq!(changes, [Command::SetText { at: vec![Place(0), Place(1), Place(0)], text: "Bo".into() }]);
+    assert_eq!(changes, [Command::TextChange { at: vec![Place(0), Place(1), Place(0)], text: "Bo".into() }]);
     // carried out on the page as it was, the commands give the page as it is
     let mut shown = Dom::page(&before);
     shown.apply(&changes);
@@ -168,8 +168,8 @@ fn a_change_gives_the_commands_that_change_the_page_in_place() {
     assert_eq!(
         diff(&now, &unknown),
         [
-            Command::SetAttribute { at: vec![Place(0), Place(1)], name: "class".into(), value: Value::Text("user missing".into()) },
-            Command::SetText { at: vec![Place(0), Place(1), Place(0)], text: "u9".into() },
+            Command::AttributeChange { at: vec![Place(0), Place(1)], name: "class".into(), value: Value::Text("user missing".into()) },
+            Command::TextChange { at: vec![Place(0), Place(1), Place(0)], text: "u9".into() },
         ]
     );
     // the same page again: no commands

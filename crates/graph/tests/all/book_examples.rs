@@ -47,7 +47,7 @@ fn s2_numbers_and_floats() {
     shows(floats, "mixed", "3f64");
     shows(floats, "shown", "\"0.1\"");
     // the money example: exact, then rounded where the program means it
-    shows("t: (round: { of: 19.99 * 1.08, to: Places: { places: 2 }, ties: ToEven }).value;", "t", "21.59");
+    shows("t: (round: { of: 19.99 * 1.08, to: Places: { places: 2 }, ties: TiesToEven }).value;", "t", "21.59");
     shows("x: (1 / 3 * 3).f64;", "x", "1f64");
 }
 
@@ -216,21 +216,21 @@ fn s3_a_struct_with_an_empty_field_is_empty() {
 /// Structs, "Saying a struct has no other fields": each block, with what its comments say.
 #[test]
 fn s3_saying_a_struct_has_no_other_fields() {
-    let first = "Point: (Only: { of: { x: Int32, y: Int32 } }).value;\n\
-                 Room:  (Only: { of: { width: Int32, h: Int32, area: width * h } }).value;\n\n\
+    let first = "Point: (Closed: { of: { x: Int32, y: Int32 } }).value;\n\
+                 Room:  (Closed: { of: { width: Int32, h: Int32, area: width * h } }).value;\n\n\
                  p:       Point: { x: 1, y: 2 };       // fine\n\
                  kitchen: Room: { width: 3, h: 4 };    // fine: its area is 12\n";
     shows(first, "p", "{ x: 1, y: 2 }");
     shows(first, "kitchen.area", "12");
     does_not_build(&format!("{first}q: Point: {{ x: 1, yy: 2 }};"));
     does_not_build(&format!("{first}ps: [Point; _];\nps: [{{ x: 3, z: 4 }}];"));
-    let wider = "Shape: { x: Int32, y: Int32 };\nPoint: (Only: { of: Shape }).value;\n\
-                 Named: (Only: { of: { ..Shape, name: Str } }).value;\n\
+    let wider = "Shape: { x: Int32, y: Int32 };\nPoint: (Closed: { of: Shape }).value;\n\
+                 Named: (Closed: { of: { ..Shape, name: Str } }).value;\n\
                  n:     Named: { x: 1, y: 2, name: \"start\" };\n";
     shows(wider, "n.name", "\"start\"");
     does_not_build(&format!("{wider}m: Point: {{ name: \"a\" }};"));
-    let shapes = "Circle: (Only: { of: { r: Int32 } }).value;\n\
-                  Square: (Only: { of: { side: Int32 } }).value;\n\
+    let shapes = "Circle: (Closed: { of: { r: Int32 } }).value;\n\
+                  Square: (Closed: { of: { side: Int32 } }).value;\n\
                   area:   { shape: Circle | Square, value: match shape {\n\
                       c: Circle => c.r * c.r * 3,\n\
                       s: Square => s.side * s.side,\n\
@@ -1662,7 +1662,7 @@ fn state_program(paths: &[&str]) -> String {
 }
 
 /// The rates on the sending page (`quiet`, `at_most`, `in_groups_of`), run on the runtime:
-/// the clock's `Tick` answers the newest `After`.
+/// the clock's `Tick` answers the newest `TickRequest`.
 #[test]
 fn the_rates_on_the_sending_page_run() {
     use graph_compiler::book::events::App;
@@ -1672,7 +1672,7 @@ fn the_rates_on_the_sending_page_run() {
     let mut after = None;
     for t in ["a", "ap", "app"] {
         let out = a.handle_into("typed", &format!("Typed: {{ text: {t:?} }}")).unwrap();
-        assert_eq!(texts(out.clone()), vec!["After: { to: clock, ms: 300 }"]);
+        assert_eq!(texts(out.clone()), vec!["TickRequest: { to: clock, ms: 300 }"]);
         after = out.into_iter().next();
     }
     assert_eq!(texts(a.reply(&after.unwrap(), "Tick").unwrap()), vec!["Query: { to: finder, text: \"app\" }"]);
@@ -1771,11 +1771,11 @@ fn the_state_chapter_runs() {
         handle(&mut c, "Request: { to: http, conn: client, method: \"GET\", path: \"/x\" }"),
         vec!["Reply: { to: client, status: 200, body: \"hello /x\" }"]
     );
-    // the page: sent whole at the start, then one `SetText` for a click
+    // the page: sent whole at the start, then one `TextChange` for a click
     let (mut a, first) = start(&["state/the-page.md"]);
-    assert!(first.iter().any(|s| s.contains("Insert") && s.contains("0 clicks")), "{first:?}");
+    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("0 clicks")), "{first:?}");
     let click = handle(&mut a, "Clicked: { to: clicks }");
-    assert!(click.len() == 1 && click[0].contains("SetText") && click[0].contains("\"1 clicks\""), "{click:?}");
+    assert!(click.len() == 1 && click[0].contains("TextChange") && click[0].contains("\"1 clicks\""), "{click:?}");
     // (a keyed list on the page waits for its watch: TODO.md, "The page on the new runtime, left")
 }
 

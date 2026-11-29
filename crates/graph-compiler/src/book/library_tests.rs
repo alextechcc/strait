@@ -202,14 +202,14 @@ fn store_answers_of_list_fields_agree_with_the_written_ones() {
 #[test]
 fn the_names_every_program_sees_are_frozen() {
     const NAMES: &[&str] = &[
-        "AbelianGroup", "Add", "AddGroup", "AddMonoid", "AddSemigroup", "Bool",
-        "BooleanAlgebra", "Checked", "CommutativeRing", "Cons", "Div", "Empty", "Equivalence",
+        "AbelianGroup", "Addable", "AddGroup", "AddMonoid", "AddSemigroup", "Bool",
+        "BooleanAlgebra", "Checked", "CommutativeRing", "Cons", "Dividable", "Empty", "Equivalence",
         "Entity", "EqualByFields", "Equatable", "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
         "Int32", "Int64", "Int8", "IntegralDomain", "Lattice", "Less", "List", "ListChanges", "Literal",
-        "Missing", "Module", "Mul", "MulMonoid", "MulSemigroup", "Nat", "Neg", "None",
-        "NotANumber", "NotUnique", "Only", "Operator", "OrderedField",
-        "OrderedByFields", "OrderedMap", "OrderedRing", "PartialEq", "PartialOrd", "PartialOrder", "Rational", "Rem", "Ring",
-        "Same", "Semiring", "Str", "Sub", "Id", "Template", "TotalOrder", "UInt16",
+        "Missing", "Module", "Multipliable", "MulMonoid", "MulSemigroup", "Nat", "Negatable", "None",
+        "NotANumber", "NotUnique", "Closed", "Operator", "OrderedField",
+        "OrderedByFields", "OrderedMap", "OrderedRing", "Comparable", "PartialOrder", "Rational", "Modular", "Ring",
+        "Same", "Semiring", "Str", "Subtractable", "Id", "Template", "TotalOrder", "UInt16",
         "UInt32", "UInt64", "UInt8", "Union", "Unordered", "VectorSpace", "bool_operators", "bools",
         "contains", "data", "ends_with", "esc", "format", "get", "holds",
         "html_part", "html_text", "insert", "integers", "join", "law", "list_moves", "list_operators",
@@ -224,10 +224,10 @@ fn the_names_every_program_sees_are_frozen() {
         "Address", "Changed", "Event", "EventHandler", "Host", "Recurrence", "clock", "files",
         // (rate shaping: `EventHandler`'s `quiet`, `at_most` and `in_groups_of`, and the
         // clock's events)
-        "After", "Batch", "Debounce", "Throttle", "Tick", "newest_before",
+        "TickRequest", "Batched", "Debounced", "Throttled", "Tick", "newest_before",
         // the numbers (NUMBERS_PROPOSAL stage 1)
-        "AwayFromZero", "BFloat16", "BinaryFloats", "Cents", "Decimal", "Dyadic", "F32", "F64",
-        "Float16", "Infinity", "MinusInfinity", "MinusZero", "Places", "ToEven", "bfloat16",
+        "TiesAwayFromZero", "BFloat16", "BinaryFloats", "Cents", "Decimal", "Dyadic", "F32", "F64",
+        "Float16", "Infinity", "MinusInfinity", "MinusZero", "Places", "TiesToEven", "bfloat16",
         "binary16", "binary32", "binary64", "binary_fraction", "binary_near", "binary_of", "binary_scaled", "binary_whole", "binary_whole_at",
         "decimal_of", "decimal_place", "decimal_text", "denominator", "denominator_from", "f32",
         "f64", "float_answer", "float_compared", "float_display", "float_display_text", "float_operators", "float_repr", "float_repr_text",

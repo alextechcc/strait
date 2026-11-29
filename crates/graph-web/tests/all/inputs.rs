@@ -384,7 +384,7 @@ fn a_cell_that_shows_a_set_does_not_wait_for_inputs() {
         }
     }
     let waits = |t: &Value, id: &str| {
-        result(t, id)["output"].as_str().is_some_and(|o| o.starts_with("error E-NOT-KNOWN"))
+        result(t, id)["output"].as_str().is_some_and(|o| o.starts_with("error E-MANY-VALUES"))
     };
     let t = tree(&app, &mut sid, json!([]));
     assert_eq!(result(&t, "age")["output"], result(&r, "age")["output"], "an input shows its set: {t}");

@@ -71,9 +71,9 @@ EventHandler: h: {
     rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
     rate:     match rates {
         [[], [], []]   => None,
-        [[ms], [], []] => Debounce: { list: received, ms },
-        [[], [ms], []] => Throttle: { list: received, ms },
-        [[], [], [n]]  => Batch: { list: received, size: n },
+        [[ms], [], []] => Debounced: { list: received, ms },
+        [[], [ms], []] => Throttled: { list: received, ms },
+        [[], [], [n]]  => Batched: { list: received, size: n },
     },
     steps:    match rates {                     // what it steps over
         [[], [], []]  => received,
@@ -96,12 +96,12 @@ EventHandler: h: {
 Changed: { id, of: _, old: _, new: _ };
 
 // ---- rates: which members of a list pass, as lists of their own
-Debounce: EventHandler: { id: id[0], list, ms,  // hears the clock's Ticks
-    wake:    EventHandler: { received: list, send: match receive { None => None, _ => After: { to: clock, ms: ^ms } } },
+Debounced: EventHandler: { id: id[0], list, ms,  // hears the clock's Ticks
+    wake:    EventHandler: { received: list, send: match receive { None => None, _ => TickRequest: { to: clock, ms: ^ms } } },
     settled: [(newest_before: { list, place: t.place }).event for t in received] };
-Throttle: { list, ms, fold: Recurrence: { id: id[0], steps: list, passes, last },
+Throttled: { list, ms, fold: Recurrence: { id: id[0], steps: list, passes, last },
     passed: [h.steps[0] for h: { passes: true } in fold.history] };
-Batch:    { list, size, groups: [list[r + k * size .. r + (k + 1) * size] for k in …] };  // r = list.len % size
+Batched:    { list, size, groups: [list[r + k * size .. r + (k + 1) * size] for k in …] };  // r = list.len % size
 
 // ---- state: a value defined step by step over any list, and its history
 Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
@@ -112,7 +112,7 @@ Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..
 files:   Entity: { id };    // Read, Write
 clock:   Entity: { id };    // StartTimer, StopTimer, After; Ticks go back to whoever asked
 Tick:    { id };
-After:   { id, ms: Int64 }; // one Tick, ms from now; a new After from the same sender replaces it
+TickRequest:   { id, ms: Int64 }; // one Tick, ms from now; a new TickRequest from the same sender replaces it
 browser: Entity: { id };    // Patch: the page's commands
 ```
 
@@ -355,14 +355,14 @@ connects (`connected`), and watches each part of its view with a `Changed` of it
 
 | A part of the view | On a change it sends `browser` |
 | --- | --- |
-| a text that reads `count` | `SetText: { at, text }` |
-| an attribute (`checked: done`) | `SetAttribute: { at, name, value }` |
-| a keyed list of rows (an `OrderedMap`) | `Insert` per added key, the row's `on_removed` per removed key, `Move` per moved key |
+| a text that reads `count` | `TextChange: { at, text }` |
+| an attribute (`checked: done`) | `AttributeChange: { at, name, value }` |
+| a keyed list of rows (an `OrderedMap`) | `Insertion` per added key, the row's `on_removed` per removed key, `Move` per moved key |
 
 A hook is written only for something other than the usual:
 
 ```graph
-li: { key: k, body: [title] }                                     // leaves with Remove
+li: { key: k, body: [title] }                                     // leaves with Removal
 li: { key: k, on_removed: FadeOut: { ms: 200 }, body: [title] }   // leaves with FadeOut
 ```
 
@@ -459,7 +459,7 @@ The reply comes back into the viewer's input. Waiting is a state: the newest eve
 ```graph
 Add: { id, title: Str };  // to the list
 Toggle: { id };           // to a row
-Delete: { id };           // to a row (not `Remove`: that is the page's command)
+Delete: { id };           // to a row (not `Removal`: that is the page's command)
 
 Row: EventHandler: {
     receive: None | Toggle | Delete,
@@ -511,8 +511,8 @@ sends `StopTimer` (the door starts closed).
 page: BrowserPage: { id, view: div: { body: [counter, viewer, todos] } };
 ```
 ```text
-App::new()                 → [Patch: { to: browser, changes: [Insert: { at: root, html: "<div>…</div>" }] }]
-app.handle(OnClick → counter) → [Patch: { to: browser, changes: [SetText: { at: …, text: "1" }] }]
+App::new()                 → [Patch: { to: browser, changes: [Insertion: { at: root, html: "<div>…</div>" }] }]
+app.handle(OnClick → counter) → [Patch: { to: browser, changes: [TextChange: { at: …, text: "1" }] }]
 app.handle(Load → viewer)  → [Read: { to: files, path: "a.txt" }, Patch: { to: browser, … }]
 ```
 A thing shown on the page is a component: `Counter: EventHandler: Component: { …, view: … }`.
@@ -603,9 +603,9 @@ things (and a handler that is sent events needs one anyway).
 - **Rates' choices** (built 2026-11-28 on `EventMapping`, moved to the handler): an event's
   time is its field `time_ms`, which the browser fills from the DOM's `timeStamp` when the
   kind has a `time_ms` nothing gave; a kind with none cannot be throttled (`E-NO-FIELD`).
-  `After` replaces: a host keeps one per sender and never hands in a `Tick` for one replaced.
-  Groups are newest first, each group newest first, only whole groups. One rate a handler:
-  two written fit no arm of the library's `rate`.
+  `TickRequest` replaces: a host keeps one per sender and never hands in a `Tick` for one
+  replaced. Groups are newest first, each group newest first, only whole groups. One rate a
+  handler: two written fit no arm of the library's `rate`.
 - **`Changed`'s first look** has `old: None`, at the start and when a handler is first met.
 
 ### Work this design implies
@@ -630,9 +630,9 @@ things (and a handler that is sent events needs one anyway).
 - **Elements' own events** (being built separately): an element narrowed by `EventHandler`
   hears what its `receive` says; its `state` is an optional library fold; the handler fields
   go.
-- **`quiet` on the evaluator**: a handler with `quiet` written sends no `After` yet (the
-  `Debounce` nested in its `rate` takes no first step), so it never steps; `at_most` and
-  `in_groups_of` run.
+- **`quiet` on the evaluator**: a handler with `quiet` written sends no `TickRequest` yet
+  (the `Debounced` nested in its `rate` takes no first step), so it never steps; `at_most`
+  and `in_groups_of` run.
 - **A handler that hears nothing** (`receive: None`): refused by the runtime today (`E-EVENTS`).
 - **`sent` read back over several steps**: on the runtime, a thing's `sent` does not always
   hold what it sent at earlier steps (the thermostat's `sent` after a `TooHot` and then a

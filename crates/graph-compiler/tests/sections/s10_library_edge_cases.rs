@@ -319,3 +319,14 @@ fn a_walk_over_a_set_of_lists_reads_the_members_fields() {
         "[\"A\", \"B\"]",
     );
 }
+
+// A text step on a text in a set of a few texts is in the set of what it gives each of them,
+// not all of `Str` (CLAUDE.md, "Everything boils down to sets"); given while running, the one
+// answer.
+#[test]
+fn a_text_step_on_a_text_in_a_few_texts_is_in_their_answers() {
+    assert_eq!(type_of("n: { s: \"ab\" | \"cd\", u: s.upper };\n", "n.u"), "\"AB\" | \"CD\"");
+    assert_eq!(type_of("n: { s: \" a\" | \"b \", u: s.trim };\n", "n.u"), "\"a\" | \"b\"");
+    shows("n: { s: \"ab\" | \"cd\", u: s.upper };\nr: (n: { s: \"cd\" }).u;", "r", "\"CD\"");
+}
+

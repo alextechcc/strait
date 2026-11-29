@@ -1,4 +1,4 @@
-# Lists not known yet
+# Walking a set of lists
 
 Walking a list that arrives while the program runs.
 
@@ -19,15 +19,15 @@ The rest of the list notation reads a list in a set as it reads a list written o
 what it can of the set:
 
 - **A part** `xs[a..b]`, with ends worked out as the program runs, is the members at those
-  positions, as many as the list has, as for a list written out: an end past the list's end is
-  its end, and a part whose end is before its start is `[]`. Each end must be known to be a
-  whole number from 0 on (a written end below 0 has no value; one that may be below 0 is not
-  built yet). Its members are in the set the list's members are in. `[xs[k..] for k in
-  0..xs.len + 1]` is every rest of `xs`, and `xs[r + k * n .. r + (k + 1) * n]` walks it in
-  groups of `n`: `(xs.len - xs.len % n) / n`, how many whole groups there are, is a whole
-  number (`a` less `a % b` is whole `b`s, [Families](../operators/families.md)). In Rust the
-  part is the slice `xs[a..b]`, each end cut at `xs.len()` where it is not known to be within
-  the list.
+  positions, as many as the list has, as for a list written out: an end past the list's end
+  is its end, and a part whose end is before its start is `[]`. Each end must be known to be
+  a whole number from 0 on (a written end below 0 has no value; one that may be below 0 is
+  not built yet). Its members are in the set the list's members are in.
+  `[xs[k..] for k in 0..xs.len + 1]` is every rest of `xs`, and
+  `xs[r + k * n .. r + (k + 1) * n]` walks it in groups of `n`: `(xs.len - xs.len % n) / n`,
+  how many whole groups there are, is a whole number (`a` less `a % b` is whole `b`s,
+  [Families](../operators/families.md)). In Rust the part is the slice `xs[a..b]`, each end
+  cut at `xs.len()` where some list of the set may be shorter.
 - **A list pattern** splits the set as a `match` splits any set ([Match](../match/README.md)):
   `[x, ..rest]` takes the lists of one member or more, so in its arm `first` is there, and `x`
   is in the members' set. That holds of a list written with members and then a list in a

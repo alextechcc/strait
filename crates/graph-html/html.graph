@@ -49,7 +49,7 @@ Interaction: { name: Str, value: Str };
 // - `key` is not written out: it is what the element is known by among its neighbours when
 //   the page changes (below, "changing the page in place"), else its `id`, else its place.
 // - `on_removed` is not written out either: it is the command (or list of commands) the page
-//   is sent when the element leaves, `Remove` when it has none (below).
+//   is sent when the element leaves, `Removal` when it has none (below).
 //
 // An element is a text of HTML with holes (an `Html`): its tags, with holes for its name, its
 // attributes and what is inside it. `e` names the element being defined, with every field it is
@@ -295,10 +295,10 @@ attrs_of: { of: {},
 // the place the page is shown in down to one node, each step naming the node among its
 // neighbours by the element's `key`, else its `id`, else its place.
 //
-// What the commands mean is `Diff`: the commands that turn one page into another. Each part
-// of a page that can change asks for its own commands instead (`text_changes`,
-// `attribute_change`, `keyed_changes`), so that a click on a counter is one `SetText`, and
-// a row that leaves can fade out; `crates/graph-html/tests/commands.rs` checks that a
+// What the commands mean is `Diff`: the commands that turn one page into another. Each
+// part of a page that can change asks for its own commands instead (`text_changes`,
+// `attribute_change`, `keyed_changes`), so that a click on a counter is one `TextChange`,
+// and a row that leaves can fade out; `crates/graph-html/tests/commands.rs` checks that a
 // page's parts give the same page as `Diff`.
 
 /// Where a command acts: the steps from the place the page is shown in down to one node,
@@ -310,35 +310,35 @@ Path: [{ key: _ } | { place: Nat }; _];
 
 /// `html` (an element, a text or any `Html`) is put in: `at` is the path of the element it
 /// goes in, then the place it takes there.
-Insert:       { id, at: Path, html: Str | Shown };
+Insertion:       { id, at: Path, html: Str | Shown };
 /// The node at `at` is taken out.
-Remove:       { id, at: Path };
+Removal:         { id, at: Path };
 /// The element at `at` is taken out and put back at `place` among its neighbours: the node
 /// itself moves, with what was typed into it, its focus and its scrolling.
-Move:         { id, at: Path, place: Nat };
+Move:            { id, at: Path, place: Nat };
 /// The text at `at` now says `text`.
-SetText:      { id, at: Path, text: Str };
+TextChange:      { id, at: Path, text: Str };
 /// The element at `at` has the attribute `name` (as HTML writes it: `hx-post`) with this
 /// value: a text, `true` (written alone) or `false` (not there).
-SetAttribute: { id, at: Path, name: Str, value: Str | Bool };
+AttributeChange: { id, at: Path, name: Str, value: Str | Bool };
 // What an element does as it leaves (`on_removed`). From the first `FadeOut` or
-// `RemoveAfter` on, the element has left: it is still seen while it goes, but no later
+// `DelayedRemoval` on, the element has left: it is still seen while it goes, but no later
 // command finds it and it holds no place, so a new element with its key does not meet it.
 /// The element fades out over `ms` milliseconds, then is taken out.
-FadeOut:      { id, at: Path, ms: Nat };
+FadeOut:         { id, at: Path, ms: Nat };
 /// The element is given the class `name`: for a leaving element, written before
-/// `RemoveAfter`, a transition of its own.
-AddClass:     { id, at: Path, name: Str };
+/// `DelayedRemoval`, a transition of its own.
+ClassAddition:   { id, at: Path, name: Str };
 /// The element is taken out after `ms` milliseconds.
-RemoveAfter:  { id, at: Path, ms: Nat };
+DelayedRemoval:  { id, at: Path, ms: Nat };
 
 /// Any `Html` as a `body` reads it: that it is HTML, and its text. (Not all of `Html`, whose
 /// `html` is worked out from what it is made of.)
 Shown: { content_type: "text/html", html: Str };
 
 /// Every command the page is sent.
-Command: Insert | Remove | Move | SetText | SetAttribute | FadeOut | AddClass
-    | RemoveAfter;
+Command: Insertion | Removal | Move | TextChange | AttributeChange | FadeOut
+    | ClassAddition | DelayedRemoval;
 /// What an element's `on_removed` holds: a command, or a list of them carried out in order.
 /// Its `at` is the element's, filled in when it leaves.
 ///
@@ -488,26 +488,28 @@ same_element: { old: _, new: _, value: match [old, new] {
     _ => false,
 } };
 
-/// The commands that take the node at `at` out: an element's `on_removed`, else `Remove`.
+/// The commands that take the node at `at` out: an element's `on_removed`, else
+/// `Removal`.
 removal: { node: _, at: Path, changes: match (shown_of: { of: node }).shown {
     { on_removed: many: List } => [{ ..one, at } for one in many],
     { on_removed: one }        => [{ ..one, at }],
-    _                          => [Remove: { at }],
+    _                          => [Removal: { at }],
 } };
 
-/// The `SetAttribute`s that turn the attributes `old` into `new` (each `[name, value]`, as
-/// `attributes_of` gives them) on the element at `at`: each of `new` that `old` has not as
-/// it is, then each name of `old` that `new` has not, set to `false`.
+/// The `AttributeChange`s that turn the attributes `old` into `new` (each
+/// `[name, value]`, as `attributes_of` gives them) on the element at `at`: each of `new`
+/// that `old` has not as it is, then each name of `old` that `new` has not, set to
+/// `false`.
 attribute_changes: { at: Path, old: [[Str, Str | Bool]; _], new: [[Str, Str | Bool]; _],
     names: [name for [name, _] in new],
     changes: [
         ..[change for [attribute, written] in new, change in match [attribute, written] is in old {
             true  => [],
-            false => [SetAttribute: { at, name: attribute, value: written }],
+            false => [AttributeChange: { at, name: attribute, value: written }],
         }],
         ..[change for [gone, _] in old, change in match gone is in names {
             true  => [],
-            false => [SetAttribute: { at, name: gone, value: false }],
+            false => [AttributeChange: { at, name: gone, value: false }],
         }],
     ],
 };
@@ -531,7 +533,7 @@ element_changes: { old: {}, new: {}, at: Path, parent: Path, place: Nat,
         [] => [..attributes, ..(children_changes: { at, cur: was, want: now, start: 0 }).changes],
         _  => match (html_part: { of: was }).html == (html_part: { of: now }).html {
             true  => attributes,
-            false => [Remove: { at }, Insert: { at: [..parent, { place }], html: new }],
+            false => [Removal: { at }, Insertion: { at: [..parent, { place }], html: new }],
         },
     },
 };
@@ -616,7 +618,7 @@ next_child: { at: Path, cur: List, wanted: _, later: List, start: Nat,
             [was: Str, ..more] => [
                 ..match was == words {
                     true  => [],
-                    false => [SetText: { at: [..^at, { place: start }], text: words }],
+                    false => [TextChange: { at: [..^at, { place: start }], text: words }],
                 },
                 ..(walk_children: { at, cur: more, want: later, start: ^start + 1 }).changes,
             ],
@@ -654,7 +656,7 @@ next_child: { at: Path, cur: List, wanted: _, later: List, start: Nat,
 /// The node `wanted` is not there: it is put in, in place of the node there when there are
 /// no fewer nodes than are wanted and that one is not known by a key.
 put_in: { at: Path, cur: List, wanted: _, later: List, start: Nat,
-    put:     Insert: { at: [..^at, { place: start }], html: wanted },
+    put:     Insertion: { at: [..^at, { place: start }], html: wanted },
     changes: match [cur, cur.len > later.len] {
         [[here, ..more], true] => match (keyed: { node: here }).value {
             false => [
@@ -669,7 +671,7 @@ put_in: { at: Path, cur: List, wanted: _, later: List, start: Nat,
 };
 
 /// The commands that turn the page `from` into the page `to`: what the page's commands
-/// mean. From `[]` (no page), one `Insert` of the whole page.
+/// mean. From `[]` (no page), one `Insertion` of the whole page.
 ///
 /// ```
 /// (Diff: { from: [], to: p: { body: "Hi" } }).changes
@@ -691,7 +693,7 @@ Diff: { from: Shown | [], to: Shown,
 // part's value, `at` where it is and `part` what kind of part it is). The runtime looks at
 // what it watches once an event and everything it caused are handled, and the page hears a
 // `Changed` for each part that changed. A part's first look (`old: None`) asks for nothing:
-// the page's first `Insert` put the part in.
+// the page's first `Insertion` put the part in.
 
 /// The commands of a part of the page, as one `Patch` to the browser; `None` for none.
 patch_of: { changes: List, patch: match changes { [] => None, many => Patch: { to: browser, changes: many } } };
@@ -877,11 +879,12 @@ browser: Host: { id, rust: "graph_html::BrowserApp", things: Element | VoidEleme
 
 // ---- the commands of each part ---------------------------------------------------------
 // Each part of a view that can change asks for its own commands, given its value before
-// (`old`, `None` the first time, when the page's first `Insert` has put it in) and now
+// (`old`, `None` the first time, when the page's first `Insertion` has put it in) and now
 // (`new`), and where it is (`at`).
 
-/// A text of the page (one text node: texts side by side are one) at `at`: `SetText`, or
-/// putting it in or taking it out when it was or is now empty (an empty text is no node).
+/// A text of the page (one text node: texts side by side are one) at `at`: `TextChange`,
+/// or putting it in or taking it out when it was or is now empty (an empty text is no
+/// node).
 ///
 /// ```
 /// (text_changes: { at: [{ place: 0 }, { place: 0 }], old: "1", new: "2" }).changes
@@ -891,15 +894,15 @@ text_changes: { at: Path, old: Str | None, new: Str, changes: match old {
     was  => match was == new {
         true  => [],
         false => match [was, new] {
-            ["", _] => [Insert: { at, html: new }],
-            [_, ""] => [Remove: { at }],
-            _       => [SetText: { at, text: new }],
+            ["", _] => [Insertion: { at, html: new }],
+            [_, ""] => [Removal: { at }],
+            _       => [TextChange: { at, text: new }],
         },
     },
 } };
 
 /// The attribute of the element at `at` given by its field `field` (`checked`, `hx_post`):
-/// one `SetAttribute` when what HTML writes of it changed.
+/// one `AttributeChange` when what HTML writes of it changed.
 ///
 /// ```
 /// (attribute_change: { at: [{ place: 0 }], field: "checked", old: false, new: true }).changes
@@ -911,14 +914,14 @@ attribute_change: { at: Path, field: Str, old: _, new: _,
         None => [],
         was  => match (attribute_value: { field, of: was }).value == written {
             true  => [],
-            false => [SetAttribute: { at, name, value: written }],
+            false => [AttributeChange: { at, name, value: written }],
         },
     },
 };
 
 /// What is inside the element at `at`, watched as one part (`inside_parts`): the commands
 /// that turn the nodes `old` into `new` there, as `Diff` gives them. Nothing the first time
-/// (`old` is `None`: the page's first `Insert` put them in).
+/// (`old` is `None`: the page's first `Insertion` put them in).
 ///
 /// ```
 /// (inside_changes: { at: [{ place: 0 }], old: ["1"], new: ["2"] }).changes
@@ -985,7 +988,7 @@ keyed_changes: { at: Path, before: Nat, old: Keyed | None, new: Keyed,
                 for moved in changed.moved
             ],
             ..[
-                Insert: {
+                Insertion: {
                     at:   [..^at, { place: before + n }],
                     html: (plain_node: { of: (keyed_row: { key: k, of: new.at[k] }).shown }).node,
                 }

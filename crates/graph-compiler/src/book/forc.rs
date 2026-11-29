@@ -627,7 +627,7 @@ impl Ev {
         V::Gen(g, 0)
     }
 
-    /// Walking a set of lists, not one list (section 7, "Lists not known yet"): a set of
+    /// Walking a set of lists, not one list (section 7, "Walking a set of lists"): a set of
     /// lists as long as those walked. `[Int32; _]` is every list of `Int32`s
     /// that ends.
     fn walk_set(

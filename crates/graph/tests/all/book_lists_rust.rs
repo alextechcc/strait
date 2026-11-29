@@ -21,7 +21,7 @@ mod texty {
 }
 
 #[test]
-fn library_fields_of_values_not_known_run() {
+fn library_fields_of_values_given_by_rust_run() {
     use texty::*;
     let mut g = Texty::new(TextyInputs {
         line: " a,bb,ccc ".into(),
@@ -55,7 +55,7 @@ mod walk {
 }
 
 #[test]
-fn for_on_a_list_not_known_runs() {
+fn for_on_a_list_given_by_rust_runs() {
     use walk::*;
     let g = Walk::new(WalkInputs {
         line: "a bbb cc dddd".into(),

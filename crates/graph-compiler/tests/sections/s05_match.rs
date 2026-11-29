@@ -61,7 +61,7 @@ fn a_value_fitting_two_arms_takes_the_first() {
 }
 
 #[test]
-fn overlapping_arms_on_a_value_not_known_pick_the_first_as_the_program_runs() {
+fn overlapping_arms_on_an_int32_given_while_running_pick_the_first() {
     let src = "s: { n: Int32, w: match n { > 3 => 2, > 0 => 1, _ => 0 } };
 ";
     shows(&format!("{src}x: (s: {{ n: 5 }}).w;"), "x", "2");

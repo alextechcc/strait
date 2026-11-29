@@ -1,5 +1,5 @@
 //! Target for parts of a list given by Rust at positions chosen while running, and a whole
-//! quotient (book, For: "Lists not known yet"; IMPLEMENTATION_LOG, branch `eval-lists`):
+//! quotient (book, For: "Walking a set of lists"; IMPLEMENTATION_LOG, branch `eval-lists`):
 //!
 //! ```text
 //! Part:   { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] };

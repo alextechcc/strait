@@ -136,8 +136,8 @@ impl App {
     /// Sends what the program sends before any event: the page whole, then the watch's first
     /// look in it.
     pub fn start(&mut self, browser: &mut impl FnMut(&[Step], ElementCommand), _out: &mut impl Outputs) {
-        browser(&[], Command::Insert { at: PAGE.to_vec(), html: FIRST_PAGE.to_string() });
-        browser(&[], Command::Insert { at: CHANGES_TEXT.to_vec(), html: "was nothing, now 20".to_string() });
+        browser(&[], Command::Insertion { at: PAGE.to_vec(), html: FIRST_PAGE.to_string() });
+        browser(&[], Command::Insertion { at: CHANGES_TEXT.to_vec(), html: "was nothing, now 20".to_string() });
     }
 
     /// Hands in one event and handles what it causes: what goes to the browser goes to
@@ -161,7 +161,7 @@ impl App {
                 self.alerts_text(alerts_view_body, browser);
             }
             // the page answers a browser that connects with the page as it is now
-            In::Connected(_) => browser(&[], Command::Insert { at: PAGE.to_vec(), html: self.page_html() }),
+            In::Connected(_) => browser(&[], Command::Insertion { at: PAGE.to_vec(), html: self.page_html() }),
         }
     }
 
@@ -176,17 +176,17 @@ impl App {
             self.changes_view_body = format!("was {}, now {}", room_temperature, self.room_temperature);
         }
         if self.room_temperature != room_temperature {
-            browser(&[], Command::SetText { at: ROOM_TEXT.to_vec(), text: format!("{}° ", self.room_temperature) });
+            browser(&[], Command::TextChange { at: ROOM_TEXT.to_vec(), text: format!("{}° ", self.room_temperature) });
         }
         self.alerts_text(alerts_view_body, browser);
         if self.changes_view_body != changes_view_body {
             // an empty text is no node: it is put in, or taken out
             let change = if changes_view_body.is_empty() {
-                Command::Insert { at: CHANGES_TEXT.to_vec(), html: Escaped(&self.changes_view_body).to_string() }
+                Command::Insertion { at: CHANGES_TEXT.to_vec(), html: Escaped(&self.changes_view_body).to_string() }
             } else if self.changes_view_body.is_empty() {
-                Command::Remove { at: CHANGES_TEXT.to_vec() }
+                Command::Removal { at: CHANGES_TEXT.to_vec() }
             } else {
-                Command::SetText { at: CHANGES_TEXT.to_vec(), text: self.changes_view_body.clone() }
+                Command::TextChange { at: CHANGES_TEXT.to_vec(), text: self.changes_view_body.clone() }
             };
             browser(&[], change);
         }
@@ -195,7 +195,7 @@ impl App {
     /// The alerts' text, when their count changed.
     fn alerts_text(&self, alerts_view_body: i64, browser: &mut impl FnMut(&[Step], ElementCommand)) {
         if self.alerts_view_body != alerts_view_body {
-            browser(&[], Command::SetText { at: ALERTS_TEXT.to_vec(), text: format!("too hot {} times", self.alerts_view_body) });
+            browser(&[], Command::TextChange { at: ALERTS_TEXT.to_vec(), text: format!("too hot {} times", self.alerts_view_body) });
         }
     }
 
@@ -288,12 +288,12 @@ mod scenarios {
             sent(&mut app, In::Warmer(Click::default()));
         }
         let cs = sent(&mut app, In::Warmer(Click::default()));
-        assert_eq!(cs[1], Command::SetText { at: ALERTS_TEXT.to_vec(), text: "too hot 1 times".into() });
+        assert_eq!(cs[1], Command::TextChange { at: ALERTS_TEXT.to_vec(), text: "too hot 1 times".into() });
         assert_eq!(sent(&mut app, In::Warmer(Click::default())).len(), 2);
         let cs = sent(&mut app, In::Connected(Connected {}));
         assert_eq!(
             cs,
-            [Command::Insert {
+            [Command::Insertion {
                 at: PAGE.to_vec(),
                 html: "<div><p>24° <button data-at=\"warmer\">warmer</button><button data-at=\"cooler\">cooler</button></p><p>too hot 1 times</p><p>was 23, now 24</p></div>".into()
             }]

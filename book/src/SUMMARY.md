@@ -42,7 +42,7 @@
     - [What is looked at is what is known](compile-and-run-time/what-is-looked-at-is-what-is-known.md)
 - [Walking with for](for/README.md)
     - [Structs](for/structs.md)
-    - [Lists not known yet](for/lists-not-known-yet.md)
+    - [Walking a set of lists](for/walking-a-set-of-lists.md)
     - [Rules](for/rules.md)
 - [Sets, and names that mention themselves](sets-and-self/README.md)
     - [A name that mentions itself](sets-and-self/a-name-that-mentions-itself.md)

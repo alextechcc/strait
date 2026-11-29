@@ -111,7 +111,7 @@ mod slow {
         let sent = next(&mut changes);
         assert!(sent.contains("\"text\":\"4 of 4\""), "{sent}");
         // one row put in, by its key, its text escaped by the program where it is written
-        assert_eq!(sent.matches("\"command\":\"Insert\"").count(), 1, "{sent}");
+        assert_eq!(sent.matches("\"command\":\"Insertion\"").count(), 1, "{sent}");
         assert!(sent.contains("data-key=\\\"3\\\""), "{sent}");
         let page = page(&server).await;
         assert!(page.contains("<span class=\"list-col-grow\">Buy &lt;milk&gt;</span>"), "{page}");
@@ -126,7 +126,7 @@ mod slow {
         let sent = next(&mut changes);
         // the row is moved, not written again, so a note typed into it stays
         assert!(sent.contains("\"command\":\"Move\""), "{sent}");
-        assert!(!sent.contains("\"command\":\"SetText\""), "{sent}");
+        assert!(!sent.contains("\"command\":\"TextChange\""), "{sent}");
         let page = page(&server).await;
         assert!(page.find("id=\"item-2\"").unwrap() < page.find("id=\"item-1\"").unwrap());
         // the first cannot go further up: nothing changes, nothing is sent
@@ -143,7 +143,7 @@ mod slow {
         let mut changes = server.changes.subscribe();
         event(&server, &item(0, DELETE), "click", None).await;
         let sent = next(&mut changes);
-        assert!(sent.contains("\"text\":\"2 of 2\"") && sent.contains("\"command\":\"Remove\""), "{sent}");
+        assert!(sent.contains("\"text\":\"2 of 2\"") && sent.contains("\"command\":\"Removal\""), "{sent}");
         assert!(!page(&server).await.contains("item-0\""));
     }
 
@@ -197,6 +197,6 @@ mod slow {
         assert!(sent.contains("\"text\":\"2 of 3\"") && sent.contains("\"text\":\"1\""), "{sent}");
         assert!(sent.contains("\"text\":\"☑\""), "{sent}");
         assert!(sent.contains("line-through"), "{sent}");
-        assert!(!sent.contains("\"command\":\"Insert\"") && !sent.contains("\"command\":\"Remove\""), "{sent}");
+        assert!(!sent.contains("\"command\":\"Insertion\"") && !sent.contains("\"command\":\"Removal\""), "{sent}");
     }
 }

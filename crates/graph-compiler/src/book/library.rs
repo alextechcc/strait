@@ -1222,7 +1222,7 @@ impl Ev {
                 };
                 match self.view_text(v, b, span) {
                     Ok(s) => Ok(Some(s)),
-                    Err(e) if e.code == "E-NOT-KNOWN" => Ok(None),
+                    Err(e) if e.code == "E-MANY-VALUES" => Ok(None),
                     Err(e) => Err(e),
                 }
             }

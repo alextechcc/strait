@@ -51,10 +51,10 @@ page: BrowserPage: {{ id, view: div: {{ body: [apples, pears] }} }};
 fn each_line_is_an_event_and_what_it_sends_is_printed() {
     let dir = folder("counters", &[("counter.graph", &counters())]);
     let out = run(&dir.join("counter.graph"), "Inc: { to: apples }\nInc: { to: apples }\n:show apples.count\n:show pears.count\nnot an event\n:log\n");
-    // the first page at the start, then one `SetText` for each click
-    assert!(out.starts_with("page → Patch: { to: browser, changes: [{ id: Insert"), "{out}");
+    // the first page at the start, then one `TextChange` for each click
+    assert!(out.starts_with("page → Patch: { to: browser, changes: [{ id: Insertion"), "{out}");
     let before_log = &out[..out.find("host → Inc").expect("the log")];
-    assert_eq!(before_log.matches("id: SetText").count(), 2, "{out}");
+    assert_eq!(before_log.matches("id: TextChange").count(), 2, "{out}");
     assert!(out.contains("\n2\n0\n"), "{out}");
     // a line that is no event says why, and the program goes on
     assert!(out.contains("E-"), "{out}");

@@ -10,7 +10,7 @@
 //!   one is reported with the rule that emptied it;
 //! - `is` and `match` test the fields that are there (`sets.rs`, `fits_rules`);
 //! - a name nobody gave, read under a rule, is what the rule says such a field is: not known
-//!   yet; a rule that says `never` says there is no such field (the prelude's `Only`).
+//!   yet; a rule that says `never` says there is no such field (the prelude's `Closed`).
 //!
 //! The rule is kept as a piece of the struct (`Piece::Rule`): nothing is walked.
 
