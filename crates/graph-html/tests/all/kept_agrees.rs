@@ -17,14 +17,15 @@ fn text(s: &[Sent]) -> Vec<String> {
 
 /// Runs the program in `file` both ways, handing in `events` one at a time; after each, what
 /// was sent, the log and each of `reads` are the same.
-fn agree(file: &str, events: &[&str], reads: &[&str]) {
+/// The program kept is given back.
+fn agree(file: &str, events: &[&str], reads: &[&str]) -> App {
     let path = root().join(file);
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
-    agree_src(file, &src, path.parent().map(PathBuf::from), events, reads);
+    agree_src(file, &src, path.parent().map(PathBuf::from), events, reads)
 }
 
 /// `agree` for a program given as text, its `include`s read relative to `dir`.
-fn agree_src(file: &str, src: &str, dir: Option<PathBuf>, events: &[&str], reads: &[&str]) {
+fn agree_src(file: &str, src: &str, dir: Option<PathBuf>, events: &[&str], reads: &[&str]) -> App {
     let (mut kept, first_k) = App::with_files(src, dir.clone(), Files::Read).unwrap_or_else(|e| panic!("{e}"));
     let (mut again, first_a) = App::recompiling(src, dir, Files::Read).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(text(&first_k), text(&first_a), "{file}: what the start sends");
@@ -35,35 +36,81 @@ fn agree_src(file: &str, src: &str, dir: Option<PathBuf>, events: &[&str], reads
         assert_eq!(kept.log(), again.log(), "{file}: the log after `{e}`");
         for r in reads {
             let (x, y) = (kept.show(r).map_err(|e| e.code), again.show(r).map_err(|e| e.code));
+            // (a value both ways, not one error twice)
+            assert!(x.is_ok(), "{file}: `{r}` after `{e}` (event {i}): {x:?}");
             assert_eq!(x, y, "{file}: `{r}` after `{e}` (event {i})");
         }
     }
+    kept
 }
 
-#[test]
-#[ignore = "its events are the earlier todomvc.graph's (`which`): to be rewritten for the rows-as-things TodoMVC (or the next event design)"]
-fn todomvc_kept_agrees_with_compiling_again() {
-    agree(
-        "crates/graph-web/examples/todomvc.graph",
-        &[
-            "NewTodo: { to: todomvc, value: \" Buy milk \" }",
-            "NewTodo: { to: todomvc, value: \"Walk the dog\" }",
-            "Toggle: { to: todomvc, which: 1 }",
-            "StartEdit: { to: todomvc, which: 2 }",
-            "EditKey: { to: todomvc, which: 2, value: \"Escape\" }",
-            "StartEdit: { to: todomvc, which: 2 }",
-            "SaveEdit: { to: todomvc, which: 2, value: \"Walk the cat\" }",
-            "ShowOnly: { to: todomvc, filter: \"active\" }",
-            "NewTodo: { to: todomvc, value: \"   \" }",
-            "ToggleAll: { to: todomvc }",
-            "SwitchTheme: { to: todomvc }",
-            "ShowOnly: { to: todomvc, filter: \"all\" }",
-            "Destroy: { to: todomvc, which: 1 }",
-            "ClearCompleted: { to: todomvc }",
-            "NewTodo: { to: todomvc, value: \"Read\" }",
-        ],
-        &["todomvc.todos", "todomvc.filter", "todomvc.edited", "todomvc.theme", "todomvc.left", "todomvc.before.todos", "todomvc.states.len", "page.view.view.html"],
-    );
+mod slow {
+    use super::*;
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn todomvc_kept_agrees_with_compiling_again() {
+        // (each todo is a thing of its own, at its place in `added`, which only grows: a
+        // row's events are sent to it there; `MarkAll` and `ClearCompleted` go to every todo
+        // through the topic `every_todo`, and each todo answers itself)
+        let first = "todomvc.added.values[0]";
+        let second = "todomvc.added.values[1]";
+        let third = "todomvc.added.values[2]";
+        let mut kept = agree(
+            "crates/graph-web/examples/todomvc.graph",
+            &[
+                "NewTodo: { to: todomvc, value: \" Buy milk \" }",
+                "NewTodo: { to: todomvc, value: \"Walk the dog\" }",
+                &format!("Toggle: {{ to: {first} }}"),
+                &format!("StartEdit: {{ to: {second} }}"),
+                &format!("EditKey: {{ to: {second}, value: \"Escape\" }}"),
+                &format!("StartEdit: {{ to: {second} }}"),
+                &format!("SaveEdit: {{ to: {second}, value: \"Walk the cat\" }}"),
+                "ShowOnly: { to: todomvc, filter: \"active\" }",
+                "NewTodo: { to: todomvc, value: \"   \" }",
+                "MarkAll: { to: every_todo, done: true }",
+                "SwitchTheme: { to: todomvc }",
+                "ShowOnly: { to: todomvc, filter: \"all\" }",
+                &format!("Toggle: {{ to: {second} }}"),
+                "ClearCompleted: { to: every_todo }",
+                "NewTodo: { to: todomvc, value: \"Read\" }",
+                &format!("Destroy: {{ to: {third} }}"),
+            ],
+            &[
+                "[[t.words, t.done, t.editing] for t in todomvc.todos.values]",
+                "todomvc.todos.keys",
+                "todomvc.filter",
+                "todomvc.theme",
+                "todomvc.left",
+                "todomvc.completed",
+                "todomvc.view.html",
+            ],
+        );
+        // the milk ticked, all marked done, the cat ticked back, the done ones cleared, and
+        // "Read" added and deleted
+        let show = |a: &mut App, r: &str| a.show(r).unwrap_or_else(|e| panic!("{r}: {e}"));
+        assert_eq!(show(&mut kept, "[[t.words, t.done, t.editing] for t in todomvc.todos.values]"), r#"[["Walk the cat", false, false]]"#);
+        assert_eq!(show(&mut kept, "[todomvc.filter, todomvc.theme]"), r#"["all", "dark"]"#);
+        assert_eq!(show(&mut kept, "todomvc.left"), "1");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn the_todos_example_kept_agrees_with_compiling_again() {
+        // (rows are keyed by the place of their `Add`: 6 and 16 here: the page's `Changed`s go inside too)
+        agree(
+            "crates/graph/examples/state/todos.graph",
+            &[
+                "Add: { to: todos, value: \"milk\" }",
+                "Add: { to: todos, value: \"eggs\" }",
+                "Toggle: { to: todos.rows.at[16] }",
+                "Delete: { to: todos.rows.at[6] }",
+                "Add: { to: todos, value: \"tea\" }",
+                "Toggle: { to: todos.rows.at[16] }",
+            ],
+            &["todos.left", "[r.done for r in todos.rows.values]", "todos.rows.keys", "page.view.view.html"],
+        );
+    }
 }
 
 #[test]
@@ -72,24 +119,6 @@ fn the_counter_example_kept_agrees_with_compiling_again() {
         "crates/graph/examples/state/counter.graph",
         &["Inc: { to: apples }", "Inc: { to: pears }", "Inc: { to: apples }", "Reset: { to: apples }", "Inc: { to: apples }"],
         &["apples.count", "pears.count", "apples.history[1].count", "page.view.html"],
-    );
-}
-
-#[test]
-#[ignore = "compiled again for each event, `page.view.view.html` after the fifth event is E-TOO-BIG (the kept program gives it)"]
-fn the_todos_example_kept_agrees_with_compiling_again() {
-    // (rows are keyed by the place of their `Add`: 6 and 16 here: the page's `Changed`s go inside too)
-    agree(
-        "crates/graph/examples/state/todos.graph",
-        &[
-            "Add: { to: todos, value: \"milk\" }",
-            "Add: { to: todos, value: \"eggs\" }",
-            "Toggle: { to: todos.rows.at[16] }",
-            "Delete: { to: todos.rows.at[6] }",
-            "Add: { to: todos, value: \"tea\" }",
-            "Toggle: { to: todos.rows.at[16] }",
-        ],
-        &["todos.left", "todos.rows.at[16].done", "todos.rows.keys", "page.view.view.html"],
     );
 }
 

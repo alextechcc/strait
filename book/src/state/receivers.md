@@ -72,7 +72,7 @@ field's text is what it says; before any, it is `None` and the text is empty.
 
 **`None` is written, as any member of the set is.** Narrowing only makes a set smaller, so
 `receive: Typed` would leave `None` out: such a field has no value before its first event, and
-a program that holds one does not start:
+a program that holds one does not start (checking it with `cargo graph lint` says so too):
 
 ```text
 Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text } };

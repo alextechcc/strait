@@ -5312,3 +5312,53 @@ graph-html (all), graph-codegen (`targets`), cargo-graph (`error_corpus`, `examp
 ("the page on events is shown in the Application tab"), the same on book-implementation-wip
 (71dfbdb6) without this branch: its program is on the earlier design (`steps: [Clicked; _]`,
 no `EventHandler`) (TODO.md).
+
+## 2026-11-28 — The lint's last gaps on the event examples (branch `lint-fixes`)
+
+ROADMAP §2, "`cargo graph lint` accepts the examples that run". Every example now lints as it
+shows (cargo-graph's `examples.rs` WAITING is empty, and the sensor is out of WARNED).
+
+- **A watcher's `receive` with no event** (`E-MATCH`: "no arm fits `{ id: Id }`" on `match
+  receive { c: Changed => …, None => None }`, `tests/programs/events/alarm.graph`,
+  `device.graph`, graph-embedded-gui). Cause: `receive_field`, where the steps are not known,
+  met the newest step with what the thing hears, except for a thing that watches a value, whose
+  step was left `Event` (`{ id: Id }`): met with the `Changed` written in `receive`, its `of`
+  would be the value now, not the value at that step. Now each watched `Changed` is heard as
+  the library's `Changed` with `of` and `new` in the watched value's set and `old` in it or
+  `None`, as the runtime makes them (`events.rs`, `heard_kinds`; the value is worked out in a
+  context of its own, as `hearing` is: asked from inside a copy of the thing one step ago while
+  a walk was built, `volume.level > 80` was not yet its value). So `c.old` is `Closed | Open |
+  Locked | None`, and a `match` on it with an arm per alternative covers it. graph-embedded-gui's
+  `display.graph` and `current-native.graph` write `None => None` for their `_ => None` (the
+  Rust `expand` writes is the same). Book: Watching says what a watcher hears.
+- **A thing that leaves `None` out** (`receive: Ping`) passed the lint and stopped the program
+  at its start (ev-none). With its steps not known, `receive` was "the newest step, there being
+  one" alone. Now, for a thing the program holds (it has an `id`) where it is not known that a
+  step is there, it has no value, with the start's reason (`no_value_before_an_event`): the
+  lint says what the start says, "`echo.receive` has no value: … write `receive: None | Ping`".
+  A kind given its steps by hand (`(Field: { received: [] }).text`) is as before. The ev-none
+  test's door without `None` is now the kind alone (a program holding two such doors does not
+  build). Book: the receivers page says the lint refuses it too.
+- **`W-UNUSED` on an event's `to`** (the tour's step 10, the sensor): in a file that makes
+  something visible, the `to` added to an event kind (`Shown: { to: screen, count, big }`) was
+  read by nothing the lint saw. The runtime reads it, to know where the event goes: the check of
+  a thing that handles events notes the `to` of each event its `send` may be (`unused.rs`,
+  `note_sent`, from `check`).
+- **TodoMVC's REPL check** no longer overflows (not reproduced under a 512 KB stack and
+  `GRAPH_MAX_MEMORY_MB=800`); it lints in 2 s. Asked with no event, `todomvc.left` and the view
+  are `E-UNSUPPORTED` (`reversed` of a list given while running), which the lint passes over:
+  TODO.md.
+- **`kept_agrees`' TodoMVC case** rewritten for today's TodoMVC (rows as things: `NewTodo`, a
+  row's `Toggle`/`StartEdit`/`EditKey`/`SaveEdit`/`Destroy` sent to it at
+  `todomvc.added.values[k]`, `ShowOnly`, `SwitchTheme`, `MarkAll` and `ClearCompleted` through
+  `every_todo`), comparing each todo's words, done and editing, the keys, filter, theme, counts
+  and `todomvc.view.html`, then the end state; slow tier. Each read must now be a value both ways
+  (not one error twice). The todos example's case, ignored for an `E-TOO-BIG` that is gone,
+  reads its rows' `done`s (row 16 is not there before the second event) and is in the slow tier
+  too.
+
+Tests: graph-compiler `sections` (`a_receive_without_none_has_no_value_before_an_event` with
+the lint, `a_watcher_hears_its_changes_and_none_when_compiled`), cargo-graph `examples`
+(`the_event_test_programs_lint_quietly`, `a_thing_that_leaves_none_out_is_refused`, the slow
+one), graph-html `kept_agrees` (slow), graph `event` and `the_state_chapter_runs`, graph-web
+`todomvc` and `examples`, graph-embedded-gui (`desktop`).

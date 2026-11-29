@@ -55,9 +55,8 @@ Work that is decided and waiting to be built. Open design questions go in
       element's `body` over a topic, an input met mid-round), so it is not sound yet. Next: every
       read path reports its inputs (then a twin whose inputs did not grow is the value, unchecked),
       or a page's parts kept by the view they were made of rather than by the page.
-    - `kept_agrees`' TodoMVC case is still ignored (its events are the earlier `which` ones): an
-      agreement test of the kept program on today's TodoMVC is missing (graph-web's ten checks
-      pass).
+    - ~~`kept_agrees`' TodoMVC case is still ignored~~ Rewritten for today's TodoMVC and on in
+      the slow tier (branch `lint-fixes`).
   - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
     `Recurrence` whose rate is found by walking the value (`[ms for "quiet": ms in h]`) over a topic
     is `E-NEVER` in a definition checked (the copies' slices of a list not known).
@@ -66,11 +65,14 @@ Work that is decided and waiting to be built. Open design questions go in
   - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
     whole `history` out (get_field checks every field is not empty): `kept_agrees`' keyed rows read
     `todos.view.html` instead of `page.view.html`.
-  - The lint (`cargo graph lint`, no event) stops on two event examples the runtime runs
-    (cargo-graph's `examples.rs` WAITING; 05, 07 and `state/counter` build since `receive`
-    names `None` itself, branch `ev-none`; 08 and `state/viewer` since parts of a list at
-    run-time positions and list patterns on a list in a set, branch `eval-lists`): the tour's
-    `W-UNUSED` on an event's `to`; TodoMVC's REPL check overflows its stack.
+  - ~~The lint stops on two event examples the runtime runs~~ Done (branch `lint-fixes`): every
+    example lints (cargo-graph's `examples.rs` WAITING is empty). Left: the TodoMVC REPL check
+    named there no longer overflows (no stack overflow under a 512 KB stack and
+    `GRAPH_MAX_MEMORY_MB=800`), but asked with no event, `todomvc.left`, `todomvc.todos` and
+    `todomvc.view` are `E-UNSUPPORTED` (`reversed` of a list given while running, `residual.rs`:
+    `added` walks `received.reversed`), and the lint passes over an `E-UNSUPPORTED` field
+    (`check_one_here`), so the page itself is not checked with no event. `reversed` as the
+    program runs (a `ListOp`, its Rust `.iter().rev()`, a target first) is the next step there.
   - Left by `eval-lists` (IMPLEMENTATION_LOG): (built on `ev-rust`, target `slices.rs`: an
     output that is a part of a list as it is given is lent, `&xs.as_slice()[start..start.max(end)]`
     with `a.min(len)` ends, and a whole quotient is Rust's `/`; a part another step reads is
@@ -181,10 +183,8 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   `Recurrence`'s `order`); a row's flag that is a count above 0 (`remove.received.len > 0`)
   dropping the row as `received is [.., Delete, ..]` does; a page part whose text may be
   empty among other nodes (its later siblings' places move).
-- **graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`** (slow) hands in
-  `Toggle: { to: todomvc, which: 1 }`, which `todomvc.graph`'s `receive` no longer takes
-  (`E-EVENTS-REFUSED`): the test's events are older than the program (seen on `page-rust`,
-  not caused by it).
+- ~~**graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`**~~ Rewritten for the
+  rows-as-things TodoMVC and on (slow tier, branch `lint-fixes`).
 
 ## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
 
@@ -277,11 +277,10 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## Found bringing graph-embedded-gui onto `EventHandler` (branch `embedded-display`, 2026-11-28)
 
-- **`E-MATCH` on a watcher's `receive`**: `cargo graph lint` says `match receive { c: Changed =>
-  …, None => None }` does not cover `{ id: Id }` when `receive` is a `Changed: { of: … }` (alone
-  or in a union), though `Changed` and `None` are all it can be (`tests/programs/events/alarm.graph`
-  and `device.graph` fail lint so; `Repaint | Ping` with both arms passes). Written `_ => None`
-  until the evaluator narrows `receive` to the `Changed` its `receive` names.
+- ~~**`E-MATCH` on a watcher's `receive`**~~ Fixed (branch `lint-fixes`): with no event, a
+  watcher's `receive` is `None` or a `Changed` whose `of` and `new` are in the watched value's set
+  and `old` in it or `None` (`events.rs`, `heard_kinds`); graph-embedded-gui's watchers write
+  `None => None`.
 - ~~**`cargo graph run` and an included `export`**~~ Gone with `export` (branch
   `build-settings`): `initial_current.build.visible: true;` is a setting of the included
   name, read the same way by `graph!`, `lint` and `run`.
@@ -365,7 +364,7 @@ checks pass but for the three longest, past the memory cap (the `history` cost, 
 keyed by place; IMPLEMENTATION_LOG). Left: a page's memory grows with its runs (each
 `EventOnChange`'s `seen.history` made whole each run; the recursive `Recurrence` fixes the
 cost but breaks 8 `events` checks), so `todomvc.mjs` stops after ~13 events; `kept_agrees`'
-TodoMVC case and cargo-graph's `WAITING` entry for todomvc; the board and the three
+TodoMVC case and cargo-graph's `WAITING` entry for todomvc (both done, branch `lint-fixes`); the board and the three
 earlier-design targets; the rest of the slow tier's 22 (listed in the log entry).
 
 **The new design in the evaluator** (2026-11-27, branch `nd-runtime`): the library
