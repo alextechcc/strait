@@ -232,16 +232,96 @@ every value the fields it should have (question 111).
 What was written and where is the one thing separate from a type (`5 + 5` and `10` are one
 value, two texts).
 
+**Status (branch `syntax-data`, 2026-11-28).** Built: the forms in the prelude (one per kind
+of node of the Rust parser's tree, `SyntaxFile` … `SyntaxDiagnostic`), places relative to the
+statement's `at` (decided D) with `pos_from`/`place_from` for the place in the file, the
+converter from the Rust tree (`graph_syntax::book::data`: `text_data`, `file_data`,
+`Data::text`, and back, `program_of`/`file_program`), the agreement test on every `.graph`
+file of the repository and every book block (`crates/graph-syntax/tests/data.rs`: 300 programs,
+75,000 facts, kinds, places, names and texts back the same; the 6 texts the parser refuses are
+files with its error), the forms checked against the converter's table both ways
+(`syntax_forms_agree_with_the_converter`), and `SyntaxFile`'s `program`
+(`(program_of: { path, statements }).value`, `programs.rs`), which gives what including the
+file gives (`tests/sections/syntax_data.rs`: small files and the tour). The book's page "The
+program's text as data". Not built: `include` as reading, parsing and taking `.program` (below);
+`.program` of a file with `include` or `extern` items, or of statements that arrive while the
+program runs.
+
+### Choices taken while building `syntax-data` (no question needed; recorded here)
+
+- **The forms are top-level names spelt `Syntax…`** (`SyntaxOp`, `SyntaxExpr`), not fields of
+  one struct `syntax`. Two evaluator gaps make the struct form wrong today, each tried: a union
+  of structs written as fields of one struct (`m: { A: { id, … }, B: { id, … }, U: A | B }`)
+  is read as one struct of their fields joined (`m.U.any_of` is no field; `m.U: a` keeps both
+  alternatives), and so is a field that only names a top-level union (`m: { F: U }`); and a
+  bare `id` in a field's braces is the id of each value made from it (an entity's), not of the
+  kind. Top-level definitions are what the evaluator works out as sets that mention themselves
+  (as `List`). When a field holding a union is read as that union, `syntax: { Op: SyntaxOp, …
+  }` can gather them (TODO.md, "Programs as data").
+- **One form per kind of node, grouped as the operator tables group them:** `SyntaxOp` is
+  every `operators.binary` entry but `is` and the ranges (`op` its text, `op_place` where it
+  is); `SyntaxPrefixed` every `operators.prefix` entry (`not`, `-`, the bounds, `in`; the
+  operator starts the node, so its place is not kept); `SyntaxField`, `SyntaxIndex`,
+  `SyntaxSlice` the postfix reads; `SyntaxRange`, `SyntaxPatternTest` (`x is P`). The others
+  follow the tree: `SyntaxNumeral` (digits and suffix as written), `SyntaxQuoted` (the text it
+  holds), `SyntaxRegex`, `SyntaxTruth`, `SyntaxOuter`, `SyntaxAnything` (`_`), `SyntaxNothing`
+  (`never`), `SyntaxIdentity` (`id`, with the parser's `shown` and `field`), `SyntaxFieldName`,
+  `SyntaxSection`/`SyntaxSubject`, `SyntaxList` (brackets: members and `SyntaxSpread`s, the
+  tree's `List` or `Concat` by where the spreads are), `SyntaxRepeated`, `SyntaxBraces`
+  (statements and `SyntaxCopy`s), `SyntaxWalk` (`for`, with `braces`), `SyntaxClause`,
+  `SyntaxMatch`/`SyntaxArm`. `SyntaxUnparsed` is the node a parser that goes on after an error
+  keeps (the Rust parser stops at its first, so it never makes one); not `Error`, which is the
+  diagnostic's severity. Names complete "x is …" (`Prefixed`, `Repeated`, `Walk`,
+  `Inclusion`, not `Prefix`, `Repeat`, `For`, `Include`).
+- **Patterns share the expressions' forms:** `SyntaxPattern` is `SyntaxNarrowed` (`p: set`),
+  `SyntaxListPattern`, `SyntaxStructPattern` (`SyntaxFieldPattern`s), or an expression: a
+  `SyntaxName` in a pattern names the value, `SyntaxAnything` fits anything, any other
+  expression is a test. A statement's `left` is a pattern or (any other expression) a
+  condition, as the parser's `left_of` reads it.
+- **What a file holds:** `statements` are `SyntaxItem`s (`SyntaxStatement`, `SyntaxInclusion`,
+  `SyntaxExternType`, `SyntaxExternRustFn`; the tree's `Scope` is made by the compiler, never
+  written, so it has no form); a file also keeps its `doc` and its `// silence:` comments
+  (`SyntaxSilence`). `SyntaxDiagnostic` mirrors the parser's error (`code`, `message`, `place`,
+  `because`, `help`, `fixes`), its `severity` `SyntaxError` or `SyntaxWarning` by the code;
+  `SyntaxFix` mirrors its fix (`place`, `text`, `insert`, `remove_comma`). Diagnostics and
+  silences have places in the file.
+- **Positions:** line and column from 1, the column in chars, as the compiler's messages say
+  them (LSP's are from 0; its host subtracts). Counted from an `at`, `line` is how many lines
+  after it, and on its line `col` how many chars after it; on a later line `col` is the column.
+  Every statement has an `at`: one in braces counted from the statement around it, so an edit
+  inside one field leaves its siblings equal values. `SyntaxSpread` has no place (the tree has
+  none). `pos_from` and `place_from` are structs of the library, not fields of a position: a
+  field that takes givens makes a position no longer plain data to show.
+- **The converter writes the data in the language** (`Data::text`: each node its form narrowed
+  with its fields, places and positions as plain braces, which the form's field narrows), so a
+  program holds a file's data as any value; `program_of` reads it back, each node at a span at
+  the place the data says (a text of its own with a one-char token at each place: the evaluator
+  tells ids and errors apart by their places).
+- **`program`** is `(program_of: { path, statements }).value`, the one provided piece
+  (`library.rs`'s table): the statements read back as the tree and worked out as one struct in
+  a scope of their own that sees the library, as `include … as` makes one; kept by the
+  statements (two files with the same statements are one program). Statements that are a set
+  mean a set of programs, `_`.
+- **`include` is not yet a file's `program`:** that needs reading a file while compiling as a
+  value of the language (today only `include` itself reads, with the host's `Files` policy),
+  and `parse` written in the language (`parse.graph`, §7); `.program` of a file that itself
+  includes or names Rust items is not built either. `include` is unchanged.
+
 ```graph
-// graphlang.graph, under `syntax`
-Pos:        { line: UInt32, col: UInt32 };     // u32 in Rust, as LSP and rust-analyzer; col in chars
-Place:      Span: { lo: Pos, hi: Pos };
-Statement:  { id, at: Pos, left: Pattern, right: Expr, doc: Str | None };   // places relative to `at`
-Expr:       Name | Literal | Read | Op | Prefix | List | Braces | For | Match | Error;
-Op:         { id, op: Str, left: Expr, right: Expr, place: Place };
-File:       { id, path: Str, statements: [Statement; _], errors: [Diagnostic; _],
-              program: /* the program this text means: the one piece only the compiler provides here */ };
-Diagnostic: { id, code: Str, place: Place, message: Str, severity: Error | Warning, fixes: [Fix; _] };
+// graphlang.graph, "the program's text" (as built: the forms are top-level, spelt `Syntax…`)
+SyntaxPos:        { line: UInt32, col: UInt32 };   // u32 in Rust; col in chars
+SyntaxPlace:      Span: { lo: SyntaxPos, hi: SyntaxPos };
+SyntaxStatement:  { id, at: SyntaxPos, left: SyntaxPattern, right: SyntaxExpr, doc: Str | None,
+                    place: SyntaxPlace };        // places relative to `at`
+SyntaxExpr:       SyntaxName | SyntaxNumeral | SyntaxQuoted | … | SyntaxOp | SyntaxPrefixed
+                  | SyntaxList | SyntaxBraces | SyntaxWalk | SyntaxMatch | SyntaxUnparsed;
+SyntaxOp:         { id, op: Str, left: SyntaxExpr, right: SyntaxExpr, op_place: SyntaxPlace,
+                    place: SyntaxPlace };
+SyntaxFile:       { id, path: Str, doc: Str | None, statements: [SyntaxItem; _],
+                    silences: [SyntaxSilence; _], errors: [SyntaxDiagnostic; _],
+                    program: (program_of: { path, statements }).value };   // the one provided piece
+SyntaxDiagnostic: { id, code: Str, message: Str, place: SyntaxPlace, severity: SyntaxError | SyntaxWarning,
+                    because: [Str; _], help: Str | None, fixes: [SyntaxFix; _] };
 ```
 
 - `file.program` is the program a text means, worked out and kept by the kept program, so

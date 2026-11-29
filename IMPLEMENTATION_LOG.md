@@ -5312,3 +5312,39 @@ graph-html (all), graph-codegen (`targets`), cargo-graph (`error_corpus`, `examp
 ("the page on events is shown in the Application tab"), the same on book-implementation-wip
 (71dfbdb6) without this branch: its program is on the earlier design (`steps: [Clicked; _]`,
 no `EventHandler`) (TODO.md).
+
+## The program's text as data (branch `syntax-data`, 2026-11-28; ROADMAP §5, DESIGN_TYPES §6)
+
+What a program's text is, as values of the language: the step before a parser written in it.
+
+- **The forms, in the prelude** ("the program's text", after `operators`): `SyntaxFile`,
+  `SyntaxStatement`, one form per kind of node of the Rust parser's tree (`SyntaxOp`,
+  `SyntaxName`, `SyntaxPrefixed`, `SyntaxWalk`, …, 34 with an `id`), the unions `SyntaxItem`,
+  `SyntaxExpr` (25 kinds) and `SyntaxPattern`, `SyntaxDiagnostic`/`SyntaxFix`/`SyntaxSilence`,
+  `SyntaxPos` and `SyntaxPlace` (`UInt32`s), and `pos_from`/`place_from` for the place in the
+  file. Places are counted from their statement's `at` (decided D). The forms are top-level,
+  spelt `Syntax…`, not the fields of one struct `syntax`: a struct's field holding a union of
+  structs is read by the evaluator as one struct of their fields joined, and a bare `id` in a
+  field's braces is each value's own (TODO.md, "Programs as data"; DESIGN_TYPES §6 records
+  every choice).
+- **The converter** (`graph_syntax::book::data`): `text_data`/`file_data` turn a text or the
+  parser's tree into `Data`, written in the language by `Data::text` (`SyntaxFile: { … }`);
+  `program_of`/`file_program` read data back into the tree, each node at a span at the place
+  the data says (a text of its own with a one-char token at every place, read once). A text the
+  parser refuses is a file with no statements and the parser's error.
+- **Agreement** (`crates/graph-syntax/tests/data.rs`): every `.graph` file of the repository and
+  every ```graph block of the book (308 texts: 302 programs, 75,312 facts; 6 the parser refuses)
+  converts with nothing left over, the data written out parses, and the tree read back says the
+  same as the parser's, node for node: kind, place, names and texts. `syntax_forms_agree_with_the_converter`
+  (graph-compiler lib) checks the converter's table of forms against the prelude both ways and
+  that each form has an id of its own.
+- **`SyntaxFile`'s `program`**, `(program_of: { path, statements }).value`, provided
+  (`ProvidedOp::Program`, `programs.rs`): the statements, read from the value, back as the tree,
+  worked out as one struct in a scope of their own that sees the library (as `include … as`
+  makes one), kept by the statements. `tests/sections/syntax_data.rs`: a file as data read field
+  by field and by `match`; the program of small files and of five tour examples gives, name for
+  name, what including the file gives; the book page's values.
+- **Not done:** `include` as a file's `program` (needs file reading as a value and
+  `parse.graph`); `.program` with `include`/`extern` items or statements that arrive while the
+  program runs.
+- **Book:** the library chapter's page "The program's text as data".
