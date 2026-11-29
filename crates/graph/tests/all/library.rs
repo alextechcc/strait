@@ -273,7 +273,7 @@ fn sums_sorts_and_collects_while_compiling() {
 }
 
 #[test]
-#[ignore = "not built: `m` is checked for lists not known when compiling (sorting, and taking apart a list not known)"]
+#[ignore = "not built: `m` is checked for lists in sets of many lists (sorting, and taking apart such a list)"]
 fn sums_sorts_and_collects() {
     let src = format!(
         "{MORE}r: m: {{ xs: [3, 1, 2], fs: [0.5f64, 0.25f64], names: [\"b\", \"a\"] }};"

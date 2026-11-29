@@ -13,7 +13,7 @@
 //! | Provided | Why the language cannot state it |
 //! | --- | --- |
 //! | a text's `trim` `upper` `lower` | case and white space are tables of characters; and a text is not a struct, so a written field could not name the text it belongs to |
-//! | a text's `chars` | it is how a text is seen as a list at all |
+//! | a text's `chars` | it is how a text is seen as a list at all (a view of the text, `texts.rs`) |
 //! | a text's `int` `f64` | not moved yet: the prelude's `numeral` now reads digits in the language (it makes every number written out, book "Literals"), but `int` must also give `NotANumber` for any other text and `float` must round, so writing them with it is left for later |
 //! | `repr`, `display` of numbers, texts, Bools; `repr` of tags | writing a number or a tag as text needs text made from it, which only `format!` does |
 //! | `format` | Rust's `format!`: text built from values |
@@ -310,6 +310,14 @@ fn text(s: impl Into<String>) -> V {
     V::Val(Value::Str(Rc::from(s.into().as_str())))
 }
 
+/// A known text, shared.
+fn rc_text(v: &V) -> Option<Rc<str>> {
+    match v {
+        V::Val(Value::Str(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
 fn known_text(v: &V) -> Option<String> {
     match v {
         V::Val(Value::Str(s)) => Some(s.to_string()),
@@ -323,10 +331,14 @@ impl Ev {
     ///
     /// - `format`, `fields` and a Rust function's `value` have no written definition: the
     ///   language cannot state them, so they are always answered here.
-    /// - `split`, `join`, `replace`, `same`, `get`, `starts_with`, `ends_with` and
-    ///   `contains` are written in `prelude.graph`, and that definition is what they mean:
-    ///   when what they are worked out from is known when compiling, the written definition
-    ///   is worked out (`None` here). When it arrives while the program runs, a run-time
+    /// - `split`, `join`, `replace`, `starts_with`, `ends_with` and `contains` of texts held
+    ///   whole are Rust's `str` operations (decided E, the primitives exception for texts,
+    ///   `texts.rs`); the written definitions in `graphlang.graph` are what they mean, and
+    ///   `library_tests.rs` checks the two agree (`texts_agree_with_the_written_definitions`).
+    ///   `Ev::texts_as_written` works the written definitions out instead.
+    /// - `same` and `get` are written in `prelude.graph`, and that definition is what they
+    ///   mean: when what they are worked out from is one value, the written definition is
+    ///   worked out (`None` here). When it arrives while the program runs, a run-time
     ///   step answers (Rust's `str::split` and the like), which must agree with the written
     ///   definition (checked in `library_tests.rs`).
     pub fn provided_answer(
@@ -347,10 +359,10 @@ impl Ev {
                 let t = get(self, "text")?;
                 let w = get(self, "with")?;
                 let Some(t) = known_text(&t) else {
-                    return unsupported(span, "`format` with a text not known when compiling");
+                    return unsupported(span, "`format` with a text that is a set of many texts");
                 };
                 let Some(items) = self.list_items(&w, span)? else {
-                    return unsupported(span, "`format` with a list not known when compiling");
+                    return unsupported(span, "`format` with a list that is a set of many lists");
                 };
                 match self.format_text(&t, &items, span)? {
                     Some(s) => text(s),
@@ -359,6 +371,13 @@ impl Ev {
             }
             ProvidedOp::Split => {
                 let (t, b) = (get(self, "text")?, get(self, "by")?);
+                // known texts: Rust's `str::split` (`texts.rs`); the written `split` is
+                // `never` for an empty `by`, which it works out itself
+                if let (Some(t), Some(b), false) = (rc_text(&t), rc_text(&b), self.texts_as_written) {
+                    if !b.is_empty() {
+                        return Ok(Some(list_of(t.split(&*b).map(text).collect())));
+                    }
+                }
                 if self.known(&t) && self.known(&b) {
                     return Ok(None);
                 }
@@ -368,6 +387,22 @@ impl Ev {
             }
             ProvidedOp::Join => {
                 let (p, b) = (get(self, "parts")?, get(self, "by")?);
+                // known texts: one after another with `by` between (`texts.rs`); a view of a
+                // text's chars joined by `""` is the part of the text it views
+                if let (Some(by), false) = (rc_text(&b), self.texts_as_written) {
+                    if let (Some((c, off)), true) = (super::texts::as_chars(&p), by.is_empty()) {
+                        return Ok(Some(super::texts::spelt(c, off)));
+                    }
+                    if self.known(&p) {
+                        if let Some(items) = self.list_items(&p, span)? {
+                            let parts: Option<Vec<Rc<str>>> = items.iter().map(rc_text).collect();
+                            if let Some(parts) = parts {
+                                let strs: Vec<&str> = parts.iter().map(|s| &**s).collect();
+                                return Ok(Some(text(strs.join(&*by))));
+                            }
+                        }
+                    }
+                }
                 if self.known(&p) && self.known(&b) {
                     return Ok(None);
                 }
@@ -382,7 +417,7 @@ impl Ev {
                         return unsupported(span, "`join` of this list");
                     };
                     let Some(by) = known_text(&b) else {
-                        return unsupported(span, "`join` with a `by` not known when compiling");
+                        return unsupported(span, "`join` with a `by` that is a set of many texts");
                     };
                     let pat =
                         vec!["{}"; items.len()].join(&by.replace('{', "{{").replace('}', "}}"));
@@ -392,6 +427,13 @@ impl Ev {
             }
             ProvidedOp::Replace => {
                 let (t, a, w) = (get(self, "text")?, get(self, "this")?, get(self, "with")?);
+                // known texts: Rust's `str::replace` (`texts.rs`); an empty `this` is `never`
+                // as written (it is `split` by it)
+                if let (Some(t), Some(a), Some(w), false) = (rc_text(&t), rc_text(&a), rc_text(&w), self.texts_as_written) {
+                    if !a.is_empty() {
+                        return Ok(Some(text(t.replace(&*a, &w))));
+                    }
+                }
                 if self.known(&t) && self.known(&a) && self.known(&w) {
                     return Ok(None);
                 }
@@ -438,6 +480,15 @@ impl Ev {
             }
             ProvidedOp::TextTest(at) => {
                 let (t, a) = (get(self, "text")?, get(self, "this")?);
+                // known texts: Rust's `starts_with`, `ends_with` and `contains` (`texts.rs`)
+                if let (Some(t), Some(a), false) = (rc_text(&t), rc_text(&a), self.texts_as_written) {
+                    let yes = match at {
+                        At::Start => t.starts_with(&*a),
+                        At::End => t.ends_with(&*a),
+                        At::Anywhere => t.contains(&*a),
+                    };
+                    return Ok(Some(V::Val(self.cx.bool_val(yes))));
+                }
                 if self.known(&t) && self.known(&a) {
                     return Ok(None);
                 }
@@ -447,7 +498,7 @@ impl Ev {
                 let Some(a) = known_text(&a) else {
                     return unsupported(
                         span,
-                        "`starts_with`, `ends_with` and `contains` with a `this` not known when compiling",
+                        "`starts_with`, `ends_with` and `contains` with a `this` that is a set of many texts",
                     );
                 };
                 let lit = regex::escape(&a);
@@ -463,7 +514,7 @@ impl Ev {
                     Fit::Yes => V::Val(self.cx.bool_val(true)),
                     Fit::No => V::Val(self.cx.bool_val(false)),
                     Fit::Test(c) => self.bool_res(c),
-                    _ => return unsupported(span, "this test of a text not known when compiling"),
+                    _ => return unsupported(span, "this test of a text that is a set of many texts"),
                 }
             }
             ProvidedOp::Get => {
@@ -785,7 +836,7 @@ impl Ev {
                     Some(s) => Ok(Some(text(s))),
                     None => unsupported(
                         span,
-                        &format!("the `{name}` of a value not known when compiling"),
+                        &format!("the `{name}` of a set of many values"),
                     ),
                 };
             }
@@ -800,7 +851,10 @@ impl Ev {
                 }
                 self.res_scalar_field(t, &s, name, span)
             }
-            V::Val(Value::Str(s)) => self.text_field(s, name, span),
+            V::Val(Value::Str(s)) => {
+                let s = s.clone();
+                self.text_field(&s, name, span)
+            }
             V::List(_) | V::Gen(..) => self.library_list_field(v, name, span),
             V::Struct(sv) if !sv.has(name) => {
                 let sv = sv.clone();
@@ -811,12 +865,14 @@ impl Ev {
     }
 
 
-    fn text_field(&mut self, s: &str, name: &str, _span: Span) -> R<Option<V>> {
+    fn text_field(&mut self, s: &Rc<str>, name: &str, _span: Span) -> R<Option<V>> {
         Ok(Some(match name {
+            // a view of the text: the text and two positions (`texts.rs`)
+            "chars" if !self.texts_as_written => super::texts::chars_view(s.clone()),
             "trim" => text(s.trim()),
             "upper" => text(s.to_uppercase()),
             "lower" => text(s.to_lowercase()),
-            "chars" => list_of(s.chars().map(|c| text(c.to_string())).collect()),
+            "chars" => list_of(s.chars().map(super::texts::char_text).collect()),
             // the same reading as the program's at run time: an `Int64`, or `NotANumber`
             "int" => match graph_std::text::parse_int(s) {
                 Some(n) => V::Val(Value::int(n)),
@@ -1116,7 +1172,7 @@ impl Ev {
                                     return false;
                                 }
                             }
-                            ast::Left::Pattern(p) if p.names().iter().any(|n| n.name == f) => {
+                            ast::Left::Pattern(p) if p.makes(f) => {
                                 return false
                             }
                             _ => {}
@@ -1669,7 +1725,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for k: _ in s]` (section 10)",
         ("struct" | "map", "values") => "the values of a struct's fields are `[v for _: v in s]` (section 10)",
         ("struct" | "map", "entries" | "items" | "pairs") => "a struct's `[name, value]` pairs are its field `fields` (section 10)",
-        ("struct" | "map", "get") => "a field whose name is not known when compiling is read with the library's `get`: `(get: { from: s, at: name }).value` (section 10)",
+        ("struct" | "map", "get") => "a field whose name is a set of many names is read with the library's `get`: `(get: { from: s, at: name }).value` (section 10)",
         _ => return None,
     })
 }

@@ -139,13 +139,13 @@ fn walk(program: &BookProgram, h: &Handle, key: Option<String>, out: &mut Vec<No
         }
         Look::Struct(fields) if fields.iter().any(|f| f == "html") => match look(program, &field(program, h, "html")?)? {
             Look::Text(t) => out.push(Node::Raw(Cow::Owned(t))),
-            _ => return Err("an `Html` whose `html` is not known".into()),
+            _ => return Err("an `Html` whose `html` is a set of many texts".into()),
         },
         other => {
             let what = match other {
                 Look::Struct(fs) => format!("a struct of {}", fs.join(", ")),
                 Look::Other(t) => t,
-                Look::NotKnown => "a value not known yet".into(),
+                Look::NotKnown => "a set of many values".into(),
                 Look::Tag(t) => format!("the id {t}"),
                 _ => "a Bool".into(),
             };

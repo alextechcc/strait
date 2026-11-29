@@ -180,7 +180,7 @@ pub fn derive_interface(input: TokenStream) -> TokenStream {
             )
         }
         Data::Union(_) => {
-            return syn::Error::new_spanned(ident, "a union has no Interface: which field holds is not known")
+            return syn::Error::new_spanned(ident, "a union has no Interface: which field holds is not one field")
                 .to_compile_error()
                 .into()
         }

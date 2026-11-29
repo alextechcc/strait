@@ -414,7 +414,10 @@ agreement check until `parse.graph` has been stable a while, then check in the p
 hold `Str` as Rust `String` (shared) and a one-char text as `char`, slices as views, with
 agreement tests against the written `split`/`join`/`starts_with`. The book says `chars`
 gives Unicode scalar values, as Rust does. Tail steps (`lex` → `lex` → …) run as loops, not
-Rust stack frames.
+Rust stack frames. Built on branch `text-speed` (`texts.rs`, `tail_chain`; IMPLEMENTATION_LOG,
+"Texts as views"). Found building it: §7.2's walk over a kind's prefixes needs to ask that no
+text beginning with the prefix is in the kind, and `longest_in: { set: k }` passes a set only
+under question 1's answer (OPEN_QUESTIONS 127).
 
 ## 8. Tooling as one graphlang program
 

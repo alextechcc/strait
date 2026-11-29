@@ -68,7 +68,7 @@ fn written_len_agrees_with_the_store() {
                 V::Val(Value::Num(r)) => {
                     assert_eq!(r, crate::value::rat(store as i64), "{src}: at position {k}")
                 }
-                _ => panic!("{src}: the written len at position {k} is not known"),
+                _ => panic!("{src}: the written len at position {k} is not one number"),
             }
             assert_eq!(store, n - k);
             if k < n {
@@ -98,21 +98,115 @@ fn written_text_structs_agree_with_rust() {
              back: (join: {{ parts: ps, by: {by:?} }}).text;\n\
              swapped: (replace: {{ text: {t:?}, this: {by:?}, with: \"+\" }}).text_after;"
         );
-        let p = program(&src);
+        // worked out as written, not with Rust's `str` (`texts.rs`)
+        let program = graph_syntax::book::parse_program_str(&src).unwrap();
+        let mut ev = Ev::new(&program).unwrap();
+        ev.texts_as_written = true;
+        let mut show = |path: &str| {
+            let i = ev.by_name[path];
+            let v = ev.name_value(i).unwrap();
+            ev.show_value(&v, Span::call_site()).unwrap()
+        };
         let rust_parts = graph_runtime::text::split(t, by);
         assert_eq!(
-            show(&p, "ps"),
+            show("ps"),
             text_list(&rust_parts),
             "split {t:?} by {by:?}"
         );
         let rust_back = graph_runtime::text::join(rust_parts.iter(), by);
-        assert_eq!(show(&p, "back"), format!("{rust_back:?}"), "join of {t:?}");
+        assert_eq!(show("back"), format!("{rust_back:?}"), "join of {t:?}");
         assert_eq!(
-            show(&p, "swapped"),
+            show("swapped"),
             format!("{:?}", t.replace(by, "+")),
             "replace {by:?} in {t:?}"
         );
     }
+}
+
+/// Texts held as Rust strings, `chars` as views and the six text structs answered with
+/// Rust's `str` (`texts.rs`; DESIGN_TYPES §7, decided E), against `chars` as a list of one
+/// text per char and the structs worked out from their written definitions: over many texts,
+/// non-ASCII ones among them (a char is a Unicode scalar value: `é` written as `e` and a
+/// combining accent is two).
+#[test]
+fn texts_agree_with_the_written_definitions() {
+    let alphabet = ["a", "b", " ", ",", "-", "é", "e\u{301}", "日", "🙂", "ß"];
+    // a small generator, the same texts every run
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    let mut texts: Vec<String> = vec![String::new(), "a".into(), "日本".into(), "ab,ba".into()];
+    for _ in 0..40 {
+        let len = next(8);
+        texts.push((0..len).map(|_| alphabet[next(alphabet.len())]).collect());
+    }
+    let paths = [
+        "ps", "jn", "rp", "sw", "ew", "ct", "cs", "n", "mid", "spelt", "head", "same", "steps", "low",
+    ];
+    let mut checked = 0;
+    for (i, t) in texts.iter().enumerate() {
+        let by = match i % 4 {
+            0 => texts[(i * 7 + 3) % texts.len()].chars().take(2).collect::<String>(),
+            1 => t.chars().skip(1).take(1).collect(),
+            2 => ",".to_string(),
+            _ => t.chars().rev().take(2).collect::<Vec<_>>().into_iter().rev().collect(),
+        };
+        let src = format!(
+            "t: {t:?};\n\
+             b: {by:?};\n\
+             ps: (split: {{ text: t, by: b }}).parts;\n\
+             jn: (join: {{ parts: ps, by: \"+\" }}).text;\n\
+             rp: (replace: {{ text: t, this: b, with: \"_\" }}).text_after;\n\
+             sw: (starts_with: {{ text: t, this: b }}).value;\n\
+             ew: (ends_with: {{ text: t, this: b }}).value;\n\
+             ct: (contains: {{ text: t, this: b }}).value;\n\
+             cs: t.chars;\n\
+             n: t.chars.len;\n\
+             mid: t.chars[1..3];\n\
+             spelt: (join: {{ parts: t.chars[1..], by: \"\" }}).text;\n\
+             head: match t.chars {{ [c, ..rest] => [c, rest.len, (join: {{ parts: rest, by: \"\" }}).text], [] => [] }};\n\
+             same: t.chars[..b.len] == b.chars;\n\
+             steps: [(join: {{ parts: t.chars[..k], by: \"\" }}).text is r\"[a-zé ,]*b?\" for k in 0..t.len + 1];\n\
+             low: [(join: {{ parts: t.chars[k..], by: \"\" }}).text is r\"(?s).*[^a]\" for k in 0..t.len + 1];\n"
+        );
+        let program = graph_syntax::book::parse_program_str(&src).unwrap_or_else(|e| panic!("{e}\n{src}"));
+        let answers = |written: bool| -> Vec<String> {
+            let mut ev = Ev::new(&program).unwrap();
+            ev.texts_as_written = written;
+            let sp = Span::call_site();
+            paths
+                .iter()
+                .map(|p| {
+                    let i = ev.by_name[*p];
+                    match ev.name_value(i).and_then(|v| ev.show_value(&v, sp)) {
+                        Ok(s) => s,
+                        Err(e) => format!("error {}", e.code),
+                    }
+                })
+                .collect()
+        };
+        let (views, written) = (answers(false), answers(true));
+        for (k, p) in paths.iter().enumerate() {
+            assert_eq!(views[k], written[k], "{p} of {t:?} (by {by:?}): views, then as written");
+        }
+        // and what Rust's own functions give
+        let n = t.chars().count();
+        assert_eq!(views[7], n.to_string(), "the len of {t:?}");
+        if !by.is_empty() {
+            assert_eq!(views[0], text_list(&t.split(&*by).map(String::from).collect::<Vec<_>>()), "split {t:?} by {by:?}");
+            assert_eq!(views[2], format!("{:?}", t.replace(&*by, "_")), "replace {by:?} in {t:?}");
+        }
+        assert_eq!(views[3], t.starts_with(&*by).to_string());
+        assert_eq!(views[4], t.ends_with(&*by).to_string());
+        assert_eq!(views[5], t.contains(&*by).to_string());
+        assert_eq!(views[9], format!("{:?}", t.chars().skip(1).collect::<String>()), "the chars of {t:?} from 1, joined");
+        checked += 1;
+    }
+    assert_eq!(checked, texts.len());
 }
 
 /// `sum` and `sorted` as written in `List`, against an iterator's sum and a sort.

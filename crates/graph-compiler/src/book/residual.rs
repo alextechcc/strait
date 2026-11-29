@@ -130,7 +130,7 @@ impl Ev {
         // records of itself without end, so it has no run-time form of its own: the walk that
         // makes it is kept, and its fields are worked out where they are read.
         if self.combines_with_itself(sv) && !self.given_known(sv, span) {
-            return unsupported(span, "a struct that combines with itself on values not known, as a run-time step");
+            return unsupported(span, "a struct that combines with itself on sets of many values, as a run-time step");
         }
         // A copy of a value whose record is being made, inside that record (`history` of a
         // value step by step holds copies of it, each holding copies again): the same, with no
@@ -892,7 +892,7 @@ impl Ev {
                 if self.known_not_empty(s, span)? {
                     return unsupported(
                         span,
-                        &format!("`{name}` of a list not known when compiling"),
+                        &format!("`{name}` of a list that is a set of many lists"),
                     );
                 }
                 return err(
@@ -904,7 +904,7 @@ impl Ev {
                 );
             }
             "reversed" => {
-                return unsupported(span, "`reversed` of a list not known when compiling")
+                return unsupported(span, "`reversed` of a list that is a set of many lists")
             }
             _ => return Ok(None),
         }))
@@ -1365,7 +1365,7 @@ impl Ev {
             let Some((v, mut spec)) = self.format_hole(arg, spec, with, &mut next, span)? else {
                 return unsupported(
                     span,
-                    "a width or precision of `format` that is not known when compiling",
+                    "a width or precision of `format` that is a set of many numbers",
                 );
             };
             // `{}` of a struct writes the text it gives as its `display` (section 10)
@@ -1399,7 +1399,7 @@ impl Ev {
                 _ => TemplatePiece::Texts(ANY_TEXT.into()),
             });
             if matches!(spec.kind, Kind::DebugLowerHex | Kind::DebugUpperHex) {
-                return unsupported(span, "`{:x?}` of a value not known when compiling");
+                return unsupported(span, "`{:x?}` of a set of many values");
             }
             // `{:?}` writes the value as the language writes it (its `repr`), as the program runs
             let t = if spec.kind.is_debug() {
@@ -1411,7 +1411,7 @@ impl Ev {
                     super::ops::NK::Exact if self.cx.whole(t, true) => "int",
                     _ if matches!(&*d, Desc::Str) => "str",
                     _ if d == self.cx.d_bool => "bool",
-                    _ => return unsupported(span, "`{:?}` of a value not known when compiling that is not a number, text or Bool"),
+                    _ => return unsupported(span, "`{:?}` of a set of many values that are not numbers, texts or Bools"),
                 };
                 let input = match kind {
                     "int" => {
@@ -1805,7 +1805,7 @@ impl Ev {
                     "{}"
                 }
             }
-            _ => return unsupported(span, "the text form of this value not known when compiling"),
+            _ => return unsupported(span, "the text form of this set of many values"),
         };
         let lit = self.cx.const_term(Value::Str(Rc::from(pat)));
         let d = Rc::new(Desc::Str);

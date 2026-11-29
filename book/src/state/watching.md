@@ -45,7 +45,7 @@ door_log: EventHandler: {
     receive: None | (Changed: { of: front_door.state }),
     send: match receive {
         c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
-        _          => None,
+        None       => None,
     },
 };
 ```
@@ -55,6 +55,12 @@ door_log: EventHandler: {
 nothing to `false`. `too_hot` sends only as the value goes from `false` to `true`, so nothing
 at the start (`old` is `None` there). `door_log` writes every move of the front door into a
 topic, the first look too: a change from nothing to `Closed`.
+
+What a watcher hears is `None` and the changes of the value it watches: a step's `Changed` has
+`of` and `new` in that value's set, and `old` in it or `None`. So `door_log`'s two arms, one for
+a `Changed` and one for `None`, cover its `receive`, and `c.old` is a `Closed | Open | Locked |
+None`. (A step's `Changed` is about the value as it was at that step, not as it is now: it is
+not the `Changed` written in `receive`, whose `of` is the value now.)
 
 **This is the one thing the runtime provides for watching: a step when a watched value
 changed.** It finds what is watched by structure, a `Changed` with `of` narrowed in a

@@ -171,7 +171,7 @@ impl Ev {
         let mut e = Error::new(
             "E-NO-FIELD",
             span,
-            "this name may be one this value has no field of: it is not known when compiling, and may be any text",
+            "this name may be one this value has no field of: it is a set of many texts, and may be any of them",
         );
         if matches!(b, V::Map(_)) {
             e.because.push("a map's names arrive while the program runs, so no name is known to be there".into());
