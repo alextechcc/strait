@@ -243,7 +243,8 @@ fn field(p: &BookProgram, h: &Handle, name: &str) -> R<Option<Handle>> {
 fn known(p: &BookProgram, h: &Handle, name: &str) -> R<Option<String>> {
     Ok(match field(p, h, name)? {
         Some(v) => match look(p, &v)? {
-            Look::Text(t) | Look::Number(t) | Look::Tag(t) => Some(t),
+            Look::Text(t) | Look::Number(t) => Some(t),
+            Look::Tag(t) => Some(crate::commands::address(&t)),
             _ => None,
         },
         None => None,

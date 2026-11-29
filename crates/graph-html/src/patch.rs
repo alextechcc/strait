@@ -153,8 +153,9 @@ impl<N: AsNode> fmt::Display for Rendered<'_, N> {
 }
 
 /// Nodes as HTML for a browser that is sent [`Command`]s: as [`Rendered`], and an element
-/// known by a key that is not its `id` is written with it, `data-key="…"`, so that a
-/// command's path can find it ([`parse`] reads it back as the element's key).
+/// known by a key that is not its `id` (nor its address, `data-at`) is written with it,
+/// `data-key="…"`, so that a command's path can find it ([`parse`] reads it back as the
+/// element's key).
 pub struct ForBrowser<'a, N>(pub &'a [N]);
 
 impl<N: AsNode> fmt::Display for ForBrowser<'_, N> {
@@ -174,7 +175,8 @@ fn write_keyed<N: AsNode>(f: &mut impl fmt::Write, n: &N, keyed: bool) -> fmt::R
     match n.look() {
         Look::El { kind, key, attrs, children } => {
             write!(f, "<{kind}")?;
-            if keyed && !key.is_empty() && !attrs.iter().any(|a| a.name() == "id" && a.value() == Some(key)) {
+            // (an element written with its id or its address, `data-at`, is known by it already)
+            if keyed && !key.is_empty() && !attrs.iter().any(|a| (a.name() == "id" || a.name() == "data-at") && a.value() == Some(key)) {
                 write!(f, " data-key=\"{}\"", Escaped(key))?;
             }
             for a in attrs {
@@ -255,10 +257,11 @@ pub fn parse(html: &str) -> Vec<Node> {
                     None => attrs.push(Attr::alone(name)),
                 }
             }
-            // the key a browser was sent (`data-key`, [`ForBrowser`]), else the `id`
+            // the key a browser was sent (`data-key`, [`ForBrowser`]), else its address
+            // (`data-at`: an element that hears), else the `id`
             let key = match attrs.iter().position(|a| a.name == "data-key") {
                 Some(i) => attrs.remove(i).value.unwrap_or(Cow::Borrowed("")),
-                None => attrs.iter().find(|a| a.name == "id").and_then(|a| a.value.clone()).unwrap_or(Cow::Borrowed("")),
+                None => attrs.iter().find(|a| a.name == "data-at").or_else(|| attrs.iter().find(|a| a.name == "id")).and_then(|a| a.value.clone()).unwrap_or(Cow::Borrowed("")),
             };
             if is_void(kind) {
                 stack.last_mut().expect("a parent").3.push(Node::El { kind: Cow::Owned(kind.into()), key, attrs, children: Vec::new() });

@@ -87,7 +87,7 @@ fn path(program: &BookProgram, at: &Handle) -> R<Vec<Step>> {
             if let Some(k) = program.field_of(s, "key").map_err(|e| e.to_string())? {
                 return match look(program, &k)? {
                     Look::Text(t) | Look::Number(t) => Ok(Step::Key(t)),
-                    Look::Tag(t) => Ok(Step::Key(t)),
+                    Look::Tag(t) => Ok(Step::Key(address(&t))),
                     _ => Err("a step's `key` is a text, a number or an id".into()),
                 };
             }
@@ -155,11 +155,13 @@ fn walk(program: &BookProgram, h: &Handle, key: Option<String>, out: &mut Vec<No
     Ok(())
 }
 
-/// The field `name` of `h` as a text, when it is a text, a number or an id.
+/// The field `name` of `h` as a text, when it is a text, a number or an id (an id as its
+/// address, [`address`]).
 fn known(program: &BookProgram, h: &Handle, name: &str) -> R<Option<String>> {
     Ok(match program.field_of(h, name).map_err(|e| e.to_string())? {
         Some(v) => match look(program, &v)? {
-            Look::Text(t) | Look::Number(t) | Look::Tag(t) => Some(t),
+            Look::Text(t) | Look::Number(t) => Some(t),
+            Look::Tag(t) => Some(address(&t)),
             _ => None,
         },
         None => None,
@@ -186,10 +188,14 @@ fn element(program: &BookProgram, h: &Handle, fields: &[String], given_key: Opti
     };
     let mut attrs = Vec::new();
     for f in fields {
-        // an element that hears events (an `EventHandler`): `hears`, and its own fields are
-        // no attributes (`html.graph`'s `NotAttr`)
+        // an element that hears events (an `EventHandler`) is written with its address, the
+        // path of its id (`data-at="counter.plus"`), which the page script names it by and
+        // which is also what it is known by (its key); its own fields are no attributes
+        // (`html.graph`'s `NotAttr`)
         if f == "receive" {
-            attrs.push(Attr::alone("hears"));
+            if let Some(at) = text_of("id")? {
+                attrs.push(Attr::new("data-at", at));
+            }
             continue;
         }
         if NOT_ATTR.contains(&f.as_str()) || HANDLER_FIELDS.contains(&f.as_str()) {
@@ -227,6 +233,13 @@ pub(crate) const NOT_ATTR: &[&str] = &["element", "body", "key", "on_removed", "
 /// The fields of an `EventHandler` (and those it has only when written), which an element
 /// that hears has and are no attributes: `html.graph`'s `NotAttr`.
 pub(crate) const HANDLER_FIELDS: &[&str] = &["received", "rates", "rate", "steps", "sent", "history", "send", "quiet", "at_most", "in_groups_of"];
+
+/// What a browser knows a thing by: the path of its id, its steps joined by `.` (the id
+/// `todos → rows → 4 → done_box` is `todos.rows.4.done_box`), as an element that hears is
+/// written (`data-at`) and as a command's path names an element known by its id.
+pub fn address(id: &str) -> String {
+    id.split(" → ").collect::<Vec<_>>().join(".")
+}
 
 /// `html.graph`'s `attr_name`: `_` is `-`, and a `_` at the end is left out.
 pub(crate) fn attr_name(field: &str) -> String {
