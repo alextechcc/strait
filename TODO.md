@@ -611,6 +611,12 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
       gives every length a `String` holds).
     - A list of a map's names walks as `[r"[A-Z]{3}"; _]` already (checked; `maps.rs`'s
       `V::Res(ps[0], Any)` for the key inside the template is not what is seen).
+- **`tests/browser/events.mjs` fails at its first check** ("the page on events is shown in the
+  Application tab", then a 30 s wait for `#count`), on book-implementation-wip (71dfbdb6) as on
+  `renames`: its notebook program is on the earlier design (`Counter: Component: { steps:
+  [Clicked; _], … }`, no `EventHandler`), so no page is found to show. Move it to the
+  `EventHandler` design (as `examples/events/06_rows`), then check its `TextChange` and
+  `Insertion` counts.
 - **The generator reads library names by their spelling** (CLAUDE.md, "no rule of the core
   may depend on how a name is spelt"): `events.rs` lowers `quiet` by `kind_of.get("TickRequest")`
   and finds `Tick`, `Changed`, `RunDone`, `Start` the same way, reads the fields `quiet`,

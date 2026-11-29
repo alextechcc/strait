@@ -5303,3 +5303,12 @@ decided as proposed, and CLAUDE.md's "Everything boils down to sets".
   `Start` and the fields `quiet`, `at_most`, `in_groups_of`. Renamed to keep it building;
   recorded in TODO.md, not fixed here (the rate lowering is native).
 ||||||| 6c862a23
+
+Tests run (after merging `page-rust` and `thermo-fix`): graph-compiler (lib, `sections`),
+graph `all` (`book_examples`, `library`, `event`, `closed`, `components`, `reactive_page`),
+graph-html (all), graph-codegen (`targets`), cargo-graph (`error_corpus`, `examples`,
+`layout`, `run`, `targets_compare`), graph-web (fast), htmx-demo (slow, its only tier), and
+`tests/browser/commands.mjs` (all passed). `tests/browser/events.mjs` fails at its first check
+("the page on events is shown in the Application tab"), the same on book-implementation-wip
+(71dfbdb6) without this branch: its program is on the earlier design (`steps: [Clicked; _]`,
+no `EventHandler`) (TODO.md).
