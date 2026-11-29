@@ -29,7 +29,35 @@ Work that is decided and waiting to be built. Open design questions go in
     930 MB at 5 todos and past 2.5 GB within the clicks). The recursive form builds and runs (54
     MB) but a definition checked with its steps not known asks `history` again inside itself and
     `history[1].target < x` is `E-NO-FIELD` (a field of the rest asked again is any value).
-    Memory still grows with events (~8 MB a click on TodoMVC): the keep policy.
+    The walk is not the cost (branch `keep-policy`, measured): with a thing's past given, a copy
+    one step ago works nothing out of earlier steps, so the recursive form is not needed for
+    `history[1]` to cost one copy, and it is left as it is.
+  - **The keep policy, built for a thing's past** (branch `keep-policy`, IMPLEMENTATION_LOG): a
+    thing's past keeps the fields read of a copy in its history and those that read one, and
+    the kept program lets go of old rounds (twins and walks not met for 8 events, list caches of
+    lists nothing reaches, no twin followed by the collector). TodoMVC 7.4 → 0.5–1.2 MB a click
+    (counted heap, release), 374 → 102 ms; two counters 4.7 → 0.9 MB, 56 → 30 ms; thermostat 12
+    readings 1.95 → 1.68 s. **Left:**
+    - **Inputs keep every event**, by meaning, and a page's `received` holds each `Changed` with
+      its part as data (a keyed list's watch holds every row's HTML): what still grows. Bounding an
+      input by what is read (DESIGN_EVENTS "What is kept": the newest one or two for `receive` and
+      `history[1]`) needs the runtime to know every read of the list (strictness checks every
+      member of a list that is needed) and a list whose older members are kept as their count.
+      The runtime's own log (`App::log`, every event as data, for hosts' `:log`) grows the same way.
+    - **A round per event in a cascade works the page out again.** Each `Changed` a page hears is
+      a step, and so a round; the page is a thing, made again each round, and its parts are worked
+      out again (their pieces' twins are keyed by addresses of the round before, which go with the
+      page they were made in). The thermostat sends one `Changed` per alarm on the page (the list
+      shifts every item's text: the known "no `Insert` for a plain `for` list"), so a reading costs
+      rounds × page: 12 readings 1.95 → 1.68 s (release), not under a second. Tried and dropped: checking a twin
+      by which inputs each field read (a bit an input) instead of working its log fields out again;
+      a checking mode (`GRAPH_VOL_CHECK`) found reads that do not report their inputs (an
+      element's `body` over a topic, an input met mid-round), so it is not sound yet. Next: every
+      read path reports its inputs (then a twin whose inputs did not grow is the value, unchecked),
+      or a page's parts kept by the view they were made of rather than by the page.
+    - `kept_agrees`' TodoMVC case is still ignored (its events are the earlier `which` ones): an
+      agreement test of the kept program on today's TodoMVC is missing (graph-web's ten checks
+      pass).
   - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
     `Recurrence` whose rate is found by walking the value (`[ms for "quiet": ms in h]`) over a topic
     is `E-NEVER` in a definition checked (the copies' slices of a list not known).
@@ -366,7 +394,9 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
 - **Done (ev2-fix): the renamed pieces' regressions.** A page's `EventOnChange`s update
   again (case 11, `run`'s three, the keyed list, the kept-agrees cases, the state chapter);
   cargo-graph's layout, `run` and the event targets pass (IMPLEMENTATION_LOG, ev2-fix).
-- **A `Recurrence`'s cost each round.** `history[1]` still needs the whole `history`, each
+- **A `Recurrence`'s cost each round** (largely fixed, branch `keep-policy`: the copy one step
+  ago is given its past, by place, before anything reads it, and `history[0]` is the value; see
+  "The keep policy, built for a thing's past"). Was: `history[1]` still needs the whole `history`, each
   copy checked to have a value. Steps a request now grow slowly (thermostat: 31 000 at the
   start, 123 000 after 12 readings, where it was 1.4 million), but the kept program's memory
   still grows with the readings: about 1.2 GB after 12 readings in a debug build. The walk

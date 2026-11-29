@@ -640,4 +640,10 @@ things (and a handler that is sent events needs one anyway).
   member the newest count, since a copy one step ago cuts `steps`, not `received`); to look
   into.
 - **The keep policy** (what each reader keeps, dropping what can no longer matter) written like
-  the optimizer passes, used by the runtime and the generator alike; `W-KEEPS-ALL`.
+  the optimizer passes, used by the runtime and the generator alike; `W-KEEPS-ALL`. Built in
+  the evaluator for a thing's past (branch `keep-policy`): the runtime keeps of each step only
+  the fields read of a copy in `history` (`history[1].done`, a walk of a history) and those
+  that read one themselves (`sent`), found from the program's text; a copy one step ago works
+  its other fields out from its steps where they are read (a value that reads the world sees
+  it as it is now there, as a host's `history[1]` read already did). Not built: inputs kept by
+  what is read of them (every event is kept), the policy as a pass, `W-KEEPS-ALL`.

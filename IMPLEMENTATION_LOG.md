@@ -4958,3 +4958,120 @@ to the budget, 2588 MB, by design.
   run one at a time and each one's budget sees only its own memory. Measuring an
   evaluation's own memory (a counting allocator per thread) would let them overlap, but two
   evaluations each under the budget could then pass the 3 GB scope together; not done.
+
+## 2026-11-28 — The kept program's memory: what a thing keeps of its past, and what the caches let go of (branch `keep-policy`)
+
+TodoMVC grew about 8 MB of evaluator memory a click and the thermostat took 7.4 s for 12
+readings (he-core, ev2-cost). Measured first, then found where the memory goes, then fixed
+the evaluator's cost; no field is answered natively and no definition changed.
+
+**Measuring** (`crates/graph-html/examples/ev_bench.rs`, rewritten): the two counters
+(`crates/graph/examples/state/counter.graph`, a click on each in turn), the thermostat
+(`examples/events/07_thermostat.graph`: 31°, 19°, want 22°, in turn) and TodoMVC (five todos
+added, then clicks on the first row's box, as the browser reports them, `interact`), each
+event followed by the page as HTML, as a host does. It counts the heap in use (a counting
+allocator: what the program holds, not what the allocator keeps from the system) and has a
+sampling heap profiler (`HEAP_PROFILE=n`: one allocation in n followed, with its backtrace;
+at the end, what is still held, by where it was made). The evaluator says what the kept
+program holds after each event (`GRAPH_VOL_REPORT`, after a collection) and what it worked
+out (`GRAPH_FIELD_PROFILE`, by literal and field; `=round` for each round).
+
+Measured with `ev_bench` (release and debug: the workspace's debug build optimizes the
+compiler crates too), each run in the capped scope. Heap is the counted heap at the end; "a
+event" is its growth per event over the second half of the run, which includes what waits
+for the next collection (the collector runs when what was made doubles), so it is noisy: the
+thermostat's 12 end just after one. TodoMVC is 5 todos added, then 40 clicks.
+
+| program | build | before: time | before: heap, a event | after: time | after: heap, a event |
+| --- | --- | --- | --- | --- | --- |
+| two counters, 64 clicks | release | 3.58 s (56 ms a click) | 291 MB, +4.7 MB | 1.89 s (30 ms) | 103 MB, +0.9 MB |
+| two counters, 64 clicks | debug | 5.47 s (86 ms) | 294 MB, +4.9 MB | 2.88 s (45 ms) | 103 MB, +0.9 MB |
+| thermostat, 12 events | release | 1.95 s | 159 MB, +3.7 MB | 1.68 s | 77 MB |
+| thermostat, 12 events | debug | 2.95 s | 160 MB | 2.54 s | 77 MB |
+| thermostat, 24 events | release | 6.97 s | 300 MB, +12.9 MB | 6.08 s | 136 MB, +4.9 MB |
+| thermostat, 24 events | debug | 10.71 s | 299 MB, +12.8 MB | 9.41 s | 136 MB, +4.9 MB |
+| TodoMVC, 45 events | release | 16.82 s (374 ms) | 448 MB, +7.4 MB | 4.60 s (102 ms) | 156 MB, +0.5 MB |
+| TodoMVC, 45 events | debug | 23.11 s (514 ms) | 453 MB, +7.7 MB | 6.77 s (151 ms) | 156 MB, +0.5 MB |
+
+Longer, TodoMVC 125 events (release): 136 ms a click, the heap's low points (after each
+collection) 200 → 225 → 249 MB from event 69 to 109, about 1.2 MB a click: not flat. What
+still grows is the inputs (below) and the evaluator's terms (about 600 a click).
+
+**Where the memory went**, and the fixes:
+
+1. **A chain of copies one step ago, every round.** A thing's `sent` is `[one,
+   ..history[1].sent]`, and every struct that is needed has every field worked out, so a
+   page's `sent` was worked out at each round; the past the runtime kept (`Past`) left out
+   the library's own fields, so the copy one step ago worked its own `sent` out from its
+   copy one step ago, down to the start: 42 copies of the page for 42 events, each with
+   its whole view, each round, all held. Three holes let it through:
+   - the copy given the value's own steps (`history[0]`, made on the way to `history[1]`)
+     has no past: it is the value itself (`inputs.rs`, `same_steps`: a copy given the steps
+     and what it heard the value has is the value);
+   - the walk gave a value its past only after looking for its twin, and checking the twin
+     works its `sent` out (`events.rs`: the past is given by its place first);
+   - a host's read after a run that ended with events sent outside (a `Patch`) made a new
+     round with no past given (`events.rs`, `program_at`: events that went outside grow no
+     input, and the program is the one it was).
+2. **The keep policy** (`events.rs`, `Keep`). A thing's past keeps only what some field
+   reads of it: the fields read through a copy in its history (`history[1].done`,
+   `fold.history[k].last`, a walk of a history with what its pattern and body read of each
+   member) and those whose own statements read a copy (`done: … history[1].done`, the
+   library's `sent`), found once from the program's text: which fields of the library's
+   `Recurrence` and `EventHandler` hold copies of the value (their members are `{ ..h, … }`)
+   and what such a copy writes itself (its steps) are read from the library's literals, not
+   spelt. Every other field of a copy one step ago is worked out on it, from its steps,
+   where it is read. Before, every field was kept as plain data at each step (a page's
+   whole view, twice), and made into values again each round.
+3. **An event held the round it came in.** A `Changed` given to a page holds the part as
+   data; made into values, its parts found their twins among the page's live values, and
+   the collector followed twins: every event in the page's `received` held the whole
+   round it arrived in. A twin only saves work: the collector (`vol.rs`) no longer follows
+   one, and a struct whose twin nothing else reaches forgets it (it looks for it again
+   when next needed).
+4. **Caches holding old rounds.** A twin kept for its key and a walk kept to be walked
+   again from each hold the scopes they were made in, so the values of their round; a twin
+   was kept as long as anything else held it, and walks were never let go of (each round's
+   places made new keys): the two held each other's rounds. Both are now let go of when no
+   event met them in the last 8 (`vol_let_go`). The caches of lists (a list's view as the
+   library's `List`, its rest, whether it fits a set) hold what they made of a list, which
+   holds the list, so a list in them never went: the collector now lets go of the entries
+   of lists nothing reaches.
+5. **Data made into values.** A struct made only of given fields (an event, a part of a
+   page carried as data) kept each field it was asked for in its memo, and twins ask every
+   field: it now answers them from what it was given. Equal parts of an event's data are
+   one value (a `Changed`'s `of` and `new`).
+
+**`history` stays the walk** (the brief's third part). Measured, the walk is not the cost: a
+member of `history` is a copy made as it is read, `history[1]` one copy, and with the past
+given (by place, before anything reads it) a copy works nothing out of earlier steps. The
+recursive form would give nothing more for `history[1]`, so it is left; why it fails
+definition checks (he-core: `E-NO-FIELD` on `history[1].target` with steps not known) was not
+looked into.
+
+**What is left** (TODO.md, "The keep policy, built for a thing's past"):
+
+- **Inputs keep every event.** That is the meaning (an input is every event so far), and the
+  page's `received` holds each `Changed` with its part as data (a keyed list's watch holds
+  every row): what still grows, with the runtime's log (`App::log`, every event as data, for
+  hosts). Bounding an input by what is read needs every read of the list known to the runtime
+  (a list that is needed has every member checked) and a list whose older members are kept as
+  their count: not built.
+- **A round per event of a cascade works the page out again.** Each `Changed` a page hears is
+  a step, so a round; the page is a thing, made again each round, and its parts are worked out
+  again (4 000 fields a round on the thermostat, the same each round). The thermostat's list of
+  alarms sends one `Changed` per item (the list shifts every item's text: the known "no
+  `Insert` for a plain `for` list"), so a reading costs items × page. Tried and dropped (not
+  merged): checking a twin by which inputs each field read (a bit an input, `GRAPH_VOL_CHECK`
+  recomputing what it skipped) instead of working its fields out again; on the thermostat the
+  check found fields whose reads did not report their inputs (an element's `body` over a
+  topic), so it is not sound yet. Also tried and dropped: forgetting what structs reached only
+  as a scope worked out (wrong values on the counter: a memo is not always only work saved),
+  and keeping twins keyed by addresses for 8 events (thermostat memory ×3 for 15% time).
+
+**Tests** (run on the merge with book-implementation-wip, all pass): graph-compiler lib and
+`sections`; graph `event` (events_agree, event_examples); graph-html all, and `kept_agrees` with
+its slow cases (the kept program against the program compiled again for each event: counter,
+page, todos; its TodoMVC case still fails as before, on the earlier `which` events it is
+ignored for); graph-web `flow` and TodoMVC's ten checks (`--include-ignored`); cargo-graph
+`run`. Not run: the full tiers.

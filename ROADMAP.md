@@ -33,7 +33,11 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `Outputs`): `events/rally.rs` generated (a cycle of events a run-time queue, H10; dd2ea7a),
   `events/board.rs` (0ef649e) and `events/watching.rs` (0a99a1c) agree with the evaluator and
   wait for rows made while running and the page's lowering (branch `ev-rust`).
-- [ ] The keep policy: history memory (TodoMVC ~8 MB a click); `history` in the recursive
+- [~] The keep policy (branch `keep-policy`): a thing's past keeps what is read of it; the kept
+  program lets go of old rounds; TodoMVC 7.4 → 0.5–1.2 MB a click, 374 → 102 ms (release). Left
+  (TODO.md): inputs keep every event (a page's `Changed`s carry their parts); a round per event of
+  a cascade works the page out again (thermostat 1.95 → 1.68 s for 12 readings). `history` stays the
+  walk (measured: not the cost). Was: history memory (TodoMVC ~8 MB a click); `history` in the recursive
   form.
 - [x] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
   of a list given while running (`state/viewer`); branch `eval-lists`: built, 08 and
