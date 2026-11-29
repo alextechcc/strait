@@ -55,8 +55,11 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `state/viewer` lint clean. Their generated Rust (`&xs[a..b]` lent, `.min`/`.max`, a whole
   quotient's `/`): branch `ev-rust`, 9d30d51 (target `slices.rs`).
 - [ ] `Changed`'s `old`/`new` narrowed so a page patches a text node, never adds/removes it.
-- [ ] `cargo graph lint` accepts the 7 examples that run; the TodoMVC and events browser
-  suites confirmed.
+- [x] `cargo graph lint` accepts the 7 examples that run (branch `lint-fixes`, d8d33555,
+  8e04fafe: a watcher's `receive` covered by a `Changed` and a `None` arm, a thing leaving `None`
+  out refused as at the start, an event's `to` read by the runtime; cargo-graph's WAITING
+  empty; `kept_agrees`' TodoMVC on). Left: the TodoMVC and events browser suites, not run there;
+  TodoMVC's values asked with no event wait for `reversed` as the program runs (TODO.md).
 
 ## 3. Cleanups decided 2026-11-28
 
