@@ -11,47 +11,73 @@ Lexeme:  Space | Comment | Word | Number | Quoted | Symbol;
 
 // The texts that begin a member of each kind, in the same order (the language cannot work
 // these out from the kinds yet).
-Begins: [Space, r"//?[^\n]*", Word, r"[0-9][0-9_]*(\.([0-9][0-9_]*)?)?",
-         r#""(\\.|[^"\\])*\\?"?"#, Symbol | "?" | "!"];
+Begins: [
+    Space,
+    r"//?[^\n]*",
+    Word,
+    r"[0-9][0-9_]*(\.([0-9][0-9_]*)?)?",
+    r#""(\\.|[^"\\])*\\?"?"#,
+    Symbol | "?" | "!",
+];
 
 // The length of the longest prefix of `cs` in the kind `k` (`Lexeme.any_of[k]`), looking
 // from the first `n` chars on; `best` is the longest found so far (0: none). (The kind is
 // given by its place: a field given a set is narrowed to it, `set: Word` would make the
 // struct a set of structs, one for each word.)
-longest: { cs: [Str; _], k: Nat, n: Nat, best: Nat, value: match n > cs.len {
-    true  => best,
-    false => match (join: { parts: cs[..n], by: "" }).text {
-        p: Lexeme.any_of[k] => (longest: { cs, k, n: ^n + 1, best: ^n }).value,
-        p: Begins[k]        => (longest: { cs, k, n: ^n + 1, best }).value,
-        _                   => best,
+longest: {
+    cs:   [Str; _],
+    k:    Nat,
+    n:    Nat,
+    best: Nat,
+    value: match n > cs.len {
+        true => best,
+        false => match (join: { parts: cs[..n], by: "" }).text {
+            p: Lexeme.any_of[k] => (longest: { cs, k, n: ^n + 1, best: ^n }).value,
+            p: Begins[k]        => (longest: { cs, k, n: ^n + 1, best }).value,
+            _                   => best,
+        },
     },
-} };
+};
 
 // The largest of `ns`, or `best` if larger.
-most: { ns: [Nat; _], best: Nat, value: match ns {
-    []         => best,
-    [n, ..more] => (most: { ns: more, best: match n > ^best { true => n, false => ^best } }).value,
-} };
+most: {
+    ns:   [Nat; _],
+    best: Nat,
+    value: match ns {
+        [] => best,
+        [n, ..more] => (most: {
+            ns:   more,
+            best: match n > ^best { true => n, false => ^best },
+        }).value,
+    },
+};
 
 // The length of the next token: the longest match wins, the earlier kind on a tie; a char
 // no kind begins with is a token of its own (the parser's `E-PARSE`).
-next: { cs: [Str; _],
+next: {
+    cs:         [Str; _],
     candidates: [(longest: { cs, k, n: 1, best: 0 }).value for k in 0..Begins.len],
-    found: (most: { ns: candidates, best: 0 }).value,
-    size: match found { 0 => 1, n => n } };
+    found:      (most: { ns: candidates, best: 0 }).value,
+    size:       match found { 0 => 1, n => n },
+};
 
 // `cs` without its first `n` chars.
-after: { cs: [Str; _], n: Nat, kept: match n {
-    0 => cs,
-    _ => match cs { [_, ..more] => (after: { cs: more, n: ^n - 1 }).kept, [] => [] },
-} };
+after: {
+    cs: [Str; _],
+    n:  Nat,
+    kept: match n {
+        0 => cs,
+        _ => match cs { [_, ..more] => (after: { cs: more, n: ^n - 1 }).kept, [] => [] },
+    },
+};
 
 // How many tokens `cs` is.
-Lex: { cs: [Str; _], count: Nat,
-    left: (after: { cs, n: (next: { cs }).size }).kept,
-    value: match cs {
-        [] => count,
-        _  => (Lex: { cs: ^left, count: ^count + 1 }).value,
-    } };
+Lex: {
+    cs:    [Str; _],
+    count: Nat,
+    left:  (after: { cs, n: (next: { cs }).size }).kept,
+    value: match cs { [] => count, _ => (Lex: { cs: ^left, count: ^count + 1 }).value },
+};
 
+input:  Str;  // the text lexed; the bench narrows it
 tokens: (Lex: { cs: input.chars, count: 0 }).value;

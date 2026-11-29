@@ -16,32 +16,47 @@ Lexeme:  Space | Comment | Word | Number | Quoted | Symbol;
 
 // The texts that begin a member of each kind, in the same order (the language cannot work
 // these out from the kinds yet).
-Begins: [Space, r"//?[^\n]*", Word, r"[0-9][0-9_]*(\.([0-9][0-9_]*)?)?",
-         r#""(\\.|[^"\\])*\\?"?"#, Symbol | "?" | "!"];
+Begins: [
+    Space,
+    r"//?[^\n]*",
+    Word,
+    r"[0-9][0-9_]*(\.([0-9][0-9_]*)?)?",
+    r#""(\\.|[^"\\])*\\?"?"#,
+    Symbol | "?" | "!",
+];
 
 // The length of the longest prefix of `cs` in the kind `k` (`Lexeme.any_of[k]`), looking
 // from the first `n` chars on; `best` is the longest found so far (0: none).
-longest: { cs: [Str; _], k: Nat, n: Nat, best: Nat, value: Nat: match n > cs.len {
-    true  => best,
-    false => match (join: { parts: cs[..n], by: "" }).text {
-        p: Lexeme.any_of[k] => (longest: { cs, k, n: ^n + 1, best: ^n }).value,
-        p: Begins[k]        => (longest: { cs, k, n: ^n + 1, best }).value,
-        _                   => best,
+longest: {
+    cs:   [Str; _],
+    k:    Nat,
+    n:    Nat,
+    best: Nat,
+    value: Nat: match n > cs.len {
+        true => best,
+        false => match (join: { parts: cs[..n], by: "" }).text {
+            p: Lexeme.any_of[k] => (longest: { cs, k, n: ^n + 1, best: ^n }).value,
+            p: Begins[k]        => (longest: { cs, k, n: ^n + 1, best }).value,
+            _                   => best,
+        },
     },
-} };
+};
 
 // The length of the next token: the longest match wins; a char no kind begins with is a
 // token of its own (the parser's `E-PARSE`).
-next: { cs: [Str; _],
+next: {
+    cs:    [Str; _],
     found: [(longest: { cs, k, n: 1, best: 0 }).value for k in 0..Begins.len].max,
-    size: Nat: match found { 0 => 1, n => n } };
+    size:  Nat: match found { 0 => 1, n => n },
+};
 
 // How many tokens `cs` is.
-Lex: { cs: [Str; _], count: Nat,
-    left: cs[(next: { cs }).size..],
-    value: match cs {
-        [] => count,
-        _  => (Lex: { cs: ^left, count: ^count + 1 }).value,
-    } };
+Lex: {
+    cs:    [Str; _],
+    count: Nat,
+    left:  cs[(next: { cs }).size..],
+    value: match cs { [] => count, _ => (Lex: { cs: ^left, count: ^count + 1 }).value },
+};
 
+input:  Str;  // the text lexed; the bench narrows it
 tokens: (Lex: { cs: input.chars, count: 0 }).value;

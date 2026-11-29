@@ -90,9 +90,9 @@ also when the program runs: the Rust made from a program may use Rust's own `str
 
   ```graph
   word:  "naïve";
-  n:     word.len;                // 5
-  third: word.chars[2];           // "ï"
-  tail:  match word.chars {
+  n:     word.len;       // 5
+  third: word.chars[2];  // "ï"
+  tail: match word.chars {
       [first, ..rest] => rest.len,  // 4
       []              => 0,
   };
