@@ -523,11 +523,33 @@ impl Ev {
     }
 
     /// What a member `x` of the list `coll` is known to be, where `coll` is a range that ends
-    /// while the program runs (`from..to`): at least `from` and below `to` (a `for` over it
-    /// learns both, wherever its members are worked out).
+    /// while the program runs (`from..to`): at least `from` and below `to`; or a list's
+    /// `enumerated`: its position below the list's length (a `for` over it learns them,
+    /// wherever its members are worked out).
     fn learn_range_member(&mut self, coll: TermId, member: TermId) {
         let ev = self;
         let ps = [member];
+        // a member `[i, m]` of `xs.enumerated` (or of a list that is as long, `xs.reversed`):
+        // its position is below the list's length
+        if let Term::Prim(Op::List(ListOp::Enumerated), a) = ev.cx.terms[coll as usize].clone() {
+            if let Desc::VecT(_, Some(pair)) = &*ev.cx.term_desc[coll as usize].clone() {
+                if let Desc::VecT(ds, _) = &**pair {
+                    if let Some(first) = ds.first() {
+                        let i = ev.cx.term(Term::Field(member, Value::int(0)), first.clone());
+                        let len = ev.cx.len_term(a[0]);
+                        // (and below it seen at its set, as `xs.len` is read: `res_len`)
+                        let ld = ev.cx.term_desc[len as usize].clone();
+                        let seen = ev.cx.term(Term::Cast(len), ld);
+                        let b = ev.cx.d_bool.clone();
+                        for l in [len, seen] {
+                            let below = ev.cx.term(Term::Prim(Op::Lt, vec![i, l]), b.clone());
+                            ev.cx.learn(below, true, false);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         if let Term::Prim(Op::List(ListOp::Range), r) = ev.cx.terms[coll as usize].clone() {
             let b = ev.cx.d_bool.clone();
             let from = ev.cx.term(Term::Prim(Op::Le, vec![r[0], ps[0]]), b.clone());
@@ -904,7 +926,20 @@ impl Ev {
                 );
             }
             "reversed" => {
-                return unsupported(span, "`reversed` of a list not known when compiling")
+                // the members last to first, as the program runs (the written `reversed`,
+                // `Cons`, reads position `len - 1 - i`): as long as the list, each member in
+                // the members' set, and what the set says of `len` holds of it too
+                let d = Rc::new(Desc::VecT(vec![], Some(ed)));
+                let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Reversed), vec![t]), d);
+                let back = self.res_list(t1, member)?;
+                let V::Res(_, every) = &back else { unreachable!() };
+                let mut parts = vec![(**every).clone()];
+                parts.extend(self.len_parts(s));
+                if parts.len() == 1 {
+                    back
+                } else {
+                    V::Res(t1, Rc::new(V::Inter(Rc::new(parts))))
+                }
             }
             _ => return Ok(None),
         }))
@@ -1890,6 +1925,7 @@ impl Ev {
             vec![ed],
             None,
             |ev, _tpl, ps| {
+                ev.learn_range_member(xs, ps[0]);
                 let x = ev.view(ps[0], member.clone())?;
                 let mut binds = Vec::new();
                 let fit = ev.walk(&x, pattern, env, &mut binds, true)?;
@@ -1963,6 +1999,7 @@ impl Ev {
                         vec![ed],
                         None,
                         |ev, _tpl, ps| {
+                            ev.learn_range_member(t, ps[0]);
                             let x = ev.view(ps[0], member.clone())?;
                             let mut binds = Vec::new();
                             let env3 = push(env, Frame::Local(names.clone()));

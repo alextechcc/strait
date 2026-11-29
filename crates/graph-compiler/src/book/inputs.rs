@@ -353,7 +353,25 @@ impl Ev {
         }
         let V::ListSet(ls) = &said else { return Ok(said) };
         let member = self.meet(ls.member.clone(), hears, Span::call_site())?;
+        // every event that arrived has its `place` in the whole run (`events.graph`, `Event`),
+        // given by the runtime whatever its kind says: a whole number from 0
+        let placed = self.placed();
+        let member = match self.meet(member.clone(), placed, Span::call_site())? {
+            // (a kind that cannot be given a `place`: as it says)
+            V::Never => member,
+            m => m,
+        };
         Ok(V::ListSet(Rc::new(ListSetV { source: ls.source.clone(), member, source_name: ls.source_name.clone() })))
+    }
+
+    /// `{ place: Nat }`: what the runtime gives every event that arrives, its place in the
+    /// whole run (`events.graph`, `Event`), whatever its kind says.
+    pub(crate) fn placed(&mut self) -> V {
+        V::Struct(StructV::new(
+            vec![Piece::Given { name: "place".into(), val: V::Ty(crate::value::range(Some(crate::value::rat(0)), None, true)) }],
+            None,
+            &self.made,
+        ))
     }
 
     /// The statement `i`, whose value is `v`, when it is a topic: what the runtime gives it.

@@ -245,6 +245,32 @@ fn the_event_test_programs_lint_quietly() {
 }
 
 #[test]
+fn todomvc_is_checked_with_no_event() {
+    // (asked before any event, its filter and theme are worked out, and its list, what is
+    // left to do and the page get past `reversed` of the events, a list given while running,
+    // which is built; what stops them now is the next thing not built, `id[k]` with a key
+    // given while running, TODO.md)
+    let f = root().join("crates/graph-web/examples/todomvc.graph");
+    let (ok, out) = lint(&f);
+    assert!(ok && out.trim().is_empty(), "todomvc should build quietly:\n{out}");
+    let text = std::fs::read_to_string(&f).unwrap();
+    let p = graph_compiler::Source::text(&text)
+        .relative_to(f.parent().map(Path::to_path_buf))
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}"));
+    for path in ["todomvc.filter", "todomvc.theme"] {
+        if let Err(e) = p.type_of(path) {
+            panic!("`{path}` with no event: {e}");
+        }
+    }
+    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.view"] {
+        if let Err(e) = p.type_of(path) {
+            assert!(!e.to_string().contains("reversed"), "`{path}` with no event: {e}");
+        }
+    }
+}
+
+#[test]
 fn a_thing_that_leaves_none_out_is_refused() {
     // it has no value before its first event, so the program would not start: the lint says
     // so, as the runtime does

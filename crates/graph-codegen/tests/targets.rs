@@ -90,6 +90,9 @@ mod ordered_map;
 #[path = "targets/slices.rs"]
 mod slices;
 
+#[path = "targets/reversed.rs"]
+mod reversed;
+
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]
 fn derives_match_the_generator() {

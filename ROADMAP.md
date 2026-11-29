@@ -59,7 +59,9 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   8e04fafe: a watcher's `receive` covered by a `Changed` and a `None` arm, a thing leaving `None`
   out refused as at the start, an event's `to` read by the runtime; cargo-graph's WAITING
   empty; `kept_agrees`' TodoMVC on). Left: the TodoMVC and events browser suites, not run there;
-  TodoMVC's values asked with no event wait for `reversed` as the program runs (TODO.md).
+  TodoMVC's values asked with no event: `reversed` as the program runs is built (branch
+  `eval-gaps`, target `reversed.rs`); they wait now for `id[k]` with a key given while
+  running (TODO.md).
 
 ## 3. Cleanups decided 2026-11-28
 

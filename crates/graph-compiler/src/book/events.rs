@@ -1539,7 +1539,19 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
             None => ev.ins.as_ref().and_then(|ins| ins.takes(i)).cloned(),
         };
         if let Some(set) = takes {
-            if matches!(ev.condition_fit(&v, &set, sp())?, super::val::Fit::No) {
+            // (the event as it arrives: given its place, a whole number from 0, which the
+            // set of what the input holds says it has)
+            let arriving = match &v {
+                V::Struct(s) if !s.has("place") => {
+                    let placed = ev.placed();
+                    match ev.meet(v.clone(), placed, sp())? {
+                        V::Never => v.clone(),
+                        m => m,
+                    }
+                }
+                _ => v.clone(),
+            };
+            if matches!(ev.condition_fit(&arriving, &set, sp())?, super::val::Fit::No) {
                 let shown = ev.set_text(&set, 0);
                 return Err(Error::new(
                     "E-EVENTS-REFUSED",

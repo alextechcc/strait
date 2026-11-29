@@ -23,6 +23,13 @@ impl Cx {
                 return self.len_term(xs);
             }
         }
+        // the members last to first: as long as the list reversed
+        if let Term::Prim(Op::List(ListOp::Reversed), a) = &self.terms[made as usize] {
+            let xs = a[0];
+            if matches!(&*self.term_desc[xs as usize], Desc::VecT(..)) {
+                return self.len_term(xs);
+            }
+        }
         // a part of a list at positions proven in it, `xs[from..to]`: as long as the
         // positions it spans
         if let Term::Prim(Op::List(ListOp::Slice), a) = self.terms[made as usize].clone() {

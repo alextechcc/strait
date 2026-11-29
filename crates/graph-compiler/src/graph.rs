@@ -594,6 +594,11 @@ pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
         if leaves.contains(t) || is_trivial(cx, *t) || walked_with.contains(t) {
             continue;
         }
+        // a list reversed is the list read from its end: each reader walks it so (or copies
+        // it from there), and no reversed list is kept between
+        if matches!(cx.terms[*t as usize], Term::Prim(Op::List(crate::value::ListOp::Reversed), _)) && !roots.contains(t) {
+            continue;
+        }
         // a walk, or a Rust function, is worked out once, where it is needed: before the
         // rest when it is always needed, else in the one place that needs it
         let forced = matches!(

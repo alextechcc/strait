@@ -789,6 +789,29 @@ fn slices_against_their_target() {
     );
 }
 
+/// A list given by Rust, last to first (`targets/reversed.rs`).
+const REVERSED_FORMS: &str = r#"
+Back: { xs: [Int32; _], back: xs.reversed, up: [x for x: > 0 in xs.reversed], n: back.len };
+Back.build.visible: true;
+"#;
+const REVERSED: f64 = 1.35;
+
+#[test]
+fn reversed_against_its_target() {
+    check_with(
+        "reversed",
+        &expand(REVERSED_FORMS, None),
+        REVERSED,
+        &[
+            // copied once from the end, and walked from the end with no copy between
+            ".iter().rev().copied().collect()",
+            ".iter().rev().filter(",
+            // as long as the list
+            "self.inputs.xs.len()",
+        ],
+    );
+}
+
 // ---------------------------------------------------------------- programs on events
 
 /// The program a target of a program on events is written for (its `PROGRAM`).

@@ -69,10 +69,15 @@ Work that is decided and waiting to be built. Open design questions go in
     example lints (cargo-graph's `examples.rs` WAITING is empty). Left: the TodoMVC REPL check
     named there no longer overflows (no stack overflow under a 512 KB stack and
     `GRAPH_MAX_MEMORY_MB=800`), but asked with no event, `todomvc.left`, `todomvc.todos` and
-    `todomvc.view` are `E-UNSUPPORTED` (`reversed` of a list given while running, `residual.rs`:
-    `added` walks `received.reversed`), and the lint passes over an `E-UNSUPPORTED` field
-    (`check_one_here`), so the page itself is not checked with no event. `reversed` as the
-    program runs (a `ListOp`, its Rust `.iter().rev()`, a target first) is the next step there.
+    `todomvc.view` were `E-UNSUPPORTED`. Done (branch `eval-gaps`): `reversed` of a list given
+    while running is built (`ListOp::Reversed`, Rust `xs.iter().rev()`, target `reversed.rs`),
+    every event in `received` has its `place` (the runtime's), and a member of `xs.enumerated`
+    is known to be below `xs.len` (the prover bounds a difference inside a longer sum); TodoMVC
+    lints and its list, `left` and view are worked out with no event as far as `id[k]` (cargo-graph `todomvc_is_checked_with_no_event`). Left:
+    `id[k]` with a key given while running (`Todo: { id: id[n.place], … }`, eval.rs) is not
+    built, so `todomvc.left`, `todos`, `added` and the view still stop there with no event (the
+    ids `id[k]` makes for the keys of a set: no form for that set yet), and the lint still
+    passes over an `E-UNSUPPORTED` field (`check_one_here`) for what is not built.
   - Left by `eval-lists` (IMPLEMENTATION_LOG): (built on `ev-rust`, target `slices.rs`: an
     output that is a part of a list as it is given is lent, `&xs.as_slice()[start..start.max(end)]`
     with `a.min(len)` ends, and a whole quotient is Rust's `/`; a part another step reads is
@@ -590,24 +595,16 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   - The evaluator's own names: `V::Res` is documented "a value not known when compiling",
     `index_unknown`, `not_known_to_name`, `opfields::Kind::Unknown`, view's `unknown`, the
     REPL's "the steps the value follows from what is not known yet".
-  - **Widenings** (each reproduced in `crates/graph-compiler/tests/sections`, `type_of`):
-    - `{ eq: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x ==
-      y, _ => never } } } is { eq: { left: _, right: _, value: Bool } }` is undecided (in the
-      REPL `number_operators is { eq: { left: _, right: _, value: Bool } }` comes back as
-      itself, `number_operators.eq.value is Bool` is `E-NEVER` "may have no value"): a value
-      that is `Bool` or `never` is in `Bool`. Why `Equatable`'s struct case is `{ eq:
-      Operator }`, not `value: Bool`.
-    - A residual struct tested against a struct pattern at run time (`sets.rs`, the `Struct`
-      and `Rec` and `List` arms of the run-time fit, about line 1380): each field is
-      `V::Res(sub, Any)`, though the value's set `vs` says the field's set; so a test its set
-      already decides is left to run time.
-    - Text steps on a set that is not a few texts: `upper` of a text in `r"[a-z]+"` is in all of
-      `Str` (it is in `r"[A-Z]+"`), `trim` of `r" ?[a-z]+"` likewise (`res_scalar_field`,
-      `res_text`). A few texts (`"ab" | "cd"`) are fixed (`text_step_set`).
-    - `len` of a text whose set bounds its length: `f"<{s}>".len` with `s: Str` is
-      `Int: >= 0` (it is at least 2: the template's constant parts), `(Str: != "").len` is
-      `Int: >= 0` (at least 1), `("ab" | "abc").len` likewise (`res_scalar_field`'s `len` arm
-      gives every length a `String` holds).
+  - ~~**Widenings**~~ Done (branch `eval-gaps`, tests in `sections`): a value that is `Bool`
+    where it has one (`_ => never` elsewhere) is in `Bool` (`number_operators is { eq: { left:
+    _, right: _, value: Bool } }` is `true`); the run-time fit of a struct or list given while
+    running reads each field and member in the set the value's set says (`res_part`); `len` of a
+    text keeps the lengths its set allows (`f"<{s}>".len` is `>= 2`, `(Str: != "").len` `>= 1`,
+    a regex's fewest to most characters); `upper`, `lower`, `trim` of a text in a regex are in
+    the regex of what they give (`textsets.rs`: exact for `upper` and for `trim` where the ends
+    are white space; `lower` maps `Σ` to `σ` or `ς`, a little wider; a class of more than 2^14
+    characters is not mapped, and its step is in `Str`). Left: a text's lengths are a range
+    (`(ab)+` has only even ones); `Equatable`'s struct case still says `{ eq: Operator }`.
     - A list of a map's names walks as `[r"[A-Z]{3}"; _]` already (checked; `maps.rs`'s
       `V::Res(ps[0], Any)` for the key inside the template is not what is seen).
 - **`tests/browser/events.mjs` fails at its first check** ("the page on events is shown in the
