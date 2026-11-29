@@ -2316,38 +2316,7 @@ impl Ev {
                 } else {
                     self.eval(right, env)?
                 };
-                let sides = [(left, a.clone()), (right, b.clone())];
-                let r = match op {
-                    ast::BinOp::Both => self.refine(left, right, a, b, e.span),
-                    ast::BinOp::Either => self.either_of(a, b, e.span),
-                    ast::BinOp::And | ast::BinOp::Or => self.logic(*op, a, b, e.span),
-                    ast::BinOp::Compare(c) => self.compare(*c, a, b, e.span),
-                    _ => self.arith(*op, a, b, e.span),
-                };
-                if let Ok(V::Res(t, _)) = &r {
-                    if !in_library(env) {
-                        self.name_operands(*t, &sides, env);
-                    }
-                }
-                // an operator works on values (section 3): say which side has none, and why
-                // when the side shows it
-                match r {
-                    Err(mut err) if err.code == "E-NEVER" && err.message == "this has no value: its set is empty" => {
-                        if let Some((side, _)) = sides.iter().find(|(_, v)| v.is_never()) {
-                            let why = match self.why_empty(side, env) {
-                                Some(w) => format!(": {w}"),
-                                None => String::new(),
-                            };
-                            err.message = format!(
-                                "{} has no value for `{}` to work on: its set is empty (`never`){why}",
-                                quoted(side),
-                                op.text()
-                            );
-                        }
-                        Err(err)
-                    }
-                    r => r,
-                }
+                self.binary_op(e, op, left, right, a, b, env)
             }
             K::List { items, rest } => {
                 let mut vs = Vec::with_capacity(items.len());
@@ -2371,6 +2340,55 @@ impl Ev {
                 }
                 self.eval_match(subject, arms, env, e.span)
             }
+        }
+    }
+
+    /// `a op b` for the values `a` and `b` of the two sides of an operator. Kept out of
+    /// `eval_inner`, which is on the stack once for every level of work that goes deep (a set
+    /// that mentions itself): what only an operator needs is not kept in its frame.
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn binary_op(
+        &mut self,
+        e: &ast::Expr,
+        op: &ast::BinOp,
+        left: &Box<ast::Expr>,
+        right: &Box<ast::Expr>,
+        a: V,
+        b: V,
+        env: &Env,
+    ) -> R<V> {
+        let sides = [(left, a.clone()), (right, b.clone())];
+        let r = match op {
+            ast::BinOp::Both => self.refine(left, right, a, b, e.span),
+            ast::BinOp::Either => self.either_of(a, b, e.span),
+            ast::BinOp::And | ast::BinOp::Or => self.logic(*op, a, b, e.span),
+            ast::BinOp::Compare(c) => self.compare(*c, a, b, e.span),
+            _ => self.arith(*op, a, b, e.span),
+        };
+        if let Ok(V::Res(t, _)) = &r {
+            if !in_library(env) {
+                self.name_operands(*t, &sides, env);
+            }
+        }
+        // an operator works on values (section 3): say which side has none, and why
+        // when the side shows it
+        match r {
+            Err(mut err) if err.code == "E-NEVER" && err.message == "this has no value: its set is empty" => {
+                if let Some((side, _)) = sides.iter().find(|(_, v)| v.is_never()) {
+                    let why = match self.why_empty(side, env) {
+                        Some(w) => format!(": {w}"),
+                        None => String::new(),
+                    };
+                    err.message = format!(
+                        "{} has no value for `{}` to work on: its set is empty (`never`){why}",
+                        quoted(side),
+                        op.text()
+                    );
+                }
+                Err(err)
+            }
+            r => r,
         }
     }
 

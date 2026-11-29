@@ -22,6 +22,12 @@
 //!   are those of the prelude's `Union` given them as `any_of` (`union_view`): `id` is the
 //!   kind's, so `Ev is Union`. Its other fields are read through the alternatives, which is
 //!   what the prelude's rule says of every field of a union but `id`, `any_of` and `has`.
+//!
+//! This work is asked from `meet`, `fits`, `get_field` and the operators, whose frames are on
+//! the stack once for every level of work that goes deep, so it is kept out of them
+//! (`#[inline(never)]`, and `sets.rs`' `meet_own_sets`, `eval.rs`' `binary_op`): inlined, it
+//! made a set that mentions itself without end take a sixth more memory before it stopped
+//! with `E-DEPTH` (2.07 GB to 2.43 GB in a dev build).
 
 use super::eval::{Ev, R};
 use super::numset::{NumSet, Step};
@@ -64,6 +70,7 @@ impl Ev {
     /// `a: b` (`both`) or `a | b` (`either`) for two structs, by the operator of a side that
     /// stands for a set (writes `has`) and writes it: `None` when no such side has an answer
     /// for the pair, and the core decides.
+    #[inline(never)]
     pub fn own_answer(&mut self, a: &V, b: &V, op: &str, span: Span) -> R<Option<V>> {
         // only two sets meet or join by their own operators: a side that does not stand for
         // a set (the braces that give a `Within` its ends, or that write the type itself) is
@@ -121,6 +128,7 @@ impl Ev {
     }
 
     /// Whether `v` is in the set a struct that writes `has` stands for: its `has` given `v`.
+    #[inline(never)]
     pub fn fits_has(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         if let Some(ns) = self.number_form(s, span)? {
             if !matches!(v, V::Struct(_)) {
@@ -161,6 +169,7 @@ impl Ev {
     /// The canonical form (`numset.rs`) of a struct that is the prelude's `Within` or
     /// `Congruent` with its fields known: the numbers its `has` lets in. `None` for any other
     /// value.
+    #[inline(never)]
     pub fn number_form(&mut self, v: &V, span: Span) -> R<Option<NumSet>> {
         let V::Struct(sv) = v else { return Ok(None) };
         if !writes(sv, "has") {
@@ -246,6 +255,7 @@ impl Ev {
 
     /// The prelude's `Union` given a union's alternatives as its `any_of`: what a union made
     /// with `|` is, as a struct.
+    #[inline(never)]
     pub fn union_view(&mut self, alts: &[V], span: Span) -> R<Option<V>> {
         let Some(def) = self.lib_def("Union")? else { return Ok(None) };
         let list = self.make_list(alts.to_vec(), None);
@@ -260,6 +270,7 @@ impl Ev {
     /// A field of a union made with `|` that the prelude's `Union` writes itself (`id`,
     /// `has`), read from its struct; `None` for the others (`any_of` is the alternatives, the
     /// rest are read through them).
+    #[inline(never)]
     pub fn union_own_field(&mut self, alts: &[V], name: &str, span: Span) -> R<Option<V>> {
         if name == "any_of" {
             return Ok(None);

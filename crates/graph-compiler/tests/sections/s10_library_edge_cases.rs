@@ -185,6 +185,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn list_and_a_struct_with_first_only_does_not_crash() {
+        let _alone = crate::support::alone();
         for src in [
             "c: List: { first: 10 };\n",
             "L: { len: 0 } | { first: _, rest: L, len: rest.len + 1 };\n",
