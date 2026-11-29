@@ -5218,6 +5218,46 @@ graph `events_agree`, `event`, `book_examples::identity`, graph-compiler (fast t
 (fast and slow but the one above), graph-web `todomvc`, htmx-demo (fast and slow), the two
 browser scripts.
 
+## 2026-11-28 — The thermostat's check too big after page-rust (branch `thermo-fix`)
+
+After page-rust, `examples/events/07_thermostat.graph` failed its static check (`E-TOO-BIG`,
+more than 20 000 000 steps, or out of memory first), so the REPL's notebook of ev-thermostat
+stopped and its hover card test failed. Bisected: clean at 2f86683, too big at 1a2c579 (a
+field that read a field of another struct being worked out is not kept). Kept anyway (an
+experiment), the check took 0.6 s, so the cost was fields worked out again and again.
+
+**The cause** was older, and 1a2c579 made it cost. A field's work has two parts: its
+statements, then what they give made a value of the field (`self_call` for a field asked again
+inside a choice made as the program runs, `view`, `make_member`). An error of the first part is
+the field's answer (kept, its `Busy` slot let go); an error of the second returned with `?`
+and left the slot `Busy`. Here an element's `with`, asked again inside such a choice, met
+`self_call`'s "not built yet: a member of a list not known when compiling". Its struct was
+then a field being worked out for as long as it lived: every later read went the way of a
+field that needs itself, and since 1a2c579 each such read is a hit on another struct's busy
+field that no frame ever let go of, so no field around it (the hall's `target` and `reading`,
+the page's elements) was kept, and each read worked them out again, making new elements with
+the same leak.
+
+**Fixed** (`eval.rs`, `field_of_struct`), the meaning unchanged:
+
+- the second part runs before the slot is let go, and its error is the field's answer as the
+  statements' error is (kept unless `E-DEPTH`; `PENDING` waits);
+- a hit on a busy field is let go once that field has its answer (`busy_hits` holds the field
+  too): the fields worked out inside it read it while it had none and are not kept, as 1a2c579
+  says; the fields around it read its answer, and are. Before, a hit stayed until the
+  outermost field was done, so every field around a real hit, up to the outermost, was worked
+  out again at each read.
+
+`a_field_of_a_thing_inside_may_read_its_holder` passes as before (the holder's `count` is still
+being worked out when `plus.body` reads it).
+
+Tests: cargo-graph `examples::the_thermostat_passes_its_check` (new, fast: the lint of the
+thermostat), `examples::slow::every_example_program_does_what_it_shows`; graph-web
+`examples::slow::examples_are_literate_notebooks_whose_cells_build`,
+`notebook::slow::every_example_types_into_cells_that_build`, `inspect::a_running_event_program_now`,
+`todomvc` (`--include-ignored`, 11); graph-compiler lib and `sections`; graph `event`; graph-html
+(fast). Not run: the full tiers.
+
 ## 2026-11-28 — The rename pass, and "not known" said nowhere (branch `renames`)
 
 The book's Style page, "Names of sets": a set's name completes "x is …". TODO.md's table,
@@ -5262,3 +5302,4 @@ decided as proposed, and CLAUDE.md's "Everything boils down to sets".
   `TickRequest` (was `After`) by name (`kind_of.get`), as it finds `Tick`, `Changed`, `RunDone`,
   `Start` and the fields `quiet`, `at_most`, `in_groups_of`. Renamed to keep it building;
   recorded in TODO.md, not fixed here (the rate lowering is native).
+||||||| 6c862a23

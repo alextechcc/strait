@@ -1181,7 +1181,7 @@ const EV_READOUT: f64 = 1.15;
 const EV_ROUTER: f64 = 1.14;
 const EV_SEARCH: f64 = 1.08;
 // (prettyplease lays the signature and the `Cascade` out over several lines)
-const EV_RALLY: f64 = 1.16;
+const EV_RALLY: f64 = 1.17;
 // (the generator writes the watches and the page's parts in each arm that can change them,
 // where the target writes them once, in a method both arms call)
 const EV_WATCHING: f64 = 2.40;

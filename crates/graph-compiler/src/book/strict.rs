@@ -304,7 +304,7 @@ impl Ev {
         let r = self.field(sv, f, span);
         self.outer_depth -= 1;
         let me = Rc::as_ptr(sv);
-        let outer = self.busy_hits[hits..].iter().any(|&p| p != me);
+        let outer = self.busy_hits[hits..].iter().any(|(p, _)| *p != me);
         // (what was met is kept for the fields around, which read this one, until the
         // outermost)
         if self.outer_depth == 0 {
@@ -400,7 +400,7 @@ impl Ev {
             self.outer_depth += 1;
             let fit = self.condition_fit(&a, &b, sp);
             self.outer_depth -= 1;
-            if self.busy_hits[hits.min(at)..].iter().any(|&p| p != me) {
+            if self.busy_hits[hits.min(at)..].iter().any(|(p, _)| *p != me) {
                 continue;
             }
             match fit? {

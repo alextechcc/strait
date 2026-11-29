@@ -228,3 +228,13 @@ fn report_exports_what_expand_prints() {
         assert!(text.contains(want), "wants {want}:\n{text}");
     }
 }
+
+#[test]
+fn the_thermostat_passes_its_check() {
+    // (an element's `with` asked again inside a choice made as the program runs, whose
+    // struct combining with itself is not built, failed after its statements and was left
+    // being worked out: every field around a read of it was then worked out again at each
+    // read, more than the step budget)
+    let (ok, text) = lint(&root().join("examples/events/07_thermostat.graph"));
+    assert!(ok, "{text}");
+}
