@@ -5142,3 +5142,78 @@ Tests: graph-syntax `export_is_refused_with_what_to_write`; graph-compiler `sect
 evaluator), `book_examples`, `top_conditions_rust`, `book_rust`; cargo-graph
 `parallel_against_its_target`, the error corpus. Not built: the `LRU` table, `i32` in the
 evaluator, the parallel threshold and reduces (TODO.md, "`build` settings").
+
+## 2026-11-28 — The page and rows made while running, in Rust (branch `page-rust`)
+
+ROADMAP §2: a `BrowserPage` lowered to Rust, things made while running, and the gaps ev-rust
+found. Targets first (README, rules P1–P5 and R1–R4), the generator changed to match.
+
+- **The browser's host writes an element that hears with its address** (89c46a2):
+  `graph_html::commands` writes `data-at="room.warmer"` (the id's path, `room → warmer`, its
+  steps joined by `.`, `commands::address`) where it wrote `hears`, and that is also what the
+  element is known by in a command's path; `ForBrowser` writes no `data-key` beside it;
+  `graph-patch.js` (a key: `data-key`, else `data-at`, else the `id`; listening on `[data-at]`
+  too) and `live.js` follow, `run.rs` reads keys the same way. It is the host's writing, as
+  `data-key` is: the language's own `.html` keeps `hears` (an id has no text in the language:
+  `f"{x.id}"` is `E-NO-FIELD`, by design). This is what `listen.js` (`graph_html::serve`)
+  needs, so the watching target now writes what both the evaluator and the page script read.
+- **A `BrowserPage` in Rust** (2f86683, `graph-codegen/src/events/page.rs`, README P1–P5):
+  found by its literal, as `EventHandler` is, and lowered whole: its view worked out while
+  compiling into elements with known tags, attributes (the fields that are no field of
+  `Element` or `EventHandler`, read from the library's definitions) and places, with run-time
+  texts and attributes (a format's pieces are kept on the value, `RV::fmt`, so a page writes
+  them straight into its HTML); `FIRST_PAGE` a `const`, `start` the page and the first looks'
+  commands (known), `page_html(&self)` one `format!` for a browser that connects
+  (`In::Connected`, routed by the host's impl), each part at a `const` path compared after the
+  arm and the watches (one number among known texts by the number; a text that may be empty
+  `Insert`/`Remove`), commands to the host's sink in the page's order. A kept text the page
+  compares is cloned at the start of the arms that can change it (`arm_snaps`, only where
+  read). Also: a `Changed` on a `Bool` delivered one arm per value knows `old` is the other
+  value; a handler that hears only changes keeps a value typed by its start. Watching:
+  generated, `targets_compare::ev_watching` (2.37: the watches and parts are written in each
+  arm that can change them, the target calls one method), `events_agree::watching` three ways
+  (commands at the start and for each event routed from what the browser reports).
+- **Counts read only as their sum are one number** (`find_sums`): a field that is a whole
+  number made of counts nobody else reads, coefficients and constant found by working the
+  field out at chosen counts (and checked at others), is one kept `i64` stepped by each count's
+  coefficient (`20 + warmer - cooler`: `+= 1`, `-= 1`; rally's `hits.count`, 1.20 → 1.16).
+  `find_flips` the same for a count read only as whether it is odd: a `bool`, flipped (the
+  knob's `muted`, 1.10 → 1.04; a row's `done`).
+- **A field of a thing inside that reads its holder's field, which reads the thing**
+  (1a2c579, the second gap): the strict check of `plus` read `body: f"{count}"` while `count`
+  (whose reading `plus.received` began the check) was being worked out, found it empty, and
+  made `plus` empty. Now a field or condition that read a field of another struct being worked
+  out (`busy_hits`) is not decided there (`outer_field`), not kept (worked out again once that
+  field has its value) and makes no twin key, as a struct met again from inside its own field
+  already was. Test `a_field_of_a_thing_inside_may_read_its_holder`.
+- **Things made while running** (4feaf77, `events/rows.rs`, README R1–R4): a `for` over an
+  input, oldest first, whose member is a pair of a key and a thing made with `id[…]` is a
+  `BTreeMap` from the key to a struct of the row (`Row`: its given fields, from the event that
+  made it, and what is kept of its own events); its input `In::TodosRows(k, RowEvent)`, one
+  arm per kind with no fields, `if let Some(row) = map.get_mut(&k)`; places counted when read
+  (`let place = self.next_place; …`); a row's flag that never goes back read by nothing but the
+  walk of the row's fields drops the row (`remove(&k)`). Why a `BTreeMap`: the keys are places,
+  which only grow, and the list is oldest first, so the map's order is the list's, and lookup,
+  insert and removal are `O(log n)` with a walk in order; a `Vec` with keys would need a search
+  per event, a `HashMap` would lose the order. Todos: generated (1.04), `events_agree::todos`
+  three ways (the rows not deleted, in order, with titles and `done`).
+- **A page app from generated Rust** (6fcecc4): `crates/graph/examples/watching_page.rs` is
+  `graph!` on the watching program and `graph_html::serve`; `tests/browser/watching.mjs` (9
+  checks: the page and the first look on connect, clicks sent as `{ at, type, fields }`, the
+  texts and the alert, a second browser) passes in headless Chromium, and `serve.mjs` still
+  passes on the hand-written `page_app`.
+- **Decided along the way** (every recommended path): the host writes the address (above);
+  a `BrowserPage` lowered by its literal, the commands named by the `Host`'s crate
+  (`graph_html::patch::Step`, `Value`, `Escaped`); the sums and flips found by working a field
+  out at chosen counts (generic, no pattern on the text of an expression); a row dropped only
+  when nothing but its own walk reads the flag.
+- **Left** (TODO.md, ROADMAP §2): a keyed list of rows on a page, so `events/page.rs` (and
+  `page_app` from generated code) waits; the board's rows (`board.rs`); a stale page when a
+  component holding things is in a page's body (narrowed to the twin of the `div` holding the
+  component itself); graph-html's slow `todomvc_kept_agrees` sends an event TodoMVC no longer
+  takes (older than the program, not this branch).
+
+Tests run: graph-codegen `targets` (`ev_`, slow included), cargo-graph `targets_compare`,
+graph `events_agree`, `event`, `book_examples::identity`, graph-compiler (fast tier), graph-html
+(fast and slow but the one above), graph-web `todomvc`, htmx-demo (fast and slow), the two
+browser scripts.

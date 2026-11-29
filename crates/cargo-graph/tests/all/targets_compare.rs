@@ -1108,9 +1108,50 @@ fn ev_nested_against_its_target() {
 }
 
 #[test]
-#[ignore = "waits for the generator: things made while running (keyed by place)"]
+fn ev_watching_against_its_target() {
+    // a page (`BrowserPage`) lowered: the first page a `const`, each part's command at a
+    // `const` path, the page now one `format!`; two counts read only as their difference one
+    // number
+    let dir = format!("{}/../graph/tests/programs/events/watching.graph", env!("CARGO_MANIFEST_DIR"));
+    let code = expand_file(&dir);
+    assert!(!code.contains("compile_error"), "watching: {code}");
+    check_code(
+        "events/watching",
+        &code,
+        EV_WATCHING,
+        &[
+            APP,
+            &[
+                "Connected(graph_html::Connected),",
+                "room_temperature: i64,",
+                "self.room_temperature += 1;",
+                "self.room_temperature -= 1;",
+                "const FIRST_PAGE: &str =",
+                "fn page_html(&self) -> String {",
+                "([CONNECTED], graph_html::BrowserEvent::Connected(c)) => In::Connected(c),",
+            ],
+        ]
+        .concat(),
+    );
+}
+
+#[test]
 fn ev_todos_against_its_target() {
-    check_events("todos", 2.0, &["todos_rows: BTreeMap<Place, Row>,"]);
+    // things made while running: a `BTreeMap` of rows by their `Add`'s place, `In` by path with
+    // the key first, a count read only as whether it is odd a flipped `bool`, a row whose flag
+    // nothing reads dropped once it is set
+    check_events(
+        "todos",
+        EV_TODOS,
+        &[
+            "TodosRows(Place, RowEvent),",
+            "todos_rows: ::std::collections::BTreeMap<Place, Row>,",
+            "self.todos_rows.insert(place, Row { title: a.title, done: false });",
+            "row.done = !row.done;",
+            "In::TodosRows(k, RowEvent::Delete) => {",
+            "self.todos_rows.remove(&k);",
+        ],
+    );
 }
 
 #[test]
@@ -1122,7 +1163,7 @@ fn ev_page_against_its_target() {
 // The ceilings of the new design's programs: where the generator is, each ratio rounded up.
 const EV_COUNTER: f64 = 1.00;
 const EV_PANEL: f64 = 1.04;
-const EV_KNOB: f64 = 1.10;
+const EV_KNOB: f64 = 1.05;
 // (the generated code names `graph_runtime::host` and `graph_html` items by their paths, which
 // prettyplease lays out over several lines; the target `use`s them)
 const EV_ELEMENTS: f64 = 1.59;
@@ -1139,10 +1180,12 @@ const EV_ALARM: f64 = 1.10;
 const EV_READOUT: f64 = 1.15;
 const EV_ROUTER: f64 = 1.14;
 const EV_SEARCH: f64 = 1.08;
-// (the generator keeps a count per thing where the target keeps their sum, which is all that
-// is read: TODO.md, "counts read only as their sum"; prettyplease lays the signature and the
-// `Cascade` out over several lines)
-const EV_RALLY: f64 = 1.20;
+// (prettyplease lays the signature and the `Cascade` out over several lines)
+const EV_RALLY: f64 = 1.16;
+// (the generator writes the watches and the page's parts in each arm that can change them,
+// where the target writes them once, in a method both arms call)
+const EV_WATCHING: f64 = 2.40;
+const EV_TODOS: f64 = 1.05;
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]

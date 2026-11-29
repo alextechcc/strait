@@ -1,0 +1,31 @@
+include "../../../../graph-html/html.graph";
+
+warmer: button: EventHandler: { id, receive: None | Click, body: "warmer" };
+cooler: button: EventHandler: { id, receive: None | Click, body: "cooler" };
+room: Component: {
+    temperature: 20 + warmer.received.len - cooler.received.len,
+    view:        p: { body: [f"{temperature}° ", warmer, cooler] },
+};
+TooHot: { id };
+alerts: EventHandler: Component: {
+    id,
+    receive: None | TooHot,
+    view:    p: { body: f"too hot {received.len} times" },
+};
+too_hot: EventHandler: {
+    id,
+    receive: None | (Changed: { of: room.temperature > 22 }),
+    send: match receive {
+        Changed: { old: false, new: true } => TooHot: { to: alerts },
+        _ => None,
+    },
+};
+changes: EventHandler: Component: {
+    id,
+    receive: None | (Changed: { of: room.temperature }),
+    view: p: { body: match receive {
+        c: Changed => f"was {c.old ?? \"nothing\"}, now {c.new}",
+        None       => "",
+    } },
+};
+page: BrowserPage: { id, view: div: { body: [room, alerts, changes] } };

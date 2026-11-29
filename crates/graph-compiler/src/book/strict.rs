@@ -292,6 +292,31 @@ impl Ev {
         Ok(st)
     }
 
+    /// A field of `sv`, or `None` when working it out read a field of another struct that is
+    /// being worked out (an element's `body: f"{count}"`, where `count` reads the element's
+    /// `received`, and needing the element is how `count` began). Such a field cannot be
+    /// decided here, as a struct met again from inside its own field is not: its value is
+    /// forgotten, so that it is worked out again once that field has its value, and whether it
+    /// has one is asked where it is read.
+    pub fn outer_field(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> Option<R<V>> {
+        let hits = self.busy_hits.len();
+        self.outer_depth += 1;
+        let r = self.field(sv, f, span);
+        self.outer_depth -= 1;
+        let me = Rc::as_ptr(sv);
+        let outer = self.busy_hits[hits..].iter().any(|&p| p != me);
+        // (what was met is kept for the fields around, which read this one, until the
+        // outermost)
+        if self.outer_depth == 0 {
+            self.busy_hits.clear();
+        }
+        if outer {
+            sv.memo.borrow_mut().retain(|k, _| k.trim_start_matches(['\u{1}', '\u{2}', '\u{3}', '\u{4}']) != f);
+            return None;
+        }
+        Some(r)
+    }
+
     fn struct_state_inner(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
         let mut cond: Option<TermId> = None;
         // A list written out with `Cons` or `Empty` (section 10) is checked as a list in
@@ -315,9 +340,13 @@ impl Ev {
             self.depth_limit = self
                 .depth_limit
                 .min(self.depth.saturating_add(STRICT_DEPTH));
-            let r = self
-                .field(sv, &f, span)
-                .and_then(|v| self.value_state(&v, span).map(|st| (v, st)));
+            // (a field that reads a field of another struct being worked out is not decided
+            // here: `outer_field`)
+            let Some(r) = self.outer_field(sv, &f, span) else {
+                self.depth_limit = saved;
+                continue;
+            };
+            let r = r.and_then(|v| self.value_state(&v, span).map(|st| (v, st)));
             self.depth_limit = saved;
             let st = match r {
                 Ok(x) => x,
@@ -359,8 +388,22 @@ impl Ev {
                 }
             }
         }
-        for (a, b, sp) in self.struct_conditions(sv)? {
-            match self.condition_fit(&a, &b, sp)? {
+        // (a condition that reads a field of another struct being worked out is not decided
+        // here, as a field is not: `outer_field`)
+        let hits = self.busy_hits.len();
+        let me = Rc::as_ptr(sv);
+        self.outer_depth += 1;
+        let conds = self.struct_conditions(sv);
+        self.outer_depth -= 1;
+        for (a, b, sp) in conds? {
+            let at = self.busy_hits.len();
+            self.outer_depth += 1;
+            let fit = self.condition_fit(&a, &b, sp);
+            self.outer_depth -= 1;
+            if self.busy_hits[hits.min(at)..].iter().any(|&p| p != me) {
+                continue;
+            }
+            match fit? {
                 Fit::No => return Ok(State::Empty("one of its conditions does not hold".into())),
                 Fit::Test(t) => {
                     cond = Some(self.and_cond(cond, t));
