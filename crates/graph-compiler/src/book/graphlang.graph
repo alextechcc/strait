@@ -145,10 +145,12 @@ Excluded: { id, at: Rational };
 /// (`|`); two with a gap between them are a `Union` of the two.
 ///
 /// ```
-/// 5 is (Within: { lo: 0, hi: 9 })
-/// 0 is (Within: { lo: Excluded: { at: 0 }, hi: None })
-/// (Within: { lo: 0, hi: 10 }: Within: { lo: 5, hi: 20 }).lo
-/// (Within: { lo: 0, hi: 10 } | Within: { lo: 5, hi: 20 }).hi
+/// digits: Within: { lo: 0, hi: 9 };
+/// above_0: Within: { lo: Excluded: { at: 0 }, hi: None };
+/// [5 is digits, 0 is above_0]
+/// a: Within: { lo: 0, hi: 10 };
+/// b: Within: { lo: 5, hi: 20 };
+/// [(a: b).lo, (a | b).hi]
 /// ```
 Within: Span: Checked: {
     lo:       Rational | Excluded | None,
@@ -223,8 +225,10 @@ ends_apart: { below: Rational | Excluded | None, above: Rational | Excluded | No
 /// into one when one holds the other, else into a `Union` of the two.
 ///
 /// ```
-/// -3 is (Congruent: { m: 4, r: 1 })
-/// (Congruent: { m: 4, r: 1 }: Congruent: { m: 6, r: 3 }).r
+/// c: Congruent: { m: 4, r: 1 };
+/// d: Congruent: { m: 6, r: 3 };
+/// -3 is c
+/// (c: d).r
 /// ```
 Congruent: Checked: {
     m:        Nat,
