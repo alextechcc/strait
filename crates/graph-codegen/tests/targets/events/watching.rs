@@ -45,11 +45,18 @@ room: Component: {
     view:        p: { body: [f"{temperature}° ", warmer, cooler] },
 };
 TooHot: { id };
-alerts:  EventHandler: Component: { id, receive: None | TooHot, view: p: { body: f"too hot {received.len} times" } };
+alerts: EventHandler: Component: {
+    id,
+    receive: None | TooHot,
+    view:    p: { body: f"too hot {received.len} times" },
+};
 too_hot: EventHandler: {
     id,
     receive: None | (Changed: { of: room.temperature > 22 }),
-    send: match receive { Changed: { old: false, new: true } => TooHot: { to: alerts }, _ => None },
+    send: match receive {
+        Changed: { old: false, new: true } => TooHot: { to: alerts },
+        _ => None,
+    },
 };
 changes: EventHandler: Component: {
     id,
