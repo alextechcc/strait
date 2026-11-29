@@ -2,8 +2,8 @@
 //! derived for what crosses the door, what it exports, and the runner cell a notebook
 //! starts with.
 //!
-//! A runner names what the program exports. A program that exports nothing gets an
-//! `export` line for each of its names that is a struct Rust runs (one with inputs to
+//! A runner names what the program exports. A program that exports nothing gets a
+//! `name.build.visible: true;` line for each of its names that is a struct Rust runs (one with inputs to
 //! give): the names a notebook's inputs are given to. Those lines are part of the answer
 //! (`exports`), so the notebook can show them.
 
@@ -15,17 +15,17 @@ use graph_codegen::runner::{interfaces_of, runs_of};
 pub struct RunnerRust {
     /// The expansion, laid out: the module `notebook` of the runner's crate.
     pub rust: String,
-    /// The `export` lines added because the program has none (the names).
+    /// The `name.build.visible: true;` lines added because the program has none (the names).
     pub exports: Vec<String>,
     pub runs: Vec<Runs>,
-    /// The names tried for an `export` line that have no Rust form, each with the
+    /// The names tried for a `build.visible` line that have no Rust form, each with the
     /// compiler's reason.
     pub skipped: Vec<(String, String)>,
     /// The types `Interface` was derived for.
     pub interfaces: Vec<String>,
     /// The plain runner cell: one parameter for each input, nothing kept.
     pub default_cell: String,
-    /// The program with its `export` lines, as the runner's Rust was made from it.
+    /// The program with its `build.visible` lines, as the runner's Rust was made from it.
     pub program: String,
     /// What the expansion says (a program on events has an `App`), which decides the kinds
     /// that fit.
@@ -85,7 +85,7 @@ fn may_be_a_struct(e: &graph_syntax::book::Expr) -> bool {
 }
 
 /// Of `names`, those that are a struct Rust runs with inputs (`found`), and those with no
-/// Rust form, with why (`skipped`): an expansion with an `export` line for each; when it has
+/// Rust form, with why (`skipped`): an expansion with a `build.visible` line for each; when it has
 /// no Rust form, the name the compiler names is put aside and the others tried again (each
 /// half, when it names none).
 fn try_exports(src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>) {
@@ -94,7 +94,7 @@ fn try_exports(src: &str, files: Files, names: &[String], found: &mut Vec<String
     }, false);
 }
 
-/// The names of `names` whose `export` lines lower (into `found`, those `keep` takes of the
+/// The names of `names` whose `build.visible` lines lower (into `found`, those `keep` takes of the
 /// expansion), tried together and halved where a group has none; `skipped`, each name that
 /// has no Rust form with the compiler's reason (every reason when `all_reasons`, else only
 /// a construct not built yet).
@@ -110,7 +110,7 @@ pub(crate) fn try_exports_keeping(
     if names.is_empty() {
         return;
     }
-    let lines: String = names.iter().map(|n| format!("export {n};\n")).collect();
+    let lines: String = names.iter().map(|n| format!("{n}.build.visible: true;\n")).collect();
     let try_exports = |src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>| {
         try_exports_keeping(src, files, names, found, skipped, keep, all_reasons)
     };
@@ -146,7 +146,7 @@ pub(crate) fn try_exports_keeping(
     }
 }
 
-/// The most names tried for an `export` line of their own.
+/// The most names tried for a `build.visible` line of their own.
 const MAX_TRIED: usize = 40;
 
 /// The Rust a runner of this program is built on.
@@ -171,10 +171,7 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
         });
     }
     let parsed = graph_syntax::book::parse_program_str(src).map_err(|e| format!("{}: {}", e.code, e.one_line()))?;
-    let exported = parsed
-        .items
-        .iter()
-        .any(|i| matches!(i, graph_syntax::book::Item::Export(_)));
+    let exported = !graph_compiler::book::settings::visible_in_text(&parsed).is_empty();
     let mut exports = Vec::new();
     let mut skipped = Vec::new();
     let mut program = src.to_string();
@@ -214,7 +211,7 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
         exports.extend(names.iter().filter(|n| found.contains(n)).cloned());
         skipped.sort_by_key(|(n, _)| names.iter().position(|m| m == n));
         for name in &exports {
-            program.push_str(&format!("\nexport {name};"));
+            program.push_str(&format!("\n{name}.build.visible: true;"));
         }
         program.push('\n');
     }
@@ -292,7 +289,7 @@ mod tests {
 
     #[test]
     fn a_program_that_exports_is_taken_as_written() {
-        let r = runner_rust(&format!("{PROGRAM}export q;\n"), Files::Refused).unwrap();
+        let r = runner_rust(&format!("{PROGRAM}q.build.visible: true;\n"), Files::Refused).unwrap();
         assert!(r.exports.is_empty());
         assert_eq!(r.runs.len(), 1);
         assert_eq!(r.runs[0].name, "q");
@@ -372,7 +369,7 @@ mod forms {
         syn::parse_file(&cell).unwrap();
     }
 
-    /// A program on events with no `export` line is run as it is: no name is tried for one.
+    /// A program on events that says no name is visible is run as it is: no name is tried for one.
     #[test]
     fn a_program_on_events_exports_nothing() {
         let src = "Add: { id, n: Int32 };\nTotal: EventHandler: { receive: None | Add, count: received.len };\ntotal: Total: { id };\n";

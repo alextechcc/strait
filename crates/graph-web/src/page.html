@@ -3944,7 +3944,7 @@ function drawApp() {
   none.hidden = !!xs.length || (!flow.data && !flow.error) || !!ev.src;
   if (!xs.length) none.innerHTML = flow.error && !flow.data
     ? esc("What the program exports cannot be worked out now: " + plainWhy(flow.error))
-    : `This program exports nothing. Export a struct to see it here as an application: its inputs to give, its outputs to read. For example:<pre class="mono">${hl("export App: { n, total: … };")}</pre>`;
+    : `This program exports nothing. Make a struct visible to Rust to see it here as an application: its inputs to give, its outputs to read. For example:<pre class="mono">${hl("App: { n, total: … };\nApp.build.visible: true;")}</pre>`;
   const rustOnly = Object.values(flow.inputs).filter(i => i.rust && !xs.some(x => x.ins.some(y => y.p === i.path))).map(i => i.path);
   const key = JSON.stringify([xs.map(x => [x.name, x.ins, x.outs]), kind, rustOnly, Object.values(flow.inputs).map(i => [i.path, i.set, i.cell])]);
   if (key !== flow.tabKey) {

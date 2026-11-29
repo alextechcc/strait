@@ -14,7 +14,7 @@
 //!     item: Str,
 //!     price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
 //! };
-//! export pick;
+//! pick.build.visible: true;
 //! ```
 //!
 //! A name known when compiling is the field (`w` is `p.y`); a name chosen as the program

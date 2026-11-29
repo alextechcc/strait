@@ -248,7 +248,7 @@ mod slow {
 fn the_inputs_example_says_what_is_missing_until_everything_is_given() {
     let app = app();
     let (mut sid, cells) = example(&app, "inputs");
-    let order = cells.iter().find(|(_, c)| c.starts_with("export Order:")).unwrap().0.clone();
+    let order = cells.iter().find(|(_, c)| c.starts_with("Order:")).unwrap().0.clone();
     let label = cells.iter().find(|(_, c)| c.starts_with("label:")).unwrap().0.clone();
     // as the pane starts: `number` and `code` at their Rust `Default`s are refused, both said
     let start = json!([["number", 0, "ui"], ["code", "", "ui"], ["note", null, "ui"], ["size", "Small", "ui"],

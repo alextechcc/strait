@@ -27,7 +27,7 @@ mod one {
     graph::graph! {
         extern hypot: fn (F64, F64) => F64 = crate::many_expansions::hypot;
         tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value };
-        export tri;
+        tri.build.visible: true;
     }
 }
 
@@ -36,7 +36,7 @@ mod two {
         extern Token = crate::many_expansions::Token;
         extern token_id: fn (Token) => Int32 = crate::many_expansions::token_id;
         held: { t: Token, id: (token_id: { of: [t] }).value };
-        export held;
+        held.build.visible: true;
     }
 }
 
@@ -46,7 +46,7 @@ mod three {
         extern length: fn (F64, F64) => F64 = crate::many_expansions::hypot;
         extern twice: fn (Int32) => Int32 = crate::many_expansions::twice;
         both: { x: Int32, f: F64, y: (twice: { of: [x] }).value, d: (length: { of: [f, f] }).value };
-        export both;
+        both.build.visible: true;
     }
 }
 
@@ -56,7 +56,7 @@ mod four {
         extern twice: fn (Int32) => Int32 = crate::many_expansions::twice;
         extern token_id: fn (Token) => Int32 = crate::many_expansions::token_id;
         pair: { t: Token, n: (twice: { of: [(token_id: { of: [t] }).value] }).value };
-        export pair;
+        pair.build.visible: true;
     }
 }
 
@@ -64,7 +64,7 @@ mod five {
     // no `extern` at all, after programs that had some
     graph::graph! {
         plain: { x: Int32, y: x + 1 };
-        export plain;
+        plain.build.visible: true;
     }
 }
 
@@ -74,8 +74,8 @@ mod six {
         extern Token = crate::many_expansions::Token;
         tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value };
         kept: { t: Token, same: t };
-        export tri;
-        export kept;
+        tri.build.visible: true;
+        kept.build.visible: true;
     }
 }
 
@@ -143,13 +143,13 @@ mod slow {
          #[derive(Clone, Debug, PartialEq)]\n\
          pub struct Token;\n\
          mod a {{ {} }}\nmod b {{ {} }}\nmod c {{ {} }}\nmod d {{ {} }}\nmod e {{ {} }}\n",
-            program("odd: Int8: > 200; export odd;"),
-            program("tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value }; export tri;"),
-            program("kept: { t: Token, same: t }; export kept;"),
+            program("odd: Int8: > 200; odd.build.visible: true;"),
+            program("tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value }; tri.build.visible: true;"),
+            program("kept: { t: Token, same: t }; kept.build.visible: true;"),
             // an error of another code, at a token inside a statement
-            program("box: { w: 1, reversed: 2 }; export box;"),
+            program("box: { w: 1, reversed: 2 }; box.build.visible: true;"),
             // an error in an included file: Rust points at the `include` statement
-            program("include \"bad.graph\";\n y: 1; export y;"),
+            program("include \"bad.graph\";\n y: 1; y.build.visible: true;"),
         );
         std::fs::write(krate.join("src/lib.rs"), &src).unwrap();
         std::fs::write(

@@ -37,15 +37,15 @@ mod shapes {
             c: Circle => c.r * c.r * 3,
             s: Square => s.side * s.side,
         } };
-        export norm;
-        export total;
-        export area;
+        norm.build.visible: true;
+        total.build.visible: true;
+        area.build.visible: true;
     }
 }
 
 #[test]
 fn a_struct_narrowed_by_only_is_a_plain_rust_struct() {
-    let code = expand(&format!("{SHAPES} export norm; export area;"));
+    let code = expand(&format!("{SHAPES} norm.build.visible: true; area.build.visible: true;"));
     assert!(code.contains("pub struct Point { pub x : i32 , pub y : i32 , }"), "{code}");
     // the two shapes have no field in common and need none: an enum of the two structs
     assert!(code.contains("pub struct Circle { pub r : i32 , }"), "{code}");
@@ -80,7 +80,7 @@ mod badge {
         include "../graph-html/html.graph";
         Badge: (Only: { of: Component: { label: Str, view: span: { class: "badge", body: label } } }).value;
         card: { label: Str, page: (div: { body: [Badge: { label }] }).html };
-        export card;
+        card.build.visible: true;
     }
 }
 

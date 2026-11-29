@@ -42,17 +42,21 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 - [x] Remove `Sound` and `module_rule`; `Checked: { valid_if: true }`; each `type: c` becomes
   `Checked: { valid_if: c }` or `c: true` (DESIGN_TYPES §4–5). Built on branch `types-1`
   (commit e4cee3a).
-- [ ] The rename pass: every set's name completes "x is …" (TODO.md table: `Memoized`,
-  `Recomputed`, `Memoization`, `Debounced`, `Throttled`, `Batched`, `TickRequest`, `Closed`,
+- [ ] The rename pass: every set's name completes "x is …" (TODO.md table; `Memoized`,
+  `Recomputed`, `Memoization` done on branch `build-settings`; left: `Debounced`, `Throttled`, `Batched`, `TickRequest`, `Closed`,
   `Addable`, `Subtractable`, `Multipliable`, `Dividable`, `Modular`, `Negatable`,
   `Equatable`, `Comparable`, `TiesToEven`, `TiesAwayFromZero`, `Insertion`, `Removal`,
   `TextChange`, `AttributeChange`, `ClassAddition`, `DelayedRemoval`, `FileRead`,
   `FileWrite`). After §1 merges.
 - [ ] "Not known" said nowhere (book, test names); find where the evaluator widens a value's
   set (templates were the first). With the rename pass.
-- [ ] `export` → `build` (OPEN_QUESTIONS 79, 117, 118): `build.rust` (the representation, and
+- [~] `export` → `build` (OPEN_QUESTIONS 79, 117, 118): `build.rust` (the representation, and
   the evaluator's Rust primitives where a set is exactly a primitive's), `build.visible`,
-  `build.memoize` (`Memoized | Recomputed | LRU`), `build.parallel` on rayon.
+  `build.memoize` (`Memoized | Recomputed | LRU`), `build.parallel` on rayon. Branch
+  `build-settings`: built (`export` refused with a fix; every program, test and page moved;
+  `Memoize`/`Recompute`/`Keeping` renamed; a path through `build` is said about the name;
+  `parallel` for walks on rayon, target `parallel.rs`). Left: the `LRU` table in the
+  generator, `i32` in the evaluator for `Int32`, the parallel threshold (TODO.md).
 
 ## 4. Types as data (DESIGN_TYPES §2–4)
 
@@ -96,6 +100,8 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 ## 7. The compiler, longer term (DESIGN_OPTIMIZER.md)
 
 - [ ] More optimizer passes in graphlang (one basic pass is built).
-- [ ] An execution strategy for parallel work (rayon), fully controllable from tuning files.
+- [~] An execution strategy for parallel work (rayon), fully controllable from tuning files.
+  First case built (`build.parallel` on walks, branch `build-settings`); left: thresholds,
+  filters and reduces, independent fields as `rayon::join`.
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.

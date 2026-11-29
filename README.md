@@ -7,7 +7,7 @@ is used by giving it its fields with `:`.
 ```rust
 graph::graph! {
     scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
-    export scale;
+    scale.build.visible: true;
 }
 
 let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
@@ -43,16 +43,17 @@ the pages instead.
 
 ## The Rust side
 
-Rust sees only what the program exports. `export name;` makes `name` a Rust item of the
-same name, its Rust form chosen by the compiler; `export Name = rust::Path;` exports `Name`
-and chooses its Rust type (the set's store). What an exported item needs comes with it (a
-struct Rust runs brings the types of its inputs and outputs); nothing else is generated.
+Rust sees only what the program says it sees, a setting of each name (its `build`):
+`name.build.visible: true;` makes `name` a Rust item of the same name, its Rust form chosen
+by the compiler; `Name.build.rust: "rust::Path";` chooses its Rust type (the set's store).
+What a visible item needs comes with it (a struct Rust runs brings the types of its inputs
+and outputs); nothing else is generated.
 `extern` is only for Rust items the program does not define.
 
 - A known number, text or Bool is a constant.
 - A struct definition whose fields are all given is a Rust struct (its *store*) of the
   fields not known to one value; a choice of structs with a field that tells them apart is
-  an `enum`. `export Name = path;` makes a Rust type of your own keep a set.
+  an `enum`. `Name.build.rust: "path";` makes a Rust type of your own keep a set.
 - A struct with computed fields left for run time becomes a type that runs it, named in
   upper camel case (`scale` → `Scale`), implementing `graph::Graph`. Its inputs are what
   its outputs read that nothing decides (`new`, `update(|i| …)`), its outputs the computed

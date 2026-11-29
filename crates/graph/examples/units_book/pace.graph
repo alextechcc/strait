@@ -33,4 +33,4 @@ pace: {
     taken:    Hours: { amount: F64 },
     speed:    distance / taken,
 };
-export pace;
+pace.build.visible: true;

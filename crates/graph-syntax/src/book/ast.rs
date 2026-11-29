@@ -85,9 +85,6 @@ pub enum Item {
     ExternType(ExternType),
     /// `extern name: fn (A, B) => C = rust::path;`, or without `= path` (section 12).
     ExternRustFn(ExternRustFn),
-    /// `export name;` or `export Name = rust::Path;`: what Rust sees of the program
-    /// (section 12), and, with a path, the Rust type that keeps the values of `Name`.
-    Export(Export),
     /// The statements of a file included with `include` (section 3: a file is a scope of its
     /// own). Made by the compiler when it reads the file, never written: its names are looked
     /// for in itself, in the files it includes and in the library, never in the file that
@@ -117,7 +114,6 @@ impl Item {
             Item::Include(i) => i.span,
             Item::ExternType(e) => e.span,
             Item::ExternRustFn(e) => e.span,
-            Item::Export(e) => e.span,
             Item::Scope(s) => s.span,
         }
     }
@@ -158,14 +154,6 @@ pub struct RustPath {
 pub struct ExternType {
     pub name: Name,
     /// `None` for `extern Name;`: the Rust item of the same name is meant.
-    pub path: Option<RustPath>,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone)]
-pub struct Export {
-    pub name: Name,
-    /// `= rust::Path`: the Rust type that keeps the values (the set's store).
     pub path: Option<RustPath>,
     pub span: Span,
 }

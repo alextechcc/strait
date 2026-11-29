@@ -10,14 +10,16 @@ mod tagged {
         OnFocus: { id, target: Str };
         OnKey:   { id, target: Str, key: Str };
         Ev: OnClick | OnFocus | OnKey;
-        export word: { e: Ev, value: match e {
+        word: { e: Ev, value: match e {
             OnClick  => "click",
             // `f"key {k.key}"`, written long: Rust's tokens have no `f"…"`
             k: OnKey => (format: { text: "key {}", with: [k.key] }).value,
             _        => "other",
         } };
-        export Ev;
-        export aim: { c: OnClick, target: c.target };
+        word.build.visible: true;
+        Ev.build.visible: true;
+        aim: { c: OnClick, target: c.target };
+        aim.build.visible: true;
     }
 }
 use tagged::*;
@@ -57,7 +59,8 @@ mod keyed {
     graph::graph! {
         Row: { id: Id, text: Str };
         rows: [Row: { id: id[n], text: "r" } for n in 0..3];
-        export Pick: { i: Int32: in 0..=2, j: Int32: in 0..=2, same: rows[i].id == rows[j].id, which: rows[i].id };
+        Pick: { i: Int32: in 0..=2, j: Int32: in 0..=2, same: rows[i].id == rows[j].id, which: rows[i].id };
+        Pick.build.visible: true;
     }
 }
 

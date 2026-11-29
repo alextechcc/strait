@@ -8,10 +8,10 @@ default the compiler makes one for every set it keeps values of, of the plain ki
 list. That is only a default. Any set can be given a store of your own:
 
 ```graph
-export List = graph_std::VecList;                 // the library's own default
+List.build.rust: "graph_std::VecList";              // the library's own default
 
 Readings: [Reading; <= 64];
-export Readings = firmware::PoolVec<Reading, 64>;  // a fixed pool: no heap
+Readings.build.rust: "firmware::PoolVec<Reading, 64>";  // a fixed pool: no heap
 log:      { latest: Readings, … };
 ```
 
@@ -23,7 +23,8 @@ sets it keeps stores that allocate from fixed pools, sized for each type.
   the definition lets you look at. For `List`: which of the two shapes a value is, its
   `first` and `rest` (for a `Vec`, `rest` is a view of the same members, one position
   on, so nothing is copied), and making `{ first: x, rest: r }`. Nothing about lists or
-  any other set is built into the compiler: it reads these lines.
+  any other set is built into the compiler: it reads these settings, each a set's
+  `build.rust`.
 - **A store may answer a field more quickly than its definition.** `VecList` gives `len`
   as the `Vec`'s length, and `xs[i]` as a direct read. The definition is what the answer
   means, and the store must give the same answer. The compiler cannot prove that it
@@ -49,7 +50,7 @@ The library's stores:
 | `Str` | a `String` | a text as a list of characters, without copying |
 
 A store of your own is a Rust type that implements the library's `Store` trait, named
-with `export Name = rust::Path;` in the same way ([Rust](../rust/README.md)).
+with `Name.build.rust: "rust::Path";` in the same way ([Rust](../rust/README.md)).
 
 One thing is not settled: a pool shared by many values can run out even when each value
 fits its own set. How that shows in the language is still to be decided.

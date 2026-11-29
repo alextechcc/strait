@@ -87,9 +87,10 @@ fn a_path_to_a_field_the_struct_lacks_adds_it() {
     // as `fib: { extra: { depth: 3 } }` would
     let src = format!("{FIB}fib.extra.depth: 3;\ny: fib.extra.depth;\n");
     assert_eq!(show(&src, "y"), "3");
-    // a struct's build settings, narrowed later, as a profiler would write them
-    let src = "App: { n: Int32, total: n * 2 };\nApp.build.memoize: Memoize;\nk: App.build.memoize;\n";
-    assert_eq!(show(src, "k"), "Memoize");
+    // a path through `build` says how the name is made, not what its values are: a setting
+    // of `App`, which narrows nothing (`settings.rs`)
+    let src = "App: { n: Int32, total: n * 2 };\nApp.build.memoize: Memoized;\nk: [f for f: _ in App];\n";
+    assert_eq!(show(src, "k"), "[\"n\", \"total\"]");
     // a field every value has is not written by a piece: it is checked
     let e = error("p: { x: 3 };\np.graph: [1];\n");
     assert!(e.contains("the condition `p.graph: [1]` does not hold"), "{e}");

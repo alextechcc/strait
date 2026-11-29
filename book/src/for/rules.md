@@ -83,7 +83,7 @@ inv: {
     at:     Str,
     found:  match (get: { from: prices, at }).value { Missing => -1, v => v },
 };
-export inv;
+inv.build.visible: true;
 ```
 
 `prices` is a `graph_runtime::Map<String, i32>`. A rule that says more than the Rust types

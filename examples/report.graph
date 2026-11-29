@@ -40,7 +40,7 @@ extern find_alerts: fn (Totals) => Alerts;
 
 /// A report: orders, rates and a style in; totals, a table and alerts out. Exported where
 /// it is written: the same as `report: { … };` and `export report;`.
-export report: {
+report: {
     orders: [Order; _],
     rates:  Rates,
     style:  Style,
@@ -48,3 +48,4 @@ export report: {
     table:  (render_table: { of: [totals, style] }).value,
     alerts: (find_alerts: { of: [totals] }).value,
 };
+report.build.visible: true;

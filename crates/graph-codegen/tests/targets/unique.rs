@@ -4,7 +4,7 @@
 //! Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
 //! Tags:    Checked: { names: [Str; _], valid_if: names.is_unique, count: names.len };
 //! Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
-//! export Users; export Tags; export Samples;
+//! Users.build.visible: true; Tags.build.visible: true; Samples.build.visible: true;
 //! ```
 //!
 //! `is_unique` is written in the prelude: each member compared with `==` to the members after

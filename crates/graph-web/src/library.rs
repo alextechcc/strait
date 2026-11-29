@@ -116,7 +116,7 @@ pub const ENTRIES: &[Entry] = &[
     e("operators", "eq, cmp", "a struct gives them", "x == y, x < y", "What comparing two of your values means.", ""),
     e("operators", "_ => never", "the last arm", "no value", "An operator has no value for the pairs it does not know, so the other side may answer: `a * b` is `((a.mul | b.mul): { left: a, right: b }).value`.", ""),
     // stores
-    e("stores", "export Name = rust::Path;", "a set, a Rust type", "", "Keeps a set's values in your own Rust store (for graph!, not this page).", ""),
+    e("stores", "Name.build.rust: \"rust::Path\";", "a set, a Rust type", "", "Keeps a set's values in your own Rust store (for graph!, not this page).", ""),
     e("stores", "List → Vec, maps → HashMap", "", "", "The library's default stores; sets made from a list are a HashSet.", ""),
 ];
 

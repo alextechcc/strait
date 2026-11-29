@@ -151,7 +151,7 @@ fn values_from_rust_make_the_same_rust() {
         ),
     ] {
         let prog = |e: &str| {
-            format!("w: 6;\ns: {{ n: Int32, name: Str, x: F64, r: {e} }};\nexport s;")
+            format!("w: 6;\ns: {{ n: Int32, name: Str, x: F64, r: {e} }};\ns.build.visible: true;")
         };
         let (a, b) = (expand(&prog(short)), expand(&prog(long)));
         assert!(!a.contains("compile_error"), "{a}");
@@ -167,7 +167,7 @@ mod label {
         label: { n: Int32, name: Str,
                  short: f "{name}: {n:>4}|{n:+05}|{n:x}",
                  long:  (format: { text: "{}: {:>4}|{:+05}|{:x}", with: [name, n, n, n] }).value };
-        export label;
+        label.build.visible: true;
     }
 }
 
@@ -193,7 +193,7 @@ fn expand(src: &str) -> String {
 #[test]
 fn a_run_time_f_text_is_one_format() {
     let code = expand(
-        "label: { n: Int32, name: Str, x: F64, line: f\"<b>{name}</b> {n:>4} {x:.1} {n * 2}\" };\nexport label;",
+        "label: { n: Int32, name: Str, x: F64, line: f\"<b>{name}</b> {n:>4} {x:.1} {n * 2}\" };\nlabel.build.visible: true;",
     );
     assert!(!code.contains("compile_error"), "{code}");
     assert_eq!(code.matches("format !").count(), 1, "{code}");

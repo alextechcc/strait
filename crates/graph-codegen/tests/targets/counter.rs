@@ -20,7 +20,7 @@ step: { was: Count, message: Inc | Reset,
         Reset => 0,
     },
 };
-export step;
+step.build.visible: true;
 "#;
 
 /// `Count`: `0..=999`. A value of it is one of the set: `new` tests it.

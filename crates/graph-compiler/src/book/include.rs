@@ -9,7 +9,7 @@
 //! included again is the same scope. `include "file" as geo;` makes the file's statements one
 //! struct named `geo`, so `geo.area` is its `area`: each statement of the file becomes a
 //! statement in its braces; the struct is written in a scope of its own, so it does not see
-//! the including file's names either. `extern` and `export` items of a file name Rust items,
+//! the including file's names either. `extern` items of a file name Rust items,
 //! so they stay items of the program, whichever form includes the file.
 //!
 //! `include ["a.graph", "b.graph"];` reads the files as one file: one scope (or, with `as`,
@@ -247,7 +247,7 @@ struct Loading {
 }
 
 /// Adds `items` to `out`, with each `include` replaced by the file's scope. The `extern` and
-/// `export` items of included files go to `hoisted` (`top` is the program's own file).
+/// `extern` items of included files go to `hoisted` (`top` is the program's own file).
 ///
 /// A file included `as` a name is a struct of its own: its statements are added again, in
 /// a scope of their own, whatever else includes the file.
@@ -262,7 +262,7 @@ fn load(
     for item in items {
         let inc = match item {
             ast::Item::Include(inc) => inc,
-            ast::Item::ExternType(_) | ast::Item::ExternRustFn(_) | ast::Item::Export(_)
+            ast::Item::ExternType(_) | ast::Item::ExternRustFn(_)
                 if !top =>
             {
                 hoisted.push(item);

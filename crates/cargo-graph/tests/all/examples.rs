@@ -211,7 +211,7 @@ fn every_notebook_has_its_program_beside_it() {
 
 #[test]
 fn report_exports_what_expand_prints() {
-    // `export report;`: `expand` writes the type that runs it
+    // `report.build.visible: true;`: `expand` writes the type that runs it
     let out = Command::new(env!("CARGO_BIN_EXE_cargo-graph"))
         .arg("expand")
         .arg(root().join("examples/report.graph"))

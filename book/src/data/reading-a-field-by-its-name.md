@@ -103,7 +103,7 @@ program runs, from some texts, is a `match` on the text:
 ```graph
 Point: { x: Int32, y: Int32, z: Int32 };
 pick:  { k: "x" | "y" | "z", p: Point, v: p[k] };
-export pick;
+pick.build.visible: true;
 ```
 
 ```rust

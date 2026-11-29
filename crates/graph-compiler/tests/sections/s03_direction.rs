@@ -204,19 +204,19 @@ fn warnings(src: &str) -> Vec<String> {
 
 #[test]
 fn an_added_field_nothing_reads_is_warned_about_with_the_nearest_field() {
-    let w = warnings(&format!("{ROOM}k: Room: {{ widht: 3, h: 4 }};\nexport Size: {{ x: Int32, t: k.h + x }};"));
+    let w = warnings(&format!("{ROOM}k: Room: {{ widht: 3, h: 4 }};\nSize: {{ x: Int32, t: k.h + x }}; Size.build.visible: true;"));
     assert!(w.iter().any(|w| w.contains("`widht` is added to `Room`, and nothing reads it") && w.contains("did you mean `w`?")), "{w:?}");
 }
 
 #[test]
 fn an_added_field_that_is_read_is_not_warned_about() {
-    let w = warnings(&format!("{ROOM}k: Room: {{ depth: 3, w: 1, h: 4 }};\nexport Size: {{ x: Int32, t: k.depth + x }};"));
+    let w = warnings(&format!("{ROOM}k: Room: {{ depth: 3, w: 1, h: 4 }};\nSize: {{ x: Int32, t: k.depth + x }}; Size.build.visible: true;"));
     assert!(!w.iter().any(|w| w.contains("W-UNUSED")), "{w:?}");
     // read by a walk
-    let w = warnings(&format!("{ROOM}k: Room: {{ depth: 3, w: 1, h: 4 }};\nexport Size: {{ x: Int32, t: [n for n: _ in k].len + x }};"));
+    let w = warnings(&format!("{ROOM}k: Room: {{ depth: 3, w: 1, h: 4 }};\nSize: {{ x: Int32, t: [n for n: _ in k].len + x }}; Size.build.visible: true;"));
     assert!(!w.iter().any(|w| w.contains("W-UNUSED")), "{w:?}");
     // held by an export: Rust reads it
-    let w = warnings(&format!("{ROOM}export Size: {{ x: Int32, r: Room: {{ depth: x, w: 1, h: 4 }} }};"));
+    let w = warnings(&format!("{ROOM}Size: {{ x: Int32, r: Room: {{ depth: x, w: 1, h: 4 }} }}; Size.build.visible: true;"));
     assert!(!w.iter().any(|w| w.contains("W-UNUSED")), "{w:?}");
 }
 
@@ -226,15 +226,15 @@ fn what_is_not_measured() {
     assert!(warnings(&format!("{ROOM}k: Room: {{ widht: 3, h: 4 }};\nrate: 20;")).iter().all(|w| !w.contains("W-UNUSED")));
     // a top-level name is shown or asked about in the notebook, where the compiler does not
     // see it
-    assert!(warnings("rate: 20;\nexport Price: { net: Int32, gross: net * 2 };").iter().all(|w| !w.contains("W-UNUSED")));
+    assert!(warnings("rate: 20;\nPrice: { net: Int32, gross: net * 2 }; Price.build.visible: true;").iter().all(|w| !w.contains("W-UNUSED")));
     // a field of a plain struct may be read by Rust or the page's runtime
-    assert!(warnings("rows: [{ a: 1, b: 2 }];\nexport P: { n: Int32, x: rows.len + n };").iter().all(|w| !w.contains("W-UNUSED")));
+    assert!(warnings("rows: [{ a: 1, b: 2 }];\nP: { n: Int32, x: rows.len + n }; P.build.visible: true;").iter().all(|w| !w.contains("W-UNUSED")));
 }
 
 #[test]
 fn a_field_added_to_a_library_struct_is_not_measured() {
     // what a library struct does with a field added to it is seen where it runs
-    let w = warnings("j: join: { parts: [\"a\"], by: \",\", note: 1 };\nexport P: { x: Int32, t: j.text };");
+    let w = warnings("j: join: { parts: [\"a\"], by: \",\", note: 1 };\nP: { x: Int32, t: j.text }; P.build.visible: true;");
     assert!(!w.iter().any(|w| w.contains("`note`")), "{w:?}");
 }
 
@@ -242,7 +242,7 @@ fn a_field_added_to_a_library_struct_is_not_measured() {
 fn the_warning_says_nothing_from_how_a_name_is_spelt() {
     // the same program with other spellings warns the same way
     for (f, g) in [("widht", "w"), ("_w", "w"), ("Wq", "w")] {
-        let w = warnings(&format!("{ROOM}k: Room: {{ {f}: 3, h: 4 }};\nexport S: {{ x: Int32, t: k.h + x }};"));
+        let w = warnings(&format!("{ROOM}k: Room: {{ {f}: 3, h: 4 }};\nS: {{ x: Int32, t: k.h + x }}; S.build.visible: true;"));
         assert!(w.iter().any(|w| w.contains(&format!("`{f}` is added to `Room`"))), "{f}: {w:?}");
         let _ = g;
     }

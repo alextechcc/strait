@@ -494,12 +494,13 @@ impl Repl {
                         .unwrap_or_else(|| name.to_string());
                     return format!("kept by a Rust type ({p}), waiting for its Rust");
                 }
-                ast::Item::Export(e) if e.name.name == name && e.path.is_some() => {
-                    let p = e.path.as_ref().unwrap().text.replace(" :: ", "::");
-                    return format!("kept by a Rust type ({p}), waiting for its Rust");
-                }
                 _ => {}
             }
+        }
+        // `name.build.rust: "…";`: the Rust type that keeps its values
+        let program = ast::Program { items: items.to_vec(), doc: None, silences: Vec::new(), parts: Vec::new() };
+        if let Some((_, p)) = graph_compiler::book::settings::rust_in_text(&program).into_iter().find(|(n, _)| n == name) {
+            return format!("kept by a Rust type ({p}), waiting for its Rust");
         }
         // the program's own statements about it: a narrowing of one other name is that name's set
         let defs: Vec<String> = items
@@ -1136,7 +1137,7 @@ pub fn rust_of(src: &str) -> String {
 pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, String)> {
     use graph_syntax::book::Item;
     let parsed = graph_syntax::book::parse_program_str(src).ok()?;
-    if parsed.items.iter().any(|i| matches!(i, Item::Export(_))) {
+    if !graph_compiler::book::settings::visible_in_text(&parsed).is_empty() {
         return None;
     }
     let mut names: Vec<String> = Vec::new();
@@ -1163,13 +1164,13 @@ pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, Stri
     let found: Vec<String> = names.iter().filter(|n| found.contains(n)).cloned().collect();
     skipped.sort_by_key(|(n, _)| names.iter().position(|m| m == n));
     let mut head = String::from(
-        "// This program exports nothing: Rust sees only what it exports (`export name;`, book\n\
-         // section 12).",
+        "// This program exports nothing: Rust sees only what it says it sees (`name.build.visible:\n\
+         // true;`, book section 12).",
     );
     let file = if found.is_empty() {
         None
     } else {
-        let lines: String = found.iter().map(|n| format!("export {n};\n")).collect();
+        let lines: String = found.iter().map(|n| format!("{n}.build.visible: true;\n")).collect();
         crate::runner::expansion(&format!("{src}\n{lines}"), files).ok()
     };
     match &file {
@@ -1198,7 +1199,7 @@ pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, Stri
 /// The most names `rust_as_exported` tries.
 const SHOWN_EXPORTS: usize = 40;
 
-const NOTHING_EXPORTED: &str = "// nothing is exported: add `export name;` for each name Rust should see";
+const NOTHING_EXPORTED: &str = "// nothing is exported: add `name.build.visible: true;` for each name Rust should see";
 
 /// How many expansions a thread keeps (`expand_text`).
 const EXPANSIONS_KEPT: usize = 16;
@@ -1255,12 +1256,8 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
     // Rust sees only what the program exports (section 12)
     let exports = graph_syntax::book::parse_program(ts.clone())
         .map(|p| {
-            p.items.iter().any(|i| {
-                matches!(
-                    i,
-                    graph_syntax::book::Item::Export(_) | graph_syntax::book::Item::Include(_)
-                )
-            })
+            !graph_compiler::book::settings::visible_in_text(&p).is_empty()
+                || p.items.iter().any(|i| matches!(i, graph_syntax::book::Item::Include(_)))
         })
         .unwrap_or(true);
     if !exports {
@@ -1391,12 +1388,8 @@ impl Repl {
                 let s = expr_start(before_amp, before_amp.len());
                 let base = before_amp[s..].trim();
                 // `X: {` narrows `X` unless `X` starts a statement or a field (`x: {` writes
-                // the braces of `x`), also one exported where it is written (`export X: {`)
+                // the braces of `x`)
                 let prev = before_amp[..s].trim_end();
-                let prev = match prev.strip_suffix("export") {
-                    Some(p) if !p.ends_with(is_word_char) => p.trim_end(),
-                    _ => prev,
-                };
                 let starts = prev.is_empty() || prev.ends_with([';', ',', '{']);
                 if !base.is_empty() && !starts {
                     let written = written_names(inside);
@@ -1518,7 +1511,7 @@ fn written_names(inside: &str) -> Vec<String> {
 // ---------------------------------------------------------------- the Rust of one name
 
 /// The Rust `graph!` writes for one name of a program, as if the program exported it
-/// (`export name;` is added and the expansion made the same way as `rust_of_in`): the
+/// (`name.build.visible: true;` is added and the expansion made the same way as `rust_of_in`): the
 /// whole expansion, and the items about the name (the struct or enum or constant it
 /// becomes, and its `impl`s) with every item of the expansion they name, followed in turn.
 pub struct RustOf {
@@ -1543,16 +1536,12 @@ pub struct RustOf {
 /// `RustOf` for `name`, or the compiler's error (why it has no Rust form).
 pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
     let already = graph_syntax::book::parse_program_str(src)
-        .map(|p| {
-            p.items.iter().any(|i| {
-                matches!(i, graph_syntax::book::Item::Export(e) if e.name.name == name)
-            })
-        })
+        .map(|p| graph_compiler::book::settings::visible_in_text(&p).iter().any(|n| n == name))
         .unwrap_or(false);
     let program = if already {
         src.to_string()
     } else {
-        format!("{src}\nexport {name};\n")
+        format!("{src}\n{name}.build.visible: true;\n")
     };
     let out = expand_text(&program, files).map_err(|e| format!("the program is not Rust tokens: {e}"))?;
     let file = syn::parse2::<syn::File>(out.clone()).map_err(|_| out.to_string())?;
@@ -1644,11 +1633,11 @@ fn set_uses(src: &str, files: Files, name: &str) -> (String, Vec<String>) {
     }
     let mut structs: Vec<String> = fields.iter().map(|(t, _)| t.clone()).collect();
     structs.dedup();
-    let exported = |n: &str| parsed.items.iter().any(|i| matches!(i, Item::Export(e) if e.name.name == n));
+    let visible = graph_compiler::book::settings::visible_in_text(&parsed);
     let mut program = src.to_string();
     for t in &structs {
-        if !exported(t) {
-            program.push_str(&format!("\nexport {t};"));
+        if !visible.contains(t) {
+            program.push_str(&format!("\n{t}.build.visible: true;"));
         }
     }
     program.push('\n');
@@ -1678,7 +1667,7 @@ fn set_uses(src: &str, files: Files, name: &str) -> (String, Vec<String>) {
 
 /// `set_uses` for one struct `t`, exported alone.
 fn set_uses_of(src: &str, files: Files, _name: &str, t: &str, fields: &[&(String, String)]) -> (String, Vec<String>) {
-    let program = format!("{src}\nexport {t};\n");
+    let program = format!("{src}\n{t}.build.visible: true;\n");
     let Ok(out) = expand_text(&program, files) else {
         return (String::new(), Vec::new());
     };

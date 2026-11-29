@@ -22,8 +22,8 @@ pub mod outer {
             extern thrice: fn (Int32) => Int64 = self::thrice;
             d: { n: Int32, out: (twice: { of: [n] }).value, out3: (thrice: { of: [n] }).value };
             k: { h: Held, m: h.n + 1 };
-            export d;
-            export k;
+            d.build.visible: true;
+            k.build.visible: true;
         }
     }
 }
@@ -53,7 +53,7 @@ mod alias {
     graph::graph! {
         extern twice: fn (Int32) => Int64 = local::twice;
         c: { n: Int32, value: Int8: n, out: (twice: { of: [n] }).value };
-        export c;
+        c.build.visible: true;
     }
 }
 
@@ -72,8 +72,8 @@ fn graph_inside_a_function_body() {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
-        export run;
-        export Step;
+        run.build.visible: true;
+        Step.build.visible: true;
     }
     let g = Run::new(RunInputs {
         step: Step::Dbl(Dbl { x: 4 }),

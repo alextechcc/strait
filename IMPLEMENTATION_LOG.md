@@ -4867,3 +4867,63 @@ the laws, sets of numbers), Patterns ("Sets of numbers have one form"), Waiting 
 question (the item removed), Not built yet (two items). Tests: graph-compiler
 `s03_either_and_both` (rewritten), `library_tests::number_sets` (the prelude against
 `NumSet::meet`/`join` on spans and classes), the frozen names.
+
+## 2026-11-28 — `export` goes: `build` settings (branch `build-settings`, OPEN_QUESTIONS 79, 114–118)
+
+Decided by the designer (questions 79, 117, 118; "take every recommended path").
+
+- **`export` is gone.** The parser refuses it (`E-SYNTAX`) with what to write and a fix:
+  `export x;` is `x.build.visible: true;`, `export X = path;` is `X.build.rust: "path";
+  X.build.visible: true;`, `export X: …;` is the definition and then the setting. `export`
+  stays a word of the language only so that the message can be given. `ast::Item::Export`
+  is gone; the compiler's list of what Rust sees is `settings::Visible`.
+- **Settings** (`settings.rs`). A definition's settings are its own `build` (written in its
+  braces, a field like any other, question 115 (a)) met with the paths at the top of a file
+  that say them (`X.build.…: v`, through a field `postlude.properties` names). Such a path
+  is said about the name, never its values: it narrows nothing and is not checked as a
+  condition (question 117 (a), taken for every name). Choice taken: the first build of
+  `top-conditions` narrowed a struct by `App.build.memoize: …`; with `visible` that gave every
+  value of a visible type a `build` field, made `try_scale: scale: { … }` visible because
+  `scale` was, and changed how an input of such a type lowered (`inner: { b: B }` became "a
+  struct that combines with itself"). Said about the name, the path reads the same for a
+  struct, a set of numbers or lists, a library name and a name of an included file.
+- **The postlude** (`graphlang.graph`): `visible` (`build.visible`, else `false`), `rust`
+  (`build.rust` when a text, else `None`), `keeping` (renamed sets), `parallel`; the sets
+  `Memoized`, `Recomputed`, `LRU: { capacity: Int: > 0 }`, `Memoization`, `Parallel`,
+  `Sequential`, `Parallelism`. The lowering hands each part a definition's settings
+  (`Ev::postlude_choice`). The visible names are found in `check_names`, after every name's
+  value is worked out (so the event runtime's log is given first, and nothing is worked out
+  twice); the stores (`build.rust`) after the check, as `extern` types were. The prelude's own
+  (`Int32.build.rust: "i32";`, `F64.build.rust: "f64";`, `List.build.rust:
+  "graph_std::VecList<_>";`) are read from the library's text (`library::rust_types`), as its
+  `export` lines were; the evaluator keeps `F64`/`F32` as Rust's floats because their
+  `build.rust` names them.
+- **The `run`/`graph!`/`lint` mismatch is gone**: `cargo graph run` refused `export
+  initial_current;` for a name of an included file (`split_exports` ran before the includes
+  were read, on that path only). Now every host reads settings from the evaluated program.
+- **Renamed** (the "x is …" rule, ROADMAP §3): `Memoize`, `Recompute`, `Keeping` are
+  `Memoized`, `Recomputed`, `Memoization` (and `graph_compiler::Keep::{Memoized,
+  Recomputed}`).
+- **`build.parallel`**, the first case (question 116): `postlude.parallel` gives a choice per
+  kind of walk the generator tells apart (`few`: always `Sequential`; `more`: the struct's
+  own, else `Sequential`), `GraphExport::parallel` (`Running`). The generator
+  (`walk_at_once`, `each_expr`) writes a map whose template is a plain `fn` and whose body is
+  more than a few operations (`lazy::constant_time`) as `use ::graph_std::rayon::prelude::*;
+  xs.as_slice().par_iter().map(…).collect::<Vec<_>>()`, what the body reads bound first, and
+  names `graph_std::ParallelFeature` (graph-std's new feature `parallel`, rayon 1.10, passed
+  on by `graph`'s `parallel`). Target first: `crates/graph-codegen/tests/targets/parallel.rs`.
+  A program that runs nothing at once is unchanged and depends on no thread pool.
+- **Everything moved**: the prelude, every example, test, notebook-made file, target comment,
+  graph-embedded-gui, the book (Rust chapter rewritten: "How a definition is made: `build`"),
+  the tools that add lines to try a name (`graph-repl`, `graph-web`: `name.build.visible:
+  true;`), which read settings from the text (`settings::visible_in_text`, `rust_in_text`).
+  `BookProgram::settings(name)` shows a name's settings.
+- **Generated Rust**: every program of `targets_compare` writes the same Rust as before
+  (diffed, before and after).
+
+Tests: graph-syntax `export_is_refused_with_what_to_write`; graph-compiler `sections/tuning`
+(settings, not pieces), `top_conditions`, `s10_library` (the prelude's `rust_types`); graph
+`optimizer` (the parallel pass's choices, the code, the two builds agreeing with the
+evaluator), `book_examples`, `top_conditions_rust`, `book_rust`; cargo-graph
+`parallel_against_its_target`, the error corpus. Not built: the `LRU` table, `i32` in the
+evaluator, the parallel threshold and reduces (TODO.md, "`build` settings").

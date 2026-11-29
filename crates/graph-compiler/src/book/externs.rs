@@ -192,7 +192,7 @@ impl Ev {
 
 /// A program that may name Rust items with `extern`, worked out: they are registered here
 /// (values of their Rust types are carried, and a Rust function's `value` waits for Rust),
-/// since the compiler has no Rust loaded (section 13, "Rust is the edge"). Its `export` lines
+/// since the compiler has no Rust loaded (section 13, "Rust is the edge"). Its settings
 /// are checked. (`crate::Source::evaluate`; `over_inputs`: `crate::Source::over_inputs`.)
 pub(crate) fn compile_with_externs(
     program: ast::Program,
@@ -217,7 +217,7 @@ pub(crate) fn compile_with_externs_then(
     checks: super::Checks,
     then: impl FnOnce(&mut Ev) -> R<()>,
 ) -> Result<super::BookProgram, super::Error> {
-    let (program, exports) = split_exports(program)?;
+    refuse_defined_externs(&program)?;
     let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
     let (doc, silences, parts) = (program.doc, program.silences, program.parts);
     for it in program.items {
@@ -232,20 +232,14 @@ pub(crate) fn compile_with_externs_then(
         if noting_uses {
             ev.uses = Some(Default::default());
         }
-        ev.note_exports(&exports);
         register(ev, &fns, &tys)?;
         then(ev)
     })
 }
 
-/// The program's `export` lines taken out (section 12): what they export, and, for
-/// `export Name = rust::Path;`, the store of `Name` as an item of its own. An `extern` line
-/// for a name the program defines is refused: that is `export Name = rust::Path;` now; an
-/// `export` of a name the program does not define is refused too.
-pub fn split_exports(
-    program: ast::Program,
-) -> Result<(ast::Program, Vec<ast::Export>), super::Error> {
-    let refuse = |span, message: String| super::Error::new("E-EXPORT", span, message);
+/// An `extern` line for a name the program defines is refused: the Rust type that keeps a
+/// set's values is its setting, `Name.build.rust: "rust::Path";` (section 12).
+pub fn refuse_defined_externs(program: &ast::Program) -> Result<(), super::Error> {
     // the names the program defines, at the top or in an included file's scope
     fn names(items: &[ast::Item], out: &mut std::collections::BTreeSet<String>) {
         for it in items {
@@ -260,87 +254,30 @@ pub fn split_exports(
             }
         }
     }
-    let mut defined = std::collections::BTreeSet::new();
-    names(&program.items, &mut defined);
-    // the library's names: a program may choose the store of one (`export List =
-    // graph_std::VecList<_>;`), not export it
-    let mut library = std::collections::BTreeSet::new();
-    if let Ok(lib) = super::library::library_program() {
-        names(&lib.items, &mut library);
-    }
-    // the `export` lines, wherever they are (an included file may export its names), taken
-    // out; with a path, the name's store, at the top
-    fn split(
-        items: Vec<ast::Item>,
-        defined: &std::collections::BTreeSet<String>,
-        library: &std::collections::BTreeSet<String>,
-        exports: &mut Vec<ast::Export>,
-        stores: &mut Vec<ast::Item>,
-    ) -> Result<Vec<ast::Item>, (proc_macro2::Span, String)> {
-        let mut out = Vec::new();
+    fn check(items: &[ast::Item], defined: &std::collections::BTreeSet<String>) -> Result<(), super::Error> {
         for it in items {
             match it {
-                ast::Item::Export(e)
-                    if e.path.is_some()
-                        && !defined.contains(&e.name.name)
-                        && library.contains(&e.name.name) =>
-                {
-                    stores.push(ast::Item::ExternType(ast::ExternType {
-                        name: e.name.clone(),
-                        path: e.path.clone(),
-                        span: e.span,
-                    }));
-                }
-                ast::Item::Export(e) => {
-                    if !defined.contains(&e.name.name) {
-                        return Err((
-                            e.name.span,
-                            format!("`export {0}`, but the program does not define `{0}` (a Rust type it only carries is `extern {0} = rust::Path;`)", e.name.name),
-                        ));
-                    }
-                    if let Some(path) = &e.path {
-                        stores.push(ast::Item::ExternType(ast::ExternType {
-                            name: e.name.clone(),
-                            path: Some(path.clone()),
-                            span: e.span,
-                        }));
-                    }
-                    exports.push(e);
-                }
                 ast::Item::ExternType(e) if defined.contains(&e.name.name) => {
                     let path = e
                         .path
                         .as_ref()
-                        .map(|p| p.text.clone())
+                        .map(|p| p.text.replace(" :: ", "::").replace(" <", "<").replace("< ", "<").replace(" >", ">").replace(" ,", ","))
                         .unwrap_or_else(|| e.name.name.clone());
-                    return Err((
+                    return Err(super::Error::new(
+                        "E-EXPORT",
                         e.span,
-                        format!("`{0}` is defined by the program: choose its Rust type with `export {0} = {path};` (`extern` is for Rust items the program does not define)", e.name.name),
+                        format!("`{0}` is defined by the program: choose its Rust type with `{0}.build.rust: {path:?};` (`extern` is for Rust items the program does not define)", e.name.name),
                     ));
                 }
-                ast::Item::Scope(mut sc) => {
-                    sc.items = split(sc.items, defined, library, exports, stores)?;
-                    out.push(ast::Item::Scope(sc));
-                }
-                other => out.push(other),
+                ast::Item::Scope(sc) => check(&sc.items, defined)?,
+                _ => {}
             }
         }
-        Ok(out)
+        Ok(())
     }
-    let mut exports: Vec<ast::Export> = Vec::new();
-    let mut stores = Vec::new();
-    let mut items = split(program.items, &defined, &library, &mut exports, &mut stores)
-        .map_err(|(sp, m)| refuse(sp, m))?;
-    items.extend(stores);
-    Ok((
-        ast::Program {
-            items,
-            doc: program.doc,
-            silences: program.silences,
-            parts: program.parts,
-        },
-        exports,
-    ))
+    let mut defined = std::collections::BTreeSet::new();
+    names(&program.items, &mut defined);
+    check(&program.items, &defined)
 }
 
 impl Ev {

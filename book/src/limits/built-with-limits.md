@@ -3,7 +3,7 @@
 What is built, and how far it goes.
 
 - **Doc comments** are kept on statements, ids and the fields of a struct written in
-  braces; one before an `extern`, `export` or `include` line, or anywhere else, is a plain
+  braces; one before an `extern` or `include` line, or anywhere else, is a plain
   comment. `//!` documents the file wherever in it it is written. In an example, a question
   that is checked is one line.
 
@@ -39,7 +39,7 @@ What is built, and how far it goes.
   given by Rust as `Rational` is not followed, so what is made from it is a `BigRational`
   even when it is in fact small. The bound is the largest any term of the same set needs, so
   one wide term widens the others of that set. A known one whose numerator or denominator
-  needs more than 128 bits is refused at `export` (a `BigRational` cannot be made in `const`
+  needs more than 128 bits is refused when Rust sees it (a `BigRational` cannot be made in `const`
   code). `.f64`, `floor`, `ceil` and `%` of such a number as the program runs are not built
   yet beyond a whole number over a whole number.
 - **A test with its subject left out** (`% 2 == 0`, `.len <= 80`) is reasoned about only in

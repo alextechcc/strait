@@ -199,7 +199,7 @@ mod slow {
             return;
         }
         let app = app();
-        let mut sid = notebook(&app, &format!("{PROGRAM}\nexport p;"));
+        let mut sid = notebook(&app, &format!("{PROGRAM}\np.build.visible: true;"));
         // (the enum of `color` is named by the generator: found in the generated cell)
         let first = runner(&app, &mut sid, &[]);
         assert_eq!(first["exports"], json!([]), "the program exports for itself");

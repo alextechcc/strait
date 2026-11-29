@@ -55,7 +55,7 @@ let failed = 0;
 const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) failed++; };
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
 
-const THERMO = 'Heat: id; Cool: id; Off: id;\nMode: Heat | Cool | Off;\ncelsius: F64;\nmode: Mode;\nlevel: in 1..=5;\nexport Thermostat: { celsius, mode, level,\n    fahrenheit: celsius * 1.8 + 32.0,\n    on: match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },\n    boost: level * 10 };\n';
+const THERMO = 'Heat: id; Cool: id; Off: id;\nMode: Heat | Cool | Off;\ncelsius: F64;\nmode: Mode;\nlevel: in 1..=5;\nThermostat: { celsius, mode, level,\n    fahrenheit: celsius * 1.8 + 32.0,\n    on: match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },\n    boost: level * 10 };\nThermostat.build.visible: true;\n';
 
 async function open(viewport, scheme, phone) {
   const ctx = await browser.newContext({ viewport, colorScheme: scheme, hasTouch: phone });
@@ -111,7 +111,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   // ---- a program that exports nothing
   await program("n: Int32;\ntwice: n * 2;\ntwice");
   await toApp();
-  check(await until(async () => /exports nothing/.test(await page.textContent("#apnone")) && /export App: \{ n, total: … \};/.test(await page.textContent("#apnone"))), `${label}: a program that exports nothing says how to export one (${(await page.textContent("#apnone")).slice(0, 80)})`);
+  check(await until(async () => /exports nothing/.test(await page.textContent("#apnone")) && /App\.build\.visible: true;/.test(await page.textContent("#apnone"))), `${label}: a program that exports nothing says how to export one (${(await page.textContent("#apnone")).slice(0, 80)})`);
   check(await until(async () => /exports nothing · 1 input/.test(await page.textContent("#rnstrip"))), `${label}: and the strip says so (${await page.textContent("#rnstrip")})`);
 
   // ---- an export: its inputs and outputs
@@ -184,7 +184,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(/14$/.test(await out()), `${label}: and the program still has the good one (${await out()})`);
 
   // ---- a choice said with another input
-  await program("users: [Str; _];\ncomments: [{ author: in users, words: Str }; _];\nexport Feed: { users, comments, count: comments.len };\nFeed.count");
+  await program("users: [Str; _];\ncomments: [{ author: in users, words: Str }; _];\nFeed: { users, comments, count: comments.len };\nFeed.build.visible: true;\nFeed.count");
   check(await until(async () => await cellRow("users").count() === 1 && await cellRow("comments").count() === 1), `${label}: users and comments have their controls`);
   await cellRow("users").locator(".vrow.vnew input.vtext").fill("ann");
   await cellRow("users").locator(".vrow.vnew input.vtext").fill("bo");
@@ -201,7 +201,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await tabRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad .vwhy').count() === 1), `${label}: on every view of it`);
   // ---- one of the ids a map has now (the reactive page's `selected`; named `people`, since
   // the `users` given above, a list, is kept for that name)
-  await program('people: { who: name for [who, name] in [[Str, Str]; _] }: {};\nselected: in [who for who: _ in people];\nexport Look: { people, selected, shown: (get: { from: people, at: selected }).value };\nLook.shown');
+  await program('people: { who: name for [who, name] in [[Str, Str]; _] }: {};\nselected: in [who for who: _ in people];\nLook: { people, selected, shown: (get: { from: people, at: selected }).value };\nLook.build.visible: true;\nLook.shown');
   check(await until(async () => await cellRow("people").count() === 1 && await cellRow("selected").count() === 1), `${label}: people and selected have their controls`);
   const addUser = async (id, name) => {
     const row = cellRow("people").locator(".vrow.vnew");
@@ -229,7 +229,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => /7/.test(await cellRow("comments").locator(".vdecided").first().innerText()) && await cellRow("comments").locator(".vfield[data-f=user] input").count() === 0), `${label}: each comment's user is shown, decided by author, not edited`);
 
   // ---- an export's inputs: those it lists, and the inputs of the program its fields read
-  await program("n: Int32;\nm: Int32;\nexport Out: { n, total: n + m };\n");
+  await program("n: Int32;\nm: Int32;\nOut: { n, total: n + m };\nOut.build.visible: true;\n");
   await toApp();
   check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["n","m"]', 240000), `${label}: an export's inputs are those its fields read too (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
 

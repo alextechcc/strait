@@ -6,7 +6,7 @@
 //! foo: { a: n * 2, junk: n + 100 };
 //! baz: { r: m - 1, other: f"{m}" };
 //! Out: { n, m, a: foo.a, b: baz.r };
-//! export Out;
+//! Out.build.visible: true;
 //! ```
 //!
 //! `Out` lists its inputs, `n` and `m` (`{ n }` is `n: ^n`, the `n` of the file): each is

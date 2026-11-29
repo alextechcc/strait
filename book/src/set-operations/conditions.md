@@ -56,9 +56,15 @@ level: server.log.level;  // 2
 ```
 
 `server.log.level: 2;` says what `server: { log: { level: 2 } };` would, and a condition
-that leaves nothing, `server.log.level: 7;`, does not build. So a struct's build settings
-can be narrowed later, beside it, as a profiler would: `App.build.memoize: Memoize;`
-([What the compiler makes](../rust/what-the-compiler-makes.md)).
+that leaves nothing, `server.log.level: 7;`, does not build.
+
+A path through `build`, the field the postlude names for how a definition is made, says
+something else: `App.build.memoize: Memoized;` is a setting of the name `App`, not a
+condition on its values, so it narrows nothing, and a struct made from `App` does not get it
+(a definition says for itself what Rust sees of it and how it is made). It reads the same for
+any name the file sees: a struct, a set that is not one (`Count.build.visible: true;`), or a
+name of an included file. Settings are written beside the definition, or later, as a
+profiler would ([What the compiler makes](../rust/what-the-compiler-makes.md)).
 
 The name is one the condition's own scope writes: a field of the braces, or a name of the
 file. A path from a name of an included file, or to a field every value has (`len`,

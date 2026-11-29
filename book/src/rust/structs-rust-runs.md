@@ -1,8 +1,8 @@
 # Structs Rust runs
 
-Exported structs with fields still to give, and how Rust drives them. A struct here keeps nothing from one use to the next: what it gives follows from its inputs as they are now. State over time is a program on events, whose Rust form is one `App` ([State: In Rust](../state/in-rust.md)).
+Structs Rust sees with fields still to give, and how Rust drives them. A struct here keeps nothing from one use to the next: what it gives follows from its inputs as they are now. State over time is a program on events, whose Rust form is one `App` ([State: In Rust](../state/in-rust.md)).
 
-An exported struct with fields still to give becomes a Rust type that runs it. What each
+A struct Rust sees (`build.visible: true`) with fields still to give becomes a Rust type that runs it. What each
 field is to Rust follows from the struct itself:
 
 - **Inputs** are what nothing decides that the struct reads: its own fields nothing decides,
@@ -41,7 +41,7 @@ field is to Rust follows from the struct itself:
 
 ```graph
 scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
-export scale;
+scale.build.visible: true;
 ```
 
 ```rust
@@ -63,7 +63,7 @@ n:   Int32;
 m:   Int32;
 foo: { a: n * 2, junk: n + 100 };
 baz: { r: m - 1, other: f"{m}" };
-export Out: { a: foo.a, b: baz.r };
+Out: { a: foo.a, b: baz.r, build: { visible: true } };
 ```
 
 ```rust
@@ -71,9 +71,10 @@ let g = Out::new(OutInputs { n: 3, m: 10 });
 assert_eq!(g.to_outputs(), OutOutputs { a: 6, b: 9 });
 ```
 
-`export Out: { … };` is `Out: { … };` and `export Out;` ([Files and Rust items](files-and-rust-items.md)).
+`build: { visible: true }` in its braces says what `Out.build.visible: true;` would
+([Files and Rust items](files-and-rust-items.md)).
 `foo.junk` and `baz.other` are read by nothing `Out` lists, so no step works them out. Two
-exported structs that read the same `n` are two Rust structs, each with its own `n`; a
+structs Rust sees that read the same `n` are two Rust structs, each with its own `n`; a
 struct type both output, or a type of a set both read, is written once for both.
 
 A source is asked for the names the program reads with `get`, and `get` gives `Missing`
@@ -90,7 +91,7 @@ Several inputs that are valid only together are given together:
 ```graph
 Count: Int32: >= 0: <= 999;
 Span:  { lo: Count, hi: Count, lo <= hi: true, width: hi - lo };
-export Span;
+Span.build.visible: true;
 ```
 
 ```rust

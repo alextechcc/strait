@@ -17,6 +17,10 @@ hashbrown = { version = "0.16", default-features = false, features = ["allocator
 num-rational = { version = "0.4", default-features = false, optional = true }
 num-traits = { version = "0.2", default-features = false, optional = true }
 num-bigint = { version = "0.4", default-features = false, optional = true }
+# Independent work run at once: a walk whose members' work does not read each other, when a
+# definition's `build.parallel` (or its pass) says so. Only a program whose generated code runs
+# something at once pays for it (`parallel`).
+rayon = { version = "1.10", optional = true }
 
 [features]
 default = ["std"]
@@ -29,3 +33,6 @@ std = ["alloc", "dep:hashbrown", "allocator-api2/std", "num-rational?/std", "num
 rational = ["dep:num-rational", "dep:num-traits"]
 # Exact numbers nothing bounds: `BigRational` and `BigInt` (they need a heap).
 bigrational = ["rational", "alloc", "dep:num-bigint", "num-rational/num-bigint"]
+# Independent work on several threads (rayon). Generated code that runs a walk at once checks
+# this is on (`ParallelFeature`).
+parallel = ["std", "dep:rayon"]

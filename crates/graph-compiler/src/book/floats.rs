@@ -3,8 +3,8 @@
 //!
 //! `F64` is a struct of the prelude: an id, what it `holds` (a member of the set of numbers
 //! `Float64`, or one of `MinusZero`, `Infinity`, `MinusInfinity`, `NotANumber`), and operators
-//! written as IEEE 754's ("the exact answer, put to the nearest member"). Its line `export F64
-//! = f64;` says Rust keeps its values as an `f64`; the evaluator keeps them so too, as its
+//! written as IEEE 754's ("the exact answer, put to the nearest member"). Its setting `F64.build.rust:
+//! "f64";` says Rust keeps its values as an `f64`; the evaluator keeps them so too, as its
 //! fast form (`Value::F64` for a value known when compiling, a term of `Desc::F64` for one
 //! that arrives while the program runs). Nothing is answered from the form:
 //!
@@ -19,7 +19,6 @@
 use super::eval::{Ev, R};
 use super::val::*;
 use crate::value::{f64_to_rat, rat_to_f32, rat_to_f64, Desc, Value};
-use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::collections::BTreeMap;
 
@@ -31,7 +30,7 @@ pub enum FKind {
 }
 
 impl FKind {
-    /// The Rust type a store line names (`export F64 = f64;`).
+    /// The Rust type a `build.rust` names (`F64.build.rust: "f64";`).
     fn rust(self) -> &'static str {
         match self {
             FKind::F64 => "f64",
@@ -52,22 +51,18 @@ impl FKind {
     }
 }
 
-/// The library's store lines whose Rust type is one of Rust's floats: the struct named on
-/// the left, by the float. Read once, from the library as this thread has read it.
+/// The sets of the library whose Rust type is one of Rust's floats (`F64.build.rust: "f64";`):
+/// the struct named, by the float. The evaluator keeps such a value as that float, which
+/// holds exactly the set's values and whose operations give what its written ones give
+/// (CLAUDE.md, the Rust primitives; `floats_agree_with_rust` checks them).
 fn float_stores() -> &'static BTreeMap<String, FKind> {
     static STORES: std::sync::OnceLock<BTreeMap<String, FKind>> = std::sync::OnceLock::new();
     STORES.get_or_init(|| {
         let mut out = BTreeMap::new();
-        if let Ok(p) = super::library::library_program() {
-            for it in &p.items {
-                if let ast::Item::Export(e) = it {
-                    let Some(path) = &e.path else { continue };
-                    let text = path.text.replace(" ", "");
-                    for k in [FKind::F64, FKind::F32] {
-                        if text == k.rust() {
-                            out.insert(e.name.name.clone(), k);
-                        }
-                    }
+        for (name, text) in super::library::rust_types() {
+            for k in [FKind::F64, FKind::F32] {
+                if text.replace(' ', "") == k.rust() {
+                    out.insert(name.clone(), k);
                 }
             }
         }
@@ -75,7 +70,7 @@ fn float_stores() -> &'static BTreeMap<String, FKind> {
     })
 }
 
-/// Which float a library definition is kept as, when its store line names one.
+/// Which float a library definition is kept as, when its `build.rust` names one.
 pub fn float_store(name: &str) -> Option<FKind> {
     float_stores().get(name).copied()
 }

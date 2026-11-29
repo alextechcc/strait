@@ -6,7 +6,7 @@
 use graph_compiler::book::include::Files;
 
 const APP: &str = "App: { n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m, \
-                   big: total > 10, label: f\"{n} items\", all: xs.sum };\nexport App;\n";
+                   big: total > 10, label: f\"{n} items\", all: xs.sum };\nApp.build.visible: true;\n";
 
 fn given(tuning: &'static str) -> Files {
     let v: Vec<(&'static str, &'static str)> = vec![("tuning.graph", tuning)];
@@ -40,15 +40,15 @@ fn cells(code: &str) -> usize {
 fn the_tuning_file_changes_the_cells_the_generator_writes() {
     // left alone, the pass chooses: the text and the walk of the list kept
     assert_eq!(cells(&expand(APP, Files::Read)), 2);
-    assert_eq!(cells(&expand(APP, given("App.build.memoize: Memoize;\n"))), 5);
-    assert_eq!(cells(&expand(APP, given("App.build.memoize: Recompute;\n"))), 1);
+    assert_eq!(cells(&expand(APP, given("App.build.memoize: Memoized;\n"))), 5);
+    assert_eq!(cells(&expand(APP, given("App.build.memoize: Recomputed;\n"))), 1);
     // the braces form, as a profiler may write it
-    assert_eq!(cells(&expand(APP, given("App: { build: { memoize: Memoize } };\n"))), 5);
+    assert_eq!(cells(&expand(APP, given("App: { build: { memoize: Memoized } };\n"))), 5);
 }
 
 #[test]
 fn a_list_of_files_in_graph_tunes_an_included_program() {
-    let src = "include [\"tests/programs/tuned_app.graph\", \"tests/programs/tuned_app_tuning.graph\"];\nexport App;\n";
+    let src = "include [\"tests/programs/tuned_app.graph\", \"tests/programs/tuned_app_tuning.graph\"];\nApp.build.visible: true;\n";
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let code = std::thread::Builder::new()
         .stack_size(256 << 20)
@@ -70,14 +70,14 @@ mod left {
     graph::graph! {
         App: { n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m,
                big: total > 10, label: f "{n} items", all: xs.sum };
-        export App;
+        App.build.visible: true;
     }
 }
 
 mod tuned {
     graph::graph! {
         include ["tests/programs/tuned_app.graph", "tests/programs/tuned_app_tuning.graph"];
-        export App;
+        App.build.visible: true;
     }
 }
 

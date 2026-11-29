@@ -85,8 +85,9 @@ pub struct BookItems {
     /// The compiler's warnings (a pattern name that tests against one top-level value, say),
     /// for `cargo graph lint`.
     pub warnings: Vec<super::Error>,
-    /// The `export` lines: the names Rust sees (section 12).
-    pub exported: Vec<ast::Export>,
+    /// The names Rust sees (their `build.visible`, section 12), each with the Rust type that
+    /// keeps its values when its `build.rust` names one.
+    pub exported: Vec<super::settings::Visible>,
     /// The fields of a store's struct worked out from its stored fields (known, like
     /// `kind: "inc"`, or computed, like `result: x + 1`): by the store's index, as a struct
     /// Rust runs whose inputs are the stored fields and whose outputs are these fields.
@@ -112,7 +113,7 @@ pub struct StoreDef {
     /// Where the name is defined in the program.
     pub span: Span,
     pub kind: StoreKind,
-    /// `export Name = path;`: the Rust type that keeps the values, in place of a generated one.
+    /// `Name.build.rust: "path";`: the Rust type that keeps the values, in place of a generated one.
     pub ext: Option<TokenStream>,
     /// Its entry in `Cx::extern_tys`: terms of this set are recorded as `Desc::Extern` of it.
     pub ty: usize,
@@ -301,8 +302,8 @@ pub(crate) fn compile_program(
 ) -> Result<Compiled, Error> {
     // `include` (section 12): the files' statements, in place, relative to the crate
     let program = super::include::expand_in(&program, manifest_dir.as_deref(), files)?;
-    // `export` (section 12): what Rust sees; `export Name = path;` also gives `Name` its store
-    let (program, export_lines) = super::externs::split_exports(program)?;
+    // (an `extern` line for a name the program defines is its `build.rust` now)
+    super::externs::refuse_defined_externs(&program)?;
     // `extern` items are read here; the evaluator sees the statements and tags.
     let mut externs = Vec::new();
     let mut ext_tys = Vec::new();
@@ -332,11 +333,17 @@ pub(crate) fn compile_program(
         parts: program.parts.clone(),
     };
     let bp = super::compile_parsed(&stripped, None, Files::Read, false, |ev| {
-        ev.note_exports(&export_lines);
         super::externs::register(ev, &fns, &ext_tys)
     })?;
     let warnings = bp.warnings();
     let mut ev = bp.into_ev();
+    // what Rust sees (each name's `build.visible`, found when the program was checked), and
+    // the Rust types that keep sets' values (`build.rust`): stores, as `extern` types are
+    let export_lines = std::mem::take(&mut ev.visible);
+    for (i, path) in ev.rust_settings()? {
+        let name = graph_syntax::book::Name { name: ev.defs[i].name.clone(), span: path.span };
+        externs.push((name, Some(path)));
+    }
     ev.for_rust = true;
     let mut lw = Lower {
         ev: &mut ev,
@@ -445,17 +452,6 @@ fn postlude_value(ev: &mut Ev, expr: &str) -> Result<V, Error> {
     r
 }
 
-/// Whether the program's own struct `name` writes a field `build` (its names only: none of its
-/// values is worked out).
-fn writes_build(ev: &mut Ev, name: &str) -> bool {
-    // a name of the program: its own, or one of a file it includes (a field of `main`)
-    let Some(i) = ev.by_name.get(name).copied().filter(|i| *i < ev.n_user && !ev.defs[*i].lib) else { return false };
-    let saved = ev.save();
-    let r = ev.name_value(i);
-    ev.restore(saved);
-    matches!(r, Ok(V::Struct(sv)) if sv.has("build"))
-}
-
 /// The implementation properties the postlude names (`postlude.properties`).
 pub(crate) fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
     let v = postlude_value(ev, "postlude.properties")?;
@@ -469,27 +465,59 @@ pub(crate) fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
 }
 
 /// The postlude's choice of how the steps of the struct the program calls `name` are kept
-/// (`postlude.keeping`, `graphlang.graph`): the generator obeys it.
+/// (`postlude.keeping`, `graphlang.graph`), given the struct's settings (`settings.rs`): the
+/// generator obeys it.
 fn postlude_keeping(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Keeping, Error> {
-    // the struct's settings, its `build`, as the program's `main` holds it; a struct that
-    // writes none leaves every choice to the pass
-    let build = if writes_build(ev, name) { format!("main.{name}.build") } else { "{}".to_string() };
-    let v = postlude_value(ev, &format!("(postlude.keeping: {{ build: {build} }}).value"))?;
+    let v = match ev.by_name.get(name).copied() {
+        Some(i) => ev.postlude_choice("keeping", i, span)?,
+        None => {
+            let build = V::Struct(StructV::new(vec![], None, &ev.made));
+            ev.postlude_given("keeping", "build", build, span)?
+        }
+    };
     let V::Struct(sv) = &v else {
         return Err(Error::new("E-POSTLUDE", span, format!("`postlude.keeping` of `{name}` is not a struct")));
     };
     let mut one = |f: &str| -> Result<crate::Keep, Error> {
         match ev.field(sv, f, span)? {
-            V::Val(Value::Tag(d, None)) if d.name == "Memoize" => Ok(crate::Keep::Memoize),
-            V::Val(Value::Tag(d, None)) if d.name == "Recompute" => Ok(crate::Keep::Recompute),
+            V::Val(Value::Tag(d, None)) if d.name == "Memoized" => Ok(crate::Keep::Memoized),
+            V::Val(Value::Tag(d, None)) if d.name == "Recomputed" => Ok(crate::Keep::Recomputed),
             other => Err(Error::new(
                 "E-POSTLUDE",
                 span,
-                format!("`postlude.keeping` of `{name}` gives its `{f}` as `{}`, not `Memoize` or `Recompute`", ev.set_text(&other, 0)),
+                format!("`postlude.keeping` of `{name}` gives its `{f}` as `{}`, not `Memoized` or `Recomputed`", ev.set_text(&other, 0)),
             )),
         }
     };
     Ok(crate::Keeping { few: one("few")?, more: one("more")?, lent: one("lent")? })
+}
+
+/// The postlude's choice of how the walks of the struct the program calls `name` are run
+/// (`postlude.parallel`, `graphlang.graph`), given the struct's settings: the generator obeys
+/// it.
+fn postlude_parallel(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Running, Error> {
+    let v = match ev.by_name.get(name).copied() {
+        Some(i) => ev.postlude_choice("parallel", i, span)?,
+        None => {
+            let build = V::Struct(StructV::new(vec![], None, &ev.made));
+            ev.postlude_given("parallel", "build", build, span)?
+        }
+    };
+    let V::Struct(sv) = &v else {
+        return Err(Error::new("E-POSTLUDE", span, format!("`postlude.parallel` of `{name}` is not a struct")));
+    };
+    let mut one = |f: &str| -> Result<crate::Run, Error> {
+        match ev.field(sv, f, span)? {
+            V::Val(Value::Tag(d, None)) if d.name == "Parallel" => Ok(crate::Run::Parallel),
+            V::Val(Value::Tag(d, None)) if d.name == "Sequential" => Ok(crate::Run::Sequential),
+            other => Err(Error::new(
+                "E-POSTLUDE",
+                span,
+                format!("`postlude.parallel` of `{name}` gives its `{f}` as `{}`, not `Parallel` or `Sequential`", ev.set_text(&other, 0)),
+            )),
+        }
+    };
+    Ok(crate::Running { few: one("few")?, more: one("more")? })
 }
 
 struct Lower<'a> {
@@ -508,7 +536,7 @@ struct Lower<'a> {
     struct_out_vals: Vec<(String, Span, PlainVal)>,
     known_sets: Vec<KnownSet>,
     set_items: Vec<SetItem>,
-    /// The names an `export name;` line asks a Rust item for.
+    /// The names whose `build.visible` asks a Rust item for (those with no `build.rust`).
     exported: BTreeSet<String>,
     exports: Vec<Export>,
     notes: Vec<Note>,
@@ -553,16 +581,12 @@ struct Lower<'a> {
     properties: Vec<String>,
 }
 
-/// The store lines of the library (`export List = graph_std::VecList<_>;`).
+/// The Rust types the library names for its sets (`List.build.rust: "graph_std::VecList<_>";`).
 fn library_externs() -> BTreeMap<String, ast::RustPath> {
     let mut out = BTreeMap::new();
-    if let Ok(p) = ast::parse_program_str(super::library::LIBRARY_SOURCE) {
-        for it in p.items {
-            if let ast::Item::Export(e) = it {
-                if let Some(path) = e.path {
-                    out.insert(e.name.name, path);
-                }
-            }
+    for (name, text) in super::library::rust_types() {
+        if let Ok(p) = super::settings::rust_path(&text, Span::call_site()) {
+            out.insert(name, p);
         }
     }
     out
@@ -878,6 +902,7 @@ impl Lower<'_> {
                                     known_structs: vec![],
                                     listed: vec![],
                                     keeping: postlude_keeping(self.ev, &name, span)?,
+                                    parallel: postlude_parallel(self.ev, &name, span)?,
                                     span,
                                 },
                             ));
@@ -1748,6 +1773,7 @@ impl Lower<'_> {
             known_structs,
             listed,
             keeping: postlude_keeping(self.ev, &name, span)?,
+            parallel: postlude_parallel(self.ev, &name, span)?,
             span,
         };
         for (t, csp, field) in cond_terms {
@@ -2409,7 +2435,7 @@ impl Lower<'_> {
 
     /// What a list input's set says of its length (`[Int32; <= 2]`),
     /// tested on `param`. Only what its store does not already say: a store given with
-    /// `export Name = path;` keeps only values of `Name` (section 12), so a `Window` kept in a
+    /// `Name.build.rust: "path";` keeps only values of `Name` (section 12), so a `Window` kept in a
     /// pool of eight needs no test of `len: <= 8`.
     fn list_whole_test(
         &mut self,

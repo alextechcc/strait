@@ -36,28 +36,38 @@ tests check both builds agree.
 Report: { rows: [Row; _], scores: [(score: { of: r }).value for r in rows],
           total: scores.sum, title: f"{rows.len} rows" };
 Search: { query: Str, names: [Str; _], found: [n for n: == query in names].len };
-Report.build.rust: Visible;           // Rust sees it (today `export Report;`)
-Search.build.rust: Visible;
+Report.build.visible: true;           // Rust sees it (was `export Report;`)
+Search.build.visible: true;
 
 // tuning.graph: how it is made, by hand or by a profiler
-Report.build.memoize:  Memoize;        // keep each step
+Report.build.memoize:  Memoized;       // keep each step
 Report.build.parallel: Parallel;       // walk the rows in parallel
-Search.build.memoize:  Recompute;      // cheap, asked often: no cells
+Search.build.memoize:  Recomputed;     // cheap, asked often: no cells
 Search.build.parallel: Sequential;     // and no threads
 passes.parallel.at_least: 5000;        // the parallel pass's threshold
 ```
 
-A path at the top of a file narrows its names as braces do: `Report.build.memoize: Memoize;`
-is `Report: { build: { memoize: Memoize } };` (decided by the designer; it lands with the
-branch `top-conditions`, being built now). Until then, the braces form says the same.
+**Built (branch `build-settings`, 2026-11-28).** A path at the top of a file through `build`
+is said about the name, not its values (question 117 (a), taken for every name, not only sets
+that are not structs): `Report.build.memoize: Memoized;` is a setting of `Report` and narrows
+nothing. It is read with what `Report`'s own braces write in their `build` (`Report: { …,
+build: { memoize: Memoized } }`, a field like any other, question 115 (a)). So a name made
+from `Report` does not get `Report`'s path settings, a set that is not a struct says its
+settings the same way (`Count.build.visible: true;`), and so may a file of a name it
+includes (`initial_current.build.visible: true;`), which `graph!`, `lint` and `run` all read
+the same way (`settings.rs`). Narrowing the struct instead (the first build, `top-conditions`)
+gave every value of a visible type a `build` field (in walks, `repr`, comparisons), made a
+value made from a visible struct visible too, and changed how an input of such a type was
+lowered.
 
 How the tuning file reaches the program's definitions is question 113, **built**: the root
 reads the program as two files, `include ["main.graph", "tuning.graph"] as main;`, so the
 statements of `tuning.graph` are more statements of the program's own file and those about
-`Report` are pieces of `Report`. The host says where `tuning.graph` is (`cargo graph
+`Report` are said about `Report`. The host says where `tuning.graph` is (`cargo graph
 --tuning <file>`, a notebook's tab of that name); `graph!` lists its files itself,
 `include ["app.graph", "app.tuning.graph"];`. A tuning file that narrows anything but a
-setting is warned about (`W-TUNING-MEANING`). Built so far: `memoize` (section 5).
+setting is warned about (`W-TUNING-MEANING`). Built: `memoize` (section 5), `visible` and
+`rust` (section 5, "`export` going"), `parallel` for walks (section 6).
 
 Words used below:
 
@@ -81,12 +91,19 @@ rename, then additions at its end). It is the prelude, then the program, then th
 
 include "main.graph" as main;          // the program, as one struct
 
-Memoize: id;
-Recompute: id;
-Keeping: Memoize | Recompute;
+Memoized: id;
+Recomputed: id;
+LRU: { capacity: Int: > 0 };
+Memoization: Memoized | Recomputed | LRU;
+Parallel: id;
+Sequential: id;
+Parallelism: Parallel | Sequential;
 postlude: {
     properties: ["build"],
+    visible:    { build: {}, value: … },   // Bool
+    rust:       { build: {}, value: … },   // a Rust type's text, or None
     keeping:    { build: {}, …, value: { few: …, more: …, lent: … } },
+    parallel:   { build: {}, …, value: { few: …, more: … } },
 };
 ```
 
@@ -129,7 +146,7 @@ A pass is a struct of the postlude. The generator narrows it with what it asks a
 reads its `value`, as a program narrows any computation:
 
 ```graph
-(postlude.keeping: { build: main.App.build }).value   // { few: Memoize, more: Memoize, lent: Memoize }
+(postlude.keeping: { build: <App's settings> }).value   // { few: Memoized, more: Memoized, lent: Memoized }
 ```
 
 - **What it reads.** Today: the program through `main` (walked with `for k: v in main`, read
@@ -145,7 +162,7 @@ reads its `value`, as a program narrows any computation:
 - **What it writes.** Choices, as plain values: per struct, per field path, or per kind of
   step. The generator obeys them and decides nothing a pass could decide. A choice the Rust
   cannot honour (a recomputed text cannot be lent) is the pass's to avoid: its rule says so
-  (`lent: Memoize`).
+  (`lent: Memoized`).
 - **Warnings.** A pass may give `warnings: [{ code, at, message }]`, `at` the path of the
   field it is about; the compiler tells them at that field's line, and `// silence: W-…` on
   that line silences them, as it does today (`W-KEEPS-ALL` from the keep policy is the first).
@@ -177,7 +194,7 @@ A pass may change what the Rust costs, never what it gives. For each pass:
 - **Its choices, on small programs**: the choices for a program, as data (`crates/graph/tests/optimizer.rs`).
 - **Agreement**: the same program compiled under each choice gives the same outputs for the
   same inputs (CLAUDE.md: generated Rust may differ in form, and tests check the two agree).
-  For `memoize`, a program is built three ways (left to the pass, `Memoize`, `Recompute`) and
+  For `memoize`, a program is built three ways (left to the pass, `Memoized`, `Recomputed`) and
   each output compared after each change of input.
 - **The checker** above, on every compile, once there are passes that remove things.
 - **Targets**: where a pass changes the default Rust, its target in
@@ -193,22 +210,24 @@ emit, regular, easily read graphlang."
 
 ```graph
 App: { n: Int32, m: Int32, double: n * 2, label: f"{n} items" };
-export App;
+App.build.visible: true;
 
-// later, from a profiler or by hand (the path form, with `top-conditions`):
-App.build.memoize: Memoize;
+// later, from a profiler or by hand:
+App.build.memoize: Memoized;
 ```
 
-**Built** (Memoize and Recompute, for structs Rust runs):
+**Built** (`Memoized` and `Recomputed`, for structs Rust runs; renamed from `Memoize`,
+`Recompute` and `Keeping` on branch `build-settings`, the "x is …" rule):
 
-- `Memoize`, `Recompute` and `Keeping` in the postlude part; `postlude.keeping` reads the
-  struct's own `memoize` (the generator gives it the struct's `build`, `main.App.build`, or
-  `{}` when the struct writes none; the program's values are never walked), and when it
-  says none, chooses: a few
+- `Memoized`, `Recomputed`, `LRU: { capacity: Int: > 0 }` and `Memoization` in the postlude
+  part; `postlude.keeping` reads the struct's own `memoize` (the generator gives it the
+  struct's settings, `settings.rs`: its own `build` met with the paths that say its settings,
+  `{}` when nothing does; the program's values are never walked), and when it says none, or
+  `LRU`, chooses: a few
   operations on a value Rust passes by value are worked out again (a cell costs about what it
   saves), more work is kept, a lent value (text, list, struct) is kept to be lent.
 - The lowering asks the pass once per struct Rust runs (`lower.rs`, `postlude_keeping`) and
-  hands the generator a `Keeping`; the generator (`lazy.rs`) works out each step's kind (its
+  hands the generator a `Keeping` (the Rust side's name for the choice); the generator (`lazy.rs`) works out each step's kind (its
   facts) and does what the choice for that kind says.
 - `postlude.properties` lists `build`: a struct's `build` is said to the compiler, so it is
   not an output in Rust (no `App::OPTIM` constant, no getter).
@@ -219,7 +238,8 @@ The designer's points to settle, with the answers taken here:
 - **Not narrowed means the compiler chooses.** Built so: an un-narrowed `memoize` is not given
   a value; the pass reads that `build` has no field of that name and chooses. No default.
 - **Refining later, as plain graphlang.** Statements about one name in one file combine, so
-  `App: { build: { memoize: Memoize } };` anywhere in main refines `App`. From another file it needs
+  `App: { build: { memoize: Memoized } };` anywhere in main refines `App` (and
+  `App.build.memoize: Memoized;` is a setting of it from any file that sees it). From another file it needs
   question 47's rule (a file adding a piece to an included definition): today a statement
   about an included name makes a new name. **Recommendation:** a tuning file is the one that
   includes the app (`include "app.graph"; App: { build: … };` does not refine; it hides),
@@ -227,9 +247,10 @@ The designer's points to settle, with the answers taken here:
   app as pieces of the same file. (Question 113.)
 - **Meaning never changes.** Tested: three builds of one program agree.
 - **Two kinds of keeping.** A struct Rust runs keeps each field of one value (the `OnceCell`
-  today): that is `Memoize`. A memo table, answers kept across many values of one definition
+  today): that is `Memoized`. A memo table, answers kept across many values of one definition
   keyed by their givens (`fib: { n, value: … }` asked for many `n`), is `LRU: { depth }`
-  (bounded) and needs a table the generator does not make yet. **Recommendation:** `Memoize`
+  (bounded) and needs a table the generator does not make yet. **Decided (a), built in the
+  postlude; the table is not built in the generator:** `Memoized`
   is per value; `LRU: { capacity: Int: > 0 }` is the table, bounded; an unbounded table, if
   wanted, is a fourth member (`MemoTable`). Name `capacity` rather than `depth` (what LRU
   caches say, and `depth` reads as recursion depth); `Int: > 0` rather than a new
@@ -249,51 +270,60 @@ The designer's points to settle, with the answers taken here:
     postlude's `properties` by reading that list, as they read `notation` today. Not built.
   - **A user's own field `build`**: in a struct Rust runs it is read as settings. The postlude
     refuses one that is not a struct of known settings, with an error naming the field and
-    saying `build` is the compiler's (not built: today a `memoize` that is not a `Keeping` is
-    taken as unsaid). A program that wants a data field of that name renames it: one name
+    saying `build` is the compiler's (not built: today a `memoize` that is not `Memoized` or
+    `Recomputed` is taken as unsaid). A program that wants a data field of that name renames it: one name
     taken, not one per setting (question 115).
 - **Steps inside a struct.** `memoize` is per struct; the pass's choice is per kind of step.
   A field that wants its own choice is a struct of its own (`speed: Quantity: { …, build: {
-  memoize: Memoize } }`). Per-field settings (`build: { fields: { total: { memoize:
-  Recompute } } }`) are possible later.
+  memoize: Memoized } }`). Per-field settings (`build: { fields: { total: { memoize:
+  Recomputed } } }`) are possible later.
 
-### What the postlude reads from `build`, and `export` going
+### What the postlude reads from `build`, and `export` gone
 
-The designer (2026-11-27): the settings group is `build`, and the `export` keyword goes:
-whether Rust sees a struct is a setting, and so is the Rust type that keeps a set's values.
-Nothing is visible to Rust unless a program says so. A program on events needs none of it
-(its inputs and outside things make `App`, `In` and `Out`).
+The designer (2026-11-27, names settled 2026-11-28): the settings group is `build`, and the
+`export` keyword goes: whether Rust sees a name is a setting (`visible`), and so is the Rust
+type that keeps a set's values (`rust`). Nothing is visible to Rust unless a program says so.
+A program on events needs none of it (its inputs and outside things make `App`, `In` and
+`Out`).
 
-| Today | With `build` | Read by |
+**Built (branch `build-settings`, 2026-11-28).**
+
+| Was | Now | Read by |
 | --- | --- | --- |
-| `export trip;` | `trip.build.rust: Visible;` | `postlude.rust` |
-| `export App: { … };` | `App: { …, build: { rust: Visible } };` | `postlude.rust` |
-| `export Window = graph_std::PoolVec<u16, 8>;` | `Window.build.store: Rust: { path: "graph_std::PoolVec<u16, 8>" };` | `postlude.store` |
-| (the pass chooses) | `App.build.memoize: Memoize;` | `postlude.keeping` (built) |
-| (nothing) | `App.build.parallel: Sequential;` | `postlude.parallel` (section 6) |
+| `export trip;` | `trip.build.visible: true;` | `postlude.visible` |
+| `export App: { … };` | `App: { … }; App.build.visible: true;` (or `build: { visible: true }` in its braces) | `postlude.visible` |
+| `export Window = graph_std::PoolVec<u16, 8>;` | `Window.build.rust: "graph_std::PoolVec<u16, 8>";` (and `.visible`) | `postlude.rust` |
+| `export Int32 = i32;` (the prelude) | `Int32.build.rust: "i32";` | `library::rust_types` (the library's text) |
+| (the pass chooses) | `App.build.memoize: Memoized;` | `postlude.keeping` |
+| (nothing) | `App.build.parallel: Parallel;` | `postlude.parallel` (section 6) |
 
-Every pass has the shape `postlude.keeping` has (built): the lowering gives it the struct's
-`build` (`main.App.build`, or `{}` when it writes none) and reads its `value`. It never walks
-the program's values, so a program with an endless list is safe. So removing `export` is
-mechanical:
-
-1. Add `Visible`, `Hidden`, `Rust: { path: Str }` to the postlude part, and
-   `postlude.rust: { build: {}, value: … }` (`Visible` when said, else `Hidden`) and
-   `postlude.store: { build: {}, value: … }` (the path when said, else `None`: the
-   compiler's own choice of store).
-2. In the lowering, the set `exported` (today the `export` lines' names, `lower.rs`) is the
-   names of `main` whose `postlude.rust` is `Visible`; the stores named by `export X = path`
-   are those whose `postlude.store` gives a path. Nothing downstream changes: the generator
-   already reads `exported` and the stores.
-3. The parser keeps reading `export` for one round, as the two lines it stands for, with a
-   warning and a fix (`W-EXPORT`: "write `trip.build.rust: Visible;`"); then it goes, and
-   the book's Rust chapter says `build`.
-
-A set that is not a struct (`Window: [UInt16; <= 8]`, `Int32`) has no fields, so
-`Window.build.store` cannot narrow it as it narrows a struct. Recommended: a path at the top
-of a file that names a field of a set that is not a struct is said about the name's `build`
-in the file (one table per file, `build: { Window: { store: … } }`, read by the postlude as it
-reads a struct's), so the spelling is the same for both (question 117).
+- Every pass has the shape `postlude.keeping` has: the lowering gives it a definition's
+  settings (`settings.rs`, `settings_of`: its own `build` met with the paths at the top of a
+  file that say its settings, `{}` when nothing does) and reads its `value`. It never walks
+  the program's values, so a program with an endless list is safe.
+- `postlude.visible` is `build.visible` when said, else `false`; `postlude.rust` is
+  `build.rust` when it is a text, else `None` (the compiler's own choice of store). The
+  lowering's set `exported` is the names whose `postlude.visible` is `true`, found when the
+  program is checked (`check_names`, after every name's value is worked out, so a program on
+  events is not worked out before its log is given); the stores are the names whose
+  `postlude.rust` names a type. Nothing downstream changed: the generator reads `exported`
+  and the stores as before.
+- The parser refuses `export` (`E-SYNTAX`) with what to write instead and a fix
+  (`x.build.visible: true;`, `X.build.rust: "…"; X.build.visible: true;`). `export` stays a
+  word of the language so that the message can be given.
+- A set that is not a struct (`Window: [UInt16; <= 8]`, `Int32`) says its settings with the
+  same path (question 117 (a)); so does every name, struct or not (above, section 1).
+- The library's own (`Int32.build.rust: "i32";`, `F64.build.rust: "f64";`, `List.build.rust:
+  "graph_std::VecList<_>";`) are read from its text (`library::rust_types`), as its `export`
+  lines were: the library's statements are not checked as a program's. `F64` and `F32` are
+  kept as Rust's floats by the evaluator because their `build.rust` names them (CLAUDE.md's
+  exception for Rust primitives; `floats_agree_with_rust`). The integers are exact numbers in
+  the evaluator, which is already cheap; using `i32` for an `Int32` there is allowed by the
+  same exception and not built.
+- The tools that ask before compiling (the REPL's Rust panes, the runner, `graph!`'s check
+  for a program on events that also shows names) read the settings from the text
+  (`settings::visible_in_text`, `rust_in_text`): a path or a `build: { visible: true }` in
+  braces.
 
 ## 6. Configuring passes, and an execution strategy
 
@@ -361,7 +391,7 @@ App: { build: { parallel: Parallel } };   // or Sequential; left alone, the pass
     threads read is a `OnceLock`, not a `OnceCell` (which is not `Sync`), so a struct that
     runs anything in parallel is `Sync` and pays for it, and one that does not pays nothing;
     what tasks share must be `Send`/`Sync` (the generated types are plain data, so they are;
-    a store named with `export X = path;` that is not makes the pass choose sequential, with
+    a store named with `X.build.rust: "path";` that is not makes the pass choose sequential, with
     a warning); `join` costs a task's start, so tiny work stays sequential (the threshold
     above, or the struct's `build.parallel`); and a build for a target without threads (`no_std`, the
     book's sensor chapter; wasm without threads) gets the sequential code, whatever the

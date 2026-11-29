@@ -692,9 +692,11 @@ float_of: { like: F64 | F32, holds: _, value: match like {
     _: F64 => F64: { holds },
     _      => F32: { holds },
 } };
-// The Rust form of each: what a value of it is kept as (section 12).
-export F64 = f64;
-export F32 = f32;
+// The Rust form of each: what a value of it is kept as (section 12). Each is exactly the set
+// of Rust's float of that name, and its operations above give what Rust's give, so the
+// evaluator keeps these values as Rust's floats too.
+F64.build.rust: "f64";
+F32.build.rust: "f32";
 /// `0.2f64`: the `F64` nearest the number written, as Rust writes it.
 ///
 /// ```
@@ -1071,17 +1073,17 @@ numeral_digit: { d: Str, value: Rational: match d {
 Literal: { suffix: Str, text: Str, number: (numeral: { text }).value, value: _ };
 
 // The Rust form of each sized set: what a value of it is kept as when it crosses to Rust
-// (section 12, "Choosing the Rust form"). The Rust boundary (`lower.rs`) reads these lines;
-// the evaluator does not.
-export Int8 = i8;
-export Int16 = i16;
-export Int32 = i32;
-export Int64 = i64;
-export UInt8 = u8;
-export UInt16 = u16;
-export UInt32 = u32;
-export UInt64 = u64;
-export Bool = bool;
+// (section 12, "Choosing the Rust form"), a setting of the set (its `build.rust`), which
+// says how its values are kept, never what they are.
+Int8.build.rust: "i8";
+Int16.build.rust: "i16";
+Int32.build.rust: "i32";
+Int64.build.rust: "i64";
+UInt8.build.rust: "u8";
+UInt16.build.rust: "u16";
+UInt32.build.rust: "u32";
+UInt64.build.rust: "u64";
+Bool.build.rust: "bool";
 
 // ------------------------------------------------------------------ checked types
 
@@ -1285,10 +1287,9 @@ insert: { x: _, into: _, value: match into.len {
     },
 } };
 
-// The store of every list, unless a program names another (section 10, "Stores"). The
-// evaluator does not read this line; the Rust boundary (`lower.rs`) does. `_` is the members'
-// store.
-export List = graph_std::VecList<_>;
+// The store of every list, unless a program names another (section 10, "Stores"): its
+// `build.rust`, read by the Rust boundary (`lower.rs`). `_` is the members' store.
+List.build.rust: "graph_std::VecList<_>";
 
 // ------------------------------------------------------------------ runs (section 8)
 
@@ -2302,42 +2303,98 @@ include ["main.graph", "tuning.graph"] as main;
 
 // ======================================================================== the postlude
 
-// ---- build settings: what a struct may say about how it is made, never what it means, each
-// a field of its `build` (`App: { …, build: { memoize: Recompute } }`), written beside the
-// definition or later, as a profiler would, in the program's tuning file
-// (`App.build.memoize: Memoize;`). Left alone, a setting is its whole set, and the
-// postlude's pass for it chooses.
+// ---- build settings: what a definition may say about how it is made, never what it means,
+// each a field of its `build` (`App: { …, build: { memoize: Recomputed } }`), written beside
+// the definition or later, as a profiler would, in the program's tuning file
+// (`App.build.memoize: Memoized;`). Left alone, a setting is its whole set, and the
+// postlude's pass for it chooses. A set that is not a struct says its settings the same way
+// (`Count.build.visible: true;`): about the name, not its values.
+//
+// - `visible`: whether Rust sees the definition, a Rust item of its name (`true`); nothing is
+//   visible unless it says so.
+// - `rust`: the Rust type that keeps the set's values, as Rust writes it (`"i32"`,
+//   `"graph_std::PoolVec<u16, 8>"`, `"crate::Reading"`); left alone, the compiler chooses.
+// - `memoize`: how what it works out is kept (`Memoization`).
+// - `parallel`: whether its independent work runs at once (`Parallelism`).
 
-/// A struct's fields, each kept once worked out, until a given it reads changes.
-Memoize: id;
-/// A struct's fields, each worked out again at each read.
-Recompute: id;
-/// How a struct keeps its fields once worked out: its `build.memoize`.
-Keeping: Memoize | Recompute;
+/// What a definition works out, each kept once worked out, until a given it reads changes.
+Memoized: id;
+/// What a definition works out, each worked out again at each read.
+Recomputed: id;
+/// The answers of a definition worked out for many givens (`fib: { n, value: … }` asked for
+/// many `n`), kept in a table by those givens: the `capacity` most recently used.
+LRU: { capacity: Int: > 0 };
+/// How a definition keeps what it works out: its `build.memoize`.
+Memoization: Memoized | Recomputed | LRU;
+/// Independent work (the members of a walk that do not read each other) run at once, on
+/// several threads, where it is big enough to pay for them.
+Parallel: id;
+/// Work run one piece after another, on one thread.
+Sequential: id;
+/// How a definition runs its independent work: its `build.parallel`.
+Parallelism: Parallel | Sequential;
 
 /// What the code generator reads: the passes' choices for the program (`main`). Each pass is
-/// a struct the generator narrows with what it asks about and reads `value` of.
+/// a struct the generator narrows with what it asks about and reads `value` of: a
+/// definition's settings, its `build` (`{}` when it says none), and never the program's
+/// values.
 postlude: {
-    /// The fields said to the compiler, not to Rust: a struct's `build`, which holds its
-    /// implementation settings, is not one of its outputs.
+    /// The fields said to the compiler, not to Rust: a definition's `build`, which holds its
+    /// settings, is not one of its outputs.
     properties: ["build"],
-    /// How the steps of a struct Rust runs are kept, given the struct's settings (its `build`;
-    /// `{}` when it writes none), for each kind of step the Rust generator tells apart:
-    /// `few`, a few operations on a value Rust passes by value (a number, a Bool, an id);
-    /// `more`, more work on such a value (a walk of a list, a text made); `lent`, a value Rust
-    /// lends (a text, a list, a struct), which must be kept to be lent. The struct's own
-    /// `memoize`, when it says one, is the choice; else this pass chooses: a cell costs
-    /// about as much as a few operations, so those are worked out again.
+    /// Whether Rust sees the definition: its `visible`, when it says it; nothing is visible
+    /// unless it says so.
+    visible: {
+        build: {},
+        value: match "visible" is in [k for k: _ in build] {
+            true  => build.visible,
+            false => false,
+        },
+    },
+    /// The Rust type that keeps the set's values, as Rust writes it: its `rust`, when it says
+    /// one; else `None`, and the compiler chooses.
+    rust: {
+        build: {},
+        value: match "rust" is in [k for k: _ in build] {
+            true  => match build.rust { t: Str => t, _ => None },
+            false => None,
+        },
+    },
+    /// How the steps of a struct Rust runs are kept, given its settings, for each kind of
+    /// step the Rust generator tells apart: `few`, a few operations on a value Rust passes by
+    /// value (a number, a Bool, an id); `more`, more work on such a value (a walk of a list, a
+    /// text made); `lent`, a value Rust lends (a text, a list, a struct), which must be kept
+    /// to be lent. The struct's own `memoize`, when it says `Memoized` or `Recomputed`, is the
+    /// choice; else this pass chooses: a cell costs about as much as a few operations, so
+    /// those are worked out again. (`LRU` keeps answers across many givens: a struct Rust runs
+    /// is one value, so for it the pass chooses.)
     keeping: {
         build: {},
         asked: match "memoize" is in [k for k: _ in build] {
-            true  => match build.memoize { k: Keeping => k, _ => None },
+            true  => match build.memoize { k: Memoized => k, k: Recomputed => k, _ => None },
             false => None,
         },
         value: {
-            few:  asked ?? Recompute,
-            more: asked ?? Memoize,
-            lent: Memoize,
+            few:  asked ?? Recomputed,
+            more: asked ?? Memoized,
+            lent: Memoized,
+        },
+    },
+    /// How the walks of a struct Rust runs are run, given its settings, for each kind of walk
+    /// the Rust generator tells apart: `few`, a walk whose work for each member is a few
+    /// operations (a task costs more than it saves); `more`, one whose work for each member
+    /// walks, makes or recurses. The struct's own `parallel`, when it says one, is the choice
+    /// for `more`; else this pass chooses `Sequential`: it is not told how long a list that
+    /// arrives is, and a program that runs nothing at once needs no threads.
+    parallel: {
+        build: {},
+        asked: match "parallel" is in [k for k: _ in build] {
+            true  => match build.parallel { p: Parallelism => p, _ => None },
+            false => None,
+        },
+        value: {
+            few:  Sequential,
+            more: asked ?? Sequential,
         },
     },
 };

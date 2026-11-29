@@ -4,7 +4,7 @@
 //! Tax:   { net: Int32, rate: 20, label: f"{rate}%", tax: net * rate / 100 };
 //! Price: { n: Int32, t: Tax: { net: n }, gross: n + t.tax, double_rate: t.rate * 2,
 //!          shown: t.label, fixed: (Tax: { net: 50 }).tax };
-//! export Price;
+//! Price.build.visible: true;
 //! ```
 //!
 //! `t.rate`, `t.label`, `double_rate`, `shown` and `fixed` are known when compiling: each is an

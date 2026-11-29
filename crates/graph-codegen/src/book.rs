@@ -3,7 +3,7 @@
 //!
 //! What a store is and what generated code does with it is `crates/graph-std/DESIGN.md`:
 //! for each struct set an `XLook<'a>` and `XParts` made from the definition, the default
-//! `struct X` of its stored fields (unless `export X = path;` names another store), `impl
+//! `struct X` of its stored fields (unless `X.build.rust: "path";` names another store), `impl
 //! Store`, and `impl FromKnown`; for a choice the same as enums. Generated code reads a value
 //! of a store only through `Store::look`.
 
@@ -116,7 +116,7 @@ pub struct StoreInfo {
     pub kind: InfoKind,
     /// A struct store's fields' sets, by name.
     pub field_descs: BTreeMap<String, Rc<Desc>>,
-    /// Chosen by the compiler (not `export Name = path`): a plain Rust struct or enum, its own
+    /// Chosen by the compiler (not `Name.build.rust: "path"`): a plain Rust struct or enum, its own
     /// look (`Look = &Self`) and its own parts (`Parts = Self`).
     pub plain: bool,
     /// The Rust module it is written in (the included file that defines it), if any.
@@ -246,7 +246,7 @@ impl Gen<'_> {
     }
 
     /// The plain types some other store asks to be `Store`s: the members of a pool, a map, or
-    /// a store named with `export Name = path` (a `VecList` of them asks nothing).
+    /// a store named with `Name.build.rust: "path"` (a `VecList` of them asks nothing).
     fn plain_needing_store(&self) -> BTreeSet<String> {
         fn idents(ts: TokenStream, out: &mut BTreeSet<String>) {
             for t in ts {
@@ -287,7 +287,7 @@ impl Gen<'_> {
 
     /// What a store of a struct lets you look at, as a trait of the definition (Q18): each
     /// number, Bool or text it keeps, by the field's name. The plain type answers from its
-    /// fields; a store named with `export Name = path` answers from its look (and its look
+    /// fields; a store named with `Name.build.rust: "path"` answers from its look (and its look
     /// answers too). Generated code reads those fields through it.
     fn shape_trait(
         &mut self,
@@ -2661,14 +2661,8 @@ pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> To
     // a program on events is one `App` (book: State, "In Rust"); what it exports besides is
     // written as for any program
     let app = source.program().and_then(|p| {
-        fn exports(items: &[graph_syntax::book::Item]) -> bool {
-            items.iter().any(|i| match i {
-                graph_syntax::book::Item::Export(_) => true,
-                graph_syntax::book::Item::Scope(s) => exports(&s.items),
-                _ => false,
-            })
-        }
-        let exports = exports(&p.items);
+        // (a program's text says what Rust sees: `x.build.visible: true;`)
+        let exports = !graph_compiler::book::settings::visible_in_text(&p).is_empty();
         super::events::app(&p).map(|a| (a, exports))
     });
     let r = match app {
@@ -2695,13 +2689,17 @@ pub fn std_features(rust: &str) -> Vec<&'static str> {
             before.ends_with("graph_std ::") || before.ends_with("graph_std::")
         })
     };
-    if names("BigRational") || names("BigInt") {
+    let mut out = if names("BigRational") || names("BigInt") {
         vec!["bigrational"]
     } else if names("Ratio") {
         vec!["rational"]
     } else {
         Vec::new()
+    };
+    if names("rayon") {
+        out.push("parallel");
     }
+    out
 }
 
 /// Generated code that names graph-std's exact numbers names the feature that has them too,
@@ -2710,14 +2708,14 @@ fn with_number_features(t: TokenStream) -> TokenStream {
     let text = t.to_string();
     let mut out = t;
     for f in std_features(&text) {
-        let marker = if f == "bigrational" {
-            quote::quote!(::graph_std::BigRationalFeature)
-        } else {
-            quote::quote!(::graph_std::RationalFeature)
+        let (marker, doc) = match f {
+            "bigrational" => (quote::quote!(::graph_std::BigRationalFeature), " graph-std's `rational`/`bigrational` feature must be on (the `graph` crate's too)."),
+            "parallel" => (quote::quote!(::graph_std::ParallelFeature), " graph-std's `parallel` feature must be on (the `graph` crate's too): a walk runs at once."),
+            _ => (quote::quote!(::graph_std::RationalFeature), " graph-std's `rational`/`bigrational` feature must be on (the `graph` crate's too)."),
         };
         out = quote::quote! {
             #out
-            /// graph-std's `rational`/`bigrational` feature must be on (the `graph` crate's too).
+            #[doc = #doc]
             const _: #marker = #marker;
         };
     }
@@ -2781,7 +2779,8 @@ pub fn nav(b: &BookItems) -> TokenStream {
             _ => {}
         }
     }
-    // an `export` line names the definition: go-to-definition from it lands on the statement
+    // what says Rust sees a name names the definition: go-to-definition from it lands on the
+    // statement
     for e in &b.exported {
         n.usage(&e.name.name, e.name.span);
     }

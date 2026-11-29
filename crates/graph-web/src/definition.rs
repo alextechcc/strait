@@ -35,7 +35,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("include", "`include \"file\";` makes a file's names usable here; a file is a scope of its own (sections 3 and 12). The web REPL reads no files."),
     ("as", "`include \"file\" as name;`: the file's statements become one struct of that name (section 12)."),
     ("extern", "`extern name: fn (A) => B = rust::path;` names a Rust function; `extern Name = rust::Type;` a Rust type (section 12)."),
-    ("export", "`export name;` is what Rust sees of the program; `export Name: { … };` defines it and exports it at once; `export Name = rust::Path;` keeps a set's values in a Rust store (section 12)."),
+    ("export", "`export` is not part of the language: Rust sees a name whose `build` says so, `name.build.visible: true;`, and `Name.build.rust: \"rust::Path\";` keeps a set's values in a Rust store (section 12)."),
     ("fn", "Written in `extern name: fn (A, B) => C`: a Rust function's inputs and output (section 12)."),
     ("_", "`_`: anything. In a pattern it fits anything and names nothing (sections 2 and 4)."),
 ];

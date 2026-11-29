@@ -2,7 +2,7 @@
 //! "Positions from the end, and past the ends"; The library: "Values that may be missing"):
 //!
 //! ```text
-//! export Ends: {
+//! Ends: {
 //!     ys:    [Int32; _],
 //!     i:     Int32,
 //!     n:     Int32 | None,
@@ -12,6 +12,7 @@
 //!     at:    ys[i] ?? -1,
 //!     or_n:  n ?? 7,
 //! };
+//! Ends.build.visible: true;
 //! ```
 //!
 //! A position is the member there or `None`, so each read is an `Option` and `??` its

@@ -15,6 +15,9 @@ graph-std.workspace = true
 # needs neither, and depends on no number crate.
 rational = ["graph-std/rational"]
 bigrational = ["graph-std/bigrational"]
+# Independent work run at once (rayon), for a program whose generated code walks a list at
+# once (`build.parallel: Parallel`).
+parallel = ["graph-std/parallel"]
 # The sensor run from Rust through the `App` `graph!` writes: its example and tests build only
 # with this feature, which nothing turns on, until the generator lowers a list pattern on some
 # members of an input (`means`, a `for` over the windows that have counts). The program runs
@@ -23,7 +26,7 @@ events-app = []
 
 [dev-dependencies]
 # the tests' programs keep exact fractions
-graph-std = { workspace = true, features = ["bigrational"] }
+graph-std = { workspace = true, features = ["bigrational", "parallel"] }
 graph-html.workspace = true
 graph-codegen.workspace = true
 graph-compiler.workspace = true

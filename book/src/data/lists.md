@@ -167,4 +167,5 @@ written first (`xs: [..xs]`) has no value: asking for its first member never end
 In Rust, a part worked out when compiling is a constant (`first5` is
 `const FIRST5: [i64; 5]`); `squares[k]` with `k` from Rust is `k * k`, with no list made;
 `squares[..k]` is the range `0..k` mapped, collected where it is kept. A list with no end is
-never stored, so it has no Rust form of its own: exporting it is refused ("export a part").
+never stored, so it has no Rust form of its own: making it visible to Rust is refused
+("export a part").

@@ -7,7 +7,7 @@
 //! Small: Count: < 10;
 //! Span:  { lo: Count, hi: Count, lo <= hi: true, width: hi - lo };
 //! Ages:  { a: Age, b: Small, total: a + b };
-//! export Span; export Ages;
+//! Span.build.visible: true; Ages.build.visible: true;
 //! ```
 //!
 //! - `Count` is narrower than `i32`, so it is a type of its own that only its `new` makes.

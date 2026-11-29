@@ -57,6 +57,9 @@ mod sets;
 
 #[path = "targets/price.rs"]
 mod price;
+
+#[path = "targets/parallel.rs"]
+mod parallel;
 #[path = "targets/members.rs"]
 mod members;
 

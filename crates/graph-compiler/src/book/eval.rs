@@ -308,6 +308,12 @@ pub struct Ev {
     pub list_fits: HashMap<(usize, usize, Vec<usize>), (Weakly, Fit)>,
     /// The library's names, each to its definition (whether or not the program hides it).
     pub lib_by_name: HashMap<String, usize>,
+    /// The fields the postlude names as settings (`postlude.properties`), once read
+    /// (`settings.rs`).
+    pub setting_fields: Option<Vec<String>>,
+    /// The names of the program Rust sees, found when the program is checked
+    /// (`settings.rs`, `visible_names`).
+    pub visible: Vec<super::settings::Visible>,
     /// The key of the library's `EventHandler` literal, once looked up (`inputs.rs`,
     /// `receive_field`).
     pub handler_key: Option<Option<usize>>,
@@ -576,6 +582,8 @@ impl Ev {
             n_user: 0,
             list_fits: HashMap::new(),
             lib_by_name: HashMap::new(),
+            setting_fields: None,
+            visible: Vec::new(),
             handler_key: None,
             hearing: Vec::new(),
             recording: Vec::new(),
@@ -736,7 +744,6 @@ impl Ev {
                     return unsupported(e.span, "`extern` (sections 10 and 12)")
                 }
                 ast::Item::ExternRustFn(e) => return unsupported(e.span, "`extern` (section 12)"),
-                ast::Item::Export(e) => return unsupported(e.span, "`export` (section 12)"),
             }
         }
         Ok(())
@@ -1109,7 +1116,7 @@ impl Ev {
     }
 
     pub(super) fn compute_def(&mut self, def: &NameDef) -> R<V> {
-        // a struct of the library whose store is one of Rust's floats (`export F64 = f64;`) is
+        // a struct of the library whose store is one of Rust's floats (`F64.build.rust: "f64";`) is
         // kept as that float, its fields read from what is written (`floats.rs`)
         if def.lib && self.float_writing.as_deref() != Some(def.name.as_str()) {
             if let Some(k) = super::floats::float_store(&def.name) {
@@ -1172,10 +1179,12 @@ impl Ev {
         }
         // a condition of the same file that reads a path from this name narrows it, as one
         // in braces narrows a field (book, "Conditions"); one that cannot is still checked
-        // where it is written (`check_names`)
+        // where it is written (`check_names`). One through a field the postlude names
+        // (`App.build.memoize: Memoized;`) says how the name is made, not what its values
+        // are: it is read as the name's setting (`settings.rs`), and narrows nothing.
         if !def.lib {
             for ci in 0..self.conds.len() {
-                if self.cond_scopes[ci] != def.scope {
+                if self.cond_scopes[ci] != def.scope || self.setting_said(ci).is_some() {
                     continue;
                 }
                 let c = self.conds[ci].clone();

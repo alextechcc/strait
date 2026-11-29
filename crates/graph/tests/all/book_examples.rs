@@ -197,7 +197,11 @@ fn s3_conditions() {
                  server: { log: { level: 2 } };\nlevel: server.log.level;\n";
     shows(piece, "level", "2");
     does_not_build("server: { port: Int32, log: { level: 0..=3, to: Str } };\nserver.log.level: 7;\n");
-    shows("App: { n: Int32 };\nApp.build.memoize: Memoize;\nk: App.build.memoize;\n", "k", "Memoize");
+    // a path through `build` says how the name is made, not what its values are: it narrows
+    // nothing (the name's settings, `settings.rs`)
+    shows("App: { n: Int32 };\nApp.build.memoize: Memoized;\nk: [f for f: _ in App];\n", "k", "[\"n\"]");
+    let p = source("App: { n: Int32 };\nApp.build.memoize: Memoized;\n").evaluate().unwrap();
+    assert_eq!(p.settings("App").unwrap(), "{ memoize: Memoized }");
     does_not_build("b: Int32;\nb + 1: 10;\n");
 }
 
@@ -611,7 +615,7 @@ mod sign {
             > 0 => "positive",
             _   => "negative",
         } };
-        export sign;
+        sign.build.visible: true;
     }
 }
 
@@ -704,11 +708,11 @@ mod run_time {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
-        export clamp;
-        export Dbl;
-        export Inc;
-        export run;
-        export Step;
+        clamp.build.visible: true;
+        Dbl.build.visible: true;
+        Inc.build.visible: true;
+        run.build.visible: true;
+        Step.build.visible: true;
     }
 }
 
@@ -735,7 +739,7 @@ mod warmer {
             fine: Celsius => fine,
             _            => t,
         } };
-        export warmer;
+        warmer.build.visible: true;
     }
 }
 
@@ -1199,7 +1203,7 @@ mod till {
                 found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
             },
         };
-        export till;
+        till.build.visible: true;
     }
 }
 
@@ -1246,7 +1250,7 @@ fn s11_units_examples() {
 mod scale {
     graph::graph! {
         scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
-        export scale;
+        scale.build.visible: true;
     }
 }
 
@@ -1359,7 +1363,7 @@ fn s13_the_errors_the_page_prints() {
 }
 
 /// Rust, "A tuning file": the program and its tuning file build together, the tuning file's
-/// setting narrows the program's `App`; the contradiction prints the error the page prints;
+/// setting is a setting of the program's `App`; the contradiction prints the error the page prints;
 /// a field of what the program means is warned about.
 #[test]
 fn s12_a_tuning_file() {
@@ -1372,7 +1376,7 @@ fn s12_a_tuning_file() {
     };
     let (app, tuning) = (&blocks[at].1, &blocks[at + 1].1);
     let p = source(app).files(given(tuning)).evaluate().unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(p.show("App.build.memoize").unwrap(), "Recompute");
+    assert_eq!(p.settings("App").unwrap(), "{ memoize: Recomputed }");
     // the contradiction, as the page prints it
     let (app, tuning, printed) = (&blocks[at + 2].1, &blocks[at + 3].1, &blocks[at + 4].1);
     let e = match source(app).files(given(tuning)).evaluate() {
@@ -1829,6 +1833,6 @@ fn expand(src: &str) -> String {
 fn s12_extern_store() {
     // `export Reading = crate::Reading;` with a store of the user's own is in book_rust.rs;
     // here the definition alone gets a generated store
-    let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nexport Reading;");
+    let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nReading.build.visible: true;");
     assert!(code.contains("pub struct Reading"), "{code}");
 }

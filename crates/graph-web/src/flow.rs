@@ -620,9 +620,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
     // tab is these, whether or not Rust can run them yet)
     let mut exports: Vec<Value> = Vec::new();
     if let Ok(prog) = ast::parse_program_str(src) {
-        for i in &prog.items {
-            let ast::Item::Export(e) = i else { continue };
-            let n = &e.name.name;
+        for n in &graph_compiler::book::settings::visible_in_text(&prog) {
             if exports.iter().any(|x| x["name"] == json!(n)) {
                 continue;
             }

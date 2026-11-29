@@ -23,8 +23,8 @@ fn a_names_doc_is_its_items_doc() {
          double: { n: Int32, value: n * 2 };\n\
          /// The answer.\n\
          answer: 42;\n\
-         export double;\n\
-         export answer;\n",
+         double.build.visible: true;\n\
+         answer.build.visible: true;\n",
     );
     let before = |doc: &str, item: &str| {
         let d = out.find(doc).unwrap_or_else(|| panic!("no doc {doc:?} in\n{out}"));
@@ -39,8 +39,8 @@ fn a_names_doc_is_its_items_doc() {
 
 #[test]
 fn without_docs_the_expansion_is_as_before() {
-    let plain = "double: { n: Int32, value: n * 2 };\nexport double;\n";
-    let documented = "/// Twice.\ndouble: { /// the input\n n: Int32, value: n * 2 };\nexport double;\n";
+    let plain = "double: { n: Int32, value: n * 2 };\ndouble.build.visible: true;\n";
+    let documented = "/// Twice.\ndouble: { /// the input\n n: Int32, value: n * 2 };\ndouble.build.visible: true;\n";
     let a = expand(plain);
     let b = expand(documented).replace("# [doc = \" Twice.\"] ", "");
     assert_eq!(a, b);
