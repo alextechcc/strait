@@ -113,7 +113,15 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
 
 ## Found closing the generated-Rust gaps of the events design (branch `ev-rust`, 2026-11-28)
 
-- **Nested things on a page: a browser that connects is sent a stale page.** With a
+- **Nested things on a page: a browser that connects is sent a stale page.** (Narrowed on
+  `page-rust`: with `room: Component: { warmer: button: EventHandler: { … }, temperature: 20 +
+  warmer.received.len, view: p: { body: [f"{temperature}° ", warmer] } }` and the page's view
+  `div: { body: [room] }`, after a click `room.html` and `room.view.html` are right and
+  `page.view.html` is not; with `div: { body: [room.view] }` or `[room.temperature]` it is
+  right. So the `div` made again in the round holds the component itself, and is found as
+  the twin of the round before (its key the same), whose `with`/`html` keep the room of that
+  round: look at the key a component value gets in `twins.rs` when its definition holds a
+  thing, and at `twin_still` for a field holding a struct that read the log.) With a
   component's buttons as things inside it (`room: Component: { warmer: button: EventHandler: {
   id, … }, temperature: 20 + warmer.received.len - …, view: p: { body: [f"{temperature}° ",
   warmer, cooler] } }`), each click's `SetText` is right, and `room.view.html` is right, but
@@ -123,19 +131,32 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   either. With the buttons at the top of the file it is right (`events/watching.rs` is written
   so). Next: find which memo keeps the `div`'s text (the `Html` set's `with`, the format of a
   list of components) across rounds.
-- **An element's field that reads its holder's field, which reads the element**
+- **Built (`page-rust`, 1a2c579): an element's field that reads its holder's field, which reads
+  the element**
   (`Counter: { plus: button: EventHandler: { id, …, body: f"{count}" }, count:
   plus.received.len }`, page.rs's program) has no value when the definition is checked:
   `Counter.count` reads `plus.received`, and reading a field through `plus` first checks that
   every field of `plus` has one, `body` among them, which reads `count`. The program runs with
   the text in the holder's view (`view: div: { body: [plus, f"{count}"] }`).
-- **Counts read only as their sum are one count**: rally's `hits.count` is
+- **Built (`page-rust`, 2f86683, `find_sums`; and `find_flips`, a count read only as whether
+  it is odd a flipped `bool`): counts read only as their sum are one count**: rally's `hits.count` is
   `left.received.len + right.received.len`, and the generator keeps one `i64` per thing where
   the target keeps the sum (the watching target's temperature the same: two counts read only
   as their difference). Needs the readers of each count known (a pass over what is kept).
-- **The page's lowering waits** (ROADMAP §2): `events/watching.rs` and `events/page.rs` are
-  hand-written; `html.graph` writes an element that hears `hears` (and a top-level thing
-  `data-key="warmer"`), where `page.rs` writes `data-at` paths.
+- **The page's lowering** (ROADMAP §2): built for pages of texts and attributes
+  (`events/watching.rs` generated, README P1–P5); the browser's host now writes an element that
+  hears with its address (`data-at="room.warmer"`, also its key), as `page.rs` does (the
+  language's own `.html` still writes `hears`: an id has no text in the language). Left: a
+  keyed list of rows on a page (`page.rs`: `Insert`/`Remove` by key, the rows' parts at key
+  paths, a row's elements' addresses with the key), then `page.rs` generated and
+  `examples/page_app.rs` serving generated code; the board's rows (`board.rs`, a `Vec` over a
+  `Recurrence`'s `order`); a row's flag that is a count above 0 (`remove.received.len > 0`)
+  dropping the row as `received is [.., Delete, ..]` does; a page part whose text may be
+  empty among other nodes (its later siblings' places move).
+- **graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`** (slow) hands in
+  `Toggle: { to: todomvc, which: 1 }`, which `todomvc.graph`'s `receive` no longer takes
+  (`E-EVENTS-REFUSED`): the test's events are older than the program (seen on `page-rust`,
+  not caused by it).
 
 ## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
 
