@@ -4821,3 +4821,63 @@ and its slow tests: all pass but `notebook::slow::every_example_types_into_cells
 which now passes every events notebook (08 included) and stops at TodoMVC typed a line at a
 time: `ShowOnly: { id, filter: Filter };` is typed before `Filter` is defined (`E-NAME`), an
 order in `todomvc.notebook` since d6332a3, hidden until now by the stop at 08.
+
+## 2026-11-28 — The generated-Rust gaps of the events design (branch `ev-rust`)
+
+ROADMAP §2: the board, rally and watching targets on the design's interface; element handlers
+nested in a struct; nested event fields in `LISTEN`; the Rust of lists given while running.
+
+- **A runaway, found first.** Generating rally's Rust grew to 17 GB (run outside any cap, it
+  took the machine down; every built program now runs capped, CLAUDE.md, and
+  `graph_compiler::guard` stops one past `GRAPH_MAX_MEMORY_MB`). Cause: `events.rs`'s `deliver`
+  inlined an event sent to a thing inside, and around a cycle (`left` answers `right`, which
+  answers `left`) it never stopped; each level wrote a longer `b.n - 1 - 1 …`, and no depth
+  guard covered it (`field`/`eval` count their own depth, which is back to its start before
+  `emit`). Now `deliver` keeps the stack of inputs it is delivering into: an event into one
+  already on it marks the cycle, and every event into a thing on a cycle from another's arm
+  joins the run's queue. Nested deliveries are capped at 64 (`MAX_DELIVERY_DEPTH`).
+- **A cycle of events is a run-time queue** (README rule H10, target `events/rally.rs`):
+  `next: Option<In>` when no arm adds more than one event, else a `VecDeque<In>`; each event
+  added to the run (queued, delivered straight into a thing inside, or sent outside) counted
+  against `limit` (`EVENT_LIMIT`, `set_limit`), checked before each is handled, as the
+  evaluator's run counts; past it `handle` gives `Err(graph_runtime::Cascade)` with the event
+  handed in. A program with no cycle pays nothing (`handle` returns `()`, no `limit`). Rally
+  agrees three ways (`events_agree::rally`); `targets_compare::ev_rally` is back (1.20: the
+  generator keeps a count per thing where the target keeps their sum, TODO.md).
+- **A thing inside a thing** (book, Identity: "A thing inside a thing"). A bare `id` written in
+  the braces of a field (`Counter: { plus: button: EventHandler: { id, … } }`) is the thing at
+  that field of each value, shown by its place's path (`counter → plus`), where it was one id
+  shared by every `Counter`, which the runtime took for a kind's (`eval.rs`, `id_at_place`;
+  the parser already recorded the field). Nothing in the book or the repository wrote such an
+  id; page.rs's and TodoMVC's designs (`counter → plus`, `todos → rows → k → done_box`) read it
+  so. The generator's inputs are found in any field the program writes (`thing_inputs`),
+  named for their path (`In::CounterPlus`, routed from `[counter, plus]`).
+- **Nested fields in `LISTEN`.** A struct a host's kind holds (`html.graph`'s `Target`) is a
+  part of the event (`Ty::Part`, the host crate's type): `k.target.value` puts exactly
+  `target.value` in `LISTEN`'s `fields` (a part used whole, each of its leaves, as
+  `graph_html::reported` reads them), sorted; `target.checked` never leaves the browser. An
+  event read through disjoint field paths (`k.key` compared, `k.target.value` moved) is moved,
+  not cloned (`disjoint_paths`). Target `events/nested.rs`, three ways in `events_agree`,
+  `targets_compare::ev_nested` (1.70: prettyplease's layout of full paths, as `ev_elements`).
+- **The board and the watches**, written again on the design's interface: `events/board.rs`
+  (`In::Moves(MovesEvent)`, `In::Watching(Watching)`, `In::BoardItems(k, Toggle)`) and
+  `events/watching.rs` (`impl BrowserApp`: `In::Warmer(Click)`, `In::Cooler(Click)`,
+  `In::Alerts(TooHot)`, `In::Connected`; `start` the page and the first look; each part's
+  command to the browser's sink). Both agree with the evaluator in their slow checks. Neither
+  is generated: the board's rows are things made while running, watching is a page (ROADMAP §2,
+  the next branch). Watching's buttons are things at the top of the file: nested in the room,
+  a browser that connects is sent a stale room (TODO.md, found here, not fixed).
+- **Lists given while running, in Rust** (target `slices.rs`, `targets_compare::slices` at
+  1.00, `list_forms_rust`): an output that is a part of a list input as it is given, read by no
+  other step, is lent, `pub fn p(&self) -> &[i32] { …; &xs.as_slice()[start..start.max(end)] }`
+  (no cell, no copy; `to_outputs` copies it), its ends' steps named `start` and `end`;
+  `select(x <= y, x, y)` on whole numbers is `x.min(y)` and the other way `x.max(y)` (the ends,
+  `1i64.min(len)` for a written one); a quotient the evaluator knows is whole is integer
+  division, `/` by a known number above 0, else `wrapping_div` computed wider.
+- **Decisions taken** (the designer: every recommended path): the nested `id` reading above
+  (the book says it); a cycle's queue as the evaluator's run, counting outside sends too; a
+  lent part only where nothing else reads it (other readers keep the cell, unchanged).
+
+Tests run: graph-codegen `targets` (with the board's and watching's slow checks), graph
+`events_agree`, `event`, `book_examples::identity`, `list_forms_rust`, cargo-graph
+`targets_compare`, graph-compiler `id`, graph-html and htmx-demo (fast and slow).

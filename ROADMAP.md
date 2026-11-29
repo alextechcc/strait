@@ -22,17 +22,23 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 - [ ] The page lowered to Rust (a `BrowserPage` → `page.rs`-style code).
 - [ ] TodoMVC rows made while running (`todos.rs`).
-- [ ] Element handlers nested in another struct (`counter → plus`).
-- [ ] Nested event fields (`target.value`) in `LISTEN`.
+- [x] Element handlers nested in another struct (`counter → plus`): a bare `id` in a field's
+  braces is the thing at that field (book, Identity); generator, evaluator, target
+  `events/nested.rs` (branch `ev-rust`, 723dd10). Left: a page whose component holds such
+  things sends a stale page to a browser that connects (TODO.md, "nested things on a page").
+- [x] Nested event fields (`target.value`) in `LISTEN`: only the leaves read cross (branch
+  `ev-rust`, 723dd10).
 - [ ] htmx-demo on the new route.
-- [ ] The board, rally and watching targets on the design's Rust interface (`In` by path,
-  `Outputs`).
+- [x] The board, rally and watching targets on the design's Rust interface (`In` by path,
+  `Outputs`): `events/rally.rs` generated (a cycle of events a run-time queue, H10; dd2ea7a),
+  `events/board.rs` (0ef649e) and `events/watching.rs` (0a99a1c) agree with the evaluator and
+  wait for rows made while running and the page's lowering (branch `ev-rust`).
 - [ ] The keep policy: history memory (TodoMVC ~8 MB a click); `history` in the recursive
   form.
-- [~] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
+- [x] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
   of a list given while running (`state/viewer`); branch `eval-lists`: built, 08 and
-  `state/viewer` lint clean; left: the generated Rust of such slices (`.min`, `&xs[a..b]`, a
-  whole quotient's `/`), TODO.md.
+  `state/viewer` lint clean. Their generated Rust (`&xs[a..b]` lent, `.min`/`.max`, a whole
+  quotient's `/`): branch `ev-rust`, 9d30d51 (target `slices.rs`).
 - [ ] `Changed`'s `old`/`new` narrowed so a page patches a text node, never adds/removes it.
 - [ ] `cargo graph lint` accepts the 7 examples that run; the TodoMVC and events browser
   suites confirmed.
