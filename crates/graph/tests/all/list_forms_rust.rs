@@ -379,9 +379,9 @@ mod parts {
         Part:   { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] };
         Groups: { xs: [Int32; _], whole: (xs.len - xs.len % 3) / 3 };
         Window: { xs: [Int32; _], w: xs[1..3], n: w.len };
-        export Part;
-        export Groups;
-        export Window;
+        Part.build.visible: true;
+        Groups.build.visible: true;
+        Window.build.visible: true;
     }
 }
 

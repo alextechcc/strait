@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(r.runs.len(), 1);
         assert_eq!(r.runs[0].name, "q");
         // an export that has no Rust form is the compiler's error
-        let e = runner_rust("x: Int;\ny: { x, z: x + 1 };\nexport y;\n", Files::Refused).unwrap_err();
+        let e = runner_rust("x: Int;\ny: { x, z: x + 1 };\ny.build.visible: true;\n", Files::Refused).unwrap_err();
         assert!(e.contains("no Rust form") || e.contains("`x`"), "{e}");
     }
 
@@ -381,7 +381,7 @@ mod forms {
     /// A struct with no input or topic fits no kind: the plain cell runs it.
     #[test]
     fn the_counter_update_is_a_plain_struct() {
-        let src = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+        let src = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nstep.build.visible: true;\n";
         let r = runner_rust(src, Files::Refused).unwrap();
         assert_eq!(graph_codegen::runner::auto(&r.kinds), None, "{:?}", r.kinds);
         assert!(r.default_cell.contains("step: Option<Step>,"), "{}", r.default_cell);

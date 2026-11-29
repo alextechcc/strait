@@ -1217,9 +1217,9 @@ mod span {
         Span: { lo: Int32, hi: Int32, lo <= hi: true, width: hi - lo };
         Pt:    { x: Int32, y: Int32 };
         moved: { a: Int16, p: Pt: { x: a * 2, y: a + 1 }, both: p.x + p.y };
-        export Span;
-        export Pt;
-        export moved;
+        Span.build.visible: true;
+        Pt.build.visible: true;
+        moved.build.visible: true;
     }
 }
 
@@ -1236,7 +1236,7 @@ fn a_condition_over_two_inputs_agrees_with_the_evaluator() {
         let rust = Span::new(SpanInputs { lo, hi }).map(|g| g.width().to_string());
         assert_eq!(rust.as_ref().ok(), evaluated_width(lo, hi).as_ref(), "({lo}, {hi})");
         if let Err(e) = rust {
-            assert_eq!(e.set, "Span", "{e}")\"; Reading.build.visible: true;
+            assert_eq!(e.set, "Span", "{e}");
         }
     }
     // a refused update changes nothing: not the inputs, not the outputs worked out

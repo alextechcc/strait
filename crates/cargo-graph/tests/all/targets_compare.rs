@@ -767,8 +767,8 @@ fn positions_against_their_target() {
 const SLICES_FORMS: &str = r#"
 Part:   { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] };
 Groups: { xs: [Int32; _], whole: (xs.len - xs.len % 3) / 3 };
-export Part;
-export Groups;
+Part.build.visible: true;
+Groups.build.visible: true;
 "#;
 const SLICES: f64 = 1.00;
 
