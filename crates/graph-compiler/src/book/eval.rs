@@ -1364,6 +1364,32 @@ impl Ev {
         v
     }
 
+    /// The id an `id` written at `span` in the braces of a field is (book, "Identity", "A thing
+    /// inside a thing"): one per place of the struct it is written in, shown by that place's
+    /// path (`counter → plus`), so each value of a definition has its own. `None` where the
+    /// struct has no place named by a path yet.
+    fn id_at_place(&mut self, span: Span, env: &Env) -> Option<Value> {
+        let mut at = Some(env.clone());
+        let mut this = None;
+        while let Some(e) = at {
+            if let Frame::Struct { this: sv, .. } = &e.frame {
+                this = Some(sv.clone());
+                break;
+            }
+            at = e.parent.clone();
+        }
+        let place = this?.place.borrow().clone().filter(|p| p.named())?;
+        let s = span.start();
+        let k = (s.line, s.column, Some((Value::kw("at a place"), place.key)));
+        if let Some(v) = self.made_tags.get(&k) {
+            return Some(v.clone());
+        }
+        let t = self.cx.new_tag(&place.name, false, false, true, span);
+        let v = Value::Tag(t, None);
+        self.made_tags.insert(k, v.clone());
+        Some(v)
+    }
+
     /// The place an `id[k]` is made in (book, "Identity"): the struct whose braces the `for`
     /// (or `match` arm) that gives `k` is written in. Seen from the `id[k]`, the frames are
     /// the struct being made for the member (`Row: { id: id[n] }`), the names the `for`
@@ -2138,7 +2164,15 @@ impl Ev {
             }
             K::Any => Ok(V::Any),
             K::Never => Ok(V::Never),
-            K::Id { shown, .. } => {
+            K::Id { shown, field } => {
+                // written in the braces of a field of its statement (`Counter: { plus: button:
+                // EventHandler: { id, … } }`), not in the statement's own: the thing at that
+                // field of each value, its path (`counter → plus`; book, "Identity")
+                if field.as_deref().is_some_and(|f| f != "id") {
+                    if let Some(v) = self.id_at_place(e.span, env) {
+                        return Ok(V::Val(v));
+                    }
+                }
                 let lib = in_library(env);
                 Ok(V::Val(self.tag_value_in(e.span, shown.as_deref().unwrap_or("id"), lib)))
             }

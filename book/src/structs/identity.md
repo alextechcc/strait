@@ -8,9 +8,11 @@ makes an id, and nothing else is needed to tell things apart.
 
 ## Kinds and things
 
-The same `{ id }` means a kind or a thing, depending on where it is written. Written on a
-definition, it is one id shared by every value of the definition: a kind, such as a kind of
-event. Written on a value, it is that value's own: one particular thing.
+The same `{ id }` means a kind or a thing, depending on where it is written. Written in a
+definition's own braces, it is one id shared by every value of the definition: a kind, such as
+a kind of event. Written on a value, it is that value's own: one particular thing. Written in
+the braces of a field, it is the thing at that field of each value ([A thing inside a
+thing](#a-thing-inside-a-thing)).
 
 ```graph
 OnClick:    { id, x: Int32 };  // on a definition: one id, shared by every OnClick
@@ -88,6 +90,26 @@ two_rows: shopping.rows[0].id == chores.rows[0].id;  // false
 ```
 
 Row 0 of `shopping` is `shopping → rows → 0`, and row 0 of `chores` is `chores → rows → 0`.
+
+## A thing inside a thing
+
+An `id` written in the braces of a field, rather than in the statement's own, is the thing at
+that field of each value made: its path goes through the field. A counter's button that hears
+its clicks is a thing of each counter, not one button shared by all:
+
+```graph
+Door:       { open: Bool };
+Hall:       { front: Door: { id, open: false }, back: Door: { id, open: true } };
+upstairs:   Hall: { id };
+downstairs: Hall: { id };
+front:      upstairs.front.id;                         // upstairs → front
+apart:      upstairs.front.id == downstairs.front.id;  // false
+two_doors:  upstairs.front.id == upstairs.back.id;     // false
+```
+
+So `Counter: { plus: button: EventHandler: { id, … }, count: plus.received.len }` gives
+`counter: Counter: { id }` its own `counter → plus`, which is where the browser hands that
+button's clicks ([Handlers and topics](../state/receivers.md)).
 
 Identity is where a thing is made. A row built in another list has another path, so another
 id: make each thing in one place, and choose what to show by keeping some of them, as React

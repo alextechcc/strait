@@ -43,11 +43,10 @@ Work that is decided and waiting to be built. Open design questions go in
     names `None` itself, branch `ev-none`; 08 and `state/viewer` since parts of a list at
     run-time positions and list patterns on a list in a set, branch `eval-lists`): the tour's
     `W-UNUSED` on an event's `to`; TodoMVC's REPL check overflows its stack.
-  - Left by `eval-lists` (IMPLEMENTATION_LOG): the Rust of a part at run-time positions is
-    `xs.as_slice()[a..b].to_vec()` copied into the output type, each end cut with an
-    `if a <= n { a } else { n }` (a target first: `a.min(n)`, and the part lent as `&xs[a..b]`
-    where the output can be a slice); `(len - len % n) / n` is whole but the generator still
-    refuses "exact division at run time" for it (a whole quotient is Rust's `/`); a part whose
+  - Left by `eval-lists` (IMPLEMENTATION_LOG): (built on `ev-rust`, target `slices.rs`: an
+    output that is a part of a list as it is given is lent, `&xs.as_slice()[start..start.max(end)]`
+    with `a.min(len)` ends, and a whole quotient is Rust's `/`; a part another step reads is
+    still a copy in a cell, `as_slice()[a..b].to_vec()` made into its list type twice); a part whose
     end may be below 0 or not whole is "not built" (its value is none there, as for a written
     end, which needs the prover to see such facts as `ends_with` giving `len >= 1`); top-level
     inputs (`xs: [Int64; _];` at the top of a file) are sets, not symbols, so `xs[a..b]` and
@@ -102,14 +101,41 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   an element that hears is an `EventHandler` (`title_box: input: EventHandler: { id, receive:
   None | (KeyDown: { key: "Enter" }) }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
   names it by. Today's `html.graph` keeps handlers and watches parts at DOM positions.
-- **The generator**: nested things and things made while running (`todos.rs`, the page's
-  paths), nested fields in `LISTEN`, `only` from a narrowed `receive`, two hosts in one program,
-  arms with the same body joined (`panel.rs`).
+- **The generator**: things made while running (`todos.rs`, the board's rows, the page's
+  paths), `only` from a narrowed `receive`, two hosts in one program, arms with the same body
+  joined (`panel.rs`). (Built on `ev-rust`: nested things, `counter → plus`; nested fields in
+  `LISTEN`, `target.value`; a cycle of events as a run-time queue, `rally.rs`.)
 - **The evaluator**: a command to a host's thing is outside (handed to the host), not into the
   thing's `received`; then `events_agree`'s knob case runs on it too.
 - **The hosts that run the evaluator** (`cargo graph run`, `graph_html::run`, htmx-demo, the
   REPL's page runtime) on the runtime's new API; htmx-demo could instead be a generated page
   app on `graph_html::serve`.
+
+## Found closing the generated-Rust gaps of the events design (branch `ev-rust`, 2026-11-28)
+
+- **Nested things on a page: a browser that connects is sent a stale page.** With a
+  component's buttons as things inside it (`room: Component: { warmer: button: EventHandler: {
+  id, … }, temperature: 20 + warmer.received.len - …, view: p: { body: [f"{temperature}° ",
+  warmer, cooler] } }`), each click's `SetText` is right, and `room.view.html` is right, but
+  `page.view.html` (and any new `div: { body: [room] }`) keeps the room as it was at the start.
+  Not the twins (`twins.rs`) nor the kept walks (`walk_again`): turning each off changes
+  nothing; making a struct of a literal that makes things of its round (`vol.rs`) does not
+  either. With the buttons at the top of the file it is right (`events/watching.rs` is written
+  so). Next: find which memo keeps the `div`'s text (the `Html` set's `with`, the format of a
+  list of components) across rounds.
+- **An element's field that reads its holder's field, which reads the element**
+  (`Counter: { plus: button: EventHandler: { id, …, body: f"{count}" }, count:
+  plus.received.len }`, page.rs's program) has no value when the definition is checked:
+  `Counter.count` reads `plus.received`, and reading a field through `plus` first checks that
+  every field of `plus` has one, `body` among them, which reads `count`. The program runs with
+  the text in the holder's view (`view: div: { body: [plus, f"{count}"] }`).
+- **Counts read only as their sum are one count**: rally's `hits.count` is
+  `left.received.len + right.received.len`, and the generator keeps one `i64` per thing where
+  the target keeps the sum (the watching target's temperature the same: two counts read only
+  as their difference). Needs the readers of each count known (a pass over what is kept).
+- **The page's lowering waits** (ROADMAP §2): `events/watching.rs` and `events/page.rs` are
+  hand-written; `html.graph` writes an element that hears `hears` (and a top-level thing
+  `data-key="warmer"`), where `page.rs` writes `data-at` paths.
 
 ## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
 

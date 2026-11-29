@@ -1,16 +1,21 @@
 //! Target: the htmx demo's board without its page (`crates/htmx-demo/src/board.graph`: the
 //! list, its rows and the count of viewers; the elements left out), on the events design of
 //! 2026-11-28 (`EventHandler`, `Recurrence`, topics). Hand-written first; the generator is to
-//! be changed to match.
+//! be changed to match (it does not build this yet: the rows are things made while running,
+//! as in `todos.rs`, ROADMAP §2).
 //!
+//! - **`In` by path**: the topics are variants by their names (`In::Moves(MovesEvent)`, an
+//!   `enum` named for the list, and `In::Watching(Watching)`); a row, `board → items → k`, is
+//!   `In::BoardItems(k, Toggle)`, its key first. Each kind is a struct of its fields (`Toggle`
+//!   a unit struct).
 //! - **An `OrderedMap` whose keys are a list the board's `Recurrence` keeps, each value made
 //!   from its key, is one `Vec` of the values in the keys' order, each holding its key.**
 //!   `items` is `[[k, Item: { id: id[k], n: k, words: said[k] }] for k in order]`: the key is
 //!   the item's `n`, so `order` is `items.iter().map(|i| i.n)` and is not kept apart. The steps
 //!   of `order` (`order_step`) are done on the items: `Add` pushes one, `Up` swaps two,
-//!   `Delete` `retain`s. Unlike `events_todos`, a key is no place in the `Vec` (rows move and
-//!   go), so a row is found by its key, a walk of the rows (they are shown on a page: a few).
-//!   Not a `HashMap` beside the `Vec`: nothing reads a row by key often enough to pay for one.
+//!   `Delete` `retain`s. A key is no place in the `Vec` (rows move and go), so a row is found
+//!   by its key, a walk of the rows (they are shown on a page: a few). Not a `HashMap` beside
+//!   the `Vec`: nothing reads a row by key often enough to pay for one.
 //! - **`moved` is a walk, done in place.** The struct that names itself (`moved: { order:
 //!   [second, ..later], which }`) finds the first place after the first with `which` and
 //!   swaps it with the place before: `position` then `swap`.
@@ -18,15 +23,12 @@
 //!   texts, borrowed (`Cow::Borrowed`); each later one is an `Add`'s trimmed words, made once.
 //!   `said` itself is not kept: nothing else reads it. `made` is the state's, an `i32`.
 //! - **A row (`Item`) keeps what its readers need of its events** (`done`, an odd number of
-//!   `Toggle`s, a `bool` flipped), and is reached by `To::BoardItem(k)`, `board.items.at[k]`,
-//!   the key chosen at run time. A key with no row (deleted, or never made) takes nothing:
+//!   `Toggle`s, a `bool` flipped). A key with no row (deleted, or never made) takes nothing:
 //!   the evaluator cannot be handed such an event at all (`board.items.at[0]` after `0` is
-//!   deleted is `E-NO-FIELD`), so the test does not.
-//! - **A topic is a `To` of its own**: the board steps over `moves` (`Add`, `Up`, `Delete`),
-//!   and `viewers.now` is the newest `Watching` handed into `watching`, `0` before any: an
-//!   `i32` set by each. The board itself takes no event (a `Recurrence` has no input), and
-//!   each input takes only the kinds it says (`moves` no `Toggle`, a row only `Toggle`s):
-//!   anything else is refused by the runtime, and is not handed in here.
+//!   deleted is `E-NO-FIELD`), so the arm does nothing for it.
+//! - **`viewers.now`** is the newest `Watching`, `0` before any: an `i32` set by each.
+//! - **Nothing goes outside**: `Outputs` is empty, and `new` is no `const fn` (the first rows
+//!   are a `Vec`).
 
 use std::borrow::Cow;
 
@@ -116,30 +118,63 @@ viewers: { now: match watching { [w, ..] => w.now, [] => 0 } };
 /// `first_words`.
 const FIRST_WORDS: [&str; 3] = ["Write the page as structs", "Run it on events", "Open it in two windows"];
 
-/// The inputs of the program an event can be handed into.
+/// `Add`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum To {
-    /// The topic `moves`, which the board steps over.
-    Moves,
-    /// The topic `watching`, whose newest is `viewers.now`.
-    Watching,
-    /// `board.items.at[k]`: the row of key `k`.
-    BoardItem(i32),
+pub struct Add {
+    pub value: String,
 }
 
-/// An event handed in.
+/// `Up`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Up {
+    pub which: i32,
+}
+
+/// `Delete`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Delete {
+    pub which: i32,
+}
+
+/// `Toggle`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Toggle;
+
+/// `Watching`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Watching {
+    pub now: i32,
+}
+
+/// `Add | Up | Delete`: what `moves` holds.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum MovesEvent {
+    Add(Add),
+    Up(Up),
+    Delete(Delete),
+}
+
+/// An event handed in, by the path of what hears it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum In {
-    Add { to: To, value: String },
-    Up { to: To, which: i32 },
-    Delete { to: To, which: i32 },
-    Toggle { to: To },
-    Watching { to: To, now: i32 },
+    /// Into `board → items → k`: the row of key `k`.
+    BoardItems(i32, Toggle),
+    /// Into `moves`, which the board steps over.
+    Moves(MovesEvent),
+    /// Into `watching`, whose newest is `viewers.now`.
+    Watching(Watching),
 }
 
-/// An event the program sends outside: none here.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// What the program sends to its outside things: one method per kind (none here).
+pub trait Outputs {}
+
+/// Every event sent outside, as one value: none here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Out {}
+
+impl<F: FnMut(Out)> Outputs for F {}
+
+impl Outputs for () {}
 
 /// An `Item`: its key, its words, and what it keeps of its events.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -162,43 +197,37 @@ pub struct App {
 }
 
 impl App {
-    /// The program before any event: the board's first three rows; nothing is sent.
+    /// The program before any event: the board's first three rows.
     #[must_use]
-    pub fn new() -> (Self, Vec<Out>) {
-        let board_items = (0..)
-            .zip(FIRST_WORDS)
-            .map(|(n, words)| Item { n, words: Cow::Borrowed(words), done: false })
-            .collect();
-        (Self { board_items, board_made: 3, viewers_now: 0 }, Vec::new())
+    pub fn new() -> Self {
+        let board_items = (0..).zip(FIRST_WORDS).map(|(n, words)| Item { n, words: Cow::Borrowed(words), done: false }).collect();
+        Self { board_items, board_made: 3, viewers_now: 0 }
     }
 
-    /// Hands in one event, handles what it causes, and gives what was sent outside. (An
-    /// event an input does not take is refused by the runtime: it is not handed in.)
-    pub fn handle(&mut self, event: In) -> Vec<Out> {
-        match event {
-            In::Add { to: To::Moves, value } => {
-                let typed = value.trim();
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, _out: &mut impl Outputs) {
+        match e {
+            In::BoardItems(k, Toggle) => {
+                if let Some(item) = self.board_items.iter_mut().find(|item| item.n == k) {
+                    item.done = !item.done;
+                }
+            }
+            In::Moves(MovesEvent::Add(a)) => {
+                let typed = a.value.trim();
                 if !typed.is_empty() {
                     let n = self.board_made;
                     self.board_items.push(Item { n, words: Cow::Owned(typed.to_string()), done: false });
                     self.board_made += 1;
                 }
             }
-            In::Up { to: To::Moves, which } => {
-                if let Some(i) = self.board_items.iter().skip(1).position(|item| item.n == which) {
+            In::Moves(MovesEvent::Up(u)) => {
+                if let Some(i) = self.board_items.iter().skip(1).position(|item| item.n == u.which) {
                     self.board_items.swap(i, i + 1);
                 }
             }
-            In::Delete { to: To::Moves, which } => self.board_items.retain(|item| item.n != which),
-            In::Toggle { to: To::BoardItem(k) } => {
-                if let Some(item) = self.board_items.iter_mut().find(|item| item.n == k) {
-                    item.done = !item.done;
-                }
-            }
-            In::Watching { to: To::Watching, now } => self.viewers_now = now,
-            other => unreachable!("refused by the runtime: {other:?}"),
+            In::Moves(MovesEvent::Delete(d)) => self.board_items.retain(|item| item.n != d.which),
+            In::Watching(w) => self.viewers_now = w.now,
         }
-        Vec::new()
     }
 
     /// `board.order`.
@@ -217,31 +246,55 @@ impl App {
     }
 }
 
+impl Default for App {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod scenarios {
     use super::*;
     use graph_compiler::book::events::App as Evaluated;
 
-    fn to_text(to: &To) -> String {
-        match to {
-            To::Moves => "moves".into(),
-            To::Watching => "watching".into(),
-            To::BoardItem(k) => format!("board.items.at[{k}]"),
-        }
-    }
-
+    /// The event as the evaluator is handed it.
     fn text(e: &In) -> String {
         match e {
-            In::Add { to, value } => format!("Add: {{ to: {}, value: {value:?} }}", to_text(to)),
-            In::Up { to, which } => format!("Up: {{ to: {}, which: {which} }}", to_text(to)),
-            In::Delete { to, which } => format!("Delete: {{ to: {}, which: {which} }}", to_text(to)),
-            In::Toggle { to } => format!("Toggle: {{ to: {} }}", to_text(to)),
-            In::Watching { to, now } => format!("Watching: {{ to: {}, now: {now} }}", to_text(to)),
+            In::BoardItems(k, Toggle) => format!("Toggle: {{ to: board.items.at[{k}] }}"),
+            In::Moves(MovesEvent::Add(a)) => format!("Add: {{ to: moves, value: {:?} }}", a.value),
+            In::Moves(MovesEvent::Up(u)) => format!("Up: {{ to: moves, which: {} }}", u.which),
+            In::Moves(MovesEvent::Delete(d)) => format!("Delete: {{ to: moves, which: {} }}", d.which),
+            In::Watching(w) => format!("Watching: {{ to: watching, now: {} }}", w.now),
         }
     }
 
     fn list(xs: impl Iterator<Item = String>) -> String {
         format!("[{}]", xs.collect::<Vec<_>>().join(", "))
+    }
+
+    fn add(value: &str) -> In {
+        In::Moves(MovesEvent::Add(Add { value: value.into() }))
+    }
+
+    fn up(which: i32) -> In {
+        In::Moves(MovesEvent::Up(Up { which }))
+    }
+
+    /// The moves on the board: an `Add` with words is a new row last, `Up` moves a row up
+    /// (not the first), `Delete` takes it out; a row toggles itself.
+    #[test]
+    fn the_board_follows_its_moves() {
+        let mut app = App::new();
+        for e in [add("  Buy milk "), In::BoardItems(1, Toggle), up(3), up(3), up(3), up(3), In::Moves(MovesEvent::Delete(Delete { which: 0 })), add("  ")] {
+            app.handle(e, &mut ());
+        }
+        assert_eq!(app.board_order().collect::<Vec<_>>(), [3, 1, 2]);
+        assert_eq!((app.board_made, app.board_left(), app.board_all()), (4, 2, 3));
+        assert_eq!(app.board_items[0].words, "Buy milk");
+        // a key with no row takes nothing
+        app.handle(In::BoardItems(0, Toggle), &mut ());
+        app.handle(In::Watching(Watching { now: 2 }), &mut |o: Out| match o {});
+        assert_eq!((app.board_left(), app.viewers_now), (2, 2));
     }
 
     /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
@@ -254,31 +307,31 @@ mod scenarios {
         #[ignore = "slow: the full tier"]
         fn the_app_and_the_evaluator_agree() {
             let (mut ev, first) = Evaluated::new(PROGRAM).unwrap_or_else(|e| panic!("{e}"));
-            let (mut app, start) = App::new();
-            assert!(first.is_empty() && start.is_empty());
+            let mut app = App::new();
+            assert!(first.is_empty());
             let script = [
-                In::Add { to: To::Moves, value: "  Buy milk ".into() },
-                In::Toggle { to: To::BoardItem(1) },
-                In::Up { to: To::Moves, which: 3 },
-                In::Up { to: To::Moves, which: 3 },
-                In::Up { to: To::Moves, which: 3 },
-                In::Up { to: To::Moves, which: 3 },
-                In::Delete { to: To::Moves, which: 0 },
-                In::Add { to: To::Moves, value: "  ".into() },
-                In::Add { to: To::Moves, value: "Sweep".into() },
-                In::Toggle { to: To::BoardItem(4) },
-                In::Toggle { to: To::BoardItem(4) },
-                In::Toggle { to: To::BoardItem(3) },
-                In::Up { to: To::Moves, which: 2 },
-                In::Up { to: To::Moves, which: 7 },
-                In::Delete { to: To::Moves, which: 7 },
-                In::Watching { to: To::Watching, now: 2 },
-                In::Watching { to: To::Watching, now: 5 },
-                In::Watching { to: To::Watching, now: 1 },
+                add("  Buy milk "),
+                In::BoardItems(1, Toggle),
+                up(3),
+                up(3),
+                up(3),
+                up(3),
+                In::Moves(MovesEvent::Delete(Delete { which: 0 })),
+                add("  "),
+                add("Sweep"),
+                In::BoardItems(4, Toggle),
+                In::BoardItems(4, Toggle),
+                In::BoardItems(3, Toggle),
+                up(2),
+                up(7),
+                In::Moves(MovesEvent::Delete(Delete { which: 7 })),
+                In::Watching(Watching { now: 2 }),
+                In::Watching(Watching { now: 5 }),
+                In::Watching(Watching { now: 1 }),
             ];
             for rust in script {
                 let e = text(&rust);
-                assert!(app.handle(rust).is_empty());
+                app.handle(rust, &mut ());
                 assert!(ev.handle(&e).unwrap_or_else(|err| panic!("{e}: {err}")).is_empty());
                 let mut show = |path: &str| ev.show(path).unwrap_or_else(|err| panic!("{e}: {path}: {err}"));
                 assert_eq!(list(app.board_order().map(|k| k.to_string())), show("board.order"), "{e}");

@@ -648,6 +648,10 @@ enum Ty {
     Entity,
     /// The newest `n` of a list, newest first.
     Deque(Box<Ty>),
+    /// A struct a host's kind holds (`html.graph`'s `Target`, the `target` of a `Click`): its
+    /// crate's type, with the kind it is reached from and its path in it (`target`), so that
+    /// what the program reads of it is what crosses (`target.value`).
+    Part { kind: usize, path: Rc<str>, def: Rc<str> },
 }
 
 /// A value worked out at run time: Rust tokens and their type.
@@ -931,7 +935,25 @@ struct L<'a> {
     /// While a mapping with a rate sends: the mapping and the events it answers (`events`,
     /// newest first; `event` the first).
     answering: RefCell<Vec<(usize, V<'a>)>>,
+    /// The inputs an event is being delivered into, outermost first: an event sent into one of
+    /// them again goes around a cycle (`left` answers `right`, which answers `left`).
+    delivering: RefCell<Vec<usize>>,
+    /// The inputs on a cycle: an event sent into one from another's arm waits in the run's
+    /// queue, handled after the event before it, in the log's order (README rule H10).
+    cyclic: RefCell<BTreeSet<usize>>,
+    /// The looks after the run's queue are being written (no event of the cascade is counted
+    /// there).
+    in_looks: Cell<bool>,
 }
+
+/// How deep deliveries straight into a thing inside may nest (a chain of things each sending
+/// to the next); a cycle is found long before, so past it something else has gone wrong.
+const MAX_DELIVERY_DEPTH: usize = 64;
+
+/// The token the generator writes where an event joins the run's queue (`__graph_queue(In::Left
+/// (…));`), replaced in `write` by the queue's own form: `next = Some(…)` when no arm adds more
+/// than one, else `queue.push_back(…)`.
+const QUEUE_PUSH: &str = "__graph_queue";
 
 /// The `App` of a program on events, or `None` when the program has no input.
 pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
@@ -1021,51 +1043,15 @@ impl<'a> L<'a> {
             touched: Cell::new(0),
             rates: RefCell::new(Vec::new()),
             answering: RefCell::new(Vec::new()),
+            delivering: RefCell::new(Vec::new()),
+            cyclic: RefCell::new(BTreeSet::new()),
+            in_looks: Cell::new(false),
         };
-        // the inputs: the program's things' lists of events nothing gives, then the topics
+        // the inputs: the program's things' lists of events nothing gives (a thing anywhere in a
+        // value, `counter → plus`), then the topics
         for (name, _) in l.roots.clone() {
             let Ok(V::Obj(o)) = l.root(name) else { continue };
-            // only an `EventHandler` hears events (an `id` alone makes nothing hear)
-            if !o.own_id || (l.m.lit_handler != 0 && !l.is_handler(&o)) {
-                continue;
-            }
-            for f in o.names() {
-                if let Some((e, p, true)) = o.entry(f) {
-                    // a handler's `received`, nobody narrowing it: it hears the kinds of its
-                    // `receive` (the library's `Event` when it writes none)
-                    let heard = if f == "received" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
-                        match o.entry("receive") {
-                            Some((r, rp, _)) if rp.lit != l.m.lit_handler => Some((r, rp.env.clone())),
-                            _ => None,
-                        }
-                    } else {
-                        None
-                    };
-                    let member = match &heard {
-                        Some((r, _)) => Some(*r),
-                        None => list_set(e).filter(|m| l.m.events_set(m)),
-                    };
-                    if let Some(member) = member {
-                        let p_env = heard.as_ref().map_or_else(|| p.env.clone(), |(_, env)| env.clone());
-                        // a handler that hears only changes of values is handed nothing from
-                        // outside
-                        let inside_only = heard.is_some() && l.m.heard_parts(member).iter().all(|x| l.m.is_changed(x));
-                        let path = if o.names().iter().filter(|g| matches!(o.entry(g), Some((x, _, true)) if list_set(x).is_some())).count() > 1 { format!("{name}_{f}") } else { name.to_string() };
-                        l.inputs.borrow_mut().push(Input {
-                            // as the runtime names it: the thing, or the thing → the list
-                            name: if path == name { name.to_string() } else { format!("{name} → {f}") },
-                            variant: format_ident!("{}", camel(&path)),
-                            member,
-                            member_env: p_env,
-                            owner: Some(o.clone()),
-                            runtime: inside_only,
-                            var: RefCell::new(None),
-                            started: Cell::new(false),
-                            watches: heard.as_ref().map(|(r, env)| l.m.watched(r).into_iter().map(|x| (x, env.clone())).collect()).unwrap_or_default(),
-                        });
-                    }
-                }
-            }
+            l.thing_inputs(&o, 0);
         }
         for (name, member, runtime) in &m.topics {
             l.inputs.borrow_mut().push(Input {
@@ -1081,6 +1067,68 @@ impl<'a> L<'a> {
             });
         }
         Ok(l)
+    }
+
+    /// The inputs of the thing `o` (and of the things in its fields the program writes, at
+    /// any depth): a handler's `received` nobody narrows, of the kinds its `receive` names, and
+    /// any other list of events nothing gives, each named for its path (`CounterPlus`).
+    fn thing_inputs(&self, o: &Rc<Obj<'a>>, depth: usize) {
+        let l = self;
+        if depth > 8 {
+            return;
+        }
+        let name = o.path.join("_");
+        let name = name.as_str();
+        let shown = o.path.join(" → ");
+        // only an `EventHandler` hears events (an `id` alone makes nothing hear)
+        let hears = o.own_id && (l.m.lit_handler == 0 || l.is_handler(o));
+        for f in o.names().into_iter().filter(|_| hears) {
+            if let Some((e, p, true)) = o.entry(f) {
+                // a handler's `received`, nobody narrowing it: it hears the kinds of its
+                // `receive` (the library's `Event` when it writes none)
+                let heard = if f == "received" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
+                    match o.entry("receive") {
+                        Some((r, rp, _)) if rp.lit != l.m.lit_handler => Some((r, rp.env.clone())),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let member = match &heard {
+                    Some((r, _)) => Some(*r),
+                    None => list_set(e).filter(|m| l.m.events_set(m)),
+                };
+                if let Some(member) = member {
+                    let p_env = heard.as_ref().map_or_else(|| p.env.clone(), |(_, env)| env.clone());
+                    // a handler that hears only changes of values is handed nothing from
+                    // outside
+                    let inside_only = heard.is_some() && l.m.heard_parts(member).iter().all(|x| l.m.is_changed(x));
+                    let path = if o.names().iter().filter(|g| matches!(o.entry(g), Some((x, _, true)) if list_set(x).is_some())).count() > 1 { format!("{name}_{f}") } else { name.to_string() };
+                    l.inputs.borrow_mut().push(Input {
+                        // as the runtime names it: the thing, or the thing → the list
+                        name: if path == name { shown.clone() } else { format!("{shown} → {f}") },
+                        variant: format_ident!("{}", camel(&path)),
+                        member,
+                        member_env: p_env,
+                        owner: Some(o.clone()),
+                        runtime: inside_only,
+                        var: RefCell::new(None),
+                        started: Cell::new(false),
+                        watches: heard.as_ref().map(|(r, env)| l.m.watched(r).into_iter().map(|x| (x, env.clone())).collect()).unwrap_or_default(),
+                    });
+                }
+            }
+        }
+        // the things in the fields the program writes (an element that hears, in a component)
+        for f in o.names() {
+            if let Some((e, p, false)) = o.entry(f) {
+                if !p.lib && f != "history" && self.makes_obj(e, p.lib) {
+                    if let Ok(V::Obj(x)) = self.field(o, f) {
+                        self.thing_inputs(&x, depth + 1);
+                    }
+                }
+            }
+        }
     }
 
     fn moment(&self) -> Moment<'a> {
@@ -1613,22 +1661,84 @@ impl<'a> L<'a> {
             V::Rust(r) => match &r.ty {
                 Ty::Kind(k) => {
                     let k = *k;
-                    if self.m.kinds[k].rust.is_some() {
-                        self.host_fields.borrow_mut().entry(k).or_default().insert(name.to_string());
-                    }
                     let Some((_, set)) = self.m.kinds[k].fields.iter().find(|(f, _)| *f == name) else {
                         return not_built(format!("the field `{name}` of a `{}`", self.m.kinds[k].name));
                     };
-                    let ty = self.set_ty(set, &Env::default(), name)?;
-                    let base = &r.ts;
-                    let f = ident(name);
-                    Ok(V::Rust(Rc::new(RV { ts: quote!(#base.#f), ty, place: true, ev: r.ev, by_ref: false })))
+                    let host = self.m.kinds[k].rust.is_some().then_some(k);
+                    self.part_field(&r, host, name, set, name)
+                }
+                Ty::Part { kind, path, def } => {
+                    let (kind, full) = (*kind, format!("{path}.{name}"));
+                    let Some(set) = self.struct_field_set(def, name) else {
+                        return not_built(format!("the field `{name}` of a `{def}`"));
+                    };
+                    self.part_field(&r, Some(kind), name, set, &full)
                 }
                 _ => not_built(format!("the field `{name}` of a value worked out at run time")),
             },
             V::List(l) if name == "len" => Ok(V::Int(l.len() as i128, None)),
             other => not_built(format!("the field `{name}` of {}", other.describe())),
         }
+    }
+
+    /// The field `name` of `r` (an event, or a part of a host's event), whose set is `set`:
+    /// read from a host's kind `host` at `path` (`target.value`), a leaf read is what crosses
+    /// from the host, and a struct of the host's (`Target`) is a part, read further.
+    fn part_field(&self, r: &Rc<RV>, host: Option<usize>, name: &str, set: &'a ast::Expr, path: &str) -> R<V<'a>> {
+        let base = &r.ts;
+        let f = ident(name);
+        if let Some(k) = host {
+            if let Some(def) = self.host_struct(set) {
+                let ty = Ty::Part { kind: k, path: Rc::from(path), def: Rc::from(def) };
+                return Ok(V::Rust(Rc::new(RV { ts: quote!(#base.#f), ty, place: true, ev: r.ev, by_ref: false })));
+            }
+            self.host_fields.borrow_mut().entry(k).or_default().insert(path.to_string());
+        }
+        let ty = self.set_ty(set, &Env::default(), name)?;
+        Ok(V::Rust(Rc::new(RV { ts: quote!(#base.#f), ty, place: true, ev: r.ev, by_ref: false })))
+    }
+
+    /// A part of a host's event `kind` at `path` used whole: each of its leaves crosses
+    /// (`target.value`, `target.checked`), as the host reads them.
+    fn part_crosses(&self, kind: usize, path: &str, def: &str) {
+        let Some((sts, _)) = self.m.defs(def, false) else { return };
+        for st in sts {
+            let ast::ExprKind::Struct { entries } = &st.right.kind else { continue };
+            for en in entries {
+                let ast::Entry::Statement(s) = en else { continue };
+                let Some(f) = s.left.as_name() else { continue };
+                let full = format!("{path}.{}", f.name);
+                match self.host_struct(&s.right) {
+                    Some(inner) => self.part_crosses(kind, &full, inner),
+                    None => {
+                        self.host_fields.borrow_mut().entry(kind).or_default().insert(full);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The name of a plain struct (no id: no kind) a set names (`Target`).
+    fn host_struct(&self, set: &ast::Expr) -> Option<&'a str> {
+        let ast::ExprKind::Name(n) = &set.kind else { return None };
+        if self.m.kind_of.contains_key(n.name.as_str()) || LIB_SETS.contains(&n.name.as_str()) {
+            return None;
+        }
+        let (sts, _) = self.m.defs(&n.name, false)?;
+        let st = sts.iter().find(|st| matches!(st.right.kind, ast::ExprKind::Struct { .. }))?;
+        st.left.as_name().map(|x| x.name.as_str())
+    }
+
+    /// The set the plain struct `def` writes its field `name` in.
+    fn struct_field_set(&self, def: &str, name: &str) -> Option<&'a ast::Expr> {
+        let (sts, _) = self.m.defs(def, false)?;
+        sts.iter().find_map(|st| match &st.right.kind {
+            ast::ExprKind::Struct { entries } => entries.iter().find_map(|en| match en {
+                ast::Entry::Statement(s) if s.left.as_name().is_some_and(|x| x.name == name) => Some(&s.right),
+                _ => None,
+            }),
+            _ => None,
+        })
     }
 
     fn event_field(&self, ev: &EvV<'a>, name: &str) -> R<V<'a>> {
@@ -2718,7 +2828,7 @@ impl<'a> L<'a> {
 
     fn copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Deque(_) => false,
+            Ty::Str | Ty::Deque(_) | Ty::Part { .. } => false,
             Ty::Opt(x) => self.copy(x),
             Ty::Kind(k) => self.m.kinds[*k].fields.iter().all(|(f, s)| self.set_ty(s, &Env::default(), f).map(|t| self.copy(&t)).unwrap_or(false)),
             Ty::Kinds(e) => {
@@ -2766,6 +2876,10 @@ impl<'a> L<'a> {
             Ty::Deque(x) => {
                 let x = self.rust_ty(x);
                 quote!(::std::collections::VecDeque<#x>)
+            }
+            Ty::Part { kind, def, .. } => {
+                let krate = self.m.kinds[*kind].rust.as_deref().and_then(|p| p.rsplit_once("::")).map_or("", |(c, _)| c);
+                syn::parse_str::<syn::Path>(&format!("{krate}::{def}")).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(()))
             }
         }
     }
@@ -2827,6 +2941,10 @@ impl<'a> L<'a> {
             V::Kind(k) => self.event_rust(&EvV { kind: *k, fields: Vec::new(), whole: None, to: None }, ty),
             V::Event(e) => self.event_rust(e, ty),
             V::Rust(r) => {
+                // a part of a host's event used whole: all of it crosses
+                if let Ty::Part { kind, path, def } = &r.ty {
+                    self.part_crosses(*kind, path, def);
+                }
                 let x = self.rust_value(r)?;
                 // (an `Int32` where an `Int64` is wanted, as a field of an event sent: widened,
                 // which never loses anything)
@@ -3222,6 +3340,69 @@ impl<'a> L<'a> {
         if d > 150 {
             return not_built(format!("events into `{}` that cause each other", self.inputs.borrow()[i].name));
         }
+        // an event into an input it is already being delivered into has gone around a cycle:
+        // every input from there on is on it
+        let at = self.delivering.borrow().iter().position(|&j| j == i);
+        if let Some(at) = at {
+            let on: Vec<usize> = self.delivering.borrow()[at..].to_vec();
+            self.cyclic.borrow_mut().extend(on);
+        }
+        let nested = !self.delivering.borrow().is_empty();
+        // an event into an input on a cycle, sent from another's arm, waits in the run's
+        // queue: how long the cascade goes on is known only as the program runs
+        if nested && self.cyclic.borrow().contains(&i) {
+            return self.queue(i, ev, code);
+        }
+        if self.delivering.borrow().len() > MAX_DELIVERY_DEPTH {
+            return not_built(format!("a chain of more than {MAX_DELIVERY_DEPTH} things each sending to the next, into `{}`", self.inputs.borrow()[i].name));
+        }
+        // (where a cascade is counted, an event delivered straight into a thing inside is one
+        // of the events it caused, as the evaluator's run counts it)
+        if nested && self.counts_caused() {
+            code.push(quote!(caused += 1;));
+        }
+        self.delivering.borrow_mut().push(i);
+        let r = self.deliver_here(i, ev, code);
+        self.delivering.borrow_mut().pop();
+        r
+    }
+
+    /// Whether some events go around a cycle: `handle` then runs a queue, counting what each
+    /// event handed in causes against a limit.
+    fn cascades(&self) -> bool {
+        !self.cyclic.borrow().is_empty()
+    }
+
+    /// Whether the code being written counts the events it causes: in `handle`'s queue.
+    fn counts_caused(&self) -> bool {
+        self.cascades() && !self.statics_on() && !self.in_looks.get()
+    }
+
+    /// An event into input `i` added to the run's queue, as the variant of `In` Rust would
+    /// hand it in as.
+    fn queue(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        if self.statics_on() {
+            return not_built("events that go around a cycle before any event is handed in");
+        }
+        if self.in_looks.get() {
+            return not_built("a look at the end of a run that sends around a cycle");
+        }
+        let (runtime, variant, name) = {
+            let ins = self.inputs.borrow();
+            (ins[i].runtime, ins[i].variant.clone(), ins[i].name.clone())
+        };
+        if runtime {
+            return not_built(format!("a cycle of events through `{name}`, which Rust hands nothing into"));
+        }
+        let ty = self.member_ty(i)?;
+        let value = self.to_rust(&ev, &ty)?;
+        let push = format_ident!("{}", QUEUE_PUSH);
+        code.push(quote!(#push(In::#variant(#value)); caused += 1;));
+        Ok(())
+    }
+
+    /// `deliver`, the input `i` on the stack of deliveries.
+    fn deliver_here(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
         if self.statics_on() {
             self.inputs.borrow()[i].started.set(true);
         }
@@ -3649,6 +3830,7 @@ impl<'a> L<'a> {
         let sink = ident(self.m.hosts[h].name);
         self.hosts_used.borrow_mut().insert(h);
         let call = quote!(#sink(&[#(#steps),*], #value););
+        let call = if self.counts_caused() { quote!(#call caused += 1;) } else { call };
         if self.statics_on() {
             self.static_out.borrow_mut().push(call);
         } else {
@@ -3721,6 +3903,7 @@ impl<'a> L<'a> {
         } else {
             quote!(out.#method(#value);)
         };
+        let call = if self.counts_caused() { quote!(#call caused += 1;) } else { call };
         if self.statics_on() {
             self.static_out.borrow_mut().push(call);
         } else {
@@ -4024,8 +4207,10 @@ impl<'a> L<'a> {
             for r in self.quiet_rates() {
                 self.quiet_arm(r)?;
             }
-            self.looks()?;
-            self.watches(None)?;
+            self.in_looks.set(true);
+            let r = self.looks().and_then(|_| self.watches(None));
+            self.in_looks.set(false);
+            r?;
             if (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len()) == n {
                 break;
             }
@@ -4044,8 +4229,10 @@ impl<'a> L<'a> {
         for r in self.quiet_rates() {
             arms.push(self.quiet_arm(r)?);
         }
-        let looks = self.looks()?;
-        self.write(arms, looks, first)
+        self.in_looks.set(true);
+        let looks = self.looks();
+        self.in_looks.set(false);
+        self.write(arms, looks?, first)
     }
 
     // ------------------------------------------------------------ the items
@@ -4308,6 +4495,12 @@ impl<'a> L<'a> {
             copy &= self.copy(&t);
             eq &= self.eq(&t);
         }
+        // a program whose events go around a cycle: how many one event handed in may cause
+        if self.cascades() {
+            fields.push(quote!(#[doc = "How many events one event handed in may cause before `handle` stops."] limit: usize,));
+            inits.push(quote!(limit: ::graph_runtime::EVENT_LIMIT));
+            all_default = false;
+        }
         let d = self.derives(copy, eq, all_default);
         let app = if fields.is_empty() { quote!(pub struct App;) } else { quote!(pub struct App { #(#fields)* }) };
         items.push(quote!(#[doc = "The program running."] #d #app));
@@ -4376,18 +4569,60 @@ impl<'a> L<'a> {
         let all_code: TokenStream = quote!(#body #(#looks)*);
         let out_name = if mentions(&all_code, "out") { quote!(out) } else { quote!(_out) };
         let handle_params = params(&all_code);
-        items.push(quote! {
-            impl App {
-                #new_fn
+        let handle_fn = if self.cascades() {
+            // the run's queue: `next` when no arm adds more than one event to it, so at most
+            // one waits; a `VecDeque` when one may add several
+            let deque = arms.iter().any(|(_, b)| b.iter().map(|x| count_ident(x, QUEUE_PUSH)).sum::<usize>() > 1);
+            let body = queue_form(body, deque);
+            let handed = if in_copy { quote!(let handed = e;) } else { quote!(let handed = e.clone();) };
+            let (start, take) = if deque {
+                (quote!(let mut queue = ::std::collections::VecDeque::from([e]);), quote!(queue.pop_front()))
+            } else {
+                (quote!(let mut next = Some(e);), quote!(next.take()))
+            };
+            quote! {
+                #[doc = "How many events one event handed in may cause before `handle` stops."]
+                pub fn set_limit(&mut self, limit: usize) {
+                    self.limit = limit;
+                }
 
-                #start_fn
-
+                #[doc = "Hands in one event and handles what it causes, in the order sent; what goes outside goes to `out`."]
+                #[doc = ""]
+                #[doc = "# Errors"]
+                #[doc = ""]
+                #[doc = "A `Cascade` when the event causes more events than the limit: a cascade that does not end."]
+                pub fn handle(&mut self, e: In, #(#handle_params)* #out_name: &mut impl Outputs) -> Result<(), ::graph_runtime::Cascade> {
+                    #(#snaps)*
+                    #handed
+                    #start
+                    let mut caused: usize = 1;
+                    while let Some(e) = #take {
+                        if caused > self.limit {
+                            return Err(::graph_runtime::Cascade { event: format!("{handed:?}"), limit: self.limit });
+                        }
+                        #body
+                    }
+                    #(#looks)*
+                    Ok(())
+                }
+            }
+        } else {
+            quote! {
                 #[doc = "Hands in one event and handles what it causes; what goes outside goes to `out`."]
                 pub fn handle(&mut self, e: In, #(#handle_params)* #out_name: &mut impl Outputs) {
                     #(#snaps)*
                     #body
                     #(#looks)*
                 }
+            }
+        };
+        items.push(quote! {
+            impl App {
+                #new_fn
+
+                #start_fn
+
+                #handle_fn
             }
         });
         items.extend(host_impls);
@@ -4399,6 +4634,9 @@ impl<'a> L<'a> {
     fn host_impl(&self, h: usize, hosts: &[usize], start: bool) -> R<TokenStream> {
         if hosts.len() > 1 {
             return not_built("a program that includes two hosts");
+        }
+        if self.cascades() {
+            return not_built("a host's program whose events go around a cycle");
         }
         let host = &self.m.hosts[h];
         let path = |p: &str| syn::parse_str::<syn::Path>(p).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(()));
@@ -4430,6 +4668,7 @@ impl<'a> L<'a> {
                         fields.push(f.clone());
                     }
                 }
+                fields.sort();
                 let only = only.iter().map(|(f, vs)| quote!((#f, &[#(#vs),*])));
                 listens.push(quote!(::graph_runtime::host::Listen { at: &[#(Some(#steps)),*], kind: #kname, only: &[#(#only),*], fields: &[#(#fields),*] }));
             }
@@ -4700,6 +4939,30 @@ fn not_equal(s: &TokenStream) -> Option<TokenStream> {
     Some(quote!(#a != #b))
 }
 
+/// The run's queue in its form: each `__graph_queue(x)` the generator wrote is `next =
+/// Some(x)`, or `queue.push_back(x)` for a `VecDeque`.
+fn queue_form(ts: TokenStream, deque: bool) -> TokenStream {
+    let mut out = Vec::new();
+    let mut it = ts.into_iter().peekable();
+    while let Some(t) = it.next() {
+        match t {
+            TokenTree::Ident(i) if i == QUEUE_PUSH => {
+                if let Some(TokenTree::Group(g)) = it.next() {
+                    let inner = queue_form(g.stream(), deque);
+                    out.extend(if deque { quote!(queue.push_back(#inner)) } else { quote!(next = Some(#inner)) });
+                }
+            }
+            TokenTree::Group(g) => {
+                let mut n = Group::new(g.delimiter(), queue_form(g.stream(), deque));
+                n.set_span(g.span());
+                out.push(TokenTree::Group(n));
+            }
+            o => out.push(o),
+        }
+    }
+    out.into_iter().collect()
+}
+
 fn split_commas(ts: TokenStream) -> Vec<TokenStream> {
     let mut out = vec![TokenStream::new()];
     for t in ts {
@@ -4721,6 +4984,42 @@ fn mentions(ts: &TokenStream, name: &str) -> bool {
     })
 }
 
+/// Whether every use of `var` in `ts` is a path of fields (`var.a.b`), none of them the same
+/// as another or a part of it.
+fn disjoint_paths(ts: &TokenStream, var: &str) -> bool {
+    fn paths(ts: &TokenStream, var: &str, out: &mut Vec<Vec<String>>, ok: &mut bool) {
+        let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+        let mut n = 0;
+        while n < v.len() {
+            match &v[n] {
+                TokenTree::Ident(i) if i == var && !(n > 0 && matches!(&v[n - 1], TokenTree::Punct(p) if p.as_char() == '.')) => {
+                    let mut path = Vec::new();
+                    let mut m = n + 1;
+                    while let (Some(TokenTree::Punct(p)), Some(TokenTree::Ident(f))) = (v.get(m), v.get(m + 1)) {
+                        if p.as_char() != '.' {
+                            break;
+                        }
+                        path.push(f.to_string());
+                        m += 2;
+                    }
+                    if path.is_empty() {
+                        *ok = false;
+                    }
+                    out.push(path);
+                    n = m;
+                    continue;
+                }
+                TokenTree::Group(g) => paths(&g.stream(), var, out, ok),
+                _ => {}
+            }
+            n += 1;
+        }
+    }
+    let (mut all, mut ok) = (Vec::new(), true);
+    paths(ts, var, &mut all, &mut ok);
+    ok && all.iter().enumerate().all(|(i, a)| all.iter().skip(i + 1).all(|b| !a.starts_with(b) && !b.starts_with(a)))
+}
+
 fn count_ident(ts: &TokenStream, name: &str) -> usize {
     ts.clone().into_iter().map(|t| match t {
         TokenTree::Ident(i) => usize::from(i == name),
@@ -4732,7 +5031,9 @@ fn count_ident(ts: &TokenStream, name: &str) -> usize {
 /// Whether the event `var` (and each name a pattern binds in what it holds) is read once, so it
 /// can be moved rather than cloned.
 fn moves_once(ts: &TokenStream, var: &str) -> bool {
-    if count_ident(ts, var) > 1 {
+    // read more than once: only as fields none of which holds another (`k.key == "Enter"`,
+    // then `k.target.value` moved in), which Rust lets go apart
+    if count_ident(ts, var) > 1 && !disjoint_paths(ts, var) {
         return false;
     }
     // a name bound by a variant's pattern (`Event::Load(l)`) read more than once

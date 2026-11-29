@@ -1268,6 +1268,23 @@ impl<'c> Gen<'c> {
 
     /// An expression of type `&T` for the value of `t`, read in place where it is kept (an
     /// input, a slot, a parameter) rather than copied: for `view`, `look` and the like.
+    /// `select(x <= y, x, y)` (or `<`) on whole numbers is the smaller of the two, `(x, y,
+    /// true)`, and `select(x <= y, y, x)` the larger, `(x, y, false)`. (Whole numbers only: a
+    /// float's `min` does not choose as the test does when one is NaN.)
+    fn min_max(&self, c: TermId, a: TermId, b: TermId, r: &Repr) -> Option<(TermId, TermId, bool)> {
+        let (Repr::Int(_), Term::Prim(Op::Le | Op::Lt, v)) = (r, &self.cx.terms[c as usize]) else { return None };
+        let [x, y] = v.as_slice() else { return None };
+        // (the same term, or one written the same: a constant met twice)
+        let same = |p: TermId, q: TermId| p == q || self.cx.terms[p as usize] == self.cx.terms[q as usize];
+        if same(a, *x) && same(b, *y) {
+            Some((*x, *y, true))
+        } else if same(a, *y) && same(b, *x) {
+            Some((*x, *y, false))
+        } else {
+            None
+        }
+    }
+
     fn expr_ref(&mut self, t: TermId, cx: &Ctx) -> G<TokenStream> {
         if let Some((_, e)) = self.locals.ref_subst.iter().rev().find(|(x, _)| *x == t) {
             return Ok(e.clone());
@@ -1750,6 +1767,13 @@ impl<'c> Gen<'c> {
                 let xe = self.expr(x, cx, false)?;
                 Ok(quote!(matches!(#xe, #(#pats)|*)))
             }
+            // the smaller or the larger of two whole numbers (a part's end cut at the list's
+            // end, `select(a <= len, a, len)`): `a.min(len)`, `a.max(b)`, as Rust writes them
+            Term::Select(c, a, b) if self.min_max(c, a, b, &r).is_some() => {
+                let (x, y, m) = self.min_max(c, a, b, &r).unwrap();
+                let (xe, ye) = (self.expr_as(x, &r, cx)?, self.expr_as(y, &r, cx)?);
+                Ok(if m { quote!(#xe.min(#ye)) } else { quote!(#xe.max(#ye)) })
+            }
             Term::Select(c, a, b) if self.int_range(c).is_some() => {
                 let (x, _) = self.int_range(c).unwrap();
                 let xr = self.repr(x)?;
@@ -2170,15 +2194,20 @@ impl<'c> Gen<'c> {
                         _ => return bug("quot on floats"),
                     });
                 }
-                if op == Op::Div {
+                // a quotient the evaluator knows is whole (`(len - len % n) / n`, a whole number
+                // of `n`s divided by `n`) is integer division, which is then exact; any other
+                // exact quotient of whole numbers is a fraction, kept by a ratio (above)
+                if op == Op::Div && !matches!(r, Repr::Int(_)) {
                     return bug("exact division at run time");
                 }
+                // (by a known number above 0 the quotient is no larger than what is divided)
+                let by_positive = matches!(&self.cx.terms[a[1] as usize], Term::Const(Value::Num(n)) if *n > Rat::from_integer(0.into()));
                 let mut cty = Self::compute_ty(&[r, &reprs[0], &reprs[1]]);
                 // a quotient can be one step beyond its operands' type (`i32::MIN / -1` is
                 // 2^31): computed one size wider; a remainder fits at its operands' type, but
                 // `MIN % -1` panics in Rust, so it is the wrapping one (whose answer, 0, is the
                 // exact one)
-                if op == Op::Quot {
+                if op == Op::Quot || (op == Op::Div && !by_positive) {
                     for rr in [&reprs[0], &reprs[1]] {
                         if let Repr::Int(t) = rr {
                             let w = match t.compute() {
@@ -2198,6 +2227,8 @@ impl<'c> Gen<'c> {
                     Op::Sub => quote!((#x - #y)),
                     Op::Mul => quote!((#x * #y)),
                     Op::Quot => quote!((#x).wrapping_div(#y)),
+                    Op::Div if by_positive => quote!((#x / #y)),
+                    Op::Div => quote!((#x).wrapping_div(#y)),
                     // by a known number other than -1 (and 0, which the compiler has refused),
                         // Rust's own `%` is exact and cannot overflow
                     Op::Rem

@@ -19,9 +19,6 @@ mod events_monitor;
 #[path = "targets/events_order.rs"]
 mod events_order;
 
-#[path = "targets/events_rally.rs"]
-mod events_rally;
-
 #[path = "targets/events_mirror.rs"]
 mod events_mirror;
 
@@ -86,6 +83,9 @@ mod tagged;
 
 #[path = "targets/ordered_map.rs"]
 mod ordered_map;
+
+#[path = "targets/slices.rs"]
+mod slices;
 
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]
@@ -280,12 +280,6 @@ mod trip;
 #[path = "targets/events_todomvc.rs"]
 mod events_todomvc;
 
-#[path = "targets/events_board.rs"]
-mod events_board;
-
-#[path = "targets/events_watching.rs"]
-mod events_watching;
-
 // ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `EventMapping`,
 // `Recurrence`, `EventOnChange`, the keep policy): `targets/events/`, README "Targets for the new
 // design". They replace the `events_*` targets above that are marked so there.
@@ -340,3 +334,15 @@ mod ev_elements;
 
 #[path = "targets/events/readout.rs"]
 mod ev_readout;
+
+#[path = "targets/events/rally.rs"]
+mod ev_rally;
+
+#[path = "targets/events/board.rs"]
+mod ev_board;
+
+#[path = "targets/events/nested.rs"]
+mod ev_nested;
+
+#[path = "targets/events/watching.rs"]
+mod ev_watching;
