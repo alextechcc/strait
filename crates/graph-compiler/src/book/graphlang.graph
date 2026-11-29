@@ -2284,6 +2284,199 @@ operators: {
     ],
 };
 
+// ======================================================================== the program's text
+
+// What was written and where (DESIGN_TYPES §6, §7): a file's text as data, each node of the
+// tree a value of the form of its kind, as the parser reads it. `5 + 5` and `10` are one value
+// and two texts; this is the texts. The forms are what a parser written in the language will
+// make and what the passes after it read; today the Rust parser's tree is converted to them
+// (`graph_syntax::book::data`), and a test checks the two agree on every program of the
+// repository and every block of the book.
+//
+// - Each form has its own `id`, so the kinds are `[a.id for a in SyntaxExpr.any_of]` and a
+//   `match` tells them apart by containment.
+// - Places are counted from their statement's `at` (decided D): an edit to one statement
+//   leaves the others equal values. `place_from` gives the place counted as `at` is.
+// - Sized sets throughout (`UInt32`), never `Nat`, so the parser compiled to Rust holds `u32`.
+// - `SyntaxFile`'s `program` is the program the text means: the one piece the compiler provides here
+//   (`program_of`).
+
+// The forms are written at the top of the library, each spelt `Syntax` and its name
+// (`SyntaxOp`), not gathered as the fields of one struct `syntax`: today the evaluator works
+// out a set that mentions itself, and a union of structs told apart by their `id`s, only for
+// names defined outside every struct, and a field that holds a union of structs is read as one
+// struct of their fields (TODO.md, "Programs as data").
+
+/// A place in a text: its line and its column, each counted from 1, the column in chars
+/// (Unicode scalar values, as Rust's `chars`). Inside a statement a place is counted from
+/// the statement's `at`: `line` is how many lines after it, and on its line (`line` 0)
+/// `col` is how many chars after it; on a later line `col` is the column itself
+/// (`pos_from` counts it as `at` is).
+SyntaxPos: { line: UInt32, col: UInt32 };
+/// The text from `lo` up to `hi`, not including `hi`.
+SyntaxPlace: Span: { lo: SyntaxPos, hi: SyntaxPos };
+/// A position `pos` counted from `at`, counted as `at` is: in the file, for the `at` of a
+/// statement at the top of a file.
+///
+/// ```
+/// (pos_from: { pos: SyntaxPos: { line: 0, col: 4 }, at: SyntaxPos: { line: 3, col: 5 } }).value
+/// (pos_from: { pos: SyntaxPos: { line: 2, col: 4 }, at: SyntaxPos: { line: 3, col: 5 } }).value
+/// ```
+pos_from: { pos: SyntaxPos, at: SyntaxPos, value: SyntaxPos: {
+    line: at.line + pos.line,
+    col: match pos.line { 0 => at.col + pos.col, _ => pos.col },
+} };
+/// A place counted from `at`, counted as `at` is (`pos_from` of each end): where a node of a
+/// statement is in the file, given the statement's `at`.
+place_from: { place: SyntaxPlace, at: SyntaxPos, value: SyntaxPlace: {
+    lo: (pos_from: { pos: place.lo, at }).value,
+    hi: (pos_from: { pos: place.hi, at }).value,
+} };
+
+// ---- the statements of a file
+
+/// `left: right;`, or the same in braces. `at` is where it starts, counted as the places
+/// of what holds it are (in the file, at the top of a file); every place in it is counted
+/// from `at`. `left` is a pattern, or any other expression, a condition (`lo <= hi: true`).
+/// `doc` is its `///` lines.
+SyntaxStatement: { id, at: SyntaxPos, left: SyntaxPattern, right: SyntaxExpr, doc: Str | None,
+                   place: SyntaxPlace };
+/// `include "a.graph";`, `include ["a.graph", "b.graph"] as m;`.
+SyntaxInclusion: { id, at: SyntaxPos, files: [SyntaxQuoted; _], as_name: SyntaxName | None,
+                   place: SyntaxPlace };
+/// The Rust path or type after `=` in an `extern`, as written.
+SyntaxRustPath: { id, text: Str, place: SyntaxPlace };
+/// `extern Name = rust::Path;`, `extern Name;`.
+SyntaxExternType: { id, at: SyntaxPos, name: SyntaxName, path: SyntaxRustPath | None,
+                    place: SyntaxPlace };
+/// `extern name: fn (A, B) => C = rust::path;`.
+SyntaxExternRustFn: { id, at: SyntaxPos, name: SyntaxName, inputs: [SyntaxExpr; _], output: SyntaxExpr,
+                      path: SyntaxRustPath | None, place: SyntaxPlace };
+/// What a file holds at its top.
+SyntaxItem: SyntaxStatement | SyntaxInclusion | SyntaxExternType | SyntaxExternRustFn;
+
+// ---- expressions
+
+/// A name: `x`.
+SyntaxName: { id, name: Str, place: SyntaxPlace };
+/// A number written out, `-1.5`, `5km`: its digits as written and the suffix after them.
+SyntaxNumeral: { id, text: Str, suffix: SyntaxName | None, place: SyntaxPlace };
+/// A text in double quotes: the text it holds.
+SyntaxQuoted: { id, text: Str, place: SyntaxPlace };
+/// `r"[a-z]+"`: the regex as written.
+SyntaxRegex: { id, source: Str, place: SyntaxPlace };
+/// `true` or `false`.
+SyntaxTruth: { id, holds: Bool, place: SyntaxPlace };
+/// `^name`, `^^name`: `up` is how many `^` are written.
+SyntaxOuter: { id, name: SyntaxName, up: UInt32, place: SyntaxPlace };
+/// `_`: anything.
+SyntaxAnything: { id, place: SyntaxPlace };
+/// `never`: nothing.
+SyntaxNothing: { id, place: SyntaxPlace };
+/// `id`, shown by the name of the outermost statement it is in (`shown`) and the field of
+/// that statement it is in (`field`), when there are ones.
+SyntaxIdentity: { id, shown: Str | None, field: Str | None, place: SyntaxPlace };
+/// `.x` on its own: a field's name as a value.
+SyntaxFieldName: { id, name: SyntaxName, place: SyntaxPlace };
+/// `base.name`.
+SyntaxField: { id, base: SyntaxExpr, name: SyntaxName, place: SyntaxPlace };
+/// `base[index]`.
+SyntaxIndex: { id, base: SyntaxExpr, index: SyntaxExpr, place: SyntaxPlace };
+/// `base[from..to]`, `base[..to]`, `base[from..]`.
+SyntaxSlice: { id, base: SyntaxExpr, from: SyntaxExpr | None, to: SyntaxExpr | None,
+               place: SyntaxPlace };
+/// `from..to`, `from..` (`a..=b` is read as the range to the number after `b`).
+SyntaxRange: { id, from: SyntaxExpr, to: SyntaxExpr | None, place: SyntaxPlace };
+/// An operator written before a value, as `operators.prefix` has it: `not x`, `-x`, a
+/// bound (`> 0`, `== a`) or `in xs`.
+SyntaxPrefixed: { id, op: Str, operand: SyntaxExpr, place: SyntaxPlace };
+/// A test with its subject left out (`% 2 == 0`, `.len <= 80`): `test` with `Subject`
+/// where the value goes.
+SyntaxSection: { id, test: SyntaxExpr, place: SyntaxPlace };
+/// Where the value goes in a `Section`.
+SyntaxSubject: { id, place: SyntaxPlace };
+/// `value is pattern`.
+SyntaxPatternTest: { id, value: SyntaxExpr, pattern: SyntaxPattern, place: SyntaxPlace };
+/// `left op right`, as `operators.binary` has it; `op_place` is where the operator is.
+SyntaxOp: { id, op: Str, left: SyntaxExpr, right: SyntaxExpr, op_place: SyntaxPlace,
+            place: SyntaxPlace };
+/// `[a, b, ..rest]`, `[a, ..xs, b]`: the members written and the lists spread in turn.
+SyntaxList: { id, items: [SyntaxExpr | SyntaxSpread; _], place: SyntaxPlace };
+/// `..xs` among the members of a list: the members of `of`, in turn.
+SyntaxSpread: { id, of: SyntaxPattern };
+/// `[group; count]`.
+SyntaxRepeated: { id, group: SyntaxExpr, count: SyntaxExpr, place: SyntaxPlace };
+/// `{ … }`: statements and copies, in the order written.
+SyntaxBraces: { id, entries: [SyntaxStatement | SyntaxCopy; _], place: SyntaxPlace };
+/// `..from` in braces.
+SyntaxCopy: { id, from: SyntaxExpr, place: SyntaxPlace };
+/// `[body for …]`, or `{ body for … }` in braces (`braces`).
+SyntaxWalk: { id, body: SyntaxExpr, braces: Bool, clauses: [SyntaxClause; _], place: SyntaxPlace };
+/// `pattern in list`, one part of a walk. `k: v in s` has `fields`, and the pattern
+/// `[k, v]`; over a list the same text is the member narrowed, `member`.
+SyntaxClause: { id, pattern: SyntaxPattern, list: SyntaxExpr, fields: Bool, member: SyntaxPattern | None,
+                place: SyntaxPlace };
+/// `match subject { arms }`.
+SyntaxMatch: { id, subject: SyntaxExpr, arms: [SyntaxArm; _], place: SyntaxPlace };
+/// `pattern => result`.
+SyntaxArm: { id, pattern: SyntaxPattern, result: SyntaxExpr, place: SyntaxPlace };
+/// Text that could not be read as an expression: a parser that goes on after an error
+/// keeps it so (never made by the parser of today, which stops at its first error).
+SyntaxUnparsed: { id, text: Str, place: SyntaxPlace };
+/// An expression: one of the forms above, in the order of the parser's tree.
+///
+/// ```
+/// [a.id for a in SyntaxExpr.any_of].len
+/// ```
+SyntaxExpr: SyntaxName | SyntaxNumeral | SyntaxQuoted | SyntaxRegex | SyntaxTruth | SyntaxOuter
+    | SyntaxAnything | SyntaxNothing | SyntaxIdentity | SyntaxFieldName | SyntaxField | SyntaxIndex
+    | SyntaxSlice | SyntaxRange | SyntaxPrefixed | SyntaxSection | SyntaxSubject | SyntaxPatternTest
+    | SyntaxOp | SyntaxList | SyntaxRepeated | SyntaxBraces | SyntaxWalk | SyntaxMatch | SyntaxUnparsed;
+
+// ---- patterns: a name names the value, `_` fits anything, any other expression is a
+// test (the set it writes)
+
+/// `p: set`.
+SyntaxNarrowed: { id, pattern: SyntaxPattern, set: SyntaxExpr, place: SyntaxPlace };
+/// `[p, q]`, `[p, ..more]`, `[first, ..middle, last]`.
+SyntaxListPattern: { id, items: [SyntaxPattern | SyntaxSpread; _], place: SyntaxPlace };
+/// `{ x: p, y }`.
+SyntaxStructPattern: { id, fields: [SyntaxFieldPattern; _], place: SyntaxPlace };
+/// `x: p` in a struct pattern.
+SyntaxFieldPattern: { id, field: SyntaxName, pattern: SyntaxPattern, place: SyntaxPlace };
+/// A pattern: what takes a value apart, or an expression.
+SyntaxPattern: SyntaxNarrowed | SyntaxListPattern | SyntaxStructPattern | SyntaxExpr;
+
+// ---- what is said about a file
+
+/// A diagnostic that stops the program building.
+SyntaxError: id;
+/// A diagnostic the program builds with.
+SyntaxWarning: id;
+/// An edit of the text that does what a diagnostic's help says: `text` in place of the
+/// text at `place`, or before it (`insert`); `remove_comma` takes the `,` after it too.
+SyntaxFix: { id, place: SyntaxPlace, text: Str, insert: Bool, remove_comma: Bool };
+/// What a file is told: a code (`E-SYNTAX`), one sentence, the place in the file, the
+/// steps that led there, what to write instead, and the edits that do it.
+SyntaxDiagnostic: { id, code: Str, message: Str, place: SyntaxPlace, severity: SyntaxError | SyntaxWarning,
+                    because: [Str; _], help: Str | None, fixes: [SyntaxFix; _] };
+/// A `// silence: W-…` comment: the warnings not given for its line (none for a comment
+/// on a line of its own, `alone`); `at` is the last token of the line.
+SyntaxSilence: { id, ids: [Str; _], line: UInt32, at: SyntaxPlace, alone: Bool };
+
+/// A file's text as data: its path, its `//!` lines, its statements (each node a value of
+/// the form of its kind, `SyntaxOp`, `SyntaxName`, …, with the place it was read from), its
+/// `// silence:` comments, and what it is told (`errors`). `program` is the program the text means, as `include
+/// "f.graph" as m` makes it: a struct with a field for each name the file defines.
+SyntaxFile: { id, path: Str, doc: Str | None, statements: [SyntaxItem; _], silences: [SyntaxSilence; _],
+              errors: [SyntaxDiagnostic; _], program: (program_of: { path, statements }).value };
+
+/// The program a file's statements mean (`SyntaxFile`'s `program`): the struct `include
+/// "f.graph" as m` makes of them, worked out as the compiler works out any file, in a scope
+/// of its own that sees the library. The one piece the compiler provides here (DESIGN_TYPES
+/// §6): it is what the language means by a text, so it cannot be written in it.
+program_of: { path: Str, statements: List, value: _ };
+
 // ======================================================================== the program
 //
 // Every program is this file with the program in the middle (DESIGN_OPTIMIZER.md): the

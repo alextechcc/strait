@@ -624,6 +624,62 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   `graph-web inspect::a_running_event_program_now` runs on `ev-thermostat` (07), with
   `SetTarget` and `Reading`, now that 07's static check passes.
 
+## Programs as data: what is left (branch `syntax-data`, 2026-11-28)
+
+- **A field holding a union of structs is read as one struct of their fields** (evaluator).
+  `A: { id, x: Int }; B: { id, x: Int }; U: A | B; m: { F: U };` gives `m.F.any_of` "no field
+  `any_of`; its fields are `id`, `x`", and `(m.F: A: { x: 1 }).x` has no value (`id` empty: B's
+  alternative is kept). The same for a union of fields written in one struct (`m: { A: …, B: …,
+  U: A | B }`: `m.U: a` keeps both alternatives, and with a mention of itself through `m` it
+  runs out of memory). So the syntax forms are top-level (`SyntaxOp`), not gathered as
+  `syntax.Op`; once a field holding a union reads as that union, gather them (DESIGN_TYPES §6).
+- **A bare `id` in a field's braces is each value's own** (`m: { A: { id } }; (m.A: { x: 1 }).id`
+  is the value's, not `m → A`'s): a kind written in a struct has no id of its own to tell its
+  values by. Decide whether that is the meaning (the book's Identity page says "the thing at
+  that field") or a kind needs a way to say its id.
+- **`include` as reading a file, parsing it and taking `.program`:** needs a value of the
+  language for a file's text read while compiling (the host's `Files` policy), and `parse`
+  written in the language (`parse.graph`, ROADMAP §5).
+- **`.program` of a file with `include` or `extern` items** (unsupported now), and of
+  statements that arrive while the program runs (links the evaluator: pay for what you use).
+- **`.program`'s messages** point at the places the data says, in a text of its own (spans
+  made from a text with a token at each place): an error inside such a program cannot quote
+  its text. Give `program_of` the file's text when the data was made from one.
+- **`include "f.graph" as m` with a pattern naming `m` in the file** (`match x { m => … }`)
+  reads the including struct's name: `E-PATTERN-NEVER` "`m` here is read: it is this file's
+  `m`" (found with the tour's `06_match.graph`; the tests name the include `included_`).
+
+## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
+
+Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's `str`
+(decided E, `texts.rs`), tail steps as a loop (`tail_chain`), regex prefixes stepped on one
+automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
+
+- **Lexing 60,000 chars is seconds, not well under one.** What is left is the evaluator's own
+  cost a struct: each `(longest: { … })` and each `(join: { … })` is a struct made, keyed for
+  its twins, needed (every field worked out once more under `choosing`), its `:` checked
+  (`check_refine`), each given field met with what the definition says. About 40 structs and
+  1,200 steps a token, 8 µs a struct. Candidates, measured one at a time: memo keys as
+  interned names, not `String`s (`memo_key` makes one each field); `fields()` without a
+  `BTreeSet`; no twin key for a struct given a view made just now (it can never be met again);
+  the `choosing` pass skipped for a struct whose fields are all values already.
+- **The lexer as §7 writes it** waits on OPEN_QUESTIONS 127 (how the walk asks that no text
+  beginning with the prefix is in a kind; `lex.graph` writes the begun sets by hand) and 1
+  (`longest_in: { set: k }` holds a set only under its answer).
+- **Tail steps in other ways to read**: the loop is used only in the plain way of working out
+  known values (`tail_mode`): not inside a choice made as the program runs, while only sets
+  are asked, lowered for Rust, for tooling or for the event runtime. A long `history` walk on
+  events still goes a Rust frame a step.
+- **"Not known" in the compiler**: the evaluator's messages are reworded in terms of sets
+  (branch `text-speed`, after the rename pass); what still says it is comments, the
+  `Look::NotKnown` variant (`data.rs`, read by graph-html and the tests) and a few test
+  comments.
+- **A struct kept for its twins holds its whole chain**: a chain of 100,000 structs keyed by
+  numbers (`C: { n, acc, value: … (C: { n: ^n - 1, … }).value }`) keeps all of them, about
+  5 KB each, for the twins table (a key of numbers is kept, `Held::Kept`). Dropping the
+  evaluator then went 100,000 frames deep (fixed: the twins table is emptied before the
+  structs are let go, newest first).
+
 ## Types as data, part 2: what is left (branch `types-2`, 2026-11-28)
 
 - **The sized sets as `Int: Within: { lo, hi }`** (DESIGN_TYPES §3). Restated so, every

@@ -557,6 +557,26 @@ impl Ev {
 
     fn meet_inner(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
+        // what is met most, decided at once: a number in a range of numbers it is in (`n: Nat`
+        // given 5), and the chars of a text in a set of lists of texts (`cs: [Str; _]`); what
+        // is not in it goes the long way, which says why
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if let (Val(Value::Num(n)), Ty(d)) = (x, y) {
+                if let crate::value::Desc::Range { lo, hi, whole } = &**d {
+                    let inside = lo.as_ref().is_none_or(|l| n >= l)
+                        && hi.as_ref().is_none_or(|h| n <= h)
+                        && (!*whole || n.is_integer());
+                    if inside && self.export_read_of(x).is_none() {
+                        return Ok(x.clone());
+                    }
+                }
+            }
+            if let (Some(_), ListSet(_)) = (super::texts::as_chars(x), y) {
+                if self.fits_list_forms(x, y, span)? == Some(Fit::Yes) {
+                    return Ok(x.clone());
+                }
+            }
+        }
         // a name of the file an exported struct reads (its copy, `own_copy`) with a set that
         // holds all of it: it, as it is, so that where it is read is still seen
         // (`U: { id: sel }` with `id: Str`)
@@ -1284,7 +1304,7 @@ impl Ev {
             (Struct(_) | List(_), Ty(_) | Num(_)) => Ok(Fit::No),
             (Struct(_), List(_)) => Ok(Fit::No),
             (Struct(_) | List(_), Res(..) | Choice(..) | Guarded(..)) => {
-                super::eval::unsupported(span, "comparing a struct with a value not known")
+                super::eval::unsupported(span, "comparing a struct with a set of many values")
             }
             // the subject is a set of many values
             (a, b) => {
@@ -1634,7 +1654,7 @@ impl Ev {
                                     acc.push(v);
                                 }
                             } else if let ast::Left::Pattern(p) = &st.left {
-                                if p.names().iter().any(|n| n.name == f) {
+                                if p.makes(f) {
                                     let v = self.pattern_piece(st, f, &env2, false)?;
                                     acc.push(v);
                                 }
@@ -2373,6 +2393,8 @@ pub fn question_key(v: &V) -> Option<String> {
 /// such a list, or a choice made as the program runs between such lists.
 fn ends_written(v: &V) -> bool {
     match v {
+        // the chars of a text end where the text does
+        V::Gen(g, _) if matches!(g.kind, GenKind::Chars(_)) => true,
         V::List(l) => match &l.tail {
             None => true,
             Some(t) => ends_written(t),

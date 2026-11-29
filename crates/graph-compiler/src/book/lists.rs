@@ -126,7 +126,7 @@ impl Ev {
                 self.empty_needed::<()>(span, "this list has no value: its set is empty")?;
                 Ok(None)
             }
-            _ => unsupported(span, "a member of a list not known when compiling"),
+            _ => unsupported(span, "a member of a list that is a set of many lists"),
         }
     }
 
@@ -172,6 +172,7 @@ impl Ev {
                 }
             },
             GenKind::Count { to, .. } => Ok(Some(to.is_some())),
+            GenKind::Chars(_) => Ok(Some(true)),
             GenKind::For { f, source, .. } => {
                 // a length that needs itself is no whole number: the list does not end
                 if g.busy.get() {
@@ -222,6 +223,7 @@ impl Ev {
                         }
                     };
                 }
+                GenKind::Chars(c) => return Ok(c.char_at(k).map(super::texts::char_text)),
                 GenKind::Count { from, to } => {
                     let x = from.clone() + rat(k as i64);
                     if to.as_ref().is_some_and(|t| &x >= t) {
@@ -325,6 +327,9 @@ impl Ev {
                 None => err("E-NO-FIELD", span, "the empty list has no `rest`"),
             },
             "len" => self.list_len(&V::Gen(g.clone(), off), span),
+            // a list's `eq` and `cmp`, read by name (`opfields.rs`), as for a list kept as
+            // members
+            "eq" | "cmp" => self.provided_op_field(&V::Gen(g.clone(), off), name, span),
             _ => match self.library_list_field(&V::Gen(g.clone(), off), name, span)? {
                 Some(v) => Ok(v),
                 None => err(
@@ -374,6 +379,7 @@ impl Ev {
                 Ok(l.items.len() + more)
             }
             V::Gen(g, off) => match &g.kind {
+                GenKind::Chars(c) => Ok(c.end.saturating_sub(*off)),
                 GenKind::Count { from, to: Some(to) } => {
                     let n = (to.clone() - from.clone()).max(rat(0));
                     let n = num_traits::ToPrimitive::to_usize(&n.to_integer()).unwrap_or(usize::MAX);
@@ -510,7 +516,7 @@ impl Ev {
         let Some(items) = self.list_items(&b, span)? else {
             return unsupported(
                 span,
-                "a position not known when compiling, in a list whose length is not known",
+                "a position that is a set of many positions, in a list whose length is a set of many lengths",
             );
         };
         let n = items.len() as i64;
@@ -578,11 +584,11 @@ impl Ev {
             // (where an end is not a whole number from 0 on the part has no value, as for an
             // end known when compiling; a part that may have none is not built)
             if !ev.cx.whole(x, true) {
-                return unsupported(span, "a part of a list at an end not known to be a whole number");
+                return unsupported(span, "a part of a list at an end whose set holds more than whole numbers");
             }
             let from_0 = ev.cx.term(Term::Prim(Op::Le, vec![zero, x]), d.clone());
             if ev.prove_in_arm(from_0) != V3::Yes {
-                return unsupported(span, "a part of a list at an end not known to be 0 or more");
+                return unsupported(span, "a part of a list at an end whose set holds numbers below 0");
             }
             let within = ev.cx.term(Term::Prim(Op::Le, vec![x, len]), d.clone());
             // (a whole number below `len + 1` is at most `len`)
@@ -625,6 +631,21 @@ impl Ev {
             Some(z) => Some(self.need(z, span)?),
             None => None,
         };
+        // a part of a view of a text's chars at known positions: a view of the same text
+        // (`texts.rs`)
+        if let Some((c, off)) = super::texts::as_chars(&b) {
+            let a = match &from {
+                Some(f) => self.known_position(f, span)?,
+                None => Some(0),
+            };
+            let z = match &to {
+                Some(t) => self.known_position(t, span)?.map(Some),
+                None => Some(None),
+            };
+            if let (Some(a), Some(z)) = (a, z) {
+                return Ok(super::texts::chars_part(c, off, a, z));
+            }
+        }
         // an end worked out as the program runs, of a list that arrives: the part as it runs
         let runs = |v: &Option<V>| matches!(v, Some(x) if !matches!(x, V::Val(_)));
         if runs(&from) || runs(&to) {
@@ -638,7 +659,7 @@ impl Ev {
                 None => {
                     return unsupported(
                         span,
-                        "a part of a list at positions not known when compiling",
+                        "a part of a list at positions that are sets of many positions",
                     );
                 }
             },
@@ -697,7 +718,7 @@ impl Ev {
         let Some(z) = self.known_position(&to, span)? else {
             return unsupported(
                 span,
-                "a part of a list at positions not known when compiling",
+                "a part of a list at positions that are sets of many positions",
             );
         };
         let mut items = Vec::new();
@@ -710,7 +731,7 @@ impl Ev {
                     if let Some(part) = self.part_as_it_runs(&b_len_of, from.as_ref(), to.as_ref(), span)? {
                         return Ok(part);
                     }
-                    return unsupported(span, "a part of a list whose length is not known when compiling");
+                    return unsupported(span, "a part of a list whose length is a set of many lengths");
                 }
                 // past the end: the positions there are
                 None => break,
@@ -811,7 +832,7 @@ impl Ev {
             _ => {
                 return unsupported(
                     span,
-                    "a range whose end is not known to be a whole number with an upper bound",
+                    "a range whose end is in no set of whole numbers with an upper bound",
                 )
             }
         };
@@ -941,7 +962,7 @@ impl Ev {
                     None => {
                         return unsupported(
                             span,
-                            "listing a set whose members are not known when compiling to be the same or not",
+                            "listing a set whose members are sets that may or may not be the same",
                         )
                     }
                 }
@@ -1037,6 +1058,19 @@ impl Ev {
     /// a set of lists made by `for` from a set, a struct set (the list seen as its struct),
     /// or a list shape when the value is worked out a member at a time. `None` otherwise.
     pub fn fits_list_forms(&mut self, v: &V, s: &V, span: Span) -> R<Option<Fit>> {
+        // the chars of a text in a set of lists of any length whose members may be any text
+        // (`[Str; _]`): every member is a one-char text, so it is in it, without a member
+        // looked at (`texts.rs`)
+        if let (Some(_), V::ListSet(ls)) = (super::texts::as_chars(v), s) {
+            let member_any = match &ls.member {
+                V::Any => true,
+                V::Ty(d) => matches!(**d, crate::value::Desc::Str | crate::value::Desc::Any),
+                _ => false,
+            };
+            if member_any && (matches!(ls.source, V::Any) || self.every_list(&ls.source)?.is_some()) {
+                return Ok(Some(Fit::Yes));
+            }
+        }
         if let Some(f) = self.fits_seq(v, s, span)? {
             return Ok(Some(f));
         }
@@ -1263,7 +1297,7 @@ impl Ev {
     /// what it walks at the same position.
     pub fn endless_at(&mut self, v: &V, i: V, span: Span) -> R<V> {
         let V::Gen(g, off) = v else {
-            return unsupported(span, "a position not known when compiling, in this list");
+            return unsupported(span, "a position that is a set of many positions, in this list");
         };
         let i = if *off == 0 {
             i
@@ -1282,12 +1316,12 @@ impl Ev {
                 let mut out = members_only(out, span)?;
                 match out.pop() {
                     Some(m) if out.is_empty() => Ok(m),
-                    _ => unsupported(span, "a position not known when compiling, in this list"),
+                    _ => unsupported(span, "a position that is a set of many positions, in this list"),
                 }
             }
             _ => unsupported(
                 span,
-                "a position not known when compiling, in a list with no end made this way",
+                "a position that is a set of many positions, in a list with no end made this way",
             ),
         }
     }
@@ -1296,7 +1330,7 @@ impl Ev {
     /// list worked out as the program runs (a range's members, then each `for` over them).
     pub fn endless_prefix(&mut self, v: &V, k: V, span: Span) -> R<V> {
         let V::Gen(g, off) = v else {
-            return unsupported(span, "a part of this list at positions not known when compiling");
+            return unsupported(span, "a part of this list at positions that are sets of many positions");
         };
         match &g.kind {
             GenKind::Count { from, .. } => {
@@ -1313,7 +1347,7 @@ impl Ev {
                 };
                 let src = self.endless_prefix(&source, k, span)?;
                 let V::Res(t, set) = &src else {
-                    return unsupported(span, "a part of this list at positions not known when compiling");
+                    return unsupported(span, "a part of this list at positions that are sets of many positions");
                 };
                 let member = self.res_member_set(set).unwrap_or(V::Any);
                 let r = self.for_residual(f.get(), &env, *t, member, None, span)?;
@@ -1325,7 +1359,7 @@ impl Ev {
             }
             _ => unsupported(
                 span,
-                "a part at positions not known when compiling, of a list with no end made this way",
+                "a part at positions that are sets of many positions, of a list with no end made this way",
             ),
         }
     }

@@ -171,3 +171,9 @@ What Rust does not see is left out of the Rust items.
   (a number, an `Excluded`, `None`, as the prelude's `Within`): written in a program, its own
   definition is checked with its sides as sets, and reading `.at` of an end chosen from
   several of them is not built there. The prelude's `Within` is not checked so.
+- **The program's text as data, gathered and read** ([The program's text as
+  data](../library/the-programs-text-as-data.md)): the forms under one name (`syntax.Op` for
+  `SyntaxOp`; a struct's field holding a union of structs is read as one struct of their fields
+  yet); `include` as reading a file, parsing it in the language and taking its `program`; the
+  `program` of a file that includes another or names a Rust item, or whose statements arrive
+  while the program runs.

@@ -3063,7 +3063,7 @@ impl Lower<'_> {
                                     PlainVal::Scalar(x.clone())
                                 }
                                 V::Val(x) if self.ev.cx.as_bool(x).is_some() => PlainVal::Scalar(x.clone()),
-                                _ => return Err(format!("its field `{f}` is a list of members that are not known numbers, texts or Bools")),
+                                _ => return Err(format!("its field `{f}` is a list of members that are not one number, text or Bool each")),
                             });
                         }
                         PlainVal::List(items)
@@ -4082,7 +4082,7 @@ impl Lower<'_> {
                 return Err(Error::new(
                     "E-UNSUPPORTED",
                     span,
-                    "not built yet: a value the evaluator leaves as a symbol (a struct that combines with itself on values not known, which needs template terms)",
+                    "not built yet: a value the evaluator leaves as a symbol (a struct that combines with itself on sets of many values, which needs template terms)",
                 ));
             }
             // (which of some structs; which of some sets of lists is a test like any other)

@@ -64,7 +64,7 @@ impl Ev {
             _ => {
                 return unsupported(
                     span,
-                    "a map from members that are not known to be `[name, value]` pairs",
+                    "a map from members whose sets hold more than `[name, value]` pairs",
                 )
             }
         };
@@ -224,7 +224,7 @@ impl Ev {
             _ => err(
                 "E-NO-FIELD",
                 span,
-                format!("a map's fields are not known: read `{name}` with `get` (section 10)"),
+                format!("a map's fields are a set of many names: read `{name}` with `get` (section 10)"),
             ),
         }
     }

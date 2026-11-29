@@ -778,7 +778,7 @@ fn a_statement_reading_a_series_waits_while_compiling() {
     let p = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
     match p.show("x") {
         Err(e) => assert_eq!(e.code, "E-MANY-VALUES", "{e}"),
-        Ok(x) => panic!("x is not known while compiling: {x}"),
+        Ok(x) => panic!("x is a set of many values while compiling: {x}"),
     }
     let (mut a, _) = app(&src);
     assert_eq!(show(&mut a, "x"), "false");

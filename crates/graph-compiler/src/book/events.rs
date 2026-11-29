@@ -1384,7 +1384,7 @@ fn list_len(ev: &mut Ev, v: &V) -> R<usize> {
     let len = ev.need(len, sp())?;
     match &len {
         V::Val(Value::Num(n)) if n.is_integer() => Ok(n.to_integer().try_into().unwrap_or(0)),
-        _ => Err(events_error("a list of events whose length is not known".into())),
+        _ => Err(events_error("a list of events whose length is a set of many lengths".into())),
     }
 }
 
@@ -1620,7 +1620,7 @@ fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
             return Err(Error::new(
                 "E-EVENTS-UNKNOWN",
                 sp(),
-                format!("an event holds a value not known yet (`{shown}`): an event is plain data"),
+                format!("an event holds a set of many values (`{shown}`): an event is plain data, one value"),
             ));
         }
     })
