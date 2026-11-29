@@ -20,12 +20,23 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 2. Events: what is left of the design (DESIGN_EVENTS.md)
 
-- [ ] The page lowered to Rust (a `BrowserPage` → `page.rs`-style code).
-- [ ] TodoMVC rows made while running (`todos.rs`).
+- [~] The page lowered to Rust (a `BrowserPage` → `page.rs`-style code): built on branch
+  `page-rust` (2f86683; targets README P1–P5): `events/watching.rs` generated, compared and
+  agreeing three ways; a page app from generated Rust served by `graph_html::serve`
+  (`crates/graph/examples/watching_page.rs`, `tests/browser/watching.mjs`, 6fcecc4). Left: a
+  keyed list of rows on a page (`page.rs`'s program: rows' `Insert`/`Remove` by key, per-row
+  parts at key paths, a row's `data-at` with its key), so `page.rs` itself is not generated
+  yet.
+- [~] Rows made while running: built on `page-rust` (4feaf77; README R1–R4): `events/todos.rs`
+  generated (a `BTreeMap<Place, Row>`, `In::TodosRows(k, RowEvent)`), agreeing three ways.
+  Left: the board's rows (`events/board.rs`: rows over a `Recurrence`'s `order`, a `Vec` in
+  that order) and TodoMVC's.
 - [x] Element handlers nested in another struct (`counter → plus`): a bare `id` in a field's
   braces is the thing at that field (book, Identity); generator, evaluator, target
   `events/nested.rs` (branch `ev-rust`, 723dd10). Left: a page whose component holds such
-  things sends a stale page to a browser that connects (TODO.md, "nested things on a page").
+  things sends a stale page to a browser that connects (TODO.md, "nested things on a page",
+  narrowed on `page-rust`). An element's field reading its holder's field (`body: f"{count}"`)
+  has its value: `page-rust`, 1a2c579.
 - [x] Nested event fields (`target.value`) in `LISTEN`: only the leaves read cross (branch
   `ev-rust`, 723dd10).
 - [ ] htmx-demo on the new route.

@@ -788,3 +788,20 @@ sender: EventHandler: { id, receive: None | Go, send: match receive { None => No
     assert_eq!(show(&mut a, "[o.n for o in sender.sent]"), "[3, 2, 1]");
     assert_eq!(show(&mut a, "sender.history[1].received.len"), "2");
 }
+
+/// A thing inside a thing whose field reads its holder's field, which reads the thing
+/// (`Counter: { plus: EventHandler: { …, body: f"{count}" }, count: plus.received.len }`):
+/// `count` has a value, and so has `body` (TODO.md, "an element's field that reads its
+/// holder's field").
+#[test]
+fn a_field_of_a_thing_inside_may_read_its_holder() {
+    let src = r#"Click: { id };
+Counter: { plus: EventHandler: { id, receive: None | Click, body: f"{count}" }, count: plus.received.len };
+counter: Counter: { id };
+"#;
+    let (mut a, _) = app(src);
+    assert_eq!(show(&mut a, "counter.count"), "0");
+    handle_into(&mut a, "counter → plus", "Click");
+    handle_into(&mut a, "counter → plus", "Click");
+    assert_eq!(show(&mut a, "[counter.count, counter.plus.body]"), "[2, \"2\"]");
+}

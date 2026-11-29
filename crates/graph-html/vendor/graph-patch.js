@@ -52,7 +52,9 @@
       for (var i = 0; i < all.length; i++) {
         var n = all[i];
         if (n.nodeType !== 1) continue;
+        // its key (`data-key`), else its address (`data-at`: an element that hears), else its id
         var own = n.getAttribute("data-key");
+        if (own == null) own = n.getAttribute("data-at");
         if (own === key || (own == null && n.id === key)) return n;
       }
       throw new Error("graph-patch: no element known by " + JSON.stringify(key));
@@ -197,12 +199,12 @@
   });
 
   // The path of `node` from `base` (the place the page is shown in), as a command's `at`
-  // names it: each step the element's key (`data-key`, else its `id`) or its place among
-  // the nodes that count.
+  // names it: each step the element's key (`data-key`, else its address `data-at`, else its
+  // `id`) or its place among the nodes that count.
   function pathOf(base, node) {
     var steps = [];
     for (var n = node; n && n !== base; n = n.parentNode) {
-      var key = n.getAttribute && (n.getAttribute("data-key") != null ? n.getAttribute("data-key") : (n.id || null));
+      var key = n.getAttribute && (n.getAttribute("data-key") != null ? n.getAttribute("data-key") : n.getAttribute("data-at") != null ? n.getAttribute("data-at") : (n.id || null));
       if (key != null) steps.unshift({ key: key });
       else steps.unshift({ place: nodes(n.parentNode).indexOf(n) });
     }
@@ -250,9 +252,9 @@
     function on(name) {
       root.addEventListener(name, function (event) {
         // an element with a handler for this event, or one that hears events (an
-        // `EventHandler`, written `hears`: the host gives the event to the nearest one around
-        // that takes it)
-        var element = event.target.closest && event.target.closest("[on" + name + "], [hears]");
+        // `EventHandler`: written with its address, `data-at`, or `hears` in a page's own
+        // text; the host gives the event to the nearest one around that takes it)
+        var element = event.target.closest && event.target.closest("[on" + name + "], [data-at], [hears]");
         if (!element || element.graphLeaving) return;
         var value = null;
         if (name === "submit") {
