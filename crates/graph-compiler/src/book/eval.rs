@@ -369,6 +369,12 @@ pub struct Ev {
     /// How many times a field was asked for while it was being worked out (a field that needs
     /// itself): `check` tells an empty field apart from one it cannot work out.
     pub field_cycles: u64,
+    /// The structs whose field was asked for while it was being worked out, newest last
+    /// (`strict.rs`: a field of a struct being checked that reads a field of the struct around
+    /// it, which is being worked out, is not decided there).
+    pub busy_hits: Vec<*const StructV>,
+    /// How many `outer_field`s are being worked out (the outermost lets `busy_hits` go).
+    pub outer_depth: usize,
     /// The fields found to need themselves (`{ n: n - 1 }`) inside a choice made as the
     /// program runs, and where: the arm is empty there, which the Rust boundary refuses.
     /// With the definition whose value was being worked out, once it is known.
@@ -605,6 +611,8 @@ impl Ev {
             top_reads: HashMap::new(),
             sym_names: HashMap::new(),
             field_cycles: 0,
+            busy_hits: Vec::new(),
+            outer_depth: 0,
             needs_itself: Vec::new(),
             expanding_sets: Vec::new(),
             call_texts: HashMap::new(),
@@ -3166,6 +3174,7 @@ impl Ev {
         // not being worked out) give it a known value, that is its value.
         if busy {
             self.field_cycles += 1;
+            self.busy_hits.push(Rc::as_ptr(sv));
             // a `for` that reads it waits until it is read, as for a name being worked out
             // (section 8: a list that reads itself by position, here a field's)
             self.busy_seen += 1;
@@ -3221,6 +3230,7 @@ impl Ev {
         // each computed field is in instead (`again`, `self_call`).
         let mentions_itself = again
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
+        let hits = self.busy_hits.len();
         sv.memo.borrow_mut().insert(mk.clone(), Slot::Busy);
         self.lenient += 1;
         for k in &keys {
@@ -3335,10 +3345,20 @@ impl Ev {
             self.place_at(&v, || format!("{} → {f}", p.name));
         }
         let key = if self.mode_tests != tests_before || self.declare > 0 { mk.clone() } else { f.to_string() };
+        // a value worked out while it read a field of another struct that was being worked
+        // out (which it then found empty) is not kept: it is worked out again once that field
+        // has its value (`strict.rs`, `outer_field`)
+        let me = Rc::as_ptr(sv);
+        let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|&p| p != me));
         {
             let mut memo = sv.memo.borrow_mut();
             memo.remove(&mk);
-            memo.insert(key.clone(), Slot::Done(v.clone()));
+            if !provisional {
+                memo.insert(key.clone(), Slot::Done(v.clone()));
+            }
+        }
+        if self.outer_depth == 0 && hits == 0 {
+            self.busy_hits.clear();
         }
         if self.arm_scopes > 0 {
             self.arm_memo.push((Rc::downgrade(sv), key));

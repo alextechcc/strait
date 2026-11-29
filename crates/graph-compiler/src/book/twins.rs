@@ -254,8 +254,10 @@ impl Ev {
                 }
             }
         }
+        // (a field that reads a field of another struct being worked out has no key yet:
+        // `outer_field`)
         for n in &fixed {
-            match self.field(sv, n, span).ok()? {
+            match self.outer_field(sv, n, span)?.ok()? {
                 V::Val(_) | V::Struct(_) => {}
                 V::List(l) if l.items.iter().all(|x| matches!(x, V::Val(_))) && l.tail.is_none() => {}
                 // (a program kept for a run of events: a field the definition gives that is a
@@ -270,7 +272,7 @@ impl Ev {
         let mut keep = Vec::new();
         *sv.key_given.borrow_mut() = given.clone();
         for (i, name) in given.into_iter().enumerate() {
-            let v = self.field(sv, &name, span).ok()?;
+            let v = self.outer_field(sv, &name, span)?.ok()?;
             values.push(self.value_key(&v, span)?);
             keep.push(v);
             parts.push(Part::Given(name, i));
