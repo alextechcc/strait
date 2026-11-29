@@ -243,7 +243,7 @@ fn defs_library_lists_the_library() {
     // a prefix after `library`
     let d = r.defs("library sp");
     let names: Vec<&str> = d.iter().map(|x| x.name.as_str()).collect();
-    assert_eq!(names, ["split", "split_from"]);
+    assert_eq!(names, ["spans", "spans_apart", "split", "split_from"]);
 }
 
 #[test]

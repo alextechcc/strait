@@ -19,7 +19,8 @@ too: `a: Int32; a: > 0;` is `a: Int32: > 0` ([Narrowing](narrowing.md)).
 When neither side says otherwise, `a | b` is a `Union`, which the prelude writes:
 
 ```graph
-Union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] } };  // the prelude, in part
+// the prelude, in part
+Union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] } };
 ```
 
 `any_of` is the union's own field, as `first`, `rest` and `len` are a list's: its
@@ -36,7 +37,7 @@ kinds:   [a.id for a in Ev.any_of];  // [OnClick, OnKey]
 count:   Ev.any_of.len;              // 2
 clicked: OnClick: { target: "panel" };
 which:   [clicked is a for a in Ev.any_of];  // [true, false]
-same:    Ev.id == Union.id;          // true
+same:    Ev.id == Union.id;                  // true
 ```
 
 So a program can list the kinds of message a union holds, and a router, a reader of JSON or
@@ -64,9 +65,9 @@ a value as `x`, and its `value` is whether the value is in the set:
 
 ```graph
 Even: { has: { x: Rational, value: x % 2 == 0 } };
-a:    4 is Even;   // true
-b:    3 is Even;   // false
-n:    4: Even;     // 4
+a:    4 is Even;  // true
+b:    3 is Even;  // false
+n:    4: Even;    // 4
 ```
 
 A value that is not a struct is in such a set, or narrowed by it with `:`, by its `has`. A
@@ -120,8 +121,8 @@ equal to `r`; two classes meet in one class by the Chinese remainder theorem, or
 w: Within: { lo: Excluded: { at: 0 }, hi: None };  // the numbers above 0
 c: Congruent: { m: 4, r: 1 };
 k: Congruent: { m: 6, r: 3 };
-d: c: k;                                           // Congruent: { m: 12, r: 9 }
-e: Int: Within: { lo: 0, hi: 255 };                // UInt8
+d: c: k;                             // Congruent: { m: 12, r: 9 }
+e: Int: Within: { lo: 0, hi: 255 };  // UInt8
 ```
 
 Met with a set of numbers, such a set is the numbers it holds, kept in the compiler's one form
