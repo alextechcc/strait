@@ -17,8 +17,8 @@ The HTML library of the graph language and its Rust side.
 
 The language keeps nothing between clicks: a program runs on events (book, "State: events in,
 events out"). A page is a `BrowserPage`, a thing that sends the browser the whole page at the
-start, then, after each event handed in, one command per part that changed (`SetText`,
-`SetAttribute`, `Insert`, `Remove`, `Move`, an element's `on_removed`: `FadeOut`, …).
+start, then, after each event handed in, one command per part that changed (`TextChange`,
+`AttributeChange`, `Insertion`, `Removal`, `Move`, an element's `on_removed`: `FadeOut`, …).
 
 `run::Running` is the host's side, on the evaluator's event runtime
 (`graph_compiler::book::events::App`):

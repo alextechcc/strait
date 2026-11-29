@@ -51,6 +51,7 @@ pub(crate) mod rules;
 pub(crate) mod sections;
 pub(crate) mod sets;
 pub(crate) mod setkinds;
+pub mod settings;
 pub mod silence;
 pub(crate) mod show;
 pub(crate) mod strict;
@@ -125,17 +126,7 @@ pub(crate) fn compile_parsed_checking(
     // `include` (section 12): the files' statements, in place
     let program = include::expand_in(program, dir, files)?;
 
-    // `export` (section 12) is what Rust sees: nothing of it changes what a name is
-    let program = &graph_syntax::book::Program {
-        items: program
-            .items
-            .into_iter()
-            .filter(|i| !matches!(i, graph_syntax::book::Item::Export(_)))
-            .collect(),
-        doc: program.doc,
-        silences: program.silences,
-        parts: program.parts,
-    };
+    let program = &program;
     let mut ev = Ev::new(program)?;
     ev.silences = program.silences.clone();
     ev.warnings.extend(lints::lint(&program.items));
@@ -179,7 +170,7 @@ pub(crate) fn compile_parsed_checking(
 /// An error or warning whose place is in a part of the program (`tuning.graph`, the root's
 /// `include ["main.graph", "tuning.graph"] as main;`) told where the program's own text shows
 /// it: at the program's own definition of the name its statement is about (`App` of
-/// `App.build.memoize: Memoize;`), or with no place when the program writes none. Where it is
+/// `App.build.memoize: Memoized;`), or with no place when the program writes none. Where it is
 /// written is one more step of why, naming the file.
 pub(crate) fn tell_in_part(ev: &Ev, e: &mut Error) {
     let Some(part) = ev.part_of(e.at) else { return };
@@ -241,7 +232,7 @@ fn tuning_lint(ev: &mut Ev, items: &[graph_syntax::book::Item]) {
         let ast::Item::Statement(s) = item else { continue };
         let Some(part) = ev.part_of(s.span) else { continue };
         let what = if let Some((root, fields)) = s.condition_path() {
-            // `App.build.memoize: Memoize;` narrows a setting of a name the program writes
+            // `App.build.memoize: Memoized;` narrows a setting of a name the program writes
             let program_name = ev.by_name.get(&root.name).is_some_and(|i| *i < ev.n_user);
             if program_name && is_setting(&fields[0].name) {
                 continue;
@@ -282,7 +273,7 @@ fn tuning_lint(ev: &mut Ev, items: &[graph_syntax::book::Item]) {
                 format!("`{path}` narrows {what}, which is not a setting of how the program is made: it may change what the program means"),
             )
             .with_because(format!("a tuning file is read as more of the program, so it may narrow anything; the settings, which change only how it is made, are the fields the postlude names ({names}, `postlude.properties`)"))
-            .with_help(format!("narrow a setting (`App.build.memoize: Memoize;`), move this to the program's own file, or write `// silence: W-TUNING-MEANING` at the end of the line")),
+            .with_help(format!("narrow a setting (`App.build.memoize: Memoized;`), move this to the program's own file, or write `// silence: W-TUNING-MEANING` at the end of the line")),
         );
     }
 }
@@ -386,8 +377,18 @@ fn check_names(ev: &mut Ev, checked_before: bool, setup: impl FnOnce(&mut Ev) ->
             return Err(e);
         }
     }
-    // conditions written at the top of the file
+    // the names Rust sees (each one's `build.visible`, `settings.rs`): what an export holds
+    // is read by Rust, so every field of it is read
+    let visible = ev.visible_names()?;
+    ev.note_exports(&visible);
+    ev.visible = visible;
+    // conditions written at the top of the file; one that says a setting (`X.build.…: v`)
+    // says how `X` is made, not what its values are: it narrowed `X` where `X` is a struct of
+    // its file, and is read as `X`'s setting where it is not (`settings.rs`)
     for (ci, c) in ev.conds.clone().into_iter().enumerate() {
+        if ev.setting_said(ci).is_some() {
+            continue;
+        }
         if let graph_syntax::book::Left::Condition(l) = &c.left {
             let file = ev.scope_envs[ev.cond_scopes[ci]].clone();
             let a = ev.eval(l, &file)?;
@@ -687,7 +688,7 @@ impl Ev {
     }
 
     /// A field given to a struct whose rule says there is no member of its name (what the
-    /// rule says of it is `never`, as `Only`'s does of every name but its own): the error
+    /// rule says of it is `never`, as `Closed`'s does of every name but its own): the error
     /// names the field where it is given, the definition of the program that holds the rule,
     /// the fields the struct may have, and the nearest of them.
     fn no_such_member_error(
@@ -807,11 +808,16 @@ impl Ev {
                 // a list written as a struct (`Cons: { … }`) is checked on its own fields;
                 // the others are the library's, read only where needed
                 let derived = self.list_derived_fields(&sv)?;
+                let handles_events = self.handles_events_pub(&sv);
                 for f in sv.fields() {
                     if derived.contains(&f) {
                         continue;
                     }
                     let x = self.field(&sv, &f, proc_macro2::Span::call_site())?;
+                    // what a thing sends is read by the runtime, which reads where it goes
+                    if handles_events && f == "send" {
+                        self.note_sent(&x);
+                    }
                     // a field holds a value, so it may not be empty (section 3). A field
                     // found empty only because it needs itself, and that has somewhere to
                     // start (`lo: Int32: <= hi`), is one the compiler cannot work out for a
@@ -942,6 +948,20 @@ impl BookProgram {
         self.request(|ev| {
             let v = ev.read_path(path)?;
             ev.show_value(&v, proc_macro2::Span::call_site())
+        })
+    }
+    /// The settings of the program's name `name` (its `build`, `settings.rs`): what its own
+    /// braces write and what the paths at the top of a file say of it, as a struct
+    /// (`{ memoize: Memoized, visible: true }`, or `{}`).
+    pub fn settings(&self, name: &str) -> Result<String, Error> {
+        self.request(|ev| {
+            let sp = proc_macro2::Span::call_site();
+            let Some(i) = ev.by_name.get(name).copied() else {
+                return eval::err("E-NAME", sp, format!("the program has no name `{name}`"));
+            };
+            let field = ev.setting_fields().first().cloned().unwrap_or_else(|| "build".to_string());
+            let v = ev.settings_of(i, &field)?;
+            ev.show_value(&v, sp)
         })
     }
     /// The library's view of the value at `path` (section 10): its data fields, breadth

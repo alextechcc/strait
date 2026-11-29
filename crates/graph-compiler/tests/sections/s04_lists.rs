@@ -234,11 +234,11 @@ fn a_large_count_is_not_written_out_between_sets() {
 // ---------------------------------------------------------------- fields of a list not known yet
 
 // `w: [UInt16; <= 8]; t: w.sum;` was E-NO-FIELD: a name that is still a set of lists (an input
-// of the web notebook) did not have the fields of a list (sections 6, 7 "Lists not known yet",
+// of the web notebook) did not have the fields of a list (sections 6, 7 "Walking a set of lists",
 // 10), while the same set given as a struct's field did. Reading a field of a set reads it of a
 // member not known yet, whatever kind of value the set holds.
 #[test]
-fn a_set_of_lists_has_the_fields_of_a_list_not_known_yet_everywhere() {
+fn a_set_of_lists_has_the_fields_of_a_list_everywhere() {
     let cases = [
         ("[UInt16; _]", &["len", "sum", "sorted", "enumerated", "pairs"][..]),
         ("[UInt16; <= 8]", &["len", "sum", "sorted", "enumerated", "pairs"][..]),
@@ -298,7 +298,7 @@ fn a_set_of_structs_or_texts_has_the_fields_of_its_members() {
 // UInt16] | [UInt16, .._]`). The list is sorted as the program runs: as long as the list,
 // and a set of lists keeps what it says of `len`.
 #[test]
-fn sorted_of_members_not_known_keeps_the_length() {
+fn sorted_of_members_in_a_set_keeps_the_length() {
     for n in [2, 3, 5] {
         let want = format!("[{}]", vec!["UInt16"; n].join(", "));
         assert_eq!(type_of(&format!("w: [UInt16; {n}];\nt: w.sorted;"), "t"), want);
@@ -323,7 +323,7 @@ fn sorted_of_members_not_known_keeps_the_length() {
 // The bounds of `sum` of a list not known come from the members' set and the set of `len`:
 // `k` members of `lo..=hi` sum to between `k * lo` and `k * hi`.
 #[test]
-fn sum_of_a_list_not_known_is_bounded_by_its_length() {
+fn sum_of_a_list_in_a_set_is_bounded_by_its_length() {
     for (set, want) in [
         ("[UInt16; <= 8]", "Int: >= 0: <= 524280"),
         ("[Int8; 3]", "Int: >= -384: <= 381"),

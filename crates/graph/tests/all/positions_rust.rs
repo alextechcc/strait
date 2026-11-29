@@ -21,7 +21,7 @@ Ends: {
 
 mod ends {
     graph::graph! {
-        export Ends: {
+        Ends: {
             ys:    [Int32; _],
             i:     Int32,
             n:     Int32 | None,
@@ -31,12 +31,14 @@ mod ends {
             at:    ys[i] ?? -1,
             or_n:  n ?? 7,
         };
+        Ends.build.visible: true;
     }
 }
 
 mod step {
     graph::graph! {
-        export P: { n: Int32, { a: Int32, b: Int32 }: match n { 0 => { a: 1, b: 2 }, _ => { a: n, b: 7 } }, c: a + b };
+        P: { n: Int32, { a: Int32, b: Int32 }: match n { 0 => { a: 1, b: 2 }, _ => { a: n, b: 7 } }, c: a + b };
+        P.build.visible: true;
     }
 }
 

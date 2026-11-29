@@ -12,7 +12,7 @@ use graph::graph_std::{FromKnown, Known, Store};
 mod scale {
     graph::graph! {
         scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
-        export scale;
+        scale.build.visible: true;
     }
 }
 
@@ -39,11 +39,11 @@ mod consts {
         big:      answer > 40;
         half:     1f64 / 2f64;
         ratio:    1 / 3;              // exact and not whole: a `const` `Ratio<i32>`
-        export answer;
-        export ratio;
-        export big;
-        export greeting;
-        export half;
+        answer.build.visible: true;
+        ratio.build.visible: true;
+        big.build.visible: true;
+        greeting.build.visible: true;
+        half.build.visible: true;
     }
 }
 
@@ -62,8 +62,8 @@ mod reading {
     graph::graph! {
         Reading: { x: Int32, y: Int32, z: Int32 };
         up:      Reading: { x: 0, y: 0, z: 1 };
-        export Reading;
-        export up;
+        Reading.build.visible: true;
+        up.build.visible: true;
     }
 }
 
@@ -83,12 +83,12 @@ mod own_store {
 
     graph::graph! {
         Reading: { x: Int32, y: Int32, z: Int32 };
-        export Reading = crate::book_rust::own_store::Reading;
+        Reading.build.rust: "crate::book_rust::own_store::Reading"; Reading.build.visible: true;
         level:   Reading: { x: 0, y: 0, z: 7 };
         tilt:    { r: Reading, total: r.x + r.y + r.z };
-        export Reading;
-        export tilt;
-        export level;
+        Reading.build.visible: true;
+        tilt.build.visible: true;
+        level.build.visible: true;
     }
 
     /// The user's own store of `Reading`: all three in one array.
@@ -138,10 +138,10 @@ mod step {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
-        export Dbl;
-        export Inc;
-        export run;
-        export Step;
+        Dbl.build.visible: true;
+        Inc.build.visible: true;
+        run.build.visible: true;
+        Step.build.visible: true;
     }
 }
 
@@ -184,11 +184,11 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
-        export run;
+        run.build.visible: true;
         "#,
     );
     assert!(!code.contains("compile_error"), "{code}");
-    // `export run;` brings the types its input needs: `Step`, `Inc` and `Dbl`
+    // `run.build.visible: true;` brings the types its input needs: `Step`, `Inc` and `Dbl`
     assert!(code.contains("pub enum Step"), "{code}");
     // `result` is a `const fn` of each alternative, and of the choice one match on which
     // alternative it is, delegating; `out` reads it
@@ -212,13 +212,13 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
 }
 
 #[test]
-fn a_struct_default_store_holds_only_given_fields_not_known() {
+fn a_struct_default_store_holds_only_given_fields_of_many_values() {
     let code = expand(
         r#"
         Inc:  { kind: "inc", x: Int32, result: x + 1 };
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
-        export Step;
+        Step.build.visible: true;
         "#,
     );
     assert!(code.contains("pub struct Inc { pub x : i32 , }"), "{code}");
@@ -233,7 +233,7 @@ fn a_struct_default_store_holds_only_given_fields_not_known() {
 mod checked {
     graph::graph! {
         positive: { n: Int32: > 0, twice: n * 2 };
-        export positive;
+        positive.build.visible: true;
     }
 }
 
@@ -250,7 +250,7 @@ fn an_input_with_a_condition_is_tested_when_given() {
 
 fn units_with(extra: &str) -> String {
     let units = book_support::units();
-    format!("{units}\n{extra}\nexport pace;")
+    format!("{units}\n{extra}\npace.build.visible: true;")
 }
 
 #[test]
@@ -306,15 +306,15 @@ mod nested {
     graph::graph! {
         trip: { leg: { km: F64, note: "by road" }, hours: F64,
                 speed: { per_hour: leg.km / hours, unit: "km/h" } };
-        export trip;
+        trip.build.visible: true;
     }
 }
 
 #[test]
-fn a_given_struct_gives_its_fields_and_a_computed_struct_its_fields_not_known() {
+fn a_given_struct_gives_its_fields_and_a_computed_struct_its_fields_of_many_values() {
     use nested::*;
     // `leg` has no store, so its given field is an input of its own; `speed` gives the one
-    // field that is not known
+    // field that is a set of many values
     let g = Trip::new(TripInputs {
         leg_km: 10.0,
         hours: 4.0,
@@ -340,7 +340,7 @@ mod clamp {
             > 127    => 127,
             _        => -128,
         } };
-        export clamp;
+        clamp.build.visible: true;
     }
 }
 
@@ -362,7 +362,7 @@ fn a_struct_that_combines_with_itself_on_values_from_rust_is_reported() {
              0 | 1   => 1,
              m: > 1 => m * (fact: { n: m - 1 }).value,
          } };
-         export fact;",
+         fact.build.visible: true;",
     );
     // exported by its own line, it is refused, saying why (no Rust item made silently)
     assert!(!code.contains("pub struct Fact "), "{code}");
@@ -391,8 +391,8 @@ mod rust_items {
         extern token_id: fn (Token) => Int32 = crate::book_rust::token_id;
         tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value };
         held: { t: Token, same: t, id: (token_id: { of: [t] }).value };
-        export held;
-        export tri;
+        held.build.visible: true;
+        tri.build.visible: true;
     }
 }
 
@@ -417,14 +417,14 @@ mod lists {
     graph::graph! {
         primes: [2, 3, 5, 7];
         Small:  [Int32; <= 4];
-        export Small = graph::graph_std::PoolVec<i32, 4>;
+        Small.build.rust: "graph::graph_std::PoolVec<i32, 4>"; Small.build.visible: true;
         stats:  { xs: [Int32; _], n: xs.len };
         table:  Small: [1, 2, 3];
         pool:   { ys: Small, m: ys.len };
-        export pool;
-        export stats;
-        export primes;
-        export table;
+        pool.build.visible: true;
+        stats.build.visible: true;
+        primes.build.visible: true;
+        table.build.visible: true;
     }
 }
 
@@ -477,7 +477,7 @@ mod clicks {
     graph::graph! {
         clicks: { got: [Int32; _], total: got.sum,
                   doubled: [c * 2 for c in got], order: got.sorted };
-        export clicks;
+        clicks.build.visible: true;
     }
 }
 
@@ -508,11 +508,11 @@ mod maybe {
         a:      { k: "a", v: 1 };
         b:      { k: "b", v: 2 };
         pick:   { which: a | b, out: which.v };
-        export maybe;
-        export Mode;
-        export pick;
-        export speedy;
-        export zero;
+        maybe.build.visible: true;
+        Mode.build.visible: true;
+        pick.build.visible: true;
+        speedy.build.visible: true;
+        zero.build.visible: true;
     }
 }
 
@@ -558,10 +558,10 @@ mod doors {
         P:       { x: Int32: > 0, y: Int32 };
         pt:      { p: P, s: p.x + p.y };
         pos:     { xs: [Int32: > 0; _], n: xs.len };
-        export warm;
-        export P;
-        export pos;
-        export pt;
+        warm.build.visible: true;
+        P.build.visible: true;
+        pos.build.visible: true;
+        pt.build.visible: true;
     }
 }
 
@@ -612,7 +612,7 @@ mod edge {
         extern evens: fn (Int32) => [Int32; _] = crate::book_rust::evens;
         extern total: fn ([Int32; _]) => Int64 = crate::book_rust::total;
         e: { n: Int32, xs: (evens: { of: [n] }).value, k: xs.len, t: (total: { of: [xs] }).value };
-        export e;
+        e.build.visible: true;
     }
 }
 
@@ -629,9 +629,9 @@ mod lists_of_more {
         Pt:     { x: Int32, y: Int32 };
         words:  { ws: [Str; _], n: ws.len, loud: [w.upper for w in ws] };
         points: { ps: [Pt; _], xs: [p.x for p in ps], n: ps.len };
-        export points;
-        export Pt;
-        export words;
+        points.build.visible: true;
+        Pt.build.visible: true;
+        words.build.visible: true;
     }
 }
 
@@ -654,7 +654,7 @@ fn lists_of_texts_and_structs_in_the_list_store() {
 mod written {
     graph::graph! {
         twice: { n: Int32, xs: [n, n * 2] };
-        export twice;
+        twice.build.visible: true;
     }
 }
 
@@ -672,10 +672,10 @@ mod choose {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         pick: { n: Int32, big: Bool, step: match big { true => Inc: { x: n }, _ => Dbl: { x: n } } };
-        export Dbl;
-        export Inc;
-        export pick;
-        export Step;
+        Dbl.build.visible: true;
+        Inc.build.visible: true;
+        pick.build.visible: true;
+        Step.build.visible: true;
     }
 }
 
@@ -722,7 +722,7 @@ mod clash {
         Low: id;
         Grade: High | Low;
         grade: { mark: Int32, value: match mark > 50 { true => High, _ => Low } };
-        export grade;
+        grade.build.visible: true;
     }
 }
 
@@ -736,7 +736,7 @@ fn a_struct_rust_runs_and_a_set_with_the_same_rust_name() {
 mod succ {
     graph::graph! {
         succ: { o: Int32 | None, value: Int64: match o { None => 0, v => v + 1 } };
-        export succ;
+        succ.build.visible: true;
     }
 }
 
@@ -755,7 +755,7 @@ mod units_in {
         km:   { dims: Dims: { m: 1, s: 0 }, scale: 1000 };
         dist: { unit: in [m, km], amount: F64, metres: amount * unit.scale.f64 };
         few:  { k: in [1, 2, 5], twice: k * 2 };
-        export dist;
+        dist.build.visible: true;
     }
 }
 
@@ -775,7 +775,7 @@ mod anon {
     graph::graph! {
         shape: { s: { kind: "sq", side: Int32, area: side * side } | { kind: "rect", w: Int32, h: Int32, area: w * h },
                  area: s.area };
-        export shape;
+        shape.build.visible: true;
     }
 }
 
@@ -795,9 +795,9 @@ mod texts {
         Person: { name: Str, age: Int32 };
         ann:    Person: { name: "Ann", age: 30 };
         greet:  { p: Person, line: (format: { text: "{} is {}", with: [p.name, p.age] }).value };
-        export greet;
-        export Person;
-        export ann;
+        greet.build.visible: true;
+        Person.build.visible: true;
+        ann.build.visible: true;
     }
 }
 
@@ -825,7 +825,7 @@ mod lib_running {
                 f: F64: match t.f64 { v: F64 => v, _ => -1f64 },
                 down: x.floor, near: x.round,
                 shown: (format: { text: "{:?} and {:?}", with: [x, t] }).value };
-        export nums;
+        nums.build.visible: true;
     }
 }
 
@@ -852,10 +852,10 @@ mod listed {
         small: in [5, 2, 3];
         check:  { c: Str, v: match c { _: vowels => true, _ => false } };
         member: { names: [Str; _], who: Str, ok: match who { _: in names => true, _ => false } };
-        export check;
-        export member;
-        export small;
-        export vowels;
+        check.build.visible: true;
+        member.build.visible: true;
+        small.build.visible: true;
+        vowels.build.visible: true;
     }
 }
 
@@ -950,8 +950,8 @@ mod maps {
     graph::graph! {
         rates: { pairs: [[Str, Int32]; _], m: { k: v for [k, v] in pairs } };
         seen:  { names: [Str; _], set: { n: None for n in names } };
-        export rates;
-        export seen;
+        rates.build.visible: true;
+        seen.build.visible: true;
     }
 }
 
@@ -994,8 +994,8 @@ mod nodes {
         s: { names: [Str; _], cls: Str,
              out: [Text: { words: n } for n in names],
              el: [Open: { kind: "p", attrs: [{ name: "class", value: cls }] }, Text: { words: cls }, Close: { kind: "p" }] };
-        export Node;
-        export s;
+        Node.build.visible: true;
+        s.build.visible: true;
     }
 }
 
@@ -1025,7 +1025,7 @@ fn structs_made_while_running_are_kept_by_their_stores() {
 mod widened {
     graph::graph! {
         s: { b: Bool, x: Str, out: match b { true => ["a", x], _ => ["b", x] } };
-        export s;
+        s.build.visible: true;
     }
 }
 
@@ -1050,9 +1050,9 @@ mod review1 {
         mix:  { a: Int32, f: F64, le: a <= f, lt: a < f, gt: f < a };
         remq: { a: Int32, b: Int32, s: match b { 0 => -99, _ => Int32: match a % b { m: Int32 => m, _ => -1 } } };
         divq: { a: Int32, b: Int32: > 0, q: (a / b).floor };
-        export c;
-        export mix;
-        export remq;
+        c.build.visible: true;
+        mix.build.visible: true;
+        remq.build.visible: true;
     }
 }
 
@@ -1169,7 +1169,7 @@ fn only_what_is_exported_is_written() {
         "{code}"
     );
     // a struct Rust runs, and the types its input needs
-    let code = expand(&format!("{src}\nexport run;"));
+    let code = expand(&format!("{src}\nrun.build.visible: true;"));
     for want in [
         "pub struct Run ",
         "pub enum Step ",
@@ -1184,27 +1184,28 @@ fn only_what_is_exported_is_written() {
         "{code}"
     );
     // a constant
-    let code = expand(&format!("{src}\nexport limit;"));
+    let code = expand(&format!("{src}\nlimit.build.visible: true;"));
     assert!(code.contains("pub const limit"), "{code}");
     assert!(!code.contains("pub struct"), "{code}");
-    // the export line is a use of the name, for go-to-definition
-    let code = expand(&format!("{src}\nexport double;"));
+    // the setting is a use of the name, for go-to-definition
+    let code = expand(&format!("{src}\ndouble.build.visible: true;"));
     let nav = &code[code.find("mod __graph_navigation").expect(&code)..];
     assert!(nav.contains("let _ = & double"), "{nav}");
 }
 
 #[test]
-fn extern_for_a_defined_name_is_export_now() {
+fn extern_for_a_defined_name_is_its_rust_setting_now() {
     let code = expand("Reading: { x: Int32 };\nextern Reading = crate::Reading;");
     assert!(
-        code.contains("E-EXPORT") && code.contains("export Reading = crate :: Reading"),
+        code.contains("E-EXPORT") && code.contains("Reading.build.rust: \\\"crate::Reading\\\""),
         "{code}"
     );
-    let code = expand("x: 1;\nexport y;");
-    assert!(
-        code.contains("E-EXPORT") && code.contains("does not define `y`"),
-        "{code}"
-    );
+    // `export` is gone: the parser says what to write
+    let code = expand("x: 1;\nexport x;");
+    assert!(code.contains("E-SYNTAX") && code.contains("x.build.visible: true;"), "{code}");
+    // a setting of a name the program does not have is a condition on a name it does not know
+    let code = expand("x: 1;\ny.build.visible: true;");
+    assert!(code.contains("compile_error") && code.contains("`y`"), "{code}");
 }
 
 // ---------------------------------------------------------------- a condition over two inputs
@@ -1216,9 +1217,9 @@ mod span {
         Span: { lo: Int32, hi: Int32, lo <= hi: true, width: hi - lo };
         Pt:    { x: Int32, y: Int32 };
         moved: { a: Int16, p: Pt: { x: a * 2, y: a + 1 }, both: p.x + p.y };
-        export Span;
-        export Pt;
-        export moved;
+        Span.build.visible: true;
+        Pt.build.visible: true;
+        moved.build.visible: true;
     }
 }
 

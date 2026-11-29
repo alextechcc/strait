@@ -206,7 +206,7 @@ fn a_pick_of_the_names_a_map_has_now_follows_the_map() {
 #[test]
 fn a_name_in_a_texts_hole_is_read() {
     let app = app();
-    let mut sid = notebook(&app, "code: Str;\nnum: Int32;\nl: f\"{code}!\";\nexport O: { s: f\"#{num}\" };\n");
+    let mut sid = notebook(&app, "code: Str;\nnum: Int32;\nl: f\"{code}!\";\nO: { s: f\"#{num}\" }; O.build.visible: true;\n");
     let f = flow(&app, &mut sid, json!([]));
     assert_eq!(input(&f, "code")["ui"]["kind"], "str");
     assert_eq!(f["exports"][0]["inputs"], json!(["num"]), "{}", f["exports"]);
@@ -216,7 +216,7 @@ fn a_name_in_a_texts_hole_is_read() {
 #[test]
 fn what_each_output_reads() {
     let app = app();
-    let program = "samples: [UInt16; <= 8];\navg: F64;\nlast: F64;\nexport Smooth: {\n    avg,\n    last,\n    p: samples.sum.f64 / samples.len.f64,\n    smooth: avg + (p - avg) * 0.25,\n    rate: p - last,\n};\n";
+    let program = "samples: [UInt16; <= 8];\navg: F64;\nlast: F64;\nSmooth: {\n    avg,\n    last,\n    p: samples.sum.f64 / samples.len.f64,\n    smooth: avg + (p - avg) * 0.25,\n    rate: p - last,\n}; Smooth.build.visible: true;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
     assert_eq!(input(&f, "samples")["ui"]["max"], 8);
@@ -238,7 +238,7 @@ fn what_each_output_reads() {
 #[test]
 fn the_flow_names_what_the_program_exports() {
     let app = app();
-    let mut sid = notebook(&app, "n: Int32;\nm: Int32;\nk: Int32;\nfoo: { a: n * 2 };\nexport Out: { m, a: foo.a, b: m - 1 };\nq: { k, twice: k * 2 };\n");
+    let mut sid = notebook(&app, "n: Int32;\nm: Int32;\nk: Int32;\nfoo: { a: n * 2 };\nOut: { m, a: foo.a, b: m - 1 }; Out.build.visible: true;\nq: { k, twice: k * 2 };\n");
     let f = flow(&app, &mut sid, json!([]));
     // its inputs: those it lists (`m`), and those its fields read (`n`, through `foo.a`)
     assert_eq!(f["exports"], json!([{ "name": "Out", "fields": ["a", "b", "m"], "inputs": ["n", "m"] }]), "{}", f["exports"]);
@@ -254,7 +254,7 @@ fn the_flow_names_what_the_program_exports() {
 fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
     let app = app();
     let mut sid = None;
-    let cells = json!([{ "id": "a", "code": "n: Int32;\nexport Out: { n, twice: n * 2, hi: \"hi\" };\n" }]).to_string();
+    let cells = json!([{ "id": "a", "code": "n: Int32;\nOut: { n, twice: n * 2, hi: \"hi\" }; Out.build.visible: true;\n" }]).to_string();
     let asks = json!([["app:Out.twice", "Out.twice"], ["app:Out.hi", "Out.hi"], ["cell", "Out.twice"], ["app:bad", "Out.twice + 1"]]).to_string();
     let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}&asks={}", enc(&cells), enc(&asks)));
     assert_eq!(r["cells"].as_array().unwrap().len(), 1, "{r}");
@@ -271,7 +271,7 @@ fn the_application_tabs_questions_are_answered_apart_from_the_cells() {
     assert_eq!(twice["output"], "42", "{twice}");
 }
 
-const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nstep.build.visible: true;\n";
 
 /// A program on events (DESIGN_EVENTS.md): a thing that handles its `Add`s, a topic Rust
 /// hands readings into, a thing that watches a value (`Changed`) and sends to a topic of the
@@ -345,7 +345,7 @@ fn a_custom_cell_says_when_its_generated_base_changed() {
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("cell", &mine)]);
     assert_eq!((r["kind"].as_str(), r["default"].as_bool(), r["base_changed"].as_bool()), (Some("custom"), Some(false), Some(false)));
     // the program exports one more struct, which the generated cell runs too
-    let more = format!("{COUNTER}twice: {{ n: Int32, m: n * 2 }};\nexport twice;\n");
+    let more = format!("{COUNTER}twice: {{ n: Int32, m: n * 2 }};\ntwice.build.visible: true;\n");
     let cells = json!([{ "id": "a", "code": more }]).to_string();
     req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
@@ -400,7 +400,7 @@ fn a_structs_own_field_has_its_sets_editor() {
 #[test]
 fn a_field_written_as_a_name_of_the_program_is_that_input() {
     let app = app();
-    let mut sid = notebook(&app, "n: Int32;\nm: Int32;\npage: { n, other: m, twice: n * 2 + other };\nexport Out: { t: page.twice };\nstep: { was: Int32, now: was + 1 };\nexport step;\n");
+    let mut sid = notebook(&app, "n: Int32;\nm: Int32;\npage: { n, other: m, twice: n * 2 + other };\nOut: { t: page.twice }; Out.build.visible: true;\nstep: { was: Int32, now: was + 1 };\nstep.build.visible: true;\n");
     let f = flow(&app, &mut sid, json!([]));
     let s = |name: &str| f["structs"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap_or_else(|| panic!("no struct {name}: {}", f["structs"])).clone();
     let out = s("Out");

@@ -1121,7 +1121,7 @@ itself, which builds nothing (question 41). `^add` is "the `add` the nearest one
 
 - **(a) Operators as fields of the values** (built, above). A type says its own operators
   in its own definition; either side may answer, so `2 * v` works through `Vec2`'s `mul`.
-  But values carry behaviour fields: walks, `data`, `by_fields` and `Only` must tell
+  But values carry behaviour fields: walks, `data`, `by_fields` and `Closed` must tell
   them from data with a hand-kept list (`notation`).
 - **(b) One program-wide union per operator** (proposed). Values hold only data; every
   meaning of `+` is in one definition a tool can list; overlap is found where it is written;
@@ -1242,31 +1242,31 @@ implementation log's commits of this date. In the order I would settle them: 49 
 what programs build, so earlier is cheaper; 50, 51, 52 and 54 are mostly sentences the book
 lacks; 55 and 56 are one model seen from two sides; 57 can wait for the first outside library.
 
-## 49. Does a struct say all of its fields, or only some, and which way does `:` narrow? (decided: open by default, closedness by `Only`, option R, 2026-11-24; `:` is directional, 2026-11-25)
+## 49. Does a struct say all of its fields, or only some, and which way does `:` narrow? (decided: open by default, closedness by `Closed`, option R, 2026-11-24; `:` is directional, 2026-11-25)
 
 **Decided (the designer): option R of the study** (`analysis/open-vs-closed.md`): "a trick
 using map comprehensions to define a `:` Only users can use". Structs stay open, as the book
 says ("A struct says what is known about its fields, and nothing about any others").
-Closedness is not part of the core: it is a prelude definition, `Only`, written with a rule
+Closedness is not part of the core: it is a prelude definition, `Closed`, written with a rule
 over names, that a struct is narrowed by to say "these fields and no others".
 
 **The final form.**
 
 ```graph
 // prelude.graph
-Only: { of: {}, names: [n for n: _ in of],
+Closed: { of: {}, names: [n for n: _ in of],
     value: of: { k: match k { in names => _, _ => never } for k in Str },
 };
 
 // a program
-Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
 p: Point: { x: 1, yy: 2 };
 ```
 
 ```text
 error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
  --> 2:19
-  = because: `Only` (prelude) says there is no member named `yy`
+  = because: `Closed` (prelude) says there is no member named `yy`
   = because: its fields are `x`, `y`
   = help: did you mean `y`?
 ```
@@ -1290,7 +1290,7 @@ kitchen: Room: { w: 3, h: 4 };                 // fine: 3 and 4 are Int32s
 hall:    Room: { w: "wide" };                  // `w` is an Int32, and "wide" is not one
 lab:     Room: { w: Int };                     // wider than what `Room` allows for `w`
 loft:    Room: { depth: 2 };                   // a field `Room` does not write
-Point:   (Only: { of: { x: Int32, y: Int32 } }).value;
+Point:   (Closed: { of: { x: Int32, y: Int32 } }).value;
 p:       Point: { x: 1, yy: 2 };               // a field a closed struct does not have
 
 Stateful: { last: Self | None };              // question 45
@@ -1310,7 +1310,7 @@ fields" (as the book said), so they would have to write `last: _` to mention it.
    is not inside `A`'s (another kind of value: `hall`; or wider: `lab`), that is an error at
    that line, naming the field, what `A` allows and what was written.
 2. **`B` may add fields `A` does not define**, because structs are open (`loft` is a `Room`
-   that also has a `depth`). If `A` is closed with `Only`, an added field is an error with
+   that also has a `depth`). If `A` is closed with `Closed`, an added field is an error with
    "did you mean" (`p`: "`Point` has no field `yy`: did you mean `y`?").
 3. **Inside `B`'s braces, `A`'s fields are names.** `last` in `Counter`'s braces is
    `Stateful`'s field, read bare, with no `last: _`. There is no `self` (question 72).
@@ -1352,7 +1352,7 @@ Two things keep their present meaning:
   order"), but a contradiction is an empty set found later, a wider set is silently ignored,
   and the braces cannot read the fields they refine.
 - **(b) `B` refines `A`, and may add fields to an open `A`** (decided). Errors at the line,
-  the braces read `A`'s fields, and opening or closing a struct (`Only`) decides whether
+  the braces read `A`'s fields, and opening or closing a struct (`Closed`) decides whether
   adding is allowed.
 - **(c) The strict one-way rule: `B` may name only `A`'s fields.** Every narrowing is then a
   closed one; `Point: { name: Str }` (section 3's "the Points that also have a name") would
@@ -1408,7 +1408,7 @@ mentioning a field of the other side (`number_type: _`) is now refused, with the
   and a field another statement's `:` brings is not a name in these braces.
 - **`..` with `:` (rule 5)** needs nothing of its own: the copied fields are pieces of the
   braces on the right, and are checked as the written ones are.
-- **`Only` (rule 2)** works as before: an added field is refused where it is given, with
+- **`Closed` (rule 2)** works as before: an added field is refused where it is given, with
   "did you mean". Its `of`/`.value` form cannot be made shorter by the direction: see
   below.
 - **The one slip that is not refused**, a misspelt field added to an open struct (`k: Room:
@@ -1441,8 +1441,8 @@ the book's `Rectangle` (`..Shape` and `number_type: _` no longer needed), the pr
 `replace`, and the tests that expected a contradiction on the right of `:` to give `never`
 (now `E-NARROW`) or a name of the left to be unseen.
 
-**Why `of` is a field of `Only`, and not `Point: Only: { x: Int32, y: Int32 }`.** The
-shorter form would have `Only` walk the value it narrows (`Only: s: { k: never for k in …
+**Why `of` is a field of `Closed`, and not `Point: Closed: { x: Int32, y: Int32 }`.** The
+shorter form would have `Closed` walk the value it narrows (`Closed: s: { k: never for k in …
 [n for n: _ in s] }`). That has a meaning, and the meaning is useless: a walk of the value
 sees the value after all narrowing (question 72), so in `p: Point: { x: 1, yy: 2 }` it
 finds `yy` among its fields, and the rule allows it. The direction of `:` does not change
@@ -1453,24 +1453,24 @@ the way every prelude struct gives an answer (`(join: { … }).text`). A shorter
 closed structs waits for question 59 and for the proposed `shape` (types as data, second
 part), which can read the fields a definition writes.
 
-**What the evaluator needed (three general changes, no rule about the name `Only`).**
+**What the evaluator needed (three general changes, no rule about the name `Closed`).**
 1. *A rule's names may be any set of texts that cannot be listed*, not only `Str` or a
    regex: `Str` or a regex narrowed by comparisons with texts (`!= "x"`) or a test with its
    subject left out. `{ k: never for k in Str: != "x": != "y" }` is a rule about every name
    but these; it was refused with `E-NOT-LIST` (`rules.rs`, `names_that_cannot_be_listed`).
-   `Only` itself does not use this: see below.
+   `Closed` itself does not use this: see below.
 2. *A rule that says a name is `never` says there is no field of that name.* Reading such a
    name is the usual `E-NO-FIELD` ("nothing says `p` has a field `zz`"), not an empty value;
-   so `==`, `repr` and `display` of a struct under `Only` behave as without it (`eval.rs`,
+   so `==`, `repr` and `display` of a struct under `Closed` behave as without it (`eval.rs`,
    `field`). A field given that such a rule refuses gets its own message, at the field, with
    the program's definition that holds the rule and the nearest allowed name (`mod.rs`,
    `no_such_member_error`).
 3. *Two struct sets are apart when one has a field the other's rule says is `never`*
    (`sets.rs`, `disjoint`): every value of a struct set has each of its fields. So `match` on
-   `Circle | Square`, each narrowed by `Only`, builds with no field that differs, and the Rust
+   `Circle | Square`, each narrowed by `Closed`, builds with no field that differs, and the Rust
    is `enum { V0(Circle), V1(Square) }` with no tag in the data.
 
-**Why `Only` uses `match k { in names => … }` and not a set of names `Str: != …`.** A set
+**Why `Closed` uses `match k { in names => … }` and not a set of names `Str: != …`.** A set
 of names worked out from a list (`except: { texts, set: match texts { [] => Str, [t, ..r] =>
 (except: { texts: r }).set: != t } }`) is a field that holds a set; read from a struct, it is
 taken as *some text in that set* (question 1), and narrowing it by `!= t` is then a value
@@ -1480,7 +1480,7 @@ If question 1 is settled so that a field may hold a set, the rule can be written
 `Str` narrowed by the names instead.
 
 **Rust.** Nothing of the rule is left: an input `p: Point` is
-`pub struct Point { pub x: i32, pub y: i32 }`, as without `Only`.
+`pub struct Point { pub x: i32, pub y: i32 }`, as without `Closed`.
 
 **Considered, not taken** (the question as it was asked, kept for the record):
 
@@ -1978,7 +1978,7 @@ others are still sets the compiler provides, now kept in the canonical form abov
 holds: which fields a struct type writes, which of them are given and which worked out, its
 conditions, whether it is closed. Today each need is met on its own:
 
-- `Only` (question 49) walks a value given as `of` to find the allowed names, because a
+- `Closed` (question 49) walks a value given as `of` to find the allowed names, because a
   walk of the value itself would see fields given later.
 - `by_fields` and `data` (prelude) compare and list "the data fields" by leaving out a
   hand-written list of behaviour names (`notation: in ["add", …, "repr", "display",
@@ -2003,14 +2003,14 @@ Counter: Stateful: { clicks: [Inc; _], count: (last.count ?? 0) + clicks.len };
 Span: { lo: Int32, hi: Int32, type: lo <= hi };
 (shape: { of: Span }).value.conditions        // [the set of `{ lo, hi }` with lo <= hi]
 
-Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
 (shape: { of: Point }).value.open              // false
 ```
 
 With it, the helpers above are written from what a definition says:
 
 ```graph
-Only:      { of: {}, names: [k for [k, _] in (shape: { of }).value.fields],
+Closed:      { of: {}, names: [k for [k, _] in (shape: { of }).value.fields],
              value: of: { k: match k { in names => _, _ => never } for k in Str } };
 // the given fields of a value `of` of the set `set`
 given:     { of: _, set: _, value: [[k, of[k]] for [k, { given: true }] in (shape: { of: set }).value.fields] };
@@ -2025,7 +2025,7 @@ by_fields: { eq: { left: _, right: _,
 - **`type` keeps its meaning**: the Bool field a struct type computes, its condition
   (question 70). `shape` lists it among `conditions`; it adds no `type` to any value.
 - **It would replace `Self`** where `Self` is used to read a set's parts, and simplify
-  `Only`, `by_fields`, `data`, `repr` and derive-like helpers: the "given" fields are told
+  `Closed`, `by_fields`, `data`, `repr` and derive-like helpers: the "given" fields are told
   from computed and behaviour fields by what the definition says, so the `notation` list
   goes. Whether `Self` itself can be written with `shape` (the set the value being defined
   was made by) depends on the same detail as `Self` under narrowing (question 72).
@@ -2066,7 +2066,7 @@ exact but makes every reader of `shape` handle two kinds of field.
 
 **Options and their consequences.**
 
-- **(a) As now:** walks of values, the `notation` list, `Only`'s `of`, the provided `Self`.
+- **(a) As now:** walks of values, the `notation` list, `Closed`'s `of`, the provided `Self`.
   Nothing new is provided, but each helper has its own trick, and "which fields are data" is
   a hand-kept list of names.
 - **(b) One provided `shape`** (proposed): one listed thing in place of several tricks; every
@@ -2079,7 +2079,7 @@ exact but makes every reader of `shape` handle two kinds of field.
   but more names that every program sees (the problem of syntax question K).
 
 **Recommendation: (b), after `Self` and the direction of `:` are built**, so that its
-first users (`Only`, `by_fields`, a `repr` derive) can be rewritten on it and measured
+first users (`Closed`, `by_fields`, a `repr` derive) can be rewritten on it and measured
 against what they replace. Decide then whether `Self` stays a provided name of its own.
 
 ---
@@ -3243,6 +3243,8 @@ step.
 
 ## 73. Operator families: names for the operators a value has, and for the laws they keep (built 2026-11-23; naming, `neg` and laws-as-`type` decided the same day)
 
+*Renamed 2026-11-28 (the book's Style page, "Names of sets"): the sets of one operator each are now `Addable`, `Subtractable`, `Multipliable`, `Dividable`, `Modular`, `Negatable`, `Equatable` (the struct case `Equatable` merged into it) and `Comparable`. Below they keep the Rust names they had when this was decided.*
+
 **What this is about.** `a + b` reads the field `add` of the two values (question 47). Until
 now nothing named "everything that can be added", and nothing said what `+` promises: that
 `(a + b) + c` is `a + (b + c)` for exact numbers and is not for floats, that the whole numbers
@@ -3475,8 +3477,8 @@ that holds the test's result, which is a pattern on the walked item all the same
   (`k & != "given" & != "size"`). **Open, for you:** whether "not in `S`" wants a pattern of
   its own (a complement `not S`, or the section `is S == false` with its subject left out).
   Neither is built; nothing waits on it. (`not in xs` already parses, as `not` of the set
-  `in xs`, which is empty: `not` is for Bools. Question 49's `Only` did not need it: a rule's
-  names may be `Str: != "x": != "y"`, and `Only` answers `never` by a `match` on the name.)
+  `in xs`, which is empty: `not` is for Bools. Question 49's `Closed` did not need it: a rule's
+  names may be `Str: != "x": != "y"`, and `Closed` answers `never` by a `match` on the name.)
 
 **What other languages do.** Python and Haskell comprehensions take guards after the
 generators (`[x for x in xs if x % 2 == 0]`, `[x | x <- xs, even x]`), and Haskell also
@@ -3921,7 +3923,20 @@ the decision as it was first made; read "lists every input it needs" as "may lis
    (question 80): a field that holds a struct is kept whole and lent, `fn p(self) -> &'a Pair`,
    whatever its fields are.
 
-## 79. How a struct says it is exported: `export App: { … };` (decided 2026-11-24, built), and data the postlude reads in place of the keyword (proposed 2026-11-25, queued)
+## 79. How a struct says it is exported: `export App: { … };` (decided 2026-11-24, built), and data the postlude reads in place of the keyword (decided 2026-11-27/28; built 2026-11-28, branch `build-settings`: `export` is gone)
+
+**Built (branch `build-settings`, 2026-11-28).** `export` is gone: the parser refuses it with
+what to write and a fix. What Rust sees is `x.build.visible: true;` (or `build: { visible:
+true }` in the definition's braces); the Rust type that keeps a set's values is
+`X.build.rust: "rust::Path";` (the prelude: `Int32.build.rust: "i32";`, `F64.build.rust:
+"f64";`, `List.build.rust: "graph_std::VecList<_>";`); `memoize` is `Memoized | Recomputed |
+LRU: { capacity }`; `parallel` is `Parallel | Sequential` (question 116). The postlude reads
+each (`postlude.visible`, `postlude.rust`, `postlude.keeping`, `postlude.parallel`), given a
+definition's settings (`settings.rs`). A path at the top of a file through `build` is said
+about the name, never its values (question 117 (a) for every name: see there), so a file may
+say what Rust sees of a name of a file it includes, and `graph!`, `cargo graph lint` and
+`cargo graph run` read the same settings. Every program, test, example, notebook and page of
+the repository says `build`. IMPLEMENTATION_LOG, "`export` goes: `build` settings".
 
 **What it is.** A struct written only to be exported is written twice: once to define it and
 once to export it.
@@ -3974,7 +3989,7 @@ Int32: { store: "i32" };      // a set of numbers has no fields, so this does no
   instruction, or the program must rename it.
 - **They become fields every struct seems to have**, which CLAUDE.md forbids ("No field is
   magic"). A walk (`for [k, v] in app`), `data`, `by_fields`, a `repr` derive and the Rust
-  outputs would all meet `export` and `calc` beside the data; a struct closed with `Only`
+  outputs would all meet `export` and `calc` beside the data; a struct closed with `Closed`
   would have to allow them. And a set that is not a struct (`Int32`) has no fields to say
   `store` with.
 
@@ -4264,7 +4279,7 @@ maker's working point at the literal, with a `because` line naming the maker.
 }` with `n` 5, or `match shape { Circle => …, Square => … }` with open structs and a shape
 that has both an `r` and a `side`. The book said the arms are not tried in order and a value
 must not fit two: the compiler refused a `match` whose arms it could not prove apart, so
-open structs needed a field that tells them apart, or `Only`.
+open structs needed a field that tells them apart, or `Closed`.
 
 **What other languages do.** Rust, Haskell, OCaml, Elm, Scala, Swift: arms are tried top to
 bottom, the first that fits wins, and an arm that earlier arms always take first is
@@ -4430,7 +4445,7 @@ when everything is a struct: then `_` can become sugar for `Any`, as `1.5` becam
 
 (Question 49 is decided, 2026-11-24: structs stay open, so "and any other fields" needs no
 spelling; `..Any` is not taken for it. A struct with no other fields is narrowed by the
-prelude's `Only`.)
+prelude's `Closed`.)
 
 ## 87. Reading a field by a name held in a value: `s[k]` (decided 2026-11-24 with plain defaults, built)
 
@@ -4505,7 +4520,7 @@ have to say why lists differ.
 
 **4. Static = dynamic.** The compiler's set for `s[k]` is the union of the fields `k` may name,
 each chosen exactly when `k` is its name: the same as what the evaluator gives for any one
-`k`. Closed (`Only`) and open structs behave the same, since a value has the fields it is known
+`k`. Closed (`Closed`) and open structs behave the same, since a value has the fields it is known
 to have; a name it is not known to have is refused in both.
 
 **What was built.** `named.rs` (the evaluator: a known name is `get_field`; a set of names that
@@ -4874,7 +4889,7 @@ What it makes possible:
   handlers' table checked against `Ev.type.union` when compiling.
 - **A typed `Machine`**: states and transitions given as sets, with the machine checking
   that every state of `States.type.union` has a transition.
-- The helpers that now each have a trick (`Only`'s `of`, the `notation` list of `data` and
+- The helpers that now each have a trick (`Closed`'s `of`, the `notation` list of `data` and
   `by_fields`, a `repr` derive) read what a definition says instead (the same list as the
   `shape` proposal, "Decided 2026-11-23: types as data, second part").
 
@@ -5698,9 +5713,9 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
    `BFloat16` likewise. `Places` likewise holds only `places` and `scale`; `Cents` is
    written `Rational: * 100 % 1 == 0`. If question 95 is decided for reading 2, the
    proposal's form works as written.
-3. **`round`** is `(round: { of: x, to: Places: { places: 2 }, ties: ToEven }).value` (the
+3. **`round`** is `(round: { of: x, to: Places: { places: 2 }, ties: TiesToEven }).value` (the
    proposal writes `to: Cents`, a set, which a field cannot hold, point 2), with the ids
-   `ToEven` and `AwayFromZero`. A number's own `round` field (half away from zero) is
+   `TiesToEven` and `TiesAwayFromZero`. A number's own `round` field (half away from zero) is
    unchanged.
 4. **How the evaluator keeps an `F64`.** As `F64`'s store line says (`export F64 = f64;`),
    the evaluator keeps a known `F64` as an `f64` and one that arrives as a term of Rust's
@@ -5750,7 +5765,7 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
    (`graph_codegen::std_features`).
 10. **New names every program sees**: `Number` (the leaf), `F64`, `F32`, `Float16`,
     `BFloat16`, `Dyadic`, `Decimal`, `Cents`, `Places`, `BinaryFloats`, `binary64` …,
-    `MinusZero`, `Infinity`, `MinusInfinity`, `ToEven`, `AwayFromZero`, `power`, `nearest`,
+    `MinusZero`, `Infinity`, `MinusInfinity`, `TiesToEven`, `TiesAwayFromZero`, `power`, `nearest`,
     `round`, `f64`, `f32`, and the helpers (`ieee_*`, `float_*`, `floor_log*`, `valuation*`,
     `denominator*`, `binary_*`, `decimal_*`, `shortest*`). A program's own name of the same
     spelling hides the library's, as before.
@@ -5759,7 +5774,13 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
 `sqrt`, π, e, `sin`, `C64`, `Interval`, `F64Interval`, `Decimal`'s Rust form
 (`rust_decimal`), the `Places` Rust form (an integer of hundredths), `Float64` from Rust (7).
 
-## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28)
+## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28; the floats built)
+
+**Built (branch `build-settings`).** The evaluator keeps a value of a library set as one of
+Rust's floats where that set's `build.rust` names it (`F64.build.rust: "f64";`), the
+setting that replaced `export F64 = f64;`; `floats_agree_with_rust` checks them. The sized
+integers are exact numbers in the evaluator (already cheap); using `i32` for an `Int32` there
+is allowed and not built.
 
 **Decided (the designer):** "the evaluator can use rust types which perfectly match any of the primitives, like, f32, f64, i32, any of the primitives are fair game if they reflect the same set." Wider than option (b): any Rust primitive whose set and operations match the written definition exactly; agreement tests check them. Recorded in CLAUDE.md.
 
@@ -5955,7 +5976,14 @@ name, a file given by that name), and `graph!` lists its files itself. A tuning 
 narrows more than a setting (`postlude.properties`) is warned about, `W-TUNING-MEANING`.
 IMPLEMENTATION_LOG, "A program's tuning file".
 
-## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize)
+## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize; decided (a) 2026-11-28; the setting built, the table not)
+
+**Decided (a), the recommendation (designer, 2026-11-28).** Built on branch `build-settings`,
+with the rename pass's names: `Memoized` (per value), `Recomputed`, `LRU: { capacity: Int: > 0
+}` and `Memoization` (their union) in the postlude part. A struct Rust runs is one value, so
+`postlude.keeping` reads `LRU` as unsaid and chooses. The table itself (answers of a
+definition kept across many givens, `fib: { n, value: … }`) is not built in the generator:
+TODO.md, "`build` settings: left".
 
 **What it is.** Two kinds of keeping: one value's fields kept once worked out (what the
 generated `OnceCell`s do), and answers kept across many values of one definition keyed by
@@ -5977,12 +6005,19 @@ table, `MemoTable`.
 **Recommendation: (a)**, `capacity` and `Int: > 0` (no new `PositiveInt`). Built: `Memoize`
 and `Recompute` for structs Rust runs; `LRU` needs a table the generator does not make yet.
 
-## 115. A struct's `build` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `build` (first `optim`) is the designer's, the same day)
+## 115. A struct's `build` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `build` (first `optim`) is the designer's, the same day; decided (a) 2026-11-28)
+
+**Decided (a), the recommendation (designer, 2026-11-28).** A `build` written in a struct's
+braces is a field like any other (walks, `Closed` meet it); the Rust outputs leave it out
+(built). Since branch `build-settings`, a setting said by a path (`App.build.memoize:
+Memoized;`) is not a field at all: it is said about the name (question 117), so most programs
+never meet `build` in a walk. Not built: `data` and `repr` leaving out the postlude's
+`properties`, and the error for a `build` that is not a struct of known settings.
 
 **What it is.** Every implementation setting is a field of one struct, a struct's `build`
 (the designer: "maybe they're all in a 'optim' substruct so they're easier to sequester in
 one place", then "yes build is good"). A struct that writes `build` has it as a field: `for k: v in s`, `data`, `repr`
-and a closed struct (`Only`) meet it. And a program may already have a field called `build`
+and a closed struct (`Closed`) meet it. And a program may already have a field called `build`
 meaning something else.
 
 ```graph
@@ -6005,7 +6040,19 @@ data field called `build` (one name taken, not one per setting). Built: out of t
 outputs. Not built: `data`/`repr`, and the error (today a `memoize` that is not a `Keeping`
 is taken as unsaid).
 
-## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6)
+## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6; decided (a) with (i) 2026-11-28; built for walks)
+
+**Decided (a) with (i), the recommendation (designer, 2026-11-28).** Built on branch
+`build-settings` for the first clear case, a walk (`[f(x) for x in xs]`) whose work for each
+member is more than a few operations: `build.parallel: Parallel | Sequential` (`Parallelism`),
+read by `postlude.parallel`, which gives a choice per kind of walk (`few`: always
+`Sequential`; `more`: the struct's own, else `Sequential`, since the pass is not told how long
+a list that arrives is). The generator writes `par_iter().map(…).collect()` through
+`graph_std::rayon` (graph-std's feature `parallel`, named by `graph_std::ParallelFeature`), the
+target first (`crates/graph-codegen/tests/targets/parallel.rs`), and a test checks the
+parallel and sequential builds agree with the evaluator. Not built: the size threshold
+(`passes: { parallel: { at_least } }`), parallel filters and reduces (a float reduce and
+`W-FLOAT-ORDER`), independent fields as `rayon::join`.
 
 **What it is.** The language has no order, so fields that do not read each other, and the
 members of a walk, may be worked out at once. A pass can find them and give an execution
@@ -6033,7 +6080,21 @@ warn, `W-FLOAT-ORDER`); (ii) always allow it.
 sequential form stays the meaning that every build agrees with, but where a struct accepts
 otherwise.
 
-## 117. `build` on a set that is not a struct (raised 2026-11-27 with `export` going into `build`)
+## 117. `build` on a set that is not a struct (raised 2026-11-27 with `export` going into `build`; decided (a) 2026-11-28; built for every name)
+
+**Decided (a), the recommendation (designer, 2026-11-28); built on branch `build-settings`,
+for every name.** A path at the top of a file through a field the postlude names
+(`X.build.…: v`) is said about the name `X`, in the file's table of settings, and narrows
+nothing: not only for a set that is not a struct, but for a struct too. Choice taken while
+building (the one most consistent with the decided questions): narrowing a struct by such a
+path (as the first build of `top-conditions` did for `App.build.memoize`) gave every value of
+a visible type a `build` field (in walks, `repr`, comparisons), made a struct made from a
+visible one visible too (`try_scale: scale: { … }`, `scale` visible), and changed how an input
+of such a type was lowered, while the path form then read one way for structs and another for
+other sets. Said about the name, one spelling reads the same for a struct, a set of numbers or
+lists, a name of the library, and a name of an included file. A `build` in a struct's own
+braces is still a field of it (question 115). The table is read by the lowering
+(`settings.rs`), not as a name `build` of the file.
 
 **What it is.** With `export` gone, the Rust type that keeps a set's values is a `build`
 setting (`build.store`). A struct has fields, so `App.build.store: …` narrows it. A set of

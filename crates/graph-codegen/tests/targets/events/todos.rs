@@ -1,15 +1,18 @@
 //! Target: a todo list whose rows are things made while running (the events design of
-//! 2026-11-28). Hand-written first; the generator is to be changed to match.
+//! 2026-11-28). Hand-written first; the generator writes it (README, rules R1–R4).
 //!
 //! - **A thing made in a keyed collection is reached by its path**: `todos → rows → k`, so
 //!   `In::TodosRows(k, RowEvent)`; the key is the place of the `Add` that made the row.
 //! - **Places are counted only when read**: each event handed in takes the next (`Start` and
 //!   `RunDone` are gone, so the first is 0). An `OrderedMap` keyed by places in the order they
-//!   came is a `BTreeMap`: a new key is the greatest.
+//!   came is a `BTreeMap`: a new key is the greatest, a walk is in the list's order, and a
+//!   row is found, put in and taken out by its key in `O(log n)`.
 //! - **What is kept per row**: its title, and `done`, `[t for t: Toggle in received].len % 2
-//!   == 1`, a flipped `bool`; `deleted` is never stored: a deleted row can no longer change
-//!   anything that is read, so it is dropped, and an event to it (or to a key that never was)
-//!   is taken by nobody.
+//!   == 1`, a flipped `bool` (a count read only as whether it is odd); `deleted` is never
+//!   stored: it is read by nothing, so a deleted row can no longer change anything that is
+//!   read, and it is dropped; an event to it (or to a key that never was) is taken by nobody.
+//! - **One arm per kind a row hears** (`Toggle`, `Delete`: kinds with no fields), so what each
+//!   does is known when compiling.
 
 use std::collections::BTreeMap;
 
@@ -78,17 +81,17 @@ pub struct Row {
 /// The program running.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct App {
+    /// `todos.rows`, less the rows deleted: by key, in the order they were made.
+    todos_rows: BTreeMap<Place, Row>,
     /// The place the next event to arrive takes.
     next_place: Place,
-    /// `todos.rows`, less the rows deleted: by key, in the order they were added.
-    todos_rows: BTreeMap<Place, Row>,
 }
 
 impl App {
     /// The program before any event.
     #[must_use]
     pub const fn new() -> Self {
-        Self { next_place: 0, todos_rows: BTreeMap::new() }
+        Self { todos_rows: BTreeMap::new(), next_place: 0 }
     }
 
     /// Hands in one event and handles what it causes; what goes outside goes to `out`.

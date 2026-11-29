@@ -109,7 +109,7 @@ characters could be read as several: `<=` is one symbol, not `<` then `=`.
 The parser is written in Rust for now, with its own copy of these tables; a test checks that
 the two agree, entry for entry.
 
-The prelude names the set of everything that has each of these fields (`Add` is
+The prelude names the set of everything that has each of these fields (`Addable` is
 everything with `add`), and what holds of the operators of a set of values (the whole
 numbers are a `Ring`): [Operators and their families](families.md).
 

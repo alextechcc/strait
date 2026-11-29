@@ -64,6 +64,12 @@ mod rally_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/nested.rs"]
 mod nested_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/watching.rs"]
+mod watching_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/todos.rs"]
+mod todos_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -92,7 +98,7 @@ macro_rules! handled {
     };
 }
 
-/// The input of a step that answers the newest `After` the program sent (a clock's `Tick`).
+/// The input of a step that answers the newest `TickRequest` the program sent (a clock's `Tick`).
 const AFTER: &str = "(the clock)";
 
 fn texts(s: &[Sent]) -> Vec<String> {
@@ -100,7 +106,7 @@ fn texts(s: &[Sent]) -> Vec<String> {
 }
 
 /// One event, handed to the three: the generated `In`, the target's, and the input and text
-/// the evaluator is given (the input `AFTER`: the answer to the newest `After` sent, as the
+/// the evaluator is given (the input `AFTER`: the answer to the newest `TickRequest` sent, as the
 /// clock's).
 struct Step<G, T> {
     gen: G,
@@ -140,14 +146,14 @@ impl<GA: Debug, TA: Debug, GI, TI, GO: Debug, TO: Debug> Three<'_, GA, TA, GI, T
         for s in steps {
             let out = ev.as_mut().ok().map(|(ev, _)| {
                 let out = if s.input == AFTER {
-                    let to = after.clone().expect("an `After` to answer");
+                    let to = after.clone().expect("a `TickRequest` to answer");
                     ev.reply(&to, &s.text)
                 } else {
                     ev.handle_into(s.input, &s.text)
                 };
                 out.unwrap_or_else(|e| panic!("{} ← {}: {e}", s.input, s.text))
             });
-            if let Some(a) = out.as_ref().and_then(|out| out.iter().rev().find(|x| x.kind() == "After")) {
+            if let Some(a) = out.as_ref().and_then(|out| out.iter().rev().find(|x| x.kind() == "TickRequest")) {
                 after = Some(a.clone());
             }
             let go = (self.gen.1)(&mut g, s.gen);
@@ -627,7 +633,7 @@ mod search {
             gen: (made!(self::App), handled!(self::App)),
             target: (made!(target::App), handled!(target::App)),
             said: |o| match o {
-                self::Out::After(a) => format!("After: {{ to: clock, ms: {} }}", a.ms),
+                self::Out::TickRequest(a) => format!("TickRequest: {{ to: clock, ms: {} }}", a.ms),
                 self::Out::Query(q) => format!("Query: {{ to: finder, text: {} }}", quoted(&q.text)),
                 self::Out::Point(p) => format!("Point: {{ to: screen, x: {}, y: {} }}", p.x, p.y),
                 self::Out::Total(t) => format!("Total: {{ to: log, celsius: {} }}", t.celsius),
@@ -831,6 +837,98 @@ mod nested {
     }
 }
 
+// ------------------------------------------------------------------ 8. rows made while running
+
+mod todos {
+    use super::*;
+    graph::graph! { include "tests/programs/events/todos.graph"; }
+    use super::todos_target as target;
+
+    /// Rows made while running, three ways: each `Add` makes a row keyed by its place, each row
+    /// hears its own events by its path (`todos → rows → k`), and the rows not deleted are
+    /// the same, in the same order, with the same titles and `done` (the evaluator keeps a
+    /// deleted row, which nothing reads; the Rust drops it).
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/todos.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
+            said: |o| match *o {},
+            shown: |a| {
+                let rows: Vec<String> = a.todos_rows.iter().map(|(k, r)| format!("[{k}, {}, {}]", quoted(&r.title), r.done)).collect();
+                vec![("[[k, r.title, r.done] for [k, r] in todos.rows.pairs, keep in match r.deleted { true => [], false => [k] }]", format!("[{}]", rows.join(", ")))]
+            },
+            same_fields: true,
+        };
+        let add = |t: &str| Step { gen: self::In::Todos(self::Add { title: t.into() }), target: target::In::Todos(target::Add { title: t.into() }), input: "todos", text: format!("Add: {{ title: {t:?} }}") };
+        let toggle = |k: u64| Step { gen: self::In::TodosRows(k, self::RowEvent::Toggle), target: target::In::TodosRows(k, target::RowEvent::Toggle), input: Box::leak(format!("todos → rows → {k}").into_boxed_str()), text: "Toggle".into() };
+        let delete = |k: u64| Step { gen: self::In::TodosRows(k, self::RowEvent::Delete), target: target::In::TodosRows(k, target::RowEvent::Delete), input: Box::leak(format!("todos → rows → {k}").into_boxed_str()), text: "Delete".into() };
+        three.run(vec![add("milk"), add("eggs"), toggle(1), add("tea"), delete(0), toggle(1), toggle(3), add("jam"), toggle(7)]);
+    }
+}
+
+// ------------------------------------------------------------------ a page
+
+mod watching {
+    graph::graph! { include "tests/programs/events/watching.graph"; }
+    use super::watching_target as target;
+    use graph_html::patch::Command;
+    use graph_html::{BrowserApp, BrowserEvent, Click, Connected, Step};
+
+    /// What the evaluator sent, as the commands each `Patch` holds, in order.
+    fn evaluated(ev: &mut super::Evaluated, sent: &[super::Sent]) -> Vec<Command> {
+        let mut out = Vec::new();
+        for s in sent {
+            assert_eq!((s.kind().as_str(), s.to().as_str()), ("Patch", "browser"), "{s}");
+            let changes = s.field("changes").unwrap().clone();
+            let h = ev.value_of(&changes).unwrap_or_else(|e| panic!("{e}"));
+            let p = ev.program().unwrap();
+            out.extend(graph_html::commands::read(p, &h).unwrap_or_else(|e| panic!("{e}")));
+        }
+        out
+    }
+
+    /// The page (`BrowserPage`), three ways: the generated app, the target and the evaluator
+    /// send the browser the same commands, at the start and for each event, routed from what
+    /// the browser reports.
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/watching.graph"));
+        assert_eq!(format!("{:?}", <self::App as BrowserApp<()>>::LISTEN), format!("{:?}", <target::App as BrowserApp<()>>::LISTEN));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/events");
+        let (mut ev, first) = super::Evaluated::with_files(target::PROGRAM, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        let (mut gs, mut ts) = (Vec::new(), Vec::new());
+        BrowserApp::<()>::start(&mut g, &mut |_: &[Step], c| gs.push(c), &mut ());
+        BrowserApp::<()>::start(&mut t, &mut |_: &[Step], c| ts.push(c), &mut ());
+        assert_eq!(gs, ts, "the start");
+        assert_eq!(gs, evaluated(&mut ev, &first), "the start");
+        const CLICK: &str = "Click: { target: { value: \"\", checked: false }, time_ms: 0 }";
+        let script: Vec<(&[Step], BrowserEvent, &str, &str)> = vec![
+            (&[Step::Name("warmer")], BrowserEvent::Click(Click::default()), "warmer", CLICK),
+            (&[Step::Name("warmer")], BrowserEvent::Click(Click::default()), "warmer", CLICK),
+            (&[Step::Name("warmer")], BrowserEvent::Click(Click::default()), "warmer", CLICK),
+            (&[Step::Name("cooler")], BrowserEvent::Click(Click::default()), "cooler", CLICK),
+            (&[Step::Name("warmer")], BrowserEvent::Click(Click::default()), "warmer", CLICK),
+            (&[Step::Name("connected")], BrowserEvent::Connected(Connected {}), "connected", "Connected: { conn: page.id }"),
+            (&[Step::Name("cooler")], BrowserEvent::Click(Click::default()), "cooler", CLICK),
+            (&[Step::Name("cooler")], BrowserEvent::Click(Click::default()), "cooler", CLICK),
+        ];
+        for (at, e, into, text) in script {
+            let (mut gs, mut ts) = (Vec::new(), Vec::new());
+            g.browser(at, e.clone(), &mut |_: &[Step], c| gs.push(c), &mut ());
+            t.browser(at, e, &mut |_: &[Step], c| ts.push(c), &mut ());
+            let b = ev.handle_into(into, text).unwrap_or_else(|err| panic!("{into} ← {text}: {err}"));
+            assert_eq!(gs, ts, "{into} ← {text}");
+            assert_eq!(gs, evaluated(&mut ev, &b), "{into} ← {text}");
+            assert_eq!(format!("{g:?}"), format!("{t:?}"), "{into} ← {text}");
+        }
+        assert_eq!(ev.show("room.temperature").unwrap(), "21");
+    }
+}
+
 // ------------------------------------------------------------------ the evaluator alone
 
 /// Each program's steps on the evaluator alone, checked against what they must send and keep.
@@ -843,7 +941,7 @@ mod evaluated {
     }
 
     /// The program's app and what it sent at the start, and a step: an event into an input
-    /// by name (the input `AFTER`: the answer to the newest `After` sent), and what it sent.
+    /// by name (the input `AFTER`: the answer to the newest `TickRequest` sent), and what it sent.
     struct Run {
         app: Evaluated,
         after: Option<Sent>,
@@ -856,13 +954,13 @@ mod evaluated {
         }
         fn step(&mut self, input: &str, text: &str) -> Vec<String> {
             let out = if input == AFTER {
-                let to = self.after.clone().expect("an `After` to answer");
+                let to = self.after.clone().expect("a `TickRequest` to answer");
                 self.app.reply(&to, text)
             } else {
                 self.app.handle_into(input, text)
             };
             let out = out.unwrap_or_else(|e| panic!("{input} ← {text}: {e}"));
-            if let Some(a) = out.iter().rev().find(|x| x.kind() == "After") {
+            if let Some(a) = out.iter().rev().find(|x| x.kind() == "TickRequest") {
                 self.after = Some(a.clone());
             }
             texts(&out)
@@ -1040,8 +1138,8 @@ mod evaluated {
     #[test]
     fn rates_quiet() {
         let (mut r, _) = Run::new(&program("search"));
-        assert_eq!(r.step("typed", "Typed: { text: \"a\" }"), vec!["After: { to: clock, ms: 300 }"]);
-        assert_eq!(r.step("typed", "Typed: { text: \"ap\" }"), vec!["After: { to: clock, ms: 300 }"]);
+        assert_eq!(r.step("typed", "Typed: { text: \"a\" }"), vec!["TickRequest: { to: clock, ms: 300 }"]);
+        assert_eq!(r.step("typed", "Typed: { text: \"ap\" }"), vec!["TickRequest: { to: clock, ms: 300 }"]);
         assert_eq!(r.step(AFTER, "Tick"), vec!["Query: { to: finder, text: \"ap\" }"]);
         // a second Tick settles nothing new
         assert!(r.step(AFTER, "Tick").is_empty());

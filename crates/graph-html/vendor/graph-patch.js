@@ -1,25 +1,26 @@
 // graph-patch.js: changes a page where it changed.
 //
-// The page is sent commands (html.graph's `Insert`, `Remove`, `Move`, `SetText`,
-// `SetAttribute`, and for an element that leaves `FadeOut`, `AddClass`, `RemoveAfter`), and
-// `GraphPatch.apply(root, commands)` carries them out, in order. `root` is the place the
-// page is shown in. Each command's `at` is a path from there, each step naming one node among
-// its neighbours: `{"key":"3"}` the element known by that key (written `data-key="3"`, or its
-// `id` when it has no other key), `{"place":0}` the node at that place.
+// The page is sent commands (html.graph's `Insertion`, `Removal`, `Move`, `TextChange`,
+// `AttributeChange`, and for an element that leaves `FadeOut`, `ClassAddition`,
+// `DelayedRemoval`), and `GraphPatch.apply(root, commands)` carries them out, in order.
+// `root` is the place the page is shown in. Each command's `at` is a path from there,
+// each step naming one node among its neighbours: `{"key":"3"}` the element known by that
+// key (written `data-key="3"`, or its `id` when it has no other key), `{"place":0}` the
+// node at that place.
 //
-//   {"command":"Insert","at":[{"place":0},{"place":2}],"html":"<li data-key=\"3\">…</li>"}
+//   {"command":"Insertion","at":[{"place":0},{"place":2}],"html":"<li data-key=\"3\">…</li>"}
 //                                            put in, at that place in the element at the path
-//   {"command":"Remove","at":[{"place":0},{"key":"3"}]}
+//   {"command":"Removal","at":[{"place":0},{"key":"3"}]}
 //   {"command":"Move","at":[{"place":0},{"key":"3"}],"place":0}
 //                                            the node itself moves (focus, what was typed)
-//   {"command":"SetText","at":[{"place":0},{"place":0}],"text":"2"}
-//   {"command":"SetAttribute","at":[{"place":0}],"name":"checked","value":true}
+//   {"command":"TextChange","at":[{"place":0},{"place":0}],"text":"2"}
+//   {"command":"AttributeChange","at":[{"place":0}],"name":"checked","value":true}
 //                                            a text, true (written alone) or false (not there)
 //   {"command":"FadeOut","at":[…],"ms":200}  fades out, then is taken out
-//   {"command":"AddClass","at":[…],"name":"leaving"}
-//   {"command":"RemoveAfter","at":[…],"ms":200}
+//   {"command":"ClassAddition","at":[…],"name":"leaving"}
+//   {"command":"DelayedRemoval","at":[…],"ms":200}
 //
-// From the first `FadeOut` or `RemoveAfter` on, an element has left: it is still seen while
+// From the first `FadeOut` or `DelayedRemoval` on, an element has left: it is still seen while
 // it goes, but no later command finds it and it holds no place, so a new element with its key
 // does not meet it (as Svelte and Vue treat an element on its way out).
 //
@@ -52,7 +53,9 @@
       for (var i = 0; i < all.length; i++) {
         var n = all[i];
         if (n.nodeType !== 1) continue;
+        // its key (`data-key`), else its address (`data-at`: an element that hears), else its id
         var own = n.getAttribute("data-key");
+        if (own == null) own = n.getAttribute("data-at");
         if (own === key || (own == null && n.id === key)) return n;
       }
       throw new Error("graph-patch: no element known by " + JSON.stringify(key));
@@ -94,13 +97,13 @@
     for (var i = 0; i < commands.length; i++) {
       var c = commands[i];
       switch (c.command) {
-        case "Insert": {
+        case "Insertion": {
           var parent = at(root, c.at.slice(0, -1));
           var place = c.at[c.at.length - 1].place;
           parent.insertBefore(one(parent, c.html), nodes(parent)[place] || null);
           break;
         }
-        case "Remove": {
+        case "Removal": {
           var gone = at(root, c.at);
           gone.parentNode.removeChild(gone);
           break;
@@ -119,10 +122,10 @@
           }
           break;
         }
-        case "SetText":
+        case "TextChange":
           at(root, c.at).nodeValue = c.text;
           break;
-        case "SetAttribute": {
+        case "AttributeChange": {
           var el = at(root, c.at);
           if (c.value === false) el.removeAttribute(c.name);
           else el.setAttribute(c.name, c.value === true ? "" : c.value);
@@ -130,7 +133,7 @@
           else if (LIVE[c.name]) el[LIVE[c.name]] = c.value !== false;
           break;
         }
-        case "AddClass":
+        case "ClassAddition":
           at(root, c.at).classList.add(c.name);
           break;
         case "FadeOut": {
@@ -142,7 +145,7 @@
           removeLater(fading, c.ms);
           break;
         }
-        case "RemoveAfter": {
+        case "DelayedRemoval": {
           var going = at(root, c.at);
           leave(going);
           removeLater(going, c.ms);
@@ -197,12 +200,12 @@
   });
 
   // The path of `node` from `base` (the place the page is shown in), as a command's `at`
-  // names it: each step the element's key (`data-key`, else its `id`) or its place among
-  // the nodes that count.
+  // names it: each step the element's key (`data-key`, else its address `data-at`, else its
+  // `id`) or its place among the nodes that count.
   function pathOf(base, node) {
     var steps = [];
     for (var n = node; n && n !== base; n = n.parentNode) {
-      var key = n.getAttribute && (n.getAttribute("data-key") != null ? n.getAttribute("data-key") : (n.id || null));
+      var key = n.getAttribute && (n.getAttribute("data-key") != null ? n.getAttribute("data-key") : n.getAttribute("data-at") != null ? n.getAttribute("data-at") : (n.id || null));
       if (key != null) steps.unshift({ key: key });
       else steps.unshift({ place: nodes(n.parentNode).indexOf(n) });
     }
@@ -250,9 +253,9 @@
     function on(name) {
       root.addEventListener(name, function (event) {
         // an element with a handler for this event, or one that hears events (an
-        // `EventHandler`, written `hears`: the host gives the event to the nearest one around
-        // that takes it)
-        var element = event.target.closest && event.target.closest("[on" + name + "], [hears]");
+        // `EventHandler`: written with its address, `data-at`, or `hears` in a page's own
+        // text; the host gives the event to the nearest one around that takes it)
+        var element = event.target.closest && event.target.closest("[on" + name + "], [data-at], [hears]");
         if (!element || element.graphLeaving) return;
         var value = null;
         if (name === "submit") {

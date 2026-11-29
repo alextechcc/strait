@@ -42,7 +42,7 @@ use graph_html::patch::{diff, parse};
 let before = parse(page.top());
 page.set_selected("u2");
 let changes = diff(&before, &parse(page.top()));
-// [{"command":"SetText","at":[{"place":0},{"place":1},{"place":0}],"text":"Bo"}]
+// [{"command":"TextChange","at":[{"place":0},{"place":1},{"place":0}],"text":"Bo"}]
 ```
 
 A reader that wants to know whether a part changed keeps what it read and compares, as the

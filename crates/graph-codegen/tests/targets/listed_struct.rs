@@ -4,7 +4,7 @@
 //! ```text
 //! Foo: { n: Int32, a: n * 2, junk: n + 100 };
 //! Out: { n: Int32, f: Foo: { n }, a: f.a };
-//! export Out;
+//! Out.build.visible: true;
 //! ```
 //!
 //! What Rust reads is exactly the fields `Out` lists that the program works out: `f` and

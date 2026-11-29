@@ -9,8 +9,8 @@
 //! the browser, which the page carries out (`GraphPatch.apply`), and the log. What the
 //! program sends `files` is carried out here (a file the notebook can include, read by its
 //! name), and a timer (`StartTimer` to `clock`) is kept by the page, which sends a `Tick`
-//! back each time it fires; an `After` (to `clock`) once, after its `ms`. A new `After` from
-//! the same sender replaces the one waiting: the page forgets it, and a `Tick` for an `After`
+//! back each time it fires; a `TickRequest` (to `clock`) once, after its `ms`. A new `TickRequest` from
+//! the same sender replaces the one waiting: the page forgets it, and a `Tick` for a `TickRequest`
 //! no longer kept (replaced, or answered) is handed in to nothing.
 //!
 //! What the session keeps is the truth: the program, and the events handed in so far
@@ -83,7 +83,7 @@ pub struct Answer {
     /// stopped.
     pub started: Vec<((usize, usize), u64)>,
     pub stopped: Vec<(usize, usize)>,
-    /// `After`s asked for (fired once, after their `ms`), each named as a timer is.
+    /// `TickRequest`s asked for (fired once, after their `ms`), each named as a timer is.
     pub after: Vec<((usize, usize), u64)>,
     /// The event handed in as the log writes it (`Clicked: { to: pears }`), and the rest of
     /// what the log gained for it, in order (`counter → Notice: { … }`): the settle.
@@ -123,7 +123,7 @@ pub struct PageRun {
     sent: Vec<Vec<Sent>>,
     /// The timers running: the event that started each, and who it answers.
     timers: Vec<(usize, usize)>,
-    /// The `After`s waiting, at most one per sender.
+    /// The `TickRequest`s waiting, at most one per sender.
     afters: Vec<(usize, usize)>,
 }
 
@@ -230,8 +230,8 @@ impl PageRun {
         a
     }
 
-    /// A `Tick` for the timer or `After` the `i`-th event the `k`-th handed in sent: handed in
-    /// when it is kept (an `After` once: it is forgotten), else to nothing (an `After` replaced
+    /// A `Tick` for the timer or `TickRequest` the `i`-th event the `k`-th handed in sent: handed in
+    /// when it is kept (a `TickRequest` once: it is forgotten), else to nothing (a `TickRequest` replaced
     /// or answered, a timer stopped: what the page asked for before it heard).
     pub fn tick(&mut self, (k, i): (usize, usize)) -> Result<Answer, String> {
         if !self.afters.contains(&(k, i)) && !self.timers.contains(&(k, i)) {
@@ -244,7 +244,7 @@ impl PageRun {
     /// (a timer's `Tick`).
     pub fn reply(&mut self, (k, i): (usize, usize), text: &str) -> Result<Answer, String> {
         let to = self.sent.get(k).and_then(|s| s.get(i)).cloned().ok_or("no such event was sent")?;
-        // an `After` is answered once
+        // a `TickRequest` is answered once
         self.afters.retain(|&t| t != (k, i));
         let before = self.run.app().log_len();
         let out = self.run.reply(&to, text)?;
@@ -328,7 +328,7 @@ impl PageRun {
                     self.timers.push((k, i));
                     a.started.push(((k, i), every_ms(&s)));
                 }
-                ("After", "clock") => {
+                ("TickRequest", "clock") => {
                     let gone: Vec<(usize, usize)> = self.afters.iter().copied().filter(|&(j, n)| self.sent[j][n].from == s.from).collect();
                     self.afters.retain(|t| !gone.contains(t));
                     a.stopped.extend(gone);
@@ -346,7 +346,7 @@ impl PageRun {
     }
 }
 
-/// How long an `After` asks to wait (none less than nothing).
+/// How long a `TickRequest` asks to wait (none less than nothing).
 fn after_ms(s: &Sent) -> u64 {
     s.field("ms").map(|d| d.to_string()).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0).max(0.0) as u64
 }

@@ -1310,11 +1310,11 @@ impl Ev {
         }
         if let Some(Node::Set { waits, .. }) = first_unknown(&n) {
             let m = if waits.is_some() {
-                "this is not known when compiling: it waits for a value that arrives while the program runs"
+                "this is a set of many values when compiling: it follows from a value that arrives while the program runs"
             } else {
                 "this is a set of many values, not one value"
             };
-            return super::eval::err("E-NOT-KNOWN", span, m);
+            return super::eval::err("E-MANY-VALUES", span, m);
         }
         fn first_never(n: &Node) -> Option<String> {
             match n {
@@ -1579,7 +1579,7 @@ impl Ev {
         })
     }
 
-    /// The library's named sets `v` is in, of those written as a choice of sets (`Add:
+    /// The library's named sets `v` is in, of those written as a choice of sets (`Addable:
     /// Numeric | { add: Operator }`, `List: Empty | Cons`); and the library's structures (the
     /// definitions that narrow `Equivalence` and that nothing narrows: `integers`), each with
     /// the families it names, to ask whether the value is among those it `has`.

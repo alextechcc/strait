@@ -13,8 +13,8 @@ fn graph(args: &[&str], dir: &std::path::Path) -> (bool, String) {
 fn the_tuning_file_named_on_the_command_line_is_read() {
     let dir = std::env::temp_dir().join(format!("graph-tuning-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("app.graph"), "App: { n: Int32, xs: [Int32; _], label: f\"{n} items\", all: xs.sum };\nexport App;\n").unwrap();
-    std::fs::write(dir.join("fast.graph"), "App.build.memoize: Recompute;\n").unwrap();
+    std::fs::write(dir.join("app.graph"), "App: { n: Int32, xs: [Int32; _], label: f\"{n} items\", all: xs.sum };\nApp.build.visible: true;\n").unwrap();
+    std::fs::write(dir.join("fast.graph"), "App.build.memoize: Recomputed;\n").unwrap();
     let cells = |t: &str| t.matches("OnceCell").count();
     let (ok, plain) = graph(&["expand", "app.graph"], &dir);
     assert!(ok, "{plain}");
@@ -25,7 +25,7 @@ fn the_tuning_file_named_on_the_command_line_is_read() {
     let (ok, again) = graph(&["expand", "app.graph"], &dir);
     assert!(ok && cells(&again) == cells(&plain), "{again}");
     // a tuning file the program's `App` contradicts
-    std::fs::write(dir.join("app.graph"), "App: { n: Int32, build: { memoize: Memoize } };\nexport App;\n").unwrap();
+    std::fs::write(dir.join("app.graph"), "App: { n: Int32, build: { memoize: Memoized } };\nApp.build.visible: true;\n").unwrap();
     let (ok, text) = graph(&["lint", "--tuning", "fast.graph", "app.graph"], &dir);
     assert!(!ok, "{text}");
     assert!(text.contains("E-NEVER") && text.contains("app.graph:1") && text.contains("`fast.graph`"), "{text}");

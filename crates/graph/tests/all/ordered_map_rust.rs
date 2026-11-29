@@ -10,7 +10,7 @@ const TILL: &str = r#"
     items: [[Str, Int32]; _];
     item:  Str;
     menu:  OrderedMap: { pairs: items };
-    export till: {
+    till: {
         names: menu.keys,
         count: menu.values.len,
         first: match menu.values { [v, .._] => v, [] => 0 },
@@ -19,6 +19,7 @@ const TILL: &str = r#"
             found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
         },
     };
+    till.build.visible: true;
 "#;
 
 mod till {
@@ -26,7 +27,7 @@ mod till {
         items: [[Str, Int32]; _];
         item:  Str;
         menu:  OrderedMap: { pairs: items };
-        export till: {
+        till: {
             names: menu.keys,
             count: menu.values.len,
             first: match menu.values { [v, .._] => v, [] => 0 },
@@ -35,6 +36,7 @@ mod till {
                 found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
             },
         };
+        till.build.visible: true;
     }
 }
 

@@ -70,6 +70,66 @@ pub(crate) fn library_program() -> Result<Rc<ast::Program>, graph_syntax::Error>
     LIBRARY_PROGRAM.with(|p| p.clone())
 }
 
+/// The fields the postlude names as settings (`postlude: { properties: ["build"], … }`), as
+/// the library writes them: for what reads the library's text, not its values
+/// (`rust_types`, and the tools that ask whether a program says a setting).
+pub fn library_properties() -> Vec<String> {
+    static PROPS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    PROPS
+        .get_or_init(|| {
+            let mut out = Vec::new();
+            let Ok(p) = library_program() else { return out };
+            for it in &p.items {
+                let ast::Item::Statement(s) = it else { continue };
+                if !s.left.as_name().is_some_and(|n| n.name == "postlude") {
+                    continue;
+                }
+                let ast::ExprKind::Struct { entries } = &s.right.kind else { continue };
+                for e in entries {
+                    let ast::Entry::Statement(f) = e else { continue };
+                    if !f.left.as_name().is_some_and(|n| n.name == "properties") {
+                        continue;
+                    }
+                    if let ast::ExprKind::List { items, .. } = &f.right.kind {
+                        for x in items {
+                            if let ast::ExprKind::Text(t) = &x.kind {
+                                out.push(t.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            out
+        })
+        .clone()
+}
+
+/// The Rust type that keeps the values of each set of the library that says one, as the
+/// library says it at the top of its file (`Int32.build.rust: "i32";`, `List.build.rust:
+/// "graph_std::VecList<_>";`; section 12, "Choosing the Rust form"). The library's statements
+/// are not checked as a program's are, so its settings are read from its text, by the Rust
+/// boundary (`lower.rs`) and by the evaluator's floats (`floats.rs`).
+pub fn rust_types() -> std::collections::BTreeMap<String, String> {
+    static TYPES: std::sync::OnceLock<std::collections::BTreeMap<String, String>> = std::sync::OnceLock::new();
+    TYPES
+        .get_or_init(|| {
+            let mut out = std::collections::BTreeMap::new();
+            let props = library_properties();
+            let Ok(p) = library_program() else { return out };
+            for it in &p.items {
+                let ast::Item::Statement(s) = it else { continue };
+                let Some((root, fields)) = s.condition_path() else { continue };
+                if let ([b, r], ast::ExprKind::Text(t)) = (fields.as_slice(), &s.right.kind) {
+                    if props.contains(&b.name) && r.name == "rust" {
+                        out.insert(root.name.clone(), t.clone());
+                    }
+                }
+            }
+            out
+        })
+        .clone()
+}
+
 /// Field names no struct of a program may have (section 10: "These names are reserved").
 /// `first`, `rest` and `len` make a struct a list, and the operator
 /// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
@@ -1218,7 +1278,7 @@ impl Ev {
                 };
                 match self.view_text(v, b, span) {
                     Ok(s) => Ok(Some(s)),
-                    Err(e) if e.code == "E-NOT-KNOWN" => Ok(None),
+                    Err(e) if e.code == "E-MANY-VALUES" => Ok(None),
                     Err(e) => Err(e),
                 }
             }

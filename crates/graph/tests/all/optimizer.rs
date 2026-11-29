@@ -9,7 +9,7 @@ use graph_compiler::{Export, Keep, Keeping};
 fn program(extra: &str) -> String {
     format!(
         "App: {{ n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m, \
-         big: total > 10, label: f\"{{n}} items\", all: xs.sum{extra} }};\nexport App;\n"
+         big: total > 10, label: f\"{{n}} items\", all: xs.sum{extra} }};\nApp.build.visible: true;\n"
     )
 }
 
@@ -60,23 +60,23 @@ fn app_fields(code: &str) -> &str {
 fn left_alone_the_pass_chooses_a_cell_for_work_and_none_for_a_few_operations() {
     assert_eq!(
         keeping(&program("")),
-        Keeping { few: Keep::Recompute, more: Keep::Memoize, lent: Keep::Memoize }
+        Keeping { few: Keep::Recomputed, more: Keep::Memoized, lent: Keep::Memoized }
     );
 }
 
 #[test]
 fn a_struct_that_says_memoize_is_kept_whole() {
-    let all = Keeping { few: Keep::Memoize, more: Keep::Memoize, lent: Keep::Memoize };
-    assert_eq!(keeping(&program(", build: { memoize: Memoize }")), all);
+    let all = Keeping { few: Keep::Memoized, more: Keep::Memoized, lent: Keep::Memoized };
+    assert_eq!(keeping(&program(", build: { memoize: Memoized }")), all);
     // said in a statement of its own, as a profiler would add it
-    assert_eq!(keeping(&format!("{}App: {{ build: {{ memoize: Memoize }} }};\n", program(""))), all);
+    assert_eq!(keeping(&format!("{}App: {{ build: {{ memoize: Memoized }} }};\n", program(""))), all);
 }
 
 #[test]
 fn a_struct_that_says_recompute_keeps_only_what_rust_lends() {
     assert_eq!(
-        keeping(&program(", build: { memoize: Recompute }")),
-        Keeping { few: Keep::Recompute, more: Keep::Recompute, lent: Keep::Memoize }
+        keeping(&program(", build: { memoize: Recomputed }")),
+        Keeping { few: Keep::Recomputed, more: Keep::Recomputed, lent: Keep::Memoized }
     );
 }
 
@@ -87,12 +87,12 @@ fn the_choice_is_the_rust_each_step_is_written_as() {
     let f = app_fields(&code);
     assert_eq!(f.matches("OnceCell").count(), 2, "{f}");
     assert!(f.contains("label") && f.contains("all"), "{f}");
-    // `Memoize`: a cell for every step
-    let code = expand(&program(", build: { memoize: Memoize }"));
+    // `Memoized`: a cell for every step
+    let code = expand(&program(", build: { memoize: Memoized }"));
     let f = app_fields(&code);
     assert_eq!(f.matches("OnceCell").count(), 5, "{f}");
-    // `Recompute`: only the text, which Rust lends
-    let code = expand(&program(", build: { memoize: Recompute }"));
+    // `Recomputed`: only the text, which Rust lends
+    let code = expand(&program(", build: { memoize: Recomputed }"));
     let f = app_fields(&code);
     assert_eq!(f.matches("OnceCell").count(), 1, "{f}");
     assert!(f.contains("label"), "{f}");
@@ -100,7 +100,7 @@ fn the_choice_is_the_rust_each_step_is_written_as() {
 
 #[test]
 fn optim_is_said_to_the_compiler_and_is_no_output() {
-    let code = expand(&program(", build: { memoize: Memoize }"));
+    let code = expand(&program(", build: { memoize: Memoized }"));
     assert!(!code.contains("BUILD") && !code.contains("fn build"), "{code}");
     let outputs = &code[code.find("pub struct AppOutputs {").unwrap()..];
     let outputs = &outputs[..outputs.find('}').unwrap()];
@@ -111,15 +111,15 @@ mod left {
     graph::graph! {
         App: { n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m,
                big: total > 10, label: f "{n} items", all: xs.sum };
-        export App;
+        App.build.visible: true;
     }
 }
 
 mod memo {
     graph::graph! {
         App: { n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m,
-               big: total > 10, label: f "{n} items", all: xs.sum, build: { memoize: Memoize } };
-        export App;
+               big: total > 10, label: f "{n} items", all: xs.sum, build: { memoize: Memoized } };
+        App.build.visible: true;
     }
 }
 
@@ -127,8 +127,8 @@ mod again {
     graph::graph! {
         App: { n: Int32, m: Int32, xs: [Int32; _], double: n * 2, total: double + m,
                big: total > 10, label: f "{n} items", all: xs.sum };
-        App: { build: { memoize: Recompute } };
-        export App;
+        App: { build: { memoize: Recomputed } };
+        App.build.visible: true;
     }
 }
 
@@ -171,5 +171,85 @@ fn the_three_builds_give_the_same_outputs_as_their_inputs_change() {
         // read twice: a kept value and one worked out again agree with themselves too
         assert_eq!(outputs!(b), outputs!(b));
         assert_eq!(outputs!(c), outputs!(c));
+    }
+}
+
+// ---------------------------------------------------------------- parallel (question 116)
+
+/// The postlude's choice of how `App`'s walks run, as the generator is handed it.
+fn running(src: &str) -> graph_compiler::Running {
+    let src = src.to_string();
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let c = graph_compiler::Source::text(&src).lower().expect("it compiles");
+            c.exports
+                .iter()
+                .find_map(|e| match e {
+                    Export::Graph(g) if g.name == "Scores" => Some(g.parallel),
+                    _ => None,
+                })
+                .expect("Scores is a struct Rust runs")
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+const SCORES: &str = "Scores: { points: [Int32; _], labels: [f\"{p} points\" for p in points], doubled: [p * 2 for p in points] };\nScores.build.visible: true;\n";
+
+#[test]
+fn left_alone_the_parallel_pass_runs_nothing_at_once() {
+    use graph_compiler::{Run, Running};
+    let seq = Running { few: Run::Sequential, more: Run::Sequential };
+    assert_eq!(running(SCORES), seq);
+    assert_eq!(running(&format!("{SCORES}Scores.build.parallel: Sequential;\n")), seq);
+    // said: the walks that do more than a few operations a member run at once
+    assert_eq!(
+        running(&format!("{SCORES}Scores.build.parallel: Parallel;\n")),
+        Running { few: Run::Sequential, more: Run::Parallel }
+    );
+    // the code: rayon for the text made a member, one loop for the doubling, and the feature
+    // named; nothing of rayon when nothing runs at once
+    let code = expand(&format!("{SCORES}Scores.build.parallel: Parallel;\n").replace("f\"", "f \""));
+    assert_eq!(code.matches("par_iter").count(), 1, "{code}");
+    assert!(code.contains("graph_std :: ParallelFeature"), "{code}");
+    let code = expand(&SCORES.replace("f\"", "f \""));
+    assert!(!code.contains("rayon") && !code.contains("ParallelFeature"), "{code}");
+}
+
+mod at_once {
+    graph::graph! {
+        Scores: { points: [Int32; _], labels: [f "{p} points" for p in points], doubled: [p * 2 for p in points] };
+        Scores.build.visible: true;
+        Scores.build.parallel: Parallel;
+    }
+}
+
+mod in_turn {
+    graph::graph! {
+        Scores: { points: [Int32; _], labels: [f "{p} points" for p in points], doubled: [p * 2 for p in points] };
+        Scores.build.visible: true;
+    }
+}
+
+#[test]
+fn the_parallel_and_sequential_builds_agree_with_the_evaluator() {
+    let lists: [Vec<i32>; 4] = [vec![], vec![3], (0..2000).map(|n| n * 3 - 999).collect(), vec![i32::MIN, i32::MAX, 0]];
+    let mut a = at_once::Scores::new(at_once::ScoresInputs::default());
+    let mut b = in_turn::Scores::new(in_turn::ScoresInputs::default());
+    for xs in lists {
+        a.set_points(graph::graph_std::VecList::from_vec(xs.clone()));
+        b.set_points(graph::graph_std::VecList::from_vec(xs.clone()));
+        assert_eq!(a.labels().as_slice(), b.labels().as_slice());
+        assert_eq!(a.doubled().as_slice(), b.doubled().as_slice());
+        // and the evaluator, on a few
+        if xs.len() <= 3 {
+            let given: Vec<String> = xs.iter().map(|x| x.to_string()).collect();
+            let src = format!("{SCORES}Scores.build.parallel: Parallel;\nx: (Scores: {{ points: [{}] }}).labels;\n", given.join(", "));
+            let shown = graph_compiler::Source::text(&src).evaluate().unwrap().show("x").unwrap();
+            let want: Vec<String> = a.labels().as_slice().iter().map(|l| format!("{l:?}")).collect();
+            assert_eq!(shown, format!("[{}]", want.join(", ")), "{xs:?}");
+        }
     }
 }

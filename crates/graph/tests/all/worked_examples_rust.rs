@@ -29,7 +29,7 @@ mod fib {
             m       => (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value,
         } };
         k: (fib: { n: 20 }).value;
-        export k;
+        k.build.visible: true;
     }
 }
 
@@ -99,7 +99,7 @@ mod report_graph {
             table:  (render_table: { of: [totals, style] }).value,
             alerts: (find_alerts: { of: [totals] }).value,
         };
-        export report;
+        report.build.visible: true;
     }
 }
 
@@ -171,7 +171,7 @@ mod units {
               factor: from.scale / u.scale,
               value: Quantity: { value: q.value * factor, unit: u } };
         km_to_m: { d: F64, value: (to: { q: Quantity: { value: d, unit: km }, u: m }).value.value };
-        export km_to_m;
+        km_to_m.build.visible: true;
     }
 }
 
@@ -184,7 +184,7 @@ fn s18_3() {
 mod flows {
     graph::graph! {
         scale_both: { a: F64, b: F64, double: a * 2, triple: b * 3 };
-        export scale_both;
+        scale_both.build.visible: true;
     }
 }
 
@@ -202,7 +202,7 @@ mod numbers {
     pub mod sum {
         graph::graph! {
                 f: { a: Int32, b: Int32, value: a + b };
-            export f;
+            f.build.visible: true;
         }
     }
     pub mod narrowed {
@@ -211,7 +211,7 @@ mod numbers {
                     s: Int32 => s,
                     _         => 0,
                 } };
-            export f;
+            f.build.visible: true;
         }
     }
 }
@@ -255,8 +255,8 @@ mod grader {
         High: id; Low: id;
         Grade: High | Low;
         grader: { p: Percent, value: Grade: match p >= 50 { true => High, _ => Low } };
-        export Grade;
-        export grader;
+        Grade.build.visible: true;
+        grader.build.visible: true;
     }
 }
 

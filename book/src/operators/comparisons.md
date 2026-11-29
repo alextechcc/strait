@@ -21,12 +21,14 @@ fields one by one in the order a `for` walks them, and `OrderedByFields` gives `
 Point: OrderedByFields: { x: Int32, y: Int32 };
 ```
 
-Both are narrowed by `Equatable`, the structs that have `eq`, however it works. A struct
-that writes its own `eq` can be narrowed by it too.
+A struct narrowed by either is in `Equatable`, the values that have an `eq`, however it
+works. A struct that writes its own `eq` is in it too, and a struct can be narrowed by
+`Equatable` to say it must have one.
 
 `and`, `or` and `not` are for Bools.
 
-Everything that has `eq` is the set `PartialEq`, and everything that has `cmp` is
-`PartialOrd`, as in Rust. The names promise nothing about the answers: a float that is not
-a number is not equal to itself. A set whose `==` and `<=` keep the usual laws is an
-`Equivalence` or a `TotalOrder` ([Operators and their families](families.md)).
+Everything that has `eq` is the set `Equatable`, and everything that has `cmp` is
+`Comparable`, as Rust's `PartialEq` and `PartialOrd`. The names promise nothing about the
+answers: a float that is not a number is not equal to itself. A set whose `==` and `<=` keep
+the usual laws is an `Equivalence` or a `TotalOrder` ([Operators and their
+families](families.md)).

@@ -431,7 +431,7 @@ error[E-NAME]: nothing called `twice` is here
 
 Room: { w: Int32, h: Int32, area: w * h };
 k: Room: { widht: 3, h: 4 };
-export Size: { extra: Int32, total: k.h + extra };
+Size: { extra: Int32, total: k.h + extra }; Size.build.visible: true;
 
 warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
  --> program.graph:2:12
@@ -444,7 +444,7 @@ warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
 
 ## closed struct given another field
 
-Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
 p: Point: { x: 1, yy: 2 };
 
 error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
@@ -452,7 +452,7 @@ error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
   |
 2 | p: Point: { x: 1, yy: 2 };
   |                   ^^
-  = because: `Only` (prelude) says there is no member named `yy`
+  = because: `Closed` (prelude) says there is no member named `yy`
   = because: its fields are `x`, `y`
   = help: did you mean `y`?
 
@@ -588,7 +588,7 @@ error[E-NEVER]: `limit` has no value: the pattern `[limit, x]` (line 2) gives it
 
 v: 1 + "a";
 
-error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since it is not known to have the field `add`
+error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since some value of its set has no field `add`
  --> program.graph:1:4
   |
 1 | v: 1 + "a";
@@ -601,7 +601,7 @@ error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since it is not known to ha
 
 a: "x" + "y";
 
-error[E-NO-FIELD]: `+` cannot work on `"x"`, a text, since it is not known to have the field `add`
+error[E-NO-FIELD]: `+` cannot work on `"x"`, a text, since some value of its set has no field `add`
  --> program.graph:1:4
   |
 1 | a: "x" + "y";
@@ -637,7 +637,7 @@ error[E-NEVER]: `a` has no value: neither side's `cmp` has a value for ["x", 3]
 p: { x: 1 };
 a: p == p;
 
-error[E-NO-FIELD]: `==` cannot work on `{ x: 1 }`, a struct, since it is not known to have the field `eq`
+error[E-NO-FIELD]: `==` cannot work on `{ x: 1 }`, a struct, since some value of its set has no field `eq`
  --> program.graph:2:4
   |
 2 | a: p == p;
@@ -988,7 +988,7 @@ error[E-NEVER]: `x.n` has no value: it is worked out from itself, `n - 1`, with 
 
 s: {
   x: Int, y: x + 1 };
-export s;
+s.build.visible: true;
 
 error[E-UNBOUNDED]: `s` is exported, but has no Rust form: the input `x` is in `Int`, which has no Rust form
  --> program.graph:2:3
@@ -1001,19 +1001,32 @@ error[E-UNBOUNDED]: `s` is exported, but has no Rust form: the input `x` is in `
 
 ## export of a name not defined
 
-export nothing;
+nothing.build.visible: true;
 
-error[E-EXPORT]: `export nothing`, but the program does not define `nothing` (a Rust type it only carries is `extern nothing = rust::Path;`)
- --> program.graph:1:8
+error[E-NAME]: nothing called `nothing` is here
+ --> program.graph:1:1
   |
-1 | export nothing;
-  |        ^^^^^^^
+1 | nothing.build.visible: true;
+  | ^^^^^^^
+
+
+## export written
+
+x: 1;
+export x;
+
+error[E-SYNTAX]: `export` is not part of the language: Rust sees a name whose `build` says so, `x.build.visible: true;`
+ --> program.graph:2:1
+  |
+2 | export x;
+  | ^^^^^^^^^
+  = help: write `x.build.visible: true;`
 
 
 ## export of a set of many values
 
 Big: Int: > 0;
-export Big;
+Big.build.visible: true;
 
 error[E-UNSUPPORTED]: `Big` is exported, but has no Rust form yet: a set of many values has a Rust item only when its members have one sized Rust type, a number, a Bool or a text (this one is used where it is named)
  --> program.graph:1:1

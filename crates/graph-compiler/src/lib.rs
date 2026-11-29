@@ -56,16 +56,21 @@ pub struct GraphExport {
     /// How its steps are kept once worked out: the postlude's choice (`postlude.keeping`,
     /// `graphlang.graph`), which the generator obeys.
     pub keeping: Keeping,
+    /// How its walks are run: the postlude's choice (`postlude.parallel`), which the
+    /// generator obeys.
+    pub parallel: Running,
     pub span: Span,
 }
 
-/// How a step of a struct Rust runs is kept once worked out (a struct's `memoize`,
+/// How a step of a struct Rust runs is kept once worked out (a struct's `build.memoize`,
 /// `graphlang.graph`): in a cell, until an input it reads changes, or worked out again at
 /// each read. What a value is never depends on it, only what it costs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keep {
-    Memoize,
-    Recompute,
+    /// `Memoized`: kept in a cell once worked out.
+    Memoized,
+    /// `Recomputed`: worked out again at each read.
+    Recomputed,
 }
 
 /// The postlude's choice of how the steps of one struct Rust runs are kept, for each kind of
@@ -77,6 +82,30 @@ pub struct Keeping {
     pub few: Keep,
     pub more: Keep,
     pub lent: Keep,
+}
+
+/// How a walk of a struct Rust runs is run (a struct's `build.parallel`, `graphlang.graph`):
+/// its members' work at once, on several threads (`Parallel`, rayon's `par_iter`), or one
+/// after another (`Sequential`). What a value is never depends on it, only what it costs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Run {
+    Parallel,
+    Sequential,
+}
+
+/// The postlude's choice of how the walks of one struct Rust runs are run, for each kind of
+/// walk the Rust generator tells apart (`postlude.parallel`): one whose work for each member
+/// is a few operations, and one whose work is more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Running {
+    pub few: Run,
+    pub more: Run,
+}
+
+impl Default for Running {
+    fn default() -> Self {
+        Running { few: Run::Sequential, more: Run::Sequential }
+    }
 }
 
 /// A field an exported struct lists, as Rust reads it.

@@ -1,17 +1,17 @@
 # Saying a struct has no other fields
 
-A struct that says all of its fields, written with the prelude's `Only`.
+A struct that says all of its fields, written with the prelude's `Closed`.
 
 A struct says nothing about fields it does not write ([Structs say what is
 known](structs-say-what-is-known.md)), and the right of `:` may add fields
 ([Combining](../set-operations/combining.md)), so a misspelt field given to it is one more
 field: `Room: { widht: 3, h: 4 }` builds, its `area` waits for a `width` nobody gives, and
 the compiler can only warn that nothing reads `widht`. A struct that should have its own
-fields and no others says so with `Only`, and then an added field is an error:
+fields and no others says so with `Closed`, and then an added field is an error:
 
 ```graph
-Point: (Only: { of: { x: Int32, y: Int32 } }).value;
-Room:  (Only: { of: { width: Int32, h: Int32, area: width * h } }).value;
+Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
+Room:  (Closed: { of: { width: Int32, h: Int32, area: width * h } }).value;
 
 p:       Point: { x: 1, y: 2 };     // fine
 kitchen: Room: { width: 3, h: 4 };  // fine: its area is 12
@@ -24,7 +24,7 @@ error[E-NEVER]: `q` is given a field `yy`, and `Point` has no field of that name
   |
 1 | q: Point: { x: 1, yy: 2 };
   |                   ^^
-  = because: `Only` (prelude) says there is no member named `yy`
+  = because: `Closed` (prelude) says there is no member named `yy`
   = because: its fields are `x`, `y`
   = help: did you mean `y`?
 ```
@@ -34,12 +34,12 @@ The error is where the field is given, wherever that is: in a list member
 struct given as a field. Reading a field that is not there is the usual error
 (`p.colour`: nothing says `p` has a field `colour`).
 
-## What `Only` is
+## What `Closed` is
 
-`Only` is written in the [prelude](../library/prelude.md), with a [rule](../for/rules.md):
+`Closed` is written in the [prelude](../library/prelude.md), with a [rule](../for/rules.md):
 
 ```graph
-Only: {
+Closed: {
     of:    {},
     names: [n for n: _ in of],
     value: of: { k: match k { in names => _, _ => never } for k in Str },
@@ -53,50 +53,52 @@ given one is empty, and the rule is named in the error. A rule that says a name 
 also says there is no field of that name: reading it is an error, as for any field that is
 not there.
 
-Nothing new is in the core: structs stay open, and `Only` is a definition any program
+Nothing new is in the core: structs stay open, and `Closed` is a definition any program
 could have written. A rule's names may be any set of texts that cannot be listed, `Str`
 narrowed as well: `{ k: never for k in Str: != "x": != "y" }` is the same rule written by
 hand.
 
-**Why `of` is a field of its own.** It would be shorter to narrow by `Only` directly,
-`Point: Only: { x: Int32, y: Int32 }`, with `Only` walking the value it narrows. That cannot
-mean "these fields". `:` has a direction ([Combining](../set-operations/combining.md)), but
-what it orders is what may be said, not what the value is: `Point: { x: 1, yy: 2 }` is one
-value with three fields, and a walk of it finds `yy` among its own fields ([Naming the value
-being defined](../names/naming-the-value.md)), whichever braces wrote it. Nothing inside a
-set can tell the fields of its definition from those given later. The fields that are
-allowed have to be held apart from the value they are about, and that is `of`.
+**Why `of` is a field of its own.** It would be shorter to narrow by `Closed` directly,
+`Point: Closed: { x: Int32, y: Int32 }`, with `Closed` walking the value it narrows. That
+cannot mean "these fields". `:` has a direction
+([Combining](../set-operations/combining.md)), but what it orders is what may be said, not
+what the value is: `Point: { x: 1, yy: 2 }` is one value with three fields, and a walk of it
+finds `yy` among its own fields ([Naming the value being
+defined](../names/naming-the-value.md)), whichever braces wrote it. Nothing inside a set can
+tell the fields of its definition from those given later. The fields that are allowed have
+to be held apart from the value they are about, and that is `of`.
 
 ## Adding fields
 
-A struct narrowed by `Only` has no field it does not write, so `Point: { name: Str }` is
+A struct narrowed by `Closed` has no field it does not write, so `Point: { name: Str }` is
 refused, and so is a copy, `{ ..Point, name: Str }`: a copy holds the rule too. A wider
-struct is `Only` of a wider struct. Keep the open one under a name of its own:
+struct is `Closed` of a wider struct. Keep the open one under a name of its own:
 
 ```graph
 Shape: { x: Int32, y: Int32 };
-Point: (Only: { of: Shape }).value;
-Named: (Only: { of: { ..Shape, name: Str } }).value;
+Point: (Closed: { of: Shape }).value;
+Named: (Closed: { of: { ..Shape, name: Str } }).value;
 n:     Named: { x: 1, y: 2, name: "start" };
 ```
 
 ## Choosing between them
 
-Two structs narrowed by `Only` with different fields have no value in common: a value of
+Two structs narrowed by `Closed` with different fields have no value in common: a value of
 one has a field the other says is `never`. So in a `match` between them no value fits two
 arms, and the order of the arms does not matter ([Arms over structs](../match/arms-over-structs.md)):
 
 ```graph
-Circle: (Only: { of: { r: Int32 } }).value;
-Square: (Only: { of: { side: Int32 } }).value;
+Circle: (Closed: { of: { r: Int32 } }).value;
+Square: (Closed: { of: { side: Int32 } }).value;
 area: {
     shape: Circle | Square,
     value: match shape { c: Circle => c.r * c.r * 3, s: Square => s.side * s.side },
 };
 ```
 
-Without `Only`, `{ r: 1, side: 2 }` is both a `Circle` and a `Square`, and takes the first
-arm: the `match` builds either way, and `Only` only makes the order of its arms not matter.
+Without `Closed`, `{ r: 1, side: 2 }` is both a `Circle` and a `Square`, and takes the first
+arm: the `match` builds either way, and `Closed` only makes the order of its arms not
+matter.
 
 ## In Rust
 

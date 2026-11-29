@@ -1178,7 +1178,10 @@ impl Ev {
             };
             let d = Rc::new(Desc::Str);
             let t1 = self.cx.term(Term::Prim(Op::Text(op), vec![t]), d.clone());
-            return Ok(Some(V::Res(t1, Rc::new(V::Ty(d)))));
+            // in the set of what the step gives each text of a few (`"ab" | "cd"`'s `upper`
+            // is in `"AB" | "CD"`), else in `Str`
+            let set = text_step_set(op, std::slice::from_ref(s)).unwrap_or(V::Ty(d));
+            return Ok(Some(V::Res(t1, Rc::new(set))));
         }
         if !matches!(name, "floor" | "ceil" | "f64")
             || super::ops::set_nk(s) != super::ops::NK::Exact
@@ -1329,7 +1332,11 @@ impl Ev {
                 .cx
                 .term(Term::Prim(Op::Text(op), ts), Rc::new(Desc::Str)),
         };
-        Ok(V::Res(t, Rc::new(V::Ty(Rc::new(Desc::Str)))))
+        // the answer is in the set of what the step gives each text its inputs may be
+        // (`upper` of a text in `"ab" | "cd"` is in `"AB" | "CD"`), when each input is in a set
+        // of a few texts; else in `Str`
+        let set = text_step_set(op, args).unwrap_or(V::Ty(Rc::new(Desc::Str)));
+        Ok(V::Res(t, Rc::new(set)))
     }
 
     /// `format` of holes whose values are sets of more than one member: Rust's `format!` at
@@ -2017,3 +2024,41 @@ const ANY_TEXT: &str = "(?s:.*)";
 
 /// The longest regex a template's set of texts is kept as (`template_set`).
 const MAX_TEMPLATE_PATTERN: usize = 400;
+
+/// The set of what a text step (`replace`, `trim`, `upper`, `lower`) gives, when each input
+/// is in a set of a few texts (one text, a union of texts, or a value given while running
+/// whose set is such a union): the step on every choice of them. `None` for any other input,
+/// or more than 64 choices.
+fn text_step_set(op: TextOp, args: &[V]) -> Option<V> {
+    fn texts(v: &V) -> Option<Vec<String>> {
+        match v {
+            V::Val(Value::Str(s)) => Some(vec![s.to_string()]),
+            V::Union(xs) => xs.iter().map(|x| texts(x).filter(|t| t.len() == 1).map(|mut t| t.remove(0))).collect(),
+            V::Res(_, set) => texts(set),
+            _ => None,
+        }
+    }
+    let mut choices: Vec<Vec<String>> = vec![Vec::new()];
+    for a in args {
+        let ts = texts(a)?;
+        choices = choices
+            .iter()
+            .flat_map(|c| ts.iter().map(move |t| [c.clone(), vec![t.clone()]].concat()))
+            .collect();
+        if choices.len() > 64 {
+            return None;
+        }
+    }
+    let mut out = Vec::new();
+    for c in choices {
+        let r = match (op, c.as_slice()) {
+            (TextOp::Replace, [t, a, w]) if !a.is_empty() => t.replace(a.as_str(), w),
+            (TextOp::Trim, [t]) => t.trim().to_string(),
+            (TextOp::Upper, [t]) => t.to_uppercase(),
+            (TextOp::Lower, [t]) => t.to_lowercase(),
+            _ => return None,
+        };
+        out.push(V::Val(Value::Str(Rc::from(r.as_str()))));
+    }
+    Some(V::union(out))
+}

@@ -5075,3 +5075,290 @@ its slow cases (the kept program against the program compiled again for each eve
 page, todos; its TodoMVC case still fails as before, on the earlier `which` events it is
 ignored for); graph-web `flow` and TodoMVC's ten checks (`--include-ignored`); cargo-graph
 `run`. Not run: the full tiers.
+
+## 2026-11-28 — `export` goes: `build` settings (branch `build-settings`, OPEN_QUESTIONS 79, 114–118)
+
+Decided by the designer (questions 79, 117, 118; "take every recommended path").
+
+- **`export` is gone.** The parser refuses it (`E-SYNTAX`) with what to write and a fix:
+  `export x;` is `x.build.visible: true;`, `export X = path;` is `X.build.rust: "path";
+  X.build.visible: true;`, `export X: …;` is the definition and then the setting. `export`
+  stays a word of the language only so that the message can be given. `ast::Item::Export`
+  is gone; the compiler's list of what Rust sees is `settings::Visible`.
+- **Settings** (`settings.rs`). A definition's settings are its own `build` (written in its
+  braces, a field like any other, question 115 (a)) met with the paths at the top of a file
+  that say them (`X.build.…: v`, through a field `postlude.properties` names). Such a path
+  is said about the name, never its values: it narrows nothing and is not checked as a
+  condition (question 117 (a), taken for every name). Choice taken: the first build of
+  `top-conditions` narrowed a struct by `App.build.memoize: …`; with `visible` that gave every
+  value of a visible type a `build` field, made `try_scale: scale: { … }` visible because
+  `scale` was, and changed how an input of such a type lowered (`inner: { b: B }` became "a
+  struct that combines with itself"). Said about the name, the path reads the same for a
+  struct, a set of numbers or lists, a library name and a name of an included file.
+- **The postlude** (`graphlang.graph`): `visible` (`build.visible`, else `false`), `rust`
+  (`build.rust` when a text, else `None`), `keeping` (renamed sets), `parallel`; the sets
+  `Memoized`, `Recomputed`, `LRU: { capacity: Int: > 0 }`, `Memoization`, `Parallel`,
+  `Sequential`, `Parallelism`. The lowering hands each part a definition's settings
+  (`Ev::postlude_choice`). The visible names are found in `check_names`, after every name's
+  value is worked out (so the event runtime's log is given first, and nothing is worked out
+  twice); the stores (`build.rust`) after the check, as `extern` types were. The prelude's own
+  (`Int32.build.rust: "i32";`, `F64.build.rust: "f64";`, `List.build.rust:
+  "graph_std::VecList<_>";`) are read from the library's text (`library::rust_types`), as its
+  `export` lines were; the evaluator keeps `F64`/`F32` as Rust's floats because their
+  `build.rust` names them.
+- **The `run`/`graph!`/`lint` mismatch is gone**: `cargo graph run` refused `export
+  initial_current;` for a name of an included file (`split_exports` ran before the includes
+  were read, on that path only). Now every host reads settings from the evaluated program.
+- **Renamed** (the "x is …" rule, ROADMAP §3): `Memoize`, `Recompute`, `Keeping` are
+  `Memoized`, `Recomputed`, `Memoization` (and `graph_compiler::Keep::{Memoized,
+  Recomputed}`).
+- **`build.parallel`**, the first case (question 116): `postlude.parallel` gives a choice per
+  kind of walk the generator tells apart (`few`: always `Sequential`; `more`: the struct's
+  own, else `Sequential`), `GraphExport::parallel` (`Running`). The generator
+  (`walk_at_once`, `each_expr`) writes a map whose template is a plain `fn` and whose body is
+  more than a few operations (`lazy::constant_time`) as `use ::graph_std::rayon::prelude::*;
+  xs.as_slice().par_iter().map(…).collect::<Vec<_>>()`, what the body reads bound first, and
+  names `graph_std::ParallelFeature` (graph-std's new feature `parallel`, rayon 1.10, passed
+  on by `graph`'s `parallel`). Target first: `crates/graph-codegen/tests/targets/parallel.rs`.
+  A program that runs nothing at once is unchanged and depends on no thread pool.
+- **Everything moved**: the prelude, every example, test, notebook-made file, target comment,
+  graph-embedded-gui, the book (Rust chapter rewritten: "How a definition is made: `build`"),
+  the tools that add lines to try a name (`graph-repl`, `graph-web`: `name.build.visible:
+  true;`), which read settings from the text (`settings::visible_in_text`, `rust_in_text`).
+  `BookProgram::settings(name)` shows a name's settings.
+- **Generated Rust**: every program of `targets_compare` writes the same Rust as before
+  (diffed, before and after; the one difference is `order`'s `Refusal` column, 7 to 0,
+  since `export ` no longer stands before `Order: {`).
+- **A program on events whose root only includes a file and says settings of its names**
+  (`graph-embedded-gui`'s `model`: `include "current-native.graph";
+  initial_current.build.visible: true;`) is still that file's program: the event generator
+  does not count a setting as a statement of the root (`events.rs`, `Model::new`).
+- **Found, not mine**: `cargo-graph` `layout::every_block_of_the_book…` fails on
+  `set-operations/either-and-both.md` (comment alignment), from the types-2 docs.
+
+Tests: graph-syntax `export_is_refused_with_what_to_write`; graph-compiler `sections/tuning`
+(settings, not pieces), `top_conditions`, `s10_library` (the prelude's `rust_types`); graph
+`optimizer` (the parallel pass's choices, the code, the two builds agreeing with the
+evaluator), `book_examples`, `top_conditions_rust`, `book_rust`; cargo-graph
+`parallel_against_its_target`, the error corpus. Not built: the `LRU` table, `i32` in the
+evaluator, the parallel threshold and reduces (TODO.md, "`build` settings").
+
+## 2026-11-28 — The page and rows made while running, in Rust (branch `page-rust`)
+
+ROADMAP §2: a `BrowserPage` lowered to Rust, things made while running, and the gaps ev-rust
+found. Targets first (README, rules P1–P5 and R1–R4), the generator changed to match.
+
+- **The browser's host writes an element that hears with its address** (89c46a2):
+  `graph_html::commands` writes `data-at="room.warmer"` (the id's path, `room → warmer`, its
+  steps joined by `.`, `commands::address`) where it wrote `hears`, and that is also what the
+  element is known by in a command's path; `ForBrowser` writes no `data-key` beside it;
+  `graph-patch.js` (a key: `data-key`, else `data-at`, else the `id`; listening on `[data-at]`
+  too) and `live.js` follow, `run.rs` reads keys the same way. It is the host's writing, as
+  `data-key` is: the language's own `.html` keeps `hears` (an id has no text in the language:
+  `f"{x.id}"` is `E-NO-FIELD`, by design). This is what `listen.js` (`graph_html::serve`)
+  needs, so the watching target now writes what both the evaluator and the page script read.
+- **A `BrowserPage` in Rust** (2f86683, `graph-codegen/src/events/page.rs`, README P1–P5):
+  found by its literal, as `EventHandler` is, and lowered whole: its view worked out while
+  compiling into elements with known tags, attributes (the fields that are no field of
+  `Element` or `EventHandler`, read from the library's definitions) and places, with run-time
+  texts and attributes (a format's pieces are kept on the value, `RV::fmt`, so a page writes
+  them straight into its HTML); `FIRST_PAGE` a `const`, `start` the page and the first looks'
+  commands (known), `page_html(&self)` one `format!` for a browser that connects
+  (`In::Connected`, routed by the host's impl), each part at a `const` path compared after the
+  arm and the watches (one number among known texts by the number; a text that may be empty
+  `Insert`/`Remove`), commands to the host's sink in the page's order. A kept text the page
+  compares is cloned at the start of the arms that can change it (`arm_snaps`, only where
+  read). Also: a `Changed` on a `Bool` delivered one arm per value knows `old` is the other
+  value; a handler that hears only changes keeps a value typed by its start. Watching:
+  generated, `targets_compare::ev_watching` (2.37: the watches and parts are written in each
+  arm that can change them, the target calls one method), `events_agree::watching` three ways
+  (commands at the start and for each event routed from what the browser reports).
+- **Counts read only as their sum are one number** (`find_sums`): a field that is a whole
+  number made of counts nobody else reads, coefficients and constant found by working the
+  field out at chosen counts (and checked at others), is one kept `i64` stepped by each count's
+  coefficient (`20 + warmer - cooler`: `+= 1`, `-= 1`; rally's `hits.count`, 1.20 → 1.16).
+  `find_flips` the same for a count read only as whether it is odd: a `bool`, flipped (the
+  knob's `muted`, 1.10 → 1.04; a row's `done`).
+- **A field of a thing inside that reads its holder's field, which reads the thing**
+  (1a2c579, the second gap): the strict check of `plus` read `body: f"{count}"` while `count`
+  (whose reading `plus.received` began the check) was being worked out, found it empty, and
+  made `plus` empty. Now a field or condition that read a field of another struct being worked
+  out (`busy_hits`) is not decided there (`outer_field`), not kept (worked out again once that
+  field has its value) and makes no twin key, as a struct met again from inside its own field
+  already was. Test `a_field_of_a_thing_inside_may_read_its_holder`.
+- **Things made while running** (4feaf77, `events/rows.rs`, README R1–R4): a `for` over an
+  input, oldest first, whose member is a pair of a key and a thing made with `id[…]` is a
+  `BTreeMap` from the key to a struct of the row (`Row`: its given fields, from the event that
+  made it, and what is kept of its own events); its input `In::TodosRows(k, RowEvent)`, one
+  arm per kind with no fields, `if let Some(row) = map.get_mut(&k)`; places counted when read
+  (`let place = self.next_place; …`); a row's flag that never goes back read by nothing but the
+  walk of the row's fields drops the row (`remove(&k)`). Why a `BTreeMap`: the keys are places,
+  which only grow, and the list is oldest first, so the map's order is the list's, and lookup,
+  insert and removal are `O(log n)` with a walk in order; a `Vec` with keys would need a search
+  per event, a `HashMap` would lose the order. Todos: generated (1.04), `events_agree::todos`
+  three ways (the rows not deleted, in order, with titles and `done`).
+- **A page app from generated Rust** (6fcecc4): `crates/graph/examples/watching_page.rs` is
+  `graph!` on the watching program and `graph_html::serve`; `tests/browser/watching.mjs` (9
+  checks: the page and the first look on connect, clicks sent as `{ at, type, fields }`, the
+  texts and the alert, a second browser) passes in headless Chromium, and `serve.mjs` still
+  passes on the hand-written `page_app`.
+- **Decided along the way** (every recommended path): the host writes the address (above);
+  a `BrowserPage` lowered by its literal, the commands named by the `Host`'s crate
+  (`graph_html::patch::Step`, `Value`, `Escaped`); the sums and flips found by working a field
+  out at chosen counts (generic, no pattern on the text of an expression); a row dropped only
+  when nothing but its own walk reads the flag.
+- **Left** (TODO.md, ROADMAP §2): a keyed list of rows on a page, so `events/page.rs` (and
+  `page_app` from generated code) waits; the board's rows (`board.rs`); a stale page when a
+  component holding things is in a page's body (narrowed to the twin of the `div` holding the
+  component itself); graph-html's slow `todomvc_kept_agrees` sends an event TodoMVC no longer
+  takes (older than the program, not this branch).
+
+Tests run: graph-codegen `targets` (`ev_`, slow included), cargo-graph `targets_compare`,
+graph `events_agree`, `event`, `book_examples::identity`, graph-compiler (fast tier), graph-html
+(fast and slow but the one above), graph-web `todomvc`, htmx-demo (fast and slow), the two
+browser scripts.
+
+## 2026-11-28 — The thermostat's check too big after page-rust (branch `thermo-fix`)
+
+After page-rust, `examples/events/07_thermostat.graph` failed its static check (`E-TOO-BIG`,
+more than 20 000 000 steps, or out of memory first), so the REPL's notebook of ev-thermostat
+stopped and its hover card test failed. Bisected: clean at 2f86683, too big at 1a2c579 (a
+field that read a field of another struct being worked out is not kept). Kept anyway (an
+experiment), the check took 0.6 s, so the cost was fields worked out again and again.
+
+**The cause** was older, and 1a2c579 made it cost. A field's work has two parts: its
+statements, then what they give made a value of the field (`self_call` for a field asked again
+inside a choice made as the program runs, `view`, `make_member`). An error of the first part is
+the field's answer (kept, its `Busy` slot let go); an error of the second returned with `?`
+and left the slot `Busy`. Here an element's `with`, asked again inside such a choice, met
+`self_call`'s "not built yet: a member of a list not known when compiling". Its struct was
+then a field being worked out for as long as it lived: every later read went the way of a
+field that needs itself, and since 1a2c579 each such read is a hit on another struct's busy
+field that no frame ever let go of, so no field around it (the hall's `target` and `reading`,
+the page's elements) was kept, and each read worked them out again, making new elements with
+the same leak.
+
+**Fixed** (`eval.rs`, `field_of_struct`), the meaning unchanged:
+
+- the second part runs before the slot is let go, and its error is the field's answer as the
+  statements' error is (kept unless `E-DEPTH`; `PENDING` waits);
+- a hit on a busy field is let go once that field has its answer (`busy_hits` holds the field
+  too): the fields worked out inside it read it while it had none and are not kept, as 1a2c579
+  says; the fields around it read its answer, and are. Before, a hit stayed until the
+  outermost field was done, so every field around a real hit, up to the outermost, was worked
+  out again at each read.
+
+`a_field_of_a_thing_inside_may_read_its_holder` passes as before (the holder's `count` is still
+being worked out when `plus.body` reads it).
+
+Tests: cargo-graph `examples::the_thermostat_passes_its_check` (new, fast: the lint of the
+thermostat), `examples::slow::every_example_program_does_what_it_shows`; graph-web
+`examples::slow::examples_are_literate_notebooks_whose_cells_build`,
+`notebook::slow::every_example_types_into_cells_that_build`, `inspect::a_running_event_program_now`,
+`todomvc` (`--include-ignored`, 11); graph-compiler lib and `sections`; graph `event`; graph-html
+(fast). Not run: the full tiers.
+
+## 2026-11-28 — The rename pass, and "not known" said nowhere (branch `renames`)
+
+The book's Style page, "Names of sets": a set's name completes "x is …". TODO.md's table,
+decided as proposed, and CLAUDE.md's "Everything boils down to sets".
+
+- **Renamed everywhere the name is read** (prelude, `events.graph`, html.graph, the book,
+  DESIGN_*, examples and notebooks, tests, the error corpus, the frozen-names list, the hosts,
+  the runtime JS): `Debounce`/`Throttle`/`Batch` → `Debounced`/`Throttled`/`Batched`;
+  `After` → `TickRequest`; `Only` → `Closed`; `Add` … `Neg` → `Addable`, `Subtractable`,
+  `Multipliable`, `Dividable`, `Modular`, `Negatable`; `PartialOrd` → `Comparable`;
+  `ToEven`/`AwayFromZero` → `TiesToEven`/`TiesAwayFromZero`; the page commands `Insert`,
+  `Remove`, `SetText`, `SetAttribute`, `AddClass`, `RemoveAfter` → `Insertion`, `Removal`,
+  `TextChange`, `AttributeChange`, `ClassAddition`, `DelayedRemoval` (html.graph,
+  `graph_html::patch::Command`'s variants, the wire's `"command"`, `graph-patch.js` and its
+  `SHA256SUMS` line, the generator's page lowering, the targets, the browser checks). Where
+  the book says what Rust calls a trait (`Add`, `PartialEq`), Rust's name stays. Programs'
+  own sets (a todo list's `Add` event, a door's `Closed` state, which hides the prelude's)
+  are theirs and kept. Test files `s03_only.rs`, `only.rs` are `s03_closed.rs`, `closed.rs`.
+- **`PartialEq` and `Equatable` merged** as `Equatable: Number | Str | Bool | Id | List |
+  { eq: Operator }`. `EqualByFields` no longer narrows it: a list is a struct too
+  (`Cons`/`Empty`), so `Equatable: { eq: … }` kept list alternatives, and `P: EqualByFields:
+  { a: Int32 }` broke `is_unique` (`E-NAME` inside `data`). A struct narrowed by it is in
+  `Equatable` by containment. The struct case's `value: Bool` is not kept: `number_operators
+  is { eq: { left: _, right: _, value: Bool } }` is undecided (its `eq` answers `x == y` or
+  `never`), so the families' tests failed with it (TODO.md).
+- **Generated Rust**: the clock's request is `pub struct TickRequest`, `Out::TickRequest`,
+  `fn tick_request` (target `events/search.rs` first); the page's commands are
+  `Command::TextChange` and the others.
+- **Not renamed**: the files' `Read`/`Write`, which are not in the library (each program
+  writes `Read`; the hosts answer it by its spelling): TODO.md.
+- **"Not known"**: the book's uses reworded in terms of the set the value is in (16 pages;
+  "Lists not known yet" is now "Walking a set of lists", SUMMARY and links); 26 test names;
+  `E-NOT-KNOWN` is `E-MANY-VALUES` ("this is a set of many values, not one value"), the
+  notebook page and server match the new code; `E-NO-FIELD` says "since some value of its set
+  has no field `add`". The evaluator's not-built messages and test comments still say "not
+  known when compiling" (TODO.md).
+- **A widening fixed**: a text step (`trim`, `upper`, `lower`, `replace`) on a text in a set of
+  a few texts (`s: "ab" | "cd"`) was in all of `Str`; it is in the set of what the step gives
+  each (`"AB" | "CD"`), keeping its run-time term (`text_step_set`, residual.rs). Others found
+  are in TODO.md with reproductions.
+- **A spelling read found** (CLAUDE.md): the generator lowers `quiet` by finding the library's
+  `TickRequest` (was `After`) by name (`kind_of.get`), as it finds `Tick`, `Changed`, `RunDone`,
+  `Start` and the fields `quiet`, `at_most`, `in_groups_of`. Renamed to keep it building;
+  recorded in TODO.md, not fixed here (the rate lowering is native).
+||||||| 6c862a23
+
+Tests run (after merging `page-rust` and `thermo-fix`): graph-compiler (lib, `sections`),
+graph `all` (`book_examples`, `library`, `event`, `closed`, `components`, `reactive_page`),
+graph-html (all), graph-codegen (`targets`), cargo-graph (`error_corpus`, `examples`,
+`layout`, `run`, `targets_compare`), graph-web (fast), htmx-demo (slow, its only tier), and
+`tests/browser/commands.mjs` (all passed). `tests/browser/events.mjs` fails at its first check
+("the page on events is shown in the Application tab"), the same on book-implementation-wip
+(71dfbdb6) without this branch: its program is on the earlier design (`steps: [Clicked; _]`,
+no `EventHandler`) (TODO.md).
+
+## 2026-11-28 — The lint's last gaps on the event examples (branch `lint-fixes`)
+
+ROADMAP §2, "`cargo graph lint` accepts the examples that run". Every example now lints as it
+shows (cargo-graph's `examples.rs` WAITING is empty, and the sensor is out of WARNED).
+
+- **A watcher's `receive` with no event** (`E-MATCH`: "no arm fits `{ id: Id }`" on `match
+  receive { c: Changed => …, None => None }`, `tests/programs/events/alarm.graph`,
+  `device.graph`, graph-embedded-gui). Cause: `receive_field`, where the steps are not known,
+  met the newest step with what the thing hears, except for a thing that watches a value, whose
+  step was left `Event` (`{ id: Id }`): met with the `Changed` written in `receive`, its `of`
+  would be the value now, not the value at that step. Now each watched `Changed` is heard as
+  the library's `Changed` with `of` and `new` in the watched value's set and `old` in it or
+  `None`, as the runtime makes them (`events.rs`, `heard_kinds`; the value is worked out in a
+  context of its own, as `hearing` is: asked from inside a copy of the thing one step ago while
+  a walk was built, `volume.level > 80` was not yet its value). So `c.old` is `Closed | Open |
+  Locked | None`, and a `match` on it with an arm per alternative covers it. graph-embedded-gui's
+  `display.graph` and `current-native.graph` write `None => None` for their `_ => None` (the
+  Rust `expand` writes is the same). Book: Watching says what a watcher hears.
+- **A thing that leaves `None` out** (`receive: Ping`) passed the lint and stopped the program
+  at its start (ev-none). With its steps not known, `receive` was "the newest step, there being
+  one" alone. Now, for a thing the program holds (it has an `id`) where it is not known that a
+  step is there, it has no value, with the start's reason (`no_value_before_an_event`): the
+  lint says what the start says, "`echo.receive` has no value: … write `receive: None | Ping`".
+  A kind given its steps by hand (`(Field: { received: [] }).text`) is as before. The ev-none
+  test's door without `None` is now the kind alone (a program holding two such doors does not
+  build). Book: the receivers page says the lint refuses it too.
+- **`W-UNUSED` on an event's `to`** (the tour's step 10, the sensor): in a file that makes
+  something visible, the `to` added to an event kind (`Shown: { to: screen, count, big }`) was
+  read by nothing the lint saw. The runtime reads it, to know where the event goes: the check of
+  a thing that handles events notes the `to` of each event its `send` may be (`unused.rs`,
+  `note_sent`, from `check`).
+- **TodoMVC's REPL check** no longer overflows (not reproduced under a 512 KB stack and
+  `GRAPH_MAX_MEMORY_MB=800`); it lints in 2 s. Asked with no event, `todomvc.left` and the view
+  are `E-UNSUPPORTED` (`reversed` of a list given while running), which the lint passes over:
+  TODO.md.
+- **`kept_agrees`' TodoMVC case** rewritten for today's TodoMVC (rows as things: `NewTodo`, a
+  row's `Toggle`/`StartEdit`/`EditKey`/`SaveEdit`/`Destroy` sent to it at
+  `todomvc.added.values[k]`, `ShowOnly`, `SwitchTheme`, `MarkAll` and `ClearCompleted` through
+  `every_todo`), comparing each todo's words, done and editing, the keys, filter, theme, counts
+  and `todomvc.view.html`, then the end state; slow tier. Each read must now be a value both ways
+  (not one error twice). The todos example's case, ignored for an `E-TOO-BIG` that is gone,
+  reads its rows' `done`s (row 16 is not there before the second event) and is in the slow tier
+  too.
+
+Tests: graph-compiler `sections` (`a_receive_without_none_has_no_value_before_an_event` with
+the lint, `a_watcher_hears_its_changes_and_none_when_compiled`), cargo-graph `examples`
+(`the_event_test_programs_lint_quietly`, `a_thing_that_leaves_none_out_is_refused`, the slow
+one), graph-html `kept_agrees` (slow), graph `event` and `the_state_chapter_runs`, graph-web
+`todomvc` and `examples`, graph-embedded-gui (`desktop`).

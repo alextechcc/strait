@@ -50,7 +50,8 @@ channel: {
 
 // up to eight raw samples a step, in a fixed pool: no heap
 Window: [UInt16; <= 8];
-export Window = graph_std::PoolVec<u16, 8>;
+Window.build.rust: "graph_std::PoolVec<u16, 8>";
+Window.build.visible: true;
 
 // ---------------------------------------------------------------- the events
 

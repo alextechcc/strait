@@ -36,7 +36,7 @@ mod known {
         third: 1 / 3;
         tenth_of_big: 10_000_000_000 / 3;
         widest: 170141183460469231731687303715884105727 / 2;
-        export third; export tenth_of_big; export widest;
+        third.build.visible: true; tenth_of_big.build.visible: true; widest.build.visible: true;
     }
 }
 
@@ -62,7 +62,7 @@ mod bounded {
         split:  { cents: Int32: >= 0, people: Int32: >= 1: <= 12, each: cents / people,
                   over: each > 100, whole: each * people == cents };
         wide:   { a: Int64, b: Int64: >= 1: <= 1000, q: a / b, r: q + 1 / 7 };
-        export recipe; export split; export wide;
+        recipe.build.visible: true; split.build.visible: true; wide.build.visible: true;
     }
 }
 
@@ -112,7 +112,7 @@ mod unbounded {
     graph::graph! {
         scaled: { amount: Rational: >= 0, by: Int32: >= 1: <= 8, out: amount * by / 3,
                   two: out == 2, more: out > amount };
-        export scaled;
+        scaled.build.visible: true;
     }
 }
 
@@ -149,7 +149,7 @@ fn an_unbounded_number_is_a_big_rational_tested_at_the_door() {
 mod refused {
     graph::graph! {
         half: { n: Int64, h: Int32: n / 2 };
-        export half;
+        half.build.visible: true;
     }
 }
 

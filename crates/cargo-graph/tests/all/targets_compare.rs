@@ -89,8 +89,8 @@ Inc:  { kind: "inc", x: Int32, result: x + 1 };
 Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
 Step: Inc | Dbl;
 run:  { step: Step, out: step.result };
-export run;
-export Step;
+run.build.visible: true;
+Step.build.visible: true;
 "#;
 
 const TAGGED: &str = r#"
@@ -98,12 +98,13 @@ OnClick: { id, target: Str };
 OnFocus: { id, target: Str };
 OnKey:   { id, target: Str, key: Str };
 Ev: OnClick | OnFocus | OnKey;
-export word: { e: Ev, value: match e {
+word: { e: Ev, value: match e {
     OnClick  => "click",
     k: OnKey => f"key {k.key}",
     _        => "other",
 } };
-export Ev;
+word.build.visible: true;
+Ev.build.visible: true;
 "#;
 
 const CLAMP: &str = r#"
@@ -111,7 +112,7 @@ clamp: { n: Int32, value: Int8: n };
 room:  { w: Int32, h: Int32, left: w % h };
 s:     { n: Int32, n > 0: true, small: Int8: n };
 clamped: { n: Int32, value: Int8: match n { m: Int8 => m, > 127 => 127, _ => -128 } };
-export clamp; export room; export s; export clamped;
+clamp.build.visible: true; room.build.visible: true; s.build.visible: true; clamped.build.visible: true;
 "#;
 
 /// Patterns of code that does no work: an always-true guard, a slot read back out of an
@@ -308,7 +309,7 @@ fn tagged_against_its_target() {
     // structs Rust runs share `OnClick` through `use super::`): a plain struct of its other
     // fields, and nothing for the tag
     let alone = expand(
-        "OnClick: { id, target: Str };\nexport aim: { c: OnClick, target: c.target };",
+        "OnClick: { id, target: Str };\naim: { c: OnClick, target: c.target }; aim.build.visible: true;",
         None,
     );
     assert!(has(&alone, "pub struct OnClick { pub target: Cow<'static, str>, }"), "{alone}");
@@ -530,7 +531,7 @@ pairs:  { xs: [Int32: > 0, Str; <= 3], n: xs.len };
 shapes: { xs: [Int32; _], alternating: xs is [Int32: > 0, Int32: < 0; _],
           has_zero: xs is [.._, 0, .._] };
 ends:   { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 } };
-export tagged; export pairs; export shapes; export ends;
+tagged.build.visible: true; pairs.build.visible: true; shapes.build.visible: true; ends.build.visible: true;
 "#;
 
 /// The Rust forms of sets of lists (OPEN_QUESTIONS 48): a tuple, a `Vec` of groups, and a
@@ -564,7 +565,7 @@ maybe:  { x: Int32 | Str | None, n: match x { i: Int32 => i, s: Str => s.len, No
 Flag:   Int32 | Bool;
 flags:  { xs: [Flag; _], n: xs.len, first: match xs { [x, .._] => x, _ => false } };
 column: { xs: [F64; <= 3] | [Str; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
-export one; export maybe; export flags; export column;
+one.build.visible: true; maybe.build.visible: true; flags.build.visible: true; column.build.visible: true;
 "#;
 
 /// A choice of values of different Rust types (OPEN_QUESTIONS 48): an `enum` of them, matched
@@ -594,7 +595,7 @@ const SHARE_FORMS: &str = r#"
 THIRD:  1 / 3;
 split:  { cents: Int32: >= 0, people: Int32: >= 1: <= 12, each: cents / people, over: each > 100 };
 scaled: { amount: Rational: >= 0, by: Int32: >= 1: <= 8, out: amount * by / 3 };
-export THIRD; export split; export scaled;
+THIRD.build.visible: true; split.build.visible: true; scaled.build.visible: true;
 "#;
 
 /// Exact numbers that are not whole: a known one a `const` `Ratio`, one the compiler can bound
@@ -621,7 +622,7 @@ Percent: in 0..=100;
 Byte:    in 0..=255;
 level:   Int32: >= 0;
 Unit:    F64: >= 0.0: <= 1.0;
-export Percent; export Byte; export level; export Unit;
+Percent.build.visible: true; Byte.build.visible: true; level.build.visible: true; Unit.build.visible: true;
 "#;
 
 /// An exported set of many values: its Rust type, named for it, and its test when it is
@@ -659,14 +660,14 @@ pick: {
     item: Str,
     price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
 };
-export pick;
+pick.build.visible: true;
 "#;
 
 const ORDERED_MAP_FORMS: &str = r#"
 items: [[Str, Int32]; _];
 item:  Str;
 menu:  OrderedMap: { pairs: items };
-export till: {
+till: {
     names: menu.keys,
     count: menu.values.len,
     first: match menu.values { [v, .._] => v, [] => 0 },
@@ -675,6 +676,7 @@ export till: {
         found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
     },
 };
+till.build.visible: true;
 "#;
 
 const ORDERED_MAP: f64 = 1.30;
@@ -730,7 +732,7 @@ fn fields_by_name_against_their_target() {
 /// Positions of a list given by Rust, counted from either end, and `??`
 /// (`targets/positions.rs`).
 const POSITIONS_FORMS: &str = r#"
-export Ends: {
+Ends: {
     ys:    [Int32; _],
     i:     Int32,
     n:     Int32 | None,
@@ -740,6 +742,7 @@ export Ends: {
     at:    ys[i] ?? -1,
     or_n:  n ?? 7,
 };
+Ends.build.visible: true;
 "#;
 const POSITIONS: f64 = 1.02;
 
@@ -764,8 +767,8 @@ fn positions_against_their_target() {
 const SLICES_FORMS: &str = r#"
 Part:   { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] };
 Groups: { xs: [Int32; _], whole: (xs.len - xs.len % 3) / 3 };
-export Part;
-export Groups;
+Part.build.visible: true;
+Groups.build.visible: true;
 "#;
 const SLICES: f64 = 1.00;
 
@@ -789,6 +792,25 @@ fn slices_against_their_target() {
 // ---------------------------------------------------------------- programs on events
 
 /// The program a target of a program on events is written for (its `PROGRAM`).
+/// `build.parallel: Parallel` (question 116): the walk that makes a text a member runs at once,
+/// with rayon through graph-std, and the one of a few operations a member stays one loop.
+#[test]
+fn parallel_against_its_target() {
+    let program = event_program("parallel");
+    let code = expand_text(&program);
+    check_with(
+        "parallel",
+        &code,
+        1.35,
+        &[
+            "use ::graph_std::rayon::prelude::*;",
+            ".par_iter()",
+            "const _: ::graph_std::ParallelFeature = ::graph_std::ParallelFeature;",
+            "self.inputs.points.iter().map(|x| *x as i64 * 2)",
+        ],
+    );
+}
+
 fn event_program(name: &str) -> String {
     let path = format!("{}/../graph-codegen/tests/targets/{name}.rs", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).expect(&path);
@@ -983,7 +1005,7 @@ fn ev_router_against_its_target() {
 
 #[test]
 fn ev_search_against_its_target() {
-    // rates on `EventHandler`: `quiet` the newest event waiting and an `After`, the clock's
+    // rates on `EventHandler`: `quiet` the newest event waiting and a `TickRequest`, the clock's
     // `Tick` into the handler; `at_most` the time of the newest that passed; `in_groups_of` a
     // fixed buffer
     check_events(
@@ -994,7 +1016,7 @@ fn ev_search_against_its_target() {
             "follow_last: Option<i64>,",
             "batched: [Reading; IN_GROUPS_OF],",
             "const IN_GROUPS_OF: usize = 3;",
-            "out.after(After { ms: QUIET });",
+            "out.tick_request(TickRequest { ms: QUIET });",
             "Search(Tick),",
             "if let Some(",
             ".take() {",
@@ -1086,9 +1108,50 @@ fn ev_nested_against_its_target() {
 }
 
 #[test]
-#[ignore = "waits for the generator: things made while running (keyed by place)"]
+fn ev_watching_against_its_target() {
+    // a page (`BrowserPage`) lowered: the first page a `const`, each part's command at a
+    // `const` path, the page now one `format!`; two counts read only as their difference one
+    // number
+    let dir = format!("{}/../graph/tests/programs/events/watching.graph", env!("CARGO_MANIFEST_DIR"));
+    let code = expand_file(&dir);
+    assert!(!code.contains("compile_error"), "watching: {code}");
+    check_code(
+        "events/watching",
+        &code,
+        EV_WATCHING,
+        &[
+            APP,
+            &[
+                "Connected(graph_html::Connected),",
+                "room_temperature: i64,",
+                "self.room_temperature += 1;",
+                "self.room_temperature -= 1;",
+                "const FIRST_PAGE: &str =",
+                "fn page_html(&self) -> String {",
+                "([CONNECTED], graph_html::BrowserEvent::Connected(c)) => In::Connected(c),",
+            ],
+        ]
+        .concat(),
+    );
+}
+
+#[test]
 fn ev_todos_against_its_target() {
-    check_events("todos", 2.0, &["todos_rows: BTreeMap<Place, Row>,"]);
+    // things made while running: a `BTreeMap` of rows by their `Add`'s place, `In` by path with
+    // the key first, a count read only as whether it is odd a flipped `bool`, a row whose flag
+    // nothing reads dropped once it is set
+    check_events(
+        "todos",
+        EV_TODOS,
+        &[
+            "TodosRows(Place, RowEvent),",
+            "todos_rows: ::std::collections::BTreeMap<Place, Row>,",
+            "self.todos_rows.insert(place, Row { title: a.title, done: false });",
+            "row.done = !row.done;",
+            "In::TodosRows(k, RowEvent::Delete) => {",
+            "self.todos_rows.remove(&k);",
+        ],
+    );
 }
 
 #[test]
@@ -1100,7 +1163,7 @@ fn ev_page_against_its_target() {
 // The ceilings of the new design's programs: where the generator is, each ratio rounded up.
 const EV_COUNTER: f64 = 1.00;
 const EV_PANEL: f64 = 1.04;
-const EV_KNOB: f64 = 1.10;
+const EV_KNOB: f64 = 1.05;
 // (the generated code names `graph_runtime::host` and `graph_html` items by their paths, which
 // prettyplease lays out over several lines; the target `use`s them)
 const EV_ELEMENTS: f64 = 1.59;
@@ -1117,10 +1180,12 @@ const EV_ALARM: f64 = 1.10;
 const EV_READOUT: f64 = 1.15;
 const EV_ROUTER: f64 = 1.14;
 const EV_SEARCH: f64 = 1.08;
-// (the generator keeps a count per thing where the target keeps their sum, which is all that
-// is read: TODO.md, "counts read only as their sum"; prettyplease lays the signature and the
-// `Cascade` out over several lines)
-const EV_RALLY: f64 = 1.20;
+// (prettyplease lays the signature and the `Cascade` out over several lines)
+const EV_RALLY: f64 = 1.17;
+// (the generator writes the watches and the page's parts in each arm that can change them,
+// where the target writes them once, in a method both arms call)
+const EV_WATCHING: f64 = 2.40;
+const EV_TODOS: f64 = 1.05;
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
@@ -1163,7 +1228,7 @@ const PRICE_FORMS: &str = r#"
 Tax:   { net: Int32, rate: 20, label: f"{rate}%", tax: net * rate / 100 };
 Price: { n: Int32, t: Tax: { net: n }, gross: n + t.tax, double_rate: t.rate * 2,
          shown: t.label, fixed: (Tax: { net: 50 }).tax };
-export Price;
+Price.build.visible: true;
 "#;
 const PRICE: f64 = 1.02;
 
@@ -1175,7 +1240,7 @@ fn price_against_its_target() {
 const LISTED_STRUCT_FORMS: &str = r#"
 Foo: { n: Int32, a: n * 2, junk: n + 100 };
 Out: { n: Int32, f: Foo: { n }, a: f.a };
-export Out;
+Out.build.visible: true;
 "#;
 const LISTED_STRUCT: f64 = 1.09;
 
@@ -1189,7 +1254,7 @@ n: Int32;  m: Int32;
 foo: { a: n * 2, junk: n + 100 };
 baz: { r: m - 1, other: f"{m}" };
 Out: { n, m, a: foo.a, b: baz.r };
-export Out;
+Out.build.visible: true;
 "#;
 const FILE_INPUTS: f64 = 1.05;
 
@@ -1203,8 +1268,8 @@ Pair: { x: Int32, d: x * 2, s: f"x is {x}" };
 n: Int32;
 A: { n, p: Pair: { x: n }, twice: p.d };
 B: { n, q: Pair: { x: n } };
-export A;
-export B;
+A.build.visible: true;
+B.build.visible: true;
 "#;
 const OVERLAP: f64 = 1.02;
 
@@ -1219,7 +1284,7 @@ Plain:    { comments: [{ user: Int32, text: Str }; _], count: comments.len };
 Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
 Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
 Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
-export Plain; export Fixed; export Authored; export Thread;
+Plain.build.visible: true; Fixed.build.visible: true; Authored.build.visible: true; Thread.build.visible: true;
 "#;
 const MEMBERS: f64 = 1.16;
 
@@ -1252,7 +1317,7 @@ Viewer: {
     shown:    selected,
     count:    comments.len,
 };
-export Pick; export Viewer;
+Pick.build.visible: true; Viewer.build.visible: true;
 "#;
 const PICKS: f64 = 1.12;
 
@@ -1279,7 +1344,7 @@ Age:   Count;
 Small: Count: < 10;
 Span:  { lo: Count, hi: Count, lo <= hi: true, width: hi - lo };
 Ages:  { a: Age, b: Small, total: a + b };
-export Span; export Ages;
+Span.build.visible: true; Ages.build.visible: true;
 "#;
 const TYPED: f64 = 1.13;
 
@@ -1288,7 +1353,7 @@ fn typed_against_its_target() {
     check_with("typed", &expand(TYPED_FORMS, None), TYPED, &[]);
 }
 
-const SPAN_FORMS: &str = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\nexport Span;";
+const SPAN_FORMS: &str = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\nSpan.build.visible: true;";
 const SPAN: f64 = 1.13;
 
 #[test]
@@ -1300,7 +1365,7 @@ const UNIQUE_FORMS: &str = r#"
 Users:   { ids: [Int32; _], ids.is_unique: true, count: ids.len };
 Tags:    Checked: { names: [Str; _], valid_if: names.is_unique, count: names.len };
 Samples: { xs: [F64; _], xs.is_unique: true, count: xs.len };
-export Users; export Tags; export Samples;
+Users.build.visible: true; Tags.build.visible: true; Samples.build.visible: true;
 "#;
 const UNIQUE: f64 = 1.24;
 
@@ -1319,10 +1384,10 @@ thermostat: {
     error:      target - celsius,
     on: match mode { Heat => error > 0.5, Cool => error < -0.5, Off => false },
 };
-export thermostat;
+thermostat.build.visible: true;
 acc: { clicks: [Int32; _], step: Int32, total: Int64, grown: total + clicks.len * step,
        fitted: Int64: match grown { t: Int64 => t, _ => 0 }, big: fitted > 5 };
-export acc;
+acc.build.visible: true;
 "#;
 // (codegen loop 5: counted without its `PROGRAM`, and without the unit structs both lost)
 const THERMOSTAT_UI: f64 = 1.12;
@@ -1342,7 +1407,7 @@ step: { was: Count, message: Inc | Reset,
         Reset => 0,
     },
 };
-export step;
+step.build.visible: true;
 "#;
 // Codegen loop 4: `now`'s steps no field names (`s41`, `s44`) are written where they are
 // read, and `prettyplease` lays the `if` over five lines (0.96 → 0.99).

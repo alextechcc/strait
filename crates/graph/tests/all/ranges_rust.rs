@@ -5,7 +5,7 @@
 mod slot {
     graph::graph! {
         slot: { day: in 1..=31, twice: day * 2, late: day is in 21..=31 };
-        export slot;
+        slot.build.visible: true;
     }
 }
 
@@ -31,7 +31,7 @@ mod grade {
             in 50..=100 => true,
             in 0..50    => false,
         } };
-        export grade;
+        grade.build.visible: true;
     }
 }
 
@@ -51,7 +51,7 @@ fn arms_that_are_ranges() {
 mod within {
     graph::graph! {
         within: { n: UInt8, i: Int32, ok: i is in 0..n, total: [k for k in 0..=n].sum };
-        export within;
+        within.build.visible: true;
     }
 }
 
@@ -71,7 +71,7 @@ fn a_range_whose_end_arrives_while_the_program_runs() {
 mod window {
     graph::graph! {
         w: { n: UInt8, i: in 0..n, twice: i * 2 };
-        export w;
+        w.build.visible: true;
     }
 }
 
@@ -96,7 +96,7 @@ fn an_input_in_a_range_whose_end_arrives_is_a_condition_not_let_through() {
 mod byte {
     graph::graph! {
         byte: { v: in 0..=255, high: v >= 128 };
-        export byte;
+        byte.build.visible: true;
     }
 }
 

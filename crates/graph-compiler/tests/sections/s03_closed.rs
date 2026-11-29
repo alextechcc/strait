@@ -1,10 +1,10 @@
 //! Saying a struct has no other fields (chapter "Structs", page "Saying a struct has no
-//! other fields"; OPEN_QUESTIONS 49, option R): structs stay open, and the prelude's `Only`
+//! other fields"; OPEN_QUESTIONS 49, option R): structs stay open, and the prelude's `Closed`
 //! narrows by a rule over every name that is not one of the struct's own.
 
 use crate::support::*;
 
-const POINT: &str = "Point: (Only: { of: { x: Int32, y: Int32 } }).value;\n";
+const POINT: &str = "Point: (Closed: { of: { x: Int32, y: Int32 } }).value;\n";
 
 /// The error of a program that does not build.
 #[track_caller]
@@ -44,15 +44,15 @@ fn a_rule_that_says_never_is_no_field_when_read() {
     assert_eq!(e.code, "E-NO-FIELD", "{}", e.text());
 }
 
-// ---------------------------------------------------------------- Only on structs
+// -------------------------------------------------------------- Closed on structs
 
 #[test]
-fn only_keeps_the_fields_of_its_struct() {
+fn closed_keeps_the_fields_of_its_struct() {
     shows(&format!("{POINT}p: Point: {{ x: 1, y: 2 }};"), "p", "{ x: 1, y: 2 }");
     // given a few at a time
     shows(&format!("{POINT}a: Point: {{ x: 1 }};\nb: a: {{ y: 2 }};"), "b", "{ x: 1, y: 2 }");
     // computed fields are its own fields
-    let room = "Room: (Only: { of: { w: Int32, h: Int32, area: w * h } }).value;\n";
+    let room = "Room: (Closed: { of: { w: Int32, h: Int32, area: w * h } }).value;\n";
     shows(&format!("{room}r: Room: {{ w: 3, h: 4 }};\na: r.area;"), "a", "12");
     // `is` asks of the fields that are there
     holds(&format!("{POINT}t: ({{ x: 1, y: 2 }}) is Point;"), "t");
@@ -63,7 +63,7 @@ fn only_keeps_the_fields_of_its_struct() {
 }
 
 #[test]
-fn a_field_only_does_not_allow_is_refused_where_it_is_given() {
+fn a_field_closed_does_not_allow_is_refused_where_it_is_given() {
     let src = format!("{POINT}p: Point: {{ x: 1, yy: 2 }};");
     let e = refusal(&src);
     assert_eq!(e.code, "E-NEVER");
@@ -72,7 +72,7 @@ fn a_field_only_does_not_allow_is_refused_where_it_is_given() {
         "{}",
         e.text()
     );
-    assert!(e.because.iter().any(|b| b == "`Only` (prelude) says there is no member named `yy`"), "{}", e.text());
+    assert!(e.because.iter().any(|b| b == "`Closed` (prelude) says there is no member named `yy`"), "{}", e.text());
     assert!(e.because.iter().any(|b| b == "its fields are `x`, `y`"), "{}", e.text());
     assert_eq!(e.help.as_deref(), Some("did you mean `y`?"));
     // at the field, not at the name
@@ -81,7 +81,7 @@ fn a_field_only_does_not_allow_is_refused_where_it_is_given() {
 
 #[test]
 fn the_misspelt_room_of_question_49() {
-    let src = "Room: (Only: { of: { width: Int32, h: Int32, area: width * h } }).value;\n\
+    let src = "Room: (Closed: { of: { width: Int32, h: Int32, area: width * h } }).value;\n\
                kitchen: Room: { widht: 3, h: 4 };";
     let e = refusal(src);
     assert!(e.message.contains("`kitchen` is given a field `widht`, and `Room` has no field"), "{}", e.text());
@@ -92,10 +92,10 @@ fn the_misspelt_room_of_question_49() {
 fn adding_a_field_is_refused_and_copying_copies_the_rule() {
     does_not_build(&format!("{POINT}named: Point: {{ name: Str }};"));
     does_not_build(&format!("{POINT}Named: {{ ..Point, name: Str }};\nn: Named: {{ x: 1, y: 2, name: \"a\" }};"));
-    // a wider struct is `Only` of a wider struct
+    // a wider struct is `Closed` of a wider struct
     let src = "Shape: { x: Int32, y: Int32 };\n\
-               Point: (Only: { of: Shape }).value;\n\
-               Named: (Only: { of: { ..Shape, name: Str } }).value;\n\
+               Point: (Closed: { of: Shape }).value;\n\
+               Named: (Closed: { of: { ..Shape, name: Str } }).value;\n\
                n: Named: { x: 1, y: 2, name: \"a\" };";
     shows(src, "n", "{ name: \"a\", x: 1, y: 2 }");
 }
@@ -103,19 +103,19 @@ fn adding_a_field_is_refused_and_copying_copies_the_rule() {
 // ---------------------------------------------------------------- in lists, and in match
 
 #[test]
-fn only_in_list_members() {
+fn closed_in_list_members() {
     let ok = format!("{POINT}ps: [Point; _];\nps: [{{ x: 1, y: 2 }}, {{ x: 3, y: 4 }}];\nn: ps[1].x;");
     shows(&ok, "n", "3");
     let e = refusal(&format!("{POINT}ps: [Point; _];\nps: [{{ x: 1, y: 2 }}, {{ x: 3, z: 4 }}];"));
     assert!(e.message.starts_with("`ps[1]` is given a field `z`, and `Point` has no field"), "{}", e.text());
-    let e = refusal(&format!("{POINT}ps: [(Only: {{ of: {{ a: Int32 }} }}).value; _];\nps: [{{ a: 1 }}, {{ b: 2 }}];"));
+    let e = refusal(&format!("{POINT}ps: [(Closed: {{ of: {{ a: Int32 }} }}).value; _];\nps: [{{ a: 1 }}, {{ b: 2 }}];"));
     assert_eq!(e.code, "E-NEVER", "{}", e.text());
 }
 
 #[test]
-fn match_on_only_structs_needs_no_field_that_differs() {
-    let shapes = "Circle: (Only: { of: { r: Int32 } }).value;\n\
-                  Square: (Only: { of: { side: Int32 } }).value;\n\
+fn match_on_closed_structs_needs_no_field_that_differs() {
+    let shapes = "Circle: (Closed: { of: { r: Int32 } }).value;\n\
+                  Square: (Closed: { of: { side: Int32 } }).value;\n\
                   kind: { v: Circle | Square, k: match v { Circle => \"circle\", Square => \"square\" } };\n";
     shows(&format!("{shapes}a: (kind: {{ v: {{ r: 1 }} }}).k;"), "a", "\"circle\"");
     shows(&format!("{shapes}a: (kind: {{ v: {{ side: 1 }} }}).k;"), "a", "\"square\"");
@@ -128,7 +128,7 @@ fn match_on_only_structs_needs_no_field_that_differs() {
     shows(&format!("{open}a: (kind: {{ v: {{ r: 1, side: 2 }} }}).k;"), "a", "\"circle\"");
     // one closed is enough: no value of the open one is in the closed one when it has a
     // field the closed one refuses
-    let one = "Circle: (Only: { of: { r: Int32 } }).value;\nSquare: { side: Int32 };\n\
+    let one = "Circle: (Closed: { of: { r: Int32 } }).value;\nSquare: { side: Int32 };\n\
                kind: { v: Circle | Square, k: match v { Circle => \"circle\", Square => \"square\" } };\n\
                a: (kind: { v: { side: 2 } }).k;";
     shows(one, "a", "\"square\"");
@@ -137,11 +137,11 @@ fn match_on_only_structs_needs_no_field_that_differs() {
 // ---------------------------------------------------------------- a component
 
 #[test]
-fn only_on_a_component() {
+fn closed_on_a_component() {
     let html = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-html/html.graph");
     let badge = format!(
         "include {html:?};\n\
-         Badge: (Only: {{ of: Component: {{ label: Str, view: span: {{ class: \"badge\", body: label }} }} }}).value;\n"
+         Badge: (Closed: {{ of: Component: {{ label: Str, view: span: {{ class: \"badge\", body: label }} }} }}).value;\n"
     );
     shows(&format!("{badge}b: (Badge: {{ label: \"new\" }}).html;"), "b", "\"<span class=\\\"badge\\\">new</span>\"");
     shows(

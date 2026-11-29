@@ -6,54 +6,55 @@ Names for which operators a value has, and for what holds of them.
 there is to an operator, and this page adds nothing to it. It gives names to what is
 already there, all written in the [prelude](../library/prelude.md):
 
-- **One operator each**, under Rust's name for it: `Add` is everything that has `add`.
-  Whether a value is in one is seen from the value alone.
+- **One operator each**, named for what a value in it is: `Addable` is everything that has
+  `add`. Whether a value is in one is seen from the value alone.
 - **What holds of the operators of a whole set of values**, under the name mathematics gives
   it: the whole numbers are a `Ring`, the exact numbers a `Field`. A set is in one because
   its laws hold, and a law is something that can be tried on values that are known.
 
-Rust's names are used where the name says only "this operator is there", which is what a
-Rust trait says. The names of mathematics are used where the name promises a law, which a
-Rust trait cannot say and mathematics has had words for since long before.
+A set of the first kind says only "this operator is there", which is what a Rust trait
+says, and is named as any set is, for what its values are (`x is Addable`; Rust's traits are
+named for the operation, `Add`). The names of mathematics are used where the name promises a
+law, which a Rust trait cannot say and mathematics has had words for since long before.
 
 ## One operator each
 
 | Set | Has the field | So may be a side of | Rust's trait |
 | --- | --- | --- | --- |
-| `Add` | `add` | `+` | `Add` |
-| `Sub` | `sub` | `-` | `Sub` |
-| `Mul` | `mul` | `*` | `Mul` |
-| `Div` | `div` | `/` | `Div` |
-| `Rem` | `rem` | `%` | `Rem` |
-| `Neg` | `neg` | `-x` | `Neg` |
-| `PartialEq` | `eq` | `==` `!=` | `PartialEq` |
-| `PartialOrd` | `cmp` | `<` `<=` `>` `>=` | `PartialOrd` |
+| `Addable` | `add` | `+` | `Add` |
+| `Subtractable` | `sub` | `-` | `Sub` |
+| `Multipliable` | `mul` | `*` | `Mul` |
+| `Dividable` | `div` | `/` | `Div` |
+| `Modular` | `rem` | `%` | `Rem` |
+| `Negatable` | `neg` | `-x` | `Neg` |
+| `Equatable` | `eq` | `==` `!=` | `PartialEq` |
+| `Comparable` | `cmp` | `<` `<=` `>` `>=` | `PartialOrd` |
 
 Each is one line of the prelude. `Operator` is the shape every operator field has:
 
 ```graph
 Operator: { left: _, right: _, value: _ };
-Add:      Number | { add: Operator };
+Addable:  Number | { add: Operator };
 ```
 
 `{ add: Operator }` is every struct with an `add`, an `F64` among them. Numbers are named
 beside it because a number is not a struct ([What a value already has](../library/what-a-value-already-has.md)),
-and has the field all the same. `PartialEq` and `PartialOrd` name numbers, texts, Bools and
+and has the field all the same. `Equatable` and `Comparable` name numbers, texts, Bools and
 lists that way.
 
 ```graph
-a: 3 is Add;                 // true
-b: "a" is Add;               // false: a text has no `add`
-c: "a" is PartialOrd;        // true
-d: ({ x: 1 }) is PartialEq;  // false: a struct has no `eq` until it gives one
+a: 3 is Addable;             // true
+b: "a" is Addable;           // false: a text has no `add`
+c: "a" is Comparable;        // true
+d: ({ x: 1 }) is Equatable;  // false: a struct has no `eq` until it gives one
 ```
 
-A struct that works on values it does not know yet says which operator they must have.
-Without it the struct does not build: both sides of an operator must be known to have its
-field.
+A struct that works on values of a set it is given says which operator they must have.
+Without it the struct does not build: every value of both sides' sets must have the
+operator's field.
 
 ```graph
-double: { x: Add, value: x + x };
+double: { x: Addable, value: x + x };
 
 eight: (double: { x: 4 }).value;                     // 8
 twice: (double: { x: Vec2: { x: 1, y: 2 } }).value;  // { x: 2, y: 4 }
@@ -196,9 +197,9 @@ Three things this says plainly:
 
 - **An `F64` is in no family.** Its `+` rounds, so it does not group freely, and the `F64`
   that holds `NotANumber` is not equal to itself. `F64` and `F32` have the eight operators,
-  and no laws: they are in `Add` … `PartialOrd`, and there is no `floats`. (`Float64`, the
-  set of numbers an `f64` holds, is exact, and breaks only `add_closed` and its kin: the sum
-  of two of its members may need more digits.)
+  and no laws: they are in `Addable` … `Comparable`, and there is no `floats`. (`Float64`,
+  the set of numbers an `f64` holds, is exact, and breaks only `add_closed` and its kin: the
+  sum of two of its members may need more digits.)
 
   ```graph
   floats: Field: {
@@ -223,9 +224,10 @@ A list has `eq` and `cmp` when its members do.
 
 ## Quantities
 
-A quantity of the [units case study](../units/operators.md) is in `Add`, `Sub`, `Mul`,
-`Div`, `Neg` and `PartialOrd`. It has no `eq`, and the laws are written with `==`, so it is given an
-exact one before they are tried (`:` gives a struct the fields of both sides):
+A quantity of the [units case study](../units/operators.md) is in `Addable`, `Subtractable`,
+`Multipliable`, `Dividable`, `Negatable` and `Comparable`. It has no `eq`, and the laws are
+written with `==`, so it is given an exact one before they are tried (`:` gives a struct the
+fields of both sides):
 
 ```graph
 exact: { eq: {
@@ -306,25 +308,26 @@ lawful: true: (holds: { of: vectors }).value;
 The last line makes the laws part of the program today: `true: false` is `never`, so a `Vec2`
 whose `sub` forgot a minus sign does not build.
 
-`Vec2` joined nothing by being written. `(Vec2: { x: 1, y: 2 }) is Add` is `true` because
-it has the field. `vectors` is in `VectorSpace` because it says so, and `holds` is what
-checks it.
+`Vec2` joined nothing by being written. `(Vec2: { x: 1, y: 2 }) is Addable` is `true`
+because it has the field. `vectors` is in `VectorSpace` because it says so, and `holds` is
+what checks it.
 
 ## What it costs
 
 Nothing. The sets and structures are known when the program is compiled, as every set is
 ([Sets cost nothing](../compile-and-run-time/sets-cost-nothing.md)): no Rust is made for
-`Add` or `Ring`, and a program that does not name them compiles to the Rust it did before.
+`Addable` or `Ring`, and a program that does not name them compiles to the Rust it did
+before.
 
 ## What is not there
 
 - **`and`, `or` and `not` are for Bools.** They read no field, so `bools` is the only
   `Lattice` there can be.
-- **What an operator gives.** `x: Add` says `x + x` builds and nothing about its answer, so
-  `(x + x) + x` does not build. Rust says it with `Output`.
-- **`PartialEq` and `PartialOrd` as the set of a field** that is compared before its value
+- **What an operator gives.** `x: Addable` says `x + x` builds and nothing about its answer,
+  so `(x + x) + x` does not build. Rust says it with `Output`.
+- **`Equatable` and `Comparable` as the set of a field** that is compared before its value
   is known do not build yet ([Built, with limits](../limits/built-with-limits.md)).
-  `is PartialOrd` does.
+  `is Comparable` does.
 
 These are open questions for the designer (`OPEN_QUESTIONS.md`, question 73).
 

@@ -45,7 +45,7 @@ fn result(t: &Value, id: &str) -> Value {
 }
 
 fn waits(t: &Value, id: &str) -> bool {
-    result(t, id)["output"].as_str().is_some_and(|o| o.starts_with("error E-NOT-KNOWN"))
+    result(t, id)["output"].as_str().is_some_and(|o| o.starts_with("error E-MANY-VALUES"))
 }
 
 /// The inputs a waiting cell names.
@@ -248,7 +248,7 @@ mod slow {
 fn the_inputs_example_says_what_is_missing_until_everything_is_given() {
     let app = app();
     let (mut sid, cells) = example(&app, "inputs");
-    let order = cells.iter().find(|(_, c)| c.starts_with("export Order:")).unwrap().0.clone();
+    let order = cells.iter().find(|(_, c)| c.starts_with("Order:")).unwrap().0.clone();
     let label = cells.iter().find(|(_, c)| c.starts_with("label:")).unwrap().0.clone();
     // as the pane starts: `number` and `code` at their Rust `Default`s are refused, both said
     let start = json!([["number", 0, "ui"], ["code", "", "ui"], ["note", null, "ui"], ["size", "Small", "ui"],

@@ -138,13 +138,13 @@ fn structs_pieces_copies_and_ampersand() {
 }
 
 #[test]
-fn match_on_a_value_not_known_leaves_a_choice() {
+fn match_on_an_int32_nobody_narrows_leaves_a_choice() {
     let clamp = "clamp: { n: Int32, value: Int8: match n {\n m: Int8 => m,\n > 127 => 127,\n _ => -128,\n} };";
     // read in the program, `n` nobody narrows is its set, `Int32`, which flows through the
     // arms: `Int8` to the first, what is above it to the second, the rest to the last
     // (OPEN_QUESTIONS 95, 123); the value is the union, not one value
     assert_eq!(ty(clamp, "clamp.value"), "Int8");
-    assert_eq!(show(clamp, "clamp.value"), "ERR E-NOT-KNOWN");
+    assert_eq!(show(clamp, "clamp.value"), "ERR E-MANY-VALUES");
     // for Rust `n` is an input, one value given as the program runs: each arm may be taken,
     // and the test is left for run time; the same set
     assert_eq!(ty_given(clamp, "clamp.value"), "Int8");
@@ -365,7 +365,7 @@ fn the_set_of_every_id() {
     assert_eq!(run("Name.id == Other.id"), "false");
     assert_eq!(run("Name.id == 3"), "false");
     assert_eq!(run("(None.eq: { left: None, right: None }).value"), "true");
-    assert_eq!(run("None is PartialEq"), "true");
+    assert_eq!(run("None is Equatable"), "true");
 }
 
 /// `id[k]`: one id per key and per place (book, "Identity"). Two lists made by one definition
@@ -447,7 +447,7 @@ fn lists_are_seen_as_first_rest_len() {
     );
     assert_eq!(show("x: match [] { { len: 0 } => 1, _ => 2 };", "x"), "1");
     assert_eq!(show("xs: [1, 2, 3];\nx: xs.rest.rest.rest.len;", "x"), "0");
-    assert_eq!(show("x: [Str, Int32];", "x"), "ERR E-NOT-KNOWN");
+    assert_eq!(show("x: [Str, Int32];", "x"), "ERR E-MANY-VALUES");
     assert_eq!(ty("x: [Str, Int32];", "x"), "[Str, Int32]");
     assert_eq!(show("x: [1, 2] == [1, 2];", "x"), "true");
 }
@@ -583,7 +583,7 @@ fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
 }
 
 #[test]
-fn a_value_not_known_is_in_a_union_its_set_lies_in() {
+fn a_list_in_a_set_is_in_a_union_the_set_lies_in() {
     // `List` is `Empty | Cons`: a list that arrives is in it though in neither alone, and so
     // is a list chosen as the program runs between an empty one and one that is not
     // (read in the program, `on` nobody narrows is its set, and each arm of a `match` on it

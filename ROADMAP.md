@@ -20,12 +20,23 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 2. Events: what is left of the design (DESIGN_EVENTS.md)
 
-- [ ] The page lowered to Rust (a `BrowserPage` → `page.rs`-style code).
-- [ ] TodoMVC rows made while running (`todos.rs`).
+- [~] The page lowered to Rust (a `BrowserPage` → `page.rs`-style code): built on branch
+  `page-rust` (2f86683; targets README P1–P5): `events/watching.rs` generated, compared and
+  agreeing three ways; a page app from generated Rust served by `graph_html::serve`
+  (`crates/graph/examples/watching_page.rs`, `tests/browser/watching.mjs`, 6fcecc4). Left: a
+  keyed list of rows on a page (`page.rs`'s program: rows' `Insert`/`Remove` by key, per-row
+  parts at key paths, a row's `data-at` with its key), so `page.rs` itself is not generated
+  yet.
+- [~] Rows made while running: built on `page-rust` (4feaf77; README R1–R4): `events/todos.rs`
+  generated (a `BTreeMap<Place, Row>`, `In::TodosRows(k, RowEvent)`), agreeing three ways.
+  Left: the board's rows (`events/board.rs`: rows over a `Recurrence`'s `order`, a `Vec` in
+  that order) and TodoMVC's.
 - [x] Element handlers nested in another struct (`counter → plus`): a bare `id` in a field's
   braces is the thing at that field (book, Identity); generator, evaluator, target
   `events/nested.rs` (branch `ev-rust`, 723dd10). Left: a page whose component holds such
-  things sends a stale page to a browser that connects (TODO.md, "nested things on a page").
+  things sends a stale page to a browser that connects (TODO.md, "nested things on a page",
+  narrowed on `page-rust`). An element's field reading its holder's field (`body: f"{count}"`)
+  has its value: `page-rust`, 1a2c579.
 - [x] Nested event fields (`target.value`) in `LISTEN`: only the leaves read cross (branch
   `ev-rust`, 723dd10).
 - [ ] htmx-demo on the new route.
@@ -44,25 +55,41 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `state/viewer` lint clean. Their generated Rust (`&xs[a..b]` lent, `.min`/`.max`, a whole
   quotient's `/`): branch `ev-rust`, 9d30d51 (target `slices.rs`).
 - [ ] `Changed`'s `old`/`new` narrowed so a page patches a text node, never adds/removes it.
-- [ ] `cargo graph lint` accepts the 7 examples that run; the TodoMVC and events browser
-  suites confirmed.
+- [x] `cargo graph lint` accepts the 7 examples that run (branch `lint-fixes`, d8d33555,
+  8e04fafe: a watcher's `receive` covered by a `Changed` and a `None` arm, a thing leaving `None`
+  out refused as at the start, an event's `to` read by the runtime; cargo-graph's WAITING
+  empty; `kept_agrees`' TodoMVC on). Left: the TodoMVC and events browser suites, not run there;
+  TodoMVC's values asked with no event wait for `reversed` as the program runs (TODO.md).
 
 ## 3. Cleanups decided 2026-11-28
 
 - [x] Remove `Sound` and `module_rule`; `Checked: { valid_if: true }`; each `type: c` becomes
   `Checked: { valid_if: c }` or `c: true` (DESIGN_TYPES §4–5). Built on branch `types-1`
   (commit e4cee3a).
-- [ ] The rename pass: every set's name completes "x is …" (TODO.md table: `Memoized`,
-  `Recomputed`, `Memoization`, `Debounced`, `Throttled`, `Batched`, `TickRequest`, `Closed`,
-  `Addable`, `Subtractable`, `Multipliable`, `Dividable`, `Modular`, `Negatable`,
-  `Equatable`, `Comparable`, `TiesToEven`, `TiesAwayFromZero`, `Insertion`, `Removal`,
-  `TextChange`, `AttributeChange`, `ClassAddition`, `DelayedRemoval`, `FileRead`,
-  `FileWrite`). After §1 merges.
-- [ ] "Not known" said nowhere (book, test names); find where the evaluator widens a value's
-  set (templates were the first). With the rename pass.
-- [ ] `export` → `build` (OPEN_QUESTIONS 79, 117, 118): `build.rust` (the representation, and
+- [~] The rename pass: every set's name completes "x is …" (TODO.md table). Branch
+  `renames`: built: `Debounced`, `Throttled`, `Batched`, `TickRequest`, `Closed`, `Addable`,
+  `Subtractable`, `Multipliable`, `Dividable`, `Modular`, `Negatable`, `Equatable` (the
+  struct case merged in), `Comparable`, `TiesToEven`, `TiesAwayFromZero`, and the page
+  commands `Insertion`, `Removal`, `TextChange`, `AttributeChange`, `ClassAddition`,
+  `DelayedRemoval` (html.graph, graph_html's `Command`, the generator, `graph-patch.js`, the
+  browser checks); earlier `Memoized`, `Recomputed`, `Memoization` (`build-settings`). Left:
+  `FileRead`, `FileWrite` wait for the files' kinds to be in the library (TODO.md).
+- [~] "Not known" said nowhere (branch `renames`): the book (the page "Lists not known yet" is
+  "Walking a set of lists"), test names, `E-NOT-KNOWN` → `E-MANY-VALUES`, `E-NO-FIELD`'s
+  message; a text step on a few texts keeps their answers. Left (TODO.md, "Say "not known"
+  nowhere"): the evaluator's not-built messages, test comments, the widenings listed there.
+- [~] `export` → `build` (OPEN_QUESTIONS 79, 117, 118): `build.rust` (the representation, and
   the evaluator's Rust primitives where a set is exactly a primitive's), `build.visible`,
-  `build.memoize` (`Memoized | Recomputed | LRU`), `build.parallel` on rayon.
+  `build.memoize` (`Memoized | Recomputed | LRU`), `build.parallel` on rayon. Branch
+  `build-settings`: built (`export` refused with a fix; every program, test and page moved;
+  `Memoize`/`Recompute`/`Keeping` renamed; a path through `build` is said about the name;
+  `parallel` for walks on rayon, target `parallel.rs`). Left: the `LRU` table in the
+  generator, `i32` in the evaluator for `Int32`, the parallel threshold (TODO.md).
+
+- [ ] The generator finds library kinds by their spelling (`kind_of.get("TickRequest")`, `Tick`,
+  `Changed`, `RunDone`, `Start`, the rate fields, `LIB_SETS`), a CLAUDE.md violation found by the
+  rename pass: read them by identity (the library's own definitions), and write the rate
+  lowering from the library's definitions rather than natively in the generator.
 
 ## 4. Types as data (DESIGN_TYPES §2–4)
 
@@ -110,6 +137,8 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 ## 7. The compiler, longer term (DESIGN_OPTIMIZER.md)
 
 - [ ] More optimizer passes in graphlang (one basic pass is built).
-- [ ] An execution strategy for parallel work (rayon), fully controllable from tuning files.
+- [~] An execution strategy for parallel work (rayon), fully controllable from tuning files.
+  First case built (`build.parallel` on walks, branch `build-settings`); left: thresholds,
+  filters and reduces, independent fields as `rayon::join`.
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.

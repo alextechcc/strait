@@ -9,12 +9,13 @@
 // where it changed, a row that leaves fades out, and what was typed stays. The log (the
 // page's Graph view) is kept with the cell's result. A timer the program started (a
 // `StartTimer` to `clock`) is kept here, and sends a `Tick` back each time it fires; an
-// `After` sends one, after its `ms`.
+// `TickRequest` sends one, after its `ms`.
 (function () {
   "use strict";
   var HANDLERS = ["click", "dblclick", "input", "change", "submit", "keydown", "focusout"];
-  // (an element that hears events, an `EventHandler`, is written `hears`)
-  var LISTENS = HANDLERS.map(function (n) { return "[on" + n + "]"; }).concat(["[hears]"]).join(",");
+  // (an element that hears events, an `EventHandler`, is written with its address, `data-at`,
+  // or `hears` in a page's own text)
+  var LISTENS = HANDLERS.map(function (n) { return "[on" + n + "]"; }).concat(["[data-at]", "[hears]"]).join(",");
   // the timers running, by cell: { "k,i": interval }
   var timers = {};
 
@@ -62,7 +63,7 @@
     if (window.graphPages) window.graphPages.kept(id, answer.html, answer.state, answer, frame);
     schedule(frame, id, answer);
   }
-  // the timers an answer asks for: stopped, started, and `After`s. With no frame (a program
+  // the timers an answer asks for: stopped, started, and `TickRequest`s. With no frame (a program
   // on events with no page, sent to from the Events pane) a timer's answers are kept as the
   // pane keeps its own.
   function schedule(frame, id, answer) {
@@ -78,7 +79,7 @@
     schedule(null, id, answer);
   }
   function gone(frame) { return frame && !frame.isConnected; }
-  // an `After`: one `Tick`, `ms` from now (a later one from the same sender stops it: `stop`)
+  // a `TickRequest`: one `Tick`, `ms` from now (a later one from the same sender stops it: `stop`)
   function startAfter(frame, id, timer, ms) {
     var key = String(timer), all = timers[id] || (timers[id] = {});
     if (all[key]) return;
@@ -142,7 +143,7 @@
   function pressed(doc) {
     ["click", "submit", "change"].forEach(function (name) {
       doc.addEventListener(name, function (event) {
-        var el = event.target.closest && event.target.closest("[on" + name + "], [hears]");
+        var el = event.target.closest && event.target.closest("[on" + name + "], [data-at], [hears]");
         if (!el || el.graphLeaving) return;
         if (name === "submit") el = el.querySelector("button, input[type=submit]") || el;
         el.setAttribute("data-graph-busy", "");

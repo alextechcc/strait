@@ -1,9 +1,9 @@
 # What the compiler makes
 
-The Rust form of an exported name, when you do not choose it.
+The Rust form of a name Rust sees, when you do not choose it, and how a definition is made.
 
-How an exported name looks in Rust is the compiler's choice, unless you choose it with
-`export Name = rust::Path;` ([Choosing the Rust form](choosing-the-rust-form.md)). Its defaults:
+How a name Rust sees looks in Rust is the compiler's choice, unless you choose it with
+`Name.build.rust: "rust::Path";` ([Choosing the Rust form](choosing-the-rust-form.md)). Its defaults:
 
 | In the language | In Rust, by default |
 | --- | --- |
@@ -12,9 +12,9 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | an exact number beside an `F64`, known when compiling (`x * 0.2`) | the `f64` nearest it, a constant (`x * 0.2`) |
 | `0..=255`; `1..=31` | `u8`; an integer that holds the range, tested against its two ends when Rust gives it |
 | a known exact number that is not whole, such as `1 / 3` | a constant `Ratio<i32>`, `Ratio<i64>` or `Ratio<i128>` (the narrowest that holds it) |
-| an exact number not known yet whose numerator and denominator the compiler can bound, such as `n / 4` or `cents / people` for `Int32`s | a `Ratio` of the narrowest integers that hold every step of the work |
+| an exact number that arrives while the program runs, whose numerator and denominator the compiler can bound, such as `n / 4` or `cents / people` for `Int32`s | a `Ratio` of the narrowest integers that hold every step of the work |
 | `Rational`, and an exact number made from one, which nothing bounds | `BigRational` |
-| a struct | a struct of the fields that are given and not known to one value |
+| a struct | a struct of the fields that are given and are sets of more than one value |
 | `[T; _]`, and a list of any length | `Vec<T>` |
 | `[T; <= 64]`, `[T; >= 1]` | `Vec<T>`, its length tested when Rust gives it |
 | `[T; 3]`, and a list of known length whose members have one Rust type | `[T; 3]` (a constant when known) |
@@ -30,8 +30,8 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each id |
 | a `Template`, such as an `Html` | its `value`, a `String` |
 | a choice of ids, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
-| an exported set of many values of one Rust type narrower than it, like `Count: in 0..=99` or `level: Int32: >= 0` | a type of its own, named for the set, that only its `new` makes (`pub struct Count(i32);`, `Count::new(v) -> Result<Count, Refusal>`); another name of the same set is an alias (`pub type Age = Count;`) |
-| an exported set that is all of its Rust type, like `Byte: in 0..=255` | the type, named: `pub type Byte = u8;`, and no test |
+| a visible set of many values of one Rust type narrower than it, like `Count: in 0..=99` or `level: Int32: >= 0` | a type of its own, named for the set, that only its `new` makes (`pub struct Count(i32);`, `Count::new(v) -> Result<Count, Refusal>`); another name of the same set is an alias (`pub type Age = Count;`) |
+| a visible set that is all of its Rust type, like `Byte: in 0..=255` | the type, named: `pub type Byte = u8;`, and no test |
 | a choice of structs with a field that tells them apart, like `Step` ([Compile time and run time](../compile-and-run-time/README.md)) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
 
 Exact numbers that are not whole come from the `num-rational` crate through graph-std,
@@ -94,7 +94,7 @@ compiler reasons about it: the members are read once, front to back, each asked 
 of the set's member sets it is in; a test that only counts members (`[_, _, _; _]`) reads
 only the length.
 
-An exported set of many values has no one value to be a constant. When it is all of its
+A visible set of many values has no one value to be a constant. When it is all of its
 members' Rust type, its Rust form is that type, named for the set in UpperCamel, as a
 program's name for a pool is (`pub type Window = PoolVec<u16, WINDOW_LEN>;`). When the set
 says more than the type, it is a type of its own: a struct of one private field that only
@@ -109,9 +109,9 @@ another as it is.
 Count: in 0..=99;
 level: Int32: >= 0;
 Byte:  in 0..=255;
-export Count;
-export level;
-export Byte;
+Count.build.visible: true;
+level.build.visible: true;
+Byte.build.visible: true;
 ```
 
 ```rust
@@ -135,7 +135,7 @@ computed field, like their `result`, are not stored, so the Rust struct does not
 them. A template is kept as the text it makes: its `text` is known, and its `with`
 is what the text is made from, so Rust reads only its `value`. `Int` and `Nat` values and
 fields that hold sets have no default Rust form: what uses them must be known when the
-program is compiled, or given a store with `export Name = rust::Path;`.
+program is compiled, or given a store with `Name.build.rust: "rust::Path";`.
 
 An exact number that is not whole keeps its exact value in Rust too: the same number the
 compiler would work out ([Compile time and run time](../compile-and-run-time/README.md)).
@@ -169,24 +169,82 @@ fn out(amount: &BigRational, by: i32) -> BigRational {
 }
 ```
 
-## How a struct Rust runs keeps its steps: `build`
+## How a definition is made: `build`
 
-An output of a struct Rust runs is worked out when it is read. Whether it is then kept, in a
-cell, until an input it reads changes, or worked out again at each read, is the struct's
-`memoize`, one of its implementation settings, which a struct writes in one field, `build`:
-`Memoize` or `Recompute`. A setting changes what the Rust costs, never what it gives. A
-struct that says none leaves the choice to the postlude
-([The prelude](../library/prelude.md)), which keeps a walk of a list or a text made, and works
-a few operations on numbers out again (a cell costs about as much as they do). A text, a
-list or a struct Rust is lent is always kept, to be lent.
+How a definition is made is said apart from what it means, in its **settings**: the fields of
+its `build`. A setting changes what the Rust costs, or what Rust sees of it, never what a value
+is. Each is read by a part of the postlude ([The prelude](../library/prelude.md)), given the
+definition's settings and nothing else of the program; a setting nothing says is its whole
+set, and the postlude chooses.
+
+| Setting | What it says | Left alone |
+| --- | --- | --- |
+| `visible: true` | Rust sees the name: a Rust item of its name ([Rust](README.md)) | nothing is visible |
+| `rust: "i32"` | the Rust type that keeps the set's values, as Rust writes it ([Choosing the Rust form](choosing-the-rust-form.md)) | the compiler chooses, as the table above says |
+| `memoize: Memoized`, `Recomputed`, `LRU: { capacity: 1000 }` | how what it works out is kept (`Memoization`) | the postlude chooses, below |
+| `parallel: Parallel`, `Sequential` | whether its independent work runs at once (`Parallelism`) | `Sequential` |
+
+A definition says its settings in its own braces, `App: { …, build: { memoize: Memoized } }`,
+which is a field of `App` like any other, or by a path at the top of a file,
+`App.build.memoize: Memoized;`, which is said about the name and narrows nothing
+([Conditions](../set-operations/conditions.md)). The path reads the same for any name the
+file sees: a struct, a set that is not a struct (`Count.build.visible: true;`), a name of the
+library (`Int32.build.rust: "i32";`, as the prelude says it) or of an included file. Both
+places combine, as pieces of one definition do: two that say otherwise do not build.
 
 ```graph
 App: { n: Int32, m: Int32, double: n * 2, total: double + m, label: f"{n} items" };
-export App;
-App: { build: { memoize: Memoize } };  // later, by hand or by a profiler
+App.build.visible: true;
+App.build.memoize: Memoized;  // later, by hand or by a profiler
 ```
 
 `build` is said to the compiler: it is not an output, and Rust has no getter for it.
+
+**`memoize`.** An output of a struct Rust runs is worked out when it is read. Whether it is
+then kept, in a cell, until an input it reads changes (`Memoized`), or worked out again at
+each read (`Recomputed`), is the struct's `memoize`. A struct that says none leaves the choice
+to the postlude, which keeps a walk of a list or a text made, and works a few operations on
+numbers out again (a cell costs about as much as they do). A text, a list or a struct Rust is
+lent is always kept, to be lent. `LRU: { capacity }` keeps the answers of a definition worked
+out for many givens (`fib: { n, value: … }` asked for many `n`) in a table of the `capacity`
+most recently used; a struct Rust runs is one value, so for it the postlude chooses (the table
+itself is [not built yet](../limits/not-built-yet.md)).
+
+**`parallel`.** The language has no order: the members of a walk whose work does not read each
+other may be worked out at once. A struct Rust runs that says `parallel: Parallel` has each
+such walk whose work for each member is more than a few operations (it walks a list, makes a
+text or recurses) run on several threads, by [rayon](https://docs.rs/rayon)'s `par_iter`, which
+splits the work only where it pays. A walk whose members' work is a few operations stays one
+loop (a thread costs more than it saves). Left alone, the postlude chooses `Sequential`: it is
+not told how long a list that arrives is, and a program that runs nothing at once needs no
+threads. The sequential form is the meaning, and the two give the same lists, in the same
+order.
+
+```graph
+Scores: {
+    points:  [Int32; _],
+    labels:  [f"{p} points" for p in points],
+    doubled: [p * 2 for p in points],
+};
+Scores.build.visible: true;
+Scores.build.parallel: Parallel;
+```
+
+`labels` makes a text for each member, so it runs at once; `doubled` is a few operations a
+member, so it stays one loop:
+
+```rust
+pub fn labels(&self) -> &VecList<String> {
+    self.labels.get_or_init(|| {
+        use graph_std::rayon::prelude::*;
+        VecList::from_vec(self.inputs.points.as_slice().par_iter().map(|p| format!("{p} points")).collect())
+    })
+}
+```
+
+Rust's threads come from graph-std's feature `parallel` (the `graph` crate's too): generated
+code that runs a walk at once names `graph_std::ParallelFeature`, so a crate without it is told
+which to switch on, and a program that runs nothing at once depends on no thread pool.
 
 ### A tuning file
 
@@ -194,18 +252,18 @@ How a program is made can be said apart from what it means, in a file of its own
 **tuning file**, written by hand or by a profiler. The root file reads the program as two
 files, `include ["main.graph", "tuning.graph"] as main;` ([The prelude](../library/prelude.md)):
 `main.graph` is the program being compiled, and `tuning.graph` is read as more statements of
-it, so what it says about `App` is a piece of the program's own `App`, as a statement in the
+it, so what it says about `App` is said about the program's own `App`, as a statement in the
 program's file would be ([Saying it in pieces](../names/saying-it-in-pieces.md)).
 
 ```graph
 // app.graph: what the program means
 App: { n: Int32, m: Int32, double: n * 2, total: double + m, label: f"{n} items" };
-export App;
+App.build.visible: true;
 ```
 
 ```graph
 // app.tuning.graph: how it is made
-App.build.memoize: Recompute;  // cheap, read often: no cells
+App.build.memoize: Recomputed;  // cheap, read often: no cells
 ```
 
 Where the tuning file is, the host says: `cargo graph lint --tuning app.tuning.graph
@@ -214,26 +272,26 @@ A host told of none reads none. `graph!` is given only its tokens, so it lists t
 itself: `include ["app.graph", "app.tuning.graph"];` reads any files as one file, the way the
 root reads the program.
 
-A tuning file only adds pieces: it narrows, it never replaces. One that says otherwise than
-the program does not build, and the error names both files:
+A tuning file only adds: it narrows, it never replaces. One that says otherwise than the
+program does not build, and the error names both files:
 
 ```graph
 // app.graph
-App: { n: Int32, build: { memoize: Memoize } };
+App: { n: Int32, build: { memoize: Memoized } };
 ```
 
 ```graph
 // tuning.graph
-App.build.memoize: Recompute;
+App.build.memoize: Recomputed;
 ```
 
 ```text
-error[E-NEVER]: the condition `App.build.memoize: Recompute` does not hold: `App.build.memoize` is `Memoize`, but it needs to be in the set `Recompute`
+error[E-NEVER]: the condition `App.build.memoize: Recomputed` does not hold: `App.build.memoize` is `Memoized`, but it needs to be in the set `Recomputed`
  --> app.graph:2:1
   |
-2 | App: { n: Int32, build: { memoize: Memoize } };
+2 | App: { n: Int32, build: { memoize: Memoized } };
   | ^^^
-  = because: at line 2 of `tuning.graph`, read as part of the program: `App.build.memoize: Recompute;`
+  = because: at line 2 of `tuning.graph`, read as part of the program: `App.build.memoize: Recomputed;`
 ```
 
 Being more of the program, a tuning file may narrow anything. A setting changes only how the

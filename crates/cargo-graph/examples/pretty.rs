@@ -40,6 +40,7 @@ fn main() {
         .unwrap();
     let ts: proc_macro2::TokenStream = out.parse().unwrap();
     match syn::parse2::<syn::File>(ts) {
+        Ok(_) if std::env::var_os("PRETTY_RAW").is_some() => print!("{out}"),
         Ok(f) => print!("{}", prettyplease::unparse(&f)),
         Err(_) => print!("{out}"),
     }

@@ -8,7 +8,7 @@ use graph_std::VecList;
 mod tuple {
     graph::graph! {
         tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
-        export tagged;
+        tagged.build.visible: true;
     }
 }
 
@@ -26,7 +26,7 @@ fn a_list_of_fixed_positions_is_a_tuple() {
 mod array {
     graph::graph! {
         corners: { xs: [Int32: >= 0; 3], first: xs[0], total: xs[0] + xs[1] + xs[2] };
-        export corners;
+        corners.build.visible: true;
     }
 }
 
@@ -47,7 +47,7 @@ fn a_counted_list_is_an_array() {
 mod groups {
     graph::graph! {
         pairs: { xs: [Int32: > 0, Str; <= 3], n: xs.len };
-        export pairs;
+        pairs.build.visible: true;
     }
 }
 
@@ -75,7 +75,7 @@ mod frame {
             check: body.len + sum,
             name: head,
         };
-        export frame;
+        frame.build.visible: true;
     }
 }
 
@@ -98,9 +98,9 @@ mod shapes {
             alternating: xs is [Int32: > 0, Int32: < 0; _],
             has_zero: xs is [.._, 0, .._],
         };
-        export shapes;
+        shapes.build.visible: true;
         threes: { ys: [Int32; _]: [_, _, _; _], n: ys.len };
-        export threes;
+        threes.build.visible: true;
     }
 }
 
@@ -126,9 +126,9 @@ fn a_list_from_rust_is_checked_against_a_set_made_of_parts() {
 mod worked {
     graph::graph! {
         triple: { k: Int32, same: [k; 3], mixed: [k, "x"] };
-        export triple;
+        triple.build.visible: true;
         primes: [2, 3, 5, 7];
-        export primes;
+        primes.build.visible: true;
     }
 }
 
@@ -148,7 +148,7 @@ fn a_list_of_known_length_worked_out_is_an_array_or_a_tuple() {
 mod ends {
     graph::graph! {
         ends: { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 } };
-        export ends;
+        ends.build.visible: true;
     }
 }
 
@@ -167,7 +167,7 @@ mod two {
     graph::graph! {
         two: { xs: [..[Int32: > 0; _], Str, ..[Str, Bool; <= 2]], [..a, s, ..b]: xs,
                n: xs.len, name: s };
-        export two;
+        two.build.visible: true;
     }
 }
 
@@ -191,16 +191,16 @@ fn several_parts_of_any_length_are_a_tuple_of_the_parts() {
 mod one_of {
     graph::graph! {
         one: { x: Int32 | Str, n: match x { i: Int32 => i + 1, s: Str => s.len } };
-        export one;
+        one.build.visible: true;
         maybe: { x: Int32 | Str | None, n: match x { i: Int32 => i, s: Str => s.len, None => -1 } };
-        export maybe;
+        maybe.build.visible: true;
     }
 }
 
 mod says {
     graph::graph! {
         says: { n: Int32, out: match n { 0 => "zero", _ => n } };
-        export says;
+        says.build.visible: true;
     }
 }
 
@@ -231,7 +231,7 @@ mod mixed {
     graph::graph! {
         Cell: (Int32: > 0) | Str;
         mixed: { xs: [Cell; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
-        export mixed;
+        mixed.build.visible: true;
     }
 }
 
@@ -258,7 +258,7 @@ mod one_kind {
             first: match xs { [x, .._] => x, _ => 0 },
             total: match xs { [a: Int32, b: Int32, c: Int32] => a + b + c, _ => 0 },
         };
-        export one_kind;
+        one_kind.build.visible: true;
     }
 }
 
@@ -291,7 +291,7 @@ mod flags {
             first: match xs { [x, .._] => x, _ => false },
             on: [match x { true => 1, i: Int32 => i, _ => 0 } for x in xs],
         };
-        export flags;
+        flags.build.visible: true;
     }
 }
 
@@ -316,7 +316,7 @@ mod chosen {
             walked: [m * 2 for m in match on { true => [x], false => [x, y] }],
             later: [[a, b] for a in [1, 2], b in match on { true => [], false => [a + x] }],
         };
-        export chosen;
+        chosen.build.visible: true;
     }
 }
 
@@ -345,7 +345,7 @@ mod bare_rest {
             has_zero: xs is [.., 0, ..],
             ends: match xs { [a, .., b] => a + b, _ => 0 },
         };
-        export bare;
+        bare.build.visible: true;
         written: {
             xs: [Int32; _],
             newest: match xs { [e, .._] => e, [] => 0 },
@@ -353,7 +353,7 @@ mod bare_rest {
             has_zero: xs is [.._, 0, .._],
             ends: match xs { [a, .._, b] => a + b, _ => 0 },
         };
-        export written;
+        written.build.visible: true;
     }
 }
 
@@ -379,9 +379,9 @@ mod parts {
         Part:   { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] };
         Groups: { xs: [Int32; _], whole: (xs.len - xs.len % 3) / 3 };
         Window: { xs: [Int32; _], w: xs[1..3], n: w.len };
-        export Part;
-        export Groups;
-        export Window;
+        Part.build.visible: true;
+        Groups.build.visible: true;
+        Window.build.visible: true;
     }
 }
 

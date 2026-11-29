@@ -35,7 +35,7 @@ mod two {
             small: (fast: { of: [b] }).value,
             both:  big + small,
         };
-        export Two;
+        Two.build.visible: true;
     }
 }
 
@@ -83,7 +83,7 @@ mod span {
     graph::graph! {
         Count: Int32: >= 0: <= 999;
         Span: { lo: Count, hi: Count, lo <= hi: true, width: hi - lo };
-        export Span;
+        Span.build.visible: true;
     }
 }
 

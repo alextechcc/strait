@@ -7,7 +7,7 @@
 mod clamp {
     graph::graph! {
         clamp: { n: Int32, value: Int8: n };
-        export clamp;
+        clamp.build.visible: true;
     }
 }
 
@@ -23,7 +23,7 @@ fn rule4_clamp_from_rust() {
 mod room {
     graph::graph! {
         room: { w: Int32, h: Int32, left: w % h };
-        export room;
+        room.build.visible: true;
     }
 }
 
@@ -37,7 +37,7 @@ fn rule4_room_with_h_zero_is_refused() {
 mod both {
     graph::graph! {
         s: { n: Int32, n > 0: true, small: Int8: n };
-        export s;
+        s.build.visible: true;
     }
 }
 
@@ -75,7 +75,7 @@ mod clamped {
             > 127    => 127,
             _        => -128,
         } };
-        export clamp;
+        clamp.build.visible: true;
     }
 }
 
@@ -94,7 +94,7 @@ fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
 mod quotient {
     graph::graph! {
         r: { w: Int32, h: Int32, q: Int64: w / h };
-        export r;
+        r.build.visible: true;
     }
 }
 
@@ -113,16 +113,16 @@ fn rule4_an_emptiness_of_a_quotient_is_tested_at_the_door() {
 mod partial_match {
     graph::graph! {
         positive: { n: Int32, value: Int32: match n { m: > 0 => m, _ => never } };
-        export positive;
+        positive.build.visible: true;
         // the same gap said as a condition of the struct: the one arm covers what is known
         by_condition: { n: Int32, n > 0: true, value: Int32: match n { m: > 0 => m } };
-        export by_condition;
+        by_condition.build.visible: true;
         // a gap said with two arms: the door tests both
         sign: { n: Int32, word: Int32: match n { m: 0 => m, m: > 0 => m, _ => never } };
-        export sign;
+        sign.build.visible: true;
         // a regex door test: the struct is made, with its test
         word: { t: Str, k: Int32: match t { r".*" => 1, _ => never } };
-        export word;
+        word.build.visible: true;
     }
 }
 
@@ -150,7 +150,7 @@ fn a_gap_said_with_never_or_a_condition_is_tested_at_the_door() {
 #[test]
 fn a_forgotten_arm_does_not_build() {
     let code = graph_compiler::Source::text(
-        "positive: { n: Int32, value: Int32: match n { m: > 0 => m } }; export positive;",
+        "positive: { n: Int32, value: Int32: match n { m: > 0 => m } }; positive.build.visible: true;",
     )
     .lower()
     .err()
@@ -187,7 +187,7 @@ fn an_input_whose_rust_type_is_its_set_has_no_test() {
     // a `Result`
     for set in ["Int32", "in 0..=255"] {
         let code = expand(&format!(
-            "c: {{ clicks: [Int32; _], count: {set}, out: count + clicks.len }}; export c;"
+            "c: {{ clicks: [Int32; _], count: {set}, out: count + clicks.len }}; c.build.visible: true;"
         ));
         assert!(code.contains("pub struct C "), "{code}");
         assert!(code.contains("fn new (inputs : CInputs) -> Self"), "{code}");
@@ -198,7 +198,7 @@ fn an_input_whose_rust_type_is_its_set_has_no_test() {
 #[test]
 fn an_input_whose_set_leaves_out_0_makes_the_inputs_not_default() {
     let code = expand(
-        "c: { clicks: [Int32; _], count: in 1..=99, out: count + clicks.len }; export c;",
+        "c: { clicks: [Int32; _], count: in 1..=99, out: count + clicks.len }; c.build.visible: true;",
     );
     // the set is a type whose `new` tests it; the struct has nothing left to test
     assert!(code.contains("pub struct Count (i32)"), "{code}");
@@ -221,7 +221,7 @@ Plain:    { comments: [{ user: Int32, text: Str }; _], count: comments.len };
 Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
 Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
 Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
-export Plain; export Fixed; export Authored; export Thread;";
+Plain.build.visible: true; Fixed.build.visible: true; Authored.build.visible: true; Thread.build.visible: true;";
 
 mod members {
     graph::graph! {
@@ -230,7 +230,7 @@ mod members {
         Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
         Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
         Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
-        export Plain; export Fixed; export Authored; export Thread;
+        Plain.build.visible: true; Fixed.build.visible: true; Authored.build.visible: true; Thread.build.visible: true;
     }
 }
 
@@ -306,7 +306,7 @@ Viewer: {
     shown:    selected,
     count:    comments.len,
 };
-export Pick; export Viewer;";
+Pick.build.visible: true; Viewer.build.visible: true;";
 
 mod picks {
     graph::graph! {
@@ -318,7 +318,7 @@ mod picks {
             shown:    selected,
             count:    comments.len,
         };
-        export Pick; export Viewer;
+        Pick.build.visible: true; Viewer.build.visible: true;
     }
 }
 
@@ -390,13 +390,13 @@ fn a_name_of_a_map_another_input_gives_is_tested_as_the_evaluator_tests_it() {
 /// (question 80: a set narrower than its Rust type is a type only its `new` makes).
 const TALLY: &str = "Count: Int32: >= 0: <= 999;
 Tally: { c: Count, n: Int32: > 0, m: Int32, total: c + n + m };
-export Tally;";
+Tally.build.visible: true;";
 
 mod tally {
     graph::graph! {
         Count: Int32: >= 0: <= 999;
         Tally: { c: Count, n: Int32: > 0, m: Int32, total: c + n + m };
-        export Tally;
+        Tally.build.visible: true;
     }
 }
 

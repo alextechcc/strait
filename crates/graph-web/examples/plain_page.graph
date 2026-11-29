@@ -51,4 +51,5 @@ view: page.html;
 //! Its inputs are the two names they read, so the **Application** tab has the two inputs,
 //! the page and its title.
 
-export Greeting: { html: page.html, title: page.title };
+Greeting: { html: page.html, title: page.title };
+Greeting.build.visible: true;

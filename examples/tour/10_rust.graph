@@ -2,7 +2,8 @@
 //! # Tour 10 of 11: Rust
 //!
 //! A program lives inside Rust's `graph! { … }`, and Rust sees only what the program
-//! exports. An exported struct with fields still to give becomes a Rust type: Rust gives the
+//! says it sees, a setting of the name: `scale.build.visible: true;` below. Such a struct
+//! with fields still to give becomes a Rust type: Rust gives the
 //! fields nothing decides (its inputs), and reads the computed ones (its outputs), each
 //! worked out when it is first read. A program that remembers is a program on events:
 //! Rust makes it once and hands it one event at a time. This step writes one of each and
@@ -23,7 +24,7 @@
 
 /// Two numbers in, each scaled.
 scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
-export scale;
+scale.build.visible: true;
 
 //! ## A thing that remembers
 //!

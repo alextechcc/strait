@@ -84,7 +84,7 @@ mod failures {
             TooBig => TooBig,
             la     => match (limit: { x: b }).value { TooBig => TooBig, lb => la + lb },
         } };
-        export add_limited;
+        add_limited.build.visible: true;
     }
 }
 
@@ -128,7 +128,7 @@ mod stats {
             total:  big.sum,
             count:  big.len,
         };
-        export stats;
+        stats.build.visible: true;
     }
 }
 
@@ -150,7 +150,7 @@ fn collections() {
 fn a_loop_is_a_plain_loop() {
     // nothing here recurses: each `for` is a loop over the list, with no memo of instances
     let out = expand(
-        "stats: { xs: [Int16; _], k: Int16, scaled: [x * k for x in xs], big: [x for x: > 10 in scaled], total: big.sum, count: big.len };\nexport stats;",
+        "stats: { xs: [Int16; _], k: Int16, scaled: [x * k for x in xs], big: [x for x: > 10 in scaled], total: big.sum, count: big.len };\nstats.build.visible: true;",
     );
     assert!(out.contains("pub struct Stats "), "{out}");
     for bad in ["TemplateMemo", "mix (", "__id_"] {
@@ -173,7 +173,7 @@ fn options_while_compiling() {
 mod options {
     graph::graph! {
         succ: { o: Int32 | None, value: Int64: match o { None => 0, v => v + 1 } };
-        export succ;
+        succ.build.visible: true;
     }
 }
 
@@ -216,7 +216,7 @@ to: { q: Quantity, u: Unit,
       factor: from.scale / u.scale,
       value: Quantity: { value: q.value * factor, unit: u } };
 km_to_m: { d: F64, value: (to: { q: Quantity: { value: d, unit: km }, u: m }).value.value };
-export km_to_m;";
+km_to_m.build.visible: true;";
 
 #[test]
 fn s18_3_generated_code_is_one_multiplication() {
@@ -239,11 +239,11 @@ fn s18_3_generated_code_is_one_multiplication() {
 fn errors_reach_the_user_as_compile_errors() {
     // an output said to be an Int32 that may not be one: Rust's inputs are tested where they
     // are given (rule 4), and `new` returns a `Result`
-    let out = expand("f: { a: Int32, b: Int32, value: Int32: a + b };\nexport f;");
+    let out = expand("f: { a: Int32, b: Int32, value: Int32: a + b };\nf.build.visible: true;");
     assert!(out.contains("Result < Self , Refusal >"), "{out}");
     // an `Int` with no size the compiler can show has no Rust form: `f` is exported by its
     // own line, so that is an error, not a note (section 12)
-    let out = expand("f: { x: Int32, value: x * x * x * x * x };\nexport f;");
+    let out = expand("f: { x: Int32, value: x * x * x * x * x };\nf.build.visible: true;");
     assert!(
         out.contains("compile_error") && out.contains("E-UNBOUNDED: `f` is exported"),
         "{out}"
@@ -328,7 +328,7 @@ mod levels {
     graph::graph! {
         Level: Int32: >= 0;
         sum: { levels: [Level; _], value: levels.sum };
-        export sum;
+        sum.build.visible: true;
     }
 }
 
@@ -348,7 +348,7 @@ mod generic {
     use graph::Graph;
     graph::graph! {
         area: { a: F64, b: F64, value: a * b };
-        export area;
+        area.build.visible: true;
     }
     /// Any graph can be driven through the trait.
     fn once<G: Graph>(inputs: G::Inputs) -> G::Outputs
@@ -389,7 +389,7 @@ mod twice {
     graph::graph! {
         sum: { a: Int16, b: Int16, value: a + b };
         twice: { x: Int16, y: Int16, s: (sum: { a: x, b: y }).value, value: Int64: s * 2 };
-        export twice;
+        twice.build.visible: true;
     }
 }
 
@@ -498,9 +498,9 @@ mod rust_functions_and_types {
         B: { a: A };
         A: { v: Int32 };  // defined after its use
         inner: { b: B, value: b.a.v };
-        export A;
-        export B;
-        export inner;
+        A.build.visible: true;
+        B.build.visible: true;
+        inner.build.visible: true;
     }
 }
 
@@ -517,7 +517,7 @@ mod rust_functions {
     graph::graph! {
         extern first_n: fn (Int32) => [Int32; _] = crate::features::first_n;
         count: { k: Int32, value: (first_n: { of: [k] }).value.len };
-        export count;
+        count.build.visible: true;
     }
 }
 
@@ -624,7 +624,7 @@ fn generated_names_point_into_the_source() {
         }
     }
     let src =
-        "P: { alpha: Int32, beta: Int32 };\nf: { p: P,\n twice: Int64: p.alpha * 2 };\nexport f;";
+        "P: { alpha: Int32, beta: Int32 };\nf: { p: P,\n twice: Int64: p.alpha * 2 };\nf.build.visible: true;";
     let out = graph_codegen::expand(
         graph_compiler::Source::tokens(src.parse().unwrap()).relative_to(None),
         graph_codegen::Tooling::With,

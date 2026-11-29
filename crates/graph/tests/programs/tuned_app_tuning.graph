@@ -1,2 +1,2 @@
 // how `App` is made, as a profiler would write it
-App.build.memoize: Recompute;
+App.build.memoize: Recomputed;

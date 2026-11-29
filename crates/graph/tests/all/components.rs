@@ -48,7 +48,7 @@ fn a_change_gives_the_commands_that_change_the_card_in_place() {
     c.set_unread(Unread::new(4).unwrap());
     let now = parse(c.view());
     let changes = diff(&before, &now);
-    assert_eq!(changes, [Command::SetText { at: at(&[0, 2, 1, 0]), text: "4".into() }]);
+    assert_eq!(changes, [Command::TextChange { at: at(&[0, 2, 1, 0]), text: "4".into() }]);
     let mut shown = Dom::page(&before);
     shown.apply(&changes);
     assert_eq!(shown.settled(), Dom::page(&now).settled());
@@ -57,8 +57,8 @@ fn a_change_gives_the_commands_that_change_the_card_in_place() {
     assert_eq!(
         diff(&now, &parse(c.view())),
         [
-            Command::SetAttribute { at: at(&[0, 3]), name: "class".into(), value: Value::Text("badge badge-ghost".into()) },
-            Command::SetText { at: at(&[0, 3, 0]), text: "away".into() },
+            Command::AttributeChange { at: at(&[0, 3]), name: "class".into(), value: Value::Text("badge badge-ghost".into()) },
+            Command::TextChange { at: at(&[0, 3, 0]), text: "away".into() },
         ]
     );
 }
@@ -80,7 +80,7 @@ mod ticked {
             page:  (input: { type_: "checkbox", checked: done }).html,
             boxed: { ..checkbox, checked: done }.view.html,
         };
-        export tick;
+        tick.build.visible: true;
     }
 }
 

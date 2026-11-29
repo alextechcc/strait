@@ -36,7 +36,7 @@ fn req(app: &App, sid: &mut Option<String>, method: &str, path: &str, body: &str
 /// with a value given.
 const FIRST: Duration = Duration::from_millis(5000);
 /// The runner's Rust is worked out once for each program, lowering it once for each name
-/// tried for an `export` line (the server gives that job four times a job's 15 s).
+/// tried for a `build.visible` line (the server gives that job four times a job's 15 s).
 const RUST: Duration = Duration::from_secs(20);
 const EDIT: Duration = Duration::from_millis(1000);
 

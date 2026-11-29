@@ -24,7 +24,7 @@
 //!   changes exactly when the count does, so the count is compared, and the text written
 //!   only when it changed.
 //! - **An attribute that can change** (`disabled: count >= 3`) is one
-//!   `Command::SetAttribute`, `Value::On`/`Value::Off` for a `Bool`. It follows from the count
+//!   `Command::AttributeChange`, `Value::On`/`Value::Off` for a `Bool`. It follows from the count
 //!   alone, so nothing more is remembered: the count before and after the run give it before
 //!   and after.
 //! - Each watch's event goes to the page, which answers with its own `Patch`, so a run that
@@ -145,7 +145,7 @@ impl App {
     /// Hands in `Start`: the page is sent whole.
     #[must_use]
     pub fn new() -> (Self, Vec<Out>) {
-        let first = Command::Insert { at: vec![Step::Place(0)], html: FIRST_PAGE.to_string() };
+        let first = Command::Insertion { at: vec![Step::Place(0)], html: FIRST_PAGE.to_string() };
         (Self::default(), vec![Out::Patch { changes: vec![first] }])
     }
 
@@ -176,7 +176,7 @@ impl App {
             // the page hears what is sent to it and to `"connected"`, and answers a
             // `Connected` with the page as it is now
             In::Connected { to, .. } if matches!(&to, To::Page) || matches!(&to, To::Topic(t) if t == "connected") => {
-                out.push(Out::Patch { changes: vec![Command::Insert { at: vec![Step::Place(0)], html: self.page_html() }] });
+                out.push(Out::Patch { changes: vec![Command::Insertion { at: vec![Step::Place(0)], html: self.page_html() }] });
             }
             // heard and answered with nothing, or heard by nobody
             _ => {}
@@ -186,20 +186,20 @@ impl App {
         // attribute, then its text, then the viewer's text
         if (self.counter_count >= 3) != (count >= 3) {
             let value = if self.counter_count >= 3 { Value::On } else { Value::Off };
-            out.push(Out::Patch { changes: vec![Command::SetAttribute { at: COUNTER_BUTTON.to_vec(), name: "disabled".into(), value }] });
+            out.push(Out::Patch { changes: vec![Command::AttributeChange { at: COUNTER_BUTTON.to_vec(), name: "disabled".into(), value }] });
         }
         if self.counter_count != count {
-            out.push(Out::Patch { changes: vec![Command::SetText { at: COUNTER_TEXT.to_vec(), text: self.counter_count.to_string() }] });
+            out.push(Out::Patch { changes: vec![Command::TextChange { at: COUNTER_TEXT.to_vec(), text: self.counter_count.to_string() }] });
         }
         if let Some(text) = viewer {
             if text != self.viewer_text {
                 // an empty text is no node: it is put in, or taken out
                 let change = if self.viewer_text.is_empty() {
-                    Command::Insert { at: VIEWER_TEXT.to_vec(), html: Escaped(&text).to_string() }
+                    Command::Insertion { at: VIEWER_TEXT.to_vec(), html: Escaped(&text).to_string() }
                 } else if text.is_empty() {
-                    Command::Remove { at: VIEWER_TEXT.to_vec() }
+                    Command::Removal { at: VIEWER_TEXT.to_vec() }
                 } else {
-                    Command::SetText { at: VIEWER_TEXT.to_vec(), text: text.clone() }
+                    Command::TextChange { at: VIEWER_TEXT.to_vec(), text: text.clone() }
                 };
                 self.viewer_text = text;
                 out.push(Out::Patch { changes: vec![change] });

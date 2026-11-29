@@ -2,9 +2,9 @@
 
 What is decided and not built yet.
 
-What a program exports by its own `export` line and that needs one of these does not build:
-the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
-is left out of the Rust items.
+What a program says Rust sees (`name.build.visible: true;`) and that needs one of these does
+not build: the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)).
+What Rust does not see is left out of the Rust items.
 
 - **The `App` of a program on events, on the new pieces** ([In Rust](../state/in-rust.md)):
   `graph!` and its hand-written targets (`crates/graph-codegen/tests/targets/events/`) are
@@ -27,8 +27,8 @@ is left out of the Rust items.
   (`onclick: Inc`), which the host hands to the event's `to` or to the nearest thing around
   the element.
 - **Rates on the evaluator: `quiet`** ([Sending: `send`](../state/senders.md)): a handler
-  with `quiet` written sends no `After` to the clock on the evaluator's runtime yet, so it
-  never takes its step; `at_most` and `in_groups_of` run.
+  with `quiet` written sends no `TickRequest` to the clock on the evaluator's runtime yet,
+  so it never takes its step; `at_most` and `in_groups_of` run.
 - **Watching only what can change, and forgetting a row that left** ([The
   page](../state/the-page.md)): `BrowserPage` watches every text, attribute and
   keyed list of its view with a `Changed`, where the compiler could say which of them can change at all; and
@@ -66,12 +66,13 @@ is left out of the Rust items.
   any length (`[..[A; _], Str, ..[B; _]]`) given by Rust is a tuple of its members and a `Vec`
   for each repeat.
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list
-  set member by member, parts and ranges whose ends are not known, sorting or taking apart
-  such a list inside a definition, a position counted from the end (`xs[-1]`) of a list made
-  of parts (`[a, ..xs, b]` given by Rust), and a `for` with two `in` parts over one. Walking,
-  summing, counting, sorting at the top of a definition, taking apart in a `match`, and a
-  member at any position, known or not (`xs[i] ?? 0`, `values[i]` of an
-  [`OrderedMap`](../library/values-by-key-in-order.md) whose pairs arrive), are built.
+  set member by member, parts and ranges whose ends arrive while the program runs, sorting
+  or taking apart such a list inside a definition, a position counted from the end
+  (`xs[-1]`) of a list made of parts (`[a, ..xs, b]` given by Rust), and a `for` with two
+  `in` parts over one. Walking, summing, counting, sorting at the top of a definition,
+  taking apart in a `match`, and a member at any position, known or not (`xs[i] ?? 0`,
+  `values[i]` of an [`OrderedMap`](../library/values-by-key-in-order.md) whose pairs
+  arrive), are built.
 - **A list of elements as long as a list from Rust** (a `for` over a list from Rust whose
   members are elements or components, as a `body`), so the comment list of the [reactive page](../page/passing-it-down.md) writes each
   comment out where it is made and holds the finished text.
@@ -93,7 +94,7 @@ is left out of the Rust items.
   ([Doc comments](../getting-started/doc-comments.md)). Running each as a cell of a
   notebook that includes its file, so that an example that no longer builds is caught, is
   future work.
-- **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
+- **A store from another crate for a set of this program** (`Node.build.rust: "graph_html::Node";`):
   Rust's rules on implementing traits stand in the way (open question 39).
 - **Two Rust items of one name**: a struct Rust runs that an included file defines and the
   program defines again (hiding it, [Where a name is looked for](../names/where-a-name-is-looked-for.md)) would need a Rust module for the included
@@ -153,7 +154,7 @@ is left out of the Rust items.
   with `T` a Rust type is built (a `Map<String, T>`).
 - **Lists with no end** ([Lists](../data/lists.md#lists-with-no-end)): `zip` of one with a list
   that ends (the library's `zip` reads `len`; written on `first` and `rest` it would stop at
-  the shorter); a struct that combines with itself describing one; an exported one as a Rust
+  the shorter); a struct that combines with itself describing one; one Rust sees, as a Rust
   iterator. A part whose length arrives (`squares[..k]`) is worked out only for a `for` that
   keeps every member, over a range.
 - **Walking a set of whole numbers in several runs that is too long to lay out**

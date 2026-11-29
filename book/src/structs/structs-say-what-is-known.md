@@ -18,7 +18,7 @@ Point: { x: Int32, y: Int32 };
 ```
 
 `Point` is every struct with an `x` and a `y` that are `Int32`s, and `point` is inside
-it. A struct that should have no other fields says so with the prelude's `Only`
+it. A struct that should have no other fields says so with the prelude's `Closed`
 ([Saying a struct has no other fields](saying-a-struct-has-no-other-fields.md)).
 
 **A field can be read only when the value is known to have it.** `point.x` builds.

@@ -183,7 +183,7 @@ mod tests {
         );
         // short ones stay on their line; comments are left out
         assert_eq!(layout("Nat: Int: >= 0;  // the naturals", 72), "Nat: Int: >= 0;");
-        assert_eq!(layout("Add: Number | { add: Operator };", 72), "Add: Number | { add: Operator };");
+        assert_eq!(layout("Addable: Number | { add: Operator };", 72), "Addable: Number | { add: Operator };");
         // a `match` too long for its line puts each arm on one
         let m = "same: { a: _, b: _, value: match [a, b] { [_: Number, _: Number] => a == b, [_: Str, _: Str] => a == b, other => false } };";
         let l = layout(m, 72);

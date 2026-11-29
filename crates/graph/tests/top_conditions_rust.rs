@@ -14,7 +14,7 @@ mod top {
         Fib: { n: Int32, optim: { memoize: Bool },
                out: match optim.memoize { true => n * 2, false => n } };
         Fib.optim.memoize: true;
-        export Fib;
+        Fib.build.visible: true;
     }
 }
 
@@ -25,7 +25,7 @@ mod braces {
     graph::graph! {
         Fib: { n: Int32, optim: { memoize: Bool }, optim.memoize: false,
                out: match optim.memoize { true => n * 2, false => n } };
-        export Fib;
+        Fib.build.visible: true;
     }
 }
 
@@ -53,18 +53,19 @@ fn a_condition_in_braces_narrows_in_rust_as_in_the_evaluator() {
 mod settings {
     graph::graph! {
         App: { n: Int32, total: n * 2 + 1 };
-        App.build.memoize: Recompute;
-        export App;
+        App.build.memoize: Recomputed;
+        App.build.visible: true;
     }
 }
 
 #[test]
 fn build_settings_narrowed_later_build_in_rust() {
-    let src = "App: { n: Int32, total: n * 2 + 1 };\nApp.build.memoize: Recompute;\n";
+    let src = "App: { n: Int32, total: n * 2 + 1 };\nApp.build.memoize: Recomputed;\n";
     for n in [0, 4, -3] {
         let g = settings::App::new(settings::AppInputs { n });
         let x = format!("{src}x: (App: {{ n: {n} }}).total;");
         assert_eq!(g.total().to_string(), support::value(&x, "x"), "{n}");
     }
-    assert_eq!(support::value(src, "App.build.memoize"), "Recompute");
+    let p = graph_compiler::Source::text(src).evaluate().unwrap();
+    assert_eq!(p.settings("App").unwrap(), "{ memoize: Recomputed }");
 }

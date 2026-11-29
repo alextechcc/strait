@@ -122,7 +122,8 @@ page: {
     view: main: { body: [top, div: { class: "body", body: [side, talk] }] },
 };
 
-export Page: { html: page.view };
+Page: { html: page.view };
+Page.build.visible: true;
 
 //! ## What it shows
 //!

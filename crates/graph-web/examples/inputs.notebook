@@ -43,7 +43,7 @@ items:  [Item; <= 4];  // up to four lines
 //! exported, so the **Application** tab shows it: its inputs (what its fields read), and
 //! its fields.
 
-export Order: {
+Order: {
     count: items.len,
     label: f"{code} x{count}",
     // an empty list has no `sum` (OPEN_QUESTIONS 17): no lines, nothing
@@ -63,6 +63,7 @@ export Order: {
     },
     slip: match note { None => f"#{number}", words: Str => f"#{number}: {words}" },
 };
+Order.build.visible: true;
 
 //! The label waits for `code` and `items`; give them and it is known.
 

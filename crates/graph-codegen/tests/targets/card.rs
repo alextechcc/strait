@@ -196,13 +196,13 @@ mod tests {
         assert_eq!(views(), 2);
         // the card is known by its `id`; inside it, each node by its place
         let at = |places: &[u32]| [Step::Key("profile".into())].into_iter().chain(places.iter().map(|&p| Step::Place(p))).collect::<Vec<_>>();
-        assert_eq!(diff(&before, &now), [Command::SetText { at: at(&[0, 2, 1, 0]), text: "4".into() }]);
+        assert_eq!(diff(&before, &now), [Command::TextChange { at: at(&[0, 2, 1, 0]), text: "4".into() }]);
         c.set_online(false);
         assert_eq!(
             diff(&now, &parse(c.view())),
             [
-                Command::SetAttribute { at: at(&[0, 3]), name: "class".into(), value: Value::Text("badge badge-ghost".into()) },
-                Command::SetText { at: at(&[0, 3, 0]), text: "away".into() },
+                Command::AttributeChange { at: at(&[0, 3]), name: "class".into(), value: Value::Text("badge badge-ghost".into()) },
+                Command::TextChange { at: at(&[0, 3, 0]), text: "away".into() },
             ]
         );
     }

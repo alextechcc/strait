@@ -733,7 +733,7 @@ impl App {
             let valid: Vec<notebook::Cell> = s.cells.iter().filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true)).cloned().collect();
             let job = json!({ "job": "runner_rust", "src": src, "names": defined_names(&typed), "questions": notebook::questions(&valid) });
             // (worked out once for each program, and lowering it once for each name tried
-            // for an `export` line: given four times a job's time)
+            // for a `build.visible` line: given four times a job's time)
             let mut job = job;
             job["tabs"] = json!(s.tabs.iter().map(|t| json!([t.name, t.text()])).collect::<Vec<_>>());
             match self.job_within(job, self.limits.timeout * 4) {
@@ -809,7 +809,7 @@ impl App {
     /// (`null` the plain cell, `"custom"`), the `choice` made, every kind with whether it
     /// fits (`kinds`), the `plain` cell and each fitting kind's (`cells`), for a Custom cell
     /// whether the generated cell it was made from has changed (`base_changed`, with a line
-    /// `diff`), whether a Custom cell is put aside (`custom_saved`), the `export` lines added
+    /// `diff`), whether a Custom cell is put aside (`custom_saved`), the `build.visible` lines added
     /// (`exports`), `build` (`ok`, `errors`, `marks`), `describe` (the inputs of `run`,
     /// where they start, the shape of its output and state) and, when asked, `run` (`ok`,
     /// `output`, `error`, `panic`, `log`, `state`) and `flow`.

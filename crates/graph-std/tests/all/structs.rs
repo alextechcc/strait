@@ -49,7 +49,7 @@ impl<K: Known<Data = PointParts>> FromKnown<K> for Point {
     const VALUE: Self = Point { x: K::DATA.x, y: K::DATA.y };
 }
 
-/// Your own store of `Point`, named with `export Point = crate::PackedPoint;`: both fields
+/// Your own store of `Point`, named with `Point.build.rust: "crate::PackedPoint"; Point.build.visible: true;`: both fields
 /// in one `u64`. It answers the same look, so it is closed (exactly `x` and `y`) and
 /// everything generated code does with a `Point` works on it.
 #[derive(Clone, Copy, Debug, PartialEq)]

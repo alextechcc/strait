@@ -367,7 +367,7 @@ set is empty); `match` splitting a set in order; the leaf kinds (`Rational`, the
 | `numset.rs` | the prelude's `Within`/`Congruent` with `both`/`either`; Rust as the tested fast path |
 | `type: c` and `Sound` | `Checked: { valid_if: c }` |
 | question 93's `.type`, `shape`, `reify`/`reflect` | nothing: a type is read as a value; `file.program` for text |
-| `Only`'s `of`, `data`'s list of behaviour fields | read the type's fields directly |
+| `Closed`'s `of`, `data`'s list of behaviour fields | read the type's fields directly |
 | `inspect.rs` (the hover) | `tooling.graph` |
 
 ## 10. Names of sets

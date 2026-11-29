@@ -47,7 +47,7 @@ fn s2_numbers_and_floats() {
     shows(floats, "mixed", "3f64");
     shows(floats, "shown", "\"0.1\"");
     // the money example: exact, then rounded where the program means it
-    shows("t: (round: { of: 19.99 * 1.08, to: Places: { places: 2 }, ties: ToEven }).value;", "t", "21.59");
+    shows("t: (round: { of: 19.99 * 1.08, to: Places: { places: 2 }, ties: TiesToEven }).value;", "t", "21.59");
     shows("x: (1 / 3 * 3).f64;", "x", "1f64");
 }
 
@@ -197,7 +197,11 @@ fn s3_conditions() {
                  server: { log: { level: 2 } };\nlevel: server.log.level;\n";
     shows(piece, "level", "2");
     does_not_build("server: { port: Int32, log: { level: 0..=3, to: Str } };\nserver.log.level: 7;\n");
-    shows("App: { n: Int32 };\nApp.build.memoize: Memoize;\nk: App.build.memoize;\n", "k", "Memoize");
+    // a path through `build` says how the name is made, not what its values are: it narrows
+    // nothing (the name's settings, `settings.rs`)
+    shows("App: { n: Int32 };\nApp.build.memoize: Memoized;\nk: [f for f: _ in App];\n", "k", "[\"n\"]");
+    let p = source("App: { n: Int32 };\nApp.build.memoize: Memoized;\n").evaluate().unwrap();
+    assert_eq!(p.settings("App").unwrap(), "{ memoize: Memoized }");
     does_not_build("b: Int32;\nb + 1: 10;\n");
 }
 
@@ -212,21 +216,21 @@ fn s3_a_struct_with_an_empty_field_is_empty() {
 /// Structs, "Saying a struct has no other fields": each block, with what its comments say.
 #[test]
 fn s3_saying_a_struct_has_no_other_fields() {
-    let first = "Point: (Only: { of: { x: Int32, y: Int32 } }).value;\n\
-                 Room:  (Only: { of: { width: Int32, h: Int32, area: width * h } }).value;\n\n\
+    let first = "Point: (Closed: { of: { x: Int32, y: Int32 } }).value;\n\
+                 Room:  (Closed: { of: { width: Int32, h: Int32, area: width * h } }).value;\n\n\
                  p:       Point: { x: 1, y: 2 };       // fine\n\
                  kitchen: Room: { width: 3, h: 4 };    // fine: its area is 12\n";
     shows(first, "p", "{ x: 1, y: 2 }");
     shows(first, "kitchen.area", "12");
     does_not_build(&format!("{first}q: Point: {{ x: 1, yy: 2 }};"));
     does_not_build(&format!("{first}ps: [Point; _];\nps: [{{ x: 3, z: 4 }}];"));
-    let wider = "Shape: { x: Int32, y: Int32 };\nPoint: (Only: { of: Shape }).value;\n\
-                 Named: (Only: { of: { ..Shape, name: Str } }).value;\n\
+    let wider = "Shape: { x: Int32, y: Int32 };\nPoint: (Closed: { of: Shape }).value;\n\
+                 Named: (Closed: { of: { ..Shape, name: Str } }).value;\n\
                  n:     Named: { x: 1, y: 2, name: \"start\" };\n";
     shows(wider, "n.name", "\"start\"");
     does_not_build(&format!("{wider}m: Point: {{ name: \"a\" }};"));
-    let shapes = "Circle: (Only: { of: { r: Int32 } }).value;\n\
-                  Square: (Only: { of: { side: Int32 } }).value;\n\
+    let shapes = "Circle: (Closed: { of: { r: Int32 } }).value;\n\
+                  Square: (Closed: { of: { side: Int32 } }).value;\n\
                   area:   { shape: Circle | Square, value: match shape {\n\
                       c: Circle => c.r * c.r * 3,\n\
                       s: Square => s.side * s.side,\n\
@@ -625,7 +629,7 @@ mod sign {
             > 0 => "positive",
             _   => "negative",
         } };
-        export sign;
+        sign.build.visible: true;
     }
 }
 
@@ -718,11 +722,11 @@ mod run_time {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
-        export clamp;
-        export Dbl;
-        export Inc;
-        export run;
-        export Step;
+        clamp.build.visible: true;
+        Dbl.build.visible: true;
+        Inc.build.visible: true;
+        run.build.visible: true;
+        Step.build.visible: true;
     }
 }
 
@@ -749,7 +753,7 @@ mod warmer {
             fine: Celsius => fine,
             _            => t,
         } };
-        export warmer;
+        warmer.build.visible: true;
     }
 }
 
@@ -1213,7 +1217,7 @@ mod till {
                 found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
             },
         };
-        export till;
+        till.build.visible: true;
     }
 }
 
@@ -1260,7 +1264,7 @@ fn s11_units_examples() {
 mod scale {
     graph::graph! {
         scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
-        export scale;
+        scale.build.visible: true;
     }
 }
 
@@ -1373,7 +1377,7 @@ fn s13_the_errors_the_page_prints() {
 }
 
 /// Rust, "A tuning file": the program and its tuning file build together, the tuning file's
-/// setting narrows the program's `App`; the contradiction prints the error the page prints;
+/// setting is a setting of the program's `App`; the contradiction prints the error the page prints;
 /// a field of what the program means is warned about.
 #[test]
 fn s12_a_tuning_file() {
@@ -1386,7 +1390,7 @@ fn s12_a_tuning_file() {
     };
     let (app, tuning) = (&blocks[at].1, &blocks[at + 1].1);
     let p = source(app).files(given(tuning)).evaluate().unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(p.show("App.build.memoize").unwrap(), "Recompute");
+    assert_eq!(p.settings("App").unwrap(), "{ memoize: Recomputed, visible: true }");
     // the contradiction, as the page prints it
     let (app, tuning, printed) = (&blocks[at + 2].1, &blocks[at + 3].1, &blocks[at + 4].1);
     let e = match source(app).files(given(tuning)).evaluate() {
@@ -1658,7 +1662,7 @@ fn state_program(paths: &[&str]) -> String {
 }
 
 /// The rates on the sending page (`quiet`, `at_most`, `in_groups_of`), run on the runtime:
-/// the clock's `Tick` answers the newest `After`.
+/// the clock's `Tick` answers the newest `TickRequest`.
 #[test]
 fn the_rates_on_the_sending_page_run() {
     use graph_compiler::book::events::App;
@@ -1668,7 +1672,7 @@ fn the_rates_on_the_sending_page_run() {
     let mut after = None;
     for t in ["a", "ap", "app"] {
         let out = a.handle_into("typed", &format!("Typed: {{ text: {t:?} }}")).unwrap();
-        assert_eq!(texts(out.clone()), vec!["After: { to: clock, ms: 300 }"]);
+        assert_eq!(texts(out.clone()), vec!["TickRequest: { to: clock, ms: 300 }"]);
         after = out.into_iter().next();
     }
     assert_eq!(texts(a.reply(&after.unwrap(), "Tick").unwrap()), vec!["Query: { to: finder, text: \"app\" }"]);
@@ -1767,11 +1771,11 @@ fn the_state_chapter_runs() {
         handle(&mut c, "Request: { to: http, conn: client, method: \"GET\", path: \"/x\" }"),
         vec!["Reply: { to: client, status: 200, body: \"hello /x\" }"]
     );
-    // the page: sent whole at the start, then one `SetText` for a click
+    // the page: sent whole at the start, then one `TextChange` for a click
     let (mut a, first) = start(&["state/the-page.md"]);
-    assert!(first.iter().any(|s| s.contains("Insert") && s.contains("0 clicks")), "{first:?}");
+    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("0 clicks")), "{first:?}");
     let click = handle(&mut a, "Clicked: { to: clicks }");
-    assert!(click.len() == 1 && click[0].contains("SetText") && click[0].contains("\"1 clicks\""), "{click:?}");
+    assert!(click.len() == 1 && click[0].contains("TextChange") && click[0].contains("\"1 clicks\""), "{click:?}");
     // (a keyed list on the page waits for its watch: TODO.md, "The page on the new runtime, left")
 }
 
@@ -1843,6 +1847,6 @@ fn expand(src: &str) -> String {
 fn s12_extern_store() {
     // `export Reading = crate::Reading;` with a store of the user's own is in book_rust.rs;
     // here the definition alone gets a generated store
-    let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nexport Reading;");
+    let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nReading.build.visible: true;");
     assert!(code.contains("pub struct Reading"), "{code}");
 }

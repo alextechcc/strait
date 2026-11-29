@@ -1489,7 +1489,7 @@ function drawResult(out, r, id, folded, flash) {
   if (!tx) { tx = document.createElement("div"); tx.className = "restext"; out.prepend(tx); }
   // an answer that waits for inputs says which; an error is said as it is. Anything else is a
   // value, shown in each of the views it has (`outputViews`)
-  const waits = r.error && /^error E-NOT-KNOWN/.test(r.output);
+  const waits = r.error && /^error E-MANY-VALUES/.test(r.output);
   tx.innerHTML = r.output && r.error ? `<div class="res mono${!waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${folded ? " hidden" : ""}>${waits ? waitingHtml(r) : esc(r.output)}</div>` : "";
   if (r.html != null && !folded) {
     if (!box) { box = document.createElement("div"); box.className = "pagebox"; out.appendChild(box); }
@@ -3787,7 +3787,7 @@ function evHtml(e) {
   const fs = e.fields.map(([n, v]) => ` <span class="ev-f">${n ? `<span class="ev-fn">${esc(n)}</span> ` : ""}<span class="ev-fv mono">${hl(evShort(v))}</span></span>`).join("");
   return `<span class="ev-ev"><b class="ev-k">${esc(e.kind)}</b>${e.to ? ` <span class="ev-to" title="where it goes">→ ${esc(evShort(e.to, 40))}</span>` : ""}${fs ? `<span class="ev-fs">${fs}</span>` : ""}</span>`;
 }
-// the page's commands of a settle, counted by kind in the order met (`page: 1 Remove, 3 Insert`)
+// the page's commands of a settle, counted by kind in the order met (`page: 1 Removal, 3 Insertion`)
 function pageSummary(cmds) {
   const n = new Map(); for (const c of cmds) n.set(c.command, (n.get(c.command) || 0) + 1);
   return "page: " + [...n].map(([k, v]) => `${v} ${k}`).join(", ");
@@ -3944,7 +3944,7 @@ function drawApp() {
   none.hidden = !!xs.length || (!flow.data && !flow.error) || !!ev.src;
   if (!xs.length) none.innerHTML = flow.error && !flow.data
     ? esc("What the program exports cannot be worked out now: " + plainWhy(flow.error))
-    : `This program exports nothing. Export a struct to see it here as an application: its inputs to give, its outputs to read. For example:<pre class="mono">${hl("export App: { n, total: … };")}</pre>`;
+    : `This program exports nothing. Make a struct visible to Rust to see it here as an application: its inputs to give, its outputs to read. For example:<pre class="mono">${hl("App: { n, total: … };\nApp.build.visible: true;")}</pre>`;
   const rustOnly = Object.values(flow.inputs).filter(i => i.rust && !xs.some(x => x.ins.some(y => y.p === i.path))).map(i => i.path);
   const key = JSON.stringify([xs.map(x => [x.name, x.ins, x.outs]), kind, rustOnly, Object.values(flow.inputs).map(i => [i.path, i.set, i.cell])]);
   if (key !== flow.tabKey) {

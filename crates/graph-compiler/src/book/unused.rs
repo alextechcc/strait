@@ -29,7 +29,7 @@ pub struct Unused {
     pub own: Vec<(Rc<Lit>, proc_macro2::Span)>,
     /// Their keys.
     pub own_keys: FastSet<usize>,
-    /// The names the program exports (`export name;`): what Rust reads.
+    /// The names Rust sees (`build.visible: true`): what Rust reads.
     pub exported: HashSet<String>,
     /// Whether the program's own file exports anything. What is read is measured from the
     /// exports; a file that exports nothing is a set of names to be asked about (a notebook,
@@ -55,8 +55,8 @@ fn structs_in(v: &V, out: &mut Vec<Rc<StructV>>, depth: u32) {
 }
 
 impl Ev {
-    /// The program's `export` lines: what Rust reads.
-    pub fn note_exports(&mut self, exports: &[ast::Export]) {
+    /// The names Rust sees (`build.visible`): what Rust reads.
+    pub fn note_exports(&mut self, exports: &[super::settings::Visible]) {
         self.unused.exported.extend(exports.iter().map(|x| x.name.name.clone()));
         self.unused.has_exports = !self.unused.exported.is_empty();
     }
@@ -78,6 +78,25 @@ impl Ev {
                     self.unused.reads.insert((lit.key, f.to_string()));
                 }
             }
+        }
+    }
+
+    /// `v` is what a thing that handles events sends (its `send`: an event, `None`, or a list
+    /// of them): the runtime reads each event's `to`, to know where it goes.
+    pub fn note_sent(&mut self, v: &V) {
+        match v {
+            V::List(l) => {
+                for x in l.items.iter().chain(l.tail.iter()) {
+                    self.note_sent(x);
+                }
+            }
+            V::Union(xs) => xs.iter().for_each(|x| self.note_sent(x)),
+            V::Choice(_, a, b) => {
+                self.note_sent(a);
+                self.note_sent(b);
+            }
+            V::Guarded(_, x) | V::Res(_, x) => self.note_sent(x),
+            other => self.note_read(other, "to"),
         }
     }
 

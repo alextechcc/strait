@@ -16,7 +16,7 @@ mod nested {
     graph::graph! {
         Foo: { n: Int32, a: n * 2, junk: n + 100 };
         Out: { n: Int32, f: Foo: { n }, a: f.a };
-        export Out;
+        Out.build.visible: true;
     }
 }
 
@@ -46,7 +46,7 @@ mod file_inputs {
         foo: { a: n * 2, junk: n + 100 };
         baz: { r: m - 1, other: f "{m}" };
         Out: { n, m, a: foo.a, b: baz.r };
-        export Out;
+        Out.build.visible: true;
     }
 }
 
@@ -60,7 +60,7 @@ fn the_names_of_the_file_it_reads_are_its_inputs_and_agree_with_the_evaluator() 
         assert_eq!(g.b().to_string(), support::value(&src, "Out.b"), "{n} {m}");
     }
     // `foo.junk` and `baz.other` are read by nothing listed: nothing works them out
-    let code = expand(&format!("{FILE}\nexport Out;"));
+    let code = expand(&format!("{FILE}\nOut.build.visible: true;"));
     assert!(!code.contains("100"), "{code}");
     assert!(!code.contains("format"), "{code}");
 }
@@ -69,7 +69,7 @@ mod struct_of_the_file {
     graph::graph! {
         foo: { n: Int32, a: n * 2, junk: n + 100 };
         Out: { foo, a: foo.a };
-        export Out;
+        Out.build.visible: true;
     }
 }
 
@@ -90,7 +90,8 @@ mod shorthand {
         foo: { a: n * 2, junk: n + 100 };
         baz: { r: m - 1, other: f "{m}" };
         /// The two outputs.
-        export Out: { n, m, a: foo.a, b: baz.r };
+        Out: { n, m, a: foo.a, b: baz.r };
+        Out.build.visible: true;
     }
 }
 
@@ -99,8 +100,8 @@ fn an_export_written_with_its_definition_is_the_two_statements() {
     use shorthand::*;
     let g = Out::new(OutInputs { n: 2, m: 3 });
     assert_eq!(g.to_outputs(), OutOutputs { a: 4, b: 2 });
-    let written = expand("n: Int32;\nexport Out: { n, a: n + 1 };");
-    let apart = expand("n: Int32;\nOut: { n, a: n + 1 };\nexport Out;");
+    let written = expand("n: Int32;\nOut: { n, a: n + 1 }; Out.build.visible: true;");
+    let apart = expand("n: Int32;\nOut: { n, a: n + 1 };\nOut.build.visible: true;");
     assert_eq!(written, apart);
 }
 
@@ -117,8 +118,8 @@ mod overlap {
         n: Int32;
         A: { n, p: Pair: { x: n }, twice: p.d };
         B: { n, q: Pair: { x: n } };
-        export A;
-        export B;
+        A.build.visible: true;
+        B.build.visible: true;
     }
 }
 
@@ -141,7 +142,7 @@ fn two_exports_keep_their_own_inputs_and_share_what_they_make() {
         assert_eq!(p.d.to_string(), support::value(&src, "B.q.d"));
     }
     // the type and the step that makes the text are written once
-    let code = expand(&format!("{PAIRS}\nexport A;\nexport B;"));
+    let code = expand(&format!("{PAIRS}\nA.build.visible: true;\nB.build.visible: true;"));
     assert_eq!(code.matches("struct Pair").count(), 1, "{code}");
     assert_eq!(code.matches("format !").count(), 1, "{code}");
 }
@@ -182,7 +183,7 @@ mod unlisted {
         foo: { a: n * 2 };
         baz: { r: m - 1 };
         Out: { n, a: foo.a, b: baz.r };
-        export Out;
+        Out.build.visible: true;
     }
 }
 
@@ -190,7 +191,7 @@ mod unlisted_struct {
     graph::graph! {
         foo: { n: Int32, a: n * 2 };
         Out: { b: 1, a: foo.a };
-        export Out;
+        Out.build.visible: true;
     }
 }
 
@@ -215,14 +216,14 @@ mod unused {
         n: Int32;  m: Int32;
         foo: { a: n * 2 };
         Out: { n, m, a: foo.a };
-        export Out;
+        Out.build.visible: true;
     }
 }
 
 mod unused_own {
     graph::graph! {
         Out: { n: Int32, k: Int32, a: n * 2 };
-        export Out;
+        Out.build.visible: true;
     }
 }
 
@@ -247,7 +248,7 @@ fn an_input_nothing_reads_is_an_input_all_the_same() {
 /// the fix (list the file's) or the other way out (rename one).
 #[test]
 fn one_name_read_two_ways_is_an_error_naming_both() {
-    let (e, at) = refused("n: Int32;\nfoo: { a: n * 2 };\nOut: { n: Int32, a: foo.a, b: n + 1 };\nexport Out;");
+    let (e, at) = refused("n: Int32;\nfoo: { a: n * 2 };\nOut: { n: Int32, a: foo.a, b: n + 1 };\nOut.build.visible: true;");
     assert_eq!(e.code, "E-TWO-NAMES", "{}", e.text());
     for says in ["`Out` has a field `n` of its own (at line 3, column 8)", "the name of the file `n` (written at line 1, column 1", "through `a`", "two values"] {
         assert!(e.message.contains(says), "`{says}` not in: {}", e.message);
@@ -257,7 +258,7 @@ fn one_name_read_two_ways_is_an_error_naming_both() {
     assert!(!fix.insert && fix.text == "n");
     assert_eq!(at, Some((3, 7)));
     // listed, it is one input, as before
-    assert!(graph_compiler::Source::text("n: Int32;\nfoo: { a: n * 2 };\nOut: { n, a: foo.a, b: n + 1 };\nexport Out;").lower().is_ok());
+    assert!(graph_compiler::Source::text("n: Int32;\nfoo: { a: n * 2 };\nOut: { n, a: foo.a, b: n + 1 };\nOut.build.visible: true;").lower().is_ok());
 }
 
 // ------------------------------------------------- implied inputs that are not plain sets
@@ -291,7 +292,7 @@ mod shapes {
         shape:   Circle | Square;
         prices:  { k: v for [k, v] in [[Str, Int32]; _] }: {};
         code:    Str;
-        export Out: {
+        Out: {
             n:     samples.len,
             some:  match [s * 2 for s in samples] { [] => 0, xs => xs.sum },
             heat:  level * 10,
@@ -299,6 +300,7 @@ mod shapes {
             price: match (get: { from: prices, at: code }).value { Missing => 0, p => p },
             label: f "{code}: {level}",
         };
+        Out.build.visible: true;
     }
 }
 
@@ -352,8 +354,8 @@ fn an_implied_input_is_the_input_a_listed_one_is() {
     let fields = "n: samples.len, heat: level * 10, \
                   area: match shape { c: Circle => c.r, s: Square => s.side }, \
                   price: match (get: { from: prices, at: \"a\" }).value { Missing => 0, p => p }";
-    let implied = inputs(&format!("{defs} export Out: {{ {fields} }};"));
-    let listed = inputs(&format!("{defs} export Out: {{ samples, level, shape, prices, {fields} }};"));
+    let implied = inputs(&format!("{defs} Out: {{ {fields} }}; Out.build.visible: true;"));
+    let listed = inputs(&format!("{defs} Out: {{ samples, level, shape, prices, {fields} }}; Out.build.visible: true;"));
     let mut a: Vec<&str> = implied.split(',').map(str::trim).collect();
     let mut b: Vec<&str> = listed.split(',').map(str::trim).collect();
     a.sort();
@@ -372,7 +374,7 @@ const SPAN: &str = "Span: { lo: Int32, hi: Int32, lo <= hi: true };";
 mod span {
     graph::graph! {
         Span: { lo: Int32, hi: Int32, lo <= hi: true };
-        export Span;
+        Span.build.visible: true;
     }
 }
 

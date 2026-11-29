@@ -44,13 +44,13 @@ mod pick {
             item: Str,
             price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
         };
-        export pick;
+        pick.build.visible: true;
     }
 }
 
 #[test]
 fn a_name_chosen_as_the_program_runs_is_a_match_on_the_text() {
-    let code = expand(&format!("{PICK} export pick;"));
+    let code = expand(&format!("{PICK} pick.build.visible: true;"));
     let squeeze = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     let code = squeeze(&code);
     assert!(code.contains(&squeeze("match self.inputs.k.0.as_str() { \"x\" =>")), "{code}");
@@ -102,7 +102,7 @@ mod numbered {
     graph::graph! {
         words: { i: w for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]] };
         say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
-        export say;
+        say.build.visible: true;
     }
 }
 

@@ -31,7 +31,7 @@ fn expect(src: &str, code: &str, at: (usize, usize), says: &[&str]) {
 fn an_input_with_no_size() {
     // the struct Rust runs: `x` is an `Int`, which has no Rust form (section 12)
     expect(
-        "s: {\n  x: Int, y: x + 1 };\nexport s;",
+        "s: {\n  x: Int, y: x + 1 };\ns.build.visible: true;",
         "E-UNBOUNDED",
         (2, 2),
         &["`s` is exported, but has no Rust form: ", "the input `x`", "`Int"],
@@ -43,13 +43,13 @@ fn a_stored_field_with_no_rust_form() {
     // a struct of given fields is a store; a field in `Int32 | Str` cannot be one of its
     // fields yet (section 16)
     expect(
-        "S: { b: Int32,\n  a: Int32 | Str };\nexport S;",
+        "S: { b: Int32,\n  a: Int32 | Str };\nS.build.visible: true;",
         "E-UNSUPPORTED",
         (2, 2),
         &["`S` is exported, but has no Rust form yet: ", "its field `a`", "Str | Int"],
     );
     expect(
-        "S: { b: Int32,\n  x: Int };\nexport S;",
+        "S: { b: Int32,\n  x: Int };\nS.build.visible: true;",
         "E-UNSUPPORTED",
         (2, 2),
         &["its field `x` is in `Int", "no Rust form"],
@@ -59,7 +59,7 @@ fn a_stored_field_with_no_rust_form() {
 #[test]
 fn a_field_that_is_a_struct_or_a_value() {
     expect(
-        "Inc: { kind: \"inc\", n: Int32 };\ns: { b: Int32, c: b + 1,\n  a: Inc | Str };\nexport s;",
+        "Inc: { kind: \"inc\", n: Int32 };\ns: { b: Int32, c: b + 1,\n  a: Inc | Str };\ns.build.visible: true;",
         "E-UNSUPPORTED",
         (3, 2),
         &[
@@ -75,7 +75,7 @@ fn an_exact_number_beyond_128_bits_that_is_not_whole() {
     // `1 / 3` is a `const` `Ratio<i32>` (`rationals_rust.rs`); a `BigRational` cannot be made
     // in `const` code
     expect(
-        "r: 1 / 340282366920938463463374607431768211457;\nexport r;",
+        "r: 1 / 340282366920938463463374607431768211457;\nr.build.visible: true;",
         "E-EXPORT",
         (1, 0),
         &["more than 128 bits", "no `const` Rust form"],
@@ -85,7 +85,7 @@ fn an_exact_number_beyond_128_bits_that_is_not_whole() {
 #[test]
 fn a_tag() {
     expect(
-        "Fast: id;\nexport Fast;",
+        "Fast: id;\nFast.build.visible: true;",
         "E-UNSUPPORTED",
         (1, 0),
         &["`Fast` is exported", "an id has no Rust item of its own yet"],
@@ -95,7 +95,7 @@ fn a_tag() {
 #[test]
 fn a_choice_of_structs_that_are_not_named() {
     expect(
-        "C: { a: Int32 } | { b: Str };\nexport C;",
+        "C: { a: Int32 } | { b: Str };\nC.build.visible: true;",
         "E-UNSUPPORTED",
         (1, 0),
         &["`C` is exported", "not each a named definition"],
@@ -105,7 +105,7 @@ fn a_choice_of_structs_that_are_not_named() {
 #[test]
 fn a_set_of_numbers_that_are_not_whole() {
     expect(
-        "h: in [1 / 2, 1 / 3];\nexport h;",
+        "h: in [1 / 2, 1 / 3];\nh.build.visible: true;",
         "E-UNSUPPORTED",
         (1, 0),
         &["`h` is exported", "not whole numbers or texts"],
@@ -115,7 +115,7 @@ fn a_set_of_numbers_that_are_not_whole() {
 #[test]
 fn a_set_of_many_values() {
     expect(
-        "Big: Int: > 0;\nexport Big;",
+        "Big: Int: > 0;\nBig.build.visible: true;",
         "E-UNSUPPORTED",
         (1, 0),
         &["`Big` is exported", "a set of many values has a Rust item only when its members have one sized Rust type"],
@@ -133,7 +133,7 @@ fn what_is_not_exported_is_left_out_and_the_rest_builds() {
         r: 1 / 3;
         Small: Int32: > 0;
         k: 3;
-        export k;";
+        k.build.visible: true;";
     assert_eq!(refused(src), None);
 }
 
@@ -146,8 +146,8 @@ mod left_out {
         // `T`'s `x` is never needed, so `run` builds without a store for `T`
         run: { p: T, q: p.b + 1 };
         k: 3;
-        export k;
-        export run;
+        k.build.visible: true;
+        run.build.visible: true;
     }
 }
 
@@ -162,7 +162,7 @@ fn what_is_not_exported_builds_in_rust() {
 fn a_known_struct_whose_type_name_is_taken() {
     // `b` is a `P` by its fields, and `P` is the store of the struct `P`
     expect(
-        "P: { x: Int32 };\na: P: { x: 1 };\nb: { x: 2, y: 3 };\nexport b;",
+        "P: { x: Int32 };\na: P: { x: 1 };\nb: { x: 2, y: 3 };\nb.build.visible: true;",
         "E-UNSUPPORTED",
         (3, 0),
         &["`b` is exported, but has no Rust form yet: ", "`P`, which is another item's name"],
@@ -181,9 +181,9 @@ fn a_field_that_needs_itself_in_an_arm_is_refused_not_built_as_a_door() {
     // inside `fact: { n: n - 1 }` the `n` is the new struct's own, so that arm is empty: the
     // Rust made from it refused every `n` but 0 at the door. It is refused, naming the field.
     for src in [
-        "fact: { n: UInt8, out: match n { 0 => 1, _ => n * (fact: { n: n - 1 }).out } };\nexport fact;",
+        "fact: { n: UInt8, out: match n { 0 => 1, _ => n * (fact: { n: n - 1 }).out } };\nfact.build.visible: true;",
         "fact: { n: UInt8, out: match n { 0 => 1, _ => n * (fact: { n: n - 1 }).out } };\n\
-         P: { k: UInt8: <= 10, f: (fact: { n: k }).out };\nexport P;",
+         P: { k: UInt8: <= 10, f: (fact: { n: k }).out };\nP.build.visible: true;",
     ] {
         let (code, message) = refusal(src).unwrap_or_else(|| panic!("builds:\n{src}"));
         assert_eq!(code, "E-UNSUPPORTED", "{message}");
@@ -202,11 +202,11 @@ fn an_export_whose_only_output_fails_names_the_field() {
     // compiling (`{ ..toggle, checked: done }.view.html` builds: `components.rs`)
     for (src, says) in [
         (
-            "include \"html.graph\";\nP: { names: [Str; _], page: ul: { body: [li: { body: n } for n in names] } };\nexport P;",
+            "include \"html.graph\";\nP: { names: [Str; _], page: ul: { body: [li: { body: n } for n in names] } };\nP.build.visible: true;",
             "the field `page`",
         ),
         (
-            "include \"html.graph\";\nP: { done: Bool, page: toggle: { checked: done } };\nexport P;",
+            "include \"html.graph\";\nP: { done: Bool, page: toggle: { checked: done } };\nP.build.visible: true;",
             "the field `page`",
         ),
     ] {
@@ -229,7 +229,7 @@ fn an_export_whose_only_output_fails_names_the_field() {
 mod known_output {
     graph::graph! {
         Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };
-        export Thread;
+        Thread.build.visible: true;
     }
 }
 
@@ -238,7 +238,7 @@ fn a_struct_whose_only_output_is_known_still_takes_its_inputs() {
     // `c` is a set of structs (not an output) and `ok` is known: nothing reads `ids`, a field
     // nothing decides, which is an input all the same (inputs are implied, OPEN_QUESTIONS
     // 78; once `E-UNUSED-INPUT`)
-    let src = "Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };\nexport Thread;";
+    let src = "Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };\nThread.build.visible: true;";
     assert_eq!(refusal(src), None);
     let g = known_output::Thread::new(known_output::ThreadInputs { ids: vec![1, 2].into() });
     assert_eq!(g.inputs().ids.as_slice(), [1, 2]);
@@ -248,14 +248,14 @@ fn a_struct_whose_only_output_is_known_still_takes_its_inputs() {
 fn a_field_in_a_list_another_input_gives_is_a_condition_rust_tests() {
     // the list's members, the map's names, a range's ends (`door_checks.rs` runs the first two)
     for src in [
-        "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };\nexport Pick;",
-        "V: { users: { who: Str for who in Str }, selected: in [k for k: _ in users], shown: selected };\nexport V;",
-        "B: { n: UInt8, i: in 0..n, j: i + 1 };\nexport B;",
+        "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };\nPick.build.visible: true;",
+        "V: { users: { who: Str for who in Str }, selected: in [k for k: _ in users], shown: selected };\nV.build.visible: true;",
+        "B: { n: UInt8, i: in 0..n, j: i + 1 };\nB.build.visible: true;",
     ] {
         assert_eq!(refusal(src), None, "{src}");
     }
     // seen through the members anywhere else, nothing would test it: refused
-    let (code, message) = refusal("P: { ids: [Int32; _], x: (in ids) + 1 };\nexport P;").expect("builds");
+    let (code, message) = refusal("P: { ids: [Int32; _], x: (in ids) + 1 };\nP.build.visible: true;").expect("builds");
     assert_eq!(code, "E-UNSUPPORTED", "{message}");
     assert!(message.contains("other than a field Rust gives"), "{message}");
 }
@@ -265,12 +265,12 @@ fn a_field_in_a_list_another_input_gives_is_a_condition_rust_tests() {
 /// waiting for anything (`left: _`), as an operator does, is neither input nor output.
 #[test]
 fn an_input_named_like_an_operator_is_an_input() {
-    assert_eq!(refused("S: { add: Int32, b: add + 1 };\nexport S;"), None);
-    assert_eq!(refused("S: { neg: Int32, cmp: Str, b: neg * 2 };\nexport S;"), None);
+    assert_eq!(refused("S: { add: Int32, b: add + 1 };\nS.build.visible: true;"), None);
+    assert_eq!(refused("S: { neg: Int32, cmp: Str, b: neg * 2 };\nS.build.visible: true;"), None);
     // the same struct with an operator: the operator is left out, the input kept
     assert_eq!(
         refused(
-            "S: { x: Int32, b: x + 1,\n  plus: { left: _, right: _, value: 1 },\n  add: { left: _, right: _, value: 2 } };\nexport S;"
+            "S: { x: Int32, b: x + 1,\n  plus: { left: _, right: _, value: 1 },\n  add: { left: _, right: _, value: 2 } };\nS.build.visible: true;"
         ),
         None
     );
@@ -279,7 +279,7 @@ fn an_input_named_like_an_operator_is_an_input() {
 mod operator_named_input {
     graph::graph! {
         S: { add: Int32, b: add + 1 };
-        export S;
+        S.build.visible: true;
     }
 }
 
@@ -295,9 +295,9 @@ fn an_input_named_add_runs() {
 #[test]
 fn a_value_of_id() {
     let known = "Name: { id, name: Str };\n\
-                 export f: { n: Str, v: Name: { name: n }, k: v.id is Id, same: v.id == Name.id };";
+                 f: { n: Str, v: Name: { name: n }, k: v.id is Id, same: v.id == Name.id }; f.build.visible: true;";
     assert_eq!(refused(known), None, "{known}");
-    let (code, message, _) = refused("export f: { t: Id, ok: t == t };").expect("refused");
+    let (code, message, _) = refused("f: { t: Id, ok: t == t }; f.build.visible: true;").expect("refused");
     assert_eq!(code, "E-UNSUPPORTED", "{message}");
     assert!(message.contains("`Id`"), "{message}");
 }

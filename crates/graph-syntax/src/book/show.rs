@@ -229,13 +229,6 @@ impl Display for Item {
                 }
                 Ok(())
             }
-            Item::Export(e) => {
-                write!(f, "export {}", e.name.name)?;
-                if let Some(p) = &e.path {
-                    write!(f, " = {}", p.text)?;
-                }
-                f.write_char(';')
-            }
             Item::ExternRustFn(e) => {
                 let ins: Vec<String> = e.inputs.iter().map(|x| x.to_string()).collect();
                 write!(

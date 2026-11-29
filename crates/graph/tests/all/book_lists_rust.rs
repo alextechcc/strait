@@ -16,12 +16,12 @@ mod texty {
             parts: (split: { text: line, by: "," }).parts,
             count: parts.len,
         };
-        export texty;
+        texty.build.visible: true;
     }
 }
 
 #[test]
-fn library_fields_of_values_not_known_run() {
+fn library_fields_of_values_given_by_rust_run() {
     use texty::*;
     let mut g = Texty::new(TextyInputs {
         line: " a,bb,ccc ".into(),
@@ -50,12 +50,12 @@ mod walk {
             order: sizes.sorted,
             total: sizes.sum,
         };
-        export walk;
+        walk.build.visible: true;
     }
 }
 
 #[test]
-fn for_on_a_list_not_known_runs() {
+fn for_on_a_list_given_by_rust_runs() {
     use walk::*;
     let g = Walk::new(WalkInputs {
         line: "a bbb cc dddd".into(),
@@ -83,7 +83,7 @@ mod three {
             high:  order[2],
             total: Int16: [a, b, c].sum,
         };
-        export three;
+        three.build.visible: true;
     }
 }
 
@@ -107,7 +107,7 @@ mod tri {
                 _          => 0,
             },
         } };
-        export tri;
+        tri.build.visible: true;
     }
 }
 
@@ -138,7 +138,7 @@ mod words {
                 ""            => 3,
             },
         };
-        export words;
+        words.build.visible: true;
     }
 }
 
@@ -175,7 +175,7 @@ mod seen {
             ann:   "ann" is in names,
             loud:  [u.upper for u in (in names).members],
         };
-        export seen;
+        seen.build.visible: true;
     }
 }
 
@@ -213,7 +213,7 @@ mod rates {
             },
         };
         Pair: { usd: UInt8, eur: UInt8 };
-        export conv;
+        conv.build.visible: true;
     }
 }
 
@@ -249,7 +249,7 @@ mod incoming {
                 m         => match (get: { from: m, at: "usd" }).value { Missing => 0, x => x },
             },
         };
-        export conv;
+        conv.build.visible: true;
     }
 }
 
@@ -279,7 +279,7 @@ mod flat {
             words: [w.upper for l in lines, w: .len > 1 in (split: { text: l, by: " " }).parts],
             count: words.len,
         };
-        export flat;
+        flat.build.visible: true;
     }
 }
 
@@ -297,7 +297,7 @@ fn for_with_several_in_parts_over_lists_from_rust() {
 mod quotient {
     graph::graph! {
         q: { a: Int32, b: Int32: > 0, f: (a / b).floor, c: (a / b).ceil, x: (a / b).f64 };
-        export q;
+        q.build.visible: true;
     }
 }
 

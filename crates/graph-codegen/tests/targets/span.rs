@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! Span: { lo: Int32, hi: Int32, lo <= hi: true };
-//! export Span;
+//! Span.build.visible: true;
 //! ```
 //!
 //! A `Span` is a pair with `lo <= hi`: the condition is part of what a `Span` is, so Rust may

@@ -78,7 +78,7 @@ to: { q: Quantity, u: Unit, value: match (same: { a: q.unit.dim, b: u.dim }).val
 
 #[test]
 fn a_static_conversion_is_one_multiplication() {
-    let src = format!("{LIB}\nf: {{ d: F64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: m }}).value.value }};\nexport f;");
+    let src = format!("{LIB}\nf: {{ d: F64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: m }}).value.value }};\nf.build.visible: true;");
     let out = expand(&src);
     let start = out.find("pub struct F ").expect(&out);
     let f = &out[start..];
@@ -148,7 +148,7 @@ mod written {
     graph::graph! {
         include "examples/units/units.graph";
         leg: { taken: Hours: { amount: F64 }, speed: 12.5km / taken };
-        export leg;
+        leg.build.visible: true;
     }
 }
 
@@ -167,6 +167,6 @@ fn a_quantity_written_with_a_suffix_is_the_same_in_rust_and_the_evaluator() {
     let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(p.show("ok").unwrap(), "true");
     // the kilometres are a constant in the Rust, and no maker is
-    let code = expand(&format!("include {units:?};\n{leg}\nexport leg;"));
+    let code = expand(&format!("include {units:?};\n{leg}\nleg.build.visible: true;"));
     assert!(!code.contains("in_kilometres") && !code.contains("Literal"), "{code}");
 }

@@ -70,7 +70,7 @@ mod helpers {
             weighted: [i * x for [i, x] in xs.enumerated],
             rises:    [b - a for [a, b] in xs.pairs],
         };
-        export helpers;
+        helpers.build.visible: true;
     }
 }
 
@@ -96,7 +96,7 @@ mod zipped {
     graph::graph! {
         z: { xs: [Int32; _], ys: [Int32; _],
              sums: [x + y for [x, y] in (zip: { left: xs, right: ys }).value] };
-        export z;
+        z.build.visible: true;
     }
 }
 

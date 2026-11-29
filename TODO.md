@@ -55,9 +55,8 @@ Work that is decided and waiting to be built. Open design questions go in
       element's `body` over a topic, an input met mid-round), so it is not sound yet. Next: every
       read path reports its inputs (then a twin whose inputs did not grow is the value, unchecked),
       or a page's parts kept by the view they were made of rather than by the page.
-    - `kept_agrees`' TodoMVC case is still ignored (its events are the earlier `which` ones): an
-      agreement test of the kept program on today's TodoMVC is missing (graph-web's ten checks
-      pass).
+    - ~~`kept_agrees`' TodoMVC case is still ignored~~ Rewritten for today's TodoMVC and on in
+      the slow tier (branch `lint-fixes`).
   - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
     `Recurrence` whose rate is found by walking the value (`[ms for "quiet": ms in h]`) over a topic
     is `E-NEVER` in a definition checked (the copies' slices of a list not known).
@@ -66,11 +65,14 @@ Work that is decided and waiting to be built. Open design questions go in
   - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
     whole `history` out (get_field checks every field is not empty): `kept_agrees`' keyed rows read
     `todos.view.html` instead of `page.view.html`.
-  - The lint (`cargo graph lint`, no event) stops on two event examples the runtime runs
-    (cargo-graph's `examples.rs` WAITING; 05, 07 and `state/counter` build since `receive`
-    names `None` itself, branch `ev-none`; 08 and `state/viewer` since parts of a list at
-    run-time positions and list patterns on a list in a set, branch `eval-lists`): the tour's
-    `W-UNUSED` on an event's `to`; TodoMVC's REPL check overflows its stack.
+  - ~~The lint stops on two event examples the runtime runs~~ Done (branch `lint-fixes`): every
+    example lints (cargo-graph's `examples.rs` WAITING is empty). Left: the TodoMVC REPL check
+    named there no longer overflows (no stack overflow under a 512 KB stack and
+    `GRAPH_MAX_MEMORY_MB=800`), but asked with no event, `todomvc.left`, `todomvc.todos` and
+    `todomvc.view` are `E-UNSUPPORTED` (`reversed` of a list given while running, `residual.rs`:
+    `added` walks `received.reversed`), and the lint passes over an `E-UNSUPPORTED` field
+    (`check_one_here`), so the page itself is not checked with no event. `reversed` as the
+    program runs (a `ListOp`, its Rust `.iter().rev()`, a target first) is the next step there.
   - Left by `eval-lists` (IMPLEMENTATION_LOG): (built on `ev-rust`, target `slices.rs`: an
     output that is a part of a list as it is given is lent, `&xs.as_slice()[start..start.max(end)]`
     with `a.min(len)` ends, and a whole quotient is Rust's `/`; a part another step reads is
@@ -141,7 +143,15 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
 
 ## Found closing the generated-Rust gaps of the events design (branch `ev-rust`, 2026-11-28)
 
-- **Nested things on a page: a browser that connects is sent a stale page.** With a
+- **Nested things on a page: a browser that connects is sent a stale page.** (Narrowed on
+  `page-rust`: with `room: Component: { warmer: button: EventHandler: { … }, temperature: 20 +
+  warmer.received.len, view: p: { body: [f"{temperature}° ", warmer] } }` and the page's view
+  `div: { body: [room] }`, after a click `room.html` and `room.view.html` are right and
+  `page.view.html` is not; with `div: { body: [room.view] }` or `[room.temperature]` it is
+  right. So the `div` made again in the round holds the component itself, and is found as
+  the twin of the round before (its key the same), whose `with`/`html` keep the room of that
+  round: look at the key a component value gets in `twins.rs` when its definition holds a
+  thing, and at `twin_still` for a field holding a struct that read the log.) With a
   component's buttons as things inside it (`room: Component: { warmer: button: EventHandler: {
   id, … }, temperature: 20 + warmer.received.len - …, view: p: { body: [f"{temperature}° ",
   warmer, cooler] } }`), each click's `SetText` is right, and `room.view.html` is right, but
@@ -151,28 +161,39 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   either. With the buttons at the top of the file it is right (`events/watching.rs` is written
   so). Next: find which memo keeps the `div`'s text (the `Html` set's `with`, the format of a
   list of components) across rounds.
-- **An element's field that reads its holder's field, which reads the element**
+- **Built (`page-rust`, 1a2c579): an element's field that reads its holder's field, which reads
+  the element**
   (`Counter: { plus: button: EventHandler: { id, …, body: f"{count}" }, count:
   plus.received.len }`, page.rs's program) has no value when the definition is checked:
   `Counter.count` reads `plus.received`, and reading a field through `plus` first checks that
   every field of `plus` has one, `body` among them, which reads `count`. The program runs with
   the text in the holder's view (`view: div: { body: [plus, f"{count}"] }`).
-- **Counts read only as their sum are one count**: rally's `hits.count` is
+- **Built (`page-rust`, 2f86683, `find_sums`; and `find_flips`, a count read only as whether
+  it is odd a flipped `bool`): counts read only as their sum are one count**: rally's `hits.count` is
   `left.received.len + right.received.len`, and the generator keeps one `i64` per thing where
   the target keeps the sum (the watching target's temperature the same: two counts read only
   as their difference). Needs the readers of each count known (a pass over what is kept).
-- **The page's lowering waits** (ROADMAP §2): `events/watching.rs` and `events/page.rs` are
-  hand-written; `html.graph` writes an element that hears `hears` (and a top-level thing
-  `data-key="warmer"`), where `page.rs` writes `data-at` paths.
+- **The page's lowering** (ROADMAP §2): built for pages of texts and attributes
+  (`events/watching.rs` generated, README P1–P5); the browser's host now writes an element that
+  hears with its address (`data-at="room.warmer"`, also its key), as `page.rs` does (the
+  language's own `.html` still writes `hears`: an id has no text in the language). Left: a
+  keyed list of rows on a page (`page.rs`: `Insert`/`Remove` by key, the rows' parts at key
+  paths, a row's elements' addresses with the key), then `page.rs` generated and
+  `examples/page_app.rs` serving generated code; the board's rows (`board.rs`, a `Vec` over a
+  `Recurrence`'s `order`); a row's flag that is a count above 0 (`remove.received.len > 0`)
+  dropping the row as `received is [.., Delete, ..]` does; a page part whose text may be
+  empty among other nodes (its later siblings' places move).
+- ~~**graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`**~~ Rewritten for the
+  rows-as-things TodoMVC and on (slow tier, branch `lint-fixes`).
 
 ## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
 
-- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,
-  `Throttle`, `Batch`; `After`/`Tick` in the clock's library; the hosts (`cargo graph run`,
-  the web page and Events pane) carry out `After`; browser events carry `time_ms`; the
+- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounced`,
+  `Throttled`, `Batched`; `TickRequest`/`Tick` in the clock's library; the hosts (`cargo graph run`,
+  the web page and Events pane) carry out `TickRequest`; browser events carry `time_ms`; the
   generator lowers the three to plain state (target `events/search.rs`); the book's
   "Sending" page, `examples/events/08_rate`, DESIGN_EVENTS ("Rates"). IMPLEMENTATION_LOG.
-- Left: `Throttle.passed` walks its fold's `history` (each step reads every earlier one
+- Left: `Throttled.passed` walks its fold's `history` (each step reads every earlier one
   again in the evaluator: fine for examples, slow for long runs; the cost work on ev2-fix);
   the explainer page (the published artifact) is not updated.
 
@@ -218,7 +239,7 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - ~~**A `Recurrence` field worked out from `history[1]`, read where its steps are not known,
   overflows the stack**~~ Fixed (branch `ev2-series`, IMPLEMENTATION_LOG "A Recurrence read before
   its steps"): the three repros build and run, `x: front_door.state == Open` waits while
-  compiling (`E-NOT-KNOWN`) and is `true`/`false` while running, and
+  compiling (`E-MANY-VALUES`) and is `true`/`false` while running, and
   `crates/graph/examples/state/counter.graph` (a `Recurrence` on a page) builds and updates. How
   the set of such a field is found is OPEN_QUESTIONS 120. Left to the examples work:
   `examples/events/03_series` can show the doors' states on its page directly; the tour's step
@@ -247,8 +268,8 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   `at_most: 50` (throttle: at most one per that many ms, by the events' own times; leading edge),
   `in_groups_of: 10` (batch: send once per N events, `events` the group inside `send`).
 - The same as library list pieces over `Recurrence` and the clock, which the fields use:
-  `Debounce: { list, ms }.settled`, `Throttle: { list, ms }.passed`, `Batch: { list, size }.groups`.
-- Debounce needs the clock: a one-shot `After: { id, ms }` in the clock's library (a new `After` from
+  `Debounced: { list, ms }.settled`, `Throttled: { list, ms }.passed`, `Batched: { list, size }.groups`.
+- `Debounced` needs the clock: a one-shot `TickRequest: { id, ms }` in the clock's library (a new `TickRequest` from
   the same sender replaces the old), answered by a `Tick`; hosts (cargo graph run, the web REPL,
   the page host) and the generator support it.
 - Build and test in full; update DESIGN_EVENTS.md, the book's events chapter, examples (a debounced
@@ -256,14 +277,13 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## Found bringing graph-embedded-gui onto `EventHandler` (branch `embedded-display`, 2026-11-28)
 
-- **`E-MATCH` on a watcher's `receive`**: `cargo graph lint` says `match receive { c: Changed =>
-  …, None => None }` does not cover `{ id: Id }` when `receive` is a `Changed: { of: … }` (alone
-  or in a union), though `Changed` and `None` are all it can be (`tests/programs/events/alarm.graph`
-  and `device.graph` fail lint so; `Repaint | Ping` with both arms passes). Written `_ => None`
-  until the evaluator narrows `receive` to the `Changed` its `receive` names.
-- **`cargo graph run` and an included `export`**: `export initial_current;` in a file whose
-  `initial_current` comes from an included file is `E-EXPORT` under `run`, while `graph!` and
-  `lint` take it.
+- ~~**`E-MATCH` on a watcher's `receive`**~~ Fixed (branch `lint-fixes`): with no event, a
+  watcher's `receive` is `None` or a `Changed` whose `of` and `new` are in the watched value's set
+  and `old` in it or `None` (`events.rs`, `heard_kinds`); graph-embedded-gui's watchers write
+  `None => None`.
+- ~~**`cargo graph run` and an included `export`**~~ Gone with `export` (branch
+  `build-settings`): `initial_current.build.visible: true;` is a setting of the included
+  name, read the same way by `graph!`, `lint` and `run`.
 - **graph-embedded-gui on no_std**: the generated app writes `String`s (`format!`) for the
   readout's `Draw`; a bounded text (the longest `Int32` readout is 14 characters) would let the
   app itself build with no allocator (see "no_std and no allocator").
@@ -307,13 +327,34 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   in another file later, as plain graphlang, without touching the program's definitions; a
   profiler's output is the same kind of file.
 
-## `export` goes (decided 2026-11-27, OPEN_QUESTIONS 79; after `opt-passes` lands)
+## `build` settings (`export` gone; branch `build-settings`, 2026-11-28; OPEN_QUESTIONS 79, 114–118)
 
-- Remove the `export` keyword (parser, compiler, generator, book, examples, notebooks, tests).
-- Visibility to Rust, the store type and every implementation setting live under `build` on a
-  struct, read by the postlude in `graphlang.graph`; `trip.build.rust: Visible;` from anywhere.
-- A program on events exports nothing: `App`/`In`/`Out` come from its inputs and outside things.
-- Rename the design's `optim` to `build` wherever it was written.
+Built: `build.visible`, `build.rust`, `build.memoize` (`Memoized | Recomputed | LRU`),
+`build.parallel` (`Parallel | Sequential`) read by the postlude; `export` refused with a fix;
+a path through `build` said about the name (any name: struct, set, library, included file);
+the run/`graph!`/lint mismatch on an included name's `export` gone. Left:
+
+- **The `LRU` table** (question 114): answers of a definition worked out for many givens
+  (`fib: { n, value: … }`) kept in a table of `capacity`, in the generator (a hand-written
+  target first: a `fn` with a bounded map from its givens, `no_std`-refinable). Today `LRU`
+  is read as unsaid by `postlude.keeping`.
+- **The evaluator's `i32` for an `Int32`** (CLAUDE.md's exception; question 118): allowed,
+  not built; the exact numbers are cheap. Floats already are Rust's (`F64.build.rust`).
+- **`parallel`, further** (question 116): the size threshold (`passes: { parallel: {
+  at_least } }`, a run-time `len` test or rayon's `with_min_len`); filters and reduces (`sum`
+  of whole numbers; a float reduce only when the struct says `Parallel`, with
+  `W-FLOAT-ORDER`); independent fields as `rayon::join`; a walk inside a template that
+  `graph_pass` writes (only `lazy.rs`'s plain walks are parallel); `OnceLock` for a cell
+  read by two threads (no parallel walk reads a cell today: what its body reads is bound
+  first).
+- **`data` and `repr` leave out `postlude.properties`** (question 115), and an error for a
+  `build` that is not a struct of known settings (`build.visible: 3`).
+- **Reading a setting in the language**: `App.build.memoize` reads `App`'s own braces only;
+  a path setting is seen through `BookProgram::settings` (tests, tools), not as a field. A
+  REPL command (`:settings App`) could show it.
+- The tools that ask before compiling read settings from the text
+  (`settings::visible_in_text`): a name made visible only through a definition it narrows
+  (`B: A: { … }` with `A: { build: { visible: true } }`) is not seen there.
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
@@ -323,7 +364,7 @@ checks pass but for the three longest, past the memory cap (the `history` cost, 
 keyed by place; IMPLEMENTATION_LOG). Left: a page's memory grows with its runs (each
 `EventOnChange`'s `seen.history` made whole each run; the recursive `Recurrence` fixes the
 cost but breaks 8 `events` checks), so `todomvc.mjs` stops after ~13 events; `kept_agrees`'
-TodoMVC case and cargo-graph's `WAITING` entry for todomvc; the board and the three
+TodoMVC case and cargo-graph's `WAITING` entry for todomvc (both done, branch `lint-fixes`); the board and the three
 earlier-design targets; the rest of the slow tier's 22 (listed in the log entry).
 
 **The new design in the evaluator** (2026-11-27, branch `nd-runtime`): the library
@@ -500,14 +541,26 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   `E-NOT-LIST`.
 - A set used as the pattern for a walked name (`for (topics): list in events`) is not built.
 
-- **Rename library sets so each completes "x is …"** (designer, 2026-11-28; the book's Style
-  page, "Names of sets"). Rename in the library, the evaluator and generator where a name is
-  read, the runtime JS (`graph-patch.js`, `live.js`) where a command's name crosses, the
-  book, the examples and notebooks (`cargo graph program`), OPEN_QUESTIONS and DESIGN_*:
+- **Rename library sets so each completes "x is …"** — done on branch `renames` (2026-11-28,
+  IMPLEMENTATION_LOG "The rename pass"), but for the files' `Read`/`Write`: they are not in
+  the library. Each program that reads a file writes `Read: { id, path: Str }` (and
+  `ReadCompleted`, `ReadFailed`) itself, and the hosts (`cargo graph run`'s `run.rs`, the
+  notebook's `live.rs`, `graph/examples/state.rs`) answer a sent `Read` for `files` by its
+  spelling. When the files' kinds move into `events.graph`, name them `FileRead`/`FileWrite`
+  there and in the hosts. `PartialEq` and the struct case merged as
+  `Equatable: Number | Str | Bool | Id | List | { eq: Operator }`; `EqualByFields` no longer
+  narrows it (a list is a struct, `Cons`/`Empty`, so `Equatable: { eq: … }` kept list
+  alternatives: `P: EqualByFields: { a: Int32 }` then failed with `E-NAME` in `data`), and
+  its `eq` answering a Bool is not asked
+  (`{ value: match … { … => x == y, _ => never } } is { value: Bool }` is undecided, below).
+  The table, kept for the record (the designer, 2026-11-28; the book's Style page, "Names of
+  sets"). Rename in the library, the evaluator and generator where a name is read, the
+  runtime JS (`graph-patch.js`, `live.js`) where a command's name crosses, the book, the
+  examples and notebooks (`cargo graph program`), OPEN_QUESTIONS and DESIGN_*:
 
   | Now | New | Why |
   |---|---|---|
-  | `Memoize`, `Recompute`, `Keeping` | `Memoized`, `Recomputed`, `Memoization` | verbs; a gerund |
+  | ~~`Memoize`, `Recompute`, `Keeping`~~ (done, `build-settings`) | `Memoized`, `Recomputed`, `Memoization` | verbs; a gerund |
   | `Debounce`, `Throttle`, `Batch` (events.graph) | `Debounced`, `Throttled`, `Batched` | verbs; each is its list, debounced / throttled / in groups: `(Debounced: { list, ms }).settled` |
   | `After` (asks the clock for a `Tick`) | `TickRequest` | a preposition |
   | `Only` | `Closed` | "s is Closed": it has no other fields |
@@ -525,11 +578,50 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   `KeyDown`). Sets added later follow the same rule.
 
 - **Say "not known" nowhere** (designer, 2026-11-28; CLAUDE.md "Everything boils down to
-  sets"). The book has about 25 uses of "not known" in 16 pages, plus test names such as
-  `a_value_not_known_is_in_a_union_its_set_lies_in`: reword each in terms of the set the value
-  is in ("a text in `Str`", "a number in `Int32`"). Do it with the rename pass, and check the
-  evaluator for places that widen a value to its whole kind where more of its set is known
-  (templates' constant parts first: `f"{points} points"` is never empty).
+  sets"). Done on branch `renames`: the book, test names, `E-NOT-KNOWN` → `E-MANY-VALUES`,
+  `E-NO-FIELD`'s message, and a text step on a few texts (IMPLEMENTATION_LOG "The rename
+  pass"). Left:
+  - The evaluator's not-built messages say "… not known when compiling" (about 45, in
+    `lists.rs`, `library.rs`, `forc.rs`, `residual.rs`, `ops.rs`, `maps.rs`, `named.rs`,
+    `events.rs`, the generator's `events.rs`; `E-EVENTS-UNKNOWN` "an event holds a value not
+    known yet"); say the set instead ("walking a list in `[Str; _]` given while running").
+    Left alone here because `text-speed` was changing the evaluator's text code. Test
+    comments and `#[ignore = …]` reasons say it too (`grep -rn "not known" crates/*/tests`).
+  - The evaluator's own names: `V::Res` is documented "a value not known when compiling",
+    `index_unknown`, `not_known_to_name`, `opfields::Kind::Unknown`, view's `unknown`, the
+    REPL's "the steps the value follows from what is not known yet".
+  - **Widenings** (each reproduced in `crates/graph-compiler/tests/sections`, `type_of`):
+    - `{ eq: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x ==
+      y, _ => never } } } is { eq: { left: _, right: _, value: Bool } }` is undecided (in the
+      REPL `number_operators is { eq: { left: _, right: _, value: Bool } }` comes back as
+      itself, `number_operators.eq.value is Bool` is `E-NEVER` "may have no value"): a value
+      that is `Bool` or `never` is in `Bool`. Why `Equatable`'s struct case is `{ eq:
+      Operator }`, not `value: Bool`.
+    - A residual struct tested against a struct pattern at run time (`sets.rs`, the `Struct`
+      and `Rec` and `List` arms of the run-time fit, about line 1380): each field is
+      `V::Res(sub, Any)`, though the value's set `vs` says the field's set; so a test its set
+      already decides is left to run time.
+    - Text steps on a set that is not a few texts: `upper` of a text in `r"[a-z]+"` is in all of
+      `Str` (it is in `r"[A-Z]+"`), `trim` of `r" ?[a-z]+"` likewise (`res_scalar_field`,
+      `res_text`). A few texts (`"ab" | "cd"`) are fixed (`text_step_set`).
+    - `len` of a text whose set bounds its length: `f"<{s}>".len` with `s: Str` is
+      `Int: >= 0` (it is at least 2: the template's constant parts), `(Str: != "").len` is
+      `Int: >= 0` (at least 1), `("ab" | "abc").len` likewise (`res_scalar_field`'s `len` arm
+      gives every length a `String` holds).
+    - A list of a map's names walks as `[r"[A-Z]{3}"; _]` already (checked; `maps.rs`'s
+      `V::Res(ps[0], Any)` for the key inside the template is not what is seen).
+- **`tests/browser/events.mjs` fails at its first check** ("the page on events is shown in the
+  Application tab", then a 30 s wait for `#count`), on book-implementation-wip (71dfbdb6) as on
+  `renames`: its notebook program is on the earlier design (`Counter: Component: { steps:
+  [Clicked; _], … }`, no `EventHandler`), so no page is found to show. Move it to the
+  `EventHandler` design (as `examples/events/06_rows`), then check its `TextChange` and
+  `Insertion` counts.
+- **The generator reads library names by their spelling** (CLAUDE.md, "no rule of the core
+  may depend on how a name is spelt"): `events.rs` lowers `quiet` by `kind_of.get("TickRequest")`
+  and finds `Tick`, `Changed`, `RunDone`, `Start` the same way, reads the fields `quiet`,
+  `at_most`, `in_groups_of` by name (`rate_of`), and lists library sets in `LIB_SETS`. The
+  rate lowering is a native lowering of `Debounced`/`Throttled`/`Batched`; it should be the
+  written definitions lowered, or the names found from the definitions the program reaches.
 
 - ~~**The hover card's running-program test**~~ (done on branch `ev-none`):
   `graph-web inspect::a_running_event_program_now` runs on `ev-thermostat` (07), with

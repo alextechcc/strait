@@ -10,7 +10,7 @@
 //!     shown:    selected,
 //!     count:    comments.len,
 //! };
-//! export Pick; export Viewer;
+//! Pick.build.visible: true; Viewer.build.visible: true;
 //! ```
 //!
 //! `sel: in ids` says what no single value can know: whether `sel` is one of the members of

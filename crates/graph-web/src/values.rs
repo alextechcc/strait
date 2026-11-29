@@ -643,7 +643,7 @@ pub(crate) fn tree_job(
                 from_inputs.contains(asked) && !inputs.iter().any(|(p, _, _)| p == asked)
             });
             let marked = |r: notebook::CellResult| {
-                let waits = r.error && r.output.starts_with("error E-NOT-KNOWN");
+                let waits = r.error && r.output.starts_with("error E-MANY-VALUES");
                 let mut v = cell_result_json(&r);
                 v["follows"] = json!(follows);
                 if waits && follows {

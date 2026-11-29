@@ -12,7 +12,7 @@ numbers and texts listed in [What a value already has](what-a-value-already-has.
 `graph`) is listed where it is used, with the reason the language cannot write it. A struct's
 fields are not one of them: `for` walks a struct.
 
-It names the operators a value has (`Add`, `PartialOrd`, …) and the laws they keep
+It names the operators a value has (`Addable`, `Comparable`, …) and the laws they keep
 (`Ring`, `Field`, `TotalOrder`, …), with `holds` to try the laws on known values
 ([Operators and their families](../operators/families.md)).
 
@@ -34,8 +34,10 @@ which say how it is made, where a host was given one ([A tuning
 file](../rust/what-the-compiler-makes.md#a-tuning-file)). The **postlude** reads the program through `main` and says how it is to be made, as
 data the Rust generator obeys. Its parts are fields of one struct, `postlude`, so a program
 sees two names from it, `main` and `postlude`, and its own name of either spelling hides the
-library's. The first part is the choice of how a struct Rust runs keeps its steps, which a
-struct may make itself in its `build` ([What the compiler makes](../rust/what-the-compiler-makes.md)). The three
+library's. Its parts read a definition's settings, its `build`, and nothing else of the
+program: what Rust sees (`visible`), the Rust type that keeps a set's values (`rust`), how a
+struct Rust runs keeps its steps (`keeping`, from `memoize`) and how it runs its walks
+(`parallel`) ([What the compiler makes](../rust/what-the-compiler-makes.md#how-a-definition-is-made-build)). The three
 parts are one library: none comes before another, and the postlude is worked out only when
 the generator reads it.
 

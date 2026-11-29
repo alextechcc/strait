@@ -29,6 +29,6 @@ screen: EventHandler: {
             previous: None,
             text:     (current_label: { milliamps: sensor.current }).text,
         },
-        _ => None,
+        None => None,
     },
 };

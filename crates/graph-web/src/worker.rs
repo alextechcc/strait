@@ -262,7 +262,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             let p = compile(&src).map_err(|e| format!("{}: {}", e.code, e.one_line()))?;
             let read = |path: &str| match p.show(&format!("__run.{path}")) {
                 Ok(v) => v,
-                Err(e) if e.code == "E-NOT-KNOWN" => "(waiting for its inputs)".to_string(),
+                Err(e) if e.code == "E-MANY-VALUES" => "(waiting for its inputs)".to_string(),
                 Err(e) => format!("({}: {})", e.code, e.one_line()),
             };
             let o: Vec<(String, String)> = strs(&job["outs"])

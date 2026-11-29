@@ -25,10 +25,10 @@ thermostat: {
     error:      target - celsius,
     on: match mode { Heat => error > 0.5, Cool => error < -0.5, Off => false },
 };
-export thermostat;
+thermostat.build.visible: true;
 acc: { clicks: [Int32; _], step: Int32, total: Int64, grown: total + clicks.len * step,
        fitted: Int64: match grown { t: Int64 => t, _ => 0 }, big: fitted > 5 };
-export acc;
+acc.build.visible: true;
 "#;
 
 pub use thermostat::*;

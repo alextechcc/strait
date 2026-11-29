@@ -101,7 +101,7 @@ check(JSON.stringify(await texts(page)) === JSON.stringify(["b: 2;", "a: 1;"]), 
 
 // ---- a pinned Rust tab takes no cell
 await fresh();
-await first().fill("scale: { x: Int32, by: Int32, out: x * by };\nexport scale;"); await settle(page, 1500);
+await first().fill("scale: { x: Int32, by: Int32, out: x * by };\nscale.build.visible: true;"); await settle(page, 1500);
 await first().evaluate(t => { t.focus(); t.setSelectionRange(2, 2); });
 await page.keyboard.press("Alt+r"); await settle(page, 2500);
 await page.locator('.rustpane[data-kind="types"] [data-r="pin"]').click(); await settle(page, 600);

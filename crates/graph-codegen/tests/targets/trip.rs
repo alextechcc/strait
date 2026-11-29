@@ -44,7 +44,7 @@ pub const PROGRAM: &str = r#"trip: {
     in_metres: (convert: { from: whole, to: metre }).value.amount,
     in_kelvin: (convert: { from: outside, to: kelvin }).value.amount,
 };
-export trip;
+trip.build.visible: true;
 "#;
 
 mod trip {

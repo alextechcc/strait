@@ -174,8 +174,10 @@ fn a_receive_without_none_has_no_value_before_an_event() {
     let e = Source::text(&format!("{src}\nasked: (Field: {{ received: [] }}).text;")).evaluate().and_then(|p| p.show("asked")).unwrap_err();
     assert!(e.to_string().contains("write `receive: None | Typed`"), "{e}");
     // a door whose first event reads its state before it needs that state: with no `None`,
-    // it has none even after an event
+    // it has none even after an event (the kind alone: a program holding a door would not
+    // start, below)
     let door = DOOR.replace("receive: None | Push | Lock | Unlock", "receive: Push | Lock | Unlock")
+        .replace("front_door: Door: { id };\nback_door:  Door: { id };", "")
         .replace("check: (Door: { received: [Lock, Push, Push] }).state;\ncheck: Locked;", "");
     let e = Source::text(&format!("{door}\nasked: (Door: {{ received: [] }}).state;")).evaluate().and_then(|p| p.show("asked")).unwrap_err();
     assert!(e.to_string().contains("write `receive: None | Push | Lock | Unlock`"), "{e}");
@@ -193,6 +195,38 @@ echo: EventHandler: { id, receive: Ping, send: match receive { _: Ping => Pong: 
     let (mut a, first) = app(&lonely.replace("receive: Ping", "receive: None | Ping").replace("} } };", "}, None => None } };"));
     assert!(first.is_empty(), "{first:?}");
     assert_eq!(handle(&mut a, "Ping: { to: echo }").len(), 1);
+    // and its static check (`cargo graph lint`, no event) refuses it the same way
+    let e = Source::text(lonely).lower().err().expect("refused when compiling");
+    assert!(e.to_string().contains("`echo.receive` has no value") && e.to_string().contains("write `receive: None | Ping`"), "{e}");
+    assert!(Source::text(&lonely.replace("receive: Ping", "receive: None | Ping").replace("} } };", "}, None => None } };")).lower().is_ok());
+}
+
+#[test]
+fn a_watcher_hears_its_changes_and_none_when_compiled() {
+    // with no event (`cargo graph lint`), a watcher's `receive` is a `Changed` or `None`, so
+    // an arm for each covers it (the `Changed`s it steps on are about the value as it was)
+    let src = r#"
+Push: { id };
+Closed: id; Open: id;
+Door: EventHandler: {
+    receive: None | Push,
+    state: match receive {
+        None => Closed,
+        _    => match history[1].state { Closed => Open, Open => Closed },
+    },
+};
+front_door: Door: { id };
+DoorMoved: { id, old: Closed | Open | None, new: Closed | Open };
+notices:   [DoorMoved; _];
+door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state }),
+    send: match receive { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, None => None } };
+"#;
+    if let Err(e) = Source::text(src).lower() {
+        panic!("{e}");
+    }
+    let (mut a, _) = app(src);
+    handle(&mut a, "Push: { to: front_door }");
+    assert_eq!(show(&mut a, "notices[0].new"), "Open");
 }
 
 #[test]
@@ -743,7 +777,7 @@ fn a_statement_reading_a_series_waits_while_compiling() {
     let src = format!("{DOOR}\nx: front_door.state == Open;\n");
     let p = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
     match p.show("x") {
-        Err(e) => assert_eq!(e.code, "E-NOT-KNOWN", "{e}"),
+        Err(e) => assert_eq!(e.code, "E-MANY-VALUES", "{e}"),
         Ok(x) => panic!("x is not known while compiling: {x}"),
     }
     let (mut a, _) = app(&src);
@@ -787,4 +821,21 @@ sender: EventHandler: { id, receive: None | Go, send: match receive { None => No
     // one step ago it had heard one event fewer, and sent what it sent then
     assert_eq!(show(&mut a, "[o.n for o in sender.sent]"), "[3, 2, 1]");
     assert_eq!(show(&mut a, "sender.history[1].received.len"), "2");
+}
+
+/// A thing inside a thing whose field reads its holder's field, which reads the thing
+/// (`Counter: { plus: EventHandler: { …, body: f"{count}" }, count: plus.received.len }`):
+/// `count` has a value, and so has `body` (TODO.md, "an element's field that reads its
+/// holder's field").
+#[test]
+fn a_field_of_a_thing_inside_may_read_its_holder() {
+    let src = r#"Click: { id };
+Counter: { plus: EventHandler: { id, receive: None | Click, body: f"{count}" }, count: plus.received.len };
+counter: Counter: { id };
+"#;
+    let (mut a, _) = app(src);
+    assert_eq!(show(&mut a, "counter.count"), "0");
+    handle_into(&mut a, "counter → plus", "Click");
+    handle_into(&mut a, "counter → plus", "Click");
+    assert_eq!(show(&mut a, "[counter.count, counter.plus.body]"), "[2, \"2\"]");
 }

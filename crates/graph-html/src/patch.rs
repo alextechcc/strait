@@ -17,12 +17,12 @@
 //! the language: the field `key`, else `id`), and with no key, their place among their
 //! neighbours. So:
 //!
-//! - a text that changed is one [`Command::SetText`], an attribute one
-//!   [`Command::SetAttribute`];
+//! - a text that changed is one [`Command::TextChange`], an attribute one
+//!   [`Command::AttributeChange`];
 //! - a keyed child that changed places is one [`Command::Move`]: the element in the browser
 //!   is moved, with what was typed into it, its focus and its scrolling;
-//! - a child that is new is one [`Command::Insert`], one that is gone one
-//!   [`Command::Remove`];
+//! - a child that is new is one [`Command::Insertion`], one that is gone one
+//!   [`Command::Removal`];
 //! - what did not change gives nothing.
 //!
 //! A command's `at` is a path from the place the page is shown in, each [`Step`] naming a
@@ -153,8 +153,9 @@ impl<N: AsNode> fmt::Display for Rendered<'_, N> {
 }
 
 /// Nodes as HTML for a browser that is sent [`Command`]s: as [`Rendered`], and an element
-/// known by a key that is not its `id` is written with it, `data-key="…"`, so that a
-/// command's path can find it ([`parse`] reads it back as the element's key).
+/// known by a key that is not its `id` (nor its address, `data-at`) is written with it,
+/// `data-key="…"`, so that a command's path can find it ([`parse`] reads it back as the
+/// element's key).
 pub struct ForBrowser<'a, N>(pub &'a [N]);
 
 impl<N: AsNode> fmt::Display for ForBrowser<'_, N> {
@@ -174,7 +175,8 @@ fn write_keyed<N: AsNode>(f: &mut impl fmt::Write, n: &N, keyed: bool) -> fmt::R
     match n.look() {
         Look::El { kind, key, attrs, children } => {
             write!(f, "<{kind}")?;
-            if keyed && !key.is_empty() && !attrs.iter().any(|a| a.name() == "id" && a.value() == Some(key)) {
+            // (an element written with its id or its address, `data-at`, is known by it already)
+            if keyed && !key.is_empty() && !attrs.iter().any(|a| (a.name() == "id" || a.name() == "data-at") && a.value() == Some(key)) {
                 write!(f, " data-key=\"{}\"", Escaped(key))?;
             }
             for a in attrs {
@@ -255,10 +257,11 @@ pub fn parse(html: &str) -> Vec<Node> {
                     None => attrs.push(Attr::alone(name)),
                 }
             }
-            // the key a browser was sent (`data-key`, [`ForBrowser`]), else the `id`
+            // the key a browser was sent (`data-key`, [`ForBrowser`]), else its address
+            // (`data-at`: an element that hears), else the `id`
             let key = match attrs.iter().position(|a| a.name == "data-key") {
                 Some(i) => attrs.remove(i).value.unwrap_or(Cow::Borrowed("")),
-                None => attrs.iter().find(|a| a.name == "id").and_then(|a| a.value.clone()).unwrap_or(Cow::Borrowed("")),
+                None => attrs.iter().find(|a| a.name == "data-at").or_else(|| attrs.iter().find(|a| a.name == "id")).and_then(|a| a.value.clone()).unwrap_or(Cow::Borrowed("")),
             };
             if is_void(kind) {
                 stack.last_mut().expect("a parent").3.push(Node::El { kind: Cow::Owned(kind.into()), key, attrs, children: Vec::new() });
@@ -289,7 +292,7 @@ pub enum Step {
     Place(u32),
 }
 
-/// What a [`Command::SetAttribute`] sets.
+/// What a [`Command::AttributeChange`] sets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
     /// `name="text"`.
@@ -300,28 +303,28 @@ pub enum Value {
     Off,
 }
 
-/// One command to a page in a browser: `html.graph`'s commands (`Insert`, `Remove`, …), as
+/// One command to a page in a browser: `html.graph`'s commands (`Insertion`, `Removal`, …), as
 /// the host sends them. `at` is the path from the place the page is shown in down to one
 /// node, read against the page as the commands before it left it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// `html` (one node, written with its keys, [`ForBrowser`]) is put in: `at` is the path
     /// of the element it goes in, then the place it takes there.
-    Insert { at: Vec<Step>, html: String },
+    Insertion { at: Vec<Step>, html: String },
     /// The node at `at` is taken out.
-    Remove { at: Vec<Step> },
+    Removal { at: Vec<Step> },
     /// The element at `at` is taken out and put back at `place` among its neighbours.
     Move { at: Vec<Step>, place: u32 },
     /// The text at `at` now says `text`.
-    SetText { at: Vec<Step>, text: String },
+    TextChange { at: Vec<Step>, text: String },
     /// The element at `at` has the attribute `name` with this value.
-    SetAttribute { at: Vec<Step>, name: String, value: Value },
+    AttributeChange { at: Vec<Step>, name: String, value: Value },
     /// The element fades out over `ms` milliseconds, then is taken out; it has left now.
     FadeOut { at: Vec<Step>, ms: u64 },
     /// The element is given the class `name`.
-    AddClass { at: Vec<Step>, name: String },
+    ClassAddition { at: Vec<Step>, name: String },
     /// The element is taken out after `ms` milliseconds; it has left now.
-    RemoveAfter { at: Vec<Step>, ms: u64 },
+    DelayedRemoval { at: Vec<Step>, ms: u64 },
 }
 
 /// One thing inside an element: an element, a run of texts, or finished HTML.
@@ -386,9 +389,9 @@ fn with(at: &[Step], step: Step) -> Vec<Step> {
 
 /// What turns the page `old` into the page `new`: `html.graph`'s `Diff`, step for step (a
 /// test checks that the two give the same commands). Each is the nodes shown in one place:
-/// a page is one element, and `[]` is no page, so the commands from `[]` are one `Insert`
+/// a page is one element, and `[]` is no page, so the commands from `[]` are one `Insertion`
 /// of the whole page. An element's `on_removed` is not read here: an element that leaves
-/// is taken out (`Remove`).
+/// is taken out (`Removal`).
 ///
 /// Call it with the part a reader kept and the part read again: a part nothing changed is
 /// the same value, and need not be asked.
@@ -411,7 +414,7 @@ fn children_changes<N: AsNode, M: AsNode>(at: &[Step], cur: Vec<Child<'_, N>>, w
     };
     let (gone, mut cur): (Vec<_>, Vec<_>) = cur.into_iter().partition(|c| wanted_nowhere(c));
     for g in &gone {
-        out.push(Command::Remove { at: with(at, step_to(g, 0)) });
+        out.push(Command::Removal { at: with(at, step_to(g, 0)) });
     }
     let mut w = 0;
     while w < want.len() {
@@ -420,7 +423,7 @@ fn children_changes<N: AsNode, M: AsNode>(at: &[Step], cur: Vec<Child<'_, N>>, w
             Child::Text(t) => match cur.first() {
                 Some(Child::Text(was)) => {
                     if was != t {
-                        out.push(Command::SetText { at: with(at, Step::Place(place)), text: t.to_string() });
+                        out.push(Command::TextChange { at: with(at, Step::Place(place)), text: t.to_string() });
                     }
                     cur.remove(0);
                     true
@@ -451,9 +454,9 @@ fn children_changes<N: AsNode, M: AsNode>(at: &[Step], cur: Vec<Child<'_, N>>, w
         if !found {
             // put in, in place of the node here when there are no fewer than are wanted and
             // it is not known by a key
-            let put = Command::Insert { at: with(at, Step::Place(place)), html: child_html(&want[w]) };
+            let put = Command::Insertion { at: with(at, Step::Place(place)), html: child_html(&want[w]) };
             if !cur.is_empty() && cur.len() > later && matches!(step_to(&cur[0], place), Step::Place(_)) {
-                out.push(Command::Remove { at: with(at, Step::Place(place)) });
+                out.push(Command::Removal { at: with(at, Step::Place(place)) });
                 cur.remove(0);
             }
             out.push(put);
@@ -463,7 +466,7 @@ fn children_changes<N: AsNode, M: AsNode>(at: &[Step], cur: Vec<Child<'_, N>>, w
     }
     let n = cur.len() as u32;
     for (back, gone) in cur.iter().rev().enumerate() {
-        out.push(Command::Remove { at: with(at, step_to(gone, place + n - 1 - back as u32)) });
+        out.push(Command::Removal { at: with(at, step_to(gone, place + n - 1 - back as u32)) });
     }
 }
 
@@ -476,8 +479,8 @@ fn element_changes<N: AsNode, M: AsNode>(old: &N, new: &M, at: &[Step], parent: 
     let (was, now) = (children(old_in), children(new_in));
     let finished = was.iter().any(|c| matches!(c, Child::Raw(_))) || now.iter().any(|c| matches!(c, Child::Raw(_)));
     if finished && Rendered(old_in).to_string() != Rendered(new_in).to_string() {
-        out.push(Command::Remove { at: at.to_vec() });
-        out.push(Command::Insert { at: with(parent, Step::Place(place)), html: ForBrowser(std::slice::from_ref(new)).to_string() });
+        out.push(Command::Removal { at: at.to_vec() });
+        out.push(Command::Insertion { at: with(parent, Step::Place(place)), html: ForBrowser(std::slice::from_ref(new)).to_string() });
         return;
     }
     for a in after {
@@ -486,12 +489,12 @@ fn element_changes<N: AsNode, M: AsNode>(old: &N, new: &M, at: &[Step], parent: 
                 None => Value::On,
                 Some(v) => Value::Text(v.into()),
             };
-            out.push(Command::SetAttribute { at: at.to_vec(), name: a.name().into(), value });
+            out.push(Command::AttributeChange { at: at.to_vec(), name: a.name().into(), value });
         }
     }
     for b in before {
         if !after.iter().any(|a| a.name() == b.name()) {
-            out.push(Command::SetAttribute { at: at.to_vec(), name: b.name().into(), value: Value::Off });
+            out.push(Command::AttributeChange { at: at.to_vec(), name: b.name().into(), value: Value::Off });
         }
     }
     if !finished {
@@ -535,17 +538,17 @@ impl fmt::Display for Step {
 
 impl fmt::Display for Command {
     /// The command as JSON, as `graph-patch.js` reads it:
-    /// `{"command":"SetText","at":[{"place":0},{"place":1}],"text":"Bob"}`.
+    /// `{"command":"TextChange","at":[{"place":0},{"place":1}],"text":"Bob"}`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (name, at) = match self {
-            Command::Insert { at, .. } => ("Insert", at),
-            Command::Remove { at } => ("Remove", at),
+            Command::Insertion { at, .. } => ("Insertion", at),
+            Command::Removal { at } => ("Removal", at),
             Command::Move { at, .. } => ("Move", at),
-            Command::SetText { at, .. } => ("SetText", at),
-            Command::SetAttribute { at, .. } => ("SetAttribute", at),
+            Command::TextChange { at, .. } => ("TextChange", at),
+            Command::AttributeChange { at, .. } => ("AttributeChange", at),
             Command::FadeOut { at, .. } => ("FadeOut", at),
-            Command::AddClass { at, .. } => ("AddClass", at),
-            Command::RemoveAfter { at, .. } => ("RemoveAfter", at),
+            Command::ClassAddition { at, .. } => ("ClassAddition", at),
+            Command::DelayedRemoval { at, .. } => ("DelayedRemoval", at),
         };
         write!(f, "{{\"command\":\"{name}\",\"at\":[")?;
         for (i, s) in at.iter().enumerate() {
@@ -556,11 +559,11 @@ impl fmt::Display for Command {
         }
         f.write_char(']')?;
         match self {
-            Command::Insert { html, .. } => write!(f, ",\"html\":{}", Json(html))?,
-            Command::Remove { .. } => {}
+            Command::Insertion { html, .. } => write!(f, ",\"html\":{}", Json(html))?,
+            Command::Removal { .. } => {}
             Command::Move { place, .. } => write!(f, ",\"place\":{place}")?,
-            Command::SetText { text, .. } => write!(f, ",\"text\":{}", Json(text))?,
-            Command::SetAttribute { name, value, .. } => {
+            Command::TextChange { text, .. } => write!(f, ",\"text\":{}", Json(text))?,
+            Command::AttributeChange { name, value, .. } => {
                 write!(f, ",\"name\":{},\"value\":", Json(name))?;
                 match value {
                     Value::Text(t) => write!(f, "{}", Json(t))?,
@@ -568,8 +571,8 @@ impl fmt::Display for Command {
                     Value::Off => f.write_str("false")?,
                 }
             }
-            Command::FadeOut { ms, .. } | Command::RemoveAfter { ms, .. } => write!(f, ",\"ms\":{ms}")?,
-            Command::AddClass { name, .. } => write!(f, ",\"name\":{}", Json(name))?,
+            Command::FadeOut { ms, .. } | Command::DelayedRemoval { ms, .. } => write!(f, ",\"ms\":{ms}")?,
+            Command::ClassAddition { name, .. } => write!(f, ",\"name\":{}", Json(name))?,
         }
         f.write_char('}')
     }
@@ -650,7 +653,7 @@ impl fmt::Display for MessagesJson<'_> {
 
 /// A page as a browser holds it: what [`Command`]s are carried out on here, so that a test
 /// can check that commands turn one page into another. It does what `graph-patch.js` does
-/// in a browser: an element that has left (`FadeOut`, `RemoveAfter`) is still there until
+/// in a browser: an element that has left (`FadeOut`, `DelayedRemoval`) is still there until
 /// it goes, and no command finds it or counts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dom {
@@ -743,16 +746,16 @@ impl Dom {
     pub fn apply(&mut self, commands: &[Command]) {
         for c in commands {
             match c {
-                Command::Insert { at, html } => {
+                Command::Insertion { at, html } => {
                     let (last, up) = at.split_last().expect("a path");
-                    let Step::Place(place) = last else { panic!("an `Insert` ends with a place") };
+                    let Step::Place(place) = last else { panic!("an `Insertion` ends with a place") };
                     let children = self.at(up).children();
                     let i = Dom::slot(children, *place);
                     for (n, node) in Dom::parse(html).into_iter().enumerate() {
                         children.insert(i + n, node);
                     }
                 }
-                Command::Remove { at } => {
+                Command::Removal { at } => {
                     let (children, i) = self.parent(at);
                     children.remove(i);
                 }
@@ -762,8 +765,8 @@ impl Dom {
                     let j = Dom::slot(children, *place);
                     children.insert(j, moved);
                 }
-                Command::SetText { at, text } => *self.at(at) = Dom::Text(text.clone()),
-                Command::SetAttribute { at, name, value } => {
+                Command::TextChange { at, text } => *self.at(at) = Dom::Text(text.clone()),
+                Command::AttributeChange { at, name, value } => {
                     let Dom::El { attrs, .. } = self.at(at) else { panic!("an attribute of a text") };
                     attrs.retain(|a| a.0 != *name);
                     match value {
@@ -772,7 +775,7 @@ impl Dom {
                         Value::Off => {}
                     }
                 }
-                Command::AddClass { at, name } => {
+                Command::ClassAddition { at, name } => {
                     let Dom::El { attrs, .. } = self.at(at) else { panic!("a class of a text") };
                     match attrs.iter_mut().find(|a| a.0 == "class") {
                         Some(a) if a.1.split(' ').any(|c| c == name) => {}
@@ -784,7 +787,7 @@ impl Dom {
                         None => attrs.push(("class".into(), name.clone())),
                     }
                 }
-                Command::FadeOut { at, .. } | Command::RemoveAfter { at, .. } => self.leave(at),
+                Command::FadeOut { at, .. } | Command::DelayedRemoval { at, .. } => self.leave(at),
             }
         }
     }
@@ -923,7 +926,7 @@ mod tests {
     fn the_first_page_is_one_insert() {
         let page = el("main", vec![el("h1", vec![text("Hi")]), list(&["a"])]);
         let first = diff(&[] as &[Node], &nodes(&page));
-        assert_eq!(first, [Command::Insert { at: vec![Place(0)], html: "<main><h1>Hi</h1><ul><li data-key=\"a\">a</li></ul></main>".into() }]);
+        assert_eq!(first, [Command::Insertion { at: vec![Place(0)], html: "<main><h1>Hi</h1><ul><li data-key=\"a\">a</li></ul></main>".into() }]);
         let mut shown = Dom::page(&[] as &[Node]);
         shown.apply(&first);
         assert_eq!(shown.settled(), Dom::page(&nodes(&page)).settled());
@@ -934,7 +937,7 @@ mod tests {
         let page = |name: &str| el("main", vec![el("header", vec![text("Signed in as "), with("span", &[("class", "user")], vec![text(name)])]), list(&["a", "b"])]);
         assert_eq!(
             commands(&page("Ann"), &page("Bob")),
-            [Command::SetText { at: vec![Place(0), Place(0), Place(1), Place(0)], text: "Bob".into() }]
+            [Command::TextChange { at: vec![Place(0), Place(0), Place(1), Place(0)], text: "Bob".into() }]
         );
     }
 
@@ -944,8 +947,8 @@ mod tests {
         assert_eq!(
             commands(&page(&[("class", "user"), ("disabled", "")]), &page(&[("class", "user missing")])),
             [
-                Command::SetAttribute { at: vec![Place(0), Place(0)], name: "class".into(), value: Value::Text("user missing".into()) },
-                Command::SetAttribute { at: vec![Place(0), Place(0)], name: "disabled".into(), value: Value::Off },
+                Command::AttributeChange { at: vec![Place(0), Place(0)], name: "class".into(), value: Value::Text("user missing".into()) },
+                Command::AttributeChange { at: vec![Place(0), Place(0)], name: "disabled".into(), value: Value::Off },
             ]
         );
     }
@@ -968,7 +971,7 @@ mod tests {
             commands(&old, &new),
             [
                 Command::Move { at: vec![Place(0), key("b")], place: 0 },
-                Command::SetText { at: vec![Place(0), key("b"), Place(0)], text: "two!".into() },
+                Command::TextChange { at: vec![Place(0), key("b"), Place(0)], text: "two!".into() },
             ]
         );
     }
@@ -977,16 +980,16 @@ mod tests {
     fn a_new_child_is_put_in_and_one_that_is_gone_taken_out() {
         assert_eq!(
             commands(&list(&["a", "c"]), &list(&["a", "b", "c"])),
-            [Command::Insert { at: vec![Place(0), Place(1)], html: "<li data-key=\"b\">b</li>".into() }]
+            [Command::Insertion { at: vec![Place(0), Place(1)], html: "<li data-key=\"b\">b</li>".into() }]
         );
-        assert_eq!(commands(&list(&["a", "b", "c"]), &list(&["a", "c"])), [Command::Remove { at: vec![Place(0), key("b")] }]);
+        assert_eq!(commands(&list(&["a", "b", "c"]), &list(&["a", "c"])), [Command::Removal { at: vec![Place(0), key("b")] }]);
         // with no keys the children are known by their places: the texts move up, the last goes
         let plain = |ws: &[&str]| el("ul", ws.iter().map(|w| el("li", vec![text(w)])).collect());
         assert_eq!(
             commands(&plain(&["a", "b", "c"]), &plain(&["a", "c"])),
             [
-                Command::SetText { at: vec![Place(0), Place(1), Place(0)], text: "c".into() },
-                Command::Remove { at: vec![Place(0), Place(2)] },
+                Command::TextChange { at: vec![Place(0), Place(1), Place(0)], text: "c".into() },
+                Command::Removal { at: vec![Place(0), Place(2)] },
             ]
         );
     }
@@ -997,11 +1000,11 @@ mod tests {
         let new = el("div", vec![el("h1", vec![text("x")]), el("b", vec![text("y")])]);
         assert_eq!(
             commands(&old, &new),
-            [Command::Remove { at: vec![Place(0), Place(0)] }, Command::Insert { at: vec![Place(0), Place(0)], html: "<h1>x</h1>".into() }]
+            [Command::Removal { at: vec![Place(0), Place(0)] }, Command::Insertion { at: vec![Place(0), Place(0)], html: "<h1>x</h1>".into() }]
         );
         // one more than before, of another kind, at the front: put in, the rest left alone
         let longer = el("div", vec![el("h1", vec![text("t")]), el("p", vec![text("x")]), el("b", vec![text("y")])]);
-        assert_eq!(commands(&old, &longer), [Command::Insert { at: vec![Place(0), Place(0)], html: "<h1>t</h1>".into() }]);
+        assert_eq!(commands(&old, &longer), [Command::Insertion { at: vec![Place(0), Place(0)], html: "<h1>t</h1>".into() }]);
     }
 
     #[test]
@@ -1010,7 +1013,7 @@ mod tests {
         assert_eq!(commands(&page("<li>a</li>"), &page("<li>a</li>")), []);
         assert_eq!(
             commands(&page("<li>a</li>"), &page("<li>a</li><li>b</li>")),
-            [Command::Remove { at: vec![Place(0)] }, Command::Insert { at: vec![Place(0)], html: "<ul><li>a</li><li>b</li></ul>".into() }]
+            [Command::Removal { at: vec![Place(0)] }, Command::Insertion { at: vec![Place(0)], html: "<ul><li>a</li><li>b</li></ul>".into() }]
         );
     }
 
@@ -1018,7 +1021,7 @@ mod tests {
     fn another_root_takes_the_place_of_the_first() {
         assert_eq!(
             commands(&el("p", vec![text("x")]), &el("div", vec![text("x")])),
-            [Command::Remove { at: vec![Place(0)] }, Command::Insert { at: vec![Place(0)], html: "<div>x</div>".into() }]
+            [Command::Removal { at: vec![Place(0)] }, Command::Insertion { at: vec![Place(0)], html: "<div>x</div>".into() }]
         );
     }
 
@@ -1026,19 +1029,19 @@ mod tests {
     fn texts_side_by_side_are_one_text_and_an_empty_one_is_none() {
         let old = el("p", vec![text("Hello "), text("Ann"), text(""), el("br", vec![])]);
         let new = el("p", vec![text("Hello "), text("Bob"), el("br", vec![])]);
-        assert_eq!(commands(&old, &new), [Command::SetText { at: vec![Place(0), Place(0)], text: "Hello Bob".into() }]);
+        assert_eq!(commands(&old, &new), [Command::TextChange { at: vec![Place(0), Place(0)], text: "Hello Bob".into() }]);
     }
 
     #[test]
     fn an_element_that_has_left_is_found_by_nothing_and_holds_no_place() {
         let mut page = Dom::page(&nodes(&list(&["a", "b"])));
         page.apply(&[
-            Command::AddClass { at: vec![Place(0), key("a")], name: "fading".into() },
+            Command::ClassAddition { at: vec![Place(0), key("a")], name: "fading".into() },
             Command::FadeOut { at: vec![Place(0), key("a")], ms: 200 },
             // `b` is at place 0 now, and a new `a` does not meet the one leaving
-            Command::SetText { at: vec![Place(0), Place(0), Place(0)], text: "B".into() },
-            Command::Insert { at: vec![Place(0), Place(1)], html: "<li data-key=\"a\">again</li>".into() },
-            Command::SetText { at: vec![Place(0), key("a"), Place(0)], text: "a again".into() },
+            Command::TextChange { at: vec![Place(0), Place(0), Place(0)], text: "B".into() },
+            Command::Insertion { at: vec![Place(0), Place(1)], html: "<li data-key=\"a\">again</li>".into() },
+            Command::TextChange { at: vec![Place(0), key("a"), Place(0)], text: "a again".into() },
         ]);
         let Dom::El { children, .. } = &page else { panic!() };
         let Dom::El { children: rows, .. } = &children[0] else { panic!() };
@@ -1050,18 +1053,18 @@ mod tests {
     #[test]
     fn commands_are_json() {
         let commands = [
-            Command::SetText { at: vec![Place(0), Place(1)], text: "a \"b\" <c>\n".into() },
+            Command::TextChange { at: vec![Place(0), Place(1)], text: "a \"b\" <c>\n".into() },
             Command::Move { at: vec![Place(0), key("k")], place: 0 },
-            Command::SetAttribute { at: vec![Place(3)], name: "class".into(), value: Value::Text("x".into()) },
-            Command::SetAttribute { at: vec![Place(3)], name: "checked".into(), value: Value::On },
+            Command::AttributeChange { at: vec![Place(3)], name: "class".into(), value: Value::Text("x".into()) },
+            Command::AttributeChange { at: vec![Place(3)], name: "checked".into(), value: Value::On },
             Command::FadeOut { at: vec![key("r")], ms: 200 },
         ];
         assert_eq!(
             CommandsJson(&commands).to_string(),
-            "[{\"command\":\"SetText\",\"at\":[{\"place\":0},{\"place\":1}],\"text\":\"a \\\"b\\\" \\u003cc>\\n\"},\
+            "[{\"command\":\"TextChange\",\"at\":[{\"place\":0},{\"place\":1}],\"text\":\"a \\\"b\\\" \\u003cc>\\n\"},\
              {\"command\":\"Move\",\"at\":[{\"place\":0},{\"key\":\"k\"}],\"place\":0},\
-             {\"command\":\"SetAttribute\",\"at\":[{\"place\":3}],\"name\":\"class\",\"value\":\"x\"},\
-             {\"command\":\"SetAttribute\",\"at\":[{\"place\":3}],\"name\":\"checked\",\"value\":true},\
+             {\"command\":\"AttributeChange\",\"at\":[{\"place\":3}],\"name\":\"class\",\"value\":\"x\"},\
+             {\"command\":\"AttributeChange\",\"at\":[{\"place\":3}],\"name\":\"checked\",\"value\":true},\
              {\"command\":\"FadeOut\",\"at\":[{\"key\":\"r\"}],\"ms\":200}]"
         );
     }
@@ -1073,7 +1076,7 @@ mod tests {
         let ms = [Message::commands("#one", &before, &after), Message::html("#two", "<ul id=\"two\"></ul>")];
         assert_eq!(
             MessagesJson(&ms).to_string(),
-            "[{\"target\":\"#one\",\"changes\":[{\"command\":\"SetText\",\"at\":[{\"place\":0},{\"place\":0}],\"text\":\"b\"}]},\
+            "[{\"target\":\"#one\",\"changes\":[{\"command\":\"TextChange\",\"at\":[{\"place\":0},{\"place\":0}],\"text\":\"b\"}]},\
              {\"target\":\"#two\",\"html\":\"\\u003cul id=\\\"two\\\">\\u003c/ul>\"}]"
         );
     }

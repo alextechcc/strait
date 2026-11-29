@@ -171,7 +171,7 @@ fn the_library_grouped_as_types_and_operations() {
     for t in ["Int32", "Nat", "Rational", "Str", "Bool", "List", "Template", "Html"] {
         assert_eq!(group(t), "type", "{t}");
     }
-    for t in ["text_operators", "Equatable", "EqualByFields", "OrderedByFields", "Add", "PartialOrd", "Ring"] {
+    for t in ["text_operators", "Equatable", "EqualByFields", "OrderedByFields", "Addable", "Comparable", "Ring"] {
         assert_eq!(group(t), "interface", "{t}");
     }
     for t in ["format", "join", "split", "same", "get", "insert", "order"] {
@@ -200,7 +200,7 @@ fn a_number_type_its_operations_and_operators() {
     let add = ops.iter().find(|x| x["field"] == "add").unwrap();
     assert_eq!(add["forms"][0], "a + b");
     assert_eq!(o["items"][add["from"].as_u64().unwrap() as usize]["name"], "number_operators");
-    assert_eq!(o["items"][add["family"].as_u64().unwrap() as usize]["name"], "Add");
+    assert_eq!(o["items"][add["family"].as_u64().unwrap() as usize]["name"], "Addable");
     let cmp = ops.iter().find(|x| x["field"] == "cmp").unwrap();
     assert!(cmp["forms"].as_array().unwrap().iter().any(|f| f == "a < b"));
     // a list's fields are written in the library, each with its doc

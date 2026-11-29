@@ -1,11 +1,11 @@
 //! Target for parts of a list given by Rust at positions chosen while running, and a whole
-//! quotient (book, For: "Lists not known yet"; IMPLEMENTATION_LOG, branch `eval-lists`):
+//! quotient (book, For: "Walking a set of lists"; IMPLEMENTATION_LOG, branch `eval-lists`):
 //!
 //! ```text
 //! Part:   { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] };
 //! Groups: { xs: [Int32; _], whole: (xs.len - xs.len % 3) / 3 };
-//! export Part;
-//! export Groups;
+//! Part.build.visible: true;
+//! Groups.build.visible: true;
 //! ```
 //!
 //! - **A part of a list as it is given is lent**: `p` is `&xs[a..b]`, nothing copied and no

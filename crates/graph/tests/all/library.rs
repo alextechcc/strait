@@ -52,8 +52,8 @@ mod partial {
     graph::graph! {
         triple: { xs: [Int16; _], value: [x * 3 for x in xs] };
         size: { x: Int32, value: match x { > 10 => "big", _: > 3: <= 10 => "medium", _ => "small" } };
-        export size;
-        export triple;
+        size.build.visible: true;
+        triple.build.visible: true;
     }
 }
 
@@ -316,7 +316,7 @@ mod included {
     graph::graph! {
         include "tests/geometry.graph" as geo;
         twelve: (geo.area: { w: 2, h: 6 }).value;
-        export twelve;
+        twelve.build.visible: true;
     }
 }
 
@@ -361,13 +361,13 @@ mod bound_types {
 
     graph::graph! {
         Point: { x: F64, y: F64 };
-        export Point = crate::library::bound_types::Point;
+        Point.build.rust: "crate::library::bound_types::Point"; Point.build.visible: true;
         across: { dx: 1.0, dy: 0.0 };
         along: { p: Point, up: Bool, value: match up {
             true => p.y,
             _    => p.x * across.dx,
         } };
-        export along;
+        along.build.visible: true;
     }
 }
 
@@ -417,9 +417,9 @@ mod data_types {
         // a value not known to meet the condition is tested first
         moved: { p: Above5, d: Int8, n: p.value + d,
             value: Int32: match n { m: Int32: > 5 => m, _ => p.value } };
-        export Above5;
-        export again;
-        export moved;
+        Above5.build.visible: true;
+        again.build.visible: true;
+        moved.build.visible: true;
     }
 }
 
@@ -454,8 +454,8 @@ mod struct_output {
     graph::graph! {
         Above5: { value: Int32: > 5 };
         again: { p: Above5, value: Above5: { value: p.value } };
-        export Above5;
-        export again;
+        Above5.build.visible: true;
+        again.build.visible: true;
     }
 }
 
@@ -482,7 +482,7 @@ mod pick {
             },
             _ => 0f64,
         } };
-        export pick;
+        pick.build.visible: true;
     }
 }
 
@@ -505,7 +505,7 @@ fn a_value_that_is_not_of_its_type_does_not_build() {
         "x",
     );
     // an output that may be empty: `new` tests `n` where Rust gives it (rule 4)
-    let code = expand("Above5: { value: Int32: > 5 };\nf: { n: Int32, value: (Above5: { value: n }).value };\nexport f;");
+    let code = expand("Above5: { value: Int32: > 5 };\nf: { n: Int32, value: (Above5: { value: n }).value };\nf.build.visible: true;");
     assert!(
         code.contains("pub const fn new (inputs : FInputs) -> Result < Self , Refusal >"),
         "{code}"
@@ -532,7 +532,7 @@ fn types_are_sets_to_match_on() {
 mod everything_has_a_type {
     graph::graph! {
         f: { n: Int32, small: match n { Int8 => true, _ => false } };
-        export f;
+        f.build.visible: true;
     }
 }
 
@@ -637,10 +637,10 @@ mod structs_are_values {
         dbl: { kind: "dbl", x: Int32, value: x * 2 };
         Op: inc | dbl;
         run: { op: Op, out: op.value };
-        export dbl;
-        export inc;
-        export Op;
-        export run;
+        dbl.build.visible: true;
+        inc.build.visible: true;
+        Op.build.visible: true;
+        run.build.visible: true;
     }
 }
 
@@ -675,7 +675,7 @@ mod number_sets {
         Gap:  Int: ((>= 1: <= 3) | (>= 7: <= 9));
         Even: Int: % 2 == 0;
         check: { d: Int32, gap: d is Gap, even: d is Even, not_three: d is (Int: != 3) };
-        export check;
+        check.build.visible: true;
     }
 }
 
@@ -696,7 +696,7 @@ fn sets_of_numbers_are_tested_in_rust() {
 mod checked_by_type {
     graph::graph! {
         span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi, width: hi - lo };
-        export span;
+        span.build.visible: true;
     }
 }
 
