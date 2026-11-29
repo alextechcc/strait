@@ -156,16 +156,18 @@ fn the_tab_named_tuning_graph_is_the_programs_tuning_file() {
     let mut sid = None;
     let cells = json!([
         { "id": "a", "code": "App: { n: Int32, double: n * 2 };" },
-        { "id": "b", "code": "App.build.memoize" },
+        { "id": "b", "code": "tuned" },
         { "id": "c", "code": "(App: { n: 4 }).double" },
     ]);
     let tabs = json!([
-        { "name": "tuning.graph", "cells": [{ "id": "t1", "code": "App.build.memoize: Recomputed;" }] },
+        { "name": "tuning.graph", "cells": [{ "id": "t1", "code": "App.build.memoize: Recomputed;\ntuned: true;" }] },
     ]);
     let r = notebook(&app, &mut sid, cells.clone(), tabs);
-    assert_eq!(out(&r, "b"), "Recomputed", "{r}");
+    // its statements are the program's (a setting said by a path is said about the name,
+    // question 117, and is not read back as a field)
+    assert_eq!(out(&r, "b"), "true", "{r}");
     assert_eq!(out(&r, "c"), "8", "{r}");
-    // with no such tab, `App` writes no `build`
+    // with no such tab, nothing says `tuned`
     let r = notebook(&app, &mut sid, cells, json!([]));
     assert!(out(&r, "b").contains("error"), "{r}");
 }
