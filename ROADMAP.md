@@ -83,6 +83,11 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `parallel` for walks on rayon, target `parallel.rs`). Left: the `LRU` table in the
   generator, `i32` in the evaluator for `Int32`, the parallel threshold (TODO.md).
 
+- [ ] The generator finds library kinds by their spelling (`kind_of.get("TickRequest")`, `Tick`,
+  `Changed`, `RunDone`, `Start`, the rate fields, `LIB_SETS`), a CLAUDE.md violation found by the
+  rename pass: read them by identity (the library's own definitions), and write the rate
+  lowering from the library's definitions rather than natively in the generator.
+
 ## 4. Types as data (DESIGN_TYPES §2–4)
 
 - [x] `Checked` (shared with §3's `Sound` removal): branch `types-1`, commit e4cee3a.
