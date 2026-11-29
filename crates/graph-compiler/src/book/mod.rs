@@ -54,12 +54,15 @@ pub(crate) mod setkinds;
 pub mod silence;
 pub(crate) mod show;
 pub(crate) mod strict;
+pub(crate) mod texts;
 pub(crate) mod twins;
 pub(crate) mod unused;
 pub(crate) mod val;
 pub(crate) mod vol;
 pub mod view;
 pub mod inspect;
+/// What `GRAPH_FIELD_PROFILE` counted: the fields worked out most, and how often.
+pub use eval::field_profile_take;
 
 #[cfg(test)]
 mod library_tests;

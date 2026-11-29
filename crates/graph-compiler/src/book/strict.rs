@@ -419,13 +419,24 @@ impl Ev {
     /// fields, when the struct is one of them; empty otherwise.
     pub(crate) fn list_derived_fields(&mut self, sv: &StructV) -> R<BTreeSet<String>> {
         let mut out = BTreeSet::new();
-        let mut shape_keys = Vec::new();
-        for name in ["Cons", "Empty"] {
-            if let Some(i) = self.lib_by_name.get(name).copied() {
-                if let V::Struct(d) = self.name_value(i)? {
-                    shape_keys.extend(d.lit_keys());
+        let shape_keys = match &self.list_shape_keys {
+            Some(k) => k.clone(),
+            None => {
+                let mut keys = Vec::new();
+                for name in ["Cons", "Empty"] {
+                    if let Some(i) = self.lib_by_name.get(name).copied() {
+                        if let V::Struct(d) = self.name_value(i)? {
+                            keys.extend(d.lit_keys());
+                        }
+                    }
                 }
+                let keys = Rc::new(keys);
+                self.list_shape_keys = Some(keys.clone());
+                keys
             }
+        };
+        if !sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if shape_keys.contains(&lit.key))) {
+            return Ok(out);
         }
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {

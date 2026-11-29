@@ -159,6 +159,24 @@ fn text_len_lower_chars() {
     shows("x: \"ab\".chars;", "x", "[\"a\", \"b\"]");
 }
 
+/// A text's chars are its Unicode scalar values, as Rust's `char` (book, "What a value
+/// already has"); a part of them and their rest are lists as any other.
+#[test]
+fn chars_are_unicode_scalar_values() {
+    let src = "word:  \"naïve\";\n\
+               n:     word.len;\n\
+               third: word.chars[2];\n\
+               tail:  match word.chars {\n    [first, ..rest] => rest.len,\n    []              => 0,\n};\n";
+    shows(src, "n", "5");
+    shows(src, "third", "\"ï\"");
+    shows(src, "tail", "4");
+    shows("x: \"日本\".chars;", "x", "[\"日\", \"本\"]");
+    // `é` as one code point is one char; as `e` and a combining accent, two
+    shows("x: \"\u{e9}\".len;", "x", "1");
+    shows("x: \"e\u{301}\".len;", "x", "2");
+    shows("x: \"héllo\".chars[1..3];", "x", "[\"é\", \"l\"]");
+}
+
 #[test]
 fn text_int_and_float() {
     shows("x: \"42\".int;", "x", "42");

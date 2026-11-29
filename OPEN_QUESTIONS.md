@@ -6742,6 +6742,59 @@ thing wrote.
 
 **Not done: the tie stated in the language** (question 125).
 
+## 127. The longest prefix of a text in a set of texts: how does a lexer stop looking? (raised 2026-11-28 on branch `text-speed`)
+
+**What it is.** DESIGN_TYPES §7 has the lexer find, for each kind of token, the longest
+prefix of the rest of the text that is in that kind: `(rest.prefixes.longest_in: { set: k
+}).value`, with kinds like `Word: r"[A-Za-z_][A-Za-z0-9_]*"` and `Quoted: r#""(\\.|[^"\\])*""#`.
+Walking the prefixes shortest first, the walk has to stop somewhere. It may stop where *no
+text that begins with this prefix is in the kind*: after `ab-` nothing is a `Word`, after
+`"ab` something still may be a `Quoted`. Walking to the end of the text instead costs as
+many steps as the text is long, for every token: a 60,000-char file is then billions of
+steps. The language cannot ask the question today:
+
+```graph
+p: "ab";
+a: f"{p}{Str}" is Word;          // `f"{p}{Str}"` is the texts that begin with "ab"
+b: f"{"a-"}{Str}" is Word;        // false: no text that begins with "a-" is a word
+c: true is (f"{p}{Str}" is Word); // "some text that begins with ab is a word": should be true
+```
+
+`b` is `false` (the evaluator decides it with the automata). `a` is "many values" (some
+texts that begin with `ab` are words, some are not), which is right: `x is P` over a set is
+the set of its answers. But `c`, which asks whether `true` is among those answers, is
+refused: the evaluator holds `f"{p}{Str}"` as one value not given yet, not as the set, and a
+pattern that is such a value is a test made later. `match … { false => …, _ => … }` does not
+help: over a set both arms take their part.
+
+`crates/graph-compiler/examples/lex.graph` (the measured lexer) works round it by writing, beside each kind, the
+texts that begin a member of it, by hand (`Begins`: `r"//?[^\n]*"` for `Comment`, …), and
+walking while the prefix is in that. A second thing it works round: a kind is passed by its
+position (`k`), since a field given a set is narrowed to it (`{ set: Word }` is the set of
+structs whose `set` is some word, question 1), so `longest_in: { set: k }` as §7 writes it
+does not pass the set either.
+
+**Other languages.** Lexer generators (lex, re2c, Rust's `logos`) run one automaton over the
+text and stop at its dead state: the question is answered by the automaton, not written.
+Parser combinator libraries (`nom`, Parsec) use greedy matchers (`take_while`) whose stop is
+the first char that fails, and write longest match over alternatives by hand.
+
+**Options.**
+- (a) `true is (f"{p}{Str}" is K)` means what it says: `x is P` over a set is the set of its
+  answers, and a pattern is the set of what it holds. The evaluator decides `is` of a set of
+  texts against a regex with the automata it has (`regex_includes`, `regex_disjoint`) and
+  gives `true`, `false` or `true | false`. No new name; it is a consequence of "everything is
+  sets". The written `longest_in` then stops where the answer is `false`, and the evaluator's
+  stepped automaton (`texts.rs`) makes each step one char.
+- (b) A field of sets of texts, `K.begun` (the texts that begin a member): short to read, but
+  the language cannot write it, so the compiler would provide it (magic).
+- (c) Keep writing the begun sets by hand, as `lex.graph` does: nothing added, but every
+  lexer writes each kind twice, and the two can disagree.
+
+**Recommendation: (a)**, with question 1 decided so that `longest_in: { set: k }` holds the
+set (`set: == k` under its answer (a)). **On hold:** `prefixes`, `longest_in` and `longest` in
+`parse.graph` (DESIGN_TYPES §7.5).
+
 ## 126. Can `EventHandler` say in the language which value `receive` is given? (raised 2026-11-28 on branch `ev-none` as 125, renumbered; decided the same day: (a))
 
 **What it is.** At each step `receive` is the newest of the thing's `steps`, and `None`

@@ -275,6 +275,19 @@ impl Pattern {
         self.collect_names(&mut out);
         out
     }
+    /// Whether this pattern makes the name `f` (`names` without making the list).
+    pub fn makes(&self, f: &str) -> bool {
+        match &self.kind {
+            PatternKind::Name(n) => n.name == f,
+            PatternKind::Any | PatternKind::Test(_) => false,
+            PatternKind::Within { pattern, .. } => pattern.makes(f),
+            PatternKind::List { items, rest } => {
+                items.iter().any(|p| p.makes(f)) || rest.as_ref().is_some_and(|r| r.makes(f))
+            }
+            PatternKind::Struct { fields } => fields.iter().any(|x| x.pattern.makes(f)),
+            PatternKind::Seq { parts } => parts.iter().any(|p| p.inner().makes(f)),
+        }
+    }
     fn collect_names<'a>(&'a self, out: &mut Vec<&'a Name>) {
         match &self.kind {
             PatternKind::Name(n) => out.push(n),

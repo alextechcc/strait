@@ -85,8 +85,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `symbols`); the Rust parser checked against them (decided 2026-11-25). Branch `op-tables`,
   a076078: the parser climbs by its own copy (`graph_syntax::book::operators`), checked by
   `operators_agree_with_the_parser`.
-- [ ] Evaluator speed: texts as `String`/`char` with views (decided E), tail steps as loops,
-  regex automata stepped a char at a time. Measure lexing 60,000 chars first.
+- [~] Evaluator speed: texts as `String`/`char` with views (decided E), tail steps as loops,
+  regex automata stepped a char at a time. Measure lexing 60,000 chars first. Branch
+  `text-speed`: built and measured (IMPLEMENTATION_LOG, "Texts as views"; lexing 1,000 chars
+  went past 800 MB before, 60,000 now run). Left (TODO.md, "Texts and the evaluator's speed"):
+  the evaluator's own cost a struct (60,000 chars is seconds, not well under one), and the
+  lexer as §7 writes it waits on OPEN_QUESTIONS 127 and 1.
 - [ ] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests.
 - [ ] `parse.graph`: statements, lexer over `Lexeme.any_of`, descent and precedence climbing,

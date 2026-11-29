@@ -196,6 +196,12 @@ pub struct Ev {
     /// For each chain looked at (by its place in the source): the name it gives the
     /// value being defined, when it gives one (`value_name`).
     pub value_names: HashMap<usize, Option<String>>,
+    /// `[S; n]` written with only names of files and of the library (`[Str; _]`), by its
+    /// place: the same set wherever it is worked out, so worked out once (`None`: it reads a
+    /// name of the place it is written).
+    pub same_sets: HashMap<usize, Option<V>>,
+    /// The literals of the library's `Cons` and `Empty`, found once (`list_derived_fields`).
+    pub list_shape_keys: Option<Rc<Vec<usize>>>,
     /// The ids `id` and `id[k]` made, by the place each is written, and for `id[k]` the key
     /// and the place of the struct it is made in (`tag_value`, `keyed_id`).
     pub made_tags: HashMap<IdKey, Value>,
@@ -331,6 +337,20 @@ pub struct Ev {
     pub list_views: HashMap<(usize, usize), (Weakly, Rc<StructV>)>,
     /// The regexes read so far (`regex.rs`).
     pub regex_cache: super::regex::RegexCache,
+    /// Texts worked out only as written (`texts.rs`): `chars` a list of one text per char,
+    /// and `split`, `join`, `replace`, `starts_with`, `ends_with` and `contains` of known texts
+    /// from their definitions in `graphlang.graph`, not with Rust's `str`. For the tests that
+    /// check the two agree.
+    pub texts_as_written: bool,
+    /// The expression about to be worked out is the tail of the field being worked out: its
+    /// value is the field's (`field_statements`, `eval`).
+    pub tail_here: bool,
+    /// The field about to be worked out may leave a read in its tail to its caller
+    /// (`field_work`, `tail_mode`).
+    pub may_tail: bool,
+    /// A read left by the tail of a field's work: the field's value is this field of this
+    /// struct, worked out next by the loop of `tail_chain`, at the same depth.
+    pub tail_req: Option<TailRead>,
     /// The two arms each `x is P` stands for, by its place in the source.
     pub is_arms: HashMap<usize, Rc<Vec<ast::Arm>>>,
     /// Templates of structs that combine with themselves, by (definition, field).
@@ -440,6 +460,71 @@ pub struct Ev {
     pub ins: Option<Box<super::inputs::Inputs>>,
 }
 
+/// A field being worked out, between `field_begin` and `field_end`.
+pub struct FieldWork {
+    sv: Rc<StructV>,
+    f: String,
+    mk: String,
+    keys: Vec<usize>,
+    tests_before: u64,
+    again: bool,
+    mentions_itself: bool,
+    fix_key: (Vec<usize>, String),
+}
+
+/// A read of a field of a struct left by the tail of a field's work (`Ev::tail_req`).
+pub struct TailRead {
+    sv: Rc<StructV>,
+    f: String,
+    /// Whether the read is written in the library.
+    lib: bool,
+}
+
+/// A set made only of sets written out (no value not known, no choice, nothing worked out a
+/// member at a time): the same wherever it is made.
+fn pure_set(v: &V) -> bool {
+    match v {
+        V::Never | V::Any | V::Val(_) | V::Ty(_) | V::Num(_) | V::Regex(_) | V::Struct(_) | V::Rec(_) => true,
+        V::Cmp(_, x) => pure_set(x),
+        V::ListSet(ls) => pure_set(&ls.source) && pure_set(&ls.member),
+        V::Union(xs) | V::Inter(xs) => xs.iter().all(pure_set),
+        V::List(l) => l.items.iter().all(pure_set) && l.tail.as_ref().is_none_or(pure_set),
+        _ => false,
+    }
+}
+
+/// Whether the field `f` of `sv` is said by exactly one statement, `f: …`, and nothing else:
+/// no other piece, condition, rule or narrowing says anything of it. Its value is then what
+/// that statement's expression gives, so a read in the expression's tail is its value.
+fn one_statement_only(sv: &StructV, f: &str) -> bool {
+    // (what the `:`s the struct was made by are checked for, `check_refine`, needs two
+    // pieces that say something of the field: there is one)
+    let mut n = 0;
+    for p in &sv.pieces {
+        match p {
+            Piece::Lit { lit, skip, .. } => {
+                if lit.conds.iter().any(|c| c.condition_path().is_some_and(|(root, _)| root.name == f)) {
+                    return false;
+                }
+                if skip.contains(f) || !lit.written.contains(f) {
+                    continue;
+                }
+                for st in &lit.stmts {
+                    match &st.left {
+                        ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(nm), .. }) if nm.name == f => n += 1,
+                        ast::Left::Pattern(p) if p.makes(f) => return false,
+                        _ => {}
+                    }
+                }
+            }
+            Piece::Given { name, .. } | Piece::Provided { name, .. } if name == f => return false,
+            Piece::Rule(_) => return false,
+            _ => {}
+        }
+    }
+    n == 1
+}
+
 /// The most work one request may take: compiling a program, or asking one value of it (the
 /// REPL, the web page). No program can make the compiler run or grow without end: past
 /// these, the work stops with the error `E-TOO-BIG` naming where it was, and every step
@@ -508,6 +593,12 @@ impl Drop for Ev {
         if std::env::var("GRAPH_BUDGET_REPORT").is_ok() {
             eprintln!("BUDGET steps={} terms={} structs={}", self.budget.steps, self.cx.terms.len(), self.made.recorded());
         }
+        // (every struct alive is held while the twins table lets go of its own: a chain of
+        // structs each holding the one before, all kept there, is then freed newest first,
+        // not each from inside the freeing of the next)
+        let alive = self.made.hold_alive();
+        self.twins.clear();
+        super::val::forget(alive);
         self.made.forget_memos();
     }
 }
@@ -622,6 +713,12 @@ impl Ev {
             }),
             list_views: HashMap::new(),
             regex_cache: HashMap::new(),
+            texts_as_written: false,
+            same_sets: HashMap::new(),
+            list_shape_keys: None,
+            tail_here: false,
+            may_tail: false,
+            tail_req: None,
             is_arms: HashMap::new(),
             self_tpls: HashMap::new(),
             record_defs: HashMap::new(),
@@ -1833,6 +1930,8 @@ impl Ev {
     /// The right of a statement: struct literals that are operands of `:` at its top are
     /// pieces of the one definition, and share its scope (section 3, "Saying it in pieces").
     pub fn eval_def(&mut self, e: &ast::Expr, env: &Env, group: &Rc<Group>) -> R<V> {
+        // (the tail of a field is only the expression itself, not a piece of it)
+        let tail = std::mem::take(&mut self.tail_here);
         match &e.kind {
             ast::ExprKind::Binary {
                 op: ast::BinOp::Both,
@@ -1885,7 +1984,10 @@ impl Ev {
             {
                 Ok(V::Any)
             }
-            _ => self.eval(e, env),
+            _ => {
+                self.tail_here = tail;
+                self.eval(e, env)
+            }
         }
     }
 
@@ -2004,7 +2106,10 @@ impl Ev {
 
     pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
         self.enter(e.span)?;
-        let mut r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.eval_inner(e, env));
+        // (only this expression is in the tail of the field being worked out, `tail_here`:
+        // nothing it works out on the way is)
+        let tail = std::mem::take(&mut self.tail_here);
+        let mut r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.eval_inner(e, env, tail));
         self.leave();
         if let Err(err) = &mut r {
             self.tell_in_own_text(err, e.span);
@@ -2177,7 +2282,7 @@ impl Ev {
         self.get_field(q, "value", e.span)
     }
 
-    fn eval_inner(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+    fn eval_inner(&mut self, e: &ast::Expr, env: &Env, tail: bool) -> R<V> {
         use ast::ExprKind as K;
         match &e.kind {
             K::Number(n) => self.literal_value(n, e.span, env),
@@ -2216,6 +2321,16 @@ impl Ev {
                 let b = self.eval(base, env)?;
                 if !in_library(env) {
                     self.note_read(&b, &name.name);
+                }
+                // in the tail of a field being worked out: the read is left to the field's
+                // work, which goes on with it in a loop (`tail_chain`), not one level deeper
+                if tail && self.uses.is_none() {
+                    if let V::Struct(sv) = &b {
+                        if sv.has(&name.name) && !matches!(name.name.as_str(), "repr" | "display" | "graph") {
+                            self.tail_req = Some(TailRead { sv: sv.clone(), f: name.name.clone(), lib: in_library(env) });
+                            return Ok(V::Any);
+                        }
+                    }
                 }
                 let kept = self.uses.is_some().then(|| b.clone());
                 let r = self.get_field(b, &name.name, name.span);
@@ -2364,7 +2479,28 @@ impl Ev {
                 Ok(self.make_list(vs, tail))
             }
             K::Concat { parts, walk } => self.eval_concat(parts, walk, env, e.span),
-            K::Repeat { group, count } => self.eval_repeat(group, count, env, e.span),
+            K::Repeat { group, count } => {
+                // (a set of lists that reads only names of files and of the library is the same
+                // set wherever it is written: `cs: [Str; _]` in a definition narrowed again at
+                // each step)
+                let key = e as *const ast::Expr as usize;
+                match self.same_sets.get(&key) {
+                    Some(Some(v)) if self.declare == 0 => return Ok(v.clone()),
+                    Some(None) => return self.eval_repeat(group, count, env, e.span),
+                    _ => {}
+                }
+                let global = super::strict::free_names(e).iter().all(|n| {
+                    let name = ast::Name { name: n.clone(), span: e.span };
+                    matches!(self.meaning(&name, env, 0), Meaning::Def { .. } | Meaning::Outside)
+                });
+                let v = self.eval_repeat(group, count, env, e.span)?;
+                if !global {
+                    self.same_sets.insert(key, None);
+                } else if self.declare == 0 && pure_set(&v) {
+                    self.same_sets.insert(key, Some(v.clone()));
+                }
+                Ok(v)
+            }
             K::Struct { entries } => self.make_struct(e, entries, env, None),
             K::ListFor(f) => self.eval_list_for(f, env, e.span),
             K::StructFor(f) => self.eval_struct_for(f, env, e.span),
@@ -2372,7 +2508,7 @@ impl Ev {
                 if self.declare > 0 {
                     return Ok(V::Any);
                 }
-                self.eval_match(subject, arms, env, e.span)
+                self.eval_match(subject, arms, env, e.span, tail)
             }
         }
     }
@@ -3166,13 +3302,121 @@ impl Ev {
     }
 
     fn field_of_struct(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
+        let w = match self.field_begin(sv, f, span)? {
+            Ok(v) => return Ok(v),
+            Err(w) => w,
+        };
+        let r = self.field_work(&w, span);
+        if self.tail_req.is_some() {
+            return self.tail_chain(w, r, span);
+        }
+        self.field_end(w, r, span)
+    }
+
+    /// Whether a field's work may leave a read in its tail to its caller (`tail_chain`): in
+    /// the plain way of working out known values only. (Inside a choice made as the program
+    /// runs, while only sets are asked, lowered for Rust, for tooling, or for the event
+    /// runtime, a field's value is more than its statement's, and the read is made as written.)
+    fn tail_mode(&self) -> bool {
+        self.residual == 0
+            && self.over_set == 0
+            && self.declare == 0
+            && !self.for_rust
+            && self.uses.is_none()
+            && self.ins.is_none()
+            && self.export_reads.is_none()
+            && !self.vol_on()
+    }
+
+    /// A chain of fields each of which is a read of the next in its tail (`lex` → `lex` → …,
+    /// a struct whose field narrows the same definition again in tail position): worked out
+    /// in a loop, one field after another at the same depth, instead of each one a level
+    /// deeper on the Rust stack. Then each is finished, innermost first, as the reads would
+    /// have finished them: the struct read is needed (`need_struct`, what its other fields
+    /// say), and each field keeps the value in its memo.
+    fn tail_chain(&mut self, first: FieldWork, r: R<V>, span: Span) -> R<V> {
+        let mut works = vec![first];
+        let mut reads: Vec<TailRead> = Vec::new();
+        let mut r = r;
+        // the value of the last read, when it was there without work (kept, or given)
+        let mut last: Option<R<V>> = None;
+        while let Some(t) = self.tail_req.take() {
+            if r.is_err() {
+                break;
+            }
+            // the struct is needed: its twin, as `need_struct` takes it
+            let sv = match self.twin(t.sv.clone(), span) {
+                Ok(s) => s,
+                Err(e) => {
+                    r = Err(e);
+                    break;
+                }
+            };
+            let t = TailRead { sv, ..t };
+            match self.field_begin(&t.sv, &t.f, span) {
+                Err(e) => {
+                    reads.push(t);
+                    last = Some(Err(e));
+                    break;
+                }
+                Ok(Ok(v)) => {
+                    reads.push(t);
+                    last = Some(Ok(v));
+                    break;
+                }
+                Ok(Err(w)) => {
+                    reads.push(t);
+                    r = self.field_work(&w, span);
+                    works.push(w);
+                }
+            }
+        }
+        self.tail_req = None;
+        let mut val = match last {
+            Some(x) => x,
+            None => {
+                let w = works.pop().expect("a field's work");
+                self.field_end(w, r, span)
+            }
+        };
+        while let Some(t) = reads.pop() {
+            val = self.finish_tail_read(t, val, span);
+            let w = works.pop().expect("the work that read it");
+            val = self.field_end(w, val, span);
+        }
+        val
+    }
+
+    /// A read left by a field's tail, finished once the field read is worked out: the struct
+    /// is needed (`read_struct_field`), and the value is named as `get_field` and a read in
+    /// the program name it.
+    fn finish_tail_read(&mut self, t: TailRead, v: R<V>, span: Span) -> R<V> {
+        let v = v?;
+        let r = match self.need_struct(t.sv.clone(), span)? {
+            V::Struct(_) => v,
+            V::Guarded(c, _) => guard(c, v),
+            _ => V::Never,
+        };
+        if let (V::Res(term, _), true) = (&r, written_by_program(&t.sv, &t.f)) {
+            self.cx.name_term(*term, &t.f, false);
+        }
+        if !t.lib {
+            self.name_terms_of(&r, &t.f, true);
+        }
+        Ok(r)
+    }
+
+    /// The start of working out the field `f` of `sv`: its value when it is known or decided
+    /// at once (kept, given, being worked out), or else the field marked as being worked out
+    /// and what `field_end` needs to finish it.
+    fn field_begin(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<Result<V, FieldWork>> {
         if !sv.has(f) {
             // a name no one gave, under a rule: what the rule says such a field is, not
             // known yet (section 7, "Rules"). A rule that says such a field is `never` says
             // there is none: the name is not a field, as without the rule
             if let Some(t) = self.rules_for(sv, f, span)? {
                 if !t.is_never() {
-                    return Ok(t);
+                    return Ok(Ok(t));
                 }
             }
             return err(
@@ -3188,7 +3432,7 @@ impl Ev {
                 Piece::Given { name, val } if name == f => Some(val.clone()),
                 _ => None,
             }) {
-                return Ok(v);
+                return Ok(Ok(v));
             }
         }
         // (a field the struct was given, which its key holds the value of, is what the struct
@@ -3210,7 +3454,7 @@ impl Ev {
                 self.mode_tests += 1;
             }
             match slot {
-                Some(Slot::Done(v)) => return Ok(v.clone()),
+                Some(Slot::Done(v)) => return Ok(Ok(v.clone())),
                 Some(Slot::Failed(e)) => return Err(e.clone()),
                 Some(Slot::Busy) => true,
                 // (asked while only sets are asked, `declare`: a field being worked out the
@@ -3232,7 +3476,7 @@ impl Ev {
             // (section 8: a list that reads itself by position, here a field's)
             self.busy_seen += 1;
             let v = self.field_statements(sv, f, span, true)?;
-            return Ok(match v {
+            return Ok(Ok(match v {
                 V::Val(_) => v,
                 _ => {
                     // inside a choice made as the program runs, the arm this is in is empty:
@@ -3242,7 +3486,7 @@ impl Ev {
                     }
                     V::Never
                 }
-            });
+            }));
         }
         // A struct that combines with itself (section 8): when the same field of the same
         // definition is asked for again inside a choice made as the program runs, what is
@@ -3271,7 +3515,7 @@ impl Ev {
         };
         if again {
             if let Some(so_far) = self.fixing.get(&fix_key).cloned() {
-                return self.built_so_far(so_far);
+                return self.built_so_far(so_far).map(Ok);
             }
         }
         // A field asked again on values not known, of a copy of the value it is a field of
@@ -3289,7 +3533,26 @@ impl Ev {
             self.active.push((*k, f.to_string()));
         }
         self.vol_push();
-        let built = if mentions_itself { self.build_from_itself(sv, f, &fix_key, span) } else { Ok(None) };
+        Ok(Err(FieldWork {
+            sv: sv.clone(),
+            f: f.to_string(),
+            mk,
+            keys,
+            tests_before,
+            again,
+            mentions_itself,
+            fix_key,
+        }))
+    }
+
+    /// The work of a field begun with `field_begin`: its statements worked out. In the plain
+    /// way to read (`tail_mode`), a field whose one statement ends in reading a field of a
+    /// struct made there (`(lex: { … }).value` in an arm) leaves that read to its caller as
+    /// `tail_req` (`field_of_struct`).
+    fn field_work(&mut self, w: &FieldWork, span: Span) -> R<V> {
+        let (sv, f, again, mentions_itself) = (&w.sv, w.f.as_str(), w.again, w.mentions_itself);
+        let fix_key = &w.fix_key;
+        let built = if mentions_itself { self.build_from_itself(sv, f, fix_key, span) } else { Ok(None) };
         let r = match built {
             Ok(Some(b)) => Ok(b),
             Err(e) => Err(e),
@@ -3297,13 +3560,22 @@ impl Ev {
                 if again {
                     self.declare += 1;
                 }
+                self.may_tail = !again && self.tail_mode();
                 let r = self.field_statements(sv, f, span, false);
+                self.may_tail = false;
                 if again {
                     self.declare -= 1;
                 }
                 r
             }
         };
+        r
+    }
+
+    /// The end of working out a field: `r`, what its work gave, kept in the struct's memo.
+    fn field_end(&mut self, w: FieldWork, r: R<V>, span: Span) -> R<V> {
+        let FieldWork { sv, f, mk, keys, tests_before, again, .. } = w;
+        let (sv, f) = (&sv, f.as_str());
         let (read_log, read_root) = self.vol_pop2();
         if read_log {
             sv.read_log.borrow_mut().get_or_insert_with(Default::default).insert(f.to_string());
@@ -3479,6 +3751,9 @@ impl Ev {
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
     pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+        // (whether the field's work may leave a read in its tail to its caller: asked once,
+        // here, before anything else is worked out)
+        let may_tail = std::mem::take(&mut self.may_tail);
         if field_profile_on() {
             let lit = sv.pieces.iter().rev().find_map(|p| match p {
                 Piece::Lit { lit, skip, .. } if lit.written.contains(f) && !skip.contains(f) => Some(lit.line),
@@ -3506,11 +3781,14 @@ impl Ev {
                 }
             }
         }
+        // a field said by one statement and nothing else: its value is that statement's, so a
+        // read in the statement's tail is the field's value (`tail_chain`)
+        let tail = may_tail && !others && one_statement_only(sv, f);
         let mut acc = V::Any;
         let me = Rc::as_ptr(sv) as usize;
         // what each piece says of the field, for the `:`s the value was made by
-        let refines = sv.refines.borrow().clone();
-        let mut said: Vec<Option<V>> = vec![None; if refines.is_empty() { 0 } else { sv.pieces.len() }];
+        let has_refines = !sv.refines.borrow().is_empty();
+        let mut said: Vec<Option<V>> = vec![None; if has_refines { sv.pieces.len() } else { 0 }];
         let mut skipped = false;
         for i in 0..sv.pieces.len() {
             let p = sv.pieces[i].clone();
@@ -3540,7 +3818,7 @@ impl Ev {
                                 kind: ast::PatternKind::Name(n),
                                 ..
                             }) => n.name == f,
-                            ast::Left::Pattern(p) => p.names().iter().any(|n| n.name == f),
+                            ast::Left::Pattern(p) => p.makes(f),
                             ast::Left::Condition(_) => false,
                         };
                         if !about_f {
@@ -3557,7 +3835,12 @@ impl Ev {
                             ast::Left::Pattern(ast::Pattern {
                                 kind: ast::PatternKind::Name(_),
                                 ..
-                            }) => self.eval_def(&st.right, &env2, &fg),
+                            }) => {
+                                self.tail_here = tail;
+                                let v = self.eval_def(&st.right, &env2, &fg);
+                                self.tail_here = false;
+                                v
+                            }
                             _ => self.pattern_piece(st, f, &env2, false),
                         };
                         // the steps made here remember this statement (section 13; `left.rs`)
@@ -3587,8 +3870,11 @@ impl Ev {
                 said[i] = piece_said;
             }
         }
-        if !refines.is_empty() && !skipped {
-            for r in &refines {
+        // (a `:` is checked where two pieces say something of the field: one says it alone)
+        if has_refines && !skipped && said.iter().filter(|x| x.is_some()).count() >= 2 {
+            // (held, not copied: a struct's `:`s are written when it is made, never after)
+            let refines = sv.refines.borrow();
+            for r in refines.iter() {
                 self.check_refine(sv, f, r, &said)?;
             }
         }
@@ -3972,6 +4258,13 @@ impl Ev {
         // a list with a member that is a set (`[UInt16; 3]`) is a set of lists: its field is
         // that of a list of it not known yet, as for any other set (below)
         if matches!(v, V::List(_)) && !super::lists::is_list_value(&v) {
+            // (every list in it is as long as the members written out: that is its `len`,
+            // with no member chosen; `Lexeme.any_of.len`, a list of sets)
+            if let (V::List(l), "len") = (&v, name) {
+                if l.tail.is_none() {
+                    return Ok(V::Val(Value::int(l.items.len() as i64)));
+                }
+            }
             let m = self.need(v, span)?;
             if super::lists::is_list_value(&m) || matches!(m, V::Res(..)) {
                 return self.get_field(m, name, span);
@@ -4436,6 +4729,8 @@ impl Ev {
             V::List(_) if super::lists::is_list_value(&v) => self.need_list(v, span),
             // a list described with no end: each member is worked out where it is read
             V::Gen(..) if self.list_ends(&v)? == Some(false) => Ok(v),
+            // the chars of a text: a list whose every member is a one-char text (`texts.rs`)
+            V::Gen(ref g, _) if matches!(g.kind, GenKind::Chars(_)) => Ok(v),
             other => {
                 // a name of the file an exported struct reads as a value (`ExportReads`)
                 if let Some(er) = &mut self.export_reads {

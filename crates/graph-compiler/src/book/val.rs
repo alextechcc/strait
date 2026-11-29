@@ -226,6 +226,9 @@ pub enum GenKind {
     /// The whole numbers from `from` up, one at a time, stopping before `to`, or never when
     /// there is no `to` (a range walked in its order, section 4: `0..5`, `0..`).
     Count { from: crate::value::Rat, to: Option<crate::value::Rat> },
+    /// The chars of a text, seen as a list: the text and two positions, with nothing laid
+    /// out (`texts.rs`; DESIGN_TYPES §7, decided E).
+    Chars(super::texts::CharsV),
     /// `[e for p in xs, …]` whose members are worked out as they are read.
     For {
         f: AstRef<ast::For>,
@@ -498,8 +501,11 @@ pub struct Refine {
 /// The struct values one evaluator made, so that their memos can be emptied when it is
 /// done: a memo can hold a value whose scope holds the struct again (a cycle of `Rc`s that
 /// would never be freed).
+/// (The record is let go of the values no longer alive each time it doubles: a `Weak` keeps
+/// the memory of the value it points to, so a record of every value ever made, most of them
+/// long gone, held as much memory as they did.)
 #[derive(Default)]
-pub struct Made(RefCell<Vec<(u64, std::rc::Weak<StructV>)>>, Cell<u64>);
+pub struct Made(RefCell<Vec<(u64, std::rc::Weak<StructV>)>>, Cell<u64>, Cell<usize>);
 
 impl Made {
     /// How many struct values made here are alive, after letting go of the record of
@@ -535,6 +541,12 @@ impl Made {
         let alive: Vec<Rc<StructV>> = some.iter().filter_map(|(_, w)| w.upgrade()).collect();
         drop(some);
         forget(alive);
+    }
+
+    /// Every struct value made here that is alive, oldest first (held, so that what holds
+    /// them can let go of them without freeing them, `Ev`'s `drop`).
+    pub fn hold_alive(&self) -> Vec<Rc<StructV>> {
+        self.0.borrow().iter().filter_map(|(_, w)| w.upgrade()).collect()
     }
 
     /// A mark: the struct values made after it are those `forget_since` empties.
@@ -603,7 +615,13 @@ impl StructV {
         });
         let n = made.1.get();
         made.1.set(n + 1);
-        made.0.borrow_mut().push((n, Rc::downgrade(&sv)));
+        let mut rec = made.0.borrow_mut();
+        rec.push((n, Rc::downgrade(&sv)));
+        if rec.len() >= made.2.get().max(1 << 16) {
+            rec.retain(|(_, w)| w.strong_count() > 0);
+            made.2.set(rec.len() * 2);
+        }
+        drop(rec);
         sv
     }
     /// The fields this struct is known to have.

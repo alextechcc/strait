@@ -172,6 +172,7 @@ impl Ev {
                 }
             },
             GenKind::Count { to, .. } => Ok(Some(to.is_some())),
+            GenKind::Chars(_) => Ok(Some(true)),
             GenKind::For { f, source, .. } => {
                 // a length that needs itself is no whole number: the list does not end
                 if g.busy.get() {
@@ -222,6 +223,7 @@ impl Ev {
                         }
                     };
                 }
+                GenKind::Chars(c) => return Ok(c.char_at(k).map(super::texts::char_text)),
                 GenKind::Count { from, to } => {
                     let x = from.clone() + rat(k as i64);
                     if to.as_ref().is_some_and(|t| &x >= t) {
@@ -325,6 +327,9 @@ impl Ev {
                 None => err("E-NO-FIELD", span, "the empty list has no `rest`"),
             },
             "len" => self.list_len(&V::Gen(g.clone(), off), span),
+            // a list's `eq` and `cmp`, read by name (`opfields.rs`), as for a list kept as
+            // members
+            "eq" | "cmp" => self.provided_op_field(&V::Gen(g.clone(), off), name, span),
             _ => match self.library_list_field(&V::Gen(g.clone(), off), name, span)? {
                 Some(v) => Ok(v),
                 None => err(
@@ -374,6 +379,7 @@ impl Ev {
                 Ok(l.items.len() + more)
             }
             V::Gen(g, off) => match &g.kind {
+                GenKind::Chars(c) => Ok(c.end.saturating_sub(*off)),
                 GenKind::Count { from, to: Some(to) } => {
                     let n = (to.clone() - from.clone()).max(rat(0));
                     let n = num_traits::ToPrimitive::to_usize(&n.to_integer()).unwrap_or(usize::MAX);
@@ -625,6 +631,21 @@ impl Ev {
             Some(z) => Some(self.need(z, span)?),
             None => None,
         };
+        // a part of a view of a text's chars at known positions: a view of the same text
+        // (`texts.rs`)
+        if let Some((c, off)) = super::texts::as_chars(&b) {
+            let a = match &from {
+                Some(f) => self.known_position(f, span)?,
+                None => Some(0),
+            };
+            let z = match &to {
+                Some(t) => self.known_position(t, span)?.map(Some),
+                None => Some(None),
+            };
+            if let (Some(a), Some(z)) = (a, z) {
+                return Ok(super::texts::chars_part(c, off, a, z));
+            }
+        }
         // an end worked out as the program runs, of a list that arrives: the part as it runs
         let runs = |v: &Option<V>| matches!(v, Some(x) if !matches!(x, V::Val(_)));
         if runs(&from) || runs(&to) {
@@ -1037,6 +1058,19 @@ impl Ev {
     /// a set of lists made by `for` from a set, a struct set (the list seen as its struct),
     /// or a list shape when the value is worked out a member at a time. `None` otherwise.
     pub fn fits_list_forms(&mut self, v: &V, s: &V, span: Span) -> R<Option<Fit>> {
+        // the chars of a text in a set of lists of any length whose members may be any text
+        // (`[Str; _]`): every member is a one-char text, so it is in it, without a member
+        // looked at (`texts.rs`)
+        if let (Some(_), V::ListSet(ls)) = (super::texts::as_chars(v), s) {
+            let member_any = match &ls.member {
+                V::Any => true,
+                V::Ty(d) => matches!(**d, crate::value::Desc::Str | crate::value::Desc::Any),
+                _ => false,
+            };
+            if member_any && (matches!(ls.source, V::Any) || self.every_list(&ls.source)?.is_some()) {
+                return Ok(Some(Fit::Yes));
+            }
+        }
         if let Some(f) = self.fits_seq(v, s, span)? {
             return Ok(Some(f));
         }
