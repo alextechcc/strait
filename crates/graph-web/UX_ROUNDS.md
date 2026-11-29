@@ -44,7 +44,7 @@ page example (section 15) is left to the agent fixing its compile cost.
 ## Round 2
 
 - Writing the book's own REPL lines (`age: Int32 & >= 18;` then `age + 1`) answered with a
-  red `E-NOT-KNOWN` error, and `age` could not be given a value anywhere. A name that is
+  red `E-MANY-VALUES` error, and `age` could not be given a value anywhere. A name that is
   still a set is now an input of the Values view (given with `age: 40;`), starting at its
   Default or first value; a question that waits for inputs says "waiting for its inputs…"
   (not red) until the Values answer arrives, and an answer worked out with the inputs is

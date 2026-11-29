@@ -12,9 +12,10 @@ include "../../crates/graph-html/html.graph";
 
 //! ## A search box that waits for quiet
 //!
-//! Each letter typed asks the clock for a `Tick` 300 milliseconds later (an `After`), and a
-//! new letter replaces the one waiting, so the search goes out once typing stops, with what
-//! was typed last as `receive`. The searches go into a topic, which the page lists.
+//! Each letter typed asks the clock for a `Tick` 300 milliseconds later (a
+//! `TickRequest`), and a new letter replaces the one waiting, so the search goes out once
+//! typing stops, with what was typed last as `receive`. The searches go into a topic,
+//! which the page lists.
 
 Typed:   { id, value: Str };
 Query:   { id, text: Str };

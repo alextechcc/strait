@@ -66,7 +66,7 @@ fn a_value_is_refused_when_the_left_says_another() {
 }
 
 #[test]
-fn a_value_not_known_yet_is_never_wider() {
+fn a_value_in_a_set_is_never_wider() {
     // `u` is some `Unit`; `unit: u` is tested where it is given, not refused as wider
     builds(
         "Unit: { scale: Rational: > 0 };\nm: Unit: { scale: 1 };\nkm: Unit: { scale: 1000 };\n\
@@ -124,11 +124,11 @@ fn the_right_may_add_fields_to_an_open_struct() {
 
 #[test]
 fn a_closed_struct_refuses_an_added_field_with_did_you_mean() {
-    let src = "Point: (Only: { of: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, yy: 2 };";
+    let src = "Point: (Closed: { of: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, yy: 2 };";
     let (code, text) = refusal(src);
     assert_eq!(code, "E-NEVER");
     assert!(text.contains("did you mean `y`?"), "{text}");
-    shows("Point: (Only: { of: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, y: 2 };", "p.y", "2");
+    shows("Point: (Closed: { of: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, y: 2 };", "p.y", "2");
 }
 
 // ---------------------------------------------------------------- rule 3: names in the braces

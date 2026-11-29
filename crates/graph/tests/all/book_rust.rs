@@ -212,7 +212,7 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
 }
 
 #[test]
-fn a_struct_default_store_holds_only_given_fields_not_known() {
+fn a_struct_default_store_holds_only_given_fields_of_many_values() {
     let code = expand(
         r#"
         Inc:  { kind: "inc", x: Int32, result: x + 1 };
@@ -311,10 +311,10 @@ mod nested {
 }
 
 #[test]
-fn a_given_struct_gives_its_fields_and_a_computed_struct_its_fields_not_known() {
+fn a_given_struct_gives_its_fields_and_a_computed_struct_its_fields_of_many_values() {
     use nested::*;
     // `leg` has no store, so its given field is an input of its own; `speed` gives the one
-    // field that is not known
+    // field that is a set of many values
     let g = Trip::new(TripInputs {
         leg_km: 10.0,
         hours: 4.0,

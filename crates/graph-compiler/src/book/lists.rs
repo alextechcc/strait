@@ -674,7 +674,7 @@ impl Ev {
                     return err(
                         "E-NO-FIELD",
                         span,
-                        "the list is not known to have these positions",
+                        "the list may not have these positions",
                     );
                 }
                 other => other?,

@@ -2,9 +2,9 @@
 //! `in_groups_of` apply to `received`): a debounced search box, a throttled pointer and
 //! readings in groups. Hand-written first; the generator is to be changed to match.
 //!
-//! - **`quiet: 300` is the newest event waiting, and an `After`**: each `Typed` replaces the
+//! - **`quiet: 300` is the newest event waiting, and a `TickRequest`**: each `Typed` replaces the
 //!   one waiting (`search_waiting: Option<Typed>`) and asks the clock for a `Tick` 300 ms
-//!   later (`out.after`, which replaces the one asked for before: the host forgets it). The
+//!   later (`out.tick_request`, which replaces the one asked for before: the host forgets it). The
 //!   clock's `Tick` comes back to the handler that asked (`In::Search(Tick)`), and sends with
 //!   the event that waited, once (`take`).
 //! - **`at_most: 50` is the time of the newest event that passed** (`follow_last:
@@ -73,13 +73,13 @@ pub struct Reading {
     pub celsius: i64,
 }
 
-/// `Tick`: the clock's answer to an `After`.
+/// `Tick`: the clock's answer to a `TickRequest`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Tick;
 
-/// `After`: a `Tick` asked of the clock, `ms` from now.
+/// `TickRequest`: a `Tick` asked of the clock, `ms` from now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct After {
+pub struct TickRequest {
     pub ms: i64,
 }
 
@@ -111,14 +111,14 @@ pub enum In {
     Pointer(Moved),
     /// Into `readings`.
     Readings(Reading),
-    /// Into `search`: the clock's `Tick`, answering its `After`.
+    /// Into `search`: the clock's `Tick`, answering its `TickRequest`.
     Search(Tick),
 }
 
 /// What the program sends to its outside things: one method per kind.
 pub trait Outputs {
-    /// `After: { to: clock, ms }`, from `search`.
-    fn after(&mut self, e: After);
+    /// `TickRequest: { to: clock, ms }`, from `search`.
+    fn tick_request(&mut self, e: TickRequest);
     /// `Query: { to: finder, text }`, from `search`.
     fn query(&mut self, e: Query);
     /// `Point: { to: screen, x, y }`, from `follow`.
@@ -130,15 +130,15 @@ pub trait Outputs {
 /// Every event sent outside, as one value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Out {
-    After(After),
+    TickRequest(TickRequest),
     Query(Query),
     Point(Point),
     Total(Total),
 }
 
 impl<F: FnMut(Out)> Outputs for F {
-    fn after(&mut self, e: After) {
-        self(Out::After(e));
+    fn tick_request(&mut self, e: TickRequest) {
+        self(Out::TickRequest(e));
     }
     fn query(&mut self, e: Query) {
         self(Out::Query(e));
@@ -175,7 +175,7 @@ impl App {
         match e {
             In::Typed(e) => {
                 self.search_waiting = Some(e);
-                out.after(After { ms: QUIET });
+                out.tick_request(TickRequest { ms: QUIET });
             }
             In::Pointer(e) => {
                 if self.follow_last.is_none_or(|t| e.time_ms - t >= AT_MOST) {
@@ -222,7 +222,7 @@ mod scenarios {
     #[test]
     fn the_search_waits_for_quiet() {
         let mut app = App::new();
-        let after = || Out::After(After { ms: 300 });
+        let after = || Out::TickRequest(TickRequest { ms: 300 });
         assert_eq!(sent(&mut app, typed("a")), [after()]);
         assert_eq!(sent(&mut app, typed("ap")), [after()]);
         assert_eq!(sent(&mut app, In::Search(Tick)), [Out::Query(Query { text: "ap".into() })]);

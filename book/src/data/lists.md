@@ -13,11 +13,11 @@ empty:  [];              // Empty
 longer: [1, 2, ..pair];  // 1, 2, 10, 20
 ```
 
-`len` is computed, so it is never written out: `pair.len` is 2 because its `rest` has
-one member, whose `rest` is empty. The order of a list is in how it nests, so walking it
-is following `rest` until the empty list. A list whose length arrives while the program
-runs has a `rest` not known yet. Every list that is kept ends; a list may be described with
-no end, and is then read a member at a time ([below](#lists-with-no-end)).
+`len` is computed, so it is never written out: `pair.len` is 2 because its `rest` has one
+member, whose `rest` is empty. The order of a list is in how it nests, so walking it is
+following `rest` until the empty list. A list whose length arrives while the program runs
+has a `rest` in `List`, a set of lists. Every list that is kept ends; a list may be
+described with no end, and is then read a member at a time ([below](#lists-with-no-end)).
 
 `first`, `rest` and `len` are how the language looks at a list, not how it is kept. The
 library keeps lists in a Rust `Vec`, with the members side by side ([The library](../library/README.md)), so
@@ -49,7 +49,7 @@ The rest of the list notation is short for something about `first` and `rest`:
 | `[p, q; n]` | `p, q` written out `n` times over; `[p, q; 0]` is `[]` |
 | `[p, q; _]` | the set `R` of `R: [] \| [p, q, ..R];` ([Sets, and names that mention themselves](../sets-and-self/README.md)), without a name |
 | `[i for i in 0..5]` | the list `0, 1, 2, 3, 4`: a walk of the set `0..5` ([Ranges](ranges.md)) |
-| `xs[2..5]`, `xs[..3]`, `xs[2..]` | the part of the list at those positions, as many as it has (`xs[..3]` of a list of two is both); the first three; all but the first two (ends worked out as the program runs: [Lists not known yet](../for/lists-not-known-yet.md)) |
+| `xs[2..5]`, `xs[..3]`, `xs[2..]` | the part of the list at those positions, as many as it has (`xs[..3]` of a list of two is both); the first three; all but the first two (ends worked out as the program runs: [Walking a set of lists](../for/walking-a-set-of-lists.md)) |
 | `xs[2..=5]`, `xs[..=3]` | the same, with the last position included |
 
 `..` before a list in brackets puts its members there; at the end, that list is the rest.

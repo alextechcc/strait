@@ -152,7 +152,7 @@ impl Ev {
         self.lenient -= 1;
         // a `has` that cannot be worked out for this value while compiling does not say
         let r = match r {
-            Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-NOT-KNOWN" => return Ok(Fit::Partly),
+            Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-MANY-VALUES" => return Ok(Fit::Partly),
             other => other?,
         };
         Ok(match r.bool_val() {

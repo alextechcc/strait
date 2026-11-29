@@ -1489,7 +1489,7 @@ function drawResult(out, r, id, folded, flash) {
   if (!tx) { tx = document.createElement("div"); tx.className = "restext"; out.prepend(tx); }
   // an answer that waits for inputs says which; an error is said as it is. Anything else is a
   // value, shown in each of the views it has (`outputViews`)
-  const waits = r.error && /^error E-NOT-KNOWN/.test(r.output);
+  const waits = r.error && /^error E-MANY-VALUES/.test(r.output);
   tx.innerHTML = r.output && r.error ? `<div class="res mono${!waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${folded ? " hidden" : ""}>${waits ? waitingHtml(r) : esc(r.output)}</div>` : "";
   if (r.html != null && !folded) {
     if (!box) { box = document.createElement("div"); box.className = "pagebox"; out.appendChild(box); }

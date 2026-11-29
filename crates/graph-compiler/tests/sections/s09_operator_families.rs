@@ -1,8 +1,8 @@
 //! Conformance tests for the book's page Operators and their families
 //! (`book/src/operators/families.md`; OPEN_QUESTIONS 73): the sets of everything that has an
-//! operator (`Add` … `Neg` … `PartialOrd`, Rust's names), the families of laws (`AddMonoid`, `Ring`,
-//! `Field`, … the names of mathematics), and `law` and `holds`, which try the laws on known
-//! values. All of it is written in `prelude.graph`; the compiler provides none of it.
+//! operator (`Addable` … `Negatable` … `Comparable`: what a value in one is), the families
+//! of laws (`AddMonoid`, `Ring`, `Field`, … the names of mathematics), and `law` and
+//! `holds`, which try the laws on known values. All of it is written in `prelude.graph`; the compiler provides none of it.
 
 use crate::support::*;
 
@@ -56,7 +56,7 @@ fn vectors(family: &str) -> String {
 
 #[test]
 fn a_number_is_in_every_operator_set() {
-    let all = "Add: Sub: Mul: Div: Rem: Neg: PartialEq: PartialOrd";
+    let all = "Addable: Subtractable: Multipliable: Dividable: Modular: Negatable: Equatable: Comparable";
     holds(&format!("ok: 3 is ({all});"), "ok");
     holds(&format!("ok: 2.5 is ({all});"), "ok");
     // a float has the operators too: it is the laws it does not keep
@@ -67,8 +67,8 @@ fn a_number_is_in_every_operator_set() {
 #[test]
 fn a_text_a_bool_and_a_list_compare_and_do_not_add() {
     for v in ["\"a\"", "true", "[1, 2]"] {
-        holds(&format!("ok: {v} is (PartialEq: PartialOrd);"), "ok");
-        for set in ["Add", "Sub", "Mul", "Div", "Rem", "Neg"] {
+        holds(&format!("ok: {v} is (Equatable: Comparable);"), "ok");
+        for set in ["Addable", "Subtractable", "Multipliable", "Dividable", "Modular", "Negatable"] {
             shows(&format!("ok: {v} is {set};"), "ok", "false");
         }
     }
@@ -76,43 +76,43 @@ fn a_text_a_bool_and_a_list_compare_and_do_not_add() {
 
 #[test]
 fn a_struct_is_in_the_sets_of_the_operators_it_gives() {
-    holds(&format!("{VEC2}ok: p is (Add: Sub: Mul: Neg: PartialEq);"), "ok");
+    holds(&format!("{VEC2}ok: p is (Addable: Subtractable: Multipliable: Negatable: Equatable);"), "ok");
     // `EqualByFields` gives `eq` and no `cmp`
-    shows(&format!("{VEC2}ok: p is PartialOrd;"), "ok", "false");
-    shows(&format!("{VEC2}ok: p is Div;"), "ok", "false");
-    shows(&format!("{VEC2}ok: p is Rem;"), "ok", "false");
+    shows(&format!("{VEC2}ok: p is Comparable;"), "ok", "false");
+    shows(&format!("{VEC2}ok: p is Dividable;"), "ok", "false");
+    shows(&format!("{VEC2}ok: p is Modular;"), "ok", "false");
     // the set of all such vectors is in them too
-    holds(&format!("{VEC2}ok: Vec2 is Add;"), "ok");
+    holds(&format!("{VEC2}ok: Vec2 is Addable;"), "ok");
     // a struct has no `eq` and no `cmp` until it gives them; a tag has `eq` and no `cmp`
-    shows("ok: ({ x: 1 }) is PartialEq;", "ok", "false");
-    shows("ok: ({ x: 1 }) is PartialOrd;", "ok", "false");
-    shows("ok: None is PartialEq;", "ok", "true");
-    shows("ok: None is PartialOrd;", "ok", "false");
+    shows("ok: ({ x: 1 }) is Equatable;", "ok", "false");
+    shows("ok: ({ x: 1 }) is Comparable;", "ok", "false");
+    shows("ok: None is Equatable;", "ok", "true");
+    shows("ok: None is Comparable;", "ok", "false");
 }
 
 #[test]
 fn the_operator_structs_of_the_prelude_are_in_the_sets_of_their_fields() {
     holds(
-        "ok: number_operators is (Add: Sub: Mul: Div: Rem: Neg: PartialEq: PartialOrd);",
+        "ok: number_operators is (Addable: Subtractable: Multipliable: Dividable: Modular: Negatable: Equatable: Comparable);",
         "ok",
     );
     for ops in ["text_operators", "bool_operators", "list_operators"] {
-        holds(&format!("ok: {ops} is (PartialEq: PartialOrd);"), "ok");
-        shows(&format!("ok: {ops} is Add;"), "ok", "false");
+        holds(&format!("ok: {ops} is (Equatable: Comparable);"), "ok");
+        shows(&format!("ok: {ops} is Addable;"), "ok", "false");
     }
     holds("ok: 2.mul is Operator;", "ok");
     shows("r: (2.mul: { left: 2, right: 3 }).value;", "r", "6");
 }
 
 #[test]
-fn an_operator_set_lets_a_struct_use_the_operator_on_a_value_not_known_yet() {
-    let src = format!("{VEC2}double: {{ x: Add, value: x + x }};\n");
+fn an_operator_set_lets_a_struct_use_the_operator_on_any_value_of_the_set() {
+    let src = format!("{VEC2}double: {{ x: Addable, value: x + x }};\n");
     shows(&format!("{src}r: (double: {{ x: 4 }}).value;"), "r", "8");
     shows(&format!("{src}r: (double: {{ x: p }}).value.y;"), "r", "4");
-    // without it, both sides are not known to have the field
+    // without it, some value of both sides' sets has no such field
     does_not_build("double: { x: _, value: x + x };");
-    // what the operator gives is not known to have it (OPEN_QUESTIONS 73, point 5)
-    does_not_build("triple: { x: Add, value: (x + x) + x };");
+    // some value of what the operator gives may have no such field (OPEN_QUESTIONS 73, point 5)
+    does_not_build("triple: { x: Addable, value: (x + x) + x };");
 }
 
 #[test]
@@ -303,9 +303,9 @@ exact: {
 #[test]
 fn a_quantity_is_in_the_sets_of_its_operators() {
     let u = units();
-    holds(&format!("{u}ok: (Metres: {{ amount: 3 }}) is (Add: Sub: Mul: Div: Neg: PartialOrd);"), "ok");
-    shows(&format!("{u}ok: (Metres: {{ amount: 3 }}) is PartialEq;"), "ok", "false");
-    shows(&format!("{u}ok: (Metres: {{ amount: 3 }}) is Rem;"), "ok", "false");
+    holds(&format!("{u}ok: (Metres: {{ amount: 3 }}) is (Addable: Subtractable: Multipliable: Dividable: Negatable: Comparable);"), "ok");
+    shows(&format!("{u}ok: (Metres: {{ amount: 3 }}) is Equatable;"), "ok", "false");
+    shows(&format!("{u}ok: (Metres: {{ amount: 3 }}) is Modular;"), "ok", "false");
 }
 
 #[test]

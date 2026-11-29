@@ -45,7 +45,7 @@ fn result(t: &Value, id: &str) -> Value {
 }
 
 fn waits(t: &Value, id: &str) -> bool {
-    result(t, id)["output"].as_str().is_some_and(|o| o.starts_with("error E-NOT-KNOWN"))
+    result(t, id)["output"].as_str().is_some_and(|o| o.starts_with("error E-MANY-VALUES"))
 }
 
 /// The inputs a waiting cell names.

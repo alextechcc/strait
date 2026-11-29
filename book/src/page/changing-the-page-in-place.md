@@ -93,8 +93,8 @@ then walks the children from the front: the node wanted at each place is the one
 an element known by its key moved there, or it is put in (in place of the node there, when
 there are no fewer nodes than are wanted and that one is known by no key); what is left over
 at the end is taken out. An element with finished HTML inside it (`Html: t"…"`) is compared
-as the text it writes, and put in again when that changed, since what is inside finished
-HTML is not known.
+as the text it writes, and put in again when that changed, since finished HTML is a text
+whose elements are not taken apart.
 
 ## Each part asks for its own command
 

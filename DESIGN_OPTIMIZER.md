@@ -265,7 +265,7 @@ The designer's points to settle, with the answers taken here:
     only that small struct, never the program's values.
   - **Walks, `data`, `repr`**: a struct that writes `build` has it as a field, so
     `for k: v in s`, `data`, `repr` and the derives meet it. **Recommendation:** leave it so
-    in the language (no special case in `for`; `Only` allows it, since the struct writes
+    in the language (no special case in `for`; `Closed` allows it, since the struct writes
     it), and let `data` and `repr`, which are written in the prelude, leave out the
     postlude's `properties` by reading that list, as they read `notation` today. Not built.
   - **A user's own field `build`**: in a struct Rust runs it is read as settings. The postlude

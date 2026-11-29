@@ -55,16 +55,17 @@ What is built, and how far it goes.
   written `[k, v]` reads only the values it uses. Whether a first name is new depends on
   what is in scope: a file that later defines a name of that spelling changes what
   `name: { … }` means in that file (open question 72).
-- **A list not known when compiling, given some of its fields** (`List: { first: 10 }`)
-  does not build: the compiler cannot see that the `rest` whose `max` it would read is not
-  empty. A list not known that is given nothing (`xs: List`, or a field `xs: List`) builds,
-  and its `len` is a whole number.
-- **The operator sets as the set of a field.** `x: Add` (and `Sub`, `Mul`, `Div`, `Rem`, `Neg`)
-  lets a struct use that operator on `x` before `x` is known, once: the answer is not known
-  to have any operator. A field in `PartialEq` or `PartialOrd` that is compared before its
-  value is known does not build: a value that may be a number, a text, a Bool, a list or a
-  struct is not compared yet. `is PartialOrd` and the others, asked of a known value, are
-  built ([Operators and their families](../operators/families.md)).
+- **A list in `List` given some of its fields** (`List: { first: 10 }`) does not build: the
+  compiler cannot see that the `rest` whose `max` it would read is not empty. A list in
+  `List` that is given nothing (`xs: List`, or a field `xs: List`) builds, and its `len` is
+  a whole number.
+- **The operator sets as the set of a field.** `x: Addable` (and `Subtractable`,
+  `Multipliable`, `Dividable`, `Modular`, `Negatable`) lets a struct use that operator on
+  `x` while `x` is any value of that set, once: some value of the answer's set may have no
+  operator. A field in `Equatable` or `Comparable`, compared while it is any value of that
+  set, does not build: a value that may be a number, a text, a Bool, a list or a struct is
+  not compared yet. `is Comparable` and the others, asked of a known value, are built
+  ([Operators and their families](../operators/families.md)).
 - **A literal maker is found by the `suffix` written in its own braces**
   ([Literals](../operators/literals.md)), as a text: `{ ..Literal, suffix: "km", … }`. A
   maker that has its `suffix` only from a copy or a narrowing, or works it out, is not
@@ -77,8 +78,8 @@ What is built, and how far it goes.
   documentation is the library's statement, not on the statement itself.
 - **Texts made by `format`** while the program runs use the heap, even in a program whose
   lists are kept in fixed pools.
-- **The REPL** writes what is left of a value not known as the expression typed, with known
-  names in it not replaced by their values.
+- **The REPL** writes what is left of a value that is a set of many values as the expression
+  typed, with names in it that are one value not replaced by their values.
 - **`Diff` is given no page as `[]`.** `Diff: { from: Shown | [], to: Shown }`: written with
   the prelude's `Empty` (`Shown | Empty`), a page given as `from` is not taken apart ("more
   `in` parts when walking a set of lists"), so the empty list is written as the value `[]`,

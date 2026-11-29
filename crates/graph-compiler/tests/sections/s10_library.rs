@@ -317,7 +317,7 @@ fn text_tests_agree_with_rust() {
 /// A text not known when compiling, asked about a known `this`: a Bool not known yet, and
 /// the answer once the text is given.
 #[test]
-fn text_tests_of_a_text_not_known() {
+fn text_tests_of_a_text_in_str() {
     let src = "q: { name: Str,\n\
                dot: (starts_with: { text: name, this: \".\" }).value,\n\
                rs: (ends_with: { text: name, this: \".rs\" }).value,\n\
@@ -567,7 +567,7 @@ fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
 }
 
 #[test]
-fn get_with_a_name_not_known_on_a_known_struct() {
+fn get_with_a_name_in_str_on_a_struct_of_one_value() {
     let src = "prices: { apple: 3, pear: 2 };\ns: { k: Str, p: (get: { from: prices, at: k }).value };\n";
     assert_eq!(type_of(src, "s.p"), "3 | 2 | Missing");
 }

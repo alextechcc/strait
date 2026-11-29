@@ -444,7 +444,7 @@ warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
 
 ## closed struct given another field
 
-Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
 p: Point: { x: 1, yy: 2 };
 
 error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
@@ -452,7 +452,7 @@ error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
   |
 2 | p: Point: { x: 1, yy: 2 };
   |                   ^^
-  = because: `Only` (prelude) says there is no member named `yy`
+  = because: `Closed` (prelude) says there is no member named `yy`
   = because: its fields are `x`, `y`
   = help: did you mean `y`?
 
@@ -588,7 +588,7 @@ error[E-NEVER]: `limit` has no value: the pattern `[limit, x]` (line 2) gives it
 
 v: 1 + "a";
 
-error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since it is not known to have the field `add`
+error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since some value of its set has no field `add`
  --> program.graph:1:4
   |
 1 | v: 1 + "a";
@@ -601,7 +601,7 @@ error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since it is not known to ha
 
 a: "x" + "y";
 
-error[E-NO-FIELD]: `+` cannot work on `"x"`, a text, since it is not known to have the field `add`
+error[E-NO-FIELD]: `+` cannot work on `"x"`, a text, since some value of its set has no field `add`
  --> program.graph:1:4
   |
 1 | a: "x" + "y";
@@ -637,7 +637,7 @@ error[E-NEVER]: `a` has no value: neither side's `cmp` has a value for ["x", 3]
 p: { x: 1 };
 a: p == p;
 
-error[E-NO-FIELD]: `==` cannot work on `{ x: 1 }`, a struct, since it is not known to have the field `eq`
+error[E-NO-FIELD]: `==` cannot work on `{ x: 1 }`, a struct, since some value of its set has no field `eq`
  --> program.graph:2:4
   |
 2 | a: p == p;

@@ -211,7 +211,7 @@ fn bare_set_name_of_the_language_is_a_test() {
 }
 
 #[test]
-fn unknown_bare_name_in_an_arm_is_a_catch_all() {
+fn a_misspelt_bare_name_in_an_arm_is_a_catch_all() {
     // `limt` is misspelt: it names nothing, so it is a new name and fits anything
     shows("limit: 10;\nx: match 3 { limt => limt + 1 };", "x", "4");
     // and, as a name that fits anything, it takes every value: the arm after it is never taken

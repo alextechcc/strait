@@ -167,12 +167,12 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
 
 ## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
 
-- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounce`,
-  `Throttle`, `Batch`; `After`/`Tick` in the clock's library; the hosts (`cargo graph run`,
-  the web page and Events pane) carry out `After`; browser events carry `time_ms`; the
+- Built: `quiet`, `at_most`, `in_groups_of` on `EventMapping` over the library's `Debounced`,
+  `Throttled`, `Batched`; `TickRequest`/`Tick` in the clock's library; the hosts (`cargo graph run`,
+  the web page and Events pane) carry out `TickRequest`; browser events carry `time_ms`; the
   generator lowers the three to plain state (target `events/search.rs`); the book's
   "Sending" page, `examples/events/08_rate`, DESIGN_EVENTS ("Rates"). IMPLEMENTATION_LOG.
-- Left: `Throttle.passed` walks its fold's `history` (each step reads every earlier one
+- Left: `Throttled.passed` walks its fold's `history` (each step reads every earlier one
   again in the evaluator: fine for examples, slow for long runs; the cost work on ev2-fix);
   the explainer page (the published artifact) is not updated.
 
@@ -218,7 +218,7 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - ~~**A `Recurrence` field worked out from `history[1]`, read where its steps are not known,
   overflows the stack**~~ Fixed (branch `ev2-series`, IMPLEMENTATION_LOG "A Recurrence read before
   its steps"): the three repros build and run, `x: front_door.state == Open` waits while
-  compiling (`E-NOT-KNOWN`) and is `true`/`false` while running, and
+  compiling (`E-MANY-VALUES`) and is `true`/`false` while running, and
   `crates/graph/examples/state/counter.graph` (a `Recurrence` on a page) builds and updates. How
   the set of such a field is found is OPEN_QUESTIONS 120. Left to the examples work:
   `examples/events/03_series` can show the doors' states on its page directly; the tour's step
@@ -247,8 +247,8 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   `at_most: 50` (throttle: at most one per that many ms, by the events' own times; leading edge),
   `in_groups_of: 10` (batch: send once per N events, `events` the group inside `send`).
 - The same as library list pieces over `Recurrence` and the clock, which the fields use:
-  `Debounce: { list, ms }.settled`, `Throttle: { list, ms }.passed`, `Batch: { list, size }.groups`.
-- Debounce needs the clock: a one-shot `After: { id, ms }` in the clock's library (a new `After` from
+  `Debounced: { list, ms }.settled`, `Throttled: { list, ms }.passed`, `Batched: { list, size }.groups`.
+- `Debounced` needs the clock: a one-shot `TickRequest: { id, ms }` in the clock's library (a new `TickRequest` from
   the same sender replaces the old), answered by a `Tick`; hosts (cargo graph run, the web REPL,
   the page host) and the generator support it.
 - Build and test in full; update DESIGN_EVENTS.md, the book's events chapter, examples (a debounced

@@ -100,7 +100,7 @@ pub const ENTRIES: &[Entry] = &[
     e("structs", "S: { … }", "a struct, fields", "a struct with more known", "Narrowing a struct gives it values: running is giving more.", "({ w: Int32, h: Int32, area: w * h }: { w: 3, h: 4 }).area"),
     e("structs", "data", "of", "value", "The pairs of `fields` that are data (no operators, repr or display).", "(data: { of: { a: 1, repr: \"x\" } }).value"),
     e("structs", "same", "a, b", "value", "Whether two values are the same, data field by data field.", "(same: { a: { x: 1 }, b: { x: 1 } }).value"),
-    e("structs", "Equatable", "a set to narrow by", "eq", "A struct that has ==, however its eq works.", "(EqualByFields: { x: 1 }) is Equatable"),
+    e("structs", "Equatable", "a set to narrow by", "eq", "Everything that has ==: numbers, texts, Bools, ids, lists, and a struct that has eq, however it works.", "(EqualByFields: { x: 1 }) is Equatable"),
     e("structs", "EqualByFields", "narrowed with :", "eq", "== that compares the data fields one by one: `P: EqualByFields: { x: Int32 }`.", "(EqualByFields: { x: 1 }) == (EqualByFields: { x: 1 })"),
     e("structs", "OrderedByFields", "narrowed with :", "eq, cmp", "== and < that compare the data fields one by one.", "(OrderedByFields: { x: 1 }) < (OrderedByFields: { x: 2 })"),
     e("structs", "== < <= > >=", "two values", "true or false", "Comparisons use the values' eq and cmp.", "[2 == 2, \"a\" < \"b\"]"),

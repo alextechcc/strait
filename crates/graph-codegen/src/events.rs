@@ -832,7 +832,7 @@ struct MapP<'a> {
 /// `rates`, read as it reads them: the fields written), lowered to plain state.
 #[derive(Clone)]
 enum RateKind<'a> {
-    /// `quiet: ms`: the newest event waiting (`<name>_waiting: Option<E>`), an `After` per
+    /// `quiet: ms`: the newest event waiting (`<name>_waiting: Option<E>`), a `TickRequest` per
     /// event, and the clock's `Tick` an `In` variant of its own.
     Quiet(V<'a>),
     /// `at_most: ms`: the time of the newest event that passed (`<name>_last: Option<i64>`).
@@ -3514,7 +3514,7 @@ impl<'a> L<'a> {
                 let w = format_ident!("{}_waiting", name);
                 let x = self.to_rust(ev, &ty)?;
                 code.push(quote!(self.#w = Some(#x);));
-                let Some(&after) = self.m.kind_of.get("After") else { return not_built("`quiet` with no `After` in the library") };
+                let Some(&after) = self.m.kind_of.get("TickRequest") else { return not_built("`quiet` with no `TickRequest` in the library") };
                 let e = EvV { kind: after, fields: vec![("ms".into(), ms)], whole: None, to: None };
                 self.out_push(&V::Event(Rc::new(e)), None, None, code)
             }
@@ -4455,7 +4455,7 @@ impl<'a> L<'a> {
         }
         for r in self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Quiet(_))) {
             let v = format_ident!("{}", camel(&r.name));
-            let d = format!("Into `{}`: the clock's `Tick`, answering its `After`.", r.name);
+            let d = format!("Into `{}`: the clock's `Tick`, answering its `TickRequest`.", r.name);
             let t = self.tick();
             in_vs.push(quote!(#[doc = #d] #v(#t),));
         }

@@ -101,7 +101,7 @@ fn point_is_inside_point_type() {
 }
 
 #[test]
-fn reading_a_field_not_known_to_be_there_does_not_build() {
+fn reading_a_field_its_set_does_not_give_does_not_build() {
     does_not_build("point: { x: 3, y: 4 };\nc: point.colour;");
 }
 

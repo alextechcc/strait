@@ -1905,7 +1905,7 @@ impl Ev {
                 let (vx, vy) = (x.fresh(&self.made), y.fresh(&self.made));
                 // every value of a struct set has each of its fields: a field of one that a
                 // rule of the other says is `never` (no member of that name) is in no value
-                // of both (`Only`)
+                // of both (`Closed`)
                 for (a, va, b) in [(&fx, &vy, &fy), (&fy, &vx, &fx)] {
                     for f in a.difference(b) {
                         if f == "graph" {

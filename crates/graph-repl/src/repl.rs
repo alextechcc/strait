@@ -585,7 +585,7 @@ impl Repl {
                 return "never".into()
             }
             Ok(_) => {}
-            Err(e) if e.code != "E-NOT-KNOWN" => {
+            Err(e) if e.code != "E-MANY-VALUES" => {
                 // a name that waits for Rust is shown as waiting, not as an error
                 if !rust {
                     return error_text(&e);
@@ -772,7 +772,7 @@ impl Repl {
         match p.view(name) {
             Ok(v) => (v, false),
             Err(e) if e.code == "E-NEVER" => ("never".into(), false),
-            Err(e) if e.code == "E-NOT-KNOWN" => {
+            Err(e) if e.code == "E-MANY-VALUES" => {
                 // a struct with fields still to give is shown as its own statement of what is
                 // left; any other set as what it is
                 match struct_left(p, name) {

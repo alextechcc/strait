@@ -4723,7 +4723,7 @@ impl Ev {
             _ => None,
         };
         if t.is_some_and(|t| self.reads_input(t)) {
-            "this is not known when compiling: it waits for a value that arrives while the program runs"
+            "this is a set of many values when compiling: it follows from a value that arrives while the program runs"
         } else {
             "this is a set of many values, not one value: it is worked out from a field nobody narrows, which is its whole set"
         }

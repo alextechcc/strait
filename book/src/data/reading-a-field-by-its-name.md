@@ -42,8 +42,8 @@ error[E-NO-FIELD]: nothing says `point` (a struct) has a field `q`
   = help: did you mean `x`?
 ```
 
-A name that may be any text is not known to be one of the fields, so it must be narrowed
-first, with a `match`:
+A name that may be any text, a text in `Str`, may be none of the fields, so it must be
+narrowed first, with a `match`:
 
 ```graph
 f: { k: Str, v: match k { n: ("x" | "y") => point[n], _ => 0 } };
@@ -56,17 +56,17 @@ for "not there": `s[k]` says the name is there and is refused when that cannot b
 `get` asks, and answers `Missing`. `(get: { from: s, at: k }).value` is `s[k]` where `s` has
 a field named `k`, and `Missing` where it has none.
 
-**A map's names arrive while the program runs**, so a name not known when compiling is never
-known to be one of them: `rates[k]` with `k: Str` does not build, and its help is `get`. A
-field a map is known to have when compiling is read with brackets as with `.`:
-`({ unit: "km" }: rates)["unit"]` is `"km"`.
+**A map's names arrive while the program runs**, so a name in `Str` may always be none of
+them: `rates[k]` with `k: Str` does not build, and its help is `get`. A field a map has in
+every value of its set is read with brackets as with `.`: `({ unit: "km" }: rates)["unit"]`
+is `"km"`.
 
 **Static and dynamic agree.** What the compiler says `s[k]` is, is what it is as the program
 runs: the union of the fields `k` may name, each chosen exactly when `k` is its name. A
-struct narrowed by `Only` and an open one are read the same way, because a value has the
-fields it is known to have and no others ([Saying a struct has no other
-fields](../structs/saying-a-struct-has-no-other-fields.md)): reading a name it is not known
-to have is refused in both.
+struct narrowed by `Closed` and an open one are read the same way, because a value has the
+fields its set gives it and no others ([Saying a struct has no other
+fields](../structs/saying-a-struct-has-no-other-fields.md)): reading a name that some value
+of its set does not have is refused in both.
 
 ## Choosing fields by a walk
 

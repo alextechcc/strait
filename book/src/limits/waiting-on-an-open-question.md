@@ -11,10 +11,11 @@ What is not built because the book leaves a question open.
 - **The sum of an empty list** (`[].sum`): refused while compiling, 0 as the program runs, until
   this is decided.
 - **A pool of memory shared by several stores** ([The library](../library/README.md)).
-- **Operators the families have no word for** (OPEN_QUESTIONS 73): `and`, `or` and `not` read from fields, so that something other than
-  Bools is a `Lattice`; texts and lists put one after another as a monoid; what an operator
-  gives (`x: Add` says nothing of `x + x`); and `+` of temperatures in units with an offset,
-  which keeps no law of a group ([Operators and their families](../operators/families.md)).
+- **Operators the families have no word for** (OPEN_QUESTIONS 73): `and`, `or` and `not`
+  read from fields, so that something other than Bools is a `Lattice`; texts and lists put
+  one after another as a monoid; what an operator gives (`x: Addable` says nothing of
+  `x + x`); and `+` of temperatures in units with an offset, which keeps no law of a group
+  ([Operators and their families](../operators/families.md)).
 - **`OrderedMap` with nothing given** ([Values by key, in order](../library/values-by-key-in-order.md),
   OPEN_QUESTIONS 94): a map made from pairs whose keys may be anything is refused, so the
   definition written in a program does not build, and `OrderedMap` alone has no value. Every

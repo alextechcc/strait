@@ -63,7 +63,7 @@ pub enum Side {
     /// One of Rust's floats (`F64`, `F32`): a struct of the prelude kept in its fast form,
     /// whose operator fields are read from what the prelude writes (`floats.rs`).
     Float,
-    /// Not known to be any of these: not known to have any field.
+    /// None of these for every value of its set: some value may have no field at all.
     Unknown,
 }
 
@@ -216,9 +216,9 @@ impl Ev {
             "E-NO-FIELD",
             span,
             if name == "neg" {
-                format!("a minus sign cannot stand before {which} since it is not known to have the field `neg`")
+                format!("a minus sign cannot stand before {which} since some value of its set has no field `neg`")
             } else {
-                format!("{op} cannot work on {which} since it is not known to have the field `{name}`")
+                format!("{op} cannot work on {which} since some value of its set has no field `{name}`")
             },
         )
         .with_because(if name == "neg" {

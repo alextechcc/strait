@@ -144,10 +144,10 @@ How each part works:
   were converted are rarely exactly equal. `close` asks whether two quantities are within
   a tolerance instead.
 
-**Which families quantities are in.** A quantity is in `Add`, `Sub`, `Mul`, `Div`, `Neg`
-and `PartialOrd`, and not in `PartialEq` ([Operators and their
-families](../operators/families.md)). The laws of a family are written with `==`, so a
-quantity must be given one before they can be tried. With an exact one, lengths keep every
-law of a `VectorSpace` over the exact numbers, whatever units the samples are in.
-Temperatures do not: `+` of a temperature in °C and one in K keeps no law of a group. That
-page shows both.
+**Which families quantities are in.** A quantity is in `Addable`, `Subtractable`,
+`Multipliable`, `Dividable`, `Negatable` and `Comparable`, and not in `Equatable`
+([Operators and their families](../operators/families.md)). The laws of a family are written
+with `==`, so a quantity must be given one before they can be tried. With an exact one,
+lengths keep every law of a `VectorSpace` over the exact numbers, whatever units the samples
+are in. Temperatures do not: `+` of a temperature in °C and one in K keeps no law of a
+group. That page shows both.

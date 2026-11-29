@@ -12,7 +12,7 @@ numbers and texts listed in [What a value already has](what-a-value-already-has.
 `graph`) is listed where it is used, with the reason the language cannot write it. A struct's
 fields are not one of them: `for` walks a struct.
 
-It names the operators a value has (`Add`, `PartialOrd`, …) and the laws they keep
+It names the operators a value has (`Addable`, `Comparable`, …) and the laws they keep
 (`Ring`, `Field`, `TotalOrder`, …), with `holds` to try the laws on known values
 ([Operators and their families](../operators/families.md)).
 

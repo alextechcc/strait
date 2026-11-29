@@ -41,7 +41,7 @@ the last `Language.md`, where 2.1 was Doc comments.
 | 6.5 What is looked at is what is known | [What is looked at is what is known](compile-and-run-time/what-is-looked-at-is-what-is-known.md) |
 | 7. Walking with for | [Walking with for](for/README.md) |
 | 7.1 Structs | [Structs](for/structs.md) |
-| 7.2 Lists not known yet | [Lists not known yet](for/lists-not-known-yet.md) |
+| 7.2 Lists not known yet | [Walking a set of lists](for/walking-a-set-of-lists.md) |
 | 8. Sets, and names that mention themselves | [Sets, and names that mention themselves](sets-and-self/README.md) |
 | 8.1 A name that mentions itself | [A name that mentions itself](sets-and-self/a-name-that-mentions-itself.md) |
 | 8.2 What can go wrong | [What can go wrong](sets-and-self/what-can-go-wrong.md) |

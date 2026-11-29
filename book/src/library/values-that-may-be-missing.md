@@ -29,7 +29,7 @@ fifth: xs[4] ?? 0;   // 0
 
 A **map** is a struct whose field names arrive while the program runs. It is made from
 `[name, value]` pairs with a `for` in braces, `{ k: v for [k, v] in pairs }` ([Walking with for](../for/README.md)). Pairs that arrive from Rust
-are not known to give each name one value, so the result may be `NotUnique`:
+may give a name two values, so the result may be `NotUnique`:
 
 ```graph
 incoming: [[Str, F64]; _];              // given by Rust
@@ -40,11 +40,13 @@ use:      match rates {
 };
 ```
 
-A map's fields are not known, so it is read with `get`, and the answer is the value or
-`Missing`. `rates[k]` does not build for a name not known when compiling: brackets read a
-field known to be there ([Reading a field by its name](../data/reading-a-field-by-its-name.md)),
-and `get` is the read that may find nothing. It is walked with `for`, as any struct is, a name and a value for each entry, so
-`[k for k: _ in rates]` are its names. Its names are data: a name `add` that arrives is not `+`.
+A map's names arrive while the program runs, so it is read with `get`, and the answer is the
+value or `Missing`. `rates[k]` does not build for a name in `Str`: brackets read a field
+every value of the set has ([Reading a field by its
+name](../data/reading-a-field-by-its-name.md)), and `get` is the read that may find nothing.
+It is walked with `for`, as any struct is, a name and a value for each entry, so
+`[k for k: _ in rates]` are its names. Its names are data: a name `add` that arrives is not
+`+`.
 
 A map may also have fields that are known when the program is compiled:
 `{ unit: "km" }: rates`. The known fields are worked out then and not stored ([Compile time and run time](../compile-and-run-time/README.md));

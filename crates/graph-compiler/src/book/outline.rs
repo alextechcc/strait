@@ -21,7 +21,7 @@
 //!   part of a union, or uses it as a field's set or in a pattern) or narrows another set.
 //! - **Interface**: a type that says which operations its values have, and nothing about
 //!   their data: a struct all of whose fields are operations (`text_operators`,
-//!   `EqualByFields`), a union with a struct of operator fields (`Add: Number | { add:
+//!   `EqualByFields`), a union with a struct of operator fields (`Addable: Number | { add:
 //!   Operator }`), a struct with a field to give that holds an operation
 //!   (`Equivalence`'s `has: { x: _, value: _ }`), and a set that narrows an interface and
 //!   still has fields to give (`Ring: Semiring: AbelianGroup`), unless that interface has
@@ -141,7 +141,7 @@ pub struct Item {
     /// Its fields: its own, then those of what it narrows by and copies in that it does not
     /// write again.
     pub fields: Vec<Field>,
-    /// For a union with a struct of one operator field (`Add: Number | { add: Operator }`):
+    /// For a union with a struct of one operator field (`Addable: Number | { add: Operator }`):
     /// that field. The family of the operator.
     pub family_of: Option<String>,
     /// For an operation: the fields of other names that are defined as its answer, as
@@ -973,7 +973,7 @@ mod tests {
         for t in ["Int", "Nat", "Int32", "Rational", "Bool", "List", "Cons", "Empty", "Str", "Operator"] {
             assert_eq!(g(t), Group::Type, "{t}");
         }
-        for t in ["text_operators", "number_operators", "Equatable", "EqualByFields", "OrderedByFields", "Add", "PartialEq", "Equivalence", "Ring", "OrderedField"] {
+        for t in ["text_operators", "number_operators", "Equatable", "EqualByFields", "OrderedByFields", "Addable", "Equivalence", "Ring", "OrderedField"] {
             assert_eq!(g(t), Group::Interface, "{t}");
         }
         for t in ["join", "split", "format", "same", "get", "order", "insert", "run", "replace"] {
@@ -988,7 +988,7 @@ mod tests {
         assert_eq!(item(&o, "List").kind, Some("list"));
         assert_eq!(item(&o, "Bool").kind, Some("bool"));
         assert_eq!(item(&o, "text_operators").operators_of, vec!["text"]);
-        assert_eq!(item(&o, "Add").family_of.as_deref(), Some("add"));
+        assert_eq!(item(&o, "Addable").family_of.as_deref(), Some("add"));
     }
 
     #[test]

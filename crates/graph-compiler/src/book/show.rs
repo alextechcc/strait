@@ -266,7 +266,7 @@ impl Ev {
                     match self.condition_fit(&a, &b, sp)? {
                         Fit::Yes => {}
                         Fit::No => return err("E-NEVER", sp, "this struct has no value: one of its conditions does not hold"),
-                        _ => return err("E-NOT-KNOWN", sp, "whether this struct's condition holds is not known when compiling"),
+                        _ => return err("E-MANY-VALUES", sp, "whether this struct's condition holds depends on what arrives while the program runs"),
                     }
                 }
                 let mut parts = Vec::new();
@@ -305,12 +305,12 @@ impl Ev {
                 Some(false) => super::lists::endless(span),
                 _ => match self.list_items(v, span)? {
                     Some(xs) => self.show_value(&super::lists::list_of(xs), span),
-                    None => err("E-NOT-KNOWN", span, "this list is not known when compiling"),
+                    None => err("E-MANY-VALUES", span, "this is a set of lists, not one list"),
                 },
             },
             V::Res(..) | V::Choice(..) => {
                 let why = self.not_one_value(v);
-                err("E-NOT-KNOWN", span, why)
+                err("E-MANY-VALUES", span, why)
             }
             V::Union(alts) => {
                 // when the program runs every value used is one value (section 6)
@@ -320,12 +320,12 @@ impl Ev {
                 let alts = alts.clone();
                 let texts: Vec<String> = alts.iter().map(|a| self.set_text(a, 1)).collect();
                 err(
-                    "E-NOT-KNOWN",
+                    "E-MANY-VALUES",
                     span,
                     format!("this is a set of many values, not one value: it may be {}", texts.join(" or ")),
                 )
             }
-            _ => err("E-NOT-KNOWN", span, "this is a set of many values, not one value"),
+            _ => err("E-MANY-VALUES", span, "this is a set of many values, not one value"),
         }
     }
 

@@ -168,12 +168,12 @@ fn events_7_a_thermostat_sends_its_alarms_to_the_log() {
 #[test]
 fn events_8_rates_a_search_that_waits_a_trail_and_groups() {
     let (mut a, _) = start("examples/events/08_rate.graph");
-    // the search box: an `After` per letter, the clock's `Tick` sends the newest text once
+    // the search box: a `TickRequest` per letter, the clock's `Tick` sends the newest text once
     let mut after = None;
     for t in ["a", "ap"] {
         let out = a.handle_into("search_box", &format!("Typed: {{ value: {t:?} }}")).unwrap();
-        assert_eq!(not_page(&texts(&out)), vec!["After: { to: clock, ms: 300 }"]);
-        after = out.into_iter().find(|s| s.kind() == "After");
+        assert_eq!(not_page(&texts(&out)), vec!["TickRequest: { to: clock, ms: 300 }"]);
+        after = out.into_iter().find(|s| s.kind() == "TickRequest");
     }
     a.reply(&after.unwrap(), "Tick").unwrap();
     assert_eq!(show(&mut a, "[query.text for query in queries]"), r#"["ap"]"#);

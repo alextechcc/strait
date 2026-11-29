@@ -49,11 +49,11 @@ Address: Entity | [Event; _];
 /// events of `received` it steps on, one rate a thing:
 ///
 /// - `quiet: 300`: once `received` has been quiet that many milliseconds, with the newest
-///   event as `receive` (`Debounce`);
+///   event as `receive` (`Debounced`);
 /// - `at_most: 50`: at most one each that many milliseconds, by the events' own times, their
-///   `time_ms` (`Throttle`);
+///   `time_ms` (`Throttled`);
 /// - `in_groups_of: 10`: once each that many events, with `receive` the group, newest first
-///   (`Batch`).
+///   (`Batched`).
 ///
 /// The runtime gives the thing a step for each event its `steps` gains (what its rate leaves
 /// of `received`), and sends what `send` is then; before any event it looks once, with
@@ -69,10 +69,10 @@ EventHandler: h: {
     rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
     rate:     match rates {
         [[], [], []]   => None,
-        // (`^received`: a `Debounce` handles events too, and has a `received` of its own)
-        [[ms], [], []] => Debounce: { list: ^received, ms },
-        [[], [ms], []] => Throttle: { list: received, ms },
-        [[], [], [n]]  => Batch: { list: received, size: n },
+        // (`^received`: a `Debounced` handles events too, with a `received` of its own)
+        [[ms], [], []] => Debounced: { list: ^received, ms },
+        [[], [ms], []] => Throttled: { list: received, ms },
+        [[], [], [n]]  => Batched: { list: received, size: n },
     },
     // what it steps over: `received`, or what its rate leaves of it
     steps:    match rates {
@@ -116,21 +116,23 @@ Changed: { id, of: _, old: _, new: _ };
 
 // ---- rates: which members of a list pass, as lists of their own
 
-/// The members of `list` after which it was quiet for `ms` milliseconds, newest first. For
-/// each member it asks the clock for a `Tick` that many milliseconds later (`After`, which
-/// replaces the one it asked for before), and a `Tick` that comes settles the newest member
-/// before it: a member followed by another within `ms` never settles.
+/// The members of `list` after which it was quiet for `ms` milliseconds, newest first.
+/// For each member it asks the clock for a `Tick` that many milliseconds later
+/// (`TickRequest`, which replaces the one it asked for before), and a `Tick` that comes
+/// settles the newest member before it: a member followed by another within `ms` never
+/// settles.
 ///
 /// ```
-/// (Debounce: { list: [], ms: 300 }).settled
+/// (Debounced: { list: [], ms: 300 }).settled
 /// ```
-Debounce: EventHandler: {
+Debounced: EventHandler: {
     id:      id[0],
     list:    [Event; _],
     ms:      Int64,
     // what it hears: the clock's answers (a `Tick`, or the program's own kind of that name)
-    // (an `After` for each new member: its answer goes back to this, the nearest thing around)
-    wake:    EventHandler: { received: list, send: match receive { None => None, _ => After: { to: clock, ms: ^ms } } },
+    // (a `TickRequest` for each new member: its answer goes back to this, the nearest thing
+    // around)
+    wake:    EventHandler: { received: list, send: match receive { None => None, _ => TickRequest: { to: clock, ms: ^ms } } },
     settled: [(newest_before: { list, place: [p for "place": p in t][0] ?? 0 }).event for t in received],
 };
 
@@ -149,9 +151,9 @@ newest_before: { list: List, place: Nat, event: match list[0] {
 /// a member passes when `ms` have gone by since the newest one that passed; the first passes.
 ///
 /// ```
-/// (Throttle: { list: [{ time_ms: 120 }, { time_ms: 40 }, { time_ms: 0 }], ms: 100 }).passed
+/// (Throttled: { list: [{ time_ms: 120 }, { time_ms: 40 }, { time_ms: 0 }], ms: 100 }).passed
 /// ```
-Throttle: {
+Throttled: {
     list:   [Event; _],
     ms:     Int64,
     // a step at a time: whether the newest member passes, and the time of the newest that
@@ -173,9 +175,9 @@ Throttle: {
 /// whole groups, so the newest `list.len % size` members wait for the next.
 ///
 /// ```
-/// (Batch: { list: [5, 4, 3, 2, 1], size: 2 }).groups
+/// (Batched: { list: [5, 4, 3, 2, 1], size: 2 }).groups
 /// ```
-Batch: {
+Batched: {
     list:   List,
     size:   Nat: >= 1,
     groups: [list[list.len % size + k * size .. list.len % size + (k + 1) * size]
@@ -216,13 +218,13 @@ Host: Entity: { rust: Str, things: _, events: _, commands: _ };
 
 /// The files of the computer the program runs on: `Read`, `Write`.
 files: Entity: { id };
-/// The clock: `StartTimer`, `StopTimer`, `After`; `Tick`s go back to whoever asked.
+/// The clock: `StartTimer`, `StopTimer`, `TickRequest`; `Tick`s go back to whoever asked.
 clock: Entity: { id };
-/// What the clock sends back to whoever asked it: for `After`, once.
+/// What the clock sends back to whoever asked it: for `TickRequest`, once.
 Tick: { id };
-/// Asks the clock for one `Tick`, `ms` milliseconds from now, sent back to whoever sent the
-/// `After`. A new `After` from the same sender replaces the one waiting: the clock forgets
-/// it, and a host never hands in a `Tick` for an `After` replaced.
-After: { id, ms: Int64 };
+/// Asks the clock for one `Tick`, `ms` milliseconds from now, sent back to whoever sent
+/// the `TickRequest`. A new `TickRequest` from the same sender replaces the one waiting:
+/// the clock forgets it, and a host never hands in a `Tick` for a `TickRequest` replaced.
+TickRequest: { id, ms: Int64 };
 // (The browser showing a page is `html.graph`'s `browser`, a `Host`.)
 

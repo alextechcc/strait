@@ -937,7 +937,7 @@ fn a_name_that_is_still_a_set_is_an_input_of_the_values_view() {
             .unwrap()["output"]
             .clone()
     };
-    assert!(answer(&t).as_str().unwrap().contains("E-NOT-KNOWN"), "{t}");
+    assert!(answer(&t).as_str().unwrap().contains("E-MANY-VALUES"), "{t}");
     // given whole, with a statement of its own
     let t = tree(&app, &mut sid, json!([["age", "40", "Int32"]]));
     assert_eq!(answer(&t), "41");
@@ -945,7 +945,7 @@ fn a_name_that_is_still_a_set_is_an_input_of_the_values_view() {
     // a value outside its set is not taken
     let t = tree(&app, &mut sid, json!([["age", "3", "Int32"]]));
     assert!(t["refused"].is_string(), "{t}");
-    assert!(answer(&t).as_str().unwrap().contains("E-NOT-KNOWN"), "{t}");
+    assert!(answer(&t).as_str().unwrap().contains("E-MANY-VALUES"), "{t}");
 }
 
 /// A cell's result carries the value's own `display` and `repr` (read as fields, for the

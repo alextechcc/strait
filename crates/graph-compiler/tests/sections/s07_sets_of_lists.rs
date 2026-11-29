@@ -1,12 +1,12 @@
-//! Lists not known when compiling, taken apart and put together as the book writes them
+//! Lists in a set of lists (given while running), taken apart and put together as the book writes them
 //! (chapters "Data structures", "Match" and "State"): `[..xs, new]`, `[.._, last]` in a
 //! `match`, `List: [T; _]`, and a filter whose pattern is narrowed by a field.
 
 use crate::support::*;
 
 #[test]
-fn a_member_added_at_the_end_of_a_list_not_known_yet() {
-    // inside a narrowing, `was.items` is not known when `add` is checked
+fn a_member_added_at_the_end_of_a_list_in_a_set() {
+    // inside a narrowing, `was.items` is all of `[Int; _]` when `add` is checked
     let src = "Model: { items: [Int; _] };\n\
                add: { was: Model, new: Int, now: Model: { items: [..was.items, new] } };\n\
                a: (add: { was: { items: [1] }, new: 2 }).now.items;\n\
@@ -16,7 +16,7 @@ fn a_member_added_at_the_end_of_a_list_not_known_yet() {
 }
 
 #[test]
-fn parts_not_known_yet_in_any_place() {
+fn parts_in_a_set_in_any_place() {
     let src = "f: { xs: [Int; _], ys: [Int; _], all: [0, ..xs, 5, ..ys, 9], n: all.len };\n\
                a: (f: { xs: [1, 2], ys: [] }).all;\n\
                n: (f: { xs: [1, 2], ys: [3] }).n;";
@@ -36,7 +36,7 @@ fn the_parts_members_must_fit_where_they_go() {
 }
 
 #[test]
-fn the_last_member_of_a_list_not_known_yet() {
+fn the_last_member_of_a_list_in_a_set() {
     let src = "last: { xs: [Int; _], out: match xs { [] => 0, [.._, l] => l + 1 } };\n\
                a: (last: { xs: [] }).out;\n\
                b: (last: { xs: [4, 7] }).out;";
@@ -46,7 +46,7 @@ fn the_last_member_of_a_list_not_known_yet() {
 }
 
 #[test]
-fn arms_over_a_list_not_known_yet_must_cover_every_list() {
+fn arms_over_a_list_in_a_set_must_cover_every_list() {
     // a list of two or more fits no arm
     does_not_build("f: { xs: [Int; _], out: match xs { [] => 0, [a] => a } };");
     // the first and the rest cover every list too

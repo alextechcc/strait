@@ -103,7 +103,7 @@ An operator a value has no field for names the operator and the value, and says 
 thing is written here:
 
 ```text
-error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since it is not known to have the field `add`
+error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since some value of its set has no field `add`
  --> sum.graph:1:4
   |
 1 | v: 1 + "a";

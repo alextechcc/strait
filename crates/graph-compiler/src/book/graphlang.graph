@@ -571,24 +571,24 @@ nearest_at: { of: Number, to: BinaryFloats, at: Int,
 };
 
 /// What `round` gives for a number exactly halfway: the one with an even last digit.
-ToEven: id;
+TiesToEven: id;
 /// What `round` gives for a number exactly halfway: the one further from 0.
-AwayFromZero: id;
+TiesAwayFromZero: id;
 /// `of` rounded to the nearest number of `to` (a `Places`), halves as `ties` says. The one
 /// place a program rounds an exact number.
 ///
 /// ```
-/// (round: { of: 2.675, to: Places: { places: 2 }, ties: ToEven }).value
-/// (round: { of: 0.125, to: Places: { places: 2 }, ties: AwayFromZero }).value
+/// (round: { of: 2.675, to: Places: { places: 2 }, ties: TiesToEven }).value
+/// (round: { of: 0.125, to: Places: { places: 2 }, ties: TiesAwayFromZero }).value
 /// ```
-round: { of: Number, to: Places, ties: ToEven | AwayFromZero,
+round: { of: Number, to: Places, ties: TiesToEven | TiesAwayFromZero,
     scaled: of.abs * to.scale,
     whole:  scaled.floor,
     rest:   scaled - whole,
     up:     match [rest > 1 / 2, rest == 1 / 2, ties] {
         [true, _, _]          => true,
-        [_, true, ToEven]     => whole % 2 == 1,
-        [_, true, AwayFromZero] => true,
+        [_, true, TiesToEven]     => whole % 2 == 1,
+        [_, true, TiesAwayFromZero] => true,
         _                     => false,
     },
     size:   match up { true => (whole + 1) / to.scale, false => whole / to.scale },
@@ -1364,9 +1364,10 @@ order: { a: _, b: _, value: match a < b {
 //
 // Two kinds of name:
 //
-// - One operator each, under Rust's name for it (`Add`, `Sub`, `Mul`, `Div`, `Rem`,
-//   `Neg`, `PartialEq`, `PartialOrd`): the set of every value that has the field. Whether a
-//   value is in one is seen from the value alone: `p is Add`.
+// - One operator each, named for what a value in it is (`Addable`, `Subtractable`,
+//   `Multipliable`, `Dividable`, `Modular`, `Negatable`, `Equatable`, `Comparable`;
+//   Rust's traits `Add` … `PartialOrd`): the set of every value that has the field.
+//   Whether a value is in one is seen from the value alone: `p is Addable`.
 // - What holds of the operators of a whole set of values, under the name mathematics
 //   gives it (`AddMonoid`, `Ring`, `Field`, `TotalOrder`, …): a struct that says which
 //   values it is about (`has`), names the special ones (`zero`, `one`), lists some known
@@ -1390,40 +1391,44 @@ Operator: { left: _, right: _, value: _ };
 /// the field. As Rust's `Add`.
 ///
 /// ```
-/// 3 is Add
-/// "a" is Add
-/// double: { x: Add, value: x + x };
+/// 3 is Addable
+/// "a" is Addable
+/// double: { x: Addable, value: x + x };
 /// (double: { x: 4 }).value
 /// ```
-Add: Number | { add: Operator };
+Addable: Number | { add: Operator };
 /// Everything that has `sub`, so may be a side of `-`. As Rust's `Sub`.
-Sub: Number | { sub: Operator };
+Subtractable: Number | { sub: Operator };
 /// Everything that has `mul`, so may be a side of `*`. As Rust's `Mul`.
-Mul: Number | { mul: Operator };
+Multipliable: Number | { mul: Operator };
 /// Everything that has `div`, so may be a side of `/`. As Rust's `Div`.
-Div: Number | { div: Operator };
+Dividable: Number | { div: Operator };
 /// Everything that has `rem`, so may be a side of `%`. As Rust's `Rem`.
-Rem: Number | { rem: Operator };
+Modular: Number | { rem: Operator };
 /// Everything that has `neg`, so may stand after a minus sign: `-x`. As Rust's `Neg`. Its
 /// field is given one value, `of`, where the others are given `left` and `right`.
 ///
 /// ```
-/// 3 is Neg
+/// 3 is Negatable
 /// (3.neg: { of: 3 }).value
 /// ```
-Neg: Number | { neg: { of: _, value: _ } };
-/// Everything that has `eq`, so may be a side of `==` and `!=`. As Rust's `PartialEq`:
-/// the name promises nothing about the answers (a float that is not a number is not equal
-/// to itself). What is promised is an `Equivalence`.
+Negatable: Number | { neg: { of: _, value: _ } };
+/// Everything that has `eq`, so may be a side of `==` and `!=`: numbers, texts, Bools,
+/// ids, lists, and a struct that has `eq`, however it is worked out. Narrow a struct by it
+/// to say the struct is compared; `EqualByFields` is one way to say how. As Rust's
+/// `PartialEq`: the name promises nothing about the answers (a float that is not a number
+/// is not equal to itself). What is promised is an `Equivalence`.
 ///
 /// ```
-/// "a" is PartialEq
-/// ({ x: 1 }) is PartialEq
+/// "a" is Equatable
+/// ({ x: 1 }) is Equatable
+/// P: EqualByFields: { x: Int32 };
+/// (P: { x: 1 }) is Equatable
 /// ```
-PartialEq: Number | Str | Bool | Id | List | { eq: Operator };
+Equatable: Number | Str | Bool | Id | List | { eq: Operator };
 /// Everything that has `cmp`, so may be a side of `<`, `<=`, `>` and `>=`. As Rust's
 /// `PartialOrd`: `cmp` may answer `Unordered`. Where it never does is a `TotalOrder`.
-PartialOrd: Number | Str | Bool | List | { cmp: Operator };
+Comparable: Number | Str | Bool | List | { cmp: Operator };
 
 // The laws, by name. `law` is given a law's name, the structure it is asked about
 // (`over`) and three of its values, and its `value` is whether the law holds of those
@@ -1711,8 +1716,8 @@ holds: { of: _,
 // The structures of the prelude's own sets. A float is in none: its `+` does not group
 // freely (`(0.1 + 0.2) + 0.3` is not `0.1 + (0.2 + 0.3)`), and the float that is not a
 // number is not equal to itself, so floats are not even an `Equivalence`. They have the
-// operators (`Add` … `PartialOrd`) and no laws. A sized set (`Int32`) is in none either:
-// arithmetic is exact, so the sum of two `Int32`s may be outside `Int32`.
+// operators (`Addable` … `Comparable`) and no laws. A sized set (`Int32`) is in none
+// either: arithmetic is exact, so the sum of two `Int32`s may be outside `Int32`.
 /// The exact numbers: an `OrderedField`, and a `EuclideanDomain` by `%`.
 ///
 /// ```
@@ -1868,25 +1873,18 @@ data: { of: {},
     value: [[k, w] for (k: in names): w in of],
 };
 
-// An `eq` whose answer is a Bool, and nothing about how it is worked out: the set to narrow
-// by where `==` is wanted.
-/// A struct that has `eq`, so may be a side of `==` and `!=`, however `eq` works. Narrow by
-/// it to say a struct is compared; `EqualByFields` is one way to say how.
-///
-/// ```
-/// P: EqualByFields: { x: Int32 };
-/// (P: { x: 1 }) is Equatable
-/// ```
-Equatable: { eq: { left: _, right: _, value: Bool } };
-
-// `eq` that compares the data fields one by one, in the order a `for` walks them.
+// `eq` that compares the data fields one by one, in the order a `for` walks them. A struct
+// narrowed by it is in `Equatable`'s last part. It does not narrow all of `Equatable`: a
+// list is a struct too (`Cons`, `Empty`), and `Equatable: { … }` would keep the lists that
+// have this `eq` beside the structs.
 /// `==` that compares a struct's data fields one by one, in the order a `for` walks them.
 ///
 /// ```
 /// P: EqualByFields: { x: Int32, y: Int32 };
 /// (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 })
+/// (P: { x: 1, y: 2 }) is Equatable
 /// ```
-EqualByFields: Equatable: {
+EqualByFields: {
     eq: { left: _, right: _, value: match [left, right] {
         [a: {}, b: {}] => (data: { of: a }).value == (data: { of: b }).value,
         _                => never,
@@ -1923,12 +1921,12 @@ OrderedByFields: EqualByFields: {
 /// nearest of `names`; reading one is an error, as for any field that is not there.
 ///
 /// ```
-/// Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+/// Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
 /// p: Point: { x: 1, y: 2 };
 /// p.y
 /// ({ x: 1, y: 2, z: 3 }) is Point
 /// ```
-Only: { of: {}, names: [n for n: _ in of],
+Closed: { of: {}, names: [n for n: _ in of],
     value: of: { k: match k { in names => _, _ => never } for k in Str },
 };
 
