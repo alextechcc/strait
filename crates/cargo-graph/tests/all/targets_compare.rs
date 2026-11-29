@@ -759,6 +759,33 @@ fn positions_against_their_target() {
     );
 }
 
+/// Parts of a list given by Rust at positions chosen while running, and a whole quotient
+/// (`targets/slices.rs`).
+const SLICES_FORMS: &str = r#"
+Part:   { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] };
+Groups: { xs: [Int32; _], whole: (xs.len - xs.len % 3) / 3 };
+export Part;
+export Groups;
+"#;
+const SLICES: f64 = 1.00;
+
+#[test]
+fn slices_against_their_target() {
+    check_with(
+        "slices",
+        &expand(SLICES_FORMS, None),
+        SLICES,
+        &[
+            // a part of a list as it is given, lent: no cell, no copy but `to_outputs`'
+            "pub fn p(&self) -> &[i32] {",
+            ".min(self.inputs.xs.len() as i64)",
+            "p: self.p().to_vec().into(),",
+            // a whole quotient is integer division
+            "/ 3",
+        ],
+    );
+}
+
 // ---------------------------------------------------------------- programs on events
 
 /// The program a target of a program on events is written for (its `PROGRAM`).

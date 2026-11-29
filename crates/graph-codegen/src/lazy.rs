@@ -269,6 +269,9 @@ impl<'c> Gen<'c> {
         let mut celled: BTreeSet<TermId> = BTreeSet::new();
         // (round 5) the steps that are one of some known texts, lent as `&'static str`
         let mut static_steps: BTreeSet<TermId> = BTreeSet::new();
+        // the outputs that are a part of an input as it is given (`xs[a..b]`), read by no other
+        // step: lent as a slice of the input at each read (no cell, nothing copied)
+        let mut lent_parts: BTreeSet<TermId> = BTreeSet::new();
         // a step one other step reads, and nothing else: a local of that step's own work
         let readers = |t: &TermId| -> Vec<TermId> { p.order.iter().copied().filter(|x| p.reads_slots[x].contains(t)).collect() };
         // a step that only reads (a field of an input, an input at another type): no step,
@@ -478,6 +481,29 @@ impl<'c> Gen<'c> {
                 continue;
             }
             let vis = if public.contains_key(&t) { quote!(pub) } else { quote!() };
+            if public.contains_key(&t) && readers(&t).is_empty() {
+                if let Some((el, part, ends)) = self.part_of_given(t, &ge.ports, &cx)? {
+                    let part = use_locals(part, &local_copy);
+                    lent_parts.insert(t);
+                    let el = self.ty(&el);
+                    // (the steps the ends are worked out in, named for what they are)
+                    let mut code = quote!(#(#lets)* #part);
+                    for (end, name) in ends.iter().zip(["start", "end"]) {
+                        if let Some(n) = end.and_then(|e| self.names.slot_names.get(&e)).map(|n| n.to_string()) {
+                            if n.starts_with('s') && n[1..].chars().all(|c| c.is_ascii_digit()) {
+                                code = crate::rename_ident(code, &n, Some(&format_ident!("{}", name)));
+                            }
+                        }
+                    }
+                    methods.push(quote! {
+                        #[doc = " A part of a list as it is given, lent (each end cut at the list's end)."]
+                        pub fn #slot(&self) -> &[#el] {
+                            #code
+                        }
+                    });
+                    continue;
+                }
+            }
             // one of some known texts, chosen in a few operations: the text itself, a `&'static
             // str` lent at each read (nothing made, no cell)
             if tr == Repr::Str && self.is_static_text(t) && constant_time(self, t, &p) {
@@ -605,6 +631,11 @@ impl<'c> Gen<'c> {
                         } else {
                             quote!(pub fn #g(&self) -> &#ty { &self.inputs.#x })
                         });
+                        continue;
+                    }
+                    if lent_parts.contains(&root) {
+                        out_fields.push(quote!(pub #g: #ty));
+                        out_inits.push(quote!(#g: self.#g().to_vec().into()));
                         continue;
                     }
                     if let Some(nt) = &out_nt[o] {
@@ -1065,6 +1096,37 @@ impl<'c> Gen<'c> {
 
 impl<'c> Gen<'c> {
     /// The input a value is, as it is given (seen at the same Rust type), if it is one.
+    /// A step that is a part of a list input as it is given (`xs[a..b]`, the evaluator's part at
+    /// positions chosen as the program runs): the members' repr and the slice of the input,
+    /// `&xs.as_slice()[a..b]`.
+    fn part_of_given(&mut self, t: TermId, ports: &[Port], cx: &Ctx) -> G<Option<(Repr, TokenStream, [Option<TermId>; 2])>> {
+        let mut x = t;
+        while let Term::Cast(y) = self.cx.terms[x as usize] {
+            x = y;
+        }
+        let Term::Prim(Op::List(graph_compiler::value::ListOp::Slice), args) = self.cx.terms[x as usize].clone() else { return Ok(None) };
+        let mut base = args[0];
+        while let Term::Cast(y) = self.cx.terms[base as usize] {
+            base = y;
+        }
+        let Term::Port(i) = self.cx.terms[base as usize] else { return Ok(None) };
+        let Some(port) = ports.get(i) else { return Ok(None) };
+        let Ok(pr) = self.cx.repr_of(&port.ty, port.span) else { return Ok(None) };
+        if !self.default_list_repr(&pr) || self.port_nt.contains_key(&i) {
+            return Ok(None);
+        }
+        let Some(el) = self.list_elem_repr(&pr) else { return Ok(None) };
+        let x = Ident::new(&port.name, port.span);
+        let (f, z) = (self.expr(args[1], cx, false)?, self.expr(args[2], cx, false)?);
+        // the ends' steps: the start, and the end before it is cut at the start (`start.max(end)`)
+        let end = match &self.cx.terms[args[2] as usize] {
+            Term::Select(_, a, b) if *a == args[1] => Some(*b),
+            Term::Select(_, a, b) if *b == args[1] => Some(*a),
+            _ => Some(args[2]),
+        };
+        Ok(Some((el, quote!(&self.inputs.#x.as_slice()[#f as usize..#z as usize]), [Some(args[1]), end])))
+    }
+
     fn input_as_given(&mut self, t: TermId, ports: &[Port]) -> Option<usize> {
         let want = self.repr(t).ok()?;
         let mut x = t;
