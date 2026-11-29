@@ -9,6 +9,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn a_long_sum_of_one_name() {
+        let _alone = crate::support::alone();
         // `lin` of each prefix of `a + a + … + a` is worked out once (it was recomputed at every
         // level of every question asked: 7.8 s for 300 terms in a release build)
         let src = format!("s: {{ a: Int32, out: {} }};", vec!["a"; 300].join(" + "));
@@ -22,6 +23,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn work_without_end_stops_with_e_too_big() {
+        let _alone = crate::support::alone();
         // twice the work for each step down: the budget (`eval::Budget`) stops it, with an error
         // that says where, instead of running and growing until the machine has no memory left.
         // (Each step makes a list twice as long as the one before: a struct given the same
@@ -38,6 +40,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn reading_every_member_of_a_long_list_by_position() {
+        let _alone = crate::support::alone();
         // `xs[i]` and `xs[a..b]` of a list kept as members read it where it is (they walked
         // `rest` one step at a time, so reading every member was as many steps as the list is
         // long, squared)

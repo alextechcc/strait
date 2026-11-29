@@ -4867,3 +4867,34 @@ the laws, sets of numbers), Patterns ("Sets of numbers have one form"), Waiting 
 question (the item removed), Not built yet (two items). Tests: graph-compiler
 `s03_either_and_both` (rewritten), `library_tests::number_sets` (the prelude against
 `NumSet::meet`/`join` on spans and classes), the frozen names.
+
+## 2026-11-28 — The slow tier's `lengths_are_a_vector_space…` failing after `types-2` (branch `units-fix`)
+
+The test failed with `E-TOO-BIG … more than 2500 MB of memory` in the full slow tier
+(`--ignored slow:: --test-threads=2`), never alone. Measured (peak of the test process, each
+test alone): `lengths_are_a_vector_space_over_the_exact_numbers` 1289 MB before `types-2` and
+after it (no new law is asked of it: `MeetSemilattice`'s and `JoinSemilattice`'s laws are
+only in the families that state them); `s10 … list_and_a_struct_with_first_only_does_not_crash`
+2017 MB before, 2369 MB after 8ec37a8; `speed … work_without_end_stops_with_e_too_big` grows
+to the budget, 2588 MB, by design.
+
+- **The cause.** The evaluator's memory budget reads the memory of the whole process
+  (`/proc/self/statm`), and libtest runs two slow tests at once in one process. Run beside
+  either of the other two, `lengths` stops for their memory (reproduced: `lengths` with
+  `list_and_a_struct…` fails, with `work_without_end…` fails). Before `types-2` it passed by
+  how the tests happened to overlap; 8ec37a8 made the `L: { len: 0 } | { first: _, rest: L,
+  len: rest.len + 1 }` case of `list_and_a_struct…` (which goes 200 000 levels deep before
+  `E-DEPTH`) take 2.43 GB instead of 2.07 GB, so it no longer did.
+- **Why the deep case grew.** Its stack: each level holds the frames of `eval_inner`,
+  `get_field_of`, `field_statements`, …; `eval_inner`'s frame went from 2520 to 4248 bytes
+  once `|` became `either_of` (its call kept more of the operator's work in the frame), and
+  `meet_inner`'s from 1752 to 2392 with the inlined sets-that-stand-for-a-set work.
+- **Fix (the cost):** the operator's work after both sides are known is `eval.rs`'
+  `binary_op` (`#[inline(never)]`), out of `eval_inner`; `meet_inner`'s new blocks are
+  `meet_scalars_with_own_set` and `meet_own_sets` (`sets.rs`), out of line; `setkinds.rs`'s
+  `own_answer`, `fits_has`, `number_form`, `union_view`, `union_own_field` are never inlined.
+  Frames now: `eval_inner` 2600, `meet_inner` 1768; the deep case 2.10 GB again.
+- **Fix (the tests):** the slow tests of `sections` take `support::alone()` (a lock), so they
+  run one at a time and each one's budget sees only its own memory. Measuring an
+  evaluation's own memory (a counting allocator per thread) would let them overlap, but two
+  evaluations each under the budget could then pass the 3 GB scope together; not done.

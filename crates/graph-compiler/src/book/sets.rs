@@ -487,6 +487,69 @@ impl Ev {
 
     // ------------------------------------------------------------------ meet
 
+    /// A struct that stands for a set (writes `has`, `setkinds.rs`) met with what is not a
+    /// struct: the values its `has` lets in, in the canonical form when it is a set of numbers
+    /// the prelude writes (`Within`, `Congruent`); `None` for every other pair. (Out of
+    /// `meet_inner`, whose frame is on the stack once for every level of work that goes deep.)
+    #[inline(never)]
+    fn meet_scalars_with_own_set(&mut self, a: &V, b: &V, span: Span) -> R<Option<V>> {
+        use V::*;
+        for (x, y) in [(a, b), (b, a)] {
+            if !super::setkinds::stands_for_a_set(y) {
+                continue;
+            }
+            match x {
+                Val(_) | Union(_) | Inter(_) => {}
+                _ if super::setkinds::scalar_set(x) => {
+                    if let Some(ns) = self.number_form(y, span)? {
+                        return self.meet(x.clone(), V::nums(ns), span).map(Some);
+                    }
+                    if let Res(..) = x {
+                        return Ok(Some(match self.fits_has(x, y, span)? {
+                            Fit::No => Never,
+                            Fit::Test(c) => guard(c, x.clone()),
+                            Fit::Yes | Fit::Partly => x.clone(),
+                        }));
+                    }
+                    return Ok(Some(V::inter(vec![x.clone(), y.clone()])));
+                }
+                _ => {}
+            }
+        }
+        Ok(None)
+    }
+
+    /// Two structs that say more than each other, met as sets where one stands for a set
+    /// (`setkinds.rs`): a type with a set made from it (narrowed or copied: `Congruent` given
+    /// a value of it) is that set, as it is; else a side that writes `both` decides for the
+    /// pairs its arms know; else two sets of numbers the prelude writes are what is in both,
+    /// in the canonical form. `None`: met field by field. (Out of `meet_inner`, whose frame
+    /// is on the stack once for every level of work that goes deep.)
+    #[inline(never)]
+    fn meet_own_sets(&mut self, a: &Rc<StructV>, b: &Rc<StructV>, span: Span) -> R<Option<V>> {
+        use V::*;
+        let (va, vb) = (Struct(a.clone()), Struct(b.clone()));
+        for (x, y, vy) in [(a, b, &vb), (b, a, &va)] {
+            let (kx, ky) = (x.lit_keys(), y.lit_keys());
+            if super::setkinds::stands_for_a_set(&Struct(x.clone()))
+                && !kx.is_empty()
+                && kx.iter().all(|k| ky.contains(k))
+                && kx.len() < ky.len()
+            {
+                return Ok(Some(vy.clone()));
+            }
+        }
+        if let Some(r) = self.own_answer(&va, &vb, "both", span)? {
+            return Ok(Some(r));
+        }
+        if let (Some(x), Some(y)) = (self.number_form(&va, span)?, self.number_form(&vb, span)?) {
+            if let Some(m) = x.meet(&y) {
+                return Ok(Some(V::nums(m)));
+            }
+        }
+        Ok(None)
+    }
+
     /// `a: b`: what is in both (section 3).
     pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
         self.deep(span, |ev| ev.meet_inner(a, b, span))
@@ -503,29 +566,9 @@ impl Ev {
             }
         }
         // a struct that stands for a set (writes `has`, `setkinds.rs`) with what is not a
-        // struct: the values its `has` lets in, in the canonical form when it is a set of
-        // numbers the prelude writes (`Within`, `Congruent`)
-        for (x, y) in [(&a, &b), (&b, &a)] {
-            if !super::setkinds::stands_for_a_set(y) {
-                continue;
-            }
-            match x {
-                Val(_) | Union(_) | Inter(_) => {}
-                _ if super::setkinds::scalar_set(x) => {
-                    if let Some(ns) = self.number_form(y, span)? {
-                        return self.meet(x.clone(), V::nums(ns), span);
-                    }
-                    if let Res(..) = x {
-                        return Ok(match self.fits_has(x, y, span)? {
-                            Fit::No => Never,
-                            Fit::Test(c) => guard(c, x.clone()),
-                            Fit::Yes | Fit::Partly => x.clone(),
-                        });
-                    }
-                    return Ok(V::inter(vec![x.clone(), y.clone()]));
-                }
-                _ => {}
-            }
+        // struct
+        if let Some(r) = self.meet_scalars_with_own_set(&a, &b, span)? {
+            return Ok(r);
         }
         // a set that can be listed, with something else: as a set it is its members (what
         // is left is no longer made with `in`, and is not listed)
@@ -703,26 +746,8 @@ impl Ev {
                 // arms know (`setkinds.rs`); two sets of numbers the prelude writes that no
                 // `both` answers for are what is in both, in the canonical form; else field
                 // by field
-                let (va, vb) = (Struct(a.clone()), Struct(b.clone()));
-                // a type that stands for a set, with a set made from it (narrowed or copied:
-                // `Congruent` given a value of it): that set, as it is
-                for (x, y, vy) in [(&a, &b, &vb), (&b, &a, &va)] {
-                    let (kx, ky) = (x.lit_keys(), y.lit_keys());
-                    if super::setkinds::stands_for_a_set(&Struct(x.clone()))
-                        && !kx.is_empty()
-                        && kx.iter().all(|k| ky.contains(k))
-                        && kx.len() < ky.len()
-                    {
-                        return Ok(vy.clone());
-                    }
-                }
-                if let Some(r) = self.own_answer(&va, &vb, "both", span)? {
+                if let Some(r) = self.meet_own_sets(&a, &b, span)? {
                     return Ok(r);
-                }
-                if let (Some(x), Some(y)) = (self.number_form(&va, span)?, self.number_form(&vb, span)?) {
-                    if let Some(m) = x.meet(&y) {
-                        return Ok(V::nums(m));
-                    }
                 }
                 let inst = a.inst.get().or(b.inst.get());
                 let m = StructV::new(pieces, inst, &self.made);

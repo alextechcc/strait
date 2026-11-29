@@ -21,6 +21,16 @@ fn is_not_a_real_failure(e: &Error) -> bool {
     e.code == "E-UNSUPPORTED" || e.code == "E-SYNTAX"
 }
 
+/// Keeps the slow tests of a test binary to one at a time (each takes this first). The
+/// evaluator's memory budget (`GRAPH_MAX_MEMORY_MB`, `eval::Budget`) reads the memory of the
+/// whole process, and a slow test may grow towards it (work without end, a set that mentions
+/// itself): beside it, another slow test would stop with `E-TOO-BIG` for memory that is not
+/// its own, or not, by how the two happen to overlap.
+pub fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ALONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Compiles `src`, panicking with the error if it does not build.
 pub fn program(src: &str) -> BookProgram {
     source(src)
