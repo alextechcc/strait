@@ -10,7 +10,15 @@ lists the possible answers.
 
 ---
 
-## 1. Does a list or struct written with set names hold sets, or members of them?
+## 1. Does a list or struct written with set names hold sets, or members of them? (decided 2026-11-28: (a))
+
+**Decided (a)** (coordinator, under the designer's "take every recommended path": question
+127's recommendation takes (a)). A set name written as a member or a field's set means some
+member of that set, which since question 95 is the set itself until something narrows it; to
+hold a set as one value that is not narrowed further, write `==`: `[== Rational, == Float32,
+== Float64]`, `into: == Int32`, `longest_in: { set: == k }`. Not built yet: the evaluator
+keeping `== S` for a set `S` as one value (DESIGN_TYPES §7, `parse.graph`'s lexer needs it).
+
 
 The book uses the same notation for two different things.
 
