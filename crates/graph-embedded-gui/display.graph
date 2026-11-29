@@ -276,6 +276,6 @@ Screen: EventHandler: {
                 },
             },
         },
-        _ => None,
+        None => None,
     },
 };

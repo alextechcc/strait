@@ -889,6 +889,41 @@ pub(crate) fn watches(ev: &mut Ev, hears: &V) -> R<bool> {
     Ok(false)
 }
 
+/// What a thing hears, as the events its steps are about: each `Changed` it watches a value
+/// with (`Changed: { of: room.temp }`) is a `Changed` whose `of` and `new` are in that value's
+/// set, and whose `old` is too or is `None` (the first look), as the runtime makes them. A
+/// step's `Changed` is about the value as it was at that step, not as it is now, so it is not
+/// the `Changed` written, whose `of` is the value now.
+pub(crate) fn heard_kinds(ev: &mut Ev, hears: &V) -> R<V> {
+    let (Some(changed), Some(&i)) = (library_kind(ev, "Changed"), ev.lib_by_name.get("Changed")) else { return Ok(hears.clone()) };
+    let mut out = Vec::new();
+    for alt in alternatives(ev, hears)? {
+        let watched = match &alt {
+            V::Struct(a) if a.has("of") && a.has("id") => {
+                matches!(one_field(ev, &alt, "id").and_then(|x| ev.need(x, sp())), Ok(V::Val(t)) if super::ops::same_value(&t, &changed))
+            }
+            _ => false,
+        };
+        if !watched {
+            out.push(alt);
+            continue;
+        }
+        // (the value watched, whatever is being worked out when it is asked, as for `hearing`:
+        // asked inside a copy of the thing one step ago, while a walk is built, it is not yet
+        // the value)
+        let ctx = ev.save();
+        let of = one_field(ev, &alt, "of").and_then(|x| ev.need(x, sp()));
+        ev.restore(ctx);
+        let of = of?;
+        let set = super::forc::set_of_member(&of);
+        let none = ev.none_value();
+        let given = struct_of(ev, vec![("of".into(), set.clone()), ("old".into(), V::union(vec![set.clone(), none])), ("new".into(), set)]);
+        let kind = ev.name_value(i)?;
+        out.push(ev.meet(kind, given, sp())?);
+    }
+    Ok(V::union(out))
+}
+
 /// The id of a kind of event the library writes (`Changed: { id, … }`).
 fn library_kind(ev: &mut Ev, name: &str) -> Option<Value> {
     let &i = ev.lib_by_name.get(name)?;
