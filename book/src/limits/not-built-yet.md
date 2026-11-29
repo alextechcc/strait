@@ -2,9 +2,9 @@
 
 What is decided and not built yet.
 
-What a program exports by its own `export` line and that needs one of these does not build:
-the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
-is left out of the Rust items.
+What a program says Rust sees (`name.build.visible: true;`) and that needs one of these does
+not build: the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)).
+What Rust does not see is left out of the Rust items.
 
 - **The `App` of a program on events, on the new pieces** ([In Rust](../state/in-rust.md)):
   `graph!` and its hand-written targets (`crates/graph-codegen/tests/targets/events/`) are
@@ -93,7 +93,7 @@ is left out of the Rust items.
   ([Doc comments](../getting-started/doc-comments.md)). Running each as a cell of a
   notebook that includes its file, so that an example that no longer builds is caught, is
   future work.
-- **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
+- **A store from another crate for a set of this program** (`Node.build.rust: "graph_html::Node";`):
   Rust's rules on implementing traits stand in the way (open question 39).
 - **Two Rust items of one name**: a struct Rust runs that an included file defines and the
   program defines again (hiding it, [Where a name is looked for](../names/where-a-name-is-looked-for.md)) would need a Rust module for the included
@@ -153,7 +153,7 @@ is left out of the Rust items.
   with `T` a Rust type is built (a `Map<String, T>`).
 - **Lists with no end** ([Lists](../data/lists.md#lists-with-no-end)): `zip` of one with a list
   that ends (the library's `zip` reads `len`; written on `first` and `rest` it would stop at
-  the shorter); a struct that combines with itself describing one; an exported one as a Rust
+  the shorter); a struct that combines with itself describing one; one Rust sees, as a Rust
   iterator. A part whose length arrives (`squares[..k]`) is worked out only for a `for` that
   keeps every member, over a range.
 - **Walking a set of whole numbers in several runs that is too long to lay out**

@@ -3921,7 +3921,20 @@ the decision as it was first made; read "lists every input it needs" as "may lis
    (question 80): a field that holds a struct is kept whole and lent, `fn p(self) -> &'a Pair`,
    whatever its fields are.
 
-## 79. How a struct says it is exported: `export App: { … };` (decided 2026-11-24, built), and data the postlude reads in place of the keyword (proposed 2026-11-25, queued)
+## 79. How a struct says it is exported: `export App: { … };` (decided 2026-11-24, built), and data the postlude reads in place of the keyword (decided 2026-11-27/28; built 2026-11-28, branch `build-settings`: `export` is gone)
+
+**Built (branch `build-settings`, 2026-11-28).** `export` is gone: the parser refuses it with
+what to write and a fix. What Rust sees is `x.build.visible: true;` (or `build: { visible:
+true }` in the definition's braces); the Rust type that keeps a set's values is
+`X.build.rust: "rust::Path";` (the prelude: `Int32.build.rust: "i32";`, `F64.build.rust:
+"f64";`, `List.build.rust: "graph_std::VecList<_>";`); `memoize` is `Memoized | Recomputed |
+LRU: { capacity }`; `parallel` is `Parallel | Sequential` (question 116). The postlude reads
+each (`postlude.visible`, `postlude.rust`, `postlude.keeping`, `postlude.parallel`), given a
+definition's settings (`settings.rs`). A path at the top of a file through `build` is said
+about the name, never its values (question 117 (a) for every name: see there), so a file may
+say what Rust sees of a name of a file it includes, and `graph!`, `cargo graph lint` and
+`cargo graph run` read the same settings. Every program, test, example, notebook and page of
+the repository says `build`. IMPLEMENTATION_LOG, "`export` goes: `build` settings".
 
 **What it is.** A struct written only to be exported is written twice: once to define it and
 once to export it.
@@ -5759,7 +5772,13 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
 `sqrt`, π, e, `sin`, `C64`, `Interval`, `F64Interval`, `Decimal`'s Rust form
 (`rust_decimal`), the `Places` Rust form (an integer of hundredths), `Float64` from Rust (7).
 
-## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28)
+## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28; the floats built)
+
+**Built (branch `build-settings`).** The evaluator keeps a value of a library set as one of
+Rust's floats where that set's `build.rust` names it (`F64.build.rust: "f64";`), the
+setting that replaced `export F64 = f64;`; `floats_agree_with_rust` checks them. The sized
+integers are exact numbers in the evaluator (already cheap); using `i32` for an `Int32` there
+is allowed and not built.
 
 **Decided (the designer):** "the evaluator can use rust types which perfectly match any of the primitives, like, f32, f64, i32, any of the primitives are fair game if they reflect the same set." Wider than option (b): any Rust primitive whose set and operations match the written definition exactly; agreement tests check them. Recorded in CLAUDE.md.
 
@@ -5955,7 +5974,14 @@ name, a file given by that name), and `graph!` lists its files itself. A tuning 
 narrows more than a setting (`postlude.properties`) is warned about, `W-TUNING-MEANING`.
 IMPLEMENTATION_LOG, "A program's tuning file".
 
-## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize)
+## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize; decided (a) 2026-11-28; the setting built, the table not)
+
+**Decided (a), the recommendation (designer, 2026-11-28).** Built on branch `build-settings`,
+with the rename pass's names: `Memoized` (per value), `Recomputed`, `LRU: { capacity: Int: > 0
+}` and `Memoization` (their union) in the postlude part. A struct Rust runs is one value, so
+`postlude.keeping` reads `LRU` as unsaid and chooses. The table itself (answers of a
+definition kept across many givens, `fib: { n, value: … }`) is not built in the generator:
+TODO.md, "`build` settings: left".
 
 **What it is.** Two kinds of keeping: one value's fields kept once worked out (what the
 generated `OnceCell`s do), and answers kept across many values of one definition keyed by
@@ -5977,7 +6003,14 @@ table, `MemoTable`.
 **Recommendation: (a)**, `capacity` and `Int: > 0` (no new `PositiveInt`). Built: `Memoize`
 and `Recompute` for structs Rust runs; `LRU` needs a table the generator does not make yet.
 
-## 115. A struct's `build` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `build` (first `optim`) is the designer's, the same day)
+## 115. A struct's `build` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `build` (first `optim`) is the designer's, the same day; decided (a) 2026-11-28)
+
+**Decided (a), the recommendation (designer, 2026-11-28).** A `build` written in a struct's
+braces is a field like any other (walks, `Only` meet it); the Rust outputs leave it out
+(built). Since branch `build-settings`, a setting said by a path (`App.build.memoize:
+Memoized;`) is not a field at all: it is said about the name (question 117), so most programs
+never meet `build` in a walk. Not built: `data` and `repr` leaving out the postlude's
+`properties`, and the error for a `build` that is not a struct of known settings.
 
 **What it is.** Every implementation setting is a field of one struct, a struct's `build`
 (the designer: "maybe they're all in a 'optim' substruct so they're easier to sequester in
@@ -6005,7 +6038,19 @@ data field called `build` (one name taken, not one per setting). Built: out of t
 outputs. Not built: `data`/`repr`, and the error (today a `memoize` that is not a `Keeping`
 is taken as unsaid).
 
-## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6)
+## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6; decided (a) with (i) 2026-11-28; built for walks)
+
+**Decided (a) with (i), the recommendation (designer, 2026-11-28).** Built on branch
+`build-settings` for the first clear case, a walk (`[f(x) for x in xs]`) whose work for each
+member is more than a few operations: `build.parallel: Parallel | Sequential` (`Parallelism`),
+read by `postlude.parallel`, which gives a choice per kind of walk (`few`: always
+`Sequential`; `more`: the struct's own, else `Sequential`, since the pass is not told how long
+a list that arrives is). The generator writes `par_iter().map(…).collect()` through
+`graph_std::rayon` (graph-std's feature `parallel`, named by `graph_std::ParallelFeature`), the
+target first (`crates/graph-codegen/tests/targets/parallel.rs`), and a test checks the
+parallel and sequential builds agree with the evaluator. Not built: the size threshold
+(`passes: { parallel: { at_least } }`), parallel filters and reduces (a float reduce and
+`W-FLOAT-ORDER`), independent fields as `rayon::join`.
 
 **What it is.** The language has no order, so fields that do not read each other, and the
 members of a walk, may be worked out at once. A pass can find them and give an execution
@@ -6033,7 +6078,21 @@ warn, `W-FLOAT-ORDER`); (ii) always allow it.
 sequential form stays the meaning that every build agrees with, but where a struct accepts
 otherwise.
 
-## 117. `build` on a set that is not a struct (raised 2026-11-27 with `export` going into `build`)
+## 117. `build` on a set that is not a struct (raised 2026-11-27 with `export` going into `build`; decided (a) 2026-11-28; built for every name)
+
+**Decided (a), the recommendation (designer, 2026-11-28); built on branch `build-settings`,
+for every name.** A path at the top of a file through a field the postlude names
+(`X.build.…: v`) is said about the name `X`, in the file's table of settings, and narrows
+nothing: not only for a set that is not a struct, but for a struct too. Choice taken while
+building (the one most consistent with the decided questions): narrowing a struct by such a
+path (as the first build of `top-conditions` did for `App.build.memoize`) gave every value of
+a visible type a `build` field (in walks, `repr`, comparisons), made a struct made from a
+visible one visible too (`try_scale: scale: { … }`, `scale` visible), and changed how an input
+of such a type was lowered, while the path form then read one way for structs and another for
+other sets. Said about the name, one spelling reads the same for a struct, a set of numbers or
+lists, a name of the library, and a name of an included file. A `build` in a struct's own
+braces is still a field of it (question 115). The table is read by the lowering
+(`settings.rs`), not as a name `build` of the file.
 
 **What it is.** With `export` gone, the Rust type that keeps a set's values is a `build`
 setting (`build.store`). A struct has fields, so `App.build.store: …` narrows it. A set of

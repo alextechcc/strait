@@ -43,4 +43,4 @@ profile_card: {
     },
 };
 
-export profile_card;
+profile_card.build.visible: true;

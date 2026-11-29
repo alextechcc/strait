@@ -5,13 +5,15 @@
 //! OnFocus: { id, target: Str };
 //! OnKey:   { id, target: Str, key: Str };
 //! Ev: OnClick | OnFocus | OnKey;
-//! export word: { e: Ev, value: match e {
+//! word: { e: Ev, value: match e {
 //!     OnClick  => "click",
 //!     k: OnKey => f"key {k.key}",
 //!     _        => "other",
 //! } };
-//! export Ev;
-//! export aim: { c: OnClick, target: c.target };
+//! word.build.visible: true;
+//! Ev.build.visible: true;
+//! aim: { c: OnClick, target: c.target };
+//! aim.build.visible: true;
 //! ```
 //!
 //! `{ id }` is `{ id: id }`: the field `id` is one value for every `OnClick` (a kind), so it

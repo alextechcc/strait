@@ -13,7 +13,7 @@ mod unique {
         Fresh:   { xs: [Int32; _], fresh: xs.is_unique };
         Pairs:   { ps: [[Int32, Int32]; _], fresh: ps.is_unique };
         Three:   { a: Int32, b: Int32, c: Int32, fresh: [a, b, c].is_unique };
-        export Users; export Tags; export Samples; export Fresh; export Pairs; export Three;
+        Users.build.visible: true; Tags.build.visible: true; Samples.build.visible: true; Fresh.build.visible: true; Pairs.build.visible: true; Three.build.visible: true;
     }
 }
 use unique::*;

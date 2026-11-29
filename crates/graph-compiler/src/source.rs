@@ -107,7 +107,7 @@ impl<'a> Source<'a> {
         };
         let program = self.parse()?;
         // the program may name Rust items with `extern` (registered, since no Rust is loaded
-        // here: section 13, "Rust is the edge"), and its `export` lines are checked as
+        // here: section 13, "Rust is the edge"), and its settings (what Rust sees) are checked as
         // `graph!` checks them
         let mut bp = crate::book::externs::compile_with_externs(
             program,

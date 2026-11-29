@@ -228,11 +228,14 @@ const LIB_SETS: &[&str] = &[
 
 impl<'a> Model<'a> {
     fn new(program: &'a ast::Program, lib: &'a ast::Program) -> Model<'a> {
-        // the program's own statements: the root's, or, for a root that only includes a file,
-        // that file's; the files they include are read as the library is
+        // the program's own statements: the root's, or, for a root that only includes a file
+        // (and says settings of its names, `initial_current.build.visible: true;`), that
+        // file's; the files they include are read as the library is
         let mut order = Vec::new();
         let mut lib_order = Vec::new();
-        let own_root = program.items.iter().any(|i| matches!(i, ast::Item::Statement(_)));
+        let settings = graph_compiler::book::library::library_properties();
+        let says_setting = |s: &ast::Statement| s.condition_path().is_some_and(|(_, f)| settings.contains(&f[0].name));
+        let own_root = program.items.iter().any(|i| matches!(i, ast::Item::Statement(s) if !says_setting(s)));
         for it in &program.items {
             match it {
                 ast::Item::Statement(s) => order.push(s),

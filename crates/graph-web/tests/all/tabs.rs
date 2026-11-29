@@ -160,10 +160,10 @@ fn the_tab_named_tuning_graph_is_the_programs_tuning_file() {
         { "id": "c", "code": "(App: { n: 4 }).double" },
     ]);
     let tabs = json!([
-        { "name": "tuning.graph", "cells": [{ "id": "t1", "code": "App.build.memoize: Recompute;" }] },
+        { "name": "tuning.graph", "cells": [{ "id": "t1", "code": "App.build.memoize: Recomputed;" }] },
     ]);
     let r = notebook(&app, &mut sid, cells.clone(), tabs);
-    assert_eq!(out(&r, "b"), "Recompute", "{r}");
+    assert_eq!(out(&r, "b"), "Recomputed", "{r}");
     assert_eq!(out(&r, "c"), "8", "{r}");
     // with no such tab, `App` writes no `build`
     let r = notebook(&app, &mut sid, cells, json!([]));

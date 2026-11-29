@@ -29,7 +29,7 @@ pub struct Unused {
     pub own: Vec<(Rc<Lit>, proc_macro2::Span)>,
     /// Their keys.
     pub own_keys: FastSet<usize>,
-    /// The names the program exports (`export name;`): what Rust reads.
+    /// The names Rust sees (`build.visible: true`): what Rust reads.
     pub exported: HashSet<String>,
     /// Whether the program's own file exports anything. What is read is measured from the
     /// exports; a file that exports nothing is a set of names to be asked about (a notebook,
@@ -55,8 +55,8 @@ fn structs_in(v: &V, out: &mut Vec<Rc<StructV>>, depth: u32) {
 }
 
 impl Ev {
-    /// The program's `export` lines: what Rust reads.
-    pub fn note_exports(&mut self, exports: &[ast::Export]) {
+    /// The names Rust sees (`build.visible`): what Rust reads.
+    pub fn note_exports(&mut self, exports: &[super::settings::Visible]) {
         self.unused.exported.extend(exports.iter().map(|x| x.name.name.clone()));
         self.unused.has_exports = !self.unused.exported.is_empty();
     }

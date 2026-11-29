@@ -5,7 +5,7 @@
 //! Byte:    in 0..=255;
 //! level:   Int32: >= 0;
 //! Unit:    F64: >= 0.0: <= 1.0;
-//! export Percent; export Byte; export level; export Unit;
+//! Percent.build.visible: true; Byte.build.visible: true; level.build.visible: true; Unit.build.visible: true;
 //! ```
 //!
 //! A set narrower than the Rust type its members have is a type of its own (the designer,

@@ -32,7 +32,7 @@ Application tab's link says "no Rust yet"): the values the notebook shows are th
 evaluator's.
 
 **View Rust implementation** (`/api/rust_for?name=…`): the Rust `graph!` writes for one name
-as if the program exported it (the program with `export name;` added, through the same code
+as if the program exported it (the program with `name.build.visible: true;` added, through the same code
 generator as `cargo graph expand`): the items about it (its struct, its `impl`s, its
 `Inputs`/`Outputs`) and every item of the expansion they name, followed in turn; or the
 compiler's reason it has no Rust form. A crumb goes to the whole expansion with its items
@@ -246,9 +246,9 @@ what the program exports and how many inputs it has ("Thermostat · 3 inputs", "
 steps · step 11 · 4 inputs", "exports nothing · 1 input"), and whether its Rust does not
 build; **Application ↗** opens the tab (closed at first; the Panels menu opens it too).
 
-The tab is the program's exports (`flow` gives them, `exports`: each `export` line's name,
-the fields it lists and the inputs it reads), one section each, named as in the program (`export Thermostat:
-{ … };` is a section "Thermostat"). No export: the tab says how to make one (`export App:
+The tab is the program's exports (`flow` gives them, `exports`: each name Rust sees,
+the fields it lists and the inputs it reads), one section each, named as in the program (`Thermostat: { … };
+Thermostat.build.visible: true;` is a section "Thermostat"). No export: the tab says how to make one (`App.build.visible: true;` after `App:
 { n, total: … };`).
 
 - **Inputs:** exactly the export's inputs: its own fields nothing decides and the inputs of
@@ -311,7 +311,7 @@ output reads, the probes answered) comes back as `known`, which the server keeps
 the next job of the same program: an edit of a value costs about one compile (TodoMVC
 0.9 s, the page 0.6 s, the others under 0.1 s in a release build; the first question of a
 program 0.2 to 3 s). The runner's Rust (`runner_rust`) is worked out once for each
-program; it tries the names for an `export` line together, putting aside the one the
+program; it tries the names for a `build.visible` line together, putting aside the one the
 compiler names, and is given four times a job's time (TodoMVC 13 s). The same job makes the
 Rust panes' expansion (`panes`), from the same lowering (`graph_repl::repl::expand_text`
 keeps the expansions of a worker by text), and `/api/rust` answers from it, kept for the
@@ -354,12 +354,12 @@ from its Rust type (`Interface::interface()`). What `run` gives is what the Appl
 prints is its log ("what the run printed"), never taken for its answer. **reset inputs**
 (the notebook's header) puts every input back where it starts.
 
-**What it can name.** `use notebook::*;` brings what the cells `export` (book, "Rust"): the
+**What it can name.** `use notebook::*;` brings what the cells make visible (book, "Rust"): the
 Rust `graph!` writes for them, with `Interface` derived for the types a caller writes
 values of (every `…Inputs` and `…Outputs`, the enums and tags:
-`graph_codegen::interface`). A program that exports nothing gets an `export` line for each
+`graph_codegen::interface`). A program that exports nothing gets a `build.visible` line for each
 of its names that is a struct Rust runs; the cell's header says which ("exported for it:
-`export thermo;`"). Hovering the header says why a struct has no Rust form yet.
+`thermo.build.visible: true;`"). Hovering the header says why a struct has no Rust form yet.
 
 **The generated cell.** A notebook that has not written the cell has one generated from
 its program (`graph_repl::runner`): `run` takes one parameter for each input of the structs

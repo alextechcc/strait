@@ -31,6 +31,8 @@ mod list;
 pub mod exact;
 #[cfg(feature = "rational")]
 pub mod ratio;
+#[cfg(feature = "parallel")]
+pub mod parallel;
 mod pool;
 mod scalar;
 
@@ -52,6 +54,8 @@ pub mod text;
 pub use ratio::{Ratio, RationalFeature};
 #[cfg(feature = "bigrational")]
 pub use ratio::{BigInt, BigRational, BigRationalFeature};
+#[cfg(feature = "parallel")]
+pub use parallel::{rayon, ParallelFeature};
 
 pub use list::{ListIter, ListParts, ListStore, ListView, Slice, SliceView};
 pub use pool::PoolVec;

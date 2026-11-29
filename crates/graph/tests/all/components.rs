@@ -80,7 +80,7 @@ mod ticked {
             page:  (input: { type_: "checkbox", checked: done }).html,
             boxed: { ..checkbox, checked: done }.view.html,
         };
-        export tick;
+        tick.build.visible: true;
     }
 }
 

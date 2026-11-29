@@ -9,7 +9,7 @@ pub mod price {
         Tax: { net: Int32, rate: 20, label: f "{rate}%", tax: net * rate / 100 };
         Price: { n: Int32, t: Tax: { net: n }, gross: n + t.tax, double_rate: t.rate * 2,
                  shown: t.label, fixed: (Tax: { net: 50 }).tax };
-        export Price;
+        Price.build.visible: true;
     }
 }
 
@@ -19,8 +19,8 @@ pub mod two {
         Mid: { y: Int32, i: In: { x: y }, kk: i.k + 1, e: i.d + kk };
         Top: { z: Int32, m: Mid: { y: z }, w: m.e, kn: m.kk * 10, lbl: f "{m.kk}-{m.i.k}" };
         P: { v: Int32, out: v + 1 };
-        export Top;
-        export P;
+        Top.build.visible: true;
+        P.build.visible: true;
     }
 }
 

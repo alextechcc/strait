@@ -25,7 +25,7 @@ fn a_name_without_a_rust_form_is_named_with_why() {
 
 #[test]
 fn a_program_that_exports_is_shown_as_it_is() {
-    let src = "Point: { x: Int32, y: Int32 };\nexport Point;\n";
+    let src = "Point: { x: Int32, y: Int32 };\nPoint.build.visible: true;\n";
     let (whole, types, _) = rust_split(src, Files::Refused);
     assert!(!whole.contains("exports nothing"), "{whole}");
     assert!(types.contains("pub struct Point"), "{types}");

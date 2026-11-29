@@ -237,7 +237,7 @@ fn the_names_every_program_sees_are_frozen() {
         "nearest_above", "nearest_at", "nearest_size", "number_f64", "number_f32", "float_abs", "float_floor", "float_ceil", "float_round", "float_f64", "float_f32", "float_of", "power", "round", "shortest", "shortest_at",
         "shortest_digits", "reads_as", "reads_back_as", "valuation", "valuation_from", "whole_of", "Number",
         // the program and the postlude (`graphlang.graph`)
-        "Keeping", "Memoize", "Recompute", "main", "postlude",
+        "LRU", "Memoization", "Memoized", "Parallel", "Parallelism", "Recomputed", "Sequential", "main", "postlude",
         // the operators' syntax, which the parser's tables agree with
         "LeftAssociative", "NonAssociative", "RightAssociative", "operators",
     ];

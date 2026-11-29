@@ -11,7 +11,7 @@ pace: {
     taken:    Hours: { amount: F64 },
     speed:    distance / taken,
 };
-export pace;
+pace.build.visible: true;
 ```
 
 Exported to Rust ([Rust](../rust/README.md)), `pace` takes two `f64`s, `distance.amount` and

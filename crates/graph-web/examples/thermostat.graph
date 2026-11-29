@@ -24,7 +24,7 @@ level:   in 1..=5;  // how hard to work, 1 to 5
 //! An exported struct lists the fields Rust reads. Its inputs are what those fields read
 //! that nothing decides: here `celsius`, `mode` and `level`, without being listed.
 
-export Thermostat: {
+Thermostat: {
     fahrenheit: celsius * 1.8 + 32.0,
     on: match mode {
         Heat => celsius < 20.0,
@@ -33,6 +33,7 @@ export Thermostat: {
     },
     power: match on { true => level * 20, false => 0 },  // percent
 };
+Thermostat.build.visible: true;
 
 //! ## What it shows
 //!

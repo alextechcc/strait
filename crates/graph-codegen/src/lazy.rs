@@ -530,7 +530,7 @@ impl<'c> Gen<'c> {
             } else {
                 ge.keeping.more
             };
-            if copy && keep == graph_compiler::Keep::Recompute {
+            if copy && keep == graph_compiler::Keep::Recomputed {
                 methods.push(quote! {
                     #vis fn #slot(&self) -> #ty {
                         #(#lets)*
@@ -1460,7 +1460,7 @@ fn live_steps(
 /// is walked when compared whole, and a map is hashed when looked up in. A value that is not
 /// flat (a text, a list) made on the way (a member cloned, a list converted) is made, not
 /// read.
-fn constant_time(g: &mut Gen, t: TermId, p: &Plan) -> bool {
+pub(crate) fn constant_time(g: &mut Gen, t: TermId, p: &Plan) -> bool {
     let mut seen = BTreeSet::new();
     let mut stack = vec![t];
     while let Some(x) = stack.pop() {

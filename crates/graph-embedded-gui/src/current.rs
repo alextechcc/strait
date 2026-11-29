@@ -23,7 +23,7 @@ mod model {
     graph! {
         include "current-native.graph";
 
-        export initial_current;
+        initial_current.build.visible: true;
     }
 }
 
@@ -34,17 +34,17 @@ mod layout {
         include "display.graph";
         include "current-layout.graph";
 
-        export PixelBounds;
-        export TextLayout;
-        export viewport;
-        export background;
-        export card_bounds;
-        export card_radius;
-        export card_color;
-        export caption;
-        export readout;
-        export glyph_width;
-        export glyph_height;
+        PixelBounds.build.visible: true;
+        TextLayout.build.visible: true;
+        viewport.build.visible: true;
+        background.build.visible: true;
+        card_bounds.build.visible: true;
+        card_radius.build.visible: true;
+        card_color.build.visible: true;
+        caption.build.visible: true;
+        readout.build.visible: true;
+        glyph_width.build.visible: true;
+        glyph_height.build.visible: true;
 
         // The longest Int32 readout is the one for i32::MIN.
         max_readout: MonoText: {
@@ -52,13 +52,15 @@ mod layout {
             text: (current_label: { milliamps: -2147483648 }).text,
         };
         caption_item: MonoText: { ..caption, text: caption_text };
-        export painted_caption: (paint_list: { view: [caption_item] }).items[0].text;
+        painted_caption: (paint_list: { view: [caption_item] }).items[0].text;
+        painted_caption.build.visible: true;
         card_item: FillRoundedRect: {
             bounds: card_bounds, radius: card_radius, color: card_color,
         };
-        export readout_is_on_card:
+        readout_is_on_card:
             (opaque_cover: { clip: max_readout.bounds, shape: card_item }).covers and
             ((intersection: { a: max_readout.bounds, b: caption_item.bounds }).value is None);
+        readout_is_on_card.build.visible: true;
     }
 }
 

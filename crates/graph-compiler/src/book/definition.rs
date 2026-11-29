@@ -294,11 +294,6 @@ impl Finder {
         for it in items {
             match it {
                 ast::Item::Statement(st) => self.statement(st, true),
-                // `export name;` names a definition of the file
-                ast::Item::Export(e) if self.hit(&e.name) => self.found(Target::Use {
-                    name: e.name.clone(),
-                    up: 0,
-                }),
                 // an included file's statements carry the places of that file
                 _ => {}
             }

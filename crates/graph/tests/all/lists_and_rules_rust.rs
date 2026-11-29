@@ -7,7 +7,7 @@ use graph_std::VecList;
 mod appended {
     graph::graph! {
         app: { xs: [Int32; _], new: Int32, all: [0, ..xs, new], n: all.len };
-        export app;
+        app.build.visible: true;
     }
 }
 
@@ -24,7 +24,7 @@ fn members_added_at_the_end_of_a_list_from_rust() {
 mod last {
     graph::graph! {
         last: { xs: [Int32; _], out: match xs { [] => 0, [.._, l] => l + 1 } };
-        export last;
+        last.build.visible: true;
     }
 }
 
@@ -41,9 +41,9 @@ mod endless {
     graph::graph! {
         squares: [n * n for n in 0..];
         first5: squares[..5];
-        export first5;
+        first5.build.visible: true;
         pick: { k: Int32: >= 0: < 1000, one: squares[k], some: squares[..k], total: squares[..k].sum };
-        export pick;
+        pick.build.visible: true;
     }
 }
 
@@ -67,10 +67,10 @@ mod rules {
     graph::graph! {
         Prices: { k: Int32 for k in Str };
         inv: { prices: Prices, at: Str, found: match (get: { from: prices, at }).value { Missing => -1, v => v } };
-        export inv;
+        inv.build.visible: true;
         Deep: { k: (Int: > 5) | Deep for k in Str };
         bigger: Deep: { a: 6, b: 7 };
-        export bigger;
+        bigger.build.visible: true;
     }
 }
 

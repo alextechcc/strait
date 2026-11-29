@@ -8,9 +8,9 @@ mod order {
         t: { a: Str, b: Str, lt: a < b, le: a <= b };
         b: { x: Bool, y: Bool, lt: x < y, le: x <= y, lt_true: x < true };
         m: { s: Str, early: Bool: match s { < "m" => true, _ => false } };
-        export b;
-        export m;
-        export t;
+        b.build.visible: true;
+        m.build.visible: true;
+        t.build.visible: true;
     }
 }
 
@@ -49,8 +49,8 @@ mod cond {
     graph::graph! {
         s: { n: Int32, n * 2 < 100: true, out: n * 2 };
         two: { n: Int32, m: Int32, n < m: true, out: n + m };
-        export s;
-        export two;
+        s.build.visible: true;
+        two.build.visible: true;
     }
 }
 
@@ -78,8 +78,8 @@ mod lens {
     graph::graph! {
         s: { xs: [Int32; <= 2], out: UInt8: xs.len };
         m: { xs: [Int32: > 0; >= 1], n: xs.len };
-        export m;
-        export s;
+        m.build.visible: true;
+        s.build.visible: true;
     }
 }
 
@@ -107,9 +107,9 @@ mod filt {
         Item: { x: Int32, w: Int32 };
         a: { items: [Item; _], big: [i.x for i: .x > 2 in items] };
         b: { items: [Item; _], heavy: [i.x for i: { w: > 2 } in items] };
-        export a;
-        export b;
-        export Item;
+        a.build.visible: true;
+        b.build.visible: true;
+        Item.build.visible: true;
     }
 }
 
@@ -135,9 +135,9 @@ fn a_list_of_structs_is_filtered() {
 mod pooled {
     graph::graph! {
         Window: [UInt16; <= 8];
-        export Window = graph::graph_std::PoolVec<u16, 8>;
+        Window.build.rust: "graph::graph_std::PoolVec<u16, 8>"; Window.build.visible: true;
         w: { xs: Window, n: xs.len };
-        export w;
+        w.build.visible: true;
     }
 }
 
@@ -167,7 +167,7 @@ mod text_tests {
                 false => "other",
             },
         };
-        export file;
+        file.build.visible: true;
     }
 }
 

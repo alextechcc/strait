@@ -80,7 +80,7 @@ fn rust_is_the_edge() {
     );
     // a value of a set whose store is your own Rust type waits for that Rust too
     assert_eq!(r.line("Reading: { x: Int32, y: Int32 };"), "");
-    assert_eq!(r.line("export Reading = crate::Reading;"), "");
+    assert_eq!(r.line("Reading.build.rust: \"crate::Reading\"; Reading.build.visible: true;"), "");
     assert_eq!(r.line("level: Reading: { x: 0, y: 7 };"), "");
     assert_eq!(r.line("level.y"), "7");
     assert_eq!(
@@ -129,7 +129,7 @@ fn rust_shows_what_graph_writes() {
     assert_eq!(r.line("scale: { a: F64, double: a * 2.0 };"), "");
     // Rust sees only what is exported (section 12)
     assert!(r.line(":rust").contains("nothing is exported"));
-    assert_eq!(r.line("export scale;"), "");
+    assert_eq!(r.line("scale.build.visible: true;"), "");
     let code = r.line(":rust");
     assert!(code.contains("pub struct ScaleInputs"), "{code}");
     assert!(code.contains("pub a: f64"), "{code}");
@@ -345,12 +345,10 @@ fn completes_the_fields_still_to_give() {
     assert_eq!(cs, ["h"]);
     assert_eq!(r.complete("(Room: { ", 10).1, ["h", "w"]);
     assert_eq!(r.complete("k: Room: { ", 11).1, ["h", "w"]);
-    // a statement's own braces are not `Room`'s, also one exported where it is written
+    // a statement's own braces are not `Room`'s
     assert!(r.complete("Room: { ", 8).1.is_empty());
-    assert!(r.complete("export Room: { ", 15).1.is_empty());
-    assert_eq!(r.complete("export k: Room: { ", 18).1, ["h", "w"]);
-    // and a definition exported where it is written is a definition of the session
-    assert_eq!(r.line("export Box: { s: Int32, v: s * s };"), "");
+    // and a definition Rust sees is a definition of the session
+    assert_eq!(r.line("Box: { s: Int32, v: s * s }; Box.build.visible: true;"), "");
     assert_eq!(r.complete("(Box: { ", 8).1, ["s"]);
 }
 
@@ -433,7 +431,7 @@ fn a_set_taken_from_an_included_file_is_written_from_that_file() {
 #[test]
 fn sets_of_numbers_are_written_as_a_rust_programmer_would() {
     let code = graph_repl::repl::rust_of(
-        "Gap: Int: ((>= 1: <= 3) | (>= 7: <= 9));\nEven: Int: % 2 == 0;\ncheck: { d: Int32, gap: d is Gap, even: d is Even };\nexport check;",
+        "Gap: Int: ((>= 1: <= 3) | (>= 7: <= 9));\nEven: Int: % 2 == 0;\ncheck: { d: Int32, gap: d is Gap, even: d is Even };\ncheck.build.visible: true;",
     );
     let flat: String = code.split_whitespace().collect();
     assert!(flat.contains("matches!(self.inputs.d,1..=3|7..=9)"), "{code}");

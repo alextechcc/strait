@@ -523,7 +523,7 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
     let out_doc = docs(&[format!("What a {each} gives: each exported struct's outputs.")]);
     let mut run_doc = vec!["Each parameter is an input the notebook gives.".to_string()];
     if runs.is_empty() {
-        run_doc.push("No struct of the program has a Rust form to run yet (write `export name;` in a".into());
+        run_doc.push("No struct of the program has a Rust form to run yet (write `name.build.visible: true;` in a".into());
         run_doc.push("cell to see why). The inputs are given to the program's names all the same.".into());
     }
     let run_doc = docs(&run_doc);

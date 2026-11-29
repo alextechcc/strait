@@ -16,7 +16,7 @@
 //!
 //! `--tuning <file>`, with `lint`, `dot`, `expand`, `repl` or `run`, names the program's
 //! tuning file: the root reads it as more statements of the program (its `tuning.graph`:
-//! `include ["main.graph", "tuning.graph"] as main;`), so its `App.build.memoize: Memoize;`
+//! `include ["main.graph", "tuning.graph"] as main;`), so its `App.build.memoize: Memoized;`
 //! narrows the program's own `App`.
 //!
 //! A `.rs` file is searched for `graph! { … }`; a notebook (`.notebook`,

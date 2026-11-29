@@ -18,7 +18,8 @@ graph::graph! {
         },
     };
     port_text: Str;
-    export PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+    PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+    PortParser.build.visible: true;
 }
 
 #[test]

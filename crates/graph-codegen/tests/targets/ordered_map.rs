@@ -5,7 +5,7 @@
 //! items: [[Str, Int32]; _];  // a name and a price, in the order they were added
 //! item:  Str;
 //! menu:  OrderedMap: { pairs: items };
-//! export till: {
+//! till: {
 //!     names: menu.keys,
 //!     count: menu.values.len,
 //!     first: match menu.values { [v, .._] => v, [] => 0 },
@@ -14,6 +14,7 @@
 //!         found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
 //!     },
 //! };
+//! till.build.visible: true;
 //! ```
 //!
 //! The pairs are kept once, as Rust gives them: a `Vec` of `(key, value)`. `keys`, the

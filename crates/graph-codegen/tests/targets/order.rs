@@ -48,7 +48,7 @@ shape:  Circle | Square;
 prices: Prices: {};
 rush:   Bool;
 items:  [Item; <= 4];  // up to four lines
-export Order: {
+Order: {
     count: items.len,
     label: f"{code} x{count}",
     pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
@@ -66,6 +66,7 @@ export Order: {
     },
     slip: match note { None => f"#{number}", words: Str => f"#{number}: {words}" },
 };
+Order.build.visible: true;
 "##;
 
 /// `Item`: a line of the order. Its `qty: >= 1` is tested by the list that holds it

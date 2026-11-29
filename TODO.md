@@ -261,9 +261,9 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   or in a union), though `Changed` and `None` are all it can be (`tests/programs/events/alarm.graph`
   and `device.graph` fail lint so; `Repaint | Ping` with both arms passes). Written `_ => None`
   until the evaluator narrows `receive` to the `Changed` its `receive` names.
-- **`cargo graph run` and an included `export`**: `export initial_current;` in a file whose
-  `initial_current` comes from an included file is `E-EXPORT` under `run`, while `graph!` and
-  `lint` take it.
+- ~~**`cargo graph run` and an included `export`**~~ Gone with `export` (branch
+  `build-settings`): `initial_current.build.visible: true;` is a setting of the included
+  name, read the same way by `graph!`, `lint` and `run`.
 - **graph-embedded-gui on no_std**: the generated app writes `String`s (`format!`) for the
   readout's `Draw`; a bounded text (the longest `Int32` readout is 14 characters) would let the
   app itself build with no allocator (see "no_std and no allocator").
@@ -307,13 +307,34 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   in another file later, as plain graphlang, without touching the program's definitions; a
   profiler's output is the same kind of file.
 
-## `export` goes (decided 2026-11-27, OPEN_QUESTIONS 79; after `opt-passes` lands)
+## `build` settings (`export` gone; branch `build-settings`, 2026-11-28; OPEN_QUESTIONS 79, 114–118)
 
-- Remove the `export` keyword (parser, compiler, generator, book, examples, notebooks, tests).
-- Visibility to Rust, the store type and every implementation setting live under `build` on a
-  struct, read by the postlude in `graphlang.graph`; `trip.build.rust: Visible;` from anywhere.
-- A program on events exports nothing: `App`/`In`/`Out` come from its inputs and outside things.
-- Rename the design's `optim` to `build` wherever it was written.
+Built: `build.visible`, `build.rust`, `build.memoize` (`Memoized | Recomputed | LRU`),
+`build.parallel` (`Parallel | Sequential`) read by the postlude; `export` refused with a fix;
+a path through `build` said about the name (any name: struct, set, library, included file);
+the run/`graph!`/lint mismatch on an included name's `export` gone. Left:
+
+- **The `LRU` table** (question 114): answers of a definition worked out for many givens
+  (`fib: { n, value: … }`) kept in a table of `capacity`, in the generator (a hand-written
+  target first: a `fn` with a bounded map from its givens, `no_std`-refinable). Today `LRU`
+  is read as unsaid by `postlude.keeping`.
+- **The evaluator's `i32` for an `Int32`** (CLAUDE.md's exception; question 118): allowed,
+  not built; the exact numbers are cheap. Floats already are Rust's (`F64.build.rust`).
+- **`parallel`, further** (question 116): the size threshold (`passes: { parallel: {
+  at_least } }`, a run-time `len` test or rayon's `with_min_len`); filters and reduces (`sum`
+  of whole numbers; a float reduce only when the struct says `Parallel`, with
+  `W-FLOAT-ORDER`); independent fields as `rayon::join`; a walk inside a template that
+  `graph_pass` writes (only `lazy.rs`'s plain walks are parallel); `OnceLock` for a cell
+  read by two threads (no parallel walk reads a cell today: what its body reads is bound
+  first).
+- **`data` and `repr` leave out `postlude.properties`** (question 115), and an error for a
+  `build` that is not a struct of known settings (`build.visible: 3`).
+- **Reading a setting in the language**: `App.build.memoize` reads `App`'s own braces only;
+  a path setting is seen through `BookProgram::settings` (tests, tools), not as a field. A
+  REPL command (`:settings App`) could show it.
+- The tools that ask before compiling read settings from the text
+  (`settings::visible_in_text`): a name made visible only through a definition it narrows
+  (`B: A: { … }` with `A: { build: { visible: true } }`) is not seen there.
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
@@ -507,7 +528,7 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 
   | Now | New | Why |
   |---|---|---|
-  | `Memoize`, `Recompute`, `Keeping` | `Memoized`, `Recomputed`, `Memoization` | verbs; a gerund |
+  | ~~`Memoize`, `Recompute`, `Keeping`~~ (done, `build-settings`) | `Memoized`, `Recomputed`, `Memoization` | verbs; a gerund |
   | `Debounce`, `Throttle`, `Batch` (events.graph) | `Debounced`, `Throttled`, `Batched` | verbs; each is its list, debounced / throttled / in groups: `(Debounced: { list, ms }).settled` |
   | `After` (asks the clock for a `Tick`) | `TickRequest` | a preposition |
   | `Only` | `Closed` | "s is Closed": it has no other fields |

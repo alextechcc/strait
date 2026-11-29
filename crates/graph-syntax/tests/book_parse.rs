@@ -530,10 +530,10 @@ fn items() {
     assert_eq!(ex("v.type"), "v.type");
     assert!(prog("store: 1;").items.len() == 1);
     assert!(parse_error("export: 2;").contains("expected the name after `export`"));
-    let p = prog("x: 1; export x; export Reading = crate::Reading;");
+    // what Rust sees is a setting: `x.build.visible: true;` is a statement like any other
+    let p = prog("x: 1; x.build.visible: true; Reading.build.rust: \"crate::Reading\";");
     assert_eq!(p.items.len(), 3);
-    assert_eq!(p.items[1].to_string(), "export x;");
-    assert_eq!(p.items[2].to_string(), "export Reading = crate :: Reading;");
+    assert_eq!(p.items[1].to_string(), "x.build.visible: true;");
 }
 
 #[test]
@@ -818,35 +818,22 @@ fn tests_with_their_subject_left_out() {
     assert_eq!(ex(".x"), ".x");
 }
 
+/// `export` is gone (OPEN_QUESTIONS 79): Rust sees a name whose `build` says so, and the Rust
+/// type that keeps a set's values is its `build.rust`. The parser says what to write instead.
 #[test]
-fn an_export_may_be_written_with_its_definition() {
-    // `export App: { … };` is `App: { … };` then `export App;`
-    let p = prog("/// The app.\nexport App: { db, page: db.len };\nexport App;\nexport Window = graph_std::PoolVec<u16, 8>;");
-    assert_eq!(p.items.len(), 4);
-    match &p.items[0] {
-        Item::Statement(s) => {
-            assert_eq!(s.to_string(), stmt("App: { db, page: db.len };").to_string());
-            assert_eq!(s.doc.as_deref(), Some("The app."));
-        }
-        other => panic!("not the statement: {other}"),
-    }
-    for k in [1, 2] {
-        match &p.items[k] {
-            Item::Export(e) => {
-                assert_eq!(e.name.name, "App");
-                assert!(e.path.is_none());
-            }
-            other => panic!("not the export: {other}"),
-        }
-    }
-    // choosing a Rust store is another item, unchanged
-    match &p.items[3] {
-        Item::Export(e) => assert!(e.name.name == "Window" && e.path.is_some()),
-        other => panic!("not the store's export: {other}"),
-    }
-    // the definition is a statement like any other: its errors are its own
-    assert!(parse_error("export App: { a: };").contains("expected"));
-    assert!(parse_error("export App: { a: 1 }").contains("`;`"));
+fn export_is_refused_with_what_to_write() {
+    let e = graph_syntax::book::parse_program_str("x: 1;\nexport x;").unwrap_err();
+    assert!(e.message.contains("`x.build.visible: true;`"), "{}", e.message);
+    assert_eq!(e.fix.as_ref().map(|f| f.text.as_str()), Some("x.build.visible: true;"));
+    let e = graph_syntax::book::parse_program_str("export Window = graph_std::PoolVec<u16, 8>;").unwrap_err();
+    assert!(e.message.contains("`Window.build.rust: \"graph_std::PoolVec<u16, 8>\";`"), "{}", e.message);
+    assert_eq!(
+        e.fix.as_ref().map(|f| f.text.as_str()),
+        Some("Window.build.rust: \"graph_std::PoolVec<u16, 8>\"; Window.build.visible: true;")
+    );
+    let e = graph_syntax::book::parse_program_str("export App: { db, page: db.len };").unwrap_err();
+    assert!(e.message.contains("`App.build.visible: true;`"), "{}", e.message);
+    assert!(e.help.as_deref().is_some_and(|h| h.contains("`App: …;`")), "{:?}", e.help);
 }
 
 /// `id` is a value unique to where it is written, given to a name as any value is; `{ id }`

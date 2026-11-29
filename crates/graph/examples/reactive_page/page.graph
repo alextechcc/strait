@@ -86,4 +86,4 @@ page: {
     view: main: { body: [top, div: { class: "body", body: [side, talk] }] },
 };
 
-export page;
+page.build.visible: true;

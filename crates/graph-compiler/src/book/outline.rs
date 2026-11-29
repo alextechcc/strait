@@ -177,7 +177,7 @@ pub fn outline(src: &str, files: Files) -> Result<Outline, String> {
             .filter(|i| {
                 !matches!(
                     i,
-                    ast::Item::Export(_) | ast::Item::ExternType(_) | ast::Item::ExternRustFn(_)
+                    ast::Item::ExternType(_) | ast::Item::ExternRustFn(_)
                 )
             })
             .collect(),

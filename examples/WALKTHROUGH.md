@@ -790,7 +790,7 @@ scale: { a: F64, b: F64,
     double: a * 2.0,
     triple: b * 3.0,
 };
-export scale;
+scale.build.visible: true;
 ```
 
 `scale` still waits for `a` and `b`. Exported, it becomes a Rust type `Scale`:
@@ -1042,7 +1042,7 @@ pace: {
     taken:    Hours: { amount: F64 },
     speed:    distance / taken,
 };
-export pace;
+pace.build.visible: true;
 ```
 
 The units are known. Only the two amounts are not, so they are the inputs Rust gives.
@@ -1154,7 +1154,7 @@ Two lines deserve a word:
 
 ```
 Window:  [UInt16; <= 8];
-export Window = graph_std::PoolVec<u16, 8>;
+Window.build.rust: "graph_std::PoolVec<u16, 8>"; Window.build.visible: true;
 ```
 
 The first is a set of lists from step 4: at most eight numbers. The second says which Rust
@@ -1281,7 +1281,7 @@ report: {
     table:  (render_table: { of: [totals, style] }).value,
     …
 };
-export report;
+report.build.visible: true;
 ```
 
 `extern` names something written in Rust. In the language a Rust `fn` is one more struct with

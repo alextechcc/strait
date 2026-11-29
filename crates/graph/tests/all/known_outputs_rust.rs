@@ -30,7 +30,7 @@ mod price {
         Tax: { net: Int32, rate: 20, label: f "{rate}%", tax: net * rate / 100 };
         Price: { n: Int32, t: Tax: { net: n }, gross: n + t.tax, double_rate: t.rate * 2,
                  shown: t.label, fixed: (Tax: { net: 50 }).tax };
-        export Price;
+        Price.build.visible: true;
     }
 }
 
@@ -74,7 +74,7 @@ mod two {
         In: { x: Int32, k: 3, d: x * k };
         Mid: { y: Int32, i: In: { x: y }, kk: i.k + 1, e: i.d + kk };
         Top: { z: Int32, m: Mid: { y: z }, w: m.e, kn: m.kk * 10, lbl: f "{m.kk}-{m.i.k}" };
-        export Top;
+        Top.build.visible: true;
     }
 }
 
@@ -104,7 +104,7 @@ mod mode {
         Fast: id; Slow: id;
         Mode: { m: Fast, x: Int32, speed: match m { Fast => 10, Slow => 1 }, out: x * speed };
         P: { v: Int32, md: Mode: { x: v }, s: md.speed, o: md.out };
-        export P;
+        P.build.visible: true;
     }
 }
 
@@ -130,7 +130,7 @@ mod join {
     graph::graph! {
         Cfg: { names: ["a", "b", "c"], sep: ", ", n: Int32 };
         P: { q: Int32, c: Cfg: { n: q }, joined: (join: { parts: c.names, by: c.sep }).text, tot: q + 1 };
-        export P;
+        P.build.visible: true;
     }
 }
 
@@ -156,7 +156,7 @@ const CFG: &str = r#"Cfg: { names: ["a", "b"], n: 3 };"#;
 mod cfg {
     graph::graph! {
         Cfg: { names: ["a", "b"], n: 3 };
-        export Cfg;
+        Cfg.build.visible: true;
     }
 }
 

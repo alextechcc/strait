@@ -147,7 +147,8 @@ warning names the nearest field of the left that the braces do not give:
 ```graph
 Room: { w: Int32, h: Int32, area: w * h };
 k:    Room: { widht: 3, h: 4 };
-export Size: { extra: Int32, total: k.h + extra };
+Size: { extra: Int32, total: k.h + extra };
+Size.build.visible: true;
 ```
 
 ```text
@@ -162,9 +163,9 @@ warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
 
 What counts as read is what the program reads, as the compiler works it out: a name used, a
 field read with `.`, by its name inside braces, by a pattern, by a walk (`for k: v in s`),
-by a test against a struct set, and whatever an export holds (Rust reads it). Nothing is
-decided from how a name is spelt. It is measured in a program that exports something, from
-its exports. Not measured, and so never warned about: a file that exports nothing (a
+by a test against a struct set, and whatever a name Rust sees holds (Rust reads it). Nothing
+is decided from how a name is spelt. It is measured in a program that Rust sees something of,
+from what it sees. Not measured, and so never warned about: a file Rust sees nothing of (a
 notebook, the REPL, a file to include: each of its names is there to be asked about), a
 top-level name (every file is also a notebook, whose names are shown or asked about), the
 files a program includes and the prelude, the names a pattern makes and does not use, the

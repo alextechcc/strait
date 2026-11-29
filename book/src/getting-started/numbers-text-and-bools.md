@@ -91,7 +91,8 @@ An `F64` is not a number, so a `match` on one reads what it holds:
 number or an `f64` writes `Number | F64`; one that rounds an exact number where it means to
 writes `(round: { of: price * 1.08, to: Places: { places: 2 }, ties: ToEven }).value`.
 
-The Rust form is stated in the prelude the way any program states one, `export Int32 =
-i32;` and `export F64 = f64;` ([Choosing the Rust form](../rust/choosing-the-rust-form.md)).
+The Rust form is stated in the prelude the way any program states one, as a setting of the
+set, `Int32.build.rust: "i32";` and `F64.build.rust: "f64";` ([Choosing the Rust
+form](../rust/choosing-the-rust-form.md)).
 A program may define a name of the same spelling, which hides the prelude's in that
 program only.

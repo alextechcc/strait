@@ -213,7 +213,6 @@ fn parse_items(ts: TokenStream) -> R<Program> {
             _ => {}
         }
         items.push(item);
-        items.append(&mut p.pending);
     }
     let lines = p.file_docs.borrow();
     let doc = (!lines.is_empty()).then(|| lines.join("\n"));
@@ -261,8 +260,6 @@ struct Parser {
     end: Span,
     /// While reading the value a `match` looks at: a `{` there opens the arms.
     no_brace: bool,
-    /// Items read with the one just read (`export App: …;` is a statement and an export).
-    pending: Vec<Item>,
     /// Inside a statement: the name of the outermost one, by which an `id` written in it is
     /// shown (`None` when its left is not one name).
     shown: Option<Option<String>>,
@@ -282,7 +279,6 @@ impl Parser {
             file_docs: Default::default(),
             end,
             no_brace: false,
-            pending: Vec::new(),
             shown: None,
             top_field: None,
             depth: 0,
@@ -335,7 +331,6 @@ impl Parser {
             file_docs: self.file_docs.clone(),
             end,
             no_brace: false,
-            pending: Vec::new(),
             shown: self.shown.clone(),
             top_field: self.top_field.clone(),
             depth: self.depth,
@@ -588,24 +583,39 @@ impl Parser {
             }));
         }
         if self.eat_word("export") {
-            // `export App: { … };`: the statement, then `export App;` (the same as writing
-            // the two)
-            let at = self.pos;
+            // `export` is gone (OPEN_QUESTIONS 79): what Rust sees of a name, and the Rust type
+            // that keeps its values, are settings of the name, in its `build`
             let name = self.name("the name after `export`")?;
+            let n = &name.name;
+            let visible = format!("{n}.build.visible: true;");
             if self.colon() {
-                self.pos = at;
-                let s = self.statement()?;
-                let end = self.end_item("the statement")?;
-                self.pending.push(Item::Export(Export {
-                    name,
-                    path: None,
-                    span: join(start, end),
-                }));
-                return Ok(Item::Statement(s));
+                return Err(Error::new(
+                    "E-SYNTAX",
+                    join(start, name.span),
+                    format!("`export` is not part of the language: Rust sees a name whose `build` says so, `{visible}`"),
+                )
+                .with_help(format!("write the definition without `export`, `{n}: …;`, and then `{visible}`")));
             }
             let path = self.rust_path()?;
-            let span = join(start, self.end_item("the `export`")?);
-            return Ok(Item::Export(Export { name, path, span }));
+            let end = self.end_item("the `export`")?;
+            let span = join(start, end);
+            let (message, text) = match &path {
+                None => (
+                    format!("`export` is not part of the language: Rust sees a name whose `build` says so, `{visible}`"),
+                    visible.clone(),
+                ),
+                Some(p) => {
+                    let text = p.text.replace(" :: ", "::").replace(":: ", "::").replace(" <", "<").replace("< ", "<").replace(" >", ">").replace(" ,", ",");
+                    let rust = format!("{n}.build.rust: {text:?};");
+                    (
+                        format!("`export` is not part of the language: the Rust type that keeps a set's values is a setting of it, `{rust}`, and Rust sees a name whose `build` says so, `{visible}`"),
+                        format!("{rust} {visible}"),
+                    )
+                }
+            };
+            return Err(Error::new("E-SYNTAX", span, message)
+                .with_help(format!("write `{text}`"))
+                .with_fix(crate::Fix { at: span, text, insert: false, remove_comma: false }));
         }
         if self.eat_word("extern") {
             let name = self.name("the name after `extern`")?;

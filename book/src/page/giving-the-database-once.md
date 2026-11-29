@@ -21,7 +21,7 @@ page: {
     talk: comment_list: { show_user: profile, items: comments },
     view: main: { body: [top, div: { class: "body", body: [side, talk] }] },
 };
-export page;
+page.build.visible: true;
 ```
 
 The users become a map with a `for` in braces ([Walking with for](../for/README.md)). Their ids arrive with the

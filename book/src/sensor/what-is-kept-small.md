@@ -7,7 +7,8 @@ The machine has little memory. The samples of one step are kept in a fixed pool
 
 ```graph
 Window: [UInt16; <= 8];
-export Window = graph_std::PoolVec<u16, 8>;
+Window.build.rust: "graph_std::PoolVec<u16, 8>";
+Window.build.visible: true;
 ```
 
 A window holds at most eight readings, because its set says so, and its store is a pool of

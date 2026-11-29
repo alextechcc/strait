@@ -574,16 +574,8 @@ fn get_with_a_name_not_known_on_a_known_struct() {
 
 #[test]
 fn the_number_sets_are_written_in_the_prelude_with_their_rust_forms() {
-    use graph_syntax::book::{parse_program_str, Item};
-    let p = parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE).expect("the prelude reads");
-    let mut forms = Vec::new();
-    for it in p.items {
-        if let Item::Export(e) = it {
-            if let Some(path) = e.path {
-                forms.push((e.name.name.clone(), path.tokens.to_string()));
-            }
-        }
-    }
+    // (each one's `build.rust`, `Int32.build.rust: "i32";`)
+    let forms: Vec<(String, String)> = graph_compiler::book::library::rust_types().into_iter().collect();
     // each sized set is the Rust integer of its bits, and holds exactly that integer's values
     for (name, bits, signed) in [
         ("Int8", 8u32, true), ("Int16", 16, true), ("Int32", 32, true), ("Int64", 64, true),

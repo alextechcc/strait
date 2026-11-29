@@ -114,6 +114,9 @@ struct Gen<'c> {
     /// Writing a struct demand-driven (`lazy.rs`): a step is read through its getter, an
     /// input where the struct keeps it, in `inputs`.
     lazy: bool,
+    /// How the walks of the struct being written are run: the postlude's choice
+    /// (`GraphExport::parallel`, `postlude.parallel`).
+    running: graph_compiler::Running,
     /// (round 5) A choice written as the set it ends in: the term, and the Rust form its
     /// branches are each made in (no value built in a wider `enum` and converted).
     select_as: Option<(TermId, Repr)>,
@@ -3466,6 +3469,7 @@ impl<'c> Gen<'c> {
             .collect();
         let ge = &run;
         self.out.known = known;
+        self.running = ge.parallel;
         // demand-driven where it can be (`lazy.rs`), else settled (`graph_pass`)
         let lazy = match self.lazy_pass(ge) {
             Ok(x) => Ok(x),
@@ -3496,6 +3500,7 @@ impl<'c> Gen<'c> {
             }
         };
         let r = r.map_err(|e| self.name_the_output(ge, e));
+        self.running = graph_compiler::Running::default();
         self.pre = Prepass::default();
         self.out.known.clear();
         // the struct types it outputs: one item each, for every struct that outputs it
@@ -7071,6 +7076,25 @@ impl<'c> Gen<'c> {
         }))
     }
 
+    /// Whether the walk over template `tpl` of the list `args[0]` runs its members' work at
+    /// once: the postlude's choice for its kind (`postlude.parallel`, the struct's
+    /// `build.parallel`). Its kind is a fact of the generator's: a few operations for each
+    /// member (the body's own work takes a few, `lazy::constant_time`, or the list is one its
+    /// set keeps short), or more.
+    fn walk_at_once(&mut self, tpl: usize, args: &[TermId], cx: &Ctx) -> bool {
+        use graph_compiler::Run;
+        if self.running == graph_compiler::Running::default() || self.tpl_recurses(tpl) {
+            return false;
+        }
+        let short = lazy::list_len_max(self, args[0]).is_some_and(|n| n <= lazy::SHORT_WALK);
+        let few = short
+            || match self.cx.templates[tpl].body {
+                Some(b) => lazy::constant_time(self, b, cx.plan),
+                None => true,
+            };
+        (if few { self.running.few } else { self.running.more }) == Run::Parallel
+    }
+
     /// A loop over a list (`Term::Each`) at the Rust type `r`; with `into_vec`, a list made
     /// by it is made as a `Vec` of members of that Rust type instead (for a list kept by a
     /// store, made from it).
@@ -7191,6 +7215,24 @@ impl<'c> Gen<'c> {
         match kind {
             EachKind::Map => {
                 let (out_el, coll_ty, empty, push) = made(&r)?;
+                if plain && self.walk_at_once(tpl, args, cx) {
+                    // (`build.parallel`) the members' work at once, on rayon's threads: what
+                    // the body reads is bound before the walk, so that the closure holds only
+                    // values every thread may read
+                    let conv = self.coerce(call.clone(), &body_r, &out_el)?;
+                    let walk = quote!(__coll.par_iter().map(|__x| #conv).collect::<::std::vec::Vec<_>>());
+                    let walk = match into_vec {
+                        Some(_) => walk,
+                        None => quote!(#rt::Vector::from(#walk)),
+                    };
+                    let walk = with_ident(walk, "__coll", &quote!((#coll)));
+                    return Ok(quote!({
+                        #coll_owned
+                        use ::graph_std::rayon::prelude::*;
+                        #(#caps)*
+                        #walk
+                    }));
+                }
                 if plain {
                     let conv = self.coerce(call.clone(), &body_r, &out_el)?;
                     return Ok(wrap(quote!(__coll.iter().map(|__x| #conv).collect::<#coll_ty>())));
@@ -10124,6 +10166,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         port_alias: BTreeMap::new(),
         port_len_max: BTreeMap::new(),
         lazy: false,
+        running: graph_compiler::Running::default(),
         select_as: None,
         static_texts: false,
     };

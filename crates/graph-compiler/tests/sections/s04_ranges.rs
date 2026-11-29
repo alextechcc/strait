@@ -222,7 +222,7 @@ fn an_input_in_a_range_whose_end_arrives_is_refused_not_let_through() {
     shows(&format!("{src}t: (w: {{ n: 4, i: 3 }}).twice;"), "t", "6");
     fails(&format!("{src}t: (w: {{ n: 4, i: 4 }}).twice;"), "t");
     // asked with `is`, it is built: two comparisons
-    crate::support::source("w: { n: UInt8, i: Int32, ok: i is in 0..n }; export w;")
+    crate::support::source("w: { n: UInt8, i: Int32, ok: i is in 0..n }; w.build.visible: true;")
         .lower()
         .unwrap_or_else(|d| panic!("{}", d.message));
 }

@@ -6,8 +6,8 @@
 //! n: Int32;
 //! A: { n, p: Pair: { x: n }, twice: p.d };
 //! B: { n, q: Pair: { x: n } };
-//! export A;
-//! export B;
+//! A.build.visible: true;
+//! B.build.visible: true;
 //! ```
 //!
 //! Each export is its own Rust struct, with its own inputs and its own state: `A`'s `n` and

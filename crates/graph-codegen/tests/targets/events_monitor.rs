@@ -13,7 +13,7 @@
 //!   gain of channel 0 times the volts per count is one literal (1.0021 × 3.3 / 4096, worked
 //!   out exactly and made a float once).
 //! - **The window is kept as the program says**: a pool of eight `u16`s
-//!   (`export Window = graph_std::PoolVec<u16, 8>;`), lent to the step and summed where it is
+//!   (`Window.build.rust: "graph_std::PoolVec<u16, 8>"; Window.build.visible: true;`), lent to the step and summed where it is
 //!   kept, in a `u32` that cannot overflow (checked when compiling).
 //! - **The state** is the three fields taken apart from the step's one `match`: a `Copy`
 //!   struct with a `const INIT` (`Init`'s arm) and a `step` on the one kind it steps on, given

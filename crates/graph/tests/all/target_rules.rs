@@ -42,17 +42,17 @@ fn expand(src: &str) -> String {
 mod mean {
     graph::graph! {
         Window: [UInt16; <= 8];
-        export Window = graph_std::PoolVec<u16, 8>;
+        Window.build.rust: "graph_std::PoolVec<u16, 8>"; Window.build.visible: true;
         mean: { samples: Window, k: F64, m: samples.sum.f64 / samples.len.f64, out: m * k };
-        export mean;
+        mean.build.visible: true;
     }
 }
 
 const MEAN: &str = r#"
     Window: [UInt16; <= 8];
-    export Window = graph_std::PoolVec<u16, 8>;
+    Window.build.rust: "graph_std::PoolVec<u16, 8>"; Window.build.visible: true;
     mean: { samples: Window, k: F64, m: samples.sum.f64 / samples.len.f64, out: m * k };
-    export mean;
+    mean.build.visible: true;
 "#;
 
 #[test]
@@ -84,13 +84,13 @@ fn rule1_the_inputs_are_kept_once_and_a_step_over_a_list_in_a_cell() {
 mod clamp {
     graph::graph! {
         clamp: { n: Int32, value: Int8: n };
-        export clamp;
+        clamp.build.visible: true;
     }
 }
 
 #[test]
 fn rule2_an_input_proven_at_the_door_is_read_as_its_narrow_type() {
-    let code = expand("clamp: { n: Int32, value: Int8: n }; export clamp;");
+    let code = expand("clamp: { n: Int32, value: Int8: n }; clamp.build.visible: true;");
     // the inputs alone: `value` is `n` as an `i8`, a cast worked out when read, no cell
     let fields = fields(&code, "Clamp");
     assert!(fields.contains("inputs : ClampInputs"), "{fields}");
@@ -111,9 +111,9 @@ mod acc {
     graph::graph! {
         acc: { step: Int32, total: Int64, grown: total + step,
                kept: Int64: match grown { t: Int64 => t, _ => 0 } };
-        export acc;
+        acc.build.visible: true;
         room: { w: Int32, h: Int32, left: w % h };
-        export room;
+        room.build.visible: true;
     }
 }
 
@@ -122,7 +122,7 @@ fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
     let code = expand(
         "acc: { step: Int32, total: Int64, grown: total + step,
                 kept: Int64: match grown { t: Int64 => t, _ => 0 } };
-         export acc;",
+         acc.build.visible: true;",
     );
     assert!(
         code.contains("self . inputs . total . checked_add (self . inputs . step as i64)"),
@@ -137,7 +137,7 @@ fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
 
 #[test]
 fn rule6_a_remainder_is_worked_out_at_its_operands_type() {
-    let code = expand("room: { w: Int32, h: Int32, left: w % h }; export room;");
+    let code = expand("room: { w: Int32, h: Int32, left: w % h }; room.build.visible: true;");
     // `h != 0` is tested at the door, so the remainder has no divide-by-zero branch, and
     // `wrapping_rem` is exact (`i32::MIN % -1` is 0, which a compile-time assertion checks)
     assert!(code.contains("self . inputs . w . wrapping_rem (self . inputs . h)"), "{code}");
@@ -156,10 +156,10 @@ fn rule6_a_remainder_is_worked_out_at_its_operands_type() {
 mod underscore {
     graph::graph! {
         Window: [UInt16; <= 4];
-        export Window = graph_std::PoolVec<_, 4>;
-        export List = graph_std::VecList<_>;
+        Window.build.rust: "graph_std::PoolVec<_, 4>"; Window.build.visible: true;
+        List.build.rust: "graph_std::VecList<_>";
         w: { xs: Window, ys: [Int32; _], n: xs.len + ys.len };
-        export w;
+        w.build.visible: true;
     }
 }
 
@@ -167,10 +167,10 @@ mod underscore {
 fn q18_an_underscore_in_an_export_path_is_the_members_store() {
     let code = expand(
         "Window: [UInt16; <= 4];
-         export Window = graph_std::PoolVec<_, 4>;
-         export List = graph_std::VecList<_>;
+         Window.build.rust: \"graph_std::PoolVec<_, 4>\"; Window.build.visible: true;
+         List.build.rust: \"graph_std::VecList<_>\";
          w: { xs: Window, ys: [Int32; _], n: xs.len + ys.len };
-         export w;",
+         w.build.visible: true;",
     );
     assert!(
         code.contains("graph_std :: PoolVec < u16 , WINDOW_LEN >"),
@@ -193,8 +193,8 @@ mod step {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
-        export run;
-        export Step;
+        run.build.visible: true;
+        Step.build.visible: true;
     }
 }
 
@@ -225,9 +225,9 @@ mod defaults {
         Point: { x: Int32, y: Int32 };
         Label: { at: Point, text: Str };
         d: { p: Point, l: Label, xs: [Int32; _], n: F64, total: xs.len + p.x + l.at.y, half: n / 2.0 };
-        export d;
-        export Point;
-        export Label;
+        d.build.visible: true;
+        Point.build.visible: true;
+        Label.build.visible: true;
     }
 }
 
@@ -247,7 +247,7 @@ mod modules {
         include "tests/include_modules/shapes.graph";
         Point: { x: Int32, y: Int32, z: Int32 };
         m: { l: Label, p: Point, s: l.at.x + p.z };
-        export m;
+        m.build.visible: true;
     }
 }
 
@@ -272,7 +272,7 @@ mod ends {
     graph::graph! {
         Ends: { ys: [Int32; _], first: ys[0] ?? 0, last: ys[-1] ?? 0, n: ys.len,
                 total: ys.sum };
-        export Ends;
+        Ends.build.visible: true;
     }
 }
 
@@ -283,7 +283,7 @@ mod ends {
 fn rule3_reading_a_list_at_a_position_has_no_cell_walking_it_has_one() {
     let code = expand(
         "Ends: { ys: [Int32; _], first: ys[0] ?? 0, last: ys[-1] ?? 0, n: ys.len, total: ys.sum };
-         export Ends;",
+         Ends.build.visible: true;",
     );
     let f = fields(&code, "Ends");
     assert_eq!(f.matches("OnceCell").count(), 1, "only `total` keeps a cell: {f}");
@@ -298,7 +298,7 @@ mod unread {
     graph::graph! {
         Unread: { xs: [Int32; _], first: match [x * 2 for x in xs] { [d, .._] => d, [] => -1 },
                   n: [x * 2 for x in xs].len };
-        export Unread;
+        Unread.build.visible: true;
     }
 }
 
@@ -310,7 +310,7 @@ fn a_list_made_by_a_for_and_read_only_by_position_is_not_made() {
     let code = expand(
         "Unread: { xs: [Int32; _], first: match [x * 2 for x in xs] { [d, .._] => d, [] => -1 },
                    n: [x * 2 for x in xs].len };
-         export Unread;",
+         Unread.build.visible: true;",
     );
     assert!(!code.contains("OnceCell"), "{code}");
     assert!(!code.contains("Vector"), "{code}");
@@ -323,7 +323,7 @@ fn a_list_made_by_a_for_and_read_only_by_position_is_not_made() {
 mod pick {
     graph::graph! {
         Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
-        export Pick;
+        Pick.build.visible: true;
     }
 }
 
@@ -332,7 +332,7 @@ mod pick {
 /// anew from what `f` leaves; refused, nothing changes.
 #[test]
 fn a_condition_with_no_cell_is_tested_in_new_and_update_makes_the_struct_anew() {
-    let code = expand("Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 }; export Pick;");
+    let code = expand("Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 }; Pick.build.visible: true;");
     assert!(!code.contains("fn condition"), "{code}");
     assert!(!code.contains("fn check"), "{code}");
     assert!(code.contains("* self = Self :: new (next) ?"), "{code}");
@@ -353,14 +353,14 @@ fn a_condition_with_no_cell_is_tested_in_new_and_update_makes_the_struct_anew() 
 mod echo {
     graph::graph! {
         Echo: { name: Str, tags: [Str; _], shown: name, all: tags };
-        export Echo;
+        Echo.build.visible: true;
     }
 }
 
 /// An output that is an input as it is given is lent from the inputs: no step, no copy.
 #[test]
 fn an_output_that_is_an_input_is_lent_from_the_inputs() {
-    let code = expand("Echo: { name: Str, tags: [Str; _], shown: name, all: tags }; export Echo;");
+    let code = expand("Echo: { name: Str, tags: [Str; _], shown: name, all: tags }; Echo.build.visible: true;");
     assert!(!code.contains("OnceCell"), "{code}");
     let mut g = echo::Echo::new(echo::EchoInputs { name: "ann".into(), tags: vec!["a".to_string()].into() });
     assert_eq!(g.shown(), "ann");
@@ -375,7 +375,7 @@ fn an_output_that_is_an_input_is_lent_from_the_inputs() {
 mod thread {
     graph::graph! {
         Thread: { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
-        export Thread;
+        Thread.build.visible: true;
     }
 }
 
@@ -386,7 +386,7 @@ mod thread {
 fn a_list_a_loop_reads_is_lent_as_a_slice() {
     let code = expand(
         "Thread: { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
-         export Thread;",
+         Thread.build.visible: true;",
     );
     // (codegen loop 3: the body, one expression, is written in the loop, so the slice is
     // read where it is lent)
@@ -415,7 +415,7 @@ fn a_list_a_loop_reads_is_lent_as_a_slice() {
 mod keys {
     graph::graph! {
         Keys: { pairs: [[Str, Int32]; _], names: [k for [k, _] in pairs] };
-        export Keys;
+        Keys.build.visible: true;
     }
 }
 
@@ -425,7 +425,7 @@ mod keys {
 fn a_list_a_for_makes_for_an_output_is_made_as_the_output() {
     let code = expand(
         "Keys: { pairs: [[Str, Int32]; _], names: [k for [k, _] in pairs] };
-         export Keys;",
+         Keys.build.visible: true;",
     );
     assert!(!code.contains("Vector"), "{code}");
     assert!(code.contains(". collect :: < Vec < _ > > ()"), "{code}");
@@ -445,12 +445,13 @@ mod one_pass {
         items: [[Str, Int32]; _];
         item:  Str;
         menu:  OrderedMap: { pairs: items };
-        export till: {
+        till: {
             price: match menu.at {
                 NotUnique => -2,
                 found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
             },
         };
+        till.build.visible: true;
     }
 }
 
@@ -463,12 +464,12 @@ fn a_map_and_whether_its_names_are_unique_are_made_in_one_pass() {
         r#"items: [[Str, Int32]; _];
         item:  Str;
         menu:  OrderedMap: { pairs: items };
-        export till: {
+        till: {
             price: match menu.at {
                 NotUnique => -2,
                 found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
             },
-        };"#,
+        }; till.build.visible: true;"#,
     );
     let f = fields(&code, "Till");
     assert_eq!(f.matches("OnceCell").count(), 2, "the map and the price: {f}");
@@ -490,7 +491,7 @@ fn a_map_and_whether_its_names_are_unique_are_made_in_one_pass() {
 mod among {
     graph::graph! {
         Pick: { k: "x" | "y" | "z", n: Int32, v: match k { "x" => n, _ => 0 } };
-        export Pick;
+        Pick.build.visible: true;
     }
 }
 
@@ -498,7 +499,7 @@ mod among {
 /// (no `fn test`), as one number in some ranges is.
 #[test]
 fn a_text_among_known_texts_is_a_matches_on_the_str() {
-    let code = expand(r#"Pick: { k: "x" | "y" | "z", n: Int32, v: match k { "x" => n, _ => 0 } }; export Pick;"#);
+    let code = expand(r#"Pick: { k: "x" | "y" | "z", n: Int32, v: match k { "x" => n, _ => 0 } }; Pick.build.visible: true;"#);
     assert!(code.contains(r#"matches ! (v . as_str () , "x" | "y" | "z")"#), "{code}");
     assert!(!code.contains("fn test"), "{code}");
     assert!(among::K::new("y".to_string()).is_ok());
@@ -511,7 +512,7 @@ mod slice_ends {
     graph::graph! {
         Ends: { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 },
                 first: match xs { [v, .._] => v, [] => -1 } };
-        export Ends;
+        Ends.build.visible: true;
     }
 }
 
@@ -522,7 +523,7 @@ fn members_at_both_ends_are_a_slice_pattern() {
     let code = expand(
         "Ends: { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 },
                  first: match xs { [v, .._] => v, [] => -1 } };
-         export Ends;",
+         Ends.build.visible: true;",
     );
     assert!(code.contains("rest @ .."), "{code}");
     assert!(code.contains("[at , ..]"), "{code}");
@@ -545,7 +546,7 @@ mod asked {
             comments: [{ author: in [k for k: _ in users], words: Str }; _],
             count:    comments.len,
         };
-        export Viewer;
+        Viewer.build.visible: true;
     }
 }
 
@@ -560,7 +561,7 @@ fn a_key_only_asked_about_is_contains_key() {
             comments: [{ author: in [k for k: _ in users], words: Str }; _],
             count:    comments.len,
         };
-        export Viewer;",
+        Viewer.build.visible: true;",
     );
     assert!(code.contains("contains_key"), "{code}");
     assert!(!code.contains(". is_some ()"), "{code}");
@@ -590,7 +591,7 @@ mod each_member {
         Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
         Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
         Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
-        export Fixed; export Authored; export Thread;
+        Fixed.build.visible: true; Authored.build.visible: true; Thread.build.visible: true;
     }
 }
 
@@ -598,7 +599,7 @@ const EACH_MEMBER: &str = "Users:    3 | 5 | 8;
     Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
     Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
     Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
-    export Fixed; export Authored; export Thread;";
+    Fixed.build.visible: true; Authored.build.visible: true; Thread.build.visible: true;";
 
 /// A test of each member of a list: a member compared with the members of a list is
 /// `contains`, one number among known numbers is `matches!`, the loop's body (one
@@ -633,7 +634,7 @@ mod walked {
         Big:   { pairs: [[Str, Int32]; _], big: [v for [_, v: > 2] in pairs] };
         Total: { xs: [Int32; _], total: [x * 2 for x: > 0 in xs].sum };
         Twice: { xs: [Int32; _], ys: [y + 1 for y in [x * 2 for x in xs]] };
-        export Big; export Total; export Twice;
+        Big.build.visible: true; Total.build.visible: true; Twice.build.visible: true;
     }
 }
 
@@ -645,7 +646,7 @@ fn a_list_one_walk_reads_is_walked_with_it() {
         "Big:   { pairs: [[Str, Int32]; _], big: [v for [_, v: > 2] in pairs] };
          Total: { xs: [Int32; _], total: [x * 2 for x: > 0 in xs].sum };
          Twice: { xs: [Int32; _], ys: [y + 1 for y in [x * 2 for x in xs]] };
-         export Big; export Total; export Twice;",
+         Big.build.visible: true; Total.build.visible: true; Twice.build.visible: true;",
     );
     assert!(!code.contains("Vector"), "{code}");
     assert!(code.contains(". filter (| & x | x . 1 > 2) . map (| x | x . 1)"), "{code}");
@@ -672,12 +673,13 @@ mod field_names {
         items: [[Str, Int32]; _];
         item:  Str;
         menu:  OrderedMap: { pairs: items };
-        export till: {
+        till: {
             price: match menu.at {
                 NotUnique => -2,
                 found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
             },
         };
+        till.build.visible: true;
     }
 }
 
@@ -691,12 +693,12 @@ fn a_step_is_named_for_the_field_it_is() {
         r#"items: [[Str, Int32]; _];
         item:  Str;
         menu:  OrderedMap: { pairs: items };
-        export till: {
+        till: {
             price: match menu.at {
                 NotUnique => -2,
                 found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
             },
-        };"#,
+        }; till.build.visible: true;"#,
     );
     let f = fields(&code, "Till");
     assert!(f.contains("at : :: core :: cell :: OnceCell"), "{f}");
@@ -718,11 +720,13 @@ mod slices {
         items: [[Str, Int32]; _];
         item:  Str;
         menu:  OrderedMap: { pairs: items };
-        export till: { price: match menu.at {
+        till: { price: match menu.at {
             NotUnique => -2,
             found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
         } };
-        export Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len };
+        till.build.visible: true;
+        Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len };
+        Users.build.visible: true;
     }
 }
 
@@ -734,11 +738,12 @@ fn a_step_takes_the_slice_and_a_store_walks_itself() {
         r#"items: [[Str, Int32]; _];
         item:  Str;
         menu:  OrderedMap: { pairs: items };
-        export till: { price: match menu.at {
+        till: { price: match menu.at {
             NotUnique => -2,
             found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
         } };
-        export Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len };"#,
+        till.build.visible: true;
+        Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len }; Users.build.visible: true;"#,
     );
     let squeezed: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     assert!(squeezed.contains("fnat(menu_pairs:&[(String,i32"), "{code}");
@@ -765,7 +770,7 @@ mod unnamed {
         Reset: id;
         step: { was: Count, message: Inc | Reset,
             now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };
-        export step;
+        step.build.visible: true;
     }
 }
 
@@ -777,7 +782,7 @@ fn a_step_no_field_names_is_written_where_it_is_read() {
         "Count: 0..=999; Inc: id; Reset: id;
          step: { was: Count, message: Inc | Reset,
              now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };
-         export step;",
+         step.build.visible: true;",
     );
     let numbered = code
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -817,7 +822,8 @@ const PORT_PARSER: &str = r#"
         },
     };
     port_text: Str;
-    export PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+    PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+    PortParser.build.visible: true;
 "#;
 
 mod port_parser {
@@ -841,7 +847,8 @@ mod port_parser {
             },
         };
         port_text: Str;
-        export PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+        PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+        PortParser.build.visible: true;
     }
 }
 
@@ -885,7 +892,7 @@ const SHOP: &str = r#"
     shape: Circle | Square;
     rush:  Bool;
     items: [Item; <= 4];
-    export Shop: {
+    Shop: {
         pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
         area: match shape { c: Circle => c.r * c.r * 3.0, s: Square => s.side * s.side },
         post: match size {
@@ -893,6 +900,7 @@ const SHOP: &str = r#"
             Small => match rush { true => "post, express", false => "post" },
         },
     };
+    Shop.build.visible: true;
 "#;
 
 mod shop {
@@ -906,7 +914,7 @@ mod shop {
         shape: Circle | Square;
         rush:  Bool;
         items: [Item; <= 4];
-        export Shop: {
+        Shop: {
             pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
             area: match shape { c: Circle => c.r * c.r * 3.0, s: Square => s.side * s.side },
             post: match size {
@@ -914,6 +922,7 @@ mod shop {
                 Small => match rush { true => "post, express", false => "post" },
             },
         };
+        Shop.build.visible: true;
     }
 }
 
@@ -965,7 +974,8 @@ fn types_widths_walks_and_reads() {
 
 mod floats {
     graph::graph! {
-        export Floats: { a: F64, b: F64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };
+        Floats: { a: F64, b: F64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };
+        Floats.build.visible: true;
     }
 }
 
@@ -975,7 +985,7 @@ mod floats {
 #[test]
 fn float_arithmetic_folds_as_ieee_does() {
     let code = expand(
-        "export Floats: { a: F64, b: F64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 };",
+        "Floats: { a: F64, b: F64, shifted: a * 1.0 + 0.0 - 0.0, below: a - (b * 2.0 + 0.0) / 1.0 < 0.0 }; Floats.build.visible: true;",
     );
     let s = squeezed(&code);
     assert!(s.contains("self.inputs.a+0.0"), "{code}");
@@ -993,21 +1003,23 @@ fn float_arithmetic_folds_as_ieee_does() {
 mod priced {
     graph::graph! {
         Prices: { k: Int32 for k in Str };
-        export Priced: {
+        Priced: {
             prices: Prices,
             at: Str,
             found: match (get: { from: prices, at }).value { Missing => -1, v => v },
         };
+        Priced.build.visible: true;
     }
 }
 
 const PRICED: &str = r#"
     Prices: { k: Int32 for k in Str };
-    export Priced: {
+    Priced: {
         prices: Prices,
         at: Str,
         found: match (get: { from: prices, at }).value { Missing => -1, v => v },
     };
+    Priced.build.visible: true;
 "#;
 
 /// (codegen loop 6, README "Conventions" 5 and 6) A map Rust gives that the program only
@@ -1047,7 +1059,7 @@ fn a_walk_of_a_short_list_has_no_cell() {
     assert!(!s.contains("pieces:::core::cell::OnceCell"), "{s}");
     assert!(s.contains("pubfnpieces(&self)->i64{self.inputs.items.0.iter().map(|x|x.qtyasi64).sum::<i64>()}"), "{s}");
     // a list nothing bounds keeps its cell
-    let long = expand("export Long: { xs: [Int32; _], total: xs.sum };");
+    let long = expand("Long: { xs: [Int32; _], total: xs.sum }; Long.build.visible: true;");
     assert!(squeezed(&long).contains("total:::core::cell::OnceCell"), "{long}");
 }
 
