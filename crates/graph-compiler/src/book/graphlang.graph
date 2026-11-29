@@ -117,6 +117,168 @@ Int: Rational: % 1 == 0;
 /// -1 is Nat
 /// ```
 Nat: Int: >= 0;
+
+// ------------------------------------------------------------------ sets of numbers
+
+// A struct that writes `has` stands for the set of the values its `has` lets in (the book's
+// Set operations, "Either and both"): `n: Within: { lo: 0, hi: 9 }` is a number from 0 to 9.
+// Such a type may say how two of its sets meet and join, with `both` (`:`) and `either`
+// (`|`), whose arms say which pairs they know; `never` leaves the pair to the other side's,
+// then to the core (field by field for `:`, a `Union` for `|`). `Within` is the numbers
+// between two ends and `Congruent` a class of remainders; the sized sets below (`Int32`) are
+// written with them. The compiler keeps every set of numbers in one canonical form
+// (`numset.rs`), its fast form of these: a `Within` or a `Congruent` whose fields are known,
+// met with a set of numbers, is kept so, and tests check that the form and what is written
+// here agree.
+/// Two ends, `lo` and `hi`, of anything: plain data. `Within` narrows it to a set of numbers.
+///
+/// ```
+/// (Span: { lo: "a", hi: "m" }).hi
+/// ```
+Span: { lo: _, hi: _ };
+/// An end of a `Within` that is itself not in it, as Rust's `Bound::Excluded`:
+/// `Within: { lo: Excluded: { at: 0 }, hi: None }` is the numbers above 0.
+Excluded: { id, at: Rational };
+/// The numbers from `lo` to `hi`. An end is a number, which is in the set, an `Excluded`
+/// number, which is not, or `None`: no end on that side. A `Within` holds at least one number.
+/// Two meet in the numbers both hold (`:`), and two that overlap or touch join into one
+/// (`|`); two with a gap between them are a `Union` of the two.
+///
+/// ```
+/// digits: Within: { lo: 0, hi: 9 };
+/// above_0: Within: { lo: Excluded: { at: 0 }, hi: None };
+/// [5 is digits, 0 is above_0]
+/// a: Within: { lo: 0, hi: 10 };
+/// b: Within: { lo: 5, hi: 20 };
+/// [(a: b).lo, (a | b).hi]
+/// ```
+Within: Span: Checked: {
+    lo:       Rational | Excluded | None,
+    hi:       Rational | Excluded | None,
+    has:      { x: Rational, value: match lo {
+                    None         => true,
+                    e_: Excluded => e_.at < x,
+                    n            => n <= x,
+                } and match hi {
+                    None         => true,
+                    e_: Excluded => x < e_.at,
+                    n            => x <= n,
+                } },
+    valid_if: not (ends_apart: { below: hi, above: lo, two_spans: false }).value,
+    both:     { left: _, right: _, value: match [left, right] {
+        [a: Within, b: Within] => { ..a,
+            lo: (end_further: { one: a.lo, other: b.lo, up: true, tighter: true }).value,
+            hi: (end_further: { one: a.hi, other: b.hi, up: false, tighter: true }).value },
+        _ => never,
+    } },
+    either:   { left: _, right: _, value: match [left, right] {
+        // overlapping or touching: one span; with a gap between them, a `Union` of the two
+        [a: Within, b: Within] => match (ends_apart: { below: a.hi, above: b.lo, two_spans: true }).value
+                                     or (ends_apart: { below: b.hi, above: a.lo, two_spans: true }).value {
+            true  => Union: { any_of: [a, b] },
+            false => { ..a,
+                lo: (end_further: { one: a.lo, other: b.lo, up: false, tighter: false }).value,
+                hi: (end_further: { one: a.hi, other: b.hi, up: true, tighter: false }).value },
+        },
+        _ => never,
+    } },
+};
+// Where an end of a `Within` is.
+end_place: { end: Rational | Excluded, value: match end { e_: Excluded => e_.at, n => n } };
+// Of two lower ends (`up: true` for the one further up, as `both` needs) or two upper ends
+// (`up: false` for the one further down), the end further that way. `tighter`: of two ends at
+// one place, the `Excluded` one (for `both`), else the one that is in the set (for `either`).
+// `None` is furthest out on its side.
+end_further: { one: Rational | Excluded | None, other: Rational | Excluded | None, up: Bool,
+               tighter: Bool, value: match one {
+    None => match tighter { true => other, false => one },
+    p    => match other {
+        None => match tighter { true => p, false => other },
+        q    => match (end_place: { end: p }).value == (end_place: { end: q }).value {
+            true  => match (p is Excluded) == tighter { true => p, false => q },
+            false => match ((end_place: { end: p }).value < (end_place: { end: q }).value) == up {
+                true  => q,
+                false => p,
+            },
+        },
+    },
+} };
+// Whether an upper end `below` and a lower end `above` have no number between them. At one
+// place, the ends of one span (`two_spans: false`) leave nothing when either is `Excluded`;
+// the ends of two spans leave a gap only when both are.
+ends_apart: { below: Rational | Excluded | None, above: Rational | Excluded | None,
+              two_spans: Bool, value: match below {
+    None => false,
+    h    => match above {
+        None => false,
+        l    => (end_place: { end: h }).value < (end_place: { end: l }).value
+            or ((end_place: { end: h }).value == (end_place: { end: l }).value
+                and match two_spans {
+                    true  => h is Excluded and l is Excluded,
+                    false => h is Excluded or l is Excluded,
+                }),
+    },
+} };
+/// The numbers that leave `r` when divided by `m`, counted from below: `x - m * (x / m).floor`
+/// is `r`. `Congruent: { m: 2, r: 0 }` is the even numbers, `{ m: 1, r: 0 }` the whole ones.
+/// Two classes meet in one class by the Chinese remainder theorem, or in nothing; two join
+/// into one when one holds the other, else into a `Union` of the two.
+///
+/// ```
+/// c: Congruent: { m: 4, r: 1 };
+/// d: Congruent: { m: 6, r: 3 };
+/// -3 is c
+/// (c: d).r
+/// ```
+Congruent: Checked: {
+    m:        Nat,
+    r:        Nat,
+    valid_if: r < m,
+    has:      { x: Rational, value: x - m * (x / m).floor == r },
+    both:     { left: _, right: _, value: match [left, right] {
+        [a: Congruent, b: Congruent] => (congruent_both: { one: a, other: b }).value,
+        _                            => never,
+    } },
+    either:   { left: _, right: _, value: match [left, right] {
+        [a: Congruent, b: Congruent] => match [(class_holds: { big: a, small: b }).value,
+                                               (class_holds: { big: b, small: a }).value] {
+            [true, _] => a,
+            [_, true] => b,
+            _         => Union: { any_of: [a, b] },
+        },
+        _ => never,
+    } },
+};
+// Two classes (the Chinese remainder theorem): `x = one.r + one.m * k` is in `other` for the
+// `k` that Bézout's `s` gives, when the gap between the remainders is whole times the greatest
+// common divisor `g`; else no number is in both.
+congruent_both: { one: _, other: _,
+    g:     (euclid: { a: one.m, b: other.m, s: 1, s_next: 0 }).value,
+    s:     (euclid_s: { a: one.m, b: other.m, s: 1, s_next: 0 }).value,
+    gap:   other.r - one.r,
+    whole: one.m / g * other.m,
+    first: one.r + one.m * s * (gap / g),
+    value: match gap - g * (gap / g).floor {
+        0 => { ..one, m: whole, r: first - whole * (first / whole).floor },
+        _ => never,
+    },
+};
+// Whether the class `big` holds every number of the class `small`.
+class_holds: { big: _, small: _,
+    value: small.m - big.m * (small.m / big.m).floor == 0
+       and small.r - big.m * (small.r / big.m).floor == big.r };
+// Euclid's steps on `a` and `b`, carrying Bézout's `s` along: `value` is the greatest
+// common divisor of the two, and `s` at the last step a number with `a * s - g` whole times `b`.
+euclid: { a: Int, b: Int, s: Int, s_next: Int, value: Int: match b {
+    0 => a,
+    n => (euclid: { a: n, b: ^a - n * (^a / n).floor, s: ^s_next,
+                    s_next: ^s - (^a / n).floor * ^s_next }).value,
+} };
+euclid_s: { a: Int, b: Int, s: Int, s_next: Int, value: Int: match b {
+    0 => s,
+    n => (euclid_s: { a: n, b: ^a - n * (^a / n).floor, s: ^s_next,
+                      s_next: ^s - (^a / n).floor * ^s_next }).value,
+} };
 /// The whole numbers that fit 8 bits with a sign: -128 to 127.
 ///
 /// ```
@@ -943,15 +1105,17 @@ Checked: { valid_if: true };
 // ------------------------------------------------------------------ unions
 
 // `a | b` is the set of what is in either (the book's Set operations, "Either and both"):
-// when neither side says how its values combine with `|`, it is a `Union` of the two. A
-// union's own field is `any_of`, its alternatives in the order they are written, each the set
-// itself (a value nobody narrowed is its set), as a list's own fields are `first`, `rest` and
-// `len`. Any other field of a union is that field of each alternative, together: `Ev.target`
-// is every alternative's `target`. (That reading is the evaluator's, through the
-// alternatives; the statement that says it of `Union` is not written yet, and neither is
-// `Union: { any_of: [a, b] }` written by hand standing for the set `a | b`: OPEN_QUESTIONS
-// 125.) `any_of`, not `one_of`: a value may be in more than one alternative, and `match`
-// gives it to the first arm that holds it.
+// when neither side's own `either` says how the two combine, it is a `Union` of the two. A
+// union's own fields are `any_of`, its alternatives in the order they are written, each the
+// set itself (a value nobody narrowed is its set), as a list's own fields are `first`, `rest`
+// and `len`; `id`, the kind's, so that `Ev is Union`, and the kinds of the alternatives are
+// `[a.id for a in Ev.any_of]`; and `has`, so that a `Union` written by hand stands for the set
+// of what is in one of its alternatives, as `a | b` does. Every other field of a union is that
+// field of each alternative, together (the rule below): `Ev.target` is every alternative's
+// `target`. The compiler keeps a union made with `|` as its alternatives and reads those
+// fields through them, which is what the rule says (a test checks the two agree). `any_of`,
+// not `one_of`: a value may be in more than one alternative, and `match` gives it to the
+// first arm that holds it.
 /// A set that is one of several, `a | b`: `any_of` lists the alternatives, in order.
 ///
 /// ```
@@ -960,8 +1124,28 @@ Checked: { valid_if: true };
 /// Ev:      OnClick | OnKey;
 /// Ev.any_of
 /// [a.id for a in Ev.any_of]
+/// Ev is Union
 /// ```
-Union: { id, any_of: [_; _] };
+Union: union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] },
+    // a union written by hand joined with another set: one more alternative (or the other's)
+    either: { left: _, right: _, value: match [left, right] {
+        [u: Union, v: Union] => Union: { any_of: [..u.any_of, ..v.any_of] },
+        [u: Union, s]        => Union: { any_of: [..u.any_of, s] },
+        [s, u: Union]        => Union: { any_of: [s, ..u.any_of] },
+        _                    => never,
+    } } }: {
+    k: (either_all: { of: [a[k] for a in union.any_of] }).value
+    for k in Str: != "id": != "any_of": != "has": != "either"
+};
+/// The sets of a list together, `a | b | …`: what is in one of them. `never` for none.
+///
+/// ```
+/// (either_all: { of: [1, 2, 3] }).value
+/// ```
+either_all: { of: List, value: match of {
+    []           => never,
+    [s, ..rest]  => s | (either_all: { of: rest }).value,
+} };
 
 // ------------------------------------------------------------------ lists (section 10)
 
@@ -1342,6 +1526,26 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
     "lattice_distributive" => (a and (b or c)) == ((a and b) or (a and c)),
     "complement"           => (a and not a) == over.bottom and (a or not a) == over.top,
 
+    // `:` and `|` of sets that say how two of them combine (`both`, `either`): the sets made
+    // (`m_`, `n_`) are asked about the structure's `points`, the values tried for being in a
+    // set. `exact`: `a: b` holds what both hold, and `a | b` what either holds, nothing more
+    "both_idempotent" => match a: a { m_ => match a { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "both_commutative" => match a: b { m_ => match b: a { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "both_associative" => match (a: b): c { m_ => match a: (b: c) { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "both_exact" => match a: b { m_ =>
+        [(x is m_) == (x is a and x is b) for x in over.points] is [true; _] },
+    "either_idempotent" => match a | a { m_ => match a { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "either_commutative" => match a | b { m_ => match b | a { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "either_associative" => match (a | b) | c { m_ => match a | (b | c) { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "either_exact" => match a | b { m_ =>
+        [(x is m_) == (x is a or x is b) for x in over.points] is [true; _] },
+
     _ => false,
 } };
 
@@ -1460,6 +1664,29 @@ BooleanAlgebra: Lattice: { bottom: _, top: _,
     laws: { lattice_distributive: true, complement: true },
 };
 
+// :, |
+/// Sets that stand for the values their `has` lets in and say how two of them meet, `both`
+/// (`:`): idempotent, commutative, associative and exact (`a: b` holds what both hold). Pieces
+/// of a definition meet in any order and may repeat, so a type that writes its own `both`
+/// needs these. `points` are the values tried for being in a set; the `samples` must meet in
+/// a set that holds something (an empty one has no value to ask about).
+MeetSemilattice: { has: { x: _, value: _ }, samples: List, points: List,
+    laws: { both_idempotent: true, both_commutative: true, both_associative: true,
+            both_exact: true },
+};
+/// Sets that say how two of them join, `either` (`|`): idempotent, commutative, associative
+/// and exact (`a | b` holds what either holds, nothing more).
+JoinSemilattice: { has: { x: _, value: _ }, samples: List, points: List,
+    laws: { either_idempotent: true, either_commutative: true, either_associative: true,
+            either_exact: true },
+};
+/// Both: sets that meet and join, as Swift's `SetAlgebra`.
+///
+/// ```
+/// (holds: { of: spans }).value
+/// ```
+SetAlgebra: MeetSemilattice: JoinSemilattice;
+
 /// Whether the laws of a structure hold of its `samples`: every law tried on every three
 /// of them. `tries` is each try with whether the law held, `[law, a, b, c, held]`;
 /// `failures` is what did not hold, each `[law, a, b, c]`, and `broken` the names of those
@@ -1509,6 +1736,29 @@ naturals: Semiring: TotalOrder: {
 bools: BooleanAlgebra: TotalOrder: {
     has: { x: _, value: x is Bool }, bottom: false, top: true,
     samples: [false, true],
+};
+/// The spans of numbers (`Within`): a `SetAlgebra`, tried on spans that overlap and that have
+/// no end on a side; `spans_apart` tries joins of spans that touch and with a gap.
+spans: SetAlgebra: {
+    has:     { x: _, value: x is Within },
+    samples: [Within: { lo: 0, hi: 10 }, Within: { lo: Excluded: { at: 5 }, hi: None },
+              Within: { lo: None, hi: 7 }, Within: { lo: 3, hi: Excluded: { at: 8 } }],
+    points:  [-1, 0, 3, 5, 6, 7, 8, 10, 12],
+};
+/// Spans with gaps between them and spans that touch: a `JoinSemilattice`.
+spans_apart: JoinSemilattice: {
+    has:     { x: _, value: x is Within },
+    samples: [Within: { lo: 0, hi: 2 }, Within: { lo: Excluded: { at: 2 }, hi: 4 },
+              Within: { lo: 6, hi: 8 }, Within: { lo: 3, hi: Excluded: { at: 6 } }],
+    points:  [-1, 0, 2, 3, 4, 5, 6, 7, 8, 9],
+};
+/// The classes of remainders (`Congruent`): a `SetAlgebra`, tried on classes that hold one
+/// another and that meet by the Chinese remainder theorem.
+classes: SetAlgebra: {
+    has:     { x: _, value: x is Congruent },
+    samples: [Congruent: { m: 2, r: 0 }, Congruent: { m: 3, r: 1 }, Congruent: { m: 4, r: 0 },
+              Congruent: { m: 5, r: 2 }],
+    points:  [-4, -3, -2, -1, 0, 1, 2, 3, 4, 6, 7, 8, 12, 22],
 };
 /// Texts: in order, and no more. A text has no `add`: texts are put together with
 /// `f"{a}{b}"`.

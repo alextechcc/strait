@@ -53,8 +53,11 @@ set the compiler cannot tell ([What is not built](../limits/README.md)).
 
 **Sets of numbers have one form.** However a set of exact numbers is written, the compiler
 keeps it as the numbers it holds: `Int: >= 0: <= 255`, `Int: in 0..=255`, `Int: > -1:
-< 256` and `UInt8` are the same set, and `Int8 | Int16` is `Int16`. That is what it writes
-when it shows a set.
+< 256`, `Int: Within: { lo: 0, hi: 255 }` and `UInt8` are the same set, and `Int8 | Int16`
+is `Int16`. That is what it writes when it shows a set. The prelude writes how two spans of
+numbers and two classes of remainders combine, `Within` and `Congruent` with their own
+`both` and `either`; the one form is the compiler's quick way to work out the same
+([Either and both](../set-operations/either-and-both.md#sets-of-numbers)).
 
 `0..=9` is the set of the whole numbers from 0 to 9, a range ([Data structures](../data/README.md)). `in` of a
 set is the set, so `in 0..=9` is the same.

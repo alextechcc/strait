@@ -430,6 +430,10 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/page.rs` | `impl graph_html::BrowserApp`: `LISTEN`, the routing `match (at, event)`, commands to the host, `Milestone` to `Outputs` |
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
+| `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
+| `events/board.rs` | the htmx board: topics by name (`In::Moves(MovesEvent)`), a row made while running by its key (`In::BoardItems(k, Toggle)`), an `OrderedMap` of rows one `Vec` in order; not generated yet (rows made while running) |
+| `events/watching.rs` | two watches on one value on a page: `impl BrowserApp`, `start` the page and the first look, each part's command to the browser's sink; not generated yet (the page's lowering) |
+| `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
 
 ### The rules H1–H9
 
@@ -486,6 +490,17 @@ H8. **For each `Host` a program includes**, the generator writes `impl<O: Output
 H9. **The library's crate writes the loop** (`graph_html::serve(App::new(), addr)`,
     `serve_with(app, addr, outputs)`), and the user writes only `Outputs` for the outside
     things they declared.
+H10. **A cycle of events is a run-time queue** (`rally.rs`). An event sent from a thing's arm
+    into a thing an event is already being delivered into (`left` answers `right`, which
+    answers `left`) goes around a cycle: how long it goes on is known only as the program runs.
+    Every event into a thing on the cycle, sent from another's arm, joins the run's queue and is
+    handled after the one before it, in the log's order, as the evaluator does. The queue is
+    `next: Option<In>` when no arm adds more than one event (at most one waits), else a
+    `VecDeque<In>`. Each event added to the run (queued, delivered straight into a thing inside,
+    or sent outside) counts against `limit` (`graph_runtime::EVENT_LIMIT`, `set_limit`), checked
+    before each is handled; past it `handle` gives `Err(graph_runtime::Cascade)` naming the
+    event handed in. Only a program with a cycle pays for this: elsewhere `handle` returns
+    nothing and there is no `limit`.
 
 ## Targets for the new design (DESIGN_EVENTS.md as rewritten 2026-11-27)
 
@@ -691,11 +706,9 @@ the earlier agreement tests (`crates/graph/tests/events_rust.rs`).
 `Receiver`, `Sender`, `Machine`); `events/` replaces them, and they go once the generator and
 `targets_compare.rs` move. `events_monitor.rs` (the runner cell's), `events_order.rs`,
 `events_mirror.rs` and `events_todomvc.rs` are on the earlier pieces too and have no new
-target yet. `events_rally.rs`, `events_board.rs` and `events_watching.rs` run programs on
-`EventHandler` (topics for the board's channels, `Changed` for the watches), each checked
-against the evaluator event by event, what no input takes refused; their Rust keeps the
-earlier interface (`In { to }`, `handle(e) -> Vec<Out>`) until each is written again on the
-design's (`In` by path, `Outputs`).
+target yet. The rally, the board and the watches are `events/rally.rs`, `events/board.rs`
+and `events/watching.rs` (branch `ev-rust`), on the design's interface, each checked against
+the evaluator event by event.
 
 A program on events is one `App`: `App::new() -> (App, Vec<Out>)` hands in `Start`,
 `app.handle(e: In) -> Vec<Out>` hands in one event and gives what was sent outside; one

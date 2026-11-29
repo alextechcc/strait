@@ -4821,3 +4821,140 @@ and its slow tests: all pass but `notebook::slow::every_example_types_into_cells
 which now passes every events notebook (08 included) and stops at TodoMVC typed a line at a
 time: `ShowOnly: { id, filter: Filter };` is typed before `Filter` is defined (`E-NAME`), an
 order in `todomvc.notebook` since d6332a3, hidden until now by the stop at 08.
+
+## 2026-11-28 — Types as data, part 2: sets a type writes, their own `both` and `either`, `Within` and `Congruent` (branch `types-2`)
+
+DESIGN_TYPES §2–3; OPEN_QUESTIONS 125 as decided (A (b), B (a), C (a), D (a), E (b)); ROADMAP §4.
+
+- **`has`** (`setkinds.rs`, `sets.rs`): a struct that writes `has` stands for the values its
+  `has` lets in. A value that is not a struct is in it, or narrowed by it with `:`, by its
+  `has` (a run-time test where that depends on an input); a struct as any struct is, and where
+  it is not, by its `has`. `kmask` and `exact_part` no longer say such a struct holds no
+  numbers.
+- **A type's own `both` and `either`**: asked when both sides stand for a set (`own_answer`):
+  both sides' operator, one definition once, combined as `+` combines answers; `never` from a
+  side leaves the pair to the other, and last to the core (field by field; a `Union`). A pair
+  asked again while it is worked out has no answer there. A type met with a set made from it
+  (narrowed or copied) is that set. The direction check of `:` (question 49) is not made
+  between two sets, nor for an answer that is not the two sides' pieces. `|` is `either_of`.
+- **`Union`**: `{ id, any_of, has, either }` and a rule giving every other field as the
+  `either` over the alternatives (`either_all`). A union made with `|` reads `id` and `has`
+  from `Union` given its alternatives (`union_own_field`): `Ev.id == Union.id`; `Ev is Union`
+  is `false` (`is` asks of a value, one of the alternatives). A `Union` written by hand stands
+  for its alternatives' values.
+- **The prelude**: `Span`, `Excluded`, `Within: Span: Checked: { … }` (ends: a number, an
+  `Excluded`, `None`), `Congruent: Checked: { m: Nat, r: Nat, … }` (remainders counted from
+  below; the Chinese remainder theorem by Euclid's steps, `euclid`/`euclid_s`), helpers
+  `end_place`, `end_further`, `ends_apart`, `congruent_both`, `class_holds`. Laws `both_*` and
+  `either_*` in `law`, families `MeetSemilattice`, `JoinSemilattice`, `SetAlgebra`, structures
+  `spans`, `spans_apart`, `classes` (all hold).
+- **The fast form**: a `Within`/`Congruent` with known fields met with a set of numbers is
+  `numset.rs`'s form (`number_form`); `Int: Within: { lo: 0, hi: 255 }` is `UInt8`. A set kept
+  apart from a struct that stands for a set is met again when that struct is given its
+  braces (`Int: Within: { … }`).
+- **Evaluator fixes**: `and`/`or`/`not` of a set of Bools gives the set of answers (was
+  `never`); under `declare` (a `match` read as `_`) they give `_`.
+- **Not done**: `Int8` … `UInt64` restated with `Within` (TODO.md: `is_unique` of structs with
+  such fields reads `_` when the set is first met inside it); `Range` in the prelude.
+- **Writing it in the language, learned**: inside braces a name is the braces' own field
+  (`{ a: n, b: a - … }` reads the new `a`: write `^a`); a helper's field typed with a set type
+  (`one: Congruent`) is a `:` of two sets, so its `both` is asked: helpers take `_`; a `match`
+  on a list `[p, q]` does not carry what earlier arms took away per member, so ends are matched
+  one at a time.
+
+Book: Either and both (a union's `id`, a struct that stands for a set, a type's own operators,
+the laws, sets of numbers), Patterns ("Sets of numbers have one form"), Waiting on an open
+question (the item removed), Not built yet (two items). Tests: graph-compiler
+`s03_either_and_both` (rewritten), `library_tests::number_sets` (the prelude against
+`NumSet::meet`/`join` on spans and classes), the frozen names.
+
+## 2026-11-28 — The generated-Rust gaps of the events design (branch `ev-rust`)
+
+ROADMAP §2: the board, rally and watching targets on the design's interface; element handlers
+nested in a struct; nested event fields in `LISTEN`; the Rust of lists given while running.
+
+- **A runaway, found first.** Generating rally's Rust grew to 17 GB (run outside any cap, it
+  took the machine down; every built program now runs capped, CLAUDE.md, and
+  `graph_compiler::guard` stops one past `GRAPH_MAX_MEMORY_MB`). Cause: `events.rs`'s `deliver`
+  inlined an event sent to a thing inside, and around a cycle (`left` answers `right`, which
+  answers `left`) it never stopped; each level wrote a longer `b.n - 1 - 1 …`, and no depth
+  guard covered it (`field`/`eval` count their own depth, which is back to its start before
+  `emit`). Now `deliver` keeps the stack of inputs it is delivering into: an event into one
+  already on it marks the cycle, and every event into a thing on a cycle from another's arm
+  joins the run's queue. Nested deliveries are capped at 64 (`MAX_DELIVERY_DEPTH`).
+- **A cycle of events is a run-time queue** (README rule H10, target `events/rally.rs`):
+  `next: Option<In>` when no arm adds more than one event, else a `VecDeque<In>`; each event
+  added to the run (queued, delivered straight into a thing inside, or sent outside) counted
+  against `limit` (`EVENT_LIMIT`, `set_limit`), checked before each is handled, as the
+  evaluator's run counts; past it `handle` gives `Err(graph_runtime::Cascade)` with the event
+  handed in. A program with no cycle pays nothing (`handle` returns `()`, no `limit`). Rally
+  agrees three ways (`events_agree::rally`); `targets_compare::ev_rally` is back (1.20: the
+  generator keeps a count per thing where the target keeps their sum, TODO.md).
+- **A thing inside a thing** (book, Identity: "A thing inside a thing"). A bare `id` written in
+  the braces of a field (`Counter: { plus: button: EventHandler: { id, … } }`) is the thing at
+  that field of each value, shown by its place's path (`counter → plus`), where it was one id
+  shared by every `Counter`, which the runtime took for a kind's (`eval.rs`, `id_at_place`;
+  the parser already recorded the field). Nothing in the book or the repository wrote such an
+  id; page.rs's and TodoMVC's designs (`counter → plus`, `todos → rows → k → done_box`) read it
+  so. The generator's inputs are found in any field the program writes (`thing_inputs`),
+  named for their path (`In::CounterPlus`, routed from `[counter, plus]`).
+- **Nested fields in `LISTEN`.** A struct a host's kind holds (`html.graph`'s `Target`) is a
+  part of the event (`Ty::Part`, the host crate's type): `k.target.value` puts exactly
+  `target.value` in `LISTEN`'s `fields` (a part used whole, each of its leaves, as
+  `graph_html::reported` reads them), sorted; `target.checked` never leaves the browser. An
+  event read through disjoint field paths (`k.key` compared, `k.target.value` moved) is moved,
+  not cloned (`disjoint_paths`). Target `events/nested.rs`, three ways in `events_agree`,
+  `targets_compare::ev_nested` (1.70: prettyplease's layout of full paths, as `ev_elements`).
+- **The board and the watches**, written again on the design's interface: `events/board.rs`
+  (`In::Moves(MovesEvent)`, `In::Watching(Watching)`, `In::BoardItems(k, Toggle)`) and
+  `events/watching.rs` (`impl BrowserApp`: `In::Warmer(Click)`, `In::Cooler(Click)`,
+  `In::Alerts(TooHot)`, `In::Connected`; `start` the page and the first look; each part's
+  command to the browser's sink). Both agree with the evaluator in their slow checks. Neither
+  is generated: the board's rows are things made while running, watching is a page (ROADMAP §2,
+  the next branch). Watching's buttons are things at the top of the file: nested in the room,
+  a browser that connects is sent a stale room (TODO.md, found here, not fixed).
+- **Lists given while running, in Rust** (target `slices.rs`, `targets_compare::slices` at
+  1.00, `list_forms_rust`): an output that is a part of a list input as it is given, read by no
+  other step, is lent, `pub fn p(&self) -> &[i32] { …; &xs.as_slice()[start..start.max(end)] }`
+  (no cell, no copy; `to_outputs` copies it), its ends' steps named `start` and `end`;
+  `select(x <= y, x, y)` on whole numbers is `x.min(y)` and the other way `x.max(y)` (the ends,
+  `1i64.min(len)` for a written one); a quotient the evaluator knows is whole is integer
+  division, `/` by a known number above 0, else `wrapping_div` computed wider.
+- **Decisions taken** (the designer: every recommended path): the nested `id` reading above
+  (the book says it); a cycle's queue as the evaluator's run, counting outside sends too; a
+  lent part only where nothing else reads it (other readers keep the cell, unchanged).
+
+Tests run: graph-codegen `targets` (with the board's and watching's slow checks), graph
+`events_agree`, `event`, `book_examples::identity`, `list_forms_rust`, cargo-graph
+`targets_compare`, graph-compiler `id`, graph-html and htmx-demo (fast and slow).
+
+## 2026-11-28 — The slow tier's `lengths_are_a_vector_space…` failing after `types-2` (branch `units-fix`)
+
+The test failed with `E-TOO-BIG … more than 2500 MB of memory` in the full slow tier
+(`--ignored slow:: --test-threads=2`), never alone. Measured (peak of the test process, each
+test alone): `lengths_are_a_vector_space_over_the_exact_numbers` 1289 MB before `types-2` and
+after it (no new law is asked of it: `MeetSemilattice`'s and `JoinSemilattice`'s laws are
+only in the families that state them); `s10 … list_and_a_struct_with_first_only_does_not_crash`
+2017 MB before, 2369 MB after 8ec37a8; `speed … work_without_end_stops_with_e_too_big` grows
+to the budget, 2588 MB, by design.
+
+- **The cause.** The evaluator's memory budget reads the memory of the whole process
+  (`/proc/self/statm`), and libtest runs two slow tests at once in one process. Run beside
+  either of the other two, `lengths` stops for their memory (reproduced: `lengths` with
+  `list_and_a_struct…` fails, with `work_without_end…` fails). Before `types-2` it passed by
+  how the tests happened to overlap; 8ec37a8 made the `L: { len: 0 } | { first: _, rest: L,
+  len: rest.len + 1 }` case of `list_and_a_struct…` (which goes 200 000 levels deep before
+  `E-DEPTH`) take 2.43 GB instead of 2.07 GB, so it no longer did.
+- **Why the deep case grew.** Its stack: each level holds the frames of `eval_inner`,
+  `get_field_of`, `field_statements`, …; `eval_inner`'s frame went from 2520 to 4248 bytes
+  once `|` became `either_of` (its call kept more of the operator's work in the frame), and
+  `meet_inner`'s from 1752 to 2392 with the inlined sets-that-stand-for-a-set work.
+- **Fix (the cost):** the operator's work after both sides are known is `eval.rs`'
+  `binary_op` (`#[inline(never)]`), out of `eval_inner`; `meet_inner`'s new blocks are
+  `meet_scalars_with_own_set` and `meet_own_sets` (`sets.rs`), out of line; `setkinds.rs`'s
+  `own_answer`, `fits_has`, `number_form`, `union_view`, `union_own_field` are never inlined.
+  Frames now: `eval_inner` 2600, `meet_inner` 1768; the deep case 2.10 GB again.
+- **Fix (the tests):** the slow tests of `sections` take `support::alone()` (a lock), so they
+  run one at a time and each one's budget sees only its own memory. Measuring an
+  evaluation's own memory (a counting allocator per thread) would let them overlap, but two
+  evaluations each under the budget could then pass the 3 GB scope together; not done.

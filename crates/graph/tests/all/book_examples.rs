@@ -545,6 +545,20 @@ fn identity_is_a_path() {
 }
 
 #[test]
+fn identity_a_thing_inside_a_thing() {
+    let src = "Door:       { open: Bool };\n\
+Hall:       { front: Door: { id, open: false }, back: Door: { id, open: true } };\n\
+upstairs:   Hall: { id };\n\
+downstairs: Hall: { id };\n\
+front:      upstairs.front.id;                         // upstairs → front\n\
+apart:      upstairs.front.id == downstairs.front.id;  // false\n\
+two_doors:  upstairs.front.id == upstairs.back.id;     // false\n";
+    shows(src, "front", "upstairs → front");
+    shows(src, "apart", "false");
+    shows(src, "two_doors", "false");
+}
+
+#[test]
 fn identity_a_copy_keeps_its_ids() {
     let src = format!(
         "{TODOS}more: {{ ..shopping, adds: [\"milk\", \"eggs\", \"tea\"] }};\n\

@@ -251,7 +251,7 @@ impl Ev {
     /// `(side.name: { left: a, right: b }).value`, for a side that gives the field itself,
     /// or nothing (`never`) where its operator has no value for the pair: an empty part of
     /// the union `a.name | b.name` leaves nothing (section 9).
-    fn field_answer(&mut self, side: &V, name: &str, a: &V, b: &V, span: Span) -> R<V> {
+    pub(crate) fn field_answer(&mut self, side: &V, name: &str, a: &V, b: &V, span: Span) -> R<V> {
         // notation is read from what the program writes, never from data: a field that is
         // only a value given to the struct (an entry of a `for` in braces, a map's name) is
         // data, so `+` does not read an `add` that came as a pair (section 10)
@@ -331,7 +331,7 @@ impl Ev {
 
     /// Whether the two sides' field `name` is one definition, the same wherever it is made
     /// (`strict.rs`, `definition_key`).
-    fn same_field_definition(&mut self, a: &V, b: &V, name: &str, span: Span) -> R<bool> {
+    pub(crate) fn same_field_definition(&mut self, a: &V, b: &V, name: &str, span: Span) -> R<bool> {
         let fa = match self.get_field(a.clone(), name, span) {
             Ok(V::Struct(s)) => s,
             _ => return Ok(false),
@@ -1316,7 +1316,7 @@ pub fn pieces_not_in(v: &StructV, set: &StructV, f: &str) -> Option<Vec<Piece>> 
 
 /// Whether a field of a struct is written by a statement in braces (or copied with `..`), and
 /// not only a value given to it.
-fn written_field(sv: &StructV, f: &str) -> bool {
+pub(crate) fn written_field(sv: &StructV, f: &str) -> bool {
     sv.pieces.iter().any(|p| match p {
         Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
         Piece::Provided { name, .. } => name == f,

@@ -371,3 +371,42 @@ fn a_bare_rest_is_any_rest_in_rust_too() {
     let mut b = Bare::new(BareInputs { xs: VecList::from_vec(vec![7, 3, 0]) });
     assert_eq!((b.newest(), b.step(), b.has_zero(), b.ends()), (7, 4, true, 7));
 }
+
+// ---------------------------------------------------------------- parts at positions chosen while running
+
+mod parts {
+    graph::graph! {
+        Part:   { xs: [Int32; _], a: UInt8, b: UInt8, p: xs[a..b] };
+        Groups: { xs: [Int32; _], whole: (xs.len - xs.len % 3) / 3 };
+        Window: { xs: [Int32; _], w: xs[1..3], n: w.len };
+        export Part;
+        export Groups;
+        export Window;
+    }
+}
+
+/// A part of a list given by Rust at positions chosen while running is lent as a slice, each
+/// end cut at the list's end; a whole quotient is integer division (`targets/slices.rs`).
+#[test]
+fn a_part_at_positions_chosen_while_running_is_a_slice() {
+    use parts::*;
+    let mut g = Part::new(PartInputs { xs: vec![5, 6, 7, 8].into(), a: 1, b: 3 });
+    let lent: &[i32] = g.p();
+    assert_eq!(lent, [6, 7]);
+    for (a, b, p) in [(0, 4, &[5, 6, 7, 8][..]), (3, 9, &[8]), (3, 1, &[]), (9, 12, &[])] {
+        g.update(|i| {
+            i.a = a;
+            i.b = b;
+        });
+        assert_eq!(g.p(), p, "xs[{a}..{b}]");
+    }
+    assert_eq!(g.to_outputs().p, VecList::from_vec(vec![]));
+    let mut q = Groups::new(GroupsInputs::default());
+    for (n, whole) in [(0, 0), (2, 0), (3, 1), (5, 1), (9, 3)] {
+        q.set_xs(vec![0; n]);
+        assert_eq!(q.whole(), whole, "{n}");
+    }
+    // a part whose length is read: the length is worked out on its own, the part lent
+    let w = Window::new(WindowInputs { xs: vec![1, 2, 3, 4].into() });
+    assert_eq!((w.w(), w.n()), (&[2, 3][..], 2));
+}

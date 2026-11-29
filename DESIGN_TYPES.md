@@ -5,14 +5,57 @@ design for agents; the illustrated version is the "Programs as Data" page
 (claude.ai artifact GzZcXXNKv94KEEiFcKe2gq). OPEN_QUESTIONS 93 and 124 hold the decisions'
 history. ROADMAP.md orders the work.
 
-**Status (branch `types-1`, 2026-11-28).** Built: `Checked` with `Sound` and `module_rule`
-gone (§4, §5); `Union: { id, any_of: [_; _] }` in the prelude and a union's `any_of` (§2).
-Not built, waiting on OPEN_QUESTIONS 125 (raised while building §2): `:` reading a type's
-`both` and `|` its `either` (when they are read, what the answer keeps, a union's `id`,
-whether only a type that writes `has` is met by its own), and with them the laws on samples,
-`Span` and `Range` in the prelude, `Union` written by hand as a set, and the prelude's
-statement that a union's other fields are read through its alternatives (the evaluator reads
-them so today).
+**Status (branch `types-2`, 2026-11-28).** Built: `Checked` with `Sound` and `module_rule`
+gone (§4, §5); `Union: { id, any_of, has, either }` and its rule for the other fields (§2);
+OPEN_QUESTIONS 125 as decided (A (b), B (a), C (a), D (a), E (b)): a struct that writes `has`
+stands for a set, and such a type's own `both` and `either` decide `:` and `|` between two of
+its sets (§2, `setkinds.rs`); the laws (`MeetSemilattice`, `JoinSemilattice`, `SetAlgebra`)
+tried on samples; `Span`, `Excluded`, `Within` and `Congruent` in the prelude, with
+`numset.rs` as the tested fast form (§3). Not built: the sized sets (`Int32` …) restated with
+`Within` (TODO.md: an evaluator bug it shows); `Range` in the prelude (§4's comparison over
+sets).
+
+### Choices taken while building 125 (no question needed; recorded here)
+
+- **Asked only between two sets.** A type's own `both`/`either` is asked when *both* sides
+  stand for a set (write `has`). `Within: { lo: 0, hi: 9 }` is the braces that give `Within`
+  its ends, which are no set: met field by field. (This is what A (b) gives for these braces
+  anyway, since the arms know only two spans, and it keeps the type's own definition, `Within:
+  Span: Checked: { … }`, from asking the braces' `both` of itself.) As Prolog's
+  `attr_unify_hook`, called only when both sides carry the attribute.
+- **A type met with a set made from it is that set**: `Congruent: c` with `c` made from
+  `Congruent` (narrowed or copied) is `c`, before any `both` is asked (idempotence; it also
+  keeps a type's arms from working on its own unnarrowed fields).
+- **No direction check between two sets.** `:` of two sets that stand for a set is a meet of
+  sets; the check that the right side only narrows the left (question 49) is about data.
+- **Membership.** A value that is not a struct is in such a set by its `has`; a struct is in it
+  as any struct is in a struct, and where it is not (and does not itself stand for a set), by
+  its `has` (a `Union` written by hand holds its alternatives' values). `x: S` for `x` not a
+  struct is `x` where `has` holds, empty where it does not, a run-time test where it depends.
+- **`Ev is Union` is `false`.** `is` asks of a value of its left side; a value of `Ev` is one of
+  its alternatives. D (a) holds otherwise: `Ev.id == Union.id`, the kinds are `[a.id for a in
+  Ev.any_of]`, and a `Union` written by hand is one.
+- **The gap answer is a `Union` written by hand** (`Union: { any_of: [a, b] }`, as this design
+  wrote for `Span`), not `never`: a field or list member holding `a | b` is a value of it, so
+  the laws could not ask a `V::Union` about its members; `Union` writes `has` and an `either`
+  that adds one more alternative.
+- **Ends of a `Within`**: a number (in the set), `Excluded: { at }` (not in it, Rust's
+  `Bound::Excluded`) or `None` (no end). A `Within` is `Checked` to hold a number, so `{ ..a,
+  lo, hi }` of two that share nothing is empty (C (a)).
+- **`Congruent` counts remainders from below** (`x - m * (x / m).floor == r`, so `-3` is in
+  `{ m: 4, r: 1 }`), the class the Chinese remainder theorem works on; `%` is Rust's, signed
+  as the left side. Euclid's steps are written over numbers (`euclid`, `euclid_s`).
+- **The fast form**: a `Within` or `Congruent` whose fields are known, met with a set of
+  numbers (or a value), is kept in `numset.rs`'s form; one is recognised by the prelude
+  definition's literals among its own pieces, with no other piece writing `has`. Two of them
+  met where no `both` answers are met in that form too. `library_tests.rs` (`number_sets`)
+  checks the prelude's `both`/`either` against `NumSet::meet`/`join` on spans and classes.
+- **Laws** are asked of the sets the operators make, each tested on the structure's `points`
+  (`x is m` for `m` the made set). `MeetSemilattice` samples must meet in sets that hold
+  something; `spans_apart` (a `JoinSemilattice`) tries the gaps.
+- **Evaluator fixes on the way**: `and`/`or`/`not` of a set of Bools (`true | false`) is the
+  set of the answers (was `never`); a `match` standing for `_` (`declare`) gives `_` through
+  `and`/`or`/`not`.
 
 ## 1. The core idea: a type and a value are one thing
 
@@ -53,20 +96,27 @@ value a default `both` that a type replaces, since two copies of a field must ag
 
 ### `Union`
 
-*Built: the prelude's `Union` and `Ev.any_of`. Waiting on OPEN_QUESTIONS 125: the statement
-about `Union`'s other fields, `id` (today `Ev.id` reads through, so `Ev is Union` is
-`false`).*
+*Built (types-1, types-2): the prelude's `Union` with `has`, `either` and the rule for its
+other fields; `Ev.any_of`; `Ev.id` is `Union`'s.*
 
 ```graph
-Union: { id, any_of: [_; _] };      // graphlang.graph
+Union: union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] },
+                either: … }: {
+    k: (either_all: { of: [a[k] for a in union.any_of] }).value
+    for k in Str: != "id": != "any_of": != "has": != "either"
+};                                  // graphlang.graph
 Ev: OnClick | OnKey;                // is Union: { any_of: [OnClick, OnKey] }
 Ev.any_of                           // [OnClick, OnKey]
 [a.id for a in Ev.any_of]           // the kinds
 Ev.target                           // every alternative's target, as today
 ```
 
-- The prelude states of `Union` that each field other than `any_of` is the `either` of that
-  field over the alternatives, so reading a union through its members keeps its meaning.
+- The prelude states of `Union` that each field other than `id`, `any_of`, `has` and
+  `either` is the `either` of that field over the alternatives (the rule above), so reading a
+  union through its members keeps its meaning. A union made with `|` is kept as its
+  alternatives (`V::Union`), its `id` and `has` read from `Union` given them, its other fields
+  through the alternatives, which is what the rule says (`s03_either_and_both` checks the two
+  on a `Union` written by hand).
 - `any_of`, not `one_of`: `|` lets a value be in both alternatives (`match` gives it to the
   first, question 123); it matches JSON Schema's `anyOf`/`allOf`; `one_of` stays free for an
   "exactly one" union later. The name `any_of` is taken on a union, as `build` is on every
@@ -76,39 +126,36 @@ Ev.target                           // every alternative's target, as today
 
 ### A type's own `both` and `either`
 
-*Not built: OPEN_QUESTIONS 125 (A: `Range: { lo: 0, hi: 10 }` is itself a `:` with a type
-that writes `both`, whose arm `_ => never` would empty it; B: `both` given a type's sets; C:
-`Span: { … }` as the answer loses `Range`'s check, `{ ..a, … }` keeps it; E: pieces and `|` of
-values, and whether only a type that writes `has` is met by its own `both`). Also, `Range`
-as written here does not build in a program today: `Range.valid_if` is `_ <= _`, and `_` has
-no `cmp` (§4's comparison over sets is not built).*
+*Built (types-2): OPEN_QUESTIONS 125 as decided; the choices above.* Only a type that writes
+`has` is met and joined by its own operators (E (b)); its arms say which pairs they know, and
+`never` hands the pair to the other side's operator and last to the core (A (b)); it is asked
+of any two sets and its arms decide (B (a)); the answer is a copy of the left side (C (a)).
+Plain `Span` is data.
 
 ```graph
-Span: { lo: _, hi: _ };                               // a span of anything ordered: plain data
-Span: {
-    both: { left: _, right: _, value: match [left, right] {
-        [a: Span, b: Span] => Span: { lo: [a.lo, b.lo].max, hi: [a.hi, b.hi].min },
-        _                  => never,
+Span:   { lo: _, hi: _ };                                    // plain data
+Within: Span: Checked: {
+    lo: Rational | Excluded | None, hi: Rational | Excluded | None,
+    has:      { x: Rational, value: … },                     // each end lets x in
+    valid_if: not (ends_apart: { below: hi, above: lo, two_spans: false }).value,
+    both:     { left: _, right: _, value: match [left, right] {
+        [a: Within, b: Within] => { ..a, lo: (end_further: { … up: true,  tighter: true }).value,
+                                         hi: (end_further: { … up: false, tighter: true }).value },
+        _ => never,
     } },
-    either: { left: _, right: _, value: match [left, right] {
-        [a: Span, b: Span] => match a.lo <= b.hi and b.lo <= a.hi {
-            true  => Span: { lo: [a.lo, b.lo].min, hi: [a.hi, b.hi].max },   // overlapping: one span
-            false => Union: { any_of: [a, b] },                          // a gap: stays exact
-        },
-        _ => Union: { any_of: [left, right] },
-    } },
+    either:   { … overlapping or touching: one span; a gap: Union: { any_of: [a, b] } },
 };
-Range: Span: Checked: { valid_if: lo <= hi };
-
-w: Range: { lo: 0, hi: 10 };
-w: Range: { lo: 5, hi: 20 };       // both → { lo: 5, hi: 10 }
-w: Range: { lo: 15, hi: 20 };      // both → { lo: 15, hi: 10 }: Checked fails, empty
+w: Within: { lo: 0, hi: 10 };
+w: Within: { lo: 5, hi: 20 };       // both → { lo: 5, hi: 10 }
+w: Within: { lo: 15, hi: 20 };      // both → { lo: 15, hi: 10 }: not Checked, empty
 ```
 
-**Laws.** Pieces combine in any order and may repeat, so a type's `both` and `either` must
-be idempotent, commutative and associative, and `either` exact (never a set bigger than the
-two). The prelude states these as laws, as its operator families do (`laws: { … }` tested
-on `samples`); a type whose operators break them does not build.
+**Laws** (built). Pieces combine in any order and may repeat, so a type's `both` and `either`
+must be idempotent, commutative, associative and exact. The prelude's `MeetSemilattice`
+(`both_*`), `JoinSemilattice` (`either_*`) and `SetAlgebra` (both) name them; `holds` tries
+them on `samples`, each made set asked about `points`. `spans`, `spans_apart` and `classes`
+hold; a program that writes `lawful: true: (holds: { of: … }).value` does not build when its
+type breaks one, as for the other families.
 
 Other languages: CUE (types and values in one lattice, `&` is the meet, no user-defined
 meet); Prolog's attributed variables (`attr_unify_hook`) and CLP(FD) (a library decides how
@@ -120,12 +167,17 @@ our `both`).
 **Question 124 H, decided (a):** a struct that writes `has` stands for the set of values it
 holds (opt-in; said in the book as its own reading).
 
+*Built (types-2), but for the sized sets: `Int32` stays `Int: >= …: <= …` (TODO.md).*
+
 ```graph
-Within:    Span: { has: { x: Rational, value: lo <= x and x <= hi } };
-Congruent: { m: Nat, r: Nat, has: { x: Rational, value: x % m == r },
-             both: /* two classes: one class by the Chinese remainder theorem, or never */ };
-Int32: Int: Within: { lo: -2147483648, hi: 2147483647 };
-// Int32: >= 0 is both of Within { -2^31, 2^31-1 } and Within { 0, ∞ } → Within { 0, 2^31-1 }
+Excluded:  { id, at: Rational };
+Within:    Span: Checked: { lo: Rational | Excluded | None, hi: …, has: …, both: …, either: … };
+Congruent: Checked: { m: Nat, r: Nat, valid_if: r < m,
+                      has: { x: Rational, value: x - m * (x / m).floor == r },
+                      both: /* the Chinese remainder theorem (`congruent_both`), or never */,
+                      either: /* the class that holds the other, else a Union */ };
+a: Int: Within: { lo: 0, hi: 255 };     // UInt8, in numset's form
+// to come: Int32: Int: Within: { lo: -2147483648, hi: 2147483647 };
 ```
 
 `numset.rs` (intervals, remainders) stays as a tested fast path: the evaluator may use it

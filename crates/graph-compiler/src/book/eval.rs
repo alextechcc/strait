@@ -341,6 +341,9 @@ pub struct Ev {
     /// Questions about a name of the file being answered (section 8: where the check meets
     /// the set again, it takes the question as holding there): (kind, name, what is asked).
     pub asking_names: Vec<(u8, usize, String)>,
+    /// The pairs a type's own `both` or `either` is being asked of (`setkinds.rs`): asked
+    /// again of the same pair while it works it out, it has no answer there.
+    pub asking_own: Vec<(usize, usize, bool)>,
     /// Names of sets that mention themselves being unfolded into a member (`make_member`).
     pub expanding: Vec<usize>,
     /// How deep `show` is writing values inside values.
@@ -623,6 +626,7 @@ impl Ev {
             self_tpls: HashMap::new(),
             record_defs: HashMap::new(),
             asking_names: Vec::new(),
+            asking_own: Vec::new(),
             expanding: Vec::new(),
             show_depth: 0,
             of_gens: HashMap::new(),
@@ -1394,6 +1398,32 @@ impl Ev {
         v
     }
 
+    /// The id an `id` written at `span` in the braces of a field is (book, "Identity", "A thing
+    /// inside a thing"): one per place of the struct it is written in, shown by that place's
+    /// path (`counter → plus`), so each value of a definition has its own. `None` where the
+    /// struct has no place named by a path yet.
+    fn id_at_place(&mut self, span: Span, env: &Env) -> Option<Value> {
+        let mut at = Some(env.clone());
+        let mut this = None;
+        while let Some(e) = at {
+            if let Frame::Struct { this: sv, .. } = &e.frame {
+                this = Some(sv.clone());
+                break;
+            }
+            at = e.parent.clone();
+        }
+        let place = this?.place.borrow().clone().filter(|p| p.named())?;
+        let s = span.start();
+        let k = (s.line, s.column, Some((Value::kw("at a place"), place.key)));
+        if let Some(v) = self.made_tags.get(&k) {
+            return Some(v.clone());
+        }
+        let t = self.cx.new_tag(&place.name, false, false, true, span);
+        let v = Value::Tag(t, None);
+        self.made_tags.insert(k, v.clone());
+        Some(v)
+    }
+
     /// The place an `id[k]` is made in (book, "Identity"): the struct whose braces the `for`
     /// (or `match` arm) that gives `k` is written in. Seen from the `id[k]`, the frames are
     /// the struct being made for the member (`Row: { id: id[n] }`), the names the `for`
@@ -1880,9 +1910,23 @@ impl Ev {
             self.note_refine(&q, x, y);
         }
         let r = self.meet(a, b, span)?;
-        if let (Some(sa), Some(_), V::Struct(m)) = (sa, sb, &r) {
+        if let (Some(sa), Some(sb), V::Struct(m)) = (sa, sb, &r) {
             let mid = sa.pieces.len();
-            let fresh = m.pieces.len() > mid && m.memo.borrow().is_empty() && Rc::strong_count(m) == 1;
+            // (met field by field: the pieces of the left, then the right's; not the answer
+            // of a type's own `both`, `setkinds.rs`)
+            let theirs = sb.lit_keys();
+            let pieces_of_both = m.pieces[mid.min(m.pieces.len())..]
+                .iter()
+                .all(|p| !matches!(p, Piece::Lit { lit, .. } if !theirs.contains(&lit.key)));
+            // (two sets that stand for a set meet as sets, `setkinds.rs`: neither narrows the
+            // other as data)
+            let two_sets = super::setkinds::stands_for_a_set(&V::Struct(sa.clone()))
+                && super::setkinds::stands_for_a_set(&V::Struct(sb.clone()));
+            let fresh = m.pieces.len() > mid
+                && pieces_of_both
+                && !two_sets
+                && m.memo.borrow().is_empty()
+                && Rc::strong_count(m) == 1;
             if fresh {
                 m.refines.borrow_mut().push(super::val::Refine {
                     start: 0,
@@ -2154,7 +2198,15 @@ impl Ev {
             }
             K::Any => Ok(V::Any),
             K::Never => Ok(V::Never),
-            K::Id { shown, .. } => {
+            K::Id { shown, field } => {
+                // written in the braces of a field of its statement (`Counter: { plus: button:
+                // EventHandler: { id, … } }`), not in the statement's own: the thing at that
+                // field of each value, its path (`counter → plus`; book, "Identity")
+                if field.as_deref().is_some_and(|f| f != "id") {
+                    if let Some(v) = self.id_at_place(e.span, env) {
+                        return Ok(V::Val(v));
+                    }
+                }
                 let lib = in_library(env);
                 Ok(V::Val(self.tag_value_in(e.span, shown.as_deref().unwrap_or("id"), lib)))
             }
@@ -2298,38 +2350,7 @@ impl Ev {
                 } else {
                     self.eval(right, env)?
                 };
-                let sides = [(left, a.clone()), (right, b.clone())];
-                let r = match op {
-                    ast::BinOp::Both => self.refine(left, right, a, b, e.span),
-                    ast::BinOp::Either => Ok(V::union(vec![a, b])),
-                    ast::BinOp::And | ast::BinOp::Or => self.logic(*op, a, b, e.span),
-                    ast::BinOp::Compare(c) => self.compare(*c, a, b, e.span),
-                    _ => self.arith(*op, a, b, e.span),
-                };
-                if let Ok(V::Res(t, _)) = &r {
-                    if !in_library(env) {
-                        self.name_operands(*t, &sides, env);
-                    }
-                }
-                // an operator works on values (section 3): say which side has none, and why
-                // when the side shows it
-                match r {
-                    Err(mut err) if err.code == "E-NEVER" && err.message == "this has no value: its set is empty" => {
-                        if let Some((side, _)) = sides.iter().find(|(_, v)| v.is_never()) {
-                            let why = match self.why_empty(side, env) {
-                                Some(w) => format!(": {w}"),
-                                None => String::new(),
-                            };
-                            err.message = format!(
-                                "{} has no value for `{}` to work on: its set is empty (`never`){why}",
-                                quoted(side),
-                                op.text()
-                            );
-                        }
-                        Err(err)
-                    }
-                    r => r,
-                }
+                self.binary_op(e, op, left, right, a, b, env)
             }
             K::List { items, rest } => {
                 let mut vs = Vec::with_capacity(items.len());
@@ -2353,6 +2374,55 @@ impl Ev {
                 }
                 self.eval_match(subject, arms, env, e.span)
             }
+        }
+    }
+
+    /// `a op b` for the values `a` and `b` of the two sides of an operator. Kept out of
+    /// `eval_inner`, which is on the stack once for every level of work that goes deep (a set
+    /// that mentions itself): what only an operator needs is not kept in its frame.
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn binary_op(
+        &mut self,
+        e: &ast::Expr,
+        op: &ast::BinOp,
+        left: &Box<ast::Expr>,
+        right: &Box<ast::Expr>,
+        a: V,
+        b: V,
+        env: &Env,
+    ) -> R<V> {
+        let sides = [(left, a.clone()), (right, b.clone())];
+        let r = match op {
+            ast::BinOp::Both => self.refine(left, right, a, b, e.span),
+            ast::BinOp::Either => self.either_of(a, b, e.span),
+            ast::BinOp::And | ast::BinOp::Or => self.logic(*op, a, b, e.span),
+            ast::BinOp::Compare(c) => self.compare(*c, a, b, e.span),
+            _ => self.arith(*op, a, b, e.span),
+        };
+        if let Ok(V::Res(t, _)) = &r {
+            if !in_library(env) {
+                self.name_operands(*t, &sides, env);
+            }
+        }
+        // an operator works on values (section 3): say which side has none, and why
+        // when the side shows it
+        match r {
+            Err(mut err) if err.code == "E-NEVER" && err.message == "this has no value: its set is empty" => {
+                if let Some((side, _)) = sides.iter().find(|(_, v)| v.is_never()) {
+                    let why = match self.why_empty(side, env) {
+                        Some(w) => format!(": {w}"),
+                        None => String::new(),
+                    };
+                    err.message = format!(
+                        "{} has no value for `{}` to work on: its set is empty (`never`){why}",
+                        quoted(side),
+                        op.text()
+                    );
+                }
+                Err(err)
+            }
+            r => r,
         }
     }
 
@@ -3948,6 +4018,14 @@ impl Ev {
         // `any_of` of its own
         if let (V::Union(alts), "any_of") = (&v, name) {
             return Ok(self.make_list(alts.to_vec(), None));
+        }
+        // the other fields the prelude's `Union` writes (`id`, the kind's, and `has`), read
+        // from its struct given the alternatives (`setkinds.rs`)
+        if let V::Union(alts) = &v {
+            let alts = alts.clone();
+            if let Some(x) = self.union_own_field(&alts, name, span)? {
+                return Ok(x);
+            }
         }
         if let Some(x) = self.library_value_field(&v, name, span)? {
             return Ok(x);

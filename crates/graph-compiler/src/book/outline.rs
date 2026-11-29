@@ -468,9 +468,14 @@ impl<'a> Outliner<'a> {
         if !self.busy.insert((0, i)) {
             return false;
         }
+        // a struct that writes `has` stands for the set of the values it lets in
+        // (`Int32: Int: Within: { … }`, `setkinds.rs`)
+        let has = !self.parts[i].is_tag && self.fields(i).iter().any(|f| f.name == "has");
         let p = &self.parts[i];
         let s = if p.is_tag || p.by_pattern {
             false
+        } else if has {
+            true
         } else if !p.structs.is_empty() {
             !self.open(i).is_empty()
         } else {

@@ -247,6 +247,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn vectors_are_a_vector_space_over_the_exact_numbers() {
+        let _alone = crate::support::alone();
         let src = vectors("VectorSpace");
         shows(&format!("{src}r: (holds: {{ of: vectors }}).broken;"), "r", "[]");
     }
@@ -254,6 +255,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn lengths_are_a_vector_space_over_the_exact_numbers() {
+        let _alone = crate::support::alone();
         let src = format!(
             "{}{EXACT}lengths: VectorSpace: {{
     has:     {{ x: _, value: x is Length }},

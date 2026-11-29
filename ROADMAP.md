@@ -22,17 +22,23 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 - [ ] The page lowered to Rust (a `BrowserPage` → `page.rs`-style code).
 - [ ] TodoMVC rows made while running (`todos.rs`).
-- [ ] Element handlers nested in another struct (`counter → plus`).
-- [ ] Nested event fields (`target.value`) in `LISTEN`.
+- [x] Element handlers nested in another struct (`counter → plus`): a bare `id` in a field's
+  braces is the thing at that field (book, Identity); generator, evaluator, target
+  `events/nested.rs` (branch `ev-rust`, 723dd10). Left: a page whose component holds such
+  things sends a stale page to a browser that connects (TODO.md, "nested things on a page").
+- [x] Nested event fields (`target.value`) in `LISTEN`: only the leaves read cross (branch
+  `ev-rust`, 723dd10).
 - [ ] htmx-demo on the new route.
-- [ ] The board, rally and watching targets on the design's Rust interface (`In` by path,
-  `Outputs`).
+- [x] The board, rally and watching targets on the design's Rust interface (`In` by path,
+  `Outputs`): `events/rally.rs` generated (a cycle of events a run-time queue, H10; dd2ea7a),
+  `events/board.rs` (0ef649e) and `events/watching.rs` (0a99a1c) agree with the evaluator and
+  wait for rows made while running and the page's lowering (branch `ev-rust`).
 - [ ] The keep policy: history memory (TodoMVC ~8 MB a click); `history` in the recursive
   form.
-- [~] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
+- [x] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
   of a list given while running (`state/viewer`); branch `eval-lists`: built, 08 and
-  `state/viewer` lint clean; left: the generated Rust of such slices (`.min`, `&xs[a..b]`, a
-  whole quotient's `/`), TODO.md.
+  `state/viewer` lint clean. Their generated Rust (`&xs[a..b]` lent, `.min`/`.max`, a whole
+  quotient's `/`): branch `ev-rust`, 9d30d51 (target `slices.rs`).
 - [ ] `Changed`'s `old`/`new` narrowed so a page patches a text node, never adds/removes it.
 - [ ] `cargo graph lint` accepts the 7 examples that run; the TodoMVC and events browser
   suites confirmed.
@@ -57,14 +63,17 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 ## 4. Types as data (DESIGN_TYPES §2–4)
 
 - [x] `Checked` (shared with §3's `Sound` removal): branch `types-1`, commit e4cee3a.
-- [~] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
+- [x] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
   field-by-field agreement; `Union`'s rule that its other fields are the `either` over the
-  alternatives (`Ev.any_of`, `Ev.target`). Built on `types-1` (878a3e8): `Union` and `Ev.any_of`; the
-  rest (question 125, decided as recommended) on branch `types-2`.
-- [~] A type's own `both`/`either` for types that write `has`, laws checked on samples
-  (question 125: A (b), B (a), C (a), D (a), E (b)); branch `types-2`.
-- [~] Number sets in the prelude (`Within`, `Congruent`, `has`), `numset.rs` as the tested
-  fast path; branch `types-2`.
+  alternatives (`Ev.any_of`, `Ev.target`), `Ev.id` the kind's. `types-1` (878a3e8): `Union`
+  and `Ev.any_of`; `types-2` (8ec37a8, 20496a2): the rest, question 125 as decided.
+- [x] A type's own `both`/`either` for types that write `has`, laws checked on samples
+  (`MeetSemilattice`, `JoinSemilattice`, `SetAlgebra`); branch `types-2` (8ec37a8, 20496a2,
+  tests ac2c93f).
+- [~] Number sets in the prelude: `Span`, `Excluded`, `Within`, `Congruent` with `has`,
+  `both`, `either`; `numset.rs` as the tested fast form (`library_tests.rs`, `number_sets`);
+  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }` (TODO.md, "Types
+  as data, part 2").
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 
