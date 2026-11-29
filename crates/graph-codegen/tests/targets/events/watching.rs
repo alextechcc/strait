@@ -1,8 +1,7 @@
 //! Target: two watches on one value, shown on a page (`examples/events/04_watching.graph`, the
 //! events notebook's fourth step, with its buttons as elements that hear), on the events
 //! design of 2026-11-28 (`EventHandler`, `Changed`, the browser a `Host`). Hand-written first;
-//! the generator is to be changed to match (it does not lower a `BrowserPage` yet: ROADMAP §2,
-//! the next branch).
+//! the generator writes it (README, rules P1–P5).
 //!
 //! The room's temperature is `20 + warmer's clicks - cooler's`; `too_hot` watches
 //! `room.temperature > 22` and sends `TooHot` to `alerts` when it goes from `false` to `true`;
@@ -11,31 +10,35 @@
 //!
 //! - **`In` by path, with the library's kinds**: `In::Warmer(Click)`, `In::Cooler(Click)` (the
 //!   buttons are `EventHandler`s), `In::Alerts(TooHot)`, `In::Connected(Connected)`.
-//! - **The temperature is one `i64`**, stepped by each click (two counts read only as their
-//!   difference are one number).
+//! - **The temperature is one `i64`**, stepped by each click: two counts read only as their
+//!   difference are one number (`Form::Sum`), `+= 1` for the warmer's, `-= 1` for the
+//!   cooler's.
 //! - **A watch on a value the program keeps needs no memory of its own.** After every event
-//!   each watch has seen the value as it is, so the value before the event (a local) is what
-//!   it remembers: `too_hot`'s `old` is `temperature > 22` of it, `changes`' `old` is it.
+//!   each watch has seen the value as it is, so the value at the start of the run (a local) is
+//!   what it remembers: `too_hot`'s `old` is `temperature > 22` of it, `changes`' `old` is it.
 //!   `too_hot` sends when the value became true (`TooHot` to `alerts`, a direct update).
-//! - **`changes`' text is kept as the text it shows**, set by each `Changed` it hears.
+//! - **`changes`' text is kept as the text it shows**, set by each `Changed` it hears; the
+//!   arms that can change it keep a copy of it as it was, which the page compares with.
 //! - **The browser's commands go to its sink** (`html.graph`'s `Patch`, `to: browser`), one
 //!   command at a time, with the path of the thing sent to (empty: the browser itself). What
-//!   the first look sends is `start`: the page whole, then the watch's first `Changed`
-//!   (`"was nothing, now 20"`, known), as the evaluator sends them. A browser that connects is
-//!   sent the page as it is now. Each part that can change is a `const` path, compared and
-//!   sent after the watches, in the page's order; the room's and the alerts' texts change
-//!   exactly when their numbers do, so the numbers are compared and the texts written only
-//!   then.
-//! - **An element that hears is written `hears`, keyed by its id** (`data-key="warmer"`), as
-//!   `html.graph` writes it today (the paths of `page.rs`, `data-at`, wait for the page's
-//!   lowering).
+//!   the first look sends is `start`: the page whole (`FIRST_PAGE`, known), then the watch's
+//!   first `Changed` (`"was nothing, now 20"`, known), as the evaluator sends them. A browser
+//!   that connects is sent the page as it is now (`page_html`, one `format!`). Each part that
+//!   can change is a `const` path, compared after the watches in each arm that can change it,
+//!   in the page's order; the room's and the alerts' texts are one number among known texts,
+//!   so the numbers are compared and the texts written only then.
+//! - **An element that hears is written with its address** (`data-at="warmer"`), as the
+//!   browser's host writes it (`graph_html::commands`): the page script names it so, and it is
+//!   what the element is known by.
 //! - **Nothing goes outside the page**: `Outputs` is empty.
 
 use graph_html::patch::{Command, Escaped, Step as At};
 use graph_html::{BrowserApp, BrowserEvent, Click, Connected, ElementCommand, Listen, Step};
 
-/// The program this is the target of (after `html.graph`).
-pub const PROGRAM: &str = r#"warmer: button: EventHandler: { id, receive: None | Click, body: "warmer" };
+/// The program this is the target of (`crates/graph/tests/programs/events/watching.graph`).
+pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
+
+warmer: button: EventHandler: { id, receive: None | Click, body: "warmer" };
 cooler: button: EventHandler: { id, receive: None | Click, body: "cooler" };
 room: Component: {
     temperature: 20 + warmer.received.len - cooler.received.len,
@@ -59,30 +62,23 @@ changes: EventHandler: Component: {
 page: BrowserPage: { id, view: div: { body: [room, alerts, changes] } };
 "#;
 
+/// Where the page goes in the place it is shown in.
+const PAGE: [At; 1] = [At::Place(0)];
+/// Where `room.text` is on the page: in the page's `div`, the first `p`.
+const ROOM_TEXT: [At; 3] = [At::Place(0), At::Place(0), At::Place(0)];
+/// Where `alerts.text` is: in the second `p`.
+const ALERTS_TEXT: [At; 3] = [At::Place(0), At::Place(1), At::Place(0)];
+/// Where `changes.text` is: in the third `p`.
+const CHANGES_TEXT: [At; 3] = [At::Place(0), At::Place(2), At::Place(0)];
+/// The page at the start, as the browser is sent it.
+const FIRST_PAGE: &str = "<div><p>20° <button data-at=\"warmer\">warmer</button><button data-at=\"cooler\">cooler</button></p>\
+<p>too hot 0 times</p><p></p></div>";
 /// `warmer`, along a path.
 const WARMER: Step = Step::Name("warmer");
 /// `cooler`, along a path.
 const COOLER: Step = Step::Name("cooler");
 /// `connected` (`html.graph`'s list of the browsers that open the page), along a path.
 const CONNECTED: Step = Step::Name("connected");
-
-/// The page at the start, as the browser is sent it.
-const FIRST_PAGE: &str = "<div><p>20° <button data-key=\"warmer\" hears>warmer</button><button data-key=\"cooler\" hears>cooler</button></p>\
-<p>too hot 0 times</p><p></p></div>";
-/// What `changes` shows after the watch's first look.
-const FIRST_CHANGE: &str = "was nothing, now 20";
-
-/// Where the page goes in the place it is shown in.
-const PAGE: [At; 1] = [At::Place(0)];
-/// The room's text, in the page's `div`, the first `p`.
-const ROOM_TEXT: [At; 3] = [At::Place(0), At::Place(0), At::Place(0)];
-/// The alerts' text, in the second `p`.
-const ALERTS_TEXT: [At; 3] = [At::Place(0), At::Place(1), At::Place(0)];
-/// `changes`' text, in the third `p`.
-const CHANGES_TEXT: [At; 3] = [At::Place(0), At::Place(2), At::Place(0)];
-
-/// The highest temperature that is not too hot.
-const TOO_HOT_ABOVE: i64 = 22;
 
 /// `TooHot`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -112,77 +108,98 @@ impl<F: FnMut(Out)> Outputs for F {}
 
 impl Outputs for () {}
 
-/// The program running: the temperature, the count of alerts, and what `changes` shows.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+/// The program running: the count of alerts, what `changes` shows, and the temperature.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct App {
+    /// `alerts.view.body`'s count: `alerts.received.len`.
+    alerts_view_body: i64,
+    /// `changes.view.body`: what `changes` shows.
+    changes_view_body: String,
     /// `room.temperature`.
     room_temperature: i64,
-    /// `alerts`' `received.len`.
-    alerts_heard: i64,
-    /// `changes`' text.
-    changes_text: String,
 }
 
 impl App {
     /// The program before any event (after the watch's first look, which `start` sends).
     #[must_use]
     pub fn new() -> Self {
-        Self { room_temperature: 20, alerts_heard: 0, changes_text: FIRST_CHANGE.to_string() }
+        Self { alerts_view_body: 0, changes_view_body: "was nothing, now 20".to_string(), room_temperature: 20 }
     }
 
     /// Sends what the program sends before any event: the page whole, then the watch's first
     /// look in it.
     pub fn start(&mut self, browser: &mut impl FnMut(&[Step], ElementCommand), _out: &mut impl Outputs) {
         browser(&[], Command::Insert { at: PAGE.to_vec(), html: FIRST_PAGE.to_string() });
-        browser(&[], Command::Insert { at: CHANGES_TEXT.to_vec(), html: FIRST_CHANGE.to_string() });
+        browser(&[], Command::Insert { at: CHANGES_TEXT.to_vec(), html: "was nothing, now 20".to_string() });
     }
 
     /// Hands in one event and handles what it causes: what goes to the browser goes to
     /// `browser`, what goes to the program's own outside things to `out`.
     pub fn handle(&mut self, e: In, browser: &mut impl FnMut(&[Step], ElementCommand), _out: &mut impl Outputs) {
-        let (temperature, alerts) = (self.room_temperature, self.alerts_heard);
+        let alerts_view_body = self.alerts_view_body;
+        let room_temperature = self.room_temperature;
         match e {
-            In::Warmer(_) => self.room_temperature += 1,
-            In::Cooler(_) => self.room_temperature -= 1,
-            In::Alerts(TooHot) => self.alerts_heard += 1,
+            In::Warmer(_) => {
+                let changes_view_body = self.changes_view_body.clone();
+                self.room_temperature += 1;
+                self.look(room_temperature, alerts_view_body, &changes_view_body, browser);
+            }
+            In::Cooler(_) => {
+                let changes_view_body = self.changes_view_body.clone();
+                self.room_temperature -= 1;
+                self.look(room_temperature, alerts_view_body, &changes_view_body, browser);
+            }
+            In::Alerts(TooHot) => {
+                self.alerts_view_body += 1;
+                self.alerts_text(alerts_view_body, browser);
+            }
             // the page answers a browser that connects with the page as it is now
             In::Connected(_) => browser(&[], Command::Insert { at: PAGE.to_vec(), html: self.page_html() }),
         }
-        // the watches: `too_hot` sends `TooHot` to `alerts` when its value became true, and
-        // `changes` hears the temperature's change
-        if self.room_temperature > TOO_HOT_ABOVE && temperature <= TOO_HOT_ABOVE {
-            self.alerts_heard += 1;
+    }
+
+    /// After the temperature changed: the watches (`too_hot` sends `TooHot` to `alerts` when
+    /// its value became true, `changes` hears the change), then the page's parts that changed,
+    /// in the page's order.
+    fn look(&mut self, room_temperature: i64, alerts_view_body: i64, changes_view_body: &str, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+        if self.room_temperature > 22 && !(room_temperature > 22) {
+            self.alerts_view_body += 1;
         }
-        let changes = (self.room_temperature != temperature).then(|| format!("was {temperature}, now {}", self.room_temperature));
-        // the page's parts that changed, in the page's order
-        if self.room_temperature != temperature {
+        if self.room_temperature != room_temperature {
+            self.changes_view_body = format!("was {}, now {}", room_temperature, self.room_temperature);
+        }
+        if self.room_temperature != room_temperature {
             browser(&[], Command::SetText { at: ROOM_TEXT.to_vec(), text: format!("{}° ", self.room_temperature) });
         }
-        if self.alerts_heard != alerts {
-            browser(&[], Command::SetText { at: ALERTS_TEXT.to_vec(), text: format!("too hot {} times", self.alerts_heard) });
-        }
-        if let Some(text) = changes.filter(|t| *t != self.changes_text) {
+        self.alerts_text(alerts_view_body, browser);
+        if self.changes_view_body != changes_view_body {
             // an empty text is no node: it is put in, or taken out
-            let change = if self.changes_text.is_empty() {
-                Command::Insert { at: CHANGES_TEXT.to_vec(), html: Escaped(&text).to_string() }
-            } else if text.is_empty() {
+            let change = if changes_view_body.is_empty() {
+                Command::Insert { at: CHANGES_TEXT.to_vec(), html: Escaped(&self.changes_view_body).to_string() }
+            } else if self.changes_view_body.is_empty() {
                 Command::Remove { at: CHANGES_TEXT.to_vec() }
             } else {
-                Command::SetText { at: CHANGES_TEXT.to_vec(), text: text.clone() }
+                Command::SetText { at: CHANGES_TEXT.to_vec(), text: self.changes_view_body.clone() }
             };
-            self.changes_text = text;
             browser(&[], change);
+        }
+    }
+
+    /// The alerts' text, when their count changed.
+    fn alerts_text(&self, alerts_view_body: i64, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+        if self.alerts_view_body != alerts_view_body {
+            browser(&[], Command::SetText { at: ALERTS_TEXT.to_vec(), text: format!("too hot {} times", self.alerts_view_body) });
         }
     }
 
     /// The page as it is now, as a browser that connects is sent it.
     fn page_html(&self) -> String {
         format!(
-            "<div><p>{}° <button data-key=\"warmer\" hears>warmer</button><button data-key=\"cooler\" hears>cooler</button></p>\
+            "<div><p>{}° <button data-at=\"warmer\">warmer</button><button data-at=\"cooler\">cooler</button></p>\
              <p>too hot {} times</p><p>{}</p></div>",
             self.room_temperature,
-            self.alerts_heard,
-            Escaped(&self.changes_text)
+            self.alerts_view_body,
+            Escaped(&self.changes_view_body)
         )
     }
 }
@@ -215,8 +232,8 @@ mod scenarios {
     use graph_compiler::book::events::{App as Evaluated, Sent};
     use graph_html::commands;
 
-    /// `html.graph`, included as a notebook includes it.
-    const HTML: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-html/html.graph");
+    /// Where the program's `include` is read from.
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph/tests/programs/events");
 
     /// What the evaluator sent, as the commands each `Patch` holds, in order.
     fn evaluated(ev: &mut Evaluated, sent: &[Sent], what: &str) -> Vec<Command> {
@@ -271,12 +288,12 @@ mod scenarios {
             cs,
             [Command::Insert {
                 at: PAGE.to_vec(),
-                html: "<div><p>24° <button data-key=\"warmer\" hears>warmer</button><button data-key=\"cooler\" hears>cooler</button></p><p>too hot 1 times</p><p>was 23, now 24</p></div>".into()
+                html: "<div><p>24° <button data-at=\"warmer\">warmer</button><button data-at=\"cooler\">cooler</button></p><p>too hot 1 times</p><p>was 23, now 24</p></div>".into()
             }]
         );
         // the page written now is the first page, before the watch's first look
         let mut start = App::new();
-        start.changes_text.clear();
+        start.changes_view_body.clear();
         assert_eq!(start.page_html(), FIRST_PAGE);
     }
 
@@ -289,7 +306,7 @@ mod scenarios {
         #[test]
         #[ignore = "slow: the full tier"]
         fn the_app_and_the_evaluator_agree() {
-            let (mut ev, first) = Evaluated::new(&format!("include {HTML:?};\n{PROGRAM}")).unwrap_or_else(|e| panic!("{e}"));
+            let (mut ev, first) = Evaluated::with_files(PROGRAM, Some(DIR.into()), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
             let mut app = App::new();
             let mut start = Vec::new();
             app.start(&mut |_: &[Step], c| start.push(c), &mut ());

@@ -1086,6 +1086,34 @@ fn ev_nested_against_its_target() {
 }
 
 #[test]
+fn ev_watching_against_its_target() {
+    // a page (`BrowserPage`) lowered: the first page a `const`, each part's command at a
+    // `const` path, the page now one `format!`; two counts read only as their difference one
+    // number
+    let dir = format!("{}/../graph/tests/programs/events/watching.graph", env!("CARGO_MANIFEST_DIR"));
+    let code = expand_file(&dir);
+    assert!(!code.contains("compile_error"), "watching: {code}");
+    check_code(
+        "events/watching",
+        &code,
+        EV_WATCHING,
+        &[
+            APP,
+            &[
+                "Connected(graph_html::Connected),",
+                "room_temperature: i64,",
+                "self.room_temperature += 1;",
+                "self.room_temperature -= 1;",
+                "const FIRST_PAGE: &str =",
+                "fn page_html(&self) -> String {",
+                "([CONNECTED], graph_html::BrowserEvent::Connected(c)) => In::Connected(c),",
+            ],
+        ]
+        .concat(),
+    );
+}
+
+#[test]
 #[ignore = "waits for the generator: things made while running (keyed by place)"]
 fn ev_todos_against_its_target() {
     check_events("todos", 2.0, &["todos_rows: BTreeMap<Place, Row>,"]);
@@ -1121,6 +1149,9 @@ const EV_SEARCH: f64 = 1.08;
 // is read: TODO.md, "counts read only as their sum"; prettyplease lays the signature and the
 // `Cascade` out over several lines)
 const EV_RALLY: f64 = 1.20;
+// (the generator writes the watches and the page's parts in each arm that can change them,
+// where the target writes them once, in a method both arms call)
+const EV_WATCHING: f64 = 3.0;
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]

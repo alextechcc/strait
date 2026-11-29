@@ -64,6 +64,9 @@ mod rally_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/nested.rs"]
 mod nested_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/watching.rs"]
+mod watching_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -828,6 +831,66 @@ mod nested {
         }
         assert_eq!(ev.show("[counter.count, entry.title]").unwrap(), "[2, \"tea\"]");
         assert_eq!(format!("{g:?}"), "App { counter_count: 2, entry_title: \"tea\" }");
+    }
+}
+
+// ------------------------------------------------------------------ a page
+
+mod watching {
+    graph::graph! { include "tests/programs/events/watching.graph"; }
+    use super::watching_target as target;
+    use graph_html::patch::Command;
+    use graph_html::{BrowserApp, BrowserEvent, Click, Connected, Step};
+
+    /// What the evaluator sent, as the commands each `Patch` holds, in order.
+    fn evaluated(ev: &mut super::Evaluated, sent: &[super::Sent]) -> Vec<Command> {
+        let mut out = Vec::new();
+        for s in sent {
+            assert_eq!((s.kind().as_str(), s.to().as_str()), ("Patch", "browser"), "{s}");
+            let changes = s.field("changes").unwrap().clone();
+            let h = ev.value_of(&changes).unwrap_or_else(|e| panic!("{e}"));
+            let p = ev.program().unwrap();
+            out.extend(graph_html::commands::read(p, &h).unwrap_or_else(|e| panic!("{e}")));
+        }
+        out
+    }
+
+    /// The page (`BrowserPage`), three ways: the generated app, the target and the evaluator
+    /// send the browser the same commands, at the start and for each event, routed from what
+    /// the browser reports.
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/watching.graph"));
+        assert_eq!(format!("{:?}", <self::App as BrowserApp<()>>::LISTEN), format!("{:?}", <target::App as BrowserApp<()>>::LISTEN));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/events");
+        let (mut ev, first) = super::Evaluated::with_files(target::PROGRAM, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        let (mut gs, mut ts) = (Vec::new(), Vec::new());
+        BrowserApp::<()>::start(&mut g, &mut |_: &[Step], c| gs.push(c), &mut ());
+        BrowserApp::<()>::start(&mut t, &mut |_: &[Step], c| ts.push(c), &mut ());
+        assert_eq!(gs, ts, "the start");
+        assert_eq!(gs, evaluated(&mut ev, &first), "the start");
+        const CLICK: &str = "Click: { target: { value: \"\", checked: false }, time_ms: 0 }";
+        let script: Vec<(&[Step], BrowserEvent, &str, &str)> = vec![
+            (&[Step::Name("warmer")], BrowserEvent::Click(Click::default()), "warmer", CLICK),
+            (&[Step::Name("warmer")], BrowserEvent::Click(Click::default()), "warmer", CLICK),
+            (&[Step::Name("warmer")], BrowserEvent::Click(Click::default()), "warmer", CLICK),
+            (&[Step::Name("cooler")], BrowserEvent::Click(Click::default()), "cooler", CLICK),
+            (&[Step::Name("warmer")], BrowserEvent::Click(Click::default()), "warmer", CLICK),
+            (&[Step::Name("connected")], BrowserEvent::Connected(Connected {}), "connected", "Connected: { conn: page.id }"),
+            (&[Step::Name("cooler")], BrowserEvent::Click(Click::default()), "cooler", CLICK),
+            (&[Step::Name("cooler")], BrowserEvent::Click(Click::default()), "cooler", CLICK),
+        ];
+        for (at, e, into, text) in script {
+            let (mut gs, mut ts) = (Vec::new(), Vec::new());
+            g.browser(at, e.clone(), &mut |_: &[Step], c| gs.push(c), &mut ());
+            t.browser(at, e, &mut |_: &[Step], c| ts.push(c), &mut ());
+            let b = ev.handle_into(into, text).unwrap_or_else(|err| panic!("{into} ← {text}: {err}"));
+            assert_eq!(gs, ts, "{into} ← {text}");
+            assert_eq!(gs, evaluated(&mut ev, &b), "{into} ← {text}");
+            assert_eq!(format!("{g:?}"), format!("{t:?}"), "{into} ← {text}");
+        }
+        assert_eq!(ev.show("room.temperature").unwrap(), "21");
     }
 }
 
