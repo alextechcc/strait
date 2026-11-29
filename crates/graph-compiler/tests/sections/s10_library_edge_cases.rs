@@ -330,3 +330,31 @@ fn a_text_step_on_a_text_in_a_few_texts_is_in_their_answers() {
     shows("n: { s: \"ab\" | \"cd\", u: s.upper };\nr: (n: { s: \"cd\" }).u;", "r", "\"CD\"");
 }
 
+
+// A text step on a text in a regex is in the set of what it gives each text of it (book,
+// Text; `textsets.rs`): `upper` and `lower` map each character, `trim` takes the white space at
+// the ends away; where that is not worked out (a class of very many characters), in `Str`.
+#[test]
+fn a_text_step_on_a_text_in_a_regex_is_in_what_it_gives() {
+    let t = |src: &str| type_of(src, "n.u");
+    assert_eq!(t("n: { s: Str: r\"[a-z]+\", u: s.upper };\n"), "r\"[A-Z]+\"");
+    assert_eq!(t("n: { s: Str: r\"[A-Z]+\", u: s.lower };\n"), "r\"[a-z]+\"");
+    assert_eq!(t("n: { s: Str: r\" ?[a-z]+\", u: s.trim };\n"), "r\"[a-z]+\"");
+    // every text trimmed: the texts with no white space at either end
+    assert_eq!(t("n: { s: Str, u: s.trim };\n"), "r\"(?:\\S(?:(?s:.*)\\S)?)?\"");
+    assert_eq!(t("n: { s: Str, u: s.upper };\n"), "Str");
+    // given, the one answer
+    shows("n: { s: Str: r\"[a-zß]+\", u: s.upper };\nr: (n: { s: \"straße\" }).u;", "r", "\"STRASSE\"");
+}
+
+// The `len` of a text given while running is in the lengths its set allows: a template's
+// written parts count, and a text other than `""` has a character.
+#[test]
+fn the_len_of_a_text_keeps_what_its_set_says() {
+    assert_eq!(type_of("n: { s: Str, l: f\"<{s}>\".len };\n", "n.l"), "Int: >= 2: <= 9223372036854775807");
+    assert_eq!(type_of("n: { s: Str: != \"\", l: s.len };\n", "n.l"), "Int: >= 1: <= 9223372036854775807");
+    assert_eq!(type_of("n: { s: Str: r\"<[a-z]{2,5}>\", l: s.len };\n", "n.l"), "Int: >= 4: <= 7");
+    assert_eq!(type_of("n: { s: \"ab\" | \"abcd\", l: s.len };\n", "n.l"), "2 | 4");
+    shows("n: { s: Str, l: f\"<{s}>\".len };\nr: (n: { s: \"ab\" }).l;", "r", "4");
+}
+

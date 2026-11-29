@@ -55,6 +55,7 @@ pub mod settings;
 pub mod silence;
 pub(crate) mod show;
 pub(crate) mod strict;
+pub(crate) mod textsets;
 pub(crate) mod twins;
 pub(crate) mod unused;
 pub(crate) mod val;

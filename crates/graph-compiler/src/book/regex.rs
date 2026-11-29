@@ -154,6 +154,11 @@ fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
     Some(false)
 }
 
+/// Whether some text is in both patterns (`None`: the automata are too large to look through).
+pub(crate) fn patterns_meet(a: &str, b: &str) -> Option<bool> {
+    answered((a.to_string(), b.to_string(), Question::Both), |(p, q, _)| exists(p, q, |x, y| x && y))
+}
+
 /// The shortest text accepted by `a` and not by `b`, when there is one and the automata are
 /// small enough to look through (found breadth first, so the text is a shortest one).
 fn witness(a: &str, b: &str) -> Option<String> {

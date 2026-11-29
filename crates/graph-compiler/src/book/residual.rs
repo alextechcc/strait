@@ -1134,10 +1134,12 @@ impl Ev {
         if is_text {
             let op = match name {
                 "len" => {
-                    // a `String` holds fewer than 2^63 characters
-                    let d = range(Some(rat(0)), Some(rat(i64::MAX)), true);
-                    let t1 = self.cx.term(Term::Prim(Op::TextLen, vec![t]), d.clone());
-                    return Ok(Some(V::Res(t1, Rc::new(V::Ty(d)))));
+                    // a `String` holds fewer than 2^63 characters, and as many as the texts of
+                    // its set have (`f"<{s}>"` at least 2)
+                    let set = self.text_len_set(s, _span)?;
+                    let d = self.to_desc(&set);
+                    let t1 = self.cx.term(Term::Prim(Op::TextLen, vec![t]), d);
+                    return Ok(Some(V::Res(t1, Rc::new(set))));
                 }
                 "trim" => TextOp::Trim,
                 "upper" => TextOp::Upper,
@@ -1179,8 +1181,12 @@ impl Ev {
             let d = Rc::new(Desc::Str);
             let t1 = self.cx.term(Term::Prim(Op::Text(op), vec![t]), d.clone());
             // in the set of what the step gives each text of a few (`"ab" | "cd"`'s `upper`
-            // is in `"AB" | "CD"`), else in `Str`
-            let set = text_step_set(op, std::slice::from_ref(s)).unwrap_or(V::Ty(d));
+            // is in `"AB" | "CD"`), or of a regex (`r"[a-z]+"`'s in `r"[A-Z]+"`,
+            // `textsets.rs`), else in `Str`
+            let set = match text_step_set(op, std::slice::from_ref(s)) {
+                Some(x) => x,
+                None => self.text_step_regex(op, s, _span)?.unwrap_or(V::Ty(d)),
+            };
             return Ok(Some(V::Res(t1, Rc::new(set))));
         }
         if !matches!(name, "floor" | "ceil" | "f64")
@@ -1268,6 +1274,62 @@ impl Ev {
         };
         let set = V::Ty(range(qlo, qhi, true));
         Ok(Some(V::Res(out, Rc::new(set))))
+    }
+
+    /// The set of the lengths of the texts in `s` (in characters): each length of a few
+    /// texts, the fewest to the most characters of a regex's texts (`textsets.rs`), at least
+    /// 1 for texts other than `""`, and what each set of an intersection says; below 2^63.
+    fn text_len_set(&mut self, s: &V, span: Span) -> R<V> {
+        let all = V::Ty(range(Some(rat(0)), Some(rat(i64::MAX)), true));
+        let set = match s {
+            V::Res(_, x) => return self.text_len_set(x, span),
+            V::Val(Value::Str(x)) => V::Val(Value::int(x.chars().count() as i64)),
+            V::Union(xs) if xs.len() <= 64 => {
+                let mut out = Vec::new();
+                for x in xs.iter() {
+                    out.push(self.text_len_set(x, span)?);
+                }
+                return Ok(V::union(out));
+            }
+            V::Inter(ps) => {
+                let mut acc = all;
+                for p in ps.iter() {
+                    let l = self.text_len_set(p, span)?;
+                    acc = self.meet(acc, l, span)?;
+                }
+                return Ok(acc);
+            }
+            // every text but `""` has a character
+            V::Cmp(ast::Compare::Ne, x) if matches!(&**x, V::Val(Value::Str(e)) if e.is_empty()) => {
+                V::Ty(range(Some(rat(1)), Some(rat(i64::MAX)), true))
+            }
+            other => match super::regex::text_pattern(other).and_then(|p| super::textsets::char_len_bounds(&p)) {
+                Some((lo, hi)) => {
+                    let hi = hi.map_or(i64::MAX, |h| h.min(i64::MAX as u64) as i64);
+                    V::Ty(range(Some(rat(lo.min(i64::MAX as u64) as i64)), Some(rat(hi)), true))
+                }
+                None => return Ok(all),
+            },
+        };
+        self.meet(set, all, span)
+    }
+
+    /// The set of the texts `upper`, `lower` or `trim` gives of the texts of a regex
+    /// (`textsets.rs`): `None` where it is not worked out (the value is then in `Str`).
+    fn text_step_regex(&mut self, op: TextOp, s: &V, span: Span) -> R<Option<V>> {
+        let Some(p) = super::regex::text_pattern(s) else {
+            return Ok(None);
+        };
+        let image = match op {
+            TextOp::Upper => super::textsets::case_image(&p, true),
+            TextOp::Lower => super::textsets::case_image(&p, false),
+            TextOp::Trim => super::textsets::trim_image(&p, super::regex::patterns_meet),
+            _ => None,
+        };
+        match image {
+            Some(i) => Ok(Some(self.regex_value(&i, span)?)),
+            None => Ok(None),
+        }
     }
 
     /// A text operation of the library on texts not known when compiling.
