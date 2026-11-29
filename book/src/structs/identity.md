@@ -98,13 +98,13 @@ that field of each value made: its path goes through the field. A counter's butt
 its clicks is a thing of each counter, not one button shared by all:
 
 ```graph
-Door: { open: Bool };
-Hall: { front: Door: { id, open: false }, back: Door: { id, open: true } };
-upstairs: Hall: { id };
+Door:       { open: Bool };
+Hall:       { front: Door: { id, open: false }, back: Door: { id, open: true } };
+upstairs:   Hall: { id };
 downstairs: Hall: { id };
-front: upstairs.front.id;                                 // upstairs → front
-apart: upstairs.front.id == downstairs.front.id;          // false
-two_doors: upstairs.front.id == upstairs.back.id;         // false
+front:      upstairs.front.id;                         // upstairs → front
+apart:      upstairs.front.id == downstairs.front.id;  // false
+two_doors:  upstairs.front.id == upstairs.back.id;     // false
 ```
 
 So `Counter: { plus: button: EventHandler: { id, … }, count: plus.received.len }` gives

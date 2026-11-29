@@ -24,7 +24,7 @@ Counter: {
 counter: Counter: { id };
 entry: {
     title_box: input: EventHandler: { id, receive: None | (KeyDown: { key: "Enter" }) },
-    title: match title_box.receive { None => "", k: KeyDown => k.target.value },
+    title:     match title_box.receive { None => "", k: KeyDown => k.target.value },
 };
 "#;
 

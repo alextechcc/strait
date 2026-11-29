@@ -3,16 +3,22 @@ left: EventHandler: {
     id,
     receive: None | Ball,
     send: match receive {
-        b: Ball => match b.n > 0 { true => Ball: { to: right, n: b.n - 1 }, false => None },
-        None    => None,
+        b: Ball => match b.n > 0 {
+            true  => Ball: { to: right, n: b.n - 1 },
+            false => None,
+        },
+        None => None,
     },
 };
 right: EventHandler: {
     id,
     receive: None | Ball,
     send: match receive {
-        b: Ball => match b.n > 0 { true => Ball: { to: left, n: b.n - 1 }, false => None },
-        None    => None,
+        b: Ball => match b.n > 0 {
+            true  => Ball: { to: left, n: b.n - 1 },
+            false => None,
+        },
+        None => None,
     },
 };
 hits: { count: left.received.len + right.received.len };
