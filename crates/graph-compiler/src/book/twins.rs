@@ -51,6 +51,8 @@ pub enum VKey {
     Struct(usize),
     List(Vec<VKey>, Option<Box<VKey>>),
     Gen(usize, usize),
+    /// A set held as one value (`== S`), by where the set is kept.
+    Held(usize),
     /// A struct with no key (a set, `NewTodo` waiting for its `value`), known by what it is
     /// made of: each literal and the scope it is seen from, and the values given. Two made of
     /// the same pieces are the same.
@@ -62,7 +64,7 @@ impl VKey {
     /// a time), anywhere inside it.
     fn by_address(&self) -> bool {
         match self {
-            VKey::Struct(_) | VKey::Gen(..) | VKey::Shape(..) => true,
+            VKey::Struct(_) | VKey::Gen(..) | VKey::Shape(..) | VKey::Held(_) => true,
             VKey::List(xs, tail) => xs.iter().any(VKey::by_address) || tail.as_ref().is_some_and(|t| t.by_address()),
             _ => false,
         }
@@ -405,7 +407,29 @@ impl Ev {
                 VKey::List(items, tail)
             }
             V::Gen(g, off) => VKey::Gen(Rc::as_ptr(g) as usize, *off),
+            // a set held as one value: known by where the set is (a regex by its text, a
+            // name's set by its definition's)
+            V::Held(s) => VKey::Held(held_key(s)?),
             _ => return None,
         })
     }
+}
+
+/// Where a set held as one value is kept: the same set read from the same definition (or a
+/// regex of the same text, kept once) is at the same place.
+pub(crate) fn held_key(s: &V) -> Option<usize> {
+    Some(match s {
+        V::Ty(d) => Rc::as_ptr(d) as *const u8 as usize,
+        V::Union(xs) => Rc::as_ptr(xs) as *const u8 as usize,
+        V::Inter(xs) => Rc::as_ptr(xs) as *const u8 as usize,
+        V::Regex(r) => Rc::as_ptr(r) as *const u8 as usize,
+        V::Listed(l) => Rc::as_ptr(l) as *const u8 as usize,
+        V::Num(n) => Rc::as_ptr(n) as *const u8 as usize,
+        V::ListSet(l) => Rc::as_ptr(l) as *const u8 as usize,
+        V::Rec(fs) => Rc::as_ptr(fs) as *const u8 as usize,
+        V::Seq(q) => Rc::as_ptr(q) as *const u8 as usize,
+        V::Cmp(_, x) => Rc::as_ptr(x) as *const u8 as usize,
+        V::Struct(sv) => Rc::as_ptr(sv) as *const u8 as usize,
+        _ => return None,
+    })
 }

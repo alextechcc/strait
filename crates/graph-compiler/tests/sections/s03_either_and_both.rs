@@ -142,3 +142,38 @@ fn the_laws_of_sets_that_meet_and_join() {
     // as for the other families, a program that says so does not build
     does_not_build(&format!("{bad}lawful: true: (holds: {{ of: bads }}).value;"));
 }
+
+/// `== S` holds the set `S` itself as one value (OPEN_QUESTIONS 1 (a)): a struct given it is
+/// one struct, and a read of the field (or of a list member so written) is the set.
+#[test]
+fn a_set_held_as_one_value() {
+    let src = "Word: r\"[a-z]+\";\nNum: r\"[0-9]+\";\nholder: { set: _, value: \"ab\" is set };\n";
+    shows(&format!("{src}a: (holder: {{ set: == Word }}).value;"), "a", "true");
+    shows(&format!("{src}a: (holder: {{ set: == Num }}).value;"), "a", "false");
+    shows(&format!("{src}h: holder: {{ set: == Word }};"), "h", "{ set: == r\"[a-z]+\", value: true }");
+    assert_eq!(type_of(&format!("{src}h: holder: {{ set: == Word }};\ns: h.set;"), "s"), "r\"[a-z]+\"");
+    shows(&format!("{src}k: [== Word, == Num];"), "k", "[== r\"[a-z]+\", == r\"[0-9]+\"]");
+    shows(&format!("{src}k: [== Word, == Num];\na: \"12\" is k[1];"), "a", "true");
+    shows(&format!("{src}k: [\"a\" is s for s in [== Word, == Num]];"), "k", "[true, false]");
+    // a text is not the set itself
+    shows(&format!("{src}a: \"ab\" is (== Word);"), "a", "false");
+    // a walk that passes the set on holds it again
+    let walk = "walk: { cs: [Str; _], set: _, n: Nat, best: Nat,\n  value: Nat: match n > cs.len {\n    true => best,\n    false => match (join: { parts: cs[..n], by: \"\" }).text {\n      p_: set => (walk: { cs, set: == ^set, n: ^n + 1, best: ^n }).value,\n      _ => best,\n    },\n  },\n};\n";
+    shows(&format!("{src}{walk}a: (walk: {{ cs: \"abc de\".chars, set: == Word, n: 1, best: 0 }}).value;"), "a", "3");
+    // the alternatives of a union are held so
+    shows(&format!("{EV}k: Ev.any_of;"), "k", "[== { id: OnClick, target: Str }, == { id: OnKey, key: Str, target: Str }]");
+}
+
+/// A field holding a union held as one value (`F: == Ev`) reads as that union: its `any_of`,
+/// narrowing it to one alternative, and a `match` by it. Written `F: Ev`, the field is some
+/// value of the union, which has no `any_of` (as `Ev is Union` is `false`).
+#[test]
+fn a_field_holding_a_union_reads_as_that_union() {
+    let src = format!("{EV}m: {{ F: == Ev, K: == OnKey }};\n");
+    shows(&format!("{src}n: m.F.any_of.len;"), "n", "2");
+    shows(&format!("{src}k: [a.id for a in m.F.any_of];"), "k", "[OnClick, OnKey]");
+    shows(&format!("{src}k: (m.F: OnKey: {{ target: \"t\", key: \"k\" }}).key;"), "k", "\"k\"");
+    shows(&format!("{src}k: (m.K: {{ target: \"t\", key: \"k\" }}).key;"), "k", "\"k\"");
+    shows(&format!("{src}k: match (OnKey: {{ target: \"t\", key: \"k\" }}) {{ c_: m.F => c_.target }};"), "k", "\"t\"");
+    shows(&format!("{src}k: (OnClick: {{ target: \"t\" }}) is m.K;"), "k", "false");
+}

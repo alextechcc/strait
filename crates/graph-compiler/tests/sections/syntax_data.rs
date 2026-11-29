@@ -158,3 +158,25 @@ fn the_book_page() {
         }
     }
 }
+
+/// The forms gathered under one name, `syntax` (each set held as one value, `== SyntaxOp`):
+/// `syntax.Op` is `SyntaxOp`, `syntax.Expr` the union of the kinds of expression.
+#[test]
+fn the_forms_gathered_as_syntax() {
+    let e = "e: syntax.Name: { name: \"w\", place: { lo: { line: 0, col: 0 }, hi: { line: 0, col: 1 } } };\n";
+    let asked = [
+        ("[k.id for k in syntax.Expr.any_of].len", "25"),
+        ("[k.id for k in syntax.Expr.any_of] == [k.id for k in SyntaxExpr.any_of]", "true"),
+        ("syntax.Op.id == SyntaxOp.id", "true"),
+        ("e is syntax.Expr", "true"),
+        ("e is SyntaxName", "true"),
+        ("e is syntax.Op", "false"),
+        ("match e { n_: syntax.Name => n_.name, o_: syntax.Op => o_.op }", "\"w\""),
+        ("syntax.Error == SyntaxError", "true"),
+    ];
+    let qs: Vec<&str> = asked.iter().map(|(q, _)| *q).collect();
+    let got = values(e, &qs);
+    for ((q, want), g) in asked.iter().zip(got) {
+        assert_eq!(&g, want, "{q}");
+    }
+}

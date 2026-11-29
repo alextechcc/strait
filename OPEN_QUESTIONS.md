@@ -16,8 +16,11 @@ lists the possible answers.
 127's recommendation takes (a)). A set name written as a member or a field's set means some
 member of that set, which since question 95 is the set itself until something narrows it; to
 hold a set as one value that is not narrowed further, write `==`: `[== Rational, == Float32,
-== Float64]`, `into: == Int32`, `longest_in: { set: == k }`. Not built yet: the evaluator
-keeping `== S` for a set `S` as one value (DESIGN_TYPES §7, `parse.graph`'s lexer needs it).
+== Float64]`, `into: == Int32`, `longest_in: { set: == k }`. Built (branch `parse-graph`): the evaluator keeps
+`== S` for a set `S` as one value (`V::Held`), a read of it is the set, a union's `any_of` holds
+its alternatives so, and the prelude gathers the syntax forms as `syntax: { Op: == SyntaxOp, …
+}` (DESIGN_TYPES §6). Still waiting: `in` of a list of held sets read as a kind of number
+(`NumberKind`, the `Rectangle`/`FloatRect` example).
 
 
 The book uses the same notation for two different things.

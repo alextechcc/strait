@@ -345,7 +345,7 @@ fn the_names_every_program_sees_are_frozen() {
         "SyntaxUnparsed", "SyntaxExpr", "SyntaxNarrowed", "SyntaxListPattern",
         "SyntaxStructPattern", "SyntaxFieldPattern", "SyntaxPattern", "SyntaxError",
         "SyntaxWarning", "SyntaxFix", "SyntaxDiagnostic", "SyntaxSilence", "SyntaxFile",
-        "pos_from", "place_from", "program_of",
+        "pos_from", "place_from", "program_of", "syntax",
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();
@@ -815,7 +815,7 @@ mod number_sets {
         let mut acc = NumSet::empty();
         let mut i = 0;
         while let Ok(Some(a)) = ev.list_at(&alts, i, sp) {
-            acc = acc.join(&form(ev, &a)).expect("one form");
+            acc = acc.join(&form(ev, &a.read())).expect("one form");
             i += 1;
         }
         acc

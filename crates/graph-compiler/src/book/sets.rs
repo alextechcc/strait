@@ -247,7 +247,7 @@ fn kmask(v: &V) -> u16 {
         V::Any | V::Lazy(_) => M_ALL,
         V::Val(x) => value_mask(x),
         V::Num(_) => M_EXACT,
-        V::Sect(_) => M_ALL,
+        V::Sect(_) | V::Held(_) => M_ALL,
         V::Ty(d) => match &**d {
             Desc::Range { .. } => M_EXACT,
             Desc::F64 => M_F64,
@@ -1072,6 +1072,19 @@ impl Ev {
         if let Listed(l) = v {
             let m = l.members.clone();
             return self.fits(&m, s, span);
+        }
+        // `== S`, a set held as one value: what is in it is that set held so, and a struct
+        // held so is the struct (`== origin` is the values equal to `origin`)
+        if let Held(h) = s {
+            return match (v, &**h) {
+                (Held(x), _) => Ok(if super::twins::held_key(x).is_some() && super::twins::held_key(x) == super::twins::held_key(h) {
+                    Fit::Yes
+                } else {
+                    Fit::No
+                }),
+                (_, Struct(_)) => self.fits_compare(v, ast::Compare::Eq, h, span),
+                _ => Ok(Fit::No),
+            };
         }
         match s {
             Any => return Ok(Fit::Yes),

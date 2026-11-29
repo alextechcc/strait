@@ -258,7 +258,7 @@ impl Ev {
     #[inline(never)]
     pub fn union_view(&mut self, alts: &[V], span: Span) -> R<Option<V>> {
         let Some(def) = self.lib_def("Union")? else { return Ok(None) };
-        let list = self.make_list(alts.to_vec(), None);
+        let list = self.make_list(alts.iter().map(|a| a.clone().held()).collect(), None);
         let given = V::Struct(StructV::new(
             vec![Piece::Given { name: "any_of".into(), val: list }],
             None,
