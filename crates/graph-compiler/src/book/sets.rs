@@ -1298,7 +1298,7 @@ impl Ev {
             (Struct(_) | List(_), Ty(_) | Num(_)) => Ok(Fit::No),
             (Struct(_), List(_)) => Ok(Fit::No),
             (Struct(_) | List(_), Res(..) | Choice(..) | Guarded(..)) => {
-                super::eval::unsupported(span, "comparing a struct with a value not known")
+                super::eval::unsupported(span, "comparing a struct with a set of many values")
             }
             // the subject is a set of many values
             (a, b) => {

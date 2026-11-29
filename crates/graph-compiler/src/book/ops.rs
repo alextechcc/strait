@@ -302,7 +302,7 @@ impl Ev {
             }
             return unsupported(
                 span,
-                "arithmetic on a value that is not known to be one kind of number",
+                "arithmetic on a value whose set holds more than one kind of number",
             );
         }
         // an exact number beside a float becomes the nearest float of its kind, and an `F32`
@@ -459,7 +459,7 @@ impl Ev {
             }
             (V::List(x), V::List(y)) => self.compare_lists(op, &x, &y, span),
             (V::List(_), _) | (_, V::List(_)) => {
-                unsupported(span, "comparing a list with a value not known")
+                unsupported(span, "comparing a list with a set of many values")
             }
             (a, b) => self.compare_res(op, a, b, span),
         }
@@ -540,7 +540,7 @@ impl Ev {
                     if e.bool_val() == Some(false) {
                         return self.compare(op, x.items[i].clone(), y.items[i].clone(), span);
                     }
-                    return unsupported(span, "ordering lists whose members are not known");
+                    return unsupported(span, "ordering lists whose members are sets of many values");
                 }
             }
         }

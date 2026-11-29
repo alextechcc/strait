@@ -502,7 +502,7 @@ impl Ev {
             V::Val(Value::Str(s)) => Some(s.to_string()),
             _ => None,
         }) else {
-            return super::eval::unsupported(span, "IEEE's operation of floats that arrive, with an operation not known when compiling");
+            return super::eval::unsupported(span, "IEEE's operation of floats that arrive, with an operation that is a set of many operations");
         };
         let digits = match to {
             V::Struct(_) => {

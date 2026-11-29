@@ -223,7 +223,7 @@ fn s18_5_numbers() {
 }
 
 #[test]
-#[ignore = "not built: `floor` of an exact number not known when compiling, as an output"]
+#[ignore = "not built: `floor` of a set of many exact numbers, as an output"]
 fn s18_5_division_after_a_match_on_the_divisor() {
     assert_eq!(
         refused(

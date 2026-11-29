@@ -640,7 +640,7 @@ impl Ev {
             if names {
                 return super::eval::unsupported(
                     p.span,
-                    "taking apart with `..` before the end a list whose members are not known when compiling",
+                    "taking apart with `..` before the end a list that is a set of many lists",
                 );
             }
             return Ok(f);

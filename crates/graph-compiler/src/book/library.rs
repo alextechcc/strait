@@ -353,10 +353,10 @@ impl Ev {
                 let t = get(self, "text")?;
                 let w = get(self, "with")?;
                 let Some(t) = known_text(&t) else {
-                    return unsupported(span, "`format` with a text not known when compiling");
+                    return unsupported(span, "`format` with a text that is a set of many texts");
                 };
                 let Some(items) = self.list_items(&w, span)? else {
-                    return unsupported(span, "`format` with a list not known when compiling");
+                    return unsupported(span, "`format` with a list that is a set of many lists");
                 };
                 match self.format_text(&t, &items, span)? {
                     Some(s) => text(s),
@@ -411,7 +411,7 @@ impl Ev {
                         return unsupported(span, "`join` of this list");
                     };
                     let Some(by) = known_text(&b) else {
-                        return unsupported(span, "`join` with a `by` not known when compiling");
+                        return unsupported(span, "`join` with a `by` that is a set of many texts");
                     };
                     let pat =
                         vec!["{}"; items.len()].join(&by.replace('{', "{{").replace('}', "}}"));
@@ -492,7 +492,7 @@ impl Ev {
                 let Some(a) = known_text(&a) else {
                     return unsupported(
                         span,
-                        "`starts_with`, `ends_with` and `contains` with a `this` not known when compiling",
+                        "`starts_with`, `ends_with` and `contains` with a `this` that is a set of many texts",
                     );
                 };
                 let lit = regex::escape(&a);
@@ -508,7 +508,7 @@ impl Ev {
                     Fit::Yes => V::Val(self.cx.bool_val(true)),
                     Fit::No => V::Val(self.cx.bool_val(false)),
                     Fit::Test(c) => self.bool_res(c),
-                    _ => return unsupported(span, "this test of a text not known when compiling"),
+                    _ => return unsupported(span, "this test of a text that is a set of many texts"),
                 }
             }
             ProvidedOp::Get => {
@@ -830,7 +830,7 @@ impl Ev {
                     Some(s) => Ok(Some(text(s))),
                     None => unsupported(
                         span,
-                        &format!("the `{name}` of a value not known when compiling"),
+                        &format!("the `{name}` of a set of many values"),
                     ),
                 };
             }
@@ -1719,7 +1719,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for k: _ in s]` (section 10)",
         ("struct" | "map", "values") => "the values of a struct's fields are `[v for _: v in s]` (section 10)",
         ("struct" | "map", "entries" | "items" | "pairs") => "a struct's `[name, value]` pairs are its field `fields` (section 10)",
-        ("struct" | "map", "get") => "a field whose name is not known when compiling is read with the library's `get`: `(get: { from: s, at: name }).value` (section 10)",
+        ("struct" | "map", "get") => "a field whose name is a set of many names is read with the library's `get`: `(get: { from: s, at: name }).value` (section 10)",
         _ => return None,
     })
 }

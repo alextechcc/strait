@@ -68,7 +68,7 @@ fn written_len_agrees_with_the_store() {
                 V::Val(Value::Num(r)) => {
                     assert_eq!(r, crate::value::rat(store as i64), "{src}: at position {k}")
                 }
-                _ => panic!("{src}: the written len at position {k} is not known"),
+                _ => panic!("{src}: the written len at position {k} is not one number"),
             }
             assert_eq!(store, n - k);
             if k < n {

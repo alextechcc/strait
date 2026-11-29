@@ -480,6 +480,8 @@ pub struct FieldWork {
     mk: String,
     keys: Vec<usize>,
     tests_before: u64,
+    /// How many hits on busy fields there were when its work began (`busy_hits`).
+    hits: usize,
     again: bool,
     mentions_itself: bool,
     fix_key: (Vec<usize>, String),
@@ -3559,6 +3561,7 @@ impl Ev {
             mk,
             keys,
             tests_before,
+            hits,
             again,
             mentions_itself,
             fix_key,
@@ -3594,7 +3597,7 @@ impl Ev {
 
     /// The end of working out a field: `r`, what its work gave, kept in the struct's memo.
     fn field_end(&mut self, w: FieldWork, r: R<V>, span: Span) -> R<V> {
-        let FieldWork { sv, f, mk, keys, tests_before, again, .. } = w;
+        let FieldWork { sv, f, mk, keys, tests_before, hits, again, .. } = w;
         let (sv, f) = (&sv, f.as_str());
         let (read_log, read_root) = self.vol_pop2();
         // the hits on this field while it was being worked out are over: it has its answer
@@ -3756,7 +3759,7 @@ impl Ev {
                 Err(e) => {
                     return unsupported(
                         span,
-                        &format!("the set `{f}` is in, built from itself on values not known (building it met: {})", e.message),
+                        &format!("the set `{f}` is in, built from itself on sets of many values (building it met: {})", e.message),
                     )
                 }
             };
@@ -4567,7 +4570,7 @@ impl Ev {
                         let k = num_traits::ToPrimitive::to_usize(r.numer()).unwrap_or(usize::MAX);
                         self.layout_index(t, &l, k, span)
                     }
-                    _ => super::eval::unsupported(span, "a position not known when compiling, in a list made of parts"),
+                    _ => super::eval::unsupported(span, "a position that is a set of many positions, in a list made of parts"),
                 };
             }
         }

@@ -5362,3 +5362,129 @@ the lint, `a_watcher_hears_its_changes_and_none_when_compiled`), cargo-graph `ex
 (`the_event_test_programs_lint_quietly`, `a_thing_that_leaves_none_out_is_refused`, the slow
 one), graph-html `kept_agrees` (slow), graph `event` and `the_state_chapter_runs`, graph-web
 `todomvc` and `examples`, graph-embedded-gui (`desktop`).
+
+## 2026-11-28 — Texts as views; tail steps as a loop; regex prefixes stepped (branch `text-speed`)
+
+ROADMAP §5's first item: make the evaluator fast enough on text for a parser written in the
+language (DESIGN_TYPES §7, decided E). Measured first, then built, then measured again.
+
+**The lexer measured** (`crates/graph-compiler/examples/lex.graph`, and the bench
+`examples/textbench.rs`, which gives a program the first `n` chars of a file as `input` and
+prints the time, the resident peak and the heap the program held at most). It follows §7's
+pass 2 as closely as the language allows today: the kinds are regex sets (`Space`,
+`Comment`, `Word`, `Number`, `Quoted`, `Symbol: in operators.symbols`), `Lexeme` their union,
+read by `Lexeme.any_of[k]`; a `Lex` struct is narrowed again with a smaller rest; the longest
+match wins. Two things it cannot write as §7 does, both now OPEN_QUESTIONS 127: the walk over
+a kind's prefixes must stop where no text beginning with the prefix is in the kind, which the
+language cannot ask of a regex (`true is (f"{p}{Str}" is Word)` is refused), so each kind
+comes with the texts that begin a member, written by hand (`Begins`); and a kind is passed by
+its position, since a field given a set is narrowed to it (`{ set: Word }` is a set of
+structs, one per word: question 1), and such a struct is then worked out for every member,
+two arms deep at each step (2^n structs for a 10-char text). `lex_by_steps.graph` is the
+first version, measured before and after: it drops the chars of a token one at a time
+(`after`) and finds the largest candidate by walking (`most`). The text is the prelude,
+`graphlang.graph`, from its start (its first lines are long `//!` comments).
+
+**Before** (c4c19ef4, `lex_by_steps.graph`; resident peak, and in brackets the heap the program held at most):
+
+| chars | release | debug |
+| --- | --- | --- |
+| 100 (5 tokens) | 131 ms, 87 MB resident (66 MB held), 0.49 M steps | 152 ms, 86 MB |
+| 300 (9 tokens) | 354 ms, 244 MB (211 MB held), 1.7 M steps | 434 ms, 243 MB |
+| 1,000 (35 tokens) | past 800 MB after 7.2 M steps (`E-TOO-BIG`) | the same |
+| 3,000 | past 800 MB after 10.8 M steps | the same |
+
+The memory went on lists: each `[_, ..more]` copied the rest of the text's chars, each
+`cs[..n]` copied a prefix, and each struct given the chars was keyed by all of them; the
+time was each prefix's `join`, written recursively (one struct a char), for every prefix.
+
+**After** (this branch, the same machine and text; `lex.graph` is the program as it can be
+written now, with `cs[(next: { cs }).size..]` and `.max`):
+
+| program, chars (tokens) | release | debug |
+| --- | --- | --- |
+| `lex_by_steps`, 1,000 (35) | 57 ms, 19 MB (9 MB held), 0.14 M steps | 99 ms, 20 MB |
+| `lex_by_steps`, 10,000 (1,559) | 583 ms, 53 MB (39 MB held), 2.0 M steps | 1,021 ms, 54 MB |
+| `lex_by_steps`, 60,000 (14,547) | 4.42 s, 136 MB (111 MB held), 15.2 M steps | 7.64 s, 138 MB |
+| `lex`, 1,000 (35) | 42 ms, 20 MB (7 MB held), 0.10 M steps | 71 ms, 20 MB |
+| `lex`, 10,000 (1,559) | 468 ms, 54 MB (37 MB held), 1.7 M steps | 824 ms, 54 MB |
+| `lex`, 60,000 (14,547) | 3.64 s, 134 MB (107 MB held), 12.9 M steps | 6.30 s, 132 MB |
+
+Linear in the text now (about 250 µs and 880 steps a token, release), and the memory is
+what the chain of `Lex` values holds while it is worked out (about 7 KB a token). Along the
+way: views alone took 30,000 chars to 2.4 s but 600 MB (the record of structs and the stack
+of the recursion); the loop for tail steps and the memory fixes below took it to 220 MB, then
+to 90 MB; the fixes of what is met most took 60,000 chars from 5.1 s to 3.6 s.
+
+**Not reached: "well under a second" for 60,000 chars.** What is left is the evaluator's own
+cost a struct: about 40 structs a token (each prefix of each kind is a `longest` and a `join`
+narrowed), each made, keyed for its twins, needed (its fields worked out again under
+`choosing`), its `:`s checked and its given fields met with what the definition says, at about
+8 µs a struct, spread over all of it (a sampled profile showed no part above a tenth). TODO.md
+lists what to try next.
+
+**What was slow, and what was built** (everything in the evaluator; no definition changed):
+
+1. **Texts as views** (`texts.rs`, decided E). `text.chars` was a list of one new text per
+   char, and every `rest` of a list kept as members copied the members after the first
+   (`list_rest`), so taking a text apart a char at a time was quadratic; and a struct given a
+   list was keyed for its twins by every member (`VKey::List`), quadratic again. Now `chars`
+   is `GenKind::Chars`: the text, where each char starts (none for ASCII), and the end; the
+   view from a position is `V::Gen(g, k)`, so `rest`, `cs[a..b]`, `len` and a list pattern
+   `[c: r"[0-9]", ..rest]` move positions and copy nothing, and the view is keyed by its
+   address. A member is the one-char text of that char, made once per char (`char_text`).
+   What a view needed so that it is a list as any other: `need` takes it as it is (it was made
+   a symbol), its `eq` and `cmp` read by name, two views compared as the texts they view,
+   other lists compared member by member; a list pattern that does not fit it does not try the
+   list's struct shapes (which made `0`'s literal, `Empty`'s `len: 0`, read `numeral`, which
+   matched chars, without end); it is in `[Str; _]` without a member looked at; `ends_written`.
+   `split`, `join`, `replace`, `starts_with`, `ends_with` and `contains` of texts held whole
+   are Rust's `str` (`provided_answer`), and `join` of a view by `""` is the part of the text
+   it views. `Ev::texts_as_written` turns all of it off. **Agreement**:
+   `texts_agree_with_the_written_definitions` (44 texts from a generator over an alphabet with
+   `é`, `e` + combining accent, `日`, `🙂`, `ß`, each with a `by`: the six structs, `chars`,
+   `len`, a part, `join` of a part, a list pattern, `==` of parts, and a regex asked of every
+   prefix and suffix, views against as written, and against Rust's own `split`, `replace`,
+   `starts_with` …); `written_text_structs_agree_with_rust` now really works the written
+   definitions out (it set nothing before: known texts were worked out as written then).
+2. **Tail steps as a loop** (`tail_chain`, `field_begin`/`field_work`/`field_end` in
+   `eval.rs`). `field_of_struct` is split in three: its start (the memo looked at, the field
+   marked as being worked out), its work (the statements) and its end (the value kept). A field
+   said by one statement and nothing else (`one_statement_only`), worked out in the plain way
+   (`tail_mode`: no choice made as the program runs, not while only sets are asked, not for
+   Rust, tooling or the event runtime), may leave a read in its tail to its caller: a `match`
+   decided while compiling passes the tail to its arm, and a field read of a struct there
+   (`(Lex: { … }).value`) is left as `tail_req` instead of read one level deeper. The caller
+   goes on with that field in a loop, at the same depth; at the end each field of the chain is
+   finished innermost first, as the reads would have finished them (the struct needed, its
+   other fields checked, the value kept in each memo). A chain of 100,000 steps runs (it went
+   past the evaluator's depth before).
+3. **Regex prefixes stepped** (`fits_text_stepped`). A text made by `join` of a view
+   remembers the text and the byte it starts at (`spelt`); asked whether it is in a regex,
+   the regex's automaton (the dense DFA `regex.rs` already builds for questions about sets of
+   texts, `whole_dfa`) is stepped on from where it was left for a shorter text from the same
+   start, a char at a time, and a dead state stays dead. The answer is the regex's.
+4. **Memory found while measuring** (a counting allocator in the bench; live blocks by size,
+   then where they were made): the record of every struct made (`Made`) held a `Weak` to each,
+   which keeps its memory, for the whole run (now let go of the dead each time it doubles); the
+   `len` of a list of sets (`Begins.len`) made a symbol, a term and a description of the whole
+   list each time it was read (it is the number of members written, every list of the set being
+   that long); `[Str; _]` was worked out again at each struct (a set of lists written with
+   names of files and of the library only is the same set wherever it is: `same_sets`).
+   Smaller: the literals of `Cons` and `Empty` found once (`list_shape_keys`); a number in a
+   range met at once; a `:` checked only where two pieces say something of the field; a
+   pattern asked whether it makes a name without making the list of its names
+   (`Pattern::makes`).
+5. Dropping the evaluator after a chain of 100,000 structs kept for their twins went 100,000
+   frames deep (each held the one before through its scope): the twins table now lets go while
+   every struct is held, and they are freed newest first.
+
+**Also, merging `book-implementation-wip`** (the rename pass): the evaluator's messages that
+said "not known when compiling" (about 45, and a few in codegen, graph-html, the REPL and test
+names' `ignore` reasons) say it in terms of sets: "a list that is a set of many lists", "a
+position that is a set of many positions", "a set of many values". Comments and
+`Look::NotKnown` still say it (TODO.md). The field split (`field_begin`/`field_end`) carries
+`busy_hits` from the thermostat fix (71dfbdb6).
+
+Tests run: graph-compiler (lib, `sections`), graph `book_examples` and `library`, graph-html
+(all), before and after the merge. Not run: the full tiers.

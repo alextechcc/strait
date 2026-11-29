@@ -648,6 +648,10 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   known values (`tail_mode`): not inside a choice made as the program runs, while only sets
   are asked, lowered for Rust, for tooling or for the event runtime. A long `history` walk on
   events still goes a Rust frame a step.
+- **"Not known" in the compiler**: the evaluator's messages are reworded in terms of sets
+  (branch `text-speed`, after the rename pass); what still says it is comments, the
+  `Look::NotKnown` variant (`data.rs`, read by graph-html and the tests) and a few test
+  comments.
 - **A struct kept for its twins holds its whole chain**: a chain of 100,000 structs keyed by
   numbers (`C: { n, acc, value: … (C: { n: ^n - 1, … }).value }`) keeps all of them, about
   5 KB each, for the twins table (a key of numbers is kept, `Held::Kept`). Dropping the
