@@ -4821,3 +4821,49 @@ and its slow tests: all pass but `notebook::slow::every_example_types_into_cells
 which now passes every events notebook (08 included) and stops at TodoMVC typed a line at a
 time: `ShowOnly: { id, filter: Filter };` is typed before `Filter` is defined (`E-NAME`), an
 order in `todomvc.notebook` since d6332a3, hidden until now by the stop at 08.
+
+## 2026-11-28 — Types as data, part 2: sets a type writes, their own `both` and `either`, `Within` and `Congruent` (branch `types-2`)
+
+DESIGN_TYPES §2–3; OPEN_QUESTIONS 125 as decided (A (b), B (a), C (a), D (a), E (b)); ROADMAP §4.
+
+- **`has`** (`setkinds.rs`, `sets.rs`): a struct that writes `has` stands for the values its
+  `has` lets in. A value that is not a struct is in it, or narrowed by it with `:`, by its
+  `has` (a run-time test where that depends on an input); a struct as any struct is, and where
+  it is not, by its `has`. `kmask` and `exact_part` no longer say such a struct holds no
+  numbers.
+- **A type's own `both` and `either`**: asked when both sides stand for a set (`own_answer`):
+  both sides' operator, one definition once, combined as `+` combines answers; `never` from a
+  side leaves the pair to the other, and last to the core (field by field; a `Union`). A pair
+  asked again while it is worked out has no answer there. A type met with a set made from it
+  (narrowed or copied) is that set. The direction check of `:` (question 49) is not made
+  between two sets, nor for an answer that is not the two sides' pieces. `|` is `either_of`.
+- **`Union`**: `{ id, any_of, has, either }` and a rule giving every other field as the
+  `either` over the alternatives (`either_all`). A union made with `|` reads `id` and `has`
+  from `Union` given its alternatives (`union_own_field`): `Ev.id == Union.id`; `Ev is Union`
+  is `false` (`is` asks of a value, one of the alternatives). A `Union` written by hand stands
+  for its alternatives' values.
+- **The prelude**: `Span`, `Excluded`, `Within: Span: Checked: { … }` (ends: a number, an
+  `Excluded`, `None`), `Congruent: Checked: { m: Nat, r: Nat, … }` (remainders counted from
+  below; the Chinese remainder theorem by Euclid's steps, `euclid`/`euclid_s`), helpers
+  `end_place`, `end_further`, `ends_apart`, `congruent_both`, `class_holds`. Laws `both_*` and
+  `either_*` in `law`, families `MeetSemilattice`, `JoinSemilattice`, `SetAlgebra`, structures
+  `spans`, `spans_apart`, `classes` (all hold).
+- **The fast form**: a `Within`/`Congruent` with known fields met with a set of numbers is
+  `numset.rs`'s form (`number_form`); `Int: Within: { lo: 0, hi: 255 }` is `UInt8`. A set kept
+  apart from a struct that stands for a set is met again when that struct is given its
+  braces (`Int: Within: { … }`).
+- **Evaluator fixes**: `and`/`or`/`not` of a set of Bools gives the set of answers (was
+  `never`); under `declare` (a `match` read as `_`) they give `_`.
+- **Not done**: `Int8` … `UInt64` restated with `Within` (TODO.md: `is_unique` of structs with
+  such fields reads `_` when the set is first met inside it); `Range` in the prelude.
+- **Writing it in the language, learned**: inside braces a name is the braces' own field
+  (`{ a: n, b: a - … }` reads the new `a`: write `^a`); a helper's field typed with a set type
+  (`one: Congruent`) is a `:` of two sets, so its `both` is asked: helpers take `_`; a `match`
+  on a list `[p, q]` does not carry what earlier arms took away per member, so ends are matched
+  one at a time.
+
+Book: Either and both (a union's `id`, a struct that stands for a set, a type's own operators,
+the laws, sets of numbers), Patterns ("Sets of numbers have one form"), Waiting on an open
+question (the item removed), Not built yet (two items). Tests: graph-compiler
+`s03_either_and_both` (rewritten), `library_tests::number_sets` (the prelude against
+`NumSet::meet`/`join` on spans and classes), the frozen names.

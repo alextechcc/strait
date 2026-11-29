@@ -57,14 +57,17 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 ## 4. Types as data (DESIGN_TYPES §2–4)
 
 - [x] `Checked` (shared with §3's `Sound` removal): branch `types-1`, commit e4cee3a.
-- [~] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
+- [x] `|` reads `either`, `:` reads `both`; fallbacks `Union: { id, any_of }` and
   field-by-field agreement; `Union`'s rule that its other fields are the `either` over the
-  alternatives (`Ev.any_of`, `Ev.target`). Built on `types-1` (878a3e8): `Union` and `Ev.any_of`; the
-  rest (question 125, decided as recommended) on branch `types-2`.
-- [~] A type's own `both`/`either` for types that write `has`, laws checked on samples
-  (question 125: A (b), B (a), C (a), D (a), E (b)); branch `types-2`.
-- [~] Number sets in the prelude (`Within`, `Congruent`, `has`), `numset.rs` as the tested
-  fast path; branch `types-2`.
+  alternatives (`Ev.any_of`, `Ev.target`), `Ev.id` the kind's. `types-1` (878a3e8): `Union`
+  and `Ev.any_of`; `types-2` (8ec37a8, 20496a2): the rest, question 125 as decided.
+- [x] A type's own `both`/`either` for types that write `has`, laws checked on samples
+  (`MeetSemilattice`, `JoinSemilattice`, `SetAlgebra`); branch `types-2` (8ec37a8, 20496a2,
+  tests ac2c93f).
+- [~] Number sets in the prelude: `Span`, `Excluded`, `Within`, `Congruent` with `has`,
+  `both`, `either`; `numset.rs` as the tested fast form (`library_tests.rs`, `number_sets`);
+  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }` (TODO.md, "Types
+  as data, part 2").
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 

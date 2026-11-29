@@ -478,3 +478,30 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 - ~~**The hover card's running-program test**~~ (done on branch `ev-none`):
   `graph-web inspect::a_running_event_program_now` runs on `ev-thermostat` (07), with
   `SetTarget` and `Reading`, now that 07's static check passes.
+
+## Types as data, part 2: what is left (branch `types-2`, 2026-11-28)
+
+- **The sized sets as `Int: Within: { lo, hi }`** (DESIGN_TYPES §3). Restated so, every
+  test but one passes; `book::library_tests::is_unique_compares_with_eq` fails:
+  `P: EqualByFields: { a: Int32, b: Int32 }; r: [P: { a: 1, b: 2 }, P: { a: 2, b: 1 }, P: { a:
+  1, b: 2 }].is_unique;` gives `_ | false` (the `[] => rest.is_unique` arm reads `_`) when
+  `Int32` is first worked out inside that `is_unique`; with `z: 3 is Int32;` written first, or a
+  field written `a: Small` with `Small: Int: Within: { … }` named in the program, it is `false`.
+  The same with a field written inline, `a: Int: Within: { lo: -5, hi: 5 }`. Not the library
+  definition's own context (`name_value` resets `declare`, `lenient`, `active`; `choosing`,
+  `assuming`, the depth limit and `mode_tests` were tried): something worked out while the
+  `Within` behind it is first met keeps a `match` read as `_` (`declare`). Generated Rust is
+  unchanged either way (the set is the same `Desc::Range`); `graph-codegen` targets pass with
+  the sections form.
+- **A user's own `has` type whose ends are of several kinds** (a copy of `Within` written in a
+  program): its definition is checked with `left`/`right` as their sets, and `e_.at` of an end
+  chosen from `Rational | Excluded | None` there is `E-NO-FIELD`. The prelude's `Within` is not
+  checked so. (A user type over plain numbers, like the book's examples, builds.)
+- **`Range: Span: Checked: { valid_if: lo <= hi }`** in the prelude: waits on §4's comparison
+  over sets (`_ <= _`).
+- **A `Union` written by hand joined with spans** keeps them as alternatives (`(W0_2 | W6_8) |
+  W3_6` is a union of three, exact, not merged into `W0_8`): `Union`'s `either` could merge an
+  alternative with the type's own `either`.
+- **`x is (A: { … })`** in a pattern is a struct pattern (`A` with those fields), not the set
+  `A: { … }` stands for: name the set first (`s: Within: { … }; x is s`). Say so in the book's
+  Patterns page if it trips readers.
