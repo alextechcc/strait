@@ -375,10 +375,11 @@ pub struct Ev {
     /// How many times a field was asked for while it was being worked out (a field that needs
     /// itself): `check` tells an empty field apart from one it cannot work out.
     pub field_cycles: u64,
-    /// The structs whose field was asked for while it was being worked out, newest last
-    /// (`strict.rs`: a field of a struct being checked that reads a field of the struct around
-    /// it, which is being worked out, is not decided there).
-    pub busy_hits: Vec<*const StructV>,
+    /// The structs whose field was asked for while it was being worked out, and that field,
+    /// newest last (`strict.rs`: a field of a struct being checked that reads a field of the
+    /// struct around it, which is being worked out, is not decided there). A field lets go of
+    /// the hits on itself once it has its answer: what reads it from then on reads that.
+    pub busy_hits: Vec<(*const StructV, String)>,
     /// How many `outer_field`s are being worked out (the outermost lets `busy_hits` go).
     pub outer_depth: usize,
     /// The fields found to need themselves (`{ n: n - 1 }`) inside a choice made as the
@@ -3245,7 +3246,7 @@ impl Ev {
         // not being worked out) give it a known value, that is its value.
         if busy {
             self.field_cycles += 1;
-            self.busy_hits.push(Rc::as_ptr(sv));
+            self.busy_hits.push((Rc::as_ptr(sv), f.to_string()));
             // a `for` that reads it waits until it is read, as for a name being worked out
             // (section 8: a list that reads itself by position, here a field's)
             self.busy_seen += 1;
@@ -3324,6 +3325,20 @@ impl Ev {
             }
         };
         let (read_log, read_root) = self.vol_pop2();
+        // the hits on this field while it was being worked out are over: it has its answer
+        // now, which is what the fields around it read (only those worked out inside it read
+        // it while it had none)
+        let me = Rc::as_ptr(sv);
+        if self.busy_hits.len() > hits {
+            let mut i = hits;
+            while i < self.busy_hits.len() {
+                if self.busy_hits[i].0 == me && self.busy_hits[i].1 == f {
+                    self.busy_hits.remove(i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
         if read_log {
             sv.read_log.borrow_mut().get_or_insert_with(Default::default).insert(f.to_string());
         }
@@ -3338,6 +3353,34 @@ impl Ev {
             self.active.pop();
         }
         self.lenient -= 1;
+        // what the statements give, as a value of the field: a field asked again on values not
+        // known is what the struct combining with itself gives (`self_call`), and a struct is a
+        // member of its holder. (Done before the field's slot is let go: when this fails, that
+        // is the field's answer as the statements' error would be; a field left being worked
+        // out would be read as one that needs itself wherever it is read next.)
+        let r = r.and_then(|v| {
+            // (a list whose first members are known, asked again (`history` of a copy of the
+            // value it is a field of: `[s, ..rest]`): those members are known, the rest is what
+            // its statements say)
+            let keep_known = again && matches!(&v, V::List(l) if !l.items.is_empty() && l.tail.is_some());
+            Ok(if keep_known {
+                v
+            } else if again {
+                match self.self_call(sv, f, &keys, &v, span)? {
+                    Some(x) => x,
+                    None => {
+                        let d = self.to_desc(&v);
+                        let t = self.fresh_sym(d);
+                        self.view(t, v)?
+                    }
+                }
+            } else if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
+                v
+            } else {
+                let base = self.inst(sv);
+                self.make_member(v, Origin::Field(base, Value::kw(f)))?
+            })
+        });
         let v = match r {
             Ok(v) => v,
             Err(e) => {
@@ -3361,27 +3404,6 @@ impl Ev {
                 }
                 return Err(e);
             }
-        };
-        // (a list whose first members are known, asked again (`history` of a copy of the value it
-        // is a field of: `[s, ..rest]`): those members are known, the rest is what its
-        // statements say)
-        let keep_known = again && matches!(&v, V::List(l) if !l.items.is_empty() && l.tail.is_some());
-        let v = if keep_known {
-            v
-        } else if again {
-            match self.self_call(sv, f, &keys, &v, span)? {
-                Some(x) => x,
-                None => {
-                    let d = self.to_desc(&v);
-                    let t = self.fresh_sym(d);
-                    self.view(t, v)?
-                }
-            }
-        } else if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
-            v
-        } else {
-            let base = self.inst(sv);
-            self.make_member(v, Origin::Field(base, Value::kw(f)))?
         };
         // the field a value is given as names it too (`db` of `UserProfile: { db: … }`),
         // where no field it is read through named it first
@@ -3419,8 +3441,7 @@ impl Ev {
         // a value worked out while it read a field of another struct that was being worked
         // out (which it then found empty) is not kept: it is worked out again once that field
         // has its value (`strict.rs`, `outer_field`)
-        let me = Rc::as_ptr(sv);
-        let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|&p| p != me));
+        let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
         {
             let mut memo = sv.memo.borrow_mut();
             memo.remove(&mk);
