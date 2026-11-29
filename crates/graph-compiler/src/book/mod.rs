@@ -45,6 +45,7 @@ pub(crate) mod named;
 pub mod opfields;
 pub mod outline;
 pub(crate) mod ops;
+pub(crate) mod programs;
 pub(crate) mod regex;
 pub(crate) mod residual;
 pub(crate) mod rules;

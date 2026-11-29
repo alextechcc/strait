@@ -279,6 +279,9 @@ pub struct Ev {
     /// as one value (`opfields.rs`, `combine_answers`).
     /// Numbers written out, and the literal makers of suffixes (`literals.rs`).
     pub literals: super::literals::Literals,
+    /// The programs that files' texts, as data, mean (`SyntaxFile`'s `program`, `programs.rs`), by
+    /// the data: each worked out once.
+    pub programs: super::programs::Programs,
     pub two_answers: HashMap<usize, String>,
     /// How many times a name being worked out was read (a list that reads itself waits).
     pub busy_seen: u64,
@@ -687,6 +690,7 @@ impl Ev {
             field_why: HashMap::new(),
             two_answers: HashMap::new(),
             literals: Default::default(),
+            programs: Default::default(),
         };
         ev.scope_envs.push(ev.file.clone());
         ev.load_items(&program.items, 0)?;

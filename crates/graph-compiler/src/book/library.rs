@@ -19,6 +19,7 @@
 //! | `format` | Rust's `format!`: text built from values |
 //! | `fields` of a struct | the language has no way to list the fields of a value |
 //! | `graph` | what the compiler knows about a value |
+//! | `program_of`'s `value` (`SyntaxFile`'s `program`) | it is what the language means by a text: the compiler works the program out as it works out any file (DESIGN_TYPES §6), `programs.rs` |
 //! | a Rust function's `value` (`extern`) | it is Rust |
 //!
 //! A number's fields `abs` `floor` `ceil` `round` and the operator fields are in `ops.rs` and
@@ -259,6 +260,9 @@ pub enum ProvidedOp {
     /// The `value` of a Rust function named with `extern` (section 12): the function applied
     /// to `of`, as the program runs (`externs.rs`).
     Extern(usize),
+    /// The `value` of `program_of`: the program a file's statements, as data, mean
+    /// (`SyntaxFile`'s `program`, `programs.rs`).
+    Program,
 }
 
 /// Which of the float steps a provided field is (`ProvidedOp::FloatStep`).
@@ -297,6 +301,7 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "ieee_neg" => &[("value", ProvidedOp::FloatStep(FloatStep::Neg))],
         "float_display_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Display))],
         "float_repr_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Repr))],
+        "program_of" => &[("value", ProvidedOp::Program)],
         _ => &[],
     }
 }
@@ -337,6 +342,7 @@ impl Ev {
         Ok(Some(match op {
             ProvidedOp::Extern(i) => return self.extern_value(i, sv, span).map(Some),
             ProvidedOp::Fields => return self.fields_of(sv, span).map(Some),
+            ProvidedOp::Program => return self.program_of(sv, span).map(Some),
             ProvidedOp::Format => {
                 let t = get(self, "text")?;
                 let w = get(self, "with")?;
