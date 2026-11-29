@@ -11,10 +11,10 @@ cargo test -p htmx-demo
 
 What to click:
 
-- **Add** something to do. The new row arrives in every window, at the bottom: one `Insert`
+- **Add** something to do. The new row arrives in every window, at the bottom: one `Insertion`
   of that row, by its key.
 - **☐ / ☑** ticks an item. The numbers at the top change: each text that changed is one
-  `SetText`, and the row's box and line-through one command each.
+  `TextChange`, and the row's box and line-through one command each.
 - Type a note into a row's box, then press **↑** on it or on the row below. The row moves
   and the note is still in its box: the row in the browser was moved (one `Move`), not
   written again, because it is known by its key.

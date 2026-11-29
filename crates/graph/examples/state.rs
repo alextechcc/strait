@@ -1,7 +1,7 @@
 //! Programs on events (`examples/state/*.graph`), each run by `graph_html::run` as a browser
 //! would click it: the first page, then for each click the event handed in and the commands
 //! the browser is sent. Two counters (each an `EventHandler`), a to-do list whose rows are things
-//! (a row added is one `Insert` by key, a row deleted fades out), and a file viewer (a `Read`
+//! (a row added is one `Insertion` by key, a row deleted fades out), and a file viewer (a `Read`
 //! for `files`, answered by the host).
 //!
 //!     cargo run -p graph --example state

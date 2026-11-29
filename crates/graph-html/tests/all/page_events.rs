@@ -67,10 +67,10 @@ fn case_11_the_page_sends_what_changed() {
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 
     // a click on the panel: its handler's event, to the counter: the counter's text changes,
-    // one `SetText`, and nothing else
+    // one `TextChange`, and nothing else
     let out = app.handle("Increment: { to: counter }").unwrap();
     assert_eq!(out.len(), 1, "{out:?}");
-    assert!(out[0].to_string().contains("SetText"), "{out:?}");
+    assert!(out[0].to_string().contains("TextChange"), "{out:?}");
     assert!(carry_out(&mut app, &mut page, &out).is_empty());
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 
@@ -86,13 +86,13 @@ fn case_11_the_page_sends_what_changed() {
     // an event that changes nothing shown sends nothing
     assert!(app.handle("ReadCompleted: { to: viewer, request: Read: { path: \"a.txt\" }, contents: \"hello\" }").unwrap().is_empty());
 
-    // the third click: the button is now `disabled`, one `SetAttribute`, and its text
+    // the third click: the button is now `disabled`, one `AttributeChange`, and its text
     app.handle("Increment: { to: counter }").unwrap();
     let out = app.handle("OnClick: { to: counter }").unwrap();
     let texts: Vec<String> = out.iter().map(|s| s.to_string()).collect();
     assert_eq!(out.len(), 2, "{texts:?}");
-    assert!(texts[0].contains("SetAttribute") && texts[0].contains("disabled"), "{texts:?}");
-    assert!(texts[1].contains("SetText"), "{texts:?}");
+    assert!(texts[0].contains("AttributeChange") && texts[0].contains("disabled"), "{texts:?}");
+    assert!(texts[1].contains("TextChange"), "{texts:?}");
     carry_out(&mut app, &mut page, &out);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 
@@ -103,7 +103,7 @@ fn case_11_the_page_sends_what_changed() {
 }
 
 /// A todo list on the page (DESIGN_EVENTS.md, case 8): its rows are a keyed list, which the
-/// page watches as one part, so adding a row is one `Insert` by key, and a row leaves by its
+/// page watches as one part, so adding a row is one `Insertion` by key, and a row leaves by its
 /// `on_removed`; a row that stays asks for its own commands.
 const TODO_PAGE: &str = r#"
 Add: { id, title: Str };
@@ -164,13 +164,13 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
 
     // each row is keyed by its `Add`'s place
     let key = |app: &mut App, i: usize| app.show(&format!("todos.rows.keys[{i}]")).unwrap();
-    // each add is one `Insert`, by place after the head, of the row with its key
+    // each add is one `Insertion`, by place after the head, of the row with its key
     for (n, title) in ["milk", "eggs", "tea"].iter().enumerate() {
         let out = app.handle(&format!("Add: {{ to: todos, title: \"{title}\" }}")).unwrap();
         let cmds = commands_sent(&mut app, &out);
-        let inserts: Vec<&Command> = cmds.iter().filter(|c| matches!(c, Command::Insert { .. })).collect();
+        let inserts: Vec<&Command> = cmds.iter().filter(|c| matches!(c, Command::Insertion { .. })).collect();
         assert_eq!(inserts.len(), 1, "{cmds:?}");
-        let Command::Insert { at, html } = inserts[0] else { unreachable!() };
+        let Command::Insertion { at, html } = inserts[0] else { unreachable!() };
         let mut want = ul.clone();
         want.push(Step::Place(1 + n as u32));
         assert_eq!(at, &want, "{cmds:?}");
@@ -188,7 +188,7 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     let cmds = commands_sent(&mut app, &out);
     let mut box_at = row(&k1);
     box_at.push(Step::Place(0));
-    assert!(cmds.contains(&Command::SetAttribute { at: box_at, name: "checked".into(), value: graph_html::patch::Value::On }), "{cmds:?}");
+    assert!(cmds.contains(&Command::AttributeChange { at: box_at, name: "checked".into(), value: graph_html::patch::Value::On }), "{cmds:?}");
     assert_eq!(cmds.len(), 2, "{cmds:?}");
     carry_out(&mut app, &mut page, &out);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
@@ -197,7 +197,7 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     let out = app.handle(&format!("Delete: {{ to: todos.rows.at[{k0}] }}")).unwrap();
     let cmds = commands_sent(&mut app, &out);
     assert!(cmds.contains(&Command::FadeOut { at: row(&k0), ms: 200 }), "{cmds:?}");
-    assert!(!cmds.iter().any(|c| matches!(c, Command::Insert { .. } | Command::Remove { .. })), "{cmds:?}");
+    assert!(!cmds.iter().any(|c| matches!(c, Command::Insertion { .. } | Command::Removal { .. })), "{cmds:?}");
     carry_out(&mut app, &mut page, &out);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 
@@ -208,7 +208,7 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     let cmds = commands_sent(&mut app, &out);
     let mut want = ul.clone();
     want.push(Step::Place(3));
-    assert!(cmds.iter().any(|c| matches!(c, Command::Insert { at, .. } if at == &want)), "{cmds:?}");
+    assert!(cmds.iter().any(|c| matches!(c, Command::Insertion { at, .. } if at == &want)), "{cmds:?}");
     carry_out(&mut app, &mut page, &out);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
     // a row that stays and changed inside, after others moved: its own command, by key

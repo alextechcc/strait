@@ -5217,3 +5217,48 @@ Tests run: graph-codegen `targets` (`ev_`, slow included), cargo-graph `targets_
 graph `events_agree`, `event`, `book_examples::identity`, graph-compiler (fast tier), graph-html
 (fast and slow but the one above), graph-web `todomvc`, htmx-demo (fast and slow), the two
 browser scripts.
+
+## 2026-11-28 — The rename pass, and "not known" said nowhere (branch `renames`)
+
+The book's Style page, "Names of sets": a set's name completes "x is …". TODO.md's table,
+decided as proposed, and CLAUDE.md's "Everything boils down to sets".
+
+- **Renamed everywhere the name is read** (prelude, `events.graph`, html.graph, the book,
+  DESIGN_*, examples and notebooks, tests, the error corpus, the frozen-names list, the hosts,
+  the runtime JS): `Debounce`/`Throttle`/`Batch` → `Debounced`/`Throttled`/`Batched`;
+  `After` → `TickRequest`; `Only` → `Closed`; `Add` … `Neg` → `Addable`, `Subtractable`,
+  `Multipliable`, `Dividable`, `Modular`, `Negatable`; `PartialOrd` → `Comparable`;
+  `ToEven`/`AwayFromZero` → `TiesToEven`/`TiesAwayFromZero`; the page commands `Insert`,
+  `Remove`, `SetText`, `SetAttribute`, `AddClass`, `RemoveAfter` → `Insertion`, `Removal`,
+  `TextChange`, `AttributeChange`, `ClassAddition`, `DelayedRemoval` (html.graph,
+  `graph_html::patch::Command`'s variants, the wire's `"command"`, `graph-patch.js` and its
+  `SHA256SUMS` line, the generator's page lowering, the targets, the browser checks). Where
+  the book says what Rust calls a trait (`Add`, `PartialEq`), Rust's name stays. Programs'
+  own sets (a todo list's `Add` event, a door's `Closed` state, which hides the prelude's)
+  are theirs and kept. Test files `s03_only.rs`, `only.rs` are `s03_closed.rs`, `closed.rs`.
+- **`PartialEq` and `Equatable` merged** as `Equatable: Number | Str | Bool | Id | List |
+  { eq: Operator }`. `EqualByFields` no longer narrows it: a list is a struct too
+  (`Cons`/`Empty`), so `Equatable: { eq: … }` kept list alternatives, and `P: EqualByFields:
+  { a: Int32 }` broke `is_unique` (`E-NAME` inside `data`). A struct narrowed by it is in
+  `Equatable` by containment. The struct case's `value: Bool` is not kept: `number_operators
+  is { eq: { left: _, right: _, value: Bool } }` is undecided (its `eq` answers `x == y` or
+  `never`), so the families' tests failed with it (TODO.md).
+- **Generated Rust**: the clock's request is `pub struct TickRequest`, `Out::TickRequest`,
+  `fn tick_request` (target `events/search.rs` first); the page's commands are
+  `Command::TextChange` and the others.
+- **Not renamed**: the files' `Read`/`Write`, which are not in the library (each program
+  writes `Read`; the hosts answer it by its spelling): TODO.md.
+- **"Not known"**: the book's uses reworded in terms of the set the value is in (16 pages;
+  "Lists not known yet" is now "Walking a set of lists", SUMMARY and links); 26 test names;
+  `E-NOT-KNOWN` is `E-MANY-VALUES` ("this is a set of many values, not one value"), the
+  notebook page and server match the new code; `E-NO-FIELD` says "since some value of its set
+  has no field `add`". The evaluator's not-built messages and test comments still say "not
+  known when compiling" (TODO.md).
+- **A widening fixed**: a text step (`trim`, `upper`, `lower`, `replace`) on a text in a set of
+  a few texts (`s: "ab" | "cd"`) was in all of `Str`; it is in the set of what the step gives
+  each (`"AB" | "CD"`), keeping its run-time term (`text_step_set`, residual.rs). Others found
+  are in TODO.md with reproductions.
+- **A spelling read found** (CLAUDE.md): the generator lowers `quiet` by finding the library's
+  `TickRequest` (was `After`) by name (`kind_of.get`), as it finds `Tick`, `Changed`, `RunDone`,
+  `Start` and the fields `quiet`, `at_most`, `in_groups_of`. Renamed to keep it building;
+  recorded in TODO.md, not fixed here (the rate lowering is native).

@@ -81,7 +81,7 @@ fn a_click_goes_to_the_thing_around_the_element_and_is_one_set_text() {
     assert_eq!(text, "(page.view.body[1].view.onclick): { to: page.view.body[1] }");
     assert!(others.is_empty());
     assert_eq!(cs.len(), 1, "{cs:?}");
-    assert!(matches!(&cs[0], Command::SetText { text, .. } if text == "1"), "{cs:?}");
+    assert!(matches!(&cs[0], Command::TextChange { text, .. } if text == "1"), "{cs:?}");
     assert_eq!(run.show("counter.count").unwrap(), "1");
     // a click on the counter itself
     report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(0)])));
@@ -146,7 +146,7 @@ fn a_todo_added_is_one_insert_by_key_and_a_delete_fades() {
     // each row is keyed by the place of its `Add`
     let key = |run: &mut Running, i: usize| run.show(&format!("todos.rows.keys[{i}]")).unwrap();
     let first = key(&mut run, 0);
-    assert!(matches!(&cs[0], Command::Insert { html, .. } if html.contains(&format!("data-key=\"{first}\""))), "{cs:?}");
+    assert!(matches!(&cs[0], Command::Insertion { html, .. } if html.contains(&format!("data-key=\"{first}\""))), "{cs:?}");
     let (_, cs, _) = report(&mut run, &mut page, submit("eggs"));
     assert_eq!(cs.len(), 1, "{cs:?}");
     let second = key(&mut run, 1);
@@ -156,7 +156,7 @@ fn a_todo_added_is_one_insert_by_key_and_a_delete_fades() {
     assert_eq!(text, "(page.view.view.body[1].body.shown[1].view.body[0].onclick): { to: page.view.view.body[1].body.shown[1] }");
     assert_eq!(run.show(&format!("todos.rows.at[{second}].done")).unwrap(), "true");
     assert_eq!(run.show(&format!("todos.rows.at[{first}].done")).unwrap(), "false");
-    assert!(matches!(&cs[..], [Command::SetAttribute { name, .. }] if name == "checked"), "{cs:?}");
+    assert!(matches!(&cs[..], [Command::AttributeChange { name, .. }] if name == "checked"), "{cs:?}");
     // the first row deleted: it fades out, by its key
     let (_, cs, _) =
         report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key(first.clone()), Step::Place(2)])));

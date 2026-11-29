@@ -3787,7 +3787,7 @@ function evHtml(e) {
   const fs = e.fields.map(([n, v]) => ` <span class="ev-f">${n ? `<span class="ev-fn">${esc(n)}</span> ` : ""}<span class="ev-fv mono">${hl(evShort(v))}</span></span>`).join("");
   return `<span class="ev-ev"><b class="ev-k">${esc(e.kind)}</b>${e.to ? ` <span class="ev-to" title="where it goes">→ ${esc(evShort(e.to, 40))}</span>` : ""}${fs ? `<span class="ev-fs">${fs}</span>` : ""}</span>`;
 }
-// the page's commands of a settle, counted by kind in the order met (`page: 1 Remove, 3 Insert`)
+// the page's commands of a settle, counted by kind in the order met (`page: 1 Removal, 3 Insertion`)
 function pageSummary(cmds) {
   const n = new Map(); for (const c of cmds) n.set(c.command, (n.get(c.command) || 0) + 1);
   return "page: " + [...n].map(([k, v]) => `${v} ${k}`).join(", ");

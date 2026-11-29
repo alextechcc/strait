@@ -33,7 +33,7 @@ contact: Component: { view: p: {
 //!
 //! A row is done when it was ticked an odd number of times, and deleted once it is sent a
 //! `Delete`. Its box is ticked by an attribute, `checked: done`, so a tick sends the browser
-//! one `SetAttribute`. It fades out as it leaves the page: its `on_removed`.
+//! one `AttributeChange`. It fades out as it leaves the page: its `on_removed`.
 
 Add:    { id, value: Str };
 Toggle: { id };

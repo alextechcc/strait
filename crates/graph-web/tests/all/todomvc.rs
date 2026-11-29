@@ -243,9 +243,9 @@ mod slow {
             add(&mut app, "two");
             // ticking a row changes its class, its box and the counter: no row is written again
             let ops = on_row(&mut app, 2, &["done"], "click", None);
-            assert!(ops.iter().all(|c| !matches!(c, Command::Insert { html, .. } if html.contains("tm-row"))), "{ops:?}");
+            assert!(ops.iter().all(|c| !matches!(c, Command::Insertion { html, .. } if html.contains("tm-row"))), "{ops:?}");
             assert!(
-                ops.iter().any(|c| matches!(c, Command::SetAttribute { name, value: Value::Text(value), .. } if name == "class" && value.contains("tm-done"))),
+                ops.iter().any(|c| matches!(c, Command::AttributeChange { name, value: Value::Text(value), .. } if name == "class" && value.contains("tm-done"))),
                 "{ops:?}"
             );
         })

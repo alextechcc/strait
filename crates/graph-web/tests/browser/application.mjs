@@ -314,9 +314,9 @@ note: EventOnChange: { value: sensor.high, send: match new { true => Log: { to: 
   await value.fill("Milk"); await value.press("Enter");
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event sent from the tab changes the page");
   const row = page.locator("#evlog .ev-row").first();
-  check(await until(async () => /NewTodo/.test(await row.locator(".ev-sent").innerText()) && /Milk/.test(await row.locator(".ev-sent").innerText()) && /page: .*Insert/.test(await row.locator(".ev-out").innerText()), 5000), `todomvc: the row shows the event sent and the page's commands (${await row.innerText().catch(() => "")})`);
+  check(await until(async () => /NewTodo/.test(await row.locator(".ev-sent").innerText()) && /Milk/.test(await row.locator(".ev-sent").innerText()) && /page: .*Insertion/.test(await row.locator(".ev-out").innerText()), 5000), `todomvc: the row shows the event sent and the page's commands (${await row.innerText().catch(() => "")})`);
   await row.locator(".ev-page").click();
-  check(/Insert/.test(await row.locator(".ev-more").innerText()), "todomvc: the page's commands in detail, on demand");
+  check(/Insertion/.test(await row.locator(".ev-more").innerText()), "todomvc: the page's commands in detail, on demand");
   // a todo typed in the page is a row too, on top
   const box = cellFrame().locator(".tm-new").first();
   await box.fill("Eggs"); await box.press("Enter");

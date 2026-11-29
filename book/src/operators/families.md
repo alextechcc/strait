@@ -34,7 +34,7 @@ Each is one line of the prelude. `Operator` is the shape every operator field ha
 
 ```graph
 Operator: { left: _, right: _, value: _ };
-Addable:      Number | { add: Operator };
+Addable:  Number | { add: Operator };
 ```
 
 `{ add: Operator }` is every struct with an `add`, an `F64` among them. Numbers are named
@@ -43,8 +43,8 @@ and has the field all the same. `Equatable` and `Comparable` name numbers, texts
 lists that way.
 
 ```graph
-a: 3 is Addable;                 // true
-b: "a" is Addable;               // false: a text has no `add`
+a: 3 is Addable;             // true
+b: "a" is Addable;           // false: a text has no `add`
 c: "a" is Comparable;        // true
 d: ({ x: 1 }) is Equatable;  // false: a struct has no `eq` until it gives one
 ```

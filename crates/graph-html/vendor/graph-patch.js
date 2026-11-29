@@ -1,25 +1,26 @@
 // graph-patch.js: changes a page where it changed.
 //
-// The page is sent commands (html.graph's `Insert`, `Remove`, `Move`, `SetText`,
-// `SetAttribute`, and for an element that leaves `FadeOut`, `AddClass`, `RemoveAfter`), and
-// `GraphPatch.apply(root, commands)` carries them out, in order. `root` is the place the
-// page is shown in. Each command's `at` is a path from there, each step naming one node among
-// its neighbours: `{"key":"3"}` the element known by that key (written `data-key="3"`, or its
-// `id` when it has no other key), `{"place":0}` the node at that place.
+// The page is sent commands (html.graph's `Insertion`, `Removal`, `Move`, `TextChange`,
+// `AttributeChange`, and for an element that leaves `FadeOut`, `ClassAddition`,
+// `DelayedRemoval`), and `GraphPatch.apply(root, commands)` carries them out, in order.
+// `root` is the place the page is shown in. Each command's `at` is a path from there,
+// each step naming one node among its neighbours: `{"key":"3"}` the element known by that
+// key (written `data-key="3"`, or its `id` when it has no other key), `{"place":0}` the
+// node at that place.
 //
-//   {"command":"Insert","at":[{"place":0},{"place":2}],"html":"<li data-key=\"3\">…</li>"}
+//   {"command":"Insertion","at":[{"place":0},{"place":2}],"html":"<li data-key=\"3\">…</li>"}
 //                                            put in, at that place in the element at the path
-//   {"command":"Remove","at":[{"place":0},{"key":"3"}]}
+//   {"command":"Removal","at":[{"place":0},{"key":"3"}]}
 //   {"command":"Move","at":[{"place":0},{"key":"3"}],"place":0}
 //                                            the node itself moves (focus, what was typed)
-//   {"command":"SetText","at":[{"place":0},{"place":0}],"text":"2"}
-//   {"command":"SetAttribute","at":[{"place":0}],"name":"checked","value":true}
+//   {"command":"TextChange","at":[{"place":0},{"place":0}],"text":"2"}
+//   {"command":"AttributeChange","at":[{"place":0}],"name":"checked","value":true}
 //                                            a text, true (written alone) or false (not there)
 //   {"command":"FadeOut","at":[…],"ms":200}  fades out, then is taken out
-//   {"command":"AddClass","at":[…],"name":"leaving"}
-//   {"command":"RemoveAfter","at":[…],"ms":200}
+//   {"command":"ClassAddition","at":[…],"name":"leaving"}
+//   {"command":"DelayedRemoval","at":[…],"ms":200}
 //
-// From the first `FadeOut` or `RemoveAfter` on, an element has left: it is still seen while
+// From the first `FadeOut` or `DelayedRemoval` on, an element has left: it is still seen while
 // it goes, but no later command finds it and it holds no place, so a new element with its key
 // does not meet it (as Svelte and Vue treat an element on its way out).
 //
@@ -96,13 +97,13 @@
     for (var i = 0; i < commands.length; i++) {
       var c = commands[i];
       switch (c.command) {
-        case "Insert": {
+        case "Insertion": {
           var parent = at(root, c.at.slice(0, -1));
           var place = c.at[c.at.length - 1].place;
           parent.insertBefore(one(parent, c.html), nodes(parent)[place] || null);
           break;
         }
-        case "Remove": {
+        case "Removal": {
           var gone = at(root, c.at);
           gone.parentNode.removeChild(gone);
           break;
@@ -121,10 +122,10 @@
           }
           break;
         }
-        case "SetText":
+        case "TextChange":
           at(root, c.at).nodeValue = c.text;
           break;
-        case "SetAttribute": {
+        case "AttributeChange": {
           var el = at(root, c.at);
           if (c.value === false) el.removeAttribute(c.name);
           else el.setAttribute(c.name, c.value === true ? "" : c.value);
@@ -132,7 +133,7 @@
           else if (LIVE[c.name]) el[LIVE[c.name]] = c.value !== false;
           break;
         }
-        case "AddClass":
+        case "ClassAddition":
           at(root, c.at).classList.add(c.name);
           break;
         case "FadeOut": {
@@ -144,7 +145,7 @@
           removeLater(fading, c.ms);
           break;
         }
-        case "RemoveAfter": {
+        case "DelayedRemoval": {
           var going = at(root, c.at);
           leave(going);
           removeLater(going, c.ms);

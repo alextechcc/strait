@@ -355,14 +355,14 @@ connects (`connected`), and watches each part of its view with a `Changed` of it
 
 | A part of the view | On a change it sends `browser` |
 | --- | --- |
-| a text that reads `count` | `SetText: { at, text }` |
-| an attribute (`checked: done`) | `SetAttribute: { at, name, value }` |
-| a keyed list of rows (an `OrderedMap`) | `Insert` per added key, the row's `on_removed` per removed key, `Move` per moved key |
+| a text that reads `count` | `TextChange: { at, text }` |
+| an attribute (`checked: done`) | `AttributeChange: { at, name, value }` |
+| a keyed list of rows (an `OrderedMap`) | `Insertion` per added key, the row's `on_removed` per removed key, `Move` per moved key |
 
 A hook is written only for something other than the usual:
 
 ```graph
-li: { key: k, body: [title] }                                     // leaves with Remove
+li: { key: k, body: [title] }                                     // leaves with Removal
 li: { key: k, on_removed: FadeOut: { ms: 200 }, body: [title] }   // leaves with FadeOut
 ```
 
@@ -459,7 +459,7 @@ The reply comes back into the viewer's input. Waiting is a state: the newest eve
 ```graph
 Add: { id, title: Str };  // to the list
 Toggle: { id };           // to a row
-Delete: { id };           // to a row (not `Remove`: that is the page's command)
+Delete: { id };           // to a row (not `Removal`: that is the page's command)
 
 Row: EventHandler: {
     receive: None | Toggle | Delete,
@@ -511,8 +511,8 @@ sends `StopTimer` (the door starts closed).
 page: BrowserPage: { id, view: div: { body: [counter, viewer, todos] } };
 ```
 ```text
-App::new()                 → [Patch: { to: browser, changes: [Insert: { at: root, html: "<div>…</div>" }] }]
-app.handle(OnClick → counter) → [Patch: { to: browser, changes: [SetText: { at: …, text: "1" }] }]
+App::new()                 → [Patch: { to: browser, changes: [Insertion: { at: root, html: "<div>…</div>" }] }]
+app.handle(OnClick → counter) → [Patch: { to: browser, changes: [TextChange: { at: …, text: "1" }] }]
 app.handle(Load → viewer)  → [Read: { to: files, path: "a.txt" }, Patch: { to: browser, … }]
 ```
 A thing shown on the page is a component: `Counter: EventHandler: Component: { …, view: … }`.

@@ -1771,11 +1771,11 @@ fn the_state_chapter_runs() {
         handle(&mut c, "Request: { to: http, conn: client, method: \"GET\", path: \"/x\" }"),
         vec!["Reply: { to: client, status: 200, body: \"hello /x\" }"]
     );
-    // the page: sent whole at the start, then one `SetText` for a click
+    // the page: sent whole at the start, then one `TextChange` for a click
     let (mut a, first) = start(&["state/the-page.md"]);
-    assert!(first.iter().any(|s| s.contains("Insert") && s.contains("0 clicks")), "{first:?}");
+    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("0 clicks")), "{first:?}");
     let click = handle(&mut a, "Clicked: { to: clicks }");
-    assert!(click.len() == 1 && click[0].contains("SetText") && click[0].contains("\"1 clicks\""), "{click:?}");
+    assert!(click.len() == 1 && click[0].contains("TextChange") && click[0].contains("\"1 clicks\""), "{click:?}");
     // (a keyed list on the page waits for its watch: TODO.md, "The page on the new runtime, left")
 }
 

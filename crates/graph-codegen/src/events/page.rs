@@ -14,8 +14,8 @@
 //!   now is `page_html`, one `format!` of the texts known and the values of now;
 //! - each part that can change is at a path known when compiling (a `const` where it is only
 //!   places), compared after the arm and the watches, as it was at the start of the run
-//!   against now, and its command (`SetText`, `Insert`/`Remove` for a text that comes and goes,
-//!   `SetAttribute`) sent to the host's sink in the page's order;
+//!   against now, and its command (`TextChange`, `Insertion`/`Removal` for a text that comes and goes,
+//!   `AttributeChange`) sent to the host's sink in the page's order;
 //! - an element is written as the browser's host writes it (`graph_html::commands`): its
 //!   attributes are its fields that are no field of `Element` or `EventHandler` (`NotAttr`),
 //!   an element that hears is written with its address (`data-at`, the path of its id), which
@@ -82,7 +82,7 @@ struct Part {
 }
 
 enum PartKind {
-    /// A text node among others: `SetText` (and `Insert`/`Remove` when it may be empty).
+    /// A text node among others: `TextChange` (and `Insertion`/`Removal` when it may be empty).
     Text { now: Vec<Piece>, was: Vec<Piece> },
     /// The one text inside an element, or none: as `Text`, at its first place.
     Inside { now: Vec<Piece>, was: Vec<Piece> },
@@ -569,7 +569,7 @@ impl<'a> L<'a> {
                 };
                 if let (Some((shape_now, n)), Some((shape_was, w))) = (one_number(now), one_number(was)) {
                     if shape_now == shape_was {
-                        let set = self.page_send(quote!(#cmds::SetText { at: #path, text: #text_now }));
+                        let set = self.page_send(quote!(#cmds::TextChange { at: #path, text: #text_now }));
                         code.push(quote!(if #n != #w { #set }));
                         return Ok(code);
                     }
@@ -577,10 +577,10 @@ impl<'a> L<'a> {
                 let text_was = text_ref(was);
                 // one text read in place: compared where it is, cloned only into what is sent
                 if let Some(t) = one_text(now) {
-                    let set = self.page_send(quote!(#cmds::SetText { at: #path, text: #t.clone() }));
+                    let set = self.page_send(quote!(#cmds::TextChange { at: #path, text: #t.clone() }));
                     if may_be_empty(now) || may_be_empty(was) {
-                        let insert = self.page_send(quote!(#cmds::Insert { at: #path, html: #krate::patch::Escaped(&#t).to_string() }));
-                        let remove = self.page_send(quote!(#cmds::Remove { at: #path }));
+                        let insert = self.page_send(quote!(#cmds::Insertion { at: #path, html: #krate::patch::Escaped(&#t).to_string() }));
+                        let remove = self.page_send(quote!(#cmds::Removal { at: #path }));
                         code.push(quote! {
                             if #t != #text_was {
                                 if #text_was.is_empty() {
@@ -597,11 +597,11 @@ impl<'a> L<'a> {
                     }
                     return Ok(code);
                 }
-                let set = self.page_send(quote!(#cmds::SetText { at: #path, text }));
+                let set = self.page_send(quote!(#cmds::TextChange { at: #path, text }));
                 if may_be_empty(now) || may_be_empty(was) {
                     // an empty text is no node: it is put in, or taken out
-                    let insert = self.page_send(quote!(#cmds::Insert { at: #path, html: #krate::patch::Escaped(&text).to_string() }));
-                    let remove = self.page_send(quote!(#cmds::Remove { at: #path }));
+                    let insert = self.page_send(quote!(#cmds::Insertion { at: #path, html: #krate::patch::Escaped(&text).to_string() }));
+                    let remove = self.page_send(quote!(#cmds::Removal { at: #path }));
                     code.push(quote! {
                         let text = #text_now;
                         if text != #text_was {
@@ -627,13 +627,13 @@ impl<'a> L<'a> {
                 let path = self.path_rust(&p.at, &p.name);
                 match (now, was) {
                     (Attr::Flag(n), Attr::Flag(w)) => {
-                        let set = self.page_send(quote!(#cmds::SetAttribute { at: #path, name: #name.to_string(), value: if #n { #krate::patch::Value::On } else { #krate::patch::Value::Off } }));
+                        let set = self.page_send(quote!(#cmds::AttributeChange { at: #path, name: #name.to_string(), value: if #n { #krate::patch::Value::On } else { #krate::patch::Value::Off } }));
                         code.push(quote!(if #n != #w { #set }));
                     }
                     (Attr::Text(n), Attr::Text(w)) => {
                         let tn = text_rust(n);
                         let tw = text_ref(w);
-                        let set = self.page_send(quote!(#cmds::SetAttribute { at: #path, name: #name.to_string(), value: #krate::patch::Value::Text(text) }));
+                        let set = self.page_send(quote!(#cmds::AttributeChange { at: #path, name: #name.to_string(), value: #krate::patch::Value::Text(text) }));
                         code.push(quote!({ let text = #tn; if text != #tw { #set } }));
                     }
                     _ => return not_built("an attribute that is a text at one time and a flag at another"),
@@ -661,7 +661,7 @@ impl<'a> L<'a> {
             }
             let cmds = self.page_commands();
             let at = self.path_rust(&[At::Place(0)], "page");
-            let send = self.page_send(quote!(#cmds::Insert { at: #at, html: #c.to_string() }));
+            let send = self.page_send(quote!(#cmds::Insertion { at: #at, html: #c.to_string() }));
             self.static_out.borrow_mut().push(send);
             return Ok(());
         }
@@ -685,11 +685,11 @@ impl<'a> L<'a> {
                     let path = self.path_rust(&at, &p.name);
                     let command = if w.is_empty() {
                         let html = escaped(&n);
-                        quote!(#cmds::Insert { at: #path, html: #html.to_string() })
+                        quote!(#cmds::Insertion { at: #path, html: #html.to_string() })
                     } else if n.is_empty() {
-                        quote!(#cmds::Remove { at: #path })
+                        quote!(#cmds::Removal { at: #path })
                     } else {
-                        quote!(#cmds::SetText { at: #path, text: #n.to_string() })
+                        quote!(#cmds::TextChange { at: #path, text: #n.to_string() })
                     };
                     let send = self.page_send(command);
                     self.static_out.borrow_mut().push(send);
@@ -711,7 +711,7 @@ impl<'a> L<'a> {
                         None => quote!(#krate::patch::Value::On),
                         Some(t) => quote!(#krate::patch::Value::Text(#t.to_string())),
                     };
-                    let send = self.page_send(quote!(#cmds::SetAttribute { at: #path, name: #name.to_string(), value: #v }));
+                    let send = self.page_send(quote!(#cmds::AttributeChange { at: #path, name: #name.to_string(), value: #v }));
                     self.static_out.borrow_mut().push(send);
                 }
             }
@@ -724,7 +724,7 @@ impl<'a> L<'a> {
         let cmds = self.page_commands();
         let at = self.path_rust(&[At::Place(0)], "page");
         self.page_html_fn()?;
-        Ok(vec![self.page_send(quote!(#cmds::Insert { at: #at, html: self.page_html() }))])
+        Ok(vec![self.page_send(quote!(#cmds::Insertion { at: #at, html: self.page_html() }))])
     }
 
     /// `page_html`: the page as it is now, one `format!` of the texts known and the values.
