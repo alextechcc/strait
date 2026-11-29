@@ -6198,7 +6198,6 @@ read the definition of. (c) is the largest change, and touches every pattern mat
 library yet".
 
 **On hold:** nothing; the card's label goes when the fields are written.
-||||||| 5af4368
 
 ---
 
@@ -6803,7 +6802,7 @@ thing wrote.
 
 **Not done: the tie stated in the language** (question 125).
 
-## 127. The longest prefix of a text in a set of texts: how does a lexer stop looking? (raised 2026-11-28 on branch `text-speed`)
+## 127. The longest prefix of a text in a set of texts: how does a lexer stop looking? (raised 2026-11-28 on branch `text-speed`; decided the same day as recommended: (a))
 
 **What it is.** DESIGN_TYPES §7 has the lexer find, for each kind of token, the longest
 prefix of the rest of the text that is in that kind: `(rest.prefixes.longest_in: { set: k

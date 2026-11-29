@@ -4066,7 +4066,6 @@ alone; a `match` arm's binding and a constant in a pattern kept apart; the fixpo
 type's own methods merged but not another type's, nor a method called on a value of unknown
 type; a `fn` two importing modules write moved out, and not from a module that imports
 nothing), `graph-codegen --test targets`, `targets_compare`, `events_agree`, `round5_rust`.
-||||||| e8a78a5
 
 ## 2026-11-28 — A field nobody narrows is its set (branch `ev2-q95`, OPEN_QUESTIONS 95 and 121)
 
@@ -4119,7 +4118,6 @@ runs (inputs), Compile time and run time, Types and interfaces, Match (an arm ho
 value; `sign.word` is `"negative"` read in the program), Structs Rust runs, Seeing what is left
 and A REPL, State, Lists not known yet, and wording on four other pages; the open-question
 entry in Limits is gone.
-||||||| e8a78a5
 
 ## 2026-11-28 — The renamed pieces' regressions: a Recurrence nested in a page part (branch `ev2-fix`)
 
@@ -4287,7 +4285,6 @@ Stopped at the coordinator's request (the event design changes next: `HandleEven
   the three earlier-design codegen targets, the other slow-tier failures (ev-rate's `E-NEVER`,
   ev-outside's `E-NOT-LIST`, page_example's `E-NARROW`, page_speed, runner's `Machine` program,
   waiting, `state_prints_its_out_file`), the other browser suites.
-||||||| 5a4e7e3
 
 ## 2026-11-28 — A `match` on a set gives each arm its part (branch `ev2-match`, OPEN_QUESTIONS 123)
 
@@ -5302,7 +5299,6 @@ decided as proposed, and CLAUDE.md's "Everything boils down to sets".
   `TickRequest` (was `After`) by name (`kind_of.get`), as it finds `Tick`, `Changed`, `RunDone`,
   `Start` and the fields `quiet`, `at_most`, `in_groups_of`. Renamed to keep it building;
   recorded in TODO.md, not fixed here (the rate lowering is native).
-||||||| 6c862a23
 
 Tests run (after merging `page-rust` and `thermo-fix`): graph-compiler (lib, `sections`),
 graph `all` (`book_examples`, `library`, `event`, `closed`, `components`, `reactive_page`),
