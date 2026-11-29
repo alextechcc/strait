@@ -42,6 +42,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 mod page;
+mod rows;
 
 type R<T> = Result<T, Error>;
 
@@ -657,6 +658,8 @@ enum Ty {
     /// crate's type, with the kind it is reached from and its path in it (`target`), so that
     /// what the program reads of it is what crosses (`target.value`).
     Part { kind: usize, path: Rc<str>, def: Rc<str> },
+    /// An event's place: how many events arrived before it (`Place`, a `u64`).
+    Place,
 }
 
 /// A value worked out at run time: Rust tokens and their type.
@@ -726,6 +729,9 @@ enum V<'a> {
     Filtered(usize, &'a ast::Pattern, Env<'a>),
     /// An event worked out at run time of any kind, sent to `to` (`{ ..e, to: notices }`).
     Routed(Rc<RV>, Box<V<'a>>),
+    /// The member of a `for` that makes things while running (`a` of `[… for a in
+    /// received.reversed]`): the event where a row is made.
+    Row(usize),
 }
 
 /// How a number known when compiling is written where it is read: a `const` named for the
@@ -775,6 +781,7 @@ impl<'a> V<'a> {
             V::Set => "a set",
             V::Filtered(..) => "some members of an input",
             V::Routed(..) => "an event sent on",
+            V::Row(_) => "the member a row is made from",
         }
     }
 }
@@ -812,6 +819,11 @@ struct Kept<'a> {
     /// A count read only as part of a sum: not stored, its events step the sum (the kept
     /// value) by the coefficient.
     folded: Option<(usize, i128)>,
+    /// A count read only as whether it is odd (or even): a `bool`, flipped by each event.
+    flip: bool,
+    /// A row's flag that never goes back, read by nothing else: the row is dropped once it is
+    /// set.
+    drops: bool,
 }
 
 /// A field whose value is kept as one sum of counts (`Form::Sum`).
@@ -819,7 +831,8 @@ struct SumOf<'a> {
     obj: Rc<Obj<'a>>,
     field: String,
     kept: usize,
-    start: i128,
+    /// Its value before any event.
+    start: V<'a>,
 }
 
 /// An input: a field of a thing, or a topic.
@@ -839,6 +852,8 @@ struct Input<'a> {
     started: Cell<bool>,
     /// The values whose changes its handler hears (`Changed: { of: … }` in its `receive`).
     watches: Vec<(&'a ast::Expr, Env<'a>)>,
+    /// A thing made while running (`rows`): its input is the row's, by its key.
+    rows: Option<usize>,
 }
 
 /// An `EventMapping` reached from the program's statements.
@@ -981,6 +996,12 @@ struct L<'a> {
     sums: RefCell<Vec<SumOf<'a>>>,
     /// While a sum's coefficients are found: fields are worked out as written.
     probing: Cell<bool>,
+    /// Things made while running (`rows`).
+    rows: RefCell<Vec<rows::RowsOf<'a>>>,
+    /// The kept values read inside another field (not only by the walk of a thing's fields).
+    read_inside: RefCell<BTreeSet<usize>>,
+    /// An event's place is read: each event handed in takes the next.
+    places_used: Cell<bool>,
 }
 
 /// How deep deliveries straight into a thing inside may nest (a chain of things each sending
@@ -991,6 +1012,10 @@ const MAX_DELIVERY_DEPTH: usize = 64;
 /// (…));`), replaced in `write` by the queue's own form: `next = Some(…)` when no arm adds more
 /// than one, else `queue.push_back(…)`.
 const QUEUE_PUSH: &str = "__graph_queue";
+
+/// The token the generator writes where a row is dropped (its flag that never goes back was
+/// set), replaced in the row's arm by the removal from its map.
+const DROP_ROW: &str = "__graph_drop_row";
 
 /// The `App` of a program on events, or `None` when the program has no input.
 pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
@@ -1090,12 +1115,15 @@ impl<'a> L<'a> {
             count_readers: RefCell::new(HashMap::new()),
             sums: RefCell::new(Vec::new()),
             probing: Cell::new(false),
+            rows: RefCell::new(Vec::new()),
+            read_inside: RefCell::new(BTreeSet::new()),
+            places_used: Cell::new(false),
         };
         // the inputs: the program's things' lists of events nothing gives (a thing anywhere in a
         // value, `counter → plus`), then the topics
         for (name, _) in l.roots.clone() {
             let Ok(V::Obj(o)) = l.root(name) else { continue };
-            l.thing_inputs(&o, 0);
+            l.thing_inputs(&o, 0, None);
         }
         for (name, member, runtime) in &m.topics {
             l.inputs.borrow_mut().push(Input {
@@ -1108,6 +1136,7 @@ impl<'a> L<'a> {
                 var: RefCell::new(None),
                 started: Cell::new(false),
                 watches: Vec::new(),
+                rows: None,
             });
         }
         l.find_page()?;
@@ -1117,7 +1146,7 @@ impl<'a> L<'a> {
     /// The inputs of the thing `o` (and of the things in its fields the program writes, at
     /// any depth): a handler's `received` nobody narrows, of the kinds its `receive` names, and
     /// any other list of events nothing gives, each named for its path (`CounterPlus`).
-    fn thing_inputs(&self, o: &Rc<Obj<'a>>, depth: usize) {
+    fn thing_inputs(&self, o: &Rc<Obj<'a>>, depth: usize, rows: Option<usize>) {
         let l = self;
         if depth > 8 {
             return;
@@ -1161,6 +1190,7 @@ impl<'a> L<'a> {
                         var: RefCell::new(None),
                         started: Cell::new(false),
                         watches: heard.as_ref().map(|(r, env)| l.m.watched(r).into_iter().map(|x| (x, env.clone())).collect()).unwrap_or_default(),
+                        rows,
                     });
                 }
             }
@@ -1170,7 +1200,14 @@ impl<'a> L<'a> {
             if let Some((e, p, false)) = o.entry(f) {
                 if !p.lib && f != "history" && self.makes_obj(e, p.lib) {
                     if let Ok(V::Obj(x)) = self.field(o, f) {
-                        self.thing_inputs(&x, depth + 1);
+                        self.thing_inputs(&x, depth + 1, rows);
+                    }
+                }
+                // things made while running, one per event of an input
+                if !p.lib {
+                    if let Some(r) = self.rows_in(o, f, e, &p.env) {
+                        let t = self.rows.borrow()[r].template.clone();
+                        self.thing_inputs(&t, depth + 1, Some(r));
                     }
                 }
             }
@@ -1291,12 +1328,16 @@ impl<'a> L<'a> {
         if let Some(v) = o.memo.borrow().get(name) {
             return Ok(v.clone());
         }
+        // a field a row is given, read where the row is not being made: the row's
+        if let Some(v) = self.row_given(o, name) {
+            return v;
+        }
         // a sum of counts: the one number kept
         if !self.probing.get() {
-            let sum = self.sums.borrow().iter().find(|x| Rc::ptr_eq(&x.obj, o) && x.field == name).map(|x| (x.kept, x.start));
+            let sum = self.sums.borrow().iter().find(|x| Rc::ptr_eq(&x.obj, o) && x.field == name).map(|x| (x.kept, x.start.clone()));
             if let Some((k, start)) = sum {
                 if matches!(self.moment(), Moment::Init) && !self.statics_on() {
-                    return Ok(V::Int(start, None));
+                    return Ok(start);
                 }
                 return self.read_kept(k);
             }
@@ -1715,9 +1756,18 @@ impl<'a> L<'a> {
             V::InitOf(o) => self.at(Moment::Init, || self.field(&o, name)),
             V::Event(ev) => self.event_field(&ev, name),
             V::Kind(k) => self.event_field(&EvV { kind: k, fields: Vec::new(), whole: None, to: None }, name),
+            V::Row(r) => {
+                let m = self.row_member(r)?;
+                self.get_field(m, name)
+            }
             V::Input(i) if name == "len" => self.read_count(i, None),
             V::Filtered(i, p, env) if name == "len" => self.read_count(i, Some((p, env))),
             V::Rust(r) => match &r.ty {
+                // an event's place: each event handed in takes the next
+                Ty::Kind(_) if name == "place" && r.ev => {
+                    self.places_used.set(true);
+                    Ok(V::rust(quote!(place), Ty::Place))
+                }
                 Ty::Kind(k) => {
                     let k = *k;
                     let Some((_, set)) = self.m.kinds[k].fields.iter().find(|(f, _)| *f == name) else {
@@ -2498,7 +2548,7 @@ impl<'a> L<'a> {
         }
         let ev_ty = self.member_ty(i)?;
         let k = self.kept.borrow().len();
-        self.kept.borrow_mut().push(Kept { name: name.clone(), input: i, form: form.clone(), ty: Ty::Bool, init: V::Bool(false), derived: false, len_const: None, step: None, folded: None });
+        self.kept.borrow_mut().push(Kept { name: name.clone(), input: i, form: form.clone(), ty: Ty::Bool, init: V::Bool(false), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false });
         self.kept_of.borrow_mut().insert((at, owner), k);
         let (ty, init) = match &form {
             Form::Count(_) | Form::Sum => (Ty::I64, V::Int(0, None)),
@@ -2572,6 +2622,22 @@ impl<'a> L<'a> {
         Ok(k)
     }
 
+    /// The rows a kept value is of: the row's input's.
+    fn kept_row(&self, k: usize) -> Option<usize> {
+        let i = self.kept.borrow()[k].input;
+        self.inputs.borrow().get(i).and_then(|x| x.rows)
+    }
+
+    /// Where a kept value is: the app's field, or the row's.
+    fn kept_place(&self, k: usize) -> TokenStream {
+        let id = self.kept_ident(k);
+        if self.kept_row(k).is_some() {
+            quote!(row.#id)
+        } else {
+            quote!(self.#id)
+        }
+    }
+
     fn kept_ident(&self, k: usize) -> Ident {
         ident(&self.kept.borrow()[k].name)
     }
@@ -2581,8 +2647,12 @@ impl<'a> L<'a> {
         if let Some(r) = self.reads.borrow_mut().as_mut() {
             r.insert(k);
         }
+        // (a row's flag read by anything but the walk of the row's own fields: read)
+        if !self.statics_on() && self.field_stack.borrow().len() >= 2 {
+            self.read_inside.borrow_mut().insert(k);
+        }
         // (the fields a count is read in: one that reads it only as part of a sum keeps the sum)
-        if matches!(self.kept.borrow()[k].form, Form::Count(_)) && !self.statics_on() {
+        if matches!(self.kept.borrow()[k].form, Form::Count(_) | Form::Any(..)) && !self.statics_on() {
             if let Some((o, f)) = self.field_stack.borrow().last() {
                 let mut cr = self.count_readers.borrow_mut();
                 let rs = cr.entry(k).or_default();
@@ -2602,6 +2672,13 @@ impl<'a> L<'a> {
             return self.derived_value(k);
         }
         let id = self.kept_ident(k);
+        // what is kept of a row: the row's, as it is looked at
+        if self.kept_row(k).is_some() {
+            if matches!(self.moment(), Moment::Before) {
+                return not_built("a row's value as it was at the start of the run");
+            }
+            return Ok(V::place(quote!(row.#id), ty));
+        }
         if let Moment::Before = self.moment() {
             if self.step_self.get() == Some(k) {
                 return Ok(V::rust(quote!(self), ty));
@@ -2943,6 +3020,7 @@ impl<'a> L<'a> {
             Ty::F64 => quote!(f64),
             Ty::Bool => quote!(bool),
             Ty::Str => quote!(String),
+            Ty::Place => quote!(Place),
             Ty::Tags(s) => {
                 let n = format_ident!("{}", self.tag_enum(s));
                 quote!(#n)
@@ -3125,6 +3203,11 @@ impl<'a> L<'a> {
                 self.walk_obj(&o, None, 0)?;
             }
         }
+        // the things made while running: what is kept of each
+        let templates: Vec<Rc<Obj<'a>>> = self.rows.borrow().iter().map(|r| r.template.clone()).collect();
+        for t in templates {
+            self.walk_obj(&t, Some(t.clone()), 1)?;
+        }
         Ok(())
     }
 
@@ -3133,8 +3216,8 @@ impl<'a> L<'a> {
             return Ok(());
         }
         let near = if o.own_id { Some(o.clone()) } else { near };
-        // a page is lowered whole (`page`)
-        if self.is_page(o) {
+        // a page is lowered whole (`page`), and so are things made while running (`rows`)
+        if self.is_page(o) || self.holds_rows(o) {
             return Ok(());
         }
         if o.lits().any(|l| l == self.m.lit_map) {
@@ -3499,6 +3582,8 @@ impl<'a> L<'a> {
             }
             self.update(k, &ev, code)?;
         }
+        // the rows its events make
+        self.make_row(i, &ev, code)?;
         for (o, near) in self.ons_of(i)? {
             match self.rate_of(&o)? {
                 None => {
@@ -3666,28 +3751,36 @@ impl<'a> L<'a> {
                 };
                 // a count read only in a sum steps the sum by its coefficient
                 let folded = self.kept.borrow()[k].folded;
-                let (k, id, by) = match folded {
-                    Some((s, c)) => (s, self.kept_ident(s), c),
-                    None => (k, id, 1),
+                let flip = self.kept.borrow()[k].flip;
+                let (k, by) = match folded {
+                    Some((s, c)) => (s, c),
+                    None => (k, 1),
                 };
+                let at = self.kept_place(k);
                 let step = match by {
-                    1 => quote!(self.#id += 1;),
-                    -1 => quote!(self.#id -= 1;),
+                    // (a count read only as whether it is odd: flipped)
+                    _ if flip => quote!(#at = !#at;),
+                    1 => quote!(#at += 1;),
+                    -1 => quote!(#at -= 1;),
                     c if c < 0 => {
                         let l = Literal::i128_unsuffixed(-c);
-                        quote!(self.#id -= #l;)
+                        quote!(#at -= #l;)
                     }
                     c => {
                         let l = Literal::i128_unsuffixed(c);
-                        quote!(self.#id += #l;)
+                        quote!(#at += #l;)
                     }
                 };
                 match fit {
                     Fit::No => {}
                     Fit::Yes(_) => {
                         if statics {
-                            let V::Int(n, _) = now(k) else { unreachable!() };
-                            self.statics.borrow_mut().as_mut().unwrap()[k] = V::Int(n + by, None);
+                            let next = match now(k) {
+                                V::Bool(b) => V::Bool(!b),
+                                V::Int(n, _) => V::Int(n + by, None),
+                                _ => unreachable!(),
+                            };
+                            self.statics.borrow_mut().as_mut().unwrap()[k] = next;
                         } else {
                             code.push(step);
                         }
@@ -3707,11 +3800,17 @@ impl<'a> L<'a> {
             Form::Sum => return Ok(()),
             Form::Any(p, env) => match self.fit(ev, p, &env)? {
                 Fit::No => {}
+                // a row's flag read by nothing else: the row is gone (`rows`)
+                Fit::Yes(_) if self.kept.borrow()[k].drops && !statics => {
+                    let m = format_ident!("{}", DROP_ROW);
+                    code.push(quote!(#m;));
+                }
                 Fit::Yes(_) => {
                     if statics {
                         set_static(V::Bool(true))?;
                     } else {
-                        code.push(quote!(self.#id = true;));
+                        let at = self.kept_place(k);
+                        code.push(quote!(#at = true;));
                     }
                 }
                 Fit::Rust(p, _) => {
@@ -3720,7 +3819,8 @@ impl<'a> L<'a> {
                     }
                     let s = self.scrut(ev)?;
                     let p = strip_binding(&p);
-                    code.push(quote!(if matches!(#s, #p) { self.#id = true; }));
+                    let at = self.kept_place(k);
+                    code.push(quote!(if matches!(#s, #p) { #at = true; }));
                 }
             },
             Form::Window(n, body) => {
@@ -3764,7 +3864,8 @@ impl<'a> L<'a> {
                 } else {
                     let v = self.at(arm, || self.eval(e, &env))?;
                     let x = self.to_rust(&v, &ty)?;
-                    code.push(quote!(self.#id = #x;));
+                    let at = self.kept_place(k);
+                    code.push(quote!(#at = #x;));
                 }
             }
         }
@@ -4026,13 +4127,34 @@ impl<'a> L<'a> {
     }
 
     /// The arm of `handle` for input `i`.
-    fn arm(&self, i: usize) -> R<(TokenStream, Vec<TokenStream>)> {
+    /// The arms of `handle` for input `i`: one, or for a row's input of kinds with no
+    /// fields, one per kind (each kind's updates are then known when compiling).
+    fn arms_of(&self, i: usize) -> R<Vec<(TokenStream, Vec<TokenStream>)>> {
+        let ty = self.member_ty(i)?;
+        if self.inputs.borrow()[i].rows.is_some() {
+            if let Ty::Kinds(x) = &ty {
+                let kinds = self.kind_enums.borrow()[*x].kinds.clone();
+                if kinds.iter().all(|&k| self.m.kinds[k].fields.is_empty()) {
+                    return kinds.into_iter().map(|k| self.arm_of(i, Some(k))).collect();
+                }
+            }
+        }
+        Ok(vec![self.arm_of(i, None)?])
+    }
+
+    fn arm_of(&self, i: usize, kind: Option<usize>) -> R<(TokenStream, Vec<TokenStream>)> {
         let ty = self.member_ty(i)?;
         let variant = self.inputs.borrow()[i].variant.clone();
         let var = self.inputs.borrow()[i].var.borrow().clone().unwrap_or_else(|| "e".into());
         let vid = ident(&var);
-        let (pat, ev) = match &ty {
-            Ty::Kind(k) if self.m.kinds[*k].fields.is_empty() => {
+        let rows = self.inputs.borrow()[i].rows;
+        let (pat, ev) = match (&ty, kind) {
+            (Ty::Kinds(x), Some(k)) => {
+                let en = self.enum_path(*x);
+                let n = format_ident!("{}", self.m.kinds[k].name);
+                (quote!(#en::#n), V::Kind(k))
+            }
+            (Ty::Kind(k), _) if self.m.kinds[*k].fields.is_empty() => {
                 let n = self.kind_path(*k);
                 (quote!(In::#variant(#n)), V::Kind(*k))
             }
@@ -4093,14 +4215,30 @@ impl<'a> L<'a> {
                 body.push(quote!());
             }
             self.owned.set(false);
+            // a row's event: to the row of its key, which may be gone (then nobody takes it);
+            // where the row's flag that never goes back is set, the row is dropped
+            if let Some(r) = rows {
+                let map = ident(&self.rows.borrow()[r].name);
+                let all: TokenStream = body.iter().cloned().collect();
+                body = if mentions(&all, DROP_ROW) {
+                    vec![quote!(self.#map.remove(&k);)]
+                } else if all.is_empty() {
+                    body
+                } else {
+                    vec![quote!(if let Some(row) = self.#map.get_mut(&k) { #(#body)* })]
+                };
+            }
             let all: TokenStream = body.iter().cloned().collect();
-            let pat = if mentions(&all, &var) { pat } else { quote!(In::#variant(_)) };
-            let pat = match &ev {
-                V::Kind(k) => {
-                    let n = self.kind_path(*k);
-                    quote!(In::#variant(#n))
-                }
-                _ => pat,
+            let inner = match (&ev, kind) {
+                (V::Kind(_), Some(_)) => pat.clone(),
+                (V::Kind(k), None) => self.kind_path(*k),
+                _ if mentions(&all, &var) => quote!(#vid),
+                _ => quote!(_),
+            };
+            let pat = match rows {
+                Some(_) if mentions(&all, "k") => quote!(In::#variant(k, #inner)),
+                Some(_) => quote!(In::#variant(_, #inner)),
+                None => quote!(In::#variant(#inner)),
             };
             return Ok((pat, body));
         }
@@ -4337,10 +4475,12 @@ impl<'a> L<'a> {
         for pass in 0..4 {
             if pass == 1 {
                 self.find_sums()?;
+                self.find_flips();
+                self.find_drops();
             }
             let n = (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len());
             for &i in &ins {
-                self.arm(i)?;
+                self.arms_of(i)?;
             }
             for r in self.quiet_rates() {
                 self.quiet_arm(r)?;
@@ -4364,7 +4504,7 @@ impl<'a> L<'a> {
         }
         let mut arms = Vec::new();
         for &i in &ins {
-            arms.push(self.arm(i)?);
+            arms.extend(self.arms_of(i)?);
         }
         for r in self.quiet_rates() {
             arms.push(self.quiet_arm(r)?);
@@ -4448,13 +4588,82 @@ impl<'a> L<'a> {
             };
             let s = self.kept.borrow().len();
             let input = self.kept.borrow()[counts[0]].input;
-            self.kept.borrow_mut().push(Kept { name, input: usize::MAX - input, form: Form::Sum, ty: Ty::I64, init: V::Int(start, None), derived: false, len_const: None, step: None, folded: None });
+            self.kept.borrow_mut().push(Kept { name, input: usize::MAX - input, form: Form::Sum, ty: Ty::I64, init: V::Int(start, None), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false });
             for (&k, &c) in counts.iter().zip(&coef) {
                 self.kept.borrow_mut()[k].folded = Some((s, c));
             }
-            self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.clone(), kept: s, start });
+            self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.clone(), kept: s, start: V::Int(start, None) });
         }
         Ok(())
+    }
+
+    /// The counts read nowhere but in one field whose value is whether the count is odd (or
+    /// even): kept as that `bool`, flipped by each event (`[t for t: Toggle in received].len %
+    /// 2 == 1`). Found as the sums are, by working the field out at chosen counts.
+    fn find_flips(&self) {
+        let readers = self.count_readers.borrow().iter().map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>();
+        for (k, rs) in readers {
+            {
+                let kb = self.kept.borrow();
+                if !matches!(kb[k].form, Form::Count(_)) || kb[k].folded.is_some() || kb[k].derived || kb[k].flip {
+                    continue;
+                }
+            }
+            let [(o, f)] = rs.as_slice() else { continue };
+            *self.reads.borrow_mut() = Some(BTreeSet::new());
+            let v = self.at(Moment::Now, || self.field(o, f));
+            let read = self.reads.borrow_mut().take().unwrap_or_default();
+            if read.iter().any(|&x| x != k) || !matches!(v, Ok(V::Rust(ref r)) if r.ty == Ty::Bool) {
+                continue;
+            }
+            let at = |n: i128| -> Option<bool> {
+                let mut st: Vec<V<'a>> = self.kept.borrow().iter().map(|k| k.init.clone()).collect();
+                st[k] = V::Int(n, None);
+                *self.statics.borrow_mut() = Some(st);
+                self.probing.set(true);
+                let r = self.at(Moment::Now, || self.field(o, f));
+                self.probing.set(false);
+                *self.statics.borrow_mut() = None;
+                match r {
+                    Ok(V::Bool(b)) => Some(b),
+                    _ => None,
+                }
+            };
+            let vs: Vec<Option<bool>> = (0..4).map(at).collect();
+            let Some(b) = vs[0] else { continue };
+            if vs != [Some(b), Some(!b), Some(b), Some(!b)] {
+                continue;
+            }
+            {
+                let mut kb = self.kept.borrow_mut();
+                kb[k].flip = true;
+                kb[k].ty = Ty::Bool;
+                kb[k].init = V::Bool(b);
+                // named for the field it is
+                if self.kept_row_of(&kb[k]).is_some() || kb[k].name.ends_with(f.as_str()) {
+                    kb[k].name = f.clone();
+                }
+            }
+            self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.clone(), kept: k, start: V::Bool(b) });
+        }
+    }
+
+    /// A row's flag that never goes back (`received is [.., Delete, ..]`), read by nothing but
+    /// the walk of the row's own fields: once it is set the row can no longer change anything
+    /// that is read, so it is dropped (`rows`).
+    fn find_drops(&self) {
+        let n = self.kept.borrow().len();
+        for k in 0..n {
+            let row = self.kept_row(k).is_some();
+            let mut kb = self.kept.borrow_mut();
+            if row && matches!(kb[k].form, Form::Any(..)) && !self.read_inside.borrow().contains(&k) {
+                kb[k].drops = true;
+            }
+        }
+    }
+
+    fn kept_row_of(&self, k: &Kept<'a>) -> Option<usize> {
+        self.inputs.borrow().get(k.input).and_then(|x| x.rows)
     }
 
     fn derives(&self, copy: bool, eq: bool, default: bool) -> TokenStream {
@@ -4477,7 +4686,7 @@ impl<'a> L<'a> {
     fn write(&self, arms: Vec<(TokenStream, Vec<TokenStream>)>, looks: Vec<TokenStream>, first: Vec<TokenStream>) -> R<TokenStream> {
         let mut items = Vec::new();
         // what the stored values are
-        let stored: Vec<usize> = (0..self.kept.borrow().len()).filter(|&k| !self.kept.borrow()[k].derived && self.kept.borrow()[k].folded.is_none()).collect();
+        let stored: Vec<usize> = (0..self.kept.borrow().len()).filter(|&k| !self.kept.borrow()[k].derived && self.kept.borrow()[k].folded.is_none() && !self.kept.borrow()[k].drops && self.kept_row(k).is_none()).collect();
         let mut fields = Vec::new();
         let mut inits = Vec::new();
         let mut all_default = true;
@@ -4519,6 +4728,29 @@ impl<'a> L<'a> {
             };
             inits.push(quote!(#id: #x));
         }
+        // things made while running: each rows' map, and the place of the next event
+        let mut rows_copy = true;
+        let nrows = self.rows.borrow().len();
+        for r in 0..nrows {
+            let kty = self.row_key_ty(r)?;
+            let kt = self.rust_ty(&kty);
+            let (name, st) = {
+                let rb = self.rows.borrow();
+                (rb[r].name.clone(), rb[r].ty_name.clone())
+            };
+            let id = ident(&name);
+            let st = format_ident!("{}", st);
+            let d = format!("`{}`, by key, in the order they were made.", name.replace('_', "."));
+            fields.push(quote!(#[doc = #d] #id: ::std::collections::BTreeMap<#kt, #st>,));
+            inits.push(quote!(#id: ::std::collections::BTreeMap::new()));
+            rows_copy = false;
+        }
+        if self.places_used.get() {
+            fields.push(quote!(#[doc = "The place the next event to arrive takes."] next_place: Place,));
+            inits.push(quote!(next_place: 0));
+            items.push(quote!(#[doc = "An event's place: how many events arrived before it."] pub type Place = u64;));
+        }
+        items.extend(self.rows_items()?);
         // the rates' state
         let mut rate_copy = true;
         let mut rate_eq = true;
@@ -4668,7 +4900,13 @@ impl<'a> L<'a> {
             in_copy &= self.copy(&ty);
             in_eq &= self.eq(&ty);
             let t = self.rust_ty(&ty);
-            in_vs.push(quote!(#[doc = #d] #v(#t),));
+            match self.inputs.borrow()[i].rows {
+                Some(r) => {
+                    let kt = self.rust_ty(&self.row_key_ty(r)?);
+                    in_vs.push(quote!(#[doc = #d] #v(#kt, #t),));
+                }
+                None => in_vs.push(quote!(#[doc = #d] #v(#t),)),
+            }
         }
         for r in self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Quiet(_))) {
             let v = format_ident!("{}", camel(&r.name));
@@ -4709,7 +4947,7 @@ impl<'a> L<'a> {
             items.push(quote!(impl Outputs for () {}));
         }
         // `App`
-        let (mut copy, mut eq) = (rate_copy, rate_eq);
+        let (mut copy, mut eq) = (rate_copy && rows_copy, rate_eq);
         for &k in &stored {
             let t = self.kept.borrow()[k].ty.clone();
             copy &= self.copy(&t);
@@ -4762,6 +5000,9 @@ impl<'a> L<'a> {
         };
         // `handle`
         let mut snaps = Vec::new();
+        if self.places_used.get() {
+            snaps.push(quote!(let place = self.next_place; self.next_place += 1;));
+        }
         for &k in self.snapshots.borrow().iter() {
             let id = self.kept_ident(k);
             snaps.push(quote!(let #id = self.#id;));
@@ -5060,8 +5301,10 @@ fn arm_code(p: &TokenStream, body: &[TokenStream]) -> TokenStream {
         [one] => {
             let s = one.to_string();
             let t: Vec<TokenTree> = (*one).clone().into_iter().collect();
-            // `self.x += 1;` is `self.x += 1,`
-            if s.ends_with(';') && !s.starts_with("if ") && !s.starts_with("let ") && !s.starts_with("match ") && t.iter().filter(|x| matches!(x, TokenTree::Punct(p) if p.as_char() == ';')).count() == 1 {
+            // `self.x += 1;` is `self.x += 1,` (but a method of a field, `self.rows.insert(…)`,
+            // may give a value, which an arm does not)
+            let of_a_field = t.len() > 5 && matches!((&t[0], &t[1], &t[2], &t[3], &t[4]), (TokenTree::Ident(s), TokenTree::Punct(d1), TokenTree::Ident(_), TokenTree::Punct(d2), TokenTree::Ident(_)) if s == "self" && d1.as_char() == '.' && d2.as_char() == '.');
+            if s.ends_with(';') && !of_a_field && !s.starts_with("if ") && !s.starts_with("let ") && !s.starts_with("match ") && t.iter().filter(|x| matches!(x, TokenTree::Punct(p) if p.as_char() == ';')).count() == 1 {
                 let inner: TokenStream = t[..t.len() - 1].iter().cloned().collect();
                 quote!(#p => #inner,)
             } else {

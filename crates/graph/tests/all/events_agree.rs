@@ -67,6 +67,9 @@ mod nested_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/watching.rs"]
 mod watching_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/todos.rs"]
+mod todos_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -831,6 +834,38 @@ mod nested {
         }
         assert_eq!(ev.show("[counter.count, entry.title]").unwrap(), "[2, \"tea\"]");
         assert_eq!(format!("{g:?}"), "App { counter_count: 2, entry_title: \"tea\" }");
+    }
+}
+
+// ------------------------------------------------------------------ 8. rows made while running
+
+mod todos {
+    use super::*;
+    graph::graph! { include "tests/programs/events/todos.graph"; }
+    use super::todos_target as target;
+
+    /// Rows made while running, three ways: each `Add` makes a row keyed by its place, each row
+    /// hears its own events by its path (`todos → rows → k`), and the rows not deleted are
+    /// the same, in the same order, with the same titles and `done` (the evaluator keeps a
+    /// deleted row, which nothing reads; the Rust drops it).
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/todos.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
+            said: |o| match *o {},
+            shown: |a| {
+                let rows: Vec<String> = a.todos_rows.iter().map(|(k, r)| format!("[{k}, {}, {}]", quoted(&r.title), r.done)).collect();
+                vec![("[[k, r.title, r.done] for [k, r] in todos.rows.pairs, keep in match r.deleted { true => [], false => [k] }]", format!("[{}]", rows.join(", ")))]
+            },
+            same_fields: true,
+        };
+        let add = |t: &str| Step { gen: self::In::Todos(self::Add { title: t.into() }), target: target::In::Todos(target::Add { title: t.into() }), input: "todos", text: format!("Add: {{ title: {t:?} }}") };
+        let toggle = |k: u64| Step { gen: self::In::TodosRows(k, self::RowEvent::Toggle), target: target::In::TodosRows(k, target::RowEvent::Toggle), input: Box::leak(format!("todos → rows → {k}").into_boxed_str()), text: "Toggle".into() };
+        let delete = |k: u64| Step { gen: self::In::TodosRows(k, self::RowEvent::Delete), target: target::In::TodosRows(k, target::RowEvent::Delete), input: Box::leak(format!("todos → rows → {k}").into_boxed_str()), text: "Delete".into() };
+        three.run(vec![add("milk"), add("eggs"), toggle(1), add("tea"), delete(0), toggle(1), toggle(3), add("jam"), toggle(7)]);
     }
 }
 
