@@ -12,12 +12,25 @@ every block of this book.
 The forms are ordinary structs, written in the [prelude](prelude.md):
 
 ```graph
-SyntaxName:      { id, name: Str, place: SyntaxPlace };
-SyntaxOp:        { id, op: Str, left: SyntaxExpr, right: SyntaxExpr, op_place: SyntaxPlace,
-                   place: SyntaxPlace };
-SyntaxStatement: { id, at: SyntaxPos, left: SyntaxPattern, right: SyntaxExpr, doc: Str | None,
-                   place: SyntaxPlace };
-SyntaxExpr:      SyntaxName | SyntaxNumeral | SyntaxQuoted | SyntaxOp | SyntaxList | SyntaxMatch;
+SyntaxName: { id, name: Str, place: SyntaxPlace };
+SyntaxOp: {
+    id,
+    op:       Str,
+    left:     SyntaxExpr,
+    right:    SyntaxExpr,
+    op_place: SyntaxPlace,
+    place:    SyntaxPlace,
+};
+SyntaxStatement: {
+    id,
+    at:    SyntaxPos,
+    left:  SyntaxPattern,
+    right: SyntaxExpr,
+    doc:   Str | None,
+    place: SyntaxPlace,
+};
+SyntaxExpr: SyntaxName | SyntaxNumeral | SyntaxQuoted | SyntaxOp | SyntaxList
+    | SyntaxMatch;
 ```
 
 (`SyntaxExpr` has more alternatives than shown: one for each kind of expression.) Each form has
@@ -27,14 +40,20 @@ both](../set-operations/either-and-both.md)):
 
 ```graph
 e: SyntaxOp: {
-    op:       "+",
-    left:     SyntaxName: { name: "w", place: { lo: { line: 0, col: 0 }, hi: { line: 0, col: 1 } } },
-    right:    SyntaxNumeral: { text: "1", suffix: None,
-                               place: { lo: { line: 0, col: 4 }, hi: { line: 0, col: 5 } } },
+    op: "+",
+    left: SyntaxName: {
+        name:  "w",
+        place: { lo: { line: 0, col: 0 }, hi: { line: 0, col: 1 } },
+    },
+    right: SyntaxNumeral: {
+        text:   "1",
+        suffix: None,
+        place:  { lo: { line: 0, col: 4 }, hi: { line: 0, col: 5 } },
+    },
     op_place: { lo: { line: 0, col: 2 }, hi: { line: 0, col: 3 } },
     place:    { lo: { line: 0, col: 0 }, hi: { line: 0, col: 5 } },
 };
-shown: match e { n: SyntaxName => n.name, o: SyntaxOp => o.op };   // "+"
+shown: match e { n: SyntaxName => n.name, o: SyntaxOp => o.op };  // "+"
 kind:  e is SyntaxExpr;                                           // true
 ```
 
@@ -60,8 +79,9 @@ The place in the file is worked out by the library's `pos_from` and `place_from`
 `at` the place is counted from:
 
 ```graph
-p: SyntaxPos: { line: 0, col: 4 };
-in_file: (pos_from: { pos: p, at: SyntaxPos: { line: 3, col: 5 } }).value;   // { col: 9, line: 3 }
+p:       SyntaxPos: { line: 0, col: 4 };
+at:      SyntaxPos: { line: 3, col: 5 };
+in_file: (pos_from: { pos: p, at }).value;  // { col: 9, line: 3 }
 ```
 
 ## What a file means: `program`
@@ -71,14 +91,27 @@ of the file, with a field for each name it defines, worked out as the compiler w
 file, in a scope of its own that sees the library and nothing of the program that reads it.
 
 ```graph
-f: SyntaxFile: { path: "f.graph", doc: None, silences: [], errors: [], statements: [
-    SyntaxStatement: { at: { line: 1, col: 1 }, doc: None,
-        left:  SyntaxName: { name: "w", place: { lo: { line: 0, col: 0 }, hi: { line: 0, col: 1 } } },
-        right: SyntaxNumeral: { text: "3", suffix: None,
-                                place: { lo: { line: 0, col: 3 }, hi: { line: 0, col: 4 } } },
-        place: { lo: { line: 0, col: 0 }, hi: { line: 0, col: 4 } } },
-] };
-w: f.program.w;   // 3
+f: SyntaxFile: {
+    path:     "f.graph",
+    doc:      None,
+    silences: [],
+    errors:   [],
+    statements: [SyntaxStatement: {
+        at:  { line: 1, col: 1 },
+        doc: None,
+        left: SyntaxName: {
+            name:  "w",
+            place: { lo: { line: 0, col: 0 }, hi: { line: 0, col: 1 } },
+        },
+        right: SyntaxNumeral: {
+            text:   "3",
+            suffix: None,
+            place:  { lo: { line: 0, col: 3 }, hi: { line: 0, col: 4 } },
+        },
+        place: { lo: { line: 0, col: 0 }, hi: { line: 0, col: 4 } },
+    }],
+};
+w: f.program.w;  // 3
 ```
 
 This is the one piece the compiler provides here: what a text means is what the language
