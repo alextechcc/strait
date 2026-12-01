@@ -594,7 +594,8 @@ statements }` is new, provided beside `program_of` (`programs.rs`). Tests: `crat
 against the compiler's own lookup, `definition::noted_uses`; diagnostics against `cargo graph
 lint`'s error corpus; an edit re-checking only what it touched; definition and references).
 Coverage and speed: IMPLEMENTATION_LOG, "tooling.graph". Not built: TODO.md, "tooling.graph:
-what is left".
+what is left". Branch `repl-tooling` (2026-12-01): the web REPL's editor questions on the
+queries, over a host shared with the language server (`graph_tool_host`); the choices below.
 
 ### Choices taken while building `tooling-1` (no question needed; recorded here)
 
@@ -767,6 +768,19 @@ what is left".
   (`answered_by: "compiler"`, with `why`). The card's rows (the value at a level, worked out)
   stay the compiler's; its name, kind, uses, doc, sets and definition as written are the
   tools' when they answered. `inspect.rs` stays the card.
+- **A question just after an edit takes the Rust path until the text is read.** Making the
+  file of a new text (its names, its diagnostics) costs what `tool_names` costs: a few tens of
+  milliseconds for the tour, 0.7 s for TodoMVC's notebook (1.8 million steps, spread over the
+  evaluator's work of a struct: no one field is most of it; the file's own names looked up by
+  halves and `outside` typed `List` were tried and saved nothing). So a definition or a card
+  is asked of the file of its text only when that is made (`Made::Only`); the questions the
+  page asks after each run (`/api/diagnostics`, `/api/symbols`) make it. Completion, asked as
+  each key changes the text, reads the names of the file made last and the line being written
+  as it is (`Made::Latest`). A question is never slower than the compiler's answer was.
+- **The outlines of the bundled libraries are kept beside the library's**
+  (`graph_tool_host::keep_included`, `ToolHost::keeping`): the server's outline job also
+  works out `html.graph`'s, `notebook.graph`'s, the units' and the card's, so a worker reads
+  them back instead of working them out (about a second for `html.graph`).
 - **The web REPL's worker keeps the tools' program** (thread-local, made in about a quarter
   of a second in release, let go last when the worker is past its memory). It reads the
   library's outline from the server's folder (`GRAPH_WEB_CACHE`, else the user's cache under

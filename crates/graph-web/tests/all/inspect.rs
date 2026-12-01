@@ -40,6 +40,8 @@ impl Book {
         let mut b = Book { app: app(), sid: None, cells };
         let cs = b.cells_json();
         post(&b.app, &mut b.sid, "/api/notebook", &[("cells", &cs)]);
+        // (what the page asks after each run: the tools' file of the text, `tools.rs`)
+        post(&b.app, &mut b.sid, "/api/diagnostics", &[("cells", &cs)]);
         b
     }
     fn cells_json(&self) -> String {

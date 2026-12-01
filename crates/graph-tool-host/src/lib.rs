@@ -24,7 +24,7 @@
 use graph_compiler::book::cancel::is_cancelled;
 use graph_compiler::book::data::{Handle, Look};
 use graph_compiler::book::library::LIBRARY_FILES;
-use graph_compiler::book::tooling::{library_outline, quoted, statements_data};
+use graph_compiler::book::tooling::{file_outline, library_outline, quoted, statements_data};
 use graph_compiler::book::BookProgram;
 use graph_syntax::book as ast;
 use serde_json::{Map, Value};
@@ -79,6 +79,30 @@ pub fn outline_in(dir: &Path) -> Result<String, String> {
         let _ = std::fs::rename(&part, dir.join("outline.graph"));
     }
     Ok(t)
+}
+
+/// Where the outline of a file an `include` names is kept in `dir`: named by its path and text.
+fn included_path(dir: &Path, path: &str, text: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut h);
+    text.hash(&mut h);
+    dir.join(format!("included-{:016x}.graph", h.finish()))
+}
+
+/// Works out the outline of a file an `include` names (`path`, its text `text`) and keeps it
+/// in `dir`, where a host made [`ToolHost::keeping`] that folder reads it instead of working it
+/// out (a bundled library a page includes, `html.graph`: about a second).
+pub fn keep_included(dir: &Path, path: &str, text: &str) -> Result<(), String> {
+    let to = included_path(dir, path, text);
+    if to.is_file() {
+        return Ok(());
+    }
+    let t = file_outline(path, text).map_err(|e| format!("the outline of {path}: {e}"))?;
+    let _ = std::fs::create_dir_all(dir);
+    let part = to.with_extension(format!("part{}", std::process::id()));
+    std::fs::write(&part, t).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, &to).map_err(|e| e.to_string())
 }
 
 // ------------------------------------------------------------------ the kept program
@@ -144,6 +168,8 @@ pub struct ToolHost {
     included: HashMap<(String, String), Handle>,
     /// What a file sees around it, by the files it includes (none: `outside_`).
     outsides: HashMap<Vec<(String, String)>, Handle>,
+    /// Where the outlines of files included are kept, when they are (`keep_included`).
+    kept_dir: Option<PathBuf>,
 }
 
 impl ToolHost {
@@ -162,7 +188,15 @@ impl ToolHost {
             keep: 8,
             included: HashMap::new(),
             outsides: HashMap::new(),
+            kept_dir: None,
         }
+    }
+
+    /// The same host, reading the outline of a file included from `dir` when it is kept there
+    /// ([`keep_included`]).
+    pub fn keeping(mut self, dir: impl Into<PathBuf>) -> ToolHost {
+        self.kept_dir = Some(dir.into());
+        self
     }
 
     /// After how many files made the program is made again (it keeps every value it was
@@ -246,6 +280,23 @@ impl ToolHost {
         Ok(v)
     }
 
+    /// The values of the file `path` whose text is `text` when they are made already (as
+    /// [`ToolHost::file`] made them), without making them: a host that answers otherwise
+    /// until they are (an editor's question just after an edit) asks this.
+    pub fn made_file(&mut self, path: &str, text: &str, files: &dyn Fn(&str) -> Option<String>) -> Option<FileValues> {
+        let key = (path.to_string(), text.to_string(), included_files(text, files));
+        let k = self.files.iter().position(|(k, _)| *k == key)?;
+        let hit = self.files.remove(k);
+        let v = hit.1.clone();
+        self.files.push(hit);
+        Some(v)
+    }
+
+    /// The values of the file of `path` made last, whatever its text.
+    pub fn last_file(&self, path: &str) -> Option<FileValues> {
+        self.files.iter().rev().find(|((p, _, _), _)| p == path).map(|(_, v)| v.clone())
+    }
+
     /// What a file that includes `includes` sees around it: the library's outline and theirs.
     fn outside(&mut self, includes: &[(String, String)]) -> Result<Handle, AskError> {
         if let Some(h) = self.outsides.get(includes) {
@@ -259,10 +310,15 @@ impl ToolHost {
             let h = match self.included.get(&k) {
                 Some(h) => h.clone(),
                 None => {
-                    let (statements, _) = statements_data(text, path).map_err(AskError::other)?;
-                    let h = p
-                        .eval_expr(&format!("(tool_outline: {{ path: p, statements: {statements}, around: [] }}).value"), &[("p", &p.eval_expr(&quoted(path), &[]).map_err(err)?)])
-                        .map_err(err)?;
+                    let kept = self.kept_dir.as_ref().and_then(|d| std::fs::read_to_string(included_path(d, path, text)).ok());
+                    let h = match kept {
+                        Some(t) => p.eval_expr(&format!("[ToolEntry; _]: {t}"), &[]).map_err(err)?,
+                        None => {
+                            let (statements, _) = statements_data(text, path).map_err(AskError::other)?;
+                            p.eval_expr(&format!("(tool_outline: {{ path: p, statements: {statements}, around: [] }}).value"), &[("p", &p.eval_expr(&quoted(path), &[]).map_err(err)?)])
+                                .map_err(err)?
+                        }
+                    };
                     self.included.insert(k, h.clone());
                     h
                 }

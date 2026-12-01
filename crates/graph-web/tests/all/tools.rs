@@ -37,7 +37,17 @@ fn offset(code: &str, word: &str, nth: usize) -> usize {
     code[..byte].chars().count() + word.chars().count() / 2
 }
 
+/// The notebook run (which makes the session, whose worker keeps the tools' program), then
+/// what the page asks after each run.
+fn run(app: &App, sid: &mut Option<String>, cells: &[&str]) {
+    post(app, sid, "/api/notebook", &[("cells", &cells_json(cells))]);
+    post(app, sid, "/api/diagnostics", &[("cells", &cells_json(cells))]);
+}
+
+/// Asks a question about a word, after what the page asks after each run (the diagnostics
+/// make the tools' file of the text: before, a definition takes the Rust path).
 fn ask(app: &App, sid: &mut Option<String>, path: &str, cells: &[&str], cell: usize, word: &str, nth: usize) -> Value {
+    run(app, sid, cells);
     let (c, o) = (cell.to_string(), offset(cells[cell], word, nth).to_string());
     post(app, sid, path, &[("cells", &cells_json(cells)), ("cell", &c), ("offset", &o)])
 }
@@ -82,6 +92,23 @@ fn the_card_says_what_the_tools_card_says() {
     assert_eq!(v["definition"], "Room: { w: 3, h: 4 }");
     // the value is still the compiler's
     assert!(v["rows"].as_array().is_some_and(|r| !r.is_empty()), "{v:#}");
+}
+
+#[test]
+fn a_definition_before_the_text_is_read_takes_the_rust_path() {
+    let app = app();
+    let mut sid = None;
+    let cells = ["total: 3;", "twice: total * 2;"];
+    let (c, o) = ("1".to_string(), offset(cells[1], "total", 0).to_string());
+    let body = [("cells", cells_json(&cells)), ("cell", c), ("offset", o)];
+    let body: Vec<(&str, &str)> = body.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    post(&app, &mut sid, "/api/notebook", &[("cells", &cells_json(&cells))]);
+    let v = post(&app, &mut sid, "/api/definition", &body);
+    assert_eq!((v["answered_by"].as_str(), v["why"].as_str()), (Some("compiler"), Some("E-NOT-MADE")), "{v:#}");
+    post(&app, &mut sid, "/api/diagnostics", &[("cells", &cells_json(&cells))]);
+    let v = post(&app, &mut sid, "/api/definition", &body);
+    assert_eq!(v["answered_by"], "tooling.graph", "{v:#}");
+    assert_eq!(v["places"][0]["cell"], "c0");
 }
 
 #[test]
@@ -165,6 +192,8 @@ fn the_tools_agree_with_the_compiler_on_the_tour() {
         let codes: Vec<String> = cells.iter().map(|c| if c.markdown { String::new() } else { c.code.clone() }).collect();
         let sent = Value::Array(codes.iter().enumerate().map(|(i, c)| json!({ "id": format!("c{i}"), "code": c })).collect()).to_string();
         let mut sid = None;
+        post(&app, &mut sid, "/api/notebook", &[("cells", &sent)]);
+        post(&app, &mut sid, "/api/diagnostics", &[("cells", &sent)]);
         for (k, code) in codes.iter().enumerate() {
             for o in words(code) {
                 let v = post(&app, &mut sid, "/api/definition", &[("cells", &sent), ("cell", &k.to_string()), ("offset", &o.to_string())]);

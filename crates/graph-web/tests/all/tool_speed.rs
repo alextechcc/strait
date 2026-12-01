@@ -2,7 +2,9 @@
 //! is defined and read (`/api/definition`), the hover card (`/api/inspect`), the Docs pane's
 //! outline (`/api/outline`), the names of the notebook (`/api/symbols`), what is wrong with
 //! its names (`/api/diagnostics`) and completion (`/api/complete_at`), each asked at words
-//! spread over the cells, after a run of the notebook (`/api/notebook`). A request the server
+//! spread over the cells, after a run of the notebook (`/api/notebook`) and the questions the
+//! page asks after each run (the diagnostics and the names, which make the text's file for
+//! the questions after them); then an edit, and a definition and a card asked again. A request the server
 //! does not answer (404) is left out. `TOOL_SPEED=1` prints every time; the table is what
 //! IMPLEMENTATION_LOG, "repl-tooling", reports. Run in a release build:
 //! `cargo test --release -p graph-web --test all tool_speed -- --ignored --nocapture`.
@@ -109,7 +111,7 @@ mod slow {
         let show = std::env::var("TOOL_SPEED").is_ok();
         let only = std::env::var("TOOL_SPEED_ONLY").ok();
         let per = std::env::var("TOOL_SPEED_WORDS").ok().and_then(|n| n.parse().ok()).unwrap_or(12);
-        let mut total: Vec<Times> = ["notebook", "definition", "inspect", "outline", "symbols", "diagnostics", "complete", "edited def", "edited card"]
+        let mut total: Vec<Times> = ["notebook", "definition", "inspect", "outline", "symbols", "diagnostics", "complete", "edited def", "edited card", "edited diag"]
             .iter()
             .map(|k| Times { kind: k, ..Default::default() })
             .collect();
@@ -128,6 +130,9 @@ mod slow {
             let mut mine: Vec<Times> = total.iter().map(|t| Times { kind: t.kind, ..Default::default() }).collect();
             let note = |mine: &mut Vec<Times>, k: usize, r: Option<(Value, Duration)>| {
                 if let Some((v, t)) = r {
+                    if t > Duration::from_millis(500) && std::env::var("TOOL_SPEED_WHY").is_ok() {
+                        eprintln!("    slow: {} {} ms {} ({})", mine[k].kind, t.as_millis(), v["name"], v["answered_by"]);
+                    }
                     if v["answered_by"] == "compiler" {
                         mine[k].fell_back += 1;
                         if std::env::var("TOOL_SPEED_WHY").is_ok() {
@@ -142,6 +147,11 @@ mod slow {
             };
             let r = ask(&app, &mut sid, "POST", "/api/notebook", &[("cells", &cells_json)]);
             note(&mut mine, 0, r);
+            // as the page does after each run: what is wrong with the names, and the names
+            let r = ask(&app, &mut sid, "POST", "/api/diagnostics", &[("cells", &cells_json)]);
+            note(&mut mine, 5, r);
+            let r = ask(&app, &mut sid, "POST", "/api/symbols", &[("cells", &cells_json)]);
+            note(&mut mine, 4, r);
             let places: Vec<(usize, usize)> = cells
                 .iter()
                 .enumerate()
@@ -160,10 +170,6 @@ mod slow {
             }
             let r = ask(&app, &mut sid, "POST", "/api/outline", &[("cells", &cells_json)]);
             note(&mut mine, 3, r);
-            let r = ask(&app, &mut sid, "POST", "/api/symbols", &[("cells", &cells_json)]);
-            note(&mut mine, 4, r);
-            let r = ask(&app, &mut sid, "POST", "/api/diagnostics", &[("cells", &cells_json)]);
-            note(&mut mine, 5, r);
             // an edit (a cell added), then a definition and a card asked again: what the edit
             // did not change is not worked out again
             if let Some(&(cell, offset)) = places.get(places.len() / 2) {
@@ -171,6 +177,8 @@ mod slow {
                 edited.push(json!({ "id": "edited", "code": "edited_name_: 1;" }));
                 let edited = Value::Array(edited).to_string();
                 let _ = ask(&app, &mut sid, "POST", "/api/notebook", &[("cells", &edited)]);
+                let r = ask(&app, &mut sid, "POST", "/api/diagnostics", &[("cells", &edited)]);
+                note(&mut mine, 9, r);
                 let (c, o) = (cell.to_string(), offset.to_string());
                 let body = [("cells", edited.as_str()), ("cell", c.as_str()), ("offset", o.as_str())];
                 let r = ask(&app, &mut sid, "POST", "/api/definition", &body);
@@ -191,7 +199,7 @@ mod slow {
                 t.fell_back += m.fell_back;
             }
         }
-        eprintln!("all examples:");
+        eprintln!("all-examples:");
         for t in &total {
             eprintln!("  {}", t.row());
         }

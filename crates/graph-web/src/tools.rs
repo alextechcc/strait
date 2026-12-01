@@ -30,6 +30,15 @@ use std::path::{Path, PathBuf};
 /// The REPL's answers, in the language.
 pub const REPL_TOOLS: &str = include_str!("../repl_tools.graph");
 
+/// What the server's folder holds once the outlines are all made (`outline_job`), named by
+/// the bundled libraries' texts (the folder is named by the library's).
+fn bundled() -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    crate::FILES.hash(&mut h);
+    format!("bundled-{:016x}", h.finish())
+}
+
 /// The path of the text the cells make.
 const PATH: &str = "notebook.graph";
 
@@ -48,9 +57,10 @@ impl Tools {
         Tools { dir: graph_tool_host::library_dir("GRAPH_WEB_CACHE", "graph-web"), making: std::sync::Mutex::new(false) }
     }
 
-    /// Whether the library's outline is there for the workers to read.
+    /// Whether the library's outline is there for the workers to read, with those of the
+    /// libraries the page bundles (`outline_job` writes `bundled` once it made them all).
     pub(crate) fn ready(&self) -> bool {
-        self.dir.join("outline.graph").is_file()
+        self.dir.join(bundled()).is_file()
     }
 }
 
@@ -127,13 +137,42 @@ fn failed(message: impl Into<String>) -> AskError {
 }
 
 /// The `tool_outline` job: the library's outline worked out and kept in `tools_dir`.
+/// With it, the outline of each library the page bundles (`crate::FILES`, as an `include`
+/// names it) is kept beside it: a page that includes `html.graph` reads its outline back.
 pub(crate) fn outline_job(job: &Value) -> Result<Value, String> {
     let dir = PathBuf::from(job["tools_dir"].as_str().unwrap_or(""));
-    graph_tool_host::outline_in(&dir).map(|_| json!(true))
+    graph_tool_host::outline_in(&dir)?;
+    for (path, _) in crate::FILES {
+        let name = crate::file_name(path);
+        if let Some(text) = crate::file_text(name) {
+            graph_tool_host::keep_included(&dir, name, text)?;
+        }
+    }
+    std::fs::write(dir.join(bundled()), "").map_err(|e| e.to_string())?;
+    Ok(json!(true))
 }
 
 /// The cells' text made into the kept program, and `f` asked of it.
-fn with_file<T>(job: &Value, built: &Built, f: impl FnOnce(&ToolHost, &FileValues) -> Result<T, AskError>) -> Result<T, AskError> {
+/// Which file of the cells' text a question is asked of.
+#[derive(Clone, Copy, PartialEq)]
+enum Made {
+    /// The text's, made when it is not there (the questions the page asks after each run:
+    /// what is wrong, the names).
+    Make,
+    /// The text's only when it is made already: just after an edit, before the page asked
+    /// the questions that make it, the question takes the Rust path (making the file of a
+    /// long notebook takes most of a second: IMPLEMENTATION_LOG, "repl-tooling").
+    Only,
+    /// The text's when it is made, else the one made last (completion, asked as the text
+    /// changes on each key: the names around the line being written are those of the last
+    /// run, the line itself is read as written).
+    Latest,
+}
+
+/// Why a question takes the Rust path: the file of its text is not made yet.
+const NOT_MADE: &str = "E-NOT-MADE";
+
+fn with_file<T>(job: &Value, built: &Built, made: Made, f: impl FnOnce(&ToolHost, &FileValues) -> Result<T, AskError>) -> Result<T, AskError> {
     // (`GRAPH_WEB_TOOL_TEXT` names a file to write the text to, to ask it again by hand)
     if let Some(to) = std::env::var_os("GRAPH_WEB_TOOL_TEXT") {
         let _ = std::fs::write(to, &built.src);
@@ -141,12 +180,23 @@ fn with_file<T>(job: &Value, built: &Built, f: impl FnOnce(&ToolHost, &FileValue
     HOST.with(|h| {
         let mut h = h.borrow_mut();
         if h.is_none() {
+            if made == Made::Only {
+                return Err(AskError { code: NOT_MADE.into(), message: "the tools' program is not made yet".into() });
+            }
             let dir = PathBuf::from(job["tools_dir"].as_str().unwrap_or(""));
             let outline = graph_tool_host::outline_kept(&dir).ok_or_else(|| failed("the library's outline is not made yet"))?;
-            *h = Some(ToolHost::new(REPL_TOOLS, outline).with_limits(100, 4));
+            *h = Some(ToolHost::new(REPL_TOOLS, outline).with_limits(100, 4).keeping(dir));
         }
         let host = h.as_mut().unwrap();
-        let v = host.file(PATH, &built.src, &|name| crate::file_text(name).map(str::to_string))?;
+        let files = |name: &str| crate::file_text(name).map(str::to_string);
+        let v = match made {
+            Made::Make => host.file(PATH, &built.src, &files)?,
+            Made::Only => host.made_file(PATH, &built.src, &files).ok_or_else(|| AskError { code: NOT_MADE.into(), message: "the tools have not read this text yet".into() })?,
+            Made::Latest => match host.made_file(PATH, &built.src, &files).or_else(|| host.last_file(PATH)) {
+                Some(v) => v,
+                None => host.file(PATH, &built.src, &files)?,
+            },
+        };
         f(host, &v)
     })
 }
@@ -232,7 +282,7 @@ pub(crate) fn definition(job: &Value, base: &str, cells: &[Cell], cell: usize, o
     };
     let built = dfn::tool_text(base, cells);
     let Some(at) = position(&built, cell, line, col) else { return Ok(None) };
-    let v = with_file(job, &built, |host, f| {
+    let v = with_file(job, &built, Made::Only, |host, f| {
         host.ask(&format!("(repl_definition: {{ file, text, at: {at} }}).value"), &[("file", &f.file), ("text", &f.text)])
     })?;
     if v.is_null() {
@@ -297,7 +347,7 @@ pub(crate) fn definition_or_rust(job: &Value, base: &str, cells: &[Cell], cell: 
 /// at its place in its cell, with the edits that fix it.
 pub(crate) fn diagnostics(job: &Value, base: &str, cells: &[Cell]) -> Result<Value, AskError> {
     let built = dfn::tool_text(base, cells);
-    let v = with_file(job, &built, |host, f| host.ask("(repl_diagnostics: { file }).value", &[("file", &f.file)]))?;
+    let v = with_file(job, &built, Made::Make, |host, f| host.ask("(repl_diagnostics: { file }).value", &[("file", &f.file)]))?;
     let mut out = Vec::new();
     for d in v.as_array().into_iter().flatten() {
         let Some(c) = in_cell(&built, cells, &d["place"]) else { continue };
@@ -329,7 +379,7 @@ pub(crate) fn diagnostics(job: &Value, base: &str, cells: &[Cell]) -> Result<Val
 /// fields its braces write.
 pub(crate) fn symbols(job: &Value, base: &str, cells: &[Cell]) -> Result<Value, AskError> {
     let built = dfn::tool_text(base, cells);
-    let v = with_file(job, &built, |host, f| host.ask("(repl_symbols: { file }).value", &[("file", &f.file)]))?;
+    let v = with_file(job, &built, Made::Make, |host, f| host.ask("(repl_symbols: { file }).value", &[("file", &f.file)]))?;
     let mut out = Vec::new();
     for y in v.as_array().into_iter().flatten() {
         let name = y["name"].as_str().unwrap_or("");
@@ -384,7 +434,7 @@ pub(crate) fn complete(job: &Value, base: &str, cells: &[Cell], cell: usize, off
         .collect::<Vec<_>>()
         .join("\n");
     let at = graph_tool_host::syntax_pos(l - 1, col);
-    let v = with_file(job, &built, |host, f| {
+    let v = with_file(job, &built, Made::Latest, |host, f| {
         let text = host.value(&graph_compiler::book::tooling::quoted(&written), &[])?;
         host.ask(&format!("(repl_completion: {{ file, text, at: {at} }}).value"), &[("file", &f.file), ("text", &text)])
     })?;

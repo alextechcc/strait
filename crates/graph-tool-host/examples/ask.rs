@@ -14,7 +14,24 @@ fn main() {
     host.program().expect("program");
     eprintln!("program {} ms", t.elapsed().as_millis());
     let t = Instant::now();
-    let f = host.file("notebook.graph", &text, &|_| None).expect("file");
+    // (`ASK_FILES` names a folder the files the text includes are read from)
+    let dir = std::env::var("ASK_FILES").ok();
+    let f = host.file("notebook.graph", &text, &|n| dir.as_ref().and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join(n)).ok())).expect("file");
+    eprintln!("file {} ms", t.elapsed().as_millis());
+    let t = Instant::now();
+    let edited = format!("{text}\nedited_: 1;\n");
+    let g = host.file("notebook.graph", &edited, &|n| dir.as_ref().and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join(n)).ok())).expect("file");
+    eprintln!("edited file {} ms", t.elapsed().as_millis());
+    let t = Instant::now();
+    let (st, _) = graph_compiler::book::tooling::statements_data(&edited, "notebook.graph").unwrap();
+    eprintln!("statements as data {} ms ({} bytes)", t.elapsed().as_millis(), st.len());
+    let t = Instant::now();
+    let _ = host.value(&st, &[]);
+    eprintln!("statements read {} ms", t.elapsed().as_millis());
+    let t = Instant::now();
+    let _ = host.ask("g.names.uses.len", &[("g", &g.file)]);
+    eprintln!("edited names {} ms", t.elapsed().as_millis());
+    let t = Instant::now();
     eprintln!("file {} ms", t.elapsed().as_millis());
     for expr in &a[3..] {
         let t = Instant::now();

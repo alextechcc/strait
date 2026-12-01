@@ -7092,3 +7092,103 @@ sum of a list that may be empty is the zero of its members' own set.
 `number_zero` and `float_zero`. Run: graph-compiler lib and `sections`; graph `all` filtered to
 `optimizer`, `book_examples`, `library`; graph `rust`; graph-codegen `targets`; cargo-graph
 `targets_compare`. Not run: the full tiers.
+
+## 2026-12-01 — The web REPL on `tooling.graph` (branch `repl-tooling`; ROADMAP §6, DESIGN_TYPES §8)
+
+The designer: take every recommended path. The choices taken are DESIGN_TYPES §8, "Choices
+taken while building `repl-tooling`".
+
+**One host for both editors** (`crates/graph-tool-host`): the kept program (the library, the
+host's own statements, the library's outline as `outside_`), a file's values made once for
+each text, a question asked and its value written as JSON, positions, the outline kept on
+disk (and, for the web REPL, the outlines of the bundled libraries beside it). `graph_lsp` is
+moved onto it; the web REPL's worker keeps one (`src/tools.rs`), with its answers' shapes in
+the language (`crates/graph-web/repl_tools.graph`).
+
+**In the language** (`tooling.graph`): `ToolFile` has `names`, `diagnostics` and `field_reads`
+as fields, worked out once for each file, and every query reads `file.names` (before, each
+query about the same text worked its names out again: a struct given the outline has no twin
+key). A field read after a name (`kitchen.area`) is answered: `tool_definition` falls to it,
+`tool_references` of a field reads them. Completion finds the outline's names that begin with
+the word by halves (`tool_index_begins`), not by asking each of eight hundred. Two slips of the
+kind tooling-1 found, made and fixed on the way: an argument that writes `base` and reads it
+(`at: ^base`), and a field given `_` read for its fields (`tool_field_use` is given `uses`,
+`entries`, `index`).
+
+**In the web REPL:**
+
+- the cells as one text (`definition::tool_text`: the cells' lines as written, a question a
+  statement of its own after them, places mapped back to cells);
+- `/api/definition` and the card's name, kind, uses, doc, sets and definition from
+  `repl_definition` (`tool_definition`, `tool_references`, `tool_card`), the compiler's answer
+  where the tools have none or the text's file is not made yet (`answered_by`, `why`); the
+  card's rows stay the compiler's;
+- new questions, each in a lane of its own: `/api/diagnostics` (`tool_diagnostics`, marked
+  under the name with its message and help, each fix in the right-click menu), `/api/symbols`
+  (`tool_symbols`: the Docs pane's cell page and its "not built yet" names), `/api/complete_at`
+  (`tool_completion`, asked first by the editor's completion);
+- the server makes the library's outline once in a child of its own (3 GiB, 5 min) and keeps
+  it in `GRAPH_WEB_CACHE`.
+
+**Measured** (release, the capped scope, `tests/all/tool_speed.rs`: every example of the menu,
+12 words spread over its cells, after a run and the questions the page asks after it; then a
+cell added and a definition and a card asked again; mean/max in ms):
+
+| example | definition | card | definition after an edit | card after an edit | diagnostics (first / after the edit) | names | completion |
+|---|---|---|---|---|---|---|---|
+| hello | 7/43 → 4/44 | 11/47 → 8/45 | 3 → 1 | 7 → 4 | 272 / 12 | 1 | 0/1 |
+| narrowing | 9/27 → 2/21 | 14/56 → 4/50 | 29 → 1 | 37 → 8 | 281 / 16 | 1 | 1/2 |
+| room | 9/29 → 4/23 | 14/50 → 4/42 | 8 → 2 | 16 → 8 | 294 / 34 | 4 | 2/23 |
+| lists | 7/28 → 3/23 | 12/58 → 4/50 | 8 → 2 | 19 → 10 | 292 / 32 | 2 | 2/9 |
+| ranks | 7/82 → 6/62 | 10/82 → 7/43 | 1 → 2 | 0 → 0 | 293 / 34 | 2 | 0/3 |
+| match | 8/29 → 3/21 | 12/51 → 4/41 | 9 → 1 | 9 → 0 | 290 / 29 | 2 | 0/2 |
+| self | 8/28 → 4/22 | 13/50 → 5/42 | 8 → 2 | 17 → 8 | 308 / 37 | 3 | 1/4 |
+| vec2 | 2/22 → 3/23 | 6/62 → 4/40 | 0 → 2 | 1 → 1 | 286 / 26 | 2 | 0/1 |
+| texts | 11/49 → 6/51 | 16/57 → 8/51 | 8 → 2 | 16 → 8 | 311 / 38 | 3 | 4/32 |
+| rust | 20/45 → 4/23 | 26/84 → 5/40 | 23 → 2 | 45 → 21 | 314 / 47 | 4 | 1/2 |
+| trip | 15/17 → 3/18 | 20/57 → 7/42 | 17 → 2 | 33 → 18 | 300 / 28 | 2 | 3/31 |
+| ev-inputs | 46/77 → 14/64 | 56/151 → 18/105 | 0 → 0 | 0 → 0 | 409 / 123 | 9 | 4/7 |
+| ev-on | 106/214 → 27/209 | 120/311 → 31/274 | 98 → 12 | 97 → 3 | 486 / 238 | 13 | 10/42 |
+| ev-series | 38/58 → 14/33 | 45/77 → 11/45 | 38 → 15 | 68 → 37 | 595 / 322 | 12 | 5/7 |
+| ev-watching | 44/161 → 10/31 | 52/162 → 12/44 | 37 → 8 | 72 → 40 | 421 / 129 | 9 | 10/43 |
+| ev-outside | 60/86 → 11/31 | 131/839 → 78/802 | 86 → 9 | 914 → 835 | 488 / 183 | 12 | 5/16 |
+| ev-rows | 943/1425 → 126/1412 | 978/1785 → 155/1424 | 1427 → 9 | 1768 → 346 | 495 / 198 | 12 | 6/15 |
+| ev-thermostat | 259/836 → 9/33 | 293/840 → 34/328 | 324 → 9 | 647 → 325 | 470 / 170 | 10 | 5/8 |
+| ev-rate | 42/73 → 9/34 | 51/141 → 11/74 | 0 → 0 | 0 → 0 | 531 / 219 | 13 | 7/35 |
+| units | 20/38 → 6/21 | 25/60 → 9/43 | 18 → 2 | 37 → 19 | 285 / 20 | 1 | 2/22 |
+| error-sets | 8/12 → 6/26 | 13/53 → 5/41 | 0 → 3 | 0 → 0 | 362 / 89 | 8 | 7/41 |
+| thermostat | 3/6 → 1/3 | 7/51 → 4/48 | 0 → 0 | 0 → 0 | 292 / 21 | 2 | 0/2 |
+| sensor | 121/178 → 21/167 | 144/307 → 38/159 | 157 → 9 | 309 → 156 | 481 / 206 | 17 | 2/4 |
+| plain-page | 10/11 → 6/26 | 15/61 → 5/52 | 10 → 6 | 20 → 11 | 310 / 71 | 3 | 2/21 |
+| page | 49/55 → 14/64 | 57/101 → 17/56 | 53 → 12 | 106 → 60 | 464 / 155 | 11 | 5/8 |
+| todomvc | 212/323 → 75/342 | 331/1669 → 175/1400 | 328 → 336 | 555 → 554 | 879 / 639 | 18 | 8/39 |
+| inputs | 17/35 → 9/38 | 22/70 → 6/57 | 15 → 8 | 30 → 16 | 343 / 85 | 5 | 1/1 |
+| **all 27** | **77/1425 → 15/1412** | **93/1785 → 25/1424** | **100 → 17** | **179 → 92** | **391 / 119** | 7 | 4/43 |
+
+(A "0" after an edit is a word of the language, answered from the page's table. The card's
+time is mostly the compiler's value; the maxima are the compiles of `ev-rows` and `todomvc`,
+which both paths pay. The Docs outline is unchanged, 18/34 ms.) The Rust path: 19 of the 323
+definitions and 13 cards, every one "no answer" (a field of a kind, of a field or of a
+pattern's name: TODO), none past the budget.
+
+**Found on the way:**
+
+1. **Making the file of a new text is the cost of an edit**: TodoMVC's notebook 0.7 s (1.8
+   million steps; no field is most of it: `ToolContext` copies, the halves of lookups, places
+   made). Tried and taken back, each saving nothing: the file's own names looked up by halves,
+   `ToolFile.outside` typed `List` (the outline is not checked member by member again). So a
+   question just after an edit takes the Rust path until the page's after-run questions made
+   the file (`Made::Only`; first measured the other way, TodoMVC's definition after an edit
+   was 1,168 ms and its card 2,324 ms), and completion reads the file made last with the line
+   being typed as written (`Made::Latest`; it was 1.6 s on the first key of each text).
+2. **The compiler's definition finder takes a name read in a pattern for a new name**
+   (`30 is Adult`, `match 7 { n => … }` beside `n: 4`); the book and the tools read it (TODO).
+3. The first question of a new worker makes the tools' program (about 0.3 s).
+
+**Tests:** `crates/graph-web/tests/all/tools.rs` (a definition and its uses, a field read after
+a name, the Rust path for `xs.len` and before the text is read, the card's doc, sets and
+definition, diagnostics with their fix, the cells' names, completion, and the tools against the
+compiler on every word of eight tour examples: 222 answered alike, the `is` places left out);
+`tests/all/definition.rs` and `inspect.rs` now ask what the page asks after a run (the tools
+answer them); `tests/browser/tooling.mjs` (the mark, the fix in the menu, completion, the
+Docs pane's cell page).

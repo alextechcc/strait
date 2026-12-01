@@ -57,6 +57,8 @@ fn at(cells: &[&str], cell: usize, word: &str, nth: usize) -> Value {
     // the notebook runs first, as on the page: the cells in error are known
     let cs_text = Value::Array(cs.clone()).to_string();
     let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cs_text)]);
+    // (and, as the page does after each run, the diagnostics: the tools' file of the text)
+    post(&app, &mut sid, "/api/diagnostics", &[("cells", &cs_text)]);
     let bad: Vec<String> = run["results"].as_array().into_iter().flatten().filter(|r| r["error"] == true).filter_map(|r| r["id"].as_str().map(str::to_string)).collect();
     let code = cells[cell];
     let byte = code
@@ -131,11 +133,18 @@ fn shadowing_and_caret() {
     let outer = at(&cells, 1, "x", 2);
     assert_eq!(outer["kind"], "name");
     assert_eq!(outer["places"][0]["cell"], "c0");
-    assert_eq!(outer["value"], "10");
-    // a `match` arm's name hides the file's
-    let v = at(&["n: 4;", "m: match 7 { n => n * 2 };"], 1, "n", 1);
+    assert_eq!(outer["compiler"]["value"], "10");
+    // a `match` arm's new name: one nothing in scope says something about
+    let v = at(&["n: 4;", "m: match 7 { k => k * 2 };"], 1, "k", 1);
     assert_eq!(v["kind"], "local");
     assert_eq!(v["places"][0]["from"], 13);
+    // a name of the file in a pattern is read, not made (the book's "Taking apart",
+    // `W-PATTERN-READS`), as the tools say; the compiler's finder takes it for a new name
+    // (TODO, "The web REPL on tooling.graph")
+    let v = at(&["n: 4;", "m: match 7 { n => n * 2 };"], 1, "n", 1);
+    assert_eq!(v["kind"], "name");
+    assert_eq!(v["places"][0]["cell"], "c0");
+    assert_eq!(v["compiler"]["kind"], "local");
 }
 
 #[test]
