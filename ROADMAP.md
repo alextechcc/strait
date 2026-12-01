@@ -64,6 +64,13 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   running (TODO.md). The book's `state/the-page.md` waits on a member kept by a field it works
   out (TODO.md).
 
+- [ ] The handler fields go (`onclick: Toggle`, `onsubmit`, `onkeydown`, … and the rule that
+  fills an event's `value: Str` from the element): every element that hears is an
+  `EventHandler` narrowing `receive` to the browser's own kinds (`Click`, `Submit`, `KeyDown`
+  with their fields) and sends the program's events from them (DESIGN_EVENTS "Elements' own
+  events"). Move TodoMVC, the events examples, the book's page chapter and the hosts, then
+  remove the fields, the fill-in rule and the hosts' routing for them. After `page-2`.
+
 ## 3. Cleanups decided 2026-11-28
 
 - [x] Remove `Sound` and `module_rule`; `Checked: { valid_if: true }`; each `type: c` becomes
