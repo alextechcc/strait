@@ -6694,3 +6694,107 @@ program prints; each operator of the Rust parser's tables is at its rank in the 
 list not known, and at an inline `replace` of a `replace` over a text not known; a field
 typed `[Str; _]` whose list is not known asks its `len`. The printer is written around them
 (TODO.md, "The tree-sitter grammar").
+
+## 2026-12-01 — The evaluator's cost a struct, round 3: a spread worked out once, answers of two definitions kept, statements of braces shared (branch `eval-cost-3`)
+
+ROADMAP §5, TODO ("tooling.graph: what is left", "Texts and the evaluator's speed", "The page
+of rows linted with no event"). No definition's meaning changed and no library field is
+answered natively. Measured in release, each run in the capped scope; the lexer and the parser
+with `textbench` (the prelude's text as at 9c4530e5), the tools with the `sections` test
+binary (`tooling::scratch`), the lint with `cargo graph lint`. Profiled with `perf` (flat: this
+machine's `perf` cannot record call graphs) and `GRAPH_FIELD_PROFILE`, and with timing scopes
+(self time a part of the work) and the bench's allocation profile, both taken out again.
+
+| | before (049fa22b) | after |
+| --- | --- | --- |
+| `tool_names` of `order.graph` (1.2 KB, 50 names) | 6.7 s | 0.32 s (0.84 million steps) |
+| `tool_names` of `readout.graph` (31 lines) | past 150,000,000 steps | 0.30 s (0.84 million steps) |
+| `tool_names` of `display.graph` / `notebook.graph` | past 150,000,000 / 82,000,000 steps (28 s) | 0.77 s / 0.60 s (2.1 / 1.7 million steps) |
+| `tool_names` of `html.graph` (1,546 names read) | past 20,000,000 steps | 23,000,000 steps, still past it (8.0 s with the budget raised) |
+| the library's outline (four files, the data as text parsed too) | 6.7 s | about 4.2 s (with `tooling-2`'s statements in the library) |
+| the outline of `parse.graph` alone | 2.05 s, heap 978 MB | 1.12 s, 346 MB |
+| the outline of `graphlang.graph` alone | 1.96 s, heap 687 MB | 1.38 s, 303 MB |
+| names coverage (`slow::names_coverage`) | 31 programs (553 names); 13 past the budget | 44 programs (1,875 names); 1 past the budget (`html.graph`); 1 differs (`units.graph`, a name, below) |
+| `cargo graph lint examples/events/06_rows.graph` | about 27,000,000 steps, refused (TODO) | 18,500,000 steps, builds (4.6 s) |
+| lex 10,000 chars (`lex.graph`) | 0.57 s | 0.43 s |
+| lex 60,000 chars | 3.91 s, heap 76 MB, RSS 101 MB | 2.97 s, heap 76 MB, RSS 97 MB |
+| parse 10,000 chars of the prelude | 1.68 s, heap 80 MB | 1.29 s, heap 80 MB |
+| parse 30,000 chars | 7.49 s, heap 379 MB | 6.03 s, heap 353 MB |
+| parse the whole prelude (278 statements) | 32.3 s, heap 1,423 MB | 25.6 s, heap 1,546 MB (the library larger by `tooling-2`) |
+
+(The lexer's rows are with the bench as it was; with its allocator counting without locked
+instructions and its `realloc` the system's, the change below, lexing 60,000 chars is 2.88 s (10,000: 0.41 s).)
+
+**What was done, with what each was measured to give:**
+
+1. **A spread worked out once** (`listsets.rs`, `concat_walk`). `[a, ..xs, b]` is short for a
+   walk (`[m for part in [[a], xs, [b]], m in part]`); the evaluator worked each part out to see
+   whether one is a set of lists or arrives while the program runs, and then worked the walk
+   out, which worked every part out again. A part that is itself a struct whose field spreads
+   (each query of `tooling.graph` gathers what its parts found with `..`) was so worked out twice
+   at each level, four times a level of braces: `readout.graph`'s 31 lines made 8,400 `tool_read`s
+   for 40 names. Now the walk reads its list of parts, already worked out, from a name the
+   program cannot write (the walk with that one list changed is kept once for each `[…]` of the
+   source); the walk is still what the list is. `order.graph` 2.3 s → 0.29 s; every program of
+   the repository now reads within the budget but `html.graph`.
+2. **The answer of two definitions kept** (`sets.rs`, `disjoint`; `disjoint_memo`). Whether two
+   struct sets share no member was worked out by copying both and comparing their given fields,
+   each time it was asked; two sets of definitions that do not depend on the place they are
+   written (`Empty` and `Cons` when a list is met with `List`) give the same answer wherever,
+   so it is kept, by their pieces and the way to read, when no question being answered was met
+   inside it (`assume_hits`). `order.graph` 6.7 s → 3.4 s: `Empty`'s seven fields were worked
+   out 400,000 times.
+3. **The statements of braces shared** (`graph_syntax::book::Entry::Statement` holds an
+   `Rc<Statement>`; `eval.rs`, `lit`). The evaluator kept each statement of braces it met as a
+   copy, and a copy holds every braces written inside it, which were copied again when met: a
+   text of nested braces (a program's statements as data, `tool_outline`'s input) was copied
+   as many times as it is deep. Now a statement whose left is one name is kept as written.
+   The outline of `parse.graph`: heap 978 → 327 MB, 1.38 → 1.21 s.
+4. **Free names found with one table** (`strict.rs`, `Levels`): the walk that finds the names a
+   literal reads copied the table of the names around at each braces, each `for` and each arm;
+   now it counts up as it enters and down as it leaves. Half the allocations of the outline.
+5. **The Rust parser's symbol at the cursor** (`graph_syntax`, `Parser::sym`): asked at every
+   token, it counted the chars of every symbol of the table first; now only where the token is
+   punctuation, and only the symbols that begin with it. 8% of the outline's time.
+6. **A definition met with braces is not copied first** (`eval.rs`, `raw_top`): `(next: { cs
+   })` read `next` as a new copy of its value (`top_ref`) only to meet it with the braces, which
+   makes a new value anyway; now the value is met as it is (not when the definition was made
+   by a `:` or stands for a value not known, whose copy differs), and a meet that is that value
+   itself is copied then. Lexing 60,000 chars 2.97 → 2.88 s.
+7. **Cheaper work a struct**: the three keys a field may be kept under looked for in one pass
+   along the memo (`Memo::get_first`); a `:` not checked again where what every piece says
+   together has a value and the right side is a value (`check_refine`); the scope of a struct's
+   braces made once for the fields worked out one after another (`braces_scope`); the library's
+   name looked up only where a file's scope is reached (`meaning`); the evaluator's tables
+   hashed with `FxHasher` (whose `finish` now turns the high bits down, so that addresses spread
+   over every bucket); `note_refine` once for a pair of definitions; no set of fields made to
+   ask for one (`only_field`, `has`); the keys of two sides' literals made only for a side that
+   stands for a set; `is_every_list` without making the set; a regex's text as part of a
+   longer pattern written once, and a union's (`text_pattern`); a number literal by its node;
+   the lints of a `match` keyed by where the arm is, not by its line and column worked out from
+   the text; the free names of an arm's result kept (`expr_free`); `written_by_program` asked
+   only of a value with a term to name; one look in the twins table, not two.
+8. **The bench** (`textbench.rs`): its allocator counted with locked instructions and moved
+   every grown block itself (no `realloc`); now a plain load and store (the evaluator works on
+   one thread) and the system's `realloc`. 3% of the lexer's time was the bench's.
+9. **Tried and taken out:** long lists keyed by where they are kept (`VKey::ListAt`, so that a
+   context holding the library's index has a key): `html.graph`'s names in 18.8 million steps
+   rather than 23, but the whole prelude's parse held 360 MB more (keys of steps never met
+   again), past the 2,500 MB guard in `slow::parse_graph_coverage`.
+
+**Not reached:** lexing 60,000 chars in under a second (2.9 s: the cost is spread over every
+part of a struct's work, about 30 structs and 110 fields a token, a third of it the system's
+`malloc` and `free`); the memory a scope holds of structs the collector emptied (a struct's
+pieces cannot change, so the scope chain of a step that reads nothing again cannot be cut:
+TODO, "Texts and the evaluator's speed"); `html.graph`'s names (23 million steps).
+
+**Found:** `units.graph` now reads within the budget and `tool_names` reads one name
+differently from the compiler: `k` in `{ k: x + y for k: x in a.dims, k: y in b.dims }`, a name
+made by two parts of one `for` (TODO, "tooling.graph: what is left").
+
+Tests run (after merging `book-implementation-wip` at 62149634): graph-compiler lib and
+`sections` (the cards' agreement test keeps its own list of programs, `CARDS`: `tool_hover`
+of `notebook.graph` goes past the budget); graph `all`; graph-syntax; graph-lsp; the slow
+`parse_graph_reads_itself` and `parse_graph_coverage` (319 programs alike, none differ),
+`names_coverage`, cargo-graph's `every_example_program_does_what_it_shows` (release). Not run:
+the full tiers.

@@ -504,6 +504,31 @@ a `match` and `x is P` on a set of texts with no term let it flow through the ar
 decided with automata (`eval_match`, `fits_regex`). Lexing 10,000 chars made 43,074 terms and
 makes 3,700 (IMPLEMENTATION_LOG, "The parser's speed and memory, round 2").
 
+**Choices taken while building `eval-cost-3` (no question needed; recorded here; IMPLEMENTATION_LOG,
+"The evaluator's cost a struct, round 3"):**
+
+- **A spread is the walk it is short for, given its parts once.** `[a, ..xs, b]` means `[m for
+  part in [[a], xs, [b]], m in part]` (section 4); the evaluator works each part out once
+  (it must, to see whether one is a set of lists or arrives while the program runs) and then
+  works that walk out with its list of parts read from those values, not from the parts'
+  expressions again. Nothing else changes: the walk is still what the list is.
+- **The statements of braces are shared** (`graph_syntax::book::Entry::Statement` holds an
+  `Rc<Statement>`): the evaluator keeps a literal's statements as written where their left is
+  one name; a copy held every braces written inside it, and was copied again at each level.
+- **Whether two definitions share a member is asked once.** Two struct sets made only of
+  definitions that do not depend on the place they are written (`definition_key`) give the
+  same answer wherever they are compared; it is kept by their pieces and the way to read, but
+  not where the answer met a question being answered inside it (that answer only claims
+  nothing).
+- **A definition met with braces at once is met as it is** (`D: { … }` with `D` a name): the
+  meet is a new value of `D`, so `D`'s value is not first copied as a new value of its own;
+  where the braces add nothing, the meet is copied then. Not for a definition made by a `:`
+  (a copy does not keep its `:`s) nor one that stands for a value not known.
+- **A long list has no key** (tried: by where it is kept). Keyed so, a context holding the
+  library's index would have one, and `html.graph`'s names took 18.8 million steps rather than
+  23; but each step of the parser handed a long list on was then kept in the twins table, and
+  the whole prelude's parse held 360 MB more. Taken out.
+
 ## 8. Tooling as one graphlang program
 
 **Status (branch `tooling-1`, 2026-12-01).** Built: `tooling.graph`, in the library after
