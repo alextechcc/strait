@@ -21,10 +21,11 @@
 //! field is its memo. What those scopes hold (the struct that made it, the arms around it, and
 //! so on up the chain of steps that made it: each step of a lexer is written inside the step
 //! before) is in use only if something else reaches it, so such a struct's scopes are not
-//! followed when finding what is in use. A struct forgotten so but still held (by such a scope)
-//! works its fields out again if it is ever read (a copy `{ ..s, x }` of a struct made there
-//! reads the scope again): a memo only saves work. The same holds for a walk (`[e for x in xs]`)
-//! worked out whole.
+//! followed when finding what is in use. A copy of such a struct, or the struct narrowed with
+//! its definition, takes the fields it does not change as given values (`settled_fields`), so it
+//! does not read those scopes either; a struct forgotten so but still held (by such a scope)
+//! works its fields out again if it is ever read (a copy that changes a field another reads):
+//! a memo only saves work. The same holds for a walk (`[e for x in xs]`) worked out whole.
 //!
 //! Only in the plain way of working out values (not for a program kept for a run of events,
 //! which keeps its own, `vol.rs`), and only every time as many structs were made as were alive

@@ -236,9 +236,10 @@ mod slow {
             }
         }
         let only = std::env::var("PARSE_GRAPH_ONLY").ok();
-        // (a longer text takes more memory than the evaluator's guard allows today, which
-        // stops the process: IMPLEMENTATION_LOG, "parse.graph")
-        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(12_000);
+        // (a longer text takes more memory than suits a test run beside others: `html.graph`,
+        // 72,000 chars, is read alike in 2.2 GB, `parse.graph` and the prelude go past the
+        // evaluator's guard; IMPLEMENTATION_LOG, "The parser's speed and memory")
+        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
         let (mut same, mut refused, mut differ, mut long) = (0, 0, Vec::new(), 0);
         let mut statements = 0;
         for (name, text) in texts() {

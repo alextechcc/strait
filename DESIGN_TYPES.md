@@ -353,8 +353,9 @@ texts with holes (`f"…"`, `t"…"`, read into what they are short for), `inclu
 `lex.graph`. Agreement: `tests/sections/parse_graph.rs` (fast tier: small programs and the
 tour; slow tier: every program the converter's test reads, with the count printed). Coverage
 and speed: IMPLEMENTATION_LOG, "parse.graph" and "The parser's speed and memory" (branch
-`parser-speed`: texts with holes with escapes in a hole's code and named widths, `w$`; the
-evaluator lets go of what nothing reads again while it works, `collect.rs`). Not built:
+`parser-speed`: texts with holes with escapes in a hole's code and named widths, `w$`, and
+raw texts with two `#`s; the evaluator lets go of what nothing reads again while it works,
+`collect.rs`, and a copy or a narrowing keeps the fields it does not change). Not built:
 TODO.md, "parse.graph: what is left".
 
 ### Choices taken while building `parse.graph` (no question needed; recorded here)

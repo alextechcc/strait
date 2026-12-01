@@ -152,10 +152,11 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   for texts the Rust parser refuses, `// silence:` comments, the fixpoint, speed. Branch
   `parser-speed`: the evaluator lets go of what nothing reads again while it works
   (`collect.rs`), copies and narrowings keep the fields they do not change, list rests are
-  views; 10,000 chars of the prelude 4.4 s / 477 MB → 2.7 s / 205 MB, 60,000 chars now read
-  (30 s, 2.0 GB); escapes in a hole's code and named widths read. Left: the whole prelude,
-  `html.graph` and `parse.graph` (each past 2.5 GB still), so the fixpoint (TODO.md,
-  "parse.graph: what is left").
+  views, values are half the size; 10,000 chars of the prelude 4.4 s / 477 MB → 2.7 s / 163 MB,
+  60,000 chars now read (29 s, 1.5 GB), `html.graph` read whole and alike; escapes in a hole's
+  code, named widths and `r##"…"##` read; coverage 309 of 318, none differ. Left: the whole
+  prelude and `parse.graph` (each past 2.5 GB still), so the fixpoint (TODO.md, "parse.graph:
+  what is left").
 
 ## 6. Programs as data: tooling (DESIGN_TYPES §8)
 
