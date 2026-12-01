@@ -13,7 +13,7 @@ fn refused(src: &str) -> Option<(&'static str, String, (usize, usize))> {
         Ok(_) => None,
         Err(e) => {
             let at = e.at.start();
-            Some((e.code, e.message, (at.line, at.column)))
+            Some((e.code, e.message.clone(), (at.line, at.column)))
         }
     }
 }

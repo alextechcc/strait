@@ -44,7 +44,7 @@ fn a_suffix_names_the_maker_whose_suffix_it_is() {
 
 #[test]
 fn a_suffix_no_maker_has_is_an_error_at_the_literal() {
-    let e = source("a: 1;\nx: 5zz;").evaluate().err().map(|e| (e.code, e.line(), e.message));
+    let e = source("a: 1;\nx: 5zz;").evaluate().err().map(|e| (e.code, e.line(), e.message.clone()));
     let (code, line, msg) = e.expect("does not build");
     assert_eq!((code, line), ("E-SUFFIX", 2), "{msg}");
     assert!(msg.contains("`5zz`") && msg.contains("`zz`"), "{msg}");

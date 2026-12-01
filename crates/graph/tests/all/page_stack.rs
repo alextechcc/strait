@@ -14,10 +14,10 @@ fn the_page_compiles_on_an_8_mib_stack() {
             let mut c = graph_compiler::Source::tokens(ts)
                 .relative_to(Some(dir))
                 .lower()
-                .map_err(|d| d.message)?;
+                .map_err(|d| d.message.clone())?;
             graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
                 .map(|_| ())
-                .map_err(|d| d.message)
+                .map_err(|d| d.message.clone())
         })
         .unwrap()
         .join();
@@ -41,10 +41,10 @@ mod slow {
                 let mut c = graph_compiler::Source::tokens(ts)
                     .relative_to(Some(dir))
                     .lower()
-                    .map_err(|d| d.message)?;
+                    .map_err(|d| d.message.clone())?;
                 graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
                     .map(|_| ())
-                    .map_err(|d| d.message)
+                    .map_err(|d| d.message.clone())
             })
             .unwrap()
             .join();

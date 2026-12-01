@@ -1877,6 +1877,12 @@ impl Ev {
         self.writing_pattern = true;
         let v = self.regex_value(&pat, span);
         self.writing_pattern = false;
+        if let (Ok(V::Regex(r)), [TemplatePiece::Written(p), TemplatePiece::Texts(t)]) = (&v, shape) {
+            // (not a pattern cut short for its length: that is a wider set)
+            if t == ANY_TEXT && pat.len() == regex::escape(p).len() + ANY_TEXT.len() {
+                let _ = r.begins.set(Rc::from(p.as_str()));
+            }
+        }
         v
     }
 

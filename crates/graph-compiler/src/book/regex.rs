@@ -34,6 +34,9 @@ pub struct RegexV {
     re: std::cell::OnceCell<regex::Regex>,
     /// `src` as a part of a longer pattern (`text_pattern`), written once.
     wrapped: std::cell::OnceCell<Rc<str>>,
+    /// The text every member begins with, when the regex is every text that begins with it
+    /// (`f"{p}{Str}"`, `template_set`): a known text is in it when it begins with that text.
+    pub begins: std::cell::OnceCell<Rc<str>>,
 }
 
 impl RegexV {
@@ -94,6 +97,15 @@ pub(crate) fn text_pattern(v: &V) -> Option<Rc<str>> {
             });
             p
         }
+        _ => None,
+    }
+}
+
+/// The texts beginning with a text (`RegexV::begins`) and one known text: whether nothing is
+/// in both, and whether the first set is in the second, answered by the text's beginning.
+fn begun_and_text(a: &V, b: &V) -> Option<(Rc<str>, Rc<str>)> {
+    match (a, b) {
+        (V::Regex(r), V::Val(Value::Str(s))) => Some((r.begins.get()?.clone(), s.clone())),
         _ => None,
     }
 }
@@ -355,7 +367,7 @@ impl Ev {
         }
         // (a pattern the compiler wrote, of texts written escaped: read as it is)
         if self.writing_pattern {
-            let v = V::Regex(Rc::new(RegexV { src: src.to_string(), re: std::cell::OnceCell::new(), wrapped: std::cell::OnceCell::new() }));
+            let v = V::Regex(Rc::new(RegexV { src: src.to_string(), re: std::cell::OnceCell::new(), wrapped: std::cell::OnceCell::new(), begins: std::cell::OnceCell::new() }));
             self.regex_cache.insert(src.to_string(), v.clone());
             return Ok(v);
         }
@@ -378,6 +390,7 @@ impl Ev {
             src: src.to_string(),
             re: std::cell::OnceCell::from(re),
             wrapped: std::cell::OnceCell::new(),
+            begins: std::cell::OnceCell::new(),
         }));
         self.regex_cache.insert(src.to_string(), v.clone());
         Ok(v)
@@ -453,6 +466,10 @@ impl Ev {
         if !has_regex(a) && !has_regex(b) {
             return None;
         }
+        // (a known text and the texts that begin with a text: by its beginning)
+        if let Some((p, s)) = begun_and_text(a, b).or_else(|| begun_and_text(b, a)) {
+            return Some(!s.starts_with(&*p));
+        }
         let (p, q) = (text_pattern(a)?, text_pattern(b)?);
         answered((p, q, Question::Both), |(p, q, _)| exists(p, q, |x, y| x && y)).map(|some| !some)
     }
@@ -461,6 +478,14 @@ impl Ev {
     pub fn regex_includes(&mut self, s: &V, c: &V) -> Option<bool> {
         if !has_regex(s) && !has_regex(c) {
             return None;
+        }
+        // (the texts that begin with a text are more than one known text; one known text is
+        // among them when it begins with it)
+        if begun_and_text(s, c).is_some() {
+            return Some(false);
+        }
+        if let Some((p, t)) = begun_and_text(c, s) {
+            return Some(t.starts_with(&*p));
         }
         let (p, q) = (text_pattern(s)?, text_pattern(c)?);
         answered((p, q, Question::OnlyFirst), |(p, q, _)| exists(p, q, |x, y| x && !y)).map(|some| !some)
