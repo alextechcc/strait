@@ -855,6 +855,30 @@ fn answers_against_its_target() {
     );
 }
 
+#[test]
+fn answers_itself_against_its_target() {
+    // a definition whose asks are not seen to end marks the givens it works on, and an ask of
+    // givens marked is `Err`: a `Result` out, no stack overflow, no settled `TemplateMemo`
+    let program = event_program("answers_itself");
+    let code = expand_text(&program);
+    // (the target's `checked_add(1).unwrap_or(0)` is a `match` on it, and `at == 0` an
+    // `as i32` comparison, as in every template's work)
+    check_with(
+        "answers_itself",
+        &code,
+        1.35,
+        &[
+            "asking: &mut ::std::collections::HashSet<u8>",
+            "-> Result<u8, ::graph_runtime::Trap> {",
+            "if !asking.insert(at) {",
+            "asking.remove(&at);",
+            "hops(self.inputs.at, &mut ::std::collections::HashSet::new())",
+            "pub fn to_outputs(&self) -> Result<HopsOutputs, ::graph_runtime::Trap> {",
+            "trap ::graph_runtime::Trap",
+        ],
+    );
+}
+
 fn event_program(name: &str) -> String {
     let path = format!("{}/../graph-codegen/tests/targets/{name}.rs", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).expect(&path);

@@ -13,9 +13,9 @@
 //! the table is borrowed only while that method runs, after its givens are worked out, so a
 //! getter that asks twice (`fib(n - 1)` and `fib(n - 2)`) never holds two borrows.
 //!
-//! A definition that asks for itself with the same givens never ends in Rust, as in the
-//! language: such a struct builds without the check (book, "Not built yet": seeing that a
-//! struct that combines with itself ends, when its givens arrive while the program runs).
+//! Every chain of `fib`'s asks ends (`n` is less at every ask, and a `UInt8` has a least
+//! value), so it pays for no check; a definition whose asks may come back to givens it is
+//! working on marks them, and such an ask is an `Err` (`answers_itself.rs`).
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]

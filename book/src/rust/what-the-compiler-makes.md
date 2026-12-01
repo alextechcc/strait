@@ -257,8 +257,27 @@ fn fib(n: u8, answers: &mut ::graph_std::Lru<u8, u64>) -> u64 {
 
 The struct Rust runs keeps the table (`fib: RefCell<Lru<u8, u64>>`), lent to the `fn` while
 it runs, and its `value` is the `fn`'s answer at the `n` it is given: kept with the others.
-A definition that asks for its own answer with the same givens never ends, in Rust as in the
-language: such a struct builds without the check ([not built yet](../limits/not-built-yet.md)).
+A definition may ask, through its asks, for its own answer with the same givens: `hops: { at:
+UInt8, value: … (hops: { at: at * 2 % 7 }).value + 1 … }` goes round from 1 (1, 2, 4, 1, …).
+Such an answer needs itself, so it has no value, in Rust as in the language. Where every chain
+of asks is seen to end, because some given is less at every ask (`fib`'s `n - 1` and `n - 2`)
+or more at every ask, and a sized whole number has a least and a greatest value, the `fn` is
+as above. Where it is not, the `fn` marks the givens it is working an answer out for (a
+`HashSet` beside the table, since a table may forget an answer but must not forget a mark), and
+an ask of givens it has marked is an `Err` (`graph_runtime::Trap`), passed on with `?`: the
+output is a `Result`, and the program does not run until Rust's stack ends.
+
+```rust
+fn hops(at: u8, asking: &mut HashSet<u8>) -> Result<u8, Trap> {
+    if !asking.insert(at) {
+        return Err(Trap { failure: "`hops`'s `value` asks for itself with the same `at`: it has no value".into() });
+    }
+    let v = if at == 0 { 0 } else { hops((u16::from(at) * 2 % 7) as u8, asking)?.checked_add(1).unwrap_or(0) };
+    asking.remove(&at);
+    Ok(v)
+}
+```
+
 Which answers are kept never changes what a value is; a test checks the three agree with the
 evaluator.
 

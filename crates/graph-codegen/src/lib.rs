@@ -189,6 +189,10 @@ struct Templates {
     /// own answers (`Term::Call`), each a `fn` that recurses: how its answers are kept
     /// (`postlude.answers`): in a table the struct keeps (`Memoized`, `LRU`), or none.
     answered: BTreeMap<usize, graph_compiler::Answers>,
+    /// Of those, the ones whose asks are not seen to end (`asks_end`): each marks the givens
+    /// it is working an answer out for (`asking`), and an ask of givens marked is `Err`: that
+    /// answer needs itself and has none, as in the evaluator.
+    asking: BTreeSet<usize>,
 }
 
 /// The locals of the `fn` being written: what it reads, owns and moves.
@@ -2142,11 +2146,18 @@ impl<'c> Gen<'c> {
                     parts.push(self.expr_as(*a, &pr, cx)?);
                 }
                 let rr = diag(self.cx.repr_of(&self.cx.templates[tpl].result.clone(), self.span))?;
-                let call = match (keep, cx.tpl) {
-                    (graph_compiler::Answers::Recomputed, _) => quote!(#f(#(#parts),*)),
-                    (_, Some(at)) if at == tpl => quote!(#f(#(#parts,)* answers)),
-                    (_, None) => quote!(self.#f(#(#parts),*)),
-                    (_, Some(_)) => return bug("a table of answers asked for from another template"),
+                // (one that marks the givens it works on (`asking`): given its marks inside
+                // itself, where an answer that needs itself is passed on with `?`; asked
+                // afresh elsewhere, its `Result` the output's)
+                let asking = self.tpls.asking.contains(&tpl);
+                let call = match (keep, cx.tpl, asking) {
+                    (graph_compiler::Answers::Recomputed, Some(at), true) if at == tpl => quote!(#f(#(#parts,)* asking)?),
+                    (graph_compiler::Answers::Recomputed, None, true) => quote!(#f(#(#parts,)* &mut ::std::collections::HashSet::new())),
+                    (graph_compiler::Answers::Recomputed, _, _) => quote!(#f(#(#parts),*)),
+                    (_, Some(at), true) if at == tpl => quote!(#f(#(#parts,)* answers, asking)?),
+                    (_, Some(at), false) if at == tpl => quote!(#f(#(#parts,)* answers)),
+                    (_, None, _) => quote!(self.#f(#(#parts),*)),
+                    (_, Some(_), _) => return bug("a table of answers asked for from another template"),
                 };
                 self.coerce(call, &rr, &r)
             }
@@ -3494,7 +3505,60 @@ impl<'c> Gen<'c> {
         let field = self.cx.templates[tpl].name.clone();
         let n = self.cx.templates[tpl].params.len();
         let by = given.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ");
-        let f = if keep == graph_compiler::Answers::Recomputed {
+        let ps: Vec<Ident> = (0..n).map(|i| format_ident!("p{}", i)).collect();
+        let key = if n == 1 { quote!(#(#ps)*) } else { quote!((#(#ps),*)) };
+        let asking = self.tpls.asking.contains(&tpl);
+        // (a body of one expression or one block is not put in another block)
+        let one = {
+            let v: Vec<proc_macro2::TokenTree> = body.clone().into_iter().collect();
+            matches!(v.as_slice(), [proc_macro2::TokenTree::Group(_)])
+                || !v.iter().any(|t| matches!(t, proc_macro2::TokenTree::Punct(p) if p.as_char() == ';'))
+        };
+        let work = if one { body.clone() } else { quote!({ #body }) };
+        let f = if asking {
+            // an ask of givens being worked out (`asking`) is `Err`: that answer needs itself
+            let rt = rt();
+            let mut keys = Vec::new();
+            for d in self.cx.templates[tpl].params.clone() {
+                let r = diag(self.cx.repr_of(&d, self.span))?;
+                keys.push(self.ty(&r));
+            }
+            let kt = if keys.len() == 1 { quote!(#(#keys)*) } else { quote!((#(#keys),*)) };
+            let failure = format!("`{of}`'s `{field}` asks for itself with the same {by}: it has no value");
+            let mark = quote! {
+                if !asking.insert(#key) {
+                    return Err(#rt::Trap { failure: ::std::string::String::from(#failure) });
+                }
+            };
+            if keep == graph_compiler::Answers::Recomputed {
+                let doc = format!(" `{of}`'s `{field}` at {by}, worked out again at each ask; `Err` when it asks for an answer it is working out (`asking`, the {by} being worked on): that answer needs itself.");
+                quote! {
+                    #[doc = #doc]
+                    fn #name(#(#sig,)* asking: &mut ::std::collections::HashSet<#kt>) -> ::core::result::Result<#rty, #rt::Trap> {
+                        #mark
+                        let v = #work;
+                        asking.remove(&#key);
+                        Ok(v)
+                    }
+                }
+            } else {
+                let (table, _, _) = self.answers_table(tpl, keep)?;
+                let doc = format!(" `{of}`'s `{field}` at {by}: kept in `answers`, by {by}; `Err` when it asks for an answer it is working out (`asking`): that answer needs itself.");
+                quote! {
+                    #[doc = #doc]
+                    fn #name(#(#sig,)* answers: &mut #table, asking: &mut ::std::collections::HashSet<#kt>) -> ::core::result::Result<#rty, #rt::Trap> {
+                        if let Some(v) = answers.get(&#key) {
+                            return Ok(*v);
+                        }
+                        #mark
+                        let v = #work;
+                        asking.remove(&#key);
+                        answers.insert(#key, v);
+                        Ok(v)
+                    }
+                }
+            }
+        } else if keep == graph_compiler::Answers::Recomputed {
             let doc = format!(" `{of}`'s `{field}` at {by}, worked out again at each ask.");
             let constness = if Self::const_body(&body) { quote!(const) } else { quote!() };
             quote! {
@@ -3505,16 +3569,7 @@ impl<'c> Gen<'c> {
             }
         } else {
             let (table, _, _) = self.answers_table(tpl, keep)?;
-            let ps: Vec<Ident> = (0..n).map(|i| format_ident!("p{}", i)).collect();
-            let key = if n == 1 { quote!(#(#ps)*) } else { quote!((#(#ps),*)) };
             let doc = format!(" `{of}`'s `{field}` at {by}: kept in `answers`, by {by}.");
-            // (a body of one expression or one block is not put in another block)
-            let one = {
-                let v: Vec<proc_macro2::TokenTree> = body.clone().into_iter().collect();
-                matches!(v.as_slice(), [proc_macro2::TokenTree::Group(_)])
-                    || !v.iter().any(|t| matches!(t, proc_macro2::TokenTree::Punct(p) if p.as_char() == ';'))
-            };
-            let work = if one { body } else { quote!({ #body }) };
             quote! {
                 #[doc = #doc]
                 fn #name(#(#sig,)* answers: &mut #table) -> #rty {
@@ -4123,6 +4178,7 @@ impl<'c> Gen<'c> {
     fn module_reset(&mut self) {
         self.tpls.tpl_done.clear();
         self.tpls.answered.clear();
+        self.tpls.asking.clear();
         self.names.tpl_idents.borrow_mut().clear();
         self.maps.tables.clear();
         self.tpls.same_fns.clear();
@@ -9313,6 +9369,59 @@ impl<'c> Gen<'c> {
             stack.extend(self.cx.terms[x as usize].children());
         }
         Some(keep)
+    }
+
+    /// Whether every chain of asks a template makes of its own answers ends, seen from its
+    /// givens: some given that is a whole number (whose Rust type has a least and a greatest
+    /// value) is, at every ask, the given less a positive number, or at every ask the given and
+    /// a positive number, so no chain is longer than the type has values and no ask comes back
+    /// to givens being worked out (book, "Not built yet": seeing that a struct that combines
+    /// with itself ends).
+    pub(crate) fn asks_end(&mut self, tpl: usize) -> bool {
+        let params = self.cx.templates[tpl].params.clone();
+        let mut asks: Vec<Vec<TermId>> = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut stack: Vec<TermId> = self.cx.templates[tpl].body.into_iter().collect();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            if let Term::Call(y, args) = &self.cx.terms[x as usize] {
+                if *y == tpl {
+                    asks.push(args.clone());
+                }
+            }
+            stack.extend(self.cx.terms[x as usize].children());
+        }
+        (0..params.len()).any(|j| {
+            if !matches!(self.cx.repr_of(&params[j], self.span), Ok(Repr::Int(_))) {
+                return false;
+            }
+            let steps: Vec<Option<bool>> = asks.iter().map(|a| a.get(j).and_then(|&t| self.given_step(tpl, j, t))).collect();
+            steps.iter().all(|s| *s == Some(false)) || steps.iter().all(|s| *s == Some(true))
+        })
+    }
+
+    /// Term `t` as given `j` of template `tpl` moved by a number known when compiling:
+    /// `Some(false)` when it is less (`n - 2`), `Some(true)` when more (`n + 1`).
+    fn given_step(&self, tpl: usize, j: usize, t: TermId) -> Option<bool> {
+        let strip = |mut t: TermId| {
+            while let Term::Cast(x) = &self.cx.terms[t as usize] {
+                t = *x;
+            }
+            t
+        };
+        let given = |t: TermId| matches!(self.cx.terms[strip(t) as usize], Term::Param(x, k) if x == tpl && k == j);
+        let number = |t: TermId| match &self.cx.terms[strip(t) as usize] {
+            Term::Const(Value::Num(r)) if !num_traits::Zero::is_zero(&**r) => Some(r.is_positive()),
+            _ => None,
+        };
+        match &self.cx.terms[strip(t) as usize] {
+            Term::Prim(Op::Sub, a) if a.len() == 2 && given(a[0]) => number(a[1]).map(|up| !up),
+            Term::Prim(Op::Add, a) if a.len() == 2 && given(a[0]) => number(a[1]),
+            Term::Prim(Op::Add, a) if a.len() == 2 && given(a[1]) => number(a[0]),
+            _ => None,
+        }
     }
 
     /// Whether `a` and `b` (places holding a `T`) are different values.

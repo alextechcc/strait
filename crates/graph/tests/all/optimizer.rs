@@ -362,6 +362,63 @@ fn the_three_tables_of_answers_agree_with_the_evaluator() {
     }
 }
 
+// ---------------------------------------------------------------- an answer that needs itself
+
+mod hops {
+    graph::graph! {
+        hops: { at: UInt8, value: UInt8: match at {
+            0 => 0,
+            a => match (hops: { at: a * 2 % 7 }).value + 1 {
+                s: UInt8 => s,
+                _        => 0,
+            },
+        } };
+        hops.build.visible: true;
+    }
+}
+
+mod hops_kept {
+    graph::graph! {
+        hops: { at: UInt8, value: UInt8: match at {
+            0 => 0,
+            a => match (hops: { at: a * 2 % 7 }).value + 1 {
+                s: UInt8 => s,
+                _        => 0,
+            },
+        } };
+        hops.build.visible: true;
+        hops.build.memoize: LRU: { capacity: 2 };
+    }
+}
+
+/// The program `hops` is, for the evaluator.
+const HOPS: &str = "hops: { at: UInt8, value: UInt8: match at { 0 => 0, a => match (hops: { at: a * 2 % 7 }).value + 1 { s: UInt8 => s, _ => 0 } } };\n";
+
+#[test]
+fn an_answer_that_needs_itself_has_none_in_rust_as_in_the_evaluator() {
+    // (the answers as the program says them: 0 from 0, 1 from a multiple of 7, none else)
+    let want = |at: u8| match at {
+        0 => Some(0),
+        a if a % 7 == 0 => Some(1),
+        _ => None,
+    };
+    let (mut none, mut kept) = (hops::Hops::new(hops::HopsInputs { at: 0 }), hops_kept::Hops::new(hops_kept::HopsInputs { at: 0 }));
+    for at in 0..=255u8 {
+        none.set_at(at);
+        kept.set_at(at);
+        assert_eq!(none.value().ok(), want(at), "{at}");
+        // (a table of two answers, which may forget a mark's answer but never a mark)
+        assert_eq!(kept.value().ok(), want(at), "{at}");
+    }
+    // and the evaluator, on a few (one that goes round costs it its whole budget of steps:
+    // it does not see the ask come back, TODO.md)
+    for at in [0u8, 7, 1] {
+        let src = format!("{HOPS}x: (hops: {{ at: {at} }}).value;\n");
+        let shown = graph_compiler::Source::text(&src).evaluate().and_then(|p| p.show("x")).ok();
+        assert_eq!(shown, want(at).map(|v| v.to_string()), "{at}");
+    }
+}
+
 #[test]
 fn left_alone_a_chain_keeps_nothing_and_more_keeps_a_table() {
     // `fib` asks twice: a table; `tri` asks once: none
@@ -371,4 +428,7 @@ fn left_alone_a_chain_keeps_nothing_and_more_keeps_a_table() {
     let tri = "tri: { n: UInt8, value: UInt16: match n { 0 => 0, m: > 0 => match m + (tri: { n: m - 1 }).value { s: UInt16 => s, _ => 0 } } };\ntri.build.visible: true;\n";
     let code = expand(tri);
     assert!(!code.contains("Lru") && !code.contains("HashMap") && !code.contains("TemplateMemo"), "{code}");
+    // (each chain of asks ends: `fib`'s and `tri`'s `n` is less at every ask, so neither
+    // marks the givens it works on)
+    assert!(!code.contains("asking"), "{code}");
 }
