@@ -865,6 +865,27 @@ macro_rules! impl_graph {
             }
         }
     };
+    // a struct written demand-driven whose outputs may need themselves (`to_outputs` is a
+    // `Result`: an answer asked for while it is being worked out has no value)
+    ($g:ident, $i:ident, $o:ident, $ie:ty, $new:ident, trap $te:ty $(, cells [$($c:ident),+ $(,)?])?) => {
+        impl $crate::Graph for $g {
+            type Inputs = $i;
+            type Outputs = $o;
+            type InputError = $ie;
+            type Trap = $te;
+            fn try_new(inputs: $i) -> ::core::result::Result<Self, $ie> {
+                $crate::impl_graph!(@new $new, $g, inputs)
+            }
+            fn outputs(&mut self) -> ::core::result::Result<$o, $te> {
+                self.to_outputs()
+            }
+            $(
+                fn cells(&self, each: &mut dyn FnMut(&'static str, bool)) {
+                    $(each(::core::stringify!($c), self.$c.get().is_some());)+
+                }
+            )?
+        }
+    };
     ($g:ident, $i:ident, $o:ident, $ie:ty, $new:ident, settle $te:ty, $settle:ident) => {
         impl $crate::Graph for $g {
             type Inputs = $i;

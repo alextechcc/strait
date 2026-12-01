@@ -1862,3 +1862,17 @@ Written first (DESIGN_OPTIMIZER §5–6; OPEN_QUESTIONS 114, 116):
 asks once (a chain, `tri`) and the 65 536 most recently used answers for one that asks more.
 A struct whose definitions ask for each other's answers, or whose work reads a value from
 around it, is still settled (`graph_pass`, `TemplateMemo`).
+
+## An answer that needs itself, and the library read by what it is (branch `gen-identity`, 2026-12-01)
+
+| target | program | what it shows |
+| --- | --- | --- |
+| `answers_itself.rs` | `hops: { at: UInt8, value: UInt8: … (hops: { at: a * 2 % 7 }).value + 1 … }` | a definition whose asks are not seen to end (no given is less at every ask, or more at every ask) marks the givens it works on (`asking: &mut HashSet<u8>`, made afresh by the getter for each ask; beside a table, never in it, since a table may forget) and an ask of givens marked is `Err(Trap)`, passed on with `?`; the getter and `to_outputs` are `Result`s, `impl_graph!(…, trap Trap)`; from 1 to 6 the asks go round (1, 2, 4, 1) and there is no value, as in the evaluator; `fib` and `tri`, whose `n` is less at every ask, pay for no marks |
+
+The rates' target (`events/search.rs`) is unchanged, and is now generated from the library's
+own definitions: the rates a handler may write are the fields `EventHandler`'s `rates` walks it
+for; `quiet` is lowered as the definition its `rate` narrows holds a handler that asks a thing
+outside (`TickRequest`, the kind it sends; `Tick`, the kind of `Debounced`'s `received`),
+`at_most` as one that holds a `Recurrence` (by the field its fold reads, `time_ms`),
+`in_groups_of` as neither (its `const` named for the field). A unit test of `events.rs` spells
+all of these otherwise in a copy of `events.graph` and gets the same `App`, spelt otherwise.

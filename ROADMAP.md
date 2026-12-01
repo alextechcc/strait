@@ -104,10 +104,15 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   tools' settings read as the compiler reads them. Left (TODO.md): `rayon::join` for fields, a
   program's own `at_least`, mutual recursion demand-driven.
 
-- [ ] The generator finds library kinds by their spelling (`kind_of.get("TickRequest")`, `Tick`,
+- [~] The generator finds library kinds by their spelling (`kind_of.get("TickRequest")`, `Tick`,
   `Changed`, `RunDone`, `Start`, the rate fields, `LIB_SETS`), a CLAUDE.md violation found by the
-  rename pass: read them by identity (the library's own definitions), and write the rate
-  lowering from the library's definitions rather than natively in the generator.
+  rename pass. Branch `gen-identity`: read from the library's own definitions (the rates from
+  `EventHandler`'s `rates` and `rate`, the clock's kinds from `Debounced`, `Changed` by its
+  literal, sets by their statements; `Start`/`RunDone` were dead and are gone), tested by
+  spelling `events.graph` otherwise; the same branch gives an answer that needs itself an
+  `Err` (target `answers_itself.rs`). Left (TODO.md): the rate lowering is native (keyed on
+  the definitions' shapes), and the runtime's own definitions are found by name in the
+  evaluator and the generator alike (OPEN_QUESTIONS 128).
 
 ## 4. Types as data (DESIGN_TYPES §2–4)
 

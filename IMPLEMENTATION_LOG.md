@@ -6354,6 +6354,59 @@ Against the page as it was (it never sent more than one run, so it never queued 
 gain is the part of the run on its way that was waited for: up to a run's time (here 0.5 s of
 2.4 s); a run is still a whole compile (TODO.md, "Cancelling a round: what is left").
 
+## 2026-12-01 — The library read by what it is; an answer that needs itself (branch `gen-identity`)
+
+The designer: take every recommended path.
+
+- **The generator no longer finds library definitions by their spelling** (CLAUDE.md; ROADMAP
+  §3, found by the rename pass). `events.rs`:
+  - The rates a handler may write are read from `EventHandler`'s definition (`handler_rates`):
+    the fields its `rates` walks the handler for (`[ms for "quiet": ms in h]`), and for each,
+    the definition its `rate`'s arm narrows (`Debounced`, `Throttled`, `Batched`). What that
+    definition holds says how the rate is lowered (`RateShape`): one that holds a handler
+    asking a thing outside is the timer (its request is the kind it sends with an outside
+    address, `TickRequest`, the rate's number its one other field, `ms`; its answer the kind
+    of the definition's own list of events, `Tick`); one that holds a `Recurrence` is the
+    throttle (by the field its fold reads of the newest event, `time_ms`); otherwise groups
+    (its `const` named for the field, `IN_GROUPS_OF`). `events.graph`'s `Debounced` now says
+    what it hears, `received: [Tick; _]` (it said so in a comment; a program's own `Tick` no
+    longer stands in for the clock's: no program did that).
+  - `Changed` is the kind made with the literal the runtime watches (`Model::changed`).
+  - `LIB_SETS` is `library_sets`: the language's own sets (`Number`, `Str`, `Id`,
+    `graph_compiler::book::definition::SETS`, now public) and each library statement that
+    writes a set (`writes_set`: `_`, a list of any length, a choice, a set's name, a set
+    narrowed by tests or givens but not by a struct that adds fields, a struct whose `id` is
+    any id, a struct with an id of its own some of whose fields are sets and some worked out,
+    `F64`). A test checks it holds every name the list had and none of the runtime's.
+  - `Start`, `RunDone`, the `start` and `runs` topics and `looks()` were dead (the library has
+    none of them since the `EventHandler` design) and are gone.
+  - Test `events::tests::a_library_spelt_otherwise_gives_the_same_app`: `events.graph` with
+    `TickRequest`, `Tick`, `clock`, `quiet`, `at_most`, `in_groups_of`, `Debounced`,
+    `Throttled`, `Batched`, `settled`, `passed`, `groups`, `wake`, `time_ms` and `ms` spelt
+    otherwise (the search program too) gives the search target's `App`, spelt otherwise.
+  - Left (TODO.md): the rate lowering is native, keyed on the definitions' shapes; the
+    runtime's own definitions are found by name in the evaluator and the generator alike
+    (OPEN_QUESTIONS 128, raised: recommended, a mark on the definition as Rust's lang items);
+    the handler's protocol fields are spelt.
+- **An answer that needs itself is an `Err`** (it ran until Rust's stack ended since
+  `build-leftovers`' demand-driven tables). A template whose asks are seen to end keeps the
+  form it had (`asks_end`: some sized whole given is less at every ask, or more at every ask;
+  `fib`, `tri`). Otherwise the `fn` marks the givens it works on (`asking: &mut HashSet<K>`,
+  made afresh by the getter for each ask, beside the table since an `LRU` may forget), an ask
+  of givens marked returns `Err(graph_runtime::Trap)`, passed on with `?`, and the output
+  that is its answer and `to_outputs` are `Result`s (`impl_graph!(…, trap Trap)`, a new arm).
+  Built where every output that reads the template is its answer at the struct's inputs;
+  others are settled as before (`TemplateMemo` traps). Target first, `answers_itself.rs`
+  (`hops`, doubling below 7: from 1 to 6 the asks go round); agreement test
+  `optimizer::an_answer_that_needs_itself_has_none_in_rust_as_in_the_evaluator` (no table and
+  `LRU: { capacity: 2 }`, every `at`, and the evaluator on three). Found: the evaluator does
+  not see the ask come back either; it stops at its 20 000 000 steps (`E-TOO-BIG`) (TODO.md).
+  The book's "Not built yet" item now says only what is left; "What the compiler makes" shows
+  the `fn`.
+
+Tests run: graph-codegen lib and `targets`, cargo-graph `targets_compare`, graph `all`
+(`event`, `optimizer`, `rust`). Not run: the full tiers.
+
 ## 2026-12-01 — The parser's speed and memory, round 2: the whole prelude and the fixpoint read; templates of sets with no term (branch `parser-speed-2`)
 
 ROADMAP §5, the designer's "please keep optimizing the parser/lexer and the language itself",
@@ -6452,3 +6505,4 @@ guard counts the whole test process).
 narrowed with its definition is still a new struct where it says more than the value (a
 token, a node); what nothing reads again but a scope still holds (the steps a token's braces
 were written in) stays alive, emptied. 06_rows' lint budget (goal 4) was not reached.
+||||||| 90380a38

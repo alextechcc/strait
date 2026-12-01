@@ -6970,3 +6970,58 @@ rule filling an event's `value: Str` from the element go.
 So nobody writes `None |` any more (it replaces the `receive: None | …` decision of 2026-11-28
 and question 126's reading: the library's `event` is `None | receives`, which narrowing never
 has to widen). Not built.
+
+## 128. How do the evaluator and the generator know the definitions the runtime acts on? (raised 2026-12-01 on branch `gen-identity`; decided the same day as recommended: (b))
+
+**What it is.** The runtime does what no text can: it steps each `EventHandler`, makes a
+`Changed` when a watched value changes, gives a `Recurrence` its history, sends to an `Entity`
+outside the program, implements a `Host`'s trait, and shows a `BrowserPage`. To do it, the
+evaluator (`graph_compiler::book::events`: `library_kind(ev, "Changed")`,
+`library_literal(ev, "EventHandler")`) and the generator (`events.rs`, `lit_of("EventHandler")`
+and the others) find these few definitions by their names. CLAUDE.md says no rule of the core
+may depend on how a name is spelt.
+
+Branch `gen-identity` took every other spelling read of the library out of the generator: the
+rates a handler may write (`quiet`, `at_most`, `in_groups_of`) are the fields `EventHandler`'s
+own `rates` walks it for; their definitions (`Debounced`, `Throttled`, `Batched`) are what its
+`rate` narrows; the clock's request and answer (`TickRequest`, `Tick`) are the kinds
+`Debounced` sends and hears; the field a throttle reads (`time_ms`) is the one `Throttled`'s
+fold reads; `Changed` is the kind made with its literal; the sets of values (`Int32`, `Event`,
+`F64`) are the statements that write a set. A test spells all of these otherwise in a copy of
+`events.graph` and gets the same `App`. What is left is the roots those are read from, and the
+field names of the handler's protocol (`receive`, `received`, `send`, `steps`, `rate`, `rates`,
+`sent`, `history`; `Changed`'s `of`, `old`, `new`; an event's `to`).
+
+**Examples.** Renaming `TickRequest` in `events.graph` changes nothing in either. Renaming
+`Changed` to `Altered` makes both the evaluator and the generator stop seeing watches: a
+program's `receive: None | (Altered: { of: room.temp })` is then an ordinary kind nobody sends.
+
+**What other languages do.** Rust marks the definitions the compiler acts on with lang items
+(`#[lang = "add"]` on `core::ops::Add`): the compiler finds the trait by the mark, not by its
+path, so the library may rename or move it. GHC has "wired-in" names: fixed modules and names
+the compiler knows. Kotlin and Swift know their compiler-known types by fully qualified name.
+
+**Options.**
+
+- **(a) By name, in one place.** One table in `graph_compiler` of the runtime's definitions,
+  read by the evaluator and the generator alike: a rename edits one line, but the rule still
+  depends on the spelling.
+- **(b) A mark on the definition, as Rust's lang items**, said with the form settings already
+  have (`Int8.build.rust: "i8"`): `EventHandler.build.runtime: Stepped;`,
+  `Changed.build.runtime: Watched;`, … with the marks a set of the postlude's
+  (`Runtime: Stepped | Watched | Remembered | Outside | Hosted | Shown`). The compiler finds a
+  definition by the mark it carries, so renaming the definition changes nothing; the marks are
+  read as the settings are (`memoize: LRU`).
+- **(c) By shape.** A struct with `receive` and `send` is stepped: the field names are spelt
+  instead, and a user's struct of that shape would be stepped by accident.
+
+**Recommendation: (b)**, with (a) as the step before it: it moves what the runtime acts on
+into the library's text, reads it as settings are already read, and lets a test rename every
+library definition. Not built: it changes the evaluator (where another branch is working on its
+cost) as much as the generator.
+
+**Decided (b)** (coordinator, under the designer's "take every recommended path", 2026-12-01):
+a mark on the definition, `X.build.runtime: …`, read as the other settings are; the compiler
+finds a runtime definition by its mark, never by its name. To build after the identity and
+events decisions (the protocol fields are being renamed there), touching the evaluator and the
+generator together.

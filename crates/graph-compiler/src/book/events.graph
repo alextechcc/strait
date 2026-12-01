@@ -129,7 +129,8 @@ Debounced: EventHandler: {
     id:      id[0],
     list:    [Event; _],
     ms:      Int64,
-    // what it hears: the clock's answers (a `Tick`, or the program's own kind of that name)
+    // what it hears: the clock's answers
+    received: [Tick; _],
     // (a `TickRequest` for each new member: its answer goes back to this, the nearest thing
     // around)
     wake:    EventHandler: { received: list, send: match receive { None => None, _ => TickRequest: { to: clock, ms: ^ms } } },

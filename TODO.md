@@ -370,9 +370,18 @@ copies. Left:
   recursion), or one whose work reads a value from around it (a captured value), or whose
   givens are not numbers or Bools: still settled (`graph_pass`, `TemplateMemo` keyed by
   hashes), not demand-driven with typed tables (`answerable` in the generator).
-- **A definition that asks for its own answer with the same givens** never ends in Rust, as
-  in the language (the settled form's `Trap` caught it; the table form does not look):
-  part of "seeing that a struct that combines with itself ends" (book, Not built yet).
+- ~~**A definition that asks for its own answer with the same givens**~~ (done on branch
+  `gen-identity`): a template whose asks are not seen to end (`asks_end`: no sized whole given
+  less at every ask, or more at every ask) marks the givens it works on and an ask of givens
+  marked is `Err(Trap)` (target `answers_itself.rs`). Left: (1) it is built only where every
+  output that reads the template is its answer at the struct's inputs (`asking_answer`); an
+  output that reads such an answer inside other work, or a struct output holding one, makes
+  the struct settled as before (`TemplateMemo` traps there too); (2) the evaluator does not
+  see an ask come back to givens it is working on: `(hops: { at: 1 }).value` stops at its
+  20 000 000 steps (`E-TOO-BIG`, seconds) where it should say the value needs itself
+  (`E-NEVER`), as its `Busy` does for a name; (3) the generated work writes `at as i32 == 0`
+  and a `match` on `checked_add` where the target writes `at == 0` and `unwrap_or(0)`, as
+  every template's work does.
 - **The `at_least` of the parallel pass** is the postlude's (64): a program cannot narrow it
   yet (`passes: { parallel: { at_least } }`, DESIGN_OPTIMIZER §6, per-pass settings in main).
 - **Reading a setting in the language**: `App.build.memoize` reads `App`'s own braces only;
@@ -631,12 +640,26 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   [Clicked; _], … }`, no `EventHandler`), so no page is found to show. Move it to the
   `EventHandler` design (as `examples/events/06_rows`), then check its `TextChange` and
   `Insertion` counts.
-- **The generator reads library names by their spelling** (CLAUDE.md, "no rule of the core
-  may depend on how a name is spelt"): `events.rs` lowers `quiet` by `kind_of.get("TickRequest")`
-  and finds `Tick`, `Changed`, `RunDone`, `Start` the same way, reads the fields `quiet`,
-  `at_most`, `in_groups_of` by name (`rate_of`), and lists library sets in `LIB_SETS`. The
-  rate lowering is a native lowering of `Debounced`/`Throttled`/`Batched`; it should be the
-  written definitions lowered, or the names found from the definitions the program reaches.
+- ~~**The generator reads library names by their spelling**~~ (done on branch
+  `gen-identity`): the rates are read from `EventHandler`'s `rates` and `rate` (`RateDef`),
+  each lowered by what its definition holds (`RateShape`: the request and answer kinds of
+  `Debounced`, the field `Throttled`'s fold reads); `Changed` is the kind made with its
+  literal; `LIB_SETS` is `library_sets` (the language's `Number`, `Str`, `Id` and the
+  statements that write a set); `Start`, `RunDone`, `start`, `runs` and the looks were dead
+  (the library has none of them) and are gone. `events.graph`'s `Debounced` says what it
+  hears (`received: [Tick; _]`). Test: `events::tests::a_library_spelt_otherwise_gives_the_same_app`.
+  Left: (1) the rate lowering is still native, keyed on the definitions' shapes: writing it
+  from `Debounced`/`Throttled`/`Batched` as written needs the generator to see that
+  `newest_before` over a list of ticks keeps one waiting event, and that `Batched`'s slices
+  are a buffer (the Rust would be the same; the work is the optimizer's); (2) the runtime's
+  own definitions (`EventHandler`, `Changed`, `Recurrence`, `Entity`, `Host`, `BrowserPage`,
+  `None`) are found by their literals, found by name in the evaluator and the generator
+  alike: OPEN_QUESTIONS 128 (recommended: a mark on the definition, as Rust's lang items);
+  (3) the handler's protocol fields (`receive`, `received`, `send`, `steps`, `rate`, `rates`,
+  `sent`, `history`; `Changed`'s `of`, `old`, `new`; `to`) and the page's element names
+  (`page.rs`) are still spelt, as are the native `format` and `same` (`lit_format`,
+  `lit_same`, a separate CLAUDE.md item); `lit_map` (`EventMapping`) finds nothing, as the
+  library no longer has it, and the code it guards is dead.
 
 - ~~**The hover card's running-program test**~~ (done on branch `ev-none`):
   `graph-web inspect::a_running_event_program_now` runs on `ev-thermostat` (07), with
