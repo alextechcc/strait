@@ -351,29 +351,35 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 Built: `build.visible`, `build.rust`, `build.memoize` (`Memoized | Recomputed | LRU`),
 `build.parallel` (`Parallel | Sequential`) read by the postlude; `export` refused with a fix;
 a path through `build` said about the name (any name: struct, set, library, included file);
-the run/`graph!`/lint mismatch on an included name's `export` gone. Left:
+the run/`graph!`/lint mismatch on an included name's `export` gone. Branch `build-leftovers`
+(2026-11-30): the table of answers (`postlude.answers`: `Memoized` a `HashMap`, `LRU`
+graph-std's `Lru`, `Recomputed` none; target `answers.rs`), a struct that asks for its own
+answers written demand-driven; the evaluator's whole numbers in Rust's `i128` with
+`sized_ints` checking the sized sets against Rust's checked operations; `parallel` with a
+threshold (`at_least`, `with_min_len`, `short`), filters, `all` and sums on rayon,
+`W-FLOAT-ORDER`; `data` and `{:?}` leave out `build`, and `E-SETTING` for a `build` that is
+not a struct of the postlude's `settings`; the tools' text reader follows narrowings and
+copies. Left:
 
-- **The `LRU` table** (question 114): answers of a definition worked out for many givens
-  (`fib: { n, value: … }`) kept in a table of `capacity`, in the generator (a hand-written
-  target first: a `fn` with a bounded map from its givens, `no_std`-refinable). Today `LRU`
-  is read as unsaid by `postlude.keeping`.
-- **The evaluator's `i32` for an `Int32`** (CLAUDE.md's exception; question 118): allowed,
-  not built; the exact numbers are cheap. Floats already are Rust's (`F64.build.rust`).
-- **`parallel`, further** (question 116): the size threshold (`passes: { parallel: {
-  at_least } }`, a run-time `len` test or rayon's `with_min_len`); filters and reduces (`sum`
-  of whole numbers; a float reduce only when the struct says `Parallel`, with
-  `W-FLOAT-ORDER`); independent fields as `rayon::join`; a walk inside a template that
-  `graph_pass` writes (only `lazy.rs`'s plain walks are parallel); `OnceLock` for a cell
-  read by two threads (no parallel walk reads a cell today: what its body reads is bound
-  first).
-- **`data` and `repr` leave out `postlude.properties`** (question 115), and an error for a
-  `build` that is not a struct of known settings (`build.visible: 3`).
+- **Independent fields as `rayon::join`**: not clear in the demand-driven struct. Two outputs
+  that do not read each other are worked out by their getters, each when read; working them
+  out at once needs a reader that asks for both (`to_outputs`) and cells two threads may fill
+  (`OnceLock`, which makes every such struct pay for `Sync`). Worth it only past a size the
+  pass can see, which it cannot for a struct's fields; left until a profile asks for it.
+- **A struct that asks for answers of two definitions that ask for each other** (mutual
+  recursion), or one whose work reads a value from around it (a captured value), or whose
+  givens are not numbers or Bools: still settled (`graph_pass`, `TemplateMemo` keyed by
+  hashes), not demand-driven with typed tables (`answerable` in the generator).
+- **A definition that asks for its own answer with the same givens** never ends in Rust, as
+  in the language (the settled form's `Trap` caught it; the table form does not look):
+  part of "seeing that a struct that combines with itself ends" (book, Not built yet).
+- **The `at_least` of the parallel pass** is the postlude's (64): a program cannot narrow it
+  yet (`passes: { parallel: { at_least } }`, DESIGN_OPTIMIZER §6, per-pass settings in main).
 - **Reading a setting in the language**: `App.build.memoize` reads `App`'s own braces only;
   a path setting is seen through `BookProgram::settings` (tests, tools), not as a field. A
   REPL command (`:settings App`) could show it.
-- The tools that ask before compiling read settings from the text
-  (`settings::visible_in_text`): a name made visible only through a definition it narrows
-  (`B: A: { … }` with `A: { build: { visible: true } }`) is not seen there.
+- **`Bool` as `bool` in the evaluator**: it already is one tag of two, compared by identity;
+  `sized_ints` checks `and`, `or`, `not` and `==` against Rust's `bool`.
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
@@ -658,6 +664,32 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 - **`include "f.graph" as m` with a pattern naming `m` in the file** (`match x { m => … }`)
   reads the including struct's name: `E-PATTERN-NEVER` "`m` here is read: it is this file's
   `m`" (found with the tour's `06_match.graph`; the tests name the include `included_`).
+
+## Cancelling a round: what is left (branch `cancel-round`, 2026-11-30)
+
+Built (DESIGN_TYPES §8, decided F; IMPLEMENTATION_LOG, "cancel-round"): `Cancel`, checked at
+the step counter; nothing kept after it; the event runtime put back as it was; the web
+REPL's requests cancelled by a newer one, the page ignoring "content modified". Left:
+
+- **A host that hands the cancelled event in again.** `App` puts itself back, so a cancelled
+  event is as if it had not gone in; the language server (`graph_lsp`, ROADMAP §6) is to
+  keep its events and hand the cancelled one in with the newer. Nothing does yet: the web
+  REPL's pages on events (`/api/page_event`) are not cancelled (each click is an event of the
+  run, never dropped).
+- **A spent budget keeps its error.** `E-TOO-BIG` is still kept as a field's answer
+  (`Slot::Failed`) in a program asked again (the REPL's): the next request meets it at once
+  instead of trying with its own budget. The same rule as a cancel (`Ev::keeps` false once
+  `spent`) would fix it; not done here since tests may lean on the error being met again.
+- **Cut tests of pages.** The cut tests run six programs of the events chapter and a plain
+  program; `graph-html`'s pages (`kept_agrees`, TodoMVC) are not cut. A slow-tier test that
+  cuts each click of TodoMVC at many step counts would cover `html.graph`'s walks and
+  diffs.
+- **A run is still a whole compile.** A newer edit now starts at once, but each run of the
+  notebook compiles every cell again (no kept program across edits): the newest answer comes
+  a run's time after the last keystroke. Keeping the notebook's program across edits is the
+  web REPL on `tooling.graph` (ROADMAP §6).
+- **The runner and the Rust panes** (`/api/runner`, `/api/rust`, `/api/rust_for`) are not
+  in a lane: a newer edit does not stop a cargo build or a lowering under way.
 
 ## parse.graph: what is left (branch `parse-graph`, 2026-11-30)
 

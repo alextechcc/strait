@@ -17,7 +17,8 @@
 //! - [`Known`] and [`FromKnown`]: building a known value in `const` code.
 //!
 //! The stores: [`VecList`], [`PoolVec`] (no heap), [`Str`], [`HashMapStore`],
-//! [`HashSetStore`]. Those that use a heap take their memory from an [`Allocator`]
+//! [`HashSetStore`]; and [`Lru`], a table of a definition's answers (`build.memoize: LRU`).
+//! Those that use a heap take their memory from an [`Allocator`]
 //! (`Global` unless another is given). [`check`] tests a list store against the definition on many values.
 //!
 //! See `DESIGN.md` beside this crate for how generated code uses these.
@@ -43,6 +44,8 @@ mod vec_list;
 
 #[cfg(feature = "std")]
 mod map;
+#[cfg(feature = "std")]
+mod lru;
 
 #[cfg(feature = "alloc")]
 pub mod check;
@@ -65,6 +68,8 @@ pub use str_store::{Str, StrView};
 #[cfg(feature = "alloc")]
 pub use vec_list::VecList;
 
+#[cfg(feature = "std")]
+pub use lru::Lru;
 #[cfg(feature = "std")]
 pub use map::{copy_map, Got, HashMapStore, HashSetStore, MapStore, OwnedMap, OwnedSet};
 

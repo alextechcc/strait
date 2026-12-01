@@ -151,13 +151,19 @@ impl App {
                 "/api/line" | "/api/units" | "/api/reset" | "/api/run" | "/api/notebook" | "/api/runner"
             )
         );
-        let (id, session) = match self.session(req, changes) {
+        let (id, session, cancels) = match self.session(req, changes) {
             Ok(x) => x,
             Err(r) => return r,
         };
+        // a newer edit or request makes an older one still running or waiting worthless: it
+        // is cancelled, and answered "content modified" (`cancel.rs`)
+        let lane = crate::cancel::Lane::of(path.0, path.1).filter(|_| self.limits.cancel);
+        let ticket = lane.map(|l| (l, cancels.begin(l)));
         // one request of a session at a time
         let mut s = lock(&session);
-        let mut resp = match path {
+        let wanted = || ticket.is_none_or(|(l, n)| cancels.wanted(l, n));
+        let _asking = ticket.map(|(l, n)| crate::cancel::asking(cancels.clone(), l, n));
+        let mut resp = if !wanted() { crate::cancel::content_modified() } else { match path {
             ("GET", "/api/session") => {
                 Response::json(json!({ "typed": s.repl.typed(), "units": s.units }))
             }
@@ -259,7 +265,11 @@ impl App {
                 self.complete(&s, get(&q, "line").unwrap_or(""), pos)
             }
             _ => Response::not_found(),
-        };
+        } };
+        // (one that a newer request made worthless while it ran, whatever its job gave)
+        if !wanted() {
+            resp = crate::cancel::content_modified();
+        }
         if req.session.as_deref() != id.as_deref() {
             resp.set_session = id;
         }

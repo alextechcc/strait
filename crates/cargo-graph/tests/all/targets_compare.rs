@@ -824,12 +824,33 @@ fn parallel_against_its_target() {
     check_with(
         "parallel",
         &code,
-        1.35,
+        // (prettyplease lays each rayon chain one call a line; the target writes it on one)
+        1.45,
         &[
             "use ::graph_std::rayon::prelude::*;",
-            ".par_iter()",
+            ".par_iter().with_min_len(64).map(",
+            ".par_iter().with_min_len(64).filter(",
+            ".sum::<i128>()",
             "const _: ::graph_std::ParallelFeature = ::graph_std::ParallelFeature;",
             "self.inputs.points.iter().map(|x| *x as i64 * 2)",
+        ],
+    );
+}
+
+#[test]
+fn answers_against_its_target() {
+    let program = event_program("answers");
+    let code = expand_text(&program);
+    check_with(
+        "answers",
+        &code,
+        1.3,
+        &[
+            "fn fib(n: u8, answers: &mut ::graph_std::Lru<u8, u64>) -> u64 {",
+            "if let Some(v) = answers.get(&n) { return *v; }",
+            "answers.insert(n, v);",
+            "fib(n, &mut self.fib.borrow_mut())",
+            "pub fn value(&self) -> u64 { self.fib(self.inputs.n) }",
         ],
     );
 }

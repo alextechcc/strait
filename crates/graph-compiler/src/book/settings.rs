@@ -124,6 +124,8 @@ impl Ev {
             };
             self.restore(saved);
             if let Some(b) = own? {
+                let span = self.defs[i].span;
+                self.check_settings(i, &[], &b, span)?;
                 acc = b;
             }
         }
@@ -141,6 +143,8 @@ impl Ev {
             let x = self.eval(&c.right, &file).and_then(|x| self.need(x, c.right.span));
             self.restore(saved);
             let mut piece = x?;
+            let at: Vec<String> = fields[1..].iter().map(|f| f.name.clone()).collect();
+            self.check_settings(i, &at, &piece, c.span)?;
             for g in fields[1..].iter().rev() {
                 piece = V::Struct(StructV::new(
                     vec![Piece::Given { name: g.name.clone(), val: piece }],
@@ -169,6 +173,93 @@ impl Ev {
         Ok(acc)
     }
 
+    /// That `v`, said at `at` of definition `i`'s `build` (`[]`: the whole `build`;
+    /// `["memoize"]`: one setting; deeper, a part of one), is what the postlude says a setting
+    /// is (`postlude.settings`): a struct of the settings it names, each in its set. Else an
+    /// error naming the setting (`E-SETTING`).
+    fn check_settings(&mut self, i: usize, at: &[String], v: &V, span: Span) -> R<()> {
+        let name = self.defs[i].name.clone();
+        let known = self.postlude_settings(span)?;
+        let V::Struct(ks) = &known else { return Ok(()) };
+        let names: Vec<String> = super::show::sorted_fields(ks.fields());
+        let list = match names.as_slice() {
+            [] => String::new(),
+            [one] => format!("`{one}`"),
+            [first @ .., last] => format!(
+                "{} and `{last}`",
+                first.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
+            ),
+        };
+        // (one setting, or a part of one: checked as the whole it is a part of would be)
+        let (setting, value) = match at {
+            [] => {
+                let V::Struct(sv) = v else {
+                    let shown = self.short_value(v).unwrap_or_else(|| self.set_text(v, 0));
+                    return err(
+                        "E-SETTING",
+                        span,
+                        format!("`{name}.build` is `{shown}`, but a definition's `build` is a struct of its settings: {list}"),
+                    );
+                };
+                let sv = sv.clone();
+                for f in super::show::sorted_fields(sv.fields()) {
+                    let saved = self.save();
+                    let x = self.field(&sv, &f, span);
+                    self.restore(saved);
+                    let x = x?;
+                    self.check_settings(i, std::slice::from_ref(&f), &x, span)?;
+                }
+                return Ok(());
+            }
+            [f] => (f.clone(), v.clone()),
+            [f, ..] => (f.clone(), V::Any),
+        };
+        if !names.contains(&setting) {
+            let hint = match super::library::closest(&setting, &names) {
+                Some(c) => format!(" (did you mean `{c}`?)"),
+                None => String::new(),
+            };
+            return err(
+                "E-SETTING",
+                span,
+                format!("`{name}.build.{setting}` is not a setting{hint}: the settings are {list}"),
+            );
+        }
+        if at.len() > 1 {
+            return Ok(());
+        }
+        // (whether the value is in the setting's set is the postlude's `fits`, an `is` test)
+        let fits = self.postlude_part(
+            "fits",
+            vec![("name".to_string(), V::Val(crate::value::Value::Str(setting.clone().into()))), ("given".to_string(), value.clone())],
+            span,
+        )?;
+        let saved = self.save();
+        let set = self.field(ks, &setting, span);
+        self.restore(saved);
+        let set = set?;
+        if !matches!(&fits, V::Val(b) if self.cx.as_bool(b) == Some(true)) {
+            let shown = self.short_value(&value).unwrap_or_else(|| self.set_text(&value, 0));
+            let set = self.set_text(&set, 0);
+            return err(
+                "E-SETTING",
+                span,
+                format!("`{name}.build.{setting}` is `{shown}`, which is not a setting's value: `{setting}` is in `{set}`"),
+            );
+        }
+        Ok(())
+    }
+
+    /// The settings a definition's `build` may say, each in its set (`postlude.settings`).
+    fn postlude_settings(&mut self, span: Span) -> R<V> {
+        let e = ast::parse_expr_str("postlude.settings").map_err(|e| super::Error::new(e.code, span, e.message))?;
+        let env = self.lib_env.clone();
+        let saved = self.save();
+        let r = self.eval(&e, &env).and_then(|v| self.need(v, span));
+        self.restore(saved);
+        r
+    }
+
     /// The value at `path` of the settings `v`, as far as `v` says it.
     fn setting_at(&mut self, v: &V, path: &[&ast::Name]) -> Option<V> {
         let mut at = v.clone();
@@ -193,25 +284,43 @@ impl Ev {
     /// The postlude's answer for definition `i`: `(postlude.{part}: { build: <its settings>
     /// }).value`, read in the library's own scope.
     pub(crate) fn postlude_choice(&mut self, part: &str, i: usize, span: Span) -> R<V> {
+        self.postlude_choice_with(part, Some(i), vec![], span)
+    }
+
+    /// The same, with more that the part is given (the facts it reads, `calls: 2`); with no
+    /// definition, its settings are `{}`.
+    pub(crate) fn postlude_choice_with(&mut self, part: &str, i: Option<usize>, more: Vec<(String, V)>, span: Span) -> R<V> {
         let fields = self.setting_fields();
         let field = fields.first().cloned().unwrap_or_else(|| "build".to_string());
-        let build = self.settings_of(i, &field)?;
-        self.postlude_given(part, &field, build, span)
+        let build = match i {
+            Some(i) => self.settings_of(i, &field)?,
+            None => V::Struct(StructV::new(vec![], None, &self.made)),
+        };
+        self.postlude_given_with(part, &field, build, more, span)
     }
 
     /// `(postlude.{part}: { {field}: build }).value`.
     pub(crate) fn postlude_given(&mut self, part: &str, field: &str, build: V, span: Span) -> R<V> {
+        self.postlude_given_with(part, field, build, vec![], span)
+    }
+
+    /// `(postlude.{part}: { {field}: build, …more }).value`.
+    fn postlude_given_with(&mut self, part: &str, field: &str, build: V, more: Vec<(String, V)>, span: Span) -> R<V> {
+        let mut given = vec![(field.to_string(), build)];
+        given.extend(more);
+        self.postlude_part(part, given, span)
+    }
+
+    /// `(postlude.{part}: { …given }).value`.
+    fn postlude_part(&mut self, part: &str, given: Vec<(String, V)>, span: Span) -> R<V> {
         let e = ast::parse_expr_str(&format!("postlude.{part}"))
             .map_err(|e| super::Error::new(e.code, span, e.message))?;
         let env = self.lib_env.clone();
         let saved = self.save();
         let r = (|| {
             let p = self.eval(&e, &env)?;
-            let given = V::Struct(StructV::new(
-                vec![Piece::Given { name: field.to_string(), val: build }],
-                None,
-                &self.made,
-            ));
+            let pieces: Vec<Piece> = given.into_iter().map(|(name, val)| Piece::Given { name, val }).collect();
+            let given = V::Struct(StructV::new(pieces, None, &self.made));
             let m = self.meet(p, given, span)?;
             let v = self.get_field(m, "value", span)?;
             self.need(v, span)
@@ -294,6 +403,22 @@ impl Ev {
         matches!(r, Ok(V::Struct(sv)) if fields.iter().any(|f| sv.has(f)))
     }
 
+    /// Where a path at the top of a file says the setting `setting` of definition `i`
+    /// (`App.build.parallel: Parallel;`), when one does.
+    pub(crate) fn setting_said_at(&mut self, i: usize, setting: &str) -> Option<Span> {
+        for ci in 0..self.conds.len() {
+            if self.setting_said(ci) != Some(i) {
+                continue;
+            }
+            let c = self.conds[ci].clone();
+            let Some((_, fields)) = c.condition_path() else { continue };
+            if fields.get(1).is_some_and(|f| f.name == setting) {
+                return Some(c.span);
+            }
+        }
+        None
+    }
+
     /// Where the program says a setting of definition `i`: the first name of the first path
     /// about it, else the definition's own name.
     fn said_at(&mut self, i: usize) -> Span {
@@ -309,81 +434,128 @@ impl Ev {
 }
 
 /// The names a program's text says Rust sees, read from the text alone (nothing worked out),
-/// for the tools that ask before compiling: a path at the top of a file, `x.build.visible:
-/// true;`, and a statement whose braces write `build: { visible: true }`. A name the
-/// compiler finds visible only through a definition it narrows is not here.
+/// for the tools that ask before compiling, as the compiler reads a name's settings
+/// (`settings_text`): `x.build.visible: true;`, and `build: { visible: true }` in braces,
+/// had by every name whose value has those braces' fields.
 pub fn visible_in_text(program: &ast::Program) -> Vec<String> {
-    let props = super::library::library_properties();
-    // `{ visible: true }`
-    fn visible(e: &ast::Expr) -> bool {
-        matches!(&e.kind, ast::ExprKind::Struct { entries } if entries.iter().any(|g| matches!(g,
-            ast::Entry::Statement(v) if v.left.as_name().is_some_and(|n| n.name == "visible")
-                && matches!(v.right.kind, ast::ExprKind::Bool(true)))))
-    }
-    // `{ …, build: { visible: true } }`, or a chain of `:`s one of whose parts is
-    fn says(e: &ast::Expr, props: &[String]) -> bool {
-        match &e.kind {
-            ast::ExprKind::Struct { entries } => entries.iter().any(|en| match en {
-                ast::Entry::Statement(f) => f.left.as_name().is_some_and(|n| props.contains(&n.name)) && visible(&f.right),
-                _ => false,
-            }),
-            ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => says(left, props) || says(right, props),
-            _ => false,
-        }
-    }
-    fn walk(items: &[ast::Item], props: &[String], out: &mut Vec<String>) {
-        for it in items {
-            match it {
-                ast::Item::Statement(s) => {
-                    let name = match s.condition_path() {
-                        Some((root, fields)) => {
-                            let f: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
-                            let yes = match f.as_slice() {
-                                [p, "visible"] => props.iter().any(|x| x == p) && matches!(s.right.kind, ast::ExprKind::Bool(true)),
-                                [p] => props.iter().any(|x| x == p) && visible(&s.right),
-                                _ => false,
-                            };
-                            yes.then(|| root.name.clone())
-                        }
-                        None => s.left.as_name().filter(|_| says(&s.right, props)).map(|n| n.name.clone()),
-                    };
-                    if let Some(n) = name {
-                        if !out.contains(&n) {
-                            out.push(n);
-                        }
-                    }
-                }
-                ast::Item::Scope(sc) => walk(&sc.items, props, out),
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(&program.items, &props, &mut out);
-    out
+    settings_text(program, "visible")
+        .into_iter()
+        .filter(|(_, e)| matches!(e.kind, ast::ExprKind::Bool(true)))
+        .map(|(n, _)| n)
+        .collect()
 }
 
 /// The Rust types a program's text names for its sets, read from the text alone (for the
-/// tools): each `x.build.rust: "…";` at the top of a file, by name.
+/// tools), as the compiler reads them (`settings_text`): each `x.build.rust: "…";`, and
+/// `build: { rust: "…" }` in braces, by name.
 pub fn rust_in_text(program: &ast::Program) -> Vec<(String, String)> {
+    settings_text(program, "rust")
+        .into_iter()
+        .filter_map(|(n, e)| match &e.kind {
+            ast::ExprKind::Text(t) => Some((n, t.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What a program's text says of the setting `setting` of each of its names, in the
+/// program's order, read as the compiler reads a name's settings (`settings_of`), but from
+/// the text alone: a path at the top of a file (`x.build.visible: true;`, `x.build: {
+/// visible: true }`) is said about that name only; braces that write `build: { visible: true
+/// }` are a field of the value, so a name whose value has those fields has it too: one that
+/// narrows such a name (`B: A: { … }`, `B: A`) or copies its fields (`{ ..A, … }`), at any
+/// depth. (A setting said by a value worked out, not written, is not seen here.)
+pub fn settings_text<'a>(program: &'a ast::Program, setting: &str) -> Vec<(String, &'a ast::Expr)> {
     let props = super::library::library_properties();
-    let mut out = Vec::new();
-    fn walk(items: &[ast::Item], props: &[String], out: &mut Vec<(String, String)>) {
+    // the value braces `{ …, setting: v }` write
+    fn said<'a>(e: &'a ast::Expr, setting: &str) -> Option<&'a ast::Expr> {
+        let ast::ExprKind::Struct { entries } = &e.kind else { return None };
+        entries.iter().find_map(|g| match g {
+            ast::Entry::Statement(v) if v.left.as_name().is_some_and(|n| n.name == setting) => Some(&v.right),
+            _ => None,
+        })
+    }
+    // what a value that has `build: { setting: v }` has: braces that write it or copy it from
+    // a name that has it, a name that has it, or a chain of `:`s one of whose parts does
+    fn has<'a>(e: &'a ast::Expr, props: &[String], setting: &str, having: &[(String, &'a ast::Expr)]) -> Option<&'a ast::Expr> {
+        match &e.kind {
+            ast::ExprKind::Struct { entries } => entries.iter().find_map(|en| match en {
+                ast::Entry::Statement(f) if f.left.as_name().is_some_and(|n| props.contains(&n.name)) => said(&f.right, setting),
+                ast::Entry::Copy { from, .. } => has(from, props, setting, having),
+                _ => None,
+            }),
+            ast::ExprKind::Name(n) => having.iter().find(|(h, _)| *h == n.name).map(|(_, v)| *v),
+            ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
+                has(left, props, setting, having).or_else(|| has(right, props, setting, having))
+            }
+            _ => None,
+        }
+    }
+    // the statements at the top of each file: each definition (name, value), and what a path
+    // says of a name, in the program's order
+    enum Said<'a> {
+        Def(String, &'a ast::Expr),
+        Path(String, &'a ast::Expr),
+    }
+    fn walk<'a>(items: &'a [ast::Item], props: &[String], setting: &str, out: &mut Vec<Said<'a>>) {
         for it in items {
             match it {
-                ast::Item::Statement(s) => {
-                    let Some((root, fields)) = s.condition_path() else { continue };
-                    if let ([p, r], ast::ExprKind::Text(t)) = (fields.as_slice(), &s.right.kind) {
-                        if props.contains(&p.name) && r.name == "rust" {
-                            out.push((root.name.clone(), t.clone()));
+                ast::Item::Statement(s) => match s.condition_path() {
+                    Some((root, fields)) => {
+                        let f: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+                        let v = match f.as_slice() {
+                            [p, x] if props.iter().any(|q| q == p) && *x == setting => Some(&s.right),
+                            [p] if props.iter().any(|q| q == p) => said(&s.right, setting),
+                            _ => None,
+                        };
+                        if let Some(v) = v {
+                            out.push(Said::Path(root.name.clone(), v));
                         }
                     }
-                }
-                ast::Item::Scope(sc) => walk(&sc.items, props, out),
+                    None => {
+                        if let Some(n) = s.left.as_name() {
+                            out.push(Said::Def(n.name.clone(), &s.right));
+                        }
+                    }
+                },
+                ast::Item::Scope(sc) => walk(&sc.items, props, setting, out),
                 _ => {}
             }
         }
     }
-    walk(&program.items, &props, &mut out);
+    let mut stmts = Vec::new();
+    walk(&program.items, &props, setting, &mut stmts);
+    // the names whose value has it, until no more are found
+    let mut having: Vec<(String, &ast::Expr)> = Vec::new();
+    loop {
+        let mut more = Vec::new();
+        for st in &stmts {
+            let Said::Def(n, e) = st else { continue };
+            if having.iter().any(|(h, _)| h == n) || more.iter().any(|(h, _): &(String, &ast::Expr)| h == n) {
+                continue;
+            }
+            if let Some(v) = has(e, &props, setting, &having) {
+                more.push((n.clone(), v));
+            }
+        }
+        if more.is_empty() {
+            break;
+        }
+        having.extend(more);
+    }
+    // in the program's order, each name once
+    let mut out: Vec<(String, &ast::Expr)> = Vec::new();
+    for st in &stmts {
+        let (n, v) = match st {
+            Said::Path(n, v) => (n, *v),
+            Said::Def(n, _) => match having.iter().find(|(h, _)| h == n) {
+                Some((_, v)) => (n, *v),
+                None => continue,
+            },
+        };
+        if !out.iter().any(|(o, _)| o == n) {
+            out.push((n.clone(), v));
+        }
+    }
     out
 }

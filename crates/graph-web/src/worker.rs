@@ -2,6 +2,7 @@
 //! job as JSON, does it with no file read, and writes the answer.
 
 use super::*;
+use graph_compiler::book::cancel::Cancel;
 
 /// The child's side: reads one job (JSON) from standard input, does it, writes
 /// `{"ok": answer}` or `{"error": text}` to standard output. Run by `graph-web --worker`.
@@ -55,16 +56,47 @@ pub(crate) const WARM_CPU_SECONDS: u64 = 120;
 /// (`compile`), so a job about a program compiled before does not compile it again. It ends
 /// after a job when its memory passes `memory` bytes or its processor time
 /// `WARM_CPU_SECONDS`, and after a job that panicked; the server starts another.
+///
+/// A line `{"cancel": n}` cancels the job numbered `n` (its `id`) while it runs (DESIGN_TYPES
+/// §8, decided F): the compiler stops at its next step, what it kept is what it had finished
+/// (`graph_compiler::book::cancel`), and the answer is `{"cancelled": true}`.
 fn warm_main() -> i32 {
     let memory: u64 = std::env::args().nth(3).and_then(|m| m.parse().ok()).unwrap_or(u64::MAX);
+    // the job running (its number and its flag), read while it runs by a thread of its own
+    let current: Arc<Mutex<(u64, Cancel)>> = Arc::new(Mutex::new((0, Cancel::new())));
+    let (jobs, next) = std::sync::mpsc::channel::<(Value, Cancel)>();
+    {
+        let current = current.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufRead::lines(std::io::stdin().lock()) {
+                let Ok(line) = line else { break };
+                let Ok(job) = serde_json::from_str::<Value>(&line) else { break };
+                if let Some(n) = job.get("cancel").and_then(Value::as_u64) {
+                    let c = crate::session::lock(&current);
+                    if c.0 == n {
+                        c.1.cancel();
+                    }
+                    continue;
+                }
+                let flag = Cancel::new();
+                *crate::session::lock(&current) = (job["id"].as_u64().unwrap_or(0), flag.clone());
+                if jobs.send((job, flag)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
     let serve = move || {
-        let stdin = std::io::stdin();
         let mut stdout = std::io::stdout();
-        for line in std::io::BufRead::lines(stdin.lock()) {
-            let Ok(line) = line else { break };
-            let Ok(job) = serde_json::from_str::<Value>(&line) else { break };
-            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work_with_tabs(&job)));
+        for (job, flag) in next {
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| flag.within(|| work_with_tabs(&job))));
             let answer = match &out {
+                // (whatever the work gave: it stopped part way, or ended after its answer was
+                // no longer wanted; what it may have kept of its own is let go)
+                _ if flag.is_cancelled() => {
+                    forget_after_cancel();
+                    json!({ "cancelled": true })
+                }
                 Ok(Ok(v)) => json!({ "ok": v }),
                 Ok(Err(e)) => json!({ "error": e }),
                 Err(_) => json!({ "error": "the compiler stopped on this program" }),
@@ -96,6 +128,15 @@ fn warm_main() -> i32 {
         .ok()
         .and_then(|h| h.join().ok())
         .map_or(2, |_| 0)
+}
+
+/// What a job that was cancelled may have kept of its own that the compiler does not keep
+/// (`graph_compiler::book::cancel`): the trees of what is loaded and the program of the
+/// last card, worked out (or not) while it was being stopped. They are only kept to save
+/// work; a compile cancelled is never kept (`compile`).
+fn forget_after_cancel() {
+    crate::values::forget_loaded();
+    crate::inspect::forget_live();
 }
 
 /// What a warm worker keeps let go of, the programs compiled first first, until it holds
@@ -186,6 +227,10 @@ pub(crate) fn compile(src: &str) -> Compiled {
         .files(crate::files())
         .evaluate()
         .map(std::rc::Rc::new);
+    // (a compile cancelled is not the program: `graph_compiler::book::cancel`)
+    if graph_compiler::book::cancel::cancelled_now() {
+        return r;
+    }
     PROGRAMS.with(|p| {
         let mut p = p.borrow_mut();
         while p.order.len() >= PROGRAMS_KEPT {

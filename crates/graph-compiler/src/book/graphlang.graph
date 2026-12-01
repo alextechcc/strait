@@ -1861,15 +1861,17 @@ esc: { of: Str,
 /// ```
 notation: in ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display", "suffix"];
 
-// The data of a struct: its members whose names are not `notation`.
-/// The data of a struct: its `[name, value]` members that are not `notation` (`names`
-/// are their names).
+// The data of a struct: its members whose names are not `notation`, nor the fields said to
+// the compiler (`postlude.properties`: a definition's `build`).
+/// The data of a struct: its `[name, value]` members that are not `notation`, nor its
+/// `build` (how it is made, never what it is), `names` are their names.
 ///
 /// ```
 /// (data: { of: { a: 1, repr: "x" } }).value
+/// (data: { of: { a: 1, build: { memoize: Recomputed } } }).value
 /// ```
 data: { of: {},
-    names: [k for [k, false] in [[k, k is notation] for k: _ in of]],
+    names: [k for [k, false] in [[k, k is notation or k is in postlude.properties] for k: _ in of]],
     value: [[k, w] for (k: in names): w in of],
 };
 
@@ -2592,8 +2594,19 @@ Parallelism: Parallel | Sequential;
 /// values.
 postlude: {
     /// The fields said to the compiler, not to Rust: a definition's `build`, which holds its
-    /// settings, is not one of its outputs.
+    /// settings, is not one of its outputs, nor its data (`data`, `{:?}`).
     properties: ["build"],
+    /// The settings a definition's `build` may say, each in its set. A `build` that is not a
+    /// struct of these does not build (`E-SETTING`), naming the setting.
+    settings: { visible: Bool, rust: Str, memoize: Memoization, parallel: Parallelism },
+    /// Whether `given` is a value of the setting `name`: in its set (`settings`).
+    fits: { name: Str, given: _, value: match name {
+        "visible"  => given is Bool,
+        "rust"     => given is Str,
+        "memoize"  => given is Memoization,
+        "parallel" => given is Parallelism,
+        _          => false,
+    } },
     /// Whether Rust sees the definition: its `visible`, when it says it; nothing is visible
     /// unless it says so.
     visible: {
@@ -2632,21 +2645,51 @@ postlude: {
             lent: Memoized,
         },
     },
+    /// How the answers of a definition worked out for many givens as the program runs are
+    /// kept (`fib: { n, value: … }` asking for its own `value` at `n - 1` and `n - 2`), given
+    /// its settings and `calls`, how many times its work asks for its own answers. Its own
+    /// `memoize`, when it says one, is the choice: `Memoized`, every answer, by its givens;
+    /// `LRU`, the `capacity` most recently used; `Recomputed`, none. Else this pass chooses: a
+    /// work that asks once is a chain that never asks for the same givens twice, so nothing
+    /// is kept; one that asks more may ask for the same givens many times, so the 65 536 most
+    /// recently used are kept.
+    answers: {
+        build: {},
+        calls: Int: >= 0,
+        chosen: match calls {
+            <= 1 => Recomputed,
+            _    => LRU: { capacity: 65536 },
+        },
+        value: match "memoize" is in [k for k: _ in build] {
+            true  => match build.memoize { k: Memoization => k, _ => chosen },
+            false => chosen,
+        },
+    },
     /// How the walks of a struct Rust runs are run, given its settings, for each kind of walk
     /// the Rust generator tells apart: `few`, a walk whose work for each member is a few
-    /// operations (a task costs more than it saves); `more`, one whose work for each member
-    /// walks, makes or recurses. The struct's own `parallel`, when it says one, is the choice
-    /// for `more`; else this pass chooses `Sequential`: it is not told how long a list that
-    /// arrives is, and a program that runs nothing at once needs no threads.
+    /// operations (a task costs more than it saves); `short`, one of a list whose set holds
+    /// fewer than `at_least` members; `more`, one whose work for each member walks, makes or
+    /// recurses (a map, a filter, a test of every member, a sum of whole numbers); `floats`,
+    /// a sum of floats, whose answer depends on the order of its additions. The struct's own
+    /// `parallel`, when it says one, is the choice for `more` and `floats`; else this pass
+    /// chooses `Sequential`: it is not told how long a list that arrives is, and a program
+    /// that runs nothing at once needs no threads. A sum of floats is never put in another
+    /// order unless the struct says so (`W-FLOAT-ORDER` says what that changes). A walk at
+    /// once gives each thread `at_least` members or more: a list that arrives shorter is
+    /// walked on one thread.
     parallel: {
         build: {},
         asked: match "parallel" is in [k for k: _ in build] {
             true  => match build.parallel { p: Parallelism => p, _ => None },
             false => None,
         },
+        at_least: 64,
         value: {
-            few:  Sequential,
-            more: asked ?? Sequential,
+            few:      Sequential,
+            short:    Sequential,
+            more:     asked ?? Sequential,
+            floats:   match asked { p: Parallel => p, _ => Sequential },
+            at_least: ^at_least,
         },
     },
 };

@@ -201,13 +201,14 @@ const SCORES: &str = "Scores: { points: [Int32; _], labels: [f\"{p} points\" for
 #[test]
 fn left_alone_the_parallel_pass_runs_nothing_at_once() {
     use graph_compiler::{Run, Running};
-    let seq = Running { few: Run::Sequential, more: Run::Sequential };
+    let seq = Running { few: Run::Sequential, short: Run::Sequential, more: Run::Sequential, floats: Run::Sequential, at_least: 64 };
     assert_eq!(running(SCORES), seq);
     assert_eq!(running(&format!("{SCORES}Scores.build.parallel: Sequential;\n")), seq);
-    // said: the walks that do more than a few operations a member run at once
+    // said: the walks that do more than a few operations a member run at once, and a sum of
+    // floats too (said by the struct itself)
     assert_eq!(
         running(&format!("{SCORES}Scores.build.parallel: Parallel;\n")),
-        Running { few: Run::Sequential, more: Run::Parallel }
+        Running { more: Run::Parallel, floats: Run::Parallel, ..seq }
     );
     // the code: rayon for the text made a member, one loop for the doubling, and the feature
     // named; nothing of rayon when nothing runs at once
@@ -252,4 +253,122 @@ fn the_parallel_and_sequential_builds_agree_with_the_evaluator() {
             assert_eq!(shown, format!("[{}]", want.join(", ")), "{xs:?}");
         }
     }
+}
+
+#[test]
+fn a_parallel_sum_of_floats_is_warned_about() {
+    let src = "Readings: { xs: [F64; _], total: [x * 2.0f64 for x in xs].sum };\nReadings.build.visible: true;\n";
+    let warned = |src: &str| -> Vec<String> {
+        let src = src.to_string();
+        std::thread::Builder::new()
+            .stack_size(256 << 20)
+            .spawn(move || {
+                let c = graph_compiler::Source::text(&src).lower().expect("it compiles");
+                c.items.warnings.iter().map(|w| w.code.to_string()).collect()
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    };
+    assert!(!warned(src).iter().any(|c| c == "W-FLOAT-ORDER"));
+    assert!(warned(&format!("{src}Readings.build.parallel: Parallel;\n")).iter().any(|c| c == "W-FLOAT-ORDER"));
+    // silenced where it is meant
+    let quiet = format!("{src}Readings.build.parallel: Parallel; // silence: W-FLOAT-ORDER\n");
+    assert!(!warned(&quiet).iter().any(|c| c.starts_with("W-FLOAT") || c == "W-SILENCE-UNUSED"), "{:?}", warned(&quiet));
+}
+
+// ---------------------------------------------------------------- answers kept (question 114)
+
+mod fib_lru {
+    graph::graph! {
+        fib: { n: UInt8, value: UInt64: match n {
+            m: < 2 => m,
+            m      => match (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value {
+                s: UInt64 => s,
+                _         => 0,
+            },
+        } };
+        fib.build.visible: true;
+        fib.build.memoize: LRU: { capacity: 3 };
+    }
+}
+
+mod fib_all {
+    graph::graph! {
+        fib: { n: UInt8, value: UInt64: match n {
+            m: < 2 => m,
+            m      => match (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value {
+                s: UInt64 => s,
+                _         => 0,
+            },
+        } };
+        fib.build.visible: true;
+        fib.build.memoize: Memoized;
+    }
+}
+
+mod fib_none {
+    graph::graph! {
+        fib: { n: UInt8, value: UInt64: match n {
+            m: < 2 => m,
+            m      => match (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value {
+                s: UInt64 => s,
+                _         => 0,
+            },
+        } };
+        fib.build.visible: true;
+        fib.build.memoize: Recomputed;
+    }
+}
+
+/// The program the three are, for the evaluator.
+const FIB: &str = "fib: { n: UInt8, value: UInt64: match n { m: < 2 => m, m => match (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value { s: UInt64 => s, _ => 0 } } };\n";
+
+/// The Fibonacci numbers as the program says them: past `u64` a sum is 0, and later sums add
+/// that 0.
+fn fib_by_loop(n: u8) -> u64 {
+    let mut v: Vec<u64> = vec![0, 1];
+    for k in 2..=n as usize {
+        v.push(v[k - 1].checked_add(v[k - 2]).unwrap_or(0));
+    }
+    v[n as usize]
+}
+
+#[test]
+fn the_three_tables_of_answers_agree_with_the_evaluator() {
+    let (mut lru, mut all, mut none) = (
+        fib_lru::Fib::new(fib_lru::FibInputs { n: 0 }),
+        fib_all::Fib::new(fib_all::FibInputs { n: 0 }),
+        fib_none::Fib::new(fib_none::FibInputs { n: 0 }),
+    );
+    // (`Recomputed` asks again for every answer: only small `n`)
+    for n in [0u8, 1, 2, 3, 10, 20, 24] {
+        none.set_n(n);
+        assert_eq!(none.value(), fib_by_loop(n), "{n}");
+    }
+    // a table of three answers forgets most and works them out again; one of every answer
+    // keeps them: both give the same numbers
+    for n in [0u8, 1, 2, 10, 50, 93, 94, 95, 200, 255, 7, 93] {
+        lru.set_n(n);
+        all.set_n(n);
+        assert_eq!(lru.value(), fib_by_loop(n), "{n}");
+        assert_eq!(all.value(), fib_by_loop(n), "{n}");
+    }
+    // and the evaluator, on a few
+    for n in [0u8, 1, 10, 30, 94] {
+        let src = format!("{FIB}x: (fib: {{ n: {n} }}).value;\n");
+        let p = graph_compiler::Source::text(&src).evaluate().unwrap();
+        assert_eq!(p.show("x").unwrap(), fib_by_loop(n).to_string(), "{n}");
+    }
+}
+
+#[test]
+fn left_alone_a_chain_keeps_nothing_and_more_keeps_a_table() {
+    // `fib` asks twice: a table; `tri` asks once: none
+    let code = expand(&format!("{FIB}fib.build.visible: true;\n"));
+    assert!(code.contains("graph_std :: Lru"), "{code}");
+    assert!(code.contains("65536"), "{code}");
+    let tri = "tri: { n: UInt8, value: UInt16: match n { 0 => 0, m: > 0 => match m + (tri: { n: m - 1 }).value { s: UInt16 => s, _ => 0 } } };\ntri.build.visible: true;\n";
+    let code = expand(tri);
+    assert!(!code.contains("Lru") && !code.contains("HashMap") && !code.contains("TemplateMemo"), "{code}");
 }

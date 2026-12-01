@@ -6206,3 +6206,150 @@ Tests run (after merging `book-implementation-wip`): graph-compiler lib and `sec
 the new agreement cases), graph `all` (`book_examples`, `library`, `event`), graph-codegen
 `targets`, graph-html (all); the slow `parse_graph_coverage` (above) before the merge. Not run:
 the full tiers.
+
+## 2026-11-30 — `build` settings, what was left (branch `build-leftovers`, OPEN_QUESTIONS 114–118)
+
+The designer: take every recommended path. Each part target first where it changes the Rust.
+
+- **The table of answers** (question 114). A definition that asks for its own answers as the
+  program runs (`Term::Call`, a struct that combines with itself) now has a choice of its
+  own, `postlude.answers`, given its settings and `calls` (how many places its work asks):
+  its `memoize` when said (`Memoized`, `LRU: { capacity }`, `Recomputed`), else none for a
+  work that asks once (a chain: nothing is asked twice) and `LRU: { capacity: 65536 }` for one
+  that asks more (65 536 is what the settled form's `TemplateMemo` kept). The lowering asks
+  once per such template (`postlude_answers`, `cx.answers`: the definition, its givens' names,
+  the choice). Target first, `answers.rs` (`fib` with `LRU: { capacity: 1000 }`): a free `fn`
+  named for the definition, its givens named as the definition names them, the table last
+  (`answers: &mut Lru<u8, u64>`), read before the work and added to after; the struct keeps the
+  table in a `RefCell`, lent by a private method of the same name so a getter that asks twice
+  never holds two borrows; the struct's own output, when it is the template's work on its
+  inputs (`same_work`), is the `fn`'s answer (no cell: the table keeps it). `Memoized` is the
+  same with `HashMap`, `Recomputed` the bare `fn` (a `const fn` where it can be). The work is
+  one expression where that asks for each answer once (`answer_expr`), else the template's
+  steps as before.
+  - Choices taken: such a struct is now written demand-driven (`lazy.rs`), not settled, where
+    every template it reaches can be written so (`answerable`: it asks for no other's
+    answers, reads nothing from around it, its givens are numbers or Bools); others stay
+    settled with `TemplateMemo`. A definition that asks for its own answer with the same
+    givens then runs until Rust's stack ends instead of trapping (as one that asks for ever
+    more did already): the book's "seeing that a struct that combines with itself ends". The
+    `tri` test (book_lists_rust) reads `value()` instead of `settle()`.
+  - Found on the way and fixed (the Rust it changes is what rule 8 asks): a set whose ends are
+    exactly `UInt32`'s or `UInt64`'s is that type (`sized_exactly` knew 8 and 16 bits only, so
+    `value: UInt64: match …` was an `i128`); `checked_op` takes `x <= MAX` alone for a sum or
+    product of two unsigned numbers, an operand kept wider whose set fits, and a read of the
+    sum at a wider type (`fib`'s `checked_add`).
+  - graph-std's `Lru<K, V>` (no new dependency): a map from key to slot and the slots linked
+    from newest to oldest, each read, add and forget a few steps; tested against a list kept in
+    order of use.
+- **The evaluator's whole numbers in Rust's `i128`** (question 118, CLAUDE.md's exception).
+  `+ - * %` of two whole numbers that fit `i64` (every sized set's values) are worked out in
+  `i128`, which holds each answer exactly (`ops.rs`, `arith_vals`). `sized_ints` (graph-
+  compiler lib) checks, for `Int8` … `UInt64`, that `a op b` narrowed to the set, as the
+  prelude writes it, is Rust's `checked_op` of the primitive (`None` past the set; `%` as
+  `wrapping_rem`, whose `MIN % -1` is the language's 0), plus the order and `Bool`'s `and`,
+  `or`, `not`, `==` against Rust's `bool`. `Bool` was already one tag of two compared by
+  identity: nothing to change. Measured in release (`textbench`, best of three, this
+  machine, the same build with the `i128` path switched off for the comparison): a program of
+  `[k * k % 1000 for k in 0..20000].sum`, `[(a * 37 + b * 11) % 97 for a in 0..120, b in
+  0..120].sum` and the Collatz steps of 1 to 399 (`Int64` givens), evaluated whole: 161 ms
+  with every number a `BigRational`, 90 ms with the `i128` path (1.8 times as fast); the
+  answers the same.
+- **`parallel`, further** (question 116). `postlude.parallel` gives `few`, `short` (a list
+  whose set keeps it under `at_least`), `more`, `floats` (a sum of floats: at once only where
+  the struct says `Parallel`) and `at_least` (64). The generator: `with_min_len(at_least)` on
+  every walk at once (a list that arrives shorter is walked on the asking thread, rayon wakes
+  no other), filters (`filter`, kept in order) and tests of every member (`all`) at once; and
+  a chain of walks written as one iterator (`walk_iter`: a filter then a map, a map then a sum,
+  `xs.par_iter()…map(…).sum()`) runs whole on rayon's threads when one of its walks is at once
+  (`chain_at_once`), what its bodies read bound before the walk (`par_walk`). `W-FLOAT-ORDER`
+  (the lowering, `float_sum_of_walk`) where a struct that says `Parallel` sums floats a walk
+  makes; silenced on its line as any warning (`silence::with_late` takes back the
+  `W-SILENCE-UNUSED` the evaluator's pass gave before it was found). Target `parallel.rs`
+  first (`shouted`, `digits`, `with_min_len(64)`); its ceiling in `targets_compare` is 1.45
+  (127 lines against 90: prettyplease lays each rayon chain one call a line). Not built: `rayon::join` for independent
+  fields (TODO.md says why), a program's own `at_least`.
+- **`data` and `{:?}` leave out `build`** (question 115): the prelude's `data` reads
+  `postlude.properties` beside `notation`; the view's and the card's `data_fields` too. **A
+  `build` that is not a struct of known settings** is `E-SETTING`, checked against
+  `postlude.settings` (`{ visible: Bool, rust: Str, memoize: Memoization, parallel:
+  Parallelism }`, written in the postlude): a `build` that is not a struct, a setting it does
+  not name (with the nearest, `did you mean`), a value outside its set.
+- **The tools' settings read from the text as the compiler reads them**: `settings_text`
+  (settings.rs) follows a `build` written in braces to every name whose value has it (one
+  that narrows such a name, `B: A: { … }`, or copies it, `{ ..A }`), a path being about its
+  name only; `visible_in_text` and `rust_in_text` are it. Tested against the compiler's own
+  list (`the_tools_read_what_rust_sees_as_the_compiler_does`).
+
+Tests: graph-std `lru`; graph-codegen `targets` (`answers`, `parallel`); cargo-graph
+`targets_compare` (`answers_against_its_target`, `parallel_against_its_target`); graph-compiler
+`sections/tuning` (`a_build_is_not_data`, `a_build_that_is_not_settings_does_not_build`,
+`the_tools_read_what_rust_sees_as_the_compiler_does`), lib `sized_ints`; graph `optimizer`
+(`the_three_tables_of_answers_agree_with_the_evaluator`,
+`left_alone_a_chain_keeps_nothing_and_more_keeps_a_table`,
+`a_parallel_sum_of_floats_is_warned_about`, the pass's choices), `book_lists_rust` (`tri`).
+
+## 2026-11-30 — Cancelling a round (branch `cancel-round`; ROADMAP §6, DESIGN_TYPES §8 decided F)
+
+**What it is.** A newer event or edit stops the work still running for an older one, which
+is answered "content modified" (salsa's answer, the language server protocol's
+`ContentModified`). DESIGN_TYPES §8 records the choices; in short:
+
+- **The flag** (`graph_compiler::book::cancel`): `Cancel` is an atomic shared between the
+  host and the work, the thread's flag while the work is done `within` it. `Ev::spend`, the
+  budget's step counter, looks at it once a step; once set, every step is `E-CANCELLED`, as
+  every step after a spent budget is `E-TOO-BIG`. `Cancel::after_steps(n)` sets itself after
+  `n` steps (the tests).
+- **Nothing kept after it** (`Ev::keeps`): a field's memo (value or error), a name's value,
+  a member of a list worked out a member at a time, a struct's strict state, a walk, a list
+  fit, a pattern memo, the clean-files check. Without it the first cut kept `E-CANCELLED` as
+  a field's answer and every later request met it (both cut tests fail with the stores
+  ungated).
+- **The event runtime puts itself back** (`App::cancellable`, `vol_put_back`): with a flag
+  there, `handle`/`handle_into`/`reply`/`show`… copy the runtime's state and the kept
+  program's names' values, inputs, ids and topics first, and put them back on a cancel; the
+  program goes on in a round of its own. Not putting the program back fails the cut test at
+  once (a counter at 9 for 1); compiling the run again from the log cannot replace it (the
+  kept program let go of the events its inputs hold).
+- **The web REPL** (`graph-web/src/cancel.rs`): requests of a lane (run, tree, card,
+  definition, outline, flow) take a number before they wait for the session's lock; a newer
+  one of the lane, or any run, makes the older ones worthless: answered 409 `{"cancelled":
+  true}` at once when they get the lock, their job stopped while it runs (the warm worker
+  reads `{"cancel": id}` on a thread of its own and sets the job's flag; a worker of one job
+  is killed), their answer replaced when their job ended meanwhile. The worker keeps no
+  compile, expansion, tree or card program of a cancelled job. The page asks a run at once
+  on each edit (it waited for the run on its way before) and ignores `cancelled` answers.
+  `Limits::cancel: false` gives the old behaviour.
+
+**Tests.** `sections` `events::a_cancelled_round_leaves_the_kept_program_as_it_was`: six
+programs of the events chapter (counter, doors, file viewer, todos, alarm, router), each
+step first handed in within flags that cut it after 0, 3, 6, … steps of work (`n + n/16 +
+3`, until one lets it end; rounds here take 200 to 3,500 steps), each cut checked to leave
+the run as it was (and, in a second pass, the values read between cuts as they were before
+the step), then the step handed in whole compared with a run never cut: what it sends, the
+run, the values read. `events::a_cancelled_request_keeps_nothing_it_found_after`: a plain
+program's questions (a struct's fields, a `Recurrence`'s `history`) cut at many steps, then
+asked whole. graph-web `cancel::a_newer_run_cancels_the_one_still_running` (a 3 s run, a
+quick one asked while it runs: the slow one 409, the quick one answered in under half the
+slow one's time, the session holding the newer cells),
+`cancel::only_the_newest_of_three_quick_runs_is_worked_out`,
+`cancel::a_cancelled_compile_is_not_kept` (`/api/tree` cancelled while it compiles, then
+asked again and again from the worker's kept program: the tree a session never cancelled
+gets), `cancel::with_cancelling_off_each_run_is_answered`.
+
+**Measured** (`cancel::slow::typing_in_a_notebook_answers_the_last_keystroke_sooner`, the dev
+build, its compiler at opt-level 2, the machine busy with another agent's test tiers):
+typing `total: [1, 2, 3].sum * 10;` (26 keystrokes, 120 ms apart) into a new cell of an
+example notebook, a run asked at each keystroke; the time from the last keystroke to its
+answer:
+
+| notebook (a run whole) | each run in turn (cancelling off) | the page before (one run on its way, the newest asked when it is back) | cancelling on |
+|---|---|---|---|
+| `todomvc` (1.9 s) | 107.2 s (26 runs worked out) | 2.4 s (2 runs) | 1.85 s (1 run, 25 content modified) |
+| `page` (0.25 s) | 10.5 s | 0.21 s (8 runs) | 0.19 s (1 run) |
+
+Against a run per keystroke worked out in turn (what the server did with requests sent at
+once) the newest answer comes a run's time after the last keystroke instead of every run's.
+Against the page as it was (it never sent more than one run, so it never queued them) the
+gain is the part of the run on its way that was waited for: up to a run's time (here 0.5 s of
+2.4 s); a run is still a whole compile (TODO.md, "Cancelling a round: what is left").

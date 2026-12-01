@@ -807,6 +807,108 @@ mod floats {
 }
 }
 
+/// The sized whole numbers agree with Rust's primitives (CLAUDE.md, "the Rust primitives";
+/// OPEN_QUESTIONS 118): `Int32: a op b` as the prelude writes it (an exact answer, then
+/// `Within`'s test) is what Rust's `i32::checked_op` gives, `None` where the answer leaves
+/// the set; and so for every sized set whose `build.rust` names a primitive, and for `Bool`'s
+/// `and`, `or` and `not` against Rust's `bool`. The evaluator works such numbers out with
+/// Rust's `i128` (`ops.rs`, `arith_vals`), and the generated Rust with the primitive itself;
+/// both rest on this.
+mod sized_ints {
+    use super::*;
+
+    /// Each `[name, expression, what Rust gives]`, in programs of a few dozen statements.
+    fn disagreements(items: &[(String, String, String)]) -> Vec<String> {
+        let mut wrong = Vec::new();
+        for chunk in items.chunks(60) {
+            let src: String = chunk.iter().map(|(n, e, _)| format!("{n}: {e};\n")).collect();
+            let p = program(&src);
+            for (name, e, w) in chunk {
+                let got = show(&p, name);
+                if &got != w {
+                    wrong.push(format!("{name}: {e} is {got}, Rust gives {w}"));
+                }
+            }
+        }
+        wrong
+    }
+
+    /// The values tried of a set from `lo` to `hi`: its ends and those next to them, 0, ±1,
+    /// ±2 and a few between.
+    fn samples(lo: i128, hi: i128) -> Vec<i128> {
+        let mut xs = vec![lo, lo + 1, -2, -1, 0, 1, 2, 7, hi - 1, hi, hi / 3, lo / 5];
+        xs.retain(|x| lo <= *x && *x <= hi);
+        xs.sort();
+        xs.dedup();
+        xs
+    }
+
+    /// `a op b` narrowed to the set `name`: its value, or `"none"` where it leaves the set.
+    fn items(name: &str, lo: i128, hi: i128) -> Vec<(String, String, String)> {
+        let xs = samples(lo, hi);
+        let mut out = Vec::new();
+        for (i, &a) in xs.iter().enumerate() {
+            for (j, &b) in xs.iter().enumerate() {
+                for (k, op) in ["+", "-", "*", "%"].iter().enumerate() {
+                    // (`%` by 0 has no answer in either; Rust's `checked_rem` says `None` for
+                    // `MIN % -1`, whose remainder, 0, is in the set: the language's, and
+                    // `wrapping_rem`'s)
+                    let want = match *op {
+                        "+" => a.checked_add(b),
+                        "-" => a.checked_sub(b),
+                        // (past `i128` is past every set here too)
+                        "*" => a.checked_mul(b),
+                        _ if b == 0 => continue,
+                        _ => Some(a % b),
+                    }
+                    .filter(|v| lo <= *v && *v <= hi);
+                    let want = match want {
+                        Some(v) => v.to_string(),
+                        None => "\"none\"".to_string(),
+                    };
+                    out.push((
+                        format!("{}_{i}_{j}_{k}", name.to_lowercase()),
+                        format!("match ({a}) {op} ({b}) {{ v: {name} => v, _ => \"none\" }}"),
+                        want,
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_sized_sets_agree_with_rusts_checked_operations() {
+        // (the answer in `i128` filtered by the set's ends is what Rust's `checked_op` of the
+        // primitive gives: checked here for each)
+        assert_eq!(i32::MAX.checked_add(1), None);
+        assert_eq!(i8::MIN.checked_mul(-1), None);
+        assert_eq!(u8::MIN.checked_sub(1), None);
+        let mut all = Vec::new();
+        for (name, lo, hi) in [
+            ("Int8", i8::MIN as i128, i8::MAX as i128),
+            ("Int16", i16::MIN as i128, i16::MAX as i128),
+            ("Int32", i32::MIN as i128, i32::MAX as i128),
+            ("Int64", i64::MIN as i128, i64::MAX as i128),
+            ("UInt8", 0, u8::MAX as i128),
+            ("UInt16", 0, u16::MAX as i128),
+            ("UInt32", 0, u32::MAX as i128),
+            ("UInt64", 0, u64::MAX as i128),
+        ] {
+            all.extend(items(name, lo, hi));
+        }
+        // and the order, and `Bool`'s operators against Rust's `bool`
+        for (i, (a, b)) in [(i32::MIN, -1), (-1, -1), (0, 5), (i32::MAX, i32::MIN)].into_iter().enumerate() {
+            all.push((format!("o{i}"), format!("[({a}) < ({b}), ({a}) <= ({b}), ({a}) == ({b})]"), format!("[{}, {}, {}]", a < b, a <= b, a == b)));
+        }
+        for (i, (a, b)) in [(false, false), (false, true), (true, false), (true, true)].into_iter().enumerate() {
+            all.push((format!("b{i}"), format!("[{a} and {b}, {a} or {b}, not {a}, {a} == {b}]"), format!("[{}, {}, {}, {}]", a && b, a || b, !a, a == b)));
+        }
+        let wrong = disagreements(&all);
+        assert!(wrong.is_empty(), "{} of {} disagree:\n{}", wrong.len(), all.len(), wrong.join("\n"));
+    }
+}
+
 /// The prelude's sets of numbers (`Within`, `Congruent`) and the compiler's canonical form of
 /// sets of numbers (`numset.rs`) agree: what a type's own `both` and `either` give, worked out
 /// from what the prelude writes, holds exactly the numbers the canonical form's `meet` and

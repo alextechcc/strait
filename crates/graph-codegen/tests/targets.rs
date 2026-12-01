@@ -57,6 +57,9 @@ mod price;
 
 #[path = "targets/parallel.rs"]
 mod parallel;
+
+#[path = "targets/answers.rs"]
+mod answers;
 #[path = "targets/members.rs"]
 mod members;
 

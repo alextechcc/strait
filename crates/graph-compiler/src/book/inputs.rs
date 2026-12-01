@@ -49,7 +49,7 @@ pub enum InputId {
 pub type Past = (usize, Option<usize>, Rc<Vec<(String, V)>>);
 
 /// What the runtime gives a program running on events.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Inputs {
     /// The statements that are definitions (other statements narrow them): an id made under
     /// one is a kind's, and a struct holding it is no thing.
