@@ -204,9 +204,65 @@ impl Ev {
             if let Some(v) = self.concat_residual(&vs, span)? {
                 return Ok(v);
             }
-            return self.eval(walk, env);
+            return self.concat_walk(vs, walk, env);
         }
         self.seq(vs, span)
+    }
+
+    /// The walk `[a, ..xs, b, ..ys]` is short for (`[m for part in [[a], xs, [b], ys], m in
+    /// part]`), given the parts already worked out (`vs`, in order): its list of parts is
+    /// those values (runs of single members as one list each, as the walk writes them), not
+    /// the parts worked out a second time. (Worked out again, each part that holds a spread
+    /// itself was worked out twice, and so on down: twice as much work for each level.)
+    fn concat_walk(&mut self, vs: Vec<SeqPart>, walk: &ast::Expr, env: &Env) -> R<V> {
+        let ast::ExprKind::ListFor(f) = &walk.kind else {
+            return self.eval(walk, env);
+        };
+        if f.clauses.len() != 2 || super::eval::tune_off("concat") {
+            return self.eval(walk, env);
+        }
+        // the walk with its list of parts read from a name the program cannot write, kept
+        // once for each `[…]` of the source (its place is the walk's own)
+        const PARTS: &str = "\u{b7}parts";
+        let at = walk.span.byte_range();
+        let key = (walk as *const ast::Expr as usize, at.start, at.end);
+        let reads = match self.concat_walks.get(&key) {
+            Some(e) => e.clone(),
+            None => {
+                let mut f2 = f.clone();
+                f2.clauses[0].list = ast::Expr {
+                    kind: ast::ExprKind::Name(ast::Name { name: PARTS.to_string(), span: f2.clauses[0].list.span }),
+                    span: f2.clauses[0].list.span,
+                };
+                let e = Rc::new(ast::Expr { kind: ast::ExprKind::ListFor(f2), span: walk.span });
+                self.concat_walks.insert(key, e.clone());
+                e
+            }
+        };
+        let mut lists = Vec::new();
+        let mut run = Vec::new();
+        for p in vs {
+            match p {
+                SeqPart::One(v) => run.push(v),
+                SeqPart::Many(v) => {
+                    if !run.is_empty() {
+                        let l = self.make_list(std::mem::take(&mut run), None);
+                        lists.push(l);
+                    }
+                    lists.push(v);
+                }
+                SeqPart::Rep { .. } => return self.eval(walk, env),
+            }
+        }
+        if !run.is_empty() {
+            let l = self.make_list(run, None);
+            lists.push(l);
+        }
+        let parts = self.make_list(lists, None);
+        let mut names = super::val::Locals::default();
+        names.insert(PARTS.to_string(), parts);
+        let env2 = push(env, Frame::Local(names));
+        self.eval(&reads, &env2)
     }
 
     /// `[a, ..xs, b]` where some part is a list not known when compiling: the vectors of the

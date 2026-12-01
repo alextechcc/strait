@@ -319,6 +319,7 @@ impl Ev {
             self.busy_hits.clear();
         }
         if outer {
+            super::eval::profile_struct("OUTER-FORGOT", sv);
             sv.memo.borrow_mut().retain(|k, _| k.trim_start_matches(['\u{1}', '\u{2}', '\u{3}', '\u{4}']) != f);
             return None;
         }

@@ -168,6 +168,9 @@ pub struct Ev {
     /// The name being read is the left of `:` with braces on its right (`eval_inner`): a
     /// struct of a definition is given as it is (`lookup_held`).
     pub raw_top: bool,
+    /// The walk each `[…, ..xs, …]` of the source is short for, reading its list of parts
+    /// from a name (`listsets.rs`, `concat_walk`), by the walk's address and place.
+    pub concat_walks: HashMap<(usize, usize, usize), Rc<ast::Expr>>,
     /// The scopes of braces of the structs whose fields were worked out last (`braces_scope`),
     /// and which of them is replaced next.
     pub braces_scopes: Vec<Env>,
@@ -926,6 +929,7 @@ impl Ev {
             disjoint_memo: HashMap::default(),
             assume_hits: 0,
             raw_top: false,
+            concat_walks: HashMap::default(),
             braces_scopes: Vec::new(),
             braces_next: 0,
             open_memo: HashMap::default(),
@@ -4373,6 +4377,12 @@ impl Ev {
         // out (which it then found empty) is not kept: it is worked out again once that field
         // has its value (`strict.rs`, `outer_field`)
         let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
+        if provisional {
+            profile_struct("PROVISIONAL", sv);
+        }
+        if !Rc::ptr_eq(&key, &fr) {
+            profile_struct(if self.declare > 0 { "KEY-DECLARE" } else if self.mode_tests != tests_before { "KEY-MODE" } else { "KEY-RUST" }, sv);
+        }
         {
             let mut memo = sv.memo.borrow_mut();
             memo.remove(&*mk);
@@ -4493,9 +4503,6 @@ impl Ev {
             });
             let copy = if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. })) { "copy " } else { "" };
             FIELD_PROFILE.with(|m| *m.borrow_mut().entry(format!("{copy}{}:{f}", lit.unwrap_or(0))).or_insert(0) += 1);
-            // TEMP TRACE
-            thread_local!(static TR: (Option<usize>, std::cell::Cell<usize>) = (std::env::var("TRACE_LINE").ok().and_then(|v| v.parse().ok()), std::cell::Cell::new(0)));
-            TR.with(|(l, n)| if *l == lit && n.get() % 50000 == 7 { eprintln!("TRACE {f}\n{}", std::backtrace::Backtrace::force_capture()); n.set(n.get()+1) } else if *l == lit { n.set(n.get()+1) });
         }
         // what a thing that handles events hears at this step (`inputs.rs`): the set its
         // statements say is worked out only where it is asked for (`hearing`)
