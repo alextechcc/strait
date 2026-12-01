@@ -873,17 +873,6 @@ Left:
   `text` inside `(join: { … })` being `join`'s own; they are `E-NEVER` now, naming the name,
   and the printer's `replace`s in fields of their own were the right form. DESIGN_TYPES §7.)
 
-## Found on branch `eval-gaps-2` (2026-12-01)
-
-- **Failing on `book-implementation-wip` itself** (cdb2684c, before this branch's changes; seen
-  with the targeted tests): `s10_library_edge_cases::a_set_first_met_inside_a_walk_leaves_the_walk_known`
-  and `library_tests::is_unique_compares_with_eq` (`[P: { a: 1, b: 2 }, P: { a: 2, b: 1 },
-  P: { a: 1, b: 2 }].is_unique` with `P: EqualByFields: { … }` is `E-MANY-VALUES`, "worked out
-  from a field nobody narrows"; alone in a file, the same list among other names gives
-  `false`), and `events::answers_come_before_answers_to_answers` (`App::new` refuses with
-  `E-NOT-LIST` at the postlude's `[k for k: _ in main]`, `switch.said`). Both look like the
-  `optimizer-passes` merge (the postlude reading `main`).
-
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 
 Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's `str`
@@ -983,3 +972,9 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   for every value, is refused (OPEN_QUESTIONS 129, decided (b)). `[].sum` is `0`, `Empty`'s
   (OPEN_QUESTIONS 42, decided (a)), while compiling as in the Rust made; agreement test
   `library::the_sum_of_a_list_that_may_be_empty_agrees`.)
+- **Lists still told by their field names.** `for` now tells a list from a struct by what
+  made it: the library's `Empty` or `Cons` (`Ev::struct_is_list`, branch `passes-fix`). Other
+  places still take a struct with a field called `len` or `first` for a list: `listsets.rs`
+  (`has("len")`), `named.rs`, `opfields.rs` (`comparison_v`), `library.rs` (`first` and
+  `rest`), `forc.rs`'s `walk_set` and `maybe_lists`. That is a rule that depends on how a name
+  is spelt. Move them to the same test.

@@ -2916,8 +2916,8 @@ postlude: {
         fields: [PastField; _],
         value: {
             fields: [
-                ..[f.name for f: { copies: false, written: false, alone: false, read: true } in fields],
-                ..[f.name for f: { copies: false, written: false, alone: false, read: false, reads_copies: true } in fields],
+                ..[f.name for f: { copies: false, written: false, alone: false, read: true } in ^fields],
+                ..[f.name for f: { copies: false, written: false, alone: false, read: false, reads_copies: true } in ^fields],
             ],
             steps: 2,
         },

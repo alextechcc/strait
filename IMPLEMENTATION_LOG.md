@@ -6937,10 +6937,36 @@ entered makes a `ToolContext` whose definition's statements are worked out again
 
 **Not reached:** the lexer (task 4).
 
-**Found:** on `book-implementation-wip` itself (cdb2684c), `is_unique` of three `EqualByFields`
-literals (two equal) and `events::answers_come_before_answers_to_answers` fail (TODO, "Found
-on branch `eval-gaps-2`").
+Tests run (after merging `book-implementation-wip` at b71ffec8, which fixed the three tests
+the `optimizer-passes` merge had broken): graph-compiler lib and `sections`, graph `all`
+filtered to `book_examples`, `library`, `event`, cargo-graph `tree_sitter`. Not run: the full
+tiers.
 
-Tests run: graph-compiler lib and `sections` (all pass but the three above, which fail on the
-base too), graph `all` filtered to `book_examples`, `library`, `event` (175 pass), cargo-graph
-`tree_sitter`. Not run: the full tiers.
+## 2026-12-01 — Three tests broken by merging `optimizer-passes` with `eval-cost-3` (branch `passes-fix`)
+
+Two bugs came in with `optimizer-passes`. Neither branch's own tests reached them. They showed
+once `eval-cost-3` changed when the evaluator first needs the postlude as a whole struct:
+reading any field of a struct asks that every field of it has a value (`strict.rs`).
+
+- **`postlude.past` read itself.** Inside `value`'s braces, `fields` is `value`'s own field.
+  So `[f.name for f: … in fields]` walked the list being made, and the pass always kept nothing
+  (`{ fields: [], steps: 2 }`, whatever facts it was given). That read of a field being worked
+  out counts against any walk around it (`busy_seen`). When the postlude was first needed
+  inside `is_unique`'s filter (through `data`, which reads `postlude.properties`), the filter
+  waited, and `[P: …, P: …, P: …].is_unique` stayed a set (`E-MANY-VALUES`). Now the passes
+  read `^fields`, the facts given. The runtime now keeps the fields the pass names.
+- **A struct with a field called `first` or `len` was taken for a list** (`forc.rs`:
+  `walk_kind`, `walk_order`, `struct_walk`). The passes walk `main` (`[k for k: _ in main]`).
+  So in a program that names its own `first`, every read of a postlude field gave `E-NOT-LIST`
+  (the events test `answers_come_before_answers_to_answers` names one). This was already
+  true at `optimizer-passes`' tip, for `postlude.properties` and so for `==` by fields. It
+  was a rule that depends on how a name is spelt. Now a struct is a list when it is made with
+  the library's `Empty` or `Cons` (`Ev::struct_is_list`, by their literals, as
+  `auto.rs` reads them). Other uses of `has("len")` / `has("first")` remain (`listsets.rs`,
+  `named.rs`, `opfields.rs`, `library.rs`, `walk_set`, `maybe_lists`). This change did not
+  need them, so they are left as they were (TODO).
+
+Tests: the three failing tests; new `s07_for::a_struct_with_fields_called_first_and_len_is_walked_as_its_fields`
+and `s10_library_edge_cases::the_past_pass_keeps_what_its_facts_name`; graph-compiler lib and
+`sections` (61 and 799 passed); graph `optimizer` and `event` (98 passed). Not run: the full
+tiers.

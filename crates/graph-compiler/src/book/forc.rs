@@ -506,7 +506,7 @@ impl Ev {
     /// `for x in xs`: the two are told apart where they are written (section 7).
     pub(crate) fn walk_kind(&mut self, src: &V, clause: &ast::Clause) -> R<()> {
         let is_struct = match src {
-            V::Struct(sv) => !sv.has("len") && !sv.has("first"),
+            V::Struct(sv) => !self.struct_is_list(sv)?,
             V::Map(_) => true,
             // a value that arrives: a struct or a map when it is not a list
             V::Res(_, set) => self.res_member_set(set).is_none(),
@@ -526,6 +526,26 @@ impl Ev {
         Ok(())
     }
 
+    /// Whether a struct value is a list: made with the library's `Empty` or `Cons` (`List:
+    /// Empty | Cons`), what a list is. What its fields are called says nothing: a program
+    /// may name its own `first` or `len`, and `main`, the struct of its names, is then still
+    /// walked as its fields (`[k for k: _ in main]`, the postlude's passes).
+    pub(crate) fn struct_is_list(&mut self, sv: &StructV) -> R<bool> {
+        let mut list_keys = Vec::new();
+        for name in ["Empty", "Cons"] {
+            let Some(i) = self.lib_by_name.get(name).copied() else { continue };
+            // (one being worked out has made no value yet: asking would count as reading a
+            // name being worked out, and leave a walk around it waiting)
+            if matches!(*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
+                continue;
+            }
+            if let V::Struct(s) = self.name_value(i)? {
+                list_keys.extend(s.lit_keys());
+            }
+        }
+        Ok(sv.lit_keys().iter().any(|k| list_keys.contains(k)))
+    }
+
     /// The pattern an `in` part walks with: `k: v` over a struct is its fields' `[k, v]`;
     /// over anything else the member `k` narrowed by `v` (`walk_kind` says which).
     pub(crate) fn clause_pattern<'a>(&self, clause: &'a ast::Clause) -> &'a ast::Pattern {
@@ -540,7 +560,7 @@ impl Ev {
         match &src {
             // a struct is walked as its members, each a `[name, value]` pair, names in order
             // (numbers first, then the others alphabetically): what is walked of a record
-            V::Struct(sv) if !sv.has("len") && !sv.has("first") => {
+            V::Struct(sv) if !self.struct_is_list(sv)? => {
                 let sv = sv.clone();
                 self.fields_of(&sv, span)
             }
@@ -780,7 +800,7 @@ impl Ev {
             return Ok(None);
         };
         self.note_read_all(src);
-        if sv.has("len") || sv.has("first") {
+        if self.struct_is_list(sv)? {
             return Ok(None);
         }
         let Some((_, value)) = clause.field_patterns() else {

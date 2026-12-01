@@ -391,3 +391,16 @@ fn a_set_first_met_inside_a_walk_leaves_the_walk_known() {
     shows(&format!("P: EqualByFields: {{ a: Int: Within: {{ lo: -5, hi: 5 }}, b: Int8 }};\nr: {list}.is_unique;"), "r", "false");
     shows("P: EqualByFields: { a: UInt8 };\nr: [m.a for m: == (P: { a: 1 }) in [P: { a: 1 }, P: { a: 2 }]];", "r", "[1]");
 }
+
+// `postlude.past` keeps the fields its facts name: inside `value`'s braces `fields` is
+// `value`'s own, so the facts given are `^fields` (read as `fields`, the list read itself: it
+// kept nothing, and a walk that first met the postlude waited on it, leaving `is_unique` of
+// structs compared by their fields a set)
+#[test]
+fn the_past_pass_keeps_what_its_facts_name() {
+    let f = |name: &str, copies: bool, read: bool, reads_copies: bool| {
+        format!("{{ name: \"{name}\", copies: {copies}, written: false, read: {read}, alone: false, reads_copies: {reads_copies} }}")
+    };
+    let facts = [f("x", false, true, false), f("y", false, false, true), f("z", true, true, false)].join(", ");
+    shows(&format!("r: (postlude.past: {{ fields: [{facts}] }}).value;"), "r", "{ fields: [\"x\", \"y\"], steps: 2 }");
+}
