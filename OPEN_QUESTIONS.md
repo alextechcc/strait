@@ -6971,7 +6971,7 @@ So nobody writes `None |` any more (it replaces the `receive: None | …` decisi
 and question 126's reading: the library's `event` is `None | receives`, which narrowing never
 has to widen). Not built.
 
-## 128. How do the evaluator and the generator know the definitions the runtime acts on? (raised 2026-12-01 on branch `gen-identity`)
+## 128. How do the evaluator and the generator know the definitions the runtime acts on? (raised 2026-12-01 on branch `gen-identity`; decided the same day as recommended: (b))
 
 **What it is.** The runtime does what no text can: it steps each `EventHandler`, makes a
 `Changed` when a watched value changes, gives a `Recurrence` its history, sends to an `Entity`
@@ -7019,3 +7019,9 @@ the compiler knows. Kotlin and Swift know their compiler-known types by fully qu
 into the library's text, reads it as settings are already read, and lets a test rename every
 library definition. Not built: it changes the evaluator (where another branch is working on its
 cost) as much as the generator.
+
+**Decided (b)** (coordinator, under the designer's "take every recommended path", 2026-12-01):
+a mark on the definition, `X.build.runtime: …`, read as the other settings are; the compiler
+finds a runtime definition by its mark, never by its name. To build after the identity and
+events decisions (the protocol fields are being renamed there), touching the evaluator and the
+generator together.
