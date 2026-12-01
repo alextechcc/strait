@@ -211,6 +211,22 @@ impl Ev {
     fn arith_vals(&mut self, op: ast::BinOp, x: &Value, y: &Value) -> V {
         use ast::BinOp::*;
         match (x, y) {
+            // two whole numbers that fit Rust's `i64` (every sized set's values, whose
+            // `build.rust` is a Rust integer): worked out with Rust's `i128`, which holds any
+            // sum, difference, product and remainder of two exactly (CLAUDE.md, "the Rust
+            // primitives"; `sized_ints` checks the sized sets against Rust's)
+            (Value::Num(a), Value::Num(b)) if matches!(op, Add | Sub | Mul | Rem) && small_whole(a).is_some() && small_whole(b).is_some() => {
+                let (p, q) = (small_whole(a).unwrap() as i128, small_whole(b).unwrap() as i128);
+                let r = match op {
+                    Add => p + q,
+                    Sub => p - q,
+                    Mul => p * q,
+                    // (toward zero, as Rust's `%`: the sign of the dividend)
+                    _ if q == 0 => return V::Never,
+                    _ => p % q,
+                };
+                self.num(Rat::from_integer(r.into()))
+            }
             (Value::Num(a), Value::Num(b)) => match op {
                 Add => self.num(a + b),
                 Sub => self.num(a - b),
@@ -921,5 +937,15 @@ impl Ev {
             }
             _ => self.no_scalar_field(name, span),
         }
+    }
+}
+
+/// A whole number that fits Rust's `i64`, as one.
+fn small_whole(r: &Rat) -> Option<i64> {
+    use num_traits::ToPrimitive;
+    if r.is_integer() {
+        r.numer().to_i64()
+    } else {
+        None
     }
 }
