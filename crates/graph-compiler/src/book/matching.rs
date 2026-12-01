@@ -1127,9 +1127,9 @@ impl Ev {
         self.arm_scopes -= 1;
         for (sv, name) in self.arm_memo.drain(start..).collect::<Vec<_>>() {
             if let Some(sv) = sv.upgrade() {
-                let done = matches!(sv.memo.borrow().get(&name), Some(Slot::Done(_)));
+                let done = matches!(sv.memo.borrow().get(name.as_str()), Some(Slot::Done(_)));
                 if done {
-                    sv.memo.borrow_mut().remove(&name);
+                    sv.memo.borrow_mut().remove(name.as_str());
                 }
             }
         }
@@ -1560,7 +1560,7 @@ impl Ev {
                     if !sv.has(n) || skip.contains(n) {
                         return true;
                     }
-                    match sv.memo.borrow().get(n) {
+                    match sv.memo.borrow().get(n.as_str()) {
                         Some(Slot::Done(_)) => return true,
                         Some(_) => return false,
                         None => {}

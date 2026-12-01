@@ -48,13 +48,18 @@ mod prof {
         if !ON.load(Ordering::Relaxed) || IN.with(|i| i.get()) {
             return;
         }
-        if N.fetch_add(1, Ordering::Relaxed) % EVERY.load(Ordering::Relaxed) != 0 {
+        // (one byte in `EVERY`, so a large block is as likely to be followed as many small
+        // ones: each followed block stands for `EVERY` bytes)
+        let every = EVERY.load(Ordering::Relaxed);
+        let before = N.fetch_add(size, Ordering::Relaxed);
+        let samples = (before + size) / every - before / every;
+        if samples == 0 {
             return;
         }
         IN.with(|i| i.set(true));
         let bt = std::backtrace::Backtrace::force_capture();
         if let Ok(mut m) = LIVE.lock() {
-            m.get_or_insert_with(HashMap::new).insert(p as usize, (size, bt));
+            m.get_or_insert_with(HashMap::new).insert(p as usize, (samples, bt));
         }
         IN.with(|i| i.set(false));
     }
@@ -131,6 +136,7 @@ mod prof {
         let mut by: HashMap<String, usize> = HashMap::new();
         for (_, (size, bt)) in m.iter() {
             *by.entry(places(&bt.to_string(), 4)).or_default() += size * every;
+            let _ = size;
         }
         let mut v: Vec<_> = by.into_iter().collect();
         v.sort_by(|a, b| b.1.cmp(&a.1));

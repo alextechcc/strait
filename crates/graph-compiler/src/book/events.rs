@@ -2206,7 +2206,7 @@ impl Walker<'_> {
                             // it was
                             for s in [sv.clone(), canon] {
                                 let given = s.key_given.borrow().clone();
-                                s.memo.borrow_mut().retain(|f, _| given.contains(f));
+                                s.memo.borrow_mut().retain(|f, _| given.iter().any(|g| **g == **f));
                             }
                         }
                     }

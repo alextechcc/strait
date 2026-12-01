@@ -391,6 +391,24 @@ pub enum Slot {
     Failed(Box<super::Error>),
 }
 
+thread_local! {
+    /// The keys of struct memos (a field's name, after the char of the way it was read,
+    /// `memo_key`), each kept once: a memo holds the shared key, not a text of its own.
+    static KEYS: RefCell<FastSet<Rc<str>>> = RefCell::new(FastSet::default());
+}
+
+/// The shared memo key spelt `k`.
+pub fn memo_key_of(k: &str) -> Rc<str> {
+    KEYS.with(|m| {
+        if let Some(x) = m.borrow().get(k) {
+            return x.clone();
+        }
+        let x: Rc<str> = Rc::from(k);
+        m.borrow_mut().insert(x.clone());
+        x
+    })
+}
+
 /// A fast hash for the evaluator's own maps, whose keys it makes itself (field names, the
 /// keys of structs needed before): FxHash, as rustc uses. Std's SipHash guards against keys
 /// chosen to collide, which these are not, and took a tenth of the time of a float worked
@@ -453,7 +471,7 @@ pub struct StructV {
     /// The term that stands for this struct when it is a value not known when compiling.
     pub inst: Cell<Option<TermId>>,
     /// Fields worked out, by name (a fast hash: field names are short and many)
-    pub memo: RefCell<FastMap<String, Slot>>,
+    pub memo: RefCell<FastMap<Rc<str>, Slot>>,
     /// Whether the struct has a value (`strict.rs`): being worked out, or what was found.
     pub state: RefCell<Option<Slot>>,
     /// The value with the same definition and the same given values that was needed before
@@ -621,7 +639,7 @@ pub fn forget(alive: Vec<Rc<StructV>>) {
 }
 
 /// What a struct held, let go of after it (`StructV`'s `drop`).
-type Held = (Vec<Piece>, FastMap<String, Slot>, Option<Slot>, Option<Rc<StructV>>);
+type Held = (Vec<Piece>, FastMap<Rc<str>, Slot>, Option<Slot>, Option<Rc<StructV>>);
 
 thread_local! {
     /// What structs being let go of held, let go of one after another: a chain of structs each

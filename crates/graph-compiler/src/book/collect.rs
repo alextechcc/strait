@@ -279,7 +279,7 @@ fn reads_no_scope(sv: &StructV) -> bool {
 /// Whether the field `f` is kept in `memo` for the plain way to read: under its name (every
 /// way), under the key of every way but Rust's (`rust_key`), or under the plain way's own
 /// (`memo_key`). (Read in another way, it is worked out again: a memo only saves work.)
-fn kept(memo: &FastMap<String, Slot>, f: &str) -> bool {
+fn kept(memo: &FastMap<Rc<str>, Slot>, f: &str) -> bool {
     let done = |k: &str| matches!(memo.get(k), Some(Slot::Done(_)));
     done(f) || done(&format!("\u{6}{f}"))
 }
@@ -332,6 +332,15 @@ impl Ev {
         drop(g);
         drop(all);
         forget_some(gone);
+        // (what was let go of is given back to the system, which is what the memory guard
+        // and the system's own limits count)
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        if n_gone > 0 {
+            // SAFETY: glibc's `malloc_trim` only gives free memory back
+            unsafe {
+                libc::malloc_trim(0);
+            }
+        }
         self.collect_at = self.made.mark() + (self.made.alive() as u64).max(COLLECT_MIN);
         if report_on() {
             eprintln!(

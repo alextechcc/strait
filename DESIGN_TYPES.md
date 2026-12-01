@@ -352,7 +352,10 @@ texts with holes (`f"…"`, `t"…"`, read into what they are short for), `inclu
 `///` and `//!` lines. Question 127 (a) is what the lexer stops by; `Begins` is gone from
 `lex.graph`. Agreement: `tests/sections/parse_graph.rs` (fast tier: small programs and the
 tour; slow tier: every program the converter's test reads, with the count printed). Coverage
-and speed: IMPLEMENTATION_LOG, "parse.graph". Not built: TODO.md, "parse.graph: what is left".
+and speed: IMPLEMENTATION_LOG, "parse.graph" and "The parser's speed and memory" (branch
+`parser-speed`: texts with holes with escapes in a hole's code and named widths, `w$`; the
+evaluator lets go of what nothing reads again while it works, `collect.rs`). Not built:
+TODO.md, "parse.graph: what is left".
 
 ### Choices taken while building `parse.graph` (no question needed; recorded here)
 

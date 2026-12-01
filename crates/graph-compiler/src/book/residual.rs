@@ -1752,7 +1752,11 @@ impl Ev {
                 super::regex::note_begun(&pat, p);
             }
         }
-        self.regex_value(&pat, span)
+        // (written here from texts escaped and patterns already read: not read again)
+        self.writing_pattern = true;
+        let v = self.regex_value(&pat, span);
+        self.writing_pattern = false;
+        v
     }
 
     // ------------------------------------------------------------------ structs that combine with themselves

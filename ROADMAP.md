@@ -149,7 +149,13 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `tests/sections/parse_graph.rs`, the fast tier on small programs and the tour, the slow
   tier on every program the converter's test reads (coverage in IMPLEMENTATION_LOG,
   "parse.graph"). Left: the programs it does not read alike yet, the first error compared
-  for texts the Rust parser refuses, `// silence:` comments, the fixpoint, speed.
+  for texts the Rust parser refuses, `// silence:` comments, the fixpoint, speed. Branch
+  `parser-speed`: the evaluator lets go of what nothing reads again while it works
+  (`collect.rs`), copies and narrowings keep the fields they do not change, list rests are
+  views; 10,000 chars of the prelude 4.4 s / 477 MB → 2.7 s / 205 MB, 60,000 chars now read
+  (30 s, 2.0 GB); escapes in a hole's code and named widths read. Left: the whole prelude,
+  `html.graph` and `parse.graph` (each past 2.5 GB still), so the fixpoint (TODO.md,
+  "parse.graph: what is left").
 
 ## 6. Programs as data: tooling (DESIGN_TYPES §8)
 

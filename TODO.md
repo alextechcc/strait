@@ -675,19 +675,26 @@ does (`tests/sections/parse_graph.rs`; coverage in IMPLEMENTATION_LOG, "parse.gr
 - **A statement that cannot be read is left out:** keep its name (a `SyntaxUnparsed` right
   side) so that tooling still knows it is defined.
 - **Texts with holes:** a hole's spec as written (the Rust parser writes it in Rust's
-  order, `{x: >5}` as `{:>5}`), named widths (`{x:>w$}`), an escape inside a hole's code, a
-  `\` at a line's end, and `text`/`with` deeper inside a hole than its whole value (the
-  Rust parser writes each with one `^` more) are not read yet.
+  order, `{x: >5}` as `{:>5}`), a `\` at a line's end, and `text`/`with` deeper inside a hole
+  than its whole value (the Rust parser writes each with one `^` more) are not read yet. (An
+  escape in a hole's code and a width or precision written with a name, `{x:>w$}`, are read
+  since branch `parser-speed`.)
 - **Not lexed:** block comments (`/* */`), raw texts with more than one `#`, `r#name`, byte
   texts, a number with an exponent or written in another base (the Rust parser refuses
   them; `parse.graph` reads `0x1F` as `0` and a suffix).
-- **Speed and memory** (IMPLEMENTATION_LOG, "parse.graph"): 30,000 chars of the prelude take
-  17 s and 2.2 GB; the whole prelude, and so the fixpoint (`parse.graph` reading itself),
-  goes past the 2.5 GB guard. To try: let go of the structs of a statement's descent once its
-  node is made (they are kept for their twins while the node lives); the lexer's question
-  `true is (f"{p}{Str}" is k)` without making a template's terms for every prefix (the
-  automaton stepped over `p` answers it, `regex::begun`); the tokens of a statement as a view
-  (`ts[i..]`) rather than a list copied at each `[t, ..rest]`.
+- **Speed and memory** (IMPLEMENTATION_LOG, "parse.graph" and "The parser's speed and
+  memory"): since branch `parser-speed`, 30,000 chars of the prelude take 13.6 s and 0.9 GB,
+  60,000 chars 30 s and 2.0 GB; the whole prelude (123,000 chars), `html.graph` and
+  `parse.graph` (about 72,000 each), and so the fixpoint, still go past the 2.5 GB guard.
+  What is left is per struct and per value: about 7 structs alive a token (its places, its
+  token, the nodes and their places counted from the statement), each a `StructV` of 296
+  bytes with a memo (a hash map, its entries 88 bytes: a `V` is 64 bytes, its numbers being
+  `BigRational`s inline), and the lexer's template questions (`true is (f"{p}{Str}" is k)`
+  makes a term, a description and a template set for each prefix of each token: about 5
+  terms a prefix, kept for the whole run). To try, measured one at a time: numbers boxed in
+  `Value` (a `V` of 32 bytes); a memo as a short vector of interned keys; a struct's rarely
+  used parts (`key_given`, `refines`, `read_log`, `root_fields`, the rounds) behind one box;
+  the state of a struct as a small enum, not a `Slot`.
 - **An unclosed bracket** makes the rest of the file one statement (the `;`s after it are
   inside the bracket); the Rust tokenizer refuses the whole text. Cut a statement also where
   a line starts a new `name:` at the top, or say where the bracket opens.

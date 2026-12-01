@@ -120,8 +120,8 @@ impl Inputs {
         for (sv, f) in self.waiting.drain(..) {
             let Some(sv) = sv.upgrade() else { continue };
             let mut memo = sv.memo.borrow_mut();
-            if matches!(memo.get(&f), Some(Slot::Failed(e)) if e.code == PENDING) {
-                memo.remove(&f);
+            if matches!(memo.get(f.as_str()), Some(Slot::Failed(e)) if e.code == PENDING) {
+                memo.remove(f.as_str());
             }
         }
     }

@@ -775,7 +775,7 @@ impl Ev {
                 // out again in their scopes (a value met with its definition, `t: ParseToken`
                 // given a token, is a new struct of the same pieces)
                 let base = pieces.len();
-                if a.inst.get().is_none() && b.inst.get().is_none() {
+                if a.inst.get().is_none() && b.inst.get().is_none() && self.refining == 0 {
                     let from_b = self.settled_fields_with(&b, &|n| a.has(n), &BTreeSet::new());
                     let taken: BTreeSet<String> = from_b.iter().map(|(n, _)| n.clone()).collect();
                     let from_a = self.settled_fields_with(&a, &|n| b.has(n) && !taken.contains(n), &taken);

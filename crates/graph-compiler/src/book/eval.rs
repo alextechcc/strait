@@ -457,6 +457,11 @@ pub struct Ev {
     pub twins: super::val::FastMap<super::twins::SKey, super::twins::Held>,
     /// How many structs made (`Made::mark`) the next collection waits for (`collect.rs`).
     pub collect_at: u64,
+    /// A regex being made of a pattern the compiler wrote (`template_set`): not compiled
+    /// until a text is asked about with it (`RegexV::re`).
+    pub writing_pattern: bool,
+    /// How many `A: B` are being met (`refine`): their pieces are kept as written.
+    pub refining: u32,
     /// How large each of the caches kept by address was after it was last let go of what
     /// is gone (`prune_dead`): `list_fits`, `list_views`, `rests`, `twins`.
     pub cache_marks: [usize; 6],
@@ -890,6 +895,8 @@ impl Ev {
             made: Made::default(),
             twins: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
+            writing_pattern: false,
+            refining: 0,
             cache_marks: [0; 6],
             round: 0,
             listed_tested: false,
@@ -1588,7 +1595,7 @@ impl Ev {
                 for f in sv.fields() {
                     let slot = {
                         let memo = sv.memo.borrow();
-                        match memo.get(&self.memo_key(&f)).or_else(|| memo.get(&f)) {
+                        match memo.get(self.memo_key(&f).as_str()).or_else(|| memo.get(f.as_str())) {
                             Some(Slot::Done(x)) if x.is_value() => Some(x.clone()),
                             _ => None,
                         }
@@ -2275,7 +2282,11 @@ impl Ev {
             let q = self.quoted_of(left);
             self.note_refine(&q, x, y);
         }
-        let r = self.meet(a, b, span)?;
+        // (the pieces of each side kept as they are: the `:` is checked piece by piece, `Refine`)
+        self.refining += 1;
+        let r = self.meet(a, b, span);
+        self.refining -= 1;
+        let r = r?;
         if let (Some(sa), Some(sb), V::Struct(m)) = (sa, sb, &r) {
             let mid = sa.pieces.len();
             // (met field by field: the pieces of the left, then the right's; not the answer
@@ -3271,7 +3282,7 @@ impl Ev {
             let (val, rust) = match memo.get(f.as_str()) {
                 Some(Slot::Done(v)) => (v.clone(), false),
                 _ if self.for_rust => continue,
-                _ => match memo.get(&format!("\u{6}{f}")) {
+                _ => match memo.get(format!("\u{6}{f}").as_str()) {
                     Some(Slot::Done(v)) => (v.clone(), true),
                     _ => continue,
                 },
@@ -3923,7 +3934,7 @@ impl Ev {
                 // way it is read there otherwise is being worked out)
                 None if self.declare > 0 => {
                     let m = if self.choosing > 0 || self.for_rust { "\u{1}" } else { "\u{3}" };
-                    matches!(memo.get(&format!("{m}{f}")), Some(Slot::Busy))
+                    matches!(memo.get(format!("{m}{f}").as_str()), Some(Slot::Busy))
                 }
                 None => false,
             }
@@ -3993,7 +4004,7 @@ impl Ev {
         let mentions_itself = again
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
         let hits = self.busy_hits.len();
-        sv.memo.borrow_mut().insert(mk.clone(), Slot::Busy);
+        sv.memo.borrow_mut().insert(memo_key_of(&mk), Slot::Busy);
         self.lenient += 1;
         for k in &keys {
             self.active.push((*k, f.to_string()));
@@ -4110,7 +4121,7 @@ impl Ev {
                 // going too deep is not kept: it depends on how deep the question was asked;
                 // a value the runtime has not found yet is kept only while it looks
                 // (`inputs.rs`, `as_it_was`)
-                sv.memo.borrow_mut().remove(&mk);
+                sv.memo.borrow_mut().remove(mk.as_str());
                 if e.code != "E-DEPTH" {
                     let key = if self.mode_tests != tests_before || self.declare > 0 {
                         mk.clone()
@@ -4126,7 +4137,7 @@ impl Ev {
                     }
                     sv.memo
                         .borrow_mut()
-                        .insert(key, Slot::Failed(Box::new(e.clone())));
+                        .insert(memo_key_of(&key), Slot::Failed(Box::new(e.clone())));
                 }
                 return Err(e);
             }
@@ -4176,9 +4187,9 @@ impl Ev {
         let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
         {
             let mut memo = sv.memo.borrow_mut();
-            memo.remove(&mk);
+            memo.remove(mk.as_str());
             if !provisional {
-                memo.insert(key.clone(), Slot::Done(v.clone()));
+                memo.insert(memo_key_of(&key), Slot::Done(v.clone()));
             }
         }
         if self.outer_depth == 0 && hits == 0 {
