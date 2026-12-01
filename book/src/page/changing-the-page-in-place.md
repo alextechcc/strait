@@ -118,7 +118,7 @@ it is (`at`):
 | --- | --- | --- |
 | a text (one text node) | `text_changes` | `TextChange`; `Insertion` or `Removal` when it was or is now empty |
 | an attribute (`checked: done`) | `attribute_change` | one `AttributeChange` when what HTML writes of it changed |
-| rows of one kind known by no key (what a plain `for` makes) | `inside_changes` | what is inside their element, as `Diff` walks it: one `Insertion` for a member added, one `Removal` for a member gone, a member changed in place |
+| lines: rows of one kind known by no key, each holding texts only (what a plain `for` over texts makes) | `inside_changes` | what is inside their element, as `Diff` walks it: one `Insertion` for a member added, one `Removal` for a member gone, a member changed in place |
 | a keyed list of rows (an `OrderedMap`) | `keyed_changes` | from `ListChanges` of its keys: each row gone leaves by its `on_removed`, each moved row is moved, each new one is put in |
 
 ```graph

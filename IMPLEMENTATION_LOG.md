@@ -5368,6 +5368,97 @@ Tests: graph-html (lib and `all`, with `kept_agrees`' slow cases: the todos exam
 keyed 4 and 14, the places of their `Add`s, since the page watches fewer parts and so sends fewer
 `Changed`s).
 
+### 2. A cascade's `Changed`s as one round, and a round that works out only what grew
+
+**Measured first** (a timer around each look, since removed): a round was 15–30 ms, most of it
+the walk for the program's things, and in it the page's `parts` worked out again (11 ms) even in
+a round that only gave the page a `Changed`. Two causes:
+
+- **Each `Changed` a round.** `App::run` handled the `Changed`s one look gives one by one, a
+  round each. Now the `Changed`s of one look are handled in one round (`look_many`): the program
+  with all of them in its inputs, and each thing that heard several takes a step for each,
+  oldest first, its `send` read from itself as it was after that one (`history[k]`, the
+  library's own copy one step ago, so nothing is spelt). The meaning is DESIGN_EVENTS' as it
+  was: delivered once the cascade settled, one step per event; a `Changed` changes nothing but
+  the input of the thing that hears it, so a step sees what it saw before. The sends are in the
+  order of the events, as handled one by one. (The generated Rust already compares every part
+  once after an arm: one step.)
+- **Every name worked out again each round.** A round reset every name that can follow from any
+  input (`Vol::reset`). Now it resets the names that follow from the inputs that grew
+  (`vol_follows`: the statements those inputs are of, a thing's input being of the statement
+  its id was made under and a topic of its own, and the names whose definitions lead to them).
+  Every other name is what a compile with the longer log gives it already. What the runtime
+  keeps of a thing's past is kept for a value still alive (`Inputs::held`, `new_round`): a
+  thing not worked out again is the same value, given its past already, and its memos stay. The
+  walk no longer looks for a thing's twin to give it its past (that worked out the key of the
+  whole page each round): the one found already, if any (`inputs::canonical`).
+
+| program | before (4595d111) | after 1 | after `look_many` | after `vol_follows` |
+| --- | --- | --- | --- | --- |
+| thermostat, 12 readings | 1.77 s | 0.91 s | 0.85 s | **0.40 s** |
+| two counters, 64 clicks | 1.85 s (29 ms) | 1.99 s | 2.06 s | **1.36 s (21 ms)** |
+| TodoMVC, 45 events | 102 ms a click | 93 ms | 96 ms | **87 ms** |
+
+The commands sent are the same at each stage (`SHOW_COMMANDS`, compared line by line).
+
+### 3. What inputs keep (in part)
+
+- **`sent` read by nothing is not kept** (`Keep::unread`): a field read through a copy only by its
+  own statement and named nowhere else is read by nothing. The library's `sent` is such a field,
+  and the keep policy kept it as data at every step: a page's every `Patch`, made into values
+  again each round.
+- **The log lets go of its events** (`App::let_go_of_log`): once a run is over and the kept
+  program's inputs hold an event, its entry keeps the line the log shows (`App::log`, each field
+  cut to 160 characters: a page's watch carries what a part was and is) and lets go of the event.
+  The program compiled again for each event (`recompiling`) keeps its log whole: it reads it.
+- **Left, measured** (release, `-q`): two counters 160 clicks +1.5 MB a click, TodoMVC 125 events
+  99.6 ms, +1.7 MB an event: not flat. What grows is O(events) per round: an input grown is
+  copied whole (`program_at`), each copy one step ago holds `steps[k..]` copied (`Ev::slice`),
+  and a twin's key holds every member of the steps it was given (`HEAP_PROFILE`: `value_key` <
+  `twin` and `slice` < `to_vec` hold most). Letting go of older members of `received` needs a
+  read analysis not built (TODO.md, "Inputs keep every event").
+
+### 5. Gap 1: a stale page when a component holds things (fixed)
+
+A test first (`page_events::a_browser_that_connects_gets_the_page_as_it_is_now_with_things_
+inside_a_component`: the room with two buttons inside it, in the page's `div`). It showed two
+faults with one cause. The first page put the room's view where each button was, and after a
+click `page.view.html` kept 20°. A value narrowed (`html_text`'s `of: { content_type: …, html: Str
+}`, `plain_element`'s `el: { element: Str }`) is the meet of the value and the set, a new struct
+at no place; its fields are worked out again in it, and an `id` written in a field's braces is
+the thing at that field of the struct's place (`id_at_place`): at no place, it was the id of the
+statement, `room`. So the buttons in the narrowed room were new things with an empty input (the
+text stayed 20°), and a part's data held `{ id: room }` for each button, which the host wrote as
+the room.
+
+**Fixed in the core**: a value narrowed is that value still, at its place (book, "Identity": a
+copy keeps its ids). The meet of two structs keeps the place of a side at a value's place
+(`sets.rs`, `Ev::thing_place`: a place named by a path from a statement of the program that no
+other statement narrows; a definition's place, `Counter`, the library's `Html`, is not kept,
+since a definition read by another statement is a new value of it). Tried first and dropped:
+keeping any named place (then `room: Component: { … }` was at `Html`'s place). Also: the host
+finds a thing held in a part by its id as the runtime last met it (`BookProgram::thing_named`,
+`Inputs::things`, filled by the walk), not by reading the id's name as an expression
+(`room → warmer` is no expression).
+
+### 6. `tests/browser/events.mjs`
+
+Its notebook program is on `EventHandler` (`receive: None | Clicked`, `received`), and the
+inside kinds it looks for are `Changed` (was `TextChanged`).
+
+### Decisions (every recommended path)
+
+- A cascade's `Changed`s: one round per look, one step per event (meaning unchanged), not one
+  step for the whole cascade: a cascade with two looks (the thermostat's alarm) is two steps of
+  the page, where the generated Rust compares once (TODO.md).
+- A narrowed value keeps the place of a value of the program, never a definition's.
+- The log's line cuts each field to 160 characters, in both the kept and the compiled-again
+  program (so `kept_agrees` compares the same lines).
+- Item 4 went to a helper branch, `page-2-rows` (its section below), merged here.
+
+Tests (on the merge of `page-2-rows`): graph-html lib and `all` with the slow cases (TodoMVC's
+`kept_agrees` fails as before, on events older than its program), graph-compiler `sections`.
+
 ## 2026-11-28 — A page that holds rows, and the board's rows, in Rust (branch `page-2-rows`)
 
 ROADMAP §2's two "Left" items of the generator. (a) is built: `events/page.rs` is generated,
