@@ -1,0 +1,632 @@
+//! The tools written in the language (`tooling.graph`, in the library; DESIGN_TYPES §8): the
+//! names and scopes of a file read from its text as data (`tool_names`), checked against the
+//! compiler's own lookup (`definition::noted_uses`, what `Ev::meaning` found for each name the
+//! compile read), name for name; diagnostics found from the text alone; the check of one
+//! definition; going to a definition and to its references.
+//!
+//! A file's text is given as the converter's data (`graph_syntax::book::data`), which the
+//! parser written in the language gives too (`parse_graph.rs` checks the two agree). What a
+//! file sees around it is the library's outline (`tool_outline` of each of its files), worked
+//! out in the language once for the test binary and written as the language writes it.
+
+use graph_compiler::book::definition::{noted_uses, File, Kind};
+use graph_compiler::book::include::Files;
+use graph_syntax::book::data::text_data;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The library's files, as the compiler reads them (one library, in this order).
+const LIBRARY: &[(&str, &str)] = &[
+    ("graphlang.graph", include_str!("../../src/book/graphlang.graph")),
+    ("events.graph", include_str!("../../src/book/events.graph")),
+    ("parse.graph", include_str!("../../src/book/parse.graph")),
+    ("tooling.graph", include_str!("../../src/book/tooling.graph")),
+];
+
+/// A text's statements as data, written in the language.
+fn statements(text: &str, path: &str) -> String {
+    text_data(text, path).unwrap().get("statements").unwrap().text()
+}
+
+/// The library's outline (`tool_outline` of each of its files), worked out in the language
+/// once and written as the language writes it: what a program's names are looked for in
+/// after its own.
+fn library_outline() -> &'static str {
+    static OUTLINE: OnceLock<String> = OnceLock::new();
+    OUTLINE.get_or_init(|| {
+        // (`TOOL_OUTLINE_CACHE` names a file to keep it in between runs, while working on the
+        // tools: the library's outline does not change unless the library does)
+        let cache = std::env::var("TOOL_OUTLINE_CACHE").ok();
+        if let Some(text) = cache.as_ref().and_then(|c| std::fs::read_to_string(c).ok()) {
+            return text;
+        }
+        let made = outline_of_the_library();
+        if let Some(c) = cache {
+            let _ = std::fs::write(c, &made);
+        }
+        made
+    })
+}
+
+/// The library's outline, worked out.
+fn outline_of_the_library() -> String {
+    {
+        // (each file worked out apart: the library's data at once is more than the memory
+        // the evaluator is given)
+        let mut all = Vec::new();
+        for (path, text) in LIBRARY {
+            let src = format!(
+                "o_: (tool_outline: {{ path: {path:?}, statements: {}, around: [] }}).value;\n",
+                statements(text, path)
+            );
+            let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("the outline of {path}: {e}"));
+            let shown = p.show("o_").unwrap_or_else(|e| panic!("the outline of {path}: {e}"));
+            // (an id is shown by its name, which reads back as another id: the forms' own ids
+            // are given again where `outside` is narrowed to `[ToolEntry; _]`)
+            let shown = shown.replace("id: ToolDef, ", "").replace(", id: ToolEntry", "");
+            all.push(format!("..{shown}"));
+        }
+        format!("[{}]", all.join(", "))
+    }
+}
+
+/// What the test asks of the language about each use: one line each, `line:col name up
+/// what`, `what` being `-` (nothing), `set`, or the kind and each place `path:line:col`.
+const REPORT: &str = r#"
+report_place_: { p: ToolPlace, value: Str: f"{p.path}:{p.place.lo.line}:{p.place.lo.col}" };
+report_places_: { d: ToolDef, value: Str: (join: { parts: [(report_place_: { p }).value for p in d.places], by: " " }).text };
+report_def_: { d: ToolDef | None, value: Str: match d {
+    None => "-",
+    x: ToolDef => match x.kind {
+        ToolLanguageSet => "set",
+        ToolTopName     => f"top {(report_places_: { d: x }).value}",
+        ToolFieldName   => f"field {(report_places_: { d: x }).value}",
+        _               => f"local {(report_places_: { d: x }).value}",
+    },
+} };
+report_use_: { u: ToolUse, value: Str: f"{u.place.lo.line}:{u.place.lo.col} {u.name} {u.up} {(report_def_: { d: u.def }).value}" };
+"#;
+
+/// One name read, as the comparison sees it: what it means (`-`, `set`, `top`, `field`,
+/// `local`) and the places of its definition in the file (line, column from 1), and whether
+/// it has places in other files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Meant {
+    what: String,
+    here: BTreeSet<(usize, usize)>,
+    elsewhere: bool,
+}
+
+/// Each name `tool_names` says `text` reads: (line, column from 1, name) and what it means.
+fn mine(text: &str) -> Result<Vec<((usize, usize), String, Meant)>, String> {
+    let src = format!(
+        "{REPORT}outside_: [ToolEntry; _]: {};\nuses_: (tool_names: {{ path: \"f.graph\", statements: {}, outside: outside_ }}).uses;\n\
+         report_: (join: {{ parts: [(report_use_: {{ u }}).value for u in uses_], by: \"\\n\" }}).text;\n",
+        library_outline(),
+        statements(text, "f.graph")
+    );
+    let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| format!("tool_names does not build: {e}"))?;
+    let shown = p.show("report_").map_err(|e| format!("tool_names: {e}"))?;
+    let report = unquote(&shown);
+    let mut out = Vec::new();
+    for line in report.lines().filter(|l| !l.is_empty()) {
+        let mut parts = line.split(' ');
+        let at = parts.next().unwrap();
+        let (l, c) = at.split_once(':').unwrap();
+        let name = parts.next().unwrap().to_string();
+        let _up = parts.next().unwrap();
+        let what = parts.next().unwrap().to_string();
+        let mut here = BTreeSet::new();
+        let mut elsewhere = false;
+        for pl in parts {
+            let mut f = pl.rsplitn(3, ':');
+            let col: usize = f.next().unwrap().parse().unwrap();
+            let line: usize = f.next().unwrap().parse().unwrap();
+            if f.next().unwrap() == "f.graph" {
+                here.insert((line, col));
+            } else {
+                elsewhere = true;
+            }
+        }
+        out.push(((l.parse().unwrap(), c.parse().unwrap()), name, Meant { what, here, elsewhere }));
+    }
+    Ok(out)
+}
+
+/// A text shown by the language, unquoted.
+fn unquote(s: &str) -> String {
+    let inner = &s[1..s.len() - 1];
+    let mut out = String::new();
+    let mut cs = inner.chars();
+    while let Some(c) = cs.next() {
+        if c == '\\' {
+            match cs.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some(o) => out.push(o),
+                None => {}
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Each name the compile of `text` read, as the compiler's own lookup found it.
+fn theirs(text: &str) -> Result<Vec<((usize, usize), String, Meant)>, String> {
+    let noted = noted_uses(text, Files::Refused)?;
+    // (a Rust item named with `extern` is found outside every scope, where the compiler's
+    // lookup notes no place; the text has its `extern`)
+    let externs: Vec<(String, (usize, usize))> = graph_syntax::book::parse_program_str(text)
+        .map(|p| {
+            p.items
+                .iter()
+                .filter_map(|i| match i {
+                    graph_syntax::book::Item::ExternType(e) => Some(&e.name),
+                    graph_syntax::book::Item::ExternRustFn(e) => Some(&e.name),
+                    _ => None,
+                })
+                .map(|n| (n.name.clone(), (n.span.start().line, n.span.start().column + 1)))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(noted
+        .into_iter()
+        .map(|u| {
+            if let (Kind::Nothing, Some((_, at))) = (&u.definition.kind, externs.iter().find(|(n, _)| *n == u.name)) {
+                return ((u.line, u.col + 1), u.name, Meant { what: "top".into(), here: [*at].into(), elsewhere: false });
+            }
+            let d = &u.definition;
+            let what = match d.kind {
+                Kind::Nothing => "-",
+                Kind::Set => "set",
+                Kind::Name => "top",
+                Kind::Field => "field",
+                Kind::Local => "local",
+            };
+            let here = d.places.iter().filter(|p| p.file == File::Program).map(|p| (p.line, p.col + 1)).collect();
+            let elsewhere = d.places.iter().any(|p| p.file != File::Program);
+            ((u.line, u.col + 1), u.name, Meant { what: what.into(), here, elsewhere })
+        })
+        .collect())
+}
+
+/// Whether `tool_names` (`m`) means what the compiler (`t`) found: the same kind, and the
+/// places of the definition `m` names among `t`'s. The compiler names the field of the value
+/// it was working out when it read the name, so a statement elsewhere that narrows that value
+/// (`k: Room: { w: 3 }`) is one of its places too; the text names the field of the braces the
+/// name is written in, whatever value they describe.
+fn same_meaning(m: &Meant, t: &Meant) -> bool {
+    // (the name of the value being defined, `r` of `Room: r: { … }`: the compiler places a
+    // name a pattern made by the syntax around, which has no scope for it)
+    if m.what == "local" && t.what == "local" && t.here.is_empty() && !t.elsewhere {
+        return true;
+    }
+    m.what == t.what
+        && m.here.is_subset(&t.here)
+        && (t.here.is_empty() || !m.here.is_empty() || m.elsewhere)
+        && (m.elsewhere == t.elsewhere || (t.elsewhere && !m.here.is_empty()))
+}
+
+/// How `tool_names` reads `text` against the compiler: the number of names compared, or each
+/// difference.
+fn agree(text: &str) -> Result<usize, String> {
+    let theirs = theirs(text)?;
+    let mine = mine(text)?;
+    let mut differ = Vec::new();
+    for (at, name, t) in &theirs {
+        match mine.iter().find(|(a, n, _)| a == at && n == name) {
+            None => differ.push(format!("{}:{} `{name}`: not read by tool_names; the compiler: {t:?}", at.0, at.1)),
+            Some((_, _, m)) if !same_meaning(m, t) => {
+                differ.push(format!("{}:{} `{name}`:\n    tool_names: {m:?}\n    compiler:   {t:?}", at.0, at.1))
+            }
+            _ => {}
+        }
+    }
+    if differ.is_empty() {
+        Ok(theirs.len())
+    } else {
+        Err(differ.join("\n"))
+    }
+}
+
+#[track_caller]
+fn agrees(text: &str) {
+    if let Err(e) = agree(text) {
+        panic!("tool_names and the compiler differ:\n{e}\n--- text ---\n{text}");
+    }
+}
+
+// ---------------------------------------------------------------- names and scopes
+
+#[test]
+fn names_of_files_and_braces() {
+    agrees("Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { w: 3, z: area + h };\nn: k.z + k.area;\n");
+    // a field of the left of `:` is a name only in the braces on its right
+    agrees("Base: { n: Int32, twice: n * 2 };\nC: Base: { n: 1, next: twice + 1 };\n");
+    // pieces of one definition share their names
+    agrees("Rect: { w: Int32, h: Int32 };\nRect: { area: w * h };\nr: Rect: { w: 2, h: 3 };\nz: r.area;\n");
+    // `^` and `{ x }`
+    agrees("v: 4;\nbox: { v: Int32, r: v + 1 };\nouter: { v: Int32, out: (box: { v }).r, up: ^v };\nfive: (outer: { v: 4 }).out;\n");
+}
+
+#[test]
+fn names_of_patterns() {
+    agrees("limit: 10;\nn: 12;\nx: match n { limit => 0, m: > 5 => m + limit, _ => 1 };\n");
+    agrees("xs: [1, 2, 3];\nys: [x * 2 for x in xs];\nzs: [a + b for a in xs, b in ys];\n");
+    agrees("p: { x: 1, y: 2 };\nks: [k for k: _ in p];\nvs: [v for _: v in p];\n");
+    agrees("pair: [1, 2];\n[one, two]: pair;\nt: one + two;\n");
+    agrees("Odd: id;\nv: Int32 | Odd;\nw: match v { Odd => 0, n: Int32 => n };\n");
+}
+
+#[test]
+fn names_of_values_being_defined() {
+    agrees("Room: r: { w: Int32, h: Int32, area: r.w * r.h };\nk: Room: { w: 3, h: 4 };\na: k.area;\n");
+}
+
+/// The book's example ("The program's text as data", "Reading names"): the names of a text
+/// read by the parser written in the language.
+#[test]
+fn the_books_example() {
+    let src = "read: (tool_names: {\n    path:       \"f.graph\",\n    statements: (parse: { text: \"area: w * h;\\nw: 3;\\n\", path: \"f.graph\" }).statements,\n    outside:    [],\n});\n\
+               first: read.uses[0].name;\nthere: read.uses[0].def.places[0].place.lo;\nnone:  read.uses[1].def;\n";
+    let p = graph_compiler::Source::text(src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.show("first").unwrap(), "\"w\"");
+    assert_eq!(p.show("there").unwrap(), "{ col: 1, line: 2 }");
+    assert_eq!(p.show("none").unwrap(), "None");
+}
+
+/// The programs of the repository `tool_names` reads as the compiler does (each a path from
+/// the root).
+const AGREE: &[&str] = &[
+    "examples/tour/01_hello.graph",
+    "examples/tour/02_narrowing.graph",
+    "examples/tour/03_structs.graph",
+    "examples/tour/04_lists.graph",
+    "examples/tour/05_for.graph",
+    "crates/graph/tests/include_modules/held.graph",
+    "crates/graph/tests/programs/events/counter.graph",
+];
+
+#[test]
+fn programs_of_the_repository() {
+    for f in AGREE {
+        let text = std::fs::read_to_string(root().join(f)).unwrap();
+        if let Err(e) = agree(&text) {
+            panic!("{f}: {e}");
+        }
+    }
+}
+
+// ---------------------------------------------------------------- diagnostics
+
+/// One diagnostic as `cargo graph lint` prints it: code, line, column, message, help.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Told {
+    code: String,
+    line: usize,
+    col: usize,
+    message: String,
+    help: Option<String>,
+}
+
+/// What `tool_diagnostics` says of `text`.
+fn diagnostics(text: &str) -> Result<Vec<Told>, String> {
+    let src = format!(
+        "outside_: [ToolEntry; _]: {};\ntold_: (tool_diagnostics: {{ path: \"program.graph\", statements: {}, outside: outside_ }}).value;\n\
+         lines_: [f\"{{d.code}}\\t{{d.place.lo.line}}\\t{{d.place.lo.col}}\\t{{d.message}}\\t{{d.help ?? \\\"\\\"}}\" for d in told_];\n\
+         report_: (join: {{ parts: lines_, by: \"\\n\" }}).text;\n",
+        library_outline(),
+        statements(text, "program.graph")
+    );
+    let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| format!("tool_diagnostics does not build: {e}"))?;
+    let shown = p.show("report_").map_err(|e| format!("tool_diagnostics: {e}"))?;
+    Ok(unquote(&shown)
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            Told {
+                code: f[0].into(),
+                line: f[1].parse().unwrap(),
+                col: f[2].parse().unwrap(),
+                message: f[3].into(),
+                help: (!f[4].is_empty()).then(|| f[4].to_string()),
+            }
+        })
+        .collect())
+}
+
+/// The error corpus of `cargo graph lint` (`crates/cargo-graph/tests/error_corpus.txt`): each
+/// program, and what the lint prints for it.
+fn corpus() -> Vec<(String, String, Vec<Told>)> {
+    let text = std::fs::read_to_string(root().join("crates/cargo-graph/tests/error_corpus.txt")).unwrap();
+    let mut out = Vec::new();
+    for case in text.split("\n## ").skip(1) {
+        let (name, rest) = case.split_once('\n').unwrap();
+        let mut program = String::new();
+        let mut told = Vec::new();
+        let mut lines = rest.lines().peekable();
+        let mut in_program = true;
+        while let Some(l) = lines.next() {
+            let head = l.starts_with("error[") || l.starts_with("warning[");
+            if head {
+                in_program = false;
+                let code = l[l.find('[').unwrap() + 1..l.find(']').unwrap()].to_string();
+                let message = l[l.find("]: ").unwrap() + 3..].to_string();
+                let at = lines.next().unwrap_or("");
+                let at = at.trim().trim_start_matches("--> program.graph:");
+                let (line, col) = at.split_once(':').unwrap_or(("0", "0"));
+                let mut help = None;
+                while let Some(n) = lines.peek() {
+                    if n.starts_with("error[") || n.starts_with("warning[") {
+                        break;
+                    }
+                    if let Some(h) = n.trim().strip_prefix("= help: ") {
+                        help = Some(h.to_string());
+                    }
+                    lines.next();
+                }
+                told.push(Told { code, line: line.parse().unwrap_or(0), col: col.parse().unwrap_or(0), message, help });
+            } else if in_program {
+                program.push_str(l);
+                program.push('\n');
+            }
+        }
+        out.push((name.to_string(), program.trim().to_string() + "\n", told));
+    }
+    out
+}
+
+/// The codes `tool_diagnostics` gives.
+const TOLD_FROM_TEXT: &[&str] = &["E-NAME", "W-PATTERN-NEW-NAME"];
+
+/// On the error corpus, where `tool_diagnostics` and `cargo graph lint` say something of the
+/// same kind, they say the same: the code, the place, the message and the help. The lint stops
+/// at a program's first error, so a diagnostic of `tool_diagnostics` the lint does not print
+/// is not compared; each the lint prints of a code `tool_diagnostics` gives must be there,
+/// but those listed in `NOT_FROM_TEXT`.
+#[test]
+fn diagnostics_say_what_the_lint_says() {
+    // (the lint's because and help there come from what is around the name: `[e..]` is a
+    // range in a list pattern, W-RANGE-MEMBER's matter)
+    const NOT_FROM_TEXT: &[&str] = &["range where any rest was meant, its start not defined"];
+    let mut compared = 0;
+    let mut differ = Vec::new();
+    for (name, program, told) in corpus() {
+        // (the cases the lint tells something `tool_diagnostics` gives)
+        if NOT_FROM_TEXT.contains(&name.as_str()) || !told.iter().any(|t| TOLD_FROM_TEXT.contains(&t.code.as_str())) {
+            continue;
+        }
+        if text_data(&program, "program.graph").map_or(true, |d| d.get("errors").map_or(false, |e| e.text() != "[]")) {
+            continue;
+        }
+        let mine = match diagnostics(&program) {
+            Ok(m) => m,
+            Err(e) => {
+                differ.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        for t in told.iter().filter(|t| TOLD_FROM_TEXT.contains(&t.code.as_str())) {
+            compared += 1;
+            if !mine.contains(t) {
+                differ.push(format!("{name}: the lint says {t:?}\n    tool_diagnostics: {mine:?}"));
+            }
+        }
+        for m in &mine {
+            if let Some(t) = told.iter().find(|t| t.code == m.code && t.line == m.line && t.col == m.col) {
+                if t != m {
+                    differ.push(format!("{name}: {m:?}\n    the lint: {t:?}"));
+                }
+            }
+        }
+    }
+    assert!(differ.is_empty(), "tool_diagnostics and the lint differ:\n{}", differ.join("\n"));
+    assert!(compared >= 8, "only {compared} diagnostics compared");
+}
+
+// ---------------------------------------------------------------- checking one definition
+
+/// After an edit to one statement of a file, the checks of the definitions that do not read
+/// it are given the same values as before (each place is counted from its statement's `at`),
+/// so they are the same checks: the programs worked out for the two versions of the file are
+/// those of the first, and one more for each check the edit touched.
+#[test]
+fn an_edit_checks_again_only_what_it_touched() {
+    let before = "w: 3;\nh: 4;\narea: w * h;\nlabel: \"room\";\n";
+    let after = "w: 3;\nh: 5;\narea: w * h;\nlabel: \"room\";\n";
+    let checks = |name: &str, text: &str| {
+        format!(
+            "{name}_: (tool_checks: {{ file: {{ path: \"f.graph\", statements: {}, outside: [] }} }}).value;\n\
+             e{name}_: [c.check.errors for c in {name}_];\n",
+            statements(text, "f.graph")
+        )
+    };
+    let one = format!("{}names_: [c.name for c in a_];\nreads_: [[s.left.name for s in c.check.reads] for c in a_];\n", checks("a", before));
+    let p = graph_compiler::Source::text(&one).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.show("names_").unwrap(), "[\"w\", \"h\", \"area\", \"label\"]");
+    assert_eq!(p.show("reads_").unwrap(), "[[], [], [\"w\", \"h\"], []]");
+    assert_eq!(p.show("ea_").unwrap(), "[[], [], [], []]");
+    assert_eq!(p.programs_worked_out(), 4);
+    // both versions: `h` and `area`, which reads it, are checked again; `w` and `label` are
+    // the checks already made
+    let both = format!("{}{}", checks("a", before), checks("b", after));
+    let p = graph_compiler::Source::text(&both).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.show("eb_").unwrap(), "[[], [], [], []]");
+    assert_eq!(p.programs_worked_out(), 6);
+}
+
+/// A definition's check says what building it says, at the place in the file.
+#[test]
+fn a_check_says_what_building_says() {
+    let text = "x: 3;\nx: 4;\ny: z + 1;\nok: 1;\n";
+    let src = format!(
+        "c_: (tool_checks: {{ file: {{ path: \"f.graph\", statements: {}, outside: [] }} }}).value;\n\
+         told_: [[f\"{{d.code}} {{d.place.lo.line}}:{{d.place.lo.col}}\" for d in c.check.errors] for c in c_];\n",
+        statements(text, "f.graph")
+    );
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    let told = p.show("told_").unwrap();
+    assert!(told.starts_with("[[\"E-"), "{told}");
+    assert!(told.contains("[\"E-NAME 3:4\"]"), "{told}");
+    assert!(told.ends_with(", []]"), "{told}");
+}
+
+// ---------------------------------------------------------------- going to a definition
+
+#[test]
+fn definition_and_references() {
+    let text = "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { w: 3, h: 4 };\nn: k.area + 1;\nm: k;\n";
+    let src = format!(
+        "file_: {{ path: \"f.graph\", statements: {}, outside: [] }};\n\
+         at_k_: (tool_definition: {{ file: file_, at: {{ line: 3, col: 4 }} }}).value;\n\
+         k_: at_k_.places[0].place.lo;\n\
+         refs_: (tool_references: {{ file: file_, def: at_k_ }}).reads;\n\
+         reads_: [r.lo for r in refs_];\n\
+         defs_: [r.lo for r in (tool_references: {{ file: file_, def: at_k_ }}).defines];\n\
+         at_w_: (tool_definition: {{ file: file_, at: {{ line: 1, col: 35 }} }}).value;\n\
+         w_: [p.place.lo for p in at_w_.places];\n\
+         none_: (tool_definition: {{ file: file_, at: {{ line: 1, col: 42 }} }}).value;\n",
+        statements(text, "f.graph")
+    );
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.show("k_").unwrap(), "{ col: 1, line: 2 }");
+    assert_eq!(p.show("reads_").unwrap(), "[{ col: 4, line: 3 }, { col: 4, line: 4 }]");
+    assert_eq!(p.show("defs_").unwrap(), "[{ col: 1, line: 2 }]");
+    assert_eq!(p.show("w_").unwrap(), "[{ col: 9, line: 1 }]");
+    assert_eq!(p.show("none_").unwrap(), "None");
+}
+
+fn files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut es: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+    es.sort();
+    for p in es {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.starts_with('.') || name == "target" || name == "node_modules" {
+            continue;
+        }
+        if p.is_dir() {
+            files(&p, ext, out);
+        } else if p.extension().is_some_and(|e| e == ext) {
+            out.push(p);
+        }
+    }
+}
+
+/// The repository's `.graph` files, each with where it is.
+fn programs() -> Vec<(String, String)> {
+    let mut gs = Vec::new();
+    files(&root(), "graph", &mut gs);
+    gs.into_iter()
+        .map(|g| (g.strip_prefix(root()).unwrap_or(&g).display().to_string(), std::fs::read_to_string(&g).unwrap()))
+        .collect()
+}
+
+mod slow {
+    use super::*;
+
+    /// Every `.graph` file of the repository the compiler builds alone: how many of the names
+    /// its compile reads `tool_names` reads alike (printed), and every one of `AGREE` among
+    /// them.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn names_coverage() {
+        let only = std::env::var("TOOL_ONLY").ok();
+        let (mut same, mut names, mut not_built, mut differ) = (0, 0, 0, Vec::new());
+        for (name, text) in programs() {
+            // (the library's own files are what every program sees around it)
+            if only.as_deref().is_some_and(|o| !name.contains(o)) || name.starts_with("crates/graph-compiler/src/book/") {
+                continue;
+            }
+            if theirs(&text).is_err() {
+                not_built += 1;
+                continue;
+            }
+            let t0 = std::time::Instant::now();
+            match agree(&text) {
+                Ok(n) => {
+                    same += 1;
+                    names += n;
+                    println!("same    {name} ({n} names, {:?})", t0.elapsed());
+                }
+                Err(e) => {
+                    println!("differ  {name}: {}", e.lines().next().unwrap_or(""));
+                    differ.push((name, e));
+                }
+            }
+        }
+        println!(
+            "tool_names reads {same} programs as the compiler does ({names} names); {} differ; {not_built} do not build alone",
+            differ.len()
+        );
+        for f in AGREE {
+            assert!(!differ.iter().any(|(n, _)| n == f), "{f} is in AGREE but differs");
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn scratch() {
+    let text = std::env::var("TOOL_TEXT").unwrap_or_else(|_| {
+        std::fs::read_to_string(root().join(std::env::var("TOOL_FILE").unwrap())).unwrap()
+    });
+    let _ = library_outline();
+    let t0 = std::time::Instant::now();
+    let m = mine(&text).map(|m| m.len());
+    println!("tool_names: {m:?} uses, {:?}", t0.elapsed());
+    if let Ok(n) = std::env::var("TOOL_PROFILE") {
+        let (total, top) = graph_compiler::book::field_profile_take(n.parse().unwrap_or(40));
+        println!("fields worked out: {total}");
+        for (k, n) in top {
+            println!("  {n:>9} {k}");
+        }
+    }
+    let t0 = std::time::Instant::now();
+    match agree(&text) {
+        Ok(n) => println!("agree on {n}"),
+        Err(e) => println!("{e}"),
+    }
+    println!("{:?}", t0.elapsed());
+}
+
+/// (while working on the tools) `TOOL_SRC`, with `st_` the statements of `TOOL_FILE`: the
+/// time it takes and each name of `TOOL_SHOW`.
+#[test]
+#[ignore]
+fn bench() {
+    let text = std::fs::read_to_string(root().join(std::env::var("TOOL_FILE").unwrap())).unwrap();
+    let src = format!(
+        "outside_: [ToolEntry; _]: {};\nst_: {};\n{}\n",
+        library_outline(),
+        statements(&text, "f.graph"),
+        std::env::var("TOOL_SRC").unwrap()
+    );
+    let t0 = std::time::Instant::now();
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    println!("built {:?}", t0.elapsed());
+    for n in std::env::var("TOOL_SHOW").unwrap().split(',') {
+        let t0 = std::time::Instant::now();
+        let v = p.show(n).unwrap_or_else(|e| format!("{e}"));
+        println!("{n} = {} ({:?})", v.chars().take(200).collect::<String>(), t0.elapsed());
+        if std::env::var("TOOL_PROFILE").is_ok() {
+            let (total, top) = graph_compiler::book::field_profile_take(8);
+            println!("    fields worked out: {total}; {top:?}");
+        }
+    }
+    if let Ok(n) = std::env::var("TOOL_PROFILE") {
+        let (total, top) = graph_compiler::book::field_profile_take(n.parse().unwrap_or(40));
+        println!("fields worked out: {total}");
+        for (k, n) in top {
+            println!("  {n:>9} {k}");
+        }
+    }
+}

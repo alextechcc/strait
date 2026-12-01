@@ -238,6 +238,48 @@ pub fn uses_at(
     Ok(Some((d, uses)))
 }
 
+/// A name read where the program writes it, as the compile found it (`noted_uses`): where it
+/// is written (line from 1, column from 0 in chars), how many `^`s are before it, and its
+/// definition.
+#[derive(Clone, Debug)]
+pub struct NotedUse {
+    pub name: String,
+    pub line: usize,
+    pub col: usize,
+    pub up: u32,
+    pub definition: Definition,
+}
+
+/// Every name `src` reads that its compile reached, each with the definition the compiler's
+/// own lookup found for it (`Ev::meaning`, noted while compiling): what the names and scopes
+/// written in the language (`tooling.graph`) are checked against. A name the compile did not
+/// reach (an arm never worked out) is not in the list. An error when `src` does not read or
+/// does not build.
+pub fn noted_uses(src: &str, files: Files) -> Result<Vec<NotedUse>, String> {
+    let program = ast::parse_program_str(src).map_err(|e| e.message)?;
+    let mut every = Finder { line: 0, col: 0, frames: vec![], found: None, all: Some(vec![]) };
+    every.items(&program.items);
+    let every = every.all.unwrap_or_default();
+    let built = crate::Source::text(src).files(files).noting_uses().evaluate().map_err(|e| e.to_string())?;
+    let mut ev = built.ev.borrow_mut();
+    let saved = ev.save();
+    let mut out = Vec::new();
+    for (t, f) in &every {
+        let Target::Use { name, up } = t else { continue };
+        let reached = ev.uses.as_ref().is_some_and(|u| matches!(u.get(&key(name)), Some(Noted::Name { .. })));
+        if !reached {
+            continue;
+        }
+        let s = name.span.start();
+        let definition = ev.definition(t, f, &program);
+        out.push(NotedUse { name: name.name.clone(), line: s.line, col: s.column, up: *up, definition });
+    }
+    ev.restore(saved);
+    out.sort_by_key(|u| (u.line, u.col));
+    out.dedup_by_key(|u| (u.line, u.col));
+    Ok(out)
+}
+
 // ---------------------------------------------------------------- what is at the place
 
 /// What the place holds.

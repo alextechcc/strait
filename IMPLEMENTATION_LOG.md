@@ -6407,6 +6407,79 @@ The designer: take every recommended path.
 Tests run: graph-codegen lib and `targets`, cargo-graph `targets_compare`, graph `all`
 (`event`, `optimizer`, `rust`). Not run: the full tiers.
 
+## tooling.graph: names, diagnostics, checks, definitions (branch `tooling-1`, 2026-12-01; ROADMAP §6, DESIGN_TYPES §8)
+
+The first tools over a program's text as data, written in the language, in the library after
+`parse.graph` (`crates/graph-compiler/src/book/tooling.graph`; every name spelt `tool_…` or
+`Tool…`). Each query is a struct given only what it needs (its memo key):
+
+- **`tool_names: { path, statements, outside }`**: `uses` (each name read, a `ToolUse` with the
+  `ToolDef` it means, or `None`) and `defs`, by the book's "Where a name is looked for": a
+  file's own names, then the files around (`outside`, the outline `tool_outline` makes of each
+  of the library's files), then the sets of the language; braces see their own fields (written
+  in any piece of the definition's `:` chains, copied with `..`, the value's name) and then the
+  fields of the left of the `:` they are on the right of; patterns read a name something in
+  scope says something about and make one otherwise; `^name` skips one scope.
+- **`tool_diagnostics`**: `E-NAME` (with the name one slip from it as a `SyntaxFix`, or the
+  other-language table, now in the language as `tool_other_word`; `^` with nothing hidden; a
+  value's name read outside its braces or written as a field too) and `W-PATTERN-NEW-NAME`,
+  as `SyntaxDiagnostic`s.
+- **`tool_check: { path, def, reads }`** and `tool_checks: { file }`: a definition's errors
+  through `program_errors` (new, provided beside `program_of`: each name of the program worked
+  out, what stops one kept as a `SyntaxDiagnostic` at its place in the file), given its
+  statements and those of the names it reads, transitively.
+- **`tool_definition: { file, at }`** and **`tool_references: { file, def }`** over
+  `tool_names`.
+
+The Rust side: `definition::noted_uses` (every name the compile read, with what `Ev::meaning`
+found: the agreement test's other side), `BookProgram::programs_worked_out`, `program_errors`
+(`programs.rs`, `library.rs`'s provided table), `inspect.rs` placing `tooling.graph`'s lines,
+and the frozen-names list.
+
+Found on the way (each now a choice in DESIGN_TYPES §8):
+
+1. **Holding a `SyntaxFile` works its `program` out.** The data of `events.graph` as a
+   `SyntaxFile` does not build (its `program` reads the library's own scope's names); the
+   queries take `statements`.
+2. **A field `errors` of `program_of` stops at the first error:** a struct that holds the
+   program works its names out where it is needed. `program_errors` is a struct of its own.
+3. **A name in the braces of an argument that the argument writes too is that field:**
+   `cx: { ..cx, frames: … cx.frames }` and `entries: [..entries, …]` read themselves (the
+   second built nothing and gave a list's `first` as the error). Written `^cx`, or as a field
+   of the struct around.
+4. **An id is shown by its name** (`id: ToolDef`), which reads back as another id: the
+   outline is held as text with the ids left out, and `[ToolEntry; _]` gives them again.
+5. **The library's four files as data at once** pass the 2,500 MB guard; one at a time they
+   do not.
+
+6. **Where the time went** (`GRAPH_FIELD_PROFILE`, which now takes how many lines to print):
+   a `[Str; _]` given to the binary search was checked member by member at each halving (the
+   library's names); a value's fields asked name by name with the names already seen were
+   worked out again on every path; every lookup of a library name scanned its few hundred
+   names. Now the files around are a `ToolIndex` looked up by halves, lists handed from step to
+   step are `List`, and a value's fields come from the closure of the names it gets them from.
+   Tried and taken back: the fields of every name on the left of a `:` worked out once per file
+   (`known`; the extra walk of the file cost more than it saved).
+
+**Agreement** (`tests/sections/tooling.rs`): the fast tier compares small programs of each
+kind of scope and seven programs of the repository (`AGREE`) name for name with the
+compiler's lookup; the slow tier (`slow::names_coverage`) every `.graph` file of the
+repository but the library's own: **31 programs read as the compiler reads them (553 names
+the compile reached)**; 13 go past the evaluator's 20,000,000 steps (event programs with many
+`EventHandler`s, the lexer examples, `html.graph`, `notebook.graph`, `display.graph`); 32 do
+not build alone (they include files, or are parts of a test). No program reads a name
+differently. Diagnostics: every `E-NAME` and `W-PATTERN-NEW-NAME` of the error corpus but one
+(`[e..]`, whose help is W-RANGE-MEMBER's) is said alike: code, place, message and help.
+
+**Measured** (debug test binary, this machine, after merging parser-speed): the library's
+outline about 11 s (the four files one at a time, held as text by the test binary, about
+350 KB); a program then reads it back in about 0.5 s. `tool_names` beyond that: the tour's
+programs 0.1–6 s (`03_structs` 0.6 s, `08_operators` 6.2 s), `order.graph` (1.2 KB, 50 names)
+15 s, `inputs.graph` 15 s; a text with holes or a struct of the library given braces
+(`(get: { … })`) costs about a second each. What it costs is the evaluator's cost of a struct
+made (each lookup, each step of a walk is one) and of the lists the walks build: about 40
+structs and a few hundred list cells a name.
+
 ## 2026-12-01 — The parser's speed and memory, round 2: the whole prelude and the fixpoint read; templates of sets with no term (branch `parser-speed-2`)
 
 ROADMAP §5, the designer's "please keep optimizing the parser/lexer and the language itself",
@@ -6526,4 +6599,3 @@ tiers.
 narrowed with its definition is still a new struct where it says more than the value (a
 token, a node); what nothing reads again but a scope still holds (the steps a token's braces
 were written in) stays alive, emptied. 06_rows' lint budget (goal 4) was not reached.
-||||||| 90380a38

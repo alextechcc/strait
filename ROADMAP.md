@@ -174,7 +174,9 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 6. Programs as data: tooling (DESIGN_TYPES §8)
 
-- [ ] Names and scopes; diagnostics as values with fixes; `check` per definition.
+- [x] Names and scopes; diagnostics as values with fixes; `check` per definition; going to a
+  definition and to its references (`tooling.graph`, branch `tooling-1`; agreement with the
+  compiler's lookup in `tests/sections/tooling.rs`; what is left in TODO.md, "tooling.graph").
 - [ ] The hover card in graphlang (`tooling.graph`), checked against `inspect.rs`.
 - [x] Cancelling a round (decided F): built (branch `cancel-round`, 2026-11-30; DESIGN_TYPES
   §8 records the choices). `5688f64e`: the flag at the budget's step counter, nothing kept

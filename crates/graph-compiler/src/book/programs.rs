@@ -8,6 +8,11 @@
 //! the library and nothing of the program that reads it. It is worked out once for the same
 //! data (two files with the same statements mean one program).
 //!
+//! `program_errors` is what building that program says: each name the statements write worked
+//! out, and what stops one kept as the parser's form of a diagnostic (`SyntaxDiagnostic`), at
+//! the place in the file the data says. A tool reads a definition's errors so
+//! (`tooling.graph`'s `tool_check`), given only the statements it needs.
+//!
 //! Not built: a file whose statements `include` another file or name a Rust item (`extern`),
 //! and statements that arrive while the program runs (that would link the evaluator into the
 //! program: pay for what you use). Statements that are a set, not one value, mean a set of
@@ -36,6 +41,15 @@ pub struct Programs {
     /// The trees the programs were read into: kept as long as the evaluator, which keeps
     /// addresses into them.
     trees: Vec<Rc<ast::Expr>>,
+    /// Each program's tree, by its statements: where each name is written, for its errors.
+    tree_of: HashMap<Data, Rc<ast::Expr>>,
+}
+
+impl Programs {
+    /// How many programs have been worked out (each set of statements once).
+    pub(crate) fn worked_out(&self) -> usize {
+        self.done.len()
+    }
 }
 
 impl Ev {
@@ -174,6 +188,7 @@ impl Ev {
             .unwrap_or(span);
         let tree = Rc::new(ast::Expr { kind: ast::ExprKind::Struct { entries }, span: place });
         self.programs.trees.push(tree.clone());
+        self.programs.tree_of.insert(statements.clone(), tree.clone());
         // a scope of its own, as an included file has: it sees the library, and nothing of
         // the program that reads it
         let k = self.scope_names.len();
@@ -191,5 +206,105 @@ impl Ev {
         let v = self.eval(&tree, &env)?;
         self.programs.done.insert(statements, v.clone());
         Ok(v)
+    }
+
+    /// `program_errors`'s `value`: what building the program the statements of `sv` mean says
+    /// (the program `program_of` works out, and each name it writes worked out in turn), each
+    /// as a `SyntaxDiagnostic` at the place in the file the data says. Statements that are a
+    /// set say nothing yet: `[]`.
+    pub(crate) fn program_errors(&mut self, sv: &Rc<StructV>, span: Span) -> R<V> {
+        let mut found: Vec<super::Error> = Vec::new();
+        match self.program_of(sv, span) {
+            Err(e) => found.push(e),
+            Ok(V::Struct(p)) => {
+                // where each name is first written, to say an empty one there
+                let statements = self.field(sv, "statements", span)?;
+                let kinds = self.syntax_kinds(span)?;
+                let data = self.syntax_data(statements, Holds::Value, &kinds, span)?;
+                let mut at: HashMap<String, Span> = HashMap::new();
+                if let Some(ast::ExprKind::Struct { entries }) = data.and_then(|d| self.programs.tree_of.get(&d)).map(|t| &t.kind) {
+                    for e in entries {
+                        if let ast::Entry::Statement(st) = e {
+                            if let Some(n) = st.left.as_name() {
+                                at.entry(n.name.clone()).or_insert(st.span);
+                            }
+                        }
+                    }
+                }
+                for n in p.fields() {
+                    let here = at.get(&n).copied().unwrap_or(span);
+                    match self.field(&p, &n, here) {
+                        Err(e) => found.push(e),
+                        Ok(v) if v.is_never() => match self.need(v, here) {
+                            Err(e) => found.push(e),
+                            Ok(_) => found.push(super::Error::new(
+                                "E-NEVER",
+                                here,
+                                format!("`{n}` has no value: what its statements say leaves nothing"),
+                            )),
+                        },
+                        Ok(_) => {}
+                    }
+                }
+            }
+            Ok(_) => {}
+        }
+        let mut out = Vec::with_capacity(found.len());
+        for e in &found {
+            out.push(self.diagnostic_value(e, span)?);
+        }
+        Ok(self.make_list(out, None))
+    }
+
+    /// An error of the compiler as a value of the prelude's `SyntaxDiagnostic`.
+    fn diagnostic_value(&mut self, e: &super::Error, span: Span) -> R<V> {
+        let text = |s: &str| V::Val(Value::Str(Rc::from(s)));
+        let num = |n: usize| V::Val(Value::Num(num_rational::BigRational::from_integer(n.into()).into()));
+        let tag = |ev: &mut Ev, name: &str| -> R<V> {
+            ev.library_tag(name)
+                .map(V::Val)
+                .ok_or_else(|| super::Error::new("E-NAME", span, format!("the library has no `{name}`")))
+        };
+        let pos = |ev: &mut Ev, line: usize, col: usize| -> V {
+            let pieces = vec![
+                Piece::Given { name: "line".into(), val: num(line) },
+                Piece::Given { name: "col".into(), val: num(col) },
+            ];
+            V::Struct(StructV::new(pieces, None, &ev.made))
+        };
+        let (a, b) = (e.at.start(), e.at.end());
+        let place = {
+            let lo = pos(self, a.line, a.column + 1);
+            let hi = pos(self, b.line, b.column + 1);
+            V::Struct(StructV::new(
+                vec![Piece::Given { name: "lo".into(), val: lo }, Piece::Given { name: "hi".into(), val: hi }],
+                None,
+                &self.made,
+            ))
+        };
+        let Some(i) = self.lib_by_name.get("SyntaxDiagnostic").copied() else {
+            return err("E-NAME", span, "the library has no `SyntaxDiagnostic`");
+        };
+        let form = self.name_value(i)?;
+        let id = self.get_field(form, "id", span)?;
+        let severity = tag(self, if e.code.starts_with("W-") { "SyntaxWarning" } else { "SyntaxError" })?;
+        let help = match &e.help {
+            Some(h) => text(h),
+            None => tag(self, "None")?,
+        };
+        let because: Vec<V> = e.because.iter().map(|b| text(b)).collect();
+        let because = self.make_list(because, None);
+        let fixes = self.make_list(vec![], None);
+        let pieces = vec![
+            Piece::Given { name: "id".into(), val: id },
+            Piece::Given { name: "code".into(), val: text(e.code) },
+            Piece::Given { name: "message".into(), val: text(&e.message) },
+            Piece::Given { name: "place".into(), val: place },
+            Piece::Given { name: "severity".into(), val: severity },
+            Piece::Given { name: "because".into(), val: because },
+            Piece::Given { name: "help".into(), val: help },
+            Piece::Given { name: "fixes".into(), val: fixes },
+        ];
+        Ok(V::Struct(StructV::new(pieces, None, &self.made)))
     }
 }

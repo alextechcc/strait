@@ -285,6 +285,11 @@ fn parse_graph_line() -> usize {
     graphlang_lines() + include_str!("events.graph").lines().count()
 }
 
+/// Which line of `LIBRARY_SOURCE` begins `tooling.graph`.
+fn tooling_graph_line() -> usize {
+    parse_graph_line() + include_str!("parse.graph").lines().count()
+}
+
 thread_local! {
     /// The top-level statements of each text a place is in (by its address): (first line,
     /// last line, name).
@@ -321,7 +326,10 @@ impl Ev {
                 let owner = tops_of(src).iter().find(|(a, b, _)| *a <= line && line <= *b).map(|x| x.2.clone());
                 let g = graphlang_lines();
                 let pg = parse_graph_line();
-                if line > pg {
+                let tg = tooling_graph_line();
+                if line > tg {
+                    Place { file: "tooling.graph".into(), line: line - tg, owner }
+                } else if line > pg {
                     Place { file: "parse.graph".into(), line: line - pg, owner }
                 } else if line > g {
                     Place { file: "events.graph".into(), line: line - g, owner }
@@ -1686,6 +1694,7 @@ fn tops_line(p: &Place) -> usize {
         "graphlang.graph" => (super::library::LIBRARY_SOURCE, 0),
         "events.graph" => (super::library::LIBRARY_SOURCE, g),
         "parse.graph" => (super::library::LIBRARY_SOURCE, parse_graph_line()),
+        "tooling.graph" => (super::library::LIBRARY_SOURCE, tooling_graph_line()),
         _ => return p.line,
     };
     tops_of(text)

@@ -1118,6 +1118,12 @@ impl BookProgram {
             Ok(within(ev, &a, &b)? && within(ev, &b, &a)?)
         })
     }
+    /// How many programs of text as data (`program_of`, `SyntaxFile`'s `program`) the
+    /// evaluator has worked out: the same statements are one program, worked out once.
+    pub fn programs_worked_out(&self) -> usize {
+        self.ev.borrow().programs.worked_out()
+    }
+
     /// Notes that do not stop the program building, such as an empty set nothing uses.
     pub fn warnings(&self) -> Vec<Error> {
         let ev = self.ev.borrow();

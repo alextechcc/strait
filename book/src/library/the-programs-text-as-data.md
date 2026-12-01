@@ -111,6 +111,48 @@ kept: bad.statements.len;  // 1
   tables](../operators/README.md#how-tightly-each-operator-binds) (`operators.binary[op].rank`): the parser has no list of its
   own.
 
+## Reading names: `tool_names`
+
+The library's tools read a file's names from its text, as an editor does: which definition
+each name written means, by the rules of [Where a name is looked for](../names/where-a-name-is-looked-for.md).
+`(tool_names: { path, statements, outside })` is given the file's statements and what the file
+sees around it (`outside`, the names of the library's files and of the files it includes, each
+a `ToolEntry` that `tool_outline` makes from that file's statements). Its `uses` are the names
+written where they are read, each a `ToolUse` with the definition it means (`def`, a `ToolDef`:
+the name, its kind, and the place of each statement that writes it, in the file), `None` where
+nothing of that name is; its `defs` are the definitions the file's scopes make.
+
+```graph
+read: (tool_names: {
+    path:       "f.graph",
+    statements: (parse: { text: "area: w * h;\nw: 3;\n", path: "f.graph" }).statements,
+    outside:    [],
+});
+first: read.uses[0].name;                       // "w"
+there: read.uses[0].def.places[0].place.lo;     // { col: 1, line: 2 }
+none:  read.uses[1].def;                        // None: nothing here is called `h`
+```
+
+- **Fields, patterns and pieces.** A name in braces finds a field of the braces (written in
+  any piece of the definition, or copied in with `..`), then a field of what is on the left of
+  the `:` they are on the right of, then the scopes around. A name in a pattern is read when
+  something in scope says something about it, and is a new name (a `ToolPatternName`)
+  otherwise. `^name` skips one scope that has the name.
+- **Diagnostics.** `(tool_diagnostics: { path, statements, outside }).value` is what the text
+  alone says is wrong, as `SyntaxDiagnostic`s with the edits that fix them: a name nothing is
+  there for (`E-NAME`, with the name in scope it is one slip from as the edit), and an arm that
+  is only a new name one slip from an id or a set (`W-PATTERN-NEW-NAME`).
+- **One definition checked.** `(tool_check: { path, def, reads }).errors` is what building a
+  definition says, given only its statements and those of the definitions it reads (through
+  `program_errors`, below). A check is kept by what it is given: after an edit, a
+  definition whose statements and reads are the same values is the same check, and is not
+  worked out again. `(tool_checks: { file }).value` is a check for each name of a file.
+- **Going to a definition.** `(tool_definition: { file, at }).value` is the definition of the
+  name at the position `at`; `(tool_references: { file, def })` has the places that read it
+  (`reads`) and those that write it (`defines`).
+- A test checks `tool_names` against the compiler's own lookup, name for name, on the
+  repository's programs.
+
 ## What a file means: `program`
 
 A file's `program` is the program its text means: the struct `include "f.graph" as m` makes
@@ -141,9 +183,11 @@ f: SyntaxFile: {
 w: f.program.w;  // 3
 ```
 
-This is the one piece the compiler provides here: what a text means is what the language
-is, so it cannot be written in it. Each part of the program has the place the data says, and
-the same statements mean one program, worked out once.
+`(program_errors: { path, statements }).value` is what building that program says, each a
+`SyntaxDiagnostic` at its place in the file. These are the one piece the compiler provides
+here: what a text means, and whether it means anything, is what the language is, so it cannot
+be written in it. Each part of the program has the place the data says, and the same
+statements mean one program, worked out once.
 
 - **The forms gathered:** `syntax` holds each form as one value (`syntax: { Op: == SyntaxOp, …
   }`, `==` holds a set, as in [Copying](../set-operations/copying.md)), so `syntax.Op` is `SyntaxOp`
