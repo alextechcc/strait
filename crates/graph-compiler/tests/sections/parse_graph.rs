@@ -241,12 +241,8 @@ fn texts() -> Vec<(String, String)> {
     out
 }
 
-pub(crate) mod slow {
+mod slow {
     use super::*;
-
-    /// One long text read at a time: each takes up to 1.5 GB (the tests run side by side, and
-    /// the memory guard counts the whole process).
-    pub(crate) static LONG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// The budgets a long text needs (the prelude is many more steps than a program the
     /// budget is made for; the memory guard still holds).
@@ -263,7 +259,9 @@ pub(crate) mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn parse_graph_reads_itself() {
-        let _one = LONG.lock().unwrap_or_else(|e| e.into_inner());
+        if !crate::support::in_own_process("parse_graph::slow::parse_graph_reads_itself") {
+            return;
+        }
         long_budgets();
         let text = std::fs::read_to_string(root().join("crates/graph-compiler/src/book/parse.graph")).unwrap();
         match agree(&text) {
@@ -277,7 +275,9 @@ pub(crate) mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn parse_graph_coverage() {
-        let _one = LONG.lock().unwrap_or_else(|e| e.into_inner());
+        if !crate::support::in_own_process("parse_graph::slow::parse_graph_coverage") {
+            return;
+        }
         long_budgets();
         let only = std::env::var("PARSE_GRAPH_ONLY").ok();
         // (every text, the prelude's 123,000 chars among them, since branch `parser-speed-2`:
