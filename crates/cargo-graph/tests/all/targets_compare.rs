@@ -1178,9 +1178,35 @@ fn ev_todos_against_its_target() {
 }
 
 #[test]
-#[ignore = "waits for `html.graph`'s elements as things (branch he-core) and the browser's `Host`"]
 fn ev_page_against_its_target() {
-    check_events("page", 2.0, &["impl<O: Outputs> graph_html::BrowserApp<O> for App {"]);
+    // a page that holds rows: a keyed list of things made while running on a `BrowserPage`,
+    // each row put in by its key and taken out by it, its parts at key paths, its elements
+    // written with addresses that hold the key; a row dropped once a flag that never goes back
+    // is set (a count read only as whether it is above 0), the rows keyed by their position
+    let dir = format!("{}/../graph/tests/programs/events/page.graph", env!("CARGO_MANIFEST_DIR"));
+    let code = expand_file(&dir);
+    assert!(!code.contains("compile_error"), "page: {code}");
+    check_code(
+        "events/page",
+        &code,
+        EV_PAGE,
+        &[
+            APP,
+            &[
+                "impl<O: Outputs> graph_html::BrowserApp<O> for App {",
+                "TodosRowsDoneBox(u64, graph_html::Change),",
+                "todos_rows: ::std::collections::BTreeMap<u64, Row>,",
+                "let n = self.todos_rows_made;",
+                "row.done = !row.done;",
+                "if self.todos_rows.remove(&k).is_some() {",
+                "fn row_html(k: u64, row: &Row) -> String {",
+                "for (&k, row) in &self.todos_rows { html.push_str(&row_html(k, row)); }",
+                "at: &[Some(TODOS), Some(ROWS), None, Some(DONE_BOX)],",
+                "=> In::TodosRowsDoneBox(*k, c),",
+            ],
+        ]
+        .concat(),
+    );
 }
 
 // The ceilings of the new design's programs: where the generator is, each ratio rounded up.
@@ -1209,6 +1235,8 @@ const EV_RALLY: f64 = 1.17;
 // where the target writes them once, in a method both arms call)
 const EV_WATCHING: f64 = 2.40;
 const EV_TODOS: f64 = 1.05;
+// (prettyplease lays the commands and their paths out over several lines, the target on one)
+const EV_PAGE: f64 = 2.0;
 
 #[test]
 #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]

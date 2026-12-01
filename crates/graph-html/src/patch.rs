@@ -368,6 +368,15 @@ fn child_html<N: AsNode>(c: &Child<'_, N>) -> String {
     }
 }
 
+/// The HTML a node writes, as its `html` does (`html.graph`'s `same_html`, `html_among`).
+fn written<N: AsNode>(c: &Child<'_, N>) -> String {
+    match c {
+        Child::El(n) => Rendered(std::slice::from_ref(*n)).to_string(),
+        Child::Text(t) => Escaped(t).to_string(),
+        Child::Raw(r) => (*r).to_string(),
+    }
+}
+
 /// `html.graph`'s `step_to`: an element by what it is known by, else the node by its place.
 fn step_to<N: AsNode>(c: &Child<'_, N>, place: u32) -> Step {
     match c {
@@ -419,6 +428,28 @@ fn children_changes<N: AsNode, M: AsNode>(at: &[Step], cur: Vec<Child<'_, N>>, w
     let mut w = 0;
     while w < want.len() {
         let later = want.len() - w - 1;
+        // between nodes known by no key that write other HTML (`next_child`, `unmatched`): a
+        // member added before the one here, or the one here gone
+        if step_to(&want[w], place) == Step::Place(place) && !cur.is_empty() && step_to(&cur[0], place) == Step::Place(place) && written(&cur[0]) != written(&want[w]) {
+            let there: Vec<String> = cur.iter().map(written).collect();
+            let wants: Vec<String> = want[w..].iter().map(written).collect();
+            let put_before = wants.len() > there.len() && wants[wants.len() - there.len()..] == there[..];
+            let take_out = there.len() > wants.len() && there[there.len() - wants.len()..] == wants[..];
+            let here_later = wants[1..].contains(&there[0]);
+            let wanted_after = there[1..].contains(&wants[0]);
+            let (put, take) = (put_before || (!take_out && here_later && !wanted_after), !put_before && (take_out || (!here_later && wanted_after)));
+            if put {
+                out.push(Command::Insertion { at: with(at, Step::Place(place)), html: child_html(&want[w]) });
+                place += 1;
+                w += 1;
+                continue;
+            }
+            if take {
+                out.push(Command::Removal { at: with(at, Step::Place(place)) });
+                cur.remove(0);
+                continue;
+            }
+        }
         let found = match &want[w] {
             Child::Text(t) => match cur.first() {
                 Some(Child::Text(was)) => {
@@ -983,14 +1014,13 @@ mod tests {
             [Command::Insertion { at: vec![Place(0), Place(1)], html: "<li data-key=\"b\">b</li>".into() }]
         );
         assert_eq!(commands(&list(&["a", "b", "c"]), &list(&["a", "c"])), [Command::Removal { at: vec![Place(0), key("b")] }]);
-        // with no keys the children are known by their places: the texts move up, the last goes
+        // with no keys the children are known by their places, and a member gone is found as a
+        // list's is: the one there that the rest of the wanted ones follow is taken out
         let plain = |ws: &[&str]| el("ul", ws.iter().map(|w| el("li", vec![text(w)])).collect());
+        assert_eq!(commands(&plain(&["a", "b", "c"]), &plain(&["a", "c"])), [Command::Removal { at: vec![Place(0), Place(1)] }]);
         assert_eq!(
-            commands(&plain(&["a", "b", "c"]), &plain(&["a", "c"])),
-            [
-                Command::TextChange { at: vec![Place(0), Place(1), Place(0)], text: "c".into() },
-                Command::Removal { at: vec![Place(0), Place(2)] },
-            ]
+            commands(&plain(&["b", "c"]), &plain(&["a", "b", "c"])),
+            [Command::Insertion { at: vec![Place(0), Place(0)], html: "<li>a</li>".into() }]
         );
     }
 

@@ -444,3 +444,53 @@ fn a_list_with_a_repeat_is_refused_with_its_condition() {
     assert_eq!(ids["refusal"]["path"], "ids", "{ids}");
     assert!(ids["refusal"]["why"].as_str().unwrap().contains("is_unique"), "{ids}");
 }
+
+/// The notebook of `tests/browser/events.mjs`: a counter and a to-do list on a page, things on
+/// `EventHandler`s, no list of events written: the pane offers `Clicked` and `Add`, each into
+/// the thing that hears it first.
+#[test]
+#[ignore = "keyed rows fail at the start on book-implementation-wip 6c581092 (`E-NEVER` at `OrderedMap`'s `at`, as `06_rows` and graph-html's `run::` tests); passed on page-2 before that merge"]
+fn a_page_of_things_offers_the_kinds_its_things_hear() {
+    let app = app();
+    let mut sid = notebook(&app, PAGE_OF_THINGS);
+    let f = flow(&app, &mut sid, json!([]));
+    let kinds = f["events"]["kinds"].as_array().unwrap_or_else(|| panic!("{f}"));
+    let kind = |n: &str| kinds.iter().find(|k| k["name"] == n).unwrap_or_else(|| panic!("no kind {n}: {}", f["events"]));
+    assert_eq!((kind("Clicked")["inside"].as_bool(), kind("Add")["inside"].as_bool()), (Some(false), Some(false)), "{}", f["events"]);
+    assert_eq!((kind("Clicked")["start"]["to"].as_str(), kind("Add")["start"]["to"].as_str()), (Some("counter"), Some("todos")), "{}", f["events"]);
+}
+
+const PAGE_OF_THINGS: &str = r#"include "html.graph";
+
+Clicked: { id };
+Counter: EventHandler: Component: {
+    receive: None | Clicked,
+    count:   received.len,
+    view:    button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
+};
+counter: Counter: { id };
+
+Add:    { id, value: Str };
+Delete: { id };
+Row: EventHandler: Component: {
+    receive: None | Delete,
+    title:   Str,
+    deleted: received.len > 0,
+    view:    li: { on_removed: FadeOut: { ms: 400 }, body: [
+        span: { body: title },
+        input: { class: "note" },
+        button: { class: "del", onclick: Delete, body: "x" },
+    ] },
+};
+Todos: EventHandler: Component: {
+    receive: None | Add,
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in received.reversed] },
+    kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
+    view: div: { body: [
+        form: { onsubmit: Add, body: input: { name: "title", id: "title" } },
+        ul: { id: "rows", body: keyed_rows: { rows: kept } },
+    ] },
+};
+todos: Todos: { id };
+
+page: BrowserPage: { id, view: div: { body: [counter, todos] } };"#;

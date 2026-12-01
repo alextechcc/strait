@@ -95,6 +95,9 @@ pub struct Vol {
     /// alive for the round so that an address stays theirs.
     pub shapes: HashMap<usize, Option<super::twins::VKey>>,
     pub shaped: Vec<std::rc::Rc<StructV>>,
+    /// The names worked out again in a round, by the statements whose inputs grew in it
+    /// (`vol_follows`).
+    pub follows: HashMap<Vec<usize>, std::rc::Rc<Vec<usize>>>,
 }
 
 impl Ev {
@@ -149,6 +152,7 @@ impl Ev {
         self.vol.reset_names = names;
         self.vol.reset = reset;
         self.vol.mentions.borrow_mut().clear();
+        self.vol.follows.clear();
     }
 
     /// Starts working out a memo.
@@ -218,8 +222,31 @@ impl Ev {
         }
     }
 
-    /// The inputs grew: a new round.
-    pub fn vol_new_round(&mut self) {
+    /// The names worked out again in a round whose grown inputs are of the statements
+    /// `grown` (a thing's input is of the statement its id was made under, a topic of its
+    /// own): those statements and the names whose definitions lead to them (`reset`, as for
+    /// any round). Every other name is what a compile with the longer log gives it already,
+    /// since nothing it is worked out from grew.
+    fn vol_follows(&mut self, grown: &[usize]) -> std::rc::Rc<Vec<usize>> {
+        let mut key = grown.to_vec();
+        key.sort_unstable();
+        key.dedup();
+        if let Some(r) = self.vol.follows.get(&key) {
+            return r.clone();
+        }
+        let mut names = self.names_leading_to(&key);
+        names.extend(key.iter().copied());
+        names.retain(|i| self.vol.reset.binary_search(i).is_ok());
+        names.sort_unstable();
+        names.dedup();
+        let names = std::rc::Rc::new(names);
+        self.vol.follows.insert(key, names.clone());
+        names
+    }
+
+    /// The inputs grew: a new round, in which the names that follow from the statements
+    /// `grown` are worked out again (`vol_follows`; all of `reset` when `None`).
+    pub fn vol_new_round_from(&mut self, grown: Option<&[usize]>) {
         if self.vol.round == 0 {
             return;
         }
@@ -231,8 +258,11 @@ impl Ev {
         self.vol.graveyard.clear();
         self.vol.shapes.clear();
         self.vol.shaped.clear();
-        for k in 0..self.vol.reset.len() {
-            let i = self.vol.reset[k];
+        let again: std::rc::Rc<Vec<usize>> = match grown {
+            Some(g) => self.vol_follows(g),
+            None => std::rc::Rc::new(self.vol.reset.clone()),
+        };
+        for &i in again.iter() {
             let old = std::mem::replace(&mut *self.defs[i].state.borrow_mut(), DefState::Todo);
             if let DefState::Done(v) = old {
                 self.vol.graveyard.push(v);
@@ -360,7 +390,16 @@ impl Ev {
     /// reads its kept `steps`, not its `events_in`), it is the value still, those fields
     /// forgotten to be worked out again. (What else `t` read that changes with the log, it read
     /// through those, or through names its key holds the values of.)
+    ///
+    /// A twin made in this round, or found to be the value already in this round, is the
+    /// value: it is not looked at again. (Looking again worked its fields out again at each
+    /// read, and what that made was looked for among the twins too: a walk down a list, each
+    /// step a struct of the step before, was worked out twice as often for each step.)
     pub fn twin_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
+        let round = self.vol.round;
+        if t.kept_round.get() == round {
+            return true;
+        }
         self.own_still(t, span) && self.held_still(t, span, 0)
     }
 

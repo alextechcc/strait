@@ -23,19 +23,19 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 - [~] The page lowered to Rust (a `BrowserPage` → `page.rs`-style code): built on branch
   `page-rust` (2f86683; targets README P1–P5): `events/watching.rs` generated, compared and
   agreeing three ways; a page app from generated Rust served by `graph_html::serve`
-  (`crates/graph/examples/watching_page.rs`, `tests/browser/watching.mjs`, 6fcecc4). Left: a
-  keyed list of rows on a page (`page.rs`'s program: rows' `Insert`/`Remove` by key, per-row
-  parts at key paths, a row's `data-at` with its key), so `page.rs` itself is not generated
-  yet.
+  (`crates/graph/examples/watching_page.rs`, `tests/browser/watching.mjs`, 6fcecc4). A keyed
+  list of rows on a page: built on `page-2-rows` (README P6–P8): `events/page.rs` generated,
+  `crates/graph/examples/page_app.rs` serves generated code (`serve.mjs` 11/11). Left: the page
+  program on the evaluator (its three-way test is ignored; TODO.md, "The page's lowering").
 - [~] Rows made while running: built on `page-rust` (4feaf77; README R1–R4): `events/todos.rs`
   generated (a `BTreeMap<Place, Row>`, `In::TodosRows(k, RowEvent)`), agreeing three ways.
   Left: the board's rows (`events/board.rs`: rows over a `Recurrence`'s `order`, a `Vec` in
-  that order) and TodoMVC's.
+  that order; tried on `page-2-rows`, needs four generic rules, TODO.md) and TodoMVC's.
 - [x] Element handlers nested in another struct (`counter → plus`): a bare `id` in a field's
   braces is the thing at that field (book, Identity); generator, evaluator, target
   `events/nested.rs` (branch `ev-rust`, 723dd10). Left: a page whose component holds such
-  things sends a stale page to a browser that connects (TODO.md, "nested things on a page",
-  narrowed on `page-rust`). An element's field reading its holder's field (`body: f"{count}"`)
+  things sent a stale page to a browser that connects: fixed on `page-2` (a value narrowed
+  keeps its place, so the things in it keep their ids). An element's field reading its holder's field (`body: f"{count}"`)
   has its value: `page-rust`, 1a2c579.
 - [x] Nested event fields (`target.value`) in `LISTEN`: only the leaves read cross (branch
   `ev-rust`, 723dd10).
@@ -45,9 +45,13 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `events/board.rs` (0ef649e) and `events/watching.rs` (0a99a1c) agree with the evaluator and
   wait for rows made while running and the page's lowering (branch `ev-rust`).
 - [~] The keep policy (branch `keep-policy`): a thing's past keeps what is read of it; the kept
-  program lets go of old rounds; TodoMVC 7.4 → 0.5–1.2 MB a click, 374 → 102 ms (release). Left
-  (TODO.md): inputs keep every event (a page's `Changed`s carry their parts); a round per event of
-  a cascade works the page out again (thermostat 1.95 → 1.68 s for 12 readings). `history` stays the
+  program lets go of old rounds; TodoMVC 7.4 → 0.5–1.2 MB a click, 374 → 102 ms (release).
+  Branch `page-2`: a plain `for` list on a page is one `Insertion`/`Removal` a member; the
+  `Changed`s of one look are one round, and a round works out again only what follows from the
+  inputs that grew (thermostat 12 readings 1.77 → 0.40 s, TodoMVC 102 → 87 ms a click); `sent`
+  read by nothing is not kept, the log lets go of its events. Left (TODO.md): memory still grows
+  (+1.5 MB a click: inputs and `steps[k..]` copied whole each round, then older members nothing
+  reads). `history` stays the
   walk (measured: not the cost). Was: history memory (TodoMVC ~8 MB a click); `history` in the recursive
   form.
 - [x] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
@@ -63,6 +67,13 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `eval-gaps`, target `reversed.rs`); they wait now for `id[k]` with a key given while
   running (TODO.md). The book's `state/the-page.md` waits on a member kept by a field it works
   out (TODO.md).
+
+- [ ] Every element is an `EventHandler`, and the event fields renamed (decided 2026-11-30,
+  OPEN_QUESTIONS end): `receives` (kinds, written), `event` (`None | receives`, the library's),
+  `received`, `sends` (written), `sent`, `history`; the "write the kinds it hears" lint; the
+  handler fields (`onclick: Toggle`, …) and the `value: Str` fill-in rule go; every program,
+  the library, the runtime, the generator, the hosts, the book and DESIGN_EVENTS moved. After
+  `page-2`.
 
 ## 3. Cleanups decided 2026-11-28
 

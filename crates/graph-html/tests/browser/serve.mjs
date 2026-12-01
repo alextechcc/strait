@@ -1,5 +1,7 @@
-// A page app served by `graph_html::serve_with` (the page target, `examples/page_app.rs`), in
-// headless Chromium (playwright-core). Start the example, then:
+// A page app whose Rust is generated (`graph!` on `crates/graph/tests/programs/events/page.graph`,
+// `crates/graph/examples/page_app.rs`, with the user's own `Outputs`), served by
+// `graph_html::serve_with`, in headless Chromium (playwright-core). Start the example
+// (`cargo run -p graph --example page_app -- 127.0.0.1:8080`), then:
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
 //     node crates/graph-html/tests/browser/serve.mjs http://127.0.0.1:8080
