@@ -348,9 +348,16 @@ impl Ev {
             return Ok(said);
         }
         let Ok(hears) = self.hearing(sv) else { return Ok(said) };
-        if super::events::watches(self, &hears)? {
-            return Ok(said);
-        }
+        // (a value it watches is heard as any `Changed` of that value's set: a step's is about
+        // the value as it was then, as for `receive`)
+        let hears = if super::events::watches(self, &hears)? {
+            match super::events::heard_kinds(self, &hears) {
+                Ok(kinds) => kinds,
+                Err(_) => return Ok(said),
+            }
+        } else {
+            hears
+        };
         let V::ListSet(ls) = &said else { return Ok(said) };
         let member = self.meet(ls.member.clone(), hears, Span::call_site())?;
         // every event that arrived has its `place` in the whole run (`events.graph`, `Event`),

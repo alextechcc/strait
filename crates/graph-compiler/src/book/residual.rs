@@ -96,11 +96,17 @@ impl Ev {
         match self.term_of(v) {
             Some(t) => Ok(t),
             None => match v {
-                V::Guarded(..) => err(
+                V::Guarded(c, _) => {
+                    if std::env::var("STRICT_DEBUG").is_ok() {
+                        eprintln!("DEBUG materialize guarded {}", super::strict::debug_term(&self.cx, *c, 0));
+                        eprintln!("  building {:?} names {:?}", self.cx.building, self.cx.building.iter().map(|i| self.cx.templates[*i].name.clone()).collect::<Vec<_>>());
+                        if std::env::var("GUARD_PANIC").is_ok() { eprintln!("{}", std::backtrace::Backtrace::force_capture()); }
+                    }
+                    err(
                     "E-NEVER",
                     span,
                     "this may have no value: its set may be empty (narrow it with a `match`)",
-                ),
+                )},
                 _ => {
                     // (said without writing the value out: `set_text` works out every field
                     // of a struct, and this error is often caught and passed over, so writing
@@ -418,12 +424,18 @@ impl Ev {
         list_set: Option<V>,
         span: Span,
     ) -> R<V> {
-        if let Some(d) = self.deferred_maps.get(&xs).cloned() {
+        // (a kept walk seen at a narrower set, `pairs` of an `OrderedMap`, is the same walk)
+        let mut kept = xs;
+        while let Term::Cast(u) = self.cx.terms[kept as usize] {
+            kept = u;
+        }
+        if let Some(d) = self.deferred_maps.get(&kept).cloned() {
             return self.for_deferred(f, env, d, span);
         }
         if f.clauses.len() > 1 {
             return self.for_flat(f, env, xs, member, span);
         }
+        if std::env::var("WMS_DEBUG").is_ok() { eprintln!("FOR_RESIDUAL xs#{} {:?} line {} templates {} building {:?} member {}", xs, self.cx.terms[xs as usize], f.body.span.start().line, self.cx.templates.len(), self.cx.building, super::eval::dbg_v(&member, 0)); }
         let ed = self.to_desc(&member);
         // which members are kept: worked out once for a member not known
         let mut keep_fit = Fit::Yes;
@@ -475,7 +487,9 @@ impl Ev {
                 }
                 ev.learn_range_member(coll, ps[0]);
                 let env2 = push(env, Frame::Local(names));
-                ev.eval(&f.body, &env2)
+                let v = ev.eval(&f.body, &env2)?;
+                if std::env::var("SETTLE").is_ok() { ev.settle_said_twice(&v, span); }
+                Ok(v)
             },
             span,
         );
@@ -494,7 +508,7 @@ impl Ev {
                     t,
                     DeferredMap { f: AstRef(f as *const _), env: env.clone(), coll, member: coll_member.clone() },
                 );
-                let m = self.top_ref(member);
+                let m = self.walk_member_set(member);
                 return self.res_list(t, m);
             }
             Err(e) => return Err(e),
@@ -505,8 +519,9 @@ impl Ev {
         let d = Rc::new(Desc::VecT(vec![], Some(rd)));
         let t = self.cx.term(Term::Each(EachKind::Map, mtpl, args), d);
         self.keep_range_walk(t, f, env, coll);
-        let m = self.top_ref(body);
+        let m = self.walk_member_set(body);
         let made = self.res_list(t, m)?;
+        if std::env::var("WMS_DEBUG").is_ok() { eprintln!("MADE {}", super::eval::dbg_v(&made, 0)); }
         // (round 5) a walk that keeps every member is as long as its list: what the list's
         // set says of `len` (`[Item; <= 4]`) holds of it too (a sum of it is bounded so)
         let lens = match (&keep_fit, &list_set) {
@@ -770,7 +785,9 @@ impl Ev {
                     ev.cx.learn(t, true, false);
                 }
                 let (_, names) = take(ev, &made)?;
-                ev.eval(&f.body, &push(env, Frame::Local(names)))
+                let v = ev.eval(&f.body, &push(env, Frame::Local(names)))?;
+                if std::env::var("SETTLE").is_ok() { ev.settle_said_twice(&v, span); }
+                Ok(v)
             },
             span,
         )?;
@@ -779,7 +796,7 @@ impl Ev {
         args.extend(self.cx.templates[mtpl].captured.clone());
         let desc = Rc::new(Desc::VecT(vec![], Some(rd)));
         let t = self.cx.term(Term::Each(EachKind::Map, mtpl, args), desc);
-        let m = self.top_ref(body);
+        let m = self.walk_member_set(body);
         self.res_list(t, m)
     }
 

@@ -674,6 +674,11 @@ impl Ev {
         // members are not there to read one by one
         let runs = |v: &Option<V>| matches!(v, Some(x) if !matches!(x, V::Val(_)));
         let given = matches!(self.settle_list(&b)?, V::Res(..));
+        if std::env::var("SLICE_DEBUG").is_ok() {
+            let sb = self.settle_list(&b)?;
+            let k = match &sb { V::Res(t, s) => { let m = self.res_member_set(s); let w = match &m { Some(m) => self.kind_word(m), None => "none" }; let shape = match &m { Some(V::Struct(sv)) => format!("{:?}", sv.fields()), Some(V::Union(xs)) => format!("union {}", xs.len()), _ => String::new() }; format!("Res {:?} member {w} {shape}", self.cx.terms[*t as usize]) } V::List(l) => format!("List {} tail {}", l.items.len(), l.tail.is_some()), _ => "other".into() };
+            eprintln!("SLICE {k} input {}", matches!(&sb, V::Res(t, _) if self.input_terms.contains(t)));
+        }
         if runs(&from) || runs(&to) || given {
             if let Some(part) = self.part_as_it_runs(&b, from.as_ref(), to.as_ref(), span)? {
                 return Ok(part);
